@@ -145,6 +145,7 @@ import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/wi
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
+import screeningCopy from "@obsidion/wallet-features/withdraw/addressScreening.copy"
 import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import balanceCopy from "../../parts/balance.copy"
@@ -619,9 +620,9 @@ export function WithdrawFlow({
           <ScreeningNotice
             flow="withdraw"
             verdict={screened.verdict}
-            checkingCopy={copy.address.screening.checking}
-            blockedFallback={copy.address.screening.blocked}
-            errorCopy={copy.address.screening.unreachable}
+            checkingCopy={copy.address.screeningChecking}
+            blockedFallback={screeningCopy.blocked}
+            errorCopy={screeningCopy.unreachable}
             onRetry={screened.rescreen}
           />
         )}
@@ -881,9 +882,9 @@ export function WithdrawFlow({
             <ScreeningNotice
               flow="withdraw"
               verdict={screened.verdict}
-              checkingCopy={copy.address.screening.checking}
-              blockedFallback={copy.address.screening.blocked}
-              errorCopy={copy.address.screening.unreachable}
+              checkingCopy={copy.address.screeningChecking}
+              blockedFallback={screeningCopy.blocked}
+              errorCopy={screeningCopy.unreachable}
               onRetry={screened.rescreen}
             />
           ) : (

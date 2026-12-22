@@ -16,24 +16,7 @@ export default {
       invalid: "This isn't a valid ENS name.",
       error: "Couldn't look up this name. Try again, or paste the address.",
     },
-    screening: {
-      checking: "Checking address…",
-      blocked: "This address can't receive withdrawals.",
-      /** Screening or an address read did not answer. */
-      unreachable:
-        "Couldn't verify this address. Check your internet connection or try another address.",
-      retry: "Retry",
-    },
-    historyChecking: "Checking address activity…",
-    /** A known destination recognized in place of the privacy rating, by destination. */
-    known: {
-      etherfi: {
-        title: "ether.fi address",
-        body: "This looks like an ether.fi card. We'll save it as ether.fi for next time.",
-      },
-    },
-    etherscan: "Want to check this address's onchain activity?",
-    openEtherscan: "Open Etherscan",
+    screeningChecking: "Checking address…",
     or: "or",
     connect: "Connect your wallet",
     connectDetail: "Use MetaMask, Rainbow and more",
@@ -78,24 +61,6 @@ export default {
         title: "Couldn't confirm this is an ether.fi address",
         body: "The check did not finish. Make sure the address came from ether.fi before you continue.",
       },
-    },
-  },
-  /** One phrase per ring segment, joined into the privacy card's summary. */
-  privacy: {
-    activity: { clear: "no activity", weak: "has activity" },
-    linked: { clear: "never used with zk.money", weak: "used with zk.money before" },
-    identity: { clear: "no public name", weak: "has a public name" },
-    /** The same phrases opening a sentence. */
-    lead: {
-      activity: { clear: "No activity", weak: "Has activity" },
-      linked: { clear: "Never used with zk.money", weak: "Used with zk.money before" },
-      identity: { clear: "No public name", weak: "Has a public name" },
-    },
-    /** The answered phrases as one sentence, by how many answered. */
-    summary: {
-      one: "{first}.",
-      two: "{first}, {second}.",
-      three: "{first}, {second}, {third}.",
     },
   },
   unpriced: "--",
