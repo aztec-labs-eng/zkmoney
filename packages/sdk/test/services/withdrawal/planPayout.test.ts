@@ -7,6 +7,7 @@ import {
   StablecoinWithdrawalRoute,
   decodeStablecoinWithdrawalPayload,
 } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -14,6 +15,10 @@ import { getAddress, type Hex } from "viem"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
 import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
+import {
+  decodeExecutorPayout,
+  type ExecutorPayoutRail,
+} from "../../../src/oxide/withdrawal/executorPayout.js"
 import {
   planPayout,
   planWithdrawal,
@@ -151,6 +156,52 @@ describe("planPayout of a vault move", () => {
     await refused({ multiStep: await vaultMove({ amount: amount - 1n }) }, "invariant")
     const elsewhere = { ...MULTI_STEP, adapters: {} }
     await refused({ multiStep: { ...multiStep, executor: elsewhere } }, "move.routeMismatch")
+  })
+})
+
+describe("planPayout of a payout on the executor", () => {
+  const JAR = getAddress(`0x${"6a".repeat(20)}`)
+  const recipient = EthAddress.fromString(`0x${"66".repeat(20)}`)
+  const jarTuple = { ...tuple, feeJar: JAR }
+  const executorPayout: ExecutorPayoutRail = {
+    fee: 5n,
+    deployment: {
+      executor: MULTI_STEP,
+      portal: getAddress(tuple.portal),
+      token: getAddress(tuple.token),
+      feeJar: JAR,
+    },
+  }
+  const burn = { from, recipient, amount, proverTip: 3n }
+  const plan = (over: Partial<WithdrawalOptions> = {}) =>
+    planPayout(wallet, service, token, burn, { tuple: jarTuple, l1: l1(), executorPayout, ...over })
+
+  it("burns to the executor, whose release pays the recipient", async () => {
+    const payout = await plan()
+    expect(payout.executor).toEqual(EthAddress.fromString(EXECUTOR))
+    expect(decodeExecutorPayout(decodeMultiStepPayload(payout.userPayload), JAR)).toEqual({
+      recipient: getAddress(recipient.toString()),
+      fee: 5n,
+    })
+    // The request names no target, so the relayer sends the release to the portal itself.
+    expect(payout.finalizationRequest.target).toBeUndefined()
+    expect(payout.memo).toEqual(Buffer.alloc(0))
+  })
+
+  it("refuses a rail of another deployment, and a second settlement beside it", async () => {
+    const elsewhere = (over: object) => ({
+      ...executorPayout,
+      deployment: { ...executorPayout.deployment, ...over },
+    })
+    const other = getAddress(`0x${"99".repeat(20)}`)
+    for (const over of [{ portal: other }, { token: other }, { feeJar: other }]) {
+      await expect(plan({ executorPayout: elsewhere(over) })).rejects.toMatchObject({
+        code: "invariant",
+      })
+    }
+    await expect(plan({ stablecoin: { route: "DAI" } })).rejects.toMatchObject({
+      code: "invariant",
+    })
   })
 })
 

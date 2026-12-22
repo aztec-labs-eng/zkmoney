@@ -32,7 +32,6 @@ import {
   type Page,
   reportPaylinkClaims,
   type Session,
-  withdrawalExecutorFee,
   withdrawalRecipients,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
@@ -45,16 +44,12 @@ import { historicTeeSigner } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
-  burnCharges,
-  burnPayout,
-  currentDeployment,
+  burnSettlement,
   planPayoutLeg,
   splitLeg,
   stablecoinRecordFields,
   runBurn,
   type BurnSession,
-  payoutOptions,
-  withdrawalOptions,
   type SwapCommit,
   type PlannedLeg,
   type WithdrawChain,
@@ -231,17 +226,14 @@ async function cashOutLinkFlow(
   )
   // A route the burn runs on L1: a bridge-out, or ETH on the executor.
   const routed = bridgeLeg ?? (options && { options, record: legRecord ?? {} })
-  const payout = burnPayout({ ...routed?.options })
-  const { withdrawalFee, relayerTip } = burnCharges(
-    routed,
-    await withdrawalExecutorFee(deps.session.page.chain, tuple, payout),
+  const { withdrawal, withdrawalFee, relayerTip, deployment } = await burnSettlement(
+    deps.session.page.chain,
+    tuple,
+    recipient,
+    { ...routed, stablecoin },
   )
   const fee = withdrawalFee + relayerTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
-  const l1 = deps.session.page.chain.l1Client()
-  const withdrawal = routed
-    ? { ...withdrawalOptions(l1, tuple), ...routed.options }
-    : payoutOptions(l1, tuple, stablecoin)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee, relayerTip), decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
@@ -272,7 +264,7 @@ async function cashOutLinkFlow(
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: deps.session.page.now(),
-      deployment: await currentDeployment(tuple, payout),
+      deployment,
       ...(routed ? routed.record : stablecoinRecordFields(stablecoin)),
     },
     burn: (seeded, onTxHash) => {

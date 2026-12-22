@@ -133,12 +133,14 @@ const OWNER = `0x${"ab".repeat(20)}` as Address
 const READS = fakeReads({
   feeTokenBridgeTuple: async () => ({
     plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+    stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
     portal: `0x${"b0".repeat(20)}`,
     token: L1_DAI,
   }),
   tokenMetadata: async (token: string) =>
     token === L1_DAI ? { symbol: "DAI", decimals: 18 } : undefined,
+  multiStepExecutor: async () => undefined,
   // The funding's executor charges nothing.
   withdrawalExecutorAt: async () => ({
     kind: "plain",

@@ -1,11 +1,12 @@
 // @vitest-environment node
 /** A deployment's withdrawal executor: read once per session, checked against the portal. */
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { encodeAbiParameters, getAddress, toFunctionSelector, type Address, type Hex } from "viem"
 import { mainnet } from "viem/chains"
 import { createPace } from "@obsidion/core/cadence"
-import { withdrawalExecutor } from "../../../src/engine/withdrawals/withdrawalFee"
+import { directPayout, withdrawalExecutor } from "../../../src/engine/withdrawals/withdrawalFee"
 import { withdrawalReads } from "../../../src/engine/withdrawals/executorReads"
 import { l1PublicClient } from "../../../src/engine/page/pageChain"
 import { queries } from "../../../src/engine/runtime/query"
@@ -97,6 +98,39 @@ describe("withdrawalExecutor", () => {
     await expect(withdrawalExecutor(reads, tuple(executorAddress()), "stablecoin")).rejects.toThrow(
       OTHER_PORTAL,
     )
+  })
+})
+
+describe("directPayout", () => {
+  const JAR = getAddress(`0x${"6a".repeat(20)}`)
+  const onDeployment = (executor?: Address) => ({
+    ...pageReads(),
+    multiStepExecutor: async () =>
+      executor && { id: "fea-multistep", address: executor, adapters: {} },
+  })
+  const deployment = () =>
+    ({
+      ...tuple(executorAddress()),
+      bridgeKey: "dai",
+      token: OTHER_PORTAL,
+      feeJar: JAR,
+    } as OxideEnvTuple)
+
+  it("pays through the deployment's MultiStepExecutor, at the fee its fee jar takes", async () => {
+    const address = executorAddress()
+    const paid = await directPayout(onDeployment(address), deployment())
+    expect(paid).toMatchObject({ address, fee: WITHDRAWAL_FEES.dai, beneficiary: JAR })
+    expect(paid.rail?.deployment).toMatchObject({ portal: PORTAL, feeJar: JAR })
+  })
+
+  it("pays through the stablecoin executor on a deployment with no MultiStepExecutor", async () => {
+    node(PORTAL)
+    const retired = deployment()
+    expect(await directPayout(onDeployment(), retired)).toEqual({
+      address: retired.stablecoinWithdrawalExecutor,
+      fee: FEE,
+      beneficiary: BENEFICIARY,
+    })
   })
 })
 

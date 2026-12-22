@@ -25,13 +25,13 @@ import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
 /**
  * Whether a burn funds a Savings move: a Sky burn's memo names it, and a vault burn pays the move
- * executor of one of the deployment's `holdings`, unless the scan read it as a bridge-out, a swap
- * or an unwrap.
+ * executor of one of the deployment's `holdings`, unless the scan read it as a bridge-out, a swap,
+ * an unwrap or a payout.
  */
 export const isMoveBurn = (
   burn: Pick<
     ScannedWithdrawEvent,
-    "sky" | "executor" | "executorBridge" | "executorSwap" | "executorUnwrap"
+    "sky" | "executor" | "executorBridge" | "executorSwap" | "executorUnwrap" | "executorPayout"
   >,
   holdings: readonly Holding[],
 ): boolean =>
@@ -39,6 +39,7 @@ export const isMoveBurn = (
   (burn.executorBridge === undefined &&
     burn.executorSwap === undefined &&
     burn.executorUnwrap === undefined &&
+    burn.executorPayout === undefined &&
     holdings.some(
       (holding) =>
         holding.rail === "executor" &&

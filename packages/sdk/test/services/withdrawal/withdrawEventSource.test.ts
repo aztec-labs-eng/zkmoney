@@ -7,6 +7,8 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { buildExecutorPayout } from "../../../src/oxide/withdrawal/executorPayout.js"
 import { buildExecutorUnwrap } from "../../../src/oxide/withdrawal/executorUnwrap.js"
 import { stablecoinUserPayload } from "../../../src/services/withdrawal/plainWithdrawal.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
@@ -267,6 +269,43 @@ describe("readRecoveredWithdrawals", () => {
       }
     },
   )
+
+  it("reads a payout with no memo as a withdrawal to its recipient, on the deployment's executor only", async () => {
+    const [burn] = recovered.withdrawals
+    const recipient = at(0x5e)
+    const { userPayload } = buildExecutorPayout(
+      { deployment: ON_EXECUTOR, fee: BURN.fee },
+      { ...BURN, recipient: EthAddress.fromString(recipient) },
+    )
+    const onExecutor = {
+      withdrawals: [
+        { ...burn!, finalizationData: { ...burn!.finalizationData, userPayload }, memo: [] },
+      ],
+      failures: [],
+    } as unknown as typeof recovered
+    const scan = (feeJar: Address, multiStepExecutor?: Address) =>
+      readRecoveredWithdrawals(onExecutor, {
+        node,
+        portal: PORTAL,
+        readExecutor: async () => {
+          throw new Error("no PORTAL on a MultiStepExecutor")
+        },
+        multiStepExecutor,
+        feeJar,
+      })
+
+    expect((await scan(ON_EXECUTOR.feeJar, EXECUTOR)).withdrawals).toMatchObject([
+      {
+        executor: EXECUTOR,
+        l1Recipient: recipient,
+        withdrawalFee: BURN.fee,
+        relayerTip: WITHDRAW_RELAYER_TIP,
+        executorPayout: { recipient, fee: BURN.fee },
+      },
+    ])
+    expect(await scan(at(0x99), EXECUTOR)).toEqual({ withdrawals: [], unread: [] })
+    expect(await scan(ON_EXECUTOR.feeJar)).toEqual({ withdrawals: [], unread: [TX.toString()] })
+  })
 
   it("reads no bridge-out whose fee pays another address than the deployment's fee jar", async () => {
     const [burn] = recovered.withdrawals

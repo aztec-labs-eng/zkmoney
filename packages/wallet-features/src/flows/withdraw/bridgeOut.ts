@@ -24,7 +24,7 @@ import { runOperation } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import {
   burnContext,
-  currentDeployment,
+  burnDeployment,
   runSponsoredBurn,
   sessionSwapRecoverer,
   type SwapRecoverer,
@@ -71,11 +71,10 @@ export async function planBridgeLeg(
   const rail = await requireBridgeOutRail(chain, tuple)
   const leg = executorBridgeLeg(rail.deployment, args)
   // The tracker reads a recovery off the executor the record names.
-  const deployment = await currentDeployment(tuple, "plain")
-  const executor = rail.deployment.executor.address as Hex
+  const deployment = burnDeployment(tuple, rail.deployment.executor.address)
   return {
     ...leg,
-    record: { ...leg.record, ...(deployment && { deployment: { ...deployment, executor } }) },
+    record: { ...leg.record, ...(deployment && { deployment }) },
   }
 }
 

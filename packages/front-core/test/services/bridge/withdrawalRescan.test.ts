@@ -596,6 +596,7 @@ describe("isMoveBurn", () => {
     // A bridge-out or a swap on the move executor is no move.
     expect(isMoveBurn({ executor: EXECUTOR, executorBridge: {} as never }, holdings)).toBe(false)
     expect(isMoveBurn({ executor: EXECUTOR, executorSwap: {} as never }, holdings)).toBe(false)
+    expect(isMoveBurn({ executor: EXECUTOR, executorPayout: {} as never }, holdings)).toBe(false)
     // The executor of a deployment with no vault is no move's.
     expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
     // A burn the scan read as an unwrap pays the same executor, and is a withdrawal.

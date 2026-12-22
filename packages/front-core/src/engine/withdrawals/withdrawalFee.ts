@@ -6,7 +6,8 @@ import {
   type WithdrawalExecutor,
   type WithdrawalExecutorKind,
 } from "@obsidion/sdk"
-import type { Address } from "viem"
+import { getAddress, type Address } from "viem"
+import { executorRail, type ExecutorRail, type MultiStepExecutorReads } from "./executorRail"
 
 /** The page's read of the withdrawal executor at an address. */
 export interface ExecutorReads {
@@ -17,8 +18,8 @@ export interface ExecutorReads {
 }
 
 /**
- * Which of a deployment's executors a burn pays: the stablecoin withdrawal executor for a burn to its recipient, the
- * plain one for an escrow leg's burn and a backup funding.
+ * Which fee-charging executor of a deployment a burn's terms come from: the stablecoin withdrawal executor's for a
+ * payout it runs, the plain one's for a burn whose route names its own terms.
  */
 export type WithdrawalPayout = "stablecoin" | "plain"
 
@@ -43,18 +44,38 @@ export async function withdrawalExecutor(
   return executor
 }
 
-/** The `FEE()` the executor of a deployment's `payout` burns takes from each withdrawal. */
-export async function withdrawalExecutorFee(
-  reads: ExecutorReads,
-  tuple: OxideEnvTuple,
-  payout: WithdrawalPayout,
-): Promise<bigint> {
-  return (await withdrawalExecutor(reads, tuple, payout)).fee
+/** What a direct burn to its recipient pays on a deployment: the executor, its fee and who takes it. */
+export interface DirectPayout extends Pick<WithdrawalExecutor, "address" | "fee" | "beneficiary"> {
+  /** The route's rail on the `MultiStepExecutor`; absent on a deployment that has none. */
+  rail?: ExecutorRail
 }
 
-/** The fee of the active deployment's stablecoin withdrawal executor, which a burn to its recipient pays. */
+/**
+ * How `tuple`'s deployment pays a direct burn: on its `MultiStepExecutor`. A deployment the page
+ * reads none for, such as the retired one an old link burns on, pays through its stablecoin
+ * withdrawal executor.
+ */
+export async function directPayout(
+  reads: ExecutorReads & MultiStepExecutorReads,
+  tuple: OxideEnvTuple,
+): Promise<DirectPayout> {
+  const rail = await executorRail(reads, tuple, [])
+  if (!rail) {
+    const { address, fee, beneficiary } = await withdrawalExecutor(reads, tuple, "stablecoin")
+    return { address, fee, beneficiary }
+  }
+  const { deployment, fee } = rail
+  return {
+    address: getAddress(deployment.executor.address),
+    fee,
+    beneficiary: deployment.feeJar,
+    rail,
+  }
+}
+
+/** The fee a direct burn from the active deployment pays. */
 export async function activeWithdrawalFee(reads: {
-  activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor>
+  activeWithdrawalExecutor: QueryEntry<Pick<WithdrawalExecutor, "fee">>
 }): Promise<bigint> {
   return (await reads.activeWithdrawalExecutor.read()).fee
 }

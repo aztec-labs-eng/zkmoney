@@ -138,6 +138,7 @@ beforeEach(() => {
     txAmountCap: async () => 5166n * 10n ** 18n,
     tokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
     withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
+    multiStepExecutor: async () => undefined,
   })
   Object.assign(page.sponsors, { rail: claimSponsorRail })
   switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
