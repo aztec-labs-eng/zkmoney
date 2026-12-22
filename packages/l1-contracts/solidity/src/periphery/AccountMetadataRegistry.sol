@@ -1,31 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {ZkMoneyConstants} from "@periphery/ZkMoneyConstants.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract AccountMetadataRegistry {
   event UserRecordUpdated(address indexed user, UserRecord record);
-  event ResolverOperatorUpdated(address indexed resolverOperator, ResolverOperator entry);
+  event ResolverOperatorUpdated(address indexed resolverOperator, ResolverOperator entry, bytes publicKey);
+  event ResolverSharedSecretSealed(address indexed user, address indexed resolverOperator, bytes handover);
 
-  uint256 private constant SECP256K1_N = (uint256(ZkMoneyConstants.K1_N_HI) << 128) | uint256(ZkMoneyConstants.K1_N_LO);
-  uint256 private constant SECP256K1_P = (uint256(ZkMoneyConstants.K1_P_HI) << 128) | uint256(ZkMoneyConstants.K1_P_LO);
-
-  struct K1Point {
-    uint256 x;
-    uint256 y;
-  }
+  uint256 public constant HANDOVER_BYTES = 1714;
+  uint256 public constant PUBLIC_KEY_BYTES = 1665;
 
   struct UserRecord {
     bytes32 l2Address;
     uint256 rollupVersion;
-    K1Point publicKey;
+    bytes32 sharedSecretCommitment;
     address resolverOperator;
   }
 
   struct ResolverOperator {
-    K1Point publicKey;
+    bytes32 publicKeyHash;
     bytes32 l2Address;
     string url;
     address oxidePortal;
@@ -41,11 +36,13 @@ contract AccountMetadataRegistry {
     NAME_REGISTRY = nameRegistry;
   }
 
-  function setUserRecord(address user, UserRecord calldata record) external {
+  function setUserRecord(address user, UserRecord calldata record, bytes calldata handover) external {
     _checkMsgSenderAuthorizedToUpdate(user);
-    _isValidPublicKey(record.publicKey);
+    bool sealsSharedSecret =
+      _checkHandover(userRecords[user], record.resolverOperator, record.sharedSecretCommitment, handover);
     userRecords[user] = record;
     emit UserRecordUpdated(user, record);
+    if (sealsSharedSecret) emit ResolverSharedSecretSealed(user, record.resolverOperator, handover);
   }
 
   function updateL2Address(address user, bytes32 l2Address, uint256 rollupVersion) external {
@@ -56,19 +53,19 @@ contract AccountMetadataRegistry {
     emit UserRecordUpdated(user, record);
   }
 
-  function updatePublicKey(address user, K1Point calldata publicKey) external {
-    _checkMsgSenderAuthorizedToUpdate(user);
-    _isValidPublicKey(publicKey);
-    UserRecord storage record = _getUserRecordStorage(user);
-    record.publicKey = publicKey;
-    emit UserRecordUpdated(user, record);
-  }
-
-  function updateUserResolverOperator(address user, address resolverOperator) external {
+  function updateResolution(
+    address user,
+    address resolverOperator,
+    bytes32 sharedSecretCommitment,
+    bytes calldata handover
+  ) external {
     _checkMsgSenderAuthorizedToUpdate(user);
     UserRecord storage record = _getUserRecordStorage(user);
+    bool sealsSharedSecret = _checkHandover(record, resolverOperator, sharedSecretCommitment, handover);
+    record.sharedSecretCommitment = sharedSecretCommitment;
     record.resolverOperator = resolverOperator;
     emit UserRecordUpdated(user, record);
+    if (sealsSharedSecret) emit ResolverSharedSecretSealed(user, resolverOperator, handover);
   }
 
   function getUserRecord(address user) external view returns (UserRecord memory) {
@@ -76,7 +73,7 @@ contract AccountMetadataRegistry {
   }
 
   function hasUserRecord(address user) external view returns (bool) {
-    return userRecords[user].publicKey.x != 0;
+    return userRecords[user].sharedSecretCommitment != bytes32(0);
   }
 
   function _checkMsgSenderAuthorizedToUpdate(address user) internal view {
@@ -88,17 +85,38 @@ contract AccountMetadataRegistry {
 
   function _getUserRecordStorage(address user) internal view returns (UserRecord storage record) {
     record = userRecords[user];
-    require(record.publicKey.x != 0, Errors.AccountMetadataRegistry__UserRecordNotFound(user));
+    require(record.sharedSecretCommitment != bytes32(0), Errors.AccountMetadataRegistry__UserRecordNotFound(user));
   }
 
-  function setResolverOperator(ResolverOperator calldata entry) external {
+  function _checkHandover(
+    UserRecord storage current,
+    address resolverOperator,
+    bytes32 sharedSecretCommitment,
+    bytes calldata handover
+  ) internal view returns (bool sealsSharedSecret) {
+    require(sharedSecretCommitment != bytes32(0), Errors.AccountMetadataRegistry__ZeroSharedSecretCommitment());
+    sealsSharedSecret =
+      current.sharedSecretCommitment != sharedSecretCommitment || current.resolverOperator != resolverOperator;
+    uint256 expected = sealsSharedSecret ? HANDOVER_BYTES : 0;
+    require(
+      handover.length == expected, Errors.AccountMetadataRegistry__InvalidHandoverLength(expected, handover.length)
+    );
+  }
+
+  function setResolverOperator(ResolverOperator calldata entry, bytes calldata publicKey) external {
     if (bytes(entry.url).length == 0) revert Errors.AccountMetadataRegistry__EmptyResolverOperatorURL();
     if (entry.oxidePortal == address(0)) revert Errors.AccountMetadataRegistry__EmptyOxidePortal();
     if (entry.l2Address == bytes32(0)) revert Errors.AccountMetadataRegistry__EmptyResolverOperatorL2Address();
-    _isValidPublicKey(entry.publicKey);
+    if (publicKey.length != PUBLIC_KEY_BYTES) {
+      revert Errors.AccountMetadataRegistry__InvalidPublicKeyLength(PUBLIC_KEY_BYTES, publicKey.length);
+    }
+    bytes32 keyHash = sha256(publicKey);
+    if (entry.publicKeyHash != keyHash) {
+      revert Errors.AccountMetadataRegistry__PublicKeyHashMismatch(keyHash, entry.publicKeyHash);
+    }
 
     resolverOperators[msg.sender] = entry;
-    emit ResolverOperatorUpdated(msg.sender, entry);
+    emit ResolverOperatorUpdated(msg.sender, entry, publicKey);
   }
 
   function getResolverOperator(address resolverOperator) external view returns (ResolverOperator memory) {
@@ -107,16 +125,5 @@ contract AccountMetadataRegistry {
       revert Errors.AccountMetadataRegistry__ResolverOperatorNotFound(resolverOperator);
     }
     return entry;
-  }
-
-  function _isValidPublicKey(K1Point memory pk) internal pure {
-    if (pk.x == 0 || pk.x >= SECP256K1_N || pk.y >= SECP256K1_P) {
-      revert Errors.AccountMetadataRegistry__InvalidPublicKey();
-    }
-    uint256 xSquared = mulmod(pk.x, pk.x, SECP256K1_P);
-    uint256 xCubed = mulmod(xSquared, pk.x, SECP256K1_P);
-    uint256 xCubedPlus7 = addmod(xCubed, 7, SECP256K1_P);
-    uint256 ySquared = mulmod(pk.y, pk.y, SECP256K1_P);
-    if (ySquared != xCubedPlus7) revert Errors.AccountMetadataRegistry__InvalidPublicKey();
   }
 }

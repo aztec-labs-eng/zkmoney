@@ -20,6 +20,7 @@ struct Registration {
   uint256 balanceAfterBeneficiaryFee;
   uint256 fee;
   uint256 sweepTip;
+  bytes handover;
 }
 
 interface IRegistrationController {

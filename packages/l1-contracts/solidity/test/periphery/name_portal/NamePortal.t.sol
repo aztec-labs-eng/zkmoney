@@ -61,7 +61,7 @@ contract NamePortalTest is RegistrationTestBase {
     bytes memory registrationData = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
+      SHARED_SECRET_COMMITMENT,
       L2_ADDRESS,
       resolverOperatorAddr,
       otherVersion,
@@ -78,7 +78,7 @@ contract NamePortalTest is RegistrationTestBase {
     bytes memory registrationData = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
+      SHARED_SECRET_COMMITMENT,
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,
@@ -96,7 +96,7 @@ contract NamePortalTest is RegistrationTestBase {
     bytes memory registrationData = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
+      SHARED_SECRET_COMMITMENT,
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION + 99,
@@ -120,7 +120,7 @@ contract NamePortalTest is RegistrationTestBase {
     bytes memory swapped = _registrationDataFull(
       NAME_HASH,
       defaultOwner,
-      AccountMetadataRegistry.K1Point(G_X, G_Y),
+      SHARED_SECRET_COMMITMENT,
       L2_ADDRESS,
       resolverOperatorAddr,
       ROLLUP_VERSION,

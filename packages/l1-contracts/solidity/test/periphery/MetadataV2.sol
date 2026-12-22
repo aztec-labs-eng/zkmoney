@@ -5,6 +5,7 @@ import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Errors} from "@periphery/Errors.sol";
 
 contract MetadataV2Registry is AccountMetadataRegistry {
   mapping(address => bytes32) public migrationTags;
@@ -13,7 +14,7 @@ contract MetadataV2Registry is AccountMetadataRegistry {
 
   function setTaggedRecord(address user, UserRecord calldata record, bytes32 migrationTag) external {
     _checkMsgSenderAuthorizedToUpdate(user);
-    _isValidPublicKey(record.publicKey);
+    require(record.sharedSecretCommitment != bytes32(0), Errors.AccountMetadataRegistry__ZeroSharedSecretCommitment());
     userRecords[user] = record;
     migrationTags[user] = migrationTag;
     emit UserRecordUpdated(user, record);

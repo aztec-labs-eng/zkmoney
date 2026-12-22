@@ -153,8 +153,7 @@ export type { DomainAuthArg, NameClaimTypedData, NameClaimTypedDataArgs } from '
 export {
   encodeSetUserRecord,
   encodeUpdateL2Address,
-  encodeUpdatePublicKey,
-  encodeUpdateUserResolverOperator,
+  encodeUpdateResolution,
   getUserRecord,
   hasUserRecord,
   readResolverOperator,
@@ -163,7 +162,8 @@ export {
   encodeUserRecordMetadata,
   userRecordStateHash,
 } from './account_metadata_registry.js';
-export type { K1PointArg, UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
+export type { UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
+export { readLatestResolverSharedSecretHandover, readOperatorPublicKey } from './resolver_shared_secret_events.js';
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
 export {
   computeSIPAAddress,
@@ -271,6 +271,7 @@ export {
   encodeRegistrationProofs,
   encodeLegacyRegistrationProofs,
   decodeRegistrationProofs,
+  registrationConsentDigest,
 } from './intent.js';
 export type {
   LegacyR1InstallArg,

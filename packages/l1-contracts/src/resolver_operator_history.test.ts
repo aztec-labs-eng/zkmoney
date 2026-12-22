@@ -5,14 +5,15 @@ import { readResolverOperatorHistory } from './resolver_operator_history.js';
 
 const registry = '0x1111111111111111111111111111111111111111';
 const owner = '0x2222222222222222222222222222222222222222';
+const publicKey = `0x${'aa'.repeat(1665)}`;
 const entry = {
-  publicKey: { x: 1n, y: 2n },
+  publicKeyHash: `0x${'bb'.repeat(32)}`,
   l2Address: `0x${'11'.repeat(32)}`,
   url: 'https://resolver.example',
   oxidePortal: '0x3333333333333333333333333333333333333333',
 };
 const event = (blockNumber: bigint, logIndex: number, l2Address = entry.l2Address) => ({
-  args: { resolverOperator: owner, entry: { ...entry, l2Address } },
+  args: { resolverOperator: owner, entry: { ...entry, l2Address }, publicKey },
   blockNumber,
   logIndex,
   removed: false,
@@ -38,7 +39,7 @@ describe('readResolverOperatorHistory', () => {
     const rotated = event(2n, 1, `0x${'22'.repeat(32)}`);
     const replacement = {
       ...event(2n, 2),
-      args: { resolverOperator: owner, entry: { ...entry, oxidePortal: registry } },
+      args: { resolverOperator: owner, entry: { ...entry, oxidePortal: registry }, publicKey },
     };
     const getContractEvents = vi.fn((_request: unknown) =>
       Promise.resolve([replacement, { ...old, removed: true }, old, rotated]),
@@ -49,6 +50,7 @@ describe('readResolverOperatorHistory', () => {
     });
     expect(records.map(record => record.entry)).toEqual([old.args.entry, rotated.args.entry, replacement.args.entry]);
     expect(records.map(record => record.owner)).toEqual([owner, owner, owner]);
+    expect(records.map(record => record.publicKey)).toEqual([publicKey, publicKey, publicKey]);
     expect(getContractEvents).toHaveBeenCalledWith(
       expect.objectContaining({
         address: registry,

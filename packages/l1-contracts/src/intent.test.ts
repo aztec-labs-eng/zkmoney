@@ -21,6 +21,7 @@ import {
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   encodeRegistrationRecord,
+  registrationConsentDigest,
 } from './intent.js';
 import {
   R1_INSTALL_BATCH_CALL_GAS,
@@ -30,6 +31,7 @@ import {
   buildR1InstallUserOp,
   r1InstallCallGas,
 } from './r1_install.js';
+import { RESOLVER_SHARED_SECRET_HANDOVER_BYTES } from './resolver_shared_secret.js';
 import { buildSipaDeployAndSweepOperation } from './sipa_sweep_operation.js';
 
 const [TIER_2K, TIER_4K] = L1_OPERATION_BROADCAST_TIERS;
@@ -44,7 +46,7 @@ const RECOVERY_COMMITMENT = `0x00${'77'.repeat(31)}` as Hex;
 const RECORD: UserRecordArg = {
   l2Address: `0x${'22'.repeat(32)}`,
   rollupVersion: 4n,
-  publicKey: { x: 123n, y: 456n },
+  sharedSecretCommitment: `0x${'33'.repeat(32)}`,
   resolverOperator: '0x2222222222222222222222222222222222222222',
 };
 
@@ -66,6 +68,7 @@ const PROOFS: RegistrationProofs = {
     keys: [{ key: { qx: `0x${'aa'.repeat(32)}`, qy: `0x${'bb'.repeat(32)}` }, metadata: '0x' }],
     signature: `0x${'dc'.repeat(65)}`,
   },
+  handover: `0x${'07'.repeat(RESOLVER_SHARED_SECRET_HANDOVER_BYTES)}`,
 };
 
 const ACCOUNT = '0x0000000000000000000000000000000000000001' as const;
@@ -111,6 +114,18 @@ describe('intent codec', () => {
     expect(decodeRegistrationIntentData(intentData)).toEqual(INTENT);
   });
 
+  // Pinned against `RegisterTest.test_consentDigestMatchesTheTypeScriptGoldenValue`.
+  test('the registration consent digest matches the Solidity golden value', () => {
+    const digest = registrationConsentDigest(
+      encodeRegistrationRecord(OWNER, NAME_HASH, RECORD),
+      PROOFS.handover,
+      31_337n,
+      '0x5555555555555555555555555555555555555555',
+      '0x6666666666666666666666666666666666666666',
+    );
+    expect(digest).toBe('0x5953f09b27548b7a600b848dda29640fe29fa1c966583cc6db3b0e3b20f15411');
+  });
+
   test('registration proofs round-trip, with one key and with two', () => {
     expect(decodeRegistrationProofs(encodeRegistrationProofs(PROOFS))).toEqual(PROOFS);
     const twoKeys = { ...PROOFS, r1Install: { ...PROOFS.r1Install, keys: [FIRST_KEY, SECOND_KEY] } };
@@ -120,27 +135,27 @@ describe('intent codec', () => {
   // Registration is the largest intent, and its worst case is operator-signed terms — the terms signature is present
   // only then, and it is what pushes the bundle closest to the cap. The broadcaster's calldata tiers are fixed-size,
   // so a bundle that outgrows the 2k tier rides the 4k one and a bundle that outgrows that the 16 KiB one, which
-  // multiplies the broadcaster's proving work. The registration bundle carries the r1 install next to the record and
-  // its signatures, all in one deposit subsidy call, which fits the 2k tier.
-  test('a registration bundle and a deposit bundle take the 2k tier', () => {
+  // multiplies the broadcaster's proving work. The registration bundle carries the r1 install and the 1,714-byte sealed
+  // resolver shared secret next to the record and its signatures, all in one deposit subsidy call, which fits the 4k tier.
+  test('a registration bundle takes the 4k tier and a deposit bundle the 2k tier', () => {
     const registration = sweepBundle(
       encodeRegistrationIntentData(INTENT),
       encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
     );
-    expect(encodeL1OperationCalldata(registration).tier).toBe(TIER_2K);
+    expect(encodeL1OperationCalldata(registration).tier).toBe(TIER_4K);
     const deposit = sweepBundle(encodeDepositIntentData(RECIPIENT_COMMITMENT), '0x');
     expect(encodeL1OperationCalldata(deposit).tier).toBe(TIER_2K);
   });
 
   // Pinned so a codec change that inflates the bundle shows up here rather than as a costlier broadcast.
-  test('the largest one-key registration bundle measures 1860 bytes, 60 of the 2k tier 67 fields', () => {
+  test('the largest one-key registration bundle measures 3620 bytes, 117 of the 4k tier 133 fields', () => {
     const registration = sweepBundle(
       encodeRegistrationIntentData(INTENT),
       encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
     );
-    expect(registration.length).toBe(1860);
-    expect(Math.ceil(registration.length / 31)).toBe(60);
-    expect(TIER_2K.fields).toBe(67);
+    expect(registration.length).toBe(3620);
+    expect(Math.ceil(registration.length / 31)).toBe(117);
+    expect(TIER_4K.fields).toBe(133);
   });
 
   test('the r1 install call gas counts metadata in whole words plus the length word', () => {
@@ -163,9 +178,9 @@ describe('intent codec', () => {
     );
   });
 
-  // A second key adds about 192 bytes. With 64-byte credential ids, a two-key bundle still fits the 2k tier on the
-  // immutable schedule, but the signed terms signature moves it to the 4k tier.
-  test('a two-key registration bundle takes the 2k tier without signed terms and the 4k tier with them', () => {
+  // A second key adds about 192 bytes. With 64-byte credential ids, a two-key bundle fits the 4k tier with or without
+  // the signed terms signature.
+  test('a two-key registration bundle takes the 4k tier with and without signed terms', () => {
     const withTwoKeys = (proofs: RegistrationProofs) => {
       const metadata = `0x${'ab'.repeat(64)}` as Hex;
       const keys = [FIRST_KEY, SECOND_KEY].map(k => ({ ...k, metadata }));
@@ -174,7 +189,7 @@ describe('intent codec', () => {
         encodeRegistrationProofs({ ...proofs, r1Install: { ...proofs.r1Install, keys } }),
       );
     };
-    expect(encodeL1OperationCalldata(withTwoKeys(PROOFS)).tier).toBe(TIER_2K);
+    expect(encodeL1OperationCalldata(withTwoKeys(PROOFS)).tier).toBe(TIER_4K);
     expect(encodeL1OperationCalldata(withTwoKeys(SIGNED_TERMS_PROOFS)).tier).toBe(TIER_4K);
   });
 

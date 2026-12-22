@@ -28,10 +28,10 @@ import {Execution} from "@openzeppelin/contracts/interfaces/draft-IERC7579.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {HandoverFixtures} from "@test/helpers/HandoverFixtures.sol";
 
 abstract contract RegistrationTestBase is OxidePortalBase {
-  uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
-  uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
+  bytes32 internal constant SHARED_SECRET_COMMITMENT = keccak256("sharedSecretCommitment");
 
   bytes32 internal constant EIP712_DOMAIN_TYPEHASH =
     keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
@@ -170,23 +170,26 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     return accountFactory.predictAccountAddress(vm.addr(_bootstrapKey));
   }
 
-  function _record(
-    AccountMetadataRegistry.K1Point memory publicKey,
-    bytes32 l2Address,
-    address resolverOperator,
-    uint256 rollupVersion
-  ) internal pure returns (AccountMetadataRegistry.UserRecord memory) {
+  function _record(bytes32 sharedSecretCommitment, bytes32 l2Address, address resolverOperator, uint256 rollupVersion)
+    internal
+    pure
+    returns (AccountMetadataRegistry.UserRecord memory)
+  {
     return AccountMetadataRegistry.UserRecord({
-      l2Address: l2Address, rollupVersion: rollupVersion, publicKey: publicKey, resolverOperator: resolverOperator
+      l2Address: l2Address,
+      rollupVersion: rollupVersion,
+      sharedSecretCommitment: sharedSecretCommitment,
+      resolverOperator: resolverOperator
     });
   }
 
   function _recordData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
-    return abi.encode(
-      owner,
-      nameHash,
-      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION)
-    );
+    return
+      abi.encode(owner, nameHash, _record(SHARED_SECRET_COMMITMENT, L2_ADDRESS, resolverOperatorAddr, ROLLUP_VERSION));
+  }
+
+  function _handover() internal pure returns (bytes memory) {
+    return HandoverFixtures.handover("handover");
   }
 
   function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
@@ -210,7 +213,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function _registrationDataFull(
     bytes32 nameHash,
     address owner,
-    AccountMetadataRegistry.K1Point memory publicKey,
+    bytes32 sharedSecretCommitment,
     bytes32 l2Address,
     address resolverOperator,
     uint256 rollupVersion,
@@ -218,7 +221,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     bytes32 namePortalRecipient
   ) internal pure returns (bytes memory) {
     bytes memory recordData = abi.encode(
-      owner, nameHash, _record(publicKey, l2Address, resolverOperator, rollupVersion)
+      owner, nameHash, _record(sharedSecretCommitment, l2Address, resolverOperator, rollupVersion)
     );
     return abi.encode(recordData, fee, RECIPIENT_COMMITMENT, namePortalRecipient);
   }
@@ -267,9 +270,28 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     view
     returns (address owner, bytes32 digest)
   {
+    return _consentDigest(registrationData, _handover(), boundRegistry, sipa);
+  }
+
+  function _consentDigest(bytes memory registrationData, bytes memory handover, address boundRegistry, address sipa)
+    internal
+    view
+    returns (address owner, bytes32 digest)
+  {
     bytes memory recordData = abi.decode(registrationData, (bytes));
     owner = abi.decode(recordData, (address));
-    digest = keccak256(abi.encode(recordData, block.chainid, boundRegistry, sipa));
+    digest = keccak256(abi.encode(recordData, keccak256(handover), block.chainid, boundRegistry, sipa));
+  }
+
+  function _consentSigOver(uint256 _bootstrapKey, bytes memory registrationData, bytes memory handover)
+    internal
+    view
+    returns (bytes memory)
+  {
+    (address owner, bytes32 digest) = _consentDigest(
+      registrationData, handover, nameRegistry.accountMetadataRegistry(), _predictRegistrationSIPA(registrationData)
+    );
+    return AccountSignatures.k1(_bootstrapKey, AccountSignatures.personalSignDigest(owner, digest));
   }
 
   function _domainSeparator() internal view returns (bytes32) {
@@ -411,7 +433,18 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     SignedTerms memory signedTerms,
     R1Install memory r1Install
   ) internal pure returns (bytes memory) {
-    return abi.encode(consentSig, _bootstrap, domainAuth, signedTerms, r1Install);
+    return _regProofs(_bootstrap, consentSig, domainAuth, signedTerms, r1Install, _handover());
+  }
+
+  function _regProofs(
+    address _bootstrap,
+    bytes memory consentSig,
+    DomainAuth memory domainAuth,
+    SignedTerms memory signedTerms,
+    R1Install memory r1Install,
+    bytes memory handover
+  ) internal pure returns (bytes memory) {
+    return abi.encode(consentSig, _bootstrap, domainAuth, signedTerms, r1Install, handover);
   }
 
   function _sweepRegistration(

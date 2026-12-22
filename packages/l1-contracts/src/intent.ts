@@ -1,7 +1,7 @@
-import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
+import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, keccak256 } from 'viem';
 
 import type { AuthKeyEntry } from './account.js';
-import type { UserRecordArg } from './account_metadata_registry.js';
+import { RECORD_ABI, type UserRecordArg } from './account_metadata_registry.js';
 import type { DomainAuthArg } from './name_registry.js';
 
 /**
@@ -18,29 +18,11 @@ export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
 
 /** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)` — the
  *  slice the SIPA decodes to claim the name and write the record, and the record half of the owner's consent
- *  digest, `keccak256(recordData, chainId, accountMetadataRegistry, sipa)`. `sipa` is the registration SIPA the
- *  payer funds: the digest authorizes one settling address, because a permissionless factory puts an unbounded
- *  family of clones behind a single intent hash. */
+ *  digest (`registrationConsentDigest`). */
 const REGISTRATION_RECORD_ABI = [
   { name: 'owner', type: 'address' },
   { name: 'nameHash', type: 'bytes32' },
-  {
-    name: 'record',
-    type: 'tuple',
-    components: [
-      { name: 'l2Address', type: 'bytes32' },
-      { name: 'rollupVersion', type: 'uint256' },
-      {
-        name: 'publicKey',
-        type: 'tuple',
-        components: [
-          { name: 'x', type: 'uint256' },
-          { name: 'y', type: 'uint256' },
-        ],
-      },
-      { name: 'resolverOperator', type: 'address' },
-    ],
-  },
+  { name: 'record', type: 'tuple', components: RECORD_ABI[0].components },
 ] as const;
 
 export function encodeRegistrationRecord(owner: Address, nameHash: Hex, record: UserRecordArg): Hex {
@@ -50,6 +32,25 @@ export function encodeRegistrationRecord(owner: Address, nameHash: Hex, record: 
 export function decodeRegistrationRecord(recordData: Hex): { owner: Address; nameHash: Hex; record: UserRecordArg } {
   const [owner, nameHash, record] = decodeAbiParameters(REGISTRATION_RECORD_ABI, recordData);
   return { owner, nameHash, record: record as UserRecordArg };
+}
+
+/** The digest the owner's account signs to consent to a registration, as `RegistrationSIPA._verifyConsent` computes
+ *  it: `keccak256(abi.encode(recordData, keccak256(handover), chainId, accountMetadataRegistry, sipa))`. `sipa` is
+ *  the registration SIPA the payer funds: the digest authorizes one settling address, because a permissionless
+ *  factory puts an unbounded family of clones behind a single intent hash. */
+export function registrationConsentDigest(
+  recordData: Hex,
+  handover: Hex,
+  chainId: bigint,
+  accountMetadataRegistry: Address,
+  sipa: Address,
+): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: 'bytes' }, { type: 'bytes32' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }],
+      [recordData, keccak256(handover), chainId, accountMetadataRegistry, sipa],
+    ),
+  );
 }
 
 /** The full registration intent a registration SIPA commits to: the registration record plus the payment the SIPA
@@ -132,6 +133,9 @@ export interface RegistrationProofs {
   signedTerms: SignedTermsArg;
   /** The r1 key install the sweep bundles through the EntryPoint; skipped when the account already holds a key. */
   r1Install: R1InstallArg;
+  /** The account's sealed resolver shared secret (`sealResolverSharedSecret`), which the registry emits with the record. It stays out
+   *  of `intentData`, so the registration address commits to the record alone, and the consent digest covers it. */
+  handover: Hex;
 }
 
 /** The empty `SignedTerms` the terms contract reads as "no signed terms". */
@@ -201,6 +205,7 @@ const REGISTRATION_PROOFS_ABI = [
   SWEEP_SIG_TUPLE,
   SIGNED_TERMS_TUPLE,
   R1_INSTALL_TUPLE,
+  { type: 'bytes' },
 ] as const;
 
 export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
@@ -210,11 +215,12 @@ export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
     proofs.domainAuth,
     proofs.signedTerms ?? EMPTY_SIGNED_TERMS,
     proofs.r1Install,
+    proofs.handover,
   ]);
 }
 
 export function encodeLegacyRegistrationProofs(
-  proofs: Omit<RegistrationProofs, 'bootstrap' | 'r1Install'> & { r1Install: LegacyR1InstallArg },
+  proofs: Omit<RegistrationProofs, 'bootstrap' | 'r1Install' | 'handover'> & { r1Install: LegacyR1InstallArg },
 ): Hex {
   return encodeAbiParameters(
     [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE, LEGACY_R1_INSTALL_TUPLE],
@@ -223,9 +229,9 @@ export function encodeLegacyRegistrationProofs(
 }
 
 export function decodeRegistrationProofs(proofs: Hex): RegistrationProofs {
-  const [consentSig, bootstrap, domainAuth, signedTerms, r1Install] = decodeAbiParameters(
+  const [consentSig, bootstrap, domainAuth, signedTerms, r1Install, handover] = decodeAbiParameters(
     REGISTRATION_PROOFS_ABI,
     proofs,
   );
-  return { consentSig, bootstrap, domainAuth, signedTerms, r1Install } as RegistrationProofs;
+  return { consentSig, bootstrap, domainAuth, signedTerms, r1Install, handover } as RegistrationProofs;
 }
