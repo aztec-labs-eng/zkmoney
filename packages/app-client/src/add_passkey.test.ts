@@ -33,8 +33,8 @@ const GAS_ESTIMATE = 300_000n;
 // The intrinsic gas of the account call of `buildFixedAddition`.
 const INTRINSIC_GAS = 27_644n;
 // The SIPA and the user operation hash of `buildFixedAddition`.
-const SIPA: Address = '0x4Eef6E31429980701ebcB5DB124A1431f21FB17A';
-const USER_OP_HASH: Hex = '0x5b42c103c2db842b59a118afd6f3c9e9c8a9952086fc84b743e85c6f9220e21d';
+const SIPA: Address = '0x0F18568C302551d4Aa35d563562Ed75391E1377b';
+const USER_OP_HASH: Hex = '0x8e6c869dd3f9630b50c5497251b5a1cf6004ea3627f95f0d40c7af0d7176b536';
 
 const AUTH_KEYS: AuthKeyEntry[] = [
   { key: { qx: '0x01', qy: '0x02' }, metadata: '0x' },

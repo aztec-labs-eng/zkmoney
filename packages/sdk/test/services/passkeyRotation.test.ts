@@ -368,6 +368,11 @@ describe("prepareBackupRotation", () => {
 })
 
 describe("isAddPasskeyGasLimits", () => {
+  it("accepts the verification gas of an addition signed before the limit was lowered", () => {
+    expect(isAddPasskeyGasLimits(gasLimits(400_000n, 400_000n))).toBe(true)
+    expect(isAddPasskeyGasLimits(gasLimits(400_000n, 400_001n))).toBe(false)
+  })
+
   it("accepts gas limits only in their 32-byte spelling", () => {
     const word = gasLimits(400_000n)
     expect(isAddPasskeyGasLimits(word)).toBe(true)
