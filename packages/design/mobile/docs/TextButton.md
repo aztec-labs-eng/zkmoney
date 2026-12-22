@@ -1,4 +1,4 @@
 ---
 category: Buttons
 ---
-A word that acts, with no box around it, such as MAX inside the amount field. It reaches 8 points beyond its text so a thumb finds it. `brand` puts it on the action gradient with white words, such as an open place's Pay on a split. A disabled one dims and takes no press, and VoiceOver reads it as disabled.
+A small capsule that acts, such as MAX inside the amount field. It reaches 8 points beyond its text on each side and 10 above and below, so its target is 44 points tall. `brand` puts it on the action gradient with white words, such as an open place's Pay on a split. `link` drops the capsule and sets its words in the link color, the web's gradient link made flat and lighter in dark, such as Set custom amounts. `accessibilityLabel` replaces what VoiceOver reads, such as "Edit PayPal" for a row's Edit. A disabled one dims and takes no press, and VoiceOver reads it as disabled.
