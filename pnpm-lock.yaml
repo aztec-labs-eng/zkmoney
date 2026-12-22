@@ -1635,6 +1635,9 @@ importers:
       etherplan:
         specifier: github:aztec-labs-eng/etherplan#v0.4.0-beta.1
         version: https://codeload.github.com/aztec-labs-eng/etherplan/tar.gz/263367e57514feb90c425fd828c654f2b19d44c1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      hpke:
+        specifier: ^1.1.10
+        version: 1.1.10
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)

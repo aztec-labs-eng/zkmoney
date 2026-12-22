@@ -157,12 +157,15 @@ import {
 } from "@oxide/oxide-client/token_registration.js"
 import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
 import {
+  bytesToHex,
   createPublicClient,
   createWalletClient,
   erc20Abi,
   getContract,
+  hexToBytes,
   http,
   parseEther,
+  sha256,
   type Address,
   type Hex,
   type PublicClient,
@@ -240,12 +243,11 @@ const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
   "0x1111111111111111111111111111111111111111111111111111111111111111"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
   "0x2222222222222222222222222222222222222222222222222222222222222222"
-// The resolver-circuit private key: its derived public key is what gets registered as the resolver
-// record's stealthPublicKey, and this exact key is what gets written to the resolver-service's
-// OXIDE_RESOLVER_PRIVATE_KEY env var — one keypair, so the gateway always proves with the key the
-// Registry actually has on file for this resolver.
+// The sandbox operator's MLKEM1024-P384 private key, the 32-byte seed of its key pair. The gateway
+// opens the accounts' resolver shared secrets with it, and the operator's entry publishes the public key
+// it expands to. It stays fixed, so reruns, portal rolls and bands that share the registry keep one key.
 const DEFAULT_RESOLVER_PRIVATE_KEY =
-  "0xf623912686577ff1637a96581f2954966a96a8b4bc5710bb4ff52ff70af524b7"
+  "0x7422304db62a2625ac0d1fbf24b886cb4cb546a51a56621c3e3662f57ac94e5f"
 // Portal caps in RAW token units, so they have to use the decimals of the token they gate —
 // the sandbox DAI, which is 18-dp (the L2 OxideToken mirrors it below). At a 6-dp scale the global cap
 // came to 5e11 raw units, a fraction of a single token, and every realistic deposit reverted
@@ -430,12 +432,26 @@ function sameAddress(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase()
 }
 
-function secp256k1PublicKeyPoint(privateKey: Hex): { x: bigint; y: bigint } {
-  const publicKey = privateKeyToAccount(privateKey).publicKey // uncompressed SEC1: 0x04 || X(32) || Y(32)
-  return {
-    x: BigInt(`0x${publicKey.slice(4, 68)}`),
-    y: BigInt(`0x${publicKey.slice(68, 132)}`),
+/** The public key that an operator's private key expands to, by the runtime's native MLKEM1024-P384. */
+async function operatorPublicKey(privateKey: Hex): Promise<Hex> {
+  // WebCrypto's ML-KEM key formats and getPublicKey, which the DOM types do not declare yet.
+  const subtle = crypto.subtle as unknown as {
+    importKey(
+      format: "raw-seed",
+      key: Uint8Array,
+      algorithm: { name: string },
+      extractable: boolean,
+      usages: string[],
+    ): Promise<CryptoKey>
+    getPublicKey(key: CryptoKey, usages: string[]): Promise<CryptoKey>
+    exportKey(format: "raw-public", key: CryptoKey): Promise<ArrayBuffer>
   }
+  const algorithm = { name: "MLKEM1024-P384" }
+  const key = await subtle.importKey("raw-seed", hexToBytes(privateKey), algorithm, false, [
+    "decapsulateBits",
+  ])
+  const publicKey = await subtle.getPublicKey(key, ["encapsulateBits"])
+  return bytesToHex(new Uint8Array(await subtle.exportKey("raw-public", publicKey)))
 }
 
 export async function resolverL2Address(): Promise<Hex> {
@@ -989,9 +1005,10 @@ export async function ensureSandboxResolver(params: {
     transport: http(params.l1RpcUrl),
   })
   const l2Address = await resolverL2Address()
-  const resolverPrivateKey = env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY) as Hex
+  const publicKey = await operatorPublicKey(
+    env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY) as Hex,
+  )
   const desired = {
-    publicKey: secp256k1PublicKeyPoint(resolverPrivateKey),
     l2Address,
     url: params.resolverGatewayUrl,
     oxidePortal: params.forwardingTable,
@@ -1007,7 +1024,8 @@ export async function ensureSandboxResolver(params: {
     const matches =
       existing.url === desired.url &&
       sameAddress(existing.oxidePortal, desired.oxidePortal) &&
-      existing.l2Address.toLowerCase() === l2Address.toLowerCase()
+      existing.l2Address.toLowerCase() === l2Address.toLowerCase() &&
+      existing.publicKeyHash.toLowerCase() === sha256(publicKey)
     if (matches) {
       console.log(`Sandbox resolver-operator record already registered for ${account.address}.`)
       return account.address
@@ -1032,6 +1050,7 @@ export async function ensureSandboxResolver(params: {
     publicClient as any,
     params.accountMetadataRegistry,
     desired,
+    publicKey,
   )
   return account.address
 }
@@ -2334,9 +2353,8 @@ for the DAI bridge from those supplied addresses.`)
         ),
         OXIDE_RESOLVER_HTTP_HOST: "0.0.0.0",
         OXIDE_RESOLVER_HTTP_PORT: port(5070),
-        // Must be the same keypair registered as this resolver's stealthPublicKey (see
-        // ensureSandboxResolver) — the gateway proves with this key, and Registry.resolveWithProof
-        // binds the proof's resolver pubkey to the on-chain record.
+        // The private key whose public key ensureSandboxResolver registers: the wallet seals
+        // each account's resolver shared secret to that key, and the gateway opens it with this one.
         OXIDE_RESOLVER_PRIVATE_KEY: env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY),
         OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS: sponsoredFpcAddress,
         // The gateway's rate limit is a shared store or nothing; `all` mode refuses to boot without one.

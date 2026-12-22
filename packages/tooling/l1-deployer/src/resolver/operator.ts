@@ -9,6 +9,7 @@ import {
   createWalletClient,
   http,
   parseAbi,
+  sha256,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -57,22 +58,34 @@ import {
   resolverPins,
 } from '../names/name_core.js';
 import { checkOperatorRuntime } from './check_operator_runtime.js';
+import { publicKeyPattern, operatorKey } from './operator_key.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 
 type Json = Record<string, unknown>;
 
-export type OperatorEntry = { publicKey: { x: string; y: string }; l2Address: string; url: string; forwardingTable: string };
+// The entry on chain keeps the SHA-256 of the public key, and its ResolverOperatorUpdated event the key itself.
+export type OperatorEntry = {
+  publicKey: string;
+  publicKeyHash: string;
+  l2Address: string;
+  url: string;
+  forwardingTable: string;
+};
+type LiveEntry = Omit<OperatorEntry, 'publicKey'>;
 export type OperatorBody = Json & { operator: string; entry: OperatorEntry };
 export type OperatorReceipt = UnitRecord<OperatorBody>;
 
 function parseEntry(value: unknown): OperatorEntry {
   const e = record(value, 'operator entry');
-  const key = record(e.publicKey, 'operator public key');
+  const publicKey = stringField(e.publicKey, 'operator public key', publicKeyPattern);
+  const publicKeyHash = stringField(e.publicKeyHash, 'operator public key hash', bytes32);
+  requireValue(
+    sha256(publicKey as Hex) === publicKeyHash.toLowerCase(),
+    'operator public key hash is not the SHA-256 of its key',
+  );
   return {
-    publicKey: {
-      x: stringField(key.x, 'public key x', /^(0|[1-9][0-9]*)$/),
-      y: stringField(key.y, 'public key y', /^(0|[1-9][0-9]*)$/),
-    },
+    publicKey,
+    publicKeyHash: publicKeyHash.toLowerCase(),
     l2Address: stringField(e.l2Address, 'operator L2 address', bytes32).toLowerCase(),
     url: stringField(e.url, 'operator gateway URL', /^https:\/\/[^@]+$/),
     // Revisions from before the forwarding table name the Portal in the same entry slot.
@@ -264,15 +277,14 @@ export function readOperatorImage(args: string[]): void {
 }
 
 const metadataAbi = parseAbi([
-  'struct K1Point { uint256 x; uint256 y; }',
-  'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
+  'struct ResolverOperator { bytes32 publicKeyHash; bytes32 l2Address; string url; address oxidePortal; }',
   'error AccountMetadataRegistry__ResolverOperatorNotFound(address resolverOperator)',
   'function getResolverOperator(address resolverOperator) view returns (ResolverOperator)',
-  'function setResolverOperator(ResolverOperator entry)',
+  'function setResolverOperator(ResolverOperator entry, bytes publicKey)',
 ]);
 
-const emptyEntry: OperatorEntry = {
-  publicKey: { x: '0', y: '0' },
+const emptyEntry: LiveEntry = {
+  publicKeyHash: `0x${'0'.repeat(64)}`,
   l2Address: `0x${'0'.repeat(64)}`,
   url: '',
   forwardingTable: `0x${'0'.repeat(40)}`,
@@ -289,10 +301,9 @@ function isMissingOperator(error: unknown, operator: Address): boolean {
   );
 }
 
-function sameEntry(a: OperatorEntry, b: OperatorEntry): boolean {
+function sameEntry(a: LiveEntry, b: LiveEntry): boolean {
   return (
-    a.publicKey.x === b.publicKey.x &&
-    a.publicKey.y === b.publicKey.y &&
+    a.publicKeyHash.toLowerCase() === b.publicKeyHash.toLowerCase() &&
     a.l2Address.toLowerCase() === b.l2Address.toLowerCase() &&
     a.url === b.url &&
     a.forwardingTable.toLowerCase() === b.forwardingTable.toLowerCase()
@@ -304,16 +315,11 @@ function terraformOutputs(file: string): Json {
   return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, record(value, `${key} output`).value]));
 }
 
-function circuitPublicKey(): { x: string; y: string } {
-  const key = stringField(process.env.RESOLVER_PRIVATE_KEY, 'RESOLVER_PRIVATE_KEY', bytes32) as Hex;
-  const raw = privateKeyToAccount(key).publicKey.slice(4);
-  return { x: BigInt(`0x${raw.slice(0, 64)}`).toString(), y: BigInt(`0x${raw.slice(64)}`).toString() };
-}
-
 // set_operator_entry OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID: points the operator's entry at the gateway, the
-// operator's L2 account and the forwarding table. Only the operator key can write the entry, and the users' records
-// name the operator, so the run writes its entry whatever the entry holds, also an entry that an earlier pipeline
-// wrote. It keeps the entry it replaced as `previous` in operator-entry.json.
+// operator's L2 account and the forwarding table, with the public key of the gateway's RESOLVER_PRIVATE_KEY.
+// Only the operator's L1 key can write the entry, and the users' records name the operator, so the run writes its entry
+// whatever the entry holds, also an entry that an earlier pipeline wrote. It keeps the entry it replaced as `previous`
+// in operator-entry.json.
 export async function setOperatorEntry(args: string[]): Promise<void> {
   const [directory, bucket, environment, id, ...extra] = args;
   requireValue(
@@ -331,8 +337,12 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
   );
   const runtime = terraformOutputs(path.join(directory, 'resolver-runtime.json'));
   const account = readJson(path.join(directory, 'operator-account.json'), 'operator L2 account');
+  const { publicKey, publicKeyHash } = await operatorKey(
+    stringField(process.env.RESOLVER_PRIVATE_KEY, 'RESOLVER_PRIVATE_KEY'),
+  );
   const target: OperatorEntry = {
-    publicKey: circuitPublicKey(),
+    publicKey,
+    publicKeyHash,
     l2Address: stringField(account.account, 'operator L2 account', bytes32).toLowerCase(),
     url: operatorGatewayUrl(stringField(runtime.public_url, 'public gateway URL', /^https:\/\/[^@]+$/)),
     forwardingTable: resolved.forwardingTable.table.toLowerCase(),
@@ -341,7 +351,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const client = createPublicClient({ transport: http(rpc) });
   const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
-  const read = async (blockNumber?: bigint): Promise<OperatorEntry> => {
+  const read = async (blockNumber?: bigint): Promise<LiveEntry> => {
     let live;
     try {
       live = await client.readContract({
@@ -356,7 +366,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
       throw error;
     }
     return {
-      publicKey: { x: live.publicKey.x.toString(), y: live.publicKey.y.toString() },
+      publicKeyHash: live.publicKeyHash.toLowerCase(),
       l2Address: live.l2Address.toLowerCase(),
       url: live.url,
       forwardingTable: live.oxidePortal.toLowerCase(),
@@ -378,17 +388,24 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
       rpcUrls: { default: { http: [rpc] } },
     };
     const entry = {
-      publicKey: { x: BigInt(target.publicKey.x), y: BigInt(target.publicKey.y) },
+      publicKeyHash: target.publicKeyHash as Hex,
       l2Address: target.l2Address as Hex,
       url: target.url,
       oxidePortal: target.forwardingTable as Address,
     };
-    await client.simulateContract({ account, address: metadata, abi: metadataAbi, functionName: 'setResolverOperator', args: [entry] });
+    const args = [entry, target.publicKey as Hex] as const;
+    await client.simulateContract({
+      account,
+      address: metadata,
+      abi: metadataAbi,
+      functionName: 'setResolverOperator',
+      args,
+    });
     const hash = await createWalletClient({ account, chain, transport: http(rpc) }).writeContract({
       address: metadata,
       abi: metadataAbi,
       functionName: 'setResolverOperator',
-      args: [entry],
+      args,
       chain,
       account,
     });
