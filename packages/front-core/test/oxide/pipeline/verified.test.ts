@@ -70,27 +70,64 @@ describe("verified deposits on one token", () => {
     },
   )
 
-  it("finds and claims a funded verified address, and files no plain record", async () => {
+  it("finds and claims a funded verified address beside its empty plain one", async () => {
     const { w, plain, verified } = await announcedPair()
     w.pay(verified.address, ONE)
     w.sweep(verified, 7n)
 
     const { scanned, claimed } = await w.pass()
 
-    expect(scanned).toMatchObject({ discovered: 1, complete: true })
+    expect(scanned).toMatchObject({ discovered: 2, complete: true })
     expect(claimed).toMatchObject({ claimed: 1, complete: true })
     expect(await w.get(verified.address)).toMatchObject({
       phase: "claimed",
       verified: { authorizations: [] },
       origin: { protocol: "factory", sipaFactory: VERIFIED_FACTORY, forwardingTable: TABLE },
     })
-    expect(await w.get(plain.address)).toBeUndefined()
+    expect(await w.get(plain.address)).toMatchObject({ replayed: true, amountAtomic: "0" })
     expect(w.l2.claims).toEqual([
       expect.objectContaining({ l2Token: L2_TOKEN, inboxIndex: 7n, amount: ONE - FEE }),
     ])
   })
 
-  it("claims a verified address funded after its event was scanned, and drops the plain record", async () => {
+  it("keeps the empty plain record on later passes, and reads them from the cursor", async () => {
+    const { w, plain, verified } = await announcedPair()
+    w.pay(verified.address, ONE, DAI, w.l1.head - 1_010n)
+    w.sweep(verified, 7n, { block: w.l1.head - 1_000n })
+    await w.pass()
+    const read = w.l1.calls.length
+
+    for (let pass = 0; pass < 3; pass++) {
+      w.l1.head += 10n
+      await w.pass()
+      expect(await w.get(plain.address)).toMatchObject({ replayed: true, amountAtomic: "0" })
+    }
+
+    const ranges = w.l1.calls.slice(read).flatMap((c) => (c.range ? [c.range] : []))
+    expect(ranges).not.toEqual([])
+    expect(ranges.every(([from]) => from > w.l1.head - 1_000n)).toBe(true)
+  })
+
+  it("claims a plain address paid long after its verified counterpart was", async () => {
+    const { w, plain, verified } = await announcedPair()
+    w.pay(verified.address, ONE, DAI, w.l1.head - 1_010n)
+    w.sweep(verified, 7n, { block: w.l1.head - 1_000n })
+    await w.pass()
+    w.l1.head += 1_000n
+    await w.pass()
+
+    w.pay(plain.address, 2n * ONE)
+    w.sweep(plain, 8n)
+    await w.pass()
+
+    expect(await w.get(plain.address)).toMatchObject({ phase: "claimed" })
+    expect(claimedAmounts(w)).toEqual([
+      [L2_TOKEN, ONE - FEE],
+      [L2_TOKEN, 2n * ONE - FEE],
+    ])
+  })
+
+  it("claims a verified address funded after its event was scanned, and keeps the plain record", async () => {
     const { w, plain, verified } = await announcedPair()
     await w.scan()
     expect(await w.get(plain.address)).toMatchObject({ replayed: true, amountAtomic: "0" })
@@ -106,7 +143,7 @@ describe("verified deposits on one token", () => {
       phase: "claimed",
       verified: { authorizations: [] },
     })
-    expect(await w.get(plain.address)).toBeUndefined()
+    expect(await w.get(plain.address)).toMatchObject({ replayed: true, amountAtomic: "0" })
   })
 
   it("finds a verified deposit swept before the verified set came on", async () => {

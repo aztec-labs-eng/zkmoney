@@ -765,16 +765,19 @@ export function sipaDepositTransition(
 }
 
 /**
- * A replayed record discovery may have filed under the wrong address, never swept. A registration's:
- * a user operation's event reads as a registration until its clone is swept, and a registration's
- * own sweep settles the question; stray funds sent to the address do not. A plain deposit's that
- * holds nothing: its event's verified address is the one in use.
+ * A replayed registration record never swept as one: a user operation's event reads as a registration
+ * until its clone is swept. A registration's own sweep settles the question; stray funds sent to the
+ * address do not.
  */
 export function maybeMisfiled(record: SipaDeposit | null | undefined): record is SipaDeposit {
-  if (!record?.replayed || record.sweepTxHash || record.inboxIndex || record.sweeps?.length)
-    return false
-  if (record.intent === "registration") return true
-  return !record.intent && !record.verified && BigInt(record.amountAtomic) === 0n
+  return (
+    !!record &&
+    record.intent === "registration" &&
+    !!record.replayed &&
+    !record.sweepTxHash &&
+    !record.inboxIndex &&
+    !record.sweeps?.length
+  )
 }
 
 /**
