@@ -9,6 +9,7 @@ variable "resolver" {
       image_digest            = string
       name_registry_address   = string
       resolver_address        = string
+      operator_address        = string
       deposit_token_addresses = list(string)
     }))
   })
