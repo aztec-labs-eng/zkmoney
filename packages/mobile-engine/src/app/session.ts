@@ -188,7 +188,11 @@ import {
   type SessionFront,
 } from "@obsidion/wallet-features/flows/sessionTasks"
 import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
-import { splitArrivals, splitReads } from "@obsidion/wallet-features/flows/splits/splits"
+import {
+  splitArrivals,
+  splitReads,
+  splitTasks,
+} from "@obsidion/wallet-features/flows/splits/splits"
 import {
   payDetailsPublish,
   payDetailsRebuild,
@@ -905,7 +909,7 @@ const mobileFront =
             },
           )
         : null
-    // What the account's other ways to pay read, as the web's Session builds it.
+    // What the account's other ways to pay and its split bills read, as the web's Session builds it.
     const requesting = {
       ...sponsored,
       network: page.config.network,
@@ -994,6 +998,7 @@ const mobileFront =
             ]
           : []),
         ...payDetailsPublish(requesting),
+        ...splitTasks(requesting),
         ...(rotation ? [rotation.work.task] : []),
         ...previousAccountTasks({
           watcher: previousAccount,
