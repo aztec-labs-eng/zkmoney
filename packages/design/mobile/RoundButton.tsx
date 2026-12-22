@@ -13,8 +13,8 @@ export interface RoundButtonProps {
   big?: boolean
   /** The diameter, in place of the 44 points or `big`'s 40. */
   size?: number
-  /** `brand` sits on the action gradient, as the menu's button does. */
-  tone?: "tile" | "brand"
+  /** `brand` sits on the action gradient, as the menu's button does; `control` stands out on a tile. */
+  tone?: "tile" | "control" | "brand"
   disabled?: boolean
   /** Something new waits behind it, such as an unread notification: a dot on its corner. */
   dot?: boolean
@@ -66,6 +66,7 @@ export function RoundButton({
           : [
               shape,
               !(onGlass && liquidGlass) && styles.tile,
+              tone === "control" && styles.control,
               tone === "brand" && styles.brand,
               disabled && styles.off,
               pressed && pressable.pressed,
@@ -95,6 +96,7 @@ const useStyles = themedStyles(({ color, gradient }) => ({
   },
   tile: { backgroundColor: color.tile },
   square: { borderRadius: radius[12] },
+  control: { backgroundColor: color.control },
   brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
   off: { opacity: opacity.off },
   dot: {
