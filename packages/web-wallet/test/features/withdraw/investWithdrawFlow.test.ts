@@ -510,18 +510,24 @@ describe("openInvestWithdrawFlow", () => {
 
 describe("an ether withdrawal to another network", () => {
   const TO_BASE: InvestWithdrawRequest = { ...REQUEST, chainId: BASE }
-  /** Across's fee for WETH to Base: a percentage fee of 0.0005 ETH and a gas fee of 0.00001. */
+  /**
+   * Across's limits and fee for WETH to Base: a percentage fee of 0.0005 ETH and a gas fee of
+   * 0.00001.
+   */
   const ACROSS_FEE = 500_000_000_000_000n + 2n * 10_000_000_000_000n
+  const LIMITS = { minDeposit: "1", maxDeposit: parseEther("100").toString() }
   const acrossAnswers = () =>
-    vi.stubGlobal("fetch", async () =>
-      Response.json({
-        totalRelayFee: { total: "510000000000000" },
-        relayerGasFee: { total: "10000000000000" },
-        limits: { minDeposit: "1", maxDeposit: parseEther("100").toString() },
-        inputToken: { decimals: 18 },
-        outputToken: { decimals: 18 },
-        estimatedFillTimeSec: 2,
-      }),
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.includes("/limits?")
+        ? Response.json(LIMITS)
+        : Response.json({
+            totalRelayFee: { total: "510000000000000" },
+            relayerGasFee: { total: "10000000000000" },
+            limits: LIMITS,
+            inputToken: { decimals: 18 },
+            outputToken: { decimals: 18 },
+            estimatedFillTimeSec: 2,
+          }),
     )
   afterEach(() => vi.unstubAllGlobals())
 
