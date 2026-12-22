@@ -44,7 +44,10 @@ import {
   passkeyMetadata,
   type AddPasskeySipa,
 } from "@obsidion/app-client/add_passkey.js"
-import { USER_OP_VERIFICATION_GAS, configuredChainId } from "@obsidion/app-client/record_update.js"
+import {
+  ADD_PASSKEY_VERIFICATION_GAS_LIMITS,
+  configuredChainId,
+} from "@obsidion/app-client/record_update.js"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
@@ -696,8 +699,8 @@ export async function verifyPersistedRotation(
 const U128_MASK = (1n << 128n) - 1n
 
 /**
- * Whether packed gas limits are ones oxide's add-passkey builder signs: its verification gas, and a
- * call gas from its chain estimate, which it caps. The only limits the wallet signs or verifies.
+ * Whether packed gas limits are ones oxide's add-passkey builder signs: one of its verification gas
+ * limits, and a call gas from its chain estimate, which it caps. The only limits the wallet signs or verifies.
  */
 export function isAddPasskeyGasLimits(accountGasLimits: Hex): boolean {
   // The operation hash encodes the word as written, so only its 32-byte spelling is the value checked.
@@ -705,7 +708,9 @@ export function isAddPasskeyGasLimits(accountGasLimits: Hex): boolean {
   const word = BigInt(accountGasLimits)
   const callGas = word & U128_MASK
   return (
-    word >> 128n === USER_OP_VERIFICATION_GAS && callGas > 0n && callGas <= MAX_ADD_PASSKEY_CALL_GAS
+    ADD_PASSKEY_VERIFICATION_GAS_LIMITS.includes(word >> 128n) &&
+    callGas > 0n &&
+    callGas <= MAX_ADD_PASSKEY_CALL_GAS
   )
 }
 

@@ -363,14 +363,21 @@ function sameKey(a: R1PublicKeyArg, b: R1PublicKeyArg): boolean {
 }
 
 /**
- * The verification gas limit of a passkey user operation. A WebAuthn signature check used 27k in a test with the
- * P-256 precompile, and 268k in Solidity without it. The limit is about 1.5 times the larger.
+ * The verification gas limit of a passkey user operation: twice the 60k that the validation phase of a WebAuthn
+ * signature uses with the P-256 precompile. The EntryPoint reserves the whole limit, so a relay's gas limit holds it.
+ * `PasskeyUserOpGasTest` measures it.
  */
-export const USER_OP_VERIFICATION_GAS = 400_000n;
+export const USER_OP_VERIFICATION_GAS = 120_000n;
 
 /**
- * The call gas limit of a record update. In a test, an overwrite of the record and `notify` used 129k, and a first
- * write into a registry with one more field and `notify` used 240k. The limit is 2.5 times the larger. A higher limit
- * costs the account nothing at zero fees, but a lower one makes the account call fail and uses the nonce.
+ * The verification gas limits that a signed passkey addition can carry: {@link USER_OP_VERIFICATION_GAS}, and the
+ * 400k of an addition that a wallet up to 2026-12 signed and left pending.
  */
-export const RECORD_UPDATE_CALL_GAS = 600_000n;
+export const ADD_PASSKEY_VERIFICATION_GAS_LIMITS: readonly bigint[] = [USER_OP_VERIFICATION_GAS, 400_000n];
+
+/**
+ * The call gas limit of a record update: twice the 236k that a first write into a registry and `notify` need. An
+ * overwrite needs 140k. The EntryPoint reserves the whole limit, and a lower one makes the account call fail and uses
+ * the nonce. `PasskeyUserOpGasTest` measures it.
+ */
+export const RECORD_UPDATE_CALL_GAS = 480_000n;

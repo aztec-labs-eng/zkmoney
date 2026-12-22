@@ -5,10 +5,10 @@ import { RegistrationSIPAAbi } from './artifacts.js';
 import { type PackedUserOperation, packU128LimbsToBytes32 } from './entrypoint.js';
 
 // Mirror `RegistrationSIPA.R1_INSTALL_*`.
-export const R1_INSTALL_VERIFICATION_GAS = 155_000n;
-export const R1_INSTALL_CALL_GAS_BASE = 390_000n;
-export const R1_INSTALL_CALL_GAS_PER_WORD = 145_000n;
-export const R1_INSTALL_BATCH_CALL_GAS = 20_000n;
+export const R1_INSTALL_VERIFICATION_GAS = 90_000n;
+export const R1_INSTALL_CALL_GAS_BASE = 150_000n;
+export const R1_INSTALL_CALL_GAS_PER_WORD = 52_000n;
+export const R1_INSTALL_BATCH_CALL_GAS = 13_000n;
 
 /** The gas limits a RegistrationSIPA puts in the R1 install UserOp. */
 export interface R1InstallGas {
