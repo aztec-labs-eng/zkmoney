@@ -82,6 +82,8 @@ import { useWrapped } from "../../wrapped/useWrapped"
 import { WrappedPill } from "../../wrapped/WrappedPill/WrappedPill"
 import { WrappedPlayer } from "../../wrapped/WrappedPlayer/WrappedPlayer"
 import { useInvestNew } from "../../invest/useInvestNew"
+import { useEthNotice } from "../../invest/useEthNotice"
+import { EthNoticePill } from "../../invest/EthNoticePill/EthNoticePill"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -242,6 +244,20 @@ export function SidebarLayout({
       onDismiss={wrapped.dismiss}
     />
   )
+  const ethNotice = useEthNotice({
+    onAccounts: unlocked && active === PORTFOLIO_PATH,
+    investIsOpen,
+    wrappedShown: wrapped.shown,
+  })
+  const leadPill =
+    wrappedPill ||
+    (ethNotice.shown && (
+      <EthNoticePill
+        phone={phone}
+        onView={() => navigate(INVEST_PATH)}
+        onDismiss={ethNotice.dismiss}
+      />
+    ))
   const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null)
   const [headerLead, setHeaderLead] = useState<HTMLElement | null>(null)
   const headerSlot = useMemo(() => ({ lead: headerLead, end: headerEnd }), [headerLead, headerEnd])
@@ -554,9 +570,9 @@ export function SidebarLayout({
                     </div>
                   ) : (
                     <TopBar
-                      leading={wrappedPill || undefined}
+                      leading={leadPill || undefined}
                       leadingGrows
-                      banner={wrappedPill ? undefined : noticeHost}
+                      banner={leadPill ? undefined : noticeHost}
                     >
                       {unlocked && <NotificationsBell />}
                       {receiveButton}
@@ -565,7 +581,7 @@ export function SidebarLayout({
                     </TopBar>
                   )}
                   {phone && noticeHost}
-                  {phone && wrappedPill}
+                  {phone && leadPill}
                 </div>
               )}
               {pageHeader && <div className={styles.pageNotice}>{noticeHost}</div>}
