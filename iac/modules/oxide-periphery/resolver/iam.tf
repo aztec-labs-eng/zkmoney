@@ -39,7 +39,7 @@ resource "aws_iam_role_policy" "gateway_secrets" {
   name = "${local.name}-gateway-secrets"
   role = aws_iam_role.gateway.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for k in ["db-url", "valkey-url", "circuit-key", "retired-circuit-keys", "l1-rpc-url"] : local.secret_arns[k]] },
+    { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [for k in ["db-url", "valkey-url", "circuit-key", "l1-rpc-url"] : local.secret_arns[k]] },
     { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [aws_kms_key.secrets.arn, var.shared_secrets_kms_key_arn] },
     { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], Resource = var.repository.arn }
   ] })
