@@ -7,6 +7,7 @@ import { act, createElement } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseEther } from "viem"
+import { WalletError } from "@obsidion/core/errors"
 import { passThroughScreener, type InvestLineFigures } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type {
@@ -21,6 +22,8 @@ import { closeTestSession, pageRoot, testScreenings } from "../../support/page"
 import { testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"
 
+/** The fake quote's fee: an amount at or under it is refused, naming it. */
+const FEE = 1_000n
 const RECIPIENT = getAddress(`0x${"dd".repeat(20)}`)
 const LINE = {
   asset: { id: "eth", decimals: 18, txAmountCap: parseEther("1") },
@@ -51,13 +54,19 @@ describe("useInvestWithdraw", () => {
     line = LINE
     const session = openTestSession({ wallet: {} })
     const quote = testQuery()<[InvestWithdrawRequest], InvestWithdrawQuote>("investWithdrawQuote", {
-      load: async ({ amount }) => ({
-        amount,
-        networkFee: 1_000n,
-        relayerFloor: 1_000n,
-        protocolFee: 0n,
-        receives: amount - 1_000n,
-      }),
+      load: async ({ amount }) => {
+        if (amount <= FEE)
+          throw new WalletError("move.tipsExceedAmount", "tips over the amount", {
+            data: { tips: FEE.toString() },
+          })
+        return {
+          amount,
+          networkFee: 1_000n,
+          relayerFloor: 1_000n,
+          protocolFee: 0n,
+          receives: amount - 1_000n,
+        }
+      },
       stale: 0,
     })
     Object.defineProperty(session, "investWithdrawQuote", { configurable: true, value: quote })
@@ -91,5 +100,13 @@ describe("useInvestWithdraw", () => {
 
     expect(w.atomic).toBe(parseEther("0.2") + 1_000n)
     expect(w.quoted?.receives).toBe(parseEther("0.2"))
+  })
+
+  it("burns a To under the fee with the fee its refused quote names on top", async () => {
+    await act(async () => w.typeTo("0.0000000000000005"))
+    await vi.waitFor(() => expect(w.quoted?.amount).toBe(500n + FEE), { timeout: 3_000 })
+
+    expect(w.solving).toBe(false)
+    expect(w.quoted?.receives).toBe(500n)
   })
 })

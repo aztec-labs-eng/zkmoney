@@ -116,7 +116,10 @@ export function useInvestWithdraw({
   const answered = quote.status === "answered" ? quote.value : undefined
   const answeredFee = answered && investWithdrawFee(answered)
   if (answeredFee !== undefined && answeredFee !== lastFee) setLastFee(answeredFee)
-  if (answeredFee !== undefined && solving) setSolved({ text: amount, fee: answeredFee })
+  // A To under the fee is refused, but the refusal names the fee, which the burn adds on top.
+  const refusedFee = quote.status === "failed" ? tipsOf(quote.error) : undefined
+  const solvedFee = answeredFee ?? refusedFee
+  if (solvedFee !== undefined && solving) setSolved({ text: amount, fee: solvedFee })
   // The quote that priced To alone only names the fee: it is not the withdrawal.
   const quoted = solving ? undefined : answered
   const problem = asset
