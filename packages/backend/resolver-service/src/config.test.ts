@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { loadConfig } from "./config.js"
+import { loadConfig, loadIndexerConfig } from "./config.js"
 
 const KEY = `0x${"01".repeat(32)}`
 const OPERATOR = "0x00000000000000000000000000000000000000e4"
@@ -31,8 +31,7 @@ describe("loadConfig", () => {
     expect({
       key: Buffer.from(config.operatorPrivateKey).toString("hex"),
       operator: config.operatorAddress.toString(),
-      fromBlock: config.handoverFromBlock,
-    }).toEqual({ key: "01".repeat(32), operator: OPERATOR, fromBlock: 0n })
+    }).toEqual({ key: "01".repeat(32), operator: OPERATOR })
   })
 
   it.each([
@@ -47,13 +46,42 @@ describe("loadConfig", () => {
       { OXIDE_RESOLVER_OPERATOR_ADDRESS: "" },
       /OXIDE_RESOLVER_OPERATOR_ADDRESS/,
     ],
-    [
-      "a from block that is not a number",
-      { OXIDE_RESOLVER_HANDOVER_FROM_BLOCK: "latest" },
-      /block number/,
-    ],
   ])("refuses %s", (_, overrides, refusal) => {
     stubEnv(overrides)
     expect(() => loadConfig()).toThrow(refusal)
+  })
+})
+
+describe("loadIndexerConfig", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  // The indexer opens no handover, so it runs without the operator's key, the deposit tokens and the limiter.
+  it("reads where the handovers are and the SQL store", () => {
+    stubEnv({
+      OXIDE_RESOLVER_PRIVATE_KEY: "",
+      OXIDE_RESOLVER_ADDRESS: "",
+      OXIDE_RESOLVER_DEPOSIT_TOKENS: "",
+      OXIDE_RESOLVER_REDIS_URL: "",
+      OXIDE_RESOLVER_MODE: "indexer",
+      OXIDE_RESOLVER_DB_URL: "postgres://resolver@db/resolver",
+    })
+    const config = loadIndexerConfig()
+    expect({
+      mode: config.mode,
+      operator: config.operatorAddress.toString(),
+      dbUrl: config.dbUrl,
+    }).toEqual({
+      mode: "indexer",
+      operator: OPERATOR,
+      dbUrl: "postgres://resolver@db/resolver",
+    })
+    expect(() => loadConfig()).toThrow(/runs no gateway/)
+  })
+
+  it("refuses to run without the SQL store", () => {
+    stubEnv({ OXIDE_RESOLVER_MODE: "indexer" })
+    expect(() => loadIndexerConfig()).toThrow(/OXIDE_RESOLVER_DB_URL/)
   })
 })

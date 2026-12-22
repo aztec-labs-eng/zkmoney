@@ -3,7 +3,7 @@ import { createLogger } from '@aztec-labs/foundation/log';
 import { initTelemetry } from '@oxide/telemetry';
 
 import { loadAwsSecrets } from './aws_secrets.js';
-import { loadConfig } from './config.js';
+import { loadConfig, loadIndexerConfig, loadMode } from './config.js';
 import { ResolverTelemetry } from './resolver_telemetry.js';
 
 const log = createLogger('oxide:resolver');
@@ -17,6 +17,10 @@ let stopTelemetry: () => Promise<void> = () => Promise.resolve();
 
 async function start(): Promise<Stoppable> {
   await loadAwsSecrets();
+  if (loadMode() === 'indexer') {
+    const { runIndexer } = await import('./indexer_runner.js');
+    return runIndexer(loadIndexerConfig());
+  }
   const config = loadConfig();
   const telemetryClient = await initTelemetry({
     serviceName: SERVICE_NAMES[config.mode],
