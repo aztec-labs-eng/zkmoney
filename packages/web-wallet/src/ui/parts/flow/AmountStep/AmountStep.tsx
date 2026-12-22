@@ -16,12 +16,6 @@ interface AmountField {
   value: string
   /** Unset, the field is read-only. */
   onChange?: (text: string) => void
-  /**
-   * The field only ever shows a value, such as one a quote computes, so it shows a dash while
-   * empty: a placeholder "0" would read as an amount. A field that is only for now read-only keeps
-   * the "0" it is typed over.
-   */
-  viewOnly?: boolean
   /** Replaces the field's default accessible name. */
   ariaLabel?: string
   inputTestId?: string
@@ -86,7 +80,7 @@ export function AmountStep({
       spellCheck={false}
       data-autofocus={autoFocus || undefined}
       inputMode="decimal"
-      placeholder={field.viewOnly ? copy.noFigure : "0"}
+      placeholder="0"
       aria-label={field.ariaLabel ?? label}
       data-testid={field.inputTestId}
       readOnly={!field.onChange}

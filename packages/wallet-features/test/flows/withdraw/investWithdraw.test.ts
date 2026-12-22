@@ -6,6 +6,7 @@ import { assetFigure } from "../../../src/format"
 import copy from "../../../src/withdraw/investWithdraw.copy"
 import quoteCopy from "../../../src/withdraw/withdrawQuote.copy"
 import {
+  selectInvestBurn,
   investFigures,
   investWithdrawMax,
   investWithdrawTransition,
@@ -33,6 +34,29 @@ describe("investWithdrawMax", () => {
     ["nothing until the units are read", undefined, undefined],
   ])("takes %s", (_name, units, max) => {
     expect(investWithdrawMax(units, CAP)).toBe(max)
+  })
+})
+
+describe("selectInvestBurn", () => {
+  it.each<[string, Parameters<typeof selectInvestBurn>[0], ReturnType<typeof selectInvestBurn>]>([
+    ["a typed From as typed", { side: "from", typed: 10n, fee: 3n }, { burn: 10n, solving: false }],
+    [
+      "a typed To with its fee on top",
+      { side: "to", typed: 10n, fee: 3n },
+      { burn: 13n, solving: false },
+    ],
+    [
+      "a typed To alone while its fee is unknown",
+      { side: "to", typed: 10n, fee: undefined },
+      { burn: 10n, solving: true },
+    ],
+    [
+      "nothing for nothing typed",
+      { side: "to", typed: undefined, fee: undefined },
+      { burn: undefined, solving: false },
+    ],
+  ])("burns %s", (_, input, out) => {
+    expect(selectInvestBurn(input)).toEqual(out)
   })
 })
 

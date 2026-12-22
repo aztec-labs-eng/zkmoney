@@ -5,7 +5,7 @@
  */
 import { act, createElement } from "react"
 import type { Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseEther } from "viem"
 import { passThroughScreener, type InvestLineFigures } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
@@ -81,5 +81,15 @@ describe("useInvestWithdraw", () => {
 
     expect(w.amount).toBe("")
     expect(w.atomic).toBeUndefined()
+  })
+
+  it("burns a typed To with the fee its quote names on top, and quotes that burn", async () => {
+    await act(async () => w.typeTo("0.2"))
+    await vi.waitFor(() => expect(w.quoted?.amount).toBe(parseEther("0.2") + 1_000n), {
+      timeout: 3_000,
+    })
+
+    expect(w.atomic).toBe(parseEther("0.2") + 1_000n)
+    expect(w.quoted?.receives).toBe(parseEther("0.2"))
   })
 })

@@ -36,6 +36,24 @@ export interface InvestWithdrawRequest {
 export const investWithdrawMax = (units: bigint | undefined, cap: bigint): bigint | undefined =>
   units === undefined ? undefined : units > cap ? cap : units
 
+/** Which amount the person typed: what leaves, or what arrives. */
+export type InvestWithdrawSide = "from" | "to"
+
+/**
+ * What a withdrawal burns for the amount typed on `side`. From is burned as typed. To is burned with
+ * the fee on top, at `fee`, the fee its first quote named; until that quote answers, To is priced as
+ * it is, to learn the fee, and `solving` holds the withdrawal back.
+ */
+export function selectInvestBurn(input: {
+  side: InvestWithdrawSide
+  typed: bigint | undefined
+  fee: bigint | undefined
+}): { burn: bigint | undefined; solving: boolean } {
+  const { side, typed, fee } = input
+  if (side === "from" || typed === undefined) return { burn: typed, solving: false }
+  return fee === undefined ? { burn: typed, solving: true } : { burn: typed + fee, solving: false }
+}
+
 /**
  * The withdrawal to price: `amount` of `asset` when it is more than nothing, within the units held
  * and the limit per withdrawal, to a recipient that screening cleared. Undefined until all hold.

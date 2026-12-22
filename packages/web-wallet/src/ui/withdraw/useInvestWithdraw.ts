@@ -6,7 +6,10 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import {
   investFigures,
+  investWithdrawFee,
   investWithdrawMax,
+  selectInvestBurn,
+  type InvestWithdrawSide,
   selectInvestWithdrawLines,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
@@ -60,6 +63,7 @@ export function useInvestWithdraw({
   const { figure, priced } = figures
 
   const [amount, setAmount] = useState("")
+  const [side, setSide] = useState<InvestWithdrawSide>("from")
   const [maxed, setMaxed] = useState(false)
   const left = useRef(false)
 
@@ -75,16 +79,26 @@ export function useInvestWithdraw({
   if (maxed && max !== undefined && formatUnits(max, decimals) !== amount)
     setAmount(formatUnits(max, decimals))
   const typedError = asset ? amountError(amount, decimals) : undefined
-  const atomic = asset && amount && !typedError ? parseUnits(amount, decimals) : undefined
+  const typedAtomic = asset && amount && !typedError ? parseUnits(amount, decimals) : undefined
+  // The fee last quoted for this asset: shown faded while a new amount is quoted, and added to a
+  // typed To.
+  const [lastFee, setLastFee] = useState<bigint>()
+  // The fee a typed To is burned with, held for that text so a new quote does not move it again.
+  const [solved, setSolved] = useState<{ text: string; fee: bigint }>()
+  const { burn: atomic, solving } = selectInvestBurn({
+    side,
+    typed: typedAtomic,
+    fee: side === "to" && solved?.text === amount ? solved.fee : undefined,
+  })
   const cleared = screened.cleared ? recipient : null
   const [formFor, setFormFor] = useState(asset?.id)
-  // The fee last quoted for this asset, shown faded while a new amount is quoted.
-  const [lastFee, setLastFee] = useState<string>()
   if (formFor !== asset?.id) {
     setFormFor(asset?.id)
     setAmount("")
+    setSide("from")
     setMaxed(false)
     setLastFee(undefined)
+    setSolved(undefined)
   }
   const request = useMemo(
     () =>
@@ -99,7 +113,12 @@ export function useInvestWithdraw({
     [asset, atomic, units, cleared],
   )
   const quote = useLookup(request, session.investWithdrawQuote, { delayMs: QUOTE_DEBOUNCE_MS })
-  const quoted = quote.status === "answered" ? quote.value : undefined
+  const answered = quote.status === "answered" ? quote.value : undefined
+  const answeredFee = answered && investWithdrawFee(answered)
+  if (answeredFee !== undefined && answeredFee !== lastFee) setLastFee(answeredFee)
+  if (answeredFee !== undefined && solving) setSolved({ text: amount, fee: answeredFee })
+  // The quote that priced To alone only names the fee: it is not the withdrawal.
+  const quoted = solving ? undefined : answered
   const problem = asset
     ? selectInvestWithdrawProblem({ amount: atomic, units, cap: asset.txAmountCap }, quote, tipsOf)
     : undefined
@@ -147,7 +166,6 @@ export function useInvestWithdraw({
     cap: asset?.txAmountCap,
     figures,
   })
-  if (quoted && lines.fee.value !== lastFee) setLastFee(lines.fee.value)
 
   return {
     symbol,
@@ -156,14 +174,28 @@ export function useInvestWithdraw({
     figure,
     priced,
     amount,
-    /** A typed amount, which ends Max. */
+    side,
+    /** A typed From, which ends Max. */
     type: (text: string) => {
+      setSide("from")
       setMaxed(false)
       setAmount(text)
     },
+    /** A typed To, burned with the last quoted fee on top, or with the fee its own quote names. */
+    typeTo: (text: string) => {
+      setSide("to")
+      setMaxed(false)
+      setAmount(text)
+      setSolved(lastFee === undefined ? undefined : { text, fee: lastFee })
+    },
     max,
-    useMax: () => setMaxed(true),
+    useMax: () => {
+      setSide("from")
+      setMaxed(true)
+    },
     atomic,
+    /** A typed To waits for the quote that names its fee. */
+    solving,
     recipient,
     screened,
     screenFailed: lines.screenFailed,
@@ -180,7 +212,7 @@ export function useInvestWithdraw({
     addressLine: lines.addressLine,
     problemLine: lines.problemLine,
     fee: lines.fee,
-    lastFee,
+    lastFee: lastFee === undefined ? undefined : priced(lastFee),
     receives: lines.receives,
   }
 }

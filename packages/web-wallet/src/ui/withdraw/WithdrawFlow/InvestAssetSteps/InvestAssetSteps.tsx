@@ -139,7 +139,12 @@ export function InvestAssetSteps({
           testId: "withdraw-from",
           inputTestId: "withdraw-amount",
           ariaLabel: fmt(sheetCopy.amountField, { symbol }),
-          value: w.amount,
+          value:
+            w.side === "from"
+              ? w.amount
+              : w.atomic === undefined || w.solving
+              ? ""
+              : floorTo(w.atomic, w.decimals, displayDecimals(symbol)),
           onChange: w.type,
           balance: { figure: w.figure(w.units), loading: w.units === undefined },
           max: { disabled: !w.max, onClick: w.useMax },
@@ -151,8 +156,13 @@ export function InvestAssetSteps({
           whoTestId: onPickWho ? "withdraw-change-wallet" : undefined,
           testId: "withdraw-to",
           inputTestId: "withdraw-receive",
-          value: quoted ? floorTo(quoted.receives, w.decimals, displayDecimals(symbol)) : "",
-          viewOnly: true,
+          value:
+            w.side === "to"
+              ? w.amount
+              : quoted
+              ? floorTo(quoted.receives, w.decimals, displayDecimals(symbol))
+              : "",
+          onChange: w.typeTo,
           fee: selectFeeNote({
             typed: !!w.atomic,
             fee: quoted && w.fee.value,

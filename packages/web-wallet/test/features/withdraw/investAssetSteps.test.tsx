@@ -8,7 +8,6 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import sheetCopy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
 import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/SpeedCards/SpeedCards.copy"
-import amountCopy from "../../../src/ui/parts/flow/AmountStep/AmountStep.copy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import type { WithdrawalEta } from "@obsidion/front-core/headless"
 import { InvestAssetSteps } from "../../../src/ui/withdraw/WithdrawFlow/InvestAssetSteps/InvestAssetSteps"
@@ -80,8 +79,6 @@ describe("InvestAssetSteps", () => {
     const figure = to.querySelector(".ww-available")
     return { text: figure?.textContent, loading: figure?.getAttribute("aria-busy") === "true" }
   }
-  const received = () =>
-    container.querySelector<HTMLInputElement>('[data-testid="withdraw-receive"]')!
   const retry = () => container.querySelector('[data-testid="withdraw-invest-rescreen"]')
 
   beforeEach(() => {
@@ -134,7 +131,6 @@ describe("InvestAssetSteps", () => {
     await render(typed("idle", over))
 
     expect(feeNote().text).toBeUndefined()
-    expect(received().placeholder).toBe(amountCopy.noFigure)
   })
 
   it("shimmers the fee only while the typed amount is quoted, over the last fee once there is one", async () => {
