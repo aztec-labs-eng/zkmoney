@@ -12,9 +12,6 @@ const ICON = {
   stop: "M128,20A108,108,0,1,0,236,128,108.12,108.12,0,0,0,128,20Zm84,108a83.59,83.59,0,0,1-16.81,50.37L77.63,60.81A84,84,0,0,1,212,128ZM44,128A83.59,83.59,0,0,1,60.81,77.63L178.37,195.19A84,84,0,0,1,44,128Z",
   idle: "M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,184a80,80,0,1,1,80-80A80.09,80.09,0,0,1,128,208Z",
 }
-/** The Real payment / Forged proof switch: each mode checks the two locks in turn. A real payment
- *  opens the door; a forged proof leaves it shut. The markup holds the Real payment outcome, so it
- *  reads without this script. */
 const OPEN_DEG = -9
 const CANCEL = {}
 
@@ -99,7 +96,6 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
       tween(spill, [{ opacity: 1 }, { opacity: 0 }], 420, id),
       tween(leak, [{ opacity: 1 }, { opacity: 0 }], 420, id),
     ])
-  // Both locks passed: light the seam, swing the door open, hold, and shut it.
   const unlock = async (id: number) => {
     await sleep(160, id)
     await tween(leak, [{ opacity: 0 }, { opacity: 1 }], 380, id, "ease-out")
@@ -172,13 +168,9 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
     return
   }
 
-  // Each time the vault comes into view the real payment plays again. It keeps cycling while it
-  // stays on screen until a visitor picks a mode. Offscreen, the spinners and rings hold still.
   setLock(0, "idle")
   setLock(1, "idle")
   setResult("wait")
-  // One loop at a time. A dial check or a mode click takes over the run and ends the loop; a
-  // dial check also frees the flag, so the loop can resume before the old one wakes.
   const keepReal = async () => {
     if (looping) return
     looping = true
@@ -191,8 +183,6 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
     looping = false
   }
 
-  // Pointing at a dial, or tapping it, plays that lock's check in the current mode. The other lock
-  // keeps its result, and the door opens once both have passed.
   const check = async (i: number) => {
     runId++
     looping = false
@@ -212,8 +202,6 @@ export function mountOxide(root: HTMLElement, reduceMotion: boolean) {
       if (error !== CANCEL) throw error
     }
   }
-  // A dial scrolled under a still pointer gets a pointer event at the old position. Only a real
-  // mouse move starts a check, as in movementHold; a tap goes through click.
   let last = { x: -1, y: -1 }
   document.addEventListener("pointermove", (e) => (last = { x: e.clientX, y: e.clientY }), {
     passive: true,

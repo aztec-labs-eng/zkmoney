@@ -19,14 +19,12 @@ const seen = (blockNumber = 90, hash = 0x90): SweepSeen => ({
   blockHash: word(hash),
   credited: 1400n,
 })
-/** The sweep as `swept` saved it, ten blocks behind the harness's settled block. */
 const SAVED: NonNullable<BackupRotationRecord["sweep"]> = {
   index: "3",
   blockNumber: 90,
   blockHash: word(0x90),
   credited: "1400",
 }
-/** The first settled block at which the saved sweep is no longer re-read. */
 const BOUND = SAVED.blockNumber! + L1_SWEEP_RECHECK_DEPTH
 const EMPTY: SpendShape = { notes: [], depositTotal: 0n, balance: 0n }
 const REROOT = { switched: true, rebound: true }
@@ -77,7 +75,6 @@ describe("the sweep re-check", () => {
     const moved = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(moved.sweep).toEqual({ ...SAVED, blockNumber: 92, blockHash: word(0x92) })
     expect(moved).toMatchObject({ phase: "done", reroot: REROOT })
-    // The funds sit at the address until the replacement settles: not held, nothing parked.
     world.sweep = seen(101, 0xa1)
     world.balance = 1400n
     const tip = await resumeRotation(deps, moved)
@@ -119,7 +116,6 @@ describe("the sweep re-check", () => {
       sweep: { ...SAVED, recheck: "gone" },
     })
     expect(gone.unswept).toBeUndefined()
-    // The re-sweep sits at the tip, the funds at the address until it settles.
     world.sweep = seen(101, 0xa1)
     world.balance = 1400n
     const pending = await resumeRotation(deps, gone)
@@ -184,7 +180,6 @@ describe("the sweep re-check", () => {
     world.sweep = seen()
     world.l1Settled = BOUND
     await store.put(done({ dismissed: true }))
-    // Another run parks the record over funds at the address between the step's read and the removal.
     const apply = deps.store.apply
     deps.store.apply = async (owner, event) => {
       if (event.type === "watchClosed") {
@@ -212,7 +207,6 @@ describe("the sweep re-check", () => {
     world.sweep = seen()
     world.l1Settled = BOUND
     await store.put(done({ dismissed: true }))
-    // Another run finished over funds at the address and has not parked the record yet.
     const apply = deps.store.apply
     deps.store.apply = async (owner, event) => {
       if (event.type === "watchClosed")

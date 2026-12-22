@@ -37,7 +37,6 @@ function Applied(props: ActiveFiltersProps<string>) {
   )
 }
 
-/** Under the page header on desktop: "Clear all" ends the row. */
 export const Desktop: Story = {
   args,
   render: (props) => (
@@ -47,7 +46,6 @@ export const Desktop: Story = {
   ),
 }
 
-/** On a phone the row wraps and "Clear all" takes its own line. */
 export const Phone: Story = {
   args,
   render: (props) => (

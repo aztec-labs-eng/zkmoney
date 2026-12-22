@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom"
 import { Card, TextLink } from "@obsidion/web-ds"
 import copy from "./ActionWaitScreen.copy"
 
-/** Shown in place of an action that has to wait: what it waits for, and a way back to the wallet. */
 export function ActionWaitScreen({
   testId,
   title,
@@ -13,7 +12,6 @@ export function ActionWaitScreen({
   testId: string
   title: string
   message: string
-  /** A way to end the wait, shown above "Back to wallet". */
   action?: ReactNode
 }) {
   const navigate = useNavigate()

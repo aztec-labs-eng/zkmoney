@@ -13,25 +13,17 @@ import copy from "./EndpointsModal.copy"
 
 export { customEndpointsLabel } from "./endpointsEditor"
 
-/** The config field each dialed default comes from; the old network's node shows no host. */
 const CONFIG_KEYS = { node: "nodeUrl", l1Rpc: "l1RpcUrl", enclave: "enclaveUrl" } as const
 
 type EndpointsModalProps = { config: WebWalletConfig; onClose: () => void; reload?: () => void }
 
-/**
- * Edits the node (with its API key), L1 RPC and enclave overrides for this browser. Nothing is
- * probed here: the boot gate checks the node against the RPC after the reload, and the enclave is
- * checked against L1 on first use.
- */
 export function EndpointsModal({
   session,
   ...props
 }: EndpointsModalProps & { session: OpenSession }) {
-  // Read live: the block lifts by itself once the transaction settles.
   return <EndpointsDialog {...props} losesTransaction={useLeavingLosesTransaction(session)} />
 }
 
-/** For a boot that failed before the wallet opened: nothing can be sending. */
 export function PreWalletEndpointsModal(props: EndpointsModalProps) {
   return <EndpointsDialog {...props} losesTransaction={false} />
 }
@@ -47,7 +39,6 @@ function EndpointsDialog({
   const editor = useEndpointEditor({ onEdit: () => setSaveError(undefined) })
   const canSave = editor.dirty && editor.valid && !losesTransaction
 
-  // A custom URL hides the default it replaced.
   const defaults: Partial<Record<EndpointKind, string>> = {}
   for (const kind of Object.keys(CONFIG_KEYS) as (keyof typeof CONFIG_KEYS)[]) {
     const host = config.endpoints[kind].isDefault

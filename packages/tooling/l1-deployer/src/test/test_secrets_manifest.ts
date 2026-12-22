@@ -9,8 +9,6 @@ import { deployTargets } from '../lib/targets.js';
 
 type ManifestEntry = { path: string; class: string; tiers: string[] };
 
-// The wallet's secrets manifest seeds each environment secret that the deployer reads from SSM, so the two lists must
-// name the same secrets, under the parameter root of each deploy target.
 test('the secrets manifest lists every environment secret of the root, for each deploy target, and nothing else', () => {
   const entries = (
     JSON.parse(readFileSync(path.join(repoRoot, 'iac/secrets/manifest.json'), 'utf8')) as { entries: ManifestEntry[] }

@@ -4,7 +4,6 @@ import { loadTierSecrets } from "../../app.js"
 
 const ORIGINAL_TIER = process.env.OBSIDION_TIER
 
-/** A secrets loader that records each bundle it was asked for, instead of calling SSM. */
 function recordingLoader() {
   const calls: unknown[] = []
   return { calls, load: async (opts: unknown) => void calls.push(opts) }
@@ -20,8 +19,6 @@ describe("loadTierSecrets — boot-time SSM wiring", () => {
     process.env.OBSIDION_TIER = "staging"
     const { calls, load } = recordingLoader()
     await loadTierSecrets(load)
-    // A wrong service string or a dropped call site silently boots the task with no
-    // DATABASE_URL/OXIDE_ACCOUNT_* — the exact regression the createApp(config) tests miss.
     expect(calls).toEqual([{ environment: "staging", service: "account-service" }])
   })
 

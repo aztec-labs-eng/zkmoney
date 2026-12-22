@@ -9,7 +9,6 @@ import {
   wardOnFork,
 } from "../scripts/lib/sandboxFork.js"
 
-/** The mainnet Sky seeds: zk.money's feature seed, and oxide's bridge seed at its pin. */
 const seed = (path: string) =>
   JSON.parse(
     readFileSync(
@@ -25,7 +24,6 @@ const seed = (path: string) =>
     ),
   )
 
-/** An L1 with code at the addresses `has` picks. */
 const l1 = (has: (address: Address) => boolean) => ({
   getCode: async ({ address }: { address: Address }) =>
     has(address) ? ("0x60" as const) : undefined,
@@ -60,7 +58,6 @@ describe("wardDevAccounts", () => {
     }
     await wardDevAccounts(client, ["0xdai", "0xusds"] as Address[])
 
-    // `cast index address <dev account> 0` for the first and the last dev account.
     const first = "0x723077b8a1b173adc35e5f0e7e3662fd1208212cb629f9c128551ea7168da722"
     const last = "0xa1d47ef1a6916dfbe65888f77739da164feb3a9a6afc95ee57e8b3e85ea5e955"
     const one = `0x${"0".repeat(63)}1`
@@ -74,7 +71,6 @@ describe("wardDevAccounts", () => {
 
 describe("wardOnFork", () => {
   const minter: Address = "0x00000000000000000000000000000000000e3f04"
-  /** An L1, forked or plain, that records the storage it is told to set. */
   const recording = (forked: boolean) => {
     const storage = new Map<string, unknown>()
     const request = async ({ params: [token, slot, value] }: { params: unknown[] }) =>
@@ -87,7 +83,6 @@ describe("wardOnFork", () => {
     await wardOnFork(client, minter)
 
     const sky = (await readForkSky(client))!
-    // `cast index address <minter> 0`.
     const slot = "0xfd1564c0b987ecffcf27bcd742979601a95973866cab18804c17e05bfe1b853e"
     expect([...storage.keys()].sort()).toEqual([`${sky.dai}:${slot}`, `${sky.usds}:${slot}`].sort())
   })

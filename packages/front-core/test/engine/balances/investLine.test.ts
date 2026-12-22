@@ -17,7 +17,6 @@ import { memoryStore } from "../../../src/engine/store/store"
 
 const SCOPE = "sandbox:0xaccount"
 const E18 = 10n ** 18n
-/** $2,000 and $60,000, at 8 decimals. */
 const ETH_USD = 2_000_00000000n
 const BTC_USD = 60_000_00000000n
 
@@ -80,7 +79,6 @@ describe("selectInvestLine", () => {
       { asset: BTC, units: 1n, delisted: true },
     ])
     expect(lines(["0xe1", 0n], ["0xb2", 0n]).lines).toEqual([{ asset: ETH, units: 0n }])
-    // An unlisted asset's unread units never hold the listed lines back.
     expect(lines(["0xe1", 0n])).toMatchObject({ lines: [{ asset: ETH }], hydrated: true })
   })
 

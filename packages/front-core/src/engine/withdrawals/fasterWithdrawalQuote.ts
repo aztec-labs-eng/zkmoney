@@ -1,4 +1,3 @@
-/** The faster option's reads: this device's burn timing, the burn's checkpoint and its tip. */
 import { l1PublicClient, type PageChainConfig, type PageChainCore } from "../page/pageChain"
 import { service, type Service } from "../runtime/service"
 import {
@@ -10,13 +9,11 @@ import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } fr
 import type { Address } from "viem"
 import { burnLanding } from "./burnTiming"
 
-/** One quote's reads: where the burn lands in its epoch, and the tip for its checkpoint. */
 export interface FasterWithdrawalQuote {
   estimate: WithdrawalSpeedupEstimate
   quote: ProverTipQuote
 }
 
-/** The page's estimator over its wallet's node: it keeps the proof-latency calibration across flows. */
 export const pageSpeedupEstimator = (
   wallet: Service<ObsidionWallet>,
   config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
@@ -32,10 +29,8 @@ export const pageSpeedupEstimator = (
       ),
   )
 
-/** The offer's reads, a demo page's in place of {@link loadFasterWithdrawal}. */
 export type LoadFasterWithdrawal = (signal: AbortSignal) => Promise<FasterWithdrawalQuote>
 
-/** The offer's reads: this device's burn timing, the burn's checkpoint and the tip for it. */
 export const loadFasterWithdrawal = async (
   durations: BurnDurations,
   page: {

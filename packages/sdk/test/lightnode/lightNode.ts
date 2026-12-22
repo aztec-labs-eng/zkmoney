@@ -1,7 +1,3 @@
-// An in-process Aztec node for tests. No L1, no p2p, no sequencer: a tx is executed and sealed into its own
-// block (one block per checkpoint) before sendTx returns. It answers the node API from the same stores and
-// world-state queries the full node uses, but does not import @aztec-labs/aztec-node's entry point, which pulls in
-// p2p, the validator client, bb-prover and the sequencer (about 2s of module loading).
 import { span } from "./spans.js"
 import {
   ArchiverDataSourceBase,
@@ -65,7 +61,6 @@ import { IpcWorldState, NativeWorldStateService } from "@aztec-labs/world-state/
 import { getGenesisValues } from "@aztec-labs/world-state/testing"
 import { getSponsoredFPCAddress } from "../../src/feePaymentMethod/sponsored_fpc.js"
 import type { LightL1 } from "./l1.js"
-// The full node's query modules are not exported on their own; they are cheap to load by path.
 import { NodeBlockProvider } from "../../node_modules/@aztec-labs/aztec-node/dest/modules/node_block_provider.js"
 import { NodeLogsProvider } from "../../node_modules/@aztec-labs/aztec-node/dest/modules/node_logs_provider.js"
 import { NodeTxReceiptBuilder } from "../../node_modules/@aztec-labs/aztec-node/dest/modules/node_tx_receipt.js"
@@ -74,23 +69,18 @@ import { UnseenBlockHoldOff } from "../../node_modules/@aztec-labs/aztec-node/de
 import { OutboxTreesResolver } from "../../node_modules/@aztec-labs/archiver/dest/modules/outbox_trees_resolver.js"
 
 const CHAIN_ID = 31337
-/** The Aztec release the node runs, as a real node reports it: callers check its major version. */
 const NODE_VERSION: string = JSON.parse(
   readFileSync(
     new URL("../../node_modules/@aztec-labs/stdlib/package.json", import.meta.url),
     "utf8",
   ),
 ).version
-/** The rollup version: its L1 rollup's when there is an L1, else 1. */
 const versionOf = (l1?: LightL1) => l1?.fixture.rollupVersion ?? 1
-/** The sandbox's L2 gas price, so fee paths see a non-zero fee. */
 const GAS_FEES = new GasFees(0, 1_145_010_100_000n)
-/** The sandbox's slot timing; the TXE's empty constants give a nonsensical per-checkpoint gas budget. */
 const L1_CONSTANTS = { ...EmptyL1RollupConstants, slotDuration: 72, ethereumSlotDuration: 12 }
 
 type CheckpointArgs = ConstructorParameters<typeof Checkpoint>
 type HeaderFields = Parameters<typeof CheckpointHeader.from>[0]
-/** What LightweightCheckpointBuilder.completeCheckpoint reads of the builder: private there, read the same way here. */
 interface CheckpointBuilderState {
   blocks: CheckpointArgs[2]
   lastArchives: CheckpointArgs[0][]
@@ -101,10 +91,6 @@ interface CheckpointBuilderState {
   constants: Pick<HeaderFields, "slotNumber" | "coinbase" | "feeRecipient" | "gasFees">
 }
 
-/**
- * LightweightCheckpointBuilder.completeCheckpoint without the blobs: its blobsHash needs KZG commitments (about
- * 3s to initialise), and nothing an app reads depends on it. Every other header field is computed the same way.
- */
 async function completeCheckpointWithoutBlobs(b: CheckpointBuilderState): Promise<Checkpoint> {
   const blocks = b.blocks
   const checkpointOutHash = computeCheckpointOutHash(
@@ -138,21 +124,14 @@ async function completeCheckpointWithoutBlobs(b: CheckpointBuilderState): Promis
 
 type QueriesDeps = ConstructorParameters<typeof NodeWorldStateQueries>[0]
 type ReceiptDeps = ConstructorParameters<typeof NodeTxReceiptBuilder>[0]
-/** The `i`th parameter of `T[K]`, so a method handed straight to a node component keeps its types. */
 type Arg<T, K extends keyof T, I extends number> = T[K] extends (...args: infer P) => unknown
   ? P[I]
   : never
 
 class LightArchiver extends ArchiverDataSourceBase {
   updater = new ArchiverDataStoreUpdater(this.stores)
-  /** Witnesses against the Outbox roots the light node settles on L1, when it has an L1. */
   outboxTrees?: OutboxTreesResolver
-  /**
-   * With an L1: the L1 block each checkpoint was proven in, and L1's finalized block. A checkpoint is finalized once
-   * the L1 block that proved it is, as the archiver derives it.
-   */
   finality?: { provenAt: Map<number, number>; finalizedL1Block: () => number }
-  /** Every private log tag (first field) a block has emitted, as the log store keys them. */
   readonly privateTags = new Set<string>()
   private async finalizedTip(tip: L2Tips["finalized"]) {
     if (!this.finality) return tip
@@ -263,8 +242,6 @@ class WorldStateSync {
   }
 }
 
-/** Txs never wait in a pool: sendTx returns once its block is sealed. */
-/** The txs a node has accepted and not yet mined, as a full node's pool reports them. */
 const poolOf = (pending: Map<string, Tx>) => ({
   getTxStatus: (hash: TxHash) =>
     Promise.resolve(pending.has(hash.toString()) ? ("pending" as const) : undefined),
@@ -277,11 +254,9 @@ export interface LightNode {
   node: LightAztecNode
   stop(): Promise<void>
   timings: Record<string, number>
-  /** Writes the node's stores under `dir` once queued blocks are sealed, and returns its in-memory state. */
   snapshot(dir: string): Promise<LightNodeState>
 }
 
-/** What a light node keeps outside its stores, so a restored one carries on where the snapshot was taken. */
 export interface LightNodeState {
   blockNumber: number
   lastTimestamp: string
@@ -290,7 +265,6 @@ export interface LightNodeState {
   privateTags: string[]
 }
 
-/** World-state LMDB map sizes, as NativeWorldStateService.tmp sizes them. */
 const WS_MAP_KB = 256 * 1024
 const WS_MAP_SIZES = {
   archiveTreeMapSizeKb: WS_MAP_KB,
@@ -300,7 +274,6 @@ const WS_MAP_SIZES = {
   publicDataTreeMapSizeKb: WS_MAP_KB,
 }
 
-/** A world state over a private copy of the stores a snapshot wrote to `dir`. */
 async function worldStateFrom(
   dir: string,
   genesis: Parameters<typeof IpcWorldState.spawn>[2],
@@ -318,8 +291,6 @@ async function worldStateFrom(
     undefined,
     1,
   )
-  // The service's constructor and init are private: its own factory spawns a fresh store, where this one reopens
-  // a snapshot's copy.
   const Service = NativeWorldStateService as unknown as new (
     ...args: unknown[]
   ) => NativeWorldStateService
@@ -334,20 +305,14 @@ async function worldStateFrom(
   return ws
 }
 
-/** The AztecNode methods apps and the PXE call, answered in process. */
 export class LightAztecNode {
   readonly worldStateQueries: NodeWorldStateQueries
   readonly blockProvider: NodeBlockProvider
   readonly logsProvider: NodeLogsProvider
   readonly txReceiptBuilder: NodeTxReceiptBuilder
   private readonly log = createLogger("light-node")
-  /**
-   * How long an accepted tx waits for its block. 0 mines it before sendTx returns; a sequencer's wait instead leaves
-   * it pending for that long, which a client watching a tx between sent and mined needs to see.
-   */
   inclusionDelayMs = 0
   readonly blockListeners = new Set<() => void>()
-  /** Called after each block this node builds; returns the unsubscribe. */
   onBlock(listener: () => void): () => void {
     this.blockListeners.add(listener)
     return () => this.blockListeners.delete(listener)
@@ -373,7 +338,6 @@ export class LightAztecNode {
       this.log,
     )
     this.worldStateQueries = new NodeWorldStateQueries({
-      // Only the reads the queries make; the light node has no synchronizer to start or stop.
       worldStateSynchronizer: sync as unknown as QueriesDeps["worldStateSynchronizer"],
       blockSource: archiver,
       l1ToL2MessageSource: archiver,
@@ -383,14 +347,12 @@ export class LightAztecNode {
     this.blockProvider = new NodeBlockProvider(archiver, holdOff)
     this.logsProvider = new NodeLogsProvider(archiver, holdOff)
     this.txReceiptBuilder = new NodeTxReceiptBuilder({
-      // Only the pool reads a receipt makes.
       p2pClient: poolOf(this.pending) as unknown as ReceiptDeps["p2pClient"],
       blockSource: archiver,
       debugLogStore: new NullDebugLogStore(),
     })
   }
 
-  // Node info and fees
   async getNodeInfo() {
     const gas = getNetworkTxGasLimits({} as never, L1_CONSTANTS as never)
     return {
@@ -471,7 +433,6 @@ export class LightAztecNode {
     return Promise.resolve()
   }
 
-  // Chain
   getChainTips() {
     return this.archiver.getL2Tips()
   }
@@ -520,10 +481,6 @@ export class LightAztecNode {
       treesAreSynched: summary.treesAreSynched,
     }
   }
-  /**
-   * Removes the world state of the blocks before `block`, as a full node with a rolling history retention does: only up
-   * to the finalized block, and a query at a removed block fails after. The node prunes only when a test asks it to.
-   */
   async pruneHistoryBefore(block: number) {
     const finalized = (await this.archiver.getL2Tips()).finalized.block.number
     if (block > finalized)
@@ -532,7 +489,6 @@ export class LightAztecNode {
     await this.sync.ws.removeHistoricalBlocks(BlockNumber(block))
   }
 
-  // Contracts and logs
   getContractClass(id: Fr) {
     return this.archiver.getContractClass(id)
   }
@@ -550,8 +506,6 @@ export class LightAztecNode {
     return this.archiver.getContract(address, blockData.header.globalVariables.timestamp)
   }
   async getPrivateLogsByTags(query: Arg<NodeLogsProvider, "getPrivateLogsByTags", 0>) {
-    // The PXE asks for windows of up to 100 tags, nearly all unused, and the store scans a range per tag. Ask it only
-    // for tags some block has emitted; the rest have no logs.
     const tags = query.tags ?? []
     const known = tags.flatMap((entry, i) =>
       this.archiver.privateTags.has(("tag" in entry ? entry.tag.value : entry.value).toString())
@@ -570,12 +524,8 @@ export class LightAztecNode {
     return this.logsProvider.getPublicLogsByTags(query)
   }
 
-  // Txs
-  /** Txs this node mined, as a full node's pool keeps them after inclusion (getTxByHash serves them). */
   private readonly mined = new Map<string, Tx>()
-  /** Txs whose block is being built for their sendTx. */
   private readonly building = new Map<string, Tx>()
-  /** While held, as a paused sequencer, a sent tx waits in the pool and no block includes it. */
   private held = false
   async sendTx(tx: Tx) {
     const valid = await this.isValidTx(tx)
@@ -586,8 +536,6 @@ export class LightAztecNode {
       return
     }
     if (!this.inclusionDelayMs) {
-      // Its block is visible before build returns, and a reader of the block's logs fetches it by hash, as Oxide's
-      // relayer does. Not in `pending`, which a resumed sequencer would build again.
       this.building.set(hash, tx)
       try {
         await this.build(tx)
@@ -617,7 +565,6 @@ export class LightAztecNode {
   getTxsByHash(txHashes: TxHash[]) {
     return Promise.resolve(txHashes.flatMap((hash) => this.poolTx(hash.toString()) ?? []))
   }
-  /** A sent tx, from the pool until mined, as a full node serves it. */
   private poolTx(hash: string) {
     return this.mined.get(hash) ?? this.building.get(hash) ?? this.pending.get(hash)
   }
@@ -656,7 +603,6 @@ export class LightAztecNode {
     )
     return validator.validateTx(tx)
   }
-  /** As the full node's NodePublicCallsSimulator, on a fork of the latest block with the next block's globals. */
   async simulatePublicCalls(tx: Tx, skipFeeEnforcement = false) {
     const fork = await this.sync.fork()
     try {
@@ -687,7 +633,6 @@ export class LightAztecNode {
     }
   }
 
-  // Debug: what the local network's automine offers tests.
   async warpL2TimeAtLeastBy(seconds: number) {
     const latest = (await this.getBlockData("latest"))!.header.globalVariables.timestamp
     await this.warpL2TimeAtLeastTo(Number(latest) + seconds)
@@ -702,12 +647,10 @@ export class LightAztecNode {
   async prove() {
     return this.getCheckpointNumber()
   }
-  // Admin: the local network's sequencer pause.
   pauseSequencer() {
     this.held = true
     return Promise.resolve()
   }
-  /** Includes every tx waiting in the pool, each in a block of its own, then includes each new one as it arrives. */
   async resumeSequencer() {
     this.held = false
     for (const [hash, tx] of [...this.pending]) {
@@ -716,15 +659,7 @@ export class LightAztecNode {
       this.mined.set(hash, tx)
     }
   }
-  /**
-   * Rolls the chain back to `blockNumber`, as a node does when L1 drops the checkpoints after it: the archiver's prune
-   * of its stores, the world state unwound, and the rollup's tips on L1 set back. The removed blocks' txs go back to
-   * the pool, and the next block includes them, unless the sequencer is held. Refuses a finalized block, and one
-   * that took L1-to-L2 messages, whose re-insertion it does not model.
-   */
   async unwindTo(blockNumber: number) {
-    // Back in the pool before their blocks go, as a node's pool keeps them: a receipt read in between finds each
-    // still mined or already pending, never dropped.
     await this.unwind(BlockNumber(blockNumber), (hashes) => {
       for (const hash of hashes) {
         const tx = this.mined.get(hash)
@@ -736,7 +671,6 @@ export class LightAztecNode {
     if (!this.held) await this.resumeSequencer()
   }
 
-  // Trees
   findLeavesIndexes(
     block: Arg<NodeWorldStateQueries, "findLeavesIndexes", 0>,
     treeId: Arg<NodeWorldStateQueries, "findLeavesIndexes", 1>,
@@ -762,10 +696,6 @@ export class LightAztecNode {
   ) {
     return this.worldStateQueries.getNoteHashMembershipWitness(block, noteHash)
   }
-  /**
-   * As the local network's sequencer: messages L1 has mined since the last block go into a new (empty) block before a
-   * message query answers, so a caller polling for its message sees it without sending a tx.
-   */
   private async absorbL1Messages() {
     if (this.l1?.hasUnscannedBlocks()) await this.buildEmpty()
   }
@@ -814,7 +744,6 @@ export class LightAztecNode {
   }
 }
 
-/** `funded`: accounts that genesis funds with fee juice, besides the initial test accounts and the sponsored FPC. */
 export async function createLightNode(
   l1?: LightL1,
   restore?: { dir: string; state: LightNodeState },
@@ -880,7 +809,6 @@ export async function createLightNode(
   let inboxRollingHash = Fr.ZERO
   let queue = Promise.resolve()
 
-  // As the local network's automine: each block opens the next slot, so chain time runs a slot ahead per block.
   const nextTimestamp = (min = 0n) =>
     BigInt(
       Math.max(
@@ -898,7 +826,6 @@ export async function createLightNode(
     feeRecipient: AztecAddress.ZERO,
     gasFees: GAS_FEES,
   })
-  /** The next block's globals, for public simulation and admission. */
   const nextGlobals = () => {
     const blockNumber = BlockNumber(sync.blockNumber + 1)
     return GlobalVariables.from({
@@ -911,10 +838,7 @@ export async function createLightNode(
     span("node.buildBlock", () => buildBlockInner(txs, minTimestamp))
   async function buildBlockInner(txs: Tx[], minTimestamp?: bigint) {
     const blockNumber = BlockNumber(sync.blockNumber + 1)
-    // Every message L1 has mined since the last block, as automine consumes them.
     const scan = l1 ? await span("l1.inboxScan", () => l1.newInboxMessages()) : undefined
-    // As on a chain that follows L1's slots, the block is no older than the L1 blocks whose messages it takes in. A
-    // client that rebuilds the message tree from the Inbox's events reads the L1 blocks up to the block's timestamp.
     const l1Time = l1 ? l1.chain.head.header.timestamp : 0n
     const timestamp = nextTimestamp(
       minTimestamp !== undefined && minTimestamp > l1Time ? minTimestamp : l1Time,
@@ -934,7 +858,6 @@ export async function createLightNode(
         inboxRollingHash,
         fork,
       )
-      // sealBlock expects the block's messages in the tree already, so the AVM reads the post-append tree.
       if (leaves.length) await fork.appendLeaves(MerkleTreeId.L1_TO_L2_MESSAGE_TREE, leaves)
       const contractsDB = new PublicContractsDB(archiver)
       const simulator = createPublicTxSimulatorForBlockBuilding(
@@ -983,13 +906,11 @@ export async function createLightNode(
         ]),
       )
       await span("node.block.worldState", () => ws.handleL2BlockAndMessages(block, leaves))
-      // Only now: a block that failed above leaves its messages to the next block's scan.
       if (scan) l1!.inboxScanned(scan.through)
       for (const effect of block.body.txEffects)
         for (const log of effect.privateLogs)
           if (log.fields.length) archiver.privateTags.add(log.fields[0]!.toString())
       inboxRollingHash = checkpoint.header.inboxRollingHash
-      // Every checkpoint is proposed and proven at once, and is its own epoch (epochDuration 1, slot = number).
       if (l1) {
         const outHash = computeEpochOutHash([[block.body.txEffects.map((tx) => tx.l2ToL1Msgs)]])
         await span("l1.settleCheckpoint", () =>
@@ -1012,7 +933,6 @@ export async function createLightNode(
   }
   const enqueue = (txs: Tx[], minTimestamp?: bigint) => {
     const run = queue.then(() => buildBlock(txs, minTimestamp))
-    // The tail only orders the blocks; each caller's promise carries its own block's failure.
     const settled = Promise.allSettled([run])
     queue = settled.then(() => undefined)
     void settled.then(([built]) => {
@@ -1041,7 +961,6 @@ export async function createLightNode(
       if (checkpoint > to) archiver.finality!.provenAt.delete(checkpoint)
     await ws.unwindBlocks(to)
     sync.blockNumber = to
-    // L1 forgets the checkpoints too: the rollup's tips go back to the kept one.
     await l1?.settleCheckpoint(BigInt(to), kept!.archive.root.toBigInt(), 0n, 0)
   }
   const node = new LightAztecNode(
@@ -1067,7 +986,6 @@ export async function createLightNode(
       archiver.finality?.provenAt.set(checkpoint, l1Block)
     for (const tag of state.privateTags) archiver.privateTags.add(tag)
   } else {
-    // An empty first block, so every tip names a real block and checkpoint.
     await enqueue([])
   }
   lap("block1")

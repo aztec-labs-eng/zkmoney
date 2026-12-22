@@ -1,7 +1,3 @@
-// The E2E world's mock enclave: tee-enclave's worker pool behind keys derived from a seed, with no TCP server.
-// A copy of how tee-enclave's startEnclave and createEnclaveKeyMaterial build it. Oxide cannot take the seed or the
-// in-process start, because any change to the enclave's sources changes its image's PCR0
-// (internal-docs/conventions/dependency-patches.md).
 import { createHash } from "node:crypto"
 import { Buffer32 } from "@aztec-labs/foundation/buffer"
 import { DhkemP256HkdfSha256 } from "@hpke/core"
@@ -17,11 +13,9 @@ export type Attest = (userData: Buffer) => Promise<Buffer>
 const derive = (seed: string, label: string) =>
   createHash("sha256").update(`${seed}:${label}`).digest()
 
-/** The keys tee-enclave generates at boot, derived from `seed`, and their attestation. */
 export async function seededKeyMaterial(seed: string, attest: Attest): Promise<EnclaveKeyMaterial> {
   const signingKey = Buffer32.fromBuffer(derive(seed, "signing"))
   const publicKey = secpPublicKeyFromPrivateKey(signingKey)
-  // The KEM of oxide-lib-tee's HPKE suite. The copy holds exactly the derived bytes.
   const kem = new DhkemP256HkdfSha256()
   const keypair = await kem.deriveKeyPair(Uint8Array.from(derive(seed, "encryption")).buffer)
   const encryptionKeypair = {
@@ -40,13 +34,11 @@ export async function seededKeyMaterial(seed: string, attest: Attest): Promise<E
   return { signingKey, encryptionKeypair, attestation: { attestation, userData } }
 }
 
-/** A running mock enclave: its request dispatch and its shutdown. */
 export interface MockEnclave {
   dispatch(payload: Buffer): Promise<string>
   stop(): Promise<void>
 }
 
-/** tee-enclave's runtime with seeded keys and `workers` request workers, dispatched in process. */
 export async function startMockEnclave(opts: {
   seed: string
   attest: Attest

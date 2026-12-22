@@ -17,46 +17,29 @@ import { createContext, useContext } from "react"
 import { LIMITS_DOCS_URL } from "../lib/links"
 import { reloadPage } from "../platform/storage/pageExit"
 
-/** What the error modal shows for one failure. */
 export type ErrorModalPayload = {
   title: string
   message: string
-  /** The error's frames and each cause's, which a copied report carries. Never shown. */
   detail?: string
-  /** The error a report describes. A report sends its name, code, scrubbed message and frames. */
   error?: Error
-  /** Show Copy + Report: the entry's severity is `failure`. */
   showReport?: boolean
-  /** Flow tag included in shared error reports, e.g. "deposit:send". */
   context?: string
-  /** Device and passkey provider when the modal was raised; a report sends it. */
   env?: PasskeyReportEnv
-  /** A passkey sheet's snapshot of the attempt behind the error; a report sends it. */
   diagnostics?: PasskeyDiagnostics
-  /** A docs page that explains the error. */
   link?: { label: string; href: string }
-  /** A way to try the failed step again, offered as a button that closes the modal first. */
   retry?: { label: string; run: () => void }
 }
 
-/** The page's error modal: the failures it shows, one at a time, and the report that raises one. */
 export interface ErrorModal {
-  /** The failure on screen first, then the ones waiting. */
   readonly shown: ReadonlyStore<readonly ErrorModalPayload[]>
-  /** Closes the failure on screen; the next one waiting takes its place. */
   dismiss(): void
   report(error: unknown, context: string, options?: ReportOptions): void
 }
 
-/** What a report adds to its failure: the platform's options, and a passkey sheet's snapshot. */
 type ReportOptions = NonNullable<Parameters<PlatformErrors["report"]>[2]> & {
   diagnostics?: PasskeyDiagnostics
 }
 
-/**
- * The page's one error modal, built before anything can fail: a failure raised before a host mounts
- * waits in its queue, and every host shows the same queue.
- */
 export function createErrorModal(tracker: PasskeyTelemetry): ErrorModal {
   const queue = errorQueue<ErrorModalPayload>()
   return {
@@ -67,7 +50,6 @@ export function createErrorModal(tracker: PasskeyTelemetry): ErrorModal {
   }
 }
 
-/** The wallet's entry provides the page's error modal to every view under it. */
 export const ErrorModalContext = createContext<ErrorModal | null>(null)
 
 export function useErrorModal(): ErrorModal {
@@ -76,24 +58,16 @@ export function useErrorModal(): ErrorModal {
   return modal
 }
 
-/** How a view outside a Session reports a failure. A view inside one reports through its platform. */
 export function useReport(): ErrorModal["report"] {
   return useErrorModal().report
 }
 
-/** The device and passkey provider a report sends; undefined when they can't be described. */
 export function reportEnv(tracker: PasskeyTelemetry): PasskeyReportEnv | undefined {
   return bestEffortSync("invariant", () => passkeyReportEnvFor(tracker.snapshot()), undefined)
 }
 
 const reloadRetry = { label: reload, run: () => void reloadPage() }
 
-/**
- * What the modal shows for a caught value, by its code's entry. A code with its own title shows its
- * title and words; any other takes the call site's title and words where it gives them. Report is
- * offered for a failure, and for a passkey sheet's report, whose snapshot is what it sends; the
- * button is the one the entry's `retry` names.
- */
 export function errorPayload(
   raw: unknown,
   context: string,
@@ -121,7 +95,6 @@ export function errorPayload(
   }
 }
 
-/** The error's stack, then each cause's after "Caused by:", so a wrapped failure keeps its frames. */
 function stackWithCauses(error: Error): string | undefined {
   const causes: string[] = []
   for (let cause = error.cause; cause instanceof Error && causes.length < 5; cause = cause.cause) {

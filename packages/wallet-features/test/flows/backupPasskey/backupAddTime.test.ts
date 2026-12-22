@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The add's release is read from the estimator for a burn landing now from this device's history,
- * or for the funding that landed in a given L2 block, and read again at the offer's cadence.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type BurnDurations,
@@ -26,10 +22,8 @@ const testQuery = () =>
 const estimate = (standard: number, tipped: number) =>
   ({ standardEtaSeconds: standard, tippedEtaSeconds: tipped } as WithdrawalSpeedupEstimate)
 
-/** This device's burns took 100, 120 and 200 s: a median landing of 120 s. */
 const durations = { samples: async () => [200, 100, 120] } as BurnDurations
 
-/** Block `n` was made at second 1_000 + n; the landed estimate's Standard ETA echoes its landing. */
 function world(over: { tipped?: () => number; constantsFail?: boolean } = {}) {
   const estimator = {
     estimate: async (landing: BurnLanding) => estimate(600 + landing.expected, 180),

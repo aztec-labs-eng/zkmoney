@@ -1,12 +1,3 @@
-/**
- * Registry user-record read — unit tests against a stub client (the call
- * shape + zero-address short-circuit + the throw-not-null transport contract
- * are ours; the RPC itself is viem's). Names and metadata live in separate
- * registries, so each read is asserted against the address it must go to. The
- * live acceptance is env-gated: LIVE_OXIDE=1 + LIVE_OXIDE_NAME cross-checks a
- * registered name on the deployed registries against a direct getUserRecord read.
- */
-
 import { describe, expect, it } from "vitest"
 import {
   ContractFunctionExecutionError,

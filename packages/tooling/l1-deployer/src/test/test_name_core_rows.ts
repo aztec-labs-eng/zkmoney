@@ -57,7 +57,6 @@ console.log(responses[key]);
 `,
     { mode: 0o755 },
   );
-  // The table is deployed and does not list the row's token yet.
   const rpc = createServer((request, response) => {
     let body = '';
     request.on('data', chunk => (body += chunk));
@@ -129,7 +128,6 @@ console.log(responses[key]);
     assert.equal(written.length, 1, 'the run writes the row of the unlisted token');
     return { row: written[0], last: prepared.variables.lastForwardingRow };
   };
-  // nc-v1's current revision pointed the NameRegistry at its controller and resolver, with these factories.
   assert.equal((await prepare('nc-v1', sipaFactories)).last, null);
   const moved = await prepare('nc-v1', { ...sipaFactories, deposit: hex('0', 38) + 'f9' });
   assert.equal(moved.last, moved.row);

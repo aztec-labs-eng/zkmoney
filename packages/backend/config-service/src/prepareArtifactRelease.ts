@@ -42,7 +42,6 @@ export function adminAccountArtifactSource(): CompiledArtifactSource {
   }
 }
 
-/** Published artifact history carried into this release; absent for a generation with no history. */
 export interface ArtifactHistory {
   profile: ConfigProfile
   manifestBody: string
@@ -67,7 +66,6 @@ export interface PreparedArtifactRelease {
   manifestBody: string
   manifestSha256: string
   blobs: Array<{ body: string; sha256: string; sourcePath: string }>
-  /** Compiled classes left out: not required by the profile and not a successor of a historical name. */
   skipped: SkippedArtifact[]
 }
 
@@ -93,7 +91,6 @@ function requiredClassIds(entry: ConfigVersion): Set<string> {
   return ids
 }
 
-/** The previous closure, checksums only: clients derive each blob's URL from the profile URL. */
 function carriedClasses(
   profile: ConfigProfile,
   previous: ArtifactHistory,

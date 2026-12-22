@@ -1,6 +1,3 @@
-// The direct migration path of the destination: one `MigrationExecutor` for each source portal, with its migration
-// subsidy. A refund of the frozen source portal that names the executor deposits into the destination portal in the same
-// L1 transaction, and the subsidy pays the relayer that runs it.
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
@@ -28,40 +25,29 @@ import { becomeMinterOf } from './cutover.js';
 const E18 = 10n ** 18n;
 const WEI_PER_ETH = 10n ** 18n;
 
-/** The config that the subsidy owner sets: 0.1 tokens of profit, at most 50 tokens for each operation, 1 token floor. */
 export const MIGRATION_SUBSIDY_CONFIG = {
-  /** The profit covers the gap between the gas that the subsidy meters and the floor that the relayer requires. */
   targetRelayerProfit: E18 / 10n,
   maxSubsidyPerOperation: 50n * E18,
   minMigratedAmount: E18,
 } as const;
 
-/** What the subsidy owner funds each subsidy with. It covers every direct scenario. */
 export const MIGRATION_SUBSIDY_FUNDING = 1_000n * E18;
 
-/** The migration executor of one source portal, and the subsidy that its constructor created. */
 export interface DirectMigration {
   executor: Address;
   subsidy: Address;
-  /** The token that the subsidy pays the relayer in (`TOKEN`). The relayer operation must name it as its payout token. */
   payoutToken: Address;
 }
 
-/** One subsidy payment to the relayer's `OperationExecutor`, and the gas that it priced. */
 export interface SubsidyPayment {
   txHash: Hash;
   amount: bigint;
-  /** The gas that the relayer's transaction used, from its L1 receipt. */
   gasUsed: bigint;
-  /** The gas that the subsidy priced for the transaction. The test gets it back from `amount`. */
   pricedGas: bigint;
-  /** True when the transaction opened a new Inbox bucket. The first message of a bucket costs more gas. */
   openedInboxBucket: boolean;
-  /** True when the relayer's account held the payout token before the transaction. */
   relayerHeldToken: boolean;
 }
 
-/** The Inbox event that each L1-to-L2 message emits. It tells the bucket that the message went into. */
 const INBOX_ABI = parseAbi([
   'struct L1Actor { address actor; uint256 chainId; }',
   'struct L2Actor { bytes32 actor; uint256 version; }',
@@ -70,11 +56,6 @@ const INBOX_ABI = parseAbi([
   'function getCurrentBucketSeq() view returns (uint64)',
 ]);
 
-/**
- * Deploys a `MigrationExecutor` from `sourcePortal` to `destinationPortal`, as the destination does before the freeze.
- * The test account owns the subsidy: it sets the config and funds the subsidy with `payoutToken`. The subsidy accepts
- * only an `OperationExecutor` with the code of `operationExecutor`.
- */
 export async function deployDirectMigration(
   dest: RollupSetup,
   publicClient: PublicClient,
@@ -112,10 +93,6 @@ export async function deployDirectMigration(
   };
 }
 
-/**
- * Mints `amount` of a test token to `to`. The source deployed the token, so the test adds its own L1 account as a
- * minter first, as the token owner.
- */
 async function mintAsTokenOwner(dest: RollupSetup, token: Address, to: Address, amount: bigint): Promise<void> {
   const l1Client = dest.context.deployL1ContractsValues.l1Client as ExtendedViemWalletClient;
   const contract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
@@ -125,7 +102,6 @@ async function mintAsTokenOwner(dest: RollupSetup, token: Address, to: Address, 
   await waitForL1(l1Client, await contract.write.mint([to, amount]));
 }
 
-/** The payout-token balance of the subsidy. */
 export function subsidyBalance(publicClient: PublicClient, migration: DirectMigration): Promise<bigint> {
   return publicClient.readContract({
     address: migration.payoutToken,
@@ -135,13 +111,6 @@ export function subsidyBalance(publicClient: PublicClient, migration: DirectMigr
   });
 }
 
-/**
- * Every payment of the subsidy to `operationExecutor` in a block after `fromBlock`, with the gas that the subsidy
- * priced. The subsidy paid `pricedGas * gasPrice * tokenPerEth / 1e18` plus `targetRelayerProfit`, where `tokenPerEth`
- * is the ETH/USD feed in payout-token units (`TOKEN_DECIMALS`), and `gasPrice` is the transaction's gas price capped at
- * the base fee plus `MAX_PRIORITY_FEE_WEI`. This function gets `pricedGas` back from the payment. It fails if the
- * payment is capped or if no `pricedGas` gives exactly the payment.
- */
 export async function subsidyPayments(
   publicClient: PublicClient,
   migration: DirectMigration,
@@ -160,7 +129,6 @@ export async function subsidyPayments(
   return await Promise.all(
     transfers.map(async transfer => {
       const receipt = await publicClient.getTransactionReceipt({ hash: transfer.transactionHash });
-      // The feed price that the subsidy read in the transaction's block.
       const [, usdPerEth] = await publicClient.readContract({
         address: priceFeed,
         abi: MockV3AggregatorAbi,
@@ -206,7 +174,6 @@ function min(a: bigint, b: bigint): bigint {
   return a < b ? a : b;
 }
 
-/** True when a message of the transaction went into an Inbox bucket that did not exist before its block. */
 async function opensInboxBucket(
   publicClient: PublicClient,
   receipt: Awaited<ReturnType<PublicClient['getTransactionReceipt']>>,
@@ -225,7 +192,6 @@ async function opensInboxBucket(
   return message.args.bucketSeq > BigInt(seqBefore);
 }
 
-/** The `Migrated` events of `migration`'s executor for `recipientCommitment`. */
 export async function migratedEvents(
   publicClient: PublicClient,
   migration: DirectMigration,

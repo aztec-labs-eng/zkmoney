@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * A bridge call's hash comes from the wallet or, when the wallet broadcasts and never answers,
- * from the bridge-in tracker finding the call by its nonce. The first answer moves the sheet on,
- * once.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeFunctionData, erc20Abi, getAddress, type Hex } from "viem"
 import { SENT_EXPIRY_GRACE_MS, type BridgeInQuoteRequest, type Runtime } from "@obsidion/front-core"
@@ -38,7 +33,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** The wallet's answer for the bridge call, given from the test. */
 function walletAnswer() {
   const answer = {} as { settle(hash: Hex): void; refuse(error: unknown): void }
   fakes.answer = new Promise<Hex>((resolve, reject) => {
@@ -48,7 +42,6 @@ function walletAnswer() {
   return answer
 }
 
-/** A sheet whose bridge call waits on the wallet, over an origin chain the tracker reads. */
 async function signing(opts: Parameters<typeof bridgeInWorld>[1] = {}) {
   const chain = fakeChain()
   chain.history(NONCE)
@@ -58,7 +51,6 @@ async function signing(opts: Parameters<typeof bridgeInWorld>[1] = {}) {
   await vi.waitFor(async () => expect((await w.saved())?.status).toBe("signing"))
   await wake()
   expect(w.flow.state.get()).toMatchObject({ sending: true, step: "progress" })
-  /** Mines the bridge call at the depositor's nonce. */
   const mine = () => chain.mine([{ hash: DEPOSIT, nonce: NONCE, input: "0xb0" }])
   return { w, chain, wake, sending, mine }
 }
@@ -154,7 +146,6 @@ describe("a bridge call whose wallet gives no hash", () => {
 
   it("stops watching the saved bridge-ins once the wallet answers", async () => {
     const answer = walletAnswer()
-    // The hash is never saved, so only the flow's own end can release the watch.
     const { w } = await signing({ markSent: () => new Promise(() => {}) })
     expect(w.listening()).toBeGreaterThan(0)
     answer.settle(DEPOSIT)
@@ -177,7 +168,6 @@ describe("a bridge call whose wallet gives no hash", () => {
       outputToken: L1_USDC,
       quote: await priced(request({ inputAmount: 5_000_000n })),
       nonceHint: 3,
-      // Newer than the sheet's own record, so it lists first.
       startTime: 5_000,
     })
     await w.store.markSent(other.id, OTHER)
@@ -194,7 +184,6 @@ describe("a bridge call whose wallet gives no hash", () => {
 
 describe("an approval whose wallet gives no hash", () => {
   const GRANT = 20_000_000n
-  /** Across's quote, its approval an ERC-20 `approve` of the spoke pool. */
   const approving = async (asked: BridgeInQuoteRequest) => {
     const quote = await priced(asked)
     const data = encodeFunctionData({
@@ -208,10 +197,8 @@ describe("an approval whose wallet gives no hash", () => {
   beforeEach(() => {
     fakes.provider = approving
   })
-  /** Lets the send take every step it can. */
   const settle = () => new Promise((done) => setTimeout(done, 10))
 
-  /** Sends a bridge-in whose approval waits on the wallet, and reads the allowance once. */
   async function approvingSend() {
     const w = bridgeInWorld(() => fakes)
     const sending = reviewAndSend(w, request({ inputAmount: 20_000_000n }))
@@ -252,7 +239,6 @@ describe("an approval whose wallet gives no hash", () => {
     await first.sending
     expect(fakes.sent).toHaveLength(2)
 
-    // The bridge call spent the allowance; the page still holds the read that showed it.
     fakes.allowance = 0n
     fakes.sent = []
     const w = bridgeInWorld(() => fakes, { allowances: first.w.allowance })
@@ -271,7 +257,6 @@ describe("an approval whose wallet gives no hash", () => {
     first.w.pace.wake()
     await first.sending
 
-    // The bridge call spent the allowance, and the next read fails.
     fakes.allowance = 0n
     fakes.sent = []
     let refuse!: (e: unknown) => void

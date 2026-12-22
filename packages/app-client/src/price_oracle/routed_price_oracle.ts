@@ -11,7 +11,6 @@ import { Erc4626PriceSource } from './erc4626_price_source.js';
 import { type PriceOracle, type TokenPrice, type TokenPriceSource, USD_DECIMALS } from './price_oracle.js';
 import { UsdPeggedPriceSource } from './usd_pegged_price_source.js';
 
-/** Prices each token with the first source that supports it. */
 export class RoutedPriceOracle implements PriceOracle, TokenPriceSource {
   private readonly routes = new Map<string, { token: EthAddress; source: RoutedSource }>();
   private readonly ethUsdFeed: EthAddress;
@@ -22,7 +21,6 @@ export class RoutedPriceOracle implements PriceOracle, TokenPriceSource {
     chainId: bigint,
   ) {
     this.ethUsdFeed = priceFeedForChainId(chainId);
-    // The USD source comes last: off mainnet, it supports every token.
     this.sources = [
       new AztecPriceSource(client, chainId, this),
       new ChainlinkPriceSource(client, chainId),
@@ -36,7 +34,6 @@ export class RoutedPriceOracle implements PriceOracle, TokenPriceSource {
     return route !== undefined;
   }
 
-  /** USD per ETH, scaled to {@link USD_DECIMALS}. */
   async getEthPrice(): Promise<bigint> {
     const usdPerEth = await readUsdPerEth(this.client, this.ethUsdFeed);
     return usdPerEth * 10n ** (BigInt(USD_DECIMALS) - ETH_USD_FEED_DECIMALS);
@@ -72,6 +69,5 @@ export class RoutedPriceOracle implements PriceOracle, TokenPriceSource {
 }
 
 type RoutedSource = TokenPriceSource & {
-  /** How the source prices `token`, for a startup log. */
   describe(token: EthAddress): string;
 };

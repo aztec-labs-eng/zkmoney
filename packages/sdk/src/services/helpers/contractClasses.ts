@@ -1,6 +1,3 @@
-// A contract's address is a function of its class. A contract that is never deployed, or a set of
-// escrows a class upgrade moves, is therefore found under each class it has had in a deployment.
-
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -12,10 +9,8 @@ import {
 import type { ContractName } from "@obsidion/core/types"
 import { type ContractService, getHardcodedArtifact } from "@obsidion/contracts"
 
-/** A contract's classes here and their artifacts. */
 export type ContractClasses = Pick<ContractService, "getArtifactForClass" | "getKnownClassIds">
 
-/** The same instance under each of `classIds`, `instance` itself first. */
 export async function instanceUnderClasses(
   instance: ContractInstanceWithAddress,
   classIds: string[],
@@ -38,14 +33,12 @@ export async function instanceUnderClasses(
   return [instance, ...others]
 }
 
-/** Salt 0, no initializer, no keys: the address follows from the class. */
 export function classOnlyInstance(
   artifact: ContractArtifact,
 ): Promise<ContractInstanceWithAddress> {
   return getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
 }
 
-/** `contract`'s bundled class alone, for a reader with no contract service, such as a signed-out browser. */
 export const bundledClasses = (contract: ContractName): ContractClasses => ({
   getArtifactForClass: () => getHardcodedArtifact(contract),
   getKnownClassIds: async () => {
@@ -54,7 +47,6 @@ export const bundledClasses = (contract: ContractName): ContractClasses => ({
   },
 })
 
-/** A {@link classOnlyInstance} contract's address under every class it has had here, the bundled one first. */
 export async function classOnlyAddresses(
   classes: ContractClasses,
   contract: ContractName,

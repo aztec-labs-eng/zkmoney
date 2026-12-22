@@ -19,7 +19,6 @@ import {
   L1_OPERATION_METADATA_FIELDS,
 } from '@obsidion/core/constants';
 
-/** Mirrors `Condition` in `noir-projects/broadcaster_contract/src/condition.nr`. */
 export enum L1OperationConditionKind {
   Immediate = 0,
   Balance = 1,
@@ -81,17 +80,10 @@ export const L1_OPERATION_BROADCAST_TIERS = [
 ] as const;
 export type L1OperationBroadcastTier = (typeof L1_OPERATION_BROADCAST_TIERS)[number];
 
-/** An Ethereum tx's maximum calldata; the 128k tier is sized to carry exactly this. */
 export const MAX_L1_OPERATION_CALLDATA_BYTES = 128 * 1024;
 
-/** The dispatched function selector plus the broadcast metadata, preceding `l1_calldata`. */
 export const L1_OPERATION_EVENT_PREFIX_FIELDS = 1 + L1_OPERATION_METADATA_FIELDS;
 
-/**
- * Pack L1 calldata into the broadcast layout — big-endian 31-byte chunks, zero-padded to the smallest
- * tier that fits. The exact byte length travels as a separate argument, and `tier` names the broadcast
- * method to call.
- */
 export function encodeL1OperationCalldata(calldata: Buffer): {
   tier: L1OperationBroadcastTier;
   bytesLen: number;
@@ -104,7 +96,6 @@ export function encodeL1OperationCalldata(calldata: Buffer): {
   return { tier, bytesLen: calldata.length, fields: packBytesToFields(calldata, tier.fields) };
 }
 
-/** Inverse of {@link encodeL1OperationCalldata}. `fields` may include the zero padding or omit it. */
 export function decodeL1OperationCalldata(bytesLen: number, fields: Fr[]): Buffer {
   if (bytesLen > MAX_L1_OPERATION_CALLDATA_BYTES) {
     throw new Error(`L1 operation calldata length ${bytesLen} exceeds max ${MAX_L1_OPERATION_CALLDATA_BYTES}.`);
@@ -127,16 +118,11 @@ export function l1OperationEventSelector(): Promise<FunctionSelector> {
   return FunctionSelector.fromSignature('l1_operation_event()');
 }
 
-/** The public log tag of the `L1Operation` event, the same value `BroadcasterContract.events.L1Operation` derives. */
 export async function l1OperationLogTag(): Promise<Tag> {
   const selector = await EventSelector.fromSignature('L1Operation()');
   return new Tag(await computeLogTag(selector.toField(), DomainSeparator.EVENT_LOG_TAG));
 }
 
-/**
- * The L1 operations that `broadcaster` enqueued in the tx. One tx can also carry the broadcasts of another deployment,
- * and that deployment's relayer executes them. Malformed candidates (e.g. a garbage byte length) are skipped.
- */
 export function extractL1Operations(
   tx: Tx,
   selector: FunctionSelector,

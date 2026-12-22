@@ -4,7 +4,6 @@ import type { AccountKeys } from "./accountKeys"
 
 type KeysSession = Pick<Session, "contractService" | "wallet" | "identity" | "accountKeys">
 
-/** The session account's key read, once the wallet and the contract service are built. */
 export function useAccountKeys(
   session: KeysSession,
 ): QueryEntry<AccountKeys | "unverified"> | undefined {

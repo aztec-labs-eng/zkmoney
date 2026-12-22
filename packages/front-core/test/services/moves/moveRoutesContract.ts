@@ -1,4 +1,3 @@
-// The cases every `MoveRoutes` implementation passes.
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodeWithdrawalMemo } from "@obsidion/sdk"
@@ -23,7 +22,6 @@ import type {
   RouteHolding,
 } from "../../../src/core/services/moves/types"
 
-/** What an escrow's run reads of its move: the escrow, and where its route deposits. */
 export type EscrowRun = Pick<RailMove<"skyEscrow">, "escrow" | "direction" | "recipientCommitment">
 
 export interface L1Tx {
@@ -31,30 +29,18 @@ export interface L1Tx {
   blockNumber: bigint
 }
 
-/** What a case makes happen on L1, each in a new block. */
 export interface MoveL1 {
-  /** Mines an empty block. */
   mine: () => Promise<{ number: bigint; timeMs: number }>
-  /** A portal deposit of `amount` committed to `recipientCommitment`, with its block's time. */
   deposit: (
     portal: Address,
     recipientCommitment: Hex,
     amount: bigint,
   ) => Promise<L1Tx & { deposit: MoveDeposit }>
-  /** `portal` spends `withdrawalId`, as a release does. */
   release: (portal: Address, withdrawalId: Hex) => Promise<L1Tx>
-  /**
-   * Anyone runs the burn's escrow, which deposits into its route's destination portal under the
-   * burn's commitment in the same tx; `assets`: what the vault took in or paid out.
-   */
   run: (move: EscrowRun) => Promise<L1Tx & { assets: bigint; deposit: MoveDeposit }>
-  /** A release pays `escrow` `amount` of the token a recovery returns, and nothing runs it. */
   fund: (escrow: Address, amount: bigint) => Promise<L1Tx>
-  /** Any account sends `call`; a run names the escrow it empties. */
   send: (call: L1Call, escrow?: Address) => Promise<L1Tx>
-  /** What `shares` of the held token redeem for now; `assetsOf` rounds down from it. */
   sharePrice: () => Promise<{ shares: bigint; assets: bigint }>
-  /** What the base bridge's plain withdrawal executor takes from each burn. */
   withdrawalFee: bigint
 }
 
@@ -64,18 +50,13 @@ export interface MoveRoutesSubject<
   R extends MoveRoute,
   Q extends MoveQuote,
 > {
-  /** A fresh L1 for one case. */
   l1: () => L1 | Promise<L1>
   routes: (l1: L1) => MoveRoutes<H, R, Q>
   holding: H
-  /** Enough of the burned token for a move either way. */
   amount: bigint
-  /** A token `token` reads, and what it reads. */
   token: { address: Address; symbol: string; decimals: number }
   keys: RecoveryKeys
-  /** The burn an older build built, on a rail that starts no moves. */
   olderBurn?: (l1: L1, route: R, args: MoveArgs) => BuiltBurn<H["rail"]>
-  /** The token an unrun escrow's recovery returns for a move in `direction`. */
   recoveredToken: (route: R, direction: MoveDirection) => Address
 }
 
@@ -89,7 +70,6 @@ const OTHER_WITHDRAWAL = `0x${"6b".repeat(32)}` as Hex
 const DAY_MS = 24 * 60 * 60_000
 const DIRECTIONS = ["in", "out"] as const
 
-/** `in` deposits into the held bridge's portal from the base's; `out` the other way. */
 export const sides = <Side>(pair: { base: Side; held: Side }, direction: MoveDirection) =>
   direction === "in"
     ? { source: pair.base, destination: pair.held }
@@ -100,21 +80,18 @@ function escrowMove(move: RailMove<BuiltBurn["rail"]>): EscrowRun {
   return move
 }
 
-/** A tx that paid an escrow, as the move's release: its log at `logIndex`, by default its first. */
 const releasedIn = ({ txHash, blockNumber }: L1Tx, logIndex = 0): L1Log => ({
   txHash,
   blockNumber,
   logIndex,
 })
 
-/** What a run's outcome reads of the deposit it made. */
 const ranDeposit = (ran: L1Tx & { deposit: MoveDeposit }) => ({
   deposit: ran.deposit,
   txHash: ran.txHash,
   blockNumber: ran.blockNumber,
 })
 
-/** The move record a build saves, from what the burn was built with, and its burn's withdrawal. */
 function moveOf<Rail extends BuiltBurn["rail"]>(
   built: BuiltBurn<Rail>,
   args: MoveArgs,
@@ -145,7 +122,6 @@ export function moveRoutesContract<
   const { holding, amount, keys } = subject
   const isEscrowRail = holding.rail === "skyEscrow"
   const starts = !subject.olderBurn
-  /** The L1 each case's port reads, for the burns an older build built on it. */
   const l1Of = new WeakMap<MoveRoutes<H, R, Q>, L1>()
   const open = async () => {
     const l1 = await subject.l1()
@@ -206,7 +182,6 @@ export function moveRoutesContract<
         expect(quote.routed + quote.relayerTip).toBeLessThanOrEqual(amount)
         expect(quote.minOut).toBeLessThanOrEqual(quote.expectedOut)
         expect(quote.conversionMinOut).toBeLessThanOrEqual(quote.conversionOut)
-        // The multi-step executor takes no fee: what the tips leave is routed.
         expect(quote.withdrawalFee).toBe(0n)
         expect(quote.relayerTip + quote.routed).toBe(amount)
       }
@@ -320,7 +295,6 @@ export function moveRoutesContract<
     },
   )
 
-  // Anyone can fund and run a move's escrow, before its release as after it (ZKM-2143).
   it.runIf(isEscrowRail)(
     "reads the escrow's first run from the move's release on, and none before it",
     async () => {
@@ -344,7 +318,6 @@ export function moveRoutesContract<
     },
   )
 
-  // Anyone can submit the release, in a tx that first runs the escrow on dust of their own.
   it.runIf(isEscrowRail)(
     "reads no run its release's own tx logs before the release, and the first run after it",
     async () => {
@@ -365,7 +338,6 @@ export function moveRoutesContract<
     },
   )
 
-  // Anyone can deposit to the move's commitment on its destination portal (ZKM-1969).
   it.runIf(isEscrowRail)(
     "reads the deposit the move's run made, not one another tx made to the move's commitment",
     async () => {
@@ -414,7 +386,6 @@ export function moveRoutesContract<
     },
   )
 
-  // The first takes all the release paid: whatever reaches the escrow later is someone else's.
   it.runIf(isEscrowRail)(
     "reads whichever of a run and a recovery of the same escrow comes first in one range",
     async () => {

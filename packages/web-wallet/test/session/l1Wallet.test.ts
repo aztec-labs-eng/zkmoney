@@ -68,7 +68,6 @@ describe("openL1Wallet: the picked account", () => {
 })
 
 describe("openL1Wallet: connectAnother", () => {
-  /** What `next` settled with by the next task, or "pending". */
   const outcome = <T>(next: Promise<T>) =>
     Promise.race([next, new Promise<"pending">((resolve) => setTimeout(() => resolve("pending")))])
 
@@ -86,7 +85,6 @@ describe("openL1Wallet: connectAnother", () => {
   })
 
   it("keeps waiting through a close while a connect the picker started is out", async () => {
-    // No earlier wallet's teardown lands while the connect is out.
     await disconnect(wagmi)
     const next = l1.connectAnother()
     l1.pickerSeen(true)

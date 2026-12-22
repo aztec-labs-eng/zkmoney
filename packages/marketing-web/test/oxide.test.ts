@@ -8,7 +8,6 @@ import { mountOxide } from "../src/home/oxide/oxide"
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = readFileSync(join(root, "index.html"), "utf-8")
 
-/** The ring's visual contract: nothing at rest, purple dashed while checking, green/red after. */
 const STATE = {
   idle: { opacity: "0", stroke: "" },
   wait: { opacity: "1", stroke: "url(#oxide-accent)", dash: "6 10" },

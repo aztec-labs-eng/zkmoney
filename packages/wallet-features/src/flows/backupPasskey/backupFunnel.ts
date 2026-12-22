@@ -1,11 +1,3 @@
-/**
- * Backup passkey funnel reporters, consented only: the cards, the sheet's screens and taps, each
- * step a saved attempt reaches, and Account history's check and move. No event carries an address,
- * an exact amount, a hash or an attempt id.
- *
- * An add spans page loads and its sheet can close, so the steps an attempt reaches are reported from
- * its saved record, each once, marked in the account's backup funnel.
- */
 import {
   bestEffort,
   recoveryState,
@@ -35,17 +27,12 @@ import {
 import type { PreviousMoveOutcome } from "./previousAccountWatcher"
 import type { SheetKind, SheetMove } from "../../backupPasskey/failedSheet"
 
-/** Where the funnel's events go. */
 type Telemetry = Pick<PlatformTelemetry, "event">
 
-/** `"<n>"` below `top`, then `"<top>+"`. */
 const upTo = (n: number, top: number) => (n >= top ? `${top}+` : String(n))
 
 const approvalsBucket = (n: number) => (n <= 1 ? "1" : n <= 3 ? "2-3" : "4+")
 
-// ── The sheet ──
-
-/** What opened the Passkeys sheet. */
 export type SheetFrom = "settings_row" | "activity"
 
 const SCREENS: Partial<Record<BackupScreenId, string>> = {
@@ -63,7 +50,6 @@ const SCREENS: Partial<Record<BackupScreenId, string>> = {
   failed: "failed",
 }
 
-/** Reports the sheet settled on `screen`; false for a screen it does not report, as loading. */
 export function reportSheetOpened(
   telemetry: Telemetry,
   from: SheetFrom,
@@ -75,7 +61,6 @@ export function reportSheetOpened(
   return true
 }
 
-/** The screen a held add opens. */
 const HELD: Partial<Record<BackupScreenId, string>> = {
   blocked: "blocked",
   lowBalance: "low_balance",
@@ -98,15 +83,10 @@ const BLOCKS: Record<EntryCondition["id"], string> = {
   uses: "uses",
 }
 
-/** A1's Add, as it is tapped: every tap counts, the sheet closed while its reads are out included. */
 export function reportAddTapped(telemetry: Telemetry): void {
   telemetry.event("backup_add_tapped", {})
 }
 
-/**
- * What a tap of A1's Add found once its reads landed: the sheet that holds the add, as it opens, or
- * a ready add, as Before you start's Continue is tapped.
- */
 export function reportAddChecked(telemetry: Telemetry, add: BackupAddState): void {
   switch (add.kind) {
     case "none":
@@ -134,7 +114,6 @@ function etaBucket(seconds: number): string {
   return ">=30m"
 }
 
-/** A2's Continue or Back. */
 export function reportIntroAnswered(
   telemetry: Telemetry,
   action: "continue" | "back",
@@ -147,7 +126,6 @@ export function reportIntroAnswered(
   })
 }
 
-/** A3's Add: the place picked, the one the picker opened on, and how many it offered. */
 export function reportPlaceChosen(
   telemetry: Telemetry,
   place: {
@@ -165,13 +143,11 @@ export function reportPlaceChosen(
   })
 }
 
-/** The Pay tap: the speed, whether Faster could be had, the fee's range and the prompts ahead. */
 export function reportPaySubmitted(
   telemetry: Telemetry,
   pay: {
     speed: WithdrawalSpeed
     faster: "offered" | "blocked" | "none"
-    /** In cents. */
     fee: bigint
     approvals: number
   },
@@ -184,7 +160,6 @@ export function reportPaySubmitted(
   })
 }
 
-/** A step the user tapped failed. */
 export function reportStepFailed(
   telemetry: Telemetry,
   failure: BackupFailure,
@@ -233,7 +208,6 @@ const ACTIONS: Record<EntryAction, string> = {
   signOut: "sign_out",
 }
 
-/** A blocked entry's way out: a row's link, the short balance's Deposit, or signing out. */
 export function reportBlockAction(
   telemetry: Telemetry,
   block: EntryCondition["id"],
@@ -242,19 +216,15 @@ export function reportBlockAction(
   telemetry.event("backup_block_action", { block: BLOCKS[block], action: ACTIONS[action] })
 }
 
-/** The recovery the user asked for found the deposit address empty. */
 export function reportRecoveryEmpty(telemetry: Telemetry, record: BackupRotationRecord): void {
   telemetry.event("backup_recovery", { state: "empty", extra: record.suspended === "done" })
 }
-
-// ── The saved attempt ──
 
 export interface BackupFunnelEvent {
   event: `backup_${string}`
   props: TelemetryProps
 }
 
-/** The path's phases, in order; `installed` is the change run without this wallet's funding. */
 const PATH = [
   "signed",
   "published",
@@ -266,13 +236,8 @@ const PATH = [
   "done",
 ] as const satisfies readonly BackupRotationPhase[]
 
-/** The path when this wallet's funding runs the change. */
 const FUNDED_PATH: readonly BackupRotationPhase[] = PATH.filter((step) => step !== "installed")
 
-/**
- * The path's phases a record at `phase` reached, in order, then `phase` when it is a side state:
- * each one `phase` comes after or the record's saved facts show, whichever writes a page saw.
- */
 function pathTo(record: BackupRotationRecord, phase: BackupRotationPhase): BackupRotationPhase[] {
   const at = FUNDED_PATH.indexOf(phase)
   const past = (step: BackupRotationPhase) => at >= FUNDED_PATH.indexOf(step)
@@ -293,7 +258,6 @@ function pathTo(record: BackupRotationRecord, phase: BackupRotationPhase): Backu
   return phase === "conflict" || phase === "recovered" ? [...path, phase] : path
 }
 
-/** The steps a record reached, in order: a phase or `attention:<why>`; none at `created`. */
 function stepsOf(record: BackupRotationRecord): string[] {
   if (record.phase === "created") return []
   if (record.phase !== "attention") return pathTo(record, record.phase)
@@ -304,11 +268,6 @@ function stepsOf(record: BackupRotationRecord): string[] {
 
 const NO_MARK = (attemptId: string): BackupFunnelMark => ({ attemptId, reported: [] })
 
-/**
- * The events `records` owe against their marks. A step reached while no page watched is reported
- * with the ones before it; only the step the record stands at carries times, and the time since the
- * step before it only when that step was reported while the record stood at it.
- */
 export function backupTransitions(
   records: readonly BackupRotationRecord[],
   marks: BackupFunnelMarks,
@@ -352,7 +311,6 @@ export function backupTransitions(
         props: { state: recovery, extra: record.suspended === "done" },
       })
     if (owed.length === 0 && !recovering) continue
-    // An attention pauses the path, so the step after it is timed from the phase before it.
     const timed =
       last && owed.includes(last) && !last.startsWith("attention:")
         ? { step: last, at: record.updatedAt }
@@ -366,7 +324,6 @@ export function backupTransitions(
   return { next, events }
 }
 
-/** Saves what `records` owe against their marks, and sends it once saved. */
 export async function reportBackupFunnel(
   telemetry: Telemetry,
   records: readonly BackupRotationRecord[],
@@ -383,7 +340,6 @@ export async function reportBackupFunnel(
   for (const { event, props } of events ?? []) telemetry.event(event, props)
 }
 
-/** The sheet says the attempt is delayed: once per attempt per delay. */
 export async function reportDelayed(
   telemetry: Telemetry,
   funnel: BackupFunnel,
@@ -405,9 +361,6 @@ export async function reportDelayed(
   if (owed?.length) telemetry.event("backup_delayed", { delay, phase: record.phase })
 }
 
-// ── Account history ──
-
-/** A check of the earlier address ended: what it found, as the sheet shows it. */
 export function reportHistoryChecked(telemetry: Telemetry, history: AccountHistory): void {
   if (history.kind !== "rotation") return
   const { status } = history
@@ -426,10 +379,6 @@ export function reportHistoryChecked(telemetry: Telemetry, history: AccountHisto
   }
 }
 
-/**
- * A move of the earlier address's funds ended: everything moved, some of it, or nothing and why.
- * `approvals` is what the move was planned to ask for.
- */
 export function reportMoveEnded(
   telemetry: Telemetry,
   outcome: PreviousMoveOutcome,

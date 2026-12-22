@@ -36,7 +36,6 @@ import { sessions } from "../taskTable"
 
 const NOW = 1_800_000_000_000
 
-/** The bell's writers in a runtime of their own; returns its stop. */
 function writing(
   sources: ReadonlyStore<NotificationSources>,
   clock: ReadonlyStore<number>,
@@ -99,9 +98,7 @@ describe("notificationTransition", () => {
     "capped listed": { type: "capped", listed: true },
     "capped": { type: "capped", listed: false },
   }
-  // State: U unread, R read, D dismissed, _ none. Event: its count, _ none. "=" leaves it.
   const expected: Record<string, string[]> = {
-    // none, unread, read, dismissed, fact, unread fact, dismissed fact
     "listed": ["U_", "=", "=", "=", "U1", "=", "="],
     "listed old": ["=", "=", "=", "=", "=", "=", "="],
     "read": ["=", "R_", "=", "=", "=", "R1", "="],
@@ -138,7 +135,6 @@ describe("notificationTransition", () => {
   })
 })
 
-/** The store over `backend`, its loaded records watched, once they have loaded. */
 async function open(backend: MemoryBackend = memoryBackend()): Promise<Notifications> {
   const n = createNotifications({ db: openDatabase(backend), now: () => Date.now() })
   n.state.subscribe(() => {})
@@ -271,7 +267,6 @@ describe("a changed report", () => {
 describe("the limit", () => {
   const entries = (count: number, from = 0) =>
     Array.from({ length: count }, (_, i) => ({ id: `e${from + i}` }))
-  /** `count` read rows, the oldest first, and a page that opens over them. */
   const filled = async (count: number) => {
     const backend = memoryBackend()
     const before = await open(backend)
@@ -307,7 +302,6 @@ describe("the limit", () => {
   it("keeps a read fact nothing lists past the limit, so recording it again does not ring", async () => {
     const backend = memoryBackend()
     const before = await open(backend)
-    // Two days old and read: a later page does not load it, so nothing lists it.
     const at = Date.now() - 2 * NOTIFICATION_WINDOW_MS
     await before.record(reclaimable(at))
     await before.observe([{ id: reclaimable().id }], [], at, false)
@@ -638,7 +632,6 @@ describe("notificationStamps and claimReversalReports", () => {
     await vi.waitFor(() => expect(n.state.get().has("transfer:receive:0xa")).toBe(true))
     sources.update((s) => ({ ...s, rows: [...s.rows, receive("0xb")] }))
     await vi.waitFor(() => expect(n.state.get().has("transfer:receive:0xb")).toBe(true))
-    // The writer stamps a recorded fact from inside the record's own change.
     await n.record(contact("0xd"))
     await vi.waitFor(() => expect(n.state.get().has("contact:added:0xd")).toBe(true))
     stop()

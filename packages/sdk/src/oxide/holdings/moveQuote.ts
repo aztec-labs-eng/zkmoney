@@ -1,8 +1,3 @@
-/**
- * Prices a move: the one relayer tip its release pays, in the withdrawn token, and the `minOut` its
- * terms step is proved with. A release cannot be simulated before its proof lands, so the tip
- * prices a plain release's measured gas plus the route, simulated as the portal calls the executor.
- */
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { WalletError } from "@obsidion/core/errors"
 import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
@@ -41,32 +36,18 @@ import { MOVE_FEE_POOL_CUT, assertMoveFits, compileMove, moveEnds } from "./move
 
 const BPS = 10_000n
 
-/**
- * The default `minOut` buffer. Moving in, a vault's shares per asset fall as the share price rises
- * while the proof waits; 0.1% covers a week of yield at 5% a year, not a jump in the price. Moving
- * out, assets per share do not fall, so the current rate holds.
- */
 export const MOVE_BUFFER_BPS: Record<MoveDirection, bigint> = { in: 10n, out: 0n }
 
-/**
- * A move's release outside its simulated route: the most measured on a mainnet fork, 141,359 gas
- * for a `Psm` move in, plus 10%, rounded up to the thousand.
- */
 export const RELEASE_GAS_WITHOUT_ROUTE = 156_000n
 
-/** The simulated `execute` pays it once more than the release does. */
 const TX_INTRINSIC_GAS = 21_000n
 
-/** `IExecutor.Flow.Withdrawal`. */
 const WITHDRAWAL_FLOW = 0
 
-/** Gas depends on whether the tip transfer writes a nonzero balance, not on the amount. */
 const SIMULATION_TIP = 1n
-/** The simulation opens neither commitment; both only need to be nonzero and field-sized. */
 export const SIMULATION_COMMITMENT = `0x00${keccak256(
   new TextEncoder().encode("obsidion.vault-move.simulation"),
 ).slice(4)}` as const
-/** A fresh account, so the tip transfer is priced as a cold, zero-to-nonzero write. */
 const SIMULATION_TIP_RECIPIENT = slice(
   keccak256(new TextEncoder().encode("obsidion.vault-move.simulation-tip-recipient")),
   12,
@@ -74,24 +55,17 @@ const SIMULATION_TIP_RECIPIENT = slice(
 
 export interface MoveQuote extends RelayerTipEstimate {
   direction: MoveDirection
-  /** The burn, in the withdrawn token: the base's moving in, the vault's shares moving out. */
   amount: bigint
   proverTip: bigint
-  /** What the route keeps: the amount less both tips. */
   routed: bigint
-  /** What the conversion takes, in the token it converts. */
   conversionFee: bigint
-  /** What the conversion returns: the vault's asset moving in, the base's token moving out. */
   conversionOut: bigint
   conversionMinOut: bigint
-  /** What the terms step returns at the current rate: shares moving in, the asset moving out. */
   expectedOut: bigint
   minOut: bigint
-  /** Gas the simulated route used, within `gasUsed`. */
   routeGas: bigint
 }
 
-/** `move.tipsExceedAmount`; its `data.tips` is the tips, in the withdrawn token's base units. */
 export function tipsExceedAmount(amount: bigint, tips: bigint): WalletError {
   return new WalletError(
     "move.tipsExceedAmount",
@@ -105,10 +79,6 @@ export type QuoteClient = Pick<
   "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract" | "multicall"
 >
 
-/**
- * The relayer tip for a release that runs a route, in `token`, with the route's gas `routeGas`
- * measures, read beside the block, fees and prices.
- */
 export async function routeTip(
   client: QuoteClient,
   eth: EthUsdSource,
@@ -122,7 +92,6 @@ export async function routeTip(
     routeGas(),
   ])
   const gasUsed = RELEASE_GAS_WITHOUT_ROUTE + gas
-  // The relayer covers the two gas-cost words of the executor call, as oxide's quote does.
   const minPayout = tipQuote(prices, {
     gasToCover: gasUsed + 2n * UINT256_EXTRA_CALLDATA_GAS,
     block,
@@ -140,11 +109,6 @@ export async function routeTip(
   }
 }
 
-/**
- * Quotes a move of `amount`. Throws `move.tipsExceedAmount` when the tips leave nothing,
- * `move.routeTooLong` when the route cannot fit `recoveryMemo`, and `move.routeUnread` when a read
- * fails or the simulated route reverts.
- */
 export async function quoteMove(
   client: QuoteClient,
   route: HoldingRoute,
@@ -152,15 +116,9 @@ export async function quoteMove(
     direction: MoveDirection
     amount: bigint
     proverTip?: bigint
-    /** Below the current rate, in basis points. Defaults by direction. */
     bufferBps?: bigint
     eth: EthUsdSource
-    /** The memo the burn will carry, which sizes its recovery data. */
     recoveryMemo: Buffer
-    /**
-     * `amount` is what the route gets, and the quote's `amount` adds the tips to it. One read of
-     * gas prices prices both, so the route gets `amount` exactly.
-     */
     tipsOnTop?: boolean
   },
 ): Promise<MoveQuote> {
@@ -171,8 +129,6 @@ export async function quoteMove(
   assertMoveFits(route, direction, args.recoveryMemo)
   try {
     const token = direction === "in" ? PAR_TIP_TOKEN : await vaultShareTipPrice(client, route)
-    // The route's gas does not depend on its amount, so it is measured before the tip is priced, on
-    // an amount the route gets at least: the whole of it with the tips on top, else half.
     const probe = tipsOnTop ? executed : executed / 2n
     const tip = await routeTip(client, args.eth, token, () =>
       simulateMove(client, route, direction, {
@@ -195,7 +151,6 @@ export async function quoteMove(
     })
     const terms = await readMoveTerms(route, direction, routed, bufferBps)
     if (!tipsOnTop) {
-      // The route as the release runs it: what it gets once the tip is paid, held to its floors.
       await simulateMove(client, route, direction, {
         executed: amount - proverTip,
         relayerTip,
@@ -221,10 +176,6 @@ export async function quoteMove(
   }
 }
 
-/**
- * A vault share as the relayer values it: the assets one whole share converts to now, each whole
- * asset at one USD.
- */
 export async function vaultShareTipPrice(
   client: Pick<PublicClient, "readContract">,
   { deployment, terms }: Pick<HoldingRoute, "deployment" | "terms">,
@@ -242,23 +193,17 @@ export async function vaultShareTipPrice(
   }
 }
 
-/** `expectedOut` less `bufferBps`, rounded down. */
 export function bufferedMinOut(expectedOut: bigint, bufferBps: bigint): bigint {
   if (bufferBps < 0n || bufferBps >= BPS) throw new RangeError(`buffer ${bufferBps} bps`)
   return (expectedOut * (BPS - bufferBps)) / BPS
 }
 
 interface MoveTerms {
-  /** What the terms step returns for the routed amount at the current rate. */
   expectedOut: bigint
   minOut: bigint
   conversion: ConversionQuote
 }
 
-/**
- * The terms step's terms for `routed`. The conversion runs before the terms step moving in, after
- * it moving out, and the step after it is floored on its `minOut`.
- */
 async function readMoveTerms(
   { conversion, terms }: HoldingRoute,
   direction: MoveDirection,
@@ -279,7 +224,6 @@ async function readMoveTerms(
   return { expectedOut, minOut, conversion: await conversion.quote("out", minOut) }
 }
 
-/** The gas of the move's route alone, as the source portal calls the executor. */
 function simulateMove(
   client: Pick<PublicClient, "simulateBlocks" | "readContract">,
   holding: HoldingRoute,
@@ -297,11 +241,6 @@ function simulateMove(
   return simulateExecutorRoute(client, deployment, source, route, run)
 }
 
-/**
- * The gas `route` takes on the executor, called by `source.portal` with `executed` of its token,
- * which a state override gives the executor; the route gets what `relayerTip` leaves. Throws
- * `move.routeUnread` when the route reverts.
- */
 export async function simulateExecutorRoute(
   client: Pick<PublicClient, "simulateBlocks" | "readContract">,
   deployment: Pick<HoldingDeployment, "executor">,

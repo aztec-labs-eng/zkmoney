@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * The deposit picker and the accepted-token list come from the pinned table's rows: a manifest with another bridge,
- * and a table that lists it, add a token with no wallet change. The manifest and the L1 behind these tests are
- * fixtures served over fetch, read through the real manifest parser, table reader and route rule.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, parseAbi, type Address, type Hex } from "viem"
 import { foundry } from "viem/chains"
@@ -92,7 +87,6 @@ function answer(call: { to: Address; data: Hex }): Hex {
 let served = 0
 const originalFetch = globalThis.fetch
 
-/** A profile pinned to `TEST_PORTAL` in a manifest of its own, served with the fixture L1. */
 function serve(
   document: ReturnType<typeof manifest>,
   assets: { symbol: string; portal: string }[] = [],
@@ -149,7 +143,6 @@ describe("loadDepositTokens", () => {
     ])
     expect(tokens.offered).toEqual(tokens.options)
     expect((await sipaFundingTokens(two, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
-    // A registration settles on the fee token's row only.
     expect(symbols(await loadDepositTokens(two, "registration"))).toEqual(["TEST"])
   })
 
@@ -169,7 +162,6 @@ describe("loadDepositTokens", () => {
 
     expect(symbols(tokens)).toEqual(["USD2", "TEST"])
     expect(tokens.offered.map((t) => t.symbol)).toEqual(["TEST"])
-    // An asset entry for the product row does not put it on Main.
     const listed = await loadDepositTokens({
       ...sky,
       config: {
@@ -228,7 +220,6 @@ describe("loadDepositTokens", () => {
 
     expect(symbols(tokens)).toEqual(["Dollar Two", "TEST"])
     expect(tokens.settlement.symbol).toBe("TEST")
-    // TEST is the fee token's row: Main offers it though no asset names it.
     expect(tokens.offered).toEqual(tokens.options)
   })
 

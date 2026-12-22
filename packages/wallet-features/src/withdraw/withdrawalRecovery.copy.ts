@@ -1,4 +1,3 @@
-/** The words the withdrawal recovery sheets share. */
 export default {
   label: "Withdrawal recovery",
   title: "Withdrawal taking too long",

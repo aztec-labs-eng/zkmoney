@@ -1,5 +1,4 @@
 // @vitest-environment node
-// What an account session's tasks read from its deps when they run, not when they are built.
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Network } from "@obsidion/core/constants"
@@ -46,7 +45,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** An account's session whose wallet, account and token are ready, running only `names`. */
 function open(
   names: string[] | "all",
   over: Partial<Core> = {},
@@ -92,7 +90,6 @@ function open(
 }
 
 describe("an account session's tasks", () => {
-  // The order the web's session listed its Tasks in before the shared front picked them by group.
   it("list every Task in the web's order when the front picks no group", () => {
     expect(open([]).listed).toEqual([
       "bridgeInTracker",
@@ -172,7 +169,6 @@ describe("an account session's tasks", () => {
         secretKey: Fr.random(),
       },
     )
-    // The SIPA keys build with the account's key: their one read is the page's manifest.
     await vi.waitFor(() => expect(services.sipaKeys!.get().status).toBe("failed"))
     expect(listed).toEqual([])
     expect(new Set(asked)).toEqual(new Set([MANIFEST_URL]))
@@ -263,7 +259,6 @@ describe("an account session's tasks", () => {
     expect(services.sipaKeys!.get()).toEqual({ status: "pending" })
   })
 
-  // The claim's cadence is a poll of the chain: a change on the page itself has to run it.
   it.each([
     ["its signup's registration is saved", false, async () => {}],
     [
@@ -296,7 +291,6 @@ describe("an account session's tasks", () => {
         flavor: "direct",
       }),
     )
-    // Read on each pass that finds the signup ready for its claim.
     const chainSeconds = vi.spyOn(TICKET_CLAIM_IO, "chainSeconds").mockResolvedValue(0)
     const { session, tasks } = open(
       ["ticketClaim"],
@@ -328,7 +322,6 @@ describe("an account session's tasks", () => {
 })
 
 describe("an account session's messaging", () => {
-  /** An account's session over a front whose every client build is kept, with its page's showing. */
   function messagingSession() {
     const clients: { closed: boolean }[] = []
     const messaging: MessagingPort = {
@@ -352,7 +345,6 @@ describe("an account session's messaging", () => {
     return { session, shown, clients }
   }
 
-  /** Long enough for a build that may start to reach its client. */
   const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
 
   it("builds the client only while the page shows and once the first balance is read, and a hide closes it", async () => {

@@ -1,11 +1,3 @@
-/**
- * Upgrade funnel reporters (ZKM-1730), consented only: the prompt and its answer, a start, each
- * stage's first entry, a failure, a restart and the end. No event carries an amount, address, tag,
- * hash or nullifier.
- *
- * The times live in this browser's wallet store, per account, so an upgrade that ends in a later
- * page load reports its true duration and the page loads it took.
- */
 import { useEffect } from "react"
 import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
@@ -26,7 +18,6 @@ const STAGES: Partial<Record<MetadataMigrationPhase, MigrationStage>> = {
   waiting: "waiting",
 }
 
-/** `check`: the check that offers the upgrade failed, before any run. */
 export const MIGRATION_STAGES = [
   "check",
   "preparing",
@@ -39,7 +30,6 @@ export const MIGRATION_STAGES = [
 ] as const
 export type MigrationStage = (typeof MIGRATION_STAGES)[number]
 
-/** Wallet error codes a thrown upgrade error reports as is; any other is `unknown`. */
 export const MIGRATION_ERROR_CODES = [
   "tx.interrupted",
   "tx.failed",
@@ -62,7 +52,6 @@ export const MIGRATION_STOP_CODES = [
 ] as const
 export type MigrationStopCode = (typeof MIGRATION_STOP_CODES)[number]
 
-/** Who can fix a failure: the user, a new plan, the chain, fees, the network, the check, or no one known. */
 export const MIGRATION_FAIL_KINDS = [
   "user",
   "plan",
@@ -94,10 +83,8 @@ const CODE_KINDS: Record<MigrationStopCode, MigrationFailKind> = {
   unknown: "error",
 }
 
-/** What the bell reports for an upgrade that stopped. */
 export type MigrationStop = "needsAttention" | "failed"
 
-/** What the reporters reach the front through: its events, the tab's first asks, the device's wallet store and its clock. */
 export interface FunnelPlatform {
   telemetry: Pick<PlatformTelemetry, "event" | "firstInTab">
   storage: Pick<WalletPlatform["storage"], "wallet">
@@ -107,28 +94,22 @@ export interface FunnelPlatform {
 interface Funnel {
   startedAt?: number
   legs?: number
-  /** Page loads that saw the upgrade unfinished, its start's included. */
   sessions?: number
-  /** The last time the upgrade moved or stopped in this browser. */
   activeAt?: number
   stage?: MigrationStage
   stages?: MigrationStage[]
-  /** The stop last reported, so each is reported once. */
   stop?: string
 }
 
-/** The old deployments' labels, deduplicated, sorted and joined with "+". */
 export function migrationSource(labels: readonly string[]): string | undefined {
   return labels.length ? [...new Set(labels)].sort().join("+") : undefined
 }
 
 const key = (account: string) => `analytics.migrationFunnel/${account.toLowerCase()}`
 
-/** Accounts whose unfinished upgrade this page load counted. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const counted = new Set<string>()
 
-/** A new page load, for tests: the wallet store stays. */
 // eslint-disable-next-line local/test-export -- ZKM-1625
 export function __newPageLoadForTests(): void {
   counted.clear()
@@ -147,7 +128,6 @@ function load(platform: FunnelPlatform, account: string): Funnel {
   }
 }
 
-/** A failed write leaves the next step to report without the times. */
 function save(platform: FunnelPlatform, account: string, funnel: Funnel | undefined): void {
   bestEffortSync(
     "storage.unavailable",
@@ -159,12 +139,10 @@ function save(platform: FunnelPlatform, account: string, funnel: Funnel | undefi
   )
 }
 
-/** Analytics must never break the upgrade. */
 function safely(report: () => void): void {
   bestEffortSync("unknown", report, undefined)
 }
 
-/** The offer and each answer to it; `shown` once per tab. */
 export function reportMigrationPrompted(
   platform: FunnelPlatform,
   account: string,
@@ -181,7 +159,6 @@ export function reportMigrationPrompted(
   })
 }
 
-/** The user's own start: the first one starts the upgrade's clock, a later one resumes it. */
 export function reportMigrationStart(
   platform: FunnelPlatform,
   account: string,
@@ -208,7 +185,6 @@ export function reportMigrationStart(
   })
 }
 
-/** A page load that sees the upgrade unfinished counts once. */
 export function countMigrationSession(platform: FunnelPlatform, account: string): void {
   safely(() => {
     if (counted.has(account.toLowerCase())) return
@@ -219,7 +195,6 @@ export function countMigrationSession(platform: FunnelPlatform, account: string)
   })
 }
 
-/** The first entry into each stage, timed from the start. */
 export function reportMigrationStage(
   platform: FunnelPlatform,
   account: string,
@@ -258,7 +233,6 @@ export function migrationStopCode(
   return "unknown"
 }
 
-/** The kind of an error the run throws, from its wallet error code. */
 export function migrationErrorKind(error: unknown): MigrationFailKind {
   if (!(error instanceof WalletError)) return "error"
   if (error.code.startsWith("sponsorship.")) return "fee"
@@ -281,7 +255,6 @@ function fail(
   platform.telemetry.event("migration_step_failed", { step, ...props })
 }
 
-/** A run that stopped, once per stop, or a failed check, once per tab. */
 export function reportMigrationStop(
   platform: FunnelPlatform,
   account: string,
@@ -303,7 +276,6 @@ export function reportMigrationStop(
   })
 }
 
-/** An error the run throws and shows; every one is reported. */
 export function reportMigrationError(
   platform: FunnelPlatform,
   account: string,
@@ -323,7 +295,6 @@ export function reportMigrationError(
   })
 }
 
-/** The upgrade this browser started ended; its times are then dropped. */
 export function reportMigrationCompleted(
   platform: FunnelPlatform,
   account: string,
@@ -341,10 +312,6 @@ export function reportMigrationCompleted(
   })
 }
 
-/**
- * The mount's view of the upgrade: the run record it shows, what the bell reports as waiting for
- * the user, the run's source, and whether the upgrade is done.
- */
 export function useMigrationFunnel(
   session: { page: { platform: FunnelPlatform } },
   {

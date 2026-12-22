@@ -1,7 +1,3 @@
-/**
- * The pay sheet a split's link opens over Home: it treats the payer's sends as unknown while one of
- * their sources has failed to read, and says when paying adds the requester to the contacts.
- */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -64,7 +60,6 @@ afterEach(async () => {
   closeTestSession()
 })
 
-/** Opens the sheet in a session whose two sources of sends read as given. */
 async function open(
   sources: {
     paying?: RecordSet<Transaction>
@@ -97,7 +92,6 @@ async function open(
   await act(async () => void (await contacts.all()))
 }
 
-/** Whether the sheet still checks the share, which keeps Pay off: the balance line is busy. */
 const checking = () =>
   document.querySelector(".zkm-focus-sheet [aria-busy]")?.getAttribute("aria-busy")
 

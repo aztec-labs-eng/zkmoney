@@ -73,7 +73,6 @@ describe("firstDepositNetwork", () => {
 })
 
 describe("bridgeUsdValue", () => {
-  // 10.5 USDC in, 0.5 fee, 10 sent lands as 10 DAI (18 decimals).
   const quote = { inputAmount: 10_500_000n, fee: 500_000n, outputAmount: 10n * 10n ** 18n }
 
   it("prices origin units at the quote's own rate", () => {
@@ -113,7 +112,6 @@ const coin = (symbol: string, swapped = false) => ({ symbol, swapped } as Deposi
 
 describe("bridgeLanding", () => {
   const coins = [coin("DAI"), coin("USDC", true), coin("USDT", true)]
-  /** ETH's investing landing: the native coin its deposit address asks for. */
   const eth = coin("ETH")
   const invested = [eth]
   const token = (symbol: string) => ({ symbol, address: `0x${"0a".repeat(20)}` })
@@ -276,7 +274,6 @@ describe("bridgeTokenLabel", () => {
 })
 
 describe("bridgeInputFor", () => {
-  // 10.5 sent at 0.5 of fee: at least 950 lands, 1000 expected.
   const quote = { inputAmount: 10_500n, fee: 500n, outputAmount: 950n, expectedOutputAmount: 1000n }
 
   it("sends what lands the amount at the guaranteed minimum, the fee on top", () => {
@@ -306,7 +303,6 @@ describe("bridgeSize", () => {
   const size = (over: Partial<Parameters<typeof bridgeSize>[0]>) =>
     bridgeSize({ amount: "", side: "from", maxed: false, inDecimals: 6, outDecimals: 18, ...over })
   const fee = (atomic: bigint) => atomic + 5n * 10n ** 17n
-  // 100 USDC typed in To on an ETH route that holds no rate yet.
   const probe = {
     amount: "100",
     side: "to" as const,
@@ -344,7 +340,6 @@ describe("bridgeSize", () => {
     ],
     [
       "To on a swap route sends what lands that much at the rate, the fee on top",
-      // 0.5 ETH of fee; 10 ETH quoted lands at least 9.5 ETH worth, 950 USDC.
       {
         amount: "100",
         side: "to" as const,
@@ -397,7 +392,6 @@ describe("bridgeCharged", () => {
 })
 
 describe("bridgeRefusedFee", () => {
-  // Across: "Bridge amount 3000000 is too low to cover bridge fees 3313944".
   const refused = { amount: 3_000_000n, fee: 3_313_944n }
   const base = {
     refused,
@@ -416,7 +410,6 @@ describe("bridgeRefusedFee", () => {
     outputAmount: 3000n * 10n ** 18n,
   } as BridgeInQuote
   const ethRate = { inputAmount: 10n ** 18n, fee: 0n, outputAmount: 10n ** 18n } as BridgeInQuote
-  /** An ETH landing: 18 decimals, its deposit fee in ETH. */
   const eth = {
     refused: { amount: 10n ** 15n, fee: 10n ** 15n },
     inDecimals: 18,

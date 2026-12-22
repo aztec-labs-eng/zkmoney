@@ -1,4 +1,3 @@
-/** One L1 address's facts, and who funded the session's deposits, read for a render. */
 import type { Address } from "viem"
 import { useMemo, useState } from "react"
 import {
@@ -23,13 +22,11 @@ import {
 
 const DEBOUNCE_MS = 300
 
-/** What the address reads take from the front's page: an address's L1 activity and ENS name. */
 export type AddressReadsPage = {
   l1AddressActivity(address: Address): QueryEntry<L1AddressActivity>
   chain: Pick<ChainReads, "ensName">
 }
 
-/** Who funded the session's deposits, from its deposits and bridge-ins. */
 export function useDepositFunders(
   session: Pick<Session, "sipaDeposits" | "bridgeIns">,
 ): DepositFunders {
@@ -41,15 +38,9 @@ export function useDepositFunders(
   return useStore(funders, (value) => value, sameFunders)
 }
 
-/** A visitor's contact book, empty, built per mount. */
 const noContacts = () =>
   memoryStore<RecordSet<StoredContact>>({ records: [], loaded: true, failed: false }).readonly
 
-/**
- * The facts for the address passed: `idle` while there is none, `checking` through the debounce
- * and the reads, and `timeout` once `waitMs` passes without an answer, until a late one lands.
- * `retry` reads again.
- */
 export function useAddressFacts(
   session: Pick<Session, "page" | "withdrawals" | "contacts" | "sipaDeposits" | "bridgeIns"> & {
     page: AddressReadsPage

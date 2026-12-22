@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A shown address's capacity: the terms of the row a recorded SIPA settles on, as the page chain reads them. */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
@@ -28,7 +27,6 @@ const BENEFICIARY_FEE = 50_000_000_000_000_000n
 const CAP = 5166n * 10n ** 18n
 
 let next = 1
-/** A forwarding table no earlier case read, so no terms are remembered for it. */
 const freshTable = (): Address => getAddress(`0x${(next++).toString(16).padStart(40, "f")}`)
 
 const selector = (data: Hex) => data.slice(0, 10)
@@ -41,7 +39,6 @@ const TX_AMOUNT_CAP = selector(
 
 type RpcCall = { id: number; params: [{ data: Hex }] }
 
-/** A token's row: sUSDS settles on its own portal with no tip; every other token on `PORTAL`. */
 const rowOf = (data: Hex) => {
   const { args } = decodeFunctionData({ abi: ForwardingTableAbi, data } as never) as unknown as {
     args: readonly [Address, Address]
@@ -56,7 +53,6 @@ const rowOf = (data: Hex) => {
   } as never)
 }
 
-/** An L1 node whose tables route DAI to `PORTAL`; the first `failures` calls fail. */
 function node(failures = 0) {
   const answers: Record<string, Hex> = {
     [TX_AMOUNT_CAP]: encodeFunctionResult({
@@ -109,7 +105,6 @@ const SUSDS_BRIDGE: OxideBridge = {
   tuple: { rollupVersion: "7", portal: SUSDS_PORTAL, token: SUSDS } as OxideEnvTuple,
 }
 
-/** A page primed with the test deployment, whose rows the terms read. */
 let page: ReturnType<typeof testPage>
 beforeAll(() => {
   page = testPage(undefined, defaultConfig, {

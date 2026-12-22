@@ -18,7 +18,6 @@ const INTENT_NAMES: Record<SipaIntent, SipaIntentName | undefined> = {
   [SipaIntent.AddPasskey]: "add-passkey",
 }
 
-/** The row intent of a factory intent. */
 export function sipaIntentName(intent: SipaIntent): SipaIntentName {
   const name = INTENT_NAMES[intent]
   if (!name)
@@ -26,10 +25,6 @@ export function sipaIntentName(intent: SipaIntent): SipaIntentName {
   return name
 }
 
-/**
- * The deployment table's row for `intent` and `token`, by the one fee-token rule: a deposit settles on the row of the
- * token it funds, the bridge's own by default; every other intent on the fee token's row.
- */
 export function deploymentSipaRoute(
   tuple: Pick<
     OxideEnvTuple,
@@ -55,13 +50,8 @@ export function deploymentSipaRoute(
   }
 }
 
-/** A recorded SIPA's forwarding-table row, less the token: the deployment's settlement token keys every one. */
 export type SipaRecordRoute = Omit<SipaRoute, "token"> & { intent: TypedIntent }
 
-/**
- * The record intent of a factory intent; a deposit's is the record's default. Null for an intent the
- * wallet never records.
- */
 export function sipaRecordIntentOf(intent: SipaIntent): SipaDeposit["intent"] | null {
   if (intent === SipaIntent.Deposit) return undefined
   if (intent === SipaIntent.Registration) return "registration"
@@ -69,14 +59,12 @@ export function sipaRecordIntentOf(intent: SipaIntent): SipaDeposit["intent"] | 
   return null
 }
 
-/** The factory intent a recorded SIPA commits to. */
 export function sipaRecordIntent(intent: SipaDeposit["intent"]): TypedIntent {
   if (intent === "registration") return SipaIntent.Registration
   if (intent === "add-passkey") return SipaIntent.AddPasskey
   return SipaIntent.Deposit
 }
 
-/** The row a recorded SIPA's sweeps route through. Undefined without an origin that names its table. */
 export function sipaRecordRoute(
   record: Pick<SipaDeposit, "origin" | "intent">,
 ): SipaRecordRoute | undefined {

@@ -9,7 +9,6 @@ export * from "@obsidion/front-core/headless"
 
 type Key = [holdingId: string, direction: actual.MoveDirection, amount: bigint]
 
-/** A move's quote from the savings fixture: the demo builds no account to price one on L1. */
 export const moveQuotes: typeof actual.moveQuotes = (query, ports) =>
   savingsFixture()
     ? query<Key, actual.MoveQuote>("moveQuote", {
@@ -18,7 +17,6 @@ export const moveQuotes: typeof actual.moveQuotes = (query, ports) =>
       })
     : actual.moveQuotes(query, ports)
 
-/** A swap's quote from the savings fixture, for the same reason. */
 export const vaultSwapQuotes: typeof actual.vaultSwapQuotes = (query, ports) =>
   savingsFixture()
     ? query<[fromId: string, toId: string, amount: bigint], actual.MoveQuote>("vaultSwapQuote", {
@@ -27,7 +25,6 @@ export const vaultSwapQuotes: typeof actual.vaultSwapQuotes = (query, ports) =>
       })
     : actual.vaultSwapQuotes(query, ports)
 
-/** What the engine offers each fixture line to swap into, over the fixture's own rails. */
 export const vaultSwapTargets: typeof actual.vaultSwapTargets = (rails) => {
   const fixture = savingsFixture()
   return fixture ? savingsVaultSwapTargets(fixture) : actual.vaultSwapTargets(rails)

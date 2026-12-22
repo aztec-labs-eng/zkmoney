@@ -1,7 +1,3 @@
-/**
- * The account's vault moves, read back from the recovery events of their burns: what a device with
- * no record of a move rebuilds it from.
- */
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -23,28 +19,19 @@ import { decodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.j
 
 const log = createLogger("wallet-sdk:move-burns")
 
-/** What a vault move's burn says of its move. */
 export interface VaultMove {
   amount: bigint
-  /** With the master secret, derives the move's claim and recovery secrets. */
   nonce: Hex
-  /** The portal the route deposits into, and what that deposit commits to. */
   destination: Address
   recipientCommitment: Hex
 }
 
-/** One vault move's burn. */
 export interface VaultMoveBurn extends VaultMove {
   txHash: string
   blockNumber: number
-  /** What the source portal keys the withdrawal's release on. */
   withdrawalId: Hex
 }
 
-/**
- * The move a burn made: one that pays one of `executors`, whose memo names a vault move and whose
- * route ends in a portal deposit. Undefined for any other burn.
- */
 export function readVaultMove(
   recovered: Pick<RecoveredWithdrawal, "finalizationData" | "memo">,
   executors: readonly Address[],
@@ -68,10 +55,6 @@ export function readVaultMove(
   }
 }
 
-/**
- * The vault moves among what `recoverWithdrawals` returned, and the txs of burns a later read
- * reads: the node has not indexed the tx, or its receipt names no block yet.
- */
 export async function readVaultMoveBurns(
   recovered: WithdrawalRecoveryResult,
   deps: {
@@ -100,11 +83,6 @@ export async function readVaultMoveBurns(
   return { burns, unread }
 }
 
-/**
- * The account's vault move burns of `portal`'s token through one of `executors`, in L2 blocks
- * `[fromBlock, toBlockExclusive)`. Reading the events syncs PXE first, so a fresh device sees every
- * burn once its sync reaches it.
- */
 export async function recoverVaultMoveBurns(args: {
   wallet: ObsidionWallet
   portal: PortalDomain

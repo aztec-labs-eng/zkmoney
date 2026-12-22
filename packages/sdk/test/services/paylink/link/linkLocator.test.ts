@@ -96,7 +96,6 @@ describe("link fragments", () => {
   })
 })
 
-/** A contract service whose locator has the bundled class and a retired one; `served` is the profile's row. */
 async function locatorService(served: () => string | undefined = () => undefined) {
   const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.linkLocator)
   const { id } = await getContractClassFromArtifact(artifact)

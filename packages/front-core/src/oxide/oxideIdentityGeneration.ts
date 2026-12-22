@@ -22,7 +22,6 @@ export type OxideIdentityOutcome =
   | { kind: "unverified"; accounts: Address[] }
   | { kind: "no-generation" }
   | { kind: "none" }
-  /** No account found, but the catalog was incomplete, so none may still exist. */
   | { kind: "inconclusive" }
 
 export type IdentityGenerationReads = Pick<
@@ -38,12 +37,8 @@ export interface OxideIdentityDeps {
   reader: IdentityGenerationReads
   registry: Address
   catalog: readonly IdentityGeneration[]
-  /** The rollup this device is connected to; the only one a verified identity's `generations` ever names. */
   rollupVersion: string
-  /** Rollups a generation or L1 record may admit under, besides `rollupVersion` — e.g. retired
-   *  rollups the oxide manifest still names. Defaults to `{rollupVersion}` alone. */
   admissibleRollupVersions?: ReadonlySet<string>
-  /** A source of `catalog` failed to load, so finding no account proves nothing. */
   catalogIncomplete?: boolean
 }
 
@@ -68,13 +63,8 @@ function readOncePerAddress<T>(read: (address: Address) => Promise<T>) {
   }
 }
 
-/** The account's L2 address on a rollup, by rollup version; `undefined` when it has none there. */
 export type L2AddressOn = (rollupVersion: string) => Promise<string | undefined>
 
-/**
- * `l2Address` is the account's address on this rollup. A record on a retired rollup must hold
- * `retiredAddress` of its rollup when given: another Aztec generation derives another address.
- */
 export async function resolveOxideIdentity(
   deps: OxideIdentityDeps,
   bootstrap: Address,
@@ -98,12 +88,8 @@ export async function resolveOxideIdentity(
     deps.reader.readNameOf(deps.registry, account),
   )
 
-  // Admission, not authentication: the portal's registry answer proves nothing, and the local prediction
-  // assumes the factory clones its nonce-1 deployment. Only the name read below trusts anything.
   const bindsThisRegistry = async (generation: IdentityGeneration) => {
     if (!admissibleRollupVersions.has(generation.rollupVersion)) return false
-    // Both reads go out together. The factory's answer, or its failure, counts only once the
-    // portal names this registry.
     const [registry, cloneTarget] = await Promise.allSettled([
       registryBehind(generation.namePortal),
       cloneTargetOf(generation.accountFactory),
@@ -117,7 +103,6 @@ export async function resolveOxideIdentity(
     )
   }
 
-  // Every generation's L1 reads go out together; the loop below keeps the catalog's order.
   const admissions = await Promise.all(
     deps.catalog.map(async (generation) => {
       if (!(await bindsThisRegistry(generation))) return undefined
@@ -136,8 +121,6 @@ export async function resolveOxideIdentity(
     const key = account.toLowerCase()
     const verified = verifiedByAccount.get(key)
     if (verified) {
-      // Admission accepts any admissible rollup, but a sponsorship consumer must never see a
-      // retired rollup's ClaimFPC as a live target on this one.
       if (generation.rollupVersion === deps.rollupVersion) verified.generations.push(generation)
       continue
     }
@@ -185,8 +168,6 @@ export function requireVerifiedIdentity(
         outcome.accounts.join(", "),
     )
   }
-  // `undefined` sends the caller to a name claim. After a partial read, that would give the
-  // account the read missed a second name.
   if (outcome.kind === "inconclusive") {
     throw new WalletError(
       "identity.unavailable",

@@ -31,33 +31,24 @@ describe("deriveXmtpSigner", () => {
   })
 
   it("derives the same address from a field's 0x-hex and its bigint (registration↔client parity)", () => {
-    // Onboarding publishes the binding from `masterSecret.toString()` (0x-hex); the XMTP
-    // client derives its inbox from `secret.toBigInt()`. These MUST agree or a sender resolves an
-    // address the recipient never listens on. Guards both the zero-padded and minimal-hex forms.
     for (const secretHex of [`0x${"11".repeat(32)}`, "0x2a", `0x${"0".repeat(60)}dead`] as const) {
       expect(deriveXmtpSigner(secretHex).address).toBe(deriveXmtpSigner(BigInt(secretHex)).address)
     }
   })
 
   it("uses a domain separator distinct from stealth keys", () => {
-    // If the separator were reused, the derived scalar would collide with
-    // the stealth spending/viewing keys. We assert the raw separator value
-    // so that accidental renames are caught as a regression.
     expect(XMTP_SIGNING_DOMAIN_SEPARATOR).toBe("OBSIDION_XMTP_SIGNING:")
   })
 
   it("returns an EIP-55 checksummed address (20 bytes, 42-char hex)", () => {
     const { address } = deriveXmtpSigner(TEST_SECRET)
     expect(address).toMatch(/^0x[0-9a-fA-F]{40}$/)
-    // EIP-55: at least one uppercase char exists for most non-trivial addresses.
-    // Since this is derived pseudo-randomly, checksum mixed case is expected.
     expect(/[A-F]/.test(address)).toBe(true)
   })
 
   it("public key is compressed (33 bytes)", () => {
     const { publicKey } = deriveXmtpSigner(TEST_SECRET)
     expect(publicKey.length).toBe(33)
-    // Compressed keys start with 0x02 or 0x03
     expect([0x02, 0x03]).toContain(publicKey[0])
   })
 })

@@ -1,49 +1,4 @@
 #!/usr/bin/env node
-// ─────────────────────────────────────────────────────────────────────────────
-// VENDORED from oxide@bd42c7c `yarn-project/end-to-end-oxide/src/test_utils/gen_test_attestation.ts`.
-//
-// Upstream made the `@oxide/end-to-end-oxide` package un-exported (test-internal), so obsidion can
-// no longer import `generateTestAttestation` / `TestAttestationFixture` / `RootArgs` /
-// `deployTestCertManager` from it. We vendor the test-only attestation generator here, mirroring the
-// `packages/sdk/src/oxide/` vendoring rationale. Re-sync this file (and its sibling
-// `deploy_test_cert_manager.ts`) on the next oxide bump.
-// ─────────────────────────────────────────────────────────────────────────────
-// gen_test_attestation.ts — produce a fake-Nitro attestation document signed by a self-issued
-// (root, leaf) chain.
-//
-// Two surfaces:
-//
-//   (a) Library: `generateTestAttestation(opts)` returns buffers + JSON-shaped objects in memory.
-//       Use this from tests / scripts that need a fresh attestation without polluting the disk.
-//   (b) CLI: pass `--out <dir>` to additionally serialise the same content to disk in the layout
-//       the Solidity test fixtures and `@oxide/oxide-lib/src/attestation/fixtures/generated/` expect:
-//
-//         <out>/attestation.cose       — COSE_Sign1 ready to feed to NitroValidator.validateAttestation
-//         <out>/root.der               — Test root CA cert (P-384 self-signed)
-//         <out>/leaf.der               — Leaf cert that signed the COSE_Sign1
-//         <out>/cabundle/NN.der        — Intermediate CA chain root → … → leaf parent
-//         <out>/root_args.json         — TestCertManager constructor args (constants of the test root)
-//         <out>/summary.json           — Signing keys + PCR0 + timestamp + user_data + cabundleCount
-//
-// Compiled to `dest/src/test_utils/gen_test_attestation.js` (inside @oxide/end-to-end-oxide).
-// From `yarn-project/end-to-end-oxide/`:
-//
-//   node dest/src/test_utils/gen_test_attestation.js \
-//     [--cabundleCount N]               (default: 0; produces a chain root → int_0 → … → int_{N-1} → leaf)
-//     [--pubKeyX 0x...32-byte...]       (default: X from a fresh secp256k1 keypair; mirrored to L2)
-//     [--pubKeyY 0x...32-byte...]       (default: paired Y; must be supplied together with --pubKeyX)
-//     [--encPubKeyX 0x...32-byte...]    (default: random 32 bytes)
-//     [--encPubKeyY 0x...32-byte...]    (default: random 32 bytes)
-//     [--pcr0 0x...96 hex chars...]     (default: SHA-384 of "oxide-test-pcr0" / 48 bytes)
-//     [--out <dir>]                     (omit → no disk writes; the CLI prints summary.json to stdout)
-//
-// The user_data hash is computed via `computeAttestationUserData` so the script and the
-// on-chain validator (and the TS verifier) bind the exact same 140-byte preimage. Portal-context
-// fields (portal, chainId, l2Portal, rollupVersion) are intentionally absent — they're compiled
-// into the enclave image, so PCR0 already commits to them. The L1 eth address used as the
-// `$teeBindings` storage key is derived from `(pubKeyX || pubKeyY)` via keccak on registration.
-//
-// Requires: `openssl` on PATH.
 import { Buffer32 } from "@aztec-labs/foundation/buffer"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -74,11 +29,6 @@ import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { argv, exit } from "node:process"
 import { fileURLToPath } from "node:url"
-
-// ──────────────────────────────────────────────────────────────────────────────
-// OpenSSL config templates — declared up here so the helpers below can reference them.
-// They enforce BasicConstraints + KeyUsage exactly the way CertManager._verifyExtensions wants.
-// ──────────────────────────────────────────────────────────────────────────────
 
 const ROOT_CNF = `
 [req]
@@ -121,57 +71,31 @@ keyUsage = critical, digitalSignature, cRLSign, keyCertSign
 `
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Public API
-// ──────────────────────────────────────────────────────────────────────────────
-
 export interface TestAttestationOptions {
-  /** Number of intermediate CAs between root and leaf. Default 0. */
   cabundleCount?: number
-  /** Secp256k1 pubkey X (32 bytes big-endian). Defaults to a coordinate from a fresh secp256k1
-   *  keypair so the fixture has a real on-curve point. Must be supplied together with `pubKeyY`. */
   pubKeyX?: Buffer32
-  /** Secp256k1 pubkey Y (32 bytes big-endian). Default: paired with the auto-generated `pubKeyX`. */
   pubKeyY?: Buffer32
-  /** P-256 encryption pubkey X coordinate (32 bytes BE). Default `Buffer32.random()`. */
   encPubKeyX?: Buffer32
-  /** P-256 encryption pubkey Y coordinate (32 bytes BE). Default `Buffer32.random()`. */
   encPubKeyY?: Buffer32
-  /** 48-byte PCR0 measurement. Default SHA-384 of `"oxide-test-pcr0"`. (Foundation has no
-   *  `Buffer48`, so this stays as a raw `Buffer`.) */
   pcr0?: Buffer
-  /** Attestation timestamp in milliseconds (the COSE payload `timestamp` field). Default
-   *  `Date.now()`. Tests with a warped L1 chain should pass `block.timestamp * 1000n` so the
-   *  on-chain `StaleTEEAttestation` check (which compares against `block.timestamp`, not
-   *  wall-clock) sees a fresh attestation. */
   timestampMillis?: number
-  /** Reuse a chain already deployed on L1 so a second enclave attests under the same root. */
   chain?: TestCertChain
 }
 
-/**
- * The test root's TestCertManager constructor args.
- */
 export interface RootArgs {
   certHash: Buffer32
   notAfter: number
   maxPathLen: number
   subjectHash: Buffer32
-  /** Raw 96-byte uncompressed P-384 pubkey (X || Y, no `0x04` prefix). */
   pubKey: Buffer
 }
 
-/**
- * The fixture metadata.
- */
 export interface Summary {
   timestampMillis: number
   moduleId: string
   pcr0: Buffer
   teePubKeyX: Buffer32
   teePubKeyY: Buffer32
-  /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `OxidePortal.sol::registerTee`
-   *  uses on L1. Kept in the summary for human-readable test fixtures. */
   teeEthAddress: EthAddress
   encPubKeyX: Buffer32
   encPubKeyY: Buffer32
@@ -181,7 +105,6 @@ export interface Summary {
   cabundleCount: number
 }
 
-/** Bundle of buffers + JSON-shaped objects produced by one fixture run. */
 export interface TestAttestationFixture {
   attestationCose: Buffer
   rootDer: Buffer
@@ -189,52 +112,28 @@ export interface TestAttestationFixture {
   cabundleDers: Buffer[]
   rootArgs: RootArgs
   summary: Summary
-  /** The chain (with signing keys) this fixture was minted under; pass it back to attest another enclave. */
   chain: TestCertChain
 }
 
-/** PCR0 measurement used by the local-mode TEE. Stable across calls so the on-chain
- *  approved-PCR0 allowlist entry stays valid across enclave restarts. The exact bytes don't
- *  matter — `MockNitroValidator` doesn't care about PCR0 content, only that the operator
- *  pre-allowlists `keccak256(pcr0)`. Picking a fixed dev constant gives us a stable identity. */
 export const LOCAL_DEV_PCR0 = sha384(Buffer.from("oxide-test-pcr0"))
 
 export interface TestCertChain {
-  /** Self-signed root P-384 cert, PEM-encoded. */
   rootPem: Buffer
-  /** Root EC private key, PEM-encoded. */
   rootKey: Buffer
-  /** Same root cert, DER-encoded — embedded into the Nitro cabundle. */
   rootDer: Buffer
-  /** Leaf P-384 cert that signs the COSE_Sign1 attestation, PEM-encoded. */
   leafPem: Buffer
-  /** Leaf EC private key, PEM-encoded. Held in-memory and used per `signCoseAttestation` call. */
   leafKey: Buffer
-  /** Same leaf cert, DER-encoded — embedded as the COSE `certificate` field. */
   leafDer: Buffer
-  /** Intermediate CA PEMs, ordered root-→-leafParent. Empty when `cabundleCount = 0`. */
   cabundlePems: Buffer[]
-  /** Intermediate CA private keys, matches `cabundlePems` by index. */
   cabundleKeys: Buffer[]
-  /** Intermediate CAs, DER-encoded — appended to the Nitro `cabundle` after `rootDer`. */
   cabundleDers: Buffer[]
-  /** Forward-compat `TestCertManager` constructor args. The off-chain mock validator doesn't
-   *  read these; persisting them keeps the door open to flipping to real on-chain validation. */
   rootArgs: RootArgs
 }
 
 export interface GenerateTestCertChainOptions {
-  /** Number of intermediate CAs between root and leaf. Default 0. */
   cabundleCount?: number
 }
 
-/**
- * Mint a (root, [cabundle...], leaf) P-384 cert chain via openssl. Returns everything in-memory;
- * no disk side effects past a transient tmpdir that's cleaned up before return.
- *
- * Use {@link writeCertChainToDir} to persist for re-use across processes (e.g. dev-box
- * → local enclave handoff), and {@link loadCertChainFromDir} to read it back.
- */
 export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): TestCertChain {
   const cabundleCount = opts.cabundleCount ?? 0
   if (!Number.isInteger(cabundleCount) || cabundleCount < 0) {
@@ -243,7 +142,6 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
 
   const work = mkdtempSync(join(tmpdir(), "oxide-attestation-"))
   try {
-    // 1. Root: P-384 self-signed, BasicConstraints CA:TRUE, KeyUsage keyCertSign
     writeFileSync(`${work}/root.cnf`, ROOT_CNF)
     runOpenssl(["ecparam", "-name", "secp384r1", "-genkey", "-noout", "-out", `${work}/root.key`])
     // prettier-ignore
@@ -257,8 +155,6 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
       '-out', `${work}/root.pem`,
     ]);
 
-    // 2. Cabundle entries (CA, signed by previous): produces a chain root → int_0 → int_1 → ... that
-    //    `verifyTeeCACert` can stage one cert per tx before the final `registerTee` call.
     const cabundlePems: Buffer[] = []
     const cabundleKeys: Buffer[] = []
     const cabundleDers: Buffer[] = []
@@ -304,7 +200,6 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
       parentKey = `${work}/int_${i}.key`
     }
 
-    // 3. Leaf: signed by the last cabundle entry (or the root if cabundleCount=0).
     writeFileSync(`${work}/leaf.cnf`, LEAF_CNF)
     runOpenssl(["ecparam", "-name", "secp384r1", "-genkey", "-noout", "-out", `${work}/leaf.key`])
     // prettier-ignore
@@ -363,25 +258,13 @@ export function generateTestCertChain(opts: GenerateTestCertChainOptions = {}): 
 }
 
 export interface SignCoseAttestationOptions {
-  /** 48-byte PCR0 measurement to embed. */
   pcr0: Buffer
-  /** 32-byte user_data hash to embed (e.g. `computeAttestationUserData(...)`). */
   userData: Buffer
-  /** COSE payload timestamp in milliseconds. Defaults to `Date.now()`. The on-chain
-   *  `TEE_ATTESTATION_MAX_AGE` check is against `block.timestamp`, so callers driving a warped
-   *  L1 chain should pass `block.timestamp * 1000n`. */
   timestampMillis?: number
-  /** Override the Nitro `module_id` field. Default is a fresh `i-test-<base36>` per call. */
   moduleId?: string
-  /** Overrides for non-zero PCRs other than PCR0. Indexes not listed default to 48 zero bytes. */
   extraPcrs?: Record<number, Buffer>
 }
 
-/**
- * Build and sign a fresh COSE_Sign1 Nitro attestation against an existing {@link TestCertChain}.
- * Cheap (~ms) — only the payload + Sig_structure1 + ES384 signature are rebuilt per call. The
- * chain is loaded once.
- */
 export function signCoseAttestation(
   chain: TestCertChain,
   opts: SignCoseAttestationOptions,
@@ -410,10 +293,8 @@ export function signCoseAttestation(
     userData: opts.userData,
   })
 
-  // ES384 protected header: {1: -35}
   const protectedHdr = cborMap([[cborUint(0, 1), cborInt(-35)]])
 
-  // Sig_structure1 = ["Signature1", protected, b"", payload]
   const sigStructure = cborArray([
     cborText("Signature1"),
     cborBytes(protectedHdr),
@@ -423,20 +304,9 @@ export function signCoseAttestation(
 
   const signature = signES384(chain.leafKey, sigStructure)
 
-  // COSE_Sign1 = [protected_bstr, unprotected_map (empty), payload_bstr, signature_bstr]
   return cborArray([cborBytes(protectedHdr), cborMap([]), cborBytes(payload), cborBytes(signature)])
 }
 
-/**
- * Persist a {@link TestCertChain} to `dir` so a later process can rehydrate it via
- * {@link loadCertChainFromDir}.
- *
- * Layout:
- *   dir/root.{pem,key,der}
- *   dir/leaf.{pem,key,der}
- *   dir/cabundle/NN.{pem,key,der}   (only when cabundleCount > 0)
- *   dir/root_args.json
- */
 export function writeCertChainToDir(dir: string, chain: TestCertChain): void {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, "root.pem"), chain.rootPem)
@@ -461,10 +331,6 @@ export function writeCertChainToDir(dir: string, chain: TestCertChain): void {
   )
 }
 
-/**
- * Inverse of {@link writeCertChainToDir}. Throws a clear error if the directory is missing, so
- * the local enclave fails fast at startup rather than later during signing.
- */
 export function loadCertChainFromDir(dir: string): TestCertChain {
   if (!existsSync(dir)) {
     throw new Error(
@@ -524,14 +390,6 @@ export function loadCertChainFromDir(dir: string): TestCertChain {
   }
 }
 
-/**
- * Produce a fake-Nitro attestation in memory. Defaults give a fresh random TEE — pin specific
- * fields (e.g. for "same TEE, foreign root" tests) via `opts`.
- *
- * Thin wrapper over {@link generateTestCertChain} + {@link signCoseAttestation} for callers that
- * want both in one shot — fixture generation, e2e portal factories. Callers that re-use a
- * persistent chain (the local enclave) should call those two directly.
- */
 export function generateTestAttestation(opts: TestAttestationOptions = {}): TestAttestationFixture {
   if (Boolean(opts.pubKeyX) !== Boolean(opts.pubKeyY)) {
     throw new Error("pubKeyX and pubKeyY must be supplied together")
@@ -551,10 +409,6 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
   const encPubKeyY = opts.encPubKeyY ?? Buffer32.random()
   const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY })
   const pcr0 = opts.pcr0 ?? LOCAL_DEV_PCR0
-  // Default sits 2s ahead of wall-clock to dodge a subsecond race against openssl's `notBefore`,
-  // which rounds up to the next whole second. Without this margin the embedded COSE timestamp can
-  // land before the leaf cert is valid and `assertCertificateTime` rejects it. Callers driving a
-  // warped L1 chain pass an explicit `timestampMillis` and override this.
   const timestampMillis = opts.timestampMillis ?? Date.now() + 2_000
 
   const chain = opts.chain ?? generateTestCertChain({ cabundleCount: opts.cabundleCount })
@@ -599,23 +453,9 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
   }
 }
 
-/**
- * Persist a `TestAttestationFixture` to disk in the layout the Solidity tests + the in-package
- * `src/fixtures/generated/` expect. Aztec-typed fields are flattened to their canonical hex /
- * decimal forms here so the in-memory shape can stay typed while consumers of the JSON
- * (Solidity, jest fixtures) keep parsing the same string format. Trailing newlines on the JSON
- * files keep `prettier` from marking them dirty.
- */
 export interface WriteTestAttestationOptions {
-  /** Extra CLI flags to echo into the README's regenerate command, in display order. */
   extraFlags?: { name: string; value: string }[]
-  /** Working directory the regenerate command should be run from, displayed in the README.
-   *  Defaults to `process.cwd()` — the CLI passes this so the README mirrors the actual
-   *  invocation. */
   cwd?: string
-  /** Literal `--out` argument to display in the README's regenerate command. Defaults to `out`
-   *  itself; the CLI passes the user's exact typed string so things like `./src/fixtures/generated`
-   *  appear verbatim instead of being normalised. */
   outArg?: string
 }
 
@@ -653,15 +493,11 @@ export function writeTestAttestation(
   )
 }
 
-/** Render the human-readable README that ships alongside the generated fixture. The regenerate
- *  command faithfully echoes the cwd, `--out` argument, and any extra flags the caller supplied,
- *  so it's copy-pasteable regardless of where the script was invoked from. */
 function buildReadme(
   fixture: TestAttestationFixture,
   ctx: { extraFlags: { name: string; value: string }[]; cwd: string; outArg: string },
 ): string {
   const cabundleCount = fixture.summary.cabundleCount
-  // Match the visual column widths of the rest of the Files table (col1 18 / col2 74).
   const cabundleRows = Array.from({ length: cabundleCount }, (_, i) => {
     const idx = String(i).padStart(2, "0")
     const desc =
@@ -674,20 +510,13 @@ function buildReadme(
   }).join("\n")
   const cabundleTable = cabundleCount > 0 ? cabundleRows + "\n" : ""
 
-  // Script path relative to the cwd the user actually invoked node from. The script lives at
-  // `<repo>/yarn-project/tee-attestation/dest/fixtures/gen_test_attestation.js`, so 5 `..` from
-  // the script file gives the repo root — which we use to display the cwd in a stable form.
   const scriptPath = fileURLToPath(import.meta.url)
   const repoRoot = resolve(scriptPath, "..", "..", "..", "..", "..")
   const cwdAbs = resolve(ctx.cwd)
   const cwdRel = relative(repoRoot, cwdAbs)
-  // If cwd is inside the repo, show the repo-relative path (or `.` for the repo root itself);
-  // otherwise fall back to the absolute path.
   const cwdLabel = cwdRel === "" ? "." : cwdRel.startsWith("..") ? cwdAbs : cwdRel
   const relScript = relative(cwdAbs, scriptPath)
 
-  // `--cabundleCount` is always emitted (it's how the table rows are sized). Any other flag the
-  // user supplied is echoed back verbatim, in CLI order.
   const flagLines = [
     `  --cabundleCount ${cabundleCount} \\`,
     ...ctx.extraFlags.map(({ name, value }) => `  --${name} ${value} \\`),
@@ -742,7 +571,6 @@ ${cabundleTable}| \`leaf.der\`          | Leaf cert that signed the COSE_Sign1, 
 `
 }
 
-/** Flatten the Aztec-typed `RootArgs` into the on-disk JSON shape. */
 function rootArgsToJson(args: RootArgs): Record<string, unknown> {
   return {
     certHash: args.certHash.toString(),
@@ -753,9 +581,6 @@ function rootArgsToJson(args: RootArgs): Record<string, unknown> {
   }
 }
 
-/** Flatten the Aztec-typed `Summary` into the on-disk JSON shape. `timestampMillis` is emitted
- *  as a decimal string for compatibility with existing Solidity fixture consumers that read it
- *  via `vm.parseUint(summary.readString(...))`. */
 function summaryToJson(s: Summary): Record<string, unknown> {
   return {
     timestampMillis: s.timestampMillis.toString(),
@@ -772,11 +597,6 @@ function summaryToJson(s: Summary): Record<string, unknown> {
     cabundleCount: s.cabundleCount,
   }
 }
-
-// ──────────────────────────────────────────────────────────────────────────────
-// CLI entry — only runs when this file is invoked directly (`node dest/.../this.js`).
-// Importing the module returns the public API without auto-executing.
-// ──────────────────────────────────────────────────────────────────────────────
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main()
@@ -804,9 +624,6 @@ function main(): void {
   const fixture = generateTestAttestation(opts)
 
   if (args.out) {
-    // Echo every flag the user actually typed (other than `--cabundleCount` and `--out`, which
-    // the README handles itself) into the README's regenerate command. cwd + the literal --out
-    // string are passed through so the README mirrors the actual invocation verbatim.
     const extraFlags = Object.entries(args)
       .filter(([k]) => k !== "out" && k !== "cabundleCount")
       .map(([name, value]) => ({ name, value }))
@@ -820,16 +637,9 @@ function main(): void {
         ` (${new Date(fixture.summary.rootCertNotAfter * 1000).toISOString()})`,
     )
   } else {
-    // No --out: print summary.json (in its on-disk JSON shape) so the user still sees what was
-    // generated. `JSON.stringify` against the in-memory typed `Summary` would produce nonsense
-    // for the Aztec wrappers, so route through `writeTestAttestation`'s flattener.
     console.log(JSON.stringify(summaryToJson(fixture.summary), null, 2))
   }
 }
-
-// ──────────────────────────────────────────────────────────────────────────────
-// Helpers
-// ──────────────────────────────────────────────────────────────────────────────
 
 function parseArgs(arr: string[]): Record<string, string> {
   const o: Record<string, string> = {}
@@ -870,28 +680,7 @@ function pemToDer(pemPath: string): Buffer {
   return runOpenssl(["x509", "-in", pemPath, "-outform", "DER"])
 }
 
-/**
- * Returns true when the outer ECDSA signature on `certDer` has both R and S
- * encoded such that `Asn1Decode.uint384At` (in the nitro-validator lib used by
- * `CertManager._verifyCertSignature`) decodes them correctly — i.e. after the
- * decoder strips an optional leading 0x00 (high-bit padding), the remaining
- * INTEGER body is exactly 48 bytes.
- *
- * `uint384At` is hard-coded for P-384's 48-byte scalars: it reads the first 16
- * bytes of the value into the high uint128 and the rest into the low uint256.
- * When the natural INTEGER body is <48 bytes (~1/256 of random ECDSA outputs
- * per scalar — when the high bit of the scalar is in a leading zero byte), the
- * positional read shifts the bytes by one and the decoded scalar is wrong,
- * which surfaces as `"invalid sig"` from `_verifySignature` in CertManager.
- *
- * The upstream cabundle from real Nitro Enclave certs always lands on 48-byte
- * scalars in production, so the bug never bites there; openssl-signed test
- * fixtures with a fresh random `k` per cert hit it ~1.5% of the time per
- * chain. Generators that need every cert sig to pass on-chain must retry
- * until this predicate holds.
- */
 function isCertSigCanonical(certDer: Buffer): boolean {
-  // Certificate SEQUENCE → { tbsCertificate, signatureAlgorithm, signatureValue }
   const cert = parseTLV(certDer, 0)
   if (cert.tag !== 0x30) {
     return false
@@ -902,7 +691,6 @@ function isCertSigCanonical(certDer: Buffer): boolean {
   if (sigBitString.tag !== 0x03) {
     return false
   }
-  // BIT STRING content = 1 byte "unused bits" (always 0 for cert sigs) + DER payload.
   const sigSeq = parseTLV(certDer, sigBitString.contentOff + 1)
   if (sigSeq.tag !== 0x30) {
     return false
@@ -912,24 +700,13 @@ function isCertSigCanonical(certDer: Buffer): boolean {
   if (r.tag !== 0x02 || s.tag !== 0x02) {
     return false
   }
-  // After the uint384At rule: if the leading byte is 0x00, it's sign-bit
-  // padding and gets stripped; the remaining body must be 48 bytes. Length
-  // 49 with a leading 0x00 → 48 after strip. Length 48 with high bit clear
-  // → 48. Anything else fails to round-trip through uint384At.
   const rEffectiveLen = certDer[r.contentOff] === 0x00 ? r.len - 1 : r.len
   const sEffectiveLen = certDer[s.contentOff] === 0x00 ? s.len - 1 : s.len
   return rEffectiveLen === 48 && sEffectiveLen === 48
 }
 
-/**
- * Runs `openssl x509 -req …` with `args` and retries the whole signing step
- * until the resulting cert's outer ECDSA signature serializes to 48-byte R/S
- * (see {@link isCertSigCanonical}). ECDSA sign uses a fresh random k each
- * call, so retries are independent — empirically converges within a handful
- * of attempts.
- */
 function runOpensslSignCertWithCanonicalRS(args: string[], outPath: string): void {
-  const MAX_ATTEMPTS = 32 // 1 - (255/256)^32 ≈ 88% per scalar; both scalars 48-byte ≈ 99.5% within 32.
+  const MAX_ATTEMPTS = 32
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     runOpenssl(args)
     const der = pemToDer(outPath)
@@ -946,7 +723,6 @@ function sha384(buf: Buffer): Buffer {
   return createHash("sha384").update(buf).digest()
 }
 
-/** Mint a fresh secp256k1 keypair via openssl and return the pubkey as 32-byte (X, Y). */
 function freshSecpPubKey(): { x: Buffer32; y: Buffer32 } {
   const work = mkdtempSync(join(tmpdir(), "oxide-tee-"))
   try {
@@ -957,12 +733,6 @@ function freshSecpPubKey(): { x: Buffer32; y: Buffer32 } {
     rmSync(work, { recursive: true, force: true })
   }
 }
-
-// ──────────────────────────────────────────────────────────────────────────────
-// CBOR encoding — `cborText` / `cborBytes` / `cborArray` / `cborUint(major, n)` come from
-// `../nitro_attestation/parsers.js`. The encoders below cover the subset COSE_Sign1 needs that
-// the parsers module doesn't currently export (negative ints, maps, null).
-// ──────────────────────────────────────────────────────────────────────────────
 
 function cborInt(n: number): Buffer {
   return n >= 0 ? cborUint(0, n) : cborNeg(n)
@@ -1012,33 +782,20 @@ function encodePayload({
   ])
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// secp256k1 helper: extract X || Y from a `EC PRIVATE KEY` PEM file.
-// ──────────────────────────────────────────────────────────────────────────────
-
 function pemPubXYFromPriv(pemPath: string): { x: Buffer; y: Buffer } {
-  // openssl ec -in priv.pem -pubout -outform DER  -> SubjectPublicKeyInfo
-  // Inside SPKI: SEQUENCE { algo, BIT STRING { 00 04 X Y } }
   const spkiDer = runOpenssl(["ec", "-in", pemPath, "-pubout", "-outform", "DER"])
   const spki = parseTLV(spkiDer, 0)
-  // children: SEQUENCE algorithm, BIT STRING subjectPublicKey
   const algo = parseTLV(spkiDer, spki.contentOff)
   const bs = parseTLV(spkiDer, spki.contentOff + algo.totalLen)
   const end = bs.contentOff + bs.len
-  // For secp256k1 / P-256 the curve produces 32-byte coords (64 bytes total).
   return { x: spkiDer.slice(end - 64, end - 32), y: spkiDer.slice(end - 32, end) }
 }
-
-// ──────────────────────────────────────────────────────────────────────────────
-// Sign Sig_structure1 with the leaf P-384 key, return raw (r || s) 96 bytes.
-// ──────────────────────────────────────────────────────────────────────────────
 
 function signES384(keyPem: Buffer, msg: Buffer): Buffer {
   const sign = createSign("SHA384")
   sign.update(msg)
   sign.end()
   const der = sign.sign({ key: keyPem, dsaEncoding: "der" })
-  // SEQUENCE { r INTEGER, s INTEGER }
   const seq = parseTLV(der, 0)
   const r = parseTLV(der, seq.contentOff)
   const s = parseTLV(der, seq.contentOff + r.totalLen)
@@ -1052,7 +809,6 @@ function padInt(buf: Buffer, len: number): Buffer {
   if (buf.length === len) {
     return buf
   }
-  // Strip leading 0 (sign-bit padding from DER INTEGER).
   if (buf.length > len && buf[0] === 0) {
     return buf.slice(buf.length - len)
   }
@@ -1061,11 +817,6 @@ function padInt(buf: Buffer, len: number): Buffer {
   }
   throw new Error(`unexpected integer length ${buf.length} (want ${len})`)
 }
-
-// ──────────────────────────────────────────────────────────────────────────────
-// ASN.1 / X.509 parsing — enough to extract subject content + notAfter + pubkey
-// from a freshly-generated root cert.
-// ──────────────────────────────────────────────────────────────────────────────
 
 interface TLV {
   tag: number
@@ -1100,37 +851,30 @@ function parseTestRoot(rootDer: Buffer): {
   subjectContent: Buffer
   pubKey: Buffer
 } {
-  // outer Certificate SEQUENCE
   const cert = parseTLV(rootDer, 0)
-  // tbsCertificate SEQUENCE
   const tbs = parseTLV(rootDer, cert.contentOff)
   let off = tbs.contentOff
-  // [0] EXPLICIT version
   if (rootDer[off] === 0xa0) {
     off += parseTLV(rootDer, off).totalLen
   }
-  off += parseTLV(rootDer, off).totalLen // serial
-  off += parseTLV(rootDer, off).totalLen // sigAlgo
-  off += parseTLV(rootDer, off).totalLen // issuer
-  // validity SEQUENCE
+  off += parseTLV(rootDer, off).totalLen
+  off += parseTLV(rootDer, off).totalLen
+  off += parseTLV(rootDer, off).totalLen
   const validity = parseTLV(rootDer, off)
   let voff = validity.contentOff
-  voff += parseTLV(rootDer, voff).totalLen // notBefore
+  voff += parseTLV(rootDer, voff).totalLen
   const naTlv = parseTLV(rootDer, voff)
   const notAfter = parseAsn1Time(
     rootDer.slice(naTlv.contentOff, naTlv.contentOff + naTlv.len).toString("ascii"),
     naTlv.tag,
   )
   off = validity.contentOff + validity.len
-  // subject SEQUENCE
   const subj = parseTLV(rootDer, off)
   const subjectContent = rootDer.slice(subj.contentOff, subj.contentOff + subj.len)
   off = subj.contentOff + subj.len
-  // subjectPublicKeyInfo SEQUENCE -> {AlgorithmIdentifier, BIT STRING}
   const spki = parseTLV(rootDer, off)
   const algo = parseTLV(rootDer, spki.contentOff)
   const bs = parseTLV(rootDer, spki.contentOff + algo.totalLen)
-  // BIT STRING content: 1 byte unused-bits, then 0x04 || X(48) || Y(48). Last 96 bytes = X||Y.
   const bsEnd = bs.contentOff + bs.len
   const pubKey = rootDer.slice(bsEnd - 96, bsEnd)
   return { notAfter, subjectContent, pubKey }

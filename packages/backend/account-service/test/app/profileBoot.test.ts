@@ -15,13 +15,11 @@ const env = (overrides: Record<string, string | undefined> = {}) => ({
 const bothDocuments = (profile = configProfile(), manifest = oxideManifest()) =>
   routedFetch({ "config.example": profile, "manifest.example": manifest })
 
-// The registry fallback never dials in tests; each case says what the registry would answer.
 const registryAnswers =
   (controller: `0x${string}` | undefined) => async (): Promise<`0x${string}` | undefined> =>
     controller
 const noController = registryAnswers(undefined)
 const WITHDRAWAL_FEE = 10n ** 17n
-// Nor does the executor fee read: each case boots on this answer unless it names its own.
 const resolveProfileConfig = (...[bootEnv, deps]: Parameters<typeof resolveWith>) =>
   resolveWith(bootEnv, { readWithdrawalFee: async () => WITHDRAWAL_FEE, ...deps })
 const ONCHAIN_CONTROLLER = "0x5E10F73e7a4E7c319C5916249Fa0dD3152EE508B" as const
@@ -62,7 +60,6 @@ describe("resolveProfileConfig", () => {
 
     expect(config.registrationController).toBe(ONCHAIN_CONTROLLER)
     expect(config.provenance.registrationControllerSource).toBe("registry")
-    // A blank env endpoint counts as unset: the profile's node is dialed.
     expect(readRegistrationController).toHaveBeenCalledWith(
       MANIFEST_ENTRY.nameRegistry,
       "https://sepolia.staging.example/rpc",
@@ -131,7 +128,6 @@ describe("resolveProfileConfig", () => {
     expect(config.provenance.versionId).toBe("0.0.1")
     expect(config.nodeUrl).toBe("https://pinned-node.staging.example")
     expect(config.l1RpcUrl).toBe("https://pinned.staging.example/rpc")
-    // The token is the entry for the pinned version's portal, not current's.
     expect(config.l2Token).toBe(PINNED_L2_TOKEN)
     expect(config.paylinkDirectClassId).toBe(PINNED_DIRECT_CLASS_ID)
     expect(config.paylinkEmailClassId).toBe(PINNED_EMAIL_CLASS_ID)
@@ -227,8 +223,6 @@ describe("resolveProfileConfig — refusals", () => {
   })
 
   it("refuses a profile whose network disagrees with NETWORK", async () => {
-    // Internally consistent — the schema pins l1ChainId to network, so a sandbox profile must carry
-    // 31337 or it fails during parse and never reaches the check under test.
     const profile = configProfile({ top: { network: "sandbox" }, shared: { l1ChainId: 31337 } })
 
     await expect(

@@ -1,4 +1,3 @@
-/** Guards: the page's sheet overlay is one dialog that outlives the sequences hosted on it. */
 import { act } from "react"
 import { afterEach, expect, it } from "vitest"
 import { HostedFrame, Modal, ModalHost, ModalSteps } from "../../src/ui/parts/Modal"

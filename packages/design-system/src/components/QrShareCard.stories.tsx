@@ -30,10 +30,8 @@ type Story = StoryObj<typeof meta>
 
 export const Default: Story = {}
 
-/** While the code is made: the tile breathes and the controls wait. */
 export const Pending: Story = { args: { code: undefined, pending: true } }
 
-/** With a Share link beside "Full screen", as Split a bill. */
 export const WithShare: Story = {
   args: { title: "Scan to pay a share", shareLabel: "Share", onShare: () => {} },
 }

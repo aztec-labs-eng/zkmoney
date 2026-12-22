@@ -1,17 +1,7 @@
-/**
- * Keyed hashing for equality-only identifiers: values are HMAC(pepper, label ‖ NUL ‖ bytes),
- * never raw. An unkeyed digest of an L1 address is brute-forceable; the label also keeps each
- * digest space separate from the rate limiter's, which shares the pepper. Rotating the pepper
- * orphans stored claim digests — claim replays read as conflict — until the retention sweep clears
- * them, and intentionally changes the corresponding log digests.
- */
-
 import { createHmac } from "crypto"
 
-/** Test mode has no configured pepper; a fixed value keeps dev hashes stable across restarts. */
 export const INSECURE_TEST_PEPPER = "insecure-test-pepper"
 
-/** Separates label from input in the HMAC preimage; cannot occur in a label. */
 const SEPARATOR = Buffer.from([0])
 
 export type IdentityHashLabel =

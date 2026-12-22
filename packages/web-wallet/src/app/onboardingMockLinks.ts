@@ -1,6 +1,5 @@
 import type { PhoneReach, SheetReopen } from "@obsidion/passkey-web"
 
-/** The browsers a sign-up mock's `&browser=` stands in. */
 export const MOCK_BROWSERS = [
   "mac-chrome",
   "mac-safari",
@@ -8,9 +7,7 @@ export const MOCK_BROWSERS = [
   "linux-firefox",
 ] as const
 export type MockBrowser = (typeof MOCK_BROWSERS)[number]
-/** The phone reaches a mock's `&reach=` names. */
 export const MOCK_REACHES: readonly PhoneReach[] = ["ok", "no-hybrid", "below-floor"]
-/** The lines a re-opened sheet starts with, as a mock's `&reopened=` names them. */
 export const MOCK_REOPENS: readonly SheetReopen[] = ["unfinished", "blocked", "blocked-again"]
 
 export interface OnboardingMockLink {
@@ -18,7 +15,6 @@ export interface OnboardingMockLink {
   href: string
 }
 
-/** Each sign-up mock's URLs: its own, and for `passkey` one per value of the queries it reads. */
 export function onboardingMockLinks<Name extends string>(
   names: readonly Name[],
 ): Record<Name, OnboardingMockLink[]> {

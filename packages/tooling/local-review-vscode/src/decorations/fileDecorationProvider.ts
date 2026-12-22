@@ -12,14 +12,12 @@ export class ReviewFileDecorationProvider implements vscode.FileDecorationProvid
     ) {}
 
     provideFileDecoration(uri: vscode.Uri): vscode.FileDecoration | undefined {
-        // Only decorate workspace files (file:// scheme)
         if (uri.scheme !== 'file') {
             return undefined;
         }
 
         const workspaceRoot = this.root.fsPath;
 
-        // Get relative path from workspace root
         const absolutePath = uri.fsPath;
         if (!absolutePath.startsWith(workspaceRoot)) {
             return undefined;
@@ -30,9 +28,6 @@ export class ReviewFileDecorationProvider implements vscode.FileDecorationProvid
             .replace(/\\/g, '/')
             .replace(/^\//, '');
 
-        // Only the comment-count badge. The git status letter (M/A/D/U) + colour
-        // come from VS Code's built-in Git decoration provider for free — adding
-        // our own duplicated it (rendered as "M,M").
         const count = this.getTodoCount(relativePath);
         if (count === 0) {
             return undefined;
@@ -52,8 +47,6 @@ export class ReviewFileDecorationProvider implements vscode.FileDecorationProvid
             return 0;
         }
 
-        // Only To do threads: the badge marks files where something needs you,
-        // matching the Changed Files per-file counter.
         return comments.threads.filter(
             t => t.filePath === filePath && stageOf(t) === 'todo'
         ).length;

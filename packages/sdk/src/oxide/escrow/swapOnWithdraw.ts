@@ -16,18 +16,12 @@ import type { Address, Hex } from "viem"
 import type { SwapEscrowOutput } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS } from "../../services/sipa/sipaClaim.js"
 
-/** The escrow's committed values, re-exported so consumers name the vendored types directly. */
 export type {
   LegacySwapEscrowArgs,
   SwapEscrowArgs,
 } from "@obsidion/l1-contracts/swap_on_withdraw.js"
 export type { SwapEscrowOutput } from "@obsidion/core/types"
 
-/**
- * The values an escrow address commits to, in the layout of the factory that derives it. A `legacy`
- * escrow comes from a factory without `daiForGas`. The wallet makes neither, but either can still
- * need its swap run or its DAI recovered.
- */
 export type SwapEscrowCommitment =
   | { layout: "v2"; args: SwapEscrowArgs }
   | { layout: "legacy"; args: LegacySwapEscrowArgs }
@@ -40,14 +34,12 @@ export function predictSwapEscrow(factory: Address, commitment: SwapEscrowCommit
     : predictLegacySwapEscrowAddressLocally(factory, commitment.args)
 }
 
-/** `factory.deployAndExecute(args)` calldata in the escrow's layout. */
 export function encodeSwapEscrowExecute(commitment: SwapEscrowCommitment): Hex {
   return commitment.layout === "v2"
     ? encodeSwapEscrowDeploy(commitment.args)
     : encodeLegacySwapEscrowDeploy(commitment.args)
 }
 
-/** `factory.deploy(args)` calldata in the escrow's layout: the clone without the swap. */
 export function encodeSwapEscrowDeployOnly(commitment: SwapEscrowCommitment): Hex {
   return commitment.layout === "v2"
     ? encodeFunctionData({
@@ -62,10 +54,6 @@ export function encodeSwapEscrowDeployOnly(commitment: SwapEscrowCommitment): He
       })
 }
 
-/**
- * Who can take back DAI the swap route cannot deliver: `account` signs `recoverERC20` through
- * ERC-1271, and `salt` hides it in the escrow's `recoveryCommitment`.
- */
 export interface SwapRecovery {
   account: Address
   salt: Fr
@@ -82,39 +70,26 @@ export function swapRouteForOutput(output: SwapEscrowOutput): SwapRoute {
   return ROUTE_BY_OUTPUT[output]
 }
 
-/** Inverse of `swapRouteForOutput`; undefined for a route id no output maps to. */
 export function swapOutputForRoute(route: number): SwapEscrowOutput | undefined {
   return (Object.keys(ROUTE_BY_OUTPUT) as SwapEscrowOutput[]).find(
     (output) => ROUTE_BY_OUTPUT[output] === route,
   )
 }
 
-/** An L1 transaction target + calldata for the user's own channel to submit. */
 export interface SwapEscrowCall {
   to: Address
   data: Hex
 }
 
-/**
- * `recoverERC20` on any `EscrowBase` escrow, the escape hatch for DAI its run cannot deliver: the
- * recovery account's ERC-1271 signature over `escrowERC20RecoveryDigest`, plus the salt and account
- * that open the escrow's `recoveryCommitment`. A reverting `deployAndExecute` unwinds the clone, so
- * an escrow that never ran has no code: the factory's deploy-only `deploy` call and the recovery
- * then ride one Multicall3 `aggregate3`, all-or-nothing, the way {@link buildSipaSweepCall} deploys
- * and sweeps a SIPA. Any EOA can submit.
- */
 export function buildEscrowRecoverCall(params: {
-  /** Whether the escrow already has code (`getCode` non-empty). */
   deployed: boolean
   escrow: Address
-  /** The factory's `deploy(args)` call for this escrow. */
   deploy: SwapEscrowCall
   recovery: SwapRecovery
   signature: Hex
   target: Address
   token: Address
   nonce: Hex
-  /** Unix seconds after which the escrow refuses the signature. */
   deadline: bigint
   multicall3?: Address
 }): SwapEscrowCall {

@@ -73,7 +73,6 @@ describe('UsdPeggedPriceSource', () => {
     set(DAI, { decimals: 18 });
     const source = new UsdPeggedPriceSource(client, SEPOLIA_CHAIN_ID);
     await source.getTokenPrice(DAI);
-    // A second read would see the 6 decimals.
     set(DAI, { decimals: 6 });
     await expect(source.getTokenPrice(DAI)).resolves.toEqual({ usdPerToken: USD, decimals: 18 });
   });

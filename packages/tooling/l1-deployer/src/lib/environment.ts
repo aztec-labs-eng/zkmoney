@@ -4,9 +4,6 @@ import path from 'node:path';
 import { environmentsDirectory, parseJson, record, requireValue, stringField } from './commands.js';
 import { targetDocument } from './targets.js';
 
-// The chain an environment deploys to: one L1 and the Aztec Registry on it. Receipts record the L1 they were deployed
-// against, and every stage checks it with requireL1Chain. Each bridge chooses its L2, a rollup version the Registry
-// knows; units that work together check that they share it with requireSameL2.
 export type ChainIdentity = {
   chainId: number;
   genesisHash: string;
@@ -18,34 +15,23 @@ export type L2Identity = { rollupVersion: string; rollup: string };
 
 export const rollupVersionPattern = /^(0|[1-9][0-9]*)$/;
 
-// zk.money's AWS account and region of the environment, the domain of the CDN that serves its app manifest, and the
-// public site where Oxide publishes the environment's bridges file. The names of its AWS resources follow the target
-// that deploys it (targets.ts).
 export type DeployEnvironment = {
   name: string;
   accountId: string;
   region: string;
-  // The tier's config CDN, which serves the environment's app manifest under manifest/v<major>/<environment>/.
   domain: string;
   catalogPrefix: string;
   chain: ChainIdentity;
   oxide: { site: string };
-  // Relayers may execute operations that pay less than their gas cost. Only test environments set it.
   allowUnprofitableRelayer: boolean;
-  // An accounts seed may adopt contracts that an earlier pipeline deployed. Only environments that have such contracts
-  // set it.
   allowAccountsAdoption: boolean;
 };
 
-// A 2-16 character lowercase DNS label. Terraform and shell carry literal copies, kept in step by test_unit_id.
 export const environmentName = /^[a-z][a-z0-9-]{0,14}[a-z0-9]$/;
 
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 
-// The settings of an environment, in the names of Oxide's profiles: from the target that deploys it
-// (targets/<target>.json: its AWS account and region, its L1 and its oxidePeriphery), or, for the local chain that no
-// target deploys, from the profile that run_local_root writes beside its seeds.
 function environmentFacts(environment: string): Record<string, unknown> {
   const target = targetDocument(environment);
   if (target === undefined) {
@@ -67,7 +53,6 @@ function environmentFacts(environment: string): Record<string, unknown> {
   };
 }
 
-// The chain identity checked in for one environment.
 export function environmentChain(name: unknown): ChainIdentity {
   const environment = stringField(name, 'environment', environmentName);
   const chain = record(environmentFacts(environment).chain, `${environment} chain`);
@@ -80,7 +65,6 @@ export function environmentChain(name: unknown): ChainIdentity {
   };
 }
 
-// Fails unless a receipt's recorded L1 (l1ChainId, l1GenesisHash) is the environment's, and it names an L2.
 export function requireL1Chain(
   chain: ChainIdentity,
   receipt: { l1ChainId?: unknown; l1GenesisHash?: unknown; rollupVersion?: unknown; rollup?: unknown },
@@ -97,7 +81,6 @@ export function requireL1Chain(
   );
 }
 
-// Fails unless two receipts are on the same L2.
 export function requireSameL2(a: Partial<L2Identity>, b: Partial<L2Identity>, message: string): void {
   requireValue(
     a.rollupVersion !== undefined &&
@@ -107,8 +90,6 @@ export function requireSameL2(a: Partial<L2Identity>, b: Partial<L2Identity>, me
   );
 }
 
-// The one way deployment commands learn their environment: TARGET_ENVIRONMENT, resolved against
-// the settings of the target that deploys it. There is no default.
 export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT): DeployEnvironment {
   const environment = stringField(name, 'TARGET_ENVIRONMENT', environmentName);
   const facts = environmentFacts(environment);
@@ -132,14 +113,11 @@ export function deployEnvironment(name: unknown = process.env.TARGET_ENVIRONMENT
   };
 }
 
-// Whether an accounts seed of the environment may adopt existing contracts. It reads only the settings, so the names
-// stages can check it without the AWS settings that deployEnvironment checks.
 export function accountsAdoptionAllowed(name: unknown): boolean {
   const environment = stringField(name, 'environment', environmentName);
   return optionalBoolean(environmentFacts(environment).allowAccountsAdoption, `${environment} allowAccountsAdoption`);
 }
 
-// Whether the hashed IDs of one seed share its seed file (seed_name.ts). It reads only the settings.
 export function sharedSeeds(name: unknown): boolean {
   const environment = stringField(name, 'environment', environmentName);
   return optionalBoolean(environmentFacts(environment).sharedSeeds, `${environment} sharedSeeds`);

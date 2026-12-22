@@ -54,10 +54,8 @@ export interface MigrationSource {
   fromBlock?: string;
 }
 
-/** A frozen portal that a migration of the manifest drains. The observer reads only its escrow. */
 export interface SourcePortal {
   portal: Address;
-  /** The label of the deployment that the migration pays into. */
   label: string;
 }
 
@@ -186,7 +184,6 @@ export async function readPortalTokens(
   return new Map(portals.map((portal, index) => [portal, getAddress(underlyings[index])]));
 }
 
-/** Lists each migration source portal once, except a portal that is also a deployment of the manifest. */
 export function sourcePortals(manifest: DeploymentManifest): SourcePortal[] {
   const deployed = new Set(portalAddresses(manifest));
   const sources = new Map<Address, SourcePortal>();

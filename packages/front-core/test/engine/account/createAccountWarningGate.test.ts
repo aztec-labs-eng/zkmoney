@@ -1,13 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 
-// ---------------------------------------------------------------------------
-// The no-backup warning gate is the single fund-safety seam
-// between a declined warning and an irreversible on-chain deploy + committed
-// MSK. This test pins the ordering invariant: a security-key create must await
-// the acknowledgement, and a DECLINE must abort BEFORE createObsidionAccount /
-// recordRecoveryMetadata / commitSecret / storeAccount run.
-// ---------------------------------------------------------------------------
-
 const order: string[] = []
 
 const obsidionAccountStub = {
@@ -100,7 +92,6 @@ describe("createAccount — no-backup warning gate", () => {
     })
 
     expect(onSecurityKeyDetected).toHaveBeenCalledTimes(1)
-    // The gate strictly precedes the irreversible deploy.
     expect(order).toEqual(["ack", "createObsidionAccount"])
     expect(recordRecoveryMetadataMock).toHaveBeenCalledTimes(1)
     expect(commitSecretMock).toHaveBeenCalledTimes(1)

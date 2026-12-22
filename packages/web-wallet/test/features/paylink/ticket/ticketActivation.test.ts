@@ -1,5 +1,4 @@
 // @vitest-environment node
-// The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   memoryStore,
@@ -86,7 +85,6 @@ describe("a ticket-funded registration's activation", () => {
 describe("a ticket signup reopened on this browser", () => {
   const paylinkId = linkIdentity(PAYLINK_FRAGMENT)
   const open = pendingRecord({ terms: ticket() })
-  /** A session holding `records` and the device's saved ticket signup for this link, if any. */
   const reads = (
     records: PendingRegistrationRecord[],
     saved?: string,

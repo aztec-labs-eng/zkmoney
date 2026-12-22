@@ -1,7 +1,3 @@
-/**
- * Guards: the shell shows no route from a sign-out's commit until the page reloads, and a stuck
- * sign-out keeps its retry on the page.
- */
 import { act } from "react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, expect, it } from "vitest"
@@ -13,7 +9,6 @@ const host = document.createElement("div")
 let root: ReturnType<typeof pageRoot>
 const shown = () => host.querySelector('[data-testid="route"]') !== null
 
-/** The shell over one route, which shows while the page is not leaving. */
 const mountShell = () =>
   act(async () =>
     root.render(

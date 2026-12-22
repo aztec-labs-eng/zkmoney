@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A bell entry names its sender as the activity row does, and quotes its figure in dollars. */
 import {
   INTERRUPTED_ERRORS,
   type NotificationEntry,

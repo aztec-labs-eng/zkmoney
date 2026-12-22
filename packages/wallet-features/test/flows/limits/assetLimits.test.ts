@@ -22,7 +22,6 @@ describe("selectAssetLimits", () => {
       ["3", "ETH"],
     ].map((figure) => figure.join(" "))
     expect(limits.map(({ symbol }) => symbol)).toEqual(["WBTC", "ETH"])
-    // One cap bounds a deposit and a withdrawal.
     expect(limits.map(({ deposit }) => deposit)).toEqual(figures)
     expect(limits.map(({ withdrawal }) => withdrawal)).toEqual(figures)
   })

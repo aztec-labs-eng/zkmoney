@@ -6,15 +6,8 @@ import copy from "@obsidion/wallet-features/registration/TagAvailabilityNotes/Ta
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
 
-/** Where the docs explain reserved names and how a matching X handle claims one. */
 const RESERVED_NAMES_URL = "https://docs.zk.money/docs/get-started"
 
-/**
- * What the tag field says under itself: a claim-status failure or an already-claimed handle. A
- * free tag says nothing here: the field's green check shows it. Why a tag cannot be taken (its shape, a reserved or claimed name, an
- * unverified invite) waits for a tap on the button, so typing never flashes an error. Shared by
- * the invitation page, the choose-tag step and the tag pick sheets.
- */
 export function TagAvailabilityNotes({
   typed,
   valid,
@@ -29,7 +22,6 @@ export function TagAvailabilityNotes({
 }: {
   typed: string
   valid: boolean
-  /** The button was tapped while off: only then does a tag that cannot be taken say why. */
   explained: boolean
   availability: NameAvailability
   resuming: boolean

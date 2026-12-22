@@ -21,7 +21,6 @@ const h = vi.hoisted(() => ({
   deployment: vi.fn(),
 }))
 
-// The escrow leg reads the sdk's address predictors at load, so the real module stands under the stubs.
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   createLocalMetadataMigrationSource: h.localSource,
@@ -163,7 +162,6 @@ describe("createWebMetadataMigration — a source of another Aztec generation", 
       destinationAsset: DAI,
       runtime: { converted: runtime },
     })
-    // A frozen source refunds only through its destination's migration executor.
     expect((h.fromGeneration.mock.calls[0] as unknown[])[2]).toMatchObject({ route })
   })
 })

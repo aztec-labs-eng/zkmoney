@@ -3,26 +3,17 @@ import { HomeQuickActionsRow, type HomeQuickAction } from "./Buttons"
 import { Shimmer, SkeletonBlock } from "./Effects"
 
 export interface BalanceHeroCardProps {
-  /** The whole part, such as "$17,226". */
   amount: string
-  /** The fraction beside it, such as ".9552". */
   fraction?: string
-  /** Under the amount. */
   caption?: ReactNode
-  /** "positive" colors the caption green, for what an account earns. */
   captionTone?: "default" | "positive"
-  /** No figure yet: a shimmering placeholder of the amount's size, marked busy. */
   loading?: boolean
-  /** A known figure still being read: the amount shimmers and is marked busy. */
   busy?: boolean
   amountTestId?: string
-  /** The tiles on the right, at size "lg". */
   actions: HomeQuickAction[]
-  /** Full width, under the balance. */
   children?: ReactNode
 }
 
-/** The page's total, its caption and its action tiles on one card. */
 export function BalanceHeroCard({
   amount,
   fraction,

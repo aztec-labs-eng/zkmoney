@@ -31,7 +31,6 @@ import {
   respond,
 } from "../../__test-helpers__/acrossQuote"
 
-/** Across's contracts as the wallet's counterparty: the calls a quote's bridge transaction makes. */
 const ACROSS = parseAbi([
   "function deposit(bytes32 depositor, bytes32 recipient, bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, bytes32 exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)",
   "function depositNative(address spokePool, address depositor, bytes32 recipient, address inputToken, uint256 inputAmount, bytes32 outputToken, uint256 outputAmount, uint256 destinationChainId, bytes32 exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)",
@@ -180,7 +179,6 @@ describe("AcrossBridgeIn quote checks", () => {
         e instanceof WalletError && e.code === "bridge.quoteFailed" ? e.data?.check : e,
     )
 
-  /** The bridged token at 18 decimals: an origin swap's minimum of 5 lands 5 of a 6-decimal token. */
   const BRIDGED_18 = decimalsOf([BRIDGED])
   const FIVE_18 = 5n * 10n ** 18n
 
@@ -366,7 +364,6 @@ describe("AcrossBridgeIn quote checks", () => {
         ),
         [{ calls, fallbackRecipient }],
       )
-    /** Across's exact-input shape: the landing drained to the recipient twice, two metadata calls. */
     const live = [
       drain(request.outputToken, request.recipient),
       drain(request.outputToken, request.recipient),
@@ -500,7 +497,6 @@ describe("AcrossBridgeIn quote checks", () => {
   })
 
   describe("native ether out", () => {
-    /** The L1 WETH a native fill carries, which the SpokePool unwraps for a recipient with no code. */
     const L1_WETH = `0x${"e7".repeat(20)}` as Address
     const etherOut: BridgeInQuoteRequest = {
       ...nativeRequest,

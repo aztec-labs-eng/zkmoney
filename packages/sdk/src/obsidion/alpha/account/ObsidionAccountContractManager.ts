@@ -27,21 +27,10 @@ export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
 export interface AlphaContractManagerOptions {
   artifact: ContractArtifact
   contractName: ContractName
-  /** The PXE of the wallet that runs the account; registration writes here. */
   pxe: PXE
   contractService: ContractService
 }
 
-/**
- * Contract manager for ObsidionAccountAlpha.
- * Accepts an injected ContractArtifact and contractName, enabling the same
- * class to serve both production (WebAuthn) and test (K256) variants.
- * Uses ContractService to register into the wallet's PXE.
- *
- * The address is a function of the master secret key and the passkey set, through the account secret
- * key derived from the master secret: the set's hash is the instance's `immutables_hash`, so an
- * account is bound to one set of keys for its whole life.
- */
 export class ObsidionAccountContractManager {
   private readonly contractService: ContractService
   private contractRegistration: Promise<void> | null = null
@@ -63,13 +52,6 @@ export class ObsidionAccountContractManager {
     return manager
   }
 
-  /**
-   * Restore from a stored complete address. The complete address is re-derived from the master
-   * secret and the passkey set and must equal the stored one: a stored address the current derivation
-   * does not reproduce is an account this wallet cannot run, and it must not be registered or
-   * used. The derived preimage is what the manager keeps, so a stored copy with stale public keys
-   * behind a matching address never reaches encryption or spend metadata.
-   */
   public static async createFromCompleteAddress(
     masterSecretKey: Fr,
     passkeySet: AlphaPasskeySet,
@@ -111,7 +93,6 @@ export class ObsidionAccountContractManager {
     return this.artifact
   }
 
-  /** The passkey set committed into the address. */
   getPasskeySet(): AlphaPasskeySet {
     return this.passkeySet
   }
@@ -135,7 +116,6 @@ export class ObsidionAccountContractManager {
     return this.completeAddress
   }
 
-  /** Registers once; concurrent callers share the attempt, and a failed one is retried by the next call. */
   public register(): Promise<void> {
     this.contractRegistration ??= this.registerAccount().catch((error) => {
       this.contractRegistration = null
@@ -144,7 +124,6 @@ export class ObsidionAccountContractManager {
     return this.contractRegistration
   }
 
-  /** Awaits a registration in flight, if any; never starts one. */
   public async ensureContractRegistered(): Promise<void> {
     if (this.contractRegistration) {
       await this.contractRegistration
@@ -158,16 +137,10 @@ export class ObsidionAccountContractManager {
     )
   }
 
-  /**
-   * Raw master tagging public key point. v5 `PublicKeys` carries only the
-   * domain-separated hash, so consumers that need the point (tag attestation)
-   * re-derive it from the account secret here.
-   */
   public async getMasterTaggingPublicKey() {
     return (await deriveKeys(this.secretKey)).masterTaggingPublicKey
   }
 
-  /** Register the account and its contract in the PXE; a failure is the caller's, not logged away. */
   public async registerAccount(): Promise<void> {
     const instance = await this.getContractInstance()
     await this.contractService.registerUserAccount(
@@ -178,22 +151,6 @@ export class ObsidionAccountContractManager {
     )
   }
 
-  /**
-   * Build a {@link SpendMetadataResolver} bound to THIS account.
-   *
-   * The TEE signer's spend validation needs the owner's `ownerAddressPreimage`
-   * (CompleteAddress) plus the `masterNullifierHidingKey` for each nullified
-   * note. Oxide's upstream `buildSpendMetadata` helper hardcodes
-   * `SchnorrAccountContract`, so it can't compute the right preimage for an
-   * obsidion-account owner — the contract instance (and hence address) would
-   * be derived from the wrong artifact.
-   *
-   * This helper closes over the account's `secretKey` privately. Callers
-   * (TokenService.sendToken / TokenService.exitToL1Private) receive the
-   * resolver closure but never the underlying secret. The closure asserts
-   * that each nullified note's `owner` equals this account's deployed
-   * address — guards against accidentally wiring the wrong account.
-   */
   public async makeSpendMetadataResolver(): Promise<SpendMetadataResolver> {
     const completeAddress = await this.getCompleteAddress()
     const keys = await deriveKeys(this.secretKey)
@@ -212,12 +169,6 @@ export class ObsidionAccountContractManager {
     }
   }
 
-  /**
-   * Resolves a spent deposit's recipient into the metadata the
-   * TEE needs to key the deposit-message nullifier. Same guard shape as
-   * {@link makeSpendMetadataResolver}: the closure asserts the claim's
-   * recipient is this account.
-   */
   public async makeDepositSpendMetadataResolver(): Promise<DepositSpendMetadataResolver> {
     const completeAddress = await this.getCompleteAddress()
     const keys = await deriveKeys(this.secretKey)

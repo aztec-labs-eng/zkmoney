@@ -42,7 +42,7 @@ describe("transferEvents", () => {
     ])
     expect(h.adds.map((a) => a.txHash)).toEqual(["0x" + "02".repeat(32)])
     await h.pass()
-    expect(h.payouts).toHaveLength(2) // re-offered each pass; the store upgrades only a plain receive
+    expect(h.payouts).toHaveLength(2)
   })
 
   it("upgrades a payout filed as a plain receive before its lane was read", async () => {
@@ -75,9 +75,8 @@ describe("transferEvents", () => {
     expect(seen).toEqual([true, false])
     expect(syncCatchUp.status.get()).toBe(false)
     await h.pass()
-    expect(seen).toEqual([true, false]) // cursor present: a normal reopen never flags
+    expect(seen).toEqual([true, false])
 
-    // Nested holders (withdrawal rescan, deposit sync) collapse into one true/false pair.
     const endA = syncCatchUp.begin()
     const endB = syncCatchUp.begin()
     endA()
@@ -94,12 +93,12 @@ describe("transferEvents", () => {
     const off = syncCatchUp.status.subscribe(() => listener(syncCatchUp.status.get()))
     let head = 100
     const h = harness({ events: [event()], head: () => head })
-    await h.pass() // cursorless first pass
+    await h.pass()
     head = 100 + TRANSFER_SCAN_CATCH_UP_BLOCKS
-    await h.pass() // an hours-long gap is still a routine reopen: rows land live
+    await h.pass()
     expect(seen).toEqual([true, false])
     head += TRANSFER_SCAN_CATCH_UP_BLOCKS + 1
-    await h.pass() // far behind head: rows land behind the skeleton
+    await h.pass()
     expect(seen).toEqual([true, false, true, false])
     off()
   })
@@ -174,7 +173,6 @@ describe("transferEvents", () => {
         event({ from: MALLORY, senderTag: undefined, amount: "200" }),
       ],
     })
-    // That build read only the second transfer, and filed it under the bare hash.
     const token = { ...TOKEN, name: "DAI", logo: "" }
     await h.transfers.record(
       scannedRow({
@@ -273,7 +271,6 @@ describe("transferEvents", () => {
     async (contactTag) => {
       const h = harness({ contactTag, events: [event({ from: ME, to: ALICE })] })
       await h.pass()
-      // The contact chat matches a send by the address it went to.
       expect(h.adds[0]?.to).toBe(ALICE)
     },
   )
@@ -316,8 +313,6 @@ describe("transferEvents", () => {
   })
 
   it("skips a Transfer whose hash a paylink row already holds", async () => {
-    // The paylink escrow pays its claimant with the same token `transfer`, so a claim lands here
-    // as an ordinary incoming Transfer. Matching only send/receive rows would file it twice.
     const claimHash = "0x" + "01".repeat(32)
     const h = harness({
       events: [event({ txHash: claimHash }), event({ txHash: claimHash, amount: "1" })],
@@ -333,7 +328,7 @@ describe("transferEvents", () => {
     await h.pass()
     await h.pass()
     expect(h.adds).toHaveLength(0)
-    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101) // cursor held, never stamped 777
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
     blockTime = 10_000
     await h.pass()
     expect(h.adds.map((a) => a.timestamp)).toEqual([10_000])
@@ -343,7 +338,6 @@ describe("transferEvents", () => {
     const h = harness({ events: [event()], addThrows: () => true })
     for (let i = 0; i < 6; i++) expect((await h.pass()).error).toBe(STORE_WRITE_FAILED)
     expect(h.adds).toHaveLength(0)
-    // Still retrying the same range from block 1 — the event was never abandoned.
     expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
   })
 
@@ -362,9 +356,6 @@ describe("transferEvents", () => {
   })
 
   it("never persists the cursor past the PXE anchor, and ingests the gap once it catches up", async () => {
-    // Head is the node tip; PXE (pinned during a send) has only synced to 40. A transfer sits at
-    // block 70 — beyond the anchor, so PXE cannot return it yet, and below head minus the reorg
-    // margin, so a cursor persisted at head would skip it for good.
     let anchor = 40
     const h = harness({
       head: 1_000,
@@ -378,14 +369,11 @@ describe("transferEvents", () => {
     expect(h.adds).toHaveLength(0)
     expect(await h.cursor()).toBe(40)
 
-    // PXE trailed head, so the pass reports no head reached: the next pass rescans, re-triggering
-    // the sync, rather than idling.
     const calls = h.listIncoming.mock.calls.length
     expect((await h.pass()).atHead).toBeUndefined()
     expect(h.listIncoming.mock.calls.length).toBe(calls + 1)
     expect(await h.cursor()).toBe(40)
 
-    // Send finished, sync caught up: the block-70 payment lands and the cursor reaches head.
     anchor = 1_000
     await h.pass()
     expect(h.adds).toHaveLength(1)
@@ -404,13 +392,10 @@ describe("transferEvents", () => {
     await h.pass()
     expect(await h.cursor()).toBe(500)
 
-    // PXE store wiped: the anchor regresses far below the cursor. Without the rewind, blocks below
-    // cursor minus the margin would never be listed again once PXE re-syncs.
     anchor = 0
     await h.pass()
     expect(await h.cursor()).toBe(0)
 
-    // PXE re-syncs and re-decrypts a transfer the old cursor had already passed.
     events.push(event({ blockNumber: 100 }))
     anchor = 500
     await h.pass()
@@ -424,8 +409,6 @@ describe("transferEvents", () => {
     await h.pass()
     expect(h.listIncoming).toHaveBeenLastCalledWith(1, 5001)
 
-    // A rebuild deeper than the reorg margin: without the rewind, `from` would stay at
-    // 5000 - margin and the surviving blocks below it would never be rescanned.
     head = 4800
     await h.pass()
     await h.pass()
@@ -485,7 +468,6 @@ describe("transferEvents", () => {
   it("under a hold reads at the anchor the wallet holds, at head after a failure, and unheld advances each pass", async () => {
     let head = 25_000
     const h = harness({ head: () => head, events: [] })
-    // The wallet's build advanced it to head. Only a fresh read moves the anchor, one sync per move.
     const pxe = { anchor: head, syncs: 0 }
     const readSnapshot = async (_from: number, _to: number, opts?: { fresh?: boolean }) => {
       if (opts?.fresh) {
@@ -502,7 +484,6 @@ describe("transferEvents", () => {
     expect([await h.cursor(), pxe.syncs]).toEqual([25_000, 0])
     await h.pass()
     expect([await h.cursor(), pxe.syncs]).toEqual([30_000, 1])
-    // A held anchor whose read failed moves to head on the next pass.
     head = 35_000
     const read = h.source.readSnapshot!
     h.source.readSnapshot = async () => Promise.reject(new Error("anchor gone"))
@@ -522,7 +503,6 @@ describe("transferEvents", () => {
       },
     })
     const calls: Array<[number, number]> = []
-    // Chunk 1 is clean; chunk 2 carries an event whose ingest fails (registry down).
     h.source.listIncoming = async (a, b) => {
       calls.push([a, b])
       return a > 10_000 ? [event({ blockNumber: 10_500 })] : []
@@ -531,7 +511,6 @@ describe("transferEvents", () => {
     expect(h.adds).toHaveLength(0)
     calls.length = 0
     await h.pass()
-    // Resumes from the persisted chunk-1 cursor (minus the reorg margin), not from block 1.
     expect(calls[0]![0]).toBe(10_000 - TRANSFER_SCAN_REORG_MARGIN)
   })
 
@@ -586,7 +565,7 @@ describe("transferEvents cursor scope", () => {
 
     head = 5_000
     await h.pass({}, { ...h.ctx, endpointScope: "A" })
-    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 5_001) // cursorless under A
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 5_001)
     expect(h.backend.entries.get(SCOPED_KEY)).toBe("5000")
     expect(h.backend.entries.get(UNSCOPED_KEY)).toBe("1000")
 

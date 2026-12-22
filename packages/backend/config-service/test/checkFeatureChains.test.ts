@@ -1,4 +1,3 @@
-/** The live checks of what features name on chains, over a mock feature. */
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
 import { defineFeature, type FeaturesDocument } from "@obsidion/config-client"

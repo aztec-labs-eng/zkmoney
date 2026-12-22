@@ -1,4 +1,3 @@
-/** Where a token keeps its balances, so a simulation can fund a holder by state override. */
 import {
   encodeAbiParameters,
   erc20Abi,
@@ -9,20 +8,14 @@ import {
   type PublicClient,
 } from "viem"
 
-/** Storage slots probed for the token's `balanceOf` mapping. DAI keeps it at 2, OpenZeppelin's ERC20 at 0. */
 const BALANCE_SLOT_CANDIDATES = 32
 const BALANCE_SLOT_MARKER = 1n << 128n
 const BALANCE_PROBE_HOLDER = "0x1111111111111111111111111111111111111111" as Address
 
-/** `keccak256(abi.encode(key, slot))`: where a Solidity `mapping(address => uint256)` at `slot` keeps `key`. */
 export function mappingSlot(key: Address, slot: bigint): Hex {
   return keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [key, slot]))
 }
 
-/**
- * The storage slot of `token`'s `balanceOf` mapping, found by overriding every candidate slot with a
- * distinct marker in one `eth_call` and reading which one `balanceOf` returns.
- */
 export async function findBalanceOfSlot(
   client: Pick<PublicClient, "readContract">,
   token: Address,

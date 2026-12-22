@@ -1,8 +1,3 @@
-/**
- * The accounting CSV. Each table below names every stored kind the export knows, with the row it
- * must produce. A kind added to the source types fails the front-core build until the export maps
- * it, and then fails here until this file pins what it reports.
- */
 import { describe, expect, it } from "vitest"
 import { parseUnits, type Address } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
@@ -23,7 +18,6 @@ import { EMPTY, T0, TOKEN, deposit, only, sweep, tx, withdrawal } from "./csvFix
 
 type Expected = Pick<ActivityCsvRow, "type"> & { side: "sent" | "received" }
 
-/** null: the action is left out of the export. */
 const TRANSACTION_ACTIONS: Record<string, Expected | null> = {
   "send": { type: "Payment sent", side: "sent" },
   "receive": { type: "Payment received", side: "received" },
@@ -130,7 +124,6 @@ const upgradeBatch = (state: string): ActivityItem => ({
   },
 })
 
-/** Feed item kinds the export reads. */
 const ITEM_KINDS: Record<string, "exported"> = {
   "bridge.withdrawal": "exported",
   "upgrade.batch": "exported",
@@ -381,7 +374,6 @@ describe("deposits", () => {
     const paid = { sipaAddress: SIPA, paidByDeposit: { sipaAddress: SIPA, inboxIndex: "7" } }
     const rows = buildActivityCsvRows({
       ...EMPTY,
-      // A second request at the address that no payment paid.
       requests: [paid as never, { sipaAddress: SIPA } as never],
       items: [
         deposit({

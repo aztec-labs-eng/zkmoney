@@ -6,18 +6,6 @@ import { getUserPayloadHash } from "@oxide/oxide-lib/content_hash.js"
 
 import type { Operation } from "../../oxide/index.js"
 
-/**
- * Per-operation call builder for the oxide-token contract. Passed (after binding `tokenContract`)
- * as the `buildOperationCall` closure to `buildTeeOperation` for token-only batches. Paylink
- * batches inject their own builder via `paylinkOuterCallBuilder`.
- *
- * Each argument list is positional and hardcoded here; `packages/sdk/test/tokenOperationCall.test.ts`
- * holds it to the artifact's parameter list. An omitted transfer `meta` is zero-filled to the length the
- * bound artifact declares.
- *
- * **Sync constraint:** `buildOperationCall` is a synchronous callback. Do NOT introduce `await` —
- * callers resolve the token contract before the closure is constructed.
- */
 export function buildTokenOperationCall(
   tokenContract: Contract,
   op: Operation,

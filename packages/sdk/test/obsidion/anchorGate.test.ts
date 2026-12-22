@@ -1,8 +1,3 @@
-/**
- * The anchor gate orders PXE syncs against the reads that hold the anchor. `ObsidionWallet` routes
- * every sync through it, so these tests drive the wallet over a stub PXE whose anchor block counts
- * its syncs.
- */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { describe, expect, it, vi } from "vitest"
 
@@ -21,7 +16,6 @@ function makeWallet(opts: { synced?: boolean } = {}) {
     }),
     executeUtility: vi.fn(async () => ({})),
     debug: {
-      // `PXE.debug.getNotes` syncs the PXE whatever the wallet holds.
       getNotes: vi.fn(async () => {
         block = (block ?? 0) + 1
         return []
@@ -32,7 +26,6 @@ function makeWallet(opts: { synced?: boolean } = {}) {
   return { wallet, pxe, block: () => block }
 }
 
-/** A wallet whose session already advanced once, as the web wallet's build does. */
 async function advancedWallet() {
   const made = makeWallet()
   await made.wallet.advance()

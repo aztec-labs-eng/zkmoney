@@ -1,4 +1,3 @@
-/** The upgrade's screens (Figma "Migration" page, LobEQ1bmcPDw0ahexKy1iI). */
 import { useEffect, useState, type ReactNode } from "react"
 import { GradientSpinner, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
@@ -32,10 +31,8 @@ import { ProgressScreen } from "../cutover/ProgressScreen"
 import { LeaveSheet, MoveFundsSheet, WorkingSheet } from "../cutover/sheets"
 import type { UpgradeRing } from "@obsidion/wallet-features/cutover/upgradeProgress"
 
-/** Where a run step stands. */
 export type StepState = "done" | "active" | "todo" | "failed"
 
-/** Spendable and Savings, in base units; undefined while not read. */
 export interface UpgradeBalance {
   main?: bigint
   savings?: bigint
@@ -44,7 +41,6 @@ export interface UpgradeBalance {
 const usd = (amount: bigint | undefined) =>
   amount === undefined ? undefined : usdAtomicFloor(amount)
 
-/** Undefined while not read, for a card that shows them loading. */
 function amounts({ main, savings }: UpgradeBalance) {
   return {
     total: usd(main === undefined ? undefined : main + (savings ?? 0n)),
@@ -58,7 +54,6 @@ function figures(balance: UpgradeBalance) {
   return { total, spendable, savings }
 }
 
-/** What the run moves, over its steps; nothing when it moves no funds. */
 function moving({ balance, updateOnly }: { balance: UpgradeBalance; updateOnly?: boolean }) {
   return updateOnly ? undefined : { label: upgradingCopy.moving, value: figures(balance).total }
 }
@@ -71,10 +66,6 @@ const PILLS = [
   { icon: "arrow-up", label: chooseCopy.pills[2]! },
 ]
 
-/**
- * The run's three steps; a waiting step says why. An upgrade that moves no funds has only the first,
- * the account's update, which stands where the whole run does.
- */
 function runSteps(states: StepState[], waitReason?: string, updateOnly = false): Step[] {
   if (updateOnly) {
     const state = states.every((s) => s === "done")
@@ -106,25 +97,18 @@ function stepsFor(states: StepState[], titles: readonly string[], waitReason?: s
   })
 }
 
-/** 1 · Choose (Figma 350:23847 / 409:33893). */
 export function UpgradeChoose(props: {
   balance: UpgradeBalance
-  /** The account had open paylinks, which the upgrade refunds. */
   paylinks: boolean
   onUpgrade: () => void
-  /** Absent while a stopped run holds the funds. */
   onWithdraw?: () => void
-  /** The network has no proven checkpoint yet, so the upgrade waits. */
   waiting?: boolean
-  /** The check that offers the upgrade is still running, so neither choice can start yet. */
   checking?: boolean
-  /** The offer is on screen, its check answered. */
   onShown?: () => void
   overlay?: ReactNode
   transactions: (onClose: () => void) => ReactNode
 }) {
   const session = useSession()
-  // A phone that sleeps suspends the run, so every migration screen keeps it awake.
   useWakeLock(true)
   const { checking, onShown } = props
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
@@ -194,12 +178,9 @@ export function UpgradeChoose(props: {
   )
 }
 
-/** 2 · Sign: the sheet over 1 or S1. */
 export function UpgradeSign(props: {
   balance: UpgradeBalance
-  /** How many approvals the upgrade needs, if a fresh plan has been quoted. */
   approvals?: number
-  /** The figures are not read yet, or another flow runs. */
   disabled: boolean
   updateOnly?: boolean
   onSign: () => void
@@ -217,20 +198,14 @@ export function UpgradeSign(props: {
   )
 }
 
-/** 3 Upgrading while the run proves on this device, with the working beat over it. */
 export function UpgradePreparing(props: {
   balance: UpgradeBalance
   ring: UpgradeRing
   steps: [StepState, StepState, StepState]
-  /** The run waits for this approval's tap. */
   ask?: { number: number; total: number } | null
-  /** The browser's passkey prompt is open. */
   signing?: boolean
-  /** Why the run waits, in the user's terms. */
   waitReason?: string
-  /** Leave upgrade?: the user pressed Back or Cancel. */
   leaving?: boolean
-  /** Every proof is done; the sends still need this tab. */
   sending?: boolean
   updateOnly?: boolean
   onSign: () => void
@@ -271,12 +246,10 @@ export function UpgradePreparing(props: {
   )
 }
 
-/** 4 Upgrading while the wallet waits for settlement. */
 export function UpgradeMoving(props: {
   balance: UpgradeBalance
   ring: UpgradeRing
   steps: [StepState, StepState, StepState]
-  /** Why the run waits, in the user's terms. */
   waitReason?: string
   updateOnly?: boolean
 }) {
@@ -303,7 +276,6 @@ export function UpgradeMoving(props: {
   )
 }
 
-/** 5 Done (Figma 389:31770 / 409:35096). */
 export function UpgradeDone(props: {
   balance: UpgradeBalance
   updateOnly?: boolean
@@ -345,10 +317,6 @@ export function UpgradeDone(props: {
   )
 }
 
-/**
- * S1: the user left while the run proved, so nothing moved (Figma 401:1947 / 409:38283). Without
- * the Figma's "Withdraw funds instead": the stopped run holds its source, so withdrawal cannot open.
- */
 export function UpgradeLeft(props: {
   balance: UpgradeBalance
   onStart: () => void
@@ -381,7 +349,6 @@ export function UpgradeLeft(props: {
   )
 }
 
-/** S2: the run started moving funds, and a later step stopped (Figma 401:2054 / 425:2030). */
 export function UpgradeFinish(props: { balance: UpgradeBalance; onResume: () => void }) {
   const session = useSession()
   useWakeLock(true)

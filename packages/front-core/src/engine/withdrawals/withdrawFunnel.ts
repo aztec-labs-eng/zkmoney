@@ -2,20 +2,14 @@ import { migrateWithdrawFunnel } from "../../storageMigrations/withdrawFunnel"
 import type { Database } from "../store/database"
 import { persistentStore } from "../store/persistentStore"
 
-/** Highest withdraw funnel phase already reported per withdrawal `localId`. */
 export type ReportedPhases = Record<string, "finalizing_l1" | "done">
 
-/** One withdrawal's reported phase. */
 export interface FunnelMark {
   localId: string
   phase: ReportedPhases[string]
 }
 
 export interface WithdrawFunnel {
-  /**
-   * Reads the marks saved for `ids` and saves the ones `decide` returns for them in one write.
-   * Resolves, once committed, to what `decide` reports: a phase is reported by one call only.
-   */
   report<T>(
     ids: readonly string[],
     decide: (reported: ReportedPhases) => { next: ReportedPhases; events: T[] },

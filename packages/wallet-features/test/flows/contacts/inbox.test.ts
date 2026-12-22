@@ -1,10 +1,3 @@
-/**
- * The account's XMTP inbox over its client: a fresh installation's history import and a received
- * request's row, through its driver; then the client Service, the driver over it and the inbox's
- * Tasks in a Runtime: the catch-up gate, the device-sync Tasks, what hiding the page stops, and the
- * sends that wait for the client. The client is an in-memory fake; the stores are the real ones
- * over memory.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createContacts,
@@ -51,7 +44,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** A request from alice, sent at `sentMs` on the device's clock. */
 const request = (requestId: string, sentMs: number): InboxMessage => ({
   id: `msg-${requestId}`,
   sentNs: BigInt(sentMs) * 1_000_000n,
@@ -67,10 +59,8 @@ const request = (requestId: string, sentMs: number): InboxMessage => ({
   }),
 })
 
-/** A request from alice, sent a minute after the device's clock reads. */
 const aliceRequest = request("req-1", NOW + 60_000)
 
-/** A payment-request lifecycle message, sent a minute after the device's clock reads. */
 const signal = (id: string, content: Record<string, unknown>): InboxMessage => ({
   id,
   sentNs: BigInt(NOW + 60_000) * 1_000_000n,
@@ -78,10 +68,6 @@ const signal = (id: string, content: Record<string, unknown>): InboxMessage => (
   content: () => content,
 })
 
-/**
- * The account's client with one DM from alice. Every network call it receives, and every state the
- * inbox reports, goes onto one timeline. A wedged client never answers its conversation list.
- */
 function fakeClient(
   opts: { isFirstInstallation?: boolean; messages?: InboxMessage[]; wedged?: boolean } = {},
 ) {
@@ -153,7 +139,6 @@ const identity = (value: WalletIdentity | null) => ({
   ready: Promise.resolve(),
 })
 
-/** The inbox's input over in-memory stores. */
 function inputFor(client: FakeClient, overrides: Partial<InboxInput> = {}) {
   const db = openDatabase(memoryBackend())
   const input: InboxInput = {
@@ -292,10 +277,6 @@ describe("openInboxDriver", () => {
   })
 })
 
-/**
- * The account's messaging over `builds`, one fake client per build, in a Runtime: `shown` stands for
- * the page showing with the first balance read. Each catch-up state goes onto `timeline`.
- */
 function messagingFor(
   builds: (() => Promise<MessagingClient>)[],
   port: Partial<MessagingPort> = {},

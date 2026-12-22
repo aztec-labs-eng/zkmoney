@@ -1,7 +1,3 @@
-/**
- * What the chain and this wallet know about one L1 address. The fresh verdict and the privacy
- * rating both derive from it.
- */
 import type { Address } from "viem"
 import type {
   BridgeInRecord,
@@ -15,22 +11,16 @@ import type {
   WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 
-/** Each chain fact is undefined when its read did not answer. */
 export interface AddressFacts {
   code?: boolean
   nonce?: number
   balance?: bigint
-  /** Undefined when not read or the read did not answer; null when there is no name. */
   ensName?: string | null
-  /** What this wallet already did with the address. */
   local: { kind: "linked-deposit" | "withdrew-before" } | null
-  /** Withdrawals this wallet sent to it. */
   withdrawals: number
-  /** Every local read answered. */
   localRead: boolean
 }
 
-/** A tombstoned contact is revived by activity newer than its removal. */
 const isLiveL1Contact = (contact: Contact): boolean => {
   const w = contact.l1Wallet
   return (
@@ -40,25 +30,16 @@ const isLiveL1Contact = (contact: Contact): boolean => {
   )
 }
 
-/**
- * Withdrawals this wallet sent to `target`. Registration and migration burns pay the wallet's own
- * SIPA, not a destination the user chose.
- */
 export const withdrawalsTo = (target: string, withdrawals: readonly WithdrawalRecord[]) =>
   withdrawals.filter(
     (r) => !r.intent && r.phase !== "failed" && r.recipient.toLowerCase() === target,
   ).length
 
-/** Who funded this wallet's deposits, lowercase and sorted; `read` once the deposits load. */
 export interface DepositFunders {
   read: boolean
   addresses: readonly string[]
 }
 
-/**
- * A bridge fill's sender is its relayer, not the user: the bridge-in that paid this wallet names
- * who sent it.
- */
 export const selectDepositFunders = (
   { records, loaded, failed }: RecordSet<SipaDeposit>,
   bridgeIns: Loaded<BridgeInRecord>,
@@ -83,7 +64,6 @@ export const sameFunders = (a: DepositFunders, b: DepositFunders): boolean =>
   a.addresses.length === b.addresses.length &&
   a.addresses.every((address, i) => address === b.addresses[i])
 
-/** What this wallet already did with the address; the deposit link outranks a prior withdrawal. */
 export function localVerdict(
   target: string,
   withdrawals: readonly WithdrawalRecord[],
@@ -99,7 +79,6 @@ export function localVerdict(
   return withdrawalsTo(target, withdrawals) > 0 ? { kind: "withdrew-before" } : null
 }
 
-/** The facts from the L1 activity, the ENS name and the wallet's own records. */
 export function addressFacts(
   address: Address,
   activity: L1AddressActivity,
@@ -118,17 +97,12 @@ export function addressFacts(
   }
 }
 
-/** Where the facts for an address the view holds stand. */
 export type AddressFactsRead =
   | { kind: "idle" }
   | { kind: "checking" }
   | { kind: "timeout" }
   | { kind: "read"; facts: AddressFacts }
 
-/**
- * `idle` while there is no address, `read` once the L1 lookup answers and the name read settles,
- * `timeout` once the lookup fails or runs late, and `checking` until then.
- */
 export function selectAddressFactsRead(
   address: Address | null,
   lookup: Lookup<L1AddressActivity>,
@@ -156,20 +130,14 @@ export function selectAddressFactsRead(
   return { kind: "checking" }
 }
 
-/** Whether the address reads as fresh, or what speaks against it. */
 export type FreshAddressVerdict =
-  | "fresh" // zero nonce, zero balance, no code, no local history
-  | "history" // nonce or balance on L1
-  | "contract" // the escrow pays ETH with a plain call, so a contract that rejects ETH strands it
-  | "withdrew-before" // a withdrawal record or a saved-recipient L1 contact names it
-  | "linked-deposit" // a deposit record or deposit-attested L1 contact: it funded the account
-  | "unknown" // a read did not answer
+  | "fresh"
+  | "history"
+  | "contract"
+  | "withdrew-before"
+  | "linked-deposit"
+  | "unknown"
 
-/**
- * Precedence: contract, linked-deposit, withdrew-before, history, fresh. A read that failed cannot
- * rule anything out, so `fresh` needs every read, the wallet's own included, and `unknown`
- * covers a failed read with nothing else to say. What the other reads found still counts.
- */
 export function verdictFromFacts(facts: AddressFacts): FreshAddressVerdict {
   if (facts.code) return "contract"
   if (facts.local) return facts.local.kind

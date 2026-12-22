@@ -1,14 +1,3 @@
-// A wallet's recovery entries: what a cleared browser needs to get back into an account before L1
-// holds it, as fixed-length encrypted posts on the Noticeboard. Each kind is filed
-// under a tag derived from one secret, and encrypted under a key derived from the same secret:
-//
-// - the account record, from the master secret: what L1 will hold after the sweep, plus what
-//   rebuilds the pending deposit address. A full snapshot per write; the newest one wins.
-// - a backup pointer, from a backup passkey's PRF output: the backup's envelope, so the backup alone
-//   reaches the master secret.
-// - the credential list, from the tag's name hash: the credential ids of passkeys no authenticator
-//   lists. Anyone who knows the tag can read it, and write to it.
-
 import { Buffer } from "buffer"
 import { gcm } from "@noble/ciphers/aes"
 import { hkdf } from "@noble/hashes/hkdf"
@@ -26,8 +15,6 @@ export enum RecoveryEntryKind {
   CredentialList = 3,
 }
 
-// Frozen 4-byte ASCII separators ("RCAR" / "RCBP" / "RCCL"). Changing one strands every entry
-// written under it.
 const TAG_SEPARATOR: Record<RecoveryEntryKind, number> = {
   [RecoveryEntryKind.AccountRecord]: 0x52434152,
   [RecoveryEntryKind.BackupPointer]: 0x52434250,
@@ -35,11 +22,8 @@ const TAG_SEPARATOR: Record<RecoveryEntryKind, number> = {
 }
 const KEY_INFO = new TextEncoder().encode("zk.money recovery entry")
 
-/** The first plaintext byte of every entry. Bump to change any layout below. */
 export const RECOVERY_ENTRY_VERSION = 1
 
-// A log is PRIVATE_LOG_CIPHERTEXT_LEN fields of 31 bytes: nonce ‖ AES-256-GCM(plaintext) ‖ GCM tag,
-// with plaintext = version ‖ length ‖ data ‖ zero padding.
 export const RECOVERY_LOG_FIELDS = 15
 const CHUNK_BYTES = 31
 const LOG_BYTES = RECOVERY_LOG_FIELDS * CHUNK_BYTES
@@ -49,7 +33,6 @@ const PLAIN_BYTES = LOG_BYTES - NONCE_BYTES - GCM_TAG_BYTES
 const HEADER_BYTES = 3
 export const MAX_RECOVERY_DATA_BYTES = PLAIN_BYTES - HEADER_BYTES
 
-// An account record spans up to MAX_RECORD_CHUNKS logs: snapshot id ‖ index ‖ count ‖ part.
 const SNAPSHOT_ID_BYTES = 8
 const CHUNK_HEADER_BYTES = SNAPSHOT_ID_BYTES + 2
 const RECORD_PART_BYTES = MAX_RECOVERY_DATA_BYTES - CHUNK_HEADER_BYTES
@@ -57,15 +40,12 @@ export const MAX_RECORD_CHUNKS = 8
 
 const ENVELOPE_BYTES = 62
 
-/** One entry, posted as one log. */
 export type RecoveryEntry = NoticeboardPost
 
-/** An entry's tag, then each payload field, as 32-byte words: how it is kept until a transaction writes it. */
 export function recoveryEntryToHex(entry: RecoveryEntry): Hex {
   return concat([entry.tag, ...entry.payload].map((field) => field.toString()))
 }
 
-/** The entry {@link recoveryEntryToHex} wrote. */
 export function recoveryEntryFromHex(hex: Hex): RecoveryEntry {
   const bytes = exact(hex, 32 * (1 + RECOVERY_LOG_FIELDS))
   const [tag, ...payload] = Array.from({ length: 1 + RECOVERY_LOG_FIELDS }, (_, i) =>
@@ -74,67 +54,38 @@ export function recoveryEntryFromHex(hex: Hex): RecoveryEntry {
   return { tag: tag!, payload }
 }
 
-/** The tag an entry kind is filed under for one secret, and the key its logs are sealed with. */
 export interface RecoveryKey {
   kind: RecoveryEntryKind
   tag: Fr
   cipherKey: Uint8Array
-  /** Derives each log's nonce from its plaintext, so the same data always seals to the same log. */
   nonceKey: Uint8Array
 }
 
-/**
- * What L1 will hold for the account once its registration is swept, and what rebuilds the deposit
- * address that sweep pays from.
- */
 export interface AccountRecord {
-  /** Orders snapshots: the highest one that decrypts whole wins. */
   sequence: bigint
   rollupVersion: bigint
-  /** The account factory, which names the generation the account was made under. */
   factory: Address
-  /** Bare tag. */
   tag: string
-  /** The registration fee the pending deposit address commits to, base units. */
   fee: bigint
-  /** The shared secret salt the pending deposit address was derived under. */
   salt?: Hex
-  /** Every passkey as L1 will hold it, its key and its metadata, with where it lives. */
   keys: RecordedKey[]
-  /** The terms the pending registration was signed on, which a restored sign-up quotes. A rotation
-   *  writes none, and a record written before terms holds none. */
   terms?: RecordedTerms
 }
 
-/** A registration's terms, as far as the record's fee and the deployment do not give them back. */
 export interface RecordedTerms {
-  /** End of the claim server's hold on the tag, unix seconds; 0 when unknown. */
   deadline: number
-  /** The signed schedule, whose fee is the record's `fee`: its floor, and whether it is the reduced
-   *  one. Absent when the deployment's schedule priced the fee. */
   signed?: { minDeposit: bigint; reduced: boolean }
-  /** The link that funds the deposit, by its identity: its ticket bought the terms, or, with
-   *  `deposit`, it pays the quoted deposit. */
   paylink?: { id: string; deposit: boolean }
 }
 
-/** A passkey of the record, with where it lives when the writer's device recorded it. */
 export type RecordedKey = AuthKeyEntry & { facts?: PasskeyFacts }
 
-/** Where a passkey lives, as its creation reported it: what a restored device names it by. */
 export interface PasskeyFacts {
-  /** The authenticator's AAGUID, a lowercase hyphenated UUID, all zeros where it named none. Absent
-   *  where the creation reported no attested data. */
   aaguid?: string
-  /** The creation was judged a security key. */
   securityKey: boolean
-  /** The authenticator's backup-eligible flag: false means the passkey lives on one device. Absent
-   *  where it is unknown. */
   backupEligible?: boolean
 }
 
-// A key's facts follow its metadata when the top bit of its metadata length is set: flags naming
-// what they carry, then the AAGUID when it is not all zeros.
 const KEY_FACTS = 0x8000
 const FACT_SECURITY_KEY = 1
 const FACT_BACKUP_KNOWN = 2
@@ -143,26 +94,17 @@ const FACT_AAGUID = 8
 const FACT_AAGUID_ZERO = 16
 const AAGUID_BYTES = 16
 
-// The terms follow the keys when a record holds them: flags naming the parts that follow, the
-// deadline, the signed floor, then the link's identity.
 const TERMS_SIGNED = 1
 const TERMS_REDUCED = 2
 const TERMS_PAYLINK = 4
 const TERMS_LINK_DEPOSIT = 8
 
-/** A backup passkey's way to the master secret before L1 holds its envelope. */
 export interface BackupPointer {
-  /** The L1 account the envelope is sealed for. */
   account: Address
   envelope: Hex
-  /** The backup passkey's public key, which settles a sign-in's key without a second prompt. */
   key: AuthKeyEntry["key"]
 }
 
-/**
- * The tag and key of one entry kind under `secret`: the master secret for the account record, a
- * backup passkey's PRF output for its pointer, the tag's name hash for the credential list.
- */
 export async function recoveryKey(
   kind: RecoveryEntryKind,
   secret: Uint8Array,
@@ -196,7 +138,6 @@ function seal(key: RecoveryKey, data: Uint8Array): RecoveryEntry {
   }
 }
 
-/** The data a log payload holds, or undefined unless it was sealed under `key`. */
 export function openRecoveryPayload(key: RecoveryKey, fields: Fr[]): Uint8Array | undefined {
   if (fields.length < RECOVERY_LOG_FIELDS) return undefined
   const chunks = fields.slice(0, RECOVERY_LOG_FIELDS).map((field) => field.toBuffer())
@@ -208,7 +149,6 @@ export function openRecoveryPayload(key: RecoveryKey, fields: Fr[]): Uint8Array 
       log.subarray(NONCE_BYTES),
     )
   } catch {
-    // Another key's log, or junk: GCM refuses it.
     return undefined
   }
   if (plain[0] !== RECOVERY_ENTRY_VERSION) return undefined
@@ -217,7 +157,6 @@ export function openRecoveryPayload(key: RecoveryKey, fields: Fr[]): Uint8Array 
   return plain.slice(HEADER_BYTES, HEADER_BYTES + length)
 }
 
-/** `value`'s bytes, refused unless there are exactly `length` of them. */
 function exact(value: Hex, length: number): Uint8Array {
   const out = hexToBytes(value)
   if (out.length !== length) throw new Error(`recovery entry: expected ${length} bytes`)
@@ -236,12 +175,10 @@ class Writer {
   u16(value: number): this {
     return this.bytes(Uint8Array.of(value >> 8, value & 0xff))
   }
-  /** A length byte, then the bytes. */
   short(value: Uint8Array): this {
     if (value.length > 0xff) throw new Error("recovery entry: field longer than 255 bytes")
     return this.u8(value.length).bytes(value)
   }
-  /** A length-prefixed big-endian unsigned integer. */
   uint(value: bigint): this {
     if (value < 0n) throw new Error("recovery entry: negative integer")
     const hex = value === 0n ? "" : value.toString(16)
@@ -283,7 +220,6 @@ class Reader {
   }
 }
 
-/** `data` parsed by `read`, or undefined when it is malformed. */
 function decode<T>(data: Uint8Array, read: (reader: Reader) => T): T | undefined {
   try {
     const reader = new Reader(data)
@@ -436,7 +372,6 @@ export function decodeAccountRecord(data: Uint8Array): AccountRecord | undefined
   })
 }
 
-/** The account record's logs: one snapshot, split into chunks that share an id taken from its body. */
 export async function accountRecordEntries(
   masterSecret: Uint8Array,
   record: AccountRecord,
@@ -461,7 +396,6 @@ export async function accountRecordEntries(
   )
 }
 
-/** One opened chunk of an account record. */
 export interface RecordChunk {
   snapshot: Hex
   index: number
@@ -481,10 +415,6 @@ export function decodeRecordChunk(data: Uint8Array): RecordChunk | undefined {
   })
 }
 
-/**
- * The snapshots whose every chunk is present, decoded, in the order their last chunk appears in
- * `chunks`. A repeated chunk keeps its first copy, and a chunk naming another count is dropped.
- */
 export function assembleAccountRecords(chunks: readonly RecordChunk[]): AccountRecord[] {
   const bySnapshot = new Map<Hex, Map<number, RecordChunk>>()
   const complete: AccountRecord[] = []
@@ -504,10 +434,6 @@ export function assembleAccountRecords(chunks: readonly RecordChunk[]): AccountR
   return complete
 }
 
-/**
- * The pointer's log, sealed under `secret`: the backup passkey's PRF output reduced into the field,
- * the value a sign-in with that passkey derives as a master key candidate.
- */
 export async function backupPointerEntry(
   secret: Uint8Array,
   pointer: BackupPointer,
@@ -532,11 +458,6 @@ export function decodeBackupPointer(data: Uint8Array): BackupPointer | undefined
   }))
 }
 
-/**
- * The credential list's logs for `credentialIds` (raw bytes), packed into as few as hold them. A log
- * is a count ‖ that many ids, each a u16 length ‖ its bytes, then the parts of ids too long for one
- * log, each an id digest ‖ index ‖ count ‖ u16 length ‖ its bytes, to the log's end.
- */
 export async function credentialListEntries(
   nameHash: Hex,
   credentialIds: readonly Hex[],
@@ -588,7 +509,6 @@ export async function credentialListEntries(
   })
 }
 
-// A part of an id too long for one log, filed under the first bytes of the id's SHA-256.
 const ID_DIGEST_BYTES = 8
 const ID_PART_HEADER_BYTES = ID_DIGEST_BYTES + 4
 
@@ -614,16 +534,10 @@ function readCredentialList(data: Uint8Array) {
   })
 }
 
-/** The ids one credential-list log holds whole. */
 export function decodeCredentialList(data: Uint8Array): Hex[] | undefined {
   return readCredentialList(data)?.ids
 }
 
-/**
- * The credential ids the credential-list logs `logs` name, in the order they complete: a whole id
- * where its log appears, a split one where its last part does. A part repeated at its index keeps
- * its first copy, and a joined id whose digest does not match is dropped.
- */
 export function credentialListIds(logs: readonly Uint8Array[]): Hex[] {
   const ids: Hex[] = []
   const byDigest = new Map<Hex, Map<number, CredentialIdPart>>()

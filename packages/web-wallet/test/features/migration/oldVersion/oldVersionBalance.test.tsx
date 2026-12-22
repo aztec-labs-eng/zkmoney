@@ -25,7 +25,6 @@ const page = { config, platform: { storage: platformStorage } }
 const PINNED = config.oxideProfile.portal.toLowerCase()
 const session = () => openTestSession({ config })
 beforeEach(async () => {
-  // An account's session: it keeps the balance store.
   await seedDeviceKeys({ storageId: "acct" })
   session()
   await setIdentity({ address: "0xabc", claimedAt: 0 })
@@ -76,7 +75,6 @@ it.each([[false, false]])(
 )
 
 it("counts an upgraded account's old versions again while a later check offers to move them", async () => {
-  // The upgrade did not see these funds, as when it could not read v5, and released the lock.
   walletStorage.setItem("webwallet.version/0xabc", PINNED)
   markOldHoldingsRead(page, "0xabc")
   const balances = session().balanceStore!
@@ -90,18 +88,15 @@ it("counts an upgraded account's old versions again while a later check offers t
   const root = pageRoot(document.createElement("div"))
   try {
     await act(async () => root.render(<Holdings />))
-    // No check offers to move them: what is left is abandoned.
     expect(shown.main).toBe(0n)
 
     act(() => markUpgradeMovesFunds(page, "0xabc", true))
     expect(shown.main).toBe(12n * wad)
     expect(shown.total).toBe(12n * wad)
 
-    // The upgrade that moves them takes the lock, whose figure counts them.
     await act(() => acquireUpgradeLock(page, "0xabc", 12n * wad))
     expect(shown.main).toBe(0n)
 
-    // It finished: the next check offers nothing, and the lock opens.
     act(() => markUpgradeMovesFunds(page, "0xabc", false))
     await act(() => releaseUpgradeLock(page, "0xabc"))
     expect(shown.main).toBe(0n)
@@ -143,7 +138,6 @@ it.each([
 ] as const)(
   "with no lock here, a record that reads %s shows Main's old versions as %s",
   async (record, main) => {
-    // This browser never saw the upgrade: no lock and no version marker.
     markOldHoldingsRead(page, "0xabc")
     walletStorage.setItem(`webwallet.oldSavingsSources/${PINNED}`, JSON.stringify([]))
     const read = record
@@ -168,7 +162,6 @@ it.each([
       await act(async () => root.render(<Holdings />))
       expect(shown.main).toBe(main)
       expect(shown.pending).toBe(false)
-      // Only a lock released here counts them again once a check offers to move them.
       act(() => markUpgradeMovesFunds(page, "0xabc", true))
       expect(shown.main).toBe(main)
     } finally {

@@ -1,7 +1,5 @@
-/** The `nodeDebug_*` RPC of a node started with `aztec start --local-network` (its automine sequencer). */
 export interface NodeDebug {
   mineBlock(): Promise<void>
-  /** Synthetically proves up to the latest checkpointed checkpoint; a no-op when it is already proven. */
   prove(): Promise<void>
 }
 
@@ -9,7 +7,6 @@ export interface ProvenTips {
   getBlockNumber(tag: "checkpointed" | "proven"): Promise<number>
 }
 
-/** The sequencer refuses an empty block while it builds one; the chain advances either way. */
 const BUSY_BUILDING = /runBuild returned undefined/
 
 export function nodeDebug(url: string): NodeDebug {
@@ -31,10 +28,6 @@ export function nodeDebug(url: string): NodeDebug {
   return { mineBlock: () => call("mineBlock"), prove: () => call("prove") }
 }
 
-/**
- * Waits until `target` is in a proven block: `freeze()` snapshots the rollup's proven checkpoint, so funds are
- * refundable only once their block is proven. Mines until the block is checkpointed, then proves it.
- */
 export async function waitForProvenBlock(
   node: ProvenTips,
   debug: NodeDebug,

@@ -37,12 +37,10 @@ import {
 import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
 import styles from "./NonContactRequestsScreen.module.css"
 
-/** The non-contact inbox over the account's contact book. */
 export function useNonContactInbox() {
   return useNonContactRequests(useSession(), useContactDirectory())
 }
 
-/** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
 export function NonContactRequestsEntry({
   className,
   title = copy.entryTitle,
@@ -76,7 +74,6 @@ export function NonContactRequestsEntry({
   )
 }
 
-/** The Contacts card for the same inbox: who asked, how many requests wait, and the way in. */
 export function NonContactRequestsCard() {
   const navigate = useNavigate()
   const { requests } = useNonContactInbox()
@@ -100,7 +97,6 @@ export function NonContactRequestsCard() {
   )
 }
 
-/** The count of requests from people not in the contacts, for the Contacts item in the side rail. */
 export function NonContactRequestsBadge() {
   const { requests } = useNonContactInbox()
   if (requests.length === 0) return null
@@ -112,14 +108,9 @@ export function NonContactRequestsBadge() {
   )
 }
 
-/**
- * The separate inbox for payment requests from people outside the contact book. They never reach
- * Activity, Home or notifications; paying one saves the requester as a contact.
- */
 export function NonContactRequestsScreen({
   Payer,
 }: {
-  /** A request's sheet, then its payment: the app hands in the Pay sheet's payer. */
   Payer: ComponentType<{
     requestId: string
     intro: (pay: () => void) => ReactNode
@@ -139,11 +130,9 @@ export function NonContactRequestsScreen({
   const back = useBack("/contacts")
   const { requests, allowed, unavailable } = useNonContactInbox()
   const [detailId, setDetailId] = useState<string | null>(null)
-  // Closes when the request leaves the list: expired, answered, declined, or no longer checkable.
   const detail = requests.find((r) => r.id === detailId)
   const [decliningAll, setDecliningAll] = useState(false)
   const now = useStore(session.page.wallClock)
-  // A narrow row gives the whole tag the room the badge would take.
   const compact = useCompactLayout()
 
   const declineFailed = (cause: unknown, context: string) =>
@@ -155,7 +144,6 @@ export function NonContactRequestsScreen({
     void declineRequestById(session, id).catch((cause: unknown) =>
       declineFailed(cause, "requests:decline"),
     )
-  // Every request is tried; one sheet reports the first failure.
   const declineAll = async () => {
     setDecliningAll(true)
     const failures: unknown[] = []
@@ -169,8 +157,6 @@ export function NonContactRequestsScreen({
     }
     if (failures.length > 0) declineFailed(failures[0], "requests:decline-all")
   }
-  // Pay slides straight to the passkey, and paying saves the requester. A sheet whose payment
-  // started stays up after the request leaves the list.
   const [payStarted, setPayStarted] = useState(false)
   const closeDetail = () => {
     setDetailId(null)

@@ -1,8 +1,3 @@
-// Checks a staged source artifact the way the migration tests run it: from its own directory, with only its own tools
-// on the environment. For each protocol version of the manifest, the runner must start, report the commit and
-// toolchain of the manifest, and exit cleanly.
-//
-// Usage: node check_artifact.js <staged artifact directory>
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -21,7 +16,6 @@ for (const protocol of manifest.protocols) {
   if (!isSupportedVersion(protocol)) {
     throw new Error(`The manifest lists protocol ${protocol}, which this checker does not speak`);
   }
-  // Native Aztec services put Unix sockets in the runner's temp directory, so it stays short.
   const homeDir = await mkdtemp('/tmp/oxide-artifact-check-');
   const logFile = join(homeDir, 'runner.log');
   const client = await RunnerClient.spawn(

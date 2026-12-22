@@ -1,8 +1,3 @@
-/**
- * Dev `/dev/mock/deposit/<name>[?network=<slug|chainId>][&coin=<symbol>]`: any view of the deposit
- * flow on fakes, no wallet, address or funds needed. This module fakes the connected wallet, the
- * saved wallets, the bridge quotes and origin reads, and seeds each view's records and start.
- */
 import { parseUnits, type Address, type Hex } from "viem"
 import type {
   BridgeInProvider,
@@ -29,7 +24,6 @@ import type { DepositFlowStep } from "@obsidion/wallet-features/deposit/depositS
 import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 
 export const ACCOUNT = DEMO_L1_ACCOUNT
-/** The demo's deposit address: every mocked deposit pays it. */
 export const SIPA = demoDepositAddress().address
 const TX = `0x${"7e".repeat(32)}` as Hex
 
@@ -38,10 +32,8 @@ const SAVED = [
   savedWallet("Rabby", "0x9d4C21aB7E06f3D85c9A1e4B2f7D0c6E38a5b1E7"),
 ]
 
-/** Origin-chain decimals by symbol, as the demo profile's tokens have them. */
 const DECIMALS: Record<string, number> = { USDC: 6, USDT: 6, DAI: 18 }
 export const decimalsOf = (symbol: string) => DECIMALS[symbol] ?? 18
-/** The fake bridge takes 0.1%: $0.50 on 500. */
 const BRIDGE_FEE_PER_MILLE = 1n
 
 export type BridgeStatus = BridgeInRecord["status"]
@@ -60,31 +52,24 @@ interface BridgeDef {
   step: "amount" | "progress" | "status"
   sending?: boolean
   status?: BridgeStatus
-  /** The deposit the bridge paid is in the private funds. */
   landed?: boolean
-  /** Plays the record from pending to filled at 4s to landed at 10s. */
   journey?: boolean
 }
 
 interface MockDef {
   connected?: boolean
   saved?: boolean
-  /** The default origin: `bridge` is the first bridge chain, else the L1. */
   bridge?: boolean
-  /** The origin coin unless `&coin=` names one; USDC otherwise. */
   coin?: string
-  /** The deposit modal is open for this intent; `saved` opens it from the first saved wallet. */
   entry?: { intent: "wallet" | "address" | "bridge"; saved?: boolean }
   steps?: DepositFlowStep[]
   address?: AddressPhase
-  /** The address waits on its broadcast, as a registration's does for a passkey that stores nothing. */
   withheld?: boolean
   aboutLimits?: DepositStart["aboutLimits"]
   held?: boolean
   amount?: string
   fund?: FundStart
   sent?: SIPADepositPhase
-  /** Plays the sent deposit from funding to sweeping at 4s to claimed at 10s. */
   sentJourney?: boolean
   bridgeIn?: BridgeDef
   switching?: boolean
@@ -217,26 +202,15 @@ export const DEPOSIT_MOCKS: Record<DepositMockName, MockDef> = {
   },
 }
 
-/**
- * A bridge-in of ether's fill: WETH on L1, which the SpokePool unwraps for the deposit address and
- * the deposit address sweeps into Investments.
- */
 const ETH_LANDING = {
   symbol: "ETH",
   decimals: 18,
   address: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address,
 }
-/** 0.1 ETH in, under the ETH portal's cap of one deposit. */
 const ETH_AMOUNTS = { input: "0.1", output: "0.0998", fee: "0.0002" }
-/** What a native deposit bridges, and Across refunds: the origin chain's WETH. */
 const ETH_BRIDGED = { symbol: "WETH", amount: parseUnits("0.1", 18).toString(), decimals: 18 }
-/** The WETH row's sweep fee the review quoted; `?feeKnown=no` leaves it off, as a rebuilt record does. */
 const ETH_SWEEP_FEE = parseUnits("0.00027", 18).toString()
 
-/**
- * A sent bridge-in at `status`, landing as `landing`; 500 in, 499.5 out unless `amounts` says
- * otherwise. `bridged` is what the deposit carries, and a refund returns, where the coin was wrapped.
- */
 export function mockBridgeRecord(
   chainId: number,
   symbol: string,
@@ -269,7 +243,6 @@ export function mockBridgeRecord(
   }
 }
 
-/** Quotes at 0.1% with each token's decimals; never sees a bridge call, so nothing fills. */
 export function mockBridgeIn(
   config: Pick<WebWalletConfig, "features">,
   now: () => number,
@@ -303,7 +276,6 @@ export function mockBridgeIn(
   }
 }
 
-/** Each profile bridge token's symbol and decimals, by lowercase address. */
 function originDecimals(config: Pick<WebWalletConfig, "features">) {
   const tokens = new Map<string, { symbol: string; decimals: number }>()
   for (const chain of acrossBridge(config)?.chains ?? [])
@@ -318,7 +290,6 @@ function originDecimals(config: Pick<WebWalletConfig, "features">) {
   return tokens
 }
 
-/** The origin wallet's reads: 1,240 of every coin, and each coin's decimals. */
 export function originLoaders(config: Pick<WebWalletConfig, "features">): DemoMock["loaders"] {
   const tokens = originDecimals(config)
   const facts = (token: Address) =>
@@ -329,10 +300,8 @@ export function originLoaders(config: Pick<WebWalletConfig, "features">): DemoMo
   }
 }
 
-/** What every mock deposit sends, in whole tokens. */
 const SENT = "500"
 
-/** A sent deposit's record at `phase`, as the store would have it. */
 function sentRecord(
   sent: SentDeposit,
   decimals: number,
@@ -370,14 +339,12 @@ function sentRecord(
   } as SipaDeposit & { networkId: string }
 }
 
-/** The sweep that credits a sent deposit. */
 const sweepOf = (record: SipaDeposit) => ({
   inboxIndex: "0",
   sweepTxHash: `0x${"5e".repeat(32)}` as Hex,
   netAmount: record.netAmount ?? record.amountAtomic,
 })
 
-/** The mock named `name`, its origin from `?network=` and `?coin=`; undefined for no such mock. */
 export function depositMock(
   name: string,
   query: URLSearchParams,
@@ -395,7 +362,6 @@ export function depositMock(
       demoDepositAddress: (tag: string) => ({ ...demoDepositAddress(tag), withheld: true }),
     }),
     bridgeInProvider: mockBridgeIn(config, now),
-    // One-second slots: the arrival is the fixed pickup, sync and proof time.
     loaders: {
       ...originLoaders(config),
       slotGrid: async () => ({ l1GenesisTime: 0, slotDuration: 1 }),
@@ -421,7 +387,6 @@ export function depositMock(
         walletName: "MetaMask",
         walletAddress: ACCOUNT,
       }
-      // A record's amounts are in the token it settles in.
       const decimals = settlementDecimals(tokens, coin.address) ?? coin.decimals
       const deposits = session.sipaDeposits
       const claimed = sentRecord(sent, decimals, "claimed", config.l1ChainId, now)
@@ -445,7 +410,6 @@ export function depositMock(
       if (def.address === "arrived") await deposits.adopt(claimed)
       const bridgeIn = def.bridgeIn
       let bridgeSent: string | undefined
-      // Ether lands in Investments, filled as WETH, which no Wallet coin offers.
       const landing = symbol === "ETH" ? ETH_LANDING : bridgeLanding(tokens.offered, { symbol })
       if (bridgeIn?.status && landing) {
         const record = await session.bridgeIns.rebuild({

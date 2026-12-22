@@ -19,7 +19,6 @@ const CONTENT_TYPES: Record<string, string> = {
   ".json": "application/json",
 }
 
-/** The web wallet's isolation headers, which the bundle's multithreaded prover needs. */
 const ISOLATION = {
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-embedder-policy": "require-corp",
@@ -27,7 +26,6 @@ const ISOLATION = {
 
 const REBUILD = "pnpm --filter @obsidion/generation-v5 build:bundle (or fetch:bundle)"
 
-/** Stops on a `dist/` that holds no bundle or a bundle of another protocol than this checkout's. */
 function assertBundleProtocol() {
   const manifestFile = join(dist, "manifest.json")
   if (!existsSync(manifestFile))
@@ -39,11 +37,6 @@ function assertBundleProtocol() {
     )
 }
 
-/**
- * Serves the v5 bundle from `dist/` at the root, as the web wallet serves it at `generations/v5/`.
- * The source's node, the L1 and the enclave are proxied under the same origin, so the page needs no
- * CORS from servers that a test starts.
- */
 async function serveBundle(
   upstreams: Record<string, string>,
   failing: () => string | undefined,
@@ -106,11 +99,6 @@ type PageWindow = typeof globalThis & {
   v5PaylinkRows(): Promise<unknown[]>
 }
 
-/**
- * The v5 source generation in a headless browser, driven through the same plain-data boundary the
- * web wallet uses. The page signs with `passkey` through Node, and reads deposit descriptors from
- * `deposits` and the account's payment link rows from `paylinkRows`.
- */
 export async function startV5Bundle(o: {
   nodeUrl: string
   l1RpcUrl: string
@@ -123,7 +111,6 @@ export async function startV5Bundle(o: {
   const enclave = new URL(o.enclaveUrl)
   const reads = new BundleReads()
   const nodeErrors = new NodeErrors()
-  // A proxied route that answers 503 while set.
   let outage: string | undefined
   const server = await serveBundle(
     {
@@ -157,7 +144,6 @@ export async function startV5Bundle(o: {
     await page.exposeFunction("v5Deposits", o.deposits)
     await page.exposeFunction("v5PaylinkRows", o.paylinkRows ?? (async () => []))
     await page.goto(origin)
-    // A string, so the test runner's transform leaves the page's own dynamic import alone.
     await page.evaluate(`import("/index.js").then((module) => { globalThis.v5 = { module } })`)
     const tupleHere = (tuple: OxideEnvTuple) => ({
       ...tuple,
@@ -165,11 +151,8 @@ export async function startV5Bundle(o: {
     })
 
     return {
-      /** The PXE simulations since the last `reads.reset()`, by function selector. */
       reads,
-      /** The errors the source node answered, by JSON-RPC method. An injected outage is not one. */
       nodeErrors: () => Object.fromEntries(nodeErrors.byMethod),
-      /** Fails every call through `route` (`/node`, `/l1`) until called with `undefined`. */
       outage: (route: string | undefined) => {
         outage = route
       },
@@ -184,7 +167,6 @@ export async function startV5Bundle(o: {
             }) as Promise<string>,
           { params, publicKeyHex: `0x${o.passkey.pubkeyHex}` },
         ),
-      /** Opens the account's session over the source node and keeps it in the page. */
       open: (
         params: Omit<SourceGenerationOpenParams, "account" | "nodeUrl" | "l1RpcUrl"> & {
           secretKey: string
@@ -244,7 +226,6 @@ export async function startV5Bundle(o: {
             }
           | undefined
         >,
-      /** The open links among the page's payment link rows that a refund paid out on L1, by tx hash. */
       refundedLinks: (tuple: OxideEnvTuple) =>
         page.evaluate(
           (tuple) =>
@@ -254,7 +235,6 @@ export async function startV5Bundle(o: {
             }),
           tupleHere(tuple),
         ) as Promise<string[]>,
-      /** The session's refund runtime, called across the page boundary with plain data only. */
       refundRuntime: async (
         tuple: OxideEnvTuple,
         tipRecipient: string,
@@ -301,7 +281,6 @@ export async function startV5Bundle(o: {
 
 export type V5Bundle = Awaited<ReturnType<typeof startV5Bundle>>
 
-/** Counts the v5 PXE's simulations by function selector, from its console log. */
 export class BundleReads {
   bySelector = new Map<string, number>()
 
@@ -319,7 +298,6 @@ export class BundleReads {
   }
 }
 
-/** The JSON-RPC errors the source node answered through the page's proxy, by method. */
 class NodeErrors {
   byMethod = new Map<string, string>()
 

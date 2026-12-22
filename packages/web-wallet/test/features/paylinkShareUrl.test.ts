@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A link is shared as its short form: a paylink when it carries a seed, a request by its key. */
 import { testErrors } from "../support/errors"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodeLinkFragment, encodePaylinkInline, LinkKind } from "@obsidion/sdk"

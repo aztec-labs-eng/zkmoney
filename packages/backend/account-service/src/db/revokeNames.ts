@@ -1,12 +1,3 @@
-/**
- * Revoke a name grant by its operator-facing id.
- *
- *   DATABASE_URL=... pnpm --silent db:revoke:name -- --id <uuid>
- *
- * Revoked rows stay in the ledger, and the partial unique index then admits a replacement grant for
- * the same name. Ids come from the mint output; without one, revoke by name_hash in psql.
- */
-
 import { parseArgs } from "node:util"
 
 import { createPool } from "./pool.js"

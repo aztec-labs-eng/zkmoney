@@ -229,7 +229,6 @@ describe("trustsAttachmentLabel", () => {
   })
 
   it("does not trust a browser it cannot identify", () => {
-    // A Mac Safari string without Version/ parses as an unknown browser, not as Safari.
     const noVersion = ua(
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Safari/605.1.15",
     )
@@ -237,7 +236,6 @@ describe("trustsAttachmentLabel", () => {
   })
 
   it("does not trust a Chromium browser nobody has measured", () => {
-    // Samsung Internet in DeX or desktop mode counts as a laptop.
     const samsungDesktop = ua(
       "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Safari/537.36",
     )
@@ -245,7 +243,6 @@ describe("trustsAttachmentLabel", () => {
   })
 
   it("does not trust a browser built on Apple's passkey stack apart from a measured Safari", () => {
-    // Firefox on a Mac makes passkeys through Apple's framework; every iOS browser is WebKit.
     expect(trustsAttachmentLabel(firefoxMac("139.0"))).toBe(false)
     const iPadChrome = ua(
       "Mozilla/5.0 (iPad; CPU OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0.0.0 Mobile/15E148 Safari/604.1",

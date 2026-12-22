@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A withdrawal as ETH on the executor settles with the ETH its WETH adapter unwrapped. */
 import { describe, expect, it, vi } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
@@ -22,7 +21,6 @@ const EXECUTOR = ("0x" + "e0".repeat(20)) as Hex
 const WETH_ADAPTER = ("0x" + "a5".repeat(20)) as Address
 const DEPLOYMENT: WithdrawalDeployment = {
   portal: ("0x" + "aa".repeat(20)) as Hex,
-  // Parsed as an AztecAddress, so it must sit below the field modulus.
   l2Token: "0x" + "0b".repeat(32),
 }
 

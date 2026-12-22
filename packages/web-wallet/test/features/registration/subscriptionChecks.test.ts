@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A held subscription stays known; a missing one is read again unless its subscribe landed. */
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"
 import { memoryStore, queries, createSubscriptionChecks } from "@obsidion/front-core"

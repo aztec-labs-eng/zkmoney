@@ -1,4 +1,3 @@
-/** A bug report's id names its network, and only that network's published list marks it fixed. */
 import { Network } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fixedBugReports, sendBugReport } from "../../src/lib/feedback"
@@ -69,7 +68,6 @@ describe("fixedBugReports", () => {
       [id]: Date.parse("2026-11-20T10:00:00.000Z"),
     })
     await fixedBugReports(demo, Network.MAINNET)(signal)
-    // The branch and files the workflow writes (.github/scripts/publish-fixed-bug-reports.mjs).
     expect(urls).toEqual([
       "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney/fixed-bug-reports/staging.json",
       "https://raw.githubusercontent.com/aztec-labs-eng/zkmoney/fixed-bug-reports/mainnet.json",

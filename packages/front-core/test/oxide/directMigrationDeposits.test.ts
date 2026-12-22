@@ -50,7 +50,6 @@ const direct = {
   recipientCommitment: COMMITMENT,
 }
 
-/** The deposit store over memory, its records as a map once loaded, and a spy on its writes. */
 function makeStore() {
   const store = createSipaDeposits({
     db: openDatabase(memoryBackend()),
@@ -69,7 +68,6 @@ function makeStore() {
 }
 
 const RUN = `metadata-migration/${SUSDS_PORTAL}/0xold/${RECIPIENT}`
-/** What the batch deposits, raw units. */
 const AMOUNT = "5000000000000000000"
 
 function makeDeps(
@@ -96,7 +94,6 @@ function makeDeps(
   }
 }
 
-/** A client that fails any read: the ensure step must make none. */
 const noReads = new Proxy({} as Record<string, unknown>, {
   get: (_t, name) => () => {
     throw new Error(`unexpected L1 read: ${String(name)}`)
@@ -128,7 +125,6 @@ describe("ensureDirectMigrationDepositRecords", () => {
     expect(record.inboxIndex).toBeUndefined()
     expect(record.sweepTxHash).toBeUndefined()
     expect(record.pendingSweeps).toBeUndefined()
-    // The claim's shared-secret salt, as an Fr.
     expect(BigInt(record.messageSecret)).toBe(SECRET)
   })
 
@@ -205,7 +201,6 @@ describe("claimedSweepsTotal", () => {
     expect(claimedSweepsTotal(undefined)).toBe(0n)
     const seen = { phase: "pendingClaim", inboxIndex: "42", pendingSweeps: [{ inboxIndex: "42" }] }
     expect(claimedSweepsTotal(seen as never)).toBe(0n)
-    // Another sender's dust is claimed first; the batch's deposit waits for its claim.
     const first = {
       phase: "pendingClaim",
       inboxIndex: "43",
@@ -224,7 +219,6 @@ describe("claimedSweepsTotal", () => {
       ],
     }
     expect(claimedSweepsTotal(both as never)).toBe(BigInt(AMOUNT) + 1n)
-    // The key is the commitment's, whatever its case.
     expect(directDepositKey(COMMITMENT.toUpperCase().replace("0X", "0x") as Hex)).toBe(
       directDepositKey(COMMITMENT),
     )

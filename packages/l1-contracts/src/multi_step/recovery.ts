@@ -5,18 +5,14 @@ import type { WithdrawArgs } from '@oxide/l1-contracts/oxide_portal.js';
 
 export type MultiStepRecovery = {
   portal: Address;
-  /** `recover` ignores `relayerPayload`. */
   args: WithdrawArgs;
   recoverySalt: Hex;
   account: Address;
-  /** Over the digest: `personal_sign` by an EOA, or ERC-1271 by an account with code. */
   signature: Hex;
   recipient: Address;
-  /** Unix seconds. */
   deadline: bigint;
 };
 
-/** As `MultiStepExecutor.recover` computes it. */
 export function multiStepRecoveryDigest(p: {
   executor: Address;
   chainId: bigint;
@@ -35,7 +31,6 @@ export function multiStepRecoveryDigest(p: {
   );
 }
 
-/** Anyone can send it to the executor. */
 export function encodeMultiStepRecover(r: MultiStepRecovery): Hex {
   return encodeFunctionData({
     abi: MultiStepExecutorAbi,

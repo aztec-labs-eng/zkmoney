@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A table of two rows: each sweep settles, prices and claims on its own row. */
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFigures"
@@ -33,7 +32,6 @@ async function twoRows() {
   return w
 }
 
-/** One address funded in both rows' tokens and swept on each: DAI at inbox 7, sUSDS at 8. */
 async function bothSwept(w: Awaited<ReturnType<typeof twoRows>>) {
   const sipa = await w.announced(1)
   w.pay(sipa.address, ONE)
@@ -113,7 +111,6 @@ describe("across two rows", () => {
 
     expect((await run).claimed).toMatchObject({ claimed: 2, failed: 0 })
     expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([8n, 7n])
-    // The older sweep landed last, and the record still reads as the newer one.
     expect(await w.get(sipa.address)).toMatchObject({
       phase: "claimed",
       inboxIndex: "8",
@@ -155,7 +152,6 @@ describe("across two rows", () => {
         netAmount: (5n * ONE - SAVINGS_FEE).toString(),
       }),
     ])
-    // The record reads as its latest sweep, in that row's token and units.
     expect(record).toMatchObject({
       phase: "claimed",
       claimedInboxIndexes: ["7", "8"],
@@ -196,7 +192,6 @@ describe("across two rows", () => {
   it("rebuilds both credited deposits on a fresh device from the event on either row's token", async () => {
     const w = await twoRows()
     const { sipa } = await bothSwept(w)
-    // A resolver broadcast notifies each row's L2 token, so both carry the one event.
     w.l2.emit(SAVINGS_L2_TOKEN, RECIPIENT, { salt: sipa.salt, intentHash: sipa.intentHash })
 
     const { scanned, claimed } = await w.pass()
@@ -340,14 +335,12 @@ describe("across two rows", () => {
     const w = await twoRows()
     const [first, second] = order as readonly [Address, Address]
     const sipa = await w.announced(1)
-    // Pass 1: only the first token has arrived; the probe prices it on its row.
     w.pay(sipa.address, ONE, first)
     await w.scan()
     expect(await w.get(sipa.address)).toMatchObject({
       tokenAddress: first,
       fee: (first === SUSDS ? SAVINGS_FEE : FEE).toString(),
     })
-    // Pass 2: the second token arrives and both are swept.
     w.l1.head += 100n
     w.pay(sipa.address, ONE, second, w.l1.head - 50n)
     w.sweep(sipa, 7n, { block: w.l1.head - 40n })
@@ -380,7 +373,6 @@ describe("across two rows", () => {
       amountAtomic: "2000000000000000000",
       fee: SAVINGS_FEE.toString(),
     })
-    // Per row: one fee read, which reads only the row, and one cap read for the window.
     expect(w.l1.count({ fn: "rowFor" })).toBe(2)
     expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(2)
   })
@@ -396,7 +388,6 @@ describe("a recovered wallet's arriving deposits", () => {
     readAt: 0,
   }
 
-  /** Home's figures: what the claims landed on each row's token, plus what is on its way. */
   const figures = async (w: Awaited<ReturnType<typeof twoRows>>, savingsUnknown = false) => {
     const held = (l2Token: string) =>
       w.l2.claims.filter((c) => c.l2Token === l2Token).reduce((sum, c) => sum + c.amount, 0n)

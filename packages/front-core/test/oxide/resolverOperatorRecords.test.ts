@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * A page's resolver-operator records: one read per chain, registry and deployment start, kept 5
- * minutes, saved with the block it reached so a later read scans only past it.
- */
 import { createPace } from "@obsidion/core/cadence"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
@@ -34,7 +30,6 @@ const entry = (url: string) => ({
   oxidePortal: `0x${"fb".repeat(20)}`,
 })
 
-/** The page's L1: its operator writes, filtered by the window each scan asks for. */
 function l1(head = 1_000n) {
   const writes: { owner: Address; url: string; block: bigint }[] = []
   const chain = { head }
@@ -57,7 +52,6 @@ function l1(head = 1_000n) {
   return { client, writes, chain, getContractEvents, getBlockNumber, readContract }
 }
 
-/** One page's scans over `client`, saved in `db`. */
 const page = (client: PublicClient, db: Database) =>
   deploymentScans(
     queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),

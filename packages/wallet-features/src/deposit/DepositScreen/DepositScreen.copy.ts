@@ -4,9 +4,7 @@ export default {
     lossBody:
       "Send only supported tokens on Ethereum. Other tokens won't be credited and must be recovered manually.",
   },
-  /** The Fee row while the quote is still being read. */
   quotePending: "Checking…",
-  /** What to do when the fee read failed and the funding controls are held. */
   feeUnavailableNote: "Use Retry to load the fee and continue.",
   titleActivate: "Deposit to activate your account",
   title: "Add money",

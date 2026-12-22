@@ -1,7 +1,3 @@
-/**
- * The host the page's platform carries for the wallet's flows, built over this app's session
- * holder, screens and copy, which `platform/` cannot import.
- */
 import type { Pace } from "@obsidion/core/cadence"
 import type { L1Exits, Page, PlatformErrors, PlatformL1Wallet } from "@obsidion/front-core"
 import {
@@ -60,13 +56,6 @@ import { activeNamespace, handOffAccount, signedInAccount } from "../session/ses
 import { reloadIfSessionSwitched } from "../session/sessionReload"
 import { stillCommitted } from "../session/stillCommitted"
 
-/**
- * The browser's passkey policy, the session holder and the tab's storage, the page's exits, the
- * failures it shows and the errors the screens tell apart, the page's `analytics` and the backup
- * sign-in's report, and the origins a shared link opens on. Each member reads its module's export,
- * or the member of `analytics`, when it is called, so a suite that mocks or spies on either after
- * the page opens is the one it calls.
- */
 export function browserHost(
   current: CurrentSession,
   analytics: Analytics,
@@ -79,8 +68,6 @@ export function browserHost(
       mayStartLaptopCeremony,
       phoneUnreachable: () => phoneUnreachable(),
       routeForChoice,
-      // Only the ticket sheet's pick is re-checked, and a pick never is the phone's link, whose
-      // Continue starts nothing: a phone the gate finds out of reach must not pass as one.
       sheetOptions: (input) => signUpSheetOptions({ ...input, phoneLink: false }),
       isCancelled: (error) => isPasskeyCancelled(error),
       passkeyTelemetry: { begin: (context) => analytics.passkeys.tracker.begin(context) },
@@ -172,7 +159,6 @@ export function browserHost(
       backupSignIn: (outcome, facts) => noteBackupSignIn(analytics, outcome, facts),
     },
     links: {
-      // Read when a link is built: a suite that stubs `location` does so after the page opens.
       get origin() {
         return location.origin
       },
@@ -183,7 +169,6 @@ export function browserHost(
   }
 }
 
-/** The L1 wallet calls over the page's wagmi config, and how their failures read. */
 export function browserL1Wallet(wagmi: Config): PlatformL1Wallet {
   return {
     clients: (chainId, from) => getL1Clients(wagmi, chainId, from),
@@ -194,12 +179,6 @@ export function browserL1Wallet(wagmi: Config): PlatformL1Wallet {
   }
 }
 
-/**
- * The page's L1 exits: the wallet connected over `wagmi` signs, except in the desktop launcher,
- * whose Chrome profile has no wallet extension, where a helper page in the user's browser does.
- * `page` is the page the exits are built for, read once it exists: the helper page's waits read its
- * clock.
- */
 export function browserL1Exits(
   config: WebWalletConfig,
   wagmi: Config,

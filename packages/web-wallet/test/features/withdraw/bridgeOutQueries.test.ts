@@ -1,4 +1,3 @@
-/** The bridge-out quote and routes Queries, and the floor an answer names. */
 import { describe, expect, it, vi } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError, SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "@obsidion/front-core"
@@ -111,7 +110,6 @@ describe("bridgeOutRoutes", () => {
 
 describe("acrossBridgeOut", () => {
   const ACROSS = { apiUrl: "https://across.example", chains: [] }
-  /** A retired deployment a link still holds: its own bridge and executor. */
   const RETIRED = {
     ...DEMO_OXIDE_TUPLE,
     bridgeId: "brg-dai-retired",
@@ -145,7 +143,6 @@ describe("acrossBridgeOut", () => {
 
     const quote = await across.quote({ ...ASK, l2Token: RETIRED.l2Token })
 
-    // The fee jar takes the bridge's fee, and no withdrawal relayer is paid.
     expect(quote).toMatchObject({
       withdrawalFee: 10n ** 17n,
       withdrawalRelayerTip: 0n,

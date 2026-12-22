@@ -7,11 +7,6 @@ import { findLinkPayloads, LinkKind, linkSecret } from "./linkLocator.js"
 import { linkEscrow } from "../escrow/paylinkEscrow.js"
 import { decodePaylinkLocatorPayload, LINK_CLASS_REFUSAL } from "./paylinkInlineCodec.js"
 
-/**
- * The link a short paylink's seed stands for, read from its locator log. Undefined until the create
- * tx lands. Only a payload the link's key signed opens, and only one whose escrow the announcing tx
- * initialized counts. Its terms then refuse any note but the one that create deposited.
- */
 export async function resolveShortPaylink(
   deps: {
     node: Pick<AztecNode, "getPrivateLogsByTags">

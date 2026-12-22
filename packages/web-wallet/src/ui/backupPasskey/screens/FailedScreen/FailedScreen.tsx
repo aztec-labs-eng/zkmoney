@@ -49,13 +49,11 @@ function wordsOf(kind: SheetKind, error: unknown): Pick<SheetShellProps, "title"
   }
 }
 
-/** C1, C2, C4, C5 and C8: what failed, what it charged, and the way on. */
 export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
   const { failure, busy, checking, canCancel, inline } = screen
   const { platform } = useSession().page
   const { status, submit } = useSubmit(() => sendFailureReport(platform.errors, failure))
   const sheet = useRef<HTMLDivElement>(null)
-  // It replaces the screen the user acted on, whose focus went with it.
   useDomEffect(() => sheet.current?.focus(), [])
 
   const place = placeUnder(screen.under)
@@ -81,7 +79,6 @@ export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
     back: { label: place ? copy.otherPlace : panelCopy.cancel, onClick: () => actions.dismiss() },
     cancel: {
       label: kind === "damaged" ? copy.startOver : panelCopy.cancel,
-      // A sheet whose only way on is dropping the attempt drops it at once.
       onClick: () =>
         primary === "cancel" ? actions.cancel("failure_sheet") : actions.askCancel("failure_sheet"),
     },

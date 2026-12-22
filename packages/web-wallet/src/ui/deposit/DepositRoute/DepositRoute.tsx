@@ -13,10 +13,6 @@ import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { withAddMoney } from "../../registration/useOpenDeposit"
 
-/**
- * `/deposit` behind its gate. There is no deposit page: once the open registration's stage is known
- * it opens Add money over Home, or goes where `selectDepositShow` sends an owed registration.
- */
 export function DepositRoute() {
   const session = useSession()
   const open = useOpenRegistration(session)
@@ -34,7 +30,6 @@ export function DepositRoute() {
   )
 }
 
-/** Add money over the current page, with the deposit page's gate and holds, as `selectDepositShow` decides. */
 export function AddMoneyOver({ onClose }: { onClose: () => void }) {
   const session = useSession()
   const verdict = useActionVerdict(session, "deposit", useDemoMode().active())

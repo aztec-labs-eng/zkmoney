@@ -1,10 +1,4 @@
 // @vitest-environment node
-/**
- * Selecting the signup's resolver operator scans the deployment's whole operator log history, so
- * `oxideEnv` reuses one selection for a few minutes: the tag step starts it and the claim after
- * the passkey finds it. A failed scan is never kept. On every network the env names the profile's
- * ClaimFPC as the name message's recipient, which each derived deposit address commits to.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Chain, Hex, PublicClient } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
@@ -44,7 +38,6 @@ const CONFIG = {
   claimFpcAddress: `0x${"0f".repeat(32)}`,
 } as unknown as PageChainConfig
 
-/** The registry's L1: one operator's record for the manifest's forwarding table. */
 const getBlockNumber = vi.fn<() => Promise<bigint>>()
 const client = {
   getBlockNumber,
@@ -82,7 +75,6 @@ describe("oxideEnv's resolver operator", () => {
     undefined,
     { tuple: TUPLE },
   )
-  // Each test starts past the previous one's reuse window, so none inherits a selection.
   let clock = Date.now()
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] })
@@ -120,7 +112,6 @@ describe("oxideEnv's resolver operator", () => {
   })
 })
 
-/** Each network's profile as a front's config carries it: its L1 chain and its ClaimFPC. */
 const PROFILES: Record<Network, { l1Chain: Chain; l1ChainId: number; claimFpcAddress: Hex }> = {
   [Network.SANDBOX]: {
     l1Chain: foundry,
@@ -145,7 +136,6 @@ const profileConfig = (network: Network, claimFpcAddress?: string): PageChainCon
   claimFpcAddress,
 })
 
-/** A fresh page's oxide env over `config`, the pinned tuple and the registry's L1. */
 const oxideEnvOver = (config: PageChainConfig) =>
   openPageChain(
     config,

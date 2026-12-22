@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** What a registration's speed shows, and which decision a ceremony gate keeps. */
 import { describe, expect, it } from "vitest"
 import type { FasterWithdrawal } from "@obsidion/front-core/headless"
 import {

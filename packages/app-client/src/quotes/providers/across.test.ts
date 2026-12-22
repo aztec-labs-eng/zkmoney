@@ -10,10 +10,8 @@ const BASE_USDC: Address = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const BNB_USDT: Address = '0x55d398326f99059fF775485246999027B3197955';
 const BASE = { kind: 'evm', chainId: 8_453, token: BASE_USDC } as const;
 const AMOUNT = 1_000_000_000n;
-// The percentage fee, and twice the gas fee.
 const FEE = 100_000n + 2n * 4_006n;
 
-// `GET /suggested-fees` for 1000 USDC to Base, trimmed.
 const SUGGESTED_FEES = {
   estimatedFillTimeSec: 2,
   totalRelayFee: { pct: '104006000000000', total: '104006' },

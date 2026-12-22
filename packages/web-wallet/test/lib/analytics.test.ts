@@ -3,14 +3,11 @@ import { createAnalytics, viewportBucket } from "../../src/lib/analytics"
 import { captureLanding } from "../../src/lib/trafficSource"
 import { sendErrorReport } from "../../src/errors/shareErrorReport"
 
-/** The page's demo switch, which {@link inDemoMode} turns on. */
 let demoOn = false
 const pageDemo = { active: () => demoOn }
 
-/** A page load's analytics. */
 const pageAnalytics = () => createAnalytics(captureLanding(Date.now()), pageDemo)
 
-/** Runs the callback with the page in demo mode. */
 async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
   demoOn = true
   try {
@@ -20,15 +17,11 @@ async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
   }
 }
 
-// The base id (zkm_bid) is the only persisted analytics key; both wire ids derive from it one-way.
-// The derivation is a public contract — ULT-741 support tooling recomputes it from a voluntarily
-// revealed base id — so the pinned vectors below must never drift.
 describe("base metrics identifier", () => {
   const KNOWN_BASE = "00000000-0000-0000-0000-000000000000"
   const KNOWN_SID = "9baf9664-2942-43ed-9000-190ff73c517f"
   const KNOWN_RID = "662de243-a6e5-4208-93ab-573d69965563"
 
-  /** Runs with a fixed base id in localStorage, then restores whatever was there. */
   function withBase(base: string, run: () => void): void {
     const prior = localStorage.getItem("zkm_bid")
     localStorage.setItem("zkm_bid", base)
@@ -108,8 +101,6 @@ describe("base metrics identifier", () => {
   })
 })
 
-// Private mode / quota exhaustion / disabled storage: the id helpers must degrade to a stable
-// in-memory id instead of throwing into the wallet action that fired the event.
 describe("storage-hostile environments", () => {
   it("ids stay stable and distinct when localStorage throws on every access", () => {
     const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
@@ -162,8 +153,6 @@ describe("viewportBucket", () => {
   })
 })
 
-// Demo mode drives UI reviews and recordings off fixture data; none of it may reach PostHog or
-// Postgres, even on an origin whose user granted consent.
 describe("demo mode", () => {
   it("sendErrorReport stubs a success without posting", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")

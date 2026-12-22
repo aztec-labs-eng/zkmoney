@@ -1,8 +1,3 @@
-// hermes-check: skipped until S9 -- ZKM-2271
-/**
- * The contact page's thread: who it is with, each chat item as a bubble's words, and the day
- * labels between them.
- */
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   contactRowFromEntry,
@@ -18,17 +13,10 @@ import { assetFigure } from "../format"
 import { usdCents } from "../money"
 import copy from "./contactChat.copy"
 
-/** One chat bubble. */
 export interface ChatMessage {
   id: string
-  /** The day it falls on, as "Today" or "03 February". */
   dateLabel: string
-  /** "11:15". */
   time: string
-  /**
-   * Signed dollars, as "+$25.23", an investing asset's units, as "+0.5 ETH", or the copy for an
-   * amount not read yet.
-   */
   amount: string
   role: ChatRole
   status?: ChatItem["status"]
@@ -36,7 +24,6 @@ export interface ChatMessage {
   item: ChatItem
 }
 
-/** Chat identity for a stored contact. A pending handshake has no payable address yet. */
 export function chatContactOf(entry: Contact): ChatContact {
   if (isPaymentContactEntry(entry)) {
     const row = contactRowFromEntry(entry)
@@ -48,7 +35,6 @@ export function chatContactOf(entry: Contact): ChatContact {
   return { tag: entry.tag ?? entry.name, addressKind: "aztec-l2" }
 }
 
-/** `unit` is the symbol the bubble counts in when it moves an investing asset. */
 export function chatMessageOf(item: ChatItem, now: number, unit?: string): ChatMessage {
   const figure = ({ atomic, decimals }: { atomic: bigint; decimals: number }) =>
     unit ? assetFigure(atomic, decimals, unit) : usdCents({ atomic, decimals })
@@ -67,7 +53,6 @@ export function chatMessageOf(item: ChatItem, now: number, unit?: string): ChatM
   }
 }
 
-/** What a `PaymentBubble` says for one message. */
 export interface BubbleView {
   side: "out" | "in"
   label: string
@@ -77,11 +62,6 @@ export interface BubbleView {
   struck: boolean
 }
 
-/**
- * A message's bubble. `name` is how the thread names the contact, as "@alex" or "Rainbow"; on an
- * Ethereum address's thread a send is a withdrawal to it and a receive a deposit from it. Only a
- * deposit keeps its "+", as the thread shows funds arriving from outside zk.money.
- */
 export function bubbleOf(message: ChatMessage, name: string, onchain: boolean): BubbleView {
   const { role, time, status } = message
   const { label, meta } = copy
@@ -133,7 +113,6 @@ export type ThreadEntry =
   | { kind: "day"; key: string; label: string }
   | { kind: "message"; key: string; message: ChatMessage }
 
-/** The messages in order, with the day's label before the first message of each day. */
 export function withDays(messages: readonly ChatMessage[]): ThreadEntry[] {
   return messages.flatMap((message, i): ThreadEntry[] => {
     const entry: ThreadEntry = { kind: "message", key: `${message.id}-${i}`, message }

@@ -21,9 +21,7 @@ import { fakeBroadcaster } from './test_helpers.js';
 
 const DAI = 10n ** 18n;
 const DAI_PER_INPUT_UNIT = 10n ** 12n;
-/** What `bridgeArgs()` leaves at the escrow: 100 DAI less the 1 DAI withdrawal and prover tips. */
 const ESCROW_FUNDING = 98n * DAI;
-/** What `bridgeArgs()` deposits at the 1% swap floor: the escrow funding less the 3 DAI relayer tip, less 1%. */
 const MIN_DEPOSIT = 94_050_000n;
 
 const ROUTE: AcrossBridgeRoute = {
@@ -131,7 +129,6 @@ describe('buildAcrossBridgeOnWithdraw', () => {
 
 describe('quoteAcrossBridge', () => {
   const fees: AcrossFees = {
-    // 0.01% capital fee plus the gas fee's share of the quoted amount.
     totalRelayFeePct: 100_000_000_000_000n + 3_656_800_000_000n,
     relayerGasFeePct: 3_656_800_000_000n,
     relayerGasFee: 9_142n,

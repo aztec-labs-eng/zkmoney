@@ -15,8 +15,6 @@ import {
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { fakeTabStash } from "../../support/tabStash"
 
-/* ----------------------------- fixtures / fakes ---------------------------- */
-
 const UUID = "a1b2c3d4-e5f6-4a7b-89ab-cdef01234567"
 const PEER_XMTP = "0x" + "ab".repeat(20)
 const PEER_L2 = "0x" + "2".repeat(64)
@@ -58,18 +56,14 @@ async function previewOf(payload: string, over: object = {}) {
   return result.preview
 }
 
-/* --------------------------------- stash ---------------------------------- */
-
 describe("connect stash (AE6)", () => {
   it("captures the fragment pre-gate and is consumed once", () => {
     const store = fakeTabStash()
     expect(captureConnectStash(loc(), store)).toBe(true)
     expect(hasConnectStash(store)).toBe(true)
 
-    // Simulated gate redirect: nothing else touches the store; the stash survives.
     const stash = takeConnectStash(store)
     expect(stash).toEqual({ hash: `#${packet()}` })
-    // Consume-once: a second read finds nothing.
     expect(takeConnectStash(store)).toBeNull()
     expect(hasConnectStash(store)).toBe(false)
   })
@@ -102,8 +96,6 @@ describe("stashInboundConnect", () => {
     expect(hasConnectStash(tabStash)).toBe(false)
   })
 })
-
-/* -------------------------------- preview ---------------------------------- */
 
 describe("previewConnect", () => {
   const payload = () => stashToPayload({ hash: `#${packet()}` })
@@ -181,8 +173,6 @@ describe("previewConnect", () => {
   })
 })
 
-/* ------------------------------ confirm (AE10) ------------------------------ */
-
 describe("confirmConnect", () => {
   let contacts: Contact[]
   let sent: { peer: string; content: object }[]
@@ -213,7 +203,6 @@ describe("confirmConnect", () => {
 
     expect(result).toMatchObject({ kind: "added", navigateId: "alice", pending: false })
     expect(contacts).toHaveLength(1)
-    // The codec re-checksums the EVM address; the send target is the same account.
     expect(sent).toEqual([{ peer: PEER_XMTP, content: { version: 1, uuid: UUID } }])
   })
 

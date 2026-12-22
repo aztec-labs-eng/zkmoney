@@ -1,4 +1,3 @@
-/** The contact pay screen's flow: who it pays, when it leaves unpaid, and how a submit ends. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   memoryStore,
@@ -29,7 +28,6 @@ const UNSAVED: Contact = { name: "alice", tag: "alice", address: "0x22", address
 const REQUEST = { id: "req-1", tag: "alice", amount: "5" }
 const PASSKEY_CLOSED = new Error("prompt closed")
 
-/** A send or request in flight, which the test moves through its stages and ends. */
 interface Paying {
   args: ContactPayArgs
   stage(stage: PayStage): void
@@ -45,7 +43,6 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
   const paying: Paying[] = []
   let now = 10_000
   const seconds = memoryStore(now)
-  /** Moves the page's clock on, ticking its seconds as the page does, and lets the beats it ends land. */
   const pass = async (ms: number) => {
     now += ms
     seconds.set(Math.floor(now / 1000) * 1000)
@@ -99,7 +96,6 @@ function world(route: Partial<ContactPayRoute> = {}, over: Partial<ContactPayDep
   return { flow, deps, inputs, shown, pass, events, reported, went, ended, paying }
 }
 
-/** Opens the screen and lets its reads land. */
 async function opened(w: ReturnType<typeof world>) {
   w.flow.start(w.shown.signal)
   await vi.waitFor(() => {
@@ -110,7 +106,6 @@ async function opened(w: ReturnType<typeof world>) {
   return w
 }
 
-/** Submits, and waits for the flow to hand the pay its arguments. */
 async function submitted(w: ReturnType<typeof world>) {
   const done = w.flow.submit()
   await vi.waitFor(() => expect(w.paying).toHaveLength(1))

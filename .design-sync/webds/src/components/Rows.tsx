@@ -4,20 +4,16 @@ import { IconCircle, RowChevron } from "./GlassCircle"
 import { GradientText } from "./GradientText"
 
 export interface SettingsRowProps {
-  /** Leading icon inside a glass circle; omit to drop it. */
   icon?: string
-  /** Custom leading node; takes precedence over `icon`. */
   leading?: ReactNode
   label: string
   labelSize?: number
   disabled?: boolean
   onClick?: () => void
-  /** Trailing view: RowChevron, GradientToggle, value text, pill… */
   trailing?: ReactNode
   className?: string
 }
 
-/** Settings/profile row: optional glass icon circle, label, arbitrary trailing view. Min height 44. */
 export function SettingsRow({
   icon,
   leading,
@@ -52,9 +48,7 @@ export function SettingsRow({
 }
 
 export interface ContactRowProps {
-  /** Handle ("@cyphergirl" or "cyphergirl.zk.money") or truncated L1 address. */
   tag: string
-  /** L1 wallet label. */
   name?: string
   isL1?: boolean
   colors?: readonly [string, string]
@@ -62,7 +56,6 @@ export interface ContactRowProps {
   className?: string
 }
 
-/** Contact list row: gradient initial avatar, gradient handle, muted subtitle, trailing chevron. */
 export function ContactRow({ tag, name, isL1 = false, colors, onClick, className }: ContactRowProps) {
   const hasLabel = isL1 && !!name && name.trim() !== "" && name !== "External Wallet"
   const title = isL1 ? (hasLabel ? name! : tag) : `@${tag.replace(/^@/, "").split(".")[0]}`
@@ -90,7 +83,6 @@ export interface SearchResultRowProps {
   className?: string
 }
 
-/** Tappable search-result row with placeholder dot avatar on a dark translucent card. */
 export function SearchResultRow({ title, subtitle, onClick, className }: SearchResultRowProps) {
   return (
     <button type="button" className={["zkm-btn-reset zkm-search-row", className].filter(Boolean).join(" ")} onClick={onClick}>
@@ -108,16 +100,13 @@ export function SearchResultRow({ title, subtitle, onClick, className }: SearchR
 export interface ListRowProps {
   title: string
   subtitle: string
-  /** Dims title/subtitle and drops the title gradient. */
   disabled?: boolean
   leading?: ReactNode
   trailing?: ReactNode
-  /** Float the trailing node top-right (e.g. a ComingSoonPill) so the subtitle gets full width. */
   floatingTrailing?: boolean
   className?: string
 }
 
-/** Payment-method picker row: leading icon + gradient title/subtitle + trailing chrome. */
 export function ListRow({ title, subtitle, disabled = false, leading, trailing, floatingTrailing = false, className }: ListRowProps) {
   return (
     <div className={["zkm-list-row", className].filter(Boolean).join(" ")}>
@@ -144,7 +133,6 @@ export function ListRow({ title, subtitle, disabled = false, leading, trailing, 
   )
 }
 
-/** "Coming soon" gradient capsule badge. */
 export function ComingSoonPill({ label = "Coming soon" }: { label?: string }) {
   return <span className="zkm-coming-soon">{label}</span>
 }

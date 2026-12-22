@@ -8,7 +8,6 @@ import {
 
 const ScreeningContext = createContext<Screenings | undefined>(undefined)
 
-/** Provides the page's screening verdicts; unconfigured builds screen with `passThroughScreener`. */
 export const ScreeningProvider = ({
   children,
   screenings,

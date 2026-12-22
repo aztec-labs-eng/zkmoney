@@ -1,7 +1,3 @@
-/**
- * The web wallet's golden ticket prover starts bb.js with the iPhone settings on a desktop-mode
- * iPad, and with none of them on a Mac.
- */
 import { Barretenberg } from "@aztec-foundation/bb.js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { browserProvers } from "../../src/platform/browserPlatform"

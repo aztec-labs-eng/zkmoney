@@ -9,10 +9,8 @@ import { WalletError } from "../engine/errors"
 import { encodeRecord } from "../engine/store/persistentStore"
 import { withdrawalFailure } from "../engine/withdrawals/withdrawalTransition"
 
-/** The blob older builds kept every withdrawal in, one JSON object keyed by lowercase `localId`. */
 export const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
 
-/** Records stored without `tokenDecimals` all burned an 18-decimal token. */
 const UNSTAMPED_TOKEN_DECIMALS = 18
 
 const PHASE_RANK: Record<WithdrawalPhase, number> = {
@@ -28,7 +26,6 @@ const PHASE_RANK: Record<WithdrawalPhase, number> = {
   done: 9,
 }
 
-/** Two saved copies of one record: the furthest phase, and every field either one learned. */
 function merge(existing: WithdrawalRecord, incoming: WithdrawalRecord): WithdrawalRecord {
   const phase =
     PHASE_RANK[incoming.phase] >= PHASE_RANK[existing.phase] ? incoming.phase : existing.phase
@@ -55,7 +52,6 @@ function merge(existing: WithdrawalRecord, incoming: WithdrawalRecord): Withdraw
   }
 }
 
-/** A record as this version keeps it: a stored `error` text becomes its `failure`. */
 function withFailure(record: WithdrawalRecord): WithdrawalRecord {
   const { error, ...rest } = record as WithdrawalRecord & { error?: unknown }
   if (typeof error !== "string" || rest.failure) return rest
@@ -65,10 +61,6 @@ function withFailure(record: WithdrawalRecord): WithdrawalRecord {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-/**
- * The records a `KEY_WITHDRAWALS` blob holds, keyed by `key`, the store's id; copies of one record
- * merge. A malformed blob holds none.
- */
 export function decodeWithdrawals(
   raw: string | null | undefined,
   key: (id: string) => string,
@@ -96,17 +88,12 @@ export function decodeWithdrawals(
   return [...out]
 }
 
-/**
- * The first open imports the blob, each `error` text as its `failure`; a record saved under the
- * store already wins.
- */
 export async function migrateWithdrawals(
   from: number | undefined,
   w: Write,
   { prefix, key }: { prefix: string; key: (id: string) => string },
 ): Promise<void> {
   if (from !== undefined) throw new WalletError("invariant", `withdrawals: unknown version ${from}`)
-  // A withdrawal can be funds in flight: every record carries over. The blob stays for a rollback.
   const records = decodeWithdrawals(await w.get(KEY_WITHDRAWALS), key)
   const saved = await w.getMany(records.map(([id]) => `${prefix}/${id}`))
   records.forEach(([id, record], i) => {

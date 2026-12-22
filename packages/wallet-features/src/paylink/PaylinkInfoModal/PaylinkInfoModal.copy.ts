@@ -1,6 +1,5 @@
 export default {
   title: "Send money by paylink",
-  /** Without a sponsored cash-out to Ethereum, then with one. */
   lead: [
     "A private link that carries money. Share it with anyone. They'll need a zk.money account to claim it.",
     "A private link that carries money. Share it with anyone, no zk.money account needed.",

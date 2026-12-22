@@ -1,7 +1,3 @@
-/**
- * The built output reaches only its own files, `@obsidion/core` and `@noble/curves`, and never
- * the node `Buffer`. Reads `dist/`, so `pnpm build` comes first.
- */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"

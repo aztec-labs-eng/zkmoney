@@ -1,8 +1,3 @@
-/**
- * `/d?to=<address>&title=<title>[&terms=<url>][&amount=<dollars>]`, a donation link. A visitor sees
- * the page and is sent to log in or sign up, coming back to `/d/give` on the same query, where an
- * unlocked account donates.
- */
 import { useState } from "react"
 import { Navigate, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
@@ -14,7 +9,6 @@ import { InvitationChrome } from "../../onboarding/InvitationChrome"
 import { DonateScreen } from "../DonateScreen/DonateScreen"
 import { DonationLookup } from "../DonationLookup/DonationLookup"
 
-/** The link's query with `amount` set to `dollars`, or dropped without it. */
 function withAmount(search: URLSearchParams, dollars?: bigint): string {
   const query = new URLSearchParams(search)
   if (dollars) query.set("amount", String(dollars))
@@ -35,7 +29,6 @@ export function DonateLanding() {
   )
   const [signup, setSignup] = useState(false)
 
-  // Signup returns to the give route itself once the account exists.
   if (signup)
     return (
       <InvitationChrome page={session.page}>

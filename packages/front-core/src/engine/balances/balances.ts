@@ -7,12 +7,6 @@ import type { Sourced } from "../store/legacyStore"
 import { persistentStore, type RecordSet } from "../store/persistentStore"
 import { derived, type ReadonlyStore } from "../store/store"
 
-/**
- * One stored balance. `scope` is `balanceScope(network, accountCompleteAddress)`, so a stored value
- * never surfaces for another network or account. `anchor` is the PXE block it was read at;
- * `readAt` is wall-clock ms the read resolved, `updatedAt` of the write. `symbol` names Main's
- * read, so a cached figure shows before the token builds.
- */
 export interface BalanceEntry {
   scope: string
   token: string
@@ -26,11 +20,9 @@ export interface BalanceEntry {
 export const balanceScope = (network: string | undefined, accountCompleteAddress: string) =>
   `${network}:${accountCompleteAddress}`
 
-/** The account's last balance reads. The account's transfer scan writes the live scope's. */
 export interface BalanceStore {
   ready: Promise<void>
   view: ReadonlyStore<RecordSet<BalanceEntry>>
-  /** False when a read at a newer anchor is stored. Rejects when the write fails. */
   write(
     scope: string,
     token: string,
@@ -74,10 +66,6 @@ export function createBalanceStore({ db, now }: { db: Database; now: () => numbe
   }
 }
 
-/**
- * Which records are Main's: the live scope and the token's address once the token is built. Before
- * that, the scope's reads named with the wallet token's symbol are the candidates.
- */
 export interface WalletTokens {
   scope: string
   tokens: readonly string[]
@@ -85,34 +73,14 @@ export interface WalletTokens {
 }
 
 export interface BalanceView {
-  /**
-   * Main's balance, or null when none above zero can be told apart. Before the token address
-   * resolves only a lone candidate counts: guessing could pin a stale balance on screen.
-   */
   main: { atomic: bigint } | null
-  /** A read from this session landed. Spend checks trust only this, never the cache. */
   readThisSession: boolean
-  /**
-   * Each token, in lowercase, whose balance in the account's scope a read from this session wrote:
-   * Main's and each holding's, which can land later or fail on their own.
-   */
   readTokens: ReadonlySet<string>
-  /**
-   * The figure may replace the placeholder: a live read, even of nothing, or a cached figure whose
-   * row is clear. Never an ambiguous cache, which would show a confident $0. While the boot sync
-   * runs only a live read counts: a cached figure can be high, and the pill says it can only climb.
-   */
   known: boolean
   syncing: boolean
   progress: number | null
-  /** When Main's balance was last written; funds on their way count until then. */
   readAt: number | undefined
-  /**
-   * Main's token address: the built token's. Before it builds, the row Main shows, else the lone
-   * stored row's.
-   */
   token: string | null
-  /** The PXE block Main's balance was read at; funds moved in a later block are not in it. */
   anchor: number | undefined
 }
 
@@ -120,12 +88,9 @@ const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
 
 type AccountRow = { completeAddress: string } | undefined
 
-/** What names Main's records. */
 export interface WalletSources {
-  /** The session's network type; null before it is known. */
   network: string | null
   account: ReadonlyStore<Sourced<AccountRow>>
-  /** The token's address, or null before the token is built. */
   activeToken: ReadonlyStore<string | null>
 }
 
@@ -142,7 +107,6 @@ export function selectEntry(
   return records.records.find((e) => e.scope === scope && e.token === token)
 }
 
-/** Main's records, once the account and the token, or its named reads, are read. */
 export function selectWallet(
   network: string | null,
   account: Sourced<AccountRow>,
@@ -162,7 +126,6 @@ export function selectWallet(
   }
 }
 
-/** `sessionStart` tells a read from this session from one hydrated from cache. */
 export function selectBalanceView(
   records: RecordSet<BalanceEntry>,
   wallet: WalletTokens | null,
@@ -198,16 +161,10 @@ export function selectBalanceView(
   }
 }
 
-/** An amount the live balance cannot cover. Unknown until a read from this session lands. */
 export function exceedsBalance(view: BalanceView, amount: bigint | undefined): boolean {
   return view.readThisSession && amount !== undefined && amount > (view.main?.atomic ?? 0n)
 }
 
-/**
- * Home's Main figure. Funds on their way count where they land. A held upgrade lock shows what the
- * upgrade will land instead. `updating` marks a cached figure no read from this session confirmed:
- * it can be stale.
- */
 export function selectHomeMain(
   view: BalanceView,
   home: {
@@ -246,7 +203,6 @@ const sameView = (a: BalanceView, b: BalanceView) =>
   a.token === b.token &&
   a.anchor === b.anchor
 
-/** Main's balance over the stored reads, joined with the account, the token and the boot sync. */
 export function createBalances(
   records: ReadonlyStore<RecordSet<BalanceEntry>>,
   wallet: WalletSources,

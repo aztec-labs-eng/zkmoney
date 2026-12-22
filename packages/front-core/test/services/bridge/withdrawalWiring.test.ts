@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { resolveWithdrawalWiring } from "src/core/services/bridge/withdrawalWiring"
 
-// Distinct addresses so the l2Token-vs-portal mapping is falsifiable.
 const PORTAL = "0x1111111111111111111111111111111111111111"
 const TOKEN = "0x2222222222222222222222222222222222222222"
 const L2_TOKEN = "0x3333333333333333333333333333333333333333333333333333333333333333"

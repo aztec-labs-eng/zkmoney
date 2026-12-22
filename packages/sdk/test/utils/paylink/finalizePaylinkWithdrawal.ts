@@ -14,19 +14,12 @@ import { sendEmptyTx } from "../../../src/utils/helper.js"
 import type { OxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
 import { HARNESS_FEE_BENEFICIARY, HARNESS_WITHDRAWAL_FEE } from "../tee/oxidePortalHarness.js"
 
-/** The executor a burn named, and the fee it pays its beneficiary. */
 export interface ReleaseExecutor {
   address: Hex
   fee: bigint
   beneficiary: Address
 }
 
-/**
- * Exercise the production finalization builder against the real portal; assert actual ERC20
- * delivery, and the executor's fee reaching its beneficiary. `source` is the account the burn spent
- * from, whose recovery events `wallet` reads, or the burn's finalization request, which needs no
- * wallet. `release` is the executor the burn named; by default the one `sandbox.withdrawal` pays.
- */
 export async function finalizePaylinkWithdrawal(
   sandbox: OxideTokenSandbox,
   burnTxHash: Hex,
@@ -74,8 +67,6 @@ export async function finalizePaylinkWithdrawal(
           ? { burnTxHash, finalizationRequest: source, tipRecipient }
           : { burnTxHash, owner: source, tipRecipient },
       )
-      // The bare estimate leaves the executor's subsidy call short of gas. Buffer it like the
-      // wallet's L1 channel does.
       const estimate = await publicClient.estimateGas({
         account: client.account.address,
         to: call.to,

@@ -11,21 +11,14 @@ import { fundAndFreezeV5Source, startV5Source } from "./v5Runner"
 
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
-/** The v5 profile's contracts. The bundle derives the account from its own artifacts, so none is pinned. */
 const V5_CONTRACTS = { network: "sandbox", contracts: {} }
 
-/**
- * A frozen Oxide v5 source that the web wallet's v5 bundle reads and refunds: the pinned runner's portal on the
- * destination's token, funded for the account that `secret` and `passkey` derive on Aztec v5. The source node is
- * stopped, and the bundle reads the runner's snapshot from a headless browser, as in the web wallet.
- */
 export async function prepareV5FrozenSource(
   sandbox: OxideTokenSandbox,
   { secret, passkey }: { secret: Fr; passkey: SoftwareWebauthnKey },
 ) {
   const { relayerWallet, l1Deployment: d } = sandbox.oxideStack
   const v5 = await startV5Source({ l1RpcUrl: L1_URL, underlying: d.testToken })
-  // The runner installs its own ETH/USD feed at the shared address. The destination's relayer reads the sandbox's.
   await installEthUsdFeed(sandbox)
   const descriptors: FrozenDepositDescriptor[] = []
   let bundle: V5Bundle | undefined
@@ -42,7 +35,6 @@ export async function prepareV5FrozenSource(
       deposits: async () => descriptors,
     })
     const secretKey = secret.toString()
-    // Sign-in derives the address without a node.
     const address = await bundle.accountAddress({
       secretKey,
       network: V5_CONTRACTS.network,
@@ -60,7 +52,6 @@ export async function prepareV5FrozenSource(
       readFrom: "snapshot",
     })
     descriptors.push(...frozen.descriptors)
-    // A fresh browser, which holds nothing it read from the stopped node.
     bundle = await startV5Bundle({
       nodeUrl: frozen.nodeUrl,
       l1RpcUrl: L1_URL,

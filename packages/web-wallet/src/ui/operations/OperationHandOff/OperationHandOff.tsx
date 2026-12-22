@@ -1,7 +1,3 @@
-/**
- * A flow's working phase, drawn: the working beat until the hand-off flow leaves and the bell
- * carries the operation. The flow decides when (`openHandOffFlow`).
- */
 import { useImperativeHandle, type ReactNode, type Ref } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -16,31 +12,18 @@ import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
 
 export interface OperationHandOffHandle {
-  /** Leave now, as the hand-off would: the bell carries the operation, which runs on. */
   leave(): void
-  /** `signing` while a passkey prompt is up; `proving` once the flow's ceremonies are over. */
   beat: PayWorkingBeat
 }
 
 export interface OperationHandOffProps {
-  /** Leave the flow's surface. Called at most once. */
   onLeave: () => void
-  /** For a surface whose own close leaves the same way. */
   ref?: Ref<OperationHandOffHandle>
-  /** What the flow does, in place of the beat's words. */
   title?: string
-  /** The passkey banner's words, in place of the default. */
   note?: string
-  /**
-   * The working beat, for a flow that draws its own; `PayWorking` otherwise. `label` names a child
-   * operation the root runs, in place of the preparing text. `hint` is the passkey advice to place
-   * under the stage; absent once the prompt is over.
-   */
   renderWorking?: (beat: PayWorkingBeat, label?: string, hint?: ReactNode) => ReactNode
-  /** Each beat the hand-off moves to, for a flow that draws its status elsewhere. */
   onBeat?: (beat: PayWorkingBeat) => void
   until?: HandOffUntil
-  /** With `until="prepared"`, the flow is prepared: the hand-off leaves. */
   prepared?: boolean
 }
 
@@ -69,7 +52,6 @@ export function OperationHandOff({
     : child
     ? flowCopy(child.flow).live
     : undefined
-  // Up from the first beat: the browser's sheet is modal, so the line should be up before it.
   const hint = beat === "proving" ? undefined : <LocalPasskeyHint />
   return (
     <>

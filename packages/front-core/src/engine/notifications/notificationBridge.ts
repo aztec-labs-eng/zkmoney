@@ -1,8 +1,3 @@
-/**
- * The bell's bridge entries, read off the deposit, withdrawal and upgrade records: one live row per
- * record still in flight, and one entry per record's ending. A registration's deposit and its
- * funding burn are the registration's story; an upgrade's deposits are its run's.
- */
 import {
   hiddenBehindOwnWithdrawal,
   isDepositToPrevious,
@@ -46,7 +41,6 @@ import type { Loaded } from "../store/recordSource"
 import type { RecordSet } from "../store/persistentStore"
 import { NOTIFICATION_WINDOW_MS } from "./notifications"
 
-/** Withdrawal phases a live row reports. */
 export const LIVE_WITHDRAWAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "l2_mined",
   "awaiting_proven",
@@ -55,7 +49,6 @@ export const LIVE_WITHDRAWAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<With
   "bridging",
 ])
 
-/** Deposit phases a live row reports, once funds were sent to the address. */
 export const LIVE_DEPOSIT_PHASES: ReadonlySet<SIPADepositPhase> = new Set<SIPADepositPhase>([
   "funding",
   "funded",
@@ -64,7 +57,6 @@ export const LIVE_DEPOSIT_PHASES: ReadonlySet<SIPADepositPhase> = new Set<SIPADe
   "pendingClaim",
 ])
 
-/** Phases a rebuilt withdrawal sits in until the tracker has seen its L1 release. */
 const UNRELEASED: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "l2_mined",
   "awaiting_proven",
@@ -76,15 +68,10 @@ export type BridgeTarget =
       type: "bridge.txDetail"
       bridgeKind: "deposit"
       sourceId: string
-      /**
-       * Set when the entry opens where the deposit landed rather than its detail: once it arrived.
-       * `settlesIn` is the lowercased L1 token it settles in, which names the account.
-       */
       landing?: { settlesIn?: string }
     }
   | { type: "bridge.txDetail"; bridgeKind: "withdrawal"; sourceId: string; l2TxHash?: string }
 
-/** The move a vault move's burn funds: its way, and a swap's destination. The burn holds neither. */
 export type BurnMove = Pick<MoveRecord, "direction" | "intoHoldingId">
 
 export type BridgeAbout =
@@ -92,7 +79,6 @@ export type BridgeAbout =
       kind: "bridgeLive"
       item: BridgeActivityItem
       migration: boolean
-      /** A deposit's stated reason for waiting on its sweep. */
       reason?: SipaProcessingKind
       move?: BurnMove
     }
@@ -103,7 +89,6 @@ export type BridgeAbout =
       migration: boolean
       move?: BurnMove
     }
-  /** `value`: the run's dollar value, unknown until its tokens and Savings price are, if ever. */
   | { kind: "upgradeRun"; run: UpgradeRun; done: boolean; value?: bigint }
 
 export interface BridgeEntry {
@@ -121,33 +106,20 @@ export interface BridgeEntry {
 export interface BridgeSources {
   deposits: RecordSet<SipaDeposit>
   withdrawals: Loaded<WithdrawalRecord>
-  /** `recipients`: every deposit address a run of this device pays. */
   upgrades: {
     items: readonly UpgradeBatchItem[]
     recipients: ReadonlySet<string>
     loaded: boolean
   }
   processing: ReadonlyMap<string, SipaProcessingState>
-  /** The holdings' moves: a vault move's burn is worded by its move. */
   moves: readonly MoveRecord[]
-  /** A rotated wallet's previous account. */
   previousAccount?: string
-  /**
-   * What values an upgrade run in dollars. The stamping writer reads none: an entry's id and time
-   * do not depend on its value.
-   */
   upgradePricing?: UpgradePricing
 }
 
 const DONE = { icon: "checkmark.circle.fill", severity: "success" } as const
 const FAILED = { icon: "exclamationmark.triangle.fill", severity: "error" } as const
 
-/**
- * The records as the bridge feed lists them: a deposit funded by its own burn is the burn's, each
- * payment to an address is a deposit of its own, so an earlier claim keeps its ending when the
- * address is paid again, and an upgrade's direct deposits no run of this device covers are that
- * upgrade's batches once its runs are read.
- */
 function activityItems(sources: BridgeSources, now: number): ActivityItem[] {
   const withdrawals = sources.withdrawals.records
   const { upgrades } = sources
@@ -177,7 +149,6 @@ function activityItems(sources: BridgeSources, now: number): ActivityItem[] {
 function terminalPhase(item: BridgeActivityItem): "done" | "failed" | null {
   const { phase } = item.record
   if (item.kind === "bridge.withdrawal") {
-    // `delayed` and `recoverable` stay quiet: their funds are safe and the row says so.
     if (phase === "recovered") return "done"
     return phase === "done" || phase === "failed" ? phase : null
   }
@@ -185,25 +156,12 @@ function terminalPhase(item: BridgeActivityItem): "done" | "failed" | null {
   return phase === "failed" ? "failed" : null
 }
 
-/**
- * Whether a withdrawal rebuilt from the chain, such as one another device made, shows live before
- * its release. The tracker must have passed it, its burn must have mined within the bell's window
- * from a block time the rescan read, and in `finalizing_l1` L1 must have read it unspent. A fresh
- * device's rescan then shows no live row for an old burn's release, nor for a released one, even
- * when its release lookup fails. A burn the bell already shows at `awaiting_proven` drops out
- * when its proof lands, until L1 reads it unspent.
- */
 function rebuiltLive(record: WithdrawalRecord, now: number): boolean {
   if (record.phase === "l2_mined") return false
   if (record.startTimeEstimated || now - record.startTime > NOTIFICATION_WINDOW_MS) return false
   return record.phase !== "finalizing_l1" || record.unspentAt !== undefined
 }
 
-/**
- * Whether the record has a live row: a withdrawal's burn before it mines is the front's own
- * operation, and a rebuilt one is live only as `rebuiltLive` says until the tracker sees its
- * release.
- */
 function liveOf(item: BridgeActivityItem, now: number): { reason?: SipaProcessingKind } | null {
   if (item.kind === "bridge.sipaDeposit") {
     if (sipaReasonShown(item.processing, item.record, now))
@@ -216,7 +174,6 @@ function liveOf(item: BridgeActivityItem, now: number): { reason?: SipaProcessin
   return LIVE_WITHDRAWAL_PHASES.has(record.phase) ? {} : null
 }
 
-/** A group as one withdrawal on its lead leg (the failed one, else funds, else gas). */
 function groupAsItem(group: WithdrawalGroup): BridgeActivityItem {
   const legs = [group.legs.gas, group.legs.funds].filter((r): r is WithdrawalRecord => !!r)
   const over = (records: WithdrawalRecord[]): WithdrawalGroup => ({ ...group, legs: {}, records })
@@ -226,7 +183,6 @@ function groupAsItem(group: WithdrawalGroup): BridgeActivityItem {
   const live = legs.filter((r) => LIVE_WITHDRAWAL_PHASES.has(r.phase))
   const shown = terminal ? group : over(live)
   const phase = terminal || live.length ? worstWithdrawalPhase(shown) : "submitting"
-  // Only what was recovered came back; a leg that paid out is not returned.
   const amount = withdrawalGroupAmount(
     phase === "recovered" ? over(legs.filter((r) => r.phase === "recovered")) : group,
   )
@@ -246,10 +202,6 @@ export function bridgeLiveId(item: BridgeActivityItem): string {
     : `bridge:sipaDeposit:${item.record.sipaAddress.toLowerCase()}:inflight`
 }
 
-/**
- * A grouped leg sent again is a new record, so its failure reports anew; a re-used SIPA per payment,
- * so a later payment recovered unswept does not take its claimed predecessor's id.
- */
 function endedId(item: BridgeActivityItem, outcome: "done" | "failed"): string {
   if (item.kind === "bridge.withdrawal") {
     const { record } = item
@@ -280,7 +232,6 @@ function targetOf(item: BridgeActivityItem, lands = false): BridgeTarget {
       }
 }
 
-/** A migration's exit and the deposit it pays are one move; a SIPA the account pays itself arrives on its own. */
 function migrationMatcher(items: BridgeActivityItem[], upgradeArrivals: ReadonlySet<string>) {
   const arrivals = new Set([
     ...items.flatMap((i) =>
@@ -296,7 +247,6 @@ function migrationMatcher(items: BridgeActivityItem[], upgradeArrivals: Readonly
       : isAccountMoveSipa(item.record) || arrivals.has(item.record.sipaAddress.toLowerCase())
 }
 
-/** A finished run whose value has not come while the pricing may still give one. */
 const awaitsValue = (run: UpgradeRun, value: bigint | undefined, pricing?: UpgradePricing) =>
   run.complete && value === undefined && pricing?.settled === false
 
@@ -307,13 +257,10 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       i.kind === "bridge.sipaDeposit" || i.kind === "bridge.withdrawal",
   )
   const withdrawals = all.flatMap((i) => (i.kind === "bridge.withdrawal" ? [i.record] : []))
-  // The deposit a burn pays, read from the records: the list above hides it behind that burn.
   const paid = (record: WithdrawalRecord) =>
     sources.deposits.records.find(
       (d) => d.sipaAddress.toLowerCase() === record.recipient.toLowerCase(),
     )
-  // Each fresh-address group stands in for its legs. A backup passkey rotation's deposit address
-  // and the burn that funds it are followed by the settings panel that drives them.
   const bridge = all
     .filter(
       (i) =>
@@ -323,7 +270,6 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
           i.kind === "bridge.withdrawal" && withdrawalIntent(i.record, paid(i.record)) === "backup"
         ) &&
         !(i.kind === "bridge.sipaDeposit" && i.record.intent === "add-passkey") &&
-        // Funds there never reach the balance on their own; Activity keeps their history.
         !(
           i.kind === "bridge.sipaDeposit" && isDepositToPrevious(i.record, sources.previousAccount)
         ),
@@ -360,12 +306,10 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       target: targetOf(item),
     })
   }
-  // The upgrade is complete only once no run is still to arrive or approved and unsent.
   const upgrading =
     runs.some((run) => !run.settled) ||
     items.some((i) => i.kind === "upgrade.batch" && i.batch.state === "planned" && i.batch.approved)
   for (const run of runs) {
-    // A run key is a storage path, and a saved notification id holds no "/".
     const live = `migration-run:${encodeURIComponent(run.run)}`
     const target = { type: "upgrade.run", run: run.run } as const
     const pricing = sources.upgradePricing
@@ -380,10 +324,7 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
         pending: true,
         target,
       })
-    // Complete reports what the run is worth, so it waits for the value while one may come.
     if (!run.complete || upgrading || awaitsValue(run, value, pricing)) continue
-    // Funds that reach the old version later join the run: its larger whole reports anew. An
-    // inferred run's legs join as discovery finds them, so it keeps one report.
     const count = run.inferred ? "" : `:${run.legs.length}`
     const at = Math.max(...run.legs.map((leg) => leg.arrival?.endTime ?? 0))
     out.push({
@@ -394,8 +335,6 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       pending: false,
       target,
       settledAt: at,
-      // A run seen in flight reports its ending, whenever its deposit's claim is dated. An
-      // inferred run reads as pending while discovery claims its history, so only time counts.
       ...(run.inferred ? {} : { seenWith: live }),
     })
   }
@@ -406,9 +345,7 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
     if (outcome === "done" && ofRun(item) && upgradeBatchArrived(item.record as SipaDeposit))
       continue
     const migration = isMigration(item)
-    // A migration's exit is half of one move; its arrival reports the move.
     if (migration && item.kind === "bridge.withdrawal" && outcome === "done") continue
-    // A reorg that drops the burn reports whenever it is seen: nothing else tells the user.
     const dropped = item.kind === "bridge.withdrawal" && item.record.droppedBurn
     out.push({
       id: endedId(item, outcome),
@@ -416,7 +353,6 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
       timestampMs: endTime,
       ...(outcome === "done" ? DONE : FAILED),
       pending: false,
-      // An arrival opens where it landed; a failed, recovered or migration one opens its detail.
       target: targetOf(item, outcome === "done" && !migration && item.record.phase !== "recovered"),
       ...(dropped ? {} : { settledAt: endTime }),
     })
@@ -424,10 +360,6 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
   return out
 }
 
-/**
- * Failure entries whose withdrawal is no longer failed, or was replaced by a later try of its leg:
- * forgotten, so a later failure reports anew.
- */
 export function recoveredWithdrawalIds(withdrawals: Loaded<WithdrawalRecord>): string[] {
   if (!withdrawals.hydrated) return []
   const replaced = new Set(
@@ -438,7 +370,6 @@ export function recoveredWithdrawalIds(withdrawals: Loaded<WithdrawalRecord>): s
     ),
   )
   return withdrawals.records.flatMap((record) => {
-    // A group that names no leg keys its failed entry by its first record, failed or not.
     if (record.groupId && !record.groupLeg) return []
     if (record.phase === "failed" && !replaced.has(record.localId)) return []
     return [endedId({ kind: "bridge.withdrawal", record }, "failed")]

@@ -22,7 +22,6 @@ type Story = StoryObj<typeof meta>
 
 export const Default: Story = {}
 
-/** At zero the minus button is disabled. */
 export const AtMinimum: Story = { args: { label: "Add every month", value: "$0", atMinimum: true } }
 
 export const Live: Story = {

@@ -141,7 +141,6 @@ describe("liveStore", () => {
       },
     })
     const first = counter(store.subscribe)
-    // The first subscriber listens before the start writes.
     expect([store.get(), first.calls()]).toEqual([1, 1])
     const second = counter(store.subscribe)
     first.off()

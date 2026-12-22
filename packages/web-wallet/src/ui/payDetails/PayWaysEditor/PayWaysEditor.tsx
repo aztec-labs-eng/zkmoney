@@ -39,31 +39,18 @@ import { payWayLogo } from "../../parts/payAppLogos"
 import styles from "./PayWaysEditor.module.css"
 
 interface Editing {
-  /** The saved method being changed; none for a new one. */
   id?: number
   draft: PayWayDraft
-  /** The draft as the form opened with it, so a Save with nothing changed only goes back. */
   opened: PayWayDraft
 }
 
-/** The page the editor sits in: its title, where its back goes, and what it shows. */
 export type PayWaysPage = (title: string, back: () => void, body: ReactNode) => ReactNode
 
-/** Which saved ways a link shows, and how a check changes that. */
 export interface ShownWays {
   ids: readonly number[]
   set: (id: number, on: boolean) => void
 }
 
-/**
- * How someone can pay: zk.money and any crypto wallet always, then the account's other ways, each
- * with its edit and a check for whether a link shows it, and a bank account or an app's handle to
- * add. Every check on a form runs on the device; Save publishes the account's next details. A form
- * open in it takes the page's title, and the page's back returns to the list.
- *
- * Unset, `shown` is the receive link's ways, kept on this device. `title` and `footer` let a flow
- * such as Split a bill host the same list.
- */
 export function PayWaysEditor({
   page,
   onBack,

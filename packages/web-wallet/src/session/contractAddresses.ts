@@ -101,11 +101,6 @@ type ContractAddressServices = {
   wallet: Service<Pick<ObsidionWallet, "node">>
 }
 
-/**
- * The deployment contracts the wallet points at: the profile L2 set, the oxide manifest tuple and
- * the Aztec protocol's as the wallet's node names them. A failed read fails the load,
- * so a row is missing only when the deployment names no address for it.
- */
 export const contractAddresses = (
   query: QueryFactory,
   needs: ContractAddressServices,

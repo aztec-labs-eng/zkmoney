@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The golden ticket offer read from `/domain/info`, and what a view shows of it. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { pageTicketOffer, type DomainInfoResponse } from "@obsidion/front-core"
 import { offerFailed, shownOffer } from "@obsidion/wallet-features/paylink/ticketOffer"
@@ -17,7 +16,6 @@ const answer = (goldenTicket: DomainInfoResponse["goldenTicket"]) =>
 let fetch: ReturnType<typeof vi.fn>
 let config: Awaited<ReturnType<typeof sandboxConfig>>
 const offer = () => pageTicketOffer(testQuery(), config.accountServiceUrl)
-/** Opens a view of `entry` until the returned close. */
 const open = (entry: ReturnType<typeof offer>) => entry.subscribe(() => {})
 const shown = (entry: ReturnType<typeof offer>) => shownOffer(entry.get())
 
@@ -69,12 +67,10 @@ describe("the page's ticket offer", () => {
     expect(shown(entry)).toEqual(OFFER)
     expect(fetch).toHaveBeenCalledOnce()
     first()
-    // With no view open, the earlier read is already not shown: the next view reads it again.
     expect(shown(entry)).toBeUndefined()
 
     fetch.mockResolvedValueOnce(answer({ ...OFFER, threshold: "4" }))
     const later = open(entry)
-    // The earlier read is not shown while the offer is read again.
     expect(shown(entry)).toBeUndefined()
     await vi.waitFor(() => expect(shown(entry)).toEqual({ ...OFFER, threshold: "4" }))
     later()

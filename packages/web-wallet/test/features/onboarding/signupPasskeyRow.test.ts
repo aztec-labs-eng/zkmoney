@@ -1,4 +1,3 @@
-// How Home and the sign-up's cards name a passkey: where it lives, then how far it reaches.
 import { describe, expect, it } from "vitest"
 import {
   APPLE_ICLOUD_AAGUID,

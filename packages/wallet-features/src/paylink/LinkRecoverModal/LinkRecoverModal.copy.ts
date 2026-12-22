@@ -1,5 +1,4 @@
 export default {
-  /** Each recovery's sheet: its title, what it does, its button and the window row's label. */
   actions: {
     reclaim: {
       title: "Reclaim money",

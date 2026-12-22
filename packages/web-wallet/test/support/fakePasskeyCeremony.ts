@@ -1,6 +1,5 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
 
-// The one fake authenticator both web fronts' suites drive lives with the package it fakes.
 export {
   FakePasskeyCeremony,
   type FakeCeremonyOptions,

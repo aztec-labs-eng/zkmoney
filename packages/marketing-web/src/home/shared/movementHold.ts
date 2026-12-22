@@ -1,7 +1,3 @@
-/** Tracks a pointer hold only after the pointer actually moves over `root`.
- *
- *  A section can scroll under a stationary pointer without firing a real move. Entering by scroll
- *  therefore does not pause a looping demo; a later mouse move does. */
 export function movementHold(root: HTMLElement, onChange: (held: boolean) => void) {
   let inside = false
   let held = false

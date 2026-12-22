@@ -1,9 +1,4 @@
 // @vitest-environment node
-// The link codec's byte checks need one realm, which jsdom splits.
-/**
- * Home's own claim of a ticket signup's link as a session task: the gate it decides on, its
- * lifecycle, and how each end of a claim leaves the page's claims.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   createClaims,
@@ -147,7 +142,6 @@ vi.stubGlobal("sessionStorage", {
   removeItem: (key: string) => void tab.delete(key),
 })
 
-/** This tab read the link before: the task claims off that read. */
 const readEarlier = (over: Partial<PaymentLink> = {}) =>
   tab.set(`obsidion.link-read:${linkIdentity(PAYLINK_FRAGMENT)}`, JSON.stringify(link(over)))
 
@@ -173,7 +167,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** A claim of the stashed link that failed with `code`, as its operation keeps it. */
 async function failedClaim(code: ErrorCode) {
   const { operations } = openTestSession()
   const operationId = `claim-${code}`
@@ -186,7 +179,6 @@ async function failedClaim(code: ErrorCode) {
   await operations.apply(operationId, { type: "failed", failure: { code }, at: 1, quiet: true })
 }
 
-/** The task over the test session, a stashed link this tab read, and a signup ready for it. */
 async function harness(
   io: Partial<TicketClaimIo> = {},
   read: Partial<PaymentLink> = {},
@@ -217,7 +209,6 @@ async function harness(
         teeSigner: needs.teeSigner.service,
         contractService: needs.contractService.service,
       },
-      // The session's own stores, with the test's claims and burns.
       Object.assign(Object.create(session), {
         claims,
         withdrawals: withdrawals as Withdrawals,
@@ -239,7 +230,6 @@ async function harness(
     for (const name of ["wallet", "tokenService", "teeSigner", "contractService"] as const)
       needs[name].ready({ node: {} } as never)
   }
-  /** The claim fails with `e`, its operation failed as the claim's flow leaves it. */
   const fail = (e: unknown, code?: ErrorCode) =>
     (answer = async () => {
       if (code) await failedClaim(code)

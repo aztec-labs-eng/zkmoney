@@ -4,29 +4,19 @@ import { Icon } from "./Icon"
 export interface PillButtonProps {
   label: string
   onClick: () => void
-  /** Before the label, such as "download". */
   icon?: string
-  /** After the label, such as the "chevron-right" chevron of "View all". */
   trailingIcon?: string
   ariaLabel?: string
-  /**
-   * "md" is the larger capsule a page header's own action uses, as "Add contact +". "control" is
-   * the brighter 32px capsule that opens a panel over the page, as "Filters". Default "sm".
-   */
   size?: "sm" | "md" | "control"
-  /** A small brand capsule after the label, as the number of filters applied. */
   count?: number
   ariaExpanded?: boolean
   ariaControls?: string
   ariaHasPopup?: "dialog" | "menu" | "listbox"
-  /** Shows only `icon`; the label becomes the accessible name. */
   iconOnly?: boolean
-  /** "brand" fills it with the brand gradient, as the View beside a Decline. Default "neutral". */
   tone?: "neutral" | "brand"
   disabled?: boolean
 }
 
-/** A small glass capsule button: "View all", "Create link", "New request", "Export CSV", "Filters". */
 export function PillButton({
   label,
   onClick,

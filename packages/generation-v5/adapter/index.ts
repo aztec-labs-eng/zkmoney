@@ -1,5 +1,3 @@
-// The v5 source generation. Built inside a checkout of the pinned v5 wallet commit (see
-// scripts/build.mjs), so every import below resolves to that commit's packages.
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Barretenberg } from "@aztec/bb.js"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
@@ -101,17 +99,10 @@ const artifactStorage = {
 
 let bound: { contracts: string; node?: AztecNode } | undefined
 
-/**
- * Binds this bundle's ContractService singleton to the source version's contracts and, when given,
- * its artifact manifest, which names the retired classes a payment link escrow may still carry. A
- * session rebinds it with its node and PXE, so the bundle serves one source node at a time.
- */
 function bindContracts(
   o: Pick<SourceGenerationOpenParams, "network" | "contracts" | "artifacts">,
   chain?: { node: AztecNode; pxe: ObsidionWallet["pxe"] },
 ) {
-  // One source version has one manifest, so an address lookup without `artifacts` keeps a session's
-  // catalog.
   const contracts = JSON.stringify(o.contracts)
   if (bound && bound.contracts === contracts && (!chain || bound.node === chain.node)) return
   if (bound?.node && chain && bound.node !== chain.node)
@@ -147,14 +138,12 @@ export const accountAddress: SourceGenerationModule["accountAddress"] = async (o
 
 const hexBuffer = (hex: string) => Buffer.from(hex.replace(/^0x/, ""), "hex")
 
-/** The node reads v5's deposit sync makes: the spent-deposit lookup and the message readiness. */
 const DEPOSIT_NODE_READS: ReadonlySet<PropertyKey> = new Set([
   "findLeavesIndexes",
   "getL1ToL2MessageCheckpoint",
   "getBlockData",
 ])
 
-/** The portal binding reads the chain id from its client, as the v5 wallet's `l1ChainFor` gives it. */
 const l1Chain = (id: number): Chain =>
   [mainnet, sepolia, foundry].find((chain) => chain.id === id) ?? {
     ...foundry,
@@ -162,14 +151,8 @@ const l1Chain = (id: number): Chain =>
     name: `Chain ${id}`,
   }
 
-/**
- * `node` with its chain held at the tip given to `hold`. A frozen source refunds what its freeze
- * archive holds, so its PXE stops there, and its synced state and cached node reads stay valid. The
- * blocks past the hold are hidden too, so a PXE synced past it prunes back and drops their notes.
- */
 function holdableNode(node: AztecNode) {
   let held: L2TipId | undefined
-  // Once the held block is finalized, every capped tip is the held one, so the node is not asked.
   let settled = false
   const cap = (tip: L2TipId) => (held && tip.block.number > held.block.number ? held : tip)
   const proxy = new Proxy(node, {
@@ -262,19 +245,14 @@ function session(o: {
   rollupAddress: string
   contracts: ContractServiceConfig
   hold: (tip: L2TipId | undefined) => void
-  /** Starts the bb.js instance that the refund proofs share, so it takes the host's settings. */
   startProver: () => Promise<unknown>
 }): SourceGenerationSession {
   const { wallet, account, client } = o
   const portalOf = (tuple: OxideEnvTuple) =>
     new OxidePortalContract(client as unknown as ViemClient, tuple.portal as Address)
-  // After a freeze, only an L1 refund changes what a frozen source can refund. So the session reads
-  // each owner's frozen notes from the PXE once and checks their refund nullifiers on L1 at each read.
-  // A fresh read reads the PXE again and replaces the kept result.
   const frozenAnchors = new Map<string, Promise<void>>()
   const frozenNotes = new Map<string, ReturnType<typeof readRefundableFrozenNotes>>()
   const discovered = new Map<string, Promise<FrozenEscrow[]>>()
-  /** Brings the PXE past a frozen portal's freeze once. Every later anchor reads the same notes. */
   const atFrozenAnchor = (tuple: OxideEnvTuple) =>
     memo(frozenAnchors, tuple.portal.toLowerCase(), async () => {
       const portal = portalOf(tuple)
@@ -335,12 +313,9 @@ function session(o: {
         }),
       )
     ).flat()
-  // A freeze is final, so each portal's freeze tip is read once. A live portal needs the tip, so
-  // once one is seen the session never holds.
   const freezeTips = new Map<string, L2TipId>()
   let live = false
   let held: L2TipId | undefined
-  /** Holds the PXE at the latest freeze among the frozen portals the session reads. */
   const holdAtFreeze = async (tuple: OxideEnvTuple) => {
     if (live) return
     const key = tuple.portal.toLowerCase()
@@ -369,13 +344,10 @@ function session(o: {
     }
     if (!live && (!held || tip.block.number > held.block.number)) o.hold((held = tip))
   }
-  // Sponsored calls run with the deployment's ClaimFPC as msg_sender, so the notes they mint for
-  // the account are tagged with it. A new PXE finds those notes only with the FPC as a sender.
   const registerClaimFpc = async (tuple: OxideEnvTuple) => {
     if (tuple.fpcBeneficiary)
       await wallet.registerSender(AztecAddress.fromStringUnsafe(tuple.fpcBeneficiary))
   }
-  // Registers what the deployment's `SIPA` events are tagged with, and the token that holds them.
   const prepareSipaScan = async ({ tuple, resolverL2Addresses }: SourceSipaScan) => {
     if (!resolverL2Addresses.length)
       throw new Error("The source deployment has no resolver senders")
@@ -389,9 +361,6 @@ function session(o: {
     await wallet.registerContract(instance, await getBroadcasterArtifact())
     return TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(tuple.l2Token))
   }
-  // The account's payment link escrows on a frozen source, found as v5's `sourceFrozenEscrows` finds
-  // them. The funding events end at the freeze, so a session finds them once for each set of hints,
-  // keyed by every field a hint carries.
   const escrows = async (tuple: OxideEnvTuple, paylinkRows: SourcePaylinkRows, fresh = false) => {
     const hints = await creatorLinksFromRows((await paylinkRows()) as Transaction[])
     const key = [
@@ -428,11 +397,6 @@ function session(o: {
       })
     })
   }
-  /**
-   * The open links among `rows` that a frozen refund paid out on L1. Such a refund leaves the link's L2
-   * note unspent, so the rescan reads it as open. A link funded inside the freeze archive keeps a
-   * refundable note until L1 refunds it, so one with none left was refunded.
-   */
   const refundedLinks = async (tuple: OxideEnvTuple, rows: Transaction[]): Promise<string[]> => {
     const open = (rows as PaylinkTransaction[]).filter(
       (link) =>
@@ -463,7 +427,6 @@ function session(o: {
         link.blockNumber ??
         (await wallet.node.getTxReceipt(TxHash.fromString(link.txHash!))).blockNumber
       if (funded === undefined || funded > lastFrozenBlock) continue
-      // The link's own material only: one escrow, or none when it does not rebuild.
       const escrows = await discoverFrozenEscrows({
         paylinkService,
         escrows: { wallet, contractService },
@@ -487,8 +450,6 @@ function session(o: {
     address: account.getAddress().toString(),
     rollupAddress: o.rollupAddress,
 
-    // v5's own sync, each part as the v5 wallet runs it on boot, over one store of its own. A part
-    // that reads short is named in `short`, and the import retries the history next boot.
     history: (scan) =>
       takeTurn(async () => {
         const { tuple } = scan
@@ -512,7 +473,6 @@ function session(o: {
           contractService,
         })
 
-        // Counterparty tags the host verified on this rollup, by lowercase L2 address.
         const tagged = new Map<string, string>()
         let caughtUp = false
         const scanner = new TransferEventScanner({
@@ -547,7 +507,6 @@ function session(o: {
           scanner.stop()
         }
         if (!caughtUp) short.push("transfers")
-        // A send row keeps the recipient's address in `to`; the view names it by `toTag`.
         for (const tx of await transactions.getTransactions()) {
           const to = tx.action === TokenActionEnum.SEND ? (tx as { to?: string }).to : undefined
           const tag = to && tagged.get(to.toLowerCase())
@@ -558,8 +517,6 @@ function session(o: {
           )
         }
 
-        // The rescan defers a link whose note it cannot read, and holds its cursor for a later
-        // pass.
         const paylinks = new PaylinkService(wallet, account, tokenService, contractService)
         let deferredLink = false
         await rebuildPaylinks({
@@ -595,8 +552,6 @@ function session(o: {
           tokenSymbol: info.symbol,
           deployment: { portal: tuple.portal as Hex, l2Token: tuple.l2Token },
         })
-        // ponytail: one pass settles what the portal released; a burn still moving stays behind, as
-        // the import leaves any.
         const finalization = new L1WithdrawalFinalizationReader(client as never, {
           portal: tuple.portal as Hex,
         })
@@ -611,8 +566,6 @@ function session(o: {
             l1ChainId: BigInt(o.l1ChainId),
           },
         }).syncOnce()
-        // The pass logs a failed read and moves on. A burn left unmined, or released but unseen,
-        // is a short read; one proven and not yet released is still moving.
         for (const record of withdrawals.list()) {
           const missed =
             record.phase === "l2_mined" ||
@@ -621,7 +574,6 @@ function session(o: {
           if (missed) short.push(`withdrawal ${record.l2TxHash}`)
         }
 
-        // v5's Savings pass over those burns. Its claim is a `store_deposit` simulation.
         const byPortal = new Map(
           (scan.deployments ?? [tuple]).map((t) => [t.portal.toLowerCase(), t]),
         )
@@ -644,7 +596,6 @@ function session(o: {
           publicClient: client,
           masterSecret: o.masterSecret,
           recipient: account.getAddress(),
-          // ponytail: every rebuilt move names its factory, so `destinationFor` decides.
           main: destination(tuple),
           savings: destination(tuple),
           destinationFor: async (move: { direction: "in" | "out"; factory: Address }) => {
@@ -655,11 +606,9 @@ function session(o: {
             return destination(target)
           },
         }
-        // A pass searches a bounded window for each deposit; one that moved a cursor has more to read.
         let cursors: string | undefined
         for (;;) {
           await settleSavingsMoves(moves, settleDeps, withdrawals.list())
-          // The pass logs a failed search and moves on; a refused claim leaves the move unclaimed.
           const failed = moves
             .list()
             .filter((move) => move.lastCheck?.message.startsWith("search failed"))
@@ -675,8 +624,6 @@ function session(o: {
         }
 
         const depositToken = { ...token, address: tuple.token as Address }
-        // The sync logs a failed node read and moves on: a failed spent-deposit lookup leaves a
-        // claimed deposit unsettled here, so any one is a short read.
         let nodeFailed = false
         const depositNode = new Proxy(wallet.node, {
           get(target, key, receiver) {
@@ -696,8 +643,6 @@ function session(o: {
             publicClient: client,
             node: depositNode as never,
             wallet,
-            // A stored deposit has no nullifier until it is spent; only its claim, a simulation,
-            // reads it as claimed.
             tokenService,
             store: deposits,
             tuple,
@@ -708,15 +653,11 @@ function session(o: {
             },
             masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(o.masterSecret),
             recoveryAccount: scan.recoveryAccount as Address | undefined,
-            // ponytail: the deposit token alone; a sweep still settles a USDC or USDT deposit, only
-            // its funding attribution is unread.
             token: depositToken,
             l1ChainId: o.l1ChainId,
             historyStartBlock: async (head) =>
               (await deploymentScanRange(client, tuple, head)).fromBlock,
           })
-        // A pass reads an address it adopts only on the next pass, as the v5 wallet's next sync
-        // does.
         for (let pass = 0; ; pass++) {
           const known = deposits.list().length
           const synced = await syncDeposits()
@@ -821,7 +762,6 @@ function session(o: {
       )
     },
 
-    // Mirrors v5's `frozenSourceSummary`, and also sums what the waiting deposits hold.
     async frozenSummary({ tuple, depositDescriptors, paylinkRows }) {
       await holdAtFreeze(tuple)
       await registerClaimFpc(tuple)
@@ -941,7 +881,6 @@ function session(o: {
   }
 }
 
-/** `run`'s result under `key`, shared by concurrent and later callers; a failure is not kept. */
 function memo<T>(cache: Map<string, Promise<T>>, key: string, run: () => Promise<T>): Promise<T> {
   let pending = cache.get(key)
   if (!pending) {
@@ -955,24 +894,16 @@ function memo<T>(cache: Map<string, Promise<T>>, key: string, run: () => Promise
   return pending
 }
 
-// A copy of v5's unexported `depositInbox` in FrozenRefundMigrationRuntime.ts.
 async function depositInbox(client: ViemClient, portal: OxidePortalContract) {
   return new InboxContract(client, await portal.getInbox())
 }
 
-/** The v5 runtime's executor call: an executor and its payloads, as v5's portal encodes them. */
 interface V5ExecutorCall {
   executor: EthAddress
   userPayload: Buffer
   relayerPayload: Buffer
 }
 
-/**
- * The v5 runtime builds each refund's executor call in its private `executorCall`: the call of the
- * source's plain withdrawal executor. The host selects the call now, so `build` runs on a view of
- * the runtime whose `executorCall` gives the host's call. The view reads the runtime's state
- * through its prototype, and one build's call never reaches another build.
- */
 type ExecutorCallOf = (recipient: Address, relayerTip: bigint) => V5ExecutorCall
 
 function executorCallOf(runtime: FrozenRefundMigrationRuntime): ExecutorCallOf {
@@ -1011,10 +942,7 @@ function plainRuntime(
   startProver: () => Promise<unknown>,
 ): SourceRefundRuntime {
   const plainCall = executorCallOf(runtime)
-  // The Inbox leaf of each deposit a read classified.
   const leaves = new Map<string, string>()
-  // The runtime's memos live on `runtime`, so a call through any view keeps them. The runtime's
-  // `notes()` takes no fresh flag, so a fresh `candidates` runs on a view whose reads are fresh.
   const view = (freshNotes: boolean): FrozenRefundMigrationRuntime =>
     Object.create(runtime, {
       notes: { value: () => reads.notes(freshNotes) },
@@ -1064,7 +992,6 @@ function plainRuntime(
       const view: FrozenRefundMigrationRuntime = Object.create(base, {
         executorCall: { value: (() => call) satisfies ExecutorCallOf },
       })
-      // The tip is in the host's user payload. The host checks that the amount covers it.
       const built = await runtime.build.call(
         view,
         selection,

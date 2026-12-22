@@ -49,7 +49,6 @@ const recovery = { account: getAddress(`0x${"5a".repeat(20)}`), salt: new Fr(9n)
 const amount = 1_000n * 10n ** 18n
 const nonce = `0x${"77".repeat(32)}` as Hex
 
-/** A PXE that already holds the broadcaster, so registering it reads nothing. */
 const wallet = {
   pxe: {
     getContractInstance: async () => ({ originalContractClassId: new Fr(1n) }),
@@ -59,7 +58,6 @@ const wallet = {
 } as never
 const service = { getArtifactForInstance: () => getBroadcasterArtifact() } as never
 
-/** An L1 whose executor takes `FEE`. */
 const l1 = () =>
   ({
     readContract: async ({ functionName }: { functionName: string }) =>
@@ -163,7 +161,6 @@ describe("planPayout of a stablecoin payout", () => {
     stablecoinWithdrawalSubsidy: SUBSIDY,
   } as OxideEnvTuple
   const recipient = EthAddress.fromString(`0x${"66".repeat(20)}`)
-  /** An L1 whose stablecoin executor takes `FEE` and pays the portal's token. */
   const stablecoinL1 = {
     readContract: async ({ functionName }: { functionName: string }) =>
       functionName === "FEE" ? FEE : tuple.token,
@@ -183,7 +180,6 @@ describe("planPayout of a stablecoin payout", () => {
       executor: EthAddress.fromString(STABLECOIN),
       fee: FEE,
     })
-    // The email proof binds this payload without planning the burn.
     expect(payout.userPayload).toEqual(stablecoinUserPayload(recipient))
     expect(payout.finalizationRequest.target).toEqual(EthAddress.fromString(SUBSIDY))
     expect(payout.finalizationRequest.portal).toEqual(EthAddress.fromString(tuple.portal))
@@ -199,7 +195,6 @@ describe("planPayout of a stablecoin payout", () => {
       withdrawalSignature: { sLo: Fr.ZERO, sHi: Fr.ZERO, rLo: Fr.ZERO, rHi: Fr.ZERO },
       userPayload: operation.userPayload,
     }
-    // The broadcast's arguments: the request's target, payout token, calldata and condition.
     const args = (call: object) => Reflect.get(call, "args")
     expect(args(operation.buildFinalizationRequestCall!(finalizationData))).toEqual(
       args(buildFinalizationRequestCall(payout.finalizationRequest, finalizationData)),
@@ -218,7 +213,6 @@ describe("planPayout of a stablecoin payout", () => {
         recovery,
         nonce: `0x${"9a".repeat(32)}` as Hex,
       }
-      // Only an executor paying mainnet DAI swaps.
       const mainnetL1 = {
         readContract: async ({ functionName }: { functionName: string }) =>
           functionName === "FEE" ? FEE : MAINNET_DAI.toString(),

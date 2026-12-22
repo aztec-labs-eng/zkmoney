@@ -1,4 +1,3 @@
-/** The Settings recovery of a token stranded at a deposit address: its check and what it found. */
 import type { Address } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
@@ -11,13 +10,9 @@ import {
 } from "./strandedToken"
 
 export interface StrandedRecoveryState {
-  /** A check is out. */
   checking: boolean
-  /** Why the last check failed, until the next one starts. */
   failure?: unknown
-  /** What the check found: the deposit's exit takes over the modal. */
   found?: StrandedToken | StrandedFrozenDeposit
-  /** Where a resolver search for the same address resumes on the next check. */
   resume?: { asked: StrandedCheck; from: number }
 }
 
@@ -26,7 +21,6 @@ export type StrandedRecoveryEvent =
   | { type: "failed"; failure: unknown; resume?: StrandedRecoveryState["resume"] }
   | { type: "found"; found: StrandedToken | StrandedFrozenDeposit }
 
-/** One check at a time, none once one found the deposit, and a result only for the check out. */
 export function strandedRecoveryTransition(
   s: StrandedRecoveryState,
   e: StrandedRecoveryEvent,
@@ -41,7 +35,6 @@ export function strandedRecoveryTransition(
   }
 }
 
-/** What a check asks: the deposit address, the token at it, and whether to look on the previous version. */
 export interface StrandedCheck {
   sipa: Address
   token: Address
@@ -50,9 +43,7 @@ export interface StrandedCheck {
 
 export interface StrandedRecoveryDeps {
   session: StrandedSession
-  /** The network the account's deposit addresses are derived for; undefined until it is read. */
   networkId: ReadonlyStore<string | undefined>
-  /** The front's opener of the account's chain on a retired tuple. */
   previousVersion: () => OpenSourceChain
   read?: (
     session: StrandedSession,
@@ -69,7 +60,6 @@ const sameCheck = (a: StrandedCheck, b: StrandedCheck) =>
   a.token.toLowerCase() === b.token.toLowerCase() &&
   a.previousVersion === b.previousVersion
 
-/** The modal's flow: a check reads what the address holds, and a result after the modal closed is dropped. */
 export function openStrandedRecoveryFlow({
   session,
   networkId,
@@ -97,7 +87,6 @@ export function openStrandedRecoveryFlow({
         const found = await read(session, asked.sipa, asked.token, network, opener, from)
         if (!screen?.aborted) dispatch({ type: "found", found })
       } catch (failure) {
-        // Any other failure keeps the place, so the next Continue runs the same pass again.
         const searched =
           failure instanceof WalletError &&
           (failure.code === "recovery.searchIncomplete" ||

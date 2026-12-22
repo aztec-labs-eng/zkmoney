@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * The deposit sync finds every flavor's sweeps by the commitment the portal indexes. Self-initiated
- * addresses commit to the self-resolver's `recipientHash`; the sync derives it with
- * `computeStealthRecipientHash`. Unmocked, they must agree.
- */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"

@@ -2,19 +2,13 @@ import type { CSSProperties } from "react"
 
 export interface GradientInitialAvatarProps {
   name: string
-  /** "friend" (default): a saved zk.money contact, on indigo; "other": anyone not saved, or a
-   *  wallet, on grey. */
   tone?: "friend" | "other"
   size?: number
-  /** White "story" ring (current user). */
   ringed?: boolean
   className?: string
   style?: CSSProperties
 }
 
-/** Circle avatar with centered uppercase initial, indigo for a friend and grey for anyone else;
- *  optional white ring. One element: the fill is clipped to the content box (padding = the ring
- *  inset) and the ring is an inset box-shadow on the same box, so they can never drift apart. */
 export function GradientInitialAvatar({
   name,
   tone = "friend",
@@ -50,22 +44,16 @@ export function GradientInitialAvatar({
 
 export interface StoryRingAvatarProps {
   name: string
-  /** Avatar disc diameter (ring adds to it). Default 48. */
   size?: number
   ringWidth?: number
   ringGap?: number
-  /** Colored ring when true (default), white when false. */
   hasUnviewedStory?: boolean
-  /** Ring color when unviewed. Default `--accent-gold`. */
   unviewedRingColor?: string
   showNotificationDot?: boolean
   notificationDotColor?: string
   className?: string
 }
 
-/** Circular initial avatar with an outer story ring and optional top-right notification dot.
- *  Ring and disc share one element (gradient clipped to the content box, ring as
- *  an inset box-shadow); only the dot is a separate positioned child. */
 export function StoryRingAvatar({
   name,
   size = 48,

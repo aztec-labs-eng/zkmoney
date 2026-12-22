@@ -1,20 +1,11 @@
-/**
- * Server-side PostHog forwarder. Postgres stays the source of truth; PostHog is a dual-write fed
- * from this process only — the clients keep taking no third-party trackers. Fire-and-forget by
- * contract: capture() never throws and never blocks a request, a PostHog outage costs at most the
- * buffered copies, and an absent key for the selected environment disables forwarding.
- */
-
 import { structuredLogRecord } from "@obsidion/service-runtime/logging"
 
 import { posthogDestination } from "./environment.js"
 
 export interface PosthogEvent {
-  /** Omitted = PostHog generates one. */
   uuid?: string
   event: string
   distinctId: string
-  /** ISO-8601. Omitted = PostHog stamps arrival time. */
   timestamp?: string
   properties?: Record<string, unknown>
 }
@@ -28,7 +19,6 @@ export interface PosthogConfig {
   maxQueue: number
 }
 
-/** An absent key for the selected environment disables forwarding. */
 export function resolvePosthogConfig(env: NodeJS.ProcessEnv = process.env): PosthogConfig | null {
   const destination = posthogDestination(env)
   if (!destination) return null
@@ -51,7 +41,6 @@ export type FetchLike = (
 }>
 
 export interface PosthogSendOptions {
-  /** Ships the batch on PostHog's historical path, for events well past their timestamp. */
   historical?: boolean
 }
 
@@ -85,10 +74,7 @@ export class PosthogForwarder {
   private timer?: ReturnType<typeof setInterval>
   private activeFlush?: Promise<void>
   private stopping = false
-  /** Entries spliced out for an in-flight send — still occupying capacity until it settles,
-   *  because a failed batch is re-queued. */
   private inFlight = 0
-  /** Events lost to a full queue, failed retry, or shutdown send — surfaced in logs, never an error. */
   dropped = 0
 
   constructor(
@@ -103,10 +89,6 @@ export class PosthogForwarder {
     this.reportDrop(count, reason)
   }
 
-  /**
-   * Enqueue; at capacity, evicts the oldest queued entry. Never throws. With nothing queued (the
-   * whole capacity is an in-flight send) the new event is dropped instead.
-   */
   capture(event: PosthogEvent): void {
     if (this.queue.length + this.inFlight >= this.config.maxQueue) {
       this.recordDrop(1, "queue_full")
@@ -116,7 +98,6 @@ export class PosthogForwarder {
     this.queue.push({ event, retried: false })
   }
 
-  /** Free queue slots, in-flight sends included. */
   available(): number {
     return Math.max(0, this.config.maxQueue - this.queue.length - this.inFlight)
   }
@@ -124,7 +105,6 @@ export class PosthogForwarder {
   start(): void {
     if (this.timer) return
     this.timer = setInterval(() => void this.flush(), this.config.flushIntervalMs)
-    // A pending flush must never hold the process open through shutdown.
     this.timer.unref?.()
   }
 
@@ -132,16 +112,10 @@ export class PosthogForwarder {
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
     this.stopping = true
-    // Settle any in-flight flush first, then drain what was enqueued while it ran — otherwise a
-    // shutdown arriving mid-fetch would return without sending the tail of the queue.
     await this.activeFlush?.catch(() => {})
     await this.flush()
   }
 
-  /**
-   * Drain the queue in batches. One retry per batch (re-queued once); then the copy is dropped.
-   * Concurrent callers share the in-flight drain rather than skipping it.
-   */
   flush(): Promise<void> {
     this.activeFlush ??= this.drain().finally(() => {
       this.activeFlush = undefined
@@ -156,8 +130,6 @@ export class PosthogForwarder {
       try {
         if (await this.send(batch.map((q) => q.event))) continue
         if (this.stopping) {
-          // There is no future timer to consume a re-queued batch. One failed final send is enough
-          // to stop attempting the endpoint; account for both that batch and the unsent tail.
           const unsent = batch.length + this.queue.length
           this.queue.length = 0
           this.recordDrop(unsent, "shutdown_send_failed")
@@ -167,14 +139,13 @@ export class PosthogForwarder {
         for (const q of retry) q.retried = true
         this.recordDrop(batch.length - retry.length, "retry_exhausted")
         this.queue.unshift(...retry)
-        break // back off until the next interval
+        break
       } finally {
         this.inFlight = 0
       }
     }
   }
 
-  /** Metrics environment this forwarder writes to; producers log under the same name. */
   get environment(): PosthogConfig["environment"] {
     return this.config.environment
   }
@@ -185,7 +156,6 @@ export class PosthogForwarder {
   ) {
     return this.fetchFn(`${this.config.host}/batch/`, {
       method: "POST",
-      // Bounded: flushes are single-flight (activeFlush), so one hung request would wedge the queue.
       signal: AbortSignal.timeout(10_000),
       ...(options.redirect ? { redirect: options.redirect } : {}),
       headers: { "content-type": "application/json" },
@@ -200,10 +170,6 @@ export class PosthogForwarder {
           properties: {
             ...e.properties,
             metrics_environment: this.config.environment,
-            // Anonymous events only: no person profiles, and PostHog must not attach GeoIP —
-            // the ingest stores no IP, and the copy carries no location beyond the country and
-            // region the API set on consented wallet events. Both person-profile spellings ship:
-            // the capture API documents the singular, parts of the ecosystem read the plural.
             $process_person_profile: false,
             $process_person_profiles: false,
             $geoip_disable: true,
@@ -221,10 +187,6 @@ export class PosthogForwarder {
     }
   }
 
-  /**
-   * Posts one batch now, outside the queue. True only when PostHog acknowledged it in the reply
-   * body; never throws. For producers that must not record a batch PostHog may not have taken.
-   */
   async sendAcknowledged(
     batch: PosthogEvent[],
     options: PosthogSendOptions = {},
@@ -232,7 +194,6 @@ export class PosthogForwarder {
     try {
       const res = await this.post(batch, { ...options, redirect: "error" })
       if (!res.ok) {
-        // Read the body so the socket returns to the pool instead of being torn down.
         await res.text?.().catch(() => {})
         return false
       }
@@ -243,13 +204,11 @@ export class PosthogForwarder {
   }
 }
 
-/** PostHog's reply body for an accepted batch. */
 export function isPosthogAck(body: unknown): boolean {
   const status = (body as { status?: unknown } | null)?.status
   return status === 1 || status === "Ok"
 }
 
-/** Forwarder from env, started; null when the API key is absent. */
 export function createPosthogForwarder(
   env: NodeJS.ProcessEnv = process.env,
 ): PosthogForwarder | null {

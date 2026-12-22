@@ -49,7 +49,6 @@ export default {
       entries: "{count} entries",
     },
   },
-  // Proposed copy, pending review.
   features: {
     title: "Features",
     noUrl: "This build has no features document URL.",

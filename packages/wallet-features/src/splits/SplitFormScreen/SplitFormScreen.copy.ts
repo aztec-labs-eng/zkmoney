@@ -7,7 +7,6 @@ export default {
   notePlaceholder: "What's it for?",
   people: "How many people, including you?",
   peopleCount: "{count} people",
-  /** Under the name field once every place a split holds is named. */
   full: "You've reached the limit of {count} people, including you.",
   fewer: "Fewer people",
   more: "More people",
@@ -17,7 +16,6 @@ export default {
   whoPaysCustom: "Who’s paying, and how much?",
   splitEvenly: "Split evenly",
   you: "You",
-  /** The You row's name field: the name the requester goes by on the split's list. */
   yourName: "Your name",
   yourShare: "Your share",
   tag: "@{tag}.zk.money",

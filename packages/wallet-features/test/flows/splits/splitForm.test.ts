@@ -1,4 +1,3 @@
-/** The split form: places, even and custom amounts in base units, and who a typed entry adds. */
 import { expect, it } from "vitest"
 import { MAX_SPLIT_SHARES } from "@obsidion/front-core/headless"
 import {

@@ -21,11 +21,9 @@ export interface ClaimFpcIdentityBinding {
 export interface ClaimFpcConfigFields {
   factory_address: bigint
   implementation_address: bigint
-  /** Absent on a class deployed before the name portal joined the config. */
   name_portal_address?: bigint
 }
 
-/** One FPC's `get_config()` answer, as the chain returned it. */
 export interface ClaimFpcReadConfig {
   fpcAddress: string
   config: ClaimFpcConfigFields
@@ -53,10 +51,6 @@ function requiredL1Address(
   return fieldToL1Address(value)
 }
 
-/**
- * A config without `name_portal_address` predates the field; `fallbackNamePortal` is the current
- * FPC's portal, which stands in for it. With neither, the generation cannot be bound.
- */
 export function identityBindingFromConfig(
   fpcAddress: string,
   config: ClaimFpcConfigFields,
@@ -117,7 +111,6 @@ export function claimFpcCatalogAddresses(
   return distinct
 }
 
-/** Every failure inside `step` is reported against `fpcAddress`, so no generation fails anonymously. */
 async function answering<T>(fpcAddress: string, step: () => Promise<T>): Promise<T> {
   try {
     return await step()
@@ -128,7 +121,6 @@ async function answering<T>(fpcAddress: string, step: () => Promise<T>): Promise
   }
 }
 
-/** Read through the node: a generation the PXE has never registered costs no class hash. */
 async function readConfig(
   wallet: ObsidionWallet,
   contractService: ContractService,
@@ -145,10 +137,6 @@ async function readConfig(
   )) as unknown as ClaimFpcConfigFields
 }
 
-/**
- * Bind every read config. The current FPC (`currentAddress`, matched case-insensitively) binds on
- * its own config alone and lends its name portal to any other entry whose config has none.
- */
 export async function bindClaimFpcCatalog(
   currentAddress: string | undefined,
   configs: readonly ClaimFpcReadConfig[],

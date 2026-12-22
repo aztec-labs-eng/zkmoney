@@ -7,7 +7,6 @@ import type { BridgeDestination, BridgeProvider, BridgeRequest, Quote } from '..
 import { destinationBytes32, isSameDestination } from '../utils.js';
 import { type CctpApiOptions, cctpMaxFee, fetchCctpFees } from './cctp_api.js';
 
-/** `token` is USDC on the destination. */
 export type CctpDestination = BridgeDestination & { domain: number };
 
 export type CctpProviderConfig<Usdc extends Address> = {
@@ -16,9 +15,7 @@ export type CctpProviderConfig<Usdc extends Address> = {
   api?: CctpApiOptions;
 };
 
-/** Circle always delivers, so a CCTP step needs no refund address. */
 export type CctpStepOptions = {
-  /** In the address format of the destination. On Solana, the USDC token account, which must exist. */
   recipient: string;
 };
 
@@ -34,7 +31,6 @@ export type CctpQuote = Quote & {
   fee: bigint;
 };
 
-/** The chains Circle forwards to. */
 export const MAINNET_CCTP_DESTINATIONS: readonly CctpDestination[] = [
   { kind: 'evm', chainId: 42_161, domain: 3, token: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831' },
   { kind: 'evm', chainId: 5_042, domain: 26, token: '0x3600000000000000000000000000000000000000' },

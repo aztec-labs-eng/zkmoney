@@ -1,4 +1,3 @@
-/** A Receive code's request read paid: a failed read of its payment is tried again, never dropped. */
 import { describe, expect, it, vi } from "vitest"
 import {
   createSipaDeposits,
@@ -23,7 +22,6 @@ import type { ReceiveCode } from "@obsidion/front-core/headless"
 const TOKEN = "0x" + "aa".repeat(32)
 const TX = "0x" + "ab".repeat(32)
 const REQ = "0x" + "0c".repeat(32)
-/** One token of the 6-decimal request token. */
 const ONE = { atomic: 1_000_000n, decimals: 6 }
 
 const request: StoredRequest = {

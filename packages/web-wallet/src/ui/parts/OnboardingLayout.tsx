@@ -4,13 +4,6 @@ import { AuroraBackground, GradientText, Icon } from "@obsidion/web-ds"
 import brandCopy from "./brand/brand.copy"
 import "../shell/shell.css"
 
-/**
- * Public landing: brand panel (aurora, wordmark) beside a centered sheet card hosting the
- * content (`/link#…` once it has an account to act with). The panel hides under
- * 960px; the pane keeps its own aurora so the card never sits on a flat black canvas.
- *
- * Usable as a route layout (children come from the Outlet) or wrapped around content directly.
- */
 export function OnboardingLayout({ children }: { children?: ReactNode }) {
   return (
     <div className="ww-onboard">

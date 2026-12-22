@@ -1,5 +1,3 @@
-// l1-sim runs a caller's exclusive step in the requests' own order: a JSON-RPC send that arrives while the step reads
-// and writes the chain mines only after it, so the step's reads stay true for its writes.
 import { describe, expect, it } from "vitest"
 import { L1Chain, createL1Provider } from "../src/index.js"
 
@@ -15,7 +13,6 @@ describe("l1-sim exclusive steps", async () => {
     let release!: () => void
     const step = provider.exclusive(async () => {
       await new Promise<void>((done) => (release = done))
-      // The send below has not mined: the head is the one the step read.
       expect(Number(chain.head.header.number)).toBe(before)
       await chain.mineEmpty()
     })

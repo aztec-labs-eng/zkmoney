@@ -13,7 +13,6 @@ import {
 
 export type { AccountTotals }
 
-/** {@link selectAccountTotals} over the session, with the feed the view already holds. */
 export function useAccountTotals(feed: Pick<Feed, "arriving" | "upgradesLoaded">): AccountTotals {
   const session = useSession()
   const view = useStore(session.balances.view)

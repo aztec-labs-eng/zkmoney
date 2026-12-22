@@ -6,15 +6,11 @@ import { zeroAddress } from './common.js';
 import { rowKeyPattern } from './row_bridges.js';
 import { type SipaFactories, type SipaType, sipaTypes } from './sipa_factories.js';
 
-// The rows that name-core writes on its forwarding table. Each SIPA factory pins its table, and the table keys the
-// fees of a row by SIPA factory, so name-core lists its own factories on the table at their pinned addresses.
 
 const decimal = /^(0|[1-9][0-9]*)$/;
 
 export type FactoryFees = { sweepTip: string; beneficiaryFee: string };
-// The fees of a row by SIPA type.
 export type TypeFees = Partial<Record<SipaType, FactoryFees>>;
-// The fees of each SIPA type by row key, as the name-core seed lists them.
 export type SweepFees = Partial<Record<SipaType, Record<string, FactoryFees>>>;
 
 export function parseFees(value: unknown, what: string): FactoryFees {
@@ -51,19 +47,16 @@ export function parseSweepFees(value: unknown): SweepFees {
   );
 }
 
-// The rows of a set of sweep fees: every row that a SIPA type lists fees for.
 export function sweepFeeRows(fees: SweepFees): string[] {
   return [...new Set(Object.values(fees).flatMap(rows => Object.keys(rows ?? {})))].sort();
 }
 
-// The fees of one row by SIPA type.
 export function rowTypeFees(fees: SweepFees, key: string): TypeFees {
   return Object.fromEntries(
     sipaTypes.filter(type => fees[type]?.[key] !== undefined).map(type => [type, fees[type]![key]!]),
   ) as TypeFees;
 }
 
-// The fees that a row lists for each SIPA factory, by factory address, with the SIPA type of the factory.
 export type ListedFactory = FactoryFees & { sipaType: SipaType };
 export type ListedFactories = Record<string, ListedFactory>;
 
@@ -80,7 +73,6 @@ export function parseListedFactories(value: unknown, what: string): ListedFactor
   );
 }
 
-// The factories of name-core that a row lists, each with the seed's fees of its SIPA type.
 export function listedFactories(fees: TypeFees, sipaFactories: SipaFactories): ListedFactories {
   return Object.fromEntries(
     sipaTypes
@@ -89,7 +81,6 @@ export function listedFactories(fees: TypeFees, sipaFactories: SipaFactories): L
   );
 }
 
-// A row that name-core wrote on its table: the bridge, token and Portal of the row, and name-core's factories.
 export type TableRow = { bridge: string; token: string; portal: string; factories: ListedFactories };
 
 export function parseTableRows(value: unknown, what: string): Record<string, TableRow> {
@@ -112,14 +103,12 @@ export function parseTableRows(value: unknown, what: string): Record<string, Tab
   );
 }
 
-// The row whose token is the registration fee token. Registrations settle in that token.
 export function feeTokenRow(rows: Record<string, { token: string }>, feeToken: string): string {
   const keys = Object.keys(rows).filter(key => rows[key]!.token.toLowerCase() === feeToken.toLowerCase());
   requireValue(keys.length === 1, `no row holds the fee token ${feeToken}`);
   return keys[0]!;
 }
 
-// The fees that a row charges for the SIPAs of one factory.
 export function rowFees(row: { factories: ListedFactories }, factory: string): FactoryFees | undefined {
   const listed = row.factories[factory.toLowerCase()];
   return listed && { sweepTip: listed.sweepTip, beneficiaryFee: listed.beneficiaryFee };
@@ -130,14 +119,12 @@ const tableAbi = parseAbi([
   'function rowFor(address token, address sipaFactory) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)',
 ]);
 
-// The token, Portal and factory fees that a row must hold on the table.
 export type RowTarget = Pick<TableRow, 'token' | 'portal'> & { factories: Record<string, FactoryFees> };
 
 function isRevert(error: unknown): boolean {
   return error instanceof BaseError && Boolean(error.walk(cause => cause instanceof ContractFunctionRevertedError));
 }
 
-// The table's Portal for the row's token, or zero, and the fees of each of the row's factories that it lists.
 async function readLiveRow(
   client: PublicClient,
   table: Address,
@@ -162,7 +149,6 @@ async function readLiveRow(
   return { portal, factories };
 }
 
-// A write that a row needs: a new row for an unlisted token, or the factories that a listed row lacks.
 type RowWrite = {
   key: string;
   row: RowTarget;
@@ -170,9 +156,6 @@ type RowWrite = {
   added: { sipaFactory: Address; beneficiaryFee: bigint; sweepTip: bigint }[];
 };
 
-// The writes that bring the table to `rows`. The table is append-only: a listed row keeps its Portal and a listed
-// factory keeps its fees, so a target that differs from either needs a new forwarding table.
-// A table that the same run deploys has no code yet, so each of its rows is a new row.
 export async function planRowWrites(client: PublicClient, table: Address, rows: Record<string, RowTarget>): Promise<RowWrite[]> {
   const code = await client.getCode({ address: table });
   const deployed = code !== undefined && code !== '0x';

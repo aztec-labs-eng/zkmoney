@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * A payer on a split's link: the share they pick, paying it from the balance with an account, and
- * without one the deposit address the requester hears of before the payer sees it.
- */
 import type { PublicClient } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -80,7 +76,6 @@ interface Held<T> {
   fail(e: unknown): void
 }
 
-/** A landing whose payee resolves and reports each wait until the test answers them. */
 async function landing({
   signedIn = false,
   payer,
@@ -91,11 +86,9 @@ async function landing({
 }: {
   signedIn?: boolean
   payer?: string
-  /** The share the payer's sends pay, `null` for none, or "unknown" while they load. */
   sentShare?: number | null | "unknown"
   reports?: ShareReports
   split?: () => Split
-  /** What this device said it paid before the link opened. */
   claims?: PaidClaims
 } = {}) {
   const paying: number[] = []
@@ -131,12 +124,10 @@ async function landing({
     }),
   )
   flow.start(new AbortController().signal)
-  // The landing reads this device's paid claims before it sends anyone on to pay.
   await settle()
   return { flow, resolves, sent, paying }
 }
 
-/** On the ways to pay share `share`. */
 async function onRoute(share: number, options?: Parameters<typeof landing>[0]) {
   const opened = await landing(options)
   opened.flow.pick(share)
@@ -413,7 +404,6 @@ describe("a share nobody owes any more", () => {
   })
 
   it("goes back to the shares once the split reads it paid or cancelled, and offers no payment", async () => {
-    // Cy still owes, so the list still names someone and asks who the payer is.
     const listed: Split = {
       ...SPLIT,
       shares: [

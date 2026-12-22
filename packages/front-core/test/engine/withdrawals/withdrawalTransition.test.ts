@@ -47,7 +47,6 @@ const events: Record<string, WithdrawalEvent> = {
   "interrupted": { type: "interrupted" },
 }
 
-// `phase epoch endTime`, or "-" when the record is left as it is.
 const table: Record<string, Record<string, string>> = {
   "submitting": {
     "patch done": `done 0 ${NOW}`,

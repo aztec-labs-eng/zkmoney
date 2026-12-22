@@ -1,5 +1,3 @@
-// A burn whose executor's terms do not read, or whose tx the node has not indexed, is reported
-// unread, so a replay retries it.
 import { describe, expect, it } from "vitest"
 import { getAddress, type Address } from "viem"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -22,7 +20,6 @@ const TX = TxHash.fromField(new Fr(7n))
 const UNINDEXED = TxHash.fromField(new Fr(8n))
 const BROKEN = TxHash.fromField(new Fr(9n))
 
-/** One burn naming EXECUTOR, one failure the node has not indexed, and one it has. */
 const recovered = {
   withdrawals: [
     {
@@ -363,7 +360,6 @@ describe("readRecoveredWithdrawals", () => {
       ],
       unread: [],
     })
-    // Another executor's burn, or a fee paid elsewhere than the fee jar, is no unwrap of this deployment's.
     for (const deps of [
       {},
       { multiStepExecutor: PORTAL, feeJar: jar },

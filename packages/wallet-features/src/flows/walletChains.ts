@@ -1,17 +1,12 @@
-/**
- * The chains a connected L1 wallet may sign on: the active L1, then the Across bridge's chains.
- */
 import { defineChain, http, type Chain } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
 
-/** A chain the profile's Across bridge names: its id, its name and its RPC. */
 export interface AcrossChainProfile {
   chainId: number
   name: string
   rpcUrl: string
 }
 
-/** Chains whose gas token is not ETH; a wallet adding the chain is told its native currency. */
 const NATIVE: Record<number, { name: string; symbol: string }> = {
   137: { name: "POL", symbol: "POL" },
   80002: { name: "POL", symbol: "POL" },
@@ -25,13 +20,11 @@ const NATIVE: Record<number, { name: string; symbol: string }> = {
   9746: { name: "Plasma", symbol: "XPL" },
   56: { name: "BNB", symbol: "BNB" },
   97: { name: "BNB", symbol: "BNB" },
-  // Fees in stablecoins: Tempo has no native token, ARC's is USDC.
   4217: { name: "USD", symbol: "USD" },
   5042: { name: "USDC", symbol: "USDC" },
   5042002: { name: "USDC", symbol: "USDC" },
 }
 
-/** Viem chain for an L1 chain id; unknown ids get a generic local-chain shape. */
 export function l1ChainFor(chainId: number): Chain {
   switch (chainId) {
     case mainnet.id:
@@ -57,12 +50,10 @@ export function bridgeChainFor(chain: AcrossChainProfile): Chain {
   })
 }
 
-/** The config's Across bridge. The wallet implements no other bridge provider. */
 export function acrossBridge<B>(config: { features: { across?: B } }): B | undefined {
   return config.features.across
 }
 
-/** Every chain a connected wallet may be asked to sign on: the L1, then the bridge's. */
 export function walletChains(config: {
   l1ChainId: number
   features: { across?: { chains: readonly AcrossChainProfile[] } }
@@ -80,7 +71,6 @@ export function walletChains(config: {
   }
 }
 
-/** `chainId` among the wallet's `chains`, else an L1. */
 export function walletChainFor(chainId: number, chains: readonly Chain[]): Chain {
   return chains.find((chain) => chain.id === chainId) ?? l1ChainFor(chainId)
 }

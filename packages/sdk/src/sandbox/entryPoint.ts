@@ -3,12 +3,6 @@ import { EntryPointAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { deployEntryPoint } from "@obsidion/l1-contracts/deploy/index.js"
 import type { Address, PublicClient, WalletClient } from "viem"
 
-/**
- * Installs the ERC-4337 entry point at the canonical address an `OxideAccount` pins, on an anvil
- * that has none. The entry point's SenderCreator only accepts calls from the entry point address
- * baked into it at construction, so that immutable is patched to the canonical address too, as
- * oxide's own end-to-end harness does. Returns the canonical address.
- */
 export async function deployCanonicalEntryPoint(
   walletClient: WalletClient,
   publicClient: PublicClient,

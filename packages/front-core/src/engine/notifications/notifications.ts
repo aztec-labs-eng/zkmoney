@@ -3,13 +3,10 @@ import { loadRecords, persistentStore, timeKey, type RecordSet } from "../store/
 import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 import { migrateNotifications } from "../../storageMigrations/notifications"
 
-/** How long after its record settles an entry still rings when first seen; older ones never show. */
 export const NOTIFICATION_WINDOW_MS = 24 * 60 * 60 * 1000
 
-/** State rows past which the oldest read rows that nothing lists any more are dropped. */
 export const NOTIFICATION_LIMIT = 200
 
-/** What the user did with a bell entry. An entry is listed only once it has a row here. */
 export interface NotificationState {
   id: string
   firstSeenAt: number
@@ -17,24 +14,19 @@ export interface NotificationState {
   dismissedAt?: number
 }
 
-/** One kind of funds left on a retired version. Amounts in base units at the default decimals. */
 export type ResidualItem =
   | { kind: "balance"; amount: bigint; stranded: "small" | "frozen" }
   | { kind: "other"; amount: bigint }
-  /** A waiting source's balance, when it has one, and its unclaimed deposits, which wait with it. */
   | { kind: "awaiting" | "awaitingFeature"; amount?: bigint; deposits: number }
   | {
       kind: "unclaimed" | "transit" | "waiting" | "link" | "unverified"
       count: number
       amount?: bigint
     }
-  /** `until`: the latest claim window's end, unix seconds. */
   | { kind: "locked"; count: number; amount?: bigint; until: number }
 
-/** Why a stopped upgrade waits for the user. */
 export type UpgradeStop = "failed" | "needsApproval" | "needsAttention" | "paused"
 
-/** A fact the bell reports that no record holds. */
 export type NotificationEvent = { id: string; at: number } & (
   | {
       kind: "reorg"
@@ -50,77 +42,49 @@ export type NotificationEvent = { id: string; at: number } & (
   | { kind: "reclaimable"; data: { txHash: string } }
   | { kind: "migrationResiduals"; data: { items: ResidualItem[] } }
   | { kind: "migrationRun"; data: { stop: UpgradeStop } }
-  /** A backup add's ending the bell listed, kept once the add's record is gone. */
   | {
       kind: "backupAddEnded"
       data: { step: 2 | 3 | 4; outcome: "protected" | "stopped"; endedAt: number }
     }
 )
 
-/** An entry the writer sees, as `deriveNotifications` lists it. */
 export interface Stampable {
   id: string
   pending?: boolean
-  /** When its record settled. Unset: it rings whenever first seen. */
   settledAt?: number
-  /** It rings whatever its age once this id has been seen. */
   seenWith?: string
 }
 
-/** Whether the writer never stamps `entry`: it settled before the window, and was not seen live. */
 export const isOld = (entry: Stampable, known: (id: string) => boolean, now: number) =>
   entry.settledAt !== undefined &&
   entry.settledAt < now - NOTIFICATION_WINDOW_MS &&
   !(entry.seenWith && known(entry.seenWith))
 
-/** Everything stored under one bell id. Neither part: the id is unknown, and rings when listed. */
 export interface NotificationRecord {
   id: string
   state?: NotificationState
   event?: NotificationEvent
 }
 
-/** What happens to a bell id. `listed`: the records list it now. */
 export type NotificationChange =
-  /** The records list it. `old`: it settled before the window, so it never rings. */
   | { type: "listed"; at: number; old: boolean }
   | { type: "read"; at: number }
   | { type: "dismissed"; at: number }
-  /** A fact reported once. */
   | { type: "recorded"; event: NotificationEvent }
-  /** The latest word on a fact. */
   | { type: "reported"; event: NotificationEvent }
-  /** The fact no longer holds. */
   | { type: "retracted" }
-  /** A failure its record recovered from. */
   | { type: "retired"; listed: boolean }
-  /** Past the limit. */
   | { type: "capped"; listed: boolean }
 
-/** Equal for equal event data, bigints included. */
 export const dataKey = (data: unknown) =>
   JSON.stringify(data, (_key, v: unknown) => (typeof v === "bigint" ? v.toString() : v))
 const sameData = (a: unknown, b: unknown) => dataKey(a) === dataKey(b)
 
-/**
- * A new fact and its first state row are one write. A fact reaching a row carried over without one
- * keeps the row's time.
- */
 const arrived = (id: string, event: NotificationEvent, state?: NotificationState) =>
   state
     ? { id, state, event: { ...event, at: state.firstSeenAt } }
     : { id, state: { id, firstSeenAt: event.at }, event }
 
-/**
- * The one place a bell id changes; `undefined` leaves it as it is.
- * - An id rings only by gaining a state row, and gains one only when listed with none, unless old.
- * - A known id is forgotten only when retracted, or when nothing lists it and it is retired or,
- *   read, capped. So an id that is still listed or still reported never rings twice.
- * - A fact rings as it arrives: its event and its first state row save together.
- * - A recorded fact keeps its first word. A reported one takes a changed word, which brings a
- *   dismissed entry back, still read. A row carried over without a word has none to compare, so
- *   any word is a changed one.
- */
 export function notificationTransition(
   record: NotificationRecord,
   change: NotificationChange,
@@ -159,31 +123,18 @@ export function notificationTransition(
   }
 }
 
-/**
- * The bell's stored state, one record per id. Every write goes through `notificationTransition` and
- * commits in one transaction, which resolves once saved. The records loaded are the unread ones and
- * those first seen since 24 hours before the store opened; `state` and `events` hold them.
- */
 export interface Notifications {
   readonly state: ReadonlyStore<ReadonlyMap<string, NotificationState>>
   readonly events: ReadonlyStore<ReadonlyMap<string, NotificationEvent>>
-  /** The unread records. */
   readonly unread: ReadonlyStore<RecordSet<NotificationRecord>>
-  /** Ids the writer found or gave a state row this page, loaded or not. */
   readonly stamped: ReadonlyStore<ReadonlySet<string>>
   readonly ready: Promise<void>
-  /** The fact under this id is saved. */
   has(id: string): Promise<boolean>
   markRead(ids: readonly string[], at?: number): Promise<void>
   dismiss(ids: readonly string[], at?: number): Promise<void>
   record(event: NotificationEvent): Promise<void>
   report(event: NotificationEvent): Promise<void>
   retract(id: string): Promise<void>
-  /**
-   * The one writer of `firstSeenAt`: stamps every listed id, forgets `retired` ids nothing lists,
-   * and keeps the limit. `complete`: every source has loaded, so an unlisted id is really gone; only
-   * then does the limit drop anything, once per page.
-   */
   observe(
     listed: readonly Stampable[],
     retired: readonly string[],
@@ -208,7 +159,6 @@ export function createNotifications({
     id: (record) => record.id,
     migrate: (from, w) => migrateNotifications(from, w, { db, prefix: PREFIX }),
     indexes: {
-      // The later of its first showing and its fact: a fact reported anew enters the last day.
       seen: (record) => {
         const times = [record.state?.firstSeenAt, record.event?.at].filter(
           (at): at is number => at !== undefined,
@@ -242,7 +192,6 @@ export function createNotifications({
     await store.ready
     return db.write(fn)
   }
-  /** Applies `next` to the id within `w`; the record as it now stands. */
   const change = async (w: Write, id: string, next: NotificationChange) => {
     const current = (await store.get(id, w)) ?? { id }
     const after = notificationTransition(current, next)
@@ -283,8 +232,6 @@ export function createNotifications({
         }
         if (!complete || capped) return shown
         trimmed = true
-        // The limit drops only rows whose records are gone: a fact keeps its row, listed or not, so
-        // recording it again never rings.
         const saved = await loadRecords(store.where("seen", {}))
         const ids = new Set([...saved.map((record) => record.id), ...live])
         const current = await Promise.all([...ids].map((id) => store.get(id, w)))
@@ -300,7 +247,6 @@ export function createNotifications({
         }
         return shown
       })
-      // Once per page, counted only once a trim saved.
       if (trimmed) capped = true
       stamped.set(new Set([...stamped.get(), ...seen]))
     },

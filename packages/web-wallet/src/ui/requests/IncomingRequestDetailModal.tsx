@@ -17,11 +17,6 @@ import { PayModalChrome } from "../parts/PayModalChrome"
 import { fmt } from "../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/IncomingRequestDetailModal/IncomingRequestDetailModal.copy"
 
-/**
- * The sheet for a pending request to you: Decline or go pay it. A request from outside the
- * contact book is its own sheet (Figma 2637:49539): a warning, the requester's tag to their chat,
- * and Pay, which saves the requester.
- */
 export function IncomingRequestDetailModal({
   request,
   savedName,
@@ -32,10 +27,8 @@ export function IncomingRequestDetailModal({
   onSend,
 }: {
   request: PaymentRequest
-  /** The name the account saved for the requester, shown in place of their tag. */
   savedName?: string
   fromNonContact?: boolean
-  /** Which day reads as today. */
   now: number
   onClose: () => void
   onDecline: () => void
@@ -47,7 +40,6 @@ export function IncomingRequestDetailModal({
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const chatPath = request.contactTag ? `/contacts/${encodeURIComponent(request.contactTag)}` : null
-  // On the chat page itself, closing the sheet is the way there.
   const openChat = chatPath
     ? () => {
         onClose()
@@ -115,7 +107,6 @@ export function IncomingRequestDetailModal({
       </Modal>
     )
   }
-  // Hosted, so Send slides the pay sheet in over it.
   return (
     <ModalSteps
       hosted

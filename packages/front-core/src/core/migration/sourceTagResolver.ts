@@ -1,7 +1,3 @@
-/**
- * Checks a tag a source rollup's transfer claims for its counterparty. The account's record now names
- * the rollup it moved to, so the address it held on the source is read as of the source portal's freeze.
- */
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { readPortalFreezeBlock } from "@obsidion/sdk"
@@ -9,12 +5,6 @@ import type { Address, PublicClient } from "viem"
 import { deploymentScanRange } from "../../oxide/deploymentScanRange"
 import { RegistryTagResolver } from "../services/RegistryTagResolver"
 
-/**
- * The L2 address each tag's account held on `tuple`'s rollup when its portal froze, or at `head`
- * while it runs, once per tag. A failed read gives null, so the transfer keeps its address: the
- * source read fails on a throw and runs again in full. Undefined when the deployment names no
- * registry or wire domain.
- */
 export function sourceTagResolver(
   client: PublicClient,
   tuple: OxideEnvTuple,

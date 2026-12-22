@@ -13,7 +13,6 @@ import {
 const KEY = "webwallet.endpoints"
 const KINDS: EndpointKind[] = ["node", "l1Rpc", "enclave"]
 const NONE = { node: "", l1Rpc: "", enclave: "" }
-/** A write from the current record, as an editor opened just now would make it. */
 const write = (next: EndpointValues, seen = readEndpointOverrides()) =>
   writeEndpointOverrides(next, seen)
 
@@ -245,7 +244,6 @@ describe("the node's API key", () => {
     expect(localStorage.getItem(KEY)).toBeNull()
     localStorage.setItem(KEY, JSON.stringify({ l1Rpc: "https://l1.example", nodeApiKey: "k" }))
     expect(readEndpointOverrides()).toEqual({ l1Rpc: "https://l1.example" })
-    // A node that no longer validates takes its key with it.
     localStorage.setItem(KEY, JSON.stringify({ node: "ftp://x", nodeApiKey: "k" }))
     expect(readEndpointOverrides()).toEqual({})
   })

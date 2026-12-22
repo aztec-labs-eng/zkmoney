@@ -1,7 +1,3 @@
-// Resolve deployment parameters and secrets declared by the env.json manifests of zk.money's Oxide periphery: the root's
-// (iac/oxide-periphery/env.json) and its relayer and resolver modules' (iac/modules/oxide-periphery/*/env.json).
-// Variables and environment secrets are SSM parameters under the environment's deploy prefix, a fact is a Terraform output
-// on the tier's facts bus, and a unit secret is in the Secrets Manager container that the unit's module creates.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -15,7 +11,6 @@ export type Entry = {
   name: string;
   unit: string;
   section: Section;
-  // `l2` values belong to one L2, keyed by its rollup version, and usually fall back to an environment value.
   scope?: 'environment' | 'unit' | 'l2';
   ref?: string;
   default?: string;
@@ -96,7 +91,6 @@ function fieldFor(name: string): string | undefined {
   return byName.get(name)?.field;
 }
 
-// The AWS account and region of the target that deploys the environment (targets/<target>.json).
 export function environmentFacts(environment: string | undefined): Account {
   if (!/^[a-z][a-z0-9-]*$/.test(environment ?? '')) {
     throw new Error('Set TARGET_ENVIRONMENT to the deployment environment');
@@ -106,7 +100,6 @@ export function environmentFacts(environment: string | undefined): Account {
   return { accountId: target.awsAccountId as string, region: target.awsRegion as string };
 }
 
-// The SSM root of the environment's target (targets/<target>.json).
 export function environmentSsmRoot(environment: string): string {
   environmentFacts(environment);
   const root = targetPath(environment, 'ssmPath');
@@ -118,12 +111,10 @@ export function environmentPrefix(environment: string): string {
   return `${environmentSsmRoot(environment)}/deploy`;
 }
 
-// A Terraform output of the target's iac/oxide-periphery root, which ssm-facts.tf publishes as an SSM String.
 export function factPath(environment: string, fact: string): string {
   return `${targetPath(environment, 'factsPath')}/${fact}`;
 }
 
-// Variables and environment secrets are SSM parameters; unit secrets are in Secrets Manager.
 export function inParameterStore(entry: Entry): boolean {
   return entry.section === 'vars' || entry.scope !== 'unit';
 }
@@ -195,7 +186,6 @@ export function awsOrMissing<T = Record<string, unknown>>(environment: string, a
   }
 }
 
-// The tier's config-service bucket, which serves the app manifest.
 export function manifestBucket(environment: string): string {
   const name = `${targetPath(environment, 'ssmPrefix')}/facts/config-service/bucket`;
   const value = aws<{ Parameter: { Value: string } }>(environment, ['ssm', 'get-parameter', '--name', name]).Parameter

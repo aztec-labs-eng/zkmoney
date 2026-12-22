@@ -4,10 +4,8 @@ import type { HandshakeInlinePacket } from "./handshakeInlineCodec"
 import { parseConnectLink, parseUserTagFromQRPayload } from "./connectLink"
 import { normalizeTag } from "../../utils/normalizeTag"
 
-/** The connect format version this build reads. Coupled with the chain segment. */
 export const CONNECT_FORMAT_VERSION = "1.0"
 
-/** Connect-back wire content. Optional `tag` is the scanner's own handle. */
 export type ConnectBackWire = { version: number; uuid: string; tag?: string }
 
 function connectBackContent(version: number, uuid: string, ownTag?: string): ConnectBackWire {
@@ -19,114 +17,36 @@ function connectBackContent(version: number, uuid: string, ownTag?: string): Con
   return content
 }
 
-/**
- * Pure scanner-side core for the serverless QR / link contact handshake. The platform React hooks
- * wrap this with storage / XMTP / router wiring; the
- * parse→decode→add→connect-back orchestration is unit-testable with plain injected collaborators —
- * the packet is decoded by an injected `decodeInline` (the codec beside this module), no server fetch.
- *
- * The scanner is the SINGLE owner of a scan: it tries `parseConnectLink` FIRST
- * and only falls back to the legacy bare-tag `openTag` path when that returns
- * `null`. A `/connect#…` scan therefore never also fires the bare-tag add path
- * (no double-add / double-fire).
- */
-
-/* -------------------------------------------------------------------------- */
-/*  Result types                                                              */
-/* -------------------------------------------------------------------------- */
-
-/**
- * The outcome the React layer renders + navigates on. Discriminated so the
- * caller can branch without inspecting strings.
- *
- *   • `not-a-connect`   — not a handshake link; the caller falls back to the
- *                       legacy bare-tag `openTag` path (or ignores it).
- *   • `self-scan`    — the scanned code is the user's own; ignored silently.
- *   • `handshake`    — resolved + sharer added; `navigateId` is the contact id
- *                       to open the chat for. `connectBack` was kicked off
- *                       fire-and-forget (its result does not gate this status).
- *   • `handshake-pending` — resolved + pending handshake row stored, but no L2
- *                       address was available from the packet or registry yet.
- *                       `connectBack` was still kicked off fire-and-forget.
- *   • `error`        — clean failure (malformed/tampered packet, unknown
- *                       version/kind, a tag the registry doesn't back or couldn't
- *                       read, a failed add); NO partial contact, NO connect-back.
- */
 export type QRHandshakeScanResult =
   | { kind: "not-a-connect"; bareTag: string | null }
   | { kind: "self-scan" }
   | { kind: "handshake"; contact: Contact; navigateId: string }
   | { kind: "handshake-pending"; contact: Contact }
-  /** The scanned tag was not saved: `contact`, a stored row under another tag, matched the scan. */
   | { kind: "conflict"; contact: Contact }
   | { kind: "error"; code: ErrorCode }
 
-/** Collaborators the pure scan core needs — injected so the flow is testable. */
 export interface QRHandshakeScanDeps {
-  /**
-   * Decode the inline packet locally (no network). Throws fail-closed on a
-   * malformed / tampered packet or an unknown format/chain/kind.
-   */
   decodeInline: (packet: string) => HandshakeInlinePacket
-  /** Add (or no-op-merge) the sharer as a contact. Returns the resulting contact. */
   mergeContact: (entry: Contact) => Promise<Contact>
-  /**
-   * Send the connect-back to the sharer. Fire-and-forget: the scan succeeds
-   * even when this rejects or reports `recipient-not-reachable`.
-   */
   sendConnectBack: (peerXmtp: string, content: ConnectBackWire) => Promise<unknown>
-  /** Connect-back wire schema version (sdk `CONNECT_BACK_VERSION`). */
   connectBackVersion: number
-  /** Own XMTP handle (lowercased compare) for self-scan detection; may be undefined. */
   ownXmtpHandle?: string
-  /** Own L2 address (lowercased compare) for self-scan detection; may be undefined. */
   ownL2Address?: string
-  /**
-   * Scanner's own tag, stamped onto the connect-back so the sharer can
-   * forward-resolve it. Omitted when absent or invalid.
-   */
   ownTag?: string
-  /** Optional logger seam (defaults to console). */
   log?: (msg: string, ...args: unknown[]) => void
-  /**
-   * Authoritative registry read of the link's tag, and THROWS on a transient failure (5xx /
-   * network), which refuses the scan. MUST hit the registry directly (not a local-contact cache) so
-   * a previously-added malicious contact can't "confirm" itself. Optional: when absent the scan
-   * behaves as before (no cross-check).
-   */
   verifyTag?: (tag: string) => Promise<ConnectTagRecord>
 }
 
-/**
- * The registry's record of a connect's tag: `resolved` on the live rollup, `notFound` when nobody
- * registered it (the sharer is non-discoverable, which is fine), `staleRollup` when the record is on
- * another rollup.
- */
 export type ConnectTagRecord =
   | { status: "resolved"; l2Address?: string; xmtpAddress?: string }
   | { status: "notFound" }
   | { status: "staleRollup" }
 
-/* -------------------------------------------------------------------------- */
-/*  Version validation                                                        */
-/* -------------------------------------------------------------------------- */
-
-/**
- * The connect `version` is `{format}:{chain}` (e.g. `"1.0:testnet"`). We accept a
- * connect only when its FORMAT part matches the format this build mints
- * (`CONNECT_FORMAT_VERSION`). The chain part is intentionally NOT gated here —
- * cross-chain handling is a richer concern; an unknown FORMAT is the hard
- * reject the plan calls for (a foreign / future wire shape we can't parse).
- */
 export function isSupportedConnectVersion(version: string): boolean {
   if (typeof version !== "string" || version.length === 0) return false
   const format = version.split(":")[0]
   return format === CONNECT_FORMAT_VERSION
 }
-
-/* -------------------------------------------------------------------------- */
-/*  Self-scan detection                                                       */
-/* -------------------------------------------------------------------------- */
 
 function isSelfScan(payload: HandshakeInlinePacket, deps: QRHandshakeScanDeps): boolean {
   const handle = payload.xmtpHandle?.toLowerCase()
@@ -136,27 +56,11 @@ function isSelfScan(payload: HandshakeInlinePacket, deps: QRHandshakeScanDeps): 
   return false
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Contact construction                                                      */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Build the `Contact` entry for a scanned sharer. The packet's `tag` doubles as the display name
- * AND the L2 `tag` used to route payments / open the chat — without it the contact is invisible to
- * the payment directory and the contact-request rail. A tag-less packet (non-discoverable sharer)
- * falls back to the handle as the display name and leaves `tag` unset.
- *
- * `address` is a real L2 address when one is known. If the packet omitted
- * `l2Address`, the caller may pass a registry-resolved L2 address. If neither
- * exists, the contact is stored as `pending-handshake`: its address is the XMTP
- * handle used to finish the handshake, not a payment route.
- */
 export function buildScannedContact(
   payload: HandshakeInlinePacket,
   verified = false,
   resolvedL2Address = payload.l2Address,
 ): Contact {
-  // The codec already pins the tag to the registry charset, lowercase included.
   const tag = payload.tag
   const contact: Contact = {
     name: tag ?? payload.xmtpHandle,
@@ -169,24 +73,8 @@ export function buildScannedContact(
   return contact
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Registry cross-check (source-of-truth verification)                       */
-/* -------------------------------------------------------------------------- */
-
 export type RegistryMatch = "match" | "mismatch" | "indeterminate"
 
-/**
- * Compare a decrypted connect payload against the registry's record for the
- * link's tag:
- *   • `mismatch`      — a claimed address contradicts the registry → a spoof.
- *   • `match`         — at least one shared field agreed and none contradicted.
- *   • `indeterminate` — no overlapping comparable field (can't confirm, but
- *                       nothing was contradicted either).
- *
- * Both `l2Address` values are canonical (`AztecAddress.toString()`) and
- * `xmtpHandle`/`xmtpAddress` are EVM addresses, so a lowercase compare is
- * sufficient — no `@aztec-labs/stdlib` runtime import needed here.
- */
 export function matchesRegistry(
   payload: HandshakeInlinePacket,
   record: { l2Address?: string; xmtpAddress?: string },
@@ -204,29 +92,14 @@ export function matchesRegistry(
   return compared > 0 ? "match" : "indeterminate"
 }
 
-/**
- * The id the payments tab navigates by (`openContactId`). For an L2 contact
- * the directory keys rows by `tag` when present, else by address — mirror that
- * here so a freshly-added sharer resolves on navigation.
- */
 export function navigateIdFor(contact: Contact): string {
   return contact.tag ?? contact.address
 }
 
-/**
- * A connect-back send is "undeliverable" only when it returns an explicit
- * `{ ok: false }` (e.g. `recipient-not-reachable`). Anything else — `{ ok: true }`,
- * or a non-discriminated truthy result from a test fake — counts as delivered.
- */
 function isUndeliverable(res: unknown): boolean {
   return typeof res === "object" && res !== null && (res as { ok?: unknown }).ok === false
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Preview half (decode + verify, no writes)                                 */
-/* -------------------------------------------------------------------------- */
-
-/** Everything the commit half needs, produced by a successful preview. */
 export interface QRHandshakePreview {
   contact: Contact
   packet: HandshakeInlinePacket
@@ -238,32 +111,15 @@ export type QRHandshakePreviewResult =
   | { kind: "not-a-connect"; bareTag: string | null }
   | { kind: "self-scan" }
   | { kind: "preview"; preview: QRHandshakePreview }
-  /** `detail`: what went wrong, for a report only. */
   | { kind: "error"; code: ErrorCode; detail?: string }
 
 export interface QRHandshakePreviewDeps {
   decodeInline: QRHandshakeScanDeps["decodeInline"]
   verifyTag?: QRHandshakeScanDeps["verifyTag"]
-  /**
-   * Platform self-scan predicate — everything it compares (XMTP handle, L2 address, tag) is in the
-   * packet. Absent → no self-scan detection.
-   */
   isSelfScan?: (packet: HandshakeInlinePacket) => boolean
   log?: QRHandshakeScanDeps["log"]
 }
 
-/**
- * The read-only half of a scan: parse → decode → kind/version check →
- * self-scan → registry cross-check → build the contact. No storage write, no
- * connect-back — web inserts a user confirmation between this and
- * `commitQRHandshake`; `runQRHandshakeScan` composes both.
- *
- * Ordering is load-bearing:
- *   1. `parseConnectLink` FIRST — a non-connect payload returns `not-a-connect` and the
- *      caller falls back to the bare-tag path. A `/connect#…` link never reaches
- *      the bare-tag parser, so the two paths can't both fire for one scan.
- *   2. decode → kind-check → version-check → self-scan → registry cross-check.
- */
 export async function previewQRHandshake(
   payload: string,
   deps: QRHandshakePreviewDeps,
@@ -272,7 +128,6 @@ export async function previewQRHandshake(
 
   const encoded = parseConnectLink(payload)
   if (!encoded) {
-    // Not a handshake link — hand the scan to the legacy bare-tag path.
     return { kind: "not-a-connect", bareTag: parseUserTagFromQRPayload(payload) }
   }
 
@@ -280,41 +135,25 @@ export async function previewQRHandshake(
   try {
     resolved = deps.decodeInline(encoded)
   } catch (err) {
-    // Fail-closed: a malformed / tampered packet (or an unknown
-    // format/chain/kind) surfaces as the opaque `connect.invalid`. No add,
-    // no connect-back.
     log("[useQRHandshakeScan] inline decode failed", err)
     return { kind: "error", code: "connect.invalid" }
   }
 
-  // Only the handshake kind is handled today; a known-but-unsupported future
-  // kind (payment-request / privacy) is rejected here. (The codec already
-  // rejects an UNKNOWN kind int — this guards a kind the codec knows but the
-  // scanner doesn't yet handle.)
   if (resolved.kind !== "handshake") {
     log("[useQRHandshakeScan] unsupported connect kind", resolved.kind)
     return { kind: "error", code: "connect.invalid" }
   }
 
-  // Reject an unknown wire format (R2/R11) — no add, no connect-back.
   if (!isSupportedConnectVersion(resolved.version)) {
     log("[useQRHandshakeScan] rejecting unknown connect version", resolved.version)
     return { kind: "error", code: "connect.invalid" }
   }
 
-  // Self-scan: scanning your own code adds nothing and connects back to nobody.
   if (deps.isSelfScan?.(resolved)) {
     log("[useQRHandshakeScan] ignoring self-scan")
     return { kind: "self-scan" }
   }
 
-  // Cross-check the packet's tag against the registry (source of truth). A
-  // discoverable tag whose claimed address(es) DON'T match is a spoof → reject.
-  // So is a tag whose record is on another rollup: nothing on this one confirms
-  // the packet's addresses, so a forged code could name anyone who hasn't
-  // upgraded yet. A tag the registry doesn't know is non-discoverable → proceed
-  // unverified. A failed read refuses, since it can't tell a spoof from the
-  // tag's owner. Only runs when the packet carries a tag AND a verifier is wired.
   let verified = false
   let resolvedL2Address = resolved.l2Address
   if (resolved.tag && deps.verifyTag) {
@@ -358,10 +197,6 @@ export async function previewQRHandshake(
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Commit half (add + connect-back)                                          */
-/* -------------------------------------------------------------------------- */
-
 export type QRHandshakeCommitResult = Extract<
   QRHandshakeScanResult,
   { kind: "handshake" | "handshake-pending" | "conflict" | "error" }
@@ -370,17 +205,11 @@ export type QRHandshakeCommitResult = Extract<
 export interface QRHandshakeCommitDeps {
   mergeContact: QRHandshakeScanDeps["mergeContact"]
   connectBackVersion: number
-  /** The live send; absent when this tab has no XMTP client, which sends no connect-back. */
   sendConnectBack?: QRHandshakeScanDeps["sendConnectBack"]
   log?: QRHandshakeScanDeps["log"]
-  /** Scanner's own tag, stamped onto the connect-back when valid. */
   ownTag?: string
 }
 
-/**
- * The write half: add the sharer, then connect back. The send is fire-and-forget: it never gates
- * the result, and a failed send is logged. A conflict sends no connect-back.
- */
 export async function commitQRHandshake(
   preview: QRHandshakePreview,
   deps: QRHandshakeCommitDeps,
@@ -388,15 +217,10 @@ export async function commitQRHandshake(
   const log = deps.log ?? (() => {})
   const resolved = preview.packet
 
-  // Add the sharer. If no L2 address is known yet, this creates a pending row:
-  // the address is an XMTP transport handle and must not be treated as payment
-  // routing state.
   let contact: Contact
   try {
     contact = await deps.mergeContact(preview.contact)
   } catch (err) {
-    // A failed add is the only thing that can leave nothing useful; surface
-    // it as its own error so no half-state navigation happens.
     log("[useQRHandshakeScan] mergeContact failed", err)
     return { kind: "error", code: "contact.unsaved" }
   }
@@ -422,7 +246,6 @@ export async function commitQRHandshake(
   })
 
   const content = connectBackContent(deps.connectBackVersion, resolved.uuid, deps.ownTag)
-  // XMTP mailbox delivery covers an offline sharer, so only a non-`ok` or throwing send is logged.
   const sent = deps.sendConnectBack?.(resolved.xmtpHandle, content)
   if (sent)
     void bestEffort(
@@ -438,16 +261,6 @@ export async function commitQRHandshake(
   return { kind: "handshake", contact, navigateId: navigateIdFor(contact) }
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Orchestration                                                             */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Drive one scanned payload to a terminal result: preview + commit in one shot.
- * Never throws — errors map to a
- * `{ kind: "error" }` result. The contact is added before the caller
- * navigates; connect-back never gates the result.
- */
 export async function runQRHandshakeScan(
   payload: string,
   deps: QRHandshakeScanDeps,

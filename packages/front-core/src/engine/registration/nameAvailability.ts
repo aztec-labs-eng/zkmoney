@@ -1,4 +1,3 @@
-/** Live name policy and grant status while a tag is typed. `/domain/sign` remains authoritative. */
 import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
 import { composeWireNameHash } from "../../core/services/wireDomain"
@@ -11,7 +10,6 @@ import { derived, type ReadonlyStore } from "../store/store"
 import { requireTupleField, type RegistrationPageChain } from "./registrationFacts"
 import type { SignupStash } from "./signupStash"
 
-/** What a tag probe reads: the account service's URL and the deployment's ENS domain. */
 export interface NamePage {
   config: { accountServiceUrl: string }
   chain: Pick<RegistrationPageChain, "oxideTuple">
@@ -19,7 +17,6 @@ export interface NamePage {
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "blocked-reserved" | "unknown"
 
-/** The probe cannot identify a reservation holder. */
 export function nameIsUnavailable(
   status: NameAvailability,
   { resuming, allowBlocked = false }: { resuming: boolean; allowBlocked?: boolean },
@@ -30,14 +27,12 @@ export function nameIsUnavailable(
 }
 
 const DEBOUNCE_MS = 350
-// A type-ahead spinner must not outlast the user's patience on a dead network.
 const TIMEOUT_MS = 2000
 
 function isStatus(value: unknown): value is "available" | "reserved" | "blocked" {
   return value === "available" || value === "reserved" || value === "blocked"
 }
 
-/** Credential-free: the probe is an open route, and typing a name must not need keys. */
 const accountServiceReader = (config: NamePage["config"]) =>
   new AccountServiceClient(config.accountServiceUrl, { readOnly: true, timeoutMs: TIMEOUT_MS })
 
@@ -51,7 +46,6 @@ async function readAvailability(page: NamePage, handle: string, grantToken?: str
   return accountServiceReader(page.config).availableNameDetails(nameHash, grantToken)
 }
 
-/** A tag the claim server draws for a visitor with no passkey yet, with the grant its claim spends. */
 export async function drawTag({ config, chain }: NamePage): Promise<DrawnNameResponse> {
   const tuple = await chain.oxideTuple.read()
   return new AccountServiceClient(config.accountServiceUrl, { readOnly: true }).drawName(
@@ -59,14 +53,12 @@ export async function drawTag({ config, chain }: NamePage): Promise<DrawnNameRes
   )
 }
 
-/** A route grant is usable until revoked, including after it is bound to a passkey. */
 export async function routeGrantIsCurrent(page: NamePage, handle: string, token: string) {
   const details = await readAvailability(page, handle, token)
   if (!isStatus(details.status)) throw new WalletError("name.statusUnread", String(details.status))
   return details.grantValid === true || details.grantBound === true
 }
 
-/** Fold the tag before probing; failures read as unknown with no validated grant. */
 export async function probeNameAvailability(
   page: NamePage,
   handle: string,
@@ -75,7 +67,6 @@ export async function probeNameAvailability(
 ): Promise<NameProbe> {
   const unknown: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
   try {
-    // The tuple read counts against the same deadline as the request.
     const { status, blocked, grantValid, grantBound } = await within(
       readAvailability(page, handle, grantToken),
       "name availability",
@@ -94,10 +85,8 @@ export async function probeNameAvailability(
   }
 }
 
-/** A tag's answer, plus whether one is still being worked out. */
 export type NameCheck = NameProbe & { checking: boolean }
 
-/** A tag to probe, with the grant its probe validates. */
 export interface NameKey {
   handle: string
   grantToken?: string
@@ -105,10 +94,8 @@ export interface NameKey {
 
 const UNKNOWN: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
 
-/** What a tag check reads: the probe's page and its query constructor. */
 export type ProbePage = NamePage & { query: QueryFactory }
 
-/** The claim server's answer for a tag and grant. Each new reader probes afresh. */
 export function nameProbes(page: ProbePage) {
   return page.query<[string, string | undefined], NameProbe>("nameProbe", {
     load: (handle, grantToken, signal) => probeNameAvailability(page, handle, grantToken, signal),
@@ -116,11 +103,6 @@ export function nameProbes(page: ProbePage) {
   })
 }
 
-/**
- * The probe of the tag being typed; `key` is undefined while there is nothing to check. `check`
- * reads "checking" from a key's change until its own answer lands, so the debounce and the request
- * show as one spinner. Each typed tag is probed afresh. `start` probes until `signal` aborts.
- */
 export function nameCheck(page: ProbePage, key: ReadonlyStore<NameKey | undefined>) {
   const same = (a?: NameKey, b?: NameKey) =>
     a?.handle === b?.handle && a?.grantToken === b?.grantToken
@@ -137,7 +119,6 @@ export function nameCheck(page: ProbePage, key: ReadonlyStore<NameKey | undefine
   )
   return {
     check,
-    /** The last answer, with the key it answers; unset while a probe is due. */
     answer,
     start(signal: AbortSignal) {
       const off = probe.subscribe(() => {})
@@ -146,13 +127,8 @@ export function nameCheck(page: ProbePage, key: ReadonlyStore<NameKey | undefine
   }
 }
 
-/** A tag step's field: what is typed, its folded tag, the route grant for it, and its check. */
 export type TagField = NameCheck & { typed: string; handle: string | null; grantToken?: string }
 
-/**
- * The tag field over what is typed. A stashed grant rides along for the route's own tag, and the
- * tag is probed while `probing` holds of `state`.
- */
 export function tagField<S>(
   page: ProbePage,
   typed: ReadonlyStore<string>,
@@ -178,14 +154,9 @@ export function tagField<S>(
 export interface TagRule {
   resuming: boolean
   boundGrantOwner: boolean
-  /** The step's payment cannot cover the account yet. */
   held?: boolean
 }
 
-/**
- * What a tag step offers on its field. The probe knows a tag is held, never by whom: a resume may
- * continue through its own hold, and only a live route grant through the blocklist.
- */
 export function tagSubmit(
   { handle, grantToken, status, checking, grantValid, grantBound }: TagField,
   { resuming, boundGrantOwner, held = false }: TagRule,

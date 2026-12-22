@@ -7,7 +7,6 @@ const address = (n: number): Address => getAddress(`0x${n.toString(16).padStart(
 
 export const DAI = address(0xda1)
 export const USDS = address(0x05d5)
-/** Six decimals. */
 export const USDC = address(0x05dc)
 export const VAULT = address(0x7a01)
 export const EXECUTOR = address(0xe1)
@@ -34,7 +33,6 @@ export const MULTI_STEP: MultiStepExecutor = {
 const bridge = (underlying: Address, portal: Address) =>
   ({ underlying, token: underlying, portal, l2Token: "0x01" } as unknown as OxideBridge)
 
-/** A vault of `conversion`'s asset, as the core catalog reads it, its addresses in lower case. */
 export const vaultHolding = (conversion: ExecutorHolding["conversion"]): ExecutorHolding => ({
   id: "fea-vault-test-v6",
   kind: "yield",
@@ -56,16 +54,12 @@ const base = {
 
 const held = (asset: Address) => ({ portal: HELD_PORTAL, token: VAULT, asset })
 
-/** A vault of DAI, with no conversion. */
 export const DAI_VAULT: HoldingDeployment = { ...base, held: held(DAI) }
 
-/** A vault of USDS, reached through Sky's converter. */
 export const USDS_VAULT: HoldingDeployment = { ...base, held: held(USDS) }
 
-/** A vault of USDC, reached through the PSM. */
 export const USDC_VAULT: HoldingDeployment = { ...base, held: held(USDC) }
 
-/** A chain that answers the reads a vault's route binds with: its vault's asset and the converter's tokens. */
 export const fakeChain = (asset: Address = USDS, converter = { dai: DAI, usds: USDS }) => ({
   getChainId: async () => 1,
   simulateBlocks: async () => {

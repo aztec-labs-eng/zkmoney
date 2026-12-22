@@ -1,4 +1,3 @@
-/** What a withdrawal pays and lands on each route, and when it may continue. */
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -43,7 +42,6 @@ const ROUTE: BridgeOutChain = {
   tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
 }
 
-/** A route's quote: the executor's fee, the tips, and a swap's output when it has one. */
 const quoted = (floor: string, amountOut?: bigint, decimals = 18): WithdrawalQuoteState => ({
   status: "ready",
   fee: {
@@ -151,7 +149,6 @@ describe("selectWithdrawQuote", () => {
     expect(plain.plan()?.route.kind).toBe("swap")
 
     const withGas = { ...s, history: [...s.history, "gas" as const], gasAtomic: dai("5") }
-    // The main quote prices From and the gas share without the top-up, so its output falls short.
     const short = received - parseUnits("0.12", 6)
     const v = selectWithdrawQuote(
       withGas,
@@ -175,7 +172,6 @@ describe("selectWithdrawQuote", () => {
   it("sends an unverified donation with the link's provenance and no name for its address", () => {
     const link = { recipient: RECIPIENT, title: "SEAL · Verified by zk.money" }
     const start = donationWithdraw(link, dai("20"), 18, L1)
-    // From, so the plan needs no To solve.
     const s = { ...withdrawInitial(start.entry, L1, start), amount: typed("20").amount }
     const v = selectWithdrawQuote(s, quotes({ swap: quoted("0.1", dai("20")) }), {
       wallet: wallet(),
@@ -275,7 +271,6 @@ describe("selectWithdrawQuote", () => {
   })
 
   it("lets Faster through a bridge-out on the executor, which pays no withdrawal relayer", () => {
-    // From covers the fee and the prover tip, but not the relayer tip an escrow pays too.
     const amount = dai("0.55")
     const quote = { ...bridgeQuote("0.3"), withdrawalFee: dai("0.1"), withdrawalRelayerTip: 0n }
     const offer = {
@@ -377,7 +372,6 @@ describe("selectWithdrawQuote", () => {
     expect(selectWithdrawQuote(at(0n), quotes(), { wallet: wallet() }).guessFrom(to)).toBe(
       dai("10.6"),
     )
-    // Fast's fee is no guide to Standard's: the fixed fees stand in.
     expect(selectWithdrawQuote(at(dai("0.4")), quotes(), { wallet: wallet() }).guessFrom(to)).toBe(
       dai("10.1"),
     )

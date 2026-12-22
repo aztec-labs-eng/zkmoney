@@ -1,7 +1,3 @@
-/**
- * The config profile and its features document are requested as the page starts; the boot's first
- * request for each takes that response, and its deadline still applies.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { prefetchProfile } from "../../src/config/profilePrefetch"
 
@@ -27,7 +23,6 @@ describe("prefetchProfile", () => {
       expect(await response.text()).toBe("{}")
     }
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    // A later request is a request of its own.
     await profileFetch(URL)
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })

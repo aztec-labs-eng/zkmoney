@@ -3,9 +3,6 @@ import type { ReactNode } from "react"
 import { GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { ExtensionWarning } from "../identity/PhoneSteps"
 
-/**
- * One signup step in the shared modal lifecycle. The optional banner spans the card header.
- */
 export function OnboardingCard({
   onClose,
   onBack,
@@ -14,11 +11,9 @@ export function OnboardingCard({
   className,
   children,
 }: {
-  /** Renders the close X; omit for states that must resolve via their own buttons. */
   onClose?: () => void
   onBack?: () => void
   banner?: string
-  /** Compact spinner/success card instead of the full step card. */
   narrow?: boolean
   className?: string
   children: ReactNode
@@ -64,7 +59,6 @@ export function OnboardingCard({
   )
 }
 
-/** Spinner body shared by the loading states: spinner, label, and a cancel when the op allows one. */
 export function OnboardingSpinnerBody({
   label,
   warning,
@@ -72,7 +66,6 @@ export function OnboardingSpinnerBody({
   cancelLabel = "Cancel sign-in",
 }: {
   label: string
-  /** Over the spinner while a passkey creation runs with an extension zk.money cannot use. */
   warning?: string
   onCancel?: () => void
   cancelLabel?: string

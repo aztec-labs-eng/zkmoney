@@ -1,8 +1,3 @@
-/**
- * The route × manager matrix behind the slot rule. For every manager, an account created over one
- * route must be recovered over the other by an address anchor. Expected PRF values come from the
- * fake's own model, which hashes with its own SHA-256 rather than the sdk's `contextualize`.
- */
 // @vitest-environment node
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { GPM_AAGUID } from "@obsidion/core/constants"
@@ -21,7 +16,6 @@ const MANAGERS: FakeManager[] = ["icloud", "1password", "gpm"]
 const ROUTES: FakeRoute[] = ["local", "cross-device"]
 const postureFor = (route: FakeRoute): DevicePosture => (route === "local" ? "phone" : "laptop")
 
-/** A wallet address derivation the tests can predict: the master key itself. */
 const deriveAddress = async (msk: Fr) => msk.toString()
 
 function service(ceremony: FakePasskeyCeremony, posture: DevicePosture) {
@@ -43,7 +37,6 @@ describe("route × manager: an account created on one route opens on the other",
           const created = await creator.createPasskey("@alice")
           const address = await deriveAddress(created.secretKey)
 
-          // A browser holding the record: the stored address is the anchor.
           ceremony.opts.route = readRoute
           const reader = service(ceremony, postureFor(readRoute))
           await reader.recordRecoveryMetadata({
@@ -58,7 +51,6 @@ describe("route × manager: an account created on one route opens on the other",
             .filter((c): c is Fr => c !== undefined)
             .map((c) => c.toString())
           expect(candidates).toContain(address)
-          // The stored address picks that candidate out of the pair, whatever slot it sits in.
           const picked = await selectRecoveredMsk(recovered, deriveAddress)
           expect(picked.toString()).toBe(created.secretKey.toString())
         })
@@ -85,7 +77,6 @@ describe("route × manager: refusals", () => {
         Buffer.from(ceremony.prfFor(created.credentialId, "second", "local")),
       ).toString(),
     )
-    // The same answer with no route picked is still the phone's rule.
     await expect(service(ceremony, "laptop").createPasskey("@a")).rejects.toMatchObject({
       code: "passkey.phoneRequired",
     })

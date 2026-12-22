@@ -25,7 +25,6 @@ export const L1UnlabeledAddress: Story = {
   args: { tag: "0x1a2…9fe3", isL1: true, onClick: () => {} },
 }
 
-/** Only the avatar and name open the contact; the trailing button acts on its own. */
 export const WithAction: Story = {
   args: {
     tag: "cyphergirl",

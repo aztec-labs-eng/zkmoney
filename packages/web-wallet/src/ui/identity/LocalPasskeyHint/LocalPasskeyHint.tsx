@@ -23,12 +23,10 @@ import styles from "./LocalPasskeyHint.module.css"
 type Readers = {
   posture: () => DevicePosture
   shown: () => number
-  /** The session passkey's record. */
   record: () => AnswerRecord | undefined
   osFamily: () => OsFamily
 }
 
-/** The readers over the page's saved device keys. */
 export const liveHintReaders = ({
   credentialId,
   passkeyMap,
@@ -40,12 +38,6 @@ export const liveHintReaders = ({
   osFamily: () => currentUserAgentInfoSync().osFamily,
 })
 
-/**
- * Whether to tell a laptop user that this computer's copy of the passkey may answer. `remote` says
- * another device last answered with a passkey that can be backed up, which is a reason to suggest
- * the copy, not proof one exists: a known hardware key and an iCloud Keychain passkey off a Mac are
- * left out, since neither can have one here.
- */
 export function localPasskeyHintApplies(read: Readers): boolean {
   if (read.posture() !== "laptop" || read.shown() >= HINT_SHOWINGS) return false
   const record = read.record()
@@ -56,10 +48,6 @@ export function localPasskeyHintApplies(read: Readers): boolean {
   return !(providerSlugFor(record.prfAaguid) === "icloud_keychain" && read.osFamily() !== "macos")
 }
 
-/**
- * The line a working beat shows before and during the passkey prompt. Each signature attempt it
- * sits beside is one showing; it stays through the last one.
- */
 export function LocalPasskeyHint() {
   const { database, device, page } = useSession()
   const flow = useScreenFlow(

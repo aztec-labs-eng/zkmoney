@@ -8,7 +8,6 @@ import {
   type ShortRequestView,
 } from "./shortRequestLink"
 
-/** The short link to share for a request, and the hand-out that publishes it (`shortRequestLink`). */
 export function useShortRequestLink(
   session: ShortRequestSession,
   code: ShareableRequest | undefined,

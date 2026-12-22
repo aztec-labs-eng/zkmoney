@@ -1,7 +1,3 @@
-/**
- * The figures the golden-ticket threshold check compares: a link's page figure read back to its
- * exact base units, and the base-unit threshold read as dollars.
- */
 import { describe, expect, it } from "vitest"
 import {
   linkBaseUnits,

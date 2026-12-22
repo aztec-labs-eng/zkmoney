@@ -1,4 +1,3 @@
-/** Refusal rows per policy refusal code, and the functions that pick copy for a device. */
 import type { PasskeyRefusalCode } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
 import {

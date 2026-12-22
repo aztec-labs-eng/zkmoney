@@ -1,8 +1,3 @@
-/**
- * The page's wallet hands the auth service its address derivation and its stored account once it is
- * up, so a cached key proves out before the account's unlock asks for it: the read that follows
- * returns the key with no ceremony.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   createAccountRecord,
@@ -27,7 +22,6 @@ const h = { wallet: undefined as unknown }
 
 const { bindWalletAuth } = await import("../../../src/platform/auth/useAuthenticator")
 const { WebPasskeyIdentityMap } = await import("../../../src/platform/auth/WebPasskeyIdentityMap")
-/** A fresh device database each test, as the page's is. */
 let accounts = createAccountRecord({ db: openDatabase(memoryBackend()), now: () => Date.now() })
 const accountsOf = () => accounts
 const { storageIdFromSecret, cachedMsk } = await import(
@@ -36,7 +30,6 @@ const { storageIdFromSecret, cachedMsk } = await import(
 
 const msk = Fr.random()
 
-/** A session as a commit leaves it on disk. */
 async function seedSession() {
   const storageId = await storageIdFromSecret(new Uint8Array(msk.toBuffer()))
   await writeDeviceKeys(deviceDb, { storageId, credentialId: CRED })
@@ -67,7 +60,6 @@ beforeEach(async () => {
   await seedSession()
 })
 
-/** The page's wallet, up once a test sets `h.wallet`. */
 const render = async () =>
   bindWalletAuth(
     page.auth,
@@ -81,7 +73,6 @@ const render = async () =>
     accountsOf,
   )
 
-// The page's service keeps what the wallet injected; the no-wallet case runs first.
 describe("bindWalletAuth and the cached key", () => {
   beforeEach(seedAccount)
 
@@ -92,7 +83,6 @@ describe("bindWalletAuth and the cached key", () => {
   })
 
   it("with the wallet mounted, the first key read restores from the cache with no ceremony", async () => {
-    // Only the cached key under the record's signing key derives the account.
     h.wallet = {
       deriveAccountAddress: async (candidate: Fr, [pubkeyHex]: readonly string[]) => ({
         toString: () =>

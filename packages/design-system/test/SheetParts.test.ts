@@ -32,7 +32,6 @@ function fire(target: Element, event: Event) {
   })
 }
 
-// jsdom has no PointerEvent; React reads only the type and pointerType.
 function pointer(type: string, pointerType: string, init: MouseEventInit = {}) {
   const event = new MouseEvent(type, { bubbles: true, ...init })
   Object.defineProperty(event, "pointerType", { value: pointerType })
@@ -93,7 +92,6 @@ describe("FactBox hint", () => {
     expect(tip()).toBeNull()
   })
 
-  // Safari leaves focus where it was on a click, so Escape may come from anywhere in the dialog.
   it.each(["the hint", "elsewhere in the dialog"])(
     "closes on an Escape from %s without the Escape reaching the dialog",
     (from) => {
@@ -117,7 +115,6 @@ describe("FactBox hint", () => {
     },
   )
 
-  // As in Safari, the click doesn't focus the button and focus goes to the card around it.
   it("closes when focus lands outside the hint, even under the mouse, but not on the card", () => {
     render(
       createElement(

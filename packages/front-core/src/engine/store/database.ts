@@ -1,10 +1,8 @@
 import { WalletError } from "../errors"
 import { batch } from "./store"
 
-/** One write: a value, or `null` for a removal. */
 export type Op = readonly [key: string, value: string | null]
 
-/** Bounds of a `range`: `after` and `before` are whole keys, both exclusive. */
 export interface RangeOptions {
   after?: string
   before?: string
@@ -12,58 +10,34 @@ export interface RangeOptions {
   reverse?: boolean
 }
 
-/**
- * What a platform implements: async, transactional, ordered by key. Keys are ASCII, so every
- * platform orders them alike.
- */
 export interface DatabaseBackend {
   get(key: string): Promise<string | undefined>
-  /** One value per key, in the order asked. */
   getMany(keys: readonly string[]): Promise<(string | undefined)[]>
-  /** Entries whose key starts with `prefix`, in key order. */
   range(prefix: string, opts?: RangeOptions): Promise<[string, string][]>
-  /** All or nothing. */
   apply(ops: readonly Op[]): Promise<void>
-  /** Whether a commit outlives the page. A backend that leaves it out keeps its commits. */
   durable?(): boolean
 }
 
-/** Reads of saved state. Keys are relative to the database's `prefix`. */
 export interface Reads {
-  /** Where this view sits in the backend's keys. */
   readonly prefix: string
   get(key: string): Promise<string | undefined>
   getMany(keys: readonly string[]): Promise<(string | undefined)[]>
 }
 
-/** One running write: reads see saved state plus what it staged. */
 export interface Write extends Reads {
   put(key: string, value: string): void
   remove(key: string): void
   scoped(prefix: string): Write
 }
 
-/** The database stores use: reads of saved state, and one serialized writer. */
 export interface Database extends Reads {
   range(prefix: string, opts?: RangeOptions): Promise<[string, string][]>
-  /**
-   * Runs `fn` alone among writes. What it stages commits as one transaction once it resolves;
-   * nothing commits if it throws or the commit fails. Listeners hear the commit before this
-   * resolves. A write inside `fn` that does not take its `w` waits for `fn`, so it never ends.
-   */
   write<T>(fn: (w: Write) => Promise<T>): Promise<T>
-  /** Keys under `prefix`, read without it. Aborting `signal` drops every listener added through it. */
   scoped(prefix: string, signal?: AbortSignal): Database
-  /** Hears each committed transaction's writes under this prefix, all in one store `batch`. */
   onCommit(listener: (ops: readonly Op[]) => void): () => void
-  /**
-   * Whether a commit outlives the page. While it is false, a write that gates an irreversible step
-   * refuses: a reload would lose it.
-   */
   durable(): boolean
 }
 
-/** A listener that throws must not fail a commit that landed; the error still surfaces. */
 function hear(listener: (ops: readonly Op[]) => void, ops: readonly Op[]): void {
   try {
     listener(ops)

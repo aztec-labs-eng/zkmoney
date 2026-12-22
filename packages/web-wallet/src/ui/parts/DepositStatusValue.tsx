@@ -1,7 +1,6 @@
 import type { ReactNode } from "react"
 import { Icon, Spinner, type StatusBadgeStyle } from "@obsidion/web-ds"
 
-/** A status with the reason for it on a line beneath. */
 export function StatusWithReason({ status, reason }: { status: ReactNode; reason?: string }) {
   if (!reason) return <>{status}</>
   return (

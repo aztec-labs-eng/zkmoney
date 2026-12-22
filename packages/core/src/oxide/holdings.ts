@@ -1,60 +1,36 @@
-// A holding is a private balance on its own bridge, moved to and from its base's bridge. The
-// pinned deployment's features say which holdings exist: a `sky` feature is Sky's savings and a
-// `position` feature is a vault, both moved through the deployment's one `multistep` executor.
-// Older builds moved Sky's savings through an escrow per move, which the wallet still settles. A
-// savings portal the profile names under its own id is a vault too. The profile's `holdings` say
-// which the wallet shows. A profile that names none shows Sky's savings on the pinned bridge,
-// unless its savings portals leave them out.
-
 import type { Failure } from "../errors/index.js"
 import { isWellFormedNonZeroL1Address } from "./address.js"
 import { bridgeByPortal, featureBridge } from "./deployment.js"
 import type { OxideBridge, OxideDeployment, OxideFeature } from "./deployment.js"
 
-/** How a holding's token takes and returns its base's asset. */
 export const TERMS_KINDS = ["erc4626"] as const
 export type TermsKind = (typeof TERMS_KINDS)[number]
 
-/** How a move turns the base's token into the held bridge's asset and back. */
 export const CONVERSION_KINDS = ["None", "DaiUsds", "Psm"] as const
 export type ConversionKind = (typeof CONVERSION_KINDS)[number]
 
 interface HoldingCommon {
-  /** The feature's id, e.g. `fea-sky-v6`: what the profile lists and a holding is picked by. */
   id: string
-  /**
-   * One literal per kind of product. `yield`: its value is an amount of its base's token, which
-   * grows over time.
-   */
   kind: "yield"
-  /** The held bridge's L2 token: the token the holding's balance is in. */
   l2Token: string
-  /** The bridge moves go to and from. */
   base: OxideBridge
-  /** The bridge of the token the holding holds. */
   held: OxideBridge
   terms: TermsKind
   conversion: ConversionKind
 }
 
-/** Escrow moves run through escrows of `factory`; a move out's burn pays `withdrawalExecutor`. */
 export interface SkyEscrowHolding extends HoldingCommon {
   rail: "skyEscrow"
   escrow: { factory: string; withdrawalExecutor: string }
-  /** The holding on the deployment's executor, when it has every adapter Sky's steps need. */
   executorView?: ExecutorHolding
 }
 
-/** The deployment's `MultiStepExecutor`, from its `multistep` feature. */
 export interface MultiStepExecutor {
-  /** The feature's id. */
   id: string
   address: string
-  /** Each usable `<kind>Adapter` contract of the feature, by kind, e.g. `erc4626`. */
   adapters: Readonly<Record<string, string>>
 }
 
-/** Moves run through the deployment's `MultiStepExecutor`. */
 export interface ExecutorHolding extends HoldingCommon {
   rail: "executor"
   executor: MultiStepExecutor
@@ -62,49 +38,35 @@ export interface ExecutorHolding extends HoldingCommon {
 
 export type Holding = SkyEscrowHolding | ExecutorHolding
 
-/** A feature left out, and why. */
 export interface RejectedHolding extends Failure {
-  /** The feature's id. */
   id: string
-  /** The role, bridge, contract or value at fault. */
   detail: string
 }
 
 export interface DeploymentHoldings {
-  /** Manifest order. */
   holdings: readonly Holding[]
   rejected: readonly RejectedHolding[]
-  /** The id of the holding a profile that names none lists. */
   listedByDefault?: string
 }
 
-/** The holdings the wallet lists, one per L2 token. */
 export interface HoldingCatalog {
-  /** Profile order. */
   holdings: readonly Holding[]
 }
 
-/** The manifest project of Sky's features. */
 export const SKY_PROJECT = "sky"
 
-/** The roles a Sky feature binds its bridges in. */
 export const SKY_ROLES = { base: "dai", held: "sUsds" } as const
 
-/** The manifest project of a vault's feature. The manifest's id of one is `fea-vault-<tag>`. */
 export const VAULT_PROJECT = "position"
 
-/** The roles a vault feature binds its bridges in. */
 export const VAULT_ROLES = { base: "main", held: "position" } as const
 
-/** The manifest project of the deployment's `MultiStepExecutor` and its adapters. */
 export const EXECUTOR_PROJECT = "multistep"
 
-/** The executor adapters a vault's moves run through, beside its terms' and its conversion's. */
 const MOVE_ADAPTERS = ["portalDeposit"] as const
 
 const TERMS_ADAPTERS: Readonly<Record<TermsKind, readonly string[]>> = { erc4626: ["erc4626"] }
 
-/** The executor adapters each conversion steps through. */
 export const CONVERSION_ADAPTERS: Readonly<Record<ConversionKind, readonly string[]>> = {
   None: [],
   DaiUsds: ["skyConverter"],
@@ -134,7 +96,6 @@ function roleBridge(
   )
 }
 
-/** The executor adapter `holding`'s moves need that `executor` lacks. */
 function missingAdapter(
   executor: MultiStepExecutor,
   { terms, conversion }: Pick<HoldingCommon, "terms" | "conversion">,
@@ -143,10 +104,6 @@ function missingAdapter(
   return needs.find((kind) => executor.adapters[kind] === undefined)
 }
 
-/**
- * Sky's savings: sUSDS on its bridge, moved to and from DAI through the factory's escrows, and on
- * `executor` when it can run their steps.
- */
 function skyHolding(
   deployment: OxideDeployment,
   feature: OxideFeature,
@@ -195,10 +152,6 @@ function multiStepExecutor(feature: OxideFeature): MultiStepExecutor | Problem {
   return { id: feature.id, address, adapters }
 }
 
-/**
- * The deployment's executor, or why it has none. Two `multistep` features reject both: a move must
- * not guess which executor its route runs on.
- */
 function deploymentExecutor(
   features: readonly OxideFeature[],
   rejected: RejectedHolding[],
@@ -217,7 +170,6 @@ function deploymentExecutor(
   return { code: "holding.noExecutor", detail: feature.id }
 }
 
-/** The deployment's one usable `MultiStepExecutor`; undefined where it has none. */
 export function deploymentMultiStepExecutor(
   features: readonly OxideFeature[],
 ): MultiStepExecutor | undefined {
@@ -225,7 +177,6 @@ export function deploymentMultiStepExecutor(
   return "code" in read ? undefined : read
 }
 
-/** A vault: its shares on their bridge, moved to and from its base through the executor. */
 function vaultHolding(
   deployment: OxideDeployment,
   feature: OxideFeature,
@@ -262,20 +213,13 @@ function vaultHolding(
   }
 }
 
-/**
- * A savings portal the profile names: `portal`'s token held over `base`'s. An entry lasts as long
- * as an account may hold its shares: without it the holding and its open moves are gone.
- */
 export interface SavingsPortal {
-  /** The holding's id: a manifest holding feature's, or a name the profile gives it. */
   id: string
   portal: string
   base: string
-  /** A {@link ConversionKind}; another value is rejected as unsupported. */
   conversion: string
 }
 
-/** The vault feature of each of `savings` that no manifest feature has the id of. */
 function namedVaults(
   deployment: OxideDeployment,
   savings: readonly SavingsPortal[],
@@ -297,14 +241,6 @@ function namedVaults(
   })
 }
 
-/**
- * Every holding `deployment` lists: one per usable Sky or vault feature, and one per vault of
- * `savings`, the profile's savings portals, under the id the profile gives it. An entry whose
- * portals the deployment lacks adds none. One that names a manifest feature keeps that feature's
- * holding, and is rejected when the feature is no holding or its portals differ. A deployment
- * keeps a feature listed after it moves to a new id, so several can hold one token. The catalog
- * shows one. A malformed feature is rejected with its reason and never hides another.
- */
 export function deploymentHoldings(
   deployment: OxideDeployment,
   savings: readonly SavingsPortal[] = [],
@@ -349,13 +285,6 @@ export function deploymentHoldings(
   return { holdings, rejected }
 }
 
-/**
- * The pinned deployment's holdings, and the one a profile that names none lists: the first Sky
- * feature's, when it is usable and its base is the pinned bridge. A wallet whose profile carries
- * no list offers those savings, and no later Sky feature or other product in their place. With
- * `savings`, the profile's savings portals, Sky's savings are the default only when `savings`
- * names them.
- */
 export function pinnedHoldings(
   { deployment, pinned }: { deployment: OxideDeployment; pinned: OxideBridge },
   savings?: readonly SavingsPortal[],
@@ -368,14 +297,8 @@ export function pinnedHoldings(
   return { ...read, listedByDefault: sky.id }
 }
 
-/** Which rail the wallet prefers for a holding on more than one: lower ranks first. */
 export const RAIL_RANK = { executor: 0, skyEscrow: 1 } as const
 
-/**
- * The holdings the wallet lists, one per L2 token: those the profile's `listed` ids name, in its
- * order, where an empty list names none. A profile without a list takes the deployment's default.
- * An executor holding takes the line from an escrow one, else the first listed keeps it.
- */
 export function holdingCatalog(
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,

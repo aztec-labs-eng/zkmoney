@@ -1,8 +1,3 @@
-/**
- * Shared fixture for the ClaimFPC e2e files. Each file runs in its own worker against the same
- * sandbox, so each gets its own PXE, token, user and, optionally, a four-rail test FPC. Files
- * never share on-chain state: a file that needs a subscription makes it itself.
- */
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
@@ -52,9 +47,7 @@ export const TRANSFER_AMOUNT = 10n ** 18n
 export const BOOTSTRAP_PK =
   "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba" as Hex
 export const NAME_HASH = toBytes(keccak256(toBytes("grego")))
-/** The four-rail FPC's second rail: same gate, one use, never refilling. */
 export const SINGLE_SHOT_RAIL = "single-shot"
-/** The four-rail FPC's registration-gated rails; two of them, so one message is shown to open both. */
 export const MESSAGE_RAIL = "message-gated"
 export const MESSAGE_RAIL_ALT = "message-gated-alt"
 
@@ -64,7 +57,6 @@ export type ClaimFpcSuite = {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   contractService: ContractService
   recipient: AztecAddress
-  /** Registered and funded with tokens, no tx of its own yet. */
   user: ObsidionAccount
   userAuthProvider: EcdsaK256AlphaAuthProvider
   token: TestTokenContract
@@ -76,7 +68,6 @@ export type ClaimFpcSuite = {
   inboxAddress: Hex
   rollupVersion: number
   portalL1: ReturnType<typeof testL1Client>
-  /** The four-rail test FPC; only files set up with `fourRailFpc` have it. */
   fpc: ClaimFPCFixture
   fpcContract: ClaimFPCContract
   sponsoredRail: ClaimFpcRailPolicy
@@ -85,7 +76,6 @@ export type ClaimFpcSuite = {
   messageRailAlt: ClaimFpcRailPolicy
 }
 
-/** Filled by {@link setupClaimFpcSuite}; one per worker process. */
 export const s = {} as ClaimFpcSuite
 
 export async function setupClaimFpcSuite({
@@ -126,12 +116,6 @@ export async function setupClaimFpcSuite({
   s.portalL1 = testL1Client(testNamePortalAccount())
 
   if (fourRailFpc) {
-    // A test deployment, not the production rail set. The first rail takes production's policy
-    // shape — ONE `ByAny` entry — with allowance 10: subscribe burns 1, then every sponsored batch
-    // in nameClaimRail burns one more. The
-    // second exists to be independent of it: same gate, one use, no refill. The last two are gated
-    // on the portal's L1->L2 message instead, and there are two of them so a spent message can be
-    // shown not to open the other.
     s.fpc = await setupClaimFPC(
       s.wallet,
       s.admin,
@@ -152,7 +136,6 @@ export async function setupClaimFpcSuite({
   return s
 }
 
-/** The message `authorize_intents` verifies for `account`. */
 export const intentsAuthWitHash = (account: ObsidionAccount, intents: Fr[]) =>
   computeIntentsOnlyAuthWitHash(
     account.getAddress(),
@@ -160,7 +143,6 @@ export const intentsAuthWitHash = (account: ObsidionAccount, intents: Fr[]) =>
     intents,
   )
 
-/** The allowance the deployed config gives a rail — the note's starting `uses` plus one. */
 export function railMaxTx(fixture: ClaimFPCFixture, rail: ClaimFpcRailPolicy): number {
   return fixture.config.rails[rail.railId]!.max_tx
 }
@@ -196,10 +178,6 @@ export async function buildAuthorizeIntentsCall(intentHash: Fr) {
   ).calls[0]!
 }
 
-/**
- * Put a name-ownership message for `registrant` in the Inbox and wait until it is consumable.
- * Sent by the anvil EOA the fixture config pins as the portal unless another index is named.
- */
 export async function deliverRegistrationMessage(
   registrant: TestRegistrant,
   senderIndex?: number,
@@ -213,14 +191,12 @@ export async function deliverRegistrationMessage(
   return message
 }
 
-/** A fresh wallet's own contract service, over its PXE, with an empty address store. */
 export const ownContractService: ContractServiceFactory = (node, pxe) =>
   new ContractService(new NodeContractServiceStorage(Network.SANDBOX), node, pxe, Network.SANDBOX, {
     source: "local-ledger",
     oxideEnvProfile: null,
   })
 
-/** An account with no tx of its own, funded with tokens: what a first sponsored tx starts from. */
 export async function freshFundedUser(): Promise<{
   account: ObsidionAccount
   provider: EcdsaK256AlphaAuthProvider

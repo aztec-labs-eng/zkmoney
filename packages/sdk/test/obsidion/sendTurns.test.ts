@@ -1,4 +1,3 @@
-/** A second send waits for the first one's turn to end, instead of failing at once. */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
@@ -61,7 +60,6 @@ describe("ObsidionWallet send turns", () => {
         return sync.promise
       },
     }
-    // The stub node answers nothing, so each send fails right after its entry sync.
     const wallet = new ObsidionWallet(pxe as never, {} as never, "0xrollup")
     const first = wallet.sendTx({} as never, {} as never)
     const second = wallet.sendTx({} as never, {} as never)
@@ -79,13 +77,6 @@ describe("ObsidionWallet send turns", () => {
   })
 })
 
-/**
- * A wallet over a fake PXE and node whose sends each submit a tx that expires `expiresInS` after
- * it is proven. The node holds every tx pending until the test sets `chain.mined`, and fails the
- * next `chain.failedReads` receipt reads and the next `chain.failedSyncs` syncs; the pace moves the clock by each wait. `waits` records
- * what the sends report of their wait for the last tx. Each sync moves the PXE one block, and
- * `proved` records the block each proof ran at. A proof finishes once `proving` resolves.
- */
 function sendsOverFakeChain(expiresInS = 0, proving: Promise<void> = Promise.resolve()) {
   const chain = { mined: false, failedReads: 0, failedSyncs: 0 }
   const sent: string[] = []
@@ -187,7 +178,6 @@ function sendsOverFakeChain(expiresInS = 0, proving: Promise<void> = Promise.res
 }
 
 describe("ObsidionWallet sends after a send that did not wait", () => {
-  // A pending tx's nullifiers reach the PXE only in a block: an earlier sync re-selects its notes.
   it("syncs the next send only once a block includes the last one's tx", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     const { chain, sent, syncs, send } = sendsOverFakeChain()
@@ -218,7 +208,6 @@ describe("ObsidionWallet sends after a send that did not wait", () => {
     expect(syncs.map((s) => s.mined)).toEqual([false, true])
   })
 
-  // A stuck tx holds the next send until it expires, and 5 minutes at most.
   it.each([
     { expiresInS: 60, waitS: 60 },
     { expiresInS: 3600, waitS: 300 },
@@ -256,7 +245,6 @@ describe("ObsidionWallet sends after a send that did not wait", () => {
     chain.mined = true
 
     await send()
-    // The entry sync, then one more once the receipt is in, so reads see the tx.
     expect(syncs).toHaveLength(2)
     await send(NO_WAIT)
     expect(syncs).toHaveLength(3)
@@ -304,7 +292,6 @@ describe("ObsidionWallet send anchor", () => {
 })
 
 describe("ObsidionWallet staged send", () => {
-  // Proving executes again, so it can spend other inputs than the simulation the finalizer saw.
   it("submits nothing when the finalizer refuses the proof, and submits a proof it accepts", async () => {
     const { chain, sent, send, payload } = sendsOverFakeChain()
     chain.mined = true

@@ -176,7 +176,6 @@ describe("the move", () => {
     })
     release()
     await expect(slow).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
-    // Both moves reach the try, and the slow one loses the claim before its send: one send, one hash.
     expect(world.hashes).toBe(1)
     expect(await joined((await store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
@@ -481,7 +480,6 @@ describe("the move", () => {
     expect(deps.move.shape).toHaveBeenLastCalledWith("tok2")
   })
 
-  /** Main Account's token and Savings' shares, each under its own portal's cap. */
   const twoTokens = (deps: ReturnType<typeof harness>["deps"], shapes: Record<string, bigint>) => {
     const caps: Record<string, bigint> = { main: 2n * DAI, savings: 4n * DAI }
     ;(deps.move.tokens as ReturnType<typeof vi.fn>).mockResolvedValue(["main", "savings"])

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Investments' mailing-list link, from VITE_MAILING_LIST_URL. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 afterEach(() => vi.unstubAllEnvs())

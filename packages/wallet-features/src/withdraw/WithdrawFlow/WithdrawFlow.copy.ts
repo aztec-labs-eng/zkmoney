@@ -19,13 +19,11 @@ export default {
     screening: {
       checking: "Checking address…",
       blocked: "This address can't receive withdrawals.",
-      /** Screening or an address read did not answer. */
       unreachable:
         "Couldn't verify this address. Check your internet connection or try another address.",
       retry: "Retry",
     },
     historyChecking: "Checking address activity…",
-    /** A known destination recognized in place of the privacy rating, by destination. */
     known: {
       etherfi: {
         title: "ether.fi address",
@@ -80,18 +78,15 @@ export default {
       },
     },
   },
-  /** One phrase per ring segment, joined into the privacy card's summary. */
   privacy: {
     activity: { clear: "no activity", weak: "has activity" },
     linked: { clear: "never used with zk.money", weak: "used with zk.money before" },
     identity: { clear: "no public name", weak: "has a public name" },
-    /** The same phrases opening a sentence. */
     lead: {
       activity: { clear: "No activity", weak: "Has activity" },
       linked: { clear: "Never used with zk.money", weak: "Used with zk.money before" },
       identity: { clear: "No public name", weak: "Has a public name" },
     },
-    /** The answered phrases as one sentence, by how many answered. */
     summary: {
       one: "{first}.",
       two: "{first}, {second}.",
@@ -172,7 +167,6 @@ export default {
     releasing: "Releasing to {chain}",
     donating: "Donation sent to {title}",
     chip: "Releasing",
-    /** The release landed and the bridge's leg runs. */
     bridging: "Moving to {chain}",
     bridgeChip: "Moving",
     chipAbout: "{chip} · about {minutes} min",

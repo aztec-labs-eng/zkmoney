@@ -3,10 +3,6 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import { pxeStoreNames } from "../engine/store/storeNames"
 import { openPooledStore } from "./openPooledStore"
 
-/**
- * Safari Private Browsing rejects `navigator.storage.getDirectory()` (an ephemeral WebKit session
- * has no storage directory), so the OPFS SAH pool cannot open there. Fails closed.
- */
 export async function opfsAvailable(): Promise<boolean> {
   if (typeof navigator.storage?.getDirectory !== "function") return false
   if (typeof navigator.locks?.request !== "function") return false
@@ -18,15 +14,6 @@ export async function opfsAvailable(): Promise<boolean> {
   }
 }
 
-/**
- * The PXE data store: sqlite over OPFS (worker + SAH pool), scoped by rollup
- * address so a chain wipe opens a fresh DB instead of syncing stale state.
- * Replaces the lazy client's default IndexedDB store, whose cursor iteration
- * interleaves awaits and dies with TransactionInactiveError under WASM
- * main-thread load. Without OPFS (Safari Private Browsing) the DB lives in
- * memory for the page's lifetime instead. It is encrypted with `key` when
- * there is one; the store takes the key's buffer, which detaches.
- */
 export async function createPxeStore(
   rollupAddress: string,
   digest: string | undefined,

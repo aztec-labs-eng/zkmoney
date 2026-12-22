@@ -7,7 +7,6 @@ import { type TestContext, test } from 'node:test';
 
 import { repoRoot, root } from '../lib/commands.js';
 
-// The CLIs that the periphery stages call, faked on PATH. Each answers from the files a test names in its environment.
 const fakes = {
   terraform: `case $2 in
   init) ;;
@@ -76,7 +75,6 @@ const relayer = {
   portal: `0x${'a'.repeat(40)}`,
   relayer_security_group_id: 'sg-0fedcba9876543210',
 };
-// terraform output -json of iac/oxide-periphery, which wraps each root output as {sensitive, type, value}.
 const terraformOutput = {
   records_bucket: output('zkmoney-staging-records', 'string'),
   resolver: output(resolver, [
@@ -196,7 +194,6 @@ test('periphery_output writes {} for a service the root does not run', t => {
 const collector = 'module.oxide_periphery.module.otel_collector';
 const producerRule = (producer: string) =>
   `${collector}.aws_vpc_security_group_ingress_rule.otlp_from_producer["${producer}"]`;
-// A plan that creates the addresses, beside the reads and no-ops that every plan of the root carries.
 const plan = (created: string[]) => ({
   format_version: '1.2',
   resource_changes: [

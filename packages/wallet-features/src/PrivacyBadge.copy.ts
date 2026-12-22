@@ -6,7 +6,6 @@ export default {
     },
     transactions: {
       question: "Has past activity?",
-      // Proposed copy, pending review.
       body: "A new address has no past activity that could tie it to you.",
     },
     named: {
@@ -14,7 +13,6 @@ export default {
       body: "ENS names, exchanges and known apps show who receives.",
     },
   },
-  /** Each segment's answer, by the tone it found. */
   answers: {
     deposited: "Deposited from here",
     withdrew: "Withdrew here {n}×",
@@ -24,7 +22,6 @@ export default {
     named: "Yes",
     notNamed: "No",
   },
-  /** The popover's one line: its worst finding, or none. */
   headline: {
     deposited: "Used with zk.money",
     withdrew: "Used {n}× with zk.money",
@@ -40,15 +37,10 @@ export default {
   close: "Close",
   ratedBody: "The ring rates the privacy level of each segment by answering a specific question.",
   legend: { clear: "Clear", weak: "At risk", direct: "Exposed" },
-  /** A rated address's privacy level. */
   level: { High: "High", Medium: "Medium", Low: "Low" },
-  /** The privacy meter's label: a contact's level, named. */
   meter: { High: "High privacy", Medium: "Medium privacy", Low: "Low privacy" },
-  /** Under the explainer, for a zk.money friend. */
   friendNote: "Paid privately on zk.money: no sender, recipient or amount is public.",
-  /** How the segments add up to each level. */
   rule: { High: "3 green", Medium: "1 or more yellow", Low: "1 or more red" },
-  // Proposed copy, pending review.
   levelsNote: "Whatever the rating, the withdrawal itself is public on Ethereum.",
   gotIt: "Got it",
 } as const

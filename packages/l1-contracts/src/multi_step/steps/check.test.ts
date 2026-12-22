@@ -10,7 +10,6 @@ describe('check', () => {
   const holder = '0x1111111111111111111111111111111111111111';
   const check = checkSteps({ address: adapter });
   const read = { address: token, abi: erc20Abi, functionName: 'balanceOf', args: [holder] } as const;
-  // `balanceOf(holder)`, and the keccak of `abi.encode(uint256(7))`.
   const args = [
     token,
     `0x70a08231000000000000000000000000${'11'.repeat(20)}`,

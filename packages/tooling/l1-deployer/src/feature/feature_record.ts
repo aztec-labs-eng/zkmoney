@@ -31,8 +31,6 @@ import {
 } from '../lib/unit_result.js';
 import { type FeatureSeed, parseFeatureSeed, readFeatureSeedFile, withFeatureBridges } from './feature_seed.js';
 
-// A contract the feature deployed: its address, runtime hash and creation transaction, and the contracts that its
-// constructor created, by getter.
 export type FeatureContract = {
   address: string;
   codeHash: string;
@@ -49,13 +47,11 @@ export type FeatureBody = {
   l1GenesisHash: string;
   rollupVersion: string;
   rollup: string;
-  // The checked-in seed this revision deployed.
   seed: FeatureSeed;
   contracts: Record<string, FeatureContract>;
 };
 export type FeatureRecord = UnitRecord<FeatureBody>;
 
-// The requires role of the bridge a feature binds as `role`.
 export function featureBridgeRole(role: string): string {
   return `bridge:${role}`;
 }
@@ -99,8 +95,6 @@ export function parseFeatureContracts(value: unknown): Record<string, FeatureCon
   );
 }
 
-// A feature ID stays on its project, its L2 and the bridges it binds; a revision may redeploy its contracts or change
-// its other variables.
 export const featureUnit: UnitSpec<FeatureBody> = {
   kind: 'feature',
   stages: ['verified'],
@@ -153,8 +147,6 @@ export function readFeature(store: Store, ref: unknown): FeatureRecord {
   return readRecord(store, featureUnit, ref);
 }
 
-// The contracts of a feature module in the completed root. Each contract must carry the creation proof that Etherplan
-// recorded for it, at its recorded address.
 export function verifiedContracts(unit: UnitResult): Record<string, FeatureContract> {
   const contracts: Record<string, FeatureContract> = {};
   for (const [name, resource] of Object.entries(unit.contract ?? {})) {
@@ -183,9 +175,6 @@ export function verifiedContracts(unit: UnitResult): Record<string, FeatureContr
   return contracts;
 }
 
-// Publishes one feature of the completed root. `evidence` is the feature's evidence of prepare_root_inputs, `bridges`
-// has the bridge revisions that this run published, by bridge key, and `unit` is the result of the feature's module.
-// A rerun that verifies the same contracts publishes nothing.
 export function publishFeature(input: {
   bucket: string;
   environment: string;
@@ -200,7 +189,6 @@ export function publishFeature(input: {
   const featureId = parseUnitId('feature', evidence.id);
   const chain = environmentChain(environment);
   const store = s3Store(bucket, environment);
-  // The seed file binds a bridge key as each role. The revision of that key, which this run published, is the bridge.
   const file = readFeatureSeedFile(environment, featureId);
   const requires: Requires = {};
   const ids: Record<string, string> = {};
@@ -243,8 +231,6 @@ export function publishFeature(input: {
     seed,
     contracts: verifiedContracts(unit),
   };
-  // A feature that would publish nothing keeps the proofs of its current revision. The proofs of a new revision are
-  // read again on the chain first.
   const unchanged = unchangedRevision(store, featureUnit, featureId, candidate);
   if (unchanged) return unchanged;
   for (const [name, resource] of Object.entries(unit.contract ?? {}))

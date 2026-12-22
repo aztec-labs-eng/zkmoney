@@ -1,4 +1,3 @@
-/** Guards: the gate holds its own sheet and a stale pick, and refuses a below-floor creation. */
 import { act } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import type { Root } from "react-dom/client"
@@ -38,7 +37,6 @@ const MAC: LaptopCreation = {
   managers: ["apple", "gpm"],
   withdrawn: [],
 }
-/** Picks as the ticket sheet hands them over, with the managers behind each. */
 const PICKS = {
   macComputer: { choice: "computer", supported: ["Apple Passwords", "Google Password Manager"] },
   phone: {
@@ -49,12 +47,10 @@ const PICKS = {
   onePassword: { choice: "1password", supported: ["1Password"] },
   proton: { choice: "proton", supported: ["Proton Pass"] },
 } satisfies Record<string, UnheldPick<BrowserPasskey>>
-/** The Mac Chrome row with every manager it admits. */
 const MAC_WITH_PROTON: LaptopCreation = {
   ...MAC,
   managers: ["apple", "gpm", "1password", "proton"],
 }
-/** Whether 1Password's script answers the page's passkey creation, or the browser's own method. */
 const extension = (answers: boolean) => {
   Object.defineProperty(navigator, "credentials", {
     value: { get: nativeGet, create: answers ? onePasswordCreate() : nativeCreate },
@@ -99,7 +95,6 @@ type Handle = {
 }
 let handle: Handle
 let opened: ReturnType<typeof openTestSession>
-/** The open session's gate reads, on a device of `posture`. */
 const atPosture = (posture: DevicePosture) => {
   const { auth, device, page } = opened
   const passkey = { ...page.platform.passkey, onLaptop: () => posture === "laptop" }
@@ -245,7 +240,6 @@ describe("the ceremony gate a screen builds", () => {
     expect(phone).toMatchObject({ choice: "phone", route: "phone" })
   })
 
-  /** The sheet the gate holds for `unheld`, or the result if it held none. */
   async function heldFor(unheld: UnheldPick<BrowserPasskey>) {
     let settled: GateResult | undefined
     await act(async () => {
@@ -312,7 +306,6 @@ describe("the ceremony gate a screen builds", () => {
     await flush()
     const state = handle.state
     if (state.kind !== "awaiting-action") throw new Error("expected the sheet")
-    // A way back to the sheet wins over the pick that was made before it.
     expect(state.openOn).toBe("key")
     expect(state.reopened).toBe("blocked")
     await act(async () => handle.cancel())
@@ -459,7 +452,6 @@ describe("the ceremony gate a screen builds", () => {
     expect(second.signal.aborted).toBe(false)
   })
 
-  /** A laptop's first sign-in, taken through the Sign in sheet; resolves with the attempt's signal. */
   async function firstLaptopGate(): Promise<AbortSignal> {
     let first!: Promise<GateResult>
     await act(async () => {
@@ -578,7 +570,6 @@ describe("the ceremony gate a screen builds", () => {
     let error: unknown
     await act(async () => handle.gate({ again: stale }).catch((e) => (error = e)))
     expect(isGateCancelled(error)).toBe(true)
-    // A sign-in never probes, so neither the first call nor the newer one asked the browser.
     expect(h.probePhoneReach).not.toHaveBeenCalled()
     expect(container.textContent).toBe("awaiting-action")
     const live = handle.state

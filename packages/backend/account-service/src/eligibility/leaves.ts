@@ -7,10 +7,6 @@ import { respondHttpError } from "../httpError.js"
 const PAST_USER = 1n
 const field = (value: bigint) => Buffer.from(value.toString(16).padStart(64, "0"), "hex")
 
-/**
- * The file a browser proves past use against: Poseidon2(category, address) for every listed
- * address, sorted, 32 bytes each. It names no address.
- */
 export async function pastUserLeaves(list: string): Promise<Buffer> {
   const api = await BarretenbergSync.initSingleton()
   const leaves: Buffer[] = []
@@ -24,7 +20,6 @@ export async function pastUserLeaves(list: string): Promise<Buffer> {
 
 const TREE_DEPTH = 19
 
-/** The root a proof against these sorted leaves commits to: the circuit's depth, zero-padded. */
 export async function pastUserRoot(leaves: Buffer): Promise<`0x${string}`> {
   const api = await BarretenbergSync.initSingleton()
   const hash2 = (l: Buffer, r: Buffer) => Buffer.from(api.poseidon2Hash({ inputs: [l, r] }).hash)
@@ -41,7 +36,6 @@ export async function pastUserRoot(leaves: Buffer): Promise<`0x${string}`> {
   return `0x${(layer[0] ?? zero).toString("hex")}`
 }
 
-/** The list's addresses, lowercased, each once. */
 export function pastUserAddresses(list: string): Set<string> {
   return new Set(
     list
@@ -51,10 +45,6 @@ export function pastUserAddresses(list: string): Set<string> {
   )
 }
 
-/**
- * Whether an address is on the list that `read` returns, case ignored. The list is read on the
- * first call, and again after a failed read.
- */
 export function pastUserLookup(read: () => Promise<string>): (address: string) => Promise<boolean> {
   let listed: Promise<Set<string>> | undefined
   return async (address) => {
@@ -68,12 +58,10 @@ export function pastUserLookup(read: () => Promise<string>): (address: string) =
   }
 }
 
-/** The listed addresses plus `extra`, for a dev stack that tests with its own wallet. */
 export async function pastUserList(listPath: URL, extra: readonly string[] = []): Promise<string> {
   return [await readFile(listPath, "utf-8"), ...extra].join("\n")
 }
 
-/** GET /domain/eligibility/leaves — open; built from the address list on the first request. */
 export function createEligibilityLeavesRouter(
   listPath: URL,
   extra: readonly string[] = [],

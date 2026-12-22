@@ -2,10 +2,6 @@ import { errors, expect, test } from "@playwright/test"
 import type { Page } from "@playwright/test"
 import { raceErrorModal } from "../support/browser"
 
-// raceErrorModal on a plain page, so a wait it leaves running fails here in seconds instead of as
-// a journey stuck behind a locator handler: Playwright runs a handler only while a call is pending.
-
-/** Longer than Playwright's slowest poll (500 ms), so a call still pending reaches its next check. */
 const IDLE_MS = 1_500
 
 async function promptHandlerRuns(page: Page) {
@@ -17,7 +13,6 @@ async function promptHandlerRuns(page: Page) {
   return runs
 }
 
-/** Shows the prompt and counts the handler runs a call left pending sets off. */
 async function strayRuns(page: Page, runs: { count: number }) {
   await page.evaluate(() => {
     document.body.insertAdjacentHTML("beforeend", `<div id="prompt"><h2>prompt</h2></div>`)
@@ -51,7 +46,6 @@ test("reports the error dialog past a hidden match and leaves no call running", 
 test("fails when the success text matches twice", async ({ page }) => {
   await page.setContent(`<p>done</p><p hidden>done</p>`)
   const failure = await raceErrorModal(page, "done", 5_000).catch((error: unknown) => error)
-  // The duplicate check, not the wait running out.
   expect(failure).toBeInstanceOf(Error)
   expect(failure).not.toBeInstanceOf(errors.TimeoutError)
 })

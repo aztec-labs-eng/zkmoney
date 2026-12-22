@@ -11,10 +11,8 @@ import type {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 
-/** The fee and its breakdown. */
 function costFact({ funding, fixed }: IntroCost): Fact {
   const { fee } = addCost(funding)
-  // The network part carries Faster's tip.
   const [network, fixedCents] = feeSplit(fee, fixed)
   return {
     label: copy.cost,
@@ -27,13 +25,11 @@ function costFact({ funding, fixed }: IntroCost): Fact {
         { label: copy.costHint.network, value: usdFromCents(network) },
       ],
       note: copy.costHint.note,
-      // Below, it would cover the Time row and the first step.
       above: true,
     },
   }
 }
 
-/** A2: what the add costs and takes, before the first passkey prompt. */
 export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
   const { cost, eta, picker, links, busy } = screen
   const { telemetry } = useSession().page.platform
@@ -44,7 +40,6 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
   ]
   return (
     <>
-      {/* The card's own back slot, beside its close button. */}
       <div className="ww-modal__back">
         <TopNavIconButton
           variant="sheet"

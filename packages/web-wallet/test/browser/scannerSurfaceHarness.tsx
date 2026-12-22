@@ -12,7 +12,6 @@ import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 
 const events: Array<{ type: string; text?: string }> = []
 
-/** The isolated parent only records handoffs. Production payload classification has its own tests. */
 async function resolveFixturePayload(text: string): Promise<ScanResult> {
   events.push({ type: "resolve", text })
   if (text === "invalid") return { kind: "error", code: "connectInvalid" }

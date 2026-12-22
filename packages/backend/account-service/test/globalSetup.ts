@@ -1,12 +1,3 @@
-/**
- * Vitest global setup: readies the disposable Postgres TEST_DATABASE_URL names for the store tests and applies the
- * account-service migrations. The suite's runner provides the server (scripts/run_test.sh
- * packages/backend/account-service test:pg, a CI3 compose project); the suite starts no database itself.
- *
- * - A missing server is a HARD FAILURE, not a silent skip: the selected `test:pg` suite relies on it, and skipping
- *   would let concurrency-sensitive store tests pass green without ever running.
- */
-
 import { readFileSync, readdirSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -35,7 +26,6 @@ export async function setup() {
   }
 }
 
-/** The URL without its password, for an error message. */
 function redacted(url: string): string {
   const parsed = new URL(url)
   if (parsed.password) parsed.password = "***"

@@ -1,15 +1,12 @@
 export default {
   nav: {
-    // Proposed copy, pending review.
     portfolio: "Accounts",
     wallet: "Wallet",
     walletToggle: "Show or hide Wallet's pages",
     payments: "Payments",
     requests: "Requests",
-    // Proposed copy, pending review.
     requestsCount: "{count} waiting on you",
     savings: "Savings",
-    // Proposed copy, pending review: the account renamed from Invest.
     invest: "Investments",
     activity: "Activity",
     contacts: "Contacts",

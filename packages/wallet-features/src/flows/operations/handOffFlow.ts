@@ -1,9 +1,3 @@
-/**
- * A flow's working phase: the working beat until the user's part is over, then it leaves at once
- * and the bell carries the operation. The user's part ends when the passkey ceremony does, when the
- * flow's operation starts proving (a flow with no ceremony), or when the operation leaves this
- * page. A flow that fails, or a ceremony that fails, stays so its screen can say why.
- */
 import {
   bestEffort,
   memoryStore,
@@ -14,29 +8,19 @@ import {
 } from "@obsidion/front-core/headless"
 import { currentOperation } from "../../operations/operations"
 
-/** `signing` while a passkey prompt is up; `proving` once the flow's ceremonies are over. */
 export type HandOffBeat = "preparing" | "signing" | "proving"
 
-/**
- * When the hand-off leaves. `handoff` leaves once the user's part is over. `sent` holds the beat
- * through the proof, for a flow whose next screen would compete with it: it leaves once the
- * operation is sent. `prepared` holds it through every ceremony and proof the flow asks for, until
- * the flow's screen says it is prepared or the operation leaves the page.
- */
 export type HandOffUntil = "handoff" | "sent" | "prepared"
 
 export interface HandOffState {
   beat: HandOffBeat
-  /** The flow's operation: the root one running at the start, or the first to start after. */
   root?: string
 }
 
-/** What moved: the flow's operation, or the page's passkey prompts. */
 export type HandOffChange =
   | { type: "operation"; root: OperationRecord | undefined; live: boolean }
   | { type: "signing"; started: boolean; ended: boolean; failed: boolean }
 
-/** What the hand-off does after a change: leave, move to a beat, or nothing. */
 export function handOffStep(
   until: HandOffUntil,
   change: HandOffChange,
@@ -53,7 +37,6 @@ export function handOffStep(
     if (chainHasIt) return "leave"
     return root.provingStartedAt === undefined ? undefined : "proving"
   }
-  // Settled, or `sent` and released: nothing is left for this page to show.
   if (!live && chainHasIt) return "leave"
   return until === "handoff" && root.provingStartedAt !== undefined ? "leave" : undefined
 }
@@ -63,9 +46,7 @@ export interface HandOffInputs {
     operations: Pick<Operations, "live" | "running" | "view" | "apply">
     page: Pick<Page, "now"> & { prover: Pick<Prover, "progress"> }
   }
-  /** Leave the flow's surface. Called at most once. */
   onLeave: () => void
-  /** Each beat the hand-off moves to, for a flow that draws its status elsewhere. */
   onBeat?: (beat: HandOffBeat) => void
   until: HandOffUntil
 }
@@ -76,7 +57,6 @@ export function openHandOffFlow(latest: () => HandOffInputs) {
   const state = memoryStore<HandOffState>({ beat: "preparing" })
   let left = false
 
-  /** The flow's operation, fixed once one runs. A leave before the start asks for it too. */
   const rootOf = () => {
     const { operations } = latest().session
     if (state.get().root === undefined) {
@@ -86,7 +66,6 @@ export function openHandOffFlow(latest: () => HandOffInputs) {
     return state.get().root
   }
 
-  /** Leave now: the bell carries the operation, which runs on. */
   const leave = () => {
     if (left) return
     left = true

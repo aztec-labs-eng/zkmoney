@@ -25,13 +25,10 @@ type PreBootProps = {
   landingRate: LandingRate
 }
 
-/** The page the wallet opens on for a visitor with nothing stored, where one can stand in for it. */
 function preBootPage(page: LinkPage, demo: DemoMode): PreBootPage | undefined {
-  // A link that does not decode waits for its error card.
   return bestEffortSync(
     "unknown",
     (): PreBootPage | undefined => {
-      // A dev build's `?mock=` onboarding preview opens its own modals.
       const preview = import.meta.env.DEV && new URLSearchParams(location.search).has("mock")
       if (demo.active() || preview || readDrawnOffer(tabStash) || hasConnectStash(tabStash))
         return undefined
@@ -53,12 +50,6 @@ function preBootPage(page: LinkPage, demo: DemoMode): PreBootPage | undefined {
   )
 }
 
-/**
- * The first screen while the wallet starts, for a visitor on an origin with no wallet database: the
- * landing. It takes the boot screen's place outside the app's root until the app draws its own
- * first screen, which is the same screen, so the visitor sees it seconds sooner and nothing changes
- * when the app takes over. A tap that needs the wallet waits for it (`session/preBoot`).
- */
 export function PreBootLayer({ preBoot, page: bootPage, landingRate }: PreBootProps) {
   const demo = useDemoMode()
   const [page] = useState(() => preBootPage(bootPage, demo))
@@ -85,7 +76,6 @@ export function PreBootLayer({ preBoot, page: bootPage, landingRate }: PreBootPr
 function PreBootLanding({ preBoot, page, landingRate }: PreBootProps) {
   const busy = useStore(preBoot.taps).create
   const navigate = useNavigate()
-  // A landing that waits for its live rate leaves the boot screen up until then.
   if (!useLandingRate(landingRate).ready) return null
   return (
     <ShellRoot>
@@ -101,10 +91,6 @@ function PreBootLanding({ preBoot, page, landingRate }: PreBootProps) {
   )
 }
 
-/**
- * A full payment link on a first visit: the visitor signs up on the landing, and the link waits in
- * the tab for the account, as a signed-in visitor's does on `/link`.
- */
 function LinkToLanding({ fragment }: { fragment: string }) {
   useState(() => stashClaimLink(tabStash, fragment))
   return <Navigate to="/" replace />

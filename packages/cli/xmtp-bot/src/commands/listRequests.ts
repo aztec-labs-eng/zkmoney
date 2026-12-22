@@ -12,21 +12,14 @@ import { botRequests } from "../pipeline/mount.ts"
 export interface ListRequestsOptions {
   tag: string
   config: ResolvedConfig
-  /** Filter by status; omit for all. */
   status?: RequestStatus
-  /** Filter by direction; omit for all. */
   direction?: RequestDirection
 }
 
-/**
- * Print payment-request rows from the bot's local store, each paid once a transfer carrying its id
- * is stored. Incoming rows only appear after `listen` has received them.
- */
 export async function runListRequests(opts: ListRequestsOptions): Promise<void> {
   const storage = botStorage(opts.config, opts.tag)
   const transfers = createTransfers({ db: storage.db, now: Date.now })
   const { requests } = botRequests(storage.db, transfers)
-  // The requests with their payments read; a failed read throws, and the CLI prints it.
   let rows = [...(await requests.all())]
 
   if (opts.status) rows = rows.filter((r) => r.status === opts.status)

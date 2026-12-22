@@ -1,4 +1,3 @@
-/** Whether the account's own sends pay a share. */
 import { expect, it } from "vitest"
 import { linkSharePaid, shareSent } from "../../src/splits/sharePay"
 

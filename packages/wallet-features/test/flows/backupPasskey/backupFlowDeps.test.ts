@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The checks a backup's flow makes over this session's keys and records before it reads or sends. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { BackupRotationRecord, KeyedSession } from "@obsidion/front-core/headless"
 import type { ObsidionWallet } from "@obsidion/sdk"
@@ -20,16 +19,11 @@ import {
   word,
 } from "../../fixtures/backupAdd"
 
-/** The root passkey the fixtures' signed change expects, and the account it was built over. */
 const ROOT = [word(14), word(15)].map((w) => Buffer.from(w.slice(2), "hex"))
 const ONE_KEY = word(10)
 
 const coded = (code: string) => expect.objectContaining({ code })
 
-/**
- * The flow's dependencies over a session holding `record` for the owner. The wallet derives
- * `twoKey` for the change and builds `oneKey` for the root passkey alone; no read answers.
- */
 function flowDeps(
   over: {
     record?: BackupRotationRecord

@@ -1,8 +1,3 @@
-/**
- * Which ClaimFPC instance the allowance is read from: the one `claimSponsorContext` picks for the
- * account's sponsored batches, which may be a retired generation. While registration is pending no
- * instance is picked yet, so the current instance answers (it reports no subscription).
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { registrationPendingError } from "../../../src/engine/sponsorship/registrationRail"
 import { readSponsoredAllowance } from "../../../src/engine/sponsorship/readAllowance"

@@ -13,29 +13,23 @@ import { destinationBytes32, stepMinOut } from '../utils.js';
 import { type LifiApiOptions, fetchLifiQuote } from './lifi_api.js';
 
 export type LifiProviderConfig = {
-  /** The quote names the adapter as user. */
   steps: ReturnType<typeof lifiSteps>;
-  /** A quote for another settler is refused. */
   inputSettler: Address;
-  /** Same-chain and cross-chain orders prove fills on different oracles. */
   inputOracles: { sameChain: Address; crossChain: Address };
   api?: LifiApiOptions;
 };
 
 export type LifiRequest<In extends Address = Address> = BridgeRequest & {
   token: In;
-  /** In the address format of the destination. LI.FI quotes for it, and on Solana only for a wallet. */
   recipient: string;
 };
 
 export type LifiOrderQuote<In extends Address = Address> = Quote & {
   order: Omit<LifiOpen<In>, 'refundTo' | 'minOut'>;
-  /** Unix seconds. */
   validUntil: number;
 };
 
 export type LifiStepOptions = SwapStepOptions & {
-  /** Gets the input back on L1 when no solver fills. */
   refundTo: Address;
 };
 
@@ -77,7 +71,6 @@ export function lifi(config: LifiProviderConfig) {
       if (!output || moreOutputs.length > 0 || order.inputs.length !== 1) {
         throw new Error('LI.FI quoted an order with more than one input or output');
       }
-      // An EVM token stays an address, so the order can still map `ETH` to zero.
       const outputToken =
         destination.kind === 'evm' ? destination.token : destinationBytes32(destination, destination.token);
       if (output.chainId !== BigInt(destinationChainId) || !sameToken(output.token, outputToken)) {
@@ -122,7 +115,6 @@ export function lifi(config: LifiProviderConfig) {
   } satisfies BridgeProvider<LifiRequest, LifiOrderQuote, LifiStepOptions>;
 }
 
-/** LI.FI names the native token of an EVM chain zero. */
 function orderToken(token: Hex) {
   return token.toLowerCase() === ETH.toLowerCase() ? zeroAddress : token;
 }
@@ -131,5 +123,4 @@ function sameToken(quoted: Hex, token: Hex) {
   return quoted.toLowerCase() === pad(orderToken(token), { size: 32 }).toLowerCase();
 }
 
-/** LI.FI's id for Solana, in its API and in its orders. */
 const LIFI_SOLANA_CHAIN_ID = 1_151_111_081_099_710;

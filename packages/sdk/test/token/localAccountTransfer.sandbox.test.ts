@@ -1,14 +1,3 @@
-/**
- * A transfer between two accounts held by one PXE stays discoverable from a PXE that holds only the
- * recipient, as when someone moves their funds to a new account and then signs in to it on another
- * device.
- *
- * Uses the standard Token: its `transfer` delivers the recipient's note with unconstrained onchain
- * delivery, the path whose tagging secret depends on whether PXE treats the send as a self-send.
- *
- * Prerequisites: aztec start --local-network
- */
-
 import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -32,8 +21,6 @@ describe("transfer between accounts in one PXE", () => {
   it(
     "is found by a PXE that holds only the recipient",
     async () => {
-      // Fresh accounts, so a handshake an earlier test registered for its pair cannot stand in for the
-      // one this transfer has to establish.
       const recipientSecret = Fr.random()
       const recipientSalt = Fr.random()
       const sender = (

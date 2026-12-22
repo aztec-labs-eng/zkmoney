@@ -1,4 +1,3 @@
-/** The deposit screen's address: every caller joins the hand-out in flight or takes the held one. */
 import {
   batch,
   broadcastJobs,
@@ -17,14 +16,11 @@ import type { SipaAddresses } from "./sipaAddresses"
 import type { ShownAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
 
-/** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
 export const PUBLISHING_LIMIT = 2
 
 interface HandOut {
   address?: ShownAddress
-  /** The hand-out in flight, and the most it may derive: limit 0 reads the pool only. */
   running?: { limit: number; run: Promise<boolean> }
-  /** Refused while too many shown addresses still publish. */
   capped: boolean
   failed: boolean
 }
@@ -33,18 +29,12 @@ export interface HandOutInputs {
   sheetOpen: boolean
 }
 
-/** The account a hand-out derives for, read from its stores when the hand-out runs. */
 export interface HandOutSource {
   handle?: string
   account?: string
-  /** Unset while no hand-out may run. */
   addresses?: Pick<SipaAddresses, "depositAddress">
 }
 
-/**
- * One deposit screen's address. A derivation waits for the account's keys until the screen goes. A
- * refused one waits for a counted address in `records` to land or be funded.
- */
 export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
   source: () => HandOutSource,
@@ -54,7 +44,6 @@ export function openDepositHandOutFlow(
   const state = memoryStore<HandOut>({ capped: false, failed: false })
   const set = (patch: Partial<HandOut>) => state.set({ ...state.get(), ...patch })
   let screen: AbortSignal | undefined
-  /** Uncaps once the limit frees, and hands out at once when the sheet waits for it. */
   const release = () => {
     const all = records.get().records
     const held =
@@ -68,7 +57,6 @@ export function openDepositHandOutFlow(
   }
 
   const run = async (derive: () => ReturnType<SipaAddresses["depositAddress"]>, limit: number) => {
-    // The open's pool read fails quietly and stays out of the derive funnel; the coin row reports.
     const quiet = limit === 0
     const elapsed = lapTimer(now)
     const signal = screen
@@ -84,7 +72,6 @@ export function openDepositHandOutFlow(
       const { address, name, publish, source } = next
       set({ address: { address, name, source, publishing: !!publish } })
       const publishLap = lapTimer(now)
-      // The ledger keeps it owed whatever this reports; the status row shows where it stands.
       void publish?.().then(
         () => {
           if (!quiet) telemetry.event("address_published", { duration_ms: publishLap() })
@@ -113,13 +100,11 @@ export function openDepositHandOutFlow(
     }
   }
 
-  /** Holds `run` as the hand-out in flight until it settles, unless a later one took its place. */
   const hold = (limit: number, run: Promise<boolean>, patch: Partial<HandOut> = {}) => {
     const running = { limit, run }
     set({ ...patch, running })
     void run.then(() => {
       if (state.get().running === running) set({ running: undefined })
-      // The limit may have freed since a refusal: check once the run has settled.
       release()
     })
     return run
@@ -139,10 +124,6 @@ export function openDepositHandOutFlow(
     return hold(limit, next, { capped: false, failed: false })
   }
 
-  /**
-   * The held address, else one from the pool, else, past limit 0, a fresh one. A call that may derive
-   * more than the run in flight holds the hand-out from then until its own run starts.
-   */
   const handOut = (limit = PUBLISHING_LIMIT): Promise<boolean> => {
     const { address, running } = state.get()
     if (address) return Promise.resolve(true)
@@ -157,7 +138,6 @@ export function openDepositHandOutFlow(
   return {
     state: state.readonly,
     handOut,
-    /** The held address was spent or may be: the next hand-out takes a fresh one. */
     drop: () => set({ address: undefined }),
     start(signal: AbortSignal) {
       screen = signal

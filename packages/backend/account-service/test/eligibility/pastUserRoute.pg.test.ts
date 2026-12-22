@@ -1,7 +1,3 @@
-/**
- * POST /domain/eligibility/claim over a real bootstrap-key gate, the real bb.js verifier and a proof the sdk
- * eligibility test produced (ELIGIBILITY_FIXTURE_OUT), bound to the 0x42…42 key.
- */
 import { createHash, randomBytes } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -39,11 +35,9 @@ const policy = new PgNamePolicyStore(pool)
 const links = new PgPastUserLinkStore(pool, randomBytes(32))
 const LINK = `https://zk.money/p#past-user-${"x".repeat(40)}`
 const OTHER_LINK = `https://zk.money/p#past-user-${"y".repeat(40)}`
-/** The key whose signature the fixture's proof was made from (the sdk eligibility test's). */
 const pastUser = privateKeyToAccount(`0x${"11".repeat(32)}` as Hex)
 const SIGNATURE = await pastUser.signMessage({ message: ELIGIBILITY_SIGN_MESSAGE })
 const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
-/** The other valid form of `SIGNATURE`, with `s` replaced by `n - s`. */
 const HIGH_S = (() => {
   const { r, s, yParity } = parseSignature(SIGNATURE)
   return serializeSignature({
@@ -135,7 +129,6 @@ describe("POST /domain/eligibility/claim", () => {
   }, 60_000)
 })
 
-/** No proof and no key: the plain signature is the whole credential. */
 async function link(base: string, signature: Hex = SIGNATURE) {
   const res = await fetch(`${base}/domain/eligibility/link`, {
     method: "POST",
@@ -166,7 +159,6 @@ describe("POST /domain/eligibility/link", () => {
       expect(first).toEqual({ status: 200, json: { link: expect.any(String) } })
       expect(await link(base)).toEqual(first)
       expect(await claim(base, bootstrap)).toEqual({ status: 200, json: { status: "created" } })
-      // The claim spent the proof: the same link comes back, now marked spent.
       expect(await link(base)).toEqual({ status: 200, json: { ...first.json, spent: true } })
     })
     expect(await links.counts()).toEqual({ remaining: 1, total: 2 })
@@ -232,7 +224,6 @@ const NAME = `0x${"ab".repeat(32)}` as Hex
 const sha = (token: string) => createHash("sha256").update(token, "utf8").digest()
 const nullifierBytes = (n: bigint) => Buffer.from(n.toString(16).padStart(64, "0"), "hex")
 
-/** The grant the service mints, minus the registry read: an earned grant on the policy store. */
 async function mintGrant(nameHash: Hex, earnedBy: bigint) {
   const grantToken = randomBytes(24).toString("base64url")
   const expiresAt = new Date(Date.now() + 3_600_000)
@@ -279,7 +270,6 @@ function buildGrantApp(): Express {
   return app
 }
 
-/** No signature and no key: the proof is the whole credential, its `owner` unused. */
 async function grant(base: string, nameHash: Hex) {
   const res = await fetch(`${base}/domain/eligibility/grant`, {
     method: "POST",
@@ -292,13 +282,11 @@ async function grant(base: string, nameHash: Hex) {
 describe("POST /domain/eligibility/grant", () => {
   const clear = async () => {
     await pool.query("TRUNCATE eligibility_claims, entitlements, name_grants, name_reservations")
-    // Other files blocklist this same name and leave it, and the order files run in is not fixed.
     await pool.query("DELETE FROM name_blocklist WHERE name_hash = $1", [
       Buffer.from(NAME.slice(2), "hex"),
     ])
   }
   beforeEach(clear)
-  // Other files share the database and expect no grants of ours.
   afterAll(clear)
 
   it("spends the proof once for an earned grant on the chosen tag, entitling no one", async () => {
@@ -309,7 +297,6 @@ describe("POST /domain/eligibility/grant", () => {
       expect(
         await policy.claimNameGrant(sha(String(first.json.grantToken)), NAME, "bootstrap-key:x"),
       ).toBe("earned")
-      // No key names the claimant, so the same proof cannot mint a second grant.
       expect(await grant(base, `0x${"cd".repeat(32)}` as Hex)).toEqual({
         status: 409,
         json: { error: "past_user_claimed" },
@@ -327,7 +314,6 @@ describe("POST /domain/eligibility/grant", () => {
         policy.claimNameGrant(sha(String(token)), NAME, "bootstrap-key:x")
       expect(await bind(first.json.grantToken)).toBeUndefined()
       expect(await bind(again.json.grantToken)).toBe("earned")
-      // Spent on the name, the grant is not re-issued.
       expect((await grant(base, NAME)).status).toBe(409)
     })
   }, 60_000)
@@ -344,7 +330,6 @@ describe("POST /domain/eligibility/grant", () => {
   it("does not let a lapsed proof take another proof's grant on the same tag", async () => {
     await withServer(buildGrantApp(), async (base) => {
       expect((await grant(base, NAME)).status).toBe(200)
-      // The grant expires unspent and the sweep deletes it; another proof then earns the name.
       await pool.query("UPDATE name_grants SET expires_at = now() - interval '1 second'")
       expect(await policy.deleteExpiredDrawnGrants()).toBe(1)
       const other = await mintGrant(NAME, BigInt(nullifier) + 1n)

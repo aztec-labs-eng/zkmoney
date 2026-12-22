@@ -1,8 +1,3 @@
-/**
- * A screen's attempt lasts as long as its showing: the end aborts the command, marks the passkey
- * attempt it ran as unmounted and cancels the screen's gate, and a newer command aborts the one
- * before.
- */
 import { describe, expect, it } from "vitest"
 import { openScreenAttempt } from "../../../src/flows/identity/screenAttempt"
 

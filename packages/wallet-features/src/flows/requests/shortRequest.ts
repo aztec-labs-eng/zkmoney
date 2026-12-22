@@ -42,33 +42,21 @@ import type {
   Write,
 } from "@obsidion/front-core/headless"
 
-/** What a short link publishes: a request, its full link and its amount. A Receive code is one. */
 export type ShareableRequest = Pick<
   ReceiveCode,
   "requestId" | "url" | "amountAtomic" | "tokenDecimals"
 >
 
-/** A code's fragment as the bytes its short link announces, or undefined when they don't fit. */
 export function codePayload(code: ShareableRequest): Uint8Array | undefined {
   const fragment = code.url.slice(code.url.indexOf("#") + 1)
   const bytes = base64UrlToBytes(fragment)
   return bytes.length > 0 && bytes.length <= MAX_LINK_PAYLOAD_BYTES ? bytes : undefined
 }
 
-/** The sponsor's deps, with the prover the announce tx reports its progress to. */
 export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
 
-/** A Task's publish: it waits behind the user's transactions, and the bell never lists it. */
 export const BY_TASK: BegunOptions = { background: true }
 
-/**
- * Commits `save`, a link record's next version, and begins `input`, its publish, in one write. The
- * publish is handed off at once: no screen waits on it, so the bell reports how a user's ends, and a
- * tab that closes before it proves fails it rather than dropping it, so its owner publishes it
- * again. A Task's publish is `background`: the bell never lists it, and `runBegunOperation` sends
- * it behind the user's transactions. When `save` resolves false, another save took the version
- * first, and nothing commits.
- */
 export async function beginPublish(
   session: Pick<Session, "db" | "operations"> & { page: Pick<Page, "now"> },
   input: OperationInput,
@@ -77,7 +65,6 @@ export async function beginPublish(
 ): Promise<void> {
   const { db, operations, page } = session
   const at = page.now()
-  // Opened outside the write: each store opens through a write of its own.
   await loadRecords(operations.view)
   try {
     await db.write(async (w) => {
@@ -87,16 +74,11 @@ export async function beginPublish(
       await operations.apply(input.operationId, { type: "handedOff", at }, w)
     })
   } catch (e) {
-    // Never saved: this page runs nothing under it.
     operations.release(input.operationId)
     throw e
   }
 }
 
-/**
- * Publish payloads signed by a link's key: one sponsored call each, in one tx, no passkey. The
- * payer's FPC subscription pays, folded into this tx when the account has none yet.
- */
 export async function announceLink(
   deps: AnnounceDeps,
   kind: LinkKind,
@@ -112,7 +94,6 @@ export async function announceLink(
   const paying = sponsoredAccounts(sponsor, user)
   const announces = await linkAnnounceInteractions(wallet, contractService, kind, key, payloads)
   const innerCalls = (await Promise.all(announces.map((a) => a.request()))).flatMap((r) => r.calls)
-  // The locator matches the rail's `ByAny` entry: no class witness.
   const common = {
     fpcAddress,
     fpcArtifact,
@@ -127,14 +108,12 @@ export async function announceLink(
     : await buildClaimSponsorPayload(common)
   const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
-    // The acting account tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: paying.scopes,
       fee: claimFpcSponsoredFee(policy, innerCalls),
       operationId,
-      // The operation is this tx's only record: one that did not save the hash sends nothing.
       onTxHash: op.sent,
     })
   } catch (e) {
@@ -148,7 +127,6 @@ export async function announceLink(
   if (subscribe) noteSubscribed({ session: deps.session, account }, fpcAddress, railId)
 }
 
-/** Resolves once the chain settles a sent operation; rejects once it fails. */
 function chainOutcome(operations: Operations, operationId: string): Promise<void> {
   const { view } = operations
   return new Promise((resolve, reject) => {
@@ -165,11 +143,9 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
   })
 }
 
-/** A request link as an operation's one line, after its verb ("Publishing"). */
 export const requestLinkSummary = (amount: Money) =>
   amount.atomic > 0n ? `${requestAmountLabel(amount)} request link` : "Request link for any amount"
 
-/** Publish a code as an operation the bell lists; resolves once the chain includes it. */
 export async function publishCode(
   session: RunSession & { page: Pick<Page, "platform"> },
   deps: AnnounceDeps,
@@ -187,7 +163,6 @@ export async function publishCode(
       flowCancelled(session.page.platform),
       { operationId, flow: "request-link", summary },
       async (op) => {
-        // No screen waits on it, so the bell reports how it ends.
         await operations.apply(operationId, { type: "handedOff", at: session.page.now() })
         await announceLink(deps, LinkKind.Request, key, [bytes], op)
       },
@@ -198,10 +173,6 @@ export async function publishCode(
   }
 }
 
-/**
- * The fragment a short request link stands for, or undefined until its announce tx lands. Only
- * what the link's key signed counts, so a link holder cannot redirect it.
- */
 export async function resolveShortRequest(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
   contractService: ContractClasses,

@@ -1,8 +1,3 @@
-/**
- * The shared migration session keeps a run's approvals under the passkey that signs them, for the
- * record update and the source's refund prompts alike: another passkey on the same run is asked
- * again, and the first passkey's saved approvals answer when it returns.
- */
 import { describe, expect, it, vi } from "vitest"
 
 type Hex = `0x${string}`
@@ -137,7 +132,6 @@ describe("the migration session's approvals", () => {
     await (await compose(storage, alice)).record(userOpHash, state)
     expect(alice.record).toHaveBeenCalledOnce()
 
-    // The record moved and the nonce did not: the same user operation hash asks again.
     await (await compose(storage, alice)).record(userOpHash, `0x${"dd".repeat(32)}`)
     expect(alice.record).toHaveBeenCalledTimes(2)
   })

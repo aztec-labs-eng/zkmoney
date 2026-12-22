@@ -1,4 +1,3 @@
-/** Guards: the endpoints pill waits out a PXE boot and every screen that holds it. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { memoryStore, type Store } from "@obsidion/front-core"

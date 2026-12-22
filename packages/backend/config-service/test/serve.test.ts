@@ -93,7 +93,6 @@ describe("config-service dev server", () => {
     const dir = writeProfilesDir([
       sandboxProfile({ manifestUrl: "http://localhost:8083/oxide/sandbox.json", portal: PORTAL }),
     ])
-    // Outside the profiles dir: the boot scan parses every .json there as a profile.
     const manifestPath = join(mkdtempSync(join(tmpdir(), "oxide-manifest-")), "sandbox.json")
     writeFileSync(manifestPath, JSON.stringify(manifest))
     running = await listen(

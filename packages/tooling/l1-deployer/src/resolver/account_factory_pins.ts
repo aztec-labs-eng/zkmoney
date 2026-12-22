@@ -5,10 +5,8 @@ import path from 'node:path';
 
 import { address, bytes32, l1Artifacts, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 
-// Etherplan's bundled atomic CREATE2 factory; Anvil predeploys the same runtime at the same address.
 const create2Factory = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
 const create2FactoryCodeHash = '0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989';
-// Anvil's first well-known development account; it signs only on the throwaway local chain.
 const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 const artifact = 'OxideAccountFactory.sol/OxideAccountFactory.json';
 
@@ -23,7 +21,6 @@ export type AccountFactoryPins = {
   accountImplementationCodeHash: string;
 };
 
-// An account factory that an accounts seed adopts. The seed pins its code; publish reads its implementation live.
 export type AdoptedAccountFactory = {
   chainId: number;
   adopted: true;
@@ -51,18 +48,12 @@ function lastWord(text: string): string {
   return text.split(/\s+/).at(-1)!;
 }
 
-// The address that `cast create2` prints: Foundry 1.8 prints the salt after it, earlier releases printed it last.
 function firstAddress(text: string): string {
   return /0x[a-fA-F0-9]{40}(?![a-fA-F0-9])/.exec(text)?.[0] ?? text;
 }
 
-// The pins that this process calculated, by chain ID, mixer and initcode. The preparation phases of a root need the
-// same pins, and each calculation starts a local chain.
 const calculated = new Map<string, Promise<AccountFactoryPins>>();
 
-// The factory's constructor creates its OxideAccount implementation, whose immutables hold its own address and
-// chain ID. Deploying the built initcode through the same CREATE2 factory and salt on a local chain with the target
-// chain ID yields the exact parent and child runtimes that Etherplan pins before signing.
 export async function computeAccountFactoryPins(chainId: number, mixer: string): Promise<AccountFactoryPins> {
   requireValue(Number.isSafeInteger(chainId) && chainId > 0, 'invalid chain ID');
   requireValue(/^[!-~]+$/.test(mixer), 'invalid Etherplan mixer');
@@ -133,8 +124,6 @@ async function deployLocally(chainId: number, mixer: string, initcode: string): 
   }
 }
 
-// Requires the saved accounts plan to deploy the account factory exactly where, and as, the pins expect. An adopted
-// factory must keep its address and is never deployed.
 export function requirePlanMatchesPins(
   plan: Record<string, unknown>,
   pins: AccountFactoryPins | AdoptedAccountFactory,

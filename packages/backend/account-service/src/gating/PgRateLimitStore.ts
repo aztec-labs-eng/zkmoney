@@ -1,40 +1,17 @@
-/**
- * Postgres-backed `Store` for express-rate-limit: limiter counts are shared across replicas, so
- * N of them enforce one budget.
- *
- * Three invariants the library will NOT enforce — it catches its own validation failures and only
- * `console.error`s them, so getting these wrong ships silently:
- *   - one Store object per limiter (never reuse one across `rateLimit()` calls),
- *   - a distinct `prefix` per Store, or the double-count check misfires where two limiters stack,
- *   - `totalHits >= 1` and a real future `resetTime`.
- *
- * Keys are stored as HMAC(pepper, key), never in the clear: they are client identifiers and this
- * table is written on nearly every request. The pepper must be a configured secret shared by every
- * replica — a per-process value gives each one different hashes for the same client, which
- * un-shares the counters.
- */
-
 import { createHmac, timingSafeEqual } from "crypto"
 import type { Pool } from "pg"
 import type { Store, IncrementResponse } from "express-rate-limit"
 
-/** Rows removed per sweep, so the statement's cost cannot grow with the backlog. */
 const CLEANUP_BATCH = 5_000
 const CLEANUP_INTERVAL_MS = 60_000
 
-/** Separates namespace from key in the HMAC input; cannot occur in either. */
 const HASH_SEPARATOR = Buffer.from([0])
 
 export interface RateLimitStoreDeps {
   pool: Pool
-  /** Shared secret; without it a stored digest of an IPv4 address is brute-forceable. */
   pepper: string
 }
 
-/**
- * Owns the pool-facing SQL and the reclamation timer. `namespaced()` mints the per-limiter Store
- * objects; this class is never handed to `rateLimit()` directly.
- */
 export class PgRateLimitStore {
   private readonly pool: Pool
   private readonly pepper: string
@@ -51,7 +28,6 @@ export class PgRateLimitStore {
     this.pepper = deps.pepper
   }
 
-  /** A Store bound to one limiter. Distinct object + distinct prefix are both load-bearing. */
   namespaced(namespace: string, windowMs: number): Store {
     return {
       prefix: `${namespace}:`,
@@ -61,7 +37,6 @@ export class PgRateLimitStore {
     } satisfies Store
   }
 
-  /** Start the reclamation sweep. Unref'd so it never holds the process open. */
   startCleanup(intervalMs = CLEANUP_INTERVAL_MS): void {
     if (this.cleanupTimer) return
     this.cleanupTimer = setInterval(() => {
@@ -79,11 +54,6 @@ export class PgRateLimitStore {
     }
   }
 
-  /**
-   * Delete a batch of lapsed rows, oldest first. Bounded per sweep, so sustained churn above the
-   * batch size drains over several passes rather than in one — retention is bounded, not exactly
-   * one window. `SKIP LOCKED` keeps a sweep from blocking concurrent increments.
-   */
   async cleanupExpired(limit = CLEANUP_BATCH): Promise<number> {
     const result = await this.pool.query(
       `DELETE FROM rate_limit_counters c
@@ -125,18 +95,10 @@ export class PgRateLimitStore {
       [namespace, this.hash(namespace, key), windowMs / 1000],
     )
     const row = rows[0] as { hits: number; remaining_seconds: string }
-    // resetTime rides the PROCESS clock: the library reports the header as
-    // `resetTime - Date.now()`, so a database timestamp would make every Retry-After a measure of
-    // clock skew between the task and RDS. The window itself stays DB-authoritative.
     const remainingMs = Math.max(0, Number(row.remaining_seconds) * 1000)
     return { totalHits: row.hits, resetTime: new Date(Date.now() + remainingMs) }
   }
 
-  /**
-   * Claim a key for one window, answering whether THIS call took it. One statement, so two
-   * concurrent requests for the same key cannot both come away believing they were first and each
-   * spend a slot on one name. A claim whose window has lapsed is taken again on a fresh window.
-   */
   async claim(
     namespace: string,
     key: string,
@@ -155,7 +117,6 @@ export class PgRateLimitStore {
     return (rowCount ?? 0) > 0
   }
 
-  /** Give a claim back, so a refused request is never recorded as one that paid. */
   async release(namespace: string, key: string): Promise<void> {
     await this.pool.query(
       `DELETE FROM rate_limit_counters WHERE namespace = $1 AND key_hash = $2`,
@@ -178,7 +139,6 @@ export class PgRateLimitStore {
     )
   }
 
-  /** Test seam: proves the stored digest is keyed, without exposing the pepper. */
   hashesTo(namespace: string, key: string, digest: Buffer): boolean {
     const own = this.hash(namespace, key)
     return own.length === digest.length && timingSafeEqual(own, digest)

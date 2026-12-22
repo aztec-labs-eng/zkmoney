@@ -15,8 +15,6 @@ const STATES = [
 type AllowanceState = (typeof STATES)[number]
 const DAY = 86_400
 const RETRY_CONTROLS = '[data-testid="about-limits-sponsorship-retry"]'
-// `retry` fails until the user activates a retry control: dev StrictMode remounts start extra reads,
-// so a read count cannot tell a retry from a remount.
 let retried = false
 document.addEventListener(
   "click",
@@ -26,7 +24,6 @@ document.addEventListener(
   true,
 )
 
-/** `?allowanceFixture=<state>`; without it the read stays pending, as it did before this fixture. */
 function allowanceState(): AllowanceState | null {
   const value = new URLSearchParams(location.search).get("allowanceFixture")
   if (value === null) return null
@@ -35,7 +32,6 @@ function allowanceState(): AllowanceState | null {
   return value as AllowanceState
 }
 
-/** The rail's existing reads: `has_subscription`, `get_subscription_uses` and `get_config`. */
 function allowanceFor(state: Exclude<AllowanceState, "unavailable" | "retry">): ClaimFpcAllowance {
   const read = (subscribed: boolean, uses: number, refillPeriod: number): ClaimFpcAllowance => ({
     subscribed,
@@ -70,7 +66,6 @@ export const readSponsoredAllowance: typeof actual.readSponsoredAllowance = asyn
   }
 }
 
-/** The capture has no PXE to wait for: the fixture read takes the demo account. */
 export const sponsorDeps: typeof actual.sponsorDeps = async (session, signal) => {
   if (!fixtureState()) return actual.sponsorDeps(session, signal)
   const address = { toString: () => DEMO_L2_ADDRESS }

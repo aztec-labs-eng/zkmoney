@@ -1,5 +1,3 @@
-// The list of supported sources: the old deployments that every pull request migrates from. It is data, kept in the
-// repo. Each source is pinned by a full commit hash and by the digest of its artifact, never by a branch name.
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 
@@ -18,25 +16,15 @@ const sha256 = z.string().regex(/^[0-9a-f]{64}$/, 'expected a sha256 digest as 6
 const artifactFile = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.tar\.zst$/, 'expected a .tar.zst file name');
 
 const pinnedSource = z.strictObject({
-  /** A stable name for the source. Failures and logs use it. */
   id: label,
   kind: z.enum(MIGRATION_KINDS),
-  /** The released commit that the artifact was built from. */
   oxideCommit: commit,
-  /** The Aztec toolchain release of that commit. */
   aztecVersion: z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$/, 'expected an Aztec release version'),
-  /** The protocol version that the source's runner speaks. */
   protocol: z.number().int().positive(),
-  /** The labels of the source's portals, one for each L1 underlying. The migration tests cover every one. */
   portals: z.array(label).min(1).max(8),
   artifact: z.strictObject({ file: artifactFile, sha256 }),
 });
 
-/**
- * A source that the migration tests stage from the checkout under test, not from a pinned artifact. The current-code
- * source uses it: the current code migrates from itself to a second copy of itself. It proves the current code's runner
- * on every pull request, before this release becomes an old release. It has no pin.
- */
 const checkoutSource = z.strictObject({
   id: label,
   kind: z.enum(MIGRATION_KINDS),
@@ -46,10 +34,6 @@ const checkoutSource = z.strictObject({
 
 const sourceList = z.strictObject({
   schemaVersion: z.literal(SOURCE_LIST_SCHEMA_VERSION),
-  /**
-   * Where the artifacts are published, by file name. The digest pins each artifact, so a run can fetch it from any
-   * copy of this location.
-   */
   artifactBaseUrl: z.url({ protocol: /^(https?|file)$/ }),
   sources: z.array(z.record(z.string(), z.unknown())).max(64),
 });
@@ -73,14 +57,12 @@ function issues(error: z.ZodError, prefix: string): string {
     .join('; ');
 }
 
-/** Parses and checks a source list. It throws on the first problem, so a bad list fails the migration tests. */
 export function parseSourceList(json: unknown): SourceList {
   const parsed = sourceList.safeParse(json);
   if (!parsed.success) {
     throw new Error(`The source list is malformed: ${issues(parsed.error, '')}`);
   }
   const sources = parsed.data.sources.map((entry, index): SourceEntry => {
-    // A checkout entry is marked by `fromCheckout`. Any other entry must be fully pinned.
     const schema = 'fromCheckout' in entry ? checkoutSource : pinnedSource;
     const source = schema.safeParse(entry);
     if (!source.success) {
@@ -112,10 +94,6 @@ export async function readSourceList(path: string): Promise<SourceList> {
   return parseSourceList(JSON.parse(await readFile(path, 'utf8')));
 }
 
-/**
- * The sources that a run tests. With no filter, a run tests every source. A filter is for local runs, and an id that
- * the list does not have fails, so a typo never turns into a run that tests nothing.
- */
 export function selectSources(list: SourceList, filter: string | undefined): SourceEntry[] {
   if (filter === undefined || filter === '') {
     return list.sources;

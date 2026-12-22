@@ -1,4 +1,3 @@
-/** What the sandbox profile generator's tests build from: a deploy envelope, the manifest it pins and the endpoints. */
 import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 import { type ConfigProfile, type ConfigVersion, isSupportedVersion } from "@obsidion/config-client"
 import {

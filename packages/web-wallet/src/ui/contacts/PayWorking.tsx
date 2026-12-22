@@ -3,22 +3,8 @@ import { IconLoader } from "@obsidion/web-ds"
 import { StageNote } from "../parts/flow/StageNote/StageNote"
 import copy from "@obsidion/wallet-features/contacts/PayWorking.copy"
 
-/**
- * What the user waits on until the passkey ceremony ends and the flow hands off to the bell; a flow
- * that holds the page until its transaction is sent also waits on the proof.
- */
 export type PayWorkingBeat = "preparing" | "signing" | "proving"
 
-/**
- * The sheet that asks for the passkey: a loader around the key, the title and `description`, then a
- * banner asking to confirm with the passkey until the ceremony is over. `title` says what the flow
- * does; `note` replaces the banner's words, and `null` drops it for a beat with no passkey. `hint`
- * is advice for the passkey prompt, under the banner. The top notice, not the sheet, says to keep
- * the tab open.
- *
- * `onCancel` is for a long run that asks before it stops; it shows only on the first beat, and a
- * sheet that offered it keeps the button's space, so withdrawing it does not move the sheet.
- */
 export function PayWorking({
   beat,
   title,

@@ -3,12 +3,7 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import daiLogo from "./dai.png"
 import unknownLogo from "./unknown.png"
 
-// Token decimals are a flat 18 on every network; `tokenDecimalsForNetwork`
-// keeps the asset table network-parameterized so a future per-network token is
-// a one-line change. The named return type keeps `keyof` typing at consumer sites.
 export const resolveAssetConstants = (network: Network) => ({
-  // The key is a literal because `keyof AssetConstants` is derived from it;
-  // the values come from the one identity declaration.
   DAI: {
     name: WALLET_TOKEN_SYMBOL,
     symbol: WALLET_TOKEN_SYMBOL,

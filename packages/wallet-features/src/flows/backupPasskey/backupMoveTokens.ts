@@ -19,14 +19,9 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 
-/** The page's chain reads a backup add's move takes. */
 export type MoveReads = Pick<ChainFacts, "feeTokenBridgeTuple" | "bridgeOfToken" | "txAmountCap"> &
   Pick<ChainReads, "holdings">
 
-/**
- * The tokens a backup add moves to the new account: Main Account's first, then each holding's
- * shares.
- */
 export async function backupMoveTokens(reads: MoveReads): Promise<string[]> {
   const [main, { holdings }] = await Promise.all([
     reads.feeTokenBridgeTuple.read(),
@@ -36,10 +31,6 @@ export async function backupMoveTokens(reads: MoveReads): Promise<string[]> {
   return tokens.filter((t, i) => tokens.findIndex((o) => o.toLowerCase() === t.toLowerCase()) === i)
 }
 
-/**
- * What `shares` of the holding whose share token is `token` redeem for, in dollars; undefined
- * where the deployment has no such holding.
- */
 export async function sharesUsd(
   reads: Pick<ChainReads, "holdings" | "holdingPrice">,
   token: string,
@@ -50,10 +41,6 @@ export async function sharesUsd(
   return holding && holdingUsd(shares, await reads.holdingPrice(holding).read())
 }
 
-/**
- * A move send of `amount` of `token` in dollars: Main Account's at face value, a holding's shares
- * at the holding's price. Undefined where that price does not read: the send goes out without it.
- */
 export async function moveValue(
   reads: MoveReads & Pick<ChainReads, "holdingPrice">,
   token: string,
@@ -64,23 +51,17 @@ export async function moveValue(
   return bestEffort("balance.unread", sharesUsd(reads, token, amount))
 }
 
-/** The most one transfer of `token` moves: its own portal's cap. */
 export async function moveCap(reads: MoveReads, token: string): Promise<bigint> {
   const { portal } = await reads.bridgeOfToken(token).read()
   return reads.txAmountCap(portal as Address).read()
 }
 
-/** A balance the add moves, and the most one transfer of it moves. */
 export interface MoveBalance {
   token: string
   shape: SpendShape
   cap: bigint
 }
 
-/**
- * How `owner` holds each token, read off its notes in `wallet` through the contract `tokenOf`
- * gives, by `read`.
- */
 export const spendShapes =
   (
     wallet: ObsidionWallet,
@@ -91,7 +72,6 @@ export const spendShapes =
   (token: string): Promise<SpendShape> =>
     tokenOf(token).then((oxide) => read(wallet, oxide, owner))
 
-/** Each balance a backup add moves, as `shapeOf` reads it, Main Account's first. */
 export async function readMoveBalances(
   reads: MoveReads,
   shapeOf: (token: string) => Promise<SpendShape>,
@@ -104,10 +84,6 @@ export async function readMoveBalances(
   )
 }
 
-/**
- * The one-key account at `account`'s balance in each token a backup add moves, read off its notes
- * in the session's PXE. A token whose read fails is left out.
- */
 export async function readOneKeyAccount(
   reads: MoveReads,
   { wallet, contractService }: Chain,

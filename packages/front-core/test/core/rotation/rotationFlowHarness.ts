@@ -34,21 +34,18 @@ import {
 } from "../../__test-helpers__/backupRotation"
 import { moveTries } from "../../__test-helpers__/moveTries"
 
-/** The rotations over `entries`: a reopen over the same entries is a reload. */
 export const reopen = (entries: Map<string, string>) =>
   seededRotations(openDatabase(memoryBackend(entries)))
 
 export const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
 export const CORRUPT: PersistedRotationVerdict = { verdict: "corrupt", reason: "the signature" }
 export const DAI = 10n ** 18n
-/** A plan whose funding leaves 2 DAI at the deposit address. */
 export const DEPOSITING = {
   ...PLAN,
   fundingAmount: ((21n * DAI) / 10n).toString(),
   deposited: (2n * DAI).toString(),
   credited: ((14n * DAI) / 10n).toString(),
 }
-/** The floor of `DEPOSITING`: its deposit. */
 export const FLOOR = 2n * DAI
 export const receipt = (status: TxStatus, reverted = false, block = 9) => ({
   status,
@@ -57,14 +54,12 @@ export const receipt = (status: TxStatus, reverted = false, block = 9) => ({
   blockHash: `0xb${block}`,
 })
 
-/** The deposit address's balance at the latest block and at the settled one. */
 export const balances = (deps: RotationFlowDeps, latest: bigint, settled: bigint): void => {
   ;(deps.l1.sipaBalance as ReturnType<typeof vi.fn>).mockImplementation(
     async (_sipa: string, at?: unknown) => (at === "latest" ? latest : settled),
   )
 }
 
-/** The rotation store fails each write `refused` picks with `err`, and takes every other. */
 export const refuseWrites = (
   deps: RotationFlowDeps,
   err: unknown,
@@ -76,7 +71,6 @@ export const refuseWrites = (
   )
 }
 
-/** Whether `event` writes a held send's `failed` or `rejected`. */
 export const heldSendEnded = (event: RotationEvent): boolean =>
   event.type === "heldSend" && (event.event.type === "failed" || event.event.type === "rejected")
 
@@ -88,15 +82,12 @@ export interface World {
   balance: bigint
   sweep?: SweepSeen
   recovery?: `0x${string}`
-  /** The L1 block a recovery landed in. */
   recoveryBlock: number
-  /** The settled L1 block: a block above it is not settled. */
   l1Settled: number
   settled: boolean
   releaseSettled: boolean
   shape: SpendShape
   hashes: number
-  /** The open paylinks the one-key account made. */
   links: string[]
   refundable: Record<string, "now" | "later" | "spending" | "spent">
 }
@@ -126,7 +117,6 @@ export function harness(over: Partial<World> = {}) {
   })
   let minted = 1
   const nextHash = () => word(0x100 + ++world.hashes)
-  // The settle Task asks with a TxHash, the flow with its string.
   const receiptOf = async (hash: unknown) =>
     world.receipts.get(String(hash)) ?? receipt(TxStatus.DROPPED)
   const { asSend, asRefund, asFund, stamp, joined, statesOf, failing, failingRefund } = moveTries(
@@ -199,7 +189,6 @@ export function harness(over: Partial<World> = {}) {
       ),
     },
   }
-  /** Writes `f`'s withdraw Operation as an earlier life left it: sent with `txHash`, then `end`. */
   const payOp = async (
     f: Pick<BackupFunding, "operationId">,
     txHash: string,
@@ -210,7 +199,6 @@ export function harness(over: Partial<World> = {}) {
     operations.release(f.operationId)
     if (end) await operations.apply(f.operationId, end)
   }
-  /** Each funding as it reads now: its saved fields, its state as its Operation joins it, and its hash. */
   const fundingsNow = async (fundings: readonly BackupFunding[]) => {
     const ops = operationIndex(await loadRecords(operations.view))
     return fundings.map((f) => {
@@ -218,7 +206,6 @@ export function harness(over: Partial<World> = {}) {
       return { ...f, state: fundingState(f, ops), ...(op?.txHash && { txHash: op.txHash }) }
     })
   }
-  /** Whether a funding of `record` may land, as its Operation joins it now. */
   const landing = async (record: Pick<BackupRotationRecord, "fundings">) =>
     fundingInFlight(record, operationIndex(await loadRecords(operations.view)))
   return {

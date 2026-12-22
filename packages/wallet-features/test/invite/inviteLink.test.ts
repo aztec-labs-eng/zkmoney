@@ -1,4 +1,3 @@
-/** The invite link's host. */
 import { describe, expect, it } from "vitest"
 import { inviteLink } from "../../src/invite/inviteLink"
 

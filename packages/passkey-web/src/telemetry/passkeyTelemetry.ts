@@ -1,10 +1,3 @@
-/**
- * Plain inputs to `passkey_ceremony` values: environment, route, backup flag, error classification,
- * counters and report env. Every function returns only vocabulary members, and never copies an
- * error message, an id or a version string. The one exception is the report env, which names an
- * `other` provider by its AAGUID.
- */
-
 import { WalletError, bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import {
   type PasskeyAnswerEvidence,
@@ -63,18 +56,12 @@ export type PasskeyEnvironmentProps = {
   browser_major?: number
 }
 
-/** The leading number of a dotted version, when it is in range. */
 function majorOf(version: string): number | undefined {
   const match = /^(\d+)(?:\.|$)/.exec(version)
   const major = match ? Number(match[1]) : NaN
   return major >= PASSKEY_MAJOR_MIN && major <= PASSKEY_MAJOR_MAX ? major : undefined
 }
 
-/**
- * Only a version that means something: iOS from the user agent (a claim), and macOS, Windows and
- * Android from Client Hints. Their user-agent versions are frozen, and Windows hints number 11 from
- * 13 and 10 from 1.
- */
 function osMajorFor(os: PasskeyOs, userAgent: UserAgentInfo): number | undefined {
   const major = majorOf(userAgent.osVersionReported)
   if (major === undefined) return undefined
@@ -85,7 +72,6 @@ function osMajorFor(os: PasskeyOs, userAgent: UserAgentInfo): number | undefined
   return undefined
 }
 
-/** The minor version beside a major `osMajorFor` keeps, as a whole number in range. */
 function osMinorFor(os: PasskeyOs, userAgent: UserAgentInfo): number | undefined {
   if (osMajorFor(os, userAgent) === undefined) return undefined
   const match = /^\d+\.(\d+)/.exec(userAgent.osVersionReported)
@@ -100,10 +86,6 @@ const small = (value: unknown): number | undefined =>
 
 export type PasskeyDeviceDetailProps = { os_minor?: number; max_touch_points?: number }
 
-/**
- * The OS's minor version and the touch points the page reads, which tell an iPad or an iPhone
- * behind a Mac's user agent. Kept apart from the environment props, which a report's `env` sends.
- */
 export function passkeyDeviceDetailPropsFor(input: {
   userAgent: UserAgentInfo
   device?: TouchSnapshot
@@ -125,16 +107,11 @@ export type PasskeyPrfProps = {
   prf_second_len?: number
 }
 
-/** Which PRF salts a request asked for. */
 export const prfRequestedFor = (
   request: Pick<PasskeyCreateRequest | PasskeyAssertRequest, "prfFirstSalt" | "prfSecondSalt">,
 ): PasskeyPrfRequested =>
   request.prfFirstSalt ? (request.prfSecondSalt ? "both" : "first") : "none"
 
-/**
- * The PRF shape of an answered request: what it asked for, and for each salt it asked for whether
- * a result came back and its length. Nothing when the answer's extension results were unread.
- */
 export function passkeyPrfPropsFor(
   request: Pick<PasskeyCreateRequest | PasskeyAssertRequest, "prfFirstSalt" | "prfSecondSalt">,
   evidence: PasskeyAnswerEvidence | undefined,
@@ -177,10 +154,6 @@ export function passkeyEnvironmentPropsFor(input: {
   }
 }
 
-/**
- * How an answered request was reached, read with the policy's own helpers. Missing or conflicting
- * evidence is `unknown`, and a request that names `hybrid` is never a security key.
- */
 export function passkeyRouteFor(
   kind: PasskeyRequestSignal["kind"],
   evidence: PasskeyAnswerEvidence | undefined,
@@ -217,18 +190,14 @@ export type PasskeyClassification =
   | { outcome: "refused"; reason: PasskeyRefusalReason }
   | { outcome: "failed"; reason: PasskeyFailureReason }
 
-/** A front's own error test and what a match means. */
 export type PasskeyErrorPredicate = {
   test: (error: unknown) => boolean
   classification: PasskeyClassification
 }
 
 export type PasskeyErrorContext = {
-  /** Some request in the action reached `issued`. */
   issued: boolean
-  /** Some request in the action reached `answered`. */
   answered: boolean
-  /** The front's error tests, tried after the policy's. */
   extraPredicates?: readonly PasskeyErrorPredicate[]
 }
 
@@ -249,7 +218,6 @@ const POLICY_REFUSALS: Readonly<Partial<Record<ErrorCode, PasskeyRefusalReason>>
   "passkey.relatedOrigin": "related_origin",
 }
 
-/** `passkey.laptopRefused` carries its reason in `data.kind`; an unknown kind counts as unnamed. */
 const LAPTOP_REFUSALS: Readonly<Record<LaptopRefusalKind, PasskeyRefusalReason>> = {
   "apple": "apple_below_floor",
   "apple-withdrawn": "apple_below_floor",
@@ -288,7 +256,6 @@ const REASONS: Readonly<Record<PasskeyClassification["outcome"], readonly string
   failed: PASSKEY_FAILURE_REASONS,
 }
 
-/** A fresh copy holding only a listed outcome and one of its reasons. */
 export function checkedPasskeyClassification(
   value: PasskeyClassification | undefined,
 ): PasskeyClassification | undefined {
@@ -309,16 +276,10 @@ function nameOf(error: unknown): string | undefined {
   }
 }
 
-/** A front's test that throws is logged, and counts as no match. */
 function passes(predicate: PasskeyErrorPredicate, error: unknown): boolean {
   return bestEffortSync("unknown", () => predicate.test(error) === true, false)
 }
 
-/**
- * What a thrown value means; the first match wins: a policy refusal, the front's tests,
- * the ceremony's own failures, the browser's exception names. Anything else fails `after_prompt` or
- * `request_failed` by how far the action got, and is `undefined` when no request was issued.
- */
 export function classifyPasskeyError(
   error: unknown,
   context: PasskeyErrorContext,
@@ -343,7 +304,6 @@ export function classifyPasskeyError(
   return undefined
 }
 
-/** The thrown value's name as the vocabulary lists it; `other` for a non-object or an unlisted name. */
 export function passkeyErrorNameFor(error: unknown): PasskeyErrorName {
   if (typeof error !== "object" || error === null) return "other"
   return listed(PASSKEY_ERROR_NAMES, nameOf(error), "other")
@@ -363,7 +323,6 @@ const PHONE_REACH_VALUES: Readonly<Record<PhoneReach, PasskeyPhoneReach | undefi
   "below-floor": undefined,
 }
 
-/** The check's answer as sent; a below-floor browser is refused, and its reason already says so. */
 export const phoneReachFor = (reach: PhoneReach): PasskeyPhoneReach | undefined =>
   Object.hasOwn(PHONE_REACH_VALUES, reach) ? PHONE_REACH_VALUES[reach] : undefined
 
@@ -373,7 +332,6 @@ export const promptsBucketFor = (count: number): PasskeyPrompts =>
 export const attemptBucketFor = (count: number): PasskeyAttempt =>
   count >= 3 ? "3+" : count >= 2 ? "2" : "1"
 
-/** The environment and the provider of the credential the latest request targeted. */
 export type PasskeyTelemetrySnapshot = {
   posture: DevicePosture
   userAgent: UserAgentInfo
@@ -381,13 +339,11 @@ export type PasskeyTelemetrySnapshot = {
   aaguid?: string
 }
 
-/** The `env` object an error report carries. */
 export type PasskeyReportEnv = PasskeyEnvironmentProps & {
   provider: PasskeyProvider
   aaguid?: string
 }
 
-/** Names an `other` provider by its AAGUID, the only way triage can tell which one it was. */
 export function passkeyReportEnvFor(snapshot: PasskeyTelemetrySnapshot): PasskeyReportEnv {
   const provider = listed(PASSKEY_PROVIDERS, snapshot.provider, "unknown")
   const aaguid = snapshot.aaguid?.toLowerCase()

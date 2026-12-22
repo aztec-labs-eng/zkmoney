@@ -80,7 +80,6 @@ describe("PosthogForwarder", () => {
     expect(JSON.parse(init.body as string)).not.toHaveProperty("historical_migration")
     expect(init.redirect).toBe("error")
 
-    // A backlog drain goes down PostHog's historical path.
     expect(await forwarder.sendAcknowledged(events, { historical: true })).toBe(true)
     const [, historical] = fetchFn.mock.calls[1] as unknown as [string, RequestInit]
     expect(JSON.parse(historical.body as string).historical_migration).toBe(true)
@@ -122,9 +121,9 @@ describe("PosthogForwarder", () => {
     const reportDrop = vi.fn()
     const forwarder = new PosthogForwarder(config, fetchFn, reportDrop)
     forwarder.capture({ event: "e", distinctId: "s" })
-    await forwarder.flush() // fails, re-queued
+    await forwarder.flush()
     expect(forwarder.dropped).toBe(0)
-    await forwarder.flush() // fails again, dropped
+    await forwarder.flush()
     expect(forwarder.dropped).toBe(1)
     expect(reportDrop).toHaveBeenCalledWith(1, "retry_exhausted")
     await forwarder.flush()
@@ -155,8 +154,8 @@ describe("PosthogForwarder", () => {
     })
     const forwarder = new PosthogForwarder({ ...config, maxBatch: 1 }, fetchFn)
     forwarder.capture({ event: "e1", distinctId: "s" })
-    const inflight = forwarder.flush() // blocks mid-fetch
-    forwarder.capture({ event: "e2", distinctId: "s" }) // arrives during the flush
+    const inflight = forwarder.flush()
+    forwarder.capture({ event: "e2", distinctId: "s" })
     const stopped = forwarder.stop()
     release()
     await inflight
@@ -198,8 +197,7 @@ describe("PosthogForwarder", () => {
     })
     const forwarder = new PosthogForwarder(config, fetchFn)
     forwarder.capture({ event: "e1", distinctId: "s" })
-    const inflight = forwarder.flush() // e1 spliced out, mid-fetch
-    // The spliced batch still occupies a slot: a failed send would re-queue it.
+    const inflight = forwarder.flush()
     expect(forwarder.available()).toBe(2)
     release()
     await inflight

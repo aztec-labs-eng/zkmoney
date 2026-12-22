@@ -14,7 +14,6 @@ export default {
     public: "Over the {limit} limit. Ask the requester for a new request with a smaller amount.",
     protocol:
       "Over the network's maximum per deposit. Ask the requester for a new request with a smaller amount.",
-    // The capacity line says why; this says what it holds.
     capacity: "Copy and scan are paused until this payment fits current capacity.",
     ceiling: "Ask the requester for a new request with a smaller amount.",
   },

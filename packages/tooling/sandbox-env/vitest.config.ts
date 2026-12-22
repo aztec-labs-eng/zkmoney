@@ -5,7 +5,6 @@ export default defineConfig({
   ssr: { resolve: { conditions: ["source"] } },
   test: {
     include: ["test/**/*.test.ts"],
-    // `.sandbox.test.ts` needs the running sandbox: `pnpm test:sandbox`.
     exclude: [...configDefaults.exclude, "test/**/*.sandbox.test.ts"],
     environment: "node",
   },

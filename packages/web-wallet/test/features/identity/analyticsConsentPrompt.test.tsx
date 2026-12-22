@@ -1,4 +1,3 @@
-/** Guards: the analytics consent prompt waits for the tag, asks once and saves the answer. */
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

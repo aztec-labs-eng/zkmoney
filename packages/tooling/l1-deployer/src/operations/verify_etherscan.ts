@@ -14,10 +14,6 @@ import {
 } from '../lib/commands.js';
 import { type Json, decimal, serialize } from './common.js';
 
-// Publishes the source of each Oxide contract in a deployment to Etherscan. The creation code on chain is matched
-// against the local artifacts, so the match gives the contract, its constructor arguments and its linked libraries.
-// This also covers contracts that a factory or a constructor created.
-
 export type Artifact = { contract: string; code: string; links: { start: number; length: number; library: string }[] };
 export type Match = { contract: string; constructorArgs: string; libraries: Record<string, string> };
 export type Target = { address: string; paths: string[] };
@@ -80,7 +76,6 @@ export function readArtifacts(directories: string[]): Artifact[] {
         code: bytecode.object.slice(2).toLowerCase(),
         links: links.sort((a, b) => a.start - b.start),
       };
-      // The same contract in two builds is one candidate when both builds give the same code.
       artifacts.set(`${artifact.contract}:${artifact.code}`, artifact);
     }
   };
@@ -127,7 +122,6 @@ export async function planVerification(
     const verified = await etherscan.verified(target.address);
     const code = await etherscan.creationCode(target.address);
     const matches = code ? matchCreationCode(code, artifacts) : [];
-    // A verified contract can link a library that a failed run did not verify, so read its links too.
     for (const [library, linked] of Object.entries(matches.length === 1 ? matches[0]!.libraries : {})) {
       if (seen.has(linked)) continue;
       seen.add(linked);

@@ -88,7 +88,6 @@ describe("golden ticket lookup", () => {
       boundDeadline: 1_700_000_000n,
     })
 
-    // A retired grant no longer binds the ticket.
     await pool.query("UPDATE terms_grants SET retired_at = now() WHERE name_hash = $1", [buf(name)])
     expect((await store.ticketsFor(subject))[0].boundNameHash).toBeNull()
   })

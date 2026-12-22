@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { knownSqliteFlake } from "../src/run/knownFlakes.ts"
 
-// Excerpts of CI runs 40001530804 (SQLITE_CORRUPT) and 40051658603 (SQLITE_CANTOPEN).
 const corrupt =
   "Error while retrying pxe store open: { [SqliteCorruptionError: SQLITE_CORRUPT: sqlite3 result code 11: database disk image is malformed] }"
 const cantOpen =

@@ -49,7 +49,6 @@ const ARGS = {
 const COMMITTED = { layout: "legacy", args: ARGS } as const
 const ESCROW = predictSwapEscrow(FACTORY, COMMITTED)
 
-/** A bridge-out to USDC on Base, refunded by Across after its escrow ran. */
 const ACROSS_ARGS = acrossBridgeEscrowArgs("USDC", 8453, {
   recipient: RECIPIENT,
   acrossFee: 250_000n,
@@ -82,18 +81,15 @@ const REFUNDED_BRIDGE = {
 
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11"
 
-/** The release tx, which logged the portal's `WithdrawalOrRefund` at `RELEASED_IN`. */
 const RELEASE_TX = `0x${"7e".repeat(32)}` as Hex
 const WID = `0x${"ab".repeat(32)}` as Hex
 
-/** Where the record's release logged, and logs before and after it. */
 const RELEASED_IN = { blockNumber: "200", logIndex: 4 }
 const log = (byte: string, blockNumber: bigint) => ({
   txHash: `0x${byte.repeat(32)}` as Hex,
   blockNumber,
   logIndex: 0,
 })
-/** The run and the recovery the sent tx logs, in block 210. */
 const SENT = log("ab", 210n)
 const RECOVERED = {
   ...SENT,
@@ -101,16 +97,11 @@ const RECOVERED = {
   token: DAI as Address,
   amount: 95n * 10n ** 18n,
 }
-/** A relayer's run after the release, ahead of the sent tx. */
 const RELAYER_RUN = log("e2", 205n)
 
 const lower = (values: readonly unknown[]) =>
   values.map((v) => (typeof v === "string" ? v.toLowerCase() : v))
 
-/**
- * The `recoverERC20` a sent call makes, on the escrow or after its deploy in a Multicall3;
- * addresses lowercased.
- */
 function recoveryOf(to: string, data: Hex) {
   if (to !== MULTICALL3) {
     const { args } = decodeFunctionData({ abi: SwapEscrowAbi, data })
@@ -386,7 +377,6 @@ describe("runSwapEscrowRecovery", () => {
   })
 
   it("reads where the release logged from its tx when the record does not keep it yet", async () => {
-    // The relayer ran the escrow moments ago and the tracker has not passed since.
     const { deps: base } = await makeDeps()
     const { releasedIn: _, ...record } = (base as { record: Record<string, unknown> }).record
     const releaseIn = vi.fn(async () => ({ blockNumber: 200n, logIndex: 4 }))

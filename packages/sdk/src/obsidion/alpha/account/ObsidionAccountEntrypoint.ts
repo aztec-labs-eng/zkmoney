@@ -46,14 +46,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     const { calls, authWitnesses, capsules, extraHashedArgs } = exec
     const { txNonce, feePaymentMethodOptions } = options
 
-    // Build a fresh capsules list for THIS request instead of mutating the
-    // caller's `exec.capsules`. `sendTx` reuses the same `ExecutionPayload`
-    // across pre-simulation and prove; mutating it here makes the pre-sim's
-    // intent capsule leak into the prove request, where PXE's transient
-    // capsule lookup (`.find()`, first match wins) returns the stale one
-    // while `entrypoint_with_intent`'s ABI param has the up-to-date hashes.
-    // `verify_private_authwit` then queries the wrong slot and the note
-    // lookup fails.
     let requestCapsules: Capsule[] = [...capsules]
 
     const appEncodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
@@ -133,7 +125,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     return [appEncodedCalls, feePaymentMethodOptions, intentHashes]
   }
 
-  /** What the contract verifies: the payload hash bound to this account, chain and version. */
   private signedMessageHash(chainInfo: ChainInfo, payloadHash: Fr): Promise<Fr> {
     return computeOuterAuthWitHash(this.address, chainInfo.chainId, chainInfo.version, payloadHash)
   }
@@ -219,22 +210,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     return { encodedCalls, abi, encodedArgs, functionSelector, payloadAuthWitness, intentCapsule }
   }
 
-  /**
-   * Append the alpha account's intent capsule to the request's capsule list,
-   * displacing any prior capsule at `(this.address, CAPSULE_SLOT, ZERO scope)`.
-   *
-   * Why displace, not append: PXE's transient capsule lookup uses `.find(...)`
-   * over the request's capsule list (see `pxe/src/storage/capsule_store/
-   * capsule_service.ts` — transient capsules `overshadow` persisted data with
-   * first-match-wins semantics). Two capsules at the same `(address, slot,
-   * scope)` triple means the older one wins and the newer ABI `intent_hashes`
-   * parameter no longer agrees with what `verify_private_authwit` loads from
-   * the capsule, producing a slot mismatch on `intents_hashes.at(...).get_note()`.
-   *
-   * Filtering by `(address, slot, scope)` is intentional — capsules pushed by
-   * unrelated contracts (e.g. a sponsor FPC) or by the same contract at a
-   * different slot must pass through untouched.
-   */
   private withEntrypointIntentCapsule(capsules: Capsule[], intentCapsule?: Capsule): Capsule[] {
     if (!intentCapsule) {
       return [...capsules]

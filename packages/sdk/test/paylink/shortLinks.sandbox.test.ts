@@ -1,9 +1,3 @@
-/**
- * Short links end to end: a sponsored create announces the paylink's locator log in the same batch
- * as its deposit, a wallet holding only the 16-byte seed finds the link on chain and spends it, the
- * creator's master-secret scan still finds the escrow, a self-paid create announces in its own tx,
- * and a payload signed by any other key never opens a link.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -85,7 +79,6 @@ describe("short links (e2e)", () => {
     policy: rail.policy,
   })
 
-  /** The user's own sponsored announce, as the wallet sends it for a request link. */
   async function announce(kind: LinkKind, key: LinkKey, bytes: Uint8Array) {
     const innerCalls = (
       await (
@@ -172,7 +165,6 @@ describe("short links (e2e)", () => {
       teeSigner,
     )
 
-    // The fullest create batch: account auth, deposit, announce, voucher, publish_da.
     const until = BigInt((await getChainTimestamp(sandbox.node)) + 86400)
     const created = await withRecordedSends(
       wallet,
@@ -203,7 +195,6 @@ describe("short links (e2e)", () => {
       )
       expect(resolved && encodePaylinkInline(resolved)).toBe(encodePaylinkInline(params))
       expect(resolved!.terms).toBeDefined()
-      // A note other than the one the create deposited is refused.
       await expect(
         paylinkService.sync_note({ ...resolved!, terms: Fr.random() }),
       ).rejects.toMatchObject({ code: "paylink.termsMismatch" })
@@ -228,7 +219,6 @@ describe("short links (e2e)", () => {
         signer: sandbox.teeSigner,
         l1Recipient: L1_RECIPIENT,
       })
-      // The wallet records the burn's figures from the spent note.
       expect(exit.amount).toBe(PAYLINK_AMOUNT)
     },
     TIMEOUT,
@@ -300,12 +290,10 @@ describe("short links (e2e)", () => {
       await announce(LinkKind.Request, key, new TextEncoder().encode("a synthetic request packet"))
       expect(await read()).toEqual(["a synthetic request packet"])
 
-      // A link holder can announce under the tag, but cannot sign as the link's key.
       const forger = { secretKey: randomLinkKey().secretKey, seed: key.seed }
       await announce(LinkKind.Request, forger, new TextEncoder().encode("another payload"))
       expect(await read()).toEqual(["a synthetic request packet"])
 
-      // Nor can one redirect a paylink.
       await announce(
         LinkKind.Paylink,
         { secretKey: randomLinkKey().secretKey, seed: params.seed! },

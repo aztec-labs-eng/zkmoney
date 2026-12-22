@@ -1,10 +1,4 @@
 // @vitest-environment node
-/**
- * The saved rotations' Task: it resumes the records the account owns once their services are
- * ready, polls a record only while its answer waits on the chain, at 5 s or 15 s whether the page
- * shows or not, backs off 15 s after a failed resume, and runs at once for a write from elsewhere or
- * from its own run.
- */
 import { WalletError } from "@obsidion/core/errors"
 import { recordMoved, type BackupRotationRecord } from "@obsidion/front-core/headless"
 import { afterEach, expect, it, vi } from "vitest"
@@ -30,16 +24,11 @@ fakeClock()
 const ends: (() => void)[] = []
 afterEach(() => ends.splice(0).forEach((end) => end()))
 
-/** Funded, its funding mined, the sweep not seen yet: the chain answers next, polled at 15 s. */
 const FUNDED = signedRecord("funded", { fundings: [funding({ outcome: "mined" })] })
-/** A sweep one block above the settled one: it settles within a block or two, polled at 5 s. */
 const UNSETTLED = { index: "3", blockNumber: 101, blockHash: word(0xa1), credited: 1400n }
-/** The same sweep, settled: a resume re-roots and waits on the first chunk's tap. */
 const SETTLED = { ...UNSETTLED, blockNumber: 90, blockHash: word(0x90) }
-/** The sweep as `swept` saved it, settled: the next step is the re-root. */
 const SAVED = { index: "3", blockNumber: 90, blockHash: word(0x90), credited: "1400" }
 
-/** The Task over the harness's world, `records` saved before it starts. */
 async function under(
   records: BackupRotationRecord[],
   { world = {}, built = true }: { world?: Partial<World>; built?: boolean } = {},
@@ -58,7 +47,6 @@ async function under(
     ...h,
     ...w,
     deps,
-    /** The resumes so far: each begins with the record's check. */
     resumes: () => vi.mocked(deps.verify).mock.calls.length,
     at: () => w.drive(OWNER),
   }
@@ -121,7 +109,6 @@ it("runs at once for a write from elsewhere while it waits on its cadence", asyn
   await flush()
   await vi.advanceTimersByTimeAsync(1_000)
   expect(r.resumes()).toBe(1)
-  // Parked for its route: the resume that lifts the park writes again, and is resumed in turn.
   await r.store.put({ ...FUNDED, attention: "route", phase: "attention", suspended: "funded" })
   await flush()
   expect(r.resumes()).toBeGreaterThan(1)

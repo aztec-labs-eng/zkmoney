@@ -55,8 +55,7 @@ describe("paylinkInlineCodec", () => {
 
   it("carries nothing but the secret, the fallback hash, the class, the rollup and the tag point", () => {
     const fragment = encodePaylinkInline(makeParams())
-    expect(fragment).not.toMatch(/[+/=]/) // base64url, no padding
-    // three fields + one point + chain id + rollup version + map overhead
+    expect(fragment).not.toMatch(/[+/=]/)
     expect(Buffer.from(fromBase64Url(fragment), "base64").length).toBeLessThan(208)
     expect(fragment.length).toBeLessThan(280)
   })

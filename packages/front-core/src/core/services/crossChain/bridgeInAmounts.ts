@@ -1,18 +1,12 @@
 import type { BridgeInRecord } from "./types"
 
-/** What a bridge-in that ended short returns, in base units. */
 export interface BridgeInReturned {
   symbol: string
   amount: bigint
   decimals: number
-  /** A token other than the coin sent: the one the bridge carried after an origin swap or wrap. */
   other: boolean
 }
 
-/**
- * The amount a bridge-in that ended short names: what Across refunds, the bridged token where the
- * origin coin was swapped or wrapped, else the origin coin.
- */
 export function bridgeInReturned(
   record: Pick<BridgeInRecord, "status" | "symbol" | "inputAmount" | "inputDecimals" | "bridged">,
 ): BridgeInReturned {

@@ -1,8 +1,3 @@
-/**
- * The plain-Noir prover proves on the bb.js instance its front gives it, such as the page-wide one
- * the PXE's ClientIVC prover takes too, and leaves it alive. A warm-up readies it ahead of the
- * proof.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => {
@@ -31,11 +26,11 @@ const h = vi.hoisted(() => {
 })
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-2188
-vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm) // debt-check-ignore: moved from web-wallet/test/platform/noirProver.test.ts; mocks a third-party wasm build, not a wallet module
+vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-2188
-vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi) // debt-check-ignore: moved from web-wallet/test/platform/noirProver.test.ts; mocks a third-party wasm build, not a wallet module
+vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-2188
-vi.mock("@aztec-foundation/bb.js", () => h.bb) // debt-check-ignore: moved from web-wallet/test/platform/noirProver.test.ts; mocks a third-party wasm build, not a wallet module
+vi.mock("@aztec-foundation/bb.js", () => h.bb)
 
 const CIRCUIT = { bytecode: btoa("bytecode"), abi: {} }
 

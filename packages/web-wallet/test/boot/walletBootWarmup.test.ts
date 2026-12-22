@@ -1,8 +1,3 @@
-/**
- * The wallet chunk starts what the boot will wait on as soon as it runs: the fresh-origin check,
- * and bb.js's wasm, the PXE's largest download, except where no PXE boots on its own or another
- * tab runs the wallet.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({
@@ -10,7 +5,7 @@ const h = vi.hoisted(() => ({
   originWasFresh: vi.fn(async () => true),
   getHardcodedArtifact: vi.fn(async (_name: string) => ({})),
 }))
-vi.mock("../../src/platform/barretenberg", () => ({ warmSyncBackend: h.warmSyncBackend })) // debt-check-ignore: the test counts the boot's warm-up calls; a real warm-up loads bb.js's wasm
+vi.mock("../../src/platform/barretenberg", () => ({ warmSyncBackend: h.warmSyncBackend }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   getHardcodedArtifact: h.getHardcodedArtifact,

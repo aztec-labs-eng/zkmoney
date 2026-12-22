@@ -3,7 +3,6 @@ import { BugReportRow } from "../BugReportRow/BugReportRow"
 import copy from "./BugReportSent.copy"
 import styles from "./BugReportSent.module.css"
 
-/** The green check a sent report's sheet opens with, above its title. */
 export function BugReportSentMark() {
   return (
     <span className={styles.mark}>
@@ -12,7 +11,6 @@ export function BugReportSentMark() {
   )
 }
 
-/** A bug report's sheet once the report is sent: the report, and where to find it again. */
 export function BugReportSent({ text, onClose }: { text: string; onClose: () => void }) {
   return (
     <>

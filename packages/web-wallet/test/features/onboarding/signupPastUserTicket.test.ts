@@ -1,6 +1,4 @@
 // @vitest-environment node
-// A past user's signup on its link's page: the claim the golden-ticket flow runs for it.
-// The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, expect, it, onTestFinished, vi } from "vitest"
 import {
   peekTicketSignup,
@@ -40,10 +38,6 @@ const verified: PastUserVerified = {
   fragment: PAYLINK_FRAGMENT,
 }
 
-/**
- * A past user's signup on its link's page, the visitor page's marker stashed, with the earned
- * grant answering `grantPastUser` and the claim answering a custody outcome.
- */
 async function pastUserSignup(grantPastUser: () => Promise<string>) {
   await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
   stashPastUserLink(tabStash, PAYLINK_FRAGMENT)
@@ -69,7 +63,6 @@ async function pastUserSignup(grantPastUser: () => Promise<string>) {
   Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
   io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
   const l2Address = `0x${"cd".repeat(32)}`
-  // Saving the made account binds it to the link's signup, as the passkey's save does.
   io.saveMadeAccount.mockImplementationOnce(async () => {
     await saveTicketSignupAccount(
       testCore(),
@@ -86,7 +79,6 @@ async function pastUserSignup(grantPastUser: () => Promise<string>) {
   return { ...opened, grantPastUser: front.grantPastUser as ReturnType<typeof vi.fn> }
 }
 
-/** The claim's tag, earned flag, ticket, link deposit and route, from its `n`th call. */
 const claimed = (claimTag: ReturnType<typeof vi.fn>, n = 0) => {
   const [, , tag, , , , , earned, , , ticket, deposit, route] = claimTag.mock.calls[n]!
   return { tag, earned, ticket, deposit, route }
@@ -100,7 +92,6 @@ it("claims on the earned grant, and the link pays at the speed the review chose 
   flow.leaveTerms(false)
   await vi.waitFor(() => expect(io.claimTag).toHaveBeenCalledOnce())
 
-  // No ticket goes to the claim, so it never redeems one.
   expect(claimed(io.claimTag)).toEqual({
     tag: "first",
     earned: true,

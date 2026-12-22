@@ -46,11 +46,6 @@ const SCREEN_WAIT_MS = 5_000
 
 const PHASE_DEPTH = { form: 0, review: 1, working: 2 } as const
 
-/**
- * An investing asset's withdrawal as ETH: the address it pays and the amount, a review of what the
- * network fee leaves, then the burn. The person leaves once the burn is with the chain, and
- * Activity follows it from there.
- */
 export function InvestWithdrawSheet({
   line,
   onClose,
@@ -65,7 +60,6 @@ export function InvestWithdrawSheet({
   const symbol = assetSymbol(session.page.config.investCopy, asset.id)
   const figure = (atomic: bigint | undefined) =>
     atomic === undefined ? copy.noFigure : assetFigure(atomic, asset.decimals, symbol)
-  /** The figure beside its worth in dollars, once the asset's price is read. */
   const priced = (atomic: bigint | undefined) => {
     const usd = atomic === undefined ? undefined : unitsUsd(atomic, asset.decimals, line.price)
     return usd ? fmt(copy.priced, { amount: figure(atomic), usd }) : figure(atomic)
@@ -86,7 +80,6 @@ export function InvestWithdrawSheet({
   const screenFailed = screening === "error" || (screening === "screening" && screened.late)
 
   const max = investWithdrawMax(units, asset.txAmountCap)
-  // While Max stands the withdrawal takes every unit it may, to the last wei.
   if (maxed && max !== undefined && formatUnits(max, asset.decimals) !== amount)
     setAmount(formatUnits(max, asset.decimals))
   const typedError = amountError(amount, asset.decimals)

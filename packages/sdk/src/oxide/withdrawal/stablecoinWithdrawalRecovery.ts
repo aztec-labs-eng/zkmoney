@@ -1,5 +1,3 @@
-// A swapped payout's way back when its swap cannot pay: `StablecoinWithdrawalExecutor.recover` releases the
-// withdrawal itself and pays its DAI, less the prover tip and the fee, to the recipient the recovery account signs for.
 import {
   encodeStablecoinWithdrawalRecover,
   stablecoinWithdrawalRecoveryDigest,
@@ -10,14 +8,11 @@ import type { Address, Hex } from "viem"
 export async function buildStablecoinWithdrawalRecoverCall(args: {
   executor: Address
   chainId: bigint
-  /** The burn's release arguments, as the portal's `withdraw` takes them. */
   release: WithdrawArgs
   recoverySalt: Hex
   account: Address
-  /** Signs a digest as `account`. */
   sign: (digest: Hex) => Promise<Hex>
   recipient: Address
-  /** Unix seconds. */
   deadline: bigint
 }): Promise<{ to: Address; data: Hex }> {
   const { executor, release, recipient, deadline } = args

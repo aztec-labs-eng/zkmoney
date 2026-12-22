@@ -1,9 +1,3 @@
-// Receipt-driven reorg layer. One pass rewrites every non-finalized txHash-bearing record on the
-// active network from its receipt: demote on regression, quiet re-confirm on re-inclusion,
-// terminal-fail on drop/revert, anchor + tier rewrite as the chain advances. The session's reorg
-// Task (engine/runtime/reorg.ts) runs the passes — the receipt is the source of truth, so reorgs
-// need no separate detection channel. Each outcome lands on its record, where the bell reads it.
-
 import { bestEffort } from "@obsidion/core/errors"
 import { QueueStatus } from "@obsidion/sdk"
 import {
@@ -32,25 +26,16 @@ export type ReorgTransactionStore = Pick<
 export type ReorgWithdrawalStore = Pick<Withdrawals, "all" | "apply">
 export type ReorgOperationStore = Pick<Operations, "view" | "apply">
 
-/** What a pass reads the chain through. */
 export interface ReorgChain {
   node: ReorgNodeLike
-  /** Only records stamped with it are checked: a node that never saw a hash reads it as dropped. */
   networkId: string
 }
 
 export interface ReorgPassDeps {
-  /** Injected store surfaces; an omitted store's surface is skipped. */
   transactionStorage?: ReorgTransactionStore
   withdrawalStorage?: ReorgWithdrawalStore
-  /**
-   * This device's operations: a reorg of one's transaction reopens it, and `resolveSent` then
-   * settles or fails it again. A resumable one is skipped: its owner's Task ends it. No alert
-   * speaks for them: the bell shows the operation.
-   */
   operationStorage?: ReorgOperationStore
   concurrency?: number
-  /** The page's wall time, ms epoch. */
   now: () => number
 }
 
@@ -62,44 +47,17 @@ export interface ReorgPassSummary {
 }
 
 const DEFAULT_CONCURRENCY = 8
-/**
- * How far back a pass reads every row and ended operation, the transaction's lifetime: the chain
- * can't include it once that has passed. An older record is read until the chain fixes its fate.
- */
 export const REORG_MARGIN_MS = MAX_TX_LIFETIME * 1000
-/**
- * How many rows, and how many operations, older than the margin a pass reads, oldest first and
- * resuming where the last pass stopped. Rows saved before the `unfinalized` index carry no tier, so
- * they all start in it and leave over a few passes.
- */
 export const REORG_BACKLOG = 32
-/**
- * How long a transaction must keep reading dropped before its failure counts: a withdrawal's burn
- * before the record fails, a failed payment before it leaves the walk. Ten polls and about four
- * mainnet slots, so a replica trailing by blocks has caught up: failing late costs nothing, failing
- * a burn that landed reports funds lost. Measured from a time the record keeps, so it spans page
- * loads.
- */
 const DROPPED_SETTLE_MS = 5 * 60_000
 
-/** How long a demoted payment may wait to be included again before the bell reports it failed. */
 export const REORG_GRACE_MS = 90_000
 
-/**
- * Whether a failed transaction that reads dropped can no longer be included: the settle window has
- * passed since its lifetime from `startedAt` ended and since it failed at `failedAt`, so a replica
- * trailing by blocks has seen a landing just before the deadline.
- */
 const cannotLand = (startedAt: number, failedAt: number | undefined, now: number) =>
   now >= Math.max(startedAt + REORG_MARGIN_MS, failedAt ?? 0) + DROPPED_SETTLE_MS
 
-/**
- * Each call of the returned pass reads every record whose fate the chain can still change. Its
- * caller runs one call at a time.
- */
 export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<ReorgPassSummary> {
   const { now } = deps
-  /** The last older row and operation a pass read, where the next one resumes; none starts over. */
   let rowsAfter: Transaction | undefined
   let opsAfter: OperationRecord | undefined
 
@@ -107,7 +65,6 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
     const summary: ReorgPassSummary = { checked: 0, demoted: 0, failed: 0, reConfirmed: 0 }
     const limit = makeLimiter(deps.concurrency ?? DEFAULT_CONCURRENCY)
 
-    // A failed read is null: the record stays unchanged and never classifies as dropped.
     const fetchReceipt = async (txHash: string): Promise<ReorgTxReceiptLike | null> => {
       summary.checked++
       return (await bestEffort("tx.receiptUnread", node.getTxReceipt(txHash))) ?? null
@@ -118,10 +75,6 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
       jobs.push(bestEffort("storage.unavailable", limit(fn)))
     }
 
-    // --- Activity rows: every txHash-bearing row across all kinds, including
-    // failed rows for the re-inclusion corrective path. CANCELLED rows were aborted before
-    // submit and carry no receipt to reconcile. A transaction's rows move together and are
-    // reconciled as one.
     const txStore = deps.transactionStorage
     if (txStore) {
       const since = now() - REORG_MARGIN_MS
@@ -170,7 +123,6 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
       const byEnd = (a: OperationRecord, b: OperationRecord) =>
         (a.endedAt ?? 0) - (b.endedAt ?? 0) || a.operationId.localeCompare(b.operationId)
       const backlog = ended.filter((r) => (r.endedAt ?? 0) < since).sort(byEnd)
-      // Resumes by order, so the last one read may have left the list since.
       const after = opsAfter
       const from = after
         ? Math.max(
@@ -185,9 +137,6 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
       }
     }
 
-    // Withdrawals: post-mine phases re-verify the burn receipt, and a dropped-burn failure stays
-    // in the walk so its burn showing up revives it. Phase advancement stays owned by the
-    // withdrawal tracker.
     const withdrawalStore = deps.withdrawalStorage
     if (withdrawalStore) {
       const rows = (await withdrawalStore.all()).filter(
@@ -214,14 +163,11 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
     summary: ReorgPassSummary,
   ): Promise<void> {
     const txHash = rows[0].txHash
-    // Demoted by the reorg layer: pending with a bumped epoch.
     const isDemoted = (row: Transaction) => row.status === "pending" && (row.reorgEpoch ?? 0) > 0
 
     const receipt = await fetchReceipt(txHash)
     if (!receipt) return
     const status = receipt.status
-    // Rows filed in different passes can disagree. The row the receipt moves stands for the
-    // transaction: one not yet successful when the chain includes it, a successful one otherwise.
     const included =
       !isRevertedInclusion(receipt) && (status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status))
     const row = rows.find((r) => (r.status === "success") !== included) ?? rows[0]
@@ -243,15 +189,12 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
 
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
       if (row.status === "failed") {
-        // A failed row leaves the walk once the chain fixes its fate.
         const final =
           status === TxStatus.FINALIZED ||
           (status === TxStatus.DROPPED && cannotLand(row.timestamp, row.endTime, now()))
         if (final) await writeAnchor(status)
       } else {
         if (demoted) {
-          // Already inside a reorg episode: terminalize without opening a new one, so the bell
-          // reports one failure for the episode, whether or not its grace window ran out first.
           await store.settleByHash(txHash, QueueStatus.FAILED, now(), epoch)
         } else {
           await store.demoteByTxHash(txHash, { terminal: "failed" })
@@ -261,21 +204,17 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
       return
     }
 
-    // The re-inclusion corrective needs a vouched success: an adapter without
-    // executionResult can never flip a failed row back to SUCCESS.
     const canCorrectFailed = receipt.executionResult === TxExecutionResult.SUCCESS
 
     if (included) {
       if (row.status === "success") {
         if (status !== TxStatus.FINALIZED && hasBlockMoved(row, receipt)) {
-          // moved blocks between checks: demote now, re-confirm at the new anchor next pass
           await store.demoteByTxHash(txHash)
           summary.demoted++
           return
         }
         await writeAnchor(status)
       } else {
-        // demoted → re-included, failed → re-included (corrective), or confirmed while closed
         if (row.status === "failed" && !canCorrectFailed) return
         await writeAnchor(status)
         await store.settleByHash(txHash, QueueStatus.SUCCESS, now(), epoch)
@@ -285,9 +224,6 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
     }
 
     if (status === TxStatus.PENDING) {
-      // A confirmed row regressed to the mempool: demote, which starts its grace window. Failed
-      // and demoted rows wait for inclusion, and a demoted one still waiting once its grace
-      // window ends is overdue.
       if (row.status === "success") {
         await store.demoteByTxHash(txHash)
         summary.demoted++
@@ -301,13 +237,8 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
       }
       return
     }
-    // unknown status value: hold
   }
 
-  /**
-   * A settled operation whose transaction left the chain, or a failed one the chain now includes,
-   * goes back to `sent`. A final one is marked so no later pass reads it.
-   */
   async function reconcileOperation(
     store: ReorgOperationStore,
     op: OperationRecord,
@@ -349,7 +280,6 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
     const status = receipt.status
 
     if (row.phase === "failed") {
-      // The vouching a payment's corrective needs: an included receipt that says SUCCESS.
       const included = status === TxStatus.FINALIZED || INCLUDED_TIERS.has(status)
       if (!included || receipt.executionResult !== TxExecutionResult.SUCCESS) return
       if (!(await store.apply(row.localId, { type: "revived" }))) return
@@ -358,8 +288,6 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
     }
 
     if (status === TxStatus.DROPPED) {
-      // The node answers "dropped" for any hash it has not seen, and a replica may not have seen
-      // a burn mined moments ago. Fail only if a look past the settle window still reads dropped.
       if (row.burnDroppedAt === undefined) {
         await store.apply(row.localId, { type: "burnDropped", at: now() })
         return
@@ -367,7 +295,6 @@ export function reorgPass(deps: ReorgPassDeps): (chain: ReorgChain) => Promise<R
       if (now() - row.burnDroppedAt < DROPPED_SETTLE_MS) return
     }
 
-    // The transition refuses a released record; only a record it changed is counted.
     if (status === TxStatus.DROPPED || isRevertedInclusion(receipt)) {
       if (!(await store.apply(row.localId, { type: "demoted", droppedBurn: true }))) return
       summary.failed++

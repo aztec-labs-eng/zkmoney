@@ -11,14 +11,6 @@ import {
 } from "./schema.js"
 import { DocumentFetchError, fetchJsonDocument, withoutUnknownKeys } from "./wire.js"
 
-/**
- * A consumer's baked config shrinks to {profileUrl, version?}. Every failure is typed and fatal —
- * a client that cannot resolve its profile says so at boot rather than degrading to stale config.
- * One code is set apart: `UNREACHABLE` means the server never answered, and it is the only failure
- * a consumer may cover with a document it baked in at build time. An answer — any 4xx — never
- * falls back, because this store answers a missing key with 403.
- */
-
 export type ConfigProfileErrorCode =
   | "UNREACHABLE"
   | "HTTP_ERROR"
@@ -39,18 +31,11 @@ export class ConfigProfileError extends Error {
 export interface FetchProfileOptions {
   fetchImpl?: typeof fetch
   now?: () => Date
-  /** Bounds the fetch. A wallet blocked on a hung connection has no way forward. */
   timeoutMs?: number
 }
 
-/** Long enough for a cold CDN edge on a slow phone; short enough that a hang reaches the retry UI. */
 export const DEFAULT_PROFILE_FETCH_TIMEOUT_MS = 15_000
 
-/**
- * Unknown keys are pruned and the document re-parsed, so a published field addition cannot brick
- * binaries that cannot update; every other violation stays fatal. `parseConfigProfile` stays
- * strict for the authoring gates.
- */
 function parseWireProfile(data: unknown): ConfigProfile {
   try {
     return parseConfigProfile(data)
@@ -62,11 +47,6 @@ function parseWireProfile(data: unknown): ConfigProfile {
   }
 }
 
-/**
- * The acceptance rulebook for a document however it arrived — fetched, or baked into a bundle at
- * build time: the wire-tolerant parse, then expiry against the caller's clock. `ignoreExpiry` is
- * for a consumer that has chosen a baked snapshot over a profile nobody publishes anymore.
- */
 export function parseServedProfile(
   data: unknown,
   options: { now?: () => Date; ignoreExpiry?: boolean } = {},
@@ -130,18 +110,12 @@ function assertVersionId(versionId: string): void {
   }
 }
 
-/**
- * A cutover is an appended entry plus a moved pointer, picked up next boot; an override pins
- * (and reaches a published-but-not-yet-current version). An unknown-schema entry is refused
- * HERE, typed "app update required" — resolution is where an entry becomes config acted on.
- */
 export function resolveVersion(
   profile: ConfigProfile,
   versionIdOverride?: string,
 ): ResolvedVersion {
   if (versionIdOverride !== undefined) assertVersionId(versionIdOverride)
   const versionId = versionIdOverride ?? profile.current
-  // Own keys only; NOT_FOUND means absent — a junk-filled present slot classifies below.
   if (!Object.hasOwn(profile.versions, versionId)) {
     throw new ConfigProfileError(
       "VERSION_NOT_FOUND",
@@ -152,8 +126,6 @@ export function resolveVersion(
   }
   const version = profile.versions[versionId]
   if (!isSupportedVersion(version)) {
-    // The guard is full validation, so this branch classifies WHY: a well-formed unknown marker
-    // is the app-update case; anything else is just invalid.
     const marker = (version as { schemaVersion?: unknown } | null | undefined)?.schemaVersion
     if (isVersionSchemaMarker(marker) && marker !== VERSION_ENTRY_SCHEMA_VERSION) {
       throw new ConfigProfileError(
@@ -172,9 +144,6 @@ export function resolveVersion(
   return { versionId, version }
 }
 
-/**
- * Source nodes for portals explicitly named by other supported versions, including sources on the current rollup.
- */
 export function retiredRollupNodes(profile: ConfigProfile): Map<string, string> {
   const nodes = new Map<string, string>()
   for (const [id, version] of Object.entries(profile.versions)) {
@@ -185,16 +154,13 @@ export function retiredRollupNodes(profile: ConfigProfile): Map<string, string> 
   return nodes
 }
 
-/** A supported version on another node than the current one: a rollup a cutover left. */
 export interface RetiredRollupVersion {
   versionId: string
   nodeUrl: string
   manifestUrl: string
-  /** Its deployments: the oxide pin and each asset's. */
   pins: { portal: string; expectedGitSha?: string }[]
 }
 
-/** Turn one referenced deployment into the source-rollup shape consumed by migration readers. */
 export function retiredRollupVersion(
   versionId: string,
   version: ConfigVersion,
@@ -226,10 +192,6 @@ export function retiredRollupVersions(profile: ConfigProfile): RetiredRollupVers
   })
 }
 
-/**
- * The store lays every version out beside `current.json` — `profiles/<generation>/<x.y.z>.json` — so a
- * pin is the sibling document, not a key inside the one `profileUrl` names. No pin, no change.
- */
 export function pinnedProfileUrl(profileUrl: string, versionId?: string): string {
   if (versionId === undefined) return profileUrl
   assertVersionId(versionId)

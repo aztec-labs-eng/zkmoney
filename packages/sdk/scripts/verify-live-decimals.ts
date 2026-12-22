@@ -1,30 +1,3 @@
-/**
- * verify-live-decimals — the flat-18 cutover gate. Runs OFF-DEVICE on the dev
- * machine / CI.
- *
- * Reads the LIVE staging L1 `token.decimals()` and L2 `l2Token` decimals and
- * EXITS NON-ZERO unless BOTH report 18. Flipping `TOKEN_DECIMALS_BY_NETWORK`'s
- * TESTNET/MAINNET to 18 is only safe once the live deployment the wallet's
- * `Network.TESTNET` talks to is actually 18-dec — a still-live 6-dec deployment
- * would make `parseAmount`/`formatAmount` compute AND display every testnet
- * amount 10^12 off (on-chain amounts, not just display). Gate merge on this;
- * never infer it from the published manifest alone.
- *
- * L1: plain ERC20 `decimals()` via a live Sepolia RPC, passed as
- *     `SEPOLIA_RPC_URL` — the repo's keyless default is rate-limited and a
- *     throttled read aborts the gate spuriously.
- * L2: the `l2Token` is `OxideToken`, whose `decimals` is a `PublicImmutable<u8>`
- *     stored at the artifact's `decimals` slot (the value sits at the base slot;
- *     the WithHash digest is at slot+1). Read it straight from public storage via
- *     `node.getPublicStorageAt` — NOT `TokenService.fetchTokenInformation`, which
- *     returns `tokenDecimalsForNetwork()`, the very constant being flipped
- *     (circular, non-verifying). The slot is taken from the bundled artifact, so
- *     the read stays artifact-backed.
- *
- * Run:
- *   SEPOLIA_RPC_URL=<live-rpc> AZTEC_NODE_URL=<testnet-node> OXIDE_PORTAL=<portal> \
- *   pnpm --filter @obsidion/sdk verify-live-decimals
- */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { extractPinnedOxideEnvTuple, getHardcodedArtifact } from "@obsidion/contracts"

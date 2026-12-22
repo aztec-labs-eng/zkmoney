@@ -9,7 +9,6 @@ import { WalletError } from "../engine/errors"
 import { deriveSkyEscrowSalts, type FieldLike } from "./oxideAccountKeys"
 import { logger } from "../utils/logger"
 
-/** Find Savings deposits from verified withdrawal memos, without device-local move records. */
 export async function refundableSavingsDeposits(o: {
   publicClient: PublicClient
   portal: Address
@@ -18,7 +17,6 @@ export async function refundableSavingsDeposits(o: {
   moves: readonly SourceSavingsMove[]
   fromBlock: bigint
   head: bigint
-  /** A move whose commitment this secret and recipient do not reproduce. It is skipped. */
   onUnverified?: (move: SourceSavingsMove) => void
 }): Promise<FrozenDepositDescriptor[]> {
   const factories = new Map<string, ReturnType<typeof readSkyFactoryPortals>>()

@@ -9,15 +9,8 @@ import { DEMO_ORIGIN } from "./processing-origin"
 const MAINNET_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
 const CONVERSION_SIPA = "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0" as Address
 
-/**
- * `?processingFixture=<kind>` adds the pending deposits the demo scenarios lack:
- * - `conversion`: a USDC deposit funded half a minute ago that a relayer has not swept yet;
- * - `earned-sweep`: an earned registration whose one-shot broadcast was spent on the refunded address, funded and
- *   waiting for its manual sweep.
- */
 export async function seedProcessing(session: Session, kind: string) {
   const deposits = session.sipaDeposits
-  // A record the demo already holds is only moved to its sweep.
   const seed = async (fields: SipaDepositFields) => {
     if (await deposits.adopt(fields)) return
     await deposits.apply(fields.sipaAddress, {

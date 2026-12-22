@@ -25,9 +25,6 @@ type MapEntry = {
 
 const SHOTS = process.env.E2E_SHOTS_DIR
 
-// Sign-up with a backup passkey (golden-ticket.md §4.1): the passkey on a security key reads Poor,
-// the backup goes on a second key before the claim, and the registration installs both on the L1
-// account. The backup alone then signs in to the claimed account.
 test("onboarding: a backup passkey at sign-up installs both keys", async ({ context, page }) => {
   test.setTimeout(FLOW_TIMEOUT)
   const handle = suiteHandle("pwbk")
@@ -67,9 +64,6 @@ test("onboarding: a backup passkey at sign-up installs both keys", async ({ cont
   const client = createPublicClient({ chain: foundry, transport: http(L1_RPC) })
   expect(await getAuthKeys(client, owner)).toHaveLength(2)
 
-  // The backup alone opens the account on this browser, whose records hold its envelope: the
-  // sign-up key leaves the authenticator. A wiped browser has no reader for the envelope the
-  // registration put on L1, so that recovery is not this spec's.
   await logOut(page)
   await authenticator.cdp.send("WebAuthn.removeCredential", {
     authenticatorId: authenticator.authenticatorId,

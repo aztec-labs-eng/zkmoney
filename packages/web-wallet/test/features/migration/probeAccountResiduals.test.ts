@@ -11,7 +11,6 @@ const h = vi.hoisted(() => ({
   savingsDeposits: vi.fn(async () => [] as unknown[]),
   recordPending: vi.fn(),
   retire: vi.fn(),
-  /** The seconds the node's tip block carries. */
   latestChainSeconds: vi.fn<() => Promise<number>>(),
   probe: vi.fn(),
   detect: vi.fn(),
@@ -44,7 +43,6 @@ const h = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
 }))
 
-/** The probe's front-core parts: its scans' derivations and the account's pending paylink records. */
 const steps: ProbeSteps = {
   derivation: {
     deriveStealthKey: (() => ({ publicKey: { x: 1n, y: 2n } })) as never,
@@ -151,7 +149,6 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [], features: {} }
   closeTestSession()
-  // The account's session, its own tasks left out; `h.storageId` is the device's committed account.
   const page = { ...testPage(fakeAuth()), device: { get: () => ({ storageId: h.storageId }) } }
   page.contractService = fixed("contractService", {} as never)
   page.config = h.config as never
@@ -169,7 +166,6 @@ beforeEach(() => {
     otherManifestSources: h.otherSources,
     oxideDeployment: h.deployment,
     invalidateDeployment: h.invalidate,
-    // The deployment's Sky holding, held on `h.savingsTuple`'s bridge where it answers one.
     holdings: async () => {
       const tuple = await h.savingsTuple()
       return tuple ? holdingsOf({ portal: tuple.portal, tuple }) : holdingsOf()
@@ -379,8 +375,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
   })
 
   it("fails, rather than reads no history, when boot could not read a previous generation's profile", async () => {
-    // Boot leaves the unread generation out of the config's source rollups, so another
-    // generation's manifests resolve to none, as they do for an account with no history.
     Object.assign(h.config, {
       sourceRollupIssues: [
         {
@@ -494,7 +488,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       depositDescriptors: expect.any(Function),
       paylinkRows: expect.any(Function),
     })
-    // The account's link rows, read for the account the probe started with.
     await expect(migration.frozenSummary.mock.calls[0]![0].paylinkRows()).resolves.toEqual([
       { link: "row" },
     ])
@@ -597,7 +590,6 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         ),
       )
       warn.mockRestore()
-      // Nothing was kept, so the next probe settles it.
       await probeAccountResiduals(session, wallet, account, undefined, steps)
       await vi.waitFor(() => expect(h.recordRead).toHaveBeenCalledTimes(2))
       expect(h.recordRead).toHaveBeenLastCalledWith(
@@ -756,7 +748,6 @@ describe("probeAccountResiduals — pending paylinks", () => {
     h.serviceDeps.length = 0
     await probeAccountResiduals(session, wallet, account, undefined, steps)
     await reconcilePendingPaylinks(session, wallet, undefined, steps)
-    // The services each path built, over one real store, run on the network each path passed.
     const store = new real.PendingPaylinkMigrationStore(new InMemoryStorageAdapter())
     type Deps = ConstructorParameters<typeof real.PendingPaylinkMigrationService>[0]
     const [probe, reconcile] = h.serviceDeps.map(
@@ -796,18 +787,14 @@ describe("probeAccountResiduals — historic SIPA derivation", () => {
     h.fetchSipaEvents.mockResolvedValue([
       { sharedSecretSalt: { toString: () => "0x05" }, resweepable: true, intentHash: "0x00" },
     ])
-    // The probe hands the discovery seam a per-tuple `sources`; run it as the residual scan would.
     await h.probe.mock.calls[0]![0].sipaDiscovery.sources(tuple)
 
-    // The events are the retired token's own, sent to this account.
     const [, token, recipient] = h.fetchSipaEvents.mock.calls[0]!
     expect(token.toString()).toBe(tuple.l2Token)
     expect(recipient.toString()).toBe("0xacct")
     const args = h.derive.mock.calls[0]![0]
     expect(args.tuple).toBe(tuple)
     expect(args.events).toEqual([{ messageSecret: "0x05", resweepable: true, intentHash: "0x00" }])
-    // The tuple names the generation. The derivation must have no way to reach past it for a live
-    // factory read, which could answer for a different portal than these events were selected under.
     expect(args).not.toHaveProperty("readSipaImplementation")
   })
 

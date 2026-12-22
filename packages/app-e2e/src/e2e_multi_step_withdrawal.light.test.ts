@@ -76,20 +76,16 @@ const TIMEOUT = 600_000;
 
 const AMOUNT = 1_000n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
-// The relayer's payout. It clears the gas-priced `minPayout` at the stubbed 2000 USD/ETH feed.
 const RELAYER_TIP = 100n * 10n ** 18n;
 const FEE_POOL_CUT = 5n * 10n ** 18n;
 const CAROL_DAI = 20n * 10n ** 18n;
 const REMAINDER = AMOUNT - PROVER_TIP - RELAYER_TIP - FEE_POOL_CUT - CAROL_DAI;
-/** 0.99 USDT per DAI, scaled from DAI's 18 decimals to USDT's 6. */
 const USDT_RATE = 99n * 10n ** 4n;
 const USDT_OUT = (REMAINDER * USDT_RATE) / 10n ** 18n;
 const POOL_LIQUIDITY = 1_000_000n * 10n ** 6n;
-/** The amount of a withdrawal that routes no token: the tips, so nothing remains. */
 const TIPS = PROVER_TIP + RELAYER_TIP;
 const PASSKEY_A = hashToScalar('multi-step-passkey-a', P256_N);
 const PASSKEY_B = hashToScalar('multi-step-passkey-b', P256_N);
-/** The rollup's L1 has no P256 precompile, so the verification runs P256 in Solidity. */
 const USER_OP_GAS = 400_000n;
 
 const BOB = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
@@ -117,7 +113,6 @@ describe('e2e_multi_step_withdrawal', () => {
       transport: http(getL1RpcUrl(rollupSetup)),
       ccipRead: false,
     });
-    // The tests deposit `AMOUNT`, then `TIPS`.
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: AMOUNT + TIPS });
     dai = portal.token.address;
   }, TIMEOUT);
@@ -138,7 +133,6 @@ describe('e2e_multi_step_withdrawal', () => {
       try {
         await depositToAlice(rollupSetup, portal, AMOUNT);
 
-        // Alice wants a fixed amount of DAI for Carol, and the rest swapped to USDT on Curve for Bob.
         const compiledRoute = withdrawalRoute({ token: dai })
           .fixed(CAROL_DAI, lane => lane.to(CAROL.toString()))
           .remainder(lane =>
@@ -161,7 +155,6 @@ describe('e2e_multi_step_withdrawal', () => {
             payoutToken: EthAddress.fromString(dai),
           },
         });
-        // One L2 tx initiates the withdrawal and broadcasts its finalization request.
         const { receipt, withdrawals } = await portal.prebuiltOps(operation).submit(alice);
         const { operationId } = finalizationRequestOf(
           { broadcaster, portal: portal.portal.address, payoutToken: EthAddress.fromString(dai) },
@@ -195,7 +188,6 @@ describe('e2e_multi_step_withdrawal', () => {
         const portalBalanceBefore = await portal.getPortalBalance();
         await depositToAlice(rollupSetup, portal, TIPS);
 
-        // Passkey A signs the op, and the route checks the record after it.
         const keyB = privateR1KeyToPublicKey(PASSKEY_B);
         const newRecord: UserRecordArg = { ...named.record, l2Address: newL2Address.toString() as Hex };
         const recordRead = {
@@ -240,7 +232,6 @@ describe('e2e_multi_step_withdrawal', () => {
     TIMEOUT,
   );
 
-  /** The executor, the Curve adapter, and a funded 3pool that sells USDT at `USDT_RATE`. */
   async function deployExecutorAndCurvePool() {
     const executor = await deploy(l1Client, MultiStepExecutorAbi, MultiStepExecutorBytecode);
     const curveAdapter = await deploy(l1Client, CurveAdapterAbi, CurveAdapterBytecode);
@@ -263,7 +254,6 @@ describe('e2e_multi_step_withdrawal', () => {
   }
   type L1Side = Awaited<ReturnType<typeof deployExecutorAndCurvePool>>;
 
-  /** The executor, the user operation adapter and the check adapter. */
   async function deployExecutorAndUserOpAdapters() {
     const executor = await deploy(l1Client, MultiStepExecutorAbi, MultiStepExecutorBytecode);
     const userOpAdapter = await deploy(l1Client, UserOpAdapterAbi, UserOpAdapterBytecode);
@@ -279,7 +269,6 @@ describe('e2e_multi_step_withdrawal', () => {
   }
   type L1UserOpSide = Awaited<ReturnType<typeof deployExecutorAndUserOpAdapters>>;
 
-  /** The canonical EntryPoint, the name portal and a named OxideAccount with passkey A whose record points to Alice. */
   async function deployNamedAccountWithPasskeyA() {
     const { l1ContractAddresses, rollupVersion } = rollupSetup.context.deployL1ContractsValues;
     await deployCanonicalEntryPoint(l1Client, publicClient);
@@ -321,7 +310,6 @@ describe('e2e_multi_step_withdrawal', () => {
   }
   type NamedAccount = Awaited<ReturnType<typeof deployNamedAccountWithPasskeyA>>;
 
-  /** An op, signed by passkey A, that adds `key` and points the record of the account to `newRecord`. */
   async function addKeyAndRepointOp(
     { account, registry, namePortal }: NamedAccount,
     key: R1PublicKeyArg,
@@ -329,7 +317,6 @@ describe('e2e_multi_step_withdrawal', () => {
   ) {
     const op: PackedUserOperation = {
       sender: account,
-      // Sequence 0 on a random key, so the ops of the account on key 0 do not consume it.
       nonce: bytesToBigInt(crypto.getRandomValues(new Uint8Array(24))) << 64n,
       initCode: '0x',
       callData: encodeExecuteBatch([
@@ -354,7 +341,6 @@ describe('e2e_multi_step_withdrawal', () => {
     return op;
   }
 
-  /** The relayer finalizes the request, which waits on its message in the Outbox. */
   async function waitForRelayerToFinalize(relayer: WithdrawalRelayer, operationId: Hex) {
     const discovered = await relayer.waitForOperation(operationId);
     expect(discovered.target.equals(portal.portal.address)).toBe(true);
@@ -362,7 +348,6 @@ describe('e2e_multi_step_withdrawal', () => {
     await relayer.waitForOperation(operationId, row => row.status === 'executed');
   }
 
-  /** The tip, the fee pool cut, Carol's DAI and Bob's USDT were paid, and nothing stayed behind. */
   async function assertEveryoneWasPaid({ executor, curveAdapter, usdt }: L1Side, relayer: WithdrawalRelayer) {
     expect(await portal.getPublicTokenBalance(relayer.relayer)).toBe(RELAYER_TIP);
     expect(await portal.getPublicTokenBalance(FEE_POOL)).toBe(FEE_POOL_CUT);
@@ -375,7 +360,6 @@ describe('e2e_multi_step_withdrawal', () => {
     expect(await portal.getPortalBalance()).toBe(PROVER_TIP);
   }
 
-  /** The account got key B and no token, the op's nonce key advanced, key 0 did not, and only the prover tip stayed. */
   async function assertKeyAddedAndNoTokenLeft(
     { executor, userOpAdapter }: L1UserOpSide,
     account: Address,
@@ -388,14 +372,12 @@ describe('e2e_multi_step_withdrawal', () => {
     expect(keys.map(({ key }) => key)).toEqual([privateR1KeyToPublicKey(PASSKEY_A), keyB]);
     const entryPoint = getContract({ address: CANONICAL_ENTRY_POINT_V08, abi: EntryPointAbi, client: publicClient });
     expect(await entryPoint.read.getNonce([account, nonce >> 64n])).toBe(nonce + 1n);
-    // The install op took the first nonce of key 0.
     expect(await entryPoint.read.getNonce([account, 0n])).toBe(1n);
     expect(await portal.getPublicTokenBalance(EthAddress.fromString(executor))).toBe(0n);
     expect(await portal.getPublicTokenBalance(EthAddress.fromString(userOpAdapter))).toBe(0n);
     expect(await portal.getPortalBalance()).toBe(portalBalanceBefore + PROVER_TIP);
   }
 
-  /** The record is `newRecord`, and the name portal notified its L2 address once. */
   async function assertRecordRepointed({ account, registry, namePortal }: NamedAccount, newRecord: UserRecordArg) {
     expect(await getUserRecord(publicClient, registry, account)).toEqual(newRecord);
     const notified = await getContract({
@@ -409,7 +391,6 @@ describe('e2e_multi_step_withdrawal', () => {
   }
 });
 
-/** Deploys a 3pool of `coins` that sells `out`, a mintable token, at `rate` per 1e18 of input, funded with `liquidity`. */
 async function deployMockCurve3Pool(
   l1Client: ExtendedViemWalletClient,
   p: { coins: readonly [Address, Address, Address]; out: Address; rate: bigint; liquidity: bigint },

@@ -1,9 +1,3 @@
-/**
- * The visitor page, for a link's visitor with no account: the choice between an account here and
- * a claim to Ethereum, and the signup it starts. The page holds the link's voucher read, which
- * waits for the link page's status reads. Once the reads answer, it goes back into a ticket signup
- * this tab began, or into the signup a link sent the visitor here for.
- */
 import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   UNREAD,
@@ -37,13 +31,11 @@ import { ticketKnownSpent } from "./ticketSpent"
 import { linkBaseUnits } from "./ticketThresholdUnits"
 import { visitorTransition, type VisitorEvent, type VisitorState } from "./visitorTransition"
 
-/** A past user's schedule, base units: the earned grant's, which the link pays as any name's. */
 const PAST_USER_SCHEDULE = {
   fee: REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee.toString(),
   minDeposit: REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min.toString(),
 }
 
-/** The session the visitor page opens in, with the page's ticket offer and this tab's stash. */
 export type VisitorSession = Pick<Session, "registrations" | "withdrawals"> &
   Pick<TicketDevice, "device"> & {
     linkVouchers: ReturnType<typeof linkVouchers>
@@ -56,44 +48,30 @@ export type VisitorSession = Pick<Session, "registrations" | "withdrawals"> &
     }
   }
 
-/** The signup funnel's reports, which the web sends. */
 export interface VisitorAnalytics {
-  /** The visitor's way in is the link's ticket. */
   markTicket(): void
-  /** The signup funnel's first ticket step. */
   ticketStarted(): void
-  /** How the visitor chose to take the money. */
   chose(choice: "account" | "ethereum", ticket: boolean | undefined): void
 }
 
 export interface VisitorInputs {
-  /** The session the page shows now: a signup hands the visitor's off to the account's. */
   session: Pick<Session, "registrations">
-  /** A signup elsewhere sent the visitor here to pick a name. */
   sentHere: boolean
   analytics: VisitorAnalytics
 }
 
 export interface VisitorDeps {
   session: VisitorSession
-  /** The link page's state. It keeps the link once it shows this page. */
   linkPage: ReadonlyStore<LinkPageState>
-  /** The link the page opened on. */
   link: PaymentLink
 }
 
 export interface VisitorFlow {
   state: ReadonlyStore<VisitorState>
-  /**
-   * Starts a signup from the choice. `paid`: no ticket applies, and the link pays the name's own
-   * price when its note covers it. False when the signup can't start yet.
-   */
   startSignup(paid?: boolean): boolean
-  /** Back from the ticket signup to the choice, dropping a ticket intent nothing committed. */
   exitSignup(): void
   openCashOut(): void
   closeCashOut(): void
-  /** Reads the link's voucher again. */
   retryVoucher(): void
   start(signal: AbortSignal): void
 }
@@ -104,11 +82,9 @@ export function openVisitorFlow(
 ): VisitorFlow {
   const { tabStash } = session.page.platform.storage
   const decimals = tokenDecimalsForNetwork(session.page.config.network)
-  /** The link as the page shows it: past its window once the chain's time says so. */
   const shown = () =>
     withExpiry(linkPage.get().link ?? opened, chainSeconds(session.page.chainClock.get()))
   const { fragment } = opened
-  // The link page decoded the fragment, so it names its withdrawal.
   const withdrawalId = linkWithdrawalIdentity(fragment).id
   const state = memoryStore<VisitorState>({
     signup: false,
@@ -123,7 +99,6 @@ export function openVisitorFlow(
   let resumed = false
   let ticketShown = false
 
-  /** What the page can offer now, from the reads it holds. */
   const read = () => {
     const link = shown()
     const { cashOut, voucher } = state.get()
@@ -142,11 +117,6 @@ export function openVisitorFlow(
     return { ...choice, link, resumable, amount }
   }
 
-  /**
-   * Holds the voucher read once the link's status reads are over, with the token the page's own
-   * read had found then: the voucher read skips its own read of the note, and a token found later
-   * doesn't start it again.
-   */
   const holdVoucher = () => {
     const link = shown()
     const { statusSettled } = linkPage.get()
@@ -168,14 +138,11 @@ export function openVisitorFlow(
   const begin = (linkPays = false): boolean => {
     const r = read()
     if (r.offer === undefined || !r.known) return false
-    // The past-user check's link pays the name its grant earned, and never spends a ticket. Once
-    // the grant is spent, it pays the name's own price.
     const pastUser = pastUserClaimLink(tabStash, fragment)
     const waived = pastUser && pastUserPickFree(session.pastUser.state.get().verified)
     const paid = linkPays || pastUser
     const ticket = r.canCashOut && (paid || !!r.offer)
     if (!paid && r.eligibility !== undefined && r.eligibility !== "eligible") return false
-    // The link pays the name only with its amount in the marker: a later read never reaches it.
     if (ticket && paid && r.amount === undefined) return false
     const { analytics } = latest()
     analytics.chose("account", !paid && r.ticketOffered)
@@ -198,7 +165,6 @@ export function openVisitorFlow(
         ...(link.memo ? { memo: link.memo } : {}),
         ...(link.senderTag ? { senderTag: link.senderTag } : {}),
         amount: r.amount,
-        // Home claims off this read rather than waiting on its own.
         ...(link.claimableFrom != null ? { claimableFrom: link.claimableFrom } : {}),
         ...(link.claimableUntil != null ? { claimableUntil: link.claimableUntil } : {}),
         ...(link.tokenAddress ? { tokenAddress: link.tokenAddress } : {}),
@@ -211,12 +177,6 @@ export function openVisitorFlow(
     return true
   }
 
-  /**
-   * A link whose ticket signup already holds a passkey or a registration goes straight back into
-   * it, as after the reload that follows the passkey's creation. The choice was already made, so
-   * this tab's marker keeps its mode, ticket or paid. So does a link a signup elsewhere sent here
-   * to pick a name: its free tag when the ticket is eligible, else the name's own price.
-   */
   const resume = () => {
     const r = read()
     if (resumed || state.get().signup || r.tracking) return r
@@ -236,16 +196,9 @@ export function openVisitorFlow(
   function react() {
     holdVoucher()
     const r = resume()
-    // The signup funnel's first ticket step, once per page: the page offered to pay for the
-    // account, or opened the signup a link sent here pays for at the name's price.
     if (!r.tracking && r.ticketOffered === true) reportTicketStart()
   }
 
-  /**
-   * Leaving the ticket signup (Close, back, another route) before the tag is claimed drops the
-   * ticket intent; the link stays stashed for an ordinary claim. Once the ticket bought a
-   * registration, the marker is that signup's continuation and outlives this page.
-   */
   const dropTicketIntent = () => {
     if (state.get().ticketSignup && !ticketSignupCommitted(latest().session, fragment))
       clearTicketSignup(tabStash)
@@ -284,7 +237,6 @@ export function openVisitorFlow(
         session.device.subscribe(react),
         session.registrations.view.subscribe(react),
         session.withdrawals.list.subscribe(react),
-        // The chain's time, as the page's countdown reads it: its reads wait for the wallet.
         session.page.chainClock.subscribe(react),
       ]
       signal.addEventListener("abort", () => {

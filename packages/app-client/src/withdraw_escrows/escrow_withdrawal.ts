@@ -15,53 +15,28 @@ import { type L1OperationBroadcaster, broadcastL1Operation } from '../broadcaste
 import { type WithdrawalExecutor, buildPlainWithdrawal } from '../executors/plain_withdrawal_executor.js';
 import type { WithdrawOperation } from '@oxide/oxide-client/l2_operations.js';
 
-/** What every withdrawal into a counterfactual escrow needs. */
 export interface EscrowWithdrawalArgs {
   broadcaster: L1OperationBroadcaster;
   dai: EthAddress;
   from: AztecAddress;
-  /**
-   * PlainWithdrawalExecutor that the finalized withdrawal pays. It pays the fee and the tip, and forwards the rest to
-   * the escrow.
-   */
   plainWithdrawalExecutor: WithdrawalExecutor;
   amount: bigint;
-  /** DAI the executor pays the relayer that finalizes the withdrawal on L1. */
   withdrawalRelayerTip: bigint;
   proverTip: bigint;
-  /** Signs the escrow's recovery: ERC-1271 if it has code, else an EOA `personal_sign`. */
   recoveryAccount: EthAddress;
-  /** DAI the escrow pays the relayer that calls `deployAndExecute`. */
   relayerTip: bigint;
-  /**
-   * The portal that the withdrawal's finalization request targets. A relayer finalizes the withdrawal from the request,
-   * and so funds the escrow.
-   */
   portal: EthAddress;
-  /** Fresh randomness if omitted. Give it when you derive `recoverySalt` from it. Never reuse it. */
   nonce?: Hex;
-  /**
-   * Secret that hides `recoveryAccount` in the escrow address. Give it when the wallet derives it from its own secret
-   * and `nonce`, so that a wallet restored from its seed can recover the escrow, as it recovers a SIPA from its shared
-   * secret. If you do not give it, the build uses fresh randomness. Do not use one salt for two withdrawals.
-   */
   recoverySalt?: Fr;
 }
 
 export type EscrowWithdrawal<TEscrowArgs> = {
-  /** The counterfactual escrow the withdrawal pays into. */
   escrow: EthAddress;
-  /** The values the escrow address commits to. They rebuild the factory call if the broadcast must be sent again. */
   escrowArgs: TEscrowArgs;
-  /** The nonce that makes the escrow address unique and unlinkable per withdrawal. */
   nonce: Hex;
-  /** Recovery needs it, and nothing on chain reveals it. */
   recoverySalt: Fr;
-  /** Pass in `submit`'s `operations`: the withdrawal, addressed to the escrow. */
   operation: WithdrawOperation;
-  /** The L1 operation that executes the escrow. `broadcast` broadcasts it. */
   l1Operation: BroadcastL1Operation;
-  /** Pass in `submit`'s `teeUnsignedInteractions`: the L1 operation broadcast that executes the escrow. */
   broadcast: ContractFunctionInteraction;
 };
 
@@ -76,9 +51,7 @@ export type EscrowFundingArgs = Pick<
   'amount' | 'withdrawalRelayerTip' | 'proverTip' | 'relayerTip' | 'plainWithdrawalExecutor'
 >;
 
-/** The DAI the withdrawal leaves at the escrow. Throws if `relayerTip` is not below it. */
 export function checkedEscrowFunding(args: EscrowFundingArgs): bigint {
-  // The factory only executes above the tip, so a tip at or above the funding would leave the operation deferring.
   const netAmount = plainWithdrawalNetAmount(args.amount, args.proverTip, args.plainWithdrawalExecutor.fee);
   const funding = netAmount - args.withdrawalRelayerTip;
   if (args.relayerTip >= funding) {
@@ -90,22 +63,18 @@ export function checkedEscrowFunding(args: EscrowFundingArgs): bigint {
   return funding;
 }
 
-/** USDC and USDT have 6 decimals. */
 const DAI_TO_STABLECOIN_SCALE = 10n ** 12n;
 const BPS_DENOMINATOR = 10_000n;
 
-/** The USDC or USDT that the escrow's 3pool swap pays at a 1:1 rate. */
 export function swappedAtPeg(args: EscrowFundingArgs): bigint {
   return (checkedEscrowFunding(args) - args.relayerTip) / DAI_TO_STABLECOIN_SCALE;
 }
 
-/** The USDC or USDT that the escrow's 3pool swap pays at the swap floor. */
 export function swappedAtFloor(args: EscrowFundingArgs): bigint {
   const afterTip = checkedEscrowFunding(args) - args.relayerTip;
   return (afterTip * (BPS_DENOMINATOR - THREE_POOL_SWAP_MAX_SLIPPAGE_BPS)) / BPS_DENOMINATOR / DAI_TO_STABLECOIN_SCALE;
 }
 
-/** Builds the withdrawal to the escrow that `escrowFor` returns, and the L1 operation that executes it. */
 export function buildEscrowWithdrawal<TEscrowArgs>(
   escrowFor: (escrow: { nonce: Hex; recoveryCommitment: Hex }) => EscrowDeployment<TEscrowArgs>,
   { args, factory }: { args: EscrowWithdrawalArgs; factory: EthAddress },

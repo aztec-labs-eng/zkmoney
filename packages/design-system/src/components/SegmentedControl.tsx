@@ -4,9 +4,7 @@ import { Icon } from "./Icon"
 export interface SegmentedControlOption<T extends string> {
   value: T
   label: string
-  /** Before the label, such as "sun-line". */
   icon?: string
-  /** In place of `icon` while the segment is selected, such as a filled glyph. */
   selectedIcon?: string
 }
 
@@ -15,17 +13,10 @@ export interface SegmentedControlProps<T extends string> {
   value: T
   onChange: (value: T) => void
   ariaLabel: string
-  /**
-   * "brand" is the larger control a setting uses, as Light and Dark: the selected segment takes the
-   * brand gradient. "pills" is a centered row of round periods, only the chosen one filled, as a
-   * chart's 1H to 1Y.
-   */
   variant?: "default" | "brand" | "pills"
-  /** Spans its container, each segment an equal share, as New request's "Who from?". */
   fill?: boolean
 }
 
-/** A small capsule of two or three segments that switches the list under it, as Received and Sent. */
 export function SegmentedControl<T extends string>({
   options,
   value,

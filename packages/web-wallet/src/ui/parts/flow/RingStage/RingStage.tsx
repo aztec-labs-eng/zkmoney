@@ -9,30 +9,19 @@ export { RING_TOKEN_SIZE, type RingPhase } from "../RingLoader/RingLoader"
 
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
 
-/** For the sheet that shows the stage: its spacing and desktop width. */
 export const ringStageSheet = styles.sheet
 
-/** One phase's words and action under the ring. */
 export interface RingStageBlock {
   key: string
-  /** `live`: a blinking blue dot; `done`: a steady green one. */
   chip?: { text: ReactNode; tone: "live" | "done" }
   title: ReactNode
   line: ReactNode
   note?: ReactNode
-  /** The note as lines, a little apart, in place of `note`. */
   noteLines?: readonly string[]
-  /** Shows the note as a banner, as {@link StageNote} does. */
   noteTone?: StageNoteTone
   button?: { label: string; onClick: () => void }
 }
 
-/**
- * A ring loader over every phase's block, stacked in one cell so the stage keeps the tallest
- * one's height and the ring never moves. On a change the old block fades out, then the `active`
- * block fades in; a newer change skips the ones before it. Arrived's block waits for the ring to
- * show arrived and close its arc.
- */
 export function RingStage({
   active,
   ring,
@@ -48,12 +37,10 @@ export function RingStage({
   front: ReactNode
   back: ReactNode
   landing: ReactNode
-  /** The landing icon once the ring shows arrived, when the coin credited is not the one arriving. */
   credited?: ReactNode
   blocks: readonly RingStageBlock[]
   testId?: string
 }) {
-  // The phase the ring's motion last landed on; only its animation events set it.
   const [landed, setLanded] = useState(ring)
   const ringShown = reducedMotion() ? ring : shownRing(landed, ring)
   const shownBlock = ring === "arrived" && ringShown !== "arrived" ? null : active

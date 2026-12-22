@@ -20,7 +20,6 @@ export function readJson(file: string, what: string): Json {
   return record(parseJson(readFileSync(file), what), what);
 }
 
-// Etherplan variables, one literal assignment per line. JSON literals are valid in the Etherplan HCL subset.
 export function ethpvars(values: Json): string {
   return (
     Object.entries(values)
@@ -30,14 +29,10 @@ export function ethpvars(values: Json): string {
   );
 }
 
-// The name contracts' owner. It also approves name claims and signs the resolver operator entry, so every name
-// unit of an environment uses the same one.
 export function nameOwner(environment: string): string {
   return stringField(resolve(environment, undefined, ['NAME_OWNER']).get('NAME_OWNER')!.value, 'NAME_OWNER', address);
 }
 
-// The address that owns the resolver operator entry. Users' records name it, so an environment that takes over an
-// earlier pipeline's users sets it to that pipeline's operator. It defaults to the name owner.
 export function resolverOperator(environment: string): string {
   return stringField(
     resolve(environment, undefined, ['RESOLVER_OPERATOR']).get('RESOLVER_OPERATOR')!.value,
@@ -46,7 +41,6 @@ export function resolverOperator(environment: string): string {
   );
 }
 
-// The NameRegistry's domain owner, which signs name claims and registration terms. It defaults to the name owner.
 export function domainOwner(environment: string): string {
   return stringField(
     resolve(environment, undefined, ['DOMAIN_OWNER']).get('DOMAIN_OWNER')!.value,
@@ -63,7 +57,6 @@ export function liveCall(rpcUrl: string, at: string, signature: string, args: st
   return output('cast', ['call', at, signature, ...args, '--rpc-url', rpcUrl]);
 }
 
-// The addresses that changed between two contract maps, for a receipt's `replaced`.
 export function replacedContracts(previous: Json | undefined, next: Record<string, string>): Json {
   if (!previous) return {};
   return Object.fromEntries(
@@ -82,7 +75,6 @@ const unitKindsByName: Record<string, UnitKind> = {
   operator: 'operator',
 };
 
-// publish_names_plan PLAN_FILE BUCKET ENVIRONMENT UNIT ID STAGE: keeps a reviewed plan beside the unit's revisions.
 export function publishNamesPlan(args: string[]): void {
   const [file, bucket, environment, unit, id, stage, ...extra] = args;
   requireValue(
@@ -103,9 +95,6 @@ export function publishNamesPlan(args: string[]): void {
   console.log(JSON.stringify(ref, null, 2));
 }
 
-// The contracts a plan may deploy once. After that a new address would orphan what lives in them: every name and
-// account in the accounts contracts, every SIPA factory that pins the forwarding table, and the fee jar, which pays
-// one FeePool through one setter. A change to them needs a new ID.
 const permanentContracts: Partial<
   Record<'accounts' | 'name-core' | 'forwarding-table' | 'fees', { ids: string[]; reason: string }>
 > = {
@@ -124,7 +113,6 @@ const permanentContracts: Partial<
   },
 };
 
-// Fails when a plan would replace a permanent contract that an earlier apply deployed.
 export function requirePermanentContracts(
   project: 'accounts' | 'name-core' | 'forwarding-table' | 'fees',
   resources: Json[],

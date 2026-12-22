@@ -1,10 +1,5 @@
-/** Where a request's reminder stands on its row. */
 export type RemindState = "idle" | "sending" | "sent" | "failed"
 
-/**
- * A request's reminder: sending while its send is in flight, sent within the hold `recent` reads,
- * then failed after a send that failed.
- */
 export function remindState(
   id: string,
   { sending, failed }: { sending: ReadonlySet<string>; failed: ReadonlySet<string> },

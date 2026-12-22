@@ -11,7 +11,6 @@ const page =
 
 mountMetrics(document, page)
 
-// Wallet links carry the visit's tags, as the homepage's do.
 document.querySelectorAll<HTMLAnchorElement>('a[href^="https://wallet.zk.money"]').forEach((a) => {
   a.href = walletHref(a.href, location.href, document.referrer)
 })
@@ -22,7 +21,6 @@ mountWaitlist({
   href: location.href,
 })
 
-/** The honeypot has no form name, so a no-JavaScript submit sends nothing. */
 function website(): string {
   return document.querySelector<HTMLInputElement>("[data-website]")?.value ?? ""
 }

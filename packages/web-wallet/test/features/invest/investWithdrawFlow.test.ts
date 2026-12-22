@@ -1,9 +1,3 @@
-/**
- * A withdrawal of ETH from Invest: what its review quotes, what its burn pays and to whom, and
- * what refuses it before anything is sent. The session, its withdrawals and the burn sequence are
- * real, as are the rail and the route the sdk builds. The chain reads, the L1 client and the token
- * service are fakes.
- */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import type { MultiStepExecutor } from "@obsidion/core/oxide"
@@ -59,21 +53,18 @@ const PORTAL = address("70")
 const WETH = address("c0")
 const FEE_JAR = address("6a")
 const RECIPIENT = address("dd")
-/** The wallet's Oxide account, as the fake account factory predicts it. */
 const ACCOUNT = address("ac")
 const L2_TOKEN = "0x" + "2a".repeat(32)
 const L2_TX = ("0x" + "0a".repeat(32)) as Hex
 const USER = AztecAddress.fromStringUnsafe("0x" + "1b".repeat(32))
 const MASTER_SECRET = { toString: () => "0x" + "11".repeat(32) }
 const FEE = WITHDRAWAL_FEES.weth!
-/** The portal's limit per withdrawal, and what the balance holds. */
 const CAP = parseEther("1")
 const EXECUTOR: MultiStepExecutor = {
   id: "fea-multistep",
   address: address("e7"),
   adapters: { weth: address("ad") },
 }
-/** Main's deployment: it names the account factory, and no executor runs its burns' routes. */
 const MAIN = {
   bridgeKey: "dai",
   portal: address("71"),
@@ -82,7 +73,6 @@ const MAIN = {
   plainWithdrawalExecutor: address("e8"),
   accountFactory: address("af"),
 } as OxideEnvTuple
-/** The wrapped ether bridge the investing asset is held on. */
 const TUPLE = {
   ...MAIN,
   bridgeKey: "weth",
@@ -108,7 +98,6 @@ const assetOn = (tuple: Partial<OxideEnvTuple> = {}): SpotAsset => ({
 })
 
 const REQUEST: InvestWithdrawRequest = { asset: "eth", amount: CAP, recipient: RECIPIENT }
-/** A quote reviewed before the deployment changed under it. */
 const REVIEWED: InvestWithdrawQuote = {
   amount: CAP,
   networkFee: 33n,
@@ -119,10 +108,6 @@ const REVIEWED: InvestWithdrawQuote = {
 const CLEARS: AddressScreener = { screen: async () => ({ compliant: true }) }
 const BLOCKS: AddressScreener = { screen: async () => ({ compliant: false }) }
 
-/**
- * An Ethereum whose ETH/USD feed answers, whose executor's simulated release runs, and whose
- * account factory predicts {@link ACCOUNT}.
- */
 function fakeL1() {
   const now = 1_800_000_000n
   const balanceSlot = 3n
@@ -160,20 +145,14 @@ function fakeL1() {
   }
 }
 
-/** What a test's page or session has in place of the defaults. */
 interface Over {
-  /** The investing assets the deployment holds. */
   assets?: SpotAsset[]
-  /** The executor of the wrapped ether bridge's deployment; null where it has none. */
   executor?: MultiStepExecutor | null
-  /** What the asset's balance holds. */
   balance?: bigint
   screener?: AddressScreener
-  /** The wallet is locked: no passkey secret. */
   locked?: boolean
 }
 
-/** The page's chain reads a withdrawal and a rescan take, over the fake Ethereum. */
 function chainOf({ assets = [assetOn()], executor = EXECUTOR }: Over = {}) {
   const l1 = fakeL1()
   return Object.assign(
@@ -196,15 +175,12 @@ function chainOf({ assets = [assetOn()], executor = EXECUTOR }: Over = {}) {
   )
 }
 
-/** A burn the node took, as the token service was asked for it. */
 interface Burn {
-  /** The L1 address the burn pays. */
   pays: string
   amount: bigint
   withdrawal: WithdrawalOptions
 }
 
-/** A signed-in session on a page whose deployment holds the investing asset. */
 function open(over: Over = {}) {
   const sent: Burn[] = []
   const token = {
@@ -249,7 +225,6 @@ function open(over: Over = {}) {
     session,
     sent,
     screener,
-    /** What the review of {@link REQUEST}, or of `amount` of it, quotes now. */
     quote: (amount = REQUEST.amount) => session.investWithdrawQuote({ ...REQUEST, amount }).read(),
     withdraw: (reviewed: InvestWithdrawQuote) =>
       submitInvestWithdrawal(
@@ -258,7 +233,6 @@ function open(over: Over = {}) {
         reviewed,
         "ETH",
       ),
-    /** The node took no burn, and no withdrawal is on record. */
     async expectNothingSent() {
       expect(sent).toEqual([])
       expect(await session.withdrawals.all()).toEqual([])
@@ -266,7 +240,6 @@ function open(over: Over = {}) {
   }
 }
 
-/** The one burn sent, with the route its payload runs on the executor. */
 function routeOf(sent: Burn[]) {
   expect(sent).toHaveLength(1)
   const burn = sent[0]!
@@ -335,7 +308,6 @@ describe("submitInvestWithdrawal", () => {
   it("burns the amount to the executor: the reviewed fees to the relayer and the fee jar, the rest unwrapped to the recipient", async () => {
     const { session, sent, quote, withdraw } = open()
     const fresh = await quote()
-    // Reviewed at a network fee a little over what a quote asks now.
     const reviewed = { ...fresh, networkFee: fresh.networkFee + 5n }
 
     const record = await withdraw(reviewed)
@@ -346,7 +318,6 @@ describe("submitInvestWithdrawal", () => {
     expect(payload.relayerTip).toBe(reviewed.networkFee)
     expect(payload.transfers).toEqual([{ amount: FEE, recipient: FEE_JAR }])
     expect(decodeExecutorUnwrap(payload, FEE_JAR)).toEqual({ recipient: RECIPIENT, fee: FEE })
-    // The sdk's bound on a multi-step burn, on the deployment the burn names.
     expect(tuple.l2Token).toBe(L2_TOKEN)
     const route = { executor: getAddress(operation.executor.toString()), payload }
     expect(() => assertRouteOnExecutor(route, executor, tuple.feeJar as Address)).not.toThrow()
@@ -377,8 +348,6 @@ describe("submitInvestWithdrawal", () => {
     )
   })
 
-  // Each reviewed quote sits at the relayer's floor now, less `underFloor`, with its protocol fee
-  // `feeOff` what the deployment takes now.
   it.each([
     { name: "a relayer that now takes more than the reviewed fee", underFloor: 1n, feeOff: 0n },
     { name: "a protocol fee that rose since the review", underFloor: 0n, feeOff: -1n },
@@ -425,7 +394,6 @@ describe("submitInvestWithdrawal", () => {
 })
 
 describe("openInvestWithdrawFlow", () => {
-  /** The sheet's flow at its review, and what it told the sheet. */
   function sheet() {
     const opened = open()
     const requote = vi.fn()

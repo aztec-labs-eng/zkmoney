@@ -1,7 +1,3 @@
-/**
- * A split's page: who has paid what, by which way, and who still owes. Each share's request says
- * whether it was paid; the payment that paid it says how and when.
- */
 import {
   fulfillingReceive,
   type OperationRecord,
@@ -12,10 +8,8 @@ import {
   type Transaction,
 } from "@obsidion/front-core/headless"
 
-/** Who a row names: a tag, a name, the wallet address that paid an open place, or nobody yet. */
 export type ShareWho = { tag: string } | { name: string } | { address: string } | { open: true }
 
-/** `claimed`: its payer said they paid another way, and the requester has yet to confirm it. */
 export type ShareStatus = "paid" | "paidOutside" | "claimed" | "owed"
 
 export interface SplitShareRow {
@@ -23,36 +17,21 @@ export interface SplitShareRow {
   who: ShareWho
   amount: bigint
   status: ShareStatus
-  /** How a paid share was paid: in zk.money, or from a crypto wallet. */
   via?: "zkMoney" | "wallet"
-  /** When it was paid, where the payment says. */
   at?: number
-  /** The way a payer said they paid with, while it is still saved. */
   method?: PayMethod
 }
 
 export interface SplitPageView {
   count: number
   paidCount: number
-  /** What the shares add up to, and what of it is paid. */
   owed: bigint
   paid: bigint
-  /** Every share asks the same amount. */
   even: boolean
-  /** The paid shares, in the order they were paid. */
   paidRows: readonly SplitShareRow[]
-  /**
-   * The shares still to pay, in the split's order: claimed ones first. An open place shows here once
-   * its payer says they paid, so the requester can confirm it.
-   */
   owing: readonly SplitShareRow[]
-  /** What each open place asks that nobody has paid or said they paid yet, in the split's order. */
   openAmounts: readonly bigint[]
   everyonePaid: boolean
-  /**
-   * The split's cancel is sent. Until then, or when it failed, the page reads as before it, so the
-   * requester can cancel again.
-   */
   cancelled: boolean
 }
 
@@ -61,7 +40,6 @@ export interface SplitPageSources {
   deposits: readonly SipaDeposit[]
   rows: readonly Transaction[]
   methods: readonly PayMethod[]
-  /** The Operations that publish each split version. */
   operations: readonly OperationRecord[]
 }
 
@@ -99,14 +77,12 @@ function paidBy(
   }
 }
 
-/** Who paid an open place: the wallet that sent it, or the zk.money tag. */
 function openPayer(via: SplitShareRow["via"], from: string | undefined): ShareWho {
   if (!from) return { open: true }
   if (via === "wallet") return { address: from }
   return /^0x[0-9a-f]+$/i.test(from) ? { address: from } : { tag: from.replace(/^@/, "") }
 }
 
-/** A request's status as its row reads it. */
 const statusOf = (request: PaymentRequest): ShareStatus =>
   request.status === "fulfilled"
     ? request.paidOutside
@@ -116,10 +92,6 @@ const statusOf = (request: PaymentRequest): ShareStatus =>
     ? "claimed"
     : "owed"
 
-/**
- * A plain request link's one row, read as a split's open place: who paid it and how, or the way its
- * payer says they paid, for the requester to confirm. A request sent to a contact names them.
- */
 export function requestLinkRow(
   request: PaymentRequest,
   sources: Omit<SplitPageSources, "requests" | "operations">,
@@ -134,7 +106,6 @@ export function requestLinkRow(
   return { ...base, ...how, who: "open" in who ? openPayer(how.via, from) : who }
 }
 
-/** Split `record`'s page: each share's status as its request reads, and how it was paid. */
 export function splitPageView(record: SplitRecord, sources: SplitPageSources): SplitPageView {
   const byShare = new Map(
     sources.requests.flatMap((r) =>

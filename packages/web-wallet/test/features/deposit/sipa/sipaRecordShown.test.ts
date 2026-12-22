@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Settings recovery's search for a pasted address of this account, over a fake L1 and L2. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, erc20Abi, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -55,7 +54,6 @@ const KEYS = {
   recoveryAccount: RECOVERY,
 } as unknown as SipaKeys
 
-/** An L1 whose factory predicts `predicted` for every SIPA. */
 function fakeL1(predicted: Address) {
   const answer = ({ to, data }: { to: Address; data: Hex }): Hex => {
     if (to.toLowerCase() === FACTORY) {
@@ -88,7 +86,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** The account's addresses on a fake L2 whose head is `timestamp`, with `deployments` the resolver's. */
 function sipaAddresses(
   timestamp: bigint,
   deployments: () => Promise<ResolverDeployment[]> = async () => [],
@@ -121,7 +118,6 @@ function sipaAddresses(
   return { store, addresses }
 }
 
-// The resolver window reads every nonce up to the per-day bound, so a case derives thousands.
 describe("recordShown", { timeout: 30_000 }, () => {
   const resolverKey = secp256k1.ProjectivePoint.BASE.multiply(5n).toAffine()
   const current: ResolverDeployment = {
@@ -177,7 +173,6 @@ describe("recordShown", { timeout: 30_000 }, () => {
     })
   })
 
-  // Nonce 59 is the last a first band leaves to this search, so the count it reports starts at 0.
   it.each([15, 59])("finds a quiet day's lone name payment at nonce %i", async (nonce) => {
     const paid = (
       await createResolverWindow(RESOLVER_SLOTS)(
@@ -231,7 +226,6 @@ describe("searchResolverShown", () => {
     implementation: "0x00000000000000000000000000000000000000e0",
   }
   const HEAD = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
-  /** The address the resolver hands out on `deployment` at chain day `day` and daily nonce `nonce`. */
   const handedOut = async (day: number, nonce: number, deployment = current) => {
     const slots = { ...RESOLVER_SLOTS, nonce: (slot: number) => nonce + slot, lookahead: 1 }
     const window = await createResolverWindow(slots)(
@@ -285,7 +279,6 @@ describe("searchResolverShown", () => {
     expect((await loadRecords(store.view)).map((r) => r.sipaAddress)).toEqual([paid.sipaAddress])
   })
 
-  // One whole band: about a minute of derivation.
   it(
     "reports how many addresses of each day it has covered from nonce 0",
     { timeout: 180_000 },
@@ -294,8 +287,6 @@ describe("searchResolverShown", () => {
       fakeL1(foreign)
       const { store, addresses } = sipaAddresses(HEAD, async () => [current])
 
-      // Nonces 0 to 59 are recordShown's, then the 9,216 of each of the deployment's 2 days that fit
-      // one band.
       expect(await addresses.searchResolverShown(foreign, 0)).toBe(9_276)
       expect(await loadRecords(store.view)).toEqual([])
     },

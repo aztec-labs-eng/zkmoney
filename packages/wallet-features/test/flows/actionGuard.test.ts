@@ -1,4 +1,3 @@
-/** The press guard: what a press starts, holds or asks for, per showing of the screen that pressed it. */
 import { describe, expect, it, vi } from "vitest"
 import type { ActionState, WalletAction } from "../../src/actionGate"
 import { openActionGuard, type ActionGuardInputs } from "../../src/flows/actionGuard"
@@ -19,7 +18,6 @@ const ready: ActionState = {
   moving: false,
 }
 
-/** A guard over `state` on a screen that shows, with the presses it started counted. */
 function world(state: Partial<ActionState>) {
   const openMigrationDialog = vi.fn<ActionGuardInputs["openMigrationDialog"]>()
   const flow = openActionGuard(() => ({
@@ -33,14 +31,12 @@ function world(state: Partial<ActionState>) {
   return {
     press: (action: WalletAction, options?: { hold?: boolean }) =>
       flow.press(action, () => void runs++, options),
-    /** The screen goes, and with `again` shows again as StrictMode replays it. */
     leave: (again = false) => {
       shown.abort()
       shown = new AbortController()
       if (again) flow.start(shown.signal)
     },
     runs: () => runs,
-    /** What the upgrade sheet last opened for. */
     sheet: () => openMigrationDialog.mock.lastCall?.[0],
   }
 }

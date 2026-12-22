@@ -20,15 +20,10 @@ import copy from "@obsidion/wallet-features/paylink/ClaimProgressModal/ClaimProg
 
 const SETTLED_TITLE: Partial<Record<WithdrawalRecord["phase"], string>> = copy.title
 
-/** The cash-out has ended, so there is a receipt to open. */
 export function hasClaimReceipt(record: Pick<WithdrawalRecord, "phase">): boolean {
   return SETTLED_TITLE[record.phase] !== undefined
 }
 
-/**
- * A visitor's ended cash-out: the receipt the page and the bell open, as a wallet withdrawal's detail
- * opens from its row. Nothing while it runs; the page carries it until then.
- */
 export function ClaimProgressModal({
   record,
   memo,
@@ -36,9 +31,7 @@ export function ClaimProgressModal({
   onClose,
 }: {
   record: WithdrawalRecord
-  /** Which day reads as today. */
   now: number
-  /** The creator's note, off the link — the record does not carry it. */
   memo?: string
   onClose: () => void
 }) {
@@ -49,12 +42,8 @@ export function ClaimProgressModal({
   const swap = swapWithdrawalAmounts(record)
   const delivered = record.phase === "done"
   const recovered = record.phase === "recovered"
-  // Only a finished swap delivered the output asset; every other settled phase holds or moved the
-  // DAI the portal released, so that is the asset and amount those sheets name.
   const output = withdrawalOutput(record)
   const asset = withdrawalReceiveAsset(delivered && output ? output : "DAI")
-  // A swap escrow holds the burn net of every pre-swap deduction (withdrawal relayer tip, FPC cut,
-  // swap relayer tip); until those are all on the record there is no honest figure to show.
   const heldInEscrow =
     swap && !delivered && record.swapEscrow
       ? swap.feeKnown

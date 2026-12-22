@@ -1,4 +1,3 @@
-/** The hand-off: when a flow's working beat leaves, over a real Operations Store and the page's prover. */
 import { describe, expect, it } from "vitest"
 import {
   createOperations,
@@ -15,7 +14,6 @@ import {
 const NOW = 1_800_000_000_000
 const hash = `0x${"ab".repeat(32)}`
 
-/** A started hand-off over a session's operations and the page's prover and clock. */
 async function world(until: HandOffUntil, running?: string, { started = true } = {}) {
   let now = NOW
   const operations = createOperations({ db: openDatabase(memoryBackend()), now: () => now })

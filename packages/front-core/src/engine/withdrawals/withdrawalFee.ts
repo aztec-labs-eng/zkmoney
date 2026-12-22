@@ -8,7 +8,6 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 
-/** The page's read of the withdrawal executor at an address. */
 export interface ExecutorReads {
   withdrawalExecutorAt(
     address: Address,
@@ -16,10 +15,6 @@ export interface ExecutorReads {
   ): QueryEntry<WithdrawalExecutor>
 }
 
-/**
- * Which of a deployment's executors a burn pays: the stablecoin withdrawal executor for a burn to its recipient, the
- * plain one for an escrow leg's burn and a backup funding.
- */
 export type WithdrawalPayout = "stablecoin" | "plain"
 
 const PAYOUT_EXECUTOR = {
@@ -27,10 +22,6 @@ const PAYOUT_EXECUTOR = {
   plain: "plainWithdrawalExecutor",
 } as const satisfies Record<WithdrawalPayout, keyof OxideEnvTuple>
 
-/**
- * The executor a deployment's `payout` burns pay, checked to serve the deployment's portal. Both executors read as
- * plain: the stablecoin one has the same `FEE`, `PORTAL` and `BENEFICIARY`.
- */
 export async function withdrawalExecutor(
   reads: ExecutorReads,
   tuple: OxideEnvTuple,
@@ -43,7 +34,6 @@ export async function withdrawalExecutor(
   return executor
 }
 
-/** The `FEE()` the executor of a deployment's `payout` burns takes from each withdrawal. */
 export async function withdrawalExecutorFee(
   reads: ExecutorReads,
   tuple: OxideEnvTuple,
@@ -52,7 +42,6 @@ export async function withdrawalExecutorFee(
   return (await withdrawalExecutor(reads, tuple, payout)).fee
 }
 
-/** The fee of the active deployment's stablecoin withdrawal executor, which a burn to its recipient pays. */
 export async function activeWithdrawalFee(reads: {
   activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor>
 }): Promise<bigint> {

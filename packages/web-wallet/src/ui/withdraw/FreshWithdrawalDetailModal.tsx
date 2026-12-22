@@ -1,8 +1,3 @@
-/**
- * Legacy fresh-address withdrawal detail: the two burns of one group as one sheet. The total over
- * the recipient, then a row per leg with its figure and status. A row opens the leg's own detail,
- * where its exit and its error live.
- */
 import { Fragment } from "react"
 import {
   isFundsLegUnsent,
@@ -37,11 +32,8 @@ export function FreshWithdrawalDetailModal({
   onClose,
 }: {
   group: WithdrawalGroup
-  /** The page clock's time, ms epoch, which the group's wait is measured against. */
   now: number
-  /** Full text of the notification that opened this detail. */
   notice?: string
-  /** Opens the leg's own detail sheet in place of this one. */
   onViewLeg: (record: WithdrawalRecord) => void
   onClose: () => void
 }) {
@@ -49,11 +41,9 @@ export function FreshWithdrawalDetailModal({
   const head = group.legs.gas ?? group.records[0]
   const recipientUrl = l1AddressUrl(head.recipient)
   const legs = [group.legs.gas, group.legs.funds].flatMap((record) => record ?? [])
-  // The wait the group is in is the leg that sets its status.
   const worst = worstWithdrawalPhase(group)
   const waiting = legs.find((record) => record.phase === worst) ?? legs[0]!
   const note = waitingNote(waiting, withdrawalWait(waiting, now))
-  // Only the gas reached the address: the funds never left the balance.
   const unsent = isFundsLegUnsent(group)
   const status = unsent
     ? { label: withdrawalPhaseCopy.fundsUnsent, badge: "failed" as const }
@@ -102,7 +92,6 @@ export function FreshWithdrawalDetailModal({
       {legs.length > 0 && (
         <div className="ww-sheet__facts">
           {legs.map((record, i) => {
-            // A failed exit and a recovered one swapped nothing, so neither has an estimate.
             const unpaid = record.phase === "failed" || record.phase === "recovered"
             const estimate = unpaid ? undefined : swapWithdrawalAmounts(record)?.estimate
             const status = withdrawalStatus(record)
@@ -117,7 +106,6 @@ export function FreshWithdrawalDetailModal({
                 >
                   <span className="ww-deposit__connect-text">
                     <b>{record.groupLeg === "gas" ? copy.legs.gas : copy.legs.funds}</b>
-                    {/* The no-break space keeps the unit with its figure in a narrow column. */}
                     {estimate && record.swapOutput && (
                       <span>
                         ~{tokenAmount(estimate.outDisplay)}&nbsp;{record.swapOutput}
@@ -126,7 +114,6 @@ export function FreshWithdrawalDetailModal({
                   </span>
                   <b className="ww-fresh__to">
                     {withdrawalHeroAmount(record)}
-                    {/* The feed's short wording fits one line of a phone's column. */}
                     <DepositStatusValue
                       badge={status.badge}
                       label={WITHDRAWAL_PHASE_COPY[record.phase].pill ?? status.label}

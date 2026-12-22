@@ -3,14 +3,12 @@ import { fmt } from "../../../../lib/fmt"
 import copy from "./WalletPill.copy"
 import styles from "./WalletPill.module.css"
 
-/** The connected wallet a flow sends from. */
 export function WalletPill({
   wallet,
   address,
   className,
 }: {
   wallet: string
-  /** Shortened. */
   address: string
   className?: string
 }) {

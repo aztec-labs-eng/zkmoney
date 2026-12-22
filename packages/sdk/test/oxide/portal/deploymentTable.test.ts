@@ -44,7 +44,6 @@ const manifest = (bridges: ReturnType<typeof bridge>[]) => ({
 
 const reverted = () => new ContractFunctionRevertedError({ abi: [], functionName: "rowFor" })
 
-/** `rows[token][factory]` is `[portal, beneficiaryFee, sweepTip]`; anything absent reverts. */
 function client(rows: Record<string, Record<string, [string, bigint, bigint]>>) {
   return {
     readContract: async ({
@@ -138,7 +137,6 @@ describe("readDeploymentTable", () => {
     })
 
     expect(table.rows.map((row) => row.bridge.key)).toEqual(["dai", "usdc-old"])
-    // One read per token and type, however many bridges share the token.
     expect(reads.mock.calls.filter(([name]) => name === "rowFor")).toHaveLength(
       2 * SIPA_INTENT_NAMES.length,
     )

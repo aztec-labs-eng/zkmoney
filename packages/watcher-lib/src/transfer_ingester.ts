@@ -23,23 +23,15 @@ export interface TransferEvent {
 export interface TransferIngesterOptions {
   publicClient: PublicClient;
   cursorStore: CursorStore;
-  /** ERC20s whose Transfer events are ingested, unfiltered by recipient. */
   tokens: EthAddress[];
-  /** Max blocks per `eth_getLogs` call; one call covers every token, and a failed window is retried at half its span. */
   window: bigint;
   maxReorgDepth?: bigint;
-  /** Fail on a missing cursor instead of starting near the tip; for cursors seeded explicitly before the first poll. */
   requireCursor?: boolean;
   log?: Logger;
-  /** Called once per non-empty scanned window with every token's events in it, sorted by (block, logIndex). */
   onEvents: (events: TransferEvent[]) => Promise<void>;
-  /** Called with the rewind target block when a reorg is detected, before rescanning resumes. */
   onReorg?: (from: bigint) => Promise<void>;
 }
 
-/**
- * Scans every Transfer event for `tokens`, unfiltered by recipient, and hands each window's events to `onEvents`
- */
 export class TransferIngester {
   private readonly cursor: ReorgSafeCursor;
 
@@ -47,18 +39,12 @@ export class TransferIngester {
     this.cursor = new ReorgSafeCursor({
       store: options.cursorStore,
       publicClient: options.publicClient,
-      // TODO(benesjan): there will be a lot of relayers. Does it really make sense to bother with reorgs given that
-      // txs tend to be quickly reincluded?
       maxReorgDepth: options.maxReorgDepth,
       requireCursor: options.requireCursor,
       log: options.log ?? createLogger('watcher-lib:transfer-ingester'),
     });
   }
 
-  /**
-   * Ingests Transfers up to `chainTip` and advances the cursor once the full range has been scanned. A failure
-   * leaves the cursor untouched, so the next call rescans the whole range from the previous tip.
-   */
   async ingestUpTo(chainTip: bigint, chainTipHash: Hex): Promise<void> {
     const { from, rewound } = await this.cursor.getScanFrom(chainTip);
     if (rewound) {

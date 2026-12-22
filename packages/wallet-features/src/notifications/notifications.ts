@@ -1,5 +1,3 @@
-// hermes-check: skipped until S9 -- ZKM-2271
-/** What the account's bell reads. */
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   NOTIFICATION_WINDOW_MS,
@@ -37,7 +35,6 @@ import type {
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
 
-/** The bell's starting point: an entry the replayed history lists before it never toasts. */
 const BELL_AFTER: After = {
   firstBalance: true,
   depositsReplayed: true,
@@ -51,19 +48,12 @@ function waitsOver(milestones: Pick<Milestones, "after">, after: After): Readonl
   return over.readonly
 }
 
-/** The bell's entries read off a row or link: a receive by its time, a claim by its claim time. */
 const ROW_ENTRIES = ["transfer:receive:", "paylink:claimed:"]
 
-/** What the bell reads off activity and the links. */
 export type BellRows = RecordSet<Transaction> & { links: readonly PaylinkRecord[] }
 
 const UNREAD_ROWS: BellRows = { records: [], links: [], loaded: false, failed: false }
 
-/**
- * The activity rows and links the bell reads: receives from 24 hours before its oldest unread one,
- * which settled within the window of when it first showed, and the links claimed since then or
- * still in escrow. The range is set once the unread notifications load.
- */
 export function bellRows(
   transfers: Pick<Transfers, "where">,
   paylinks: Pick<Paylinks, "where">,
@@ -106,10 +96,6 @@ export function bellRows(
   })
 }
 
-/**
- * The records the bell's entries are read from: `rows` are the activity rows and links read,
- * `requests` hold the requests the account's contacts made of it, and `contacts` say whose it lists.
- */
 export function notificationSources(
   feed: ReadonlyStore<FeedBase>,
   rows: ReadonlyStore<BellRows>,
@@ -165,10 +151,8 @@ export function notificationSources(
       upgrades: feed.upgrades,
       moves: feed.moves.records,
       processing: feed.processing,
-      // Newest first: the bell speaks for the account's latest registration.
       registrations: [...registrations.records].sort((a, b) => b.startTime - a.startTime),
       requests: requestRecords,
-      // As in Activity: without a current read of the contacts, a requester can be classed wrongly.
       contactTags:
         directory.hydrated && !directory.failed
           ? approvedContactTags(directory.contacts)
@@ -178,7 +162,6 @@ export function notificationSources(
       bugReports: bugReports.records,
       operations: {
         ended: ended.filter(listsEnding),
-        // A sent withdrawal is already its own record's live row.
         running: running.filter(
           (op) => op.state !== "sent" || flowCopy(op.flow).outcome !== "record",
         ),
@@ -198,7 +181,6 @@ export function notificationSources(
         !registrations.failed &&
         requestsLoaded &&
         (directory.hydrated || directory.failed) &&
-        // A fixed report rings whatever its age, so a failed read only delays it and holds no toast.
         (bugReports.loaded || bugReports.failed) &&
         identity.loaded &&
         started,
@@ -206,20 +188,14 @@ export function notificationSources(
   )
 }
 
-/** What one bell renders from: the entries' records, their stamps and events, and the clock. */
 export interface Bell {
   sources: NotificationSources
   state: ReadonlyMap<string, NotificationState>
   events: ReadonlyMap<string, NotificationEvent>
-  /** Ids the writer found or gave a state row, loaded or not. */
   stamped: ReadonlySet<string>
   now: number
 }
 
-/**
- * What the bell shows: the sources with the pricing that values upgrade runs. Only the bell reads
- * the pricing, so the stamping writer keeps no price poll alive.
- */
 export function bell(
   sources: ReadonlyStore<NotificationSources>,
   pricing: ReadonlyStore<UpgradePricing>,

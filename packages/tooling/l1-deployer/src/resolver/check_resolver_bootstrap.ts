@@ -11,7 +11,6 @@ export function checkResolverBootstrap(args: string[]): void {
   requireValue(foundationFile && extra.length === 0, 'usage: check_resolver_bootstrap FOUNDATION_OUTPUT_JSON');
 
   const foundation = record(parseJson(readFileSync(foundationFile), 'foundation outputs'), 'foundation outputs');
-  // `terraform output -json` omits null outputs, so a retired bootstrap host has no entry at all.
   const bootstrapHost =
     foundation.bootstrap_instance_id === undefined ? null : terraformValue(foundation, 'bootstrap_instance_id');
   requireValue(bootstrapHost === null, 'the temporary database bootstrap host is still enabled');

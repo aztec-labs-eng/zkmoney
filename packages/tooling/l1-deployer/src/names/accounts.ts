@@ -49,9 +49,7 @@ export type AccountsContracts = {
   accountFactory: string;
   accountImplementation: string;
 };
-// The name contracts of an earlier pipeline, which a new name-core takes the NameRegistry over from.
 export type LegacyNameCore = { registrationController: string; resolver: string };
-// What an adopted accounts revision records about its seed.
 export type AccountsAdopted = { source: string; seedSha256: string; legacyNameCore: LegacyNameCore };
 export type AccountsBody = Json & {
   owner: string;
@@ -62,7 +60,6 @@ export type AccountsBody = Json & {
 export type AccountsReceipt = UnitRecord<AccountsBody>;
 
 type AdoptedContract = { address: string; codeHash: string };
-// An accounts seed adopts the three accounts contracts that an earlier pipeline deployed, in place of deploying them.
 export type AccountsAdoption = {
   source: string;
   domainOwner: string;
@@ -133,7 +130,6 @@ export function parseAccountsSeedDocument(value: unknown): AccountsAdoption {
   return adoption;
 }
 
-// The checked-in accounts seed of an ID, if it has one. Only an environment whose profile allows adoption may have one.
 export function readAccountsSeed(
   environment: string,
   id: string,
@@ -172,7 +168,6 @@ function parseContracts(value: unknown): AccountsContracts {
   };
 }
 
-// The permanent name contracts. Their owner is a NameRegistry constructor input, so it is fixed for the ID.
 export const accountsUnit: UnitSpec<AccountsBody> = {
   kind: 'accounts',
   stages: ['deployed'],
@@ -192,14 +187,11 @@ export function readAccounts(store: Store, ref: unknown): AccountsReceipt {
   return readRecord(store, accountsUnit, ref);
 }
 
-// The root values, pins and evidence for one accounts instance. The caller writes the files.
 export async function accountsInputs(bucket: string, environment: string, id: string) {
   const store = s3Store(bucket, environment);
   return accountsInputsFor(store, environment, id, nameOwner(environment), domainOwnerSetting(environment), cleanCommit());
 }
 
-// The accounts inputs for owners that the caller gives: the environment's settings, or the local chain's account.
-// `sourceCommit` is the checkout that a publication must run from.
 export async function accountsInputsFor(
   store: Store,
   environment: string,
@@ -211,7 +203,6 @@ export async function accountsInputsFor(
   parseUnitId('accounts', id);
   const seed = readAccountsSeed(environment, id);
   const adoption = seed?.adoption;
-  // Adopted contracts keep their domain owner, so the environment must hold that key.
   requireValue(
     !adoption || adoption.domainOwner === domainOwner.toLowerCase(),
     `DOMAIN_OWNER is not the domain owner ${adoption?.domainOwner} of the adopted NameRegistry`,
@@ -277,8 +268,6 @@ export async function accountsInputsFor(
   };
 }
 
-// Publishes the accounts of the completed root. `evidence` is the accounts evidence of prepare_root_inputs, and
-// `unit` is the result of the accounts module.
 export function publishAccounts(
   bucket: string,
   environment: string,
@@ -337,8 +326,6 @@ export function publishAccounts(
       } satisfies AccountsAdopted,
     }),
   };
-  // Accounts that would publish nothing keep their current revision. The contracts of a new revision are read on the
-  // chain first.
   const unchanged = unchangedRevision(store, accountsUnit, id, receipt, { expected });
   if (unchanged) return unchanged;
   same(liveCall(rpc, contracts.nameRegistry, 'owner()(address)'), owner, 'NameRegistry owner');
@@ -356,7 +343,6 @@ export function publishAccounts(
   return publishRevision(store, accountsUnit, id, receipt, { expected }).ref;
 }
 
-// The seed that prepare adopted, unchanged since then, or undefined when prepare deployed the contracts.
 function adoptionAtPublish(
   selection: Json,
   environment: string,
@@ -371,8 +357,6 @@ function adoptionAtPublish(
   return seed;
 }
 
-// The adopted factory's implementation, which its constructor created as its first contract. The root has no pin for
-// it, so its code is compared with the pin of the seed here, where it is read.
 function adoptedImplementation(rpc: string, factory: string, codeHash: string): string {
   const implementation = stringField(
     liveCall(rpc, factory, 'implementation()(address)'),

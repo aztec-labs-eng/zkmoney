@@ -11,12 +11,6 @@ import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 
 const OPERATIONS = "acct/operations"
 
-/**
- * Version 2 names a chunk's Operation in place of its hash. A chunk version 1 saved in flight takes
- * a `sent` Operation with that hash, in the background since no page of this build runs it, so the
- * chain settles it and the move reads its fate as before. A record that does not read as version 1
- * stays as saved, so its read fails as it did.
- */
 export async function migratePreviousAccount(
   from: number | undefined,
   w: Write,
@@ -37,7 +31,6 @@ export async function migratePreviousAccount(
     summary: "",
     background: true,
     state: "sent",
-    // Its start as far as its expiry tells: the expiry was capped at the send's lifetime.
     startedAt: kept.expiresAtMs - MAX_TX_LIFETIME_MS,
     txHash,
   }

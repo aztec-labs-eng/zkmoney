@@ -28,7 +28,6 @@ import type { OpenRegistrationReads } from "../registration/openRegistration"
 import type { RegistrationPricing } from "../registration/registrationPricing"
 import type { sipaPipeline } from "../deposit/sipaTasks"
 
-/** What the entry reads of the session: its own reads and those of the hooks it calls. */
 type DepositEntrySession = OpenRegistrationReads &
   Pick<Session, "wake"> &
   RegistrationPricing & {
@@ -38,52 +37,32 @@ type DepositEntrySession = OpenRegistrationReads &
     page: Pick<Page, "config" | "platform">
   }
 
-/** What the view hands the entry: the feed's placeholder and how it words a token amount. */
 export interface RegistrationDepositWords {
-  /** The feed's placeholder for a figure still being read. */
   detecting: string
   formatTokenAmount(amount: bigint, decimals: number, symbol: string): string
 }
 
-/** The detail the row opens; the web's RegistrationDepositDetailModal takes it as its props. */
 export interface RegistrationDepositDetail {
   record: PendingRegistrationRecord
   terms: RegistrationTerms | null
-  /** Undefined while the funding read is out; null when nothing reached the address. The gross row
-   *  waits for a value. */
   funding?: RegistrationFunding | null
-  /** The relayer's cut on a sweep. Undefined until it is known; the refund verdict waits on it
-   *  rather than guessing. */
   sweepFee?: bigint
-  /** Headline figure, as the feed row shows it: the credit the sweep produces. */
   amount?: string
-  /** What the sender actually put at the address (gross), when known. */
   deposited?: string
-  /** The fee the deposit covers; absent until the schedule that prices it is known. */
   fee?: string
-  /** An earned tag's: its fee row says the tag price was waived. */
   feeWaived?: boolean
   onClose: () => void
 }
 
 export interface RegistrationDepositEntry {
   ts: number
-  /** The registration's address, so the feed can tell a burn from this wallet funded it. */
   sipaAddress: string
   tag: string
-  /** The row's figure. */
   amount: string
   open(): void
-  /** The detail the row opened, while it is open; hosted with the feed's other modals. */
   detail: RegistrationDepositDetail | null
 }
 
-/**
- * The registration deposit as a pending row in the activity feed, read from the registration
- * record: once a deposit has been seen at the address, a "Registration deposit" row opens its
- * detail, and stays after the name
- * confirms until the SIPA rail's own deposit row takes over.
- */
 export function useRegistrationDepositEntry(
   session: DepositEntrySession,
   wording: RegistrationDepositWords,
@@ -99,14 +78,11 @@ export function useRegistrationDepositEntry(
   const shown = useDepositShown(session, record)
   const terms = useRegistrationTerms(session, record?.account, record?.tag)
   const unsignedFallback = signedWithoutSchedule(terms)
-  // The detail this row opens is priced off the same reads, so they are held here and handed down.
   const { sweepFee, schedule: chainAmounts } = useRegistrationPricing(
     session,
     record !== null,
     unsignedFallback,
   )
-  // Before the sweep the address still holds the deposit; after it, the SIPA record or the funding
-  // transfer do.
   const watch = useDepositWatch(
     session,
     record && stage != null && depositOwed(stage) ? (record.sipaAddress as never) : null,
@@ -114,7 +90,6 @@ export function useRegistrationDepositEntry(
   const live = watch.balance
   const funding = useFundingTransfer(session, record)
   const [open, setOpen] = useState(false)
-  // Unknown while the withdrawals load: the row waits.
   if (!record || stage == null) return null
   const pricing = registrationDepositPricing(askRules, {
     record,

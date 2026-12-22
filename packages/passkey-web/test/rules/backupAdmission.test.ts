@@ -90,7 +90,6 @@ describe("backupProviderAllowed", () => {
   it("admits any security key whose id names no manager", () => {
     const key = { securityKey: true, attachment: "cross-platform" as const }
     expect(backupProviderAllowed(answer(YUBIKEY_5_NFC_AAGUID, key))).toBe(true)
-    // Named, but keys: a Ledger and a Trezor whose browser reports the id.
     expect(backupProviderAllowed(answer(LEDGER_NANO_S_PLUS, key))).toBe(true)
     expect(backupProviderAllowed(answer(TREZOR, key))).toBe(true)
     expect(backupProviderAllowed(answer(UNLISTED, key))).toBe(true)
@@ -98,7 +97,6 @@ describe("backupProviderAllowed", () => {
     expect(backupProviderAllowed(answer("constructor", key))).toBe(true)
     expect(backupProviderAllowed(answer(APPLE_ICLOUD_AAGUID, key))).toBe(false)
     expect(backupProviderAllowed(answer(WINDOWS_HELLO_IDS[0], key))).toBe(false)
-    // Counted as `other`, but named: Chromium's profile store on builds without Google branding.
     expect(backupProviderAllowed(answer(BRAVE, key))).toBe(false)
   })
 
@@ -138,7 +136,6 @@ describe("backupProviderAllowed", () => {
         )
       }
     }
-    // The first passkey's gate refuses managed iCloud, so a backup does too.
     for (const id of [ICLOUD_MANAGED, BITWARDEN, DASHLANE, CHROME_PROFILE, UNLISTED]) {
       expect(backupProviderAllowed(answer(id))).toBe(false)
     }
@@ -237,7 +234,6 @@ describe("backupCreationFacts", () => {
     expect(backupCreationFacts(created({ attestedAaguid: ZERO_AAGUID })).provider).toBe(
       "not_reported",
     )
-    // The reported id drops zeros; only the attested one tells them from no attested data.
     expect(backupCreationFacts(created({ aaguid: APPLE_ICLOUD_AAGUID })).provider).toBe("unknown")
     expect(backupCreationFacts(created({ attestedAaguid: UNLISTED.toUpperCase() }))).toMatchObject({
       provider: "other",

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's wallet boot: a failed module download reloads twice at most, and a failure is final. */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -27,10 +26,8 @@ const TARGET: PxeTarget = {
 const DOWNLOAD = () => new TypeError("Failed to fetch dynamically imported module: /pxe.js")
 const BOOTED = () => Promise.resolve({ node: {}, advance: async () => {} } as never)
 
-// Each page re-evaluates the wallet's module graph, which is slow under coverage.
 vi.setConfig({ testTimeout: 30_000 })
 
-// The first import transforms the wallet's module graph; each page after it only evaluates it.
 beforeAll(() => import("../../src/platform/wallet"), 60_000)
 
 let stash: Map<string, string>
@@ -52,15 +49,12 @@ beforeEach(() => {
     },
   })
   vi.stubGlobal("location", { reload })
-  // Node 20 has no `navigator`; the boot reads its user agent.
   vi.stubGlobal("navigator", { userAgent: "node", maxTouchPoints: 0 })
 })
 afterEach(() => vi.unstubAllGlobals())
 
-/** One page load: fresh modules, as the active tab, booting with `create`. */
 async function page(create: CreateWallet) {
   vi.resetModules()
-  // `reloadPage` flushes the wallet store before it reloads.
   const storage = await import("../../src/platform/storage/walletStorage")
   storage.__setWalletDbBackendForTests(testWalletDbs())
   await storage.openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: false })
@@ -86,7 +80,6 @@ async function page(create: CreateWallet) {
   }
 }
 
-/** Boots one page to a final state, or to the reload a failed download asks for. */
 async function boot(create: CreateWallet) {
   const reloads = reload.mock.calls.length
   const { built } = await page(create)
@@ -167,7 +160,6 @@ describe("the page wallet's boot", () => {
 })
 
 describe("the page wallet's bb.js start", () => {
-  /** The bb.js options the boot hands the wallet, which its PXE's prover starts on. */
   async function bootOptions() {
     const create = vi.fn<CreateWallet>(BOOTED)
     await boot(create)

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Each payment to an address paid more than once, as the feed lists it from the record. */
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
@@ -10,7 +9,6 @@ const ONE = 10n ** 18n
 const NET_1 = (975n * ONE) / 100n
 const NET_2 = (675n * ONE) / 100n
 
-/** The address's payments: the past sweep each splits out, or "own", with its amount and phase. */
 async function payments(w: PipelineWorld, address: Address) {
   return sipaCredits((await w.get(address))!).map(({ payment, record }) => [
     payment ?? "own",
@@ -58,7 +56,6 @@ describe("an address paid twice", () => {
     w.pay(sipa.address, 7n * ONE, DAI, w.l1.head - 5n)
     const asked = Date.now()
     expect(await w.scan()).toMatchObject({ republished: 1 })
-    // The fake chain dates the payment years back; no relayer could sweep it before this pass.
     const record = (await w.get(sipa.address))!
     expect(record.startTime).toBeLessThan(asked - STUCK_SWEEP_MS)
     expect(isStuckSweep(record, asked)).toBe(false)
@@ -105,7 +102,6 @@ describe("an address paid twice", () => {
     const first = w.sweep(sipa, 7n, { block: firstAt, credit: NET_1 })
     w.pay(sipa.address, 7n * ONE, DAI, secondAt - 10n)
     const second = w.sweep(sipa, 8n, { block: secondAt, credit: NET_2 })
-    // The first device claimed both, so both deposits are spent.
     w.l2.spend(L2_TOKEN, first.key)
     w.l2.spend(L2_TOKEN, second.key)
 

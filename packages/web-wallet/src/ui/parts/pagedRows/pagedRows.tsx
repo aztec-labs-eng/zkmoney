@@ -2,7 +2,6 @@ import { useRef } from "react"
 import type { TransferPages, FeedItem, Transaction } from "@obsidion/front-core"
 import { useDomEffect } from "../useDomEffect"
 
-/** Calls `onReach` whenever the end of the list scrolls into view. */
 export function PageEnd({ onReach }: { onReach: () => void }) {
   const end = useRef<HTMLDivElement>(null)
   useDomEffect(() => {
@@ -17,7 +16,6 @@ export function PageEnd({ onReach }: { onReach: () => void }) {
   return <div ref={end} aria-hidden style={{ height: 1 }} />
 }
 
-/** The items a paged feed lists: while older rows are unread, older items wait for them. */
 export function pagedItems<T extends Pick<FeedItem, "ts">>(
   items: readonly T[],
   page: ReturnType<TransferPages["rows"]["get"]>,

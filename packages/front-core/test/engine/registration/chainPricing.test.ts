@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The registration sweep fee, as the deployment's forwarding table prices it on L1. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createPublicClient,
@@ -25,7 +24,6 @@ const abi = parseAbi([
 ])
 afterEach(() => vi.unstubAllGlobals())
 
-/** An L1 node that answers the table's row and the portal's cap, and records each row read. */
 function l1Node() {
   const rows: unknown[] = []
   const answer = (call: { id: number; params: [{ data: Hex }] }) => {

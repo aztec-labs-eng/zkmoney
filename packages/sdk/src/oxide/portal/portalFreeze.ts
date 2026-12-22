@@ -2,7 +2,6 @@ import type { Address, PublicClient } from "viem"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { chunkedContractEvents } from "../../services/helpers/l1Logs.js"
 
-/** The L1 block `portal` froze at, from its `Frozen` event in `range`; null while it runs. */
 export async function readPortalFreezeBlock(
   publicClient: PublicClient,
   portal: Address,

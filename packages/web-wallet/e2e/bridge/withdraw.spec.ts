@@ -22,15 +22,6 @@ import {
   walletBalance,
 } from "../support/wallet"
 
-/**
- * L2→L1 the whole way: a deposited balance is burned to an L1 address over the sponsored rail, and
- * the sandbox relayer finalizes it through the portal. The L1 token balance of a recipient
- * nothing else in the suite touches is the only assertion that cannot be faked by local state.
- *
- * The sheet stays on its status step once the burn is signed; leaving it hands the burn to the
- * bell. The durable record and the L1 balance verify that it completed; its Activity row opens the
- * details.
- */
 const DEPOSIT_TOKENS = 40n
 const WITHDRAW_AMOUNT = "10"
 const WALLET_NAME = "E2E wallet"
@@ -61,15 +52,11 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   await fillWithdrawalAddress(sheet, L1_RECIPIENT, WALLET_NAME)
   await continueToAmount(sheet)
 
-  // Amount step: the typed figure leaves the balance, fee included; no gas keeps the direct rail.
   await sheet.getByTestId("withdraw-amount").fill(WITHDRAW_AMOUNT)
   const confirm = await continueToReview(sheet)
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   await confirm.click()
 
-  // The record is seeded at Confirm as `submitting` and advances once the burn mines. Both the
-  // absence of a record and a record stuck pre-mine have to read as not-yet, or the poll passes on
-  // a withdrawal that never happened.
   await expect
     .poll(async () => (await withdrawals(page))[0]?.phase ?? "none", {
       timeout: 300_000,
@@ -85,13 +72,9 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
     BigInt(burned.withdrawalFee ?? 0) -
     BigInt(burned.relayerTip!)
 
-  // Once the passkey is done the sheet leaves for the Wallet page, where the bell and the activity
-  // carry the release.
   await leaveWithdrawalStatus(sheet)
   expect(new URL(page.url()).pathname).toBe("/wallet")
 
-  // Finalization is oxide's relayer calling the portal. It needs the burn proven, which needs
-  // blocks — nothing mines on its own under --no-ticker.
   const mine = pacedMiner()
   await expect
     .poll(
@@ -115,7 +98,6 @@ test("withdraw: a sponsored burn is finalized to the L1 recipient", async ({ con
   await details.getByRole("button", { name: "Close", exact: true }).click()
   await expect(details).toBeHidden()
 
-  // The burn came out of the wallet, not out of thin air.
   await navigateTo(page, "Home")
   await pollBalance(page).toBeLessThan(funded)
 })

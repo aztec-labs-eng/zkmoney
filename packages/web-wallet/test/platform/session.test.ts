@@ -19,7 +19,6 @@ import { switchSession } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { testPage, closeTestSession, openedTestSession } from "../support/page"
 
-// A page serves one account: every test here opens "a" as it.
 const a = { id: "a", prefix: "a." }
 const anonymous = { id: null, prefix: "" }
 
@@ -30,7 +29,6 @@ const token = {
   decimals: 6,
   logo: "",
 }
-/** A chain row, keyed by its hash. */
 const chainRow = (txHash: string) => ({
   id: txHash,
   networkId: "0xnet",
@@ -43,24 +41,19 @@ const chainRow = (txHash: string) => ({
   to: "0xb0b",
 })
 
-/** A row another writer saves under an account's namespace. */
 const commitRow = (db: Database, prefix: string, txHash: string) =>
   createTransfers({ db: db.scoped(prefix), now: () => Date.now() }).record(chainRow(txHash))
 
 const deps = pageSessionDeps(testPage())
 const opened: Session[] = []
-/** The namespace's session over `db`, not current. */
 const sessionOn = (namespace: Namespace, db: Database) => {
-  // Assigned, not spread: the deps' getters read config only when the session does.
   const open = openSession(Object.assign(deps.open(namespace), { database: db }))
   opened.push(open)
   return open
 }
 
-/** The database `switchSession` opens sessions over. */
 const pageDb = () => deps.open(anonymous).database
 
-/** A fresh page's storage. */
 const page = () => {
   const backend = memoryBackend()
   return { backend, db: openDatabase(backend) }
@@ -90,7 +83,6 @@ describe("switchSession", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     const first = switchSession(a, deps)
     expect(switchSession({ id: "b", prefix: "b." }, deps)).toBe(first)
-    // Signed out in between: the page still served "a".
     closeTestSession()
     const open = switchSession(anonymous, deps)
     expect(switchSession({ id: "b", prefix: "b." }, deps)).toBe(open)
@@ -192,12 +184,10 @@ describe("switchSession", () => {
         timestamp,
         networkId: "0xnet",
       })
-    /** A state row as the previous version kept it, which the store carries over at open. */
     const entry = (backend: MemoryBackend, id: string, firstSeenAt: number) => {
       backend.entries.set("a.acct/meta/notificationState", "1")
       backend.entries.set(`a.acct/notificationState/${id}`, encodeRecord({ id, firstSeenAt }))
     }
-    /** The rows the bell reads, once they include one received now. */
     const bellRows = async (db: Database) => {
       const open = sessionOn(a, db)
       await open.transfers.record(receive("0xnew", Date.now()))

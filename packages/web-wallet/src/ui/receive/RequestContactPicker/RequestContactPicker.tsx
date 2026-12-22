@@ -30,15 +30,12 @@ import searchCopy from "@obsidion/wallet-features/contacts/RecipientSearch/Recip
 
 const RECENT_COUNT = 4
 
-/** Requests from a contact: recent zk.money people, a search over contacts, or a typed @tag, each with its own Request. */
 export function RequestContactPicker({
   sending,
   dimmed,
   onRequest,
 }: {
-  /** The tag whose request is on its way. */
   sending?: string
-  /** No amount yet: Request looks off, and a tap still reaches onRequest so the amount can ask for one. */
   dimmed?: boolean
   onRequest: (tag: string) => void
 }) {
@@ -48,7 +45,6 @@ export function RequestContactPicker({
   const [query, setQuery] = useState("")
   const ownTag = useStore(useSession().identity, (s) => s.value?.handle)
 
-  // Requests travel over messaging, so only zk.money tags can get one.
   const people = useMemo(
     () =>
       (query.trim()
@@ -57,8 +53,6 @@ export function RequestContactPicker({
       ).filter((c) => c.addressKind === "aztec-l2"),
     [contacts, sources, query],
   )
-  // A typed tag no contact holds is looked up as the side navigation's search does: only one the
-  // registry holds gets a Request.
   const session = useSession()
   const search = useScreenFlow({ query }, (latest) =>
     openContactSearchFlow(contactSearchFlowDeps(session), latest),

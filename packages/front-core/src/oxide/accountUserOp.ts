@@ -1,10 +1,3 @@
-/**
- * Signs a backup rotation's user operation with the session's root passkey, once the intent is
- * exactly the account change the wallet expects. The SIPA builds the operation from the intent and
- * its own registry and portal, so each intent field is compared with what the composition built
- * from its own reads, and the operation hash is recomputed over the composition's targets and never
- * taken from a record.
- */
 import { p256 } from "@noble/curves/p256"
 import {
   backupKeyEntry,
@@ -31,16 +24,13 @@ import type { AccountPasskey } from "./accountSignature"
 
 const P256_HALF_N = p256.CURVE.n / 2n
 
-/** The change the composition expects, from the master key, the ceremony and a fresh L1 read. */
 export interface ExpectedUserOp {
   owner: Address
   metadataRegistry: Address
   namePortal: Address
   rollupVersion: bigint
   add: BackupPasskeyAdd
-  /** The record read at prepare; the operation rewrites only its address. */
   record: UserRecordArg
-  /** The two-key account the record will name. */
   recipient: Hex
 }
 
@@ -49,7 +39,6 @@ const sameKey = (a: R1PublicKeyArg, b: R1PublicKeyArg) =>
   BigInt(a.qx) === BigInt(b.qx) && BigInt(a.qy) === BigInt(b.qy)
 const mismatch = (field: string) => new WalletError("backupPasskey.changeMismatch", field)
 
-/** Refuses an intent unless it is exactly the expected change. Reads nothing. */
 export function checkAddPasskeyIntent(intent: AddPasskeyIntent, expected: ExpectedUserOp): void {
   if (!same(intent.owner, expected.owner)) throw mismatch("the owner")
   if (intent.rollupVersion !== expected.rollupVersion) throw mismatch("the rollup version")
@@ -65,7 +54,6 @@ export function checkAddPasskeyIntent(intent: AddPasskeyIntent, expected: Expect
   }
 }
 
-/** The assertion with its `s` folded below half the curve order, as the account requires. */
 function lowS(auth: WebAuthnAuthArg): WebAuthnAuthArg {
   const s = BigInt(auth.s)
   return s > P256_HALF_N ? { ...auth, s: toHex(p256.CURVE.n - s, { size: 32 }) } : auth
@@ -73,16 +61,9 @@ function lowS(auth: WebAuthnAuthArg): WebAuthnAuthArg {
 
 export interface AccountUserOpDeps {
   client: PublicClient
-  /** The session's passkey; only the account's first key may sign. */
   passkey: AccountPasskey
 }
 
-/**
- * The root key's signature over the rotation's operation, as `OxideAccount` decodes it. Refuses
- * before any prompt when the intent, its nonce or its hash over the expected targets is not the
- * expected one, when the account has no key, or when the session's key is not the first one
- * installed.
- */
 export async function signAccountUserOp(
   deps: AccountUserOpDeps,
   rotation: Pick<RotationIntent, "intent" | "userOpHash">,

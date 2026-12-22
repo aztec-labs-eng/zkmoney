@@ -45,8 +45,6 @@ function failIfServiceStops(
 export async function runSharedE2E(config: RunConfig) {
   mkdirSync(config.resultsDir, { recursive: true, mode: 0o700 })
   console.log(`Shared E2E: ${config.mode}, ${config.lanes} lanes; reports: ${config.resultsDir}`)
-  // inherit, not pipe: a manifest rejection has to reach the log as its message, not as a Buffer
-  // hanging off an execFileSync error nobody prints.
   execFileSync(process.execPath, ["packages/e2e-harness/src/suites.mjs"], {
     cwd: config.root,
     stdio: "inherit",
@@ -83,9 +81,6 @@ export async function runSharedE2E(config: RunConfig) {
       runPreflight(config, processes, coordinator, services, abort.signal),
     )
 
-    // A probe reaches four networked services and forks pgrep, so it has several ways to fail that
-    // do not mean the stack is dead. Only a run of failures tears the run down; a genuinely dead
-    // stack still trips this long before any suite reaches its own timeout.
     let checking = false
     let failures = 0
     healthTimer = setInterval(async () => {

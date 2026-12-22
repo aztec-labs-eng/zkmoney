@@ -1,8 +1,3 @@
-// The Noticeboard: a contract that is never deployed, whose one private function posts
-// caller-encrypted, fixed-length payloads under tags only their holders can compute. It knows
-// nothing of what a payload holds: each use keeps its own tag separators and codec, and finds its
-// posts with `classSiloedTags`.
-
 import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec-labs/constants"
@@ -14,39 +9,25 @@ import {
   type ContractClasses,
 } from "../helpers/contractClasses.js"
 
-/** `post` takes this many payloads at most (the contract's `MAX_POSTS`). */
 export const NOTICEBOARD_POSTS_PER_CALL = 8
 
-/** One log to post: the unsiloed tag and its encrypted payload, which fills the log. */
 export interface NoticeboardPost {
   tag: Fr
   payload: Fr[]
 }
 
-/** The bundled class alone, for a reader with no contract service, such as a signed-out browser. */
 export const bundledNoticeboard = bundledClasses(DEFAULT_CONTRACTS.noticeboard)
 
-/** The Noticeboard's classes, plus the class the deployment posts under. */
 export type NoticeboardPoster = ContractClasses & Pick<ContractService, "getConfiguredClassId">
 
-/**
- * The class new posts go out under: the deployment's when its profile states one, else the bundled
- * class, which every reader of this build also searches.
- */
 async function postClassId(contractService: NoticeboardPoster): Promise<string> {
   let served: string | undefined
   try {
     served = contractService.getConfiguredClassId(DEFAULT_CONTRACTS.noticeboard)
-  } catch {
-    // The profile states no Noticeboard: the bundled class still reaches every reader.
-  }
+  } catch {}
   return served ?? (await contractService.getKnownClassIds(DEFAULT_CONTRACTS.noticeboard))[0]!
 }
 
-/**
- * The `post` calls that publish `posts`, with the Noticeboard registered in the PXE: one call per
- * {@link NOTICEBOARD_POSTS_PER_CALL} posts, so everything a transaction carries usually takes one.
- */
 export async function noticeboardPostInteractions(
   wallet: ObsidionWallet,
   contractService: NoticeboardPoster,

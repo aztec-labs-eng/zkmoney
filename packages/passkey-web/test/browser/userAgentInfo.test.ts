@@ -152,14 +152,12 @@ describe("parseUserAgent", () => {
   it("says the browser's name came from a Client Hints brand only when it did", () => {
     const chromiumUa =
       "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-    // A Chromium with no brand of its own is Chrome only by its user-agent token.
     const unnamed = parseUserAgent({
       userAgent: chromiumUa,
       userAgentData: { brands: [{ brand: "Chromium", version: "140" }] },
     })
     expect(unnamed.browserFamily).toBe("chrome")
     expect(unnamed.browserFromHints).toBeUndefined()
-    // A brand that only contains Chrome's name is not Chrome's.
     for (const brand of ["Not Google Chrome", "Google Chrome Helper"]) {
       const near = parseUserAgent({
         userAgent: chromiumUa,
@@ -240,7 +238,6 @@ describe("parseUserAgent with empty Client Hints", () => {
     })
     expect(info.osFamily).toBe("linux")
     expect(info.osVersionReported).toBe("unknown")
-    // The platform's name is all Linux hints carry.
     expect(info.osVersionFromHints).toBeUndefined()
     expect(info.platformFromHints).toBe(true)
   })

@@ -1,11 +1,7 @@
 export default {
-  /** What runs, e.g. "Sending $24.00 to @ada". */
   doing: "{live} {summary}",
-  /** Beside what runs. */
   keep: "Keep this {place} open until it's {until}",
-  /** A page the phone suspends stops proving, as a closed one does. */
   keepPhone: "Keep this {place} open and on screen until it's {until}",
-  /** What the keep line waits for, by flow; `untilSent` for any flow not listed. */
   until: {
     "paylink-create": "created",
     "request-link": "created",
@@ -15,16 +11,13 @@ export default {
     "pay-details": "saved",
   } as Readonly<Record<string, string>>,
   untilSent: "sent",
-  /** A flow whose notice names its own subject, and once done says it in one sentence. */
   own: {
     "pay-details": {
       doing: "Saving your payment method",
       done: "Your payment method is saved",
     },
   } as Readonly<Record<string, { doing: string; done: string }>>,
-  /** Once it is sent, beside its word, e.g. "Sent · $24.00 to @ada". */
   safe: "{summary}",
-  /** The word for sent, by flow; `sent` for any flow not listed. */
   sent: "Sent",
   done: {
     "paylink-create": "Created",
@@ -38,7 +31,6 @@ export default {
     "migration": "Upgraded",
     "deposit-refund": "Refunded",
   } as Readonly<Record<string, string>>,
-  /** Once it failed, beside the flow's failed title: whether money moved, or what to do next. */
   failed: {
     "send": "The amount is still in your balance",
     "withdraw": "The amount is still in your balance",
@@ -58,7 +50,6 @@ export default {
     "migration": "Anything not moved is still in the old version",
     "migration-arrival": "Nothing moved",
   } as Readonly<Record<string, string>>,
-  /** The browser tab's title, read off the tab strip. */
   tabTitle: {
     keep: "⏳ {live}… keep me open",
     safe: "✓ Sent · zk.money",

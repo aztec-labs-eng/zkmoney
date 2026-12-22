@@ -1,8 +1,3 @@
-/**
- * The admission rules run headless over the figures a front hands them: a deposit admits an earned
- * tag once it reaches the lower of the signed floor and the build's earned ask, a bought tag is
- * never admitted at that ask, and a refund carries the entry only when it met the same floor.
- */
 import { describe, expect, it } from "vitest"
 import type { PendingRegistrationRecord, SipaDeposit } from "@obsidion/front-core/headless"
 import {
@@ -15,7 +10,6 @@ import {
 const unused = () => {
   throw new Error("no sweep here converts units")
 }
-/** A build that asks 10 for an earned tag and 20 for a bought one; a floor is its fee plus its minimum. */
 const rules: AdmissionRules = {
   askedTotal: (kind) => (kind === "earned_tag" ? 10n : 20n),
   askOverrideName: (kind) => kind,

@@ -29,16 +29,9 @@ import {
 import { createPublicClient, erc20Abi, http, type Address } from "viem"
 import { parseManifestEnvelope } from "./manifestSliceSchema.js"
 
-/**
- * A schema-valid sandbox document built from the deploy's manifest-slice envelope + the generated
- * oxide manifest; on a warm relaunch the generator reads the prior run's envelope. Expires 24h
- * after generation (`fetchConfigProfile` hard-fails expired); `sandbox-up.sh` regenerates.
- */
-
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const BACKEND_DIR = resolve(PACKAGE_ROOT, "..")
 
-/** In the checkout, or at the same place under SANDBOX_STATE_ROOT (sandbox-env's sandboxPaths.ts) when it is set. */
 const generatedPath = (path: string) =>
   process.env.SANDBOX_STATE_ROOT
     ? resolve(process.env.SANDBOX_STATE_ROOT, relative(resolve(BACKEND_DIR, "../.."), path))
@@ -50,31 +43,20 @@ export const DEFAULT_ACCOUNT_SERVICE_ENV = generatedPath(
   join(BACKEND_DIR, "account-service/.env.sandbox"),
 )
 export const DEFAULT_OUTPUT_DIR = generatedPath(join(PACKAGE_ROOT, "generated"))
-/** What the sandbox calls each holding, by its feature id without the deployment's label. */
 export const SANDBOX_HOLDING_COPY_PATH = join(PACKAGE_ROOT, "sandbox-holding-copy.json")
-/** The sandbox's investing assets, by the id the profile lists each under. */
 export const SANDBOX_INVEST_PATH = join(PACKAGE_ROOT, "sandbox-invest.json")
 
-/** An investing asset the sandbox lists where its deployment has the asset's bridge. */
 export interface SandboxInvestAsset {
-  /** The row key of the bridge whose token the asset is held as: the bridge is `brg-<bridge>-<label>`. */
   bridge: string
-  /** Where the wallet reads the asset's dollar price. A sandbox token names the mainnet token it stands for. */
   price: ConfigInvestPortal["price"]
-  /** Where the wallet reads the asset's market figures, as the mainnet coin it stands for. */
   market?: ConfigInvestPortal["market"]
   words: AssetWords
 }
 
 export const SANDBOX_PROFILE_ID = "sandbox"
-/** A regenerated sandbox always starts over, so its one deployment is always the first. */
 export const SANDBOX_VERSION_ID = "0.0.1"
 const LIFESPAN_MS = 24 * 60 * 60 * 1000
 
-/**
- * `instance` entries need a deployed address in the envelope; the rest are class-only. `boot`
- * entries are dereferenced during wallet boot — missing is fatal, not a warning.
- */
 const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   sponsorFPC: { instance: true, boot: false },
   oidcKeyRegistry: { instance: true, boot: true },
@@ -87,11 +69,7 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   noticeboard: { instance: false, boot: false },
 }
 
-/** Envelope entries the profile deliberately never carries. */
-const SKIPPED_ENVELOPE_ENTRIES: ReadonlySet<string> = new Set([
-  // Deploy-time operator account — no wallet ContractName, so the snapshot would drop it anyway.
-  "adminAccount",
-])
+const SKIPPED_ENVELOPE_ENTRIES: ReadonlySet<string> = new Set(["adminAccount"])
 
 export interface SandboxEndpoints {
   nodeUrl: string
@@ -103,28 +81,14 @@ export interface SandboxEndpoints {
 }
 
 export interface SandboxProfileInputs {
-  /** Parsed deployment manifest envelope (the deploy's MANIFEST_SLICE_PATH output). */
   envelope: unknown
-  /** Parsed sandbox oxide manifest. */
   manifest: unknown
   endpoints: SandboxEndpoints
-  /** The ERC-20 symbol of an L1 token: the profile names each bridge's asset by its token's. */
   readSymbol?: (token: string) => Promise<string>
-  /**
-   * Each holding's words, by its feature id without the deployment's `-<label>`, so a rolled label
-   * keeps them. Absent, the profile carries none; present, every listed holding needs an entry.
-   */
   holdingCopy?: Readonly<Record<string, HoldingWords>>
-  /**
-   * The investing assets, by id. The profile lists each whose bridge the pinned deployment has, and then names what
-   * every portal is to the wallet, so an asset's bridge is none of Main's.
-   */
   invest?: Readonly<Record<string, SandboxInvestAsset>>
-  /** The profile a cutover retired. */
   retired?: ConfigProfile
-  /** Immutable local snapshot of `retired`. */
   retiredProfileUrl?: string
-  /** False omits `expiresAt`: a profile baked into a cached build must not expire with the clock. */
   expires?: boolean
   now?: () => Date
   warn?: (message: string) => void
@@ -134,14 +98,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-// The sandbox launcher pins account-service to 5060 (+ PORT_OFFSET); SERVICE_PORTS.accountService
-// is the bare service's default and the wallet proxy's, not what the sandbox stack listens on.
 const SANDBOX_ACCOUNT_SERVICE_PORT = 5060
 
-/**
- * The account-service port is read from its generated .env.sandbox (a PORT_OFFSET band rides
- * along); zkmoney-api is the 5090 sandbox-up.sh starts it on (5070 is resolver-service's here).
- */
 export function sandboxEndpoints(
   env: NodeJS.ProcessEnv = process.env,
   accountServiceEnvFile: string = DEFAULT_ACCOUNT_SERVICE_ENV,
@@ -159,7 +117,6 @@ export function sandboxEndpoints(
   }
 }
 
-/** claimFpc's config is load-bearing (sponsorship dies without it) — never half-populated. */
 function requireClaimFpcMeta(meta: unknown): Record<string, unknown> {
   if (!isRecord(meta) || typeof meta.configHash !== "string" || meta.policyManifest === undefined) {
     throw new Error(
@@ -176,7 +133,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   if (envelope.network !== Network.SANDBOX) {
     throw new Error(`envelope is for network "${envelope.network}" — the generator is sandbox-only`)
   }
-  // A foreign slot means the envelope came from a deploy this checkout's clients cannot read.
   if (envelope.slot !== CONTRACT_SERVICE_VERSION) {
     throw new Error(
       `envelope slot "${envelope.slot}" is not this checkout's CONTRACT_SERVICE_VERSION ` +
@@ -200,7 +156,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         )} — the contract deploy after the roll did not complete; re-run the deploy`,
     )
   }
-  // The envelope's portal is the fee token's bridge; the deployment's other bridges are the other assets.
   const feeBridge = feeTokenBridge(deployment)
   if (feeBridge && !samePortal(feeBridge.portal, portal)) {
     throw new Error(
@@ -312,7 +267,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         ]
       : []
   })
-  // Without `portals` the wallet takes every bridge that no feature binds as one of Main's.
   const portals: ConfigVersion["portals"] =
     invest.length > 0
       ? {
@@ -356,7 +310,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       : { expiresAt: new Date(publishedAt + LIFESPAN_MS).toISOString() }),
     shared: {
       l1ChainId: NETWORK_L1_CHAIN_IDS.sandbox,
-      // "local" would point messaging at an address no launcher binds.
       xmtpEnv: "dev",
       rollupVersion: tuple.rollupVersion,
       previousGenerationProfile,
@@ -365,9 +318,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     versions: {
       [versionId]: {
         schemaVersion: "1",
-        // The deploy's own commit — never HEAD, which a warm relaunch would misattribute.
         gitSha: envelope.gitSha,
-        // Generation time is deploy time here — the one case where the two genuinely coincide.
         deployedAt: new Date(publishedAt).toISOString(),
         nodeUrl: input.endpoints.nodeUrl,
         l1RpcUrl: input.endpoints.l1RpcUrl,
@@ -404,7 +355,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   }
 }
 
-/** The patch after the highest of `ids`. */
 function nextVersionId(ids: string[]): string {
   const [major, minor, patch] = ids
     .map((id) => id.split(".").map(Number))
@@ -413,7 +363,6 @@ function nextVersionId(ids: string[]): string {
   return `${major}.${minor}.${patch! + 1}`
 }
 
-/** serve.ts re-reads per request, so a partial write must never be servable. */
 export function writeProfileFile(path: string, profile: ConfigProfile): void {
   mkdirSync(dirname(path), { recursive: true })
   const tmp = `${path}.${process.pid}.tmp`
@@ -449,7 +398,7 @@ function parseArgs(argv: string[]): {
   let retirePrevious = false
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
-    if (arg === "--") continue // pnpm forwards the script-arg separator verbatim
+    if (arg === "--") continue
     if (arg === "--envelope") envelopePath = argv[++i]
     else if (arg === "--manifest") manifestPath = argv[++i]
     else if (arg === "--out-dir") outDir = argv[++i]
@@ -462,7 +411,6 @@ function parseArgs(argv: string[]): {
 
 async function main() {
   const { envelopePath, manifestPath, outDir, retirePrevious } = parseArgs(process.argv.slice(2))
-  // The file layer requires `<profileId>.json`, so the name is never an operator's choice.
   const path = join(outDir, `${SANDBOX_PROFILE_ID}.json`)
   const endpoints = sandboxEndpoints()
   const l1 = createPublicClient({ transport: http(endpoints.l1RpcUrl) })

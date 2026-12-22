@@ -17,10 +17,8 @@ type Story = StoryObj<typeof meta>
 
 export const Default: Story = {}
 
-/** The option to take first: an indigo edge and its badge. */
 export const Recommended: Story = { args: { recommended: true, badge: "Recommended" } }
 
-/** Getting ready: a spinner in place of the chevron. */
 export const Preparing: Story = {
   args: {
     subtitle: "Preparing a payment address…",

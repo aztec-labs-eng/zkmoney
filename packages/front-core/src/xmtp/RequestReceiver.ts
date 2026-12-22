@@ -1,11 +1,3 @@
-/**
- * Routes one decoded payment-request message (`request` / `request-declined` /
- * `request-paid-another-way` / `request-deposit-address`) into `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
- * tag-binding gate skips peer mismatches and defers transport failures. Fulfillment never arrives
- * here — `resolveRequests` reads it from the on-chain `Transfer.meta`. `process` never
- * throws — store errors become `deferred` for retry. Idempotency lives in the store.
- */
-
 import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { plainText } from "@obsidion/core/text"
 import type { TokenTransaction } from "../types/transactions.js"
@@ -26,7 +18,6 @@ export type RequestReceiverLogger = {
 
 const noopLogger: RequestReceiverLogger = { warn: () => undefined }
 
-/** Verified receive satisfies a request: matching token (when both set) and sufficient amount. Requested `0`/unset = any amount. */
 export function fulfillmentSatisfiesRequest(
   request: Pick<StoredRequestView, "amountAtomic" | "tokenAddress">,
   tx: TokenTransaction,
@@ -38,7 +29,6 @@ export function fulfillmentSatisfiesRequest(
   ) {
     return false
   }
-  // An amount that doesn't parse satisfies nothing.
   const owed = request.amountAtomic
   return bestEffortSync("unknown", () => tx.amountAtomic >= BigInt(owed), false)
 }
@@ -47,9 +37,7 @@ export class RequestReceiver {
   constructor(
     private readonly store: RequestStoreWrites,
     private readonly logger: RequestReceiverLogger = noopLogger,
-    /** Optional: accept only if the claimed tag's bootstrap address is on the DM peer's inbox. */
     private readonly binding?: RequestTagBindingResolver,
-    /** Optional: checked before the binding, so a refused requester costs no Registry read. */
     private readonly senders?: RequestSenderPolicy,
   ) {}
 
@@ -69,7 +57,6 @@ export class RequestReceiver {
   }: RequestReceiveInput): Promise<RequestReceiveStatus> {
     switch (content.kind) {
       case "request": {
-        // The tag is checked, bound and stored in the one form every reader compares.
         const requesterTag = normalizeTag(content.requesterTag)
         if (!requesterTag) return { status: "ignored", reason: "invalid-requester-tag" }
         if (!(await this.admits(requesterTag))) {
@@ -103,10 +90,6 @@ export class RequestReceiver {
           ? { status: "accepted", kind: "request-declined" }
           : { status: "ignored", reason: "no-matching-request" }
       }
-      // A payer with no account sends these from a throwaway identity: a claim from a split's or a
-      // request's link, a shown address from a split's. No tag binds the sender: only the link's
-      // holders know its request id. The requester confirms a claim, on a plain request as on a
-      // split's share.
       case "request-paid-another-way": {
         const { applied } = await this.store.claimPaidAnotherWay(
           content.requestId,
@@ -141,7 +124,6 @@ export class RequestReceiver {
     )
   }
 
-  /** Tag check for a declined flip: the peer must own the row's `contactTag`. */
   private async flipGate(
     requestId: string,
     peers: readonly string[] | undefined,
@@ -152,7 +134,6 @@ export class RequestReceiver {
     return this.bindingGate(row.contactTag, peers)
   }
 
-  /** Null when `tag`'s bootstrap address is on the peer's inbox; a skip/defer status otherwise. */
   private async bindingGate(
     tag: string,
     peers: readonly string[] | undefined,

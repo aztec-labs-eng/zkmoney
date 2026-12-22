@@ -1,8 +1,3 @@
-/**
- * Auto-respond policy for `listen`: pay incoming requests within the cap
- * (local send carrying the request id in `Transfer.meta` → transfer message), log everything
- * as JSON lines. Over-cap or unaffordable requests are held for the operator.
- */
 
 import type { IncomingRequestInput } from "@obsidion/front-core/headless"
 import type { AztecWallet } from "./aztec.ts"
@@ -16,10 +11,8 @@ export interface AutoRespondOptions {
   xmtp: NodeXmtpClient
   pipeline: InboxPipeline
   storage: FileStorageAdapter
-  /** The bot's own tag label (wire senderTag on the fulfillment transfer message). */
   tag: string
   networkId: string
-  /** Max atomic units auto-paid per request; 0 disables auto-pay. */
   autoPayMax: bigint
 }
 
@@ -76,11 +69,8 @@ export async function handleIncomingRequest(
     return
   }
 
-  // Pay: human-readable amount for transferToTag (it parses by token decimals).
-  // formatUnits keeps 1e18-scale values exact where float math would drift.
   const { formatUnits } = await import("viem")
   const human = formatUnits(amount, opts.wallet.tokenDecimals)
-  // The send's meta carries the request id, which is what reads the request as paid.
   const { txHash } = await opts.wallet.transferToTag({
     recipientL2Address: resolution.l2Address,
     amount: human,

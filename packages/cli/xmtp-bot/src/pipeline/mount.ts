@@ -1,9 +1,3 @@
-/**
- * Mounts front-core's inbox pipeline (driver + request receiver) and the
- * chain-native transfer scanner over node adapters — the bot-side mirror of web's mounts.
- * Imports front-core through `./headless`, the entry that reaches no React and no images.
- */
-
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { createPublicClient, http, type PublicClient } from "viem"
 import {
@@ -42,11 +36,8 @@ import { log } from "../log.ts"
 import { vouchedTagAt } from "../contacts.ts"
 
 export interface PipelineHooks {
-  /** A verified transfer's row was saved (spendable once PXE synced). */
   onTransferStored?(row: Transaction): void
-  /** An incoming payment request was stored (freshly inserted only). */
   onIncomingRequest?(input: IncomingRequestInput): void
-  /** A request reads paid or declined, where it did not before. */
   onRequestStatus?(requestId: string, status: RequestStatus, txHash?: string): void
 }
 
@@ -56,7 +47,6 @@ export interface InboxPipeline {
   contacts: Contacts
   transactions: Transfers
   requests: Requests
-  /** Makes the payer of each paid request a full contact; the bot's runtime runs it. */
   payerApprovals: Task
   resolveTag(tag: string): Promise<RegistryTagResolution>
 }
@@ -66,7 +56,6 @@ const receiverLogger = {
     log.raw({ kind: "receiver-warn", message, ...context }),
 }
 
-/** Registry forward resolution bound to the bot's L1 + manifest config. */
 export function makeResolveTag(
   config: ResolvedConfig,
 ): (tag: string) => Promise<RegistryTagResolution> {
@@ -81,7 +70,6 @@ export function makeResolveTag(
     })
 }
 
-/** The bot's requests, each paid from its activity rows: the bot tracks no SIPA deposits. */
 export function botRequests(
   db: Database,
   transfers: Transfers,
@@ -90,19 +78,16 @@ export function botRequests(
   const requests = createRequests({
     db,
     payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
-    // The bot saves its requests through `addIfAbsent`, so no budget ever drops one.
     milestones: { reached: () => false },
   })
   return { requests, paying }
 }
 
-/** Calls `onStatus` for each request that comes to read paid or declined, once saved. */
 export function watchRequestStatus(
   { requests, paying }: ReturnType<typeof botRequests>,
   onStatus: NonNullable<PipelineHooks["onRequestStatus"]>,
 ): () => void {
   const statusOf = () => new Map(requests.view.get().map((r) => [r.id, r.status]))
-  /** Unset until the requests and their payments are read: what they show then is no change. */
   let seen: Map<string, string> | undefined
   const check = () => {
     if (!paying.get().loaded || !requests.loaded.get()) return
@@ -130,7 +115,6 @@ export interface BuildPipelineOptions {
   xmtp: NodeXmtpClient
   storage: FileStorageAdapter
   config: ResolvedConfig
-  /** The bot's local tag label (unregistered unless the tag was claimed on the Registry). */
   tag: string
   hooks?: PipelineHooks
 }
@@ -145,8 +129,6 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   const { requests } = bot
   if (hooks?.onRequestStatus) watchRequestStatus(bot, hooks.onRequestStatus)
 
-  // Chain-native transfer ingest: scan the bot's own private Transfer events; the sender's
-  // tag rides the event meta and is verified against the on-chain `from` via the registry.
   const events = transferEvents({
     now: Date.now,
     source: createTransferEventSource({
@@ -167,7 +149,6 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   const scanner: TransferEvents = {
     async pass(ctx, pass) {
-      // `listIncoming` reads at the current anchor and never syncs.
       await wallet.backend.advance()
       const result = await events.pass(ctx, pass)
       for (const row of result.filed) {

@@ -15,7 +15,6 @@ const chain = (chainId: number, name: string) => ({
     { symbol: "USDT", address: `0x${"07".repeat(20)}` },
   ],
 })
-/** A config whose only field the reads take is its Across feature. */
 const cfg = (chains = [chain(8453, "Base")]) =>
   ({
     features: {

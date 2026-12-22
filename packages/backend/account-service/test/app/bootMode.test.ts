@@ -9,7 +9,6 @@ import {
 } from "../fixtures/configProfile.js"
 import { MANIFEST_ENTRY, oxideManifest } from "../fixtures/oxideManifest.js"
 
-// Boot reads the executor's fee off L1; the fixture deployment's executor charges this.
 const boot: typeof resolveBootConfig = (env, deps) =>
   resolveBootConfig(env, { readWithdrawalFee: async () => 10n ** 17n, ...deps })
 
@@ -24,7 +23,6 @@ function baseEnv(): NodeJS.ProcessEnv {
     ACCOUNT_RATE_LIMIT_PEPPER: "test-pepper",
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: `0x${"1".repeat(64)}`,
     ALLOW_RAW_KEYS: "true",
-    // The fixture manifest carries a RegistrationController, which makes both schedules mandatory.
     ACCOUNT_REGISTRATION_FEE: String(REGISTRATION_SCHEDULE_DEFAULTS.standard.fee),
     ACCOUNT_REGISTRATION_MIN: String(REGISTRATION_SCHEDULE_DEFAULTS.standard.min),
     ACCOUNT_REGISTRATION_EARNED_MIN: String(REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.min),
@@ -32,10 +30,8 @@ function baseEnv(): NodeJS.ProcessEnv {
 }
 
 beforeEach(() => {
-  // loadConfig still reads process.env for everything the profile does not supply.
   for (const [key, value] of Object.entries(baseEnv())) process.env[key] = value as string
   delete process.env.NODE_ENV
-  // A shell-leaked override would change both the resolved endpoint and its reported source.
   delete process.env.OXIDE_ACCOUNT_L1_RPC_URL
 })
 
@@ -66,7 +62,6 @@ describe("resolveBootConfig — golden ticket", () => {
   const TICKET_ENV = {
     ACCOUNT_FREE_WAIVER_MAX: "500",
     ACCOUNT_GOLDEN_TICKET_THRESHOLD: "3000000000000000000",
-    // Parameters an older deployment left in SSM; the loader still puts them in the env.
     ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"cd".repeat(32)}`,
     ACCOUNT_AZTEC_NODE_URL: "http://stale-node.example:8080",
     ACCOUNT_GOLDEN_TICKET_CLASS_IDS: `0x${"33".repeat(32)},0x${"44".repeat(32)}`,
@@ -178,11 +173,8 @@ describe("configResolvedEvent", () => {
     }
     const { config, provenance } = await boot(env, { fetchImpl: bothDocuments() })
 
-    // Assert the SERIALIZED form: a bigint left in place throws here, which is the failure that
-    // would otherwise only appear on a deployed tier.
     const event = JSON.parse(JSON.stringify(configResolvedEvent(config, provenance!)))
 
-    // The credential must not survive serialization anywhere in the payload.
     expect(JSON.stringify(event)).not.toContain("/rpc")
 
     expect(event).toEqual({
@@ -194,8 +186,6 @@ describe("configResolvedEvent", () => {
       manifestUrl: "https://manifest.example/staging.v4.json",
       manifestGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
       chainId: "11155111",
-      // Host + digest, never the URL: a keyed provider carries its API key in the path or query,
-      // and on a deployed tier this value comes from SSM.
       l1Rpc: expect.stringMatching(/^sepolia\.staging\.example \([0-9a-f]{8}\)$/),
       l1RpcSource: "profile",
       registry: MANIFEST_ENTRY.nameRegistry,

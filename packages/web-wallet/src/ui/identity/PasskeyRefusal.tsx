@@ -48,7 +48,6 @@ import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
 
 export type { RouteRefusal }
 
-/** The update line, worded by the macOS version Client Hints report; a late answer still counts. */
 function MacUpdateLine() {
   const info = useStore(useSession().page.userAgent)
   const advice = info && macUpdateAdviceFor(info)
@@ -63,7 +62,6 @@ function MacUpdateLine() {
   )
 }
 
-/** The line under a refusal that left a passkey behind: where it is and how to delete it. */
 function LeftoverPasskeyLine() {
   return (
     <p
@@ -80,7 +78,6 @@ function LeftoverPasskeyLine() {
   )
 }
 
-/** The link under an Apple Passwords refusal: where Apple Passwords works, and why. */
 function AppleFloorLine() {
   return (
     <p
@@ -96,20 +93,16 @@ function AppleFloorLine() {
 
 export const isPasskeyNotOffered = (error: unknown): boolean =>
   isPasskeyCancelled(error) || isNoCredentialError(error)
-/** The wallet's own refusals beside the shared rows: raised by onboarding, keyed like the rest. */
 const WALLET_ROWS: Record<string, RefusalRow> = {
   ...IN_APP_BROWSER_ROWS,
   "passkey.claimMismatch": { retry: true },
-  // Reached only when the closed prompt followed a saved passkey; a closed first prompt is no card.
   "NotAllowedError": { retry: true },
-  // The screen writes the bodies of the by-tag cards: they name the tag and the device.
   [PASSKEY_NOT_OFFERED]: { retry: true },
   [NO_PASSKEY_RECORDED]: { retry: false },
   [PASSKEY_NOT_ON_DEVICE]: { retry: true },
   [PASSKEY_KEY_MISMATCH]: { retry: false },
   [REGISTRY_UNANCHORED]: { retry: true },
   [NOT_REPRODUCED_HERE]: { retry: true },
-  // Retry reopens the browser's prompt, where the right passkey or another device is picked.
   [DIFFERENT_PASSKEY]: { retry: true },
   [INCONCLUSIVE]: { retry: true },
   "passkey.envelopeUnopened": { retry: true },
@@ -118,18 +111,15 @@ const WALLET_ROWS: Record<string, RefusalRow> = {
   [RESERVED_REGISTRATION]: { retry: false },
 }
 
-/** A card's title, and its own body where it has one. */
 type CardWords = { readonly title: string; readonly message?: string }
 
 const CARDS: Readonly<Record<string, CardWords>> = copy.cards
 
-/** A refused backup from the signup's provider check: the provider card's title over the backup's fix and cleanup. */
 const BACKUP_PROVIDER_ROW: RefusalRow = {
   ...REFUSAL_ROWS["passkey.providerUnsupported"]!,
   part: "body",
 }
 
-/** A card's row and its words. A record mismatch's and a refused backup's vary by their data. */
 export function refusalFor(card: RouteRefusal): RefusalRow & CardWords {
   if ("code" in card && card.code === "passkey.storedAddressMismatch") {
     const verdict = card.data?.verdict
@@ -146,11 +136,6 @@ export function refusalFor(card: RouteRefusal): RefusalRow & CardWords {
 
 export type PromptCause = { title: string; detail: string }
 
-/**
- * The likely reasons a passkey prompt offered nothing, with the action each implies, most likely
- * first. The wallet cannot tell them apart; only the "browser can't see it" line depends on the
- * device, since the answer on a phone is its default browser and on a laptop the phone scanning the code.
- */
 export function promptCauses(posture: DevicePosture): PromptCause[] {
   const { synced, unseen, otherTag } = copy.causes
   return [
@@ -160,10 +145,6 @@ export function promptCauses(posture: DevicePosture): PromptCause[] {
   ]
 }
 
-/**
- * The refusal's own error for a report, as an `Error` so the report keeps its message and stack.
- * A card whose cause has no text is named by its key.
- */
 function reportableCause(error: RouteRefusal): Error {
   if (error.cause instanceof Error) return error.cause
   const { name, stack } = (error.cause ?? {}) as Record<string, unknown>
@@ -173,23 +154,9 @@ function reportableCause(error: RouteRefusal): Error {
   return reported
 }
 
-/**
- * Apple Passwords was the pick, so another manager on this computer is the less likely way on: the
- * phone is the card's bright action.
- */
 export const leadsWithPhone = (error: RouteRefusal): boolean =>
   "code" in error && appleRefusedHere(error) && phoneInReach(error)
 
-/**
- * A passkey refusal, rendered in place: title, the reason in plain words, a retry where one can
- * help, and whatever exits the surface offers. `reason` is the error's name for tests and analytics.
- * `causes` are the likely reasons, under one heading, where the wallet cannot tell them apart.
- * `primary` takes the gradient button, and the retry becomes a pill beside the exits. A row whose
- * way out is the phone's browser adds it; `escapePath` names the page to open. Every refusal ends
- * with a report link, whose report carries the passkey snapshot of the attempt the refusal ended.
- * `onPhone` is the way out of a refused creation on this computer: offered where the gate said a
- * phone can be reached, and the gradient button where the refusal `leadsWithPhone`.
- */
 export function PasskeyRefusal({
   error,
   onRetry,
@@ -227,7 +194,6 @@ export function PasskeyRefusal({
       onClick={() =>
         report(reportableCause(error), reportContext, {
           title: fmt(copy.report.title, { name: cardKey(error) }),
-          // Taken as the modal opens, so the capability reads had the sheet's time to answer.
           diagnostics: tracker.diagnostics(error),
         })
       }

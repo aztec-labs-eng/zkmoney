@@ -1,8 +1,3 @@
-/**
- * The passkey snapshot a refusal or failure sheet sends with its report: stored or forwarded only
- * whole and only in its schema's shape. The snapshot here comes from passkey-web's own builder, so a
- * field the builder adds or reshapes fails this route's schema here first.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
@@ -60,7 +55,6 @@ const ICLOUD = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
 
 type SnapshotInput = Parameters<typeof passkeyDiagnosticsFor>[0]
 
-/** A creation iCloud Keychain answered without PRF, refused for it. */
 const input = {
   reference: "ABCD-2345",
   takenAt: Date.UTC(2026, 11, 2, 9, 30),
@@ -193,7 +187,6 @@ describe("POST /error-reports with the snapshot of a real device", () => {
   const LINUX_CHROME =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-  /** The builder's snapshot of a laptop that reads its device from `snapshot`, with `overrides`. */
   const laptop = (
     snapshot: Parameters<typeof parseUserAgent>[0],
     overrides: Partial<SnapshotInput> = {},

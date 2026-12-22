@@ -1,4 +1,3 @@
-/** The creation and assertion sequences at the driver level, over the fake ceremony. */
 import {
   APPLE_ICLOUD_AAGUID,
   GPM_AAGUID,
@@ -49,9 +48,7 @@ import {
 import { WINDOWS_FIREFOX_UA, edge, windows } from "./support/laptopRows.js"
 import { IPADS } from "./support/iosDevices.js"
 
-/** Outside the measured set, and unknown to the name table, so a refusal cannot name it. */
 const UNMEASURED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
-/** Also outside the set, but the table knows it, so a refusal says which manager answered. */
 const BITWARDEN = "d548826e-79b4-db40-a3d8-11116f7e8349"
 const MICROSOFT_PASSWORD_MANAGER = "d3452668-01fd-4c12-926c-83a4204853aa"
 
@@ -79,7 +76,6 @@ function create(
     rpName: "zk.money",
     userName: "@alice",
     challengeForChained: () => CHALLENGE,
-    // Every local row but Firefox's Mac row is on a browser whose label is trusted.
     ...(extra.localCreation ? { attachmentLabelTrusted: true } : {}),
     ...extra,
   })
@@ -88,7 +84,6 @@ function create(
 
 const named = (name: string) => expect.objectContaining({ name })
 const coded = (code: string) => expect.objectContaining({ code })
-/** What a handle carries when the page claims nothing about its own OS. */
 const NO_CLAIMS = { osVersion: {}, chip: "unknown" } as const
 
 describe("runPasskeyCreation on the laptop's own route", () => {
@@ -114,8 +109,6 @@ describe("runPasskeyCreation on the laptop's own route", () => {
     expect(bytesToHex(result.prfOutput)).toBe(
       bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
     )
-    // A key named after this computer, so 1Password's extension stands aside; no kept wrapper
-    // answers the account's own passkey either.
     expect(ceremony.creates[0]).toMatchObject({
       authenticatorAttachment: "platform",
       hints: ["client-device", "security-key"],
@@ -188,7 +181,6 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       code: "passkey.laptopRefused",
       data: { kind: "apple" },
     })
-    // The row refuses an Apple answer before any key material is read.
     const noPrf = local(
       { manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false, prfAtAssert: false },
       belowFloor,
@@ -357,7 +349,6 @@ describe("runPasskeyCreation on the laptop's own route", () => {
   })
 
   describe("Firefox's Windows and Linux rows: 1Password, behind a trusted label", () => {
-    /** The driver's options as the wallet builds them from the row, once a gate admits it. */
     const firefox = (userAgent: string, fake: FakeCeremonyOptions) => {
       const ua = parseUserAgent({ userAgent })
       const admitted = { ...WITHDRAWN, windowsFirefox: [], linuxFirefox: [] }
@@ -441,8 +432,6 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       code: "passkey.providerUnsupported",
       data: { provider: WINDOWS_HELLO, tail: "local", managers: "apple,gpm" },
     })
-    // A security key's id on this device's own answer is the contradiction the phone route
-    // refuses too, with the row's managers named in place of the phone route's list.
     const keyId = local({ manager: "security-key", aaguid: YUBIKEY_5_USB_A_AAGUID })
     await expect(keyId.run).rejects.toMatchObject({
       code: "passkey.providerUnsupported",
@@ -511,7 +500,6 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       })
       expect(ceremony.assertRequests).toHaveLength(0)
     }
-    // Safari's row: a phone's Apple answer without its key, refused before any follow-up.
     const phoneApple = create(
       "laptop",
       {
@@ -617,12 +605,10 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
       data: { kind: "windows-hello", tail: "local", managers: "gpm,1password" },
     }
     for (const aaguid of [undefined, ZERO_AAGUID]) {
-      // The measured shape, no key material and no backup flag, would otherwise ask a follow-up.
       const bare = hello({ aaguid, prfAtCreate: false })
       await expect(bare.run).rejects.toMatchObject(refused)
       expect(bare.ceremony.assertRequests).toHaveLength(0)
       await expect(hello({ aaguid }).run).rejects.toMatchObject(refused)
-      // A row without Windows Hello keeps the generic refusal.
       const without = create(
         "laptop",
         { route: "local", aaguid, backupEligible: false },
@@ -633,7 +619,6 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
         data: { kind: "unnamed", managers: "1password" },
       })
     }
-    // Another device's id-less answer is still off-route, and a key is still a key.
     const phone = create(
       "laptop",
       { route: "cross-device", aaguid: ZERO_AAGUID, transports: ["hybrid", "internal"] },
@@ -679,7 +664,6 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
 
 describe("Windows Hello on the other Windows browsers' rows, as shipped", () => {
   const HELLO = "08987058-cadc-4b81-b6e1-30de50dcbe96"
-  /** The driver's options as the wallet builds them from the browser's own row and label trust. */
   const on = (ua: UserAgentInfo, fake: FakeCeremonyOptions = {}) => {
     const creation = laptopCreationFor(ua)
     if (!creation.local) throw new Error("no local row")
@@ -935,7 +919,6 @@ describe("Proton Pass at creation", () => {
 })
 
 describe("the follow-up prompt must answer with the passkey just made", () => {
-  /** A ceremony holding a second passkey, which the follow-up will wrongly answer with. */
   async function withStrayPasskey(route: "local" | "cross-device", posture: DevicePosture) {
     let stray = ""
     const ceremony = new FakePasskeyCeremony({
@@ -1002,7 +985,6 @@ describe("runPasskeyCreation", () => {
       bytesToHex(ceremony.prfFor(result.created.credentialId, "first")),
     )
     expect(ceremony.creates[0]).toMatchObject({ authenticatorAttachment: "cross-platform" })
-    // Opens on the phone, and names a key so a password manager's extension stands aside.
     expect(ceremony.creates[0]!.hints).toEqual(["hybrid", "security-key"])
     expect(ceremony.creates[0]!.prfSecondSalt).toHaveLength(32)
   })
@@ -1018,7 +1000,6 @@ describe("runPasskeyCreation", () => {
     }
     expect(await residentKey("laptop")).toBe("preferred")
     expect(await residentKey("laptop", { laptopHints: ["security-key"] })).toBe("preferred")
-    // The phone names a key too, but keeps the requirement; the hint-free build sends no hints.
     expect(await residentKey("phone")).toBe("required")
     expect(await residentKey("laptop", { laptopHints: null })).toBe("required")
   })
@@ -1030,7 +1011,6 @@ describe("runPasskeyCreation", () => {
     expect(bytesToHex(result.prfOutput)).toBe(
       bytesToHex(ceremony.prfFor(result.created.credentialId, "second")),
     )
-    // No class demanded, so the sheet can offer a key; the hints name the two it may answer with.
     expect(ceremony.creates[0]!.authenticatorAttachment).toBeUndefined()
     expect(ceremony.creates[0]!.hints).toEqual(["client-device", "security-key"])
   })
@@ -1182,7 +1162,6 @@ describe("runPasskeyCreation", () => {
       credentialIds: [result.created.credentialId],
       challenge: CHALLENGE,
     })
-    // Asked over the same routes as the creation.
     expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid", "security-key"])
     expect(ceremony.assertRequests[0]!.prfSecondSalt).toHaveLength(32)
     expect(phases).toEqual(["created", "chained"])
@@ -1322,7 +1301,6 @@ describe("runPasskeyCreation", () => {
       },
     })
     const cases = [
-      // A laptop asking for a phone claims the route only: the phone is not this device.
       [
         create("laptop", { route: "cross-device" }, { userAgent: chromeMac }),
         { context: "mac_qr", ...NO_CLAIMS },
@@ -1345,7 +1323,6 @@ describe("runPasskeyCreation", () => {
 })
 
 describe("a browser that mislabels a cross-device answer", () => {
-  /** iCloud Keychain on the phone, reached over QR, labelled as the laptop's own. */
   const applePhone = (over: FakeCeremonyOptions = {}): FakeCeremonyOptions => ({
     route: "cross-device",
     manager: "icloud",
@@ -1394,7 +1371,6 @@ describe("a browser that mislabels a cross-device answer", () => {
     const result = await run
     expect(result.slot).toBe("first")
     expect(ceremony.assertRequests).toHaveLength(1)
-    // And that follow-up is never corrected: a mislabelled one is refused as before.
     const chained = create(
       "laptop",
       applePhone({
@@ -1409,7 +1385,6 @@ describe("a browser that mislabels a cross-device answer", () => {
   })
 
   it("laptop: the transports must include the phone route, whatever the id says", async () => {
-    // A key's transports, or a browser that attests nothing about the credential.
     for (const transports of [undefined, ["internal"], ["usb"]]) {
       const { run } = create("laptop", applePhone({ route: "local", transports }), on)
       await expect(run).rejects.toThrow(coded("passkey.phoneRequired"))
@@ -1417,8 +1392,6 @@ describe("a browser that mislabels a cross-device answer", () => {
   })
 
   it("laptop: a local manager answer under an admitted id passes the gate and binds a cell no QR read reproduces", async () => {
-    // Transports list what the credential can be reached over, not which route answered, and the
-    // id is self-reported. Pinned as the accepted limit of the gate, not as a behaviour to keep.
     const local = [
       { manager: "1password", aaguid: APPLE_ICLOUD_AAGUID },
       { manager: "gpm", aaguid: APPLE_ICLOUD_AAGUID },
@@ -1460,7 +1433,6 @@ describe("a browser that mislabels a cross-device answer", () => {
     await expect(create("laptop", key({ attachment: "platform" }), on).run).rejects.toThrow(
       coded("passkey.phoneRequired"),
     )
-    // Labelled correctly, a key still chains and is held to its own class there, flag or not.
     const mixed = create("laptop", key({ prfAtCreate: false, assertAttachment: "platform" }), on)
     await expect(mixed.run).rejects.toThrow(coded("passkey.securityKeyRequired"))
   })
@@ -1494,7 +1466,6 @@ describe("naming what answered a refused laptop sign-up", () => {
     "6028b017-b1d4-4c02-b4b3-afcdafc96bb2",
   ]
   const trusted = { attachmentLabelTrusted: true }
-  // A sign-up with no name to give says where to create the passkey.
   const unnamed = expect.objectContaining({
     code: "passkey.phoneRequired",
     data: { variant: "create" },
@@ -1503,7 +1474,6 @@ describe("naming what answered a refused laptop sign-up", () => {
   it.each([
     [BITWARDEN, "Bitwarden"],
     ...WINDOWS_HELLO_AAGUIDS.map((aaguid) => [aaguid, WINDOWS_HELLO]),
-    // A desktop-mode Android phone counts as a laptop, and its local answer is on the phone.
     [GPM_AAGUID, "Google Password Manager"],
   ])("names the manager that answered on this device: %s", async (aaguid, providerName) => {
     const { ceremony, run } = create("laptop", { route: "local", aaguid }, trusted)
@@ -1585,7 +1555,6 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
       },
       (err: WalletError) => err,
     )
-  /** A creation answered by a script, as an extension's is, or by the browser's own prompt. */
   const answering = (extension: boolean) =>
     vi.stubGlobal("navigator", {
       credentials: { create: extension ? async () => null : Object.create },
@@ -1684,9 +1653,6 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
 
 describe("the fake's security key", () => {
   it("applies the browser's contextualisation once on either route, and nothing of its own", () => {
-    // Asserted against the primitives, not against the fake's own table: every other key test
-    // compares the driver's output to `prfFor`, which reads that table, so a wrong model would
-    // agree with itself. This is the only statement of how a hardware key derives.
     const secret = new Uint8Array(32).fill(3)
     const salt = new Uint8Array(32).fill(4)
     const once = hmac(nobleSha256, secret, contextualiseLocal(salt))
@@ -1697,7 +1663,6 @@ describe("the fake's security key", () => {
 })
 
 describe("security keys at creation", () => {
-  /** A roaming key: another device's answer over physical transports, and no backup by design. */
   const key = (over: FakeCeremonyOptions = {}) => ({
     route: "cross-device" as const,
     manager: "security-key" as const,
@@ -1717,8 +1682,6 @@ describe("security keys at creation", () => {
     )
   })
 
-  // Firmware that evaluates key material at creation skips the chain: the driver branches on the
-  // evidence being complete, never on the class.
   it.each(["laptop", "phone"] as const)(
     "%s: needs no chained assertion when the key answers at creation",
     async (posture) => {
@@ -1746,7 +1709,6 @@ describe("security keys at creation", () => {
   })
 
   describe("a key the browser lists no transports for", () => {
-    /** Chrome's shape for a Trezor, and for a Ledger: an empty list and an id attested as zeros. */
     const trezor = (over: FakeCeremonyOptions = {}) =>
       key({ transports: [], aaguid: ZERO_AAGUID, ...over })
 
@@ -1760,12 +1722,9 @@ describe("security keys at creation", () => {
       expect(atCreate.created.aaguid).toBeUndefined()
       expect(atCreate.created.attestedAaguid).toBe(ZERO_AAGUID)
 
-      // A Ledger: no PRF at creation, and a passkey it did not store, so the creation must have
-      // allowed one and the follow-up must name it.
       const { ceremony, run } = create("laptop", trezor({ prfAtCreate: false }))
       const chained = await run
       expect(chained.securityKey).toBe(true)
-      // Read from the follow-up, which stood in for the creation.
       expect(chained.backupEligible).toBe(false)
       expect(chained.slot).toBe("first")
       expect(ceremony.creates[0]!.residentKey).toBe("preferred")
@@ -1787,7 +1746,6 @@ describe("security keys at creation", () => {
         const { run } = create("laptop", trezor({ aaguid }))
         await expect(run).rejects.toThrow(coded("passkey.deviceBound"))
       }
-      // A key's own id on an empty list is a phone to the class, so the manager gate refuses it.
       const yubikey = create("laptop", trezor({ aaguid: YUBIKEY_5_USB_A_AAGUID }))
       await expect(yubikey.run).rejects.toThrow(coded("passkey.providerUnsupported"))
     })
@@ -1817,20 +1775,15 @@ describe("security keys at creation", () => {
       ;(globalThis as Record<string, unknown>).PublicKeyCredential = original
     })
 
-    /** One ask, for the id the ceremony actually minted, not merely some string. */
     const askedFor = (ceremony: FakePasskeyCeremony) => [
       { rpId: "localhost", credentialId: [...ceremony.creds.keys()][0]! },
     ]
 
     it("asks once on every refusal, with exactly the id that creation just wrote", async () => {
-      // Deleting is irreversible. Each refusal is named, so a case that starts failing for a new
-      // reason cannot pass by accident.
       const onThisComputer = { localCreation: { managers: ["gpm"] as const } }
       const refused: [FakeCeremonyOptions, DevicePosture, string, Parameters<typeof create>[2]?][] =
         [
           [key({ prfAtCreate: false, prfAtAssert: false }), "phone", "passkey.securityKeyNoPrf"],
-          // This computer's route: the manager the row leaves out, one that withheld its id, another
-          // device answering, and an unsupported one.
           [
             { route: "local", aaguid: APPLE_ICLOUD_AAGUID },
             "laptop",
@@ -1858,7 +1811,6 @@ describe("security keys at creation", () => {
             "passkey.deviceBound",
           ],
           [{ route: "local", aaguid: BITWARDEN }, "phone", "passkey.providerUnsupported"],
-          // An unsupported security key, not just an unsupported manager.
           [key({ aaguid: BITWARDEN }), "phone", "passkey.providerUnsupported"],
           [{ route: "cross-device" }, "phone", "passkey.localPasskeyRequired"],
           [
@@ -1867,7 +1819,6 @@ describe("security keys at creation", () => {
             "passkey.securityKeyRequired",
           ],
           [{ route: "local" }, "laptop", "passkey.phoneRequired"],
-          // A phone's answer the laptop mislabelled, corrected, then incomplete.
           [
             {
               route: "cross-device",
@@ -1882,7 +1833,6 @@ describe("security keys at creation", () => {
             { misreportsCrossDevice: true },
           ],
         ]
-      // Built and awaited one at a time: a batch started up front leaves rejections unhandled.
       for (const [fake, posture, code, extra] of refused) {
         signalled = []
         const { ceremony, run } = create(posture, fake, extra)
@@ -1938,7 +1888,6 @@ describe("security keys at creation", () => {
       await expect(onChained.run).rejects.toBe(boom)
       expect(signalled).toEqual(askedFor(onChained.ceremony))
 
-      // A challenge that rejects with a bare string: nothing to mark, and still one ask.
       signalled = []
       const ceremony = new FakePasskeyCeremony({ route: "cross-device", prfAtCreate: false })
       await expect(
@@ -1954,7 +1903,6 @@ describe("security keys at creation", () => {
     })
 
     it("asks, and returns no keys, when the caller ended a creation the browser still answered", async () => {
-      // The fake answers whatever its signal says, as a browser that ignores an abort does.
       const before = new AbortController()
       before.abort()
       const late = create("laptop", { route: "cross-device" }, { signal: before.signal })
@@ -2010,7 +1958,6 @@ describe("security keys at creation", () => {
       await create("phone", key()).run
       await create("phone", { route: "local" }).run
       await create("laptop", key({ prfAtCreate: false })).run
-      // The browser gave no credential back, so there is no id to name.
       const unanswered = new FakePasskeyCeremony({ route: "cross-device" })
       unanswered.create = async () => {
         throw new DOMException("Dismissed", "NotAllowedError")
@@ -2024,7 +1971,6 @@ describe("security keys at creation", () => {
           challengeForChained: () => CHALLENGE,
         }),
       ).rejects.toThrow(named("NotAllowedError"))
-      // And a sign-in that fails its own route check never reaches this code at all.
       const signIn = create("laptop", { route: "cross-device" })
       const made = await signIn.run
       signIn.ceremony.opts.route = "local"
@@ -2064,14 +2010,12 @@ describe("security keys at creation", () => {
         expect.objectContaining({ code: expect.stringMatching(/Required$/) }),
       )
     }
-    // And the same on the chained half, where the class is already known to be a key.
     const chained = create("phone", key({ prfAtCreate: false, assertAttachment: null }))
     await expect(chained.run).rejects.toThrow(coded("passkey.securityKeyRequired"))
   })
 
   it.each([
     ["reporting a manager's id", key({ aaguid: GPM_AAGUID })],
-    // Classed as a phone, so the backup gate applied; the orphan is still on the key.
     [
       "whose transports were withheld",
       { route: "cross-device", aaguid: YUBIKEY_5_USB_A_AAGUID, backupEligible: true },
@@ -2288,7 +2232,6 @@ describe("runPasskeyAssertion", () => {
 
   it("laptop: a local answer is refused, after the observer saw it", async () => {
     const { result, phases } = await assertion("laptop", { route: "local" })
-    // A sign-in keeps its own wording: its passkey already lives on a phone or a key.
     await expect(result).rejects.toThrow(
       expect.objectContaining({ code: "passkey.phoneRequired", data: {} }),
     )
@@ -2312,11 +2255,8 @@ describe("runPasskeyAssertion", () => {
       localAllowed: true,
     })
     expect(raw.authenticatorAttachment).toBe("platform")
-    // The bound slot for a local answer, so the anchors have a candidate to check.
     expect(candidatesFrom(raw).second).toBeDefined()
-    // No restriction: a hybrid-only record must not exclude the device's own copy.
     expect(ceremony.assertRequests[0]!.transports).toBeUndefined()
-    // No security key named, so a manager's extension may answer for the synced copy.
     expect(ceremony.assertRequests[0]!.hints).toEqual(["client-device"])
   })
 
@@ -2440,9 +2380,7 @@ describe("runPasskeyAssertion", () => {
     })
     const raw = await result
     expect(raw.backupEligible).toBe(false)
-    // Both routes named, since a laptop sign-in refuses a local answer either way.
     expect(ceremony.assertRequests[0]!.hints).toEqual(["hybrid", "security-key"])
-    // Another device answered: a security key, or a phone passkey no anchor will match.
     expect(candidatesFrom(raw).first).toBeDefined()
   })
 
@@ -2485,8 +2423,6 @@ describe("runPasskeyAssertion", () => {
       const raw = await result
       expect(raw.authenticatorAttachment).toBe("cross-platform")
       expect(candidatesFrom(raw).second).toBeDefined()
-      // Even one that cannot be backed up: the corrected label exempts it from the backup gate, as
-      // any other device's answer is, and the anchors decide what it opens.
       const bound = await mislabelled("laptop", { route: "local", backupEligible: false })
       expect(candidatesFrom(await bound.result).first).toBeDefined()
     })

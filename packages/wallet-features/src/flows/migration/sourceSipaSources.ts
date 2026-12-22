@@ -1,8 +1,3 @@
-/**
- * A retired deployment's SIPAs and their swept deposits, found from chain data alone: the source
- * rollup's `SIPA` events, the account's registration commitments and the L1 `Sweep` and `Deposit`
- * logs. A new device finds them too.
- */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple, SourceSipaScan as SourceSipaScanParams } from "@obsidion/core/types"
 import {
@@ -28,7 +23,6 @@ import {
 } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
 
-/** The derivations a scan finds the account's SIPAs with. */
 export interface SipaDerivation {
   deriveStealthKey: typeof deriveStealthKey
   deriveRefundableSipaSources: typeof deriveRefundableSipaSources
@@ -43,21 +37,16 @@ const FRONT_CORE_DERIVATION: SipaDerivation = {
 
 export interface SourceSipaScan {
   page: Pick<Page, "chain">
-  /** Where the deployment's rollup is read. */
   chain: SourceChain
   tuple: OxideEnvTuple
   publicClient: PublicClient
   masterSecret: Parameters<typeof deriveStealthKey>[0]
-  /** One L1 head bounds every scan of one pass. */
   scanHead: bigint
-  /** Front-core's own unless the caller passes them. */
   derivation?: SipaDerivation
 }
 
-/** A scan that also finds the registration addresses of the account's name, `handle`. */
 export type SourceSipaSearch = SourceSipaScan & { handle: string | undefined }
 
-/** The owner's L1 account, which an account-protocol deployment's SIPAs commit to. */
 async function sipaRecoveryAccount(o: Omit<SourceSipaScan, "chain">) {
   const { tuple, publicClient } = o
   return tuple.sipaRecoveryProtocol === "account" && tuple.accountFactory
@@ -69,7 +58,6 @@ async function sipaRecoveryAccount(o: Omit<SourceSipaScan, "chain">) {
     : undefined
 }
 
-/** What another generation's session needs to find the deployment's SIPAs, in plain data. */
 export async function sourceSipaScanParams(
   o: Omit<SourceSipaScan, "chain">,
 ): Promise<SourceSipaScanParams> {
@@ -97,7 +85,6 @@ export async function sourceSipaScanParams(
   }
 }
 
-/** Every resolver operator and key the registry published on `tuple`'s deployment. */
 export async function sourceResolverKeys(
   o: Pick<SourceSipaScan, "page" | "publicClient" | "tuple" | "scanHead">,
 ) {
@@ -110,17 +97,12 @@ export async function sourceResolverKeys(
   )
 }
 
-/**
- * The account's registration addresses, by the commitment their sweeps deposit to. An address the
- * wallet never announced has no `SIPA` event, but its funds wait in the portal all the same.
- */
 async function registrationSources(
   o: Omit<SourceSipaSearch, "chain">,
   recipient: string,
 ): Promise<RefundableSipaSource[]> {
   const { tuple, handle } = o
   if (!handle || !tuple.ensDomain || !tuple.registrationSIPAImplementation) return []
-  // One key under two operators commits to the same addresses.
   const keys = new Map(
     (await sourceResolverKeys(o)).map(({ resolverPublicKey: k }) => [`${k.x}:${k.y}`, k] as const),
   )
@@ -141,7 +123,6 @@ async function registrationSources(
 
 export async function sourceSipaSources(o: SourceSipaSearch) {
   const { chain, tuple } = o
-  // A deployment without SIPAs, such as Sky savings, has no resolver record to look up.
   if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) return []
   let recipient: string
   let announced: RefundableSipaSource[]
@@ -166,12 +147,9 @@ export async function sourceSipaSources(o: SourceSipaSearch) {
   return [...announced, ...(await registrationSources(o, recipient))]
 }
 
-/** The `SIPA` events on a rollup this release's PXE reads. */
 async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, { kind: "pxe" }> }) {
   const { chain, tuple, publicClient } = o
   const { setupSipaDiscovery } = o.derivation ?? FRONT_CORE_DERIVATION
-  // Registers the senders the deployment's `SIPA` events are tagged with: the resolver, and the
-  // deployment's ClaimFPC for the broadcasts it sponsored.
   await setupSipaDiscovery({
     artifactFor: (address) => o.page.chain.broadcasterArtifact(chain.wallet, address),
     pxe: chain.wallet.pxe as never,
@@ -201,12 +179,10 @@ async function pxeSipaEvents(o: SourceSipaScan & { chain: Extract<SourceChain, {
   }
 }
 
-/** Every swept deposit of the deployment's SIPAs, plus those still holding L1 funds. Any gap throws. */
 export async function sourceSweptDeposits(o: SourceSipaSearch) {
   return sweptDepositsOf(o, await sourceSipaSources(o))
 }
 
-/** `sources`' swept deposits into the deployment's portal. */
 export async function sweptDepositsOf(
   o: Pick<SourceSipaScan, "page" | "publicClient" | "tuple" | "scanHead">,
   sources: readonly RefundableSipaSource[],

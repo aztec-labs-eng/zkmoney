@@ -12,12 +12,6 @@ import styles from "./PhoneLink.module.css"
 
 const { link } = PHONE_HELP_COPY
 
-/**
- * What the sign-up sheet's phone option opens where this computer can't reach a phone: a code the
- * phone's camera reads and the address to copy, both opening `target` there, with a line for what
- * it carries. Copy link takes the focus as the panel opens, described by the lines above it. Back
- * returns to the sheet's options.
- */
 export function PhoneLink({ target, onBack }: { target: PhoneLinkTarget; onBack: () => void }) {
   const { url, keeps } = target
   const id = useId()

@@ -13,10 +13,6 @@ import {
 import styles from "./CoinBalance.module.css"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 
-/**
- * `account`'s balance of one coin for its picker row: the amount, with its dollar value under it
- * where the coin is priced. Nothing while unread, failed or zero.
- */
 export function CoinBalance({
   account,
   chainId,
@@ -28,9 +24,7 @@ export function CoinBalance({
 }: {
   account: Address
   chainId: number
-  /** Read on the L1; else on the origin chain `chainId`. */
   l1: boolean
-  /** The chain's gas coin is the zero address; none on the L1 is the deployment's token. */
   token: Address | undefined
   symbol: string
   label?: string
@@ -58,7 +52,6 @@ export function CoinBalance({
   return (
     <span className={styles.balance} data-testid={`coin-balance-${symbol}`}>
       <b>{coinFigure(figure.atomic, figure.decimals, symbol, label)}</b>
-      {/* The dollar line keeps its height until the price arrives, so the amount never moves. */}
       <small aria-hidden={figure.usd === undefined || undefined}>
         {figure.usd !== undefined && usdFigureGrouped(formatUnits(figure.usd, 18))}
       </small>

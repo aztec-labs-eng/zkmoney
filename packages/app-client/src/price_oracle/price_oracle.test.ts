@@ -11,7 +11,6 @@ describe('tokenUnitsPerEth', () => {
   });
 
   it('charges fewer units of a token that is worth more than one USD', () => {
-    // An sUSDS share at 1.05 USDS: 3000 USD buys 2857.142857... shares.
     expect(tokenUnitsPerEth(3_000n * USD, { usdPerToken: 105n * 10n ** 16n, decimals: 18 })).toBe(
       2_857_142_857_142_857_142_858n,
     );

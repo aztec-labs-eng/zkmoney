@@ -6,7 +6,6 @@ import { readValue } from "@obsidion/wallet-features/deposit/coinBalance"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { withdrawCoinRead } from "@obsidion/wallet-features/flows/withdraw/withdrawCoinBalance"
 
-/** The recipient's balance of what a withdraw picker row lands. */
 export function RecipientCoinBalance({
   recipient,
   chainId,
@@ -21,7 +20,6 @@ export function RecipientCoinBalance({
   routes: readonly BridgeOutChain[]
 }) {
   const { page } = useSession()
-  // The deposit table names the L1 tokens and the dollar coins every row is priced by.
   const l1Tokens = useStore(page.depositTokens("deposit"), readValue)?.options
   const read = withdrawCoinRead(symbol, chainId, { l1ChainId, routes, l1Tokens })
   if (!read) return null

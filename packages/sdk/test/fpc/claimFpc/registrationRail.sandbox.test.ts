@@ -1,9 +1,3 @@
-/**
- * ClaimFPC e2e: the four-rail test FPC's registration-gated rails, where onboarding rides the
- * portal's L1->L2 message.
- *
- * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -108,9 +102,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "onboards a user on the portal's message plus their key proof, with a transfer",
       async () => {
-        // No NameClaim anywhere: what admits this user is one L1->L2 message the pinned portal
-        // sent about their bootstrap key, plus a proof that they hold that key. Same batch as the
-        // NameClaim subscribe above, so the two measurements differ by the gate alone.
         const fresh = await freshFundedUser()
         msgUser = fresh.account
         msgProvider = fresh.provider
@@ -161,13 +152,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "onboards a user whose first batch is the account authorizing an empty intent batch alone",
       async () => {
-        // The bare shape: nothing rides the batch but the account's own call, so the whole tx is
-        // the entrypoint overhead plus the gate plus that one call — what the gas inventory
-        // differences the gate's cost out of.
         const fresh = await freshFundedUser()
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
-        // Nothing else rides the batch, so the account authorizes no intents at all.
         const intents: Fr[] = []
         const authorizeCall = (
           await Contract.at(fresh.account.getAddress(), accountArtifact, wallet).methods
@@ -205,7 +192,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "onboards a user whose first batch is a request link's announce",
       async () => {
-        // The wallet's first short request link from an account with no subscription yet.
         const fresh = await freshFundedUser()
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
@@ -248,8 +234,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "onboards a user whose first batch is a split's largest record, all its parts in one tx",
       async () => {
-        // A split's first publish from an account with no subscription yet: every part of the
-        // record rides the batch, and the gate is the entrypoint's own call, not a batched one.
         const fresh = await freshFundedUser()
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
@@ -303,8 +287,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "onboards a user whose first batch is a full noticeboard post",
       async () => {
-        // A registration's recovery entries: one `post` at the most posts a call takes, which is
-        // what the call's budget is read off.
         const fresh = await freshFundedUser()
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
@@ -347,7 +329,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         )
         const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
         const effect = await wallet.node.getTxEffect(txHash)
-        // One log per post, plus the subscription note's delivery log.
         expect(effect!.data.privateLogs).toHaveLength(posts + 1)
       },
       TIMEOUT * 2,
@@ -356,9 +337,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "admits one key on both registration-gated rails from one message, then refuses a repeat on either",
       async () => {
-        // The gate never consumes the message, so the same leaf admits this key on each
-        // registration-gated rail. Each rail's one-subscription nullifier keys on the key, so a
-        // repeat on either rail fails, even for another L2 address.
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
         const subscribe = async (rail: ClaimFpcRailPolicy, account: ObsidionAccount) =>
@@ -374,7 +352,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
             }),
             sendOptsFor(account, rail),
           )
-        // The wallet reads each rail's subscription from chain by the key alone.
         const subscribed = (rail: ClaimFpcRailPolicy) =>
           claimFpcRegistrationSubscribed(
             wallet.node,
@@ -397,8 +374,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "refuses a message sent by an L1 address other than the pinned portal",
       async () => {
-        // The content is not a secret — anyone willing to pay L1 gas can put it in the Inbox. The
-        // pinned sender is the whole difference between that and a real attestation.
         const stranger = await freshFundedUser()
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant, 4)
@@ -425,8 +400,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "refuses a message about a bootstrap key other than the one proven",
       async () => {
-        // The gate hashes the proven key's address into the content, so pointing a subscribe at
-        // someone else's leaf recomputes a different content and the leaf is not in the tree.
         const claimant = await freshFundedUser()
         const other = makeTestRegistrant()
         const mine = makeTestRegistrant()
@@ -452,8 +425,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "refuses registration witnesses on a rail whose gate is the NameClaim",
       async () => {
-        // A rail's gate is its config's, not the caller's: the witnesses ride as a hash, and the
-        // gate the selector names is the one that has to make sense of them.
         const stranger = await freshFundedUser()
         await expect(
           wallet.sendTx(
@@ -478,10 +449,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "refuses a key proof made with another key, then admits the owner's own",
       async () => {
-        // Every message witness is public, and so is the bootstrap PUBKEY. This is the batch a
-        // stranger can build from them: the owner's real message and pubkey, and a key witness from
-        // a key they actually hold. Only the owner's key proves, which is the whole of what the
-        // message does not say.
         const owner = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(owner)
         const user = (await freshFundedUser()).account
@@ -507,8 +474,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           ),
         ).rejects.toThrow()
 
-        // The same batch with the owner's own key: no account call, no authwit, nothing but the
-        // witnesses — the shape an account subscribes with after an FPC redeploy.
         await wallet.sendTx(
           await buildClaimSubscribePayload({
             ...common,
@@ -532,9 +497,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "sponsors from a fresh PXE that re-synced the note, with no new message",
       async () => {
-        // The phone-in-the-ocean case. The note delivers `onchain_unconstrained`, and the rail's
-        // witnesses re-derive from the master secret and chain data, so a wallet rebuilt from them
-        // keeps its subscription without needing the message again.
         const freshWallet = await ObsidionWalletTest.create(
           wallet.node,
           { dataDirectory: `pxe-registration-resync-${Date.now()}` },
@@ -553,7 +515,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         )
         await freshWallet.pxe.sync()
 
-        // Discovery alone, before spending anything: the note is back from chain data.
         expect(
           Boolean(
             (
@@ -583,7 +544,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           sendOptsFor(restored, messageRail),
         )
 
-        // The use landed through the fresh wallet, so the reading wallet moves to its block.
         await wallet.advance()
         const usesAfter = Number(
           (

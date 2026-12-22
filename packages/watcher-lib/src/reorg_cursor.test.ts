@@ -3,7 +3,6 @@ import type { Hex, PublicClient } from 'viem';
 
 import { type BlockRef, type CursorStore, ReorgSafeCursor } from './reorg_cursor.js';
 
-/** Deterministic canonical hash of a height; tests override `hashAt` above a fork to simulate a reorg. */
 const defaultHash = (n: bigint): Hex => `0x${n.toString(16).padStart(64, '0')}`;
 
 function inMemoryStore(initial?: BlockRef): CursorStore {
@@ -70,8 +69,6 @@ describe('ReorgSafeCursor', () => {
   });
 
   it('rewinds by maxReorgDepth and flags the rewind when the stored block hash no longer matches the chain', async () => {
-    // The cursor believes block 160 has `defaultHash(160)`, but the chain's actual hash at 160 differs — i.e. the
-    // block the cursor last scanned was reorged out.
     const forkHeight = 155n;
     const hashAt = (n: bigint): Hex => (n >= forkHeight ? `0xff${n.toString(16).padStart(62, '0')}` : defaultHash(n));
     const cursor = new ReorgSafeCursor({

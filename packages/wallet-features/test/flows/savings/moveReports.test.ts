@@ -14,11 +14,9 @@ import {
 import { moveReports, SAVINGS_MOVE_COMPLETED } from "../../../src/flows/savings/moveReports"
 import { sessions } from "../../../../front-core/test/engine/taskTable"
 
-/** When the session under test began: a move that landed earlier is not its to report. */
 const SESSION_START = 10_000
 
 const SKY = "fea-sky-c43bd418"
-/** The deployment's holdings: Sky's, whose moves run on either rail, and a vault's. */
 const DEPLOYED = {
   holdings: [
     { id: SKY, rail: "skyEscrow" },
@@ -56,7 +54,6 @@ const built = (id: string, over: Partial<BuiltMove> = {}): BuiltMove =>
   } as BuiltMove)
 
 const tx = `0x${"0d".repeat(32)}` as Hex
-/** A move's way from its mined burn to its claim at `at`. */
 const landing = (at: number): MoveEvent[] => [
   { type: "burnMined" },
   { type: "released", txHash: tx },
@@ -64,7 +61,6 @@ const landing = (at: number): MoveEvent[] => [
   { type: "claimed", at },
 ]
 
-/** A move rebuilt from its burn on chain, which carries no quote. */
 const replayed = (id: string): ReplayedMove => ({
   ...facts,
   id,
@@ -77,7 +73,6 @@ async function play(moves: MoveStore, id: string, events: readonly MoveEvent[]) 
   for (const event of events) await moves.apply(id, event)
 }
 
-/** A session's reports over `moves`, begun at `start`, and what they sent. */
 function session(
   moves: MoveStore,
   start: number,
@@ -115,7 +110,6 @@ describe("moveReports", () => {
       ["reopened", {}],
     ] as const)
       await moves.apply(id, { type: "built", record: built(id, over) })
-    // This device read its burn as failed, and a replay found it on chain after all.
     await moves.apply("reopened", { type: "failed", failure: { code: "unknown" }, at: 2_000 })
     await moves.apply("reopened", { type: "replayed", record: replayed("reopened") })
     const first = session(moves, SESSION_START)
@@ -135,7 +129,6 @@ describe("moveReports", () => {
       ])
     first.end()
 
-    // The next session reports only what lands in it.
     await moves.apply("next", { type: "built", record: built("next") })
     const next = session(moves, SESSION_START + 5)
     await play(moves, "next", landing(SESSION_START + 6))

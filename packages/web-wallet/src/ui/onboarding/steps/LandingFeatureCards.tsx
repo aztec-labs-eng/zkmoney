@@ -43,15 +43,9 @@ const CARDS: {
   },
 ]
 
-/** shell.css shows the cards from this width; jsdom has no matchMedia and reads as shown. */
 const cardsShown = () =>
   typeof matchMedia !== "function" || matchMedia("(min-width: 960px)").matches
 
-/**
- * The live rate the Savings card headlines, and whether the landing may show. Only a landing that
- * shows the cards waits for it, rather than swap it in. Decided once, so a resize never puts the
- * landing back behind the boot screen.
- */
 export function useLandingRate(landing: LandingRate): { ready: boolean; apy: bigint | undefined } {
   const rate = useStore(landing)
   const [waits] = useState(cardsShown)
@@ -59,13 +53,7 @@ export function useLandingRate(landing: LandingRate): { ready: boolean; apy: big
   return { ready: !!settled || !waits, apy: settled?.rate }
 }
 
-/**
- * Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer.
- * `apy` is the highest live rate Savings offers; without one the Savings card names the reward, not
- * a figure.
- */
 export function LandingFeatureCards({ apy }: { apy: bigint | undefined }) {
-  // Unbounded so each step slides one card in the same direction, wrapping included.
   const [pos, setPos] = useState(0)
   const [paused, setPaused] = useState(false)
   const index = mod(pos)
@@ -92,7 +80,6 @@ export function LandingFeatureCards({ apy }: { apy: bigint | undefined }) {
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >
-      {/* Keyed by absolute position, so a card keeps its node and glides as pos moves. */}
       {[-2, -1, 0, 1, 2].map((offset) => {
         const at = pos + offset
         const card = cards[mod(at)]
@@ -154,13 +141,8 @@ export function LandingFeatureCards({ apy }: { apy: bigint | undefined }) {
 
 const mod = (n: number) => ((n % CARDS.length) + CARDS.length) % CARDS.length
 
-/** Top bar plus the page's vertical padding: what the card must leave for the landing to fit. */
 const LANDING_CHROME_HEIGHT = 204
 
-/**
- * Scales the 489×577 card (plus its indicator) to the height the landing leaves it, capped by its
- * half of the width.
- */
 function useFitZoom() {
   const fit = () =>
     Math.min((window.innerHeight - LANDING_CHROME_HEIGHT) / 577, (window.innerWidth * 0.45) / 549)

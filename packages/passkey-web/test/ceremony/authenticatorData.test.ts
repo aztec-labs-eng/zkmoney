@@ -39,7 +39,6 @@ describe("parseAttestedAaguid", () => {
 })
 
 describe("parseAuthenticatorDataFlags", () => {
-  // Bits: UP 0x01, UV 0x04, BE 0x08, BS 0x10, AT 0x40.
   it.each([
     [0x1d, true, true, true, true, false],
     [0x05, true, true, false, false, false],

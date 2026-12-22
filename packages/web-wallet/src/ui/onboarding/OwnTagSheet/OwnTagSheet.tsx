@@ -5,18 +5,13 @@ import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/onboarding/OwnTagSheet/OwnTagSheet.copy"
 import styles from "./OwnTagSheet.module.css"
 
-/** The own-tag pick, before or after the passkey. What is typed is kept for the tab. */
 export function OwnTagSheet(props: {
   onClose: () => void
   onPick: (name: string) => Promise<void>
-  /** A verified past user: the pick is free. */
   free: boolean
   submitLabel: string
-  /** Shown while the pick is paid. */
   onVerify?: () => void
-  /** Before any account. */
   onLogIn?: () => void
-  /** The tag already held, which a pick must differ from. */
   current?: string
 }) {
   const { signup } = useSession()

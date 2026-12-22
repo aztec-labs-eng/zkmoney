@@ -4,13 +4,8 @@ import { FAQ_DOC_ID } from "./docs"
 import { type FaqRenderOptions, faqMarkdown, parseFaq, visibleFaq } from "./faq"
 import { findReviewComments, reviewGuardMessage } from "./reviewComments"
 
-/**
- * The FAQ page's markdown, which the build writes from content/faq.json. It is generated, so git
- * ignores it and the review-comment guard reads faq.json instead.
- */
 export const FAQ_DOC_FILE = `${FAQ_DOC_ID}.md`
 
-/** Whether the FAQ page renders on this build: at least one entry is visible. */
 export function faqVisible(contentDir: string, options: FaqRenderOptions): boolean {
   return visibleFaq(readFaq(contentDir), options).length > 0
 }
@@ -19,11 +14,6 @@ function readFaq(contentDir: string) {
   return parseFaq(readFileSync(join(contentDir, "faq.json"), "utf8"))
 }
 
-/**
- * Writes the FAQ page into content/ so Docusaurus renders it like every other doc, and removes it
- * when no entry renders, so the page and its sidebar link go together. Writes only on a change,
- * so the dev server's file watcher does not loop.
- */
 export function writeFaqDoc(contentDir: string, options: FaqRenderOptions): boolean {
   const entries = readFaq(contentDir)
   const target = join(contentDir, FAQ_DOC_FILE)
@@ -37,7 +27,6 @@ export function writeFaqDoc(contentDir: string, options: FaqRenderOptions): bool
   return true
 }
 
-/** The committed content files: every page's markdown but the generated FAQ, and faq.json. */
 export function committedContent(contentDir: string): { path: string; text: string }[] {
   return readdirSync(contentDir)
     .filter((name) => (name.endsWith(".md") && name !== FAQ_DOC_FILE) || name.endsWith(".json"))
@@ -48,7 +37,6 @@ export function committedContent(contentDir: string): { path: string; text: stri
     }))
 }
 
-/** Refuses a production build while any content file still carries a review comment. */
 export function assertNoReviewComments(contentDir: string): void {
   const found = findReviewComments(committedContent(contentDir))
   if (found.length > 0) throw new Error(reviewGuardMessage(found))

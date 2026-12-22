@@ -2,7 +2,6 @@ import { WalletError } from "@obsidion/core/errors"
 import jsQR from "jsqr"
 import { MAX_QR_FRAME_SIDE } from "./qrFrame"
 
-/** Otsu's threshold separates two intensity groups without assuming the camera's exposure. */
 function contrastThreshold(histogram: Uint32Array, pixels: number): number | null {
   let total = 0
   for (let value = 0; value < 256; value++) total += value * histogram[value]
@@ -45,7 +44,6 @@ export function decodeQrImage(
   const decoded = jsQR(data, width, height, options)
   if (decoded) return decoded.data
 
-  // The minimum channel separates white modules from bright colored backgrounds.
   const intensity = new Uint8Array(width * height)
   const histogram = new Uint32Array(256)
   for (let pixel = 0; pixel < intensity.length; pixel++) {
@@ -57,7 +55,6 @@ export function decodeQrImage(
   const threshold = contrastThreshold(histogram, intensity.length)
   if (threshold === null) return null
   const contrast = new Uint8ClampedArray(data.length)
-  // Nearby thresholds account for antialiased module edges in small displayed codes.
   for (const offset of [0, -4, 4]) {
     for (let pixel = 0; pixel < intensity.length; pixel++) {
       const index = pixel * 4

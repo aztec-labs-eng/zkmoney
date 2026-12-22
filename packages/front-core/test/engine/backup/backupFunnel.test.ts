@@ -1,4 +1,3 @@
-/** The backup passkey funnel's marks: a step is reported once, across sessions. */
 import { describe, expect, it } from "vitest"
 import { createBackupFunnel, type BackupFunnelMarks } from "../../../src/engine/backup/backupFunnel"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -7,7 +6,6 @@ import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 const open = (entries: Map<string, string>) =>
   createBackupFunnel({ db: openDatabase(memoryBackend(entries)).scoped("obsidion.acct.") })
 
-/** Reports `step` for attempt `a` unless its mark already holds it. */
 const decide = (step: string) => (marks: BackupFunnelMarks) => {
   const mark = marks.a ?? { attemptId: "a", reported: [] }
   if (mark.reported.includes(step)) return { next: marks, events: [] }

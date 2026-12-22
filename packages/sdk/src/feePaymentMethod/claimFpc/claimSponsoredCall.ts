@@ -20,88 +20,60 @@ import {
 } from "./sponsoredCall.js"
 import type { BootstrapKeyProof } from "./bootstrapKeyWitness.js"
 
-/** Mirrors claim_fpc's fixed binary policy tree. */
 export const CLAIM_FPC_POLICY_DEPTH = 6
 export const CLAIM_FPC_POLICY_LEAVES = 1 << CLAIM_FPC_POLICY_DEPTH
 export const CLAIM_FPC_POLICY_VERSION = 2 as const
-/** Mirrors claim_fpc's `MAX_RAILS`: rail slots one deployment can carry. */
 export const CLAIM_FPC_MAX_RAILS = 4
 export const DOM_SEP_CLAIM_FPC_POLICY_LEAF = 1239
 export const DOM_SEP_CLAIM_FPC_POLICY_NODE = 1240
 export const KIND_EMPTY = 0
 export const KIND_BY_ADDRESS = 1
 export const KIND_BY_CLASS = 2
-/** A call back into the FPC itself (an `#[only_self]` function); `target` is unused and must be
- * zero. Only a per-call policy needs one — a BY_ANY leaf already matches those calls. */
 export const KIND_BY_SELF = 3
-/** Matches ANY dispatched call, the FPC's own `#[only_self]` functions included; `target` and
- * `selector` must be zero, and `max_fee` is a PER-BATCH budget the circuit counts at most once. A
- * policy carrying one sponsors openly — see `claimFpcPolicySponsorsAnyCall`. */
 export const KIND_BY_ANY = 4
 
 export interface ClaimFpcWhitelistEntry {
   kind: number
-  /** Address (BY_ADDRESS), contract class id (BY_CLASS), or zero (BY_SELF, BY_ANY). */
   target: Fr
-  /** Function selector as a field. */
   selector: Fr
   max_fee: bigint
 }
 
-/** Merkle inclusion proof for one call against the immutable policy root. */
 export interface ClaimFpcPolicyMerkleProof {
   entry: ClaimFpcWhitelistEntry
   leaf_index: number
   sibling_path: Fr[]
 }
 
-/** Runtime policy: canonical entries plus precomputed witnesses for cheap payload construction. */
 export interface ClaimFpcPolicy {
   root: Fr
   witnesses: ClaimFpcPolicyMerkleProof[]
   emptyWitness: ClaimFpcPolicyMerkleProof
-  /** The fee-per-gas the FPC sponsors at, in both dimensions: the price its entries' budgets were
-   * set at, and the price a sponsored batch declares (`claimFpcSponsoredFee`). */
   maxFeePerGas: bigint
 }
 
-/**
- * The gates claim_fpc implements, keyed by the kind a client declares. The value is the contract
- * function the rail's `gate_selector` has to name, so `gateSelector` derives that selector from the
- * artifact instead of anyone transcribing it. `none` is a rail entered by `gift_voucher` alone: its
- * selector is the `CLAIM_FPC_GATE_NONE` sentinel, which `subscribe` refuses outright.
- */
 export const CLAIM_FPC_GATE_FUNCTIONS = {
   nameClaim: "_gate_name_claim",
   registration: "_gate_registration",
   none: null,
 } as const satisfies Record<string, string | null>
 
-/** Mirrors claim_fpc's `GATE_NONE`: the configured-but-closed gate of a rail entered by gift. */
 export const CLAIM_FPC_GATE_NONE = 1
 
 export type ClaimFpcGateKind = keyof typeof CLAIM_FPC_GATE_FUNCTIONS
 
 export const CLAIM_FPC_GATE_KINDS = Object.keys(CLAIM_FPC_GATE_FUNCTIONS) as ClaimFpcGateKind[]
 
-/** Mirror of the Noir `Rail`: one sponsorship offer of a deployment. */
 export interface ClaimFpcRail {
-  /** Selector of the `#[only_self]` gate `subscribe` runs; zero marks an empty slot. */
   gate_selector: Fr
   policy_root: Fr
-  /** Sponsored-tx allowance per refill window; the rail's SubscriptionNote refills to this cap. */
   max_tx: number
-  /** Refill window in seconds (86400 for a daily rail); 0 never refills. */
   refill_period: bigint
 }
 
-/** JSON-safe public representation stored beside the ClaimFPC registry record. Rail order IS the
- * `rail_id` the entrypoints take, so it is part of the deployment's identity, not a display order. */
 export interface ClaimFpcPolicyManifest {
   version: typeof CLAIM_FPC_POLICY_VERSION
   depth: typeof CLAIM_FPC_POLICY_DEPTH
-  /** The fee-per-gas the FPC sponsors at, as a decimal string. A manifest published before the deploy
-   * target set it has none, and its FPC sponsors at 1e13. */
   maxFeePerGas?: string
   rails: Array<{
     name: string
@@ -118,7 +90,6 @@ export interface ClaimFpcPolicyManifest {
   }>
 }
 
-/** One published rail, resolved for use: its id, its gate, and its checked policy. */
 export interface ClaimFpcRailPolicy {
   railId: number
   name: string
@@ -126,7 +97,6 @@ export interface ClaimFpcRailPolicy {
   policy: ClaimFpcPolicy
 }
 
-/** The whole config (the ClaimFPC `configure` argument, one-shot after deploy). */
 export interface ClaimFpcConfig {
   domain_owner_pub_key_x_hi: Fr
   domain_owner_pub_key_x_lo: Fr
@@ -136,18 +106,10 @@ export interface ClaimFpcConfig {
   registry_domain_separator_lo: Fr
   factory_address: Fr
   implementation_address: Fr
-  /** L1 `NamePortal` — the only sender whose name-ownership message the registration gate
-   * consumes. */
   name_portal_address: Fr
-  /** The price the FPC sponsors at, per gas dimension. The circuit prices the contract's own
-   * `CLAIM_FPC_OVERHEAD_GAS` at these once per batch; entry `max_fee`s are gas priced the same way
-   * — a call's marginal gas, or the whole-batch caps for a BY_ANY entry. */
   max_fee_per_da_gas: bigint
   max_fee_per_l2_gas: bigint
-  /** Fixed-width rail slots; index is the `rail_id`. Empty slots carry a zero `gate_selector`. */
   rails: ClaimFpcRail[]
-  /** Preimage of the secret hash oxide's skim pool attaches to its FeeJuicePortal deposits for
-   * this FPC. Public by design (oxide's `PORTAL_CONSTANT_SECRET`); it only lets anyone run `refuel`. */
   claim_secret: Fr
 }
 
@@ -155,7 +117,6 @@ export function emptyClaimFpcRail(): ClaimFpcRail {
   return { gate_selector: Fr.ZERO, policy_root: Fr.ZERO, max_tx: 0, refill_period: 0n }
 }
 
-/** Pad rail slots to the config's fixed width. */
 export function padClaimFpcRails(rails: ClaimFpcRail[]): ClaimFpcRail[] {
   if (rails.length === 0 || rails.length > CLAIM_FPC_MAX_RAILS) {
     throw new Error(
@@ -168,7 +129,6 @@ export function padClaimFpcRails(rails: ClaimFpcRail[]): ClaimFpcRail[] {
   ]
 }
 
-/** The gate function's ABI, from the deployed artifact. */
 function gateFunctionAbi(artifact: ContractArtifact, kind: ClaimFpcGateKind) {
   const name = CLAIM_FPC_GATE_FUNCTIONS[kind]
   const abi = artifact.functions.find((f) => f.name === name)
@@ -181,10 +141,6 @@ function gateFunctionAbi(artifact: ContractArtifact, kind: ClaimFpcGateKind) {
   return abi
 }
 
-/**
- * The selector a rail's `gate_selector` must carry to run `kind`. Derived from the artifact the
- * deploy is about to deploy, so a renamed or re-signatured gate cannot be configured stale.
- */
 export async function gateSelector(
   artifact: ContractArtifact,
   kind: ClaimFpcGateKind,
@@ -196,14 +152,11 @@ export async function gateSelector(
   return FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
 }
 
-/** The witnesses one gate kind consumes. `subscribe` carries only their hash. A rail with no gate
- * takes none: naming it builds a subscribe the rail refuses, which is what a test of that sends. */
 export type ClaimFpcGateWitness =
   | ({ kind: "nameClaim" } & NameClaimWitness)
   | ({ kind: "registration" } & RegistrationWitness)
   | { kind: "none" }
 
-/** A gate's arguments, in its ABI's order. */
 export function gateArgs(user: AztecAddress, gate: ClaimFpcGateWitness): unknown[] {
   if (gate.kind === "none") return []
   if (gate.kind === "registration") {
@@ -278,7 +231,6 @@ async function hashPolicyNode(left: Fr, right: Fr): Promise<Fr> {
   return poseidon2HashWithSeparator([left, right], DOM_SEP_CLAIM_FPC_POLICY_NODE)
 }
 
-/** Recompute a policy root from one leaf and its six bottom-up siblings. */
 export async function claimFpcPolicyMerkleRoot(witness: ClaimFpcPolicyMerkleProof): Promise<Fr> {
   if (
     !Number.isInteger(witness.leaf_index) ||
@@ -305,11 +257,6 @@ export async function claimFpcPolicyMerkleRoot(witness: ClaimFpcPolicyMerkleProo
   return current
 }
 
-/**
- * Build the fixed 64-leaf policy and every proof once; payloads only select and encode them.
- * `maxFeePerGas` is the price the entries were set at, the core default unless the deploy target set
- * another.
- */
 export async function buildClaimFpcPolicy(
   entries: ClaimFpcWhitelistEntry[],
   maxFeePerGas: bigint = CLAIM_FPC_MAX_FEE_PER_GAS,
@@ -347,7 +294,6 @@ export async function buildClaimFpcPolicy(
   }
 }
 
-/** One rail as its deployer names it: a name clients declare, a gate kind, and a built policy. */
 export interface ClaimFpcRailPolicySpec {
   name: string
   gate: ClaimFpcGateKind
@@ -378,13 +324,8 @@ export function serializeClaimFpcPolicyManifest(
   }
 }
 
-/**
- * The fee-per-gas of every ClaimFPC whose policy manifest predates `maxFeePerGas`. It describes
- * manifests already published, so it stays fixed whatever the deploy default becomes.
- */
 const CLAIM_FPC_LEGACY_MAX_FEE_PER_GAS = 10n ** 13n
 
-/** The fee-per-gas a published policy manifest's FPC sponsors at. */
 function manifestMaxFeePerGas(manifest: Partial<ClaimFpcPolicyManifest>): bigint {
   const fee = manifest.maxFeePerGas
   if (fee === undefined) return CLAIM_FPC_LEGACY_MAX_FEE_PER_GAS
@@ -394,12 +335,6 @@ function manifestMaxFeePerGas(manifest: Partial<ClaimFpcPolicyManifest>): bigint
   return BigInt(fee)
 }
 
-/**
- * Parse untrusted registry JSON into this deployment's rails, indexed by `rail_id`. Fails closed on
- * anything that would make a client build an unusable batch: an unknown version, a rail whose
- * entries do not reproduce its declared root, a gate this sdk cannot build witnesses for, or a
- * duplicate name (two rails answering to one declaration is ambiguous, not a preference).
- */
 export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFpcRailPolicy[]> {
   if (!raw || typeof raw !== "object")
     throw new Error(
@@ -471,11 +406,6 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
   return rails
 }
 
-/**
- * The rail a client declares, by name. Names are the contract between a deployment and its clients:
- * a flow says which offer it rides, and the deployment decides what that offer costs and allows.
- * An absent name is a deploy/client mismatch — loud here rather than a batch the FPC refuses.
- */
 export function railByName(rails: ClaimFpcRailPolicy[], name: string): ClaimFpcRailPolicy {
   const rail = rails.find((candidate) => candidate.name === name)
   if (!rail)
@@ -486,7 +416,6 @@ export function railByName(rails: ClaimFpcRailPolicy[], name: string): ClaimFpcR
   return rail
 }
 
-/** A rail name the deployment does not declare: a client/deploy mismatch, not a failed read. */
 export class UnknownRailError extends Error {
   constructor(readonly railName: string, offered: string[]) {
     super(
@@ -497,7 +426,6 @@ export class UnknownRailError extends Error {
   }
 }
 
-/** Split a 32-byte value into the (hi, lo) 16-byte field halves config.nr stores. */
 export function bytes32ToFieldPair(bytes: Uint8Array): [Fr, Fr] {
   if (bytes.length !== 32) throw new Error("expected 32 bytes")
   return [
@@ -506,7 +434,6 @@ export function bytes32ToFieldPair(bytes: Uint8Array): [Fr, Fr] {
   ]
 }
 
-/** ABI shape of an unused ClassWitness slot (never dereferenced by the contract). */
 export function emptyClassWitness() {
   return {
     class_id: Fr.ZERO,
@@ -521,79 +448,42 @@ export interface ClassWitnessInput {
   publicKeys: ReturnType<PublicKeys["toNoirStruct"]>
 }
 
-/**
- * What both gates rest on: the bootstrap key CREATE2-derives the OxideAccount the L1 side names,
- * and signs the L2 address being subscribed. Deriving the account rather than taking it is what
- * stops a caller pointing a gate at somebody else's L1 identity; the signature is what stops an
- * observer of that (public) L1 data subscribing an address of their own. All byte arrays
- * big-endian, and every one of them re-derives from the master secret plus public L1 data.
- */
 export interface OxideAccountBinding {
-  /** The name the L1 side commits to: the claimed node, and the one the registry stores. */
-  nameHash: Uint8Array // 32
-  bootstrapPubKeyX: Uint8Array // 32
-  bootstrapPubKeyY: Uint8Array // 32
-  bindingSig: Uint8Array // 64 (r||s over keccak("OBSIDION_L2_BINDING_V1" || l2_address))
+  nameHash: Uint8Array
+  bootstrapPubKeyX: Uint8Array
+  bootstrapPubKeyY: Uint8Array
+  bindingSig: Uint8Array
 }
 
-/** The NameClaim gate's witnesses: the binding, plus the domain owner's L1 authorization of it. */
 export interface NameClaimWitness extends OxideAccountBinding {
-  nonce: Uint8Array // 32 (uint256)
-  deadline: Uint8Array // 32 (uint256; signed data only, never enforced)
-  claimSig: Uint8Array // 64 (r||s of the domain owner's EIP-712 signature; pubkey pinned in config)
+  nonce: Uint8Array
+  deadline: Uint8Array
+  claimSig: Uint8Array
 }
 
-/**
- * The registration gate's witnesses: the bootstrap key proof, plus the leaf of the NamePortal
- * message naming that key's address and the name. The key derives from the master secret and the
- * leaf index comes from the Inbox's logs (`findRegistrationMessage`, services/registrationMessage.ts),
- * so a wallet restored on a fresh device rebuilds them.
- */
 export interface RegistrationWitness extends BootstrapKeyProof {
-  nameHash: Uint8Array // 32
+  nameHash: Uint8Array
   leafIndex: Fr
 }
 
 interface CommonOpts {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
-  /** The rail this batch rides — its id in the deployed config (`railByName`). */
   railId: number
-  /** That rail's policy, already checked against its declared root. */
   policy: ClaimFpcPolicy
   user: AztecAddress
-  /** The account whose call authorizes `intentHashes`, when it is not `user` (a paylink's escrow
-   *  paying for a claim into the recipient's account). Owns the intent capsule. */
   intentsAccount?: AztecAddress
   innerCalls: FunctionCall[]
   classWitnesses?: (ClassWitnessInput | undefined)[]
-  /**
-   * The intent list the account's intents note commits to. The FPC never sees these — they feed
-   * the PXE-side capsule `verify_private_authwit` reads. `combinedAuthWitness` (the user's one
-   * signature over their intents-only hash) rides the payload of the batch whose
-   * `authorize_intents` call writes that note; a batch that only reads the note carries none.
-   */
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
-  /**
-   * Tx-global capsules to carry alongside the intent capsule — the seam the
-   * TEE-attested oxide-token flows use (seed/strict-mode/signature/DA
-   * capsules are keyed by (contract, slot), so they ride the tx whole rather
-   * than per-call).
-   */
   extraCapsules?: Capsule[]
 }
 
-/**
- * Does this policy sponsor any private non-FPC call? True when it commits a `BY_ANY` entry, which
- * is what makes the batch's budget flat (that entry's per-batch `max_fee`) instead of a sum of
- * per-call ceilings — so it also decides which gas a client declares (`claimFpcDeclaredGas`).
- */
 export function claimFpcPolicySponsorsAnyCall(policy: ClaimFpcPolicy): boolean {
   return policy.witnesses.some(({ entry }) => entry.kind === KIND_BY_ANY)
 }
 
-/** Select the committed leaf for every real call, then pad the fixed-width witness ABI. */
 export function claimFpcPolicyMerkleProofsForCalls(
   policy: ClaimFpcPolicy,
   calls: FunctionCall[],
@@ -603,15 +493,10 @@ export function claimFpcPolicyMerkleProofsForCalls(
   if (calls.length > MAX_SPONSORED_CALLS) {
     throw new Error(`ClaimFPC supports at most ${MAX_SPONSORED_CALLS} calls, got ${calls.length}`)
   }
-  // A BY_ANY leaf DISABLES per-call matching: the batch rides that one leaf and its per-batch
-  // budget. Assembly is otherwise identical either way — callers pass the class witnesses a
-  // per-call policy would need, and an open policy ignores them.
   const byAny = policy.witnesses.find(({ entry }) => entry.kind === KIND_BY_ANY)
   const selected = calls.map((call, callIndex) => {
     const selector = call.selector.toField()
     const classWitness = classWitnesses[callIndex]
-    // Public and private calls match the same way: `selector` is the function either one runs, and
-    // for a public call the FPC re-derives it from the calldata rather than trusting this field.
     const specific = policy.witnesses.find(({ entry }) => {
       if (!entry.selector.equals(selector)) return false
       if (entry.kind === KIND_BY_ADDRESS) return entry.target.equals(call.to.toField())
@@ -644,8 +529,6 @@ async function buildPayload(
 ): Promise<ExecutionPayload> {
   const intentHashes = opts.intentHashes ?? []
   const account = opts.intentsAccount ?? opts.user
-  // A batch that calls the account authorizes its intents and needs the signature. One that only
-  // consumes them reads the intents note an earlier batch wrote.
   const authorizes = opts.innerCalls.some((call) => call.to.equals(account))
   if (intentHashes.length > 0 && authorizes && !opts.combinedAuthWitness) {
     throw new Error("intentHashes provided without the combined auth witness")
@@ -709,19 +592,11 @@ async function buildPayload(
   )
 }
 
-/**
- * Build the `subscribe` ExecutionPayload: onboarding onto one rail. The gate's witnesses ride the
- * tx's hashed args and `subscribe` carries only their hash, so the entrypoint's ABI is the same
- * whichever gate the rail names. The account's `authorize_intents` call rides `innerCalls` like any
- * other batched call. Send with `{ from: NO_FROM }` and `additionalScopes: [user]` — the user owns
- * every note the batch reads.
- */
 export async function buildClaimSubscribePayload(
   opts: CommonOpts & {
     gate: ClaimFpcGateWitness
   },
 ): Promise<ExecutionPayload> {
-  // No gate runs on such a rail: `subscribe` refuses it before reading the hash, so any hash serves.
   if (opts.gate.kind === "none") return buildPayload(opts, "subscribe", [Fr.ZERO])
   const abi = gateFunctionAbi(opts.fpcArtifact, opts.gate.kind)
   const gateArguments = await HashedValues.fromArgs(
@@ -730,11 +605,6 @@ export async function buildClaimSubscribePayload(
   return buildPayload(opts, "subscribe", [gateArguments.hash], [gateArguments])
 }
 
-/**
- * Build the `sponsor` ExecutionPayload: a follow-up sponsored batch on a rail the user already
- * holds. Rate limiting lives entirely in that rail's SubscriptionNote — the client supplies no date
- * or index.
- */
 export async function buildClaimSponsorPayload(opts: CommonOpts): Promise<ExecutionPayload> {
   return buildPayload(opts, "sponsor", [])
 }

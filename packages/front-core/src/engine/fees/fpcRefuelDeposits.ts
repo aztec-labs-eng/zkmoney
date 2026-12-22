@@ -20,22 +20,10 @@ import type { Hex, PublicClient } from "viem"
 import { logger } from "../../utils/logger"
 import type { FpcRefuelCursor } from "./fpcRefuelCursors"
 
-/** The most L1 blocks one scan reads. Without a scan floor, a scan reads the last ones. */
 export const SCAN_BLOCKS = 50_000n
 
-/**
- * How many L1 blocks a deposit waits for the base fee to fall to what it can pay: about three and a
- * half days. Half of `SCAN_BLOCKS`, so a scan from a waiting deposit still reads to the head.
- */
 const WAIT_BLOCKS = SCAN_BLOCKS / 2n
 
-/**
- * Finds the oldest skim deposit to an FPC that is worth claiming now. A deposit stays claimable
- * however old it is, so a scan without a cursor starts at the scan floor. The cursor a scan returns
- * is the oldest deposit it read that waits for its claim and is not consumed at the finalized L2
- * block, or else the block after the last one it read. It never passes the finalized L1 block, so a
- * reorg on either chain can't hide a deposit behind it.
- */
 export class FpcRefuelDeposits {
   constructor(
     private readonly l1: Pick<PublicClient, "getBlockNumber" | "getBlock" | "getContractEvents">,
@@ -47,19 +35,12 @@ export class FpcRefuelDeposits {
       | "getBlockData"
       | "getCurrentMinFees"
     >,
-    /** The FPC's refuel config and the nullifiers its claims leave. */
     private readonly claims: Pick<FpcRefuelService, "refuelConfig" | "claimNullifiers">,
     private readonly options: {
-      /** The first L1 block a deposit to the FPC can be in; undefined when unknown. */
       scanFloor: () => Promise<bigint | undefined>
     },
   ) {}
 
-  /**
-   * Scans up to `SCAN_BLOCKS` blocks from `cursor`, which a new portal's scan ignores. The scan
-   * returns no cursor when it started at neither a cursor nor the floor. The FPC's config and the
-   * base fee are read only when the scan finds a deposit to it.
-   */
   async scan(
     fpc: FpcRefuelTarget,
     cursor?: FpcRefuelCursor,
@@ -85,11 +66,9 @@ export class FpcRefuelDeposits {
 
     const open = deposits.find((_, i) => !atFinalized[i])?.blockNumber ?? toBlock + 1n
     const capped = open < finalized.number + 1n ? open : finalized.number + 1n
-    // A fallback scan can start after the oldest open deposit, so it returns no cursor.
     const next = start === undefined ? undefined : { portal, block: capped }
 
     const candidate = deposits.find((deposit, i) => deposit.maxFeesPerGas && !atLatest[i])
-    // Blocks insert messages in Inbox order, so no deposit after an unready one is ready.
     if (
       !candidate?.maxFeesPerGas ||
       !(await isL1ToL2MessageReady(this.node, candidate.messageHash))
@@ -131,14 +110,6 @@ export class FpcRefuelDeposits {
     return logs as DepositLog[]
   }
 
-  /**
-   * The skim deposits that wait for their claim, each with the fee-per-gas its `refuel` declares
-   * when it is worth claiming now. Only skim deposits carry the hash of the FPC's claim secret, and
-   * `refuel` caps its fee at the deposit it claims, so a deposit is worth claiming when it can pay
-   * for its claim at the market fee, or at the FPC's fee-per-gas (`claimFpcRefuelFees`). One that
-   * can't yet waits for `WAIT_BLOCKS`, since the base fee may fall. After that it holds no scan, so
-   * a deposit too small to ever pay for its claim can't stall them.
-   */
   private async waiting(fpc: FpcRefuelTarget, logs: DepositLog[], head: bigint) {
     const [{ claimSecret: secret, maxFeesPerGas: fpcFees }, baseFees] = await Promise.all([
       this.claims.refuelConfig(fpc),
@@ -171,7 +142,6 @@ export class FpcRefuelDeposits {
     }))
   }
 
-  /** Whether the chain at `block` holds each nullifier. */
   private async consumed(nullifiers: Fr[], block: BlockTag): Promise<boolean[]> {
     const found = await Promise.all(
       chunk(nullifiers, MAX_RPC_LEN).map((batch) =>

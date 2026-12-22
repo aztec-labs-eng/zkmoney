@@ -10,7 +10,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Uncontrolled host so the toggle flips on tap; args.isOn seeds it. */
 const InteractiveToggle = ({ isOn }: { isOn: boolean }) => {
   const [on, setOn] = useState(isOn)
   return <GradientToggle isOn={on} onChange={setOn} />

@@ -1,10 +1,3 @@
-/**
- * The web side of the swap escrow exits: who is offered them and on what grounds, and how each is
- * wired — the channel it signs over, the address it pays, and for a recovery the account, salt and
- * passkey it opens the escrow's commitment with. The calls and the store write belong to
- * front-core's `runSwapEscrowExecute` / `runSwapEscrowRecovery`; the recovery runs for real only
- * where the wiring must open a real commitment.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -23,7 +16,6 @@ const HASH = `0x${"ab".repeat(32)}` as Hex
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const NONCE = `0x${"77".repeat(32)}` as Hex
 const RELAYER_TIP = 5n * 10n ** 18n
-/** What the escrow holds, and what its sent run or recovery logs. */
 const HELD = 210n * 10n ** 18n
 const LOGGED = { txHash: HASH, blockNumber: 210n, logIndex: 0 }
 const RECOVERED = { ...LOGGED, target: RECIPIENT, token: TOKEN, amount: HELD }
@@ -130,7 +122,6 @@ const { deriveRecoveryCommitment } = await import(
 )
 const { EthAddress } = await import("@aztec-labs/foundation/eth-address")
 
-/** The front-core runners the exits call, as the suite's fakes. */
 const RAILS = {
   ...SWAP_EXIT_RAILS,
   runSwapEscrowExecute: h.runSwapEscrowExecute,
@@ -140,7 +131,6 @@ const RAILS = {
   oxideAccountPasskey: h.oxideAccountPasskey,
 }
 
-/** Sends `page`'s L1 exits over the suite's channels, and signs a visitor's over its wallet. */
 function fakeL1(page: Session["page"]) {
   vi.spyOn(page.platform.l1, "viaHelperPage").mockImplementation(() => h.bridgeActive.current)
   vi.spyOn(page.platform.l1, "walletChannel").mockImplementation(h.injectedWalletChannel)
@@ -154,7 +144,6 @@ function fakeL1(page: Session["page"]) {
   )
 }
 
-/** The escrow a burn by `account` funded, and the recovery it commits to. */
 const escrowFor = (account: Address) => {
   const recoveryCommitment = deriveRecoveryCommitment(
     deriveSwapEscrowRecoverySalt(SECRET, NONCE),
@@ -230,7 +219,6 @@ beforeEach(async () => {
 })
 
 const PRIMED = { tuple: { token: TOKEN } as never }
-/** The session each test opens. */
 let session: Session
 
 describe("swapExitReasonFor", () => {
@@ -278,7 +266,6 @@ describe("recoverSwapWithdrawal", () => {
   })
 
   it("reads where the release logged on the portal the withdrawal burned on, and refuses an escrow that ran after it", async () => {
-    // The relayer ran the escrow moments ago, before the tracker kept the release's place.
     const portal = `0x${"90".repeat(20)}` as Address
     const l1TxHash = `0x${"7e".repeat(32)}` as Hex
     const withdrawalId = `0x${"1d".repeat(32)}` as Hex
@@ -308,7 +295,6 @@ describe("recoverSwapWithdrawal", () => {
 
   describe("a paylink visitor's cash-out", () => {
     const LINK = "frag"
-    // The visitor's escrow commits to the recipient, salted by the link secret.
     const visitor = () =>
       record({
         swapEscrow: escrowFor(RECIPIENT).escrow,
@@ -498,7 +484,6 @@ describe("recoverStablecoinPayout", () => {
 
 describe("recoverExecutorWithdrawal", () => {
   const EXECUTOR = `0x${"e5".repeat(20)}` as Address
-  /** A withdrawal as ETH whose multi-step payload commits to the account, salted from its nonce. */
   const release = {
     content: {
       executor: EXECUTOR,
@@ -543,7 +528,6 @@ describe("recoverExecutorWithdrawal", () => {
       },
     })
 
-  /** A signed-in session whose burn's release builds as `release`. */
   const executorSession = () => {
     const s = openTestSession({
       auth: fakeAuth() as never,

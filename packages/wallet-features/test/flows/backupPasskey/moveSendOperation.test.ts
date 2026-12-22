@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * One try of a backup add's move send, run as its Operation: the hash is on the Operation before the
- * move saves the try, and the runner leaves the Operation to the chain, never settling it on return,
- * so the move reads the try's fate by its hash.
- */
 import { ProvingStage } from "@obsidion/core/types"
 import {
   createOperations,
@@ -22,7 +17,6 @@ import { runMoveSend } from "../../../src/flows/backupPasskey/moveSendOperation"
 const HASH = `0x${"ab".padStart(64, "0")}`
 const never = () => false
 
-/** A session's Operations over memory, with a page's prover and clock. */
 function openSession() {
   const now = () => 1000
   return {
@@ -32,7 +26,6 @@ function openSession() {
 }
 type RunSession = ReturnType<typeof openSession>
 
-/** A node whose receipt for the hash is pending, or included and reverted. */
 const nodeSaying = (receipt: "pending" | "reverted") => ({
   getTxReceipt: async () =>
     (receipt === "pending"
@@ -40,7 +33,6 @@ const nodeSaying = (receipt: "pending" | "reverted") => ({
       : { status: "proposed", executionResult: "reverted" }) as never,
 })
 
-/** The try, each step noted in `steps` with the Operation's state at that step. */
 function attemptOf(session: RunSession, prompt: boolean, steps: [string, unknown][] = []) {
   const state = () =>
     session.operations.view.get().records.find((r) => r.operationId === "op-move")?.state
@@ -53,7 +45,6 @@ function attemptOf(session: RunSession, prompt: boolean, steps: [string, unknown
   return attempt
 }
 
-/** A send that hands its hash on, as the sdk does just before the node takes it, then `then`. */
 const handing =
   (session: RunSession, then: () => Promise<void> = async () => undefined) =>
   async (onTxHash: TxHashCallback) => {

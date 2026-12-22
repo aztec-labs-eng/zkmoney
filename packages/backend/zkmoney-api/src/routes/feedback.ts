@@ -7,18 +7,8 @@ import { z } from "zod"
 import type { Mailer } from "../mailgun.js"
 import { viewerKey } from "./events.js"
 
-/**
- * The id a wallet gives its bug report, which names the wallet's network. The email carries it
- * into the Linear issue, and CI publishes it once that issue is completed
- * (.github/scripts/publish-fixed-bug-reports.mjs).
- */
 export const BUG_REPORT_ID = /^bug-(staging|mainnet)-[0-9a-f]{24}$/
 
-/**
- * Settings feedback and bug-report sheets. Email-only — no table: unlike error reports these are
- * read by humans, not queried. Free text is size-capped, not shape-validated. Rating-only feedback
- * is valid; bug reports need text.
- */
 export const FeedbackSchema = z
   .object({
     kind: z.enum(["feedback", "bug"]),
@@ -26,7 +16,6 @@ export const FeedbackSchema = z
     text: z.string().max(4_096).optional(),
     session_id: z.string().max(64).optional(),
     platform: z.string().max(32).optional(),
-    // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.
     app_version: z.string().max(64).optional(),
     bug_report_id: z.string().regex(BUG_REPORT_ID).optional(),
   })
@@ -36,7 +25,6 @@ export const FeedbackSchema = z
 
 export type Feedback = z.infer<typeof FeedbackSchema>
 
-// Submitting feedback is a rare, deliberate act — same trickle budget as error reports.
 const feedbackLimiter = rateLimit({
   windowMs: 60_000,
   max: 5,
@@ -57,8 +45,6 @@ const globalLimiter = rateLimit({
 
 const SNIPPET_CHARS = 60
 
-// Google Groups threads messages by subject, so each submission's subject must be its own: the
-// submission id makes it unique, and a one-line snippet of the text makes the inbox readable.
 export function emailSubject(f: Feedback, submissionId: string): string {
   const kind = f.kind === "bug" ? "Bug report" : `Feedback${f.rating ? ` — ${f.rating}` : ""}`
   const line = (f.text ?? "")
@@ -102,7 +88,6 @@ export function createFeedbackRouter(mailer: Mailer | undefined): Router {
     }
     const parsed = FeedbackSchema.safeParse(req.body)
     if (!parsed.success) {
-      // Never log the body — submissions carry free text; issue paths only.
       console.warn("[feedback] invalid body:", parsed.error.issues.map((i) => i.path.join(".")).join(","))
       res.status(400).json({ error: "invalid submission" })
       return

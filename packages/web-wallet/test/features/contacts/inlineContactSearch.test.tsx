@@ -1,4 +1,3 @@
-// Guards: no save of a changed or cancelled verification; a stale lookup never wins.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"

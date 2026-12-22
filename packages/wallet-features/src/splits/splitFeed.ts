@@ -1,21 +1,16 @@
-/** The feed's lists with a split's unpaid share requests as one entry, which opens the split. */
 import type { FeedItem, Money, OperationRecord, SplitRecord } from "@obsidion/front-core/headless"
 
 export interface SplitEntry {
   kind: "split"
   id: string
-  /** When the split was made: where its first share would list. */
   ts: number
   direction: "in"
   pending: true
   index: number
   note: string
-  /** What its unpaid shares add up to. */
   amount: Money
-  /** Its shares, and how many of them are paid, once the split itself is read. */
   count?: number
   paidCount?: number
-  /** Its cancel is publishing (`held`, dimmed), or just published (`now`, folding away). */
   going?: "held" | "now"
 }
 
@@ -24,7 +19,6 @@ export type ListedItem = FeedItem | SplitEntry
 const splitOf = (item: FeedItem) =>
   item.kind === "request" && item.request.direction === "outgoing" ? item.request.split : undefined
 
-/** `items` with each split's share requests folded into one entry where its first one lists. */
 export function withSplitEntries(
   items: readonly FeedItem[],
   splits: readonly SplitRecord[],
@@ -61,14 +55,10 @@ export function withSplitEntries(
   return listed
 }
 
-/** How long a split whose cancel was just published keeps its row: the 0.35s it takes to fold. */
 export const SPLIT_FOLD_MS = 350
 
-/** Which cancelled splits a view saw publishing, and when each one's publish was seen sent. */
 export interface SplitCancelsSeen {
-  /** The indexes of the splits whose cancel was seen running. */
   held: readonly number[]
-  /** When each split's cancel was seen sent, by index. */
   folding: Readonly<Record<number, number>>
 }
 
@@ -80,12 +70,6 @@ const sameSeen = (a: SplitCancelsSeen, b: SplitCancelsSeen) =>
   Object.keys(a.folding).length === Object.keys(b.folding).length &&
   Object.entries(a.folding).every(([index, at]) => b.folding[Number(index)] === at)
 
-/**
- * `listed` with each split being cancelled shown as its cancel goes: dimmed (`held`) while the
- * cancel's Operation runs here; once it is sent, folding (`now`) for `SPLIT_FOLD_MS` if a view saw
- * it run, then out of the list until its share requests close; as it was when the cancel failed.
- * `seen` is what the last call returned, the same object while nothing changed, and `now` the time.
- */
 export function withCancellingSplits(
   listed: readonly ListedItem[],
   splits: readonly SplitRecord[],

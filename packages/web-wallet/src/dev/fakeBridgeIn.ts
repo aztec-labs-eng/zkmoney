@@ -6,12 +6,10 @@ import type {
   BridgeInStatus,
 } from "@obsidion/front-core"
 
-/** Pays the bridge-in sent in `originTxHash`; `undefined` if it knows no such bridge-in. */
 export type FakeFill = (originTxHash: Hex) => Promise<Hex | undefined>
 
 const FAKE_FEE = 10_000n
 
-/** The demo's bridge: the origin call is a plain transfer, and the first status read fills it. */
 export class FakeBridgeIn implements BridgeInProvider {
   private readonly fills = new Map<Hex, Hex>()
 
@@ -50,9 +48,7 @@ export class FakeBridgeIn implements BridgeInProvider {
 }
 
 const DEMO_FILL = `0x${"d".repeat(64)}` as const
-/** The demo's seeded bridge-in that never fills, so its pending row stays. */
 export const DEMO_PENDING_BRIDGE_IN = `0x${"b1".repeat(32)}` as const
 
-/** The demo page's bridge: every bridge-in fills but the seeded pending one. */
 export const demoBridgeIn = (now: () => number) =>
   new FakeBridgeIn(async (hash) => (hash === DEMO_PENDING_BRIDGE_IN ? undefined : DEMO_FILL), now)

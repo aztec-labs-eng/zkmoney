@@ -1,5 +1,3 @@
-// A swap: one withdrawal that moves a vault's shares into another vault. The source's steps out
-// run first, then the destination's steps in, on the executor both vaults share.
 import { WalletError } from "@obsidion/core/errors"
 import { adapters, withdrawalRoute } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { LaneBuilder, Step } from "@obsidion/l1-contracts/multi_step/index.js"
@@ -9,34 +7,20 @@ import type { HoldingRoute } from "./holdingDeployment.js"
 import { SIZING_MOVE, routeWithdrawal } from "./moveRoute.js"
 import type { BuiltMove, CompiledMove, MoveArgs } from "./moveRoute.js"
 
-/** A swap's floors, one per step that returns a token. */
 export interface VaultSwapFloors {
-  /** The least the source's redeem returns, in its vault's asset. */
   redeemMinOut: bigint
-  /** The least the source's conversion returns, in the base's token; 0 on a direct swap. */
   baseMinOut: bigint
-  /**
-   * The least the destination's deposit takes in, in its vault's asset: what its conversion
-   * returns, or on a direct swap what the redeem returns.
-   */
   assetMinOut: bigint
-  /** The least the destination's deposit mints, in its shares: the floor of what lands. */
   minOut: bigint
 }
 
 export interface VaultSwapRouteArgs extends VaultSwapFloors {
-  /** Opens to the account that claims the deposit at the destination's held portal. */
   recipientCommitment: Hex
 }
 
-/**
- * Whether the two vaults hold one asset, so the redeem's asset goes straight into the deposit and
- * both conversions are skipped.
- */
 export const isDirectVaultSwap = (from: HoldingRoute, to: HoldingRoute): boolean =>
   isAddressEqual(from.deployment.held.asset, to.deployment.held.asset)
 
-/** Throws `move.routeMismatch` unless one executor on one chain can run both vaults' steps. */
 function assertVaultSwappable(from: HoldingRoute, to: HoldingRoute): void {
   const [a, b] = [from.deployment, to.deployment]
   const refuse = (why: string): never => {
@@ -49,13 +33,6 @@ function assertVaultSwappable(from: HoldingRoute, to: HoldingRoute): void {
     refuse("their bases hold different tokens")
 }
 
-/**
- * A swap's route: the source's shares, less the relayer tip, redeemed, converted to the base's
- * token and on to the destination vault's asset, deposited into the destination vault, and its
- * shares deposited into the destination's held portal. Both conversions are skipped when the vaults
- * share an asset. Throws as oxide's builders do, and `move.routeMismatch` for two vaults no one
- * route joins.
- */
 export function compileVaultSwap(
   from: HoldingRoute,
   to: HoldingRoute,
@@ -88,10 +65,6 @@ export function compileVaultSwap(
 export type VaultSwapArgs = VaultSwapRouteArgs &
   Omit<MoveArgs, "direction" | "minOut" | "conversionMinOut">
 
-/**
- * The withdrawal of a swap: a burn of the source's shares that pays the executor. Throws as
- * `compileVaultSwap` does, and `move.routeTooLong` when its recovery data takes more than a move's.
- */
 export function buildVaultSwap(
   from: HoldingRoute,
   to: HoldingRoute,
@@ -100,7 +73,6 @@ export function buildVaultSwap(
   return routeWithdrawal(from.deployment.executor, compileVaultSwap(from, to, args), args)
 }
 
-/** Floors no amount falls below, which size a swap and never revert its route. */
 export const SIZING_FLOORS: VaultSwapFloors = {
   redeemMinOut: 1n,
   baseMinOut: 1n,
@@ -108,7 +80,6 @@ export const SIZING_FLOORS: VaultSwapFloors = {
   minOut: 1n,
 }
 
-/** Throws as `buildVaultSwap` does when a swap from `from` into `to` with `recoveryMemo` cannot. */
 export function assertVaultSwapFits(
   from: HoldingRoute,
   to: HoldingRoute,

@@ -8,31 +8,6 @@ import {
   windowsReleaseFromHints,
 } from "../browser/userAgentInfo.js"
 
-/**
- * Whether a laptop may create the wallet's passkey on its own password manager ("laptop
- * creation") instead of on a phone over QR, and which managers it may use. Decided once per
- * attempt before the steps sheet opens; the sheet shows the answer and the creation driver checks
- * the manager that answered against it.
- *
- * Apple Passwords returns no key material before macOS 15. A Mac's own new passkey reads right on
- * that Mac and on iPhones, so Chromium, whose Client Hints carry the version, admits Apple from
- * macOS 15. Safari and Firefox cannot report the version: they admit Apple from the browser version
- * that labels the answer truthfully (Safari 26.4) or names its provider (Firefox 153), and an
- * Apple answer there that brings no key is refused after creation. Google Password Manager lives
- * in Chrome. Windows Hello is admitted on Windows 11 in every browser; it keeps the only copy, as a
- * security key does, and on Windows 10 it returns no key material. Chromium reads the release from
- * Client Hints; Firefox cannot, so a Windows 10 answer there is refused after creation. 1Password's
- * extension and the macOS passkey window both answer under its id with key material, while its
- * Windows app returns none and is refused after creation. It needs no trusted attachment label:
- * the Mac's window offers no phone for a creation on this Mac, so a 1Password answer on Firefox's
- * Mac row is this Mac's, and one without its key is refused with no follow-up.
- * Firefox on Windows and Linux sends no Client Hints, so their rows are read from the user-agent
- * string. Proton Pass is admitted on every row through its browser extension, measured with key
- * material in Chrome on a Mac; only a request that opted into the wrapper the page-start lock kept
- * aside reaches the extension, so the sheet offers it where that wrapper is kept. The sheet decides where it
- * opens; the row only says what is admitted.
- */
-
 export type LocalManager = "apple" | "gpm" | "windows_hello" | "1password" | "proton"
 
 export type Row =
@@ -47,10 +22,6 @@ export type Row =
   | "linuxEdgeBrave"
   | "linuxFirefox"
 
-/**
- * A line saying Chrome can create on this computer in Google Password Manager. Named only while
- * that system's Chrome row still admits it.
- */
 export type ChromeTip = "gpm"
 
 export type LaptopCreation =
@@ -62,30 +33,17 @@ export type LaptopCreation =
       local: true
       os: "macos" | "windows" | "linux"
       row: Row
-      /** The managers this row admits, in the order the copy names them. */
       managers: readonly LocalManager[]
-      /** Managers `WITHDRAWN` removed from this row. */
       withdrawn: readonly LocalManager[]
-      /** Set on a row left with the extensions and Windows Hello alone, for the sheet's Chrome tip. */
       chromeTip?: ChromeTip
-      /** Client Hints say Windows 10, whose Windows Hello gives no key; the sheet says so first. */
       windows10?: true
-      /**
-       * Edge on a row that admits Windows Hello: its prompt also offers Microsoft Password Manager,
-       * so the sheet says which to choose.
-       */
       edge?: true
     }
 
-/** A `LaptopCreation` that offers the local route. */
 export type LocalCreation = Extract<LaptopCreation, { local: true }>
 
 export type Withdrawn = Readonly<Record<Row, readonly LocalManager[]>>
 
-/**
- * Managers withdrawn per row, by a failed release gate or a browser the lock cannot route to; one
- * entry removes a manager.
- */
 export const WITHDRAWN: Withdrawn = {
   macChrome: [],
   macEdgeBrave: [],
@@ -99,14 +57,8 @@ export const WITHDRAWN: Withdrawn = {
   linuxFirefox: [],
 }
 
-/** The first Firefox that reports the provider's id for a passkey made on a Mac; older ones zero it. */
 export const MAC_FIREFOX_PROVIDER_ID_FLOOR = "153"
 
-/**
- * Whether an Apple answer on this row must bring its key with the creation, never on a follow-up:
- * Safari and Firefox can't say which macOS they run on, and Safari's label was measured on one Mac,
- * so a phone's passkey passed off as this Mac's could be read back from this Mac's wrong copy.
- */
 export const appleKeyAtCreation = (creation: LocalCreation): boolean =>
   creation.row === "macSafari" || creation.row === "macFirefox"
 
@@ -114,11 +66,6 @@ const PHONE: LaptopCreation = { local: false, chromeTip: false }
 
 const appleAdmitted = (ua: UserAgentInfo): boolean => macosGivesApplePrf(ua.osVersionReported)
 
-/**
- * A row after withdrawals. The tip is kept only on a row with no manager but the extensions
- * (1Password, Proton Pass) and Windows Hello, and on the phone result a row with nothing left falls
- * back to.
- */
 function row(
   os: "macos" | "windows" | "linux",
   key: Row,
@@ -140,20 +87,13 @@ function row(
   }
 }
 
-/**
- * The decision for a laptop, from the browser's claims. `withdrawn` is a test seam over the
- * release-gate constant.
- */
 export function laptopCreationFor(
   ua: UserAgentInfo,
   withdrawn: Withdrawn = WITHDRAWN,
 ): LaptopCreation {
   const admits = (key: Row, manager: LocalManager) => !withdrawn[key].includes(manager)
   const apple = appleAdmitted(ua)
-  // Linux hints carry no version, so naming the platform is its proof of Client Hints.
   const hinted = ua.osVersionFromHints || (ua.osFamily === "linux" && ua.platformFromHints)
-  // Google Password Manager lives only in the browser that names itself Google Chrome; another
-  // Chromium carries Chrome's user-agent token without it.
   const googleChrome = hinted && ua.browserFamily === "chrome" && ua.browserFromHints === true
   if (ua.osFamily === "windows" || ua.osFamily === "linux") {
     const windows = ua.osFamily === "windows"
@@ -173,7 +113,6 @@ export function laptopCreationFor(
         : ["1password", "proton"]
       return row(ua.osFamily, key, base, withdrawn, gpmTip)
     }
-    // Another Chromium has no Google Password Manager; Windows Hello and the extensions remain.
     if (hinted && TRUSTED_CHROMIUM.includes(ua.browserFamily)) {
       const key: Row = windows ? "windowsEdgeBrave" : "linuxEdgeBrave"
       const creation = row(ua.osFamily, key, [...hello, "1password", "proton"], withdrawn, gpmTip)
@@ -204,7 +143,6 @@ export function laptopCreationFor(
     )
   }
   if (ua.osFamily === "macos" && TRUSTED_CHROMIUM.includes(ua.browserFamily)) {
-    // Edge, Brave and a Chromium without Chrome's name have no Google Password Manager.
     const gpmTip = admits("macChrome", "gpm") ? "gpm" : undefined
     return row(
       "macos",
@@ -217,10 +155,6 @@ export function laptopCreationFor(
   return PHONE
 }
 
-/**
- * `creation` with `manager` taken off its row; a row left empty falls back to the phone, tip kept.
- * Edge's mark goes with Windows Hello.
- */
 export function withoutManager(creation: LaptopCreation, manager: LocalManager): LaptopCreation {
   if (!creation.local || !creation.managers.includes(manager)) return creation
   const managers = creation.managers.filter((m) => m !== manager)
@@ -229,7 +163,6 @@ export function withoutManager(creation: LaptopCreation, manager: LocalManager):
   return { ...rest, managers, ...(edge && manager !== "windows_hello" ? { edge } : {}) }
 }
 
-/** The live browser's decision. A phone never creates on a laptop's terms, so it reads no hints. */
 export async function currentLaptopCreation(posture: DevicePosture): Promise<LaptopCreation> {
   if (posture !== "laptop") return PHONE
   return laptopCreationFor(await currentUserAgentInfo())

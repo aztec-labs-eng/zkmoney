@@ -13,7 +13,6 @@ import { runMaintenance } from "../../src/maintenance/errorReportsCli.js"
 import { omit } from "../support/omit.js"
 import { createReportDatabase, testDatabaseUrl } from "../support/provisioner.js"
 
-// A database of its own: these tests delete, classify and remove the policy row.
 const database = "report_maintenance"
 const url = testDatabaseUrl(database)
 let pool: pg.Pool
@@ -40,7 +39,6 @@ async function setPolicy(environment: "staging" | "production" | null) {
     await pool.query("INSERT INTO cloud_console_policy VALUES (true, $1)", [environment])
 }
 
-// A non-null env lets the snapshots show that maintenance leaves that column unchanged.
 async function insert(title: string, environment: string | null, age: string, count = 1) {
   const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO error_reports(title, message, report_environment, created_at, env)
@@ -309,7 +307,6 @@ describe("Postgres legacy classification", () => {
       ["classified", "production"],
       ["after-max-id", null],
     ])
-    // Classification changes only the environment; delivery state stays dormant.
     expect(after.map((row) => omit(row, "report_environment"))).toEqual(
       before.map((row) => omit(row, "report_environment")),
     )

@@ -75,13 +75,11 @@ const SECOND_KEY: AuthKeyEntry = {
   metadata: '0x0102',
 };
 
-/** The worst-case registration proofs: the operator signed the terms, so every signature is present. */
 const SIGNED_TERMS_PROOFS: RegistrationProofs = {
   ...PROOFS,
   signedTerms: { fee: 1n, minDeposit: 2n, nonce: 3n, deadline: 444n, signature: `0x${'ba'.repeat(65)}` },
 };
 
-/** The deploy-and-sweep bundle a broadcaster hands relayers for an undeployed SIPA of `intentData` and `proofs`. */
 function sweepBundle(intentData: Hex, proofs: Hex): Buffer {
   const operation = buildSipaDeployAndSweepOperation({
     sipa: OWNER,
@@ -97,7 +95,6 @@ function sweepBundle(intentData: Hex, proofs: Hex): Buffer {
 
 describe('intent codec', () => {
   test('deposit intentData is the abi-encoded 32-byte commitment', () => {
-    // abi.encode(bytes32) is the word itself, so DepositSIPA's `abi.decode(intentData, (bytes32))` recovers it.
     expect(encodeDepositIntentData(RECIPIENT_COMMITMENT)).toBe(RECIPIENT_COMMITMENT);
   });
 
@@ -117,11 +114,6 @@ describe('intent codec', () => {
     expect(decodeRegistrationProofs(encodeRegistrationProofs(twoKeys))).toEqual(twoKeys);
   });
 
-  // Registration is the largest intent, and its worst case is operator-signed terms — the terms signature is present
-  // only then, and it is what pushes the bundle closest to the cap. The broadcaster's calldata tiers are fixed-size,
-  // so a bundle that outgrows the 2k tier rides the 4k one and a bundle that outgrows that the 16 KiB one, which
-  // multiplies the broadcaster's proving work. The registration bundle carries the r1 install next to the record and
-  // its signatures, all in one deposit subsidy call, which fits the 2k tier.
   test('a registration bundle and a deposit bundle take the 2k tier', () => {
     const registration = sweepBundle(
       encodeRegistrationIntentData(INTENT),
@@ -132,7 +124,6 @@ describe('intent codec', () => {
     expect(encodeL1OperationCalldata(deposit).tier).toBe(TIER_2K);
   });
 
-  // Pinned so a codec change that inflates the bundle shows up here rather than as a costlier broadcast.
   test('the largest one-key registration bundle measures 1860 bytes, 60 of the 2k tier 67 fields', () => {
     const registration = sweepBundle(
       encodeRegistrationIntentData(INTENT),
@@ -163,8 +154,6 @@ describe('intent codec', () => {
     );
   });
 
-  // A second key adds about 192 bytes. With 64-byte credential ids, a two-key bundle still fits the 2k tier on the
-  // immutable schedule, but the signed terms signature moves it to the 4k tier.
   test('a two-key registration bundle takes the 2k tier without signed terms and the 4k tier with them', () => {
     const withTwoKeys = (proofs: RegistrationProofs) => {
       const metadata = `0x${'ab'.repeat(64)}` as Hex;
@@ -180,13 +169,11 @@ describe('intent codec', () => {
 
   test('the r1 install op adds the call gas of each key to the batch call gas', () => {
     const limits = { verification: 50_000n, callBase: 85_000n, callPerWord: 30_000n, batchCall: 20_000n };
-    // The first key has no metadata, and the second one word of it.
     expect(buildR1InstallUserOp(ACCOUNT, 0n, [FIRST_KEY, SECOND_KEY], limits).accountGasLimits).toBe(
       packU128LimbsToBytes32(50_000n, 20_000n + 85_000n + 115_000n),
     );
   });
 
-  // Pinned against `R1InstallGasTest.test_batchCallDataMatchesTheTypeScriptGoldenValue`.
   test('the r1 install calldata of two keys matches the Solidity golden value', () => {
     expect(keccak256(buildR1InstallUserOp(ACCOUNT, 0n, [FIRST_KEY, SECOND_KEY]).callData)).toBe(
       '0x909dcc1bc05a41d954ef03d28d13fefbf78f9350338c8daf11d1fd02ecc08e29',

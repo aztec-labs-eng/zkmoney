@@ -27,7 +27,6 @@ function fakeToken() {
   }
 }
 
-/** The assets' `when`: the routes that need them set it. */
 let wanted: Store<boolean>
 beforeEach(() => void (wanted = memoryStore(false)))
 const start = () => wanted.set(true)

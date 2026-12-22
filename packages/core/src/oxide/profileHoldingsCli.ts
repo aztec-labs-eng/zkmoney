@@ -2,9 +2,6 @@ import { diagnosticText } from "../errors/index.js"
 import { pinnedOxideDeployment } from "./index.js"
 import { profileHoldingsProblems, unwordedAssets, unwordedHoldings } from "./profileHoldings.js"
 
-// stdin: { manifest, portal, portals?, holdings?, holdingCopy?, invest?, investCopy? }. Prints each
-// problem and fails when the pinned deployment cannot carry the profile's portals, holdings and
-// investing assets, or a holding or asset the wallet lists has no words.
 try {
   process.stdin.setEncoding("utf8")
   let body = ""

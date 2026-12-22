@@ -15,13 +15,10 @@ export interface ReorgDeps {
   transfers: ReorgTransactionStore
   withdrawals: ReorgWithdrawalStore
   operations: ReorgOperationStore
-  /** The withdrawal tracker: it re-reads each burn's receipt and `$isWithdrawalSpent`. */
   tracker: Task
-  /** The page's wall time, ms epoch. */
   now: () => number
 }
 
-/** Status and executionResult pass through as the @aztec enums; block fields become plain values. */
 const receipts = (node: ObsidionWallet["node"]): ReorgNodeLike => ({
   getTxReceipt: async (txHash) => {
     const receipt = await node.getTxReceipt(TxHash.fromString(txHash))
@@ -34,11 +31,6 @@ const receipts = (node: ObsidionWallet["node"]): ReorgNodeLike => ({
   },
 })
 
-/**
- * Rewrites the session's unfinalized records from their receipts every 30 s while the page is shown.
- * A woken pass then wakes the withdrawal tracker without waiting for it and, once the boot settled,
- * syncs the PXE.
- */
 export function reorg({
   wallet,
   transfers,
@@ -57,11 +49,9 @@ export function reorg({
     needs: { wallet },
     every: 30_000,
     async run({ wallet, signal, woken, wake, reached }) {
-      // Awaited whole: the next pass resumes where this one stopped.
       await pass({ node: receipts(wallet.node), networkId: wallet.networkId })
       if (!woken || signal.aborted) return
       void wake(tracker)
-      // Before it, the boot holds its anchor.
       if (reached("settled")) await within(wallet.advance(), "PXE sync", { signal })
     },
   })

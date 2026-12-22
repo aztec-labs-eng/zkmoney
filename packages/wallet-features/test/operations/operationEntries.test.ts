@@ -1,9 +1,3 @@
-/**
- * An ended operation's entry: the panel reads which operation it stands for off its id, and its
- * failure takes the flow's own refusal first, then the sponsor's by its code, then the activity
- * row's or the store's cause, and the flow's thrown text last. A record saved before failures were
- * codes loads with the code its message named, and reads as it did.
- */
 import { describe, expect, it } from "vitest"
 import type { SponsorshipRefusalCode } from "@obsidion/core/errors"
 import {

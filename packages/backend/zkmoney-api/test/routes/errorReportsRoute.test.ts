@@ -9,13 +9,11 @@ import { sentryDelivery } from "../../src/sentry.js"
 import type { Pool } from "../../src/db/pool.js"
 import { omit } from "../support/omit.js"
 
-// Route-level coverage without a live Postgres: a stub pool captures the INSERT.
 const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
 const app = express()
 app.use(express.json({ limit: "16kb" }))
-// No limiters, so the body tests never trip the per-IP limit.
 app.use("/error-reports", createErrorReportsRouter(pool, "staging", []))
 app.use("/limited", createErrorReportsRouter(pool, "staging"))
 
@@ -278,7 +276,6 @@ describe("POST /error-reports with a Sentry DSN", () => {
     expect(event.release).toBe(release)
   })
 
-  // Each value fits the request, and each could name a user.
   it.each([
     [
       "the scrub would change",
@@ -333,7 +330,6 @@ describe("POST /error-reports with a Sentry DSN", () => {
     expect(query).not.toHaveBeenCalled()
   })
 
-  // The gate must stop exactly the DSNs this service would refuse to start on.
   it.each([
     ["a US-region DSN", DSN, "sentry"],
     ["a US-region DSN with spaces around it", ` ${DSN}\n`, "sentry"],

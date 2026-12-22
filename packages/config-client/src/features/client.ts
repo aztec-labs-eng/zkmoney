@@ -14,7 +14,6 @@ export interface FetchFeaturesOptions<R extends FeatureRegistry> extends ServedF
   timeoutMs?: number
 }
 
-/** `UNREACHABLE` is the one failure a baked snapshot may cover. */
 export async function fetchFeaturesDocument<R extends FeatureRegistry = typeof FEATURES>(
   url: string,
   options: FetchFeaturesOptions<R>,

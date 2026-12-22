@@ -34,7 +34,6 @@ const types = [
   { value: "earnings", label: "Earnings" },
 ]
 
-/** Any number pressed on and off, in the filter panel's outlined look. */
 export const MultiSelectOutline: Story = {
   args: {
     options: types,
@@ -63,7 +62,6 @@ export const MultiSelectOutline: Story = {
   },
 }
 
-/** Neither chip pressed means both accounts; pressing the selected chip clears it. */
 export const Deselectable: Story = {
   args: {
     options: [
@@ -91,7 +89,6 @@ export const Deselectable: Story = {
   },
 }
 
-/** A chosen custom range carries the pencil that reopens it. */
 export const TrailingIcon: Story = {
   args: {
     options: [

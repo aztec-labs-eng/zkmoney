@@ -1,4 +1,3 @@
-/** Predicate's attestation `chain` name per EVM chain id, for the chains it screens on. */
 export const PREDICATE_CHAINS: Readonly<Record<number, string>> = {
   1: "ethereum",
   11155111: "sepolia",

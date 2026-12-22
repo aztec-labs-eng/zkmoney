@@ -9,14 +9,8 @@ import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import { encodeRecord } from "../engine/store/persistentStore"
 
-/** One per address, written by older builds on the wallet's first entry. */
 const ENTERED_PREFIX = "onboarding.walletEntered:"
 
-/**
- * Version 1 carries the legacy blob, minus the `name` it no longer reads, and an older build's
- * entry mark. A blob that is not an account fails the open and keeps its bytes: an empty store
- * would send its user to onboarding.
- */
 export async function migrateAccount(
   from: number | undefined,
   w: Write,
@@ -31,7 +25,6 @@ export async function migrateAccount(
   w.put(key, encodeRecord(entered ? { ...legacy, enteredAt: 0 } : legacy))
 }
 
-/** A saved account blob, or undefined when it is not one. */
 function parseAccountState(raw: string): AccountState | undefined {
   try {
     const parsed: unknown = JSON.parse(raw)

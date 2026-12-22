@@ -1,9 +1,3 @@
-/**
- * A frozen source of another Aztec generation whose destination publishes no migration feature for
- * it: a withdrawal opens it through each entry point, and an upgrade does not. The composition, the
- * sdk sources and the runtime adapter are real; the page, the migration session's composer and the
- * generation's refund runtime are fakes.
- */
 import { describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple, SourceRefundRuntime } from "@obsidion/core/types"
 import { memoryStore } from "@obsidion/front-core/headless"
@@ -25,7 +19,6 @@ const SOURCE = addr("51")
 const DESTINATION = addr("de")
 const DAI = addr("da")
 const RECIPIENT = addr("12")
-/** The user's own L1 wallet, which sends each refund and takes its tip. */
 const OWN_WALLET = addr("7a")
 const TX_HASH = `0x${"aa".repeat(32)}` as `0x${string}`
 const REFUND_CALLDATA = "0xabcd"
@@ -56,10 +49,6 @@ const client = {
   },
 }
 
-/**
- * The account on a frozen v5 portal that holds a note and a swept deposit. `spent` holds what a
- * refund on L1 took, which the portal no longer refunds.
- */
 function v5Source() {
   const spent = new Set<string>()
   let built: string[] = []
@@ -140,7 +129,6 @@ function fixture(features: unknown[]) {
     registered: { user: "0xuser" },
     owner: addr("0a"),
   }
-  // The composer hands the host's source factory its context, as the front-core one does.
   const steps = {
     session: async (o: Parameters<MigrationSteps["session"]>[0]) => ({
       source: await o.source(context as never, {} as never, (sign) => sign as never),

@@ -1,7 +1,3 @@
-/**
- * `resolveFeePaymentMethod` takes the first payment method from the caller's
- * `sendOptions.fee.paymentMethod`, the submit context, then the sender's wallet default.
- */
 import { describe, it, expect, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { resolveFeePaymentMethod } from "../../../src/services/helpers/feeResolution.js"

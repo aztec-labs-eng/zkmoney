@@ -10,12 +10,10 @@ type Parts = readonly [
   Readonly<Record<string, string | undefined>>,
 ]
 
-/** Pieces join with one space, and a piece with no words drops out. */
 const join = (...pieces: (string | undefined)[]) => pieces.filter(Boolean).join(" ")
 
 const HOST = "wallet.test.zk.money"
 const { gpm, proton, "1password": onePassword } = managerNames
-/** The `managers` slot names each id's manager, the last after "or". */
 const GPM_OR_1PASSWORD = [gpm, onePassword].join(" or ")
 const GPM_OR_PROTON = [gpm, proton].join(" or ")
 
@@ -36,7 +34,6 @@ const apple = fmt(laptop.cases.apple, { macosFloor: "15" })
 const namedBitwarden = fmt(phoneLead.cases.named, { provider: "Bitwarden" })
 const bitwardenUnsupported = fmt(provider.else, { provider: "Bitwarden" })
 
-/** A backup refusal's parts as its screen reads them: the body is the fix, then the cleanup. */
 const backupParts = (words: { title: string; fix: string; cleanup?: string }) => ({
   ...words,
   body: join(words.fix, words.cleanup),
@@ -95,7 +92,6 @@ const BACKUP_PARTS: readonly Parts[] = [
   [{ kind: "same-manager", variant: "sameManager" }, backupParts(backupRefusals.sameManager)],
 ]
 
-/** Each passkey refusal's words for the data its thrower sets: every lead, tail and advice. */
 const SHOWN: readonly Shown[] = [
   ["passkey.securityKeyRequired", {}, passkey["passkey.securityKeyRequired"]],
   [
@@ -184,7 +180,6 @@ const SHOWN: readonly Shown[] = [
     { manager: "proton", tail: "protonApp" },
     join(noPrf.cases.proton, noPrfTail.cases.protonApp),
   ],
-  // Google Password Manager has no lead of its own, so it reads the generic one.
   [
     "passkey.noPrf",
     { manager: "gpm", tail: "local", managers: "gpm,1password" },
@@ -297,7 +292,6 @@ const SHOWN: readonly Shown[] = [
   ],
   ["passkey.singleSalt", { tail: "phone" }, join(singleSalt, tails.phone)],
   ["passkey.singleSalt", {}, join(singleSalt, singleSaltTail.else)],
-  // The whole words close the title with a full stop, then read the body.
   ...BACKUP_PARTS.map(
     ([data, parts]): Shown => [
       "passkey.backupRefused",
@@ -333,7 +327,6 @@ const SHOWN: readonly Shown[] = [
   ["passkey.existingBackupRefused", { kind: "unverified" }, existingBackup.else],
 ]
 
-/** The codes a passkey refusal throws. */
 const PASSKEY_CODES = [
   "passkey.securityKeyRequired",
   "passkey.phoneRequired",
@@ -371,7 +364,6 @@ describe("passkey refusal words", () => {
       expect(codeCopy({ code: "passkey.backupRefused", data }, part), part).toBe(parts[part])
   })
 
-  // A failure record keeps no data, so each code reads whole on its default words.
   it.each(PASSKEY_CODES)("%s reads as whole words with no data", (code) => {
     const words = codeCopy({ code }) ?? ""
     expect(words).not.toBe("")

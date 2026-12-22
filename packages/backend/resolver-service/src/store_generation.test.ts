@@ -12,7 +12,6 @@ const redisUrl = process.env.OXIDE_TEST_REDIS_URL;
 const user = `0x${'12'.repeat(32)}` as Hex;
 
 (baseUrl ? describe : describe.skip)('resolver generation store', () => {
-  // Split-mode stores require their schema to be bootstrapped before they open.
   const database = `oxide_generation_${randomBytes(6).toString('hex')}`;
   let control: pg.Pool;
   beforeAll(async () => {

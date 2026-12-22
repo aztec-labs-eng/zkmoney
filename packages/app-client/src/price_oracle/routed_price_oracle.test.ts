@@ -16,7 +16,6 @@ import { MAINNET_USDS } from './usd_pegged_price_source.js';
 const USD = 10n ** BigInt(USD_DECIMALS);
 const SEPOLIA_CHAIN_ID = 11_155_111n;
 const L1_TIMESTAMP = 1_700_000_000n;
-/** AZTEC per ETH in the pool. Its `sqrtPriceX96` is the square root of it times 2**96. */
 const AZTEC_PER_ETH = 10_000n;
 const AZTEC_SQRT_PRICE_X96 = 100n * 2n ** 96n;
 const USDS_PER_SUSDS = 105n * 10n ** 16n;
@@ -95,7 +94,6 @@ describe('RoutedPriceOracle', () => {
     expect(oracle.describe()).toEqual([
       `${addressKey(MAINNET_AZTEC)} priced with the Uniswap V4 pool ${MAINNET_AZTEC_POOL_ID}`,
       `${addressKey(MAINNET_WBTC)} priced with the Chainlink feed ${MAINNET_BTC_USD_FEED.address}`,
-      // The router prices the asset of a vault share, too.
       `${addressKey(MAINNET_USDS)} priced as a USD token at one USD`,
       `${addressKey(MAINNET_SUSDS)} priced as an ERC-4626 share of ${MAINNET_USDS}, at the vault rate`,
       `${addressKey(MAINNET_DAI)} priced as a USD token at one USD`,

@@ -1,4 +1,3 @@
-/** Which known destination the withdraw address step names for a pasted address. */
 import { expect, it } from "vitest"
 import { knownDestination } from "../../src/withdraw/knownDestinations"
 

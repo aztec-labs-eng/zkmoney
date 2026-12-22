@@ -1,8 +1,3 @@
-/**
- * The status a bridge record shows on its feed row and in its detail modal. A deposit's row and
- * sheet read one word per phase, and every word the row names draws a badge; the withdrawal legs
- * that wait on the same thing read one state.
- */
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import {
@@ -112,11 +107,10 @@ describe("depositRowAmount", () => {
     const waiting = { ...deposit("funded"), amountAtomic: (5000n * E14).toString() }
     const short = { ...swept, netAmount: (499_996n * 10n ** 12n).toString() }
 
-    expect(depositRowAmount(swept, false, 18, "ETH")).toBe("+0.4999 ETH") // debt-check-ignore: a figure, not copy
-    expect(depositRowAmount(waiting, false, 18, "ETH")).toBe("0.5 ETH") // debt-check-ignore: a figure, not copy
-    // Floored, never rounded up to more than arrived.
-    expect(depositRowAmount(short, false, 18, "ETH")).toBe("+0.49999 ETH") // debt-check-ignore: a figure, not copy
-    expect(depositGrossFigure(swept, "full", 18, "ETH")).toBe("0.5 ETH") // debt-check-ignore: a figure, not copy
+    expect(depositRowAmount(swept, false, 18, "ETH")).toBe("+0.4999 ETH")
+    expect(depositRowAmount(waiting, false, 18, "ETH")).toBe("0.5 ETH")
+    expect(depositRowAmount(short, false, 18, "ETH")).toBe("+0.49999 ETH")
+    expect(depositGrossFigure(swept, "full", 18, "ETH")).toBe("0.5 ETH")
   })
 })
 
@@ -278,7 +272,6 @@ describe("a deposit's detail headline and gross", () => {
     const paid: SipaDeposit = { ...deposit("funded"), fundingFromAddress: FUNDER }
     expect(depositAttribution(paid, true).funder).toBeUndefined()
     expect(depositAttribution({ ...paid, funding: "bridge" }, true).funder).toBeUndefined()
-    // Nothing reads a funding where the profile names no bridge: the sender shows as it is.
     expect(depositAttribution(paid, false).funder).toBe(FUNDER)
     expect(depositAttribution({ ...paid, intent: "registration" }, true).funder).toBe(FUNDER)
   })
@@ -302,7 +295,7 @@ describe("a deposit's detail headline and gross", () => {
       amountAtomic: "123456789000000000",
       tokenAddress: "0x0000000000000000000000000000000000000000",
     }
-    expect(depositGrossFigure(eth)).toBe("0.123456789 ETH") // debt-check-ignore: a figure, not copy
-    expect(depositGrossFigure(eth, "row")).toBe("0.12346 ETH") // debt-check-ignore: a figure, not copy
+    expect(depositGrossFigure(eth)).toBe("0.123456789 ETH")
+    expect(depositGrossFigure(eth, "row")).toBe("0.12346 ETH")
   })
 })

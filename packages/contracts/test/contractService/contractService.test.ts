@@ -1,33 +1,3 @@
-/**
- * ContractService — unit tests.
- *
- * Scope & rationale
- * -----------------
- * `ContractService` has two meaningful responsibilities:
- *
- *   1. Answer address and metadata reads from its source — a config snapshot
- *      (`source: "profile"`, covered in configMode.test.ts) or caller-written storage
- *      (`source: "local-ledger"`, covered here).
- *   2. Resolve contract artifacts from the bundled JSON, or from the PXE cache when only an
- *      address is known. Resolution is local only; exhausting both throws
- *      (`getArtifactForContract`).
- *
- * Only `registerContractWithName` / `registerContractWithAddress` touch PXE + node.
- * Those paths are already exercised end-to-end by every downstream integration test
- * that uses ContractService — fpc_deployer, fee_juice_bridging,
- * alpha_account, paylink/*. If `registerContractWithName` ever regresses the
- * breakage is loud and immediate in those suites. We don't duplicate that here.
- *
- * What we DO test (this file):
- *   - local-ledger reads answer from storage alone: seeded rows come back, misses are
- *     undefined, nothing ever fetches (every service takes an exploding fetchFunction).
- *   - metadata and L1 addresses: a local ledger states none (undefined / throw).
- *   - bundled-artifact resolution is network-free, and a name carrying none throws.
- *   - the mainnet L1 fail-closed guard, and that a valid oxide tuple satisfies it.
- *
- * Runs in ~tens of milliseconds. Belongs in every CI run, not just ci-sandbox.
- */
-
 import { describe, it, expect, vi } from "vitest"
 import { ContractService, NodeContractServiceStorage, DEFAULT_CONTRACTS, Network } from "../../src"
 import type { ContractName, ContractServiceConfig, FetchFunction } from "@obsidion/core/types"
@@ -120,10 +90,6 @@ describe("ContractService", () => {
     expect(artifact.functions.length).toBeGreaterThan(0)
   })
 
-  // Mainnet reads token/portal from the oxide manifest tuple. Without a tuple, the raw
-  // pre-overlay values (empty in a profile snapshot) must fail closed rather than boot
-  // flows against "". configMode.test.ts pins the no-tuple throw; this pins the guard
-  // NOT false-tripping when a valid tuple overlays.
   it("overlays token/portal from a valid oxide tuple on mainnet (guard does not false-trip)", async () => {
     const PROD_SHA = "3e22bc848458039c94b406de93075581e00177e5"
     const PROD_PORTAL = "0xe9431B5A348CF701f10a707c10F71d3A3b8fDB70"
@@ -177,9 +143,6 @@ describe("ContractService", () => {
     it("names the contract when the name resolved but no artifact is bundled for it", async () => {
       const { service } = buildService({ network: Network.SANDBOX })
 
-      // Every current ContractName has a bundled artifact, so the only way to reach this
-      // guard is a name outside the union — which is exactly what it protects against: a
-      // ContractName added without its entry in the lazy-import table.
       await expect(
         service.getArtifactForContract("unbundledContract" as ContractName),
       ).rejects.toThrow(/No hardcoded artifact for contract "unbundledContract"/)
@@ -199,8 +162,6 @@ describe("ContractService", () => {
     })
 
     it("propagates a failing artifact lookup for a known instance", async () => {
-      // Both PXE lookups answer undefined when an entry is merely absent, so a
-      // throw here means a dead store or an undecodable buffer — never a miss.
       const pxe = {
         getContractInstance: async () => ({ originalContractClassId: "0xabc" }),
         getContractArtifact: async () => {
@@ -283,7 +244,6 @@ describe("ContractService", () => {
   })
 
   describe("registerUserAccount runs one registration per account at a time", () => {
-    /** A PXE that knows nothing yet and counts what gets registered. */
     function emptyPxe(opts: { failFirstAccountRegistration?: boolean } = {}) {
       const calls = { registerContract: 0, registerAccount: 0, classes: [] as string[] }
       const pxe = {
@@ -392,7 +352,6 @@ describe("ContractService", () => {
     })
 
     it("registers into the PXE it is given, each PXE with its own in-flight set", async () => {
-      // The service's own PXE never settles; a registration into another PXE must not wait on it.
       const own = emptyPxe()
       own.pxe.getContractInstance = () => new Promise(() => {})
       const { service } = buildService({ pxe: own.pxe })

@@ -1,4 +1,3 @@
-/** A burn writes its withdrawal to the session it was handed, whichever session is current. */
 import { afterEach, expect, it } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"

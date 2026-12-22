@@ -1,8 +1,3 @@
-/**
- * The allowance states the existing ClaimFPC reads can prove. A stored zero on a rail that renews is
- * unknown, because only the next batch finds out whether it starts a new allowance, so it never
- * blocks. Only a stored zero on a rail that never renews is exhausted for good.
- */
 import { describe, expect, it } from "vitest"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import {

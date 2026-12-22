@@ -22,21 +22,17 @@ import { createErrorModal, ErrorModalContext, type ErrorModal } from "./errors/e
 import { reportUncaught } from "./errors/uncaughtErrors"
 import { AttentionProvider } from "./ui/parts/AttentionProvider/AttentionProvider"
 
-// Design-system styles + the Sen brand font (source CSS; the vite alias maps the
-// component imports to source too). After the wallet's imports, so they win ties with its CSS.
 import "../../design-system/src/styles/styles.css"
 import "../../design-system/src/styles/cards-modals.css"
 import "../../design-system/src/styles/contacts.css"
 import "../../design-system/src/styles/savings.css"
 
-/** The config editor's draft over `input`, where it is on. */
 async function previewInput(input: ResolveBootConfigInput): Promise<ResolveBootConfigInput> {
   return import.meta.env.VITE_CONFIG_EDITOR === "true"
     ? { ...input, fetchImpl: (await import("./dev/configDraft")).configDraftFetch(input.fetchImpl) }
     : input
 }
 
-/** The real app's page, over the real profile. */
 async function realBoot(
   pace: Pace,
   visible: ReadonlyStore<boolean>,
@@ -54,12 +50,6 @@ async function realBoot(
   return { ...config, page }
 }
 
-/**
- * The page's boot read over `load`, on the pace and the tab's visibility the page it builds then
- * polls on. StrictMode's
- * second subscribe joins the read in flight, and a read after a failure starts a new one. It loads
- * once `after` settles. The landing's rate needs only the config, so its read starts with the boot.
- */
 function bootRead(
   load: (pace: Pace, visible: ReadonlyStore<boolean>) => Promise<PageBoot>,
   after?: Promise<void>,
@@ -76,17 +66,14 @@ function bootRead(
   })()
 }
 
-// `import.meta.env.DEV` is a build-time literal: production drops the demo boot and its chunk.
 const DemoBoot = import.meta.env.DEV
   ? lazy(() => import("./dev/DemoBoot").then((m) => ({ default: m.DemoBoot })))
   : null
 
-/** What the page holds before its Page exists. The wallet's entry builds it once. */
 interface PreBootRoot {
   freshOrigin: FreshOrigin
   demo: DemoMode
   analytics: Analytics
-  /** Built before anything can fail, so a failure raised before a host mounts waits for one. */
   errors: ErrorModal
   bootScreen: BootScreen
   dialogs: DialogLayers
@@ -94,10 +81,6 @@ interface PreBootRoot {
 
 type WalletBootProps = { profileFetch?: typeof fetch }
 
-/**
- * The wallet's entry, run once when its chunk loads: it builds what the page holds before its Page,
- * starts what the boot will wait on, and returns the root that boots the page.
- */
 export function startWalletBoot(landing: Landing): (props: WalletBootProps) => ReactNode {
   const demo = createDemoMode()
   const analytics = createAnalytics(landing, demo)
@@ -110,7 +93,6 @@ export function startWalletBoot(landing: Landing): (props: WalletBootProps) => R
     dialogs: createDialogLayers(),
   }
   reportUncaught(root.errors.report)
-  // A demo page boots no PXE, so it skips the proving downloads.
   if (!(import.meta.env.DEV && demo.scenario())) void warmBoot(location.pathname, root.freshOrigin)
   markInAppBrowser()
   return ({ profileFetch }) => <WalletBoot root={root} profileFetch={profileFetch} />

@@ -4,10 +4,8 @@ const POLL_MS = 30_000
 
 type ProvenReader = { getCheckpointNumber: (tag: "proven") => Promise<number | bigint> }
 
-/** Whether the network has proven a checkpoint, read every 30 s while subscribed until it holds. */
 export type NetworkReady = QueryEntry<boolean>
 
-/** The page's readiness, read off its wallet's node once the wallet is built. */
 export function networkReadiness(
   query: QueryFactory,
   wallet: Service<{ node: ProvenReader }>,

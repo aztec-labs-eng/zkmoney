@@ -4,10 +4,6 @@ import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requ
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { useSession } from "../../session/session"
 
-/**
- * A request link's URL to share: its short link, else the full one. A request with no short link
- * yet publishes one when `publish` runs on its first share, as Receive does.
- */
 export function useRequestLinkUrl(
   request: PaymentRequest,
   requesterTag: string,

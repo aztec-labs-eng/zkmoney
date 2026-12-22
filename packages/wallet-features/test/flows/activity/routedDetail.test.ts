@@ -1,4 +1,3 @@
-/** Where a router deep link lands: the sheet of the row it names, once that row is listed. */
 import { describe, expect, it } from "vitest"
 import type { Feed, FeedItem } from "@obsidion/front-core/headless"
 import { routedDetail, type RouterState } from "../../../src/flows/activity/routedDetail"
@@ -9,7 +8,6 @@ const link = {
   id: "l1",
   link: { txHash: "0xL1", paylink: "https://zk.money/claim#k" },
 } as unknown as FeedItem
-/** Two transfers in one transaction, the later listed first. */
 const later = { kind: "tx", id: "0xt2:1", tx: { txHash: "0xT2" } } as unknown as FeedItem
 const first = { kind: "tx", id: "0xT2", tx: { txHash: "0xT2" } } as unknown as FeedItem
 const withdrawal = {
@@ -21,7 +19,6 @@ const deposit = {
   record: { sipaAddress: "0xd1" },
 } as unknown as Feed["bridge"][number]
 
-/** A feed listing these rows; every other part is empty. */
 function feed(listed: {
   items?: FeedItem[]
   bridge?: Feed["bridge"]

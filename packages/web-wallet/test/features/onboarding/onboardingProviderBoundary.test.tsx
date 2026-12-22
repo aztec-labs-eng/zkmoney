@@ -1,4 +1,3 @@
-/** Guards: /claim resumes a funded registration, starting the token only for a link-funded one. */
 import { act, Component, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -14,7 +13,7 @@ async function reactMock(
     useScreener: () => ({ screen: async () => ({ compliant: true }) }),
   }
 }
-vi.mock("@obsidion/front-core/react", reactMock) // debt-check-ignore: the root mock, moved with useScreener
+vi.mock("@obsidion/front-core/react", reactMock)
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({ readContract: async () => 0n }),
@@ -30,7 +29,6 @@ vi.mock("../../../src/ui/parts/screening", () => ({
   ScreeningNotice: () => null,
   useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
 }))
-// The DS drags in liquid-glass optics jsdom can't render; these tests are about what mounts.
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   DoubleCheckIcon: () => null,
@@ -78,7 +76,6 @@ const { default: onboardingCopy } = await import(
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}`
 
-/** An open reservation at its pending step, funded by a payment link or by an external deposit. */
 async function seedPending(
   funding: "paylink" | "external",
   over: Partial<PendingRegistrationRecord> = {},
@@ -110,7 +107,6 @@ async function seedPending(
   } as PendingRegistrationRecord)
 }
 
-/** Catches what a subtree throws; the app's root boundary would show "failed to start". */
 class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
   state: { error?: Error } = {}
   static getDerivedStateFromError(error: Error) {
@@ -129,11 +125,9 @@ let container: HTMLDivElement
 let root: Root
 
 const { openTestSession } = await import("../../support/session")
-/** Whether a host asked for the session's token and co-signer. */
 let started: () => boolean
 let session: ReturnType<typeof openTestSession>
 beforeEach(async () => {
-  // The page's wallet is up; the token and co-signer build only when a host asks.
   session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" }, sweepFee: 0n })
   started = () => session.assetsWanted.get()
   await session.registrations.ready
@@ -202,7 +196,6 @@ describe("the signup wizard with the token started", () => {
       )
     })
     expect(crash()).toBeNull()
-    // No passkey here holds its key: sign-in brings it back and opens the deposit sheet.
     await vi.waitFor(() => expect(container.textContent).toBe("sign-in"))
     expect(started()).toBe(false)
   })
@@ -233,10 +226,8 @@ describe("the signup wizard with the token started", () => {
       [...container.querySelectorAll("button")].find(
         (b) => b.textContent === onboardingCopy.retryEnter,
       )
-    // The failed entry stops the hand-off: the step shows, with its retry, instead of a loader.
     await vi.waitFor(() => expect(retry()).toBeDefined())
     expect(save).toHaveBeenCalledOnce()
-    // The retry enters again; with no key here, sign-in brings it back and opens the deposit sheet.
     await act(async () => retry()!.click())
     await vi.waitFor(() => expect(container.textContent).toBe("sign-in"))
     expect(save).toHaveBeenCalledTimes(2)
@@ -277,7 +268,6 @@ describe("the pending step of a registration that needs a check", () => {
   })
 
   it("shows the step, not a loader, when this browser's deposits can't be read", async () => {
-    // The deposits' load failed, so the registration's stage stays unknown.
     const failed = memoryStore({ records: [], loaded: false, failed: true })
     Object.defineProperty(session, "sipaDeposits", {
       configurable: true,

@@ -3,21 +3,14 @@ import { TopNavIconButton } from "./NavBars"
 
 export interface FilterPanelProps {
   title: string
-  /** Lets a host dialog name itself by the title, as `Popover`'s `ariaLabelledBy`. */
   titleId?: string
-  /** A back chevron before the title, as on the custom range step. */
   onBack?: () => void
-  /** The back button's accessible name. Required with `onBack`. */
   backLabel?: string
-  /** A text button at the end of the header, as "Reset". */
   action?: { label: string; onClick: () => void }
-  /** `FilterSection`s; they scroll when the host is short. */
   children: ReactNode
-  /** Under the sections, usually a full-width `PrimaryGradientButton` such as "Show results". */
   footer?: ReactNode
 }
 
-/** The filter layout a `Popover` and a phone sheet both host. It draws no surface or padding of its own. */
 export function FilterPanel({
   title,
   titleId,

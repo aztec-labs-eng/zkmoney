@@ -1,9 +1,3 @@
-/**
- * The one place that decides which address a withdrawal names. What is pinned is that a swap
- * separates the release payee from the destination, that a direct withdrawal collapses them, and
- * that a swap record missing its escrow degrades to direct rather than pairing escrow copy with a
- * recipient address.
- */
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { withdrawalRecipients } from "../../../src/core/services/bridge/withdrawalRecipients"

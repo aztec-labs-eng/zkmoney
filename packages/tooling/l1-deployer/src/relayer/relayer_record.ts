@@ -35,8 +35,6 @@ export const relayerUnit: UnitSpec<Json> = {
     if (body.deployed === undefined) {
       requireValue(readiness.ready === true, 'verified relayer has not passed its readiness check');
     } else {
-      // Legacy verified receipts named their deployed precursor and called readiness "submission".
-      // Accept them as the current anchor so the next deploy can replace them with the single-stage format.
       requireValue(parseRevisionRef(body.deployed, environment, 'relayer', 'deployed relayer').id === id,
         "verified relayer names another relayer's deployment");
       requireValue(readiness.submission === true, 'legacy verified relayer did not pass its submission check');

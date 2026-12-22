@@ -1,17 +1,3 @@
-/**
- * The production `ObsidionAccountAlpha` (WebAuthn P-256) against a real PXE with software
- * authenticators. Any member of the passkey set committed into the address signs; `entrypoint`
- * refuses, one check at a time, a witness over another set, a key outside the set, and a member's
- * key with another member's signature, and the intent entrypoints refuse a witness over another
- * set. The other alpha-account suites run the K256 test class and cannot prove any of this.
- *
- * A send that lands is also the stub-parity check: `sendTx` simulates against the stub class,
- * declares that estimate as the limits (no send here supplies its own), then proves against this
- * class, and `assertProvenGasWithinLimits` fails the send when the stub under-estimates.
- *
- * Run:
- *   pnpm test:sandbox test/alpha_account/productionKeyBinding.sandbox.test.ts
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -47,7 +33,6 @@ import {
   SoftwareWebauthnKey,
 } from "../utils/wallet/softwareWebauthn.js"
 
-/** The test wallet, re-pointed at the production WebAuthn account class. */
 class ProductionAccountWallet extends ObsidionWalletTest {
   protected override getAccountContractName(): ContractName {
     return DEFAULT_CONTRACTS.obsidionAccountAlpha
@@ -56,7 +41,6 @@ class ProductionAccountWallet extends ObsidionWalletTest {
 
 let node: AztecNode
 
-/** Each production wallet's own contract service, over its PXE. */
 const ownContractService: ContractServiceFactory = (node, pxe) =>
   new ContractService(new NodeContractServiceStorage(Network.SANDBOX), node, pxe, Network.SANDBOX, {
     source: "local-ledger",
@@ -64,7 +48,6 @@ const ownContractService: ContractServiceFactory = (node, pxe) =>
   })
 
 async function productionWallet(label: string) {
-  // `ObsidionWalletTest.create` constructs its own class, so build the PXE here and wrap it.
   const pxeConfig = Object.assign(getPXEConfig(), {
     proverEnabled: false,
     autoSync: false,
@@ -80,10 +63,6 @@ async function productionWallet(label: string) {
   return { wallet, sponsored }
 }
 
-/**
- * Two software keys committed together, ordered by slot: `first` hashes lowest and `second`
- * takes the next slot, so signing with `second` exercises a non-first member.
- */
 async function committedPair() {
   const a = new SoftwareWebauthnKey()
   const b = new SoftwareWebauthnKey()
@@ -93,7 +72,6 @@ async function committedPair() {
   return { first, second, set, provider: (key: SoftwareWebauthnKey) => key.provider(set) }
 }
 
-/** A cheap sponsored protocol call through the account's `entrypoint`. */
 async function sendThrough(
   wallet: ObsidionWalletTest,
   from: AztecAddress,
@@ -103,7 +81,6 @@ async function sendThrough(
   await feeJuice.methods.check_balance(0n).send({ from, fee: { paymentMethod } })
 }
 
-/** `authorize_intents` as the account's own call: the outer tx rides `entrypoint_with_intent`. */
 async function authorizeThrough(
   wallet: ObsidionWalletTest,
   from: AztecAddress,
@@ -140,20 +117,17 @@ describe("ObsidionAccountAlpha validates against the committed passkey set", () 
       account.setAuthProvider(provider(second))
       await sendThrough(wallet, from, sponsored)
 
-      // Another set: the set-hash check fires before membership.
       const other = new SoftwareWebauthnKey()
       account.setAuthProvider(other.provider())
       await expect(sendThrough(wallet, from, sponsored)).rejects.toThrow(
         /passkey set does not match/,
       )
 
-      // The account's real slots with a key outside the set: the membership check fires.
       account.setAuthProvider(new ForeignKeyAlphaAuthProvider(other, await account.getPasskeySet()))
       await expect(sendThrough(wallet, from, sponsored)).rejects.toThrow(
         /key is not in the account's passkey set/,
       )
 
-      // A member's key and slots with the other member's signature: the signature check fires.
       account.setAuthProvider(
         new WebAuthnAlphaAuthProvider(first.pubkeyX, first.pubkeyY, (c) => second.sign(c), set),
       )
@@ -161,7 +135,6 @@ describe("ObsidionAccountAlpha validates against the committed passkey set", () 
         /entrypoint validation failed/,
       )
 
-      // A provider over a set without its own key is refused before any witness exists.
       await expect(
         wallet.createObsidionAccount(
           Fr.random(),
@@ -185,13 +158,11 @@ describe("ObsidionAccountAlpha validates against the committed passkey set", () 
       await authorizeThrough(wallet, from, sponsored, provider(second))
       await authorizeThrough(wallet, from, sponsored, provider(first))
 
-      // The outer entrypoint still signs with a member; only the inner witness is over another set.
       const other = new SoftwareWebauthnKey()
       await expect(authorizeThrough(wallet, from, sponsored, other.provider())).rejects.toThrow(
         /passkey set does not match/,
       )
 
-      // The inner witness is right; only the outer `entrypoint_with_intent` signer is over another set.
       account.setAuthProvider(other.provider())
       await expect(authorizeThrough(wallet, from, sponsored, provider(first))).rejects.toThrow(
         /passkey set does not match/,

@@ -23,7 +23,6 @@ export interface ScannerModalProps {
   onDestination: (destination: ScanDestination) => void
 }
 
-/** The parent owns phone/identity guards, navigation, the opener and focus restoration. */
 export function ScannerModal(props: ScannerModalProps) {
   const leaving = useRef(false)
   const exitRequested = useRef(false)
@@ -65,7 +64,6 @@ export function ScannerModal(props: ScannerModalProps) {
   )
 
   useDomLayoutEffect(() => {
-    // A removed retry, torch or camera selector must not leave keyboard focus behind the dialog.
     if (!leaving.current && document.activeElement === document.body)
       closeButton.current?.focus({ preventScroll: true })
   }, [camera.state, error, busy, departing])
@@ -149,7 +147,6 @@ export function ScannerModal(props: ScannerModalProps) {
       </div>
 
       <div className={styles.preview}>
-        {/* Keep the video attached beneath every state panel so retry always has a capture target. */}
         <video
           ref={camera.videoRef}
           className={styles.video}
@@ -176,7 +173,6 @@ export function ScannerModal(props: ScannerModalProps) {
             )}
           </div>
         )}
-        {/* Over the preview, so the camera list showing up never resizes it. */}
         {!!controls?.alternatives.length && (
           <label className={styles.camera}>
             {copy.camera}
@@ -195,7 +191,6 @@ export function ScannerModal(props: ScannerModalProps) {
           </label>
         )}
       </div>
-      {/* The hint's line is held from the start, so the preview keeps its size as the camera starts. */}
       <p className={styles.hint} role="status">
         {controls && message}
       </p>

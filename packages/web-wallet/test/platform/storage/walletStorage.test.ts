@@ -28,7 +28,6 @@ async function reopen(version = ROLLUP, persistent = true) {
   await openWalletStore(version, { persistent })
 }
 
-/** Counts the backend's opens; `failFirst` makes the first one throw its error. */
 function countOpens(failFirst?: () => Error) {
   const open = dbs.open.bind(dbs)
   let count = 0
@@ -401,7 +400,6 @@ describe("leavePage", () => {
       walletStorage.setItem("b", "2")
       walletStorage.setItem("c", "3")
       const leaving = leavePage("/claim")
-      // Nine seconds of saving, never five without one.
       await vi.advanceTimersByTimeAsync(8_000)
       expect(assign).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1_000)

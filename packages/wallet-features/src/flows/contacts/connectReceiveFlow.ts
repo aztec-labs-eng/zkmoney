@@ -1,8 +1,3 @@
-/**
- * The connect landing's flow: it takes the tab's connect stash once, previews its packet, and adds
- * the contact only on the user's explicit "Add contact" (AE10). The stash is the web's, so it reaches
- * it as a dep, and the connect-back goes out on the account's messaging client.
- */
 import { toFailure, WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import {
@@ -33,19 +28,16 @@ import { messagingClient } from "./inbox"
 import { readTagForCommit } from "./registryResolution"
 
 export interface ConnectReceiveDeps {
-  /** Takes the tab's connect stash, which it gives once. */
   takeStash(): ConnectStash | null
   preview(stash: ConnectStash): Promise<ConnectPreviewResult>
   confirm(preview: ConnectPreview): Promise<ConnectConfirmResult>
   platform: Pick<WalletPlatform, "errors">
 }
 
-/** What only the web has: the tab's stash. */
 export interface ConnectReceiveWeb {
   takeStash(): ConnectStash | null
 }
 
-/** The flow's services from the session it runs in. */
 export function connectReceiveFlowDeps(
   session: Pick<Session, "contacts" | "identity" | "xmtpClient"> & { page: Page },
   web: ConnectReceiveWeb,
@@ -63,7 +55,6 @@ export function connectReceiveFlowDeps(
     confirm: (preview) =>
       confirmConnect(preview, {
         mergeContact: (entry) => accountContacts(session).mergeContact(entry),
-        // Goes once the client is built; a session that runs no messaging sends none.
         sendConnectBack: session.xmtpClient
           ? async (peer, content) => (await messagingClient(session)).sendConnectBack(peer, content)
           : undefined,
@@ -74,7 +65,6 @@ export function connectReceiveFlowDeps(
   }
 }
 
-/** What the flow reads from the latest render. */
 export interface ConnectReceiveInputs {
   navigate: Navigate
 }
@@ -94,7 +84,6 @@ export function openConnectReceiveFlow(
       ...(retry && { retry: { label: copy.tryAgain, run: retry } }),
     })
   }
-  /** The latest start's: a replayed start keeps the first one's preview. */
   let shown: AbortSignal | undefined
   let taken = false
 
@@ -103,7 +92,6 @@ export function openConnectReceiveFlow(
       const result = await deps.preview(stash)
       if (shown?.aborted) return
       if (result.kind === "error") {
-        // A failed Registry read can pass on a second try, which opens the same code afresh.
         const again =
           result.code === "connect.unchecked"
             ? () => latest().navigate(`/connect${stash.hash}`)
@@ -125,7 +113,6 @@ export function openConnectReceiveFlow(
     state: state.readonly,
     start(signal: AbortSignal) {
       shown = signal
-      // The stash is consume-once: a replayed start must not take it twice.
       if (taken) return
       taken = true
       const stash = deps.takeStash()

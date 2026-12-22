@@ -1,5 +1,3 @@
-// The Broadcaster calls that need no generated bindings. They are typed against structural slices of the
-// contract interface, so clients that do not build `@oxide/noir-contracts.js` can call them with their own bindings.
 import type { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
@@ -13,7 +11,6 @@ import {
 } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { L1_OPERATION_CALLDATA_FIELDS_2K } from '@obsidion/core/constants';
 
-/** The slice of the Broadcaster bindings that {@link broadcastL1Operation} uses: one method per size tier. */
 export interface L1OperationBroadcaster {
   methods: {
     [M in L1OperationBroadcastTier['method']]: (
@@ -26,7 +23,6 @@ export interface L1OperationBroadcaster {
   };
 }
 
-/** The slice of the Broadcaster bindings that {@link broadcastL1OperationPair} uses. */
 export interface L1OperationPairBroadcaster {
   methods: {
     ['broadcast_l1_operation_pair_2k']: (
@@ -39,7 +35,6 @@ export interface L1OperationPairBroadcaster {
   };
 }
 
-/** Broadcast an L1 operation in the smallest size tier that fits its calldata. */
 export function broadcastL1Operation(
   broadcaster: L1OperationBroadcaster,
   operation: BroadcastL1Operation,

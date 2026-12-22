@@ -24,10 +24,8 @@ import {
 } from "@obsidion/wallet-features/flows/activity/activityView"
 import copy from "./ActivityFilters.copy"
 
-/** The panel's state while it is open: the filters being chosen, and the custom range step. */
 export interface FilterDraft {
   filters: Filters
-  /** Set while the custom range step shows. */
   range?: { picked: DateRange; month: string }
 }
 
@@ -39,14 +37,12 @@ const short = (day: CalendarDay, year: boolean) =>
     timeZone: "UTC",
   })
 
-/** A date filter's chip label: a period's name, or a custom range's span. */
 export function dateLabel(date: ActivityDate): string {
   return "from" in date
     ? fmt(copy.range.span, { from: short(date.from, false), to: short(date.to, false) })
     : copy.date[date.period]
 }
 
-/** The chip label of each applied filter. */
 export const filterWords = {
   account: (value: ActivityAccount) => copy.account[value],
   type: (value: keyof typeof copy.type) => copy.type[value],
@@ -56,11 +52,8 @@ export const filterWords = {
 export interface ActivityFiltersProps {
   draft: FilterDraft
   onChange: (draft: FilterDraft) => void
-  /** Savings' vaults by holding id; Vault shows under Savings when there are any. */
   vaults: readonly { id: string; name: string }[]
-  /** The account has Savings to filter by. */
   savings: boolean
-  /** The account has Investments to filter by. */
   investments: boolean
   today: CalendarDay
   onApply: () => void
@@ -70,7 +63,6 @@ export interface ActivityFiltersProps {
 const ALL_VAULTS = "all"
 const CUSTOM = "custom"
 
-/** The filters panel the popover and the phone sheet both host, and its custom range step. */
 export function ActivityFilters({
   draft,
   onChange,

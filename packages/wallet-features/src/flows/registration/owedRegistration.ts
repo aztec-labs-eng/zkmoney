@@ -1,4 +1,3 @@
-/** The open registration while it owes its deposit, and whether the deposit screen may ask for it. */
 import {
   claimRecord,
   depositOwed,
@@ -21,19 +20,12 @@ import {
 
 export interface OwedRegistration {
   record: PendingRegistrationRecord
-  /**
-   * The registration needs attention the deposit screen cannot give: a stalled publish, a refund, a
-   * funded admission or a ticket sign-up. The pending step resolves it first. Paused registrations
-   * stay the deposit screen's, which shows its target paused.
-   */
   needsCheck: boolean
 }
 
-/** The open registration's record while it owes its deposit, null otherwise. */
 export const owedRecord = (open: OpenRegistration | null): PendingRegistrationRecord | null =>
   open?.stage !== undefined && depositOwed(open.stage) ? open.record : null
 
-/** What the deposit screen reads of the owed `record`; null without one. */
 export function owedRegistration(
   record: PendingRegistrationRecord | null,
   reads: {
@@ -46,21 +38,13 @@ export function owedRegistration(
   if (!record) return null
   const { terms, stalled, admitted, refunded } = reads
   const needsCheck =
-    // A link's claim funds a ticket signup: the pending step owns it.
     isTicketSignup(terms ?? undefined) ||
     stalled ||
-    // Only a funded record's admission asks for the check: the screen spots the deposit first.
     (admitted && record.phase === "funded") ||
     refunded
   return { record, needsCheck }
 }
 
-/**
- * The way into `record` is the deposit screen's sheet: it is the owed registration and needs no
- * check. Before the wallet is `entered` nothing is owed yet, so a record awaiting its deposit enters
- * it, and a check it needs shows there. A ticket sign-up's link funds it on the pending step, which
- * resolves every other open record too.
- */
 export function selectDepositEntry(
   owed: OwedRegistration | null,
   record: Pick<PendingRegistrationRecord, "sipaAddress" | "phase" | "terms"> | null,
@@ -74,11 +58,6 @@ export function selectDepositEntry(
   )
 }
 
-/**
- * Where a way into the deposit leads: Home, with its deposit sheet open, for an owed registration
- * the sheet asks for; the pending step that resolves one that needs a check; the deposit page with
- * nothing owed. The deposit page never shows an owed registration.
- */
 export function selectDepositRoute(
   owed: OwedRegistration | null,
 ): "/" | "/deposit" | `/claim/${string}` {
@@ -86,14 +65,6 @@ export function selectDepositRoute(
   return selectDepositEntry(owed, owed.record, true) ? "/" : `/claim/${owed.record.tag}`
 }
 
-/**
- * What a way into the deposit shows: `wait` while it can't tell yet, the deposit `screen`, or a
- * redirect `to` a page, with the deposit sheet opened over Home for `sheet`. The deposit page
- * waits on the open registration's `stageUnread`, then goes where `to` leads. Add money over a
- * page passes the deposit's `verdict`: it waits while the verdict is unread, sends any verdict but
- * open, or a route other than the deposit's, to the deposit page that shows what it waits on, then
- * waits on the stage.
- */
 export type DepositShow = "wait" | "screen" | { to: string; sheet?: true }
 
 export function selectDepositShow({
@@ -120,10 +91,6 @@ export type OwedRegistrationReads = OpenRegistrationReads & {
   page: Pick<Page, "wallClock" | "platform">
 }
 
-/**
- * `owedRegistration` over the open registration, kept current. It decides at the **Page**'s wall
- * clock, the clock the registration's ask lapses on, so the deposit screen and its target agree.
- */
 export function owedRegistrationStore(
   own: OwedRegistrationReads,
 ): ReadonlyStore<OwedRegistration | null> {
@@ -137,7 +104,6 @@ export function owedRegistrationStore(
       const terms = claimRecord(records, record.account, record.tag)?.terms ?? null
       const reads = {
         terms,
-        // Money sent to an address nobody published is not swept until the claim is.
         stalled: !record.broadcast && registrationUiState(record, now) === "escalated",
         admitted: admittedIn(rules, deposits, record),
         refunded: own.registrationRecovery.refunded(record),

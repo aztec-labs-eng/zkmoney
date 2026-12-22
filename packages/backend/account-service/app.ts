@@ -1,16 +1,3 @@
-/**
- * account-service — the name-claim server.
- *
- * Factory + guarded-main shape (mirrors ens-gateway): createApp(config) returns
- * the app + services + shutdown and never calls listen; main() listens only when
- * run directly. This is what makes it testable by the local-anvil harness.
- *
- * One sub-service: the domain signer, gated by the bootstrap-key credential.
- * Chain-bound config (chain id, Registry, RegistrationController, L1 RPC fallback, and the golden
- * ticket's token, Aztec node and paylink class ids) comes from the config profile named by
- * CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.
- */
-
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
@@ -74,7 +61,6 @@ dotenv.config()
 
 const RETENTION_SWEEP_INTERVAL_MS = 600_000
 
-/** Closed route vocabulary: anything else collapses, so a future path parameter cannot leak. */
 const ACCOUNT_ROUTES = new Set([
   "/domain/info",
   "/domain/available",
@@ -98,14 +84,6 @@ function safeAccountRoute(path: string): string {
   return ACCOUNT_ROUTES.has(normalized) ? normalized : "/domain/*"
 }
 
-/**
- * One record per `/domain` request, written when the response finishes.
- *
- * Nothing is read from the request body. This middleware runs ahead of both the schema validation
- * and the credential gate, so every body field here is unvalidated caller input: logging one would
- * put an arbitrary attacker-chosen string — newlines and all — into a log group whose metric
- * filters match on `$.event`.
- */
 export function createAccountServiceRequestLog(identityHasher: IdentityHasher) {
   return function accountServiceRequestLog(req: Request, res: Response, next: NextFunction): void {
     if (!/^\/domain(\/|$)/i.test(req.path)) {
@@ -128,8 +106,6 @@ export function createAccountServiceRequestLog(identityHasher: IdentityHasher) {
           environment: process.env.OBSIDION_TIER,
           event: "http.request.completed",
           request_id: requestId,
-          // The gate sets this only after re-deriving the subject from the verified credential.
-          // Keep it useful for correlation without exposing the raw, enumerable L1 address.
           credential_subject_digest: credentialSubject
             ? identityHasher
                 .hash("request-log:credential-subject", Buffer.from(credentialSubject))
@@ -151,7 +127,6 @@ export function createAccountServiceRequestLog(identityHasher: IdentityHasher) {
 }
 
 export interface AccountServiceDeps {
-  /** The ledger and limiter pools; by default each is a pg pool from DATABASE_URL. A test host passes its own. */
   pools?: { ledger: Pool; limiter: Pool }
 }
 
@@ -164,15 +139,9 @@ export async function createApp(
   shutdown: () => Promise<void>
 }> {
   const app: Express = express()
-  // Identity columns and the request-log correlation field share one pepper but use distinct
-  // domain-separation labels. Test mode has no configured pepper, so a fixed one keeps dev hashes
-  // stable across restarts (in-window replay depends on it).
   const identityHasher = new IdentityHasher(
     config.IS_TEST_MODE ? INSECURE_TEST_PEPPER : config.rateLimitPepper,
   )
-  // CloudFront → ALB → here: trust both hops so express-rate-limit keys on the viewer IP.
-  // Safe only while the ALB refuses traffic that bypassed the distribution (x-origin-verify +
-  // cloudfront-origins prefix list); without that, X-Forwarded-For would be forgeable.
   app.set("trust proxy", 2)
   app.use(
     cors({
@@ -180,51 +149,36 @@ export async function createApp(
       origin: true,
       methods: ["GET", "POST", "PUT", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization", ...CREDENTIAL_HEADERS],
-      // Browsers can only read whitelisted response headers; Retry-After drives client backoff
-      // and X-Request-ID is the handle a user can quote to support.
       exposedHeaders: ["Retry-After", "X-Request-ID"],
       optionsSuccessStatus: 204,
     }),
   )
-  // Install the completion log before the body parser so malformed JSON still receives a request
-  // id and emits its terminal 400 record. The logger never reads the untrusted request body.
   app.use(createAccountServiceRequestLog(identityHasher))
   app.use(express.json())
   app.use((_req, res, next) => {
     res.locals.testMode = config.IS_TEST_MODE
     next()
   })
-  // Emergency freeze ahead of every router: mutating handlers 503, GET/info stays live.
   app.use(freezeGate(config.freeze))
 
   const pool = deps.pools?.ledger ?? createPool()
-  // Limiter counters live in Postgres so replicas share one budget, on their own pool so that
-  // per-request write volume cannot queue ahead of the ledgers. Under IS_TEST_MODE the limiters
-  // are pass-throughs and the store is never touched.
   const limiterPool = deps.pools?.limiter ?? createLimiterPool()
   const rateLimitStore = config.IS_TEST_MODE
     ? null
     : new PgRateLimitStore({ pool: limiterPool, pepper: config.rateLimitPepper })
-  // Frozen means every retention sweep pauses, limiter counters included — the kill switch
-  // preserves evidence, and a carve-out would make that claim false.
   if (!config.freeze) rateLimitStore?.startCleanup()
   const limiters = createLimiters(rateLimitStore, config.IS_TEST_MODE, config.trustedProxyToken)
   const claimStore = new PgClaimStore(pool, identityHasher)
   const namePolicyStore = new PgNamePolicyStore(pool)
-  // Built whether or not tickets are accepted: a redeemed ticket keeps binding its holder's
-  // reduced grant after the route is unmounted.
   const goldenTicketStore = new PgGoldenTicketStore(pool)
   const inviteStore = new PgInviteStore(pool, identityHasher)
   let inviteeRegistered: ((subject: string) => Promise<boolean>) | undefined
 
-  // The sole credential this tier accepts: a bootstrap-key signature over the request preimage.
   const credentialVerifiers: CredentialVerifier[] = config.acceptedCredentials.map(
     () => new BootstrapKeyCredential(),
   )
   const gateDeps = { testMode: config.IS_TEST_MODE, verifiers: credentialVerifiers }
 
-  // The domain signer needs the chain clock even on this domain-only service (see
-  // DomainService.chainNow).
   const publicClient = config.l1RpcUrl
     ? createL1PublicClient(config.l1RpcUrl, config.chainId)
     : null
@@ -237,12 +191,9 @@ export async function createApp(
       privateKey: config.domainOwnerPrivateKey,
       kmsKeyArn: config.domainOwnerKmsKeyArn,
     })
-    // Sign deadlines against chain time when an L1 client exists (see DomainService.chainNow).
     const chainNow = publicClient
       ? async () => Number((await publicClient.getBlock({ blockTag: "latest" })).timestamp)
       : undefined
-    // The terms ledger releases a lapsed reduced grant only once the controller shows its nonce
-    // unspent; without this read it keeps every lapsed grant charged.
     const termsConsumed =
       publicClient && config.registrationController
         ? createTermsConsumedReader(publicClient, config.registrationController)
@@ -261,8 +212,6 @@ export async function createApp(
       nameRegistered,
     )
     const pastUsers = new URL("./data/eligibility/zkmoney-addresses.txt", import.meta.url)
-    // Dev only: extra wallets to test the past-user flow with. Never set on a deployed stack; it
-    // replaces the pinned root with the root of the extended list.
     const extraPastUsers = (process.env.ELIGIBILITY_EXTRA_ADDRESSES ?? "")
       .split(",")
       .map((a) => a.trim())
@@ -340,9 +289,6 @@ export async function createApp(
     })
   })
 
-  // Identity-row retention: one sweep pass drops past-deadline claims and lapsed name
-  // reservations. Not started under FREEZE — an incident investigation must not race a timer
-  // deleting the rows that distinguish legitimate claims from forged ones.
   let retentionTimer: NodeJS.Timeout | undefined
   let inviteCreditTimer: NodeJS.Timeout | undefined
   let inviteCreditPass: Promise<unknown> | undefined
@@ -362,8 +308,6 @@ export async function createApp(
           ),
         ),
       )
-    // Batches until one comes back empty, so a burst of unused draws cannot outrun the sweep;
-    // the pass cap bounds one tick.
     const drain = async (batch: () => Promise<number>, passes = 50) => {
       let total = 0
       for (let i = 0; i < passes; i++) {
@@ -381,7 +325,6 @@ export async function createApp(
     retentionTimer.unref()
     const registered = inviteeRegistered
     if (registered) {
-      // One pass at a time: a slow registry read must not stack passes over the same invitees.
       inviteCreditTimer = setInterval(() => {
         inviteCreditPass ??= sweep("invite-credit", () =>
           runInviteCreditPass(inviteStore, registered),
@@ -392,8 +335,6 @@ export async function createApp(
   }
 
   const shutdown = async () => {
-    // Timers first, pools last: anything still holding a client when the pools end would reject
-    // on a closed pool.
     if (retentionTimer) clearInterval(retentionTimer)
     if (inviteCreditTimer) clearInterval(inviteCreditTimer)
     await inviteCreditPass
@@ -404,12 +345,6 @@ export async function createApp(
   return { app, domainService, shutdown }
 }
 
-/**
- * On the deployed tier, pull DATABASE_URL + OXIDE_ACCOUNT_* from SSM into
- * process.env before loadConfig() reads them. No-op locally and in tests
- * (OBSIDION_TIER unset, or OBSIDION_SECRETS_SOURCE=env), so createApp(config)
- * stays SSM-free.
- */
 export async function loadTierSecrets(load = loadSecretsIntoEnv): Promise<void> {
   if (process.env.OBSIDION_TIER) {
     await load({
@@ -491,8 +426,6 @@ async function main() {
   })
 }
 
-// safeErrorDetail is defence in depth for the boot log: any library that embeds a request URL in
-// an error would otherwise put the keyed SSM endpoint into CloudWatch the first time it fails.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
     console.error(

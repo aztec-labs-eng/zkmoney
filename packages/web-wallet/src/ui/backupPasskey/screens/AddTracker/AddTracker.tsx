@@ -12,10 +12,8 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/addTracker"
 import styles from "./AddTracker.module.css"
 
-/** The passkey that approves, by the key list's name for it. */
 export const approverOf = ({ approver }: Pick<Tracked, "approver">) => approver ?? copy.yourPasskey
 
-/** Closes the sheet, where the host can; the add goes on without it. */
 export const closeAction = (
   actions: BackupActions,
   style?: "plain",
@@ -27,7 +25,6 @@ export const closeAction = (
     ...(style && { style }),
   }
 
-/** Asks the driver about the attempt again, after its last read failed. */
 export const retryAction = (screen: Tracked, actions: BackupActions): SheetAction => ({
   label: copy.tryAgain,
   onClick: actions.check,
@@ -35,7 +32,6 @@ export const retryAction = (screen: Tracked, actions: BackupActions): SheetActio
   testId: "backup-watch-retry",
 })
 
-/** The add's four steps as `trackerSteps` reads them, its announcement and its re-landing note. */
 export function AddTracker({
   screen,
   line,
@@ -43,7 +39,6 @@ export function AddTracker({
 }: {
   screen: Tracked
   line?: StepLine
-  /** What the step asks the user to do. */
   prompt?: StepLine
 }) {
   const { rows, announce, relandingNote } = trackerSteps(screen, line, prompt)

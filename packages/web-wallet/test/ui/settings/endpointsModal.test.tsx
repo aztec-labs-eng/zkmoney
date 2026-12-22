@@ -1,7 +1,3 @@
-/**
- * Two guards the Endpoints sheet's view decides: no save, which reloads, while a transaction is
- * being sent, and no node API key sent to a node it was not saved for.
- */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -13,7 +9,6 @@ type Kind = "node" | "l1Rpc" | "enclave"
 const { EndpointsModal } = await import("../../../src/ui/parts/EndpointsModal")
 const { readEndpointOverrides } = await import("../../../src/config/endpointOverrides")
 
-/** The booted config: each endpoint is the default unless the record holds one. */
 function config() {
   const stored = readEndpointOverrides()
   const provenance = (custom?: string) => ({

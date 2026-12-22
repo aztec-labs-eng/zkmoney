@@ -25,7 +25,6 @@ import {
 
 type Hex = `0x${string}`
 
-/** Anvil's ten default dev keys (its `test test ... junk` mnemonic), so scripts written against anvil sign the same. */
 export const ANVIL_KEYS: readonly Hex[] = [
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
   "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
@@ -41,35 +40,21 @@ export const ANVIL_KEYS: readonly Hex[] = [
 
 const ETHER = 10n ** 18n
 const ZERO32 = new Uint8Array(32)
-/**
- * geth's txpool refuses a non-blob transaction whose encoding is over 128 KiB (txMaxSize), so no peer would relay
- * it to a builder. Sends are held to it here, so a test cannot pass with a transaction mainnet would never include.
- */
 const MAX_TX_SIZE = 128 * 1024
-/** EIP-7825 (Osaka, live on mainnet): no transaction may have a gas limit above 2^24. Held on every hardfork here. */
 const MAX_TX_GAS = 2n ** 24n
 
 export interface L1ChainOptions {
   chainId?: number
   hardfork?: `${Hardfork}`
-  /** Genesis timestamp (seconds); defaults to the clock now. */
   genesisTimestamp?: number
-  /** Seconds since epoch now; defaults to the wall clock. Scenarios pass a fixed clock for reproducible blocks. */
   now?: () => number
-  /** Funded at genesis, and signable by `eth_sendTransaction`; defaults to anvil's keys at 10,000 ETH. */
   devKeys?: readonly Hex[]
   devBalance?: bigint
   gasLimit?: bigint
-  /** What state below genesis reads from: nothing (a fresh chain) or a pinned remote (a fork). */
   source?: StateSource
-  /**
-   * Slots per epoch: `safe` trails the head by one epoch and `finalized` by two. Defaults to mainnet's 32 (anvil's
-   * --slots-in-an-epoch; Aztec's local network runs anvil with 1).
-   */
   slotsInAnEpoch?: number
 }
 
-/** One mined transaction: what the receipt, the transaction and the log reads are served from. */
 export interface MinedTx {
   hash: Hex
   blockNumber: number
@@ -105,12 +90,10 @@ export interface LogEntry {
   logIndex: number
 }
 
-/** A call's outcome: what eth_call, eth_estimateGas and eth_simulateV1 read. */
 export interface CallOutcome {
   ok: boolean
   returnData: Hex
   gasUsed: bigint
-  /** Refunded at the end; geth's estimate starts from used plus refunded gas. */
   gasRefund?: bigint
   logs: { address: Hex; topics: Hex[]; data: Hex }[]
   error?: string
@@ -123,13 +106,11 @@ export interface CallRequest {
   input?: Hex
   value?: bigint
   gas?: bigint
-  /** Fee fields; a call that sets none pays the block's base fee and no tip (what BASEFEE and GASPRICE then read). */
   gasPrice?: bigint
   maxFeePerGas?: bigint
   maxPriorityFeePerGas?: bigint
 }
 
-/** Per-address overrides, as eth_call and eth_simulateV1 take them. */
 export type StateOverrides = Record<
   string,
   {
@@ -164,14 +145,6 @@ export interface L1Snapshot {
   })[]
 }
 
-/**
- * An Ethereum chain in process: EthereumJS executes, a {@link JournalStore}
- * holds state as per-block diffs over a source, and every transaction is mined
- * into its own block as it arrives (anvil's automine), or with automine off
- * waits in a pool for the next mine, as anvil's does. What an RPC node adds
- * beyond that (a server, gas markets) is left out;
- * {@link createL1Provider} puts an EIP-1193 `request` in front of it.
- */
 export class L1Chain {
   readonly common: Common
   readonly devKeys: readonly Hex[]
@@ -183,15 +156,11 @@ export class L1Chain {
   private readonly txs = new Map<string, MinedTx>()
   private readonly txsByBlock: Hex[][] = []
   private readonly impersonated = new Set<string>()
-  /** Transactions not yet mined, by sender and nonce: ahead of their sender's nonce, or sent with automine off. */
   private readonly waiting = new Map<Hex, Map<bigint, TypedTransaction>>()
-  /** Off, a transaction waits in the pool for the next mine (anvil's evm_setAutomine). */
   automine = true
-  /** See {@link L1ChainOptions.slotsInAnEpoch}. */
   slotsInAnEpoch = 32
   private readonly blockListeners = new Set<() => void>()
 
-  /** The newest block at `tag` ('safe' or 'finalized'), from the head and the epoch length as anvil derives it. */
   taggedBlock(tag: "safe" | "finalized"): number {
     const head = Number(this.head.header.number)
     return Math.max(0, head - this.slotsInAnEpoch * (tag === "safe" ? 1 : 2))
@@ -202,7 +171,6 @@ export class L1Chain {
     nextTimestamp: null as number | null,
     interval: null as number | null,
   }
-  /** The base fee that the next block takes in place of the one EIP-1559 derives, as anvil's cheat code sets it. */
   private nextBaseFee: bigint | null = null
 
   private constructor(private readonly opts: L1ChainOptions) {
@@ -260,10 +228,6 @@ export class L1Chain {
     this.pushBlock(genesis, [])
   }
 
-  /**
-   * A VM over `stateManager`. EIP-3607 refuses a sender with code; `contractSenders` are exempt, as anvil exempts an
-   * impersonated account and geth's eth_call exempts every caller (a patch on @ethereumjs/vm's runTx reads it).
-   */
   private async makeVM(
     stateManager: JournalStateManager,
     contractSenders: { has(address: string): boolean } = this.impersonated,
@@ -288,7 +252,6 @@ export class L1Chain {
     return Object.assign(vm, { contractSendersAllowed: contractSenders })
   }
 
-  /** Called after each block joins the chain; returns the unsubscribe. */
   onBlock(listener: () => void): () => void {
     this.blockListeners.add(listener)
     return () => this.blockListeners.delete(listener)
@@ -298,12 +261,9 @@ export class L1Chain {
     this.blocks.push(block)
     this.blockByHash.set(bytesToHex(block.hash()), Number(block.header.number))
     this.txsByBlock.push(hashes)
-    // After the mine that pushed it has recorded its receipts, so a listener reads the whole block.
     if (this.blockListeners.size)
       setTimeout(() => this.blockListeners.forEach((listener) => listener()))
   }
-
-  // ---- reads ----
 
   blockAt(number: number): Block | undefined {
     return this.blocks[number]
@@ -322,7 +282,6 @@ export class L1Chain {
     return this.txs.get(hash.toLowerCase())
   }
 
-  /** The transaction object as mined, with its sender. */
   txObject(hash: Hex): { tx: TypedTransaction; mined: MinedTx } | undefined {
     const mined = this.minedTx(hash)
     if (!mined) return undefined
@@ -330,7 +289,6 @@ export class L1Chain {
     return { tx, mined }
   }
 
-  /** A transaction in the pool, not yet mined. */
   pendingTx(hash: Hex): TypedTransaction | undefined {
     const wanted = hash.toLowerCase()
     for (const byNonce of this.waiting.values())
@@ -338,7 +296,6 @@ export class L1Chain {
     return undefined
   }
 
-  /** Removes a pooled transaction, as anvil_dropTransaction: its hash, or null when the pool does not hold it. */
   dropTransaction(hash: Hex): Hex | null {
     const tx = this.pendingTx(hash)
     if (!tx) return null
@@ -346,7 +303,6 @@ export class L1Chain {
     return bytesToHex(tx.hash()) as Hex
   }
 
-  /** The nonce after the sender's pooled transactions that follow on from its head nonce ('pending'). */
   async pendingNonce(address: Hex): Promise<bigint> {
     const waiting = this.waiting.get(address.toLowerCase() as Hex)
     let nonce = await this.getNonce(address, this.store.head)
@@ -354,7 +310,6 @@ export class L1Chain {
     return nonce
   }
 
-  /** A read view: the head plus pending writes (cheat codes) for the head, else sealed state at `block`. */
   view(block: number): JournalStateManager {
     return this.state.viewAt(block, block >= this.store.head)
   }
@@ -418,9 +373,6 @@ export class L1Chain {
     return out
   }
 
-  // ---- writes ----
-
-  /** Mines a signed transaction into its own block and returns its hash; rejects one the chain would not include. */
   async sendRawTransaction(raw: Hex): Promise<Hex> {
     const bytes = hexToBytes(raw)
     const tx = createTxFromRLP(bytes, { common: this.common })
@@ -428,10 +380,6 @@ export class L1Chain {
     return this.submit(tx, tx.getSenderAddress().toString())
   }
 
-  /**
-   * As anvil's pool: a transaction whose nonce is ahead of its sender's waits, its hash returned, and is mined once
-   * the ones before it are, so a deployer that sends a batch without waiting for each lands them all.
-   */
   private async submit(tx: TypedTransaction, from: string): Promise<Hex> {
     const sender = from.toLowerCase() as Hex
     const nonce = await this.getNonce(sender, this.store.head)
@@ -454,11 +402,6 @@ export class L1Chain {
     return hash
   }
 
-  /**
-   * Mines a transaction from a dev account (signed with its key) or an
-   * impersonated one (unsigned, its sender asserted): anvil's
-   * eth_sendTransaction for unlocked accounts.
-   */
   async sendTransaction(
     request: CallRequest & {
       from: Hex
@@ -493,14 +436,11 @@ export class L1Chain {
       createTx({ ...data, v: 0n, r: 1n, s: 1n }, { common: this.common, freeze: false }),
       from,
     )
-    // The stand-in signature (r = s = 1) encodes 64 bytes shorter than a real one.
     this.admit(tx, tx.serialize().length + 64)
     return this.submit(tx, from)
   }
 
-  /** What geth checks before admitting a transaction to its pool, so a send mainnet would refuse fails here too. */
   private admit(tx: TypedTransaction, size: number): void {
-    // Blob transactions have their own pool and limits, not modelled yet.
     if (tx.type !== 3 && size > MAX_TX_SIZE)
       throw rpcError(-32000, `oversized data: transaction size ${size}, limit ${MAX_TX_SIZE}`)
     if (tx.gasLimit > MAX_TX_GAS)
@@ -515,10 +455,6 @@ export class L1Chain {
     else this.impersonated.delete(address.toLowerCase())
   }
 
-  /**
-   * Mines a block (sealing any pending cheat-code writes) of each sender's pooled transactions that follow on from
-   * its nonce; with automine on, the pool holds none that do, so the block is empty.
-   */
   async mineEmpty(): Promise<void> {
     const ready: TypedTransaction[] = []
     for (const [sender, waiting] of this.waiting)
@@ -535,7 +471,6 @@ export class L1Chain {
     if (this.clock.nextTimestamp !== null) {
       next = this.clock.nextTimestamp
       this.clock.nextTimestamp = null
-      // As anvil: the clock carries on from the timestamp set, not from the wall clock.
       this.clock.offset = next - this.now()
     } else if (this.clock.interval !== null) next = parent + this.clock.interval
     else next = this.now() + this.clock.offset
@@ -557,12 +492,10 @@ export class L1Chain {
     this.clock.interval = seconds
   }
 
-  /** The next block takes `fee` as its base fee, and the blocks after it derive theirs from it under EIP-1559. */
   setNextBlockBaseFee(fee: bigint): void {
     this.nextBaseFee = fee
   }
 
-  /** The base fee of the next block. */
   nextBlockBaseFee(): bigint {
     return this.nextBaseFee ?? this.head.header.calcNextBaseFee()
   }
@@ -634,8 +567,6 @@ export class L1Chain {
     return hashes[0] ?? (bytesToHex(blockHash) as Hex)
   }
 
-  // ---- cheat codes: written to the pending block, sealed by the next one ----
-
   async setBalance(address: Hex, balance: bigint): Promise<void> {
     await this.state.modifyAccountFields(createAddressFromString(address), { balance })
   }
@@ -659,14 +590,6 @@ export class L1Chain {
     )
   }
 
-  // ---- calls ----
-
-  /**
-   * Runs `request` against block `block` (plus the pending writes at the head),
-   * the overrides applied first, nothing kept. Executes as a transaction, so
-   * gas used includes the intrinsic cost (what eth_estimateGas reports). As geth
-   * and anvil, it runs in that block's own context: its number and timestamp.
-   */
   async call(
     request: CallRequest,
     block: number,
@@ -683,7 +606,6 @@ export class L1Chain {
     return outcome
   }
 
-  /** Runs several calls in sequence on one view, each seeing the last's writes (eth_simulateV1's block of calls). */
   async runCalls(
     view: JournalStateManager,
     baseBlock: number,
@@ -724,7 +646,6 @@ export class L1Chain {
             gasLimit: request.gas ?? this.callGasCap(parent.gasLimit),
             maxFeePerGas: request.maxFeePerGas ?? request.gasPrice ?? header.baseFeePerGas,
             maxPriorityFeePerGas: minBig(
-              // A legacy gasPrice is the price paid whatever the base fee, so all of it may go as tip.
               request.maxPriorityFeePerGas ?? request.gasPrice ?? 0n,
               request.maxFeePerGas ?? request.gasPrice ?? header.baseFeePerGas,
             ),
@@ -765,18 +686,12 @@ export class L1Chain {
     return outcomes
   }
 
-  /** The most gas one transaction may use: the block's limit, under the per-transaction cap (EIP-7825). */
   private callGasCap(blockGasLimit: bigint): bigint {
     return minBig(blockGasLimit, MAX_TX_GAS)
   }
 
-  /**
-   * The lowest gas limit the call succeeds with, as geth finds it: run at the cap, try used plus refunded gas with
-   * the 63/64 headroom, then bisect until within 1.5%. Fails as geth does when the call needs more than the cap.
-   */
   async estimateGas(request: CallRequest, block: number, state?: StateOverrides): Promise<bigint> {
     const cap = this.callGasCap(this.head.header.gasLimit)
-    // geth's short cut: a plain transfer to an account with no code costs exactly the intrinsic 21000.
     const data = request.data ?? request.input ?? "0x"
     if (request.to && data === "0x" && (await this.getCode(request.to, block)) === "0x")
       return 21000n
@@ -792,7 +707,6 @@ export class L1Chain {
       cap,
       ((outcome.gasUsed + (outcome.gasRefund ?? 0n) + 2300n) * 64n) / 63n,
     )
-    // At most 64/63 of the gas needed, so within geth's 1.5% error ratio less a hair: one run instead of a bisection.
     if ((await run(optimistic)).ok) return optimistic
     let lo = optimistic
     while (hi - lo > 1n && ((hi - lo) * 1000n) / hi > 15n) {
@@ -803,9 +717,6 @@ export class L1Chain {
     return hi
   }
 
-  // ---- snapshots ----
-
-  /** The whole chain as JSON: its blocks, each block's state diff and the mined transactions, over the source. */
   dump(): L1Snapshot {
     if (!isEmptyDiff(this.state.pending()))
       throw new Error("l1-sim: dump() would drop cheat-code writes no block has sealed; mine first")
@@ -830,7 +741,6 @@ export class L1Chain {
     }
   }
 
-  /** A chain restored from {@link dump}: the same blocks, state and receipts, ready to keep mining. */
   static async load(
     snapshot: L1Snapshot,
     opts: Pick<L1ChainOptions, "now" | "source"> = {},
@@ -870,7 +780,6 @@ export class L1Chain {
   }
 }
 
-/** Makes an unsigned transaction pass as sent by `from` (impersonation, and calls run as transactions). */
 function impersonate<T extends TypedTransaction>(tx: T, from: Hex): T {
   const sender = createAddressFromString(from)
   Object.defineProperty(tx, "getSenderAddress", { value: () => sender })
@@ -922,7 +831,6 @@ function minBig(a: bigint, b: bigint): bigint {
   return a < b ? a : b
 }
 
-/** A JSON-RPC error as viem reads it off a custom transport: `code`, `message`, and revert `data`. */
 export function rpcError(
   code: number,
   message: string,
@@ -942,7 +850,6 @@ export function revertError(outcome: CallOutcome): Error {
     : rpcError(-32000, outcome.error ?? "execution failed")
 }
 
-/** The string of an `Error(string)` revert, which nodes put in the message (viem's raw `call` reads it there). */
 function revertReason(data: Hex): string | undefined {
   if (!data.startsWith("0x08c379a0") || data.length < 10 + 128) return undefined
   const body = data.slice(10)
@@ -951,7 +858,6 @@ function revertReason(data: Hex): string | undefined {
   return Buffer.from(bytes, "hex").toString("utf8")
 }
 
-/** As geth's pool: a resend at a pooled nonce replaces it only when it raises both fees by at least 10%. */
 function outbids(next: TypedTransaction, held: TypedTransaction): boolean {
   const fees = (tx: TypedTransaction): [bigint, bigint] =>
     "maxFeePerGas" in tx

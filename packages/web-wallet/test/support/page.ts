@@ -111,14 +111,12 @@ import { installNodeWebStorage } from "./nodeWebStorage"
 
 installNodeWebStorage()
 
-/** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
   screenings(
     queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
     screener,
   )
 
-/** A service a suite's page never builds. */
 const never = (name: string) =>
   service(name, { from: [], retry: "manual" }, () => new Promise<never>(() => {}))
 
@@ -131,16 +129,10 @@ type Core = {
   now: () => number
 }
 
-/** `test/setup.ts` reloads its device keys before each test. */
 const TEST_PAGE = Symbol.for("zk.money/test-page")
 
-/** A suite that never opens the wallet store loads no device keys. */
 const unopened = () => undefined
 
-/**
- * The suite's page database, device keys, session lock and current session, built on first use.
- * The device keys load at once, ahead of every write made through the database.
- */
 export function testCore(): Core {
   const holder = globalThis as { [TEST_PAGE]?: Core }
   if (!holder[TEST_PAGE]) {
@@ -159,7 +151,6 @@ export function testCore(): Core {
   return holder[TEST_PAGE]
 }
 
-/** The page core over `database`: the suite's own, or one with its own device keys. */
 export function pageOver(database: Database): Core {
   const core = testCore()
   if (database === core.database) return core
@@ -168,31 +159,22 @@ export function pageOver(database: Database): Core {
   return { ...core, database, device }
 }
 
-/** The suite page's open session, if any. */
 export const openedTestSession = () => testCore().current.open.get()
 
-/** Closes the suite page's session; the page still serves the account it served. */
 export const closeTestSession = () => closeSession(testCore().current)
 
-/**
- * Closes the suite page's session and forgets the account it served, for a suite whose tests each
- * import the wallet's modules afresh as a new page.
- */
 export function leaveTestPage(): void {
   closeTestSession()
   testCore().current.served = undefined
 }
 
-/** A root whose trees render under the suite page's session, as the wallet entry's do. */
 export const pageRoot = (container: Element | DocumentFragment): Root =>
   uiRoot(container, (children) =>
     createElement(CurrentSessionContext.Provider, { value: testCore().current }, children),
   )
 
-/** The suite page's device keys as saved. */
 export const committed = () => testCore().device.get()
 
-/** An auth service over this test's page, `options` in place of its defaults. */
 export const testAuth = (options: Partial<WebAlphaAuthServiceOptions> = {}) =>
   new WebAlphaAuthService({
     ...testCore(),
@@ -201,10 +183,6 @@ export const testAuth = (options: Partial<WebAlphaAuthServiceOptions> = {}) =>
     ...options,
   })
 
-/**
- * The browser's ceremony on a clock like the page's, reporting to the suite's dialog layers, as the
- * page's auth service builds one.
- */
 export const testCeremony = () =>
   new BrowserPasskeyCeremony(
     ceremonyClock(testClock),
@@ -213,7 +191,6 @@ export const testCeremony = () =>
     testDialogs().passkeyRequest,
   )
 
-/** No connectors: a suite connects no L1 wallet. */
 export const testWagmi = createConfig({
   chains: [foundry],
   connectors: [],
@@ -222,13 +199,8 @@ export const testWagmi = createConfig({
   storage: null,
 })
 
-/** The sandbox config `test/setup.ts` resolves for each suite. */
 export const defaultConfig = (globalThis as { [TEST_CONFIG]?: WebWalletConfig })[TEST_CONFIG]!
 
-/**
- * A page's input, built on its first read: a suite that stubs a module or global it names and
- * never reaches its domain never builds it.
- */
 function lazy<T extends object>(build: () => T): T {
   let built: T | undefined
   return new Proxy({} as T, {
@@ -236,7 +208,6 @@ function lazy<T extends object>(build: () => T): T {
   })
 }
 
-/** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
 export const testPlatform = () => ({
   ...browserHost(testCore().current, testCore().analytics, testErrors().report),
   identityMap: browserIdentityMap,
@@ -246,20 +217,14 @@ export const testPlatform = () => ({
   l1: browserL1Exits(defaultConfig, testWagmi, createPace(), () => testClock),
 })
 
-/** A page's clock over the test's timers. */
 const testClock = { now: () => Date.now(), seconds: createClock(1000, () => Date.now()) }
 
-/**
- * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its
- * reads `primed`.
- */
 export function testPage(
   auth?: unknown,
   config: WebWalletConfig = defaultConfig,
   primed?: PrimedReads,
 ): Page {
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
-  // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
   const telemetry = browserHost(
     testCore().current,
@@ -267,7 +232,6 @@ export function testPage(
     testErrors().report,
   ).telemetry
   const provers = browserProvers(noirWasm, telemetry, () => page)
-  // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
   const wallet = createPageWallet({ contractService: {} as never })
   const contractService = never("contractService")
@@ -371,7 +335,6 @@ export function testPage(
     switchTo: () => {
       throw new Error("testPage switches no session")
     },
-    // A suite's page reaches no fleet signer: a connect waits until the service drops it.
     teeSignerSource: {
       label: "test",
       load: (signal) =>
@@ -400,7 +363,6 @@ export function testPage(
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet, now),
     checkpointedTip: checkpointedTip(query, wallet.wallet),
-    // A suite's page reads no slot grid.
     slotGrid: slotGrids(query, () => ({ getL1Constants: () => new Promise<never>(() => {}) })),
     depositTokens: depositTokenReads(query, { config, chain }),
     userAgent: userAgentClaims(query),
@@ -412,7 +374,6 @@ export function testPage(
       wallet.wallet,
       contractService,
     ),
-    // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),
     screening,
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
@@ -430,9 +391,7 @@ export function testPage(
   return page
 }
 
-/** Saves device keys through the page's database. */
 export const seedDeviceKeys = (values: Parameters<typeof writeDeviceKeys>[1]) =>
   writeDeviceKeys(testCore().database, values)
 
-/** Reads the device keys again, for a test that reopened the wallet store under the page. */
 export const reloadDevice = () => testCore().device.load()

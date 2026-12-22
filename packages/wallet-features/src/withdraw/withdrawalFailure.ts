@@ -2,7 +2,6 @@ import type { WithdrawalRecord } from "@obsidion/front-core/headless"
 import { codeCopy } from "../errorCatalog"
 import copy from "./withdrawalFailure.copy"
 
-/** What a failed withdrawal says about its failure; a code without words of its own reads failed. */
 export function withdrawalFailureText(
   record: Pick<WithdrawalRecord, "failure" | "source">,
 ): string | undefined {

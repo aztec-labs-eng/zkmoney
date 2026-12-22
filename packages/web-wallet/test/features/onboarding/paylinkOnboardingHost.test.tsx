@@ -1,4 +1,3 @@
-/** Guards: the paylink host hands the wizard no kit while the layer still connects. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

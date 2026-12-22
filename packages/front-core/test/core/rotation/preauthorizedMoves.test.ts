@@ -23,7 +23,6 @@ describe("planPreauthorizedMoves", () => {
       ],
       links: [{ link: "link-1", token: "0xmain", amount: DAI }],
     })
-    // Main keeps 3 DAI after paying, and the link's refund adds 1.
     expect(sends).toEqual([
       { link: "link-1" },
       { token: "0xmain", amount: 2n * DAI },
@@ -33,7 +32,6 @@ describe("planPreauthorizedMoves", () => {
   })
 
   it("plans the transfers over the balance the pay leaves, across a chunk boundary", () => {
-    // 3 DAI held is two chunks at a cap of 2 DAI; after a 1 DAI pay, 2 DAI is one.
     const transfers = preauthorizedTransfers({
       pay: { token: "0xmain", amount: DAI },
       holdings: [{ token: "0xmain", shape: shape([3n * DAI]), cap: 2n * DAI }],
@@ -55,7 +53,6 @@ describe("planPreauthorizedMoves", () => {
 
 describe("the approvals a pay that covers the moves takes", () => {
   it.each([
-    // The pay's own signature holds its burn and the first three sends.
     { sends: 0, approvals: 1 },
     { sends: 1, approvals: 1 },
     { sends: 3, approvals: 1 },

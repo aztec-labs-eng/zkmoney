@@ -28,7 +28,6 @@ type Story = StoryObj<typeof meta>
 
 export const Earning: Story = {}
 
-/** A vault just added, with nothing in it yet. */
 export const Empty: Story = {
   args: {
     icon: coin("#2775ca"),
@@ -42,17 +41,14 @@ export const Empty: Story = {
   },
 }
 
-/** A worth that may still change: it shimmers and is marked busy. */
 export const Busy: Story = {
   args: { valueBusy: true },
 }
 
-/** A worth not known yet: a shimmering placeholder stands in for it, with no note. */
 export const Unknown: Story = {
   args: { value: undefined, valueBusy: true, note: undefined },
 }
 
-/** While the vault is read: blocks in the coin's, the name's, the rate name's and the worth's places. */
 export const Loading: Story = {
   decorators: [
     (Story) => (
@@ -72,7 +68,6 @@ export const Loading: Story = {
   },
 }
 
-/** A long rate name at phone width wraps onto a second line rather than being cut off. */
 export const LongName: Story = {
   decorators: [
     (Story) => (
@@ -87,7 +82,6 @@ export const LongName: Story = {
   },
 }
 
-/** Two side by side, as "Vaults" on desktop. */
 export const Pair: Story = {
   decorators: [
     (Story) => (

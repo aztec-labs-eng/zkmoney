@@ -14,10 +14,8 @@ import { EntryPointAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, maybeWaitForReceipt } from '@oxide/l1-contracts/write_receipt.js';
 import { addressSchema, bytes32Schema, hexSchema, uintSchema } from './zod.js';
 
-/// The canonical ERC-4337 EntryPoint v0.8, the singleton `OxideAccount.entryPoint()` pins on every chain.
 export const CANONICAL_ENTRY_POINT_V08: Address = '0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108';
 
-/// EntryPoint v0.8 `PackedUserOperation`.
 export type PackedUserOperation = {
   sender: Address;
   nonce: bigint;
@@ -50,7 +48,6 @@ export const packedUserOperationSchema = z.object({
   signature: hexSchema,
 });
 
-/// JSON wire form of a `PackedUserOperation`: bigints as decimal strings, everything else hex.
 export type UserOpJson = Record<keyof PackedUserOperation, string>;
 
 export function userOpToJson(op: PackedUserOperation): UserOpJson {
@@ -67,17 +64,10 @@ export function userOpToJson(op: PackedUserOperation): UserOpJson {
   };
 }
 
-/// Packs two 128-bit limbs into a bytes32 (high limb first, low limb second).
 export function packU128LimbsToBytes32(high: bigint, low: bigint): Hex {
   return concatHex([pad(toHex(high), { size: 16 }), pad(toHex(low), { size: 16 })]);
 }
 
-/// Builds a `PackedUserOperation` with an empty signature, ready to hash and sign. Gas limits default
-/// to measured costs plus headroom: WebAuthn/P-256 validation via the EIP-7951 precompile is ~20k, so
-/// 150k covers it with prefund-transfer and EntryPoint overhead. Pass `initCode` to deploy the account in
-/// the same op; the account clone deployment (~75k) runs under the verification gas limit, so its default
-/// doubles. Pass `paymasterAndData` to have a paymaster sponsor the op instead of the account paying from
-/// its own balance/deposit.
 export function buildUserOp(params: {
   sender: Address;
   nonce: bigint;
@@ -85,7 +75,7 @@ export function buildUserOp(params: {
   initCode?: Hex;
   gas?: UserOpGas;
   paymasterAndData?: Hex;
-  signature?: Hex; // Use a dummy signature here for gas estimations.
+  signature?: Hex;
 }): PackedUserOperation {
   const gas = params.gas ?? {};
   const initCode = params.initCode ?? '0x';
@@ -106,7 +96,6 @@ export function buildUserOp(params: {
   };
 }
 
-/// The account's next nonce in the canonical (key 0) sequence.
 export async function getAccountNonce(
   publicClient: PublicClient,
   entryPoint: Address,
@@ -120,7 +109,6 @@ export async function getAccountNonce(
   } as any)) as bigint;
 }
 
-/// The EntryPoint's hash of `userOp` — the value the account's r1 key signs over (the WebAuthn challenge).
 export async function getUserOpHash(
   publicClient: PublicClient,
   entryPoint: Address,
@@ -134,7 +122,6 @@ export async function getUserOpHash(
   } as any)) as Hex;
 }
 
-/// The EntryPoint v0.8 hash of `userOp` on `chainId`.
 export function computeUserOpHash(chainId: number, entryPoint: Address, userOp: PackedUserOperation): Hex {
   const { signature: _signature, ...message } = userOp;
   return hashTypedData({
@@ -145,8 +132,6 @@ export function computeUserOpHash(chainId: number, entryPoint: Address, userOp: 
   });
 }
 
-/// Submits user operations through the EntryPoint, paying any prefund from the accounts' balances and
-/// refunding gas to `beneficiary`. This is the relayer/bundler step.
 export async function handleOps(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -164,7 +149,6 @@ export async function handleOps(
   return maybeWaitForReceipt(publicClient, txHash, options);
 }
 
-/// The EIP-712 type of a `PackedUserOperation` in EntryPoint v0.8. The signature is not part of the hash.
 const PACKED_USER_OPERATION_TYPE = [
   { name: 'sender', type: 'address' },
   { name: 'nonce', type: 'uint256' },

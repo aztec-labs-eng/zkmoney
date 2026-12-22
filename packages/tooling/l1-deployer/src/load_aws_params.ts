@@ -1,4 +1,3 @@
-// Export selected SSM parameters and Secrets Manager values to a shell or GitHub Actions job.
 import { randomBytes } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 
@@ -22,7 +21,6 @@ export function loadAwsParams(args: string[]): void {
   checkAccount(environment);
   const values = resolve(environment, unitId, [...new Set(mappings.map(mapping => mapping.name))], l2);
 
-  // Workflow commands unescape %, CR, and LF, and mask one line at a time.
   const escape = (line: string): string => line.replaceAll('%', '%25');
   const masks = [...values.values()]
     .filter(value => value.secret)

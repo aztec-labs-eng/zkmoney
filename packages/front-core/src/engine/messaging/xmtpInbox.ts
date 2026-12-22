@@ -2,22 +2,16 @@ import { migrateXmtpInbox } from "../../storageMigrations/xmtpInbox"
 import type { Database } from "../store/database"
 import { loadRecords, persistentStore } from "../store/persistentStore"
 
-/** What this device keeps about one XMTP inbox. */
 export interface XmtpInboxRecord {
   inboxId: string
-  /** The lowercase identity this device built an installation of the inbox for. */
   address?: string
-  /** When this device last revoked one of the inbox's installations. */
   revokedAtMs?: number
 }
 
-/** The account's XMTP inboxes: which one a warm start can build, and the revoke rate limit. */
 export interface XmtpInbox {
-  /** Whether this device built an installation for `address`, so a warm start may find it. */
   built(address: string): Promise<boolean>
   markBuilt(address: string, inboxId: string): Promise<void>
   revokedAtMs(inboxId: string): Promise<number | undefined>
-  /** Undefined clears the stamp. */
   setRevokedAtMs(inboxId: string, ms: number | undefined): Promise<void>
 }
 

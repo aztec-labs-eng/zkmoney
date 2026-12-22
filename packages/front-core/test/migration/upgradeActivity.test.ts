@@ -109,7 +109,6 @@ describe("upgrade activity", () => {
     expect(failing.items.has(RUN)).toBe(false)
   })
 
-  // A session's storage refuses another account's namespace, so a run never lands in its index.
   it("registers a run through the storage of the session that writes it", async () => {
     const shared = storage()
     const session = storage()

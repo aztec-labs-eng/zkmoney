@@ -10,7 +10,6 @@ import {
 } from "../refusals/refusalCopy.js"
 import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 
-/** Where the user says the passkey will live. */
 export type SignUpChoice = PasskeySheetChoice
 
 export type KeyWarning = typeof SIGN_UP_SHEET_COPY.keyWarning
@@ -24,25 +23,13 @@ export type SignUpOption = {
   label: string
   description: string
   advice: readonly string[]
-  /** On every option that can reach a key, which keeps the only copy. */
   keyWarning?: KeyWarning
-  /** On This computer where the row admits Windows Hello, which keeps the only copy too. */
   helloWarning?: HelloWarning
-  /** On Proton Pass. */
   protonWarning?: ProtonWarning
-  /**
-   * On the phone where this computer reaches none: Continue shows a link that opens the sign-up on
-   * the phone, and no prompt opens here.
-   */
   phoneLink?: true
-  /** The managers behind this option; an early pick is re-checked against it. */
   supported: readonly string[]
 }
 
-/**
- * Why the sheet re-opens after a creation ended with nothing made: the browser's prompt closed, or
- * the browser refused before a prompt could open, once or twice in a row.
- */
 export type SheetReopen = "unfinished" | "blocked" | "blocked-again"
 
 export type SignUpSheetLine = {
@@ -54,28 +41,19 @@ export type SignUpOptions = {
   options: readonly SignUpOption[]
   selected: SignUpChoice
   line?: SignUpSheetLine
-  /** Shown while the chosen option runs, where a script zk.money cannot use answers the page. */
   warning?: string
 }
 
 export type SignUpOptionsInput = {
   creation: LaptopCreation
   reach: PhoneReach
-  /** Which extension's script answers the page's creation. */
   extension: PasskeyExtension
-  /** Whether the page-start lock kept Proton Pass's creation wrapper. */
   protonKept: boolean
-  /** Refusals on this computer are past the limit while an extension answers. */
   refusedOften: boolean
-  /** See `ignoresHintsFor`. */
   ignoresHints: boolean
-  /** The user agent's, since a phone-only row has none. */
   os: OsFamily
-  /** Whether the front can hand the sign-up to the phone by a link, where this computer reaches none. */
   phoneLink: boolean
-  /** The option a re-open or an earlier pick asks for. */
   preferred?: SignUpChoice
-  /** Set when the sheet re-opens after a creation ended with nothing made. */
   reopened?: SheetReopen
 }
 
@@ -88,18 +66,11 @@ const ROUTES: Readonly<Record<SignUpChoice, SignInRoute>> = {
   "key": "security-key",
 }
 
-/** The route an option asks for. The merged option asks for another device. */
 export const routeForChoice = (choice: SignUpChoice): SignInRoute => ROUTES[choice]
 
-/**
- * Whether the browser's prompt ignores the request's hints, so phone and key are one option: Safari
- * and Firefox always, and every browser on Windows, where a request to another device goes to
- * Windows' own dialog, which lists both devices whatever was asked.
- */
 export const ignoresHintsFor = (ua: UserAgentInfo): boolean =>
   ua.browserFamily === "safari" || ua.browserFamily === "firefox" || ua.osFamily === "windows"
 
-/** Where a preference lands, first offered wins. */
 const FALLBACK: Readonly<Record<SignUpChoice, readonly SignUpChoice[]>> = {
   "phone": ["phone", "phone-or-key", "key"],
   "phone-or-key": ["phone-or-key", "phone", "key"],
@@ -110,11 +81,9 @@ const FALLBACK: Readonly<Record<SignUpChoice, readonly SignUpChoice[]>> = {
 }
 
 const names = (managers: readonly LocalManager[]) => managers.map((m) => SUPPORTED_NAMES[m])
-/** "A", "A or B", "A, B or C". */
 const either = (xs: readonly string[]) =>
   xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`
 
-/** The managers a phone reaches over QR; Proton Pass refuses QR, and Windows Hello is no phone's. */
 const PHONE_SUPPORTED = names(["apple", "gpm", "1password"])
 const KEY_SUPPORTED = [SECURITY_KEY_NAME]
 const ANOTHER_DEVICE_SUPPORTED = [...PHONE_SUPPORTED, ...KEY_SUPPORTED]
@@ -122,16 +91,6 @@ const ANOTHER_DEVICE_SUPPORTED = [...PHONE_SUPPORTED, ...KEY_SUPPORTED]
 const lines = (...xs: (string | false | undefined)[]): string[] =>
   xs.filter((x): x is string => typeof x === "string")
 
-/**
- * The laptop sign-up sheet's picker: where the new passkey may live, in a fixed order (this
- * computer's own first, then another device, the key last), the option it opens on, and at most one
- * line above it. "This computer" names a security key in its hints so 1Password's extension stands
- * aside; "1Password" names none so it answers, and is offered only where the script answering the
- * page is 1Password's. "Proton Pass" is offered where the row names it and the page-start lock kept
- * its creation wrapper, which the pick then calls. Where the browser ignores hints, phone and key
- * are one option. Where this computer reaches no phone, the phone stays on the list wherever the
- * front can hand the sign-up over by a link, and the key stands apart.
- */
 export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const { creation, reach, extension, protonKept, refusedOften, ignoresHints, os } = input
   const { preferred, reopened } = input
@@ -139,17 +98,14 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const keyWarning = copy.keyWarning
   const localCopy = PHONE_STEPS_COPY.local
   const row = creation.local ? creation : undefined
-  // The extension-only managers have their own options; This computer saves in the rest.
   const own = row?.managers.filter((m) => m !== "1password" && m !== "proton") ?? []
   const mac = row?.os === "macos"
   const listsOnePassword = row?.managers.includes("1password") ?? false
   const onePasswordAlone = row !== undefined && own.length === 0
   const offersProton = protonKept && (row?.managers.includes("proton") ?? false)
   const script = extension !== "none"
-  // A script the page cannot use: any pop-up it opens must be closed.
   const unsupported = extension === "bitwarden" || extension === "other"
   const viaExtension = extension === "1password"
-  // With no 1Password option beside it, This Mac reaches 1Password through the Mac's window.
   const macOnePassword = mac && listsOnePassword && !viaExtension
   const macWindow = macOnePassword && onePasswordAlone
   const offersOnePassword = viaExtension && listsOnePassword
@@ -249,8 +205,6 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const first = (choices: readonly SignUpChoice[]) =>
     choices.find((c) => options.some((o) => o.id === c))
   const anotherDevice = first(["phone", "phone-or-key"]) ?? "key"
-  // A manager this row can't use keeps answering on this computer: lead elsewhere, unless the
-  // user asked for another device or the last creation ended with nothing made.
   const steer =
     refusedOften &&
     row !== undefined &&
@@ -269,8 +223,6 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
         ? "computer"
         : anotherDevice)
 
-  // The re-open line follows the option the sheet opens on, not the one asked for, and offers the
-  // phone only where the sheet has one to offer.
   const line: SignUpSheetLine | undefined =
     reopened === "unfinished"
       ? {

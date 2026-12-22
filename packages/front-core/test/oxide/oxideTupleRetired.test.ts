@@ -1,8 +1,3 @@
-/**
- * A read of the manifest must never wait on a fetch that can hang forever: a stalled fetch fails
- * the reads that share it once a portal tuple fetch would have, and the next read fetches again,
- * so it never pins every later sign-in attempt on the same stuck request.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import {

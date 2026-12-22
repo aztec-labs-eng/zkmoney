@@ -20,7 +20,6 @@ const BASE_USDC: Address = testAddress('b1');
 const BASE = { kind: 'evm', chainId: 8_453, token: BASE_USDC } as const;
 const SOLANA = { kind: 'solana', token: SOLANA_USDC } as const;
 const AMOUNT = 1_000_000_000n;
-// `GET /v2/burn/USDC/fees/0/6?forward=true`.
 const FEES = [
   { finalityThreshold: 1000, minimumFee: 1, forwardFee: { low: 112666, med: 124232, high: 135797 } },
   { finalityThreshold: 2000, minimumFee: 0, forwardFee: { low: 112666, med: 124232, high: 135797 } },
@@ -37,7 +36,6 @@ const bridge = cctp({
   api: { baseUrl: 'https://cctp.test' },
 });
 const request = { token: USDC, destination: BASE, amount: AMOUNT };
-// 1 bps of 1000 USDC, plus the forwarding fee.
 const MAX_FEE = 100_000n + 135_797n;
 
 describe('cctp', () => {

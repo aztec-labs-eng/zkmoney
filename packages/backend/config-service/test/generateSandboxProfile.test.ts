@@ -26,7 +26,6 @@ import {
 describe("sandbox profile document", () => {
   it("validates strictly", async () => {
     const profile = await build()
-    // Round-tripped through JSON: what the file layer will actually re-validate per request.
     expect(() => parseConfigProfile(JSON.parse(JSON.stringify(profile)))).not.toThrow()
     expect(profile.profileId).toBe("sandbox")
     expect(profile.network).toBe("sandbox")
@@ -118,8 +117,6 @@ describe("sandbox profile document", () => {
   })
 
   it("records the envelope's commit as the version's provenance", async () => {
-    // On a warm relaunch the envelope is the prior run's — the provenance names the deploy that
-    // actually produced the addresses, never the checkout regenerating the document.
     expect(liveVersion(await build()).gitSha).toBe(GIT_SHA)
   })
 
@@ -133,8 +130,6 @@ describe("sandbox profile document", () => {
 
   it("carries an entry for every contract the wallet dereferences at boot", async () => {
     const { contracts } = liveVersion(await build())
-    // The `boot` entries of the generator's table. A schema-valid but sparse profile boots into
-    // missing addresses, which is what this pins.
     for (const name of [
       "oidcKeyRegistry",
       "claimFpc",
@@ -333,7 +328,6 @@ describe("assets", () => {
   const SKY_PORTAL = "0x7777777777777777777777777777777777777777"
   const SUSDS = "0x8888888888888888888888888888888888888888"
   const SKY_FACTORY = "0x9999999999999999999999999999999999999999"
-  /** One schema 5 deployment: the sUSDS bridge, then the envelope's DAI bridge. */
   const twoBridges = () => {
     const { portal, token, l2Token, ...shared } = manifestDoc().deployments[0]
     return {
@@ -391,7 +385,6 @@ describe("assets", () => {
     expect(liveVersion(await build({ manifest, readSymbol })).holdings).toEqual(["savings"])
   })
 
-  /** {@link twoBridges} with its Sky feature usable, under the id `fea-sky-<label>`. */
   const skyListed = () => {
     const manifest = twoBridges()
     const [deployment] = manifest.deployments
@@ -467,7 +460,6 @@ describe("assets", () => {
     await expect(build({ manifest: twoBridges() })).rejects.toThrow(/symbols/)
   })
 
-  /** {@link twoBridges} with a fee token, and the Sky bridge paid in it over its sUSDS underlying. */
   const legacySky = () => {
     const manifest = twoBridges()
     const [deployment] = manifest.deployments

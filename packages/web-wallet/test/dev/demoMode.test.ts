@@ -1,13 +1,3 @@
-/**
- * Demo mode: the activation flag, the records the seeded stores hold, and the two collaborators that
- * stand in for an L1 (the injected wallet and the RPC behind it). What the fixtures are asserted
- * against are the predicates that decide a record's state and affordances — a scenario that stops
- * covering a state fails here. How that state draws is covered over constructed records, not
- * through the fixtures.
- *
- * Each test re-imports the module graph: the front-core stores are singletons that cache their
- * loaded records, so two scenarios in one graph would see each other's rows.
- */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PaylinkTransaction } from "@obsidion/front-core"
@@ -28,14 +18,10 @@ import { closeTestSession } from "../support/page"
 import { testErrors } from "../support/errors"
 const pace = createPace()
 
-// Every test, and the hook closing its session, re-imports the aztec + front-core graph; the first
-// one pays the cold transform.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 const originalFetch = globalThis.fetch
 
-// viem's HTTP transport cannot run under jsdom; the app's L1 reads go through `fetch`, which the
-// demo's RPC stub answers.
 vi.mock("../../src/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/config/env")>()
   const { custom } = await import("viem")
@@ -56,25 +42,15 @@ vi.mock("../../src/config/env", async (importOriginal) => {
   }
 })
 
-/** The injected provider, un-narrowed: these tests probe methods viem's union doesn't model. */
 const injected = () =>
   window.ethereum as unknown as {
     request: (args: { method: string; params?: unknown[] }) => Promise<unknown>
   }
 
-/**
- * `seedDemo` builds its page over a resolved boot, from the same in-process demo profile main.tsx
- * boots. One boot per fresh graph (`vi.resetModules` wipes the graph). The empty base env stands in
- * for a shell with no profile pair. A test session reads the last boot's `config`.
- */
 let config: WebWalletConfig
-/** The last seeded page. */
 let seeded: Page
-/** Every page this test seeded, whose sessions close after it. */
 const pages: Page[] = []
-/** The test page's demo switch, as the wallet's entry builds it: it reads the address on first use. */
 let demo: DemoMode
-/** The seeded page's open session. */
 const seededSession = () => seeded.current.open.get()!
 async function bootConfig() {
   const { resolveBootConfig } = await import("../../src/config/env")
@@ -84,7 +60,6 @@ async function bootConfig() {
   return boot
 }
 
-/** Seeds `scenario` on a page over `now`, a test's clock, or the browser's. */
 async function seed(scenario: string, now?: () => number): Promise<boolean> {
   const boot = await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
@@ -93,7 +68,6 @@ async function seed(scenario: string, now?: () => number): Promise<boolean> {
   return page !== null
 }
 
-/** Move the wall clock the fake L1 ages its transactions and its head against. */
 function travel(ms: number) {
   vi.spyOn(Date, "now").mockReturnValue(Date.now() + ms)
 }
@@ -107,8 +81,6 @@ beforeEach(async () => {
   demo = (await import("../../src/dev/demoFlag")).createDemoMode()
 })
 
-/** The open session's withdrawals, once its migration is saved. */
-/** The session's deposit records, once loaded. */
 async function depositRecords() {
   const { loadRecords } = await import("@obsidion/front-core")
   return [...(await loadRecords(seededSession().sipaDeposits.view))]
@@ -128,7 +100,6 @@ afterEach(async () => {
 })
 
 describe("demo flag", () => {
-  /** A page load's demo switch. */
   const reload = async () => (await import("../../src/dev/demoFlag")).createDemoMode()
 
   it("activates on ?demo=<scenario>", async () => {
@@ -197,7 +168,6 @@ describe("explorer links", () => {
   })
 })
 
-/** The open session's entered identity, as the wallet-route gate reads it. */
 async function entered() {
   const { enteredIdentity } = await import("../../src/session/account")
   const { identity, device, page } = seededSession()
@@ -205,7 +175,6 @@ async function entered() {
   return enteredIdentity(identity.get(), device.get().passkeyMap, page.config.rpId)
 }
 
-/** An entered identity in the open wallet database, as a real wallet saves it, and its reader. */
 async function saveAlice() {
   const { openDatabase, readIdentity, stageIdentity } = await import("@obsidion/front-core")
   const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
@@ -234,7 +203,6 @@ describe("seeded session", () => {
       expect(seededSession().identity.get().value).toBeNull()
       expect(window.ethereum).toBe(provider)
       expect(await seeded.chain.oxideTuple.read()).toEqual(DEMO_OXIDE_TUPLE)
-      // Only the L1 endpoint is answered locally, so the token lists read the table.
       expect((await loadDepositTokens(seeded)).options.map((t) => t.symbol)).toEqual([
         "DAI",
         "USDC",
@@ -268,11 +236,9 @@ describe("seeded session", () => {
       .find((l) => l.includes("URL queries"))!
 
     expect(help).toBeDefined()
-    // Derived, so a scenario added without a help line fails here rather than going undocumented.
     for (const scenario of DEMO_SCENARIOS) expect(help).toContain(`?demo=${scenario}`)
     expect(help).toContain("?demo=off")
     expect(help).toContain("sessionStorage")
-    // No scenario reaches the console unlabelled.
     expect(help).not.toContain("(no description)")
   })
 
@@ -354,8 +320,6 @@ describe("existing wallet guard", () => {
     const { WebPasskeyIdentityMap } = await import("../../src/platform/auth/WebPasskeyIdentityMap")
     const { openDatabase } = await import("@obsidion/front-core")
     const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
-    // Half-onboarded: the passkey exists and holds the account key, the handle never landed. The
-    // identity record alone would read this origin as empty and seed over a real wallet's key.
     await new WebPasskeyIdentityMap(openDatabase(opfsBackend), config.rpId, () =>
       Date.now(),
     ).upsert({
@@ -384,7 +348,6 @@ describe("existing wallet guard", () => {
 })
 
 describe("recovery scenario", () => {
-  /** Fixture order — the seeds sort the same way the addresses do. */
   const bySeed = <T>(records: { sipaAddress: string }[], read: (r: never) => T): T[] =>
     records
       .slice()
@@ -396,8 +359,6 @@ describe("recovery scenario", () => {
     const { recoveryReasonFor } = await import("@obsidion/front-core")
     const records = await depositRecords()
     expect(records).toHaveLength(7)
-    // d1 under the fee floor, d2 stuck, d3 too young, d4 recovered, d5 claimed, d7 has a self-sweep
-    // already in flight, d8 is over the per-transaction cap.
     expect(bySeed(records, (r) => recoveryReasonFor(r, Date.now()))).toEqual([
       "unsweepable",
       "stuck",
@@ -413,8 +374,6 @@ describe("recovery scenario", () => {
     await seed("recovery")
     const { depositAmounts } = await import("@obsidion/front-core")
     const { DEMO_DEPOSIT_FEE } = await import("../../src/dev/fakeL1Rpc")
-    // The gross amount and the fee are written together the moment the funding read lands, so a
-    // funded record carrying only one of them is a shape the sync cannot produce.
     const funded = (await depositRecords()).filter((r) => BigInt(r.amountAtomic) > 0n)
     expect(funded.length).toBeGreaterThan(0)
     expect(funded.every((r) => r.fee === DEMO_DEPOSIT_FEE.toString())).toBe(true)
@@ -424,7 +383,6 @@ describe("recovery scenario", () => {
   it("offers the self-sweep exactly where the sweep can still land", async () => {
     await seed("recovery")
     const { canSelfSweep } = await import("@obsidion/front-core")
-    // Only d2: d1/d8 are unsweepable, d3 is young, d4/d5 are settled, d7 is submitted.
     expect(bySeed(await depositRecords(), (r) => canSelfSweep(r, Date.now()))).toEqual([
       false,
       true,
@@ -440,7 +398,6 @@ describe("recovery scenario", () => {
     await seed("recovery")
     const { sweepManifestFrom } = await import("@obsidion/front-core")
     const tuple = await seeded.chain.oxideTuple.read()
-    // Thin fixtures would fail here, naming the field — not at the wallet prompt.
     expect(sweepManifestFrom(tuple).sipaFactory).toBe(tuple.sipaFactory)
   })
 
@@ -451,10 +408,8 @@ describe("recovery scenario", () => {
     const { demoStealthKey } = await import("../../src/dev/demoFixtures")
 
     const records = await depositRecords()
-    // Discovery derives the secret and the address together, so every record carries both.
     expect(records.every((record) => record.messageSecret)).toBe(true)
     for (const record of records) {
-      // The equality runSipaRecovery fails closed on before it ever asks for a signature.
       const derived = deriveRecoveryAddress(
         demoStealthKey().publicKey,
         Fr.fromHexString(record.messageSecret),
@@ -484,8 +439,6 @@ describe("activity scenario", () => {
 
     const transactions = await seededSession().transfers.all()
     expect(transactions.map((tx) => tx.status)).toContain("failed")
-    // The pending sends are their operations, one in the mempool. One pre-submit send is two hours
-    // old: a sweep from a tab active since an hour ago fails it and leaves the live one.
     const { operations } = seededSession()
     const sends = (state: string) =>
       operations.view.get().records.filter((op) => op.kind === "send" && op.state === state)
@@ -508,10 +461,7 @@ describe("activity scenario", () => {
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),
       ),
     ).toEqual(new Set(["incoming:contact", "outgoing:contact", "outgoing:link"]))
-    // Settled requests (fulfilled, declined, a paid split share and a link its payer paid another
-    // way), which the pending filter drops from the list.
     expect(requests.filter((r) => r.status !== "pending")).toHaveLength(4)
-    // The announce carries the token trio and the network with every row, so no row lacks them.
     for (const request of requests) {
       expect(request.networkId).toBe(config.network)
       expect(request.tokenDecimals).toBe(18)
@@ -528,13 +478,9 @@ describe("activity scenario", () => {
 
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) {
-      // The receiver resolves a display name and persists that; the proven sender rides along
-      // separately. An address in `from` would draw as "Unknown sender".
       expect(validateAddress(row.from!)).toBe(false)
       expect(row.senderL2Address).toMatch(/^0x[0-9a-f]{64}$/)
     }
-    // Including the one whose sender is a stranger to this device's contacts, whose address would
-    // otherwise parse — the row draws the tag, not the "Unknown sender" fallback.
     const { STRANGER_ADDRESS, STRANGER_TAG } = await import("../../src/dev/demoFixtures")
     const stranger = rows.find((row) => row.senderL2Address === STRANGER_ADDRESS)!
     expect(validateAddress(STRANGER_ADDRESS)).toBe(true)
@@ -560,8 +506,6 @@ describe("activity scenario", () => {
         account: DEMO_L2_ADDRESS,
       }),
     )
-    // Cancel inside the window, Reclaim past it for both flavors, and the two settled rows offer
-    // neither.
     expect(offered.filter((a) => a === "cancel")).toHaveLength(1)
     expect(offered.filter((a) => a === "reclaim")).toHaveLength(2)
     expect(
@@ -571,13 +515,10 @@ describe("activity scenario", () => {
         .sort(),
     ).toEqual(["direct", "email"])
     expect(offered.filter((a) => a === null)).toHaveLength(2)
-    // The two that offer nothing are settled rather than merely outside a window.
     expect(rows.filter((r) => r.isClaimed)).toHaveLength(1)
     expect(rows.filter((r) => r.isRefunded)).toHaveLength(1)
-    // Settling scrubs the claim URL off the creator's row; a live one still carries it.
     expect(rows.filter((r) => r.paylink)).toHaveLength(3)
     expect(rows.every((r) => (r.isClaimed || r.isRefunded ? !r.paylink : !!r.paylink))).toBe(true)
-    // Every status pill the modal can draw over a creator row, bar the migration-only one.
     expect(new Set(rows.map((r) => paylinkStatusFor(r, nowSec)))).toEqual(
       new Set(["awaitingClaim", "expired", "claimed", "refunded"]),
     )
@@ -593,42 +534,32 @@ describe("activity scenario", () => {
     const { DEMO_TX_AMOUNT_CAP } = await import("../../src/dev/fakeL1Rpc")
     const records = await depositRecords()
 
-    // The published-but-never-paid address is the one record the feed drops.
     const visible = records.filter((r) => !isUnfundedSipaDeposit(r))
     expect(records.length - visible.length).toBe(1)
-    // `failed` (a reverted funding tx) is never written on web, so the feed never draws it.
     expect(new Set(visible.map((r) => r.phase))).toEqual(
       new Set(["claimed", "pendingClaim", "sweeping", "recoverable", "recovered"]),
     )
-    // One row per exit affordance: the stuck sweep offers both exits, each unsweepable deposit
-    // recovery alone — and the two of those sit at opposite ends of the sweep window.
     expect(visible.filter((r) => canSelfSweep(r, Date.now()))).toHaveLength(1)
     expect(visible.filter((r) => recoveryReasonFor(r, Date.now()) === "stuck")).toHaveLength(1)
     const unsweepable = visible
       .filter((r) => recoveryReasonFor(r, Date.now()) === "unsweepable")
       .map((r) => depositAmounts(r))
     expect(unsweepable.filter((a) => a.grossAtomic <= a.feeAtomic)).toHaveLength(1)
-    // The cap meets the amount the pool would forward, so the fee comes off before the comparison.
     const overCap = unsweepable.filter((a) => a.grossAtomic - a.feeAtomic > DEMO_TX_AMOUNT_CAP)
     expect(overCap).toHaveLength(1)
-    // The over-cap deposit's net is nonzero — the one record carrying a net it will never be paid.
     expect(overCap[0].netAtomic).toBeGreaterThan(0n)
-    // Settled with no exit left to offer.
     const recovered = visible.find((r) => r.phase === "recovered")!
     expect(isSettledSipaPhase(recovered.phase)).toBe(true)
     expect(recoveryReasonFor(recovered, Date.now())).toBeNull()
-    // Unsettled, and still no exit: the sweep has landed, so there is nothing left to push or pull.
     const pending = visible.find((r) => r.phase === "pendingClaim")!
     expect(isSettledSipaPhase(pending.phase)).toBe(false)
     expect(recoveryReasonFor(pending, Date.now())).toBeNull()
     expect(canSelfSweep(pending, Date.now())).toBe(false)
-    // The claim scan stamps the net, the fee and the sweep's inbox index together.
     expect(depositAmounts(pending).netAtomic).toBeGreaterThan(0n)
     expect(depositAmounts(pending).grossAtomic - depositAmounts(pending).netAtomic).toBe(
       depositAmounts(pending).feeAtomic,
     )
     expect(pending.inboxIndex).toBeTruthy()
-    // Every conditional row of the detail modal is on at least one record.
     expect(visible.some((r) => r.endTime)).toBe(true)
     expect(visible.some((r) => r.fundingTxHash)).toBe(true)
     expect(visible.some((r) => r.sweepTxHash)).toBe(true)
@@ -642,21 +573,14 @@ describe("activity scenario", () => {
     expect(new Set(records.map((r) => r.phase))).toEqual(
       new Set(["submitting", "l2_mined", "awaiting_proven", "finalizing_l1", "done", "failed"]),
     )
-    // A release the user has already submitted is a wait of its own, so the phase carries records
-    // both with and without a finalization in flight.
     const finalizing = records.filter((r) => r.phase === "finalizing_l1")
     expect(finalizing.filter((r) => r.finalizeTxHash)).toHaveLength(1)
     expect(finalizing.filter((r) => !r.finalizeTxHash)).toHaveLength(2)
     expect(records.filter((r) => r.phase === "failed" && r.failure)).toHaveLength(1)
-    // Two pre-mine rows: one still proving, one a closed tab left behind two hours ago.
     expect(records.filter((r) => r.phase === "submitting")).toHaveLength(2)
-    // Every conditional row of the detail modal is on at least one record. `recipientAlias` is
-    // absent by design: the web withdraw flow never writes it.
     expect(records.some((r) => r.endTime)).toBe(true)
     expect(records.some((r) => r.l2TxHash)).toBe(true)
     expect(records.some((r) => r.l1TxHash)).toBe(true)
-    // `cancelReason` and `walletProvider` are never set on web: no cancel affordance and no
-    // wallet-provider attribution on the destination.
     expect(records.some((r) => r.cancelReason || r.walletProvider)).toBe(false)
   })
 
@@ -666,8 +590,6 @@ describe("activity scenario", () => {
     const { WITHDRAW_RELAYER_TIP } = await import("@obsidion/core/constants")
     const records = (await withdrawalStore()).list.get().records
 
-    // The burn's gross and its relayer tip are fixed when it is built, so a pre-mine row carries
-    // them too — and the detail sheet's breakdown renders on every phase.
     for (const record of records) {
       expect(record.rawAmount).toBe(parseUnits(record.amount, 18).toString())
       expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
@@ -675,14 +597,10 @@ describe("activity scenario", () => {
     const postMine = records.filter((r) => r.phase !== "submitting" && r.phase !== "failed")
     expect(postMine.length).toBeGreaterThan(0)
     for (const record of postMine) {
-      // The mined event stamps the hash and the block together; one without the other is a shape no
-      // writer produces.
       expect(record.l2TxHash).toMatch(/^0x[0-9a-f]{64}$/)
       expect(typeof record.blockNumber).toBe("number")
-      // The tracker cannot advance past `l2_mined` without deriving the finalization key.
       if (record.phase !== "l2_mined") expect(record.withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
     }
-    // Recipients are stored as the withdraw screen checksums them.
     expect(records.every((r) => r.recipient === getAddress(r.recipient))).toBe(true)
   })
 
@@ -691,13 +609,10 @@ describe("activity scenario", () => {
     const { canSelfFinalizeWithdrawal, isWithdrawalDelayed } = await import("@obsidion/front-core")
     const records = (await withdrawalStore()).list.get().records
 
-    // wdraw_demo_7 alone: proven on L2, past the delay threshold, nothing submitted for it.
     const now = Date.now()
     expect(records.filter((r) => canSelfFinalizeWithdrawal(r, now)).map((r) => r.localId)).toEqual([
       "wdraw_demo_7",
     ])
-    // Check-again-only carriers: wdraw_demo_3's L2 leg is still unfinished, wdraw_demo_8 already
-    // has a finalization in flight.
     expect(
       new Set(
         records
@@ -763,11 +678,6 @@ describe("fake L1", () => {
     expect(await provider.request({ method: "eth_blockNumber" })).toMatch(/^0x[0-9a-f]+$/)
   })
 
-  /**
-   * What makes the exits' "Waiting for Ethereum confirmation" stage visible. viem re-reads a
-   * receipt only on a block number it has not seen, so the demo head has to advance too — a still
-   * head leaves the flow polling forever.
-   */
   it("holds a submitted transaction pending until viem polls it up", async () => {
     await seed("recovery")
     const { createPublicClient, custom } = await import("viem")
@@ -781,7 +691,6 @@ describe("fake L1", () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(DEMO_RECEIPT_DELAY_MS)
   })
 
-  /** The deposit screens read the token's metadata off L1 before they can format a balance. */
   it("answers the deposit token's ERC-20 metadata", async () => {
     await seed("recovery")
     const { createPublicClient, custom, erc20Abi } = await import("viem")
@@ -798,11 +707,9 @@ describe("fake L1", () => {
 
     expect(await read("decimals")).toBe(18)
     expect(await read("symbol")).toBe("DAI")
-    // The bare-uint256 default still answers the balance beside them.
     expect(await read("balanceOf")).toBe(DEMO_SIPA_BALANCE)
   })
 
-  /** Each picker token reads as itself, so a USDC row cannot show DAI's decimals, symbol or balance. */
   it("answers each picker token's own ERC-20 metadata and balance", async () => {
     window.history.replaceState({}, "", "/?demo=fresh")
     await seed("fresh")
@@ -849,13 +756,11 @@ describe("fake L1", () => {
       })
       return (await response.json()).result as `0x${string}`
     }
-    // One function per ABI, so viem picks it without being named.
     const read = async (to: string, signature: string, type: string, args: unknown[] = []) => {
       const data = encodeFunctionData({ abi: parseAbi([signature]), args } as never)
       return decodeAbiParameters([{ type }], await call(to, data))[0]
     }
 
-    // The three the quote reads, in the order it reads them off the manifest.
     expect(await read(DEMO_L1_TOKEN, "function decimals() view returns (uint8)", "uint8")).toBe(
       DEMO_TOKEN_DECIMALS,
     )
@@ -879,7 +784,6 @@ describe("fake L1", () => {
         }),
       ),
     )
-    // The deposit row routes to the demo portal at the deposit fee, with no beneficiary fee.
     expect(row[0].toLowerCase()).toBe(DEMO_OXIDE_TUPLE.portal.toLowerCase())
     expect(row[2] + row[3]).toBe(DEMO_DEPOSIT_FEE)
     expect(
@@ -890,7 +794,6 @@ describe("fake L1", () => {
       ),
     ).toBe(DEMO_TX_AMOUNT_CAP)
 
-    // The picker shows the mainnet tokens whatever network the demo booted on.
     expect((await loadDepositTokens(seeded)).options.map((t) => t.symbol)).toEqual([
       "DAI",
       "USDC",
@@ -905,10 +808,6 @@ describe("fake L1", () => {
     expect(warn).toHaveBeenCalled()
   })
 
-  /**
-   * Exercised at the transport boundary rather than through viem: jsdom's `Request` rejects Node's
-   * `AbortSignal`, so viem's HTTP transport cannot run in this environment at all.
-   */
   it("answers the balance read on the app's own L1 endpoint", async () => {
     await seed("recovery")
     const { decodeAbiParameters } = await import("viem")
@@ -925,7 +824,6 @@ describe("fake L1", () => {
     expect(single.id).toBe(1)
     expect(decodeAbiParameters([{ type: "uint256" }], single.result)[0]).toBe(DEMO_SIPA_BALANCE)
 
-    // `l1Transport` batches same-tick reads into one array request.
     const batched = await post([
       { id: 7, method: "eth_call", params: [{}, "latest"] },
       { id: 8, method: "eth_chainId" },
@@ -933,10 +831,6 @@ describe("fake L1", () => {
     expect(batched.map((entry: { id: number }) => entry.id)).toEqual([7, 8])
   })
 
-  /**
-   * The self-sweep's three reads. Exercised at the transport boundary for the same reason as the
-   * balance read above: viem's HTTP transport cannot run under jsdom.
-   */
   it("answers the reads the self-sweep makes before it signs", async () => {
     await seed("recovery")
     const { decodeAbiParameters, encodeFunctionData, parseAbi } = await import("viem")
@@ -967,7 +861,6 @@ describe("fake L1", () => {
       "function predictSIPA(address implementation, bytes32 intentHash, address recoveryAddress, uint256 rollupVersion, bool resweepable) view returns (address)",
     ])
 
-    // Balance strictly above the sweep fee — the funding guard reads the deposit as sweepable.
     const [, , beneficiaryFee, sweepTip] = decodeAbiParameters(
       [{ type: "address" }, { type: "address" }, { type: "uint128" }, { type: "uint128" }],
       await call(encodeFunctionData({ abi: rowAbi, args: [DEMO_L1_TOKEN, 1] })),
@@ -979,11 +872,8 @@ describe("fake L1", () => {
     expect(fee).toBe(DEMO_DEPOSIT_FEE)
     expect(balance).toBe(DEMO_SIPA_BALANCE)
     expect(balance > fee).toBe(true)
-    // What the chain charges is what the seeded records carry, so the Deposit screen's quote and
-    // the rows can never disagree.
     expect(BigInt(stuck.fee!)).toBe(fee)
 
-    // The SIPAFactory reproduces the fixture's own address, so the deploy guard passes.
     const predicted = await call(
       encodeFunctionData({
         abi: predictAbi,
@@ -1000,7 +890,6 @@ describe("fake L1", () => {
       stuck.sipaAddress,
     )
 
-    // Counterfactual, so the sweep takes the deploy-and-sweep branch.
     const code = await fetch(config.l1RpcUrl, {
       method: "POST",
       body: JSON.stringify({ id: 2, method: "eth_getCode", params: [stuck.sipaAddress, "latest"] }),
@@ -1009,11 +898,6 @@ describe("fake L1", () => {
   })
 })
 
-/**
- * The one flow that cannot run for real offline: the finalization calldata comes from a node and an
- * enclave signature. The stubbed builder is the only substitution — the pre-flight read, the
- * channel, the receipt and the record patch are all the app's own path.
- */
 describe("withdrawal self-finalize", () => {
   const BURN_TX = `0x${"c7".repeat(32)}` as Hex
 
@@ -1025,7 +909,6 @@ describe("withdrawal self-finalize", () => {
   it("resolves the withdrawal rails from the fixture manifest", async () => {
     await seed("activity")
     const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
-    // Null here — a fixture missing a portal field — is what refuses the flow before it starts.
     expect(await wiring()).toMatchObject({
       portal: DEMO_OXIDE_TUPLE.portal,
       l2Token: DEMO_OXIDE_TUPLE.l2Token,
@@ -1039,8 +922,6 @@ describe("withdrawal self-finalize", () => {
     const { isWithdrawalSpent } = await import("@obsidion/sdk")
     const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
-    // No relayer in the demo. The unknown-selector default decodes as `true`, which would abort
-    // the flow as already released, so this read has to be dispatched by selector.
     expect(
       await isWithdrawalSpent(client, DEMO_OXIDE_TUPLE.portal as Hex, `0x${"c8".repeat(32)}`),
     ).toBe(false)
@@ -1053,7 +934,6 @@ describe("withdrawal self-finalize", () => {
     const portal = DEMO_OXIDE_TUPLE.portal as `0x${string}`
     const call = await demoFinalizationBuilder(portal)(BURN_TX, DEMO_L1_FUNDER)
 
-    // The portal, where a real self-finalize submits its `withdraw` call.
     expect(call.to).toBe(portal)
     expect(call.withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
     const hash = await injected().request({
@@ -1079,8 +959,6 @@ describe("withdrawal self-finalize", () => {
     const record = store.list.get().records.find((r) => r.localId === "wdraw_demo_7")!
 
     const stages: string[] = []
-    // viem's HTTP transport cannot run under jsdom, so the receipt poll reads through the
-    // injected demo wallet rather than the app's RPC.
     const base = await injectedWalletChannel(config, {
       pace,
       wagmi: testWagmi,
@@ -1089,7 +967,6 @@ describe("withdrawal self-finalize", () => {
     })
     const channel = {
       ...base,
-      // The demo holds a receipt back so the confirming stage is seen; the test skips that wait.
       sendTransaction: async (to: `0x${string}`, data: Hex) => {
         const hash = await base.sendTransaction(to, data)
         travel(DEMO_RECEIPT_DELAY_MS)
@@ -1108,9 +985,7 @@ describe("withdrawal self-finalize", () => {
     expect(stages).toEqual(["signing", "confirming"])
     const patched = (await store.get("wdraw_demo_7"))!
     expect(patched.finalizeTxHash).toBe(hash)
-    // Only the tracker's own release read may write `done`.
     expect(patched.phase).toBe("finalizing_l1")
-    // The affordance withdraws the moment the finalization is in flight.
     const { canSelfFinalizeWithdrawal } = await import("@obsidion/front-core")
     expect(canSelfFinalizeWithdrawal(patched, Date.now())).toBe(false)
   })
@@ -1127,13 +1002,11 @@ describe("mock switch", () => {
   it("seeds the next mock over a new page and session, and the last page's journey stops", async () => {
     const { stopSession } = await import("../../src/session/currentSession")
     const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
-    // The withdrawal the journey's later steps write.
     const journeyed = async () =>
       (await opfsBackend.range("")).filter(([, value]) => value.includes("wdraw_mock"))
     window.history.replaceState({}, "", "/dev/mock/withdraw/withdraw-journey")
     await seed("fresh")
     const first = seeded
-    // The boot marks the page it leaves and stops its session.
     first.leaving.set("leaving")
     stopSession(first.current)
     window.history.replaceState({}, "", "/dev/mock/withdraw/landing")

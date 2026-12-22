@@ -1,8 +1,3 @@
-/**
- * The wallet a manual withdrawal exit sends from: connect, switch network, or name the connected
- * account, so the user sees who submits (and, on a paylink recovery, who must sign) before they
- * press. The connected row opens the account modal, the way to a different account.
- */
 import { RowChevron } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import { shortL1Addr } from "../parts/format"

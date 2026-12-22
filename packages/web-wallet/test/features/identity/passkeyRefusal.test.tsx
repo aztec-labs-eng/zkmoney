@@ -1,4 +1,3 @@
-/** Guards: no step mid-attempt, and the in-app way out leaks no secret and no stale copy error. */
 import { act, StrictMode, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -204,7 +203,6 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
       await act(async () => buttonNamed("Copy link")!.click())
       await act(async () => buttonNamed("Copy link")!.click())
       await act(async () => settleFirst())
-      // One of the two copies landed: the link is on the clipboard.
       expect(escape()!.textContent).toContain("Link copied.")
       await act(async () => vi.advanceTimersByTime(2000))
       expect(writeText).toHaveBeenCalledTimes(2)

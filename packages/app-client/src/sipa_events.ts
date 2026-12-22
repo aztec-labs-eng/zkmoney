@@ -7,12 +7,9 @@ import { type SipaEvent, type SipaNotifier, readSipaEvents } from './sipa_event_
 
 export { notifySipaRecipient, type SipaEvent } from './sipa_event_calls.js';
 
-// Compile-time check: the generated bindings satisfy the structural type of `sipa_event_calls.ts`.
-// A contract or codegen change that breaks it fails this build.
 type Satisfies<T extends U, U> = T;
 export type _BindingsSatisfyStructuralTypes = Satisfies<OxideTokenContract, SipaNotifier>;
 
-/** Read SIPA events after contract sync. Register the sender with the wallet before calling this function. */
 export async function fetchSipaEvents(
   wallet: Pick<Wallet, 'getPrivateEvents'>,
   token: AztecAddress,

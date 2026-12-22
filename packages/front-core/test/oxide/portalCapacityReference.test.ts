@@ -1,7 +1,3 @@
-/**
- * The node reference passes the node's own L1 chain and synced time through (the capacity store judges them), reads
- * the chain id once per node client, forgets only its own failed lookup, and follows the node the wallet boots.
- */
 import { describe, expect, it, vi } from "vitest"
 import { nodeCapacityReference } from "../../src/oxide/portalCapacityReference"
 

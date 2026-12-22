@@ -1,12 +1,3 @@
-/**
- * The one state primitive. A store holds an immutable value and notifies on change; only its owner
- * holds the writable handle and hands out `readonly`. `get()` returns the same reference until the
- * value changes, so it is a valid `useSyncExternalStore` snapshot.
- *
- * Writes inside `batch` notify once, after the outermost batch ends. A `derived` store recomputes
- * once per batch however many of its sources changed.
- */
-
 export interface ReadonlyStore<T> {
   get(): T
   subscribe(listener: () => void): () => void
@@ -18,9 +9,6 @@ export interface Store<T> extends ReadonlyStore<T> {
   readonly readonly: ReadonlyStore<T>
 }
 
-// Every Store shares this one notification batch, so it sits beside the primitive rather than in a
-// Page or a Session. It holds nothing between batches: the outermost `batch` runs every queued job
-// and leaves `depth` at 0. front-core's ESLint config lets this file keep it.
 let depth = 0
 const queue = new Set<() => void>()
 
@@ -29,7 +17,6 @@ function schedule(job: () => void): void {
   else run(job)
 }
 
-/** A listener that throws must not stop the others; the error still surfaces. */
 function run(job: () => void): void {
   try {
     job()
@@ -93,10 +80,6 @@ type Values<S extends readonly ReadonlyStore<unknown>[]> = {
   [K in keyof S]: S[K] extends ReadonlyStore<infer V> ? V : never
 }
 
-/**
- * A value computed from other stores. It recomputes only when a source value changed, and keeps its
- * previous reference when `equals` says the result is the same.
- */
 export function derived<const S extends readonly ReadonlyStore<unknown>[], T>(
   sources: S,
   compute: (...values: Values<S>) => T,
@@ -104,7 +87,6 @@ export function derived<const S extends readonly ReadonlyStore<unknown>[], T>(
 ): ReadonlyStore<T> {
   let inputs: unknown[] | undefined
   let value!: T
-  /** What subscribers last heard: a `get()` between a change and its notification must not hide it. */
   let notified: T | undefined
   const { listeners, notify } = listenerSet()
   let detach: (() => void)[] = []
@@ -129,7 +111,6 @@ export function derived<const S extends readonly ReadonlyStore<unknown>[], T>(
     get,
     subscribe(listener) {
       const first = listeners.size === 0
-      // Listening first: a source that catches up as it is subscribed reaches this listener.
       listeners.add(listener)
       if (first) {
         notified = get()
@@ -144,7 +125,6 @@ export function derived<const S extends readonly ReadonlyStore<unknown>[], T>(
   }
 }
 
-/** The first defined `pick` of `store`'s values; undefined once `signal` aborts. */
 export function until<T, R>(
   store: ReadonlyStore<T>,
   pick: (value: T) => R | undefined,

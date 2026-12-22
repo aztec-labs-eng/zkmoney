@@ -8,9 +8,7 @@ export { ACROSS_API_URL, type AcrossApiOptions } from '../quotes/providers/acros
 
 const ACROSS_ORIGIN_CHAIN_ID = 1;
 
-/** Amounts are in Across input token units. */
 export type AcrossFees = {
-  /** 1e18 is 100%. Includes the gas fee. */
   totalRelayFeePct: bigint;
   relayerGasFeePct: bigint;
   relayerGasFee: bigint;
@@ -19,7 +17,6 @@ export type AcrossFees = {
   maxDeposit: bigint;
 };
 
-/** Prices the deposit of a 1:1 swap. */
 export async function fetchAcrossFees(
   args: AcrossBridgeQuoteArgs,
   options: AcrossApiOptions = {},
@@ -49,12 +46,9 @@ export async function fetchAcrossFees(
 
 export type AcrossDepositStatus =
   | { status: 'pending' | 'slowFillRequested' | 'expired' }
-  /** `fillTxHash` is on the destination chain. */
   | { status: 'filled'; fillTxHash: Hex }
-  /** `refundTxHash` is on Ethereum. */
   | { status: 'refunded'; refundTxHash: Hex };
 
-/** `undefined` until Across indexes the deposit. */
 export async function fetchAcrossDepositStatus(
   txHash: Hex,
   options: AcrossApiOptions = {},

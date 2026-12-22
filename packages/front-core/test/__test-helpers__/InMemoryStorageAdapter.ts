@@ -1,12 +1,5 @@
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
 
-/**
- * Minimal in-memory IStorageAdapter for unit tests. Map-backed, fully synchronous
- * under the hood (each method returns an immediately-resolved Promise).
- *
- * Use this for every store test EXCEPT persistChain serialization tests — those
- * need DeferredSetItemAdapter to produce observable interleaving.
- */
 export class InMemoryStorageAdapter implements IStorageAdapter {
   private data = new Map<string, string>()
 

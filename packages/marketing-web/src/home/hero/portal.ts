@@ -7,11 +7,6 @@ import { FontLoader } from "three/addons/loaders/FontLoader.js"
 import { TextGeometry } from "three/addons/geometries/TextGeometry.js"
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js"
 
-// The hero's portal: extruded Sen dollar signs drift through a quiet seam and leave as numerals.
-// Loaded on demand by hero.ts, so the page never waits on three.js. The hero's still is a capture
-// of the first frame (public/home/portal-start*.webp). Recapture it when the look or framing
-// changes.
-
 const LINE_X = 0
 const LINE_H = 2.7
 const LINE_W = 5
@@ -23,22 +18,16 @@ const LOOP = SPACING * COUNT
 const END_X = 2.4
 const GLYPHS = "0123456789"
 const BACKGROUND = 0x1e1e1e
-// The shortest gap between rendered frames. Screens of 120 Hz and faster get every other frame,
-// about 60 a second. Screens up to 90 Hz keep every frame.
 const MIN_FRAME_GAP_MS = 10
 
 const PASS_VERTEX = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
 
-/** Renders the portal into `canvas`, sized to `stage`, until the returned stop function runs. */
 export async function startPortal(
   stage: HTMLElement,
   canvas: HTMLCanvasElement,
 ): Promise<() => void> {
-  // No antialias: the composer renders into its own targets, so the canvas's MSAA buffer would
-  // only cost memory. The default power preference keeps dual-GPU laptops on the integrated GPU.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false })
   const small = stage.clientWidth < 900
-  // Phones sample the dollar signs a little more coarsely.
   const SAMPLES = small ? 5000 : 12000
   const GMAX = small ? 2000 : 4000
 
@@ -57,8 +46,6 @@ export async function startPortal(
   camera.lookAt(0, 0, 0)
 
   const clip = new THREE.Plane(new THREE.Vector3(-1, 0, 0), LINE_X)
-  // A true extruded dollar in the site's Sen typeface: the shape, not a picture stretched over
-  // geometry. Every face catches the same studio light as the closing and mobile renders.
   const font = await new FontLoader().loadAsync("/home/sen-dollar.typeface.json")
   const dollarGeo = new TextGeometry("$", {
     font,
@@ -81,7 +68,6 @@ export async function startPortal(
     clippingPlanes: [clip],
   })
 
-  // The dollars share one geometry, so one surface sample serves all of them.
   const sampler = new MeshSurfaceSampler(new THREE.Mesh(dollarGeo)).build()
   const local = new Float32Array(SAMPLES * 3)
   const p = new THREE.Vector3()
@@ -106,8 +92,6 @@ export async function startPortal(
     }
   })
 
-  // Plain numerals sampled from a 5x4 glyph atlas. Their shape and digit stay fixed for life, and
-  // their spread and fade keep the field from gathering into a solid block.
   const atlas = document.createElement("canvas")
   atlas.width = 320
   atlas.height = 256
@@ -190,7 +174,6 @@ export async function startPortal(
     gGlyph[i] = Math.floor(Math.random() * GLYPHS.length)
   }
 
-  // The line of light. It stays steady as the dollars pass through.
   const lineMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -228,7 +211,6 @@ export async function startPortal(
 
   const composer = new EffectComposer(renderer)
   composer.addPass(new RenderPass(scene, camera))
-  // Clamps NaN and overbright pixels before the tone map.
   composer.addPass(
     new ShaderPass({
       uniforms: { tDiffuse: { value: null } },
@@ -238,7 +220,6 @@ export async function startPortal(
     }),
   )
   composer.addPass(new OutputPass())
-  // Holds the floor at the page's #1e1e1e, so the canvas edge never shows.
   composer.addPass(
     new ShaderPass({
       uniforms: { tDiffuse: { value: null } },
@@ -255,9 +236,7 @@ export async function startPortal(
     renderer.setSize(w, h, false)
     composer.setSize(w, h)
     camera.aspect = w / h
-    // Phones frame the portal closer and let the coins run off the sides.
     camera.position.z = 12.5 * Math.max(1, (w < 900 ? 1.7 : 2.7) / camera.aspect)
-    // Re-aim, so pulling back shrinks the frame about its center as the still does.
     camera.lookAt(0, 0, 0)
     camera.updateProjectionMatrix()
     gMat.uniforms.uScale.value = h * renderer.getPixelRatio() * 0.022
@@ -299,8 +278,6 @@ export async function startPortal(
     const damp = Math.exp(-1.3 * dt)
     const drag = Math.exp(-0.12 * dt)
     for (let i = 0; i < GMAX; i++) {
-      // Age before the death check: a glyph past its life would make the fade below NaN, which
-      // some GPUs draw as a white square.
       gAge[i] += dt
       if (gAge[i] >= gLife[i]) {
         gAlpha[i] = 0
@@ -317,17 +294,14 @@ export async function startPortal(
       gPos[k + 2] += gVel[k + 2] * dt
       const t = gAge[i] / gLife[i]
       gSize[i] = gBase[i]
-      // Thin the field before the age fade, so no dense block reaches the right edge.
       const spread = Math.max(0, 1 - gPos[k] / 8)
       gAlpha[i] = 0.78 * Math.min(1, gAge[i] * 5) * Math.pow(1 - t, 1.8) * spread * spread
     }
     for (const a of Object.values(gGeo.attributes)) a.needsUpdate = true
   }
 
-  // Starts mid-flight, so the first frame already shows a dollar crossing the line.
   for (let i = 0; i < 120; i++) step(1 / 60)
 
-  // The loop runs only while the stage is on screen. Hidden tabs get no frames at all.
   let last = performance.now()
   const frame = (now: number) => {
     if (now - last < MIN_FRAME_GAP_MS) return
@@ -354,7 +328,6 @@ function dynamic(array: Float32Array, size: number) {
   return new THREE.BufferAttribute(array, size).setUsage(THREE.DynamicDrawUsage)
 }
 
-/** A soft studio, baked into an environment map, that the metal dollars reflect. */
 function studioLight(renderer: THREE.WebGLRenderer) {
   const studio = new THREE.Scene()
   studio.background = new THREE.Color(0.16, 0.165, 0.18)

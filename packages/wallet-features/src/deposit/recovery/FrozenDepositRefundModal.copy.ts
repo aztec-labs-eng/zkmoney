@@ -20,7 +20,6 @@ export default {
   proving: "Making the refund proof…",
   refund: "Refund",
   moveInstead: "Move it to v6 instead",
-  /** The operation's one line, after its verb ("Withdrawing"), e.g. "50 DAI from a v5 deposit". */
   operationSummary: "{amount} from a v5 deposit",
   helperTitle: "Refund your v5 deposit",
   stopped: "Refund stopped",

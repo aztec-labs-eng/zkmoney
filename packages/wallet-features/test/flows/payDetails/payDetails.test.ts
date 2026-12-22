@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Saving the account's other ways to pay: an edit lands on the newest version, the chain's when
- * another device published past this one, and a version whose publish failed is published again.
- */
 import { afterEach, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
@@ -39,15 +35,12 @@ const saved = (result: ReturnType<typeof withPayWay>): PayDetails => {
   return result.details
 }
 
-/** What this device holds: the bank account alone. */
 const HERE = saved(withPayWay(undefined, gb))
-/** What another device published after it: the bank account and a Revolut handle. */
 const THERE = saved(withPayWay(HERE, revolut))
 
 type Node = { getPrivateLogsByTags(args: { tags: unknown[] }): Promise<unknown[][]> }
 const nothing: Node = { getPrivateLogsByTags: async ({ tags }) => tags.map(() => []) }
 
-/** A chain holding `details` as version `version`, sealed under the account's real key. */
 function chainWith(details: PayDetails, version: number): Node {
   const key = payDetailsLinkKey(SECRET)
   const logs = linkRecordPayloads({ version, bytes: encodePayDetails(details) }).map((part) => ({
@@ -63,7 +56,6 @@ afterEach(() => {
   for (const end of ends.splice(0)) end()
 })
 
-/** An account session holding HERE at version 1, over `node`. Its publishes never finish. */
 async function seeded(node: Node) {
   const db = openDatabase(memoryBackend())
   const payDetails = createPayDetails({ db })
@@ -98,10 +90,6 @@ async function seeded(node: Node) {
   return { session, payDetails, operations, prover }
 }
 
-/**
- * Saves a Revolut handle as version 2, runs `meanwhile`, then boots again as a tab that closed
- * before the save was sent.
- */
 async function savedThenReloaded(
   { session, operations }: Awaited<ReturnType<typeof seeded>>,
   meanwhile = () => {},

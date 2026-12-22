@@ -1,10 +1,8 @@
 // @vitest-environment node
-/** The Fund step's fit read over held `fundable` answers and the session's shown balance. */
 import { memoryStore, type BalanceView, type Store } from "@obsidion/front-core/headless"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openFundFitFlow } from "../../../src/flows/backupPasskey/fundFitFlow"
 
-/** The balances read this session, holding `main` on Main. */
 const balanceOf = (main: bigint): BalanceView => ({
   main: { atomic: main },
   readThisSession: true,
@@ -24,7 +22,6 @@ const upTo =
   (amount) =>
     amount <= cap
 
-/** Each `fundable` call, held until the test answers or fails it. */
 function heldReads() {
   const reads: { answer(fits: Fits): void; fail(): void }[] = []
   const fundable = () =>
@@ -39,13 +36,11 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 describe("the Fund step's fit read", () => {
   let balances: Store<BalanceView>
   let ended: AbortController
-  /** Moves Main's figure, and lets the read it starts reach the deps. */
   const moveMain = async (atomic: bigint) => {
     balances.set({ ...balances.get(), main: { atomic } })
     await settle()
   }
 
-  /** The step's read over deps that are built, once its first read reached them. */
   const started = async () => {
     const held = heldReads()
     const flow = openFundFitFlow({ deps: { ready: async () => held }, balances: balances.readonly })

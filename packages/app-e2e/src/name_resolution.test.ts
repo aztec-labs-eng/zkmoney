@@ -40,14 +40,6 @@ import { bytes32, expectOffchainLookup } from './utils.js';
 
 const RESOLVER_URL = 'https://gateway.example.com/resolve';
 
-// Similar to `resolver_service.test.ts` but the resolver service is NOT running. Instead the test plays the resolver'
-// role inline — derives the secret, generates the proof, builds the response — and drives the SIPAResolver directly with
-// ccipRead off, checking that the crypto, circuit, and on-chain verifier compose (including the exact OffchainLookup
-// shape and public-input layout).
-//
-// Note: I think it will be a good idea to eventually drop this as it's not a real e2e and we have
-// `resolver_service.test.ts` but it seems valuable to keep it around for now as it's something in between a real e2e
-// testing production flow and a unit test.
 describe('name resolution', () => {
   let chain: L1Chain;
 
@@ -124,7 +116,6 @@ describe('name resolution', () => {
     expect(generated.publicInputs[6]).toBe(USER_L2_ADDRESS.toString());
     expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
 
-    // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak.
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
     const predictedSipa = await predictSIPA(publicClient, depositSIPAFactoryAddress, {
       intentHash,

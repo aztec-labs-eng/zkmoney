@@ -1,7 +1,3 @@
-/**
- * From the re-root the session runs on the two-key account, so Home adds what the backup passkey
- * add has yet to move there: each chunk until the balance read holds it.
- */
 import { describe, expect, it } from "vitest"
 import {
   balanceToMove,
@@ -12,13 +8,11 @@ import {
 } from "../../../src/index.js"
 import { PLAN, rotationRecord, storedRotation } from "../../__test-helpers__/backupRotation"
 
-// Mixed case, so the address match is shown to ignore case.
 const TWO_KEY = "0xAbC0000000000000000000000000000000000022"
 const MAIN = "0xMain"
 const SHARES = "0xShares"
 const ANCHOR = 50
 const HASH = `0x${"ab".repeat(32)}` as const
-/** A try whose hash is out. */
 const SENT = { operationId: "op-1", expiresAtMs: 99 }
 
 const chunk = (over: Partial<MoveChunkRecord> = {}): MoveChunkRecord => ({
@@ -111,7 +105,6 @@ describe("balanceToMove", () => {
     expect(owed([record()])).toBe(0n)
     expect(owed([record({ reroot })])).toBe(500n)
     expect(owed([record({ reroot })], SHARES)).toBe(9n)
-    // The run's chunks are cut from a later read and replace the switch's.
     expect(owedOne([chunk()], { reroot })).toBe(100n)
   })
 

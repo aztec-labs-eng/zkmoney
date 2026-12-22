@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * A move chunk's block is saved as soon as its send resolves and kept once it is checkpointed:
- * Home counts the chunk as still to move until a balance read holds that block.
- */
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { describe, expect, it, vi } from "vitest"
 import { moveRotation } from "../../../src/core/rotation/backupRotationFlow"

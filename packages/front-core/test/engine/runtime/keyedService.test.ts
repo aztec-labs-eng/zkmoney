@@ -6,7 +6,6 @@ import { fakeClock, flush, later } from "../taskTable"
 
 const FAILED = new Error("create failed")
 
-/** Services per (account, token) over one wallet input, and what each built and disposed. */
 function tokens() {
   const wallet = later<string>("wallet")
   const built: string[] = []

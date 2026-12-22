@@ -1,9 +1,3 @@
-/**
- * The web side of the recoverERC20 exit: the balance guard that keeps a recovery from settling a
- * deposit it never moved, and the two submission channels. The signature
- * and store write belong to front-core's `runSipaRecovery` and are covered there — here it is a
- * fake, so what these tests assert is the wiring.
- */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, zeroAddress, type Address, type Hex } from "viem"
@@ -48,7 +42,6 @@ afterEach(closeTestSession)
 
 const NOW = 1_700_000_000_000
 
-/** A display amount in DAI base units. */
 const dai = (display: string) => parseUnits(display, 18).toString()
 
 const record = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
@@ -83,7 +76,6 @@ describe("recoverSipaDeposit", () => {
   }
   const DAI = { address: TUPLE_TOKEN, symbol: "DAI", decimals: 18 }
   const USDC = { address: TYPED, symbol: "USDC", decimals: 6 }
-  /** Answers each token's balance read from `held`, and zero for any other token. */
   const balances = (held: Record<Address, bigint> = {}) =>
     vi.fn(async (_sipa: Address, token: Address) => held[token] ?? 0n)
   const deps = (readBalance = balances(), tokens = [DAI], eth = 0n) => ({
@@ -121,8 +113,6 @@ describe("recoverSipaDeposit", () => {
   })
 
   it("flags the current-token fallback as inconclusive on a zero balance", async () => {
-    // Without its own tokenAddress the read hit the CURRENT deployment's token — wrong contract
-    // for a historic-generation SIPA, so zero must not read as "swept".
     await expect(recoverSipaDeposit(record(), deps())).rejects.toMatchObject({
       code: "deposit.untrackedEmpty",
     })
@@ -133,7 +123,6 @@ describe("recoverSipaDeposit", () => {
     const readBalance = balances({ [RECORD_TOKEN]: 5n })
     const rec = record({ tokenAddress: RECORD_TOKEN })
     await expect(recoverSipaDeposit(rec, deps(readBalance))).resolves.toBe(HASH)
-    // A token the list lacks is read too.
     expect(readBalance).toHaveBeenCalledWith(SIPA, RECORD_TOKEN)
     expect(run).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -177,7 +166,6 @@ describe("recoverSipaDeposit", () => {
     })
   })
 
-  // On mainnet the WETH row lists ETH by the route's marker, so the accepted tokens name it too.
   const ETH_MARKER = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
   const ROUTE_ETH = { address: ETH_MARKER, symbol: "ETH", decimals: 18 }
 
@@ -224,7 +212,6 @@ describe("recoverSipaDeposit", () => {
   describe("a token named in Settings", () => {
     const stranded = { address: RECORD_TOKEN, symbol: "WETH", decimals: 18 }
     const readBalance = () => balances({ [TUPLE_TOKEN]: 5n, [RECORD_TOKEN]: 7n })
-    /** One stored record, changed through the transition as the real store does. */
     const liveStore = (phase: SipaDeposit["phase"]) => {
       const live = record({ phase, tokenAddress: TUPLE_TOKEN })
       return {
@@ -235,7 +222,6 @@ describe("recoverSipaDeposit", () => {
         }),
       }
     }
-    /** A run that writes `recovered` once its transaction confirms, as runSipaRecovery does. */
     const runWrites = (onSigned?: () => void) =>
       vi.fn(async (d: { store: { apply: (sipa: Address, e: SipaDepositEvent) => unknown } }) => {
         onSigned?.()
@@ -328,7 +314,6 @@ describe("injectedWalletChannel", () => {
       account: WALLET,
       gas: 16_777_216n,
     })
-    // The receipt is the only signal the funds actually moved.
     await expect(channel.waitForReceipt(HASH)).resolves.toBe(false)
     expect(stages).toEqual(["signing", "confirming"])
   })
@@ -416,7 +401,6 @@ describe("desktopBridgeChannel", () => {
       onStage: (s) => stages.push(s),
     })
 
-    // The typed address receives the funds; the helper's wallet only pays the gas.
     expect(channel.target).toBe(TYPED)
     await expect(channel.sendTransaction(SIPA, "0xdeadbeef")).resolves.toBe(HASH)
     const params = bridge.submitViaDesktopBridge.mock.calls[0][0]
@@ -452,7 +436,6 @@ describe("unsweepableCopy", () => {
       const text = copy({ amountAtomic: dai(amount), fee: ONE_DAI })
       expect(text).toContain("at or below the network's deposit fee (1 DAI)")
       expect(text).toContain("holds more than 1 DAI in total")
-      // Two ways out, read as a choice.
       expect(text).toMatch(/Alternatively, you can recover the money/)
     }
   })
@@ -464,13 +447,10 @@ describe("unsweepableCopy", () => {
     expect(over).not.toContain("deposit fee (")
     expect(over).not.toContain("same deposit address")
     expect(over).toMatch(/You can recover the money/)
-    // The pool keeps the fee, so a gross of exactly ceiling + fee forwards exactly the ceiling.
     expect(copy({ amountAtomic: dai("5167"), fee: ONE_DAI })).not.toBe(over)
     expect(copy({ amountAtomic: dai("5168"), fee: ONE_DAI })).toBe(over)
-    // With no fee on the record the gross is all there is to measure against.
     expect(copy({ amountAtomic: dai("5166") })).not.toBe(over)
     expect(copy({ amountAtomic: dai("5167") })).toBe(over)
-    // An unread cap names no cause at that end.
     const r = record({ amountAtomic: dai("8400"), fee: ONE_DAI })
     const amounts = depositAmounts(r)
     expect(unsweepableCopy(r, { amounts, nativeEth: isNativeEth(r.tokenAddress) })).not.toContain(

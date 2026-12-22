@@ -1,9 +1,7 @@
-// The node sign-in suites' setup: a tab's storage, the boot config, and every flow ended after its test.
 import { afterEach, beforeEach, vi } from "vitest"
 import { closeTestSession } from "./page"
 import { openSignIn } from "./signIn"
 
-/** Registers the suite's hooks; the returned `open` is `openSignIn`, ended after each test. */
 export function signInSuite() {
   let opened: Awaited<ReturnType<typeof openSignIn>>[] = []
   beforeEach(() => {
@@ -28,7 +26,6 @@ export function signInSuite() {
   }
 }
 
-/** A promise and the functions that settle it. */
 export function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (err: unknown) => void
@@ -39,7 +36,6 @@ export function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-/** The browser reports `userAgent` until the test ends. */
 export function asBrowser(userAgent: string) {
   Object.defineProperty(navigator, "userAgent", { value: userAgent, configurable: true })
 }

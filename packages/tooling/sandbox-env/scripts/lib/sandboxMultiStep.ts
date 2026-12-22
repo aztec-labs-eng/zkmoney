@@ -1,8 +1,3 @@
-/**
- * The `MultiStepExecutor` every executor-rail move runs through, and its adapters: oxide's
- * `multistep` feature project, applied by Etherplan at oxide's pin, or deployed contract by
- * contract where Etherplan cannot run.
- */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
@@ -41,7 +36,6 @@ import { applyOxideFeature } from "./etherplan.js"
 import { MULTI_STEP_KEY, multiStepFeature } from "./holdingFeatures.js"
 import type { SandboxFeature } from "../sandboxManifest.js"
 
-/** The contracts the project's adapters bind at construction, which its seed names. */
 export const MULTI_STEP_EXTERNALS = [
   "uniswapUniversalRouter",
   "weth",
@@ -51,13 +45,11 @@ export const MULTI_STEP_EXTERNALS = [
 ] as const
 export type MultiStepExternal = (typeof MULTI_STEP_EXTERNALS)[number]
 
-/** The seed of the mainnet `multistep` feature, zk.money's copy of oxide's. */
 export const MAINNET_MULTI_STEP_SEED = resolve(
   REPO_ROOT,
   "packages/tooling/l1-deployer/environments/deployments/seeds/v6-prod/features/fea-multistep-v6.json",
 )
 
-/** The externals a seed names: on a fork of mainnet, the executor binds mainnet's, as oxide's does. */
 export function seedExternals(seed: unknown): Record<MultiStepExternal, Address> {
   const variables = (seed as { variables?: Record<string, unknown> } | null)?.variables ?? {}
   return Object.fromEntries(
@@ -72,18 +64,12 @@ export function seedExternals(seed: unknown): Record<MultiStepExternal, Address>
 export const mainnetExternals = (): Record<MultiStepExternal, Address> =>
   seedExternals(JSON.parse(readFileSync(MAINNET_MULTI_STEP_SEED, "utf8")))
 
-/** The canonical CREATE2 factory Etherplan deploys through. */
 const CREATE2_FACTORY: Address = "0x4e59b44847b379578588920cA78FbF26c0B4956C"
 const CREATE2_FACTORY_CODE: Hex =
   "0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3"
 
-/**
- * Bound in place of each external the sandbox lacks: it has code on every chain Etherplan deploys
- * on, so the adapter deploys, and no sandbox route calls it.
- */
 export const ABSENT_EXTERNAL = CREATE2_FACTORY
 
-/** The external each adapter calls, which its constructor binds. */
 const ADAPTER_EXTERNALS: Readonly<Record<string, MultiStepExternal>> = {
   uniswapV3Adapter: "uniswapUniversalRouter",
   wethAdapter: "weth",
@@ -91,11 +77,6 @@ const ADAPTER_EXTERNALS: Readonly<Record<string, MultiStepExternal>> = {
   cctpAdapter: "cctpTokenMessenger",
 }
 
-/**
- * The feature's contracts, less each adapter bound to {@link ABSENT_EXTERNAL}. The wallet reads
- * an adapter in the manifest as a route it can run, so one that would call the placeholder stays
- * out, and the wallet offers no route that needs it.
- */
 export function liveContracts(
   contracts: Readonly<Record<string, Address>>,
   externals: Readonly<Record<string, string>>,
@@ -108,7 +89,6 @@ export function liveContracts(
   )
 }
 
-/** Anvil has the CREATE2 factory from genesis; the E2E world's L1 gets it etched. */
 async function ensureCreate2Factory(
   client: Pick<PublicClient, "getCode" | "request">,
 ): Promise<void> {
@@ -120,7 +100,6 @@ async function ensureCreate2Factory(
   })
 }
 
-/** Each external's address and code hash, as the project's variables name them. */
 export async function externalVariables(
   client: Pick<PublicClient, "getCode">,
   externals: Partial<Record<MultiStepExternal, Address>>,
@@ -136,7 +115,6 @@ export async function externalVariables(
   return variables
 }
 
-/** The project's variables that name Sky's DAI/USDS converter, with which it deploys the skyConverterAdapter. */
 async function skyConverterVariables(
   client: Pick<PublicClient, "getCode">,
   daiUsds: Address | undefined,
@@ -152,10 +130,8 @@ export async function deployMultiStep(params: {
   rpcUrl: string
   deployerKey: Hex
   deployer: Address
-  /** Etherplan's state for this sandbox; each chain keeps its own below it. */
   stateRoot: string
   externals?: Partial<Record<MultiStepExternal, Address>>
-  /** Mainnet's DAI/USDS converter, which a Sky move converts through. */
   skyDaiUsds?: Address
 }): Promise<SandboxFeature> {
   await ensureCreate2Factory(params.client)
@@ -176,7 +152,6 @@ export async function deployMultiStep(params: {
   return multiStepFeature(liveContracts(contracts, externals), { ...externals, ...sky })
 }
 
-/** The project's contracts, each with the externals its constructor binds, in order. */
 export const MULTI_STEP_CONTRACTS: Readonly<
   Record<string, { abi: Abi; bytecode: Hex; binds: readonly (MultiStepExternal | "skyDaiUsds")[] }>
 > = {
@@ -215,10 +190,6 @@ export const MULTI_STEP_CONTRACTS: Readonly<
   },
 }
 
-/**
- * The project's contracts with its constructor arguments, deployed one by one: the E2E world's in-process L1 runs
- * no Etherplan. Its externals are mainnet's, so it takes an L1 that holds mainnet's contracts.
- */
 export async function deployMultiStepContracts(params: {
   client: ExtendedViemWalletClient
   externals: Record<MultiStepExternal, Address>
@@ -227,7 +198,6 @@ export async function deployMultiStepContracts(params: {
   const { client, externals } = params
   const bound = { ...externals, skyDaiUsds: params.skyDaiUsds }
   const contracts: Record<string, Address> = {}
-  // One at a time: each deployment takes the client's next nonce.
   for (const [id, { abi, bytecode, binds }] of Object.entries(MULTI_STEP_CONTRACTS)) {
     const args = binds.map((external) => bound[external])
     contracts[id] = (

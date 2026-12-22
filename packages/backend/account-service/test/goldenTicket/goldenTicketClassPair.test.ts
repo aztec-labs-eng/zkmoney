@@ -1,8 +1,3 @@
-/**
- * The class pair POST /domain/golden-ticket checks a proof against: a real bootstrap-key gate, the
- * real verifier over proofs the sdk's real-circuit test made (`goldenTicketOlderClass.test.ts`), the
- * config-client artifact catalog over a stubbed manifest fetch, and a stubbed node and ticket store.
- */
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -47,7 +42,6 @@ const OLDER_DIRECT = fixture.olderDirectClassId
 const OLDER_EMAIL = `0x${"1e".repeat(32)}` as Hex
 const UNREVIEWED = `0x${"0b".repeat(32)}` as Hex
 
-// The fixture's owner is this key's address.
 const bootstrap = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
 
 const PROFILE = { profileId: "staging-v5", versionId: "0.0.2" }
@@ -81,7 +75,6 @@ const service = {
 const manifestFetch = vi.fn<typeof fetch>()
 const redeemed = vi.fn(async () => "created" as const)
 
-/** A service over one catalog, so the manifest is fetched once and shared across requests. */
 function buildApp(): Express {
   const catalog = createArtifactCatalog({
     profileUrl: "https://config.example/profiles/v5/current.json",

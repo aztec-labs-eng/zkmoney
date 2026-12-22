@@ -7,7 +7,6 @@ import type { Hex } from 'viem';
 
 import { EXPIRATION_TIME_DAYS, type ResolverStore } from './resolver_store.js';
 
-/** LMDB-backed {@link ResolverStore}: single-process state for dev and e2e. */
 export class LmdbResolverStore implements ResolverStore {
   private constructor(
     private readonly store: AztecLMDBStoreV2,
@@ -19,7 +18,6 @@ export class LmdbResolverStore implements ResolverStore {
     return new LmdbResolverStore(store, store.openMap('nonces'));
   }
 
-  /** Ephemeral store for tests. */
   static async openEphemeral(): Promise<LmdbResolverStore> {
     const store = await openTmpStore('resolver-service', true);
     return new LmdbResolverStore(store, store.openMap('nonces'));
@@ -27,9 +25,6 @@ export class LmdbResolverStore implements ResolverStore {
 
   nextNonce(userIdentifier: Hex, day: number): Promise<number> {
     const key = `${userIdentifier}:${day}`;
-    // The read-modify-write runs in one store transaction so concurrent gateway requests for the same key can't be
-    // handed the same nonce — duplicates would derive the same SIPA, colliding two resolutions on one SIPA
-    // and breaking unlinkability.
     return this.store.transactionAsync(async () => {
       const current = (await this.nonces.getAsync(key)) ?? 0;
       if (current >= MAX_NONCE) {

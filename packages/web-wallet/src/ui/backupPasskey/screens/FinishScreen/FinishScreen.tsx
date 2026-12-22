@@ -19,7 +19,6 @@ import copy from "@obsidion/wallet-features/backupPasskey/screens/FinishScreen/F
 
 type Finish = BackupScreenProps<"finish">["screen"]
 
-/** The line of `lines` for the prompts left; `one` stands for `none` where `lines` has none. */
 const byLeft = (
   lines: { none?: string; one: string; count: `${string}{count}${string}`; several: string },
   left: number | "several",
@@ -35,7 +34,6 @@ const ROW_LINE: Record<MoveRowLine, string> = {
   linkExpiring: copy.working.linkExpiring,
 }
 
-/** Step 4's list: the move's rows once they are read, else the add's four steps. */
 function FinishSteps({ screen, steps }: { screen: Finish; steps: Steps }) {
   if (!steps.rows)
     return (
@@ -61,10 +59,6 @@ function FinishSteps({ screen, steps }: { screen: Finish; steps: Steps }) {
   )
 }
 
-/**
- * A6: the last approvals, one per open paylink taken back and per part of the balance moved. C7 is
- * a closed prompt, shown on the step.
- */
 export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
   const sheet = finishSheet(screen)
   const loading = screen.busy || screen.approving
@@ -72,7 +66,6 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
     case "delayed":
       return <DelayedSheet screen={screen} actions={actions} />
     case "held":
-      // A declined prompt's line is its failure, which the tracker shows.
       return (
         <SheetShell
           hero="warning"

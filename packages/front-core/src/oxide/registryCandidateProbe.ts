@@ -8,7 +8,6 @@ import {
   type OxideIdentityDeps,
 } from "./oxideIdentityGeneration"
 
-/** `retiredAddressFor` gives a candidate's address on each retired rollup; see `resolveOxideIdentity`. */
 export function registryCandidateProbe(
   deps: OxideIdentityDeps,
   retiredAddressFor?: (msk: Fr, l2Address: string) => L2AddressOn,
@@ -27,8 +26,6 @@ export function registryCandidateProbe(
           "this deployment's name registry on this rollup",
       )
     }
-    // An inconclusive key reads absent too: the key that does anchor still resolves, and a key
-    // left unresolved is refused, never offered a name claim.
     return outcome.kind === "verified" ? "anchored" : "absent"
   }
 }

@@ -1,7 +1,3 @@
-/**
- * Assertions around a burn to L1: that it made a withdrawal the enclave actually signed, plus
- * balance helpers for the escrow and the creator.
- */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -30,7 +26,6 @@ import type { OxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
 export type L1ClaimTips = { proverTip: bigint }
 export const ZERO_TIPS: L1ClaimTips = { proverTip: 0n }
 
-/** The escrow's instance as rebuilt in the claimer's PXE. */
 export async function escrowInstance(
   paylinkService: PaylinkService,
   params: PaylinkParams,
@@ -39,7 +34,6 @@ export async function escrowInstance(
   return instance
 }
 
-/** A withdrawal of a burn tx. */
 export type L1ClaimWithdrawal = {
   executor: EthAddress
   recipient: EthAddress
@@ -47,7 +41,6 @@ export type L1ClaimWithdrawal = {
   proverTip: bigint
   relayerTip: bigint
   messageHash: Fr
-  /** True when the withdrawal signature verifies against the enclave key over the rebuilt operation digest. */
   signedByEnclave: boolean
 }
 
@@ -56,10 +49,6 @@ type ClaimSandbox = Pick<
   "wallet" | "node" | "portalDomain" | "localTeeSigner" | "contractService"
 >
 
-/**
- * `owner`'s withdrawals of a direct `withdraw` burn, recovered from the tx's recovery events.
- * `wallet` must hold `owner`'s keys; default `sandbox.wallet`.
- */
 export async function readL1Claim(
   sandbox: ClaimSandbox,
   txHash: TxHash,
@@ -71,11 +60,6 @@ export async function readL1Claim(
   return describeWithdrawals(sandbox, txHash, withdrawals)
 }
 
-/**
- * The withdrawals of a paylink `claim_to_l1` burn. The escrow is the `from` of the token's
- * `withdraw`, so the token delivers the recovery events to the escrow. `wallet` must hold the
- * escrow's keys, as the wallet that sent the claim does; default `sandbox.wallet`.
- */
 export async function readEscrowL1Claim(
   sandbox: ClaimSandbox,
   txHash: TxHash,
@@ -87,12 +71,6 @@ export async function readEscrowL1Claim(
   return readL1Claim(sandbox, txHash, instance.address, wallet)
 }
 
-/**
- * Check each withdrawal is the one the enclave signed: rebuild the operation digest from the DA logs
- * (anchor block hash, required nullifiers, TEE notes, withdrawal message hashes) and verify the
- * withdrawal signature against the sandbox enclave key. This is the attestation the enclave re-checks
- * at finalization, so a zeroed or wrong-digest signature fails here instead of on production.
- */
 async function describeWithdrawals(
   sandbox: ClaimSandbox,
   txHash: TxHash,
@@ -142,11 +120,6 @@ async function describeWithdrawals(
   )
 }
 
-/**
- * Poll until `account`'s private balance equals `expected`. The sender's PXE discovers its change
- * note and marks the spent note lazily on the next simulation, so a deposit issued straight after
- * the previous one can otherwise see a stale note set ("Balance too low" / "Existing nullifier").
- */
 export async function waitForBalance(
   tokenService: TokenService,
   account: Parameters<TokenService["getBalance"]>[0],
@@ -160,7 +133,6 @@ export async function waitForBalance(
   throw new Error(`balance did not reach ${expected} after ${attempts} attempts`)
 }
 
-/** Private balance of the escrow as seen from the claimer's PXE (escrow keys are in scope there). */
 export async function escrowBalance(
   tokenService: TokenService,
   escrow: AztecAddress,

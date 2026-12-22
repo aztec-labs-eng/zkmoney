@@ -1,19 +1,3 @@
-/**
- * Transfer-flow benchmark (live sandbox): per-circuit gate counts, metered DA/L2 gas, and the
- * mined transactionFee for the web wallet's simple L2 send — the ClaimFPC-sponsored,
- * TEE-attested oxide-token transfer (`TokenService.sendTokenSponsored`'s batch shapes) — in
- * both the steady-state `sponsor` shape and the folded first-send `subscribe`
- * shape, plus a plain TestToken transfer as the no-TEE comparator that isolates the
- * asserted-note + `publish_da` cost.
- *
- * The TEE shapes are staged (single sim + finalize): profiling the payload
- * `buildSponsoredTeeOperation` returns would miss `publish_da` and every TEE capsule. The bench
- * drives the two phases itself — `simulateTx` → `finalize` → `profileTx` on the finalized
- * payload — so the profiled circuits are exactly what a production send proves.
- *
- * Results: benchmark/transfer-flow/{transfer-flow.json,transfer-flow.md,run-meta.json}
- * (named to dodge the `*benchmark*.json` gitignore so results are committable).
- */
 import { execSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -95,8 +79,6 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
     userSpendResolver = await user.makeSpendMetadataResolver()
     recipient = sandbox.accounts[1]!.getAddress()
 
-    // Received-transfer funding (foreign-tagged notes): the state a typical account is in
-    // before its first send.
     const funding = await sandbox.tokenService.sendToken(
       user.getAddress(),
       (AMOUNT * 10n).toString(),
@@ -161,7 +143,6 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
     ).with({ capsules })
   }
 
-  /** The exact op `TokenService.sendTokenSponsored` builds; `firstSend` folds the subscribe in. */
   async function buildSponsoredTransfer(firstSend: boolean): Promise<SponsoredTeeOperationResult> {
     const transferOp: Operation = {
       kind: "transfer",
@@ -219,8 +200,6 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       sendMessagesAs: user.getAddress(),
       additionalScopes: [user.getAddress(), ...teeOp.sendOpts.additionalScopes],
     }
-    // Staged execution: profile the FINALIZED payload (publish_da + TEE capsules), not the
-    // preparatory sim shape.
     const simResult = await sandbox.wallet.simulateTx(teeOp.payload, {
       ...opts,
       skipTxValidation: true,

@@ -18,10 +18,6 @@ import { migrateOperations } from "../../storageMigrations/operations"
 
 const PREFIX = "acct/operations"
 
-/**
- * Ended records older than this are dropped at boot; until then the notifications panel lists them.
- * A transfer's record is its history and stays.
- */
 const ENDED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 export type OperationInput = Pick<
@@ -33,51 +29,23 @@ export type OperationInput = Pick<
 export interface Operations {
   readonly ready: Promise<void>
   readonly view: ReadonlyStore<RecordSet<OperationRecord>>
-  /** The operations a flow in this page runs: the boot sweep and the chain leave them to it. */
   readonly live: ReadonlyStore<ReadonlySet<string>>
-  /** Unfinished ones a notification lists, newest first. */
   readonly running: ReadonlyStore<readonly OperationRecord[]>
-  /** Ended ones a notification lists, dismissed ones included, newest first. */
   readonly ended: ReadonlyStore<readonly OperationRecord[]>
-  /** A `local` one this page runs: closing, reloading or logging out would lose it. */
   readonly tabBound: ReadonlyStore<OperationRecord | undefined>
   get(operationId: string): Promise<OperationRecord | undefined>
-  /**
-   * A `local` record this page runs, once the view loaded; owned only once the write lands. An id
-   * this page runs, or one already `sent` or `settled`, is refused; a `failed` or stale record
-   * under the id is replaced. In `w`, the record commits with the caller's write and is owned at
-   * once: the caller releases it if that write fails.
-   */
   begin(input: OperationInput, at?: number, w?: Write): Promise<void>
-  /** Applies `event` through `operationTransition`. An ending releases it. */
   apply(operationId: string, event: OperationEvent, w?: Write): Promise<OperationRecord | undefined>
-  /** Its owner runs a resumable record again in this page. */
   resume(operationId: string): Promise<void>
-  /** The flow stopped running in this page; a `sent` record passes to {@link resolveSent}. */
   release(operationId: string): void
-  /** Nothing was sent and nothing is worth reporting, e.g. the passkey prompt was closed. */
   remove(operationId: string, w?: Write): Promise<void>
-  /**
-   * Ends every `local` record that started by `activeSince`: one tab runs the wallet and starts
-   * nothing before it becomes the active tab, so the tab that owned it stopped. One that began
-   * proving or was handed off fails; any other lost nothing and goes, unless it is a transfer's
-   * record, which fails quietly. A resumable one waits for its owner. Ended records past retention
-   * go too, except a transfer's, a failure with a hash, and one `held` keeps. One write.
-   */
   sweep(activeSince: number, at?: number, held?: (operationId: string) => boolean): Promise<void>
-  /**
-   * Settles `sent` records no running flow owns and no owner resumes, from their receipts: included
-   * settles, dropped or reverted fails, anything else waits. An unreachable node changes nothing.
-   */
   resolveSent(node: Pick<AztecNode, "getTxReceipt">, at?: number): Promise<void>
-  /** Clears every ending from the notifications panel; running operations stay. */
   dismissEnded(at?: number): Promise<void>
 }
 
-/** A record's funding: its operation's state, or as the record's own hash shows it. */
 export type Funding = OperationRecord["state"] | "unsent"
 
-/** Operations by id and by hash, and `local` refunds by link, for {@link withOperation}. */
 export interface OperationIndex {
   byId: ReadonlyMap<string, OperationRecord>
   byHash: ReadonlyMap<string, OperationRecord>
@@ -96,7 +64,6 @@ export function operationIndex(records: readonly OperationRecord[]): OperationIn
   return { byId, byHash, refunds }
 }
 
-/** A funding as a row's status: one never sent reads failed. */
 export const FUNDING_STATUS: Record<Funding, TransactionStatus> = {
   unsent: "failed",
   local: "pending",
@@ -105,11 +72,6 @@ export const FUNDING_STATUS: Record<Funding, TransactionStatus> = {
   failed: "failed",
 }
 
-/**
- * The one join of a domain record to its operation, by `operationId`, else by hash. A record no
- * operation here ran (rebuilt from chain, made on another device) is funded once it holds a hash.
- * A link also joins the refund that is `local` on it, from the refund's begin until its hash.
- */
 export function withOperation<R extends { id?: string; operationId?: string; txHash?: string }>(
   record: R,
   index: OperationIndex,
@@ -133,7 +95,6 @@ const PAYOUT = {
   "paylink-refund": PaylinkActionEnum.CLAIM_BACK,
 } as const
 
-/** A transfer's operation as its row: the chain files none for it. */
 export function operationRow(op: TransferOperation): Transaction {
   const status = FUNDING_STATUS[op.state]
   const base = {
@@ -160,7 +121,6 @@ export function operationRow(op: TransferOperation): Transaction {
   return { ...base, action, emailPaymentAction: action, kind: op.kind, flavor } as Transaction
 }
 
-/** The rows of the transfers `keep` lists, beside the chain's. */
 export function operationRows(
   ops: RecordSet<OperationRecord>,
   keep: (op: TransferOperation) => boolean = () => true,
@@ -169,7 +129,6 @@ export function operationRows(
   return { records, loaded: ops.loaded, failed: ops.failed }
 }
 
-/** Whether a refund of the link `id` is `local`, as the operations hold it now. */
 export const refundRuns = (ops: Pick<Operations, "view">, id: string): boolean =>
   !!withOperation({ id }, operationIndex(ops.view.get().records)).refunding
 
@@ -178,7 +137,6 @@ const newestFirst = (a: OperationRecord, b: OperationRecord) => b.startedAt - a.
 const sameList = (a: readonly OperationRecord[], b: readonly OperationRecord[]) =>
   a.length === b.length && a.every((r, i) => r === b[i])
 
-/** One namespace's operations. */
 export function createOperations({
   db,
   legacy,
@@ -188,7 +146,6 @@ export function createOperations({
   db: Database
   now: () => number
   legacy?: { db: Pick<Database, "get">; scope: string | null }
-  /** The transfers open imports the rows the legacy carry reads hashes from: this one waits for it. */
   transfers?: { ready: Promise<void> }
 }): Operations {
   const store = persistentStore<OperationRecord>(db, {
@@ -200,7 +157,6 @@ export function createOperations({
     migrate: (from, w) => migrateOperations(from, w, { db, prefix: PREFIX, legacy }),
   })
   const live = memoryStore<ReadonlySet<string>>(new Set())
-  /** Ids whose begin is writing their record. */
   const beginning = new Set<string>()
   const own = (operationId: string, on: boolean) => {
     if (live.get().has(operationId) === on) return
@@ -222,14 +178,11 @@ export function createOperations({
     tabBound: derived([store.view, live.readonly], ({ records }, owned) =>
       records.find((r) => r.state === "local" && listed(r) && owned.has(r.operationId)),
     ),
-    // Read in the write queue, so a hash saved before the read is seen.
     async get(operationId) {
       await store.ready
       return db.write((w) => store.get(operationId, w))
     },
     async begin(input, at = now(), w) {
-      // The tab binding reads the view: a flow begun before its first load waits for it, and one
-      // whose view cannot load starts nothing.
       await loadRecords(store.view)
       const { operationId } = input
       if (live.get().has(operationId) || beginning.has(operationId))
@@ -263,7 +216,6 @@ export function createOperations({
       await db.write(async (w) => {
         for (const r of records) {
           if (r.endedAt !== undefined && at - r.endedAt > ENDED_RETENTION_MS) {
-            // A failure with a hash is the one record that its transfer never landed.
             if (!r.kind && !(r.state === "failed" && r.txHash) && !held(r.operationId))
               await store.remove(r.operationId, w)
           } else if (r.state === "local" && r.startedAt <= activeSince && !r.resumable) {
@@ -287,7 +239,6 @@ export function createOperations({
       const owned = live.get()
       for (const r of records) {
         if (r.state !== "sent" || r.resumable || owned.has(r.operationId) || !r.txHash) continue
-        // No receipt is not evidence either way.
         const receipt = await bestEffort("unknown", node.getTxReceipt(TxHash.fromString(r.txHash)))
         if (!receipt) continue
         if (isFailedSubmission(receipt))

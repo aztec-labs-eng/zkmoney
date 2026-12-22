@@ -4,35 +4,24 @@ import { Spinner } from "./Effects"
 export interface PaymentBubbleAction {
   label: string
   onClick: () => void
-  /** The brand gradient, as "Pay $50.25"; the others are neutral. */
   primary?: boolean
   disabled?: boolean
-  /** Shows a spinner in place of the label, which stays the accessible name. */
   loading?: boolean
 }
 
 export interface PaymentBubbleProps {
-  /** "out" sits on the right in the outgoing tint; "in" sits on the left. */
   side: "out" | "in"
-  /** The line over the amount, as "You sent" or "@alex requested". */
   label: string
   amount: string
-  /** The payment's note. */
   note?: string
-  /** The small print under it, as "18:42", "Sending…" or "11:20 · Unpaid". */
   meta: string
-  /** "error" colors the small print, as a failed payment. */
   metaTone?: "default" | "error"
-  /** Strikes the amount through, as a payment that failed or a request declined. */
   struck?: boolean
   actions?: readonly PaymentBubbleAction[]
-  /** Opens the payment's details; the actions stay their own buttons. */
   onOpen?: () => void
-  /** The accessible name of the open control. */
   openLabel?: string
 }
 
-/** One payment in a thread with a contact: what happened, the amount, the note and when. */
 export function PaymentBubble({
   side,
   label,

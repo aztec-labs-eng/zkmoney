@@ -15,7 +15,6 @@ const NOW = 1_800_000_000n
 const ETH_FEED = ethUsdFeedOf({ chainId: 1n }).toLowerCase()
 const TOKEN_FEED = "0x000000000000000000000000000000000000feed" as Address
 const usd = (dollars: bigint) => dollars * 10n ** ETH_USD_FEED_DECIMALS
-// With oxide's capped priority fee, gas costs 10 gwei.
 const BLOCK = { number: 7n, baseFeePerGas: parseGwei("9.9") }
 const GAS = 1_000_000n
 
@@ -52,7 +51,6 @@ async function tipIn(token: TipTokenPrice, client = fakeClient()) {
 
 describe("tipQuote", () => {
   it("prices a dollar token's tip as the USD cost of the gas", async () => {
-    // 1M gas at 10 gwei is 0.01 ETH: $30 at $3,000.
     expect(await tipIn(PAR_TIP_TOKEN)).toBe(30n * 10n ** 18n)
   })
 

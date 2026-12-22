@@ -8,11 +8,6 @@ import {
 import { getClaimFPCArtifact } from "../utils/claimFpc/claimFpcFixture.js"
 import { getTokenArtifact, setupTest } from "../utils/helper.js"
 
-/**
- * Publishes the classes that sandbox files deploy before their workers start. Files running side
- * by side would otherwise race to publish the same class, and all but the first fail on its
- * nullifier; a deploy skips publication once the class is public.
- */
 export default async function publishSandboxClasses() {
   const { wallet, accounts, sponsoredFeePaymentMethod } = await setupTest()
   const artifacts = [

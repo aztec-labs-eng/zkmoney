@@ -41,23 +41,15 @@ export interface MetadataDestination {
   nameRegistry: Address
   metadataRegistry: Address
   controller: Address
-  /** The SIPA contracts new addresses are derived under. */
   generation: SipaGeneration
-  /** Routes the SIPA's sweeps; its rows must name `portal`. */
   forwardingTable: Address
   portal: Address
   namePortal: Address
-  /** The fee token: the portal's underlying, which the SIPA is funded and swept in. */
   token: Address
   depositSubsidy: Address
   operationExecutor: Address
 }
 
-/**
- * The saved plan no longer matches the chain: its consent, routing or source batch is out of date.
- * Only this error lets the durable flow discard the plan and prepare again; any other failure keeps
- * it, so a retry reuses its saved approvals.
- */
 export class StalePlanError extends Error {
   constructor(message: string) {
     super(message)
@@ -65,14 +57,8 @@ export class StalePlanError extends Error {
   }
 }
 
-/**
- * Why a retry soon repeats a stop: the account or its deployments changed after the run sent a
- * transaction, a sent transaction reverted, or a saved transfer's deposit address no longer
- * resolves to the one approved.
- */
 export type MigrationHalt = "account" | "reverted" | "recipient"
 
-/** A stop a blind retry repeats, so the durable flow stops for the user at once. */
 export class MigrationHaltedError extends Error {
   constructor(readonly halt: MigrationHalt, message: string) {
     super(message)
@@ -80,10 +66,6 @@ export class MigrationHaltedError extends Error {
   }
 }
 
-/**
- * A step needs an approval it has not been given, outside a user's own action. The durable flow
- * stops for one press instead of prompting from a background pass.
- */
 export class ApprovalNeededError extends Error {
   constructor(message = "This upgrade needs your approval to continue") {
     super(message)
@@ -91,7 +73,6 @@ export class ApprovalNeededError extends Error {
   }
 }
 
-/** An approval pass stopped a build once its approval was saved, before its proof. */
 export class ApprovalSavedError extends Error {
   constructor() {
     super("The approval is saved; the proof is built later")
@@ -106,7 +87,6 @@ function address(value: string | undefined, field: string): Address {
   return value as Address
 }
 
-/** The fee token's bridge as every sweep on its row sees it. */
 export function bridgeDestination(tuple: OxideEnvTuple): MetadataDestination {
   if (!tuple.chainId || !tuple.rollupVersion)
     throw new Error("Destination chain identity is missing")
@@ -134,14 +114,12 @@ export function bridgeDestination(tuple: OxideEnvTuple): MetadataDestination {
   }
 }
 
-/** The tuple with the settlement token read off the portal. */
 async function withPortalToken(client: PublicClient, tuple: OxideEnvTuple): Promise<OxideEnvTuple> {
   const portal = address(tuple.portal, "portal")
   const token = await new OxidePortalContract(client as never, portal).getUnderlying()
   return { ...tuple, token: token.toString() }
 }
 
-/** Read the settlement token from the portal before preparing its migration sweeps. */
 export async function readBridgeDestination(
   client: PublicClient,
   tuple: OxideEnvTuple,
@@ -172,12 +150,10 @@ export async function readMetadataDestinationState(
   return readMetadataStateHash(client, controller, owner)
 }
 
-/** The account's signed record update, with the state it was approved over. */
 export interface PreparedRecordUpdate {
   update: RecordUpdate
   expectedStateHash: Hex
   assertion: WebAuthnAuthArg
-  /** The L1 operation the bootstrap broadcasts; building it simulated the signed update. */
   operation: BroadcastL1Operation
 }
 
@@ -186,14 +162,9 @@ export interface RecordUpdateContext {
   destination: MetadataDestination
   owner: Address
   record: UserRecordArg
-  /** The destination ClaimFPC: the name notification opens its registered rail. */
   fpc: AztecAddress
 }
 
-/**
- * Read the record's current state, build the account's zero-fee record update and have its
- * passkey sign it. An approval holds only over the state it was given for.
- */
 export async function prepareRecordUpdate(
   args: RecordUpdateContext & {
     passkey: R1PublicKeyArg
@@ -218,10 +189,6 @@ export async function prepareRecordUpdate(
   return checkRecordUpdate(client, destination, { update, expectedStateHash, assertion })
 }
 
-/**
- * Before each publication: the record and the account's nonce are as approved, and the signed
- * update still runs. A change while unpublished is a stale plan.
- */
 export async function checkRecordUpdate(
   client: PublicClient,
   destination: MetadataDestination,
@@ -261,10 +228,6 @@ export function serializeRecordUpdate({
   return JSON.stringify({ update, expectedStateHash, assertion }, bigintJson)
 }
 
-/**
- * A saved record update, re-derived from the trusted context: saved calldata never chooses the
- * registry, record, recipient or fees. Any difference is a stale plan.
- */
 export async function restoreRecordUpdate(
   raw: string,
   context: RecordUpdateContext,

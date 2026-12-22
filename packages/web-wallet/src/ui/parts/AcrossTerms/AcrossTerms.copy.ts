@@ -1,7 +1,3 @@
-/**
- * Across's attribution and terms box on a cross-chain review, and the sheet that says what Across
- * is. Legal's wording; the terms themselves are in zk.money's Terms of Use.
- */
 export default {
   powered: "Powered by Across",
   aboutLabel: "What is Across?",

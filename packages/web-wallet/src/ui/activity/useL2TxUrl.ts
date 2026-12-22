@@ -2,11 +2,6 @@ import { l2ExplorerTxEffectsBase, UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 
-/**
- * The L2 explorer link for each hash of a row made on rollup `networkId`: a retired generation's row
- * links to that generation's explorer. Null while the rollup resolves, so no link opens on the
- * wrong explorer.
- */
 export function useL2TxUrl(networkId: string | undefined): ((txHash: string) => string) | null {
   const session = useSession()
   const { config, chain } = session.page

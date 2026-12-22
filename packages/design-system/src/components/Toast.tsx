@@ -11,18 +11,12 @@ const KIND_ICON: Record<Exclude<ToastKind, "progress">, { name: string; color: s
 export interface ToastProps {
   kind: ToastKind
   message: string
-  /** Trailing action label (e.g. "Open"). */
   actionLabel?: string
   onAction?: () => void
-  /** Trailing dismiss ✕. */
   onDismiss?: () => void
   className?: string
 }
 
-/**
- * Dark pill toast: status icon + message + optional trailing action or ✕.
- * "progress" shows a spinner (e.g. "Keeping it private…" while proving).
- */
 export function Toast({ kind, message, actionLabel, onAction, onDismiss, className }: ToastProps) {
   return (
     <div className={["zkm-toast", className].filter(Boolean).join(" ")}>

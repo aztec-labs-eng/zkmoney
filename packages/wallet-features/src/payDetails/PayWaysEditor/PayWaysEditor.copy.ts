@@ -8,17 +8,13 @@ export default {
   anyWallet: "Any crypto wallet",
   anyWalletNote: "Ethereum, Arbitrum and more.",
   otherWays: "Other ways (optional)",
-  /** The edit beside a saved way, for a screen reader. */
   editWay: "Edit {name}",
-  /** Whether a saved way shows to anyone opening the link, for a screen reader. */
   showWay: "Show {name}",
   addBank: "Add a bank account",
-  /** The row that opens the choice of a bank or something else, and that choice's title. */
   addWay: "Add a way to pay",
   bank: "Bank",
   somethingElse: "Something else",
   addMethod: "Add a new method",
-  /** The page title while a new app's form is open. */
   addAppTitle: "Add a way to pay",
   edit: "Edit",
   bankTitle: "Bank transfer",
@@ -51,7 +47,6 @@ export default {
   },
   app: "Method",
   searchMethods: "Search methods",
-  /** The handle field's label, by app: what that app pays to. */
   handles: {
     pix: "Pix key",
     upi: "UPI ID",
@@ -71,7 +66,6 @@ export default {
     wise: "Wisetag, email or phone",
     revolut: "Revtag or Revolut.me link",
   },
-  /** A way the account names itself. */
   name: "Name",
   details: "Payment details",
   unchecked: "We can't check these details. Make sure they're correct before you share them.",
@@ -82,7 +76,6 @@ export default {
   close: "Close",
   removeTitle: "Remove payment method?",
   removeBody: "Links you've already shared will stop showing it.",
-  /** Saving a change to a method: links already shared show the new details too. */
   updateTitle: "Update this payment method?",
   updateBody: "Links you've already shared will show the new details too.",
   confirmUpdate: "Update",

@@ -1,5 +1,4 @@
 // @vitest-environment node
-// A claim that restarts a refunded registration, or replaces one nothing reached, at the earned price.
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   broadcastJob,
@@ -39,7 +38,6 @@ import {
   transfer,
 } from "../../support/claimHarness"
 
-/** The old paid registration's deposit, refunded before the restart. */
 const REFUND = PAID_ASK
 const old: PendingRegistrationRecord = {
   account: OWNER,
@@ -58,7 +56,6 @@ const old: PendingRegistrationRecord = {
   retries: 3,
   startTime: 1,
 }
-/** The random-tag claim the restart is quoted. */
 const randomClaim = () =>
   nameClaim({
     signature: "0xaa",
@@ -69,14 +66,11 @@ let session: Session
 let harness: ReturnType<typeof claimHarness>
 const claim = (over: Partial<ClaimRequest> = {}) =>
   claimWith(harness.deps, { handle: "demo", keys, requireEarnedQuote: true, ticket: null, ...over })
-/** Restarts the registration from `refunded`, the address whose deposit was recovered. */
 const restart = (refunded = accountRecords.get(OWNER)!) => claim({ refundedRecord: refunded })
-/** Replaces `unfunded`, an address nothing reached, with one at the earned price. */
 const replace = (unfunded = accountRecords.get(OWNER)!) => claim({ replacedRecord: unfunded })
 const current = () => accountRecords.get(OWNER)!
 const pending = async (outcome: Promise<{ kind: string }>) =>
   expect(outcome).resolves.toMatchObject({ kind: "pending" })
-/** A sign-in on this account: its pending identity saved again. */
 const signInPending = (claimedAt: number) =>
   setIdentity({ address: L2, handle: "demo", pending: true, claimedAt })
 
@@ -125,7 +119,6 @@ describe("a restart from a refund", () => {
     expect(hasDepositAdmission(admissionRules, openTestSession().sipaDeposits, replacement)).toBe(
       false,
     )
-    // A manual sweep needs the claim cached; the spent rail leaves no payload to send.
     expect((await session.nameClaims.get(L2))?.terms?.fee).toBe(String(RANDOM.fee))
     expect(harness.payloads.has(NEW.toLowerCase())).toBe(false)
   })
@@ -138,7 +131,6 @@ describe("a restart from a refund", () => {
       refundedEntry: { sipaAddress: OLD, recoveryTxHash: HASH, amount: String(REFUND) },
     })
     await signInPending(2)
-    // The record no longer names the refunded address, so the plain earned claim resumes it.
     await pending(claim())
     expect(current()).toMatchObject({ sipaAddress: NEW, refundedEntry: { sipaAddress: OLD } })
   })
@@ -152,7 +144,6 @@ describe("a restart from a refund", () => {
 
   it("carries the entry a funded registration's refund bought from the activity list", async () => {
     await accountRecords.upsert(OWNER, { phase: "funded", fundedAt: 5, fundingTxHash: HASH })
-    // The rest of the 15 DAI landed after the balance read; the receipt says what moved.
     harness.h.receipt.mockResolvedValue(transfer(15n * DAI))
     await harness.recovery.confirmed(OLD, TOKEN, HASH, (hash) => harness.h.receipt({ hash }))
     expect(current()).toMatchObject({ sipaAddress: OLD, phase: "awaiting_deposit" })
@@ -195,7 +186,6 @@ describe("a restart from a refund", () => {
   })
 
   it("re-enters the refunded record when the corrected quote only lowered the minimum", async () => {
-    // A legacy earned quote over a higher minimum, refunded: the fee, and so the address, stay.
     await accountRecords.upsert(OWNER, {
       fee: String(RANDOM.fee),
       nameHash: composeWireNameHash("demo", ENV.ensDomain),
@@ -226,10 +216,8 @@ describe("a restart from a refund", () => {
       feeWaived: true,
       earnedExpected: true,
     })
-    // The rail starts the address over: the old recovery is evidence, not the new deposit's state.
     expect(viewedSipaDeposit(OLD)).toMatchObject({ phase: "broadcast", amountAtomic: "0" })
     expect(viewedSipaDeposit(OLD)?.recoveryTxHash).toBeUndefined()
-    // Once the rail reads it empty, the resumed registration asks again.
     await holdAtSipa(OLD, 0n)
     expect(hasDepositAdmission(admissionRules, openTestSession().sipaDeposits, current())).toBe(
       false,
@@ -239,7 +227,6 @@ describe("a restart from a refund", () => {
   it("leaves the broadcast to the relayer rail when the refunded address never used it", async () => {
     await accountRecords.upsert(OWNER, { broadcast: false })
     await pending(restart())
-    // The sheet that shows the new address owes it, on the payload the session kept.
     expect(broadcastJob(session.sipaDeposits.view.get().records, NEW)).toBeUndefined()
     expect(harness.payloads.has(NEW.toLowerCase())).toBe(true)
     expect(harness.payloads.has(OLD.toLowerCase())).toBe(false)
@@ -257,7 +244,6 @@ describe("a replacement of an address nothing reached", () => {
     await pending(replace())
     expect(current()).toMatchObject({ sipaAddress: NEW, fee: String(RANDOM.fee) })
     expect(current().refundedEntry).toBeUndefined()
-    // The old address was broadcast: the rail's one use is gone, so only a manual sweep finishes.
     expect(current().replaced).toEqual({ sipaAddress: OLD, refunded: false, broadcastSpent: true })
     const archived = registrationRecordForSipa(openTestSession().registrations, OLD)!
     expect(archived).toMatchObject({ fee: String(PAID.fee), phase: "replaced" })
@@ -273,7 +259,6 @@ describe("a replacement of an address nothing reached", () => {
   })
 
   it("aborts and keeps the old record when a deposit reaches it during the quote fetch", async () => {
-    // Empty when the screen checked, funded by the time the checkpoint would overwrite it.
     harness.h.balance.mockResolvedValue(REFUND)
     await expect(replace()).rejects.toThrow()
     expect(current().sipaAddress).toBe(OLD)
@@ -286,6 +271,5 @@ it("stamps no waiver for a claim that signed no schedule", async () => {
   await pending(claim({ requireEarnedQuote: false }))
   const terms = loadRegistrationTerms(openTestSession().registrations, OWNER, "demo")
   expect(terms?.deadline).toBe(Number(unpriced.deadline))
-  // Absent is "no schedule named a kind", which is not the same as the standard one.
   expect(terms && "feeWaived" in terms).toBe(false)
 })

@@ -31,10 +31,8 @@ const entries = [
   { kind: KIND_BY_SELF, target: Fr.ZERO, selector: new Fr(0x203n), max_fee: 13n },
 ]
 
-/** A narrow rail beside an open one, as a client reads a manifest back. */
 const STRICT_ENTRIES = [entries[0]!]
 const OPEN_ENTRIES = [{ kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 99n }]
-/** A deploy target's fee, away from the core default so a dropped one shows. */
 const FEE = 10n ** 15n
 
 async function twoRailManifest() {
@@ -101,8 +99,6 @@ describe("ClaimFPC Merkle policy", () => {
   })
 
   it("hashes leaf 1 to the literals the Noir policy test pins", async () => {
-    // The other half of the pair is `policy_root_matches_typescript_builder` in
-    // claim_fpc/src/config.nr, which hardcodes this same leaf-1 vector.
     const witness = (await buildClaimFpcPolicy(entries)).witnesses[1]!
 
     expect(witness.leaf_index).toBe(1)
@@ -127,7 +123,6 @@ describe("ClaimFPC Merkle policy", () => {
       "registration-broadcast",
       "registered",
     ])
-    // One root per rail, and they differ — a rail's policy binds only its own batches.
     expect(manifest.rails[0]!.policy.root).not.toBe(manifest.rails[1]!.policy.root)
     await expect(parseClaimFpcPolicyManifest(manifest)).resolves.toEqual(await expectedRails())
   })
@@ -158,7 +153,6 @@ describe("ClaimFPC Merkle policy", () => {
     const manifest = await twoRailManifest()
 
     await expect(parseClaimFpcPolicyManifest(undefined)).rejects.toThrow("missing")
-    // Version 1 is the single-policy shape: it names no rails, so nothing can declare one.
     await expect(parseClaimFpcPolicyManifest({ ...manifest, version: 1 })).rejects.toThrow(
       "version",
     )
@@ -326,9 +320,6 @@ describe("ClaimFPC Merkle policy", () => {
     const policy = await buildClaimFpcPolicy([entries[0]!, entries[2]!, byAny])
     const fpcAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0cn))
 
-    // A ByAny leaf DISABLES per-call matching: a call a committed entry would match rides it too,
-    // because that one leaf is what the circuit budgets the batch by — and so does a call into the
-    // FPC, whose `#[only_self]` functions ByAny reaches like any other target.
     const witnesses = claimFpcPolicyMerkleProofsForCalls(
       policy,
       [
@@ -349,9 +340,6 @@ describe("ClaimFPC Merkle policy", () => {
   })
 
   it("matches a public call the same way as a private one", async () => {
-    // Public legs are ordinary policy matches: the selector IS the function they run. The circuit
-    // does not take this field's word for it — it re-derives the selector from the calldata the
-    // batch dispatches (`bound_selector`, config.nr) — but an honest client's two agree.
     const fpcAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0cn))
     const publicCall = call(entries[0]!.target, entries[0]!.selector, FunctionType.PUBLIC)
 
@@ -367,7 +355,6 @@ describe("ClaimFPC Merkle policy", () => {
       claimFpcPolicyMerkleProofsForCalls(open, [publicCall], [], fpcAddress)[0]!.entry.kind,
     ).toBe(KIND_BY_ANY)
 
-    // A public leg's calldata is bounded: the FPC holds the whole preimage to bind the selector.
     const oversized = FunctionCall.from({
       ...publicCall,
       args: Array.from({ length: 16 }, () => Fr.ZERO),

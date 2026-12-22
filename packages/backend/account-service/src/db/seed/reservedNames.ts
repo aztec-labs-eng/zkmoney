@@ -1,21 +1,4 @@
-/**
- * Operator-curated reserved / deny names for `name_blocklist` (migration 015). Seeded by
- * `src/db/seed.ts` (`pnpm db:seed:blocklist`), which hashes each entry with the SAME wire nameHash the client and
- * the oxide Registry use — `namehash(`<tag>.<ensDomain>`)` — and upserts a row.
- *
- * Every entry is a registrable bare tag (the wallet's `normalizeTag` shape: lowercase, digits,
- * underscore, internal hyphens, at most `MAX_TAG_LENGTH`). Anything outside that shape is
- * unregistrable, so it never needs a row; the seed drops it with a warning.
- *
- * SCOPE — the blocklist is EXACT-hash: a row blocks one whole tag, not substrings. This stops
- * someone taking `admin`, `google`, `elonmusk`, or a bare slur as a handle; it does NOT catch
- * embedded or leet variants (`g00gle`, `xxadminxx`, `f-u-c-k`). Substring/normalized profanity
- * filtering is a different layer a hash deny-list cannot provide — see the PR body for the
- * follow-up.
- */
-
 export interface ReservedGroup {
-  /** Written verbatim to `name_blocklist.reason`. */
   reason: string
   names: string[]
 }
@@ -24,7 +7,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
   {
     reason: "reserved",
     names: [
-      // Roles / system / operational
       "admin",
       "administrator",
       "admins",
@@ -104,7 +86,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "banking",
       "gov",
       "government",
-      // Product surface — reserve so they can't be squatted or spoofed
       "wallet",
       "wallets",
       "deposit",
@@ -150,7 +131,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "offer",
       "mint",
       "minting",
-      // Hostnames in the zk.money zone, so a tag never shadows one
       "www",
       "old",
       "docs",
@@ -163,7 +143,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "email",
       "cdn",
       "addresses",
-      // First-party brands
       "zkmoney",
       "zk-money",
       "obsidion",
@@ -180,7 +159,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "defi",
       "nft",
       "nfts",
-      // Countries & territories (block geographic impersonation)
       "afghanistan",
       "alandislands",
       "albania",
@@ -439,7 +417,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
   {
     reason: "impersonation:brand",
     names: [
-      // Big tech / platforms
       "apple",
       "google",
       "alphabet",
@@ -516,7 +493,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "deepmind",
       "midjourney",
       "huggingface",
-      // Finance
       "visa",
       "mastercard",
       "amex",
@@ -540,7 +516,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "monzo",
       "klarna",
       "affirm",
-      // Crypto / web3
       "coinbase",
       "binance",
       "kraken",
@@ -594,7 +569,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "1inch",
       "dydx",
       "gmx",
-      // Consumer
       "nike",
       "adidas",
       "puma",
@@ -663,7 +637,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "burberry",
       "balenciaga",
       "supreme",
-      // Venture capital / investors
       "1confirmation",
       "3ac",
       "500global",
@@ -764,7 +737,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
   {
     reason: "impersonation:person",
     names: [
-      // Crypto figures
       "satoshi",
       "satoshinakamoto",
       "nakamoto",
@@ -786,7 +758,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "winklevoss",
       "novogratz",
       "raoulpal",
-      // Tech / business
       "elonmusk",
       "elon",
       "musk",
@@ -816,7 +787,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "cuban",
       "peterthiel",
       "marcandreessen",
-      // Politics
       "donaldtrump",
       "trump",
       "realdonaldtrump",
@@ -841,7 +811,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "zelensky",
       "volodymyrzelensky",
       "netanyahu",
-      // Entertainment
       "taylorswift",
       "beyonce",
       "rihanna",
@@ -868,7 +837,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "ninja",
       "xqc",
       "drdisrespect",
-      // Sports / celebrity
       "cristianoronaldo",
       "ronaldo",
       "cr7",
@@ -895,7 +863,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "willsmith",
       "oprah",
       "oprahwinfrey",
-      // Crypto Twitter / builders / VCs (handles and display names)
       "vitalikbuterin",
       "haydenzadams",
       "haydenadams",
@@ -1222,7 +1189,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
   {
     reason: "offensive",
     names: [
-      // Profanity (bare-tag forms)
       "fuck",
       "fucker",
       "fucking",
@@ -1279,7 +1245,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "penis",
       "vagina",
       "boner",
-      // Slurs — a handle deny-list must catch the bare forms
       "nigger",
       "nigga",
       "niggers",
@@ -1309,7 +1274,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "sambo",
       "mongoloid",
       "spastic",
-      // Hacking / threat groups
       "anonymous",
       "lulzsec",
       "lizardsquad",
@@ -1366,7 +1330,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "voltyphoon",
       "guccifer",
       "darkhotel",
-      // Terrorist / extremist orgs
       "isis",
       "isil",
       "daesh",
@@ -1399,7 +1362,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
       "caliphate",
       "lashkaretaiba",
       "jaishemohammed",
-      // Religions, deities, figures, titles
       "christianity",
       "christian",
       "catholicism",
@@ -1488,8 +1450,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
     ],
   },
   {
-    // Top ~1000 US given names by cumulative SSA frequency (hadley/data-baby-names). A
-    // permanent, everyone-or-no-one block: even the real Johns and Marias cannot take these.
     reason: "common-name",
     names: [
       "john",
@@ -2495,9 +2455,6 @@ export const RESERVED_NAME_GROUPS: ReservedGroup[] = [
     ],
   },
   {
-    // LDNOOBW multilingual bad-words (es/fr/de/it/pt/nl/sv/no/da/fi/pl/cs/hu/tr), accent-folded to
-    // the ASCII tag charset -- native-script profanity is unregistrable, so only Latin forms matter.
-    // Broad by design (LDNOOBW errs toward flagging); prune per policy.
     reason: "offensive:intl",
     names: [
       "aborto",

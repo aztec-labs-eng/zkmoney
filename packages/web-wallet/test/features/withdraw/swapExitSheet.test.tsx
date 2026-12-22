@@ -1,7 +1,3 @@
-/**
- * The swap exit sheet a stuck or unswappable swap withdrawal opens: which exits it offers on which
- * grounds, what each promises, and what it says when one lands.
- */
 import { testErrors } from "../../support/errors"
 import { createPace } from "@obsidion/core/cadence"
 import React, { act } from "react"
@@ -50,7 +46,6 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (im
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
 }))
-// The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
   TextLink: ({
     children,
@@ -124,7 +119,6 @@ declare global {
 
 const L1_TX = `0x${"ab".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
-/** The account the mocked L1 wallet is connected as. */
 const CONNECTED = "0x00000000000000000000000000000000000000aa"
 
 const record = {
@@ -146,7 +140,6 @@ const record = {
   swapRelayerTip: "5000000000000000000",
 } as WithdrawalRecord
 
-/** The escrow's log of the recovery that moved what it held. */
 const RECOVERED = {
   txHash: L1_TX,
   blockNumber: 210n,
@@ -156,7 +149,6 @@ const RECOVERED = {
   amount: 210n * 10n ** 18n,
 }
 
-/** The page-wide wallet slot, read as the sheets read it. */
 function SlotProbe() {
   return <span data-testid="wallet-slot" data-open={String(useWalletPrompt().open)} />
 }
@@ -185,13 +177,11 @@ describe("SwapExitModal", () => {
         </ScreeningProvider>,
       )
     })
-    // Let the pass-through screening settle so the recover button enables.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0))
     })
   }
 
-  /** Types the recovery's destination, and lets its screening settle. */
   const typeDestination = async (typed: string) => {
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Recover DAI to"]')!
     await act(async () => {
@@ -253,7 +243,6 @@ describe("SwapExitModal", () => {
         )
         await act(async () => button(/^Run swap now$/)!.click())
         expect(container.textContent).toContain("Approve the swap in your wallet")
-        // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
         await act(async () => vi.advanceTimersByTime(31_000))
         const note = container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')!
         expect(note.textContent).toContain("Still waiting for your wallet.")
@@ -389,7 +378,6 @@ describe("SwapExitModal", () => {
     it("shows the burned amount on the desktop helper page the move's run opens", async () => {
       const shown: string[][] = []
       vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
-      // The launcher takes the request and never answers: the run stays open.
       vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
         const { display } = JSON.parse(String(init?.body)) as { display: { lines: string[][] } }
         shown.push(display.lines.map(([, value]) => value!))

@@ -1,4 +1,3 @@
-/** The exit modal's flow: one exit from the registration's sign-in to its hash, and the sign-in it ends when the modal goes. */
 import type { Address, Hex } from "viem"
 import { isPasskeyRefusal } from "@obsidion/core/errors"
 import {
@@ -39,25 +38,18 @@ import {
 import { selfSweep, type SelfSweepOptions } from "../sipa/selfSweep"
 import { recoverDeposit, type RecoverySession } from "./sipaRecovery"
 
-/** Which exit the user is running. */
 export type ExitAction = "sweep" | "recover"
 
 export interface DepositExitState {
   phase: "form" | "working" | "done"
   action: ExitAction
   stage?: L1ExitStage
-  /** The desktop helper's page, while the browser approves the exit. */
   submitUrl?: string
-  /** What the registration's sweep is doing before it reaches the wallet. */
   notice?: string
   txHash?: Hex
-  /** Why the last exit sent nothing: the wallet still holds a request, or the sweep was refused. */
   refused?: Error
-  /** A passkey policy refused the registration's sign-in. */
   refusal?: RouteRefusal
-  /** A recovery was started, so a sweep a later read clears is not offered over it. */
   recovering: boolean
-  /** A sheet opened for recovery offers the sweep too, now that a read cleared what held it. */
   revealed: boolean
 }
 
@@ -65,11 +57,8 @@ export type DepositExitEvent =
   | { type: "run"; action: ExitAction }
   | { type: "progress"; progress: Pick<DepositExitState, "stage" | "submitUrl" | "notice"> }
   | { type: "done"; hash: Hex }
-  /** Back to the form, saying why when the exit was refused. */
   | { type: "stopped"; refused?: Error; refusal?: RouteRefusal }
-  /** The sheet stopped waiting on the wallet, which still holds the request. */
   | { type: "back" }
-  /** A read found nothing holding the sweep. */
   | { type: "cleared" }
 
 export function depositExitTransition(s: DepositExitState, e: DepositExitEvent): DepositExitState {
@@ -92,16 +81,12 @@ export function depositExitTransition(s: DepositExitState, e: DepositExitEvent):
 }
 
 export interface DepositExitInputs {
-  /** A paid address is set, screened and on the right chain. */
   ready: boolean
-  /** The address a helper page pays; a connected wallet pays its own account. */
   destination?: Address
   from?: Hex
   stranded?: SipaFundingToken
   reason: RecoveryReason | null
-  /** A sweep could land but for capacity: the sheet offers it once a read clears that. */
   sweepable: boolean
-  /** The deposit funds a registration, as the sheet read it. */
   registered: boolean
   gate: AttemptGate
   cancelGate: () => void
@@ -109,7 +94,6 @@ export interface DepositExitInputs {
   onClose: () => void
 }
 
-/** The exits the modal runs, and the registration's sign-in. */
 export const depositExits = {
   recover: recoverDeposit,
   sweep: selfSweep,
@@ -117,30 +101,24 @@ export const depositExits = {
   signIn: reusePasskeyAccount,
 }
 
-/** What the sheet says beside the action when an exit was refused. */
 export const refusedNote = (refused: Error, errors: Pick<PlatformErrors, "message">) =>
   refused instanceof WalletError && refused.code === "wallet.promptOpen"
     ? copy.walletPromptOpen
     : errors.message(refused)
 
-/** The session the exits run in: what each exit reads of it and of its page, and the page's wallet prompt. */
 export type ExitSession = Session &
   RecoverySession &
   SelfSweepOptions["session"] &
   RegistrationSweepSession & { page: { walletPrompt: WalletPrompt } }
 
-/** The scope the registration's sign-in runs over: the session's auth, which asserts the passkey. */
 export type ExitSignInScope = SignInScope & { auth: CeremonyAuth }
 
 export interface DepositExitDeps {
   session: ExitSession
   record: SipaDeposit
-  /** The exit the sheet opens on. */
   action: ExitAction
   exits: typeof depositExits
-  /** This build's registration asks, which the registration's sweep reads a re-issued claim against. */
   rules: AskRules
-  /** What the registration's sign-in takes of the session; the front builds it, as it commits the key. */
   signInDeps(session: ExitSession): SignInDeps<AdoptedSession, ExitSignInScope>
 }
 
@@ -160,9 +138,6 @@ export function openDepositExitFlow(
   let attempt: PasskeyAttempt | undefined
   let op: AbortController | undefined
 
-  // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
-  // The registration is read again here: the detection tick can settle it (swept, failed_taken)
-  // while the sheet is open, and a stale record would sign a doomed sweep.
   const registrationSweep = async (
     opts: Omit<Parameters<typeof exits.registrationSweep>[2], "keys" | "onNotice" | "rules">,
   ) => {
@@ -178,7 +153,6 @@ export function openDepositExitFlow(
     const keys = await attempt.run((scope) =>
       exits.signIn(wallet, signIn, reg.l2Address, undefined, latest().gate, signal, scope),
     )
-    // The page is reloading: nothing settles before it goes.
     if (platform.session.reloadIfSessionSwitched(session, reg.l2Address))
       return new Promise<never>(() => {})
     const onNotice = (notice: string) => dispatch({ type: "progress", progress: { notice } })
@@ -204,7 +178,6 @@ export function openDepositExitFlow(
       from: inputs.from,
       onHelperOpened: (submitUrl: string) =>
         dispatch({ type: "progress", progress: { submitUrl } }),
-      // Confirming means the wallet answered; the slot frees before the receipt lands.
       onStage: (stage: L1ExitStage) => {
         dispatch({ type: "progress", progress: { stage } })
         if (stage === "confirming") prompt.settle(request)
@@ -220,7 +193,6 @@ export function openDepositExitFlow(
           ? await registrationSweep(opts)
           : await exits.sweep(record, opts)
       dispatch({ type: "done", hash })
-      // Reason and timing only — the paid address is as identifying as the deposit address.
       if (next === "recover") {
         latest().onRecovered?.(hash)
         platform.telemetry.event("deposit_recovered", {
@@ -263,8 +235,6 @@ export function openDepositExitFlow(
     start(signal: AbortSignal) {
       reveal()
       const offs = [state.subscribe(reveal), observer?.states.subscribe(reveal)]
-      // Leaving the sheet ends a registration sign-in wherever it is, prompt or held key, before it
-      // sweeps, and closes the passkey attempt it was reported as.
       signal.addEventListener("abort", () => {
         for (const off of offs) off?.()
         attempt?.unmounted()
@@ -273,12 +243,10 @@ export function openDepositExitFlow(
       })
     },
     run,
-    /** Back to the form; the request the wallet still holds is handled when it answers. */
     cancelPrompt() {
       prompt.cancel()
       dispatch({ type: "back" })
     },
-    /** The user's cancel at the phone steps: the sign-in behind them ends too. */
     cancelSignIn() {
       attempt?.userCancelled()
       latest().cancelGate()

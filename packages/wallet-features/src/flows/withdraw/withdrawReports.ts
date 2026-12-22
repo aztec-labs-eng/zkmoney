@@ -1,4 +1,3 @@
-/** The analytics a session owes from its withdrawals: the withdraw funnel and link claims. */
 import {
   bestEffort,
   type ClaimReportPage,
@@ -13,12 +12,6 @@ import {
   withdrawTransitions,
 } from "@obsidion/front-core/headless"
 
-/**
- * Reports both each time the withdrawals change, once they are read: before that, an expired claim
- * whose burn mined would be dropped unsent. Each report fires an event once, on durable state, so a
- * report again finds nothing new. An L1 leg that completed while the wallet was closed is reported
- * from the record's own timestamps.
- */
 export function withdrawReports({
   page,
   withdrawals,
@@ -46,7 +39,6 @@ export function withdrawReports({
   })
 }
 
-/** Diff the records against their saved phases, save the new ones, and emit what's owed once saved. */
 export async function reportWithdrawFunnel(
   telemetry: Pick<PlatformTelemetry, "event">,
   records: readonly WithdrawalRecord[],

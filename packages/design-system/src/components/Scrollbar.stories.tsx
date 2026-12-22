@@ -7,7 +7,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Any scroll container gets the bar: here a 240px box of 30 lines. */
 export const ScrollingBox: Story = {
   render: () => (
     <div

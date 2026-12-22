@@ -23,7 +23,6 @@ import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import copy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
 import { usePayeeName } from "../../../session/contacts"
 
-/** For the sheet that shows the status. */
 export const depositSentStatusSheet = ringStageSheet
 
 const RING: Record<SIPADepositPhase, RingPhase> = {
@@ -39,15 +38,11 @@ const RING: Record<SIPADepositPhase, RingPhase> = {
   recovered: "failed",
 }
 
-/** What a sent deposit's blocks read, worked out from its record. */
 export interface SentDepositView {
   phase: SIPADepositPhase
   coin: string
-  /** The figure that left the wallet. */
   sent: string
-  /** What the private funds receive: estimated while on its way. */
   landing: string
-  /** What the private funds received. */
   arrived: string
   wallet: string
   network: string
@@ -55,14 +50,12 @@ export interface SentDepositView {
   minutes?: number
 }
 
-/** The ring phase and block a sent deposit's phase shows, and every block the stage stacks. */
 export function sentDepositStage(
   view: SentDepositView,
   onClose: () => void,
 ): { ring: RingPhase; active: string; blocks: RingStageBlock[] } {
   const { coin, sent: amount, network, payee } = view
   const ring = RING[view.phase]
-  // Linked only while shown; a hidden block only reserves space.
   const activity = (shown: boolean) =>
     fmtNodes(sendCopy.arrived.note, {
       activity: shown ? (
@@ -117,7 +110,6 @@ export function sentDepositStage(
   return { ring, active: ring === "bridging" ? "sending" : ring, blocks }
 }
 
-/** The figures and names a record's blocks read. */
 function sentDepositView(
   record: SipaDeposit,
   tokens: DepositTokens,
@@ -138,7 +130,6 @@ function sentDepositView(
     phase: record.phase,
     coin,
     sent,
-    // A swap's rate is only known once it runs.
     landing: !amounts.feeKnown
       ? sent
       : coin === settlement
@@ -153,15 +144,10 @@ function sentDepositView(
 const settledIn = (record: SipaDeposit, tokens: DepositTokens) =>
   settlementSymbol(tokens, record.tokenAddress, record.tokenSymbol)
 
-/** What the private funds received from `record`: the gross figure while the fee is unknown. */
 export function depositArrivedFigure(record: SipaDeposit, tokens: DepositTokens): string {
   return sentDepositView(record, tokens, "").arrived
 }
 
-/**
- * A deposit this wallet sent on Ethereum, from the broadcast until it is in the private funds, or
- * failed. A deposit that needs recovery shows its detail instead.
- */
 export function DepositSentStatus({
   record,
   tokens,
@@ -175,9 +161,7 @@ export function DepositSentStatus({
   tokens: DepositTokens
   l1ChainId: number
   l1ChainName: string
-  /** The tag a request payment goes to; the copy then names them, not the private funds. */
   payee?: string
-  /** How long the sweep and claim take, where known. */
   minutes?: number
   onClose: () => void
 }) {

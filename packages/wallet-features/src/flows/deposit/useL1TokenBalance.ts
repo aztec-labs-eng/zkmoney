@@ -9,10 +9,6 @@ import type { Address } from "viem"
 
 const answer = (s: QueryState<L1TokenBalance>) => (s.status === "ready" ? s.value : undefined)
 
-/**
- * The connected wallet's L1 balance of `token` (default: the manifest token), from the page's
- * query. The receive form uses it as the amount ceiling.
- */
 export function useL1TokenBalance(
   { page }: { page: { l1Balance: L1Balances } },
   opts: {
@@ -21,6 +17,5 @@ export function useL1TokenBalance(
   },
 ): L1TokenBalance | undefined {
   const { account, token } = opts
-  // No wallet connected: nothing to read.
   return useStore(account ? page.l1Balance(account, token) : UNREAD, answer)
 }

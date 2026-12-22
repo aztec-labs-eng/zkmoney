@@ -35,10 +35,6 @@ const BADGE_STYLE = {
   unrecognized: "cancelled",
 } as const satisfies Record<LinkStatus, string>
 
-/**
- * Claim prompt for an inbound paylink, shown over Home (ULT-671 page 6): Decline / Accept. Declining only dismisses the prompt — the link stays claimable from its URL. The claim
- * itself runs through useClaimLinkFlow, which swaps this prompt for ClaimProvingModal.
- */
 export function ClaimLinkModal({
   link,
   claimWait,
@@ -52,22 +48,14 @@ export function ClaimLinkModal({
   onClaimToL1,
 }: {
   link: PaymentLink
-  /** Seconds until a claim is offered: a countdown while positive, none offered while the window
-   *  or chain time is unknown. */
   claimWait: number | undefined
-  /** The countdown label while `claimWait` is positive. */
   countdown: string | undefined
-  /** The escrow note (amount, memo) is still being read. */
   loading?: boolean
-  /** The account must upgrade to the current rollup first: Claim opens the upgrade instead. */
   mustUpgrade?: boolean
-  /** Why the claim must wait, shown in place of the lead. */
   waiting?: string
-  /** Set when the note could not be read, so the claim window is unknown: offers a re-read. */
   onRetryRead?: () => void
   onClose: () => void
   onClaim: () => void
-  /** Open the external-wallet claim sheet instead of claiming into the wallet. */
   onClaimToL1?: () => void
 }) {
   const { config, wallClock } = useSession().page
@@ -107,7 +95,6 @@ export function ClaimLinkModal({
         </div>
 
         <div className="ww-review-card">
-          {/* Always shown: the note arrives after the modal opens, and a row that comes or goes shifts the buttons. */}
           <ConfirmationSheetDetailRow
             label={copy.note}
             value={loading ? <TextSkeleton /> : link.memo || "--"}
@@ -194,11 +181,6 @@ export function ClaimLinkModal({
   )
 }
 
-/**
- * The claim sheet (ULT-671 page 7): the beats that need the user present, until the claim is
- * handed to the bell. No close control: leaving mid-beat would drop the claim. The top notice says
- * to keep the tab open.
- */
 export function ClaimProvingModal({ onLeave }: { onLeave: () => void }) {
   return (
     <Modal variant="create" label={copy.claiming} step="proving">

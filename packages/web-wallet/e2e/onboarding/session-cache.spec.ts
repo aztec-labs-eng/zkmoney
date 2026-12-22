@@ -17,15 +17,12 @@ import { onboard } from "../support/onboarding"
 import { homeScreen, logOut } from "../support/wallet"
 
 const home = (page: import("@playwright/test").Page) => homeScreen(page)
-// A warm reload must never show a sign-in prompt: the cached key opens the wallet with no ceremony.
 const SESSION_KEYS = [
   "webwallet.identity",
   "webwallet.storageId",
   "webwallet.credentialId",
   "webwallet.msk",
 ]
-// Device preferences an older build left at the top level. The boot carries them into device state
-// and keeps the copy for one release.
 const PREF_KEYS = [
   "webwallet.hide-balances",
   "webwallet.passkey-names",
@@ -42,10 +39,6 @@ const OLDER_PREFS: Record<string, string> = {
   "webwallet.local-refusals": "1",
 }
 
-// The cached master key: once a session has committed with its passkey, a reload and a later tab
-// open the wallet with no ceremony, and a logout in one tab ends the session in every tab. Logging
-// back in on the page the logout left reloads it, so the wallet reads this account's records rather
-// than the ones loaded while signed out. Only one tab runs the wallet, so the tabs take turns.
 test("a committed session reopens without a prompt, logs back in after a logout, and a logout removes it", async ({
   context,
   page,
@@ -56,7 +49,6 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   forwardBrowserProblems(page)
   await onboard(page, handle, FLOW_TIMEOUT)
 
-  // Reload: the cache proves out against the stored account and the unlock screen never shows.
   await page.reload()
   await expect(home(page)).toBeVisible({ timeout: 180_000 })
   await expect(signInPrompt(page)).toHaveCount(0)
@@ -65,10 +57,6 @@ test("a committed session reopens without a prompt, logs back in after a logout,
       .credentialId,
   ).toEqual(await readWalletKey(page, "webwallet.credentialId"))
 
-  // /enter itself, plain and with the handle a post-switch reload carries: the arrival probe enters
-  // from the cache — no sign-in screen, no prompt, no assertion signed. Each arrival starts once
-  // the document before it has let go of the tab and its stores: one that starts sooner finds the
-  // wallet open in another tab.
   const before = await assertionCount(authenticator)
   for (const path of ["/enter", `/enter?handle=${handle}&strict=1`]) {
     await releaseWalletStores(page)
@@ -79,9 +67,6 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   }
   expect(await assertionCount(authenticator)).toBe(before)
 
-  // Log out, then sign in from the /claim page the logout loaded. Its record stores loaded while
-  // signed out, so the sign-in must replace the page (the marker goes) before reaching Home.
-  // This tab holds the virtual authenticator.
   const storageId = await readWalletKey(page, "webwallet.storageId")
   await logOut(page)
   await page.evaluate(() => Object.assign(window, { signedOutPage: true }))
@@ -91,8 +76,6 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   expect(await page.evaluate(() => "signedOutPage" in window)).toBe(false)
   expect(await readWalletKey(page, "webwallet.storageId")).toBe(storageId)
 
-  // Close the first tab so the next one boots as the active tab. Navigating away does not
-  // guarantee the old document's workers and their OPFS handles are gone in time.
   await page.close()
   const other = await context.newPage()
   forwardBrowserProblems(other, "other tab")
@@ -100,9 +83,6 @@ test("a committed session reopens without a prompt, logs back in after a logout,
   await expect(home(other)).toBeVisible({ timeout: 180_000 })
   await expect(signInPrompt(other)).toHaveCount(0)
 
-  // Logging out removes the whole session tuple, so nothing is left for another tab to reopen
-  // from. A tab already open keeps its key in memory: only one tab runs the wallet, and nothing
-  // watches the pointers on behalf of the others — the session is single-tab by design.
   await logOut(other)
   expect(await Promise.all(SESSION_KEYS.map((key) => readWalletKey(other, key)))).toEqual([
     null,
@@ -128,7 +108,6 @@ test("a logout clears the session from every other rollup's database", async ({
     "webwallet.msk": "other-key",
     "obsidion.other-sid.contacts": "[]",
   }
-  // The logout below replaces the document, so each read waits for the new one's hook.
   const other = async (version: string) => {
     await waitForWalletHook(page)
     return page.evaluate((v) => window.__zkmWalletStorage!.readOther(v), version)
@@ -147,9 +126,6 @@ test("a logout clears the session from every other rollup's database", async ({
   }
 })
 
-// A browser that last ran a build keeping wallet state in localStorage starts signed out: none of
-// that state reaches the wallet database, and the boot removes it. The PXE store stays, and the
-// passkey reopens the same account.
 test("an upgraded browser starts fresh and the passkey finds the account", async ({
   context,
   page,
@@ -164,8 +140,6 @@ test("an upgraded browser starts fresh and the passkey finds the account", async
   const session = await walletEntries(page)
   const address = (JSON.parse(session["webwallet.identity"]) as { address: string }).address
 
-  // The next document opens an empty wallet database, as on a browser that never ran this build,
-  // and finds the session where older builds kept it: in this rollup's partition and at the top level.
   const legacy: Record<string, string> = {}
   for (const [key, value] of Object.entries(session)) {
     legacy[`rollup.${rollup}.${key}`] = value
@@ -203,7 +177,6 @@ test("an upgraded browser starts fresh and the passkey finds the account", async
     ),
   ).toEqual(prefs)
 
-  // The arrival starts once this document has let go of the tab and its stores.
   await releaseWalletStores(page)
   await page.goto("/enter")
   await continueSignIn(page, 120_000)

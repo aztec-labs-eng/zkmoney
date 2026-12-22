@@ -13,9 +13,7 @@ describe("sourceFromTarget", () => {
     })
     expect(sourceFromTarget({ resolution: "pending", retry })).toEqual({ kind: "pending" })
     expect(sourceFromTarget({ resolution: "resolved", retry })).toEqual({ kind: "pending" })
-    // A failed read of the original terms retries through the address's own reader.
     expect(sourceFromTarget({ resolution: "failed", retry })).toEqual({ kind: "unresolved", retry })
-    // Nothing proves the portal (an embedded request address, a record with no origin): no retry.
     expect(sourceFromTarget({ resolution: "missing", retry })).toEqual({ kind: "unresolved" })
   })
 })
@@ -35,7 +33,6 @@ describe("sourceFromSipaKey", () => {
     expect(sourceFromSipaKey({ status: "unknown", retryable: false }, retry)).toEqual({
       kind: "unresolved",
     })
-    // No observer yet: no known bucket, and nothing to retry.
     expect(sourceFromSipaKey(undefined, retry)).toEqual({ kind: "unresolved" })
   })
 })

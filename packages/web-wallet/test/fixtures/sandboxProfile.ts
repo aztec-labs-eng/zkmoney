@@ -1,7 +1,6 @@
 export const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 export const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 
-/** A valid sandbox profile with one version; tests mutate a copy. */
 export function sandboxProfile(): any {
   return {
     profileId: "sandbox",
@@ -38,7 +37,6 @@ export function sandboxProfile(): any {
   }
 }
 
-/** The same document on testnet, with every endpoint https as the schema demands there. */
 export function testnetProfile(): any {
   const profile = sandboxProfile()
   profile.profileId = "staging-v5"
@@ -59,8 +57,6 @@ export function testnetProfile(): any {
   return profile
 }
 
-/** A fetch double answering `status` with `document`. */
-/** Answers the profile URL with `document`, and its features URL with none. */
 export function serve(document: unknown, status = 200): typeof fetch {
   return (async (input: RequestInfo | URL) => {
     const features = String(input).includes("/features/")

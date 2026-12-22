@@ -1,13 +1,6 @@
 import { QueueStatus } from "@obsidion/core/constants"
 import type { Transaction, TransactionStatus } from "../../types/transactions"
 
-/**
- * What changes a transfer row's status or its reorg anchors. The chain writes `confirmed`,
- * `demoted`, `overdue` and `anchored`. The migrations write the rest on an older build's rows:
- * `demoteSeen` on one it demoted without `demotedAt`, and `interrupted` on its own row that never
- * got its hash. `epoch` is the row's `reorgEpoch` when the writer read it; absent, it is 0, where
- * every row starts.
- */
 export type TransferEvent =
   | { type: "interrupted" }
   | {
@@ -21,13 +14,6 @@ export type TransferEvent =
   | { type: "overdue"; at: number; epoch?: number }
   | { type: "anchored"; tier: Transaction["tier"]; blockNumber?: number; blockHash?: string }
 
-/**
- * The one place a row's status and anchors change; `undefined` leaves it as it is.
- * - A cancelled row never changes.
- * - A `confirmed` or `overdue` from another epoch than the row's is ignored, so a write a reorg
- *   overtook never lands.
- * - A row succeeds only with a hash.
- */
 export function transferTransition(
   row: Transaction,
   event: TransferEvent,
@@ -91,7 +77,6 @@ export function transferTransition(
 
 const FENCED: ReadonlySet<TransferEvent["type"]> = new Set(["confirmed", "overdue"])
 
-/** The fields only `transferTransition` writes. */
 const OWNED = [
   "status",
   "detailedStatus",
@@ -107,7 +92,6 @@ const OWNED = [
   "blockHash",
 ]
 
-/** `next` with `row`'s fields that only `transferTransition` writes. */
 export function keepOwned(row: Transaction, next: Transaction): Transaction {
   const out: Record<string, unknown> = { ...next }
   const from = row as Record<string, unknown>

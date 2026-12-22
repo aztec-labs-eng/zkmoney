@@ -8,19 +8,6 @@ import {
   lazyPasskeySet,
 } from "../account/alphaPasskeySet.js"
 
-/**
- * No-op auth provider used only during kernelless simulation against the
- * `ObsidionAccountAlphaSimulated` stub. The stub artifact strips
- * `validate` from every entrypoint, so the pubkey, signature and passkey-set
- * fields carried in the witness are never read. Returning a zeroed witness
- * keeps the AuthWitness wire shape identical to the real providers (PXE
- * expects exactly `MAX_WITNESS_LEN` fields), so the simulation txRequest is
- * structurally well-formed even though no signing actually happened.
- *
- * Do NOT use outside the simulation path. The real `ObsidionAccountAlpha`
- * class on chain WILL read the witness and the zeroed bytes will fail
- * `verify_webauthn_p256`.
- */
 export class StubAlphaAuthProvider implements AlphaAuthProvider {
   private readonly passkeySet = lazyPasskeySet(() => alphaPasskeySet(["00".repeat(64)]))
 
@@ -28,7 +15,6 @@ export class StubAlphaAuthProvider implements AlphaAuthProvider {
     return [Buffer.alloc(32), Buffer.alloc(32)]
   }
 
-  /** The set of the zero key; nothing validates it. */
   getPasskeySet(): Promise<AlphaPasskeySet> {
     return this.passkeySet()
   }

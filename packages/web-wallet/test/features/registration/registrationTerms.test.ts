@@ -1,4 +1,3 @@
-/** The terms a registration's record carries, and the writes that change them. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys, testPage, testCore, closeTestSession } from "../../support/page"
 import type { PendingRegistrationRecord, RegistrationTerms, Session } from "@obsidion/front-core"
@@ -19,7 +18,6 @@ import {
   storedRegistration,
 } from "../../support/registrationFixtures"
 
-/** The session each test opens. */
 let session: Session
 beforeEach(async () => {
   await seedDeviceKeys({ storageId: "a1" })
@@ -28,7 +26,6 @@ beforeEach(async () => {
 })
 afterEach(closeTestSession)
 
-/** Seeds a record with `terms`, and reads back what the store holds after `write`. */
 async function after(
   terms: RegistrationTerms,
   write: (record: PendingRegistrationRecord) => unknown,
@@ -37,7 +34,6 @@ async function after(
   const record = pendingRecord({ fee: "1", terms, ...over })
   await seedRegistration(record)
   await write(record)
-  // The terms writes commit on their own; the next read follows the last one.
   await new Promise((r) => setTimeout(r, 0))
   return (await storedRegistration(SIPA))?.terms
 }
@@ -61,7 +57,6 @@ describe("a re-issued claim against the stored quote", () => {
   })
 
   it("refreshes only the deadline when the claim carries no schedule", async () => {
-    // Silence is not evidence the signed schedule was wrong.
     expect(
       await after(stored, (r) =>
         rememberReissuedClaim(askRules, session.registrations, r, { hold: { deadline: "500" } }),
@@ -175,7 +170,6 @@ describe("a link-funded registration's binding", () => {
 })
 
 describe("a signed schedule above the standard ask", () => {
-  // Signed terms outrank the deployment's schedule, so no schedule read sees them.
   const short = nameClaim({ terms: earnedTerms({ fee: "1", minDeposit: String(dai(1_000)) }) })
   const reported = async (write: () => unknown) => {
     const report = vi.spyOn(console, "error").mockImplementation(() => {})

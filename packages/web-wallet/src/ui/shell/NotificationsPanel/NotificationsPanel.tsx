@@ -36,19 +36,16 @@ import { notificationRoute } from "./notificationRoute"
 import styles from "./NotificationsPanel.module.css"
 import { savedTagName } from "@obsidion/wallet-features/contactName"
 
-/** Panel visibility, the page's, so any flow can open what the bell owns. */
 export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] {
   const open = useSession().page.notificationsOpen
   return [useStore(open), open.set]
 }
 
-/** The activity feed's glyph for each kind of transaction, so a running one reads as what it is. */
 const SENT = "arrow-up-right"
 const RECEIVED = "arrow-down-left"
 const DEPOSIT = "arrow-down"
 const WITHDRAWAL = "arrow-line-right"
 
-/** SF Symbol names the entries carry → web-ds glyphs. */
 const ICON: Record<string, string> = {
   "arrow.down.left": RECEIVED,
   "arrow.up.right": SENT,
@@ -64,7 +61,6 @@ const ICON: Record<string, string> = {
   "ladybug": "bug",
 }
 
-/** Each operation flow's activity glyph; a flow not listed keeps its own icon. */
 const FLOW_GLYPH: Record<string, string> = {
   "send": SENT,
   "withdraw": WITHDRAWAL,
@@ -80,13 +76,8 @@ const FLOW_GLYPH: Record<string, string> = {
   "migration-arrival": DEPOSIT,
 }
 
-/** A finished item's glyph, as Paper 01M90XKNP5ZJ91DYCJ72SGT4T8 bH35 draws one: a check. */
 const DONE = "check-bold"
 
-/**
- * An entry's glyph: a finished transaction takes the check, and a running one its kind's activity
- * glyph, so every arrow in the bell is one the activity feed draws.
- */
 function entryGlyph(entry: NotificationEntry): string {
   const icon = ICON[entry.icon] ?? "bell"
   if (icon !== SENT && icon !== RECEIVED) return icon
@@ -112,10 +103,8 @@ function entryGlyph(entry: NotificationEntry): string {
   }
 }
 
-/** What opening an entry does; null when it has nothing to open here. */
 export type EntryOpener = (entry: NotificationEntry) => (() => void) | null
 
-/** The wallet's opener: every entry's detail is a route. */
 export function useRouteOpener(): EntryOpener {
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -133,8 +122,6 @@ export function useRouteOpener(): EntryOpener {
               openMigrationDialog(route.migration === "residuals" ? "residuals" : undefined)
             if (route.activate) openTicketClaimReview(session)
             if (route.recheckLinks) sweep.recheck()
-            // An entry for the page already open swaps its history entry, so closing what it
-            // opened leaves no copy of the page to step back through.
             if (route.to)
               navigate(route.to, {
                 replace: route.to.split(/[?#]/)[0] === pathname,
@@ -147,7 +134,6 @@ export function useRouteOpener(): EntryOpener {
   )
 }
 
-/** What the bell lists for its scope: running operations and entries, newest first. */
 export function useNotificationList(scope?: NotificationScope) {
   const select = useCallback((bell: Bell) => selectBellList(bell, scope), [scope])
   const { running, entries } = useStore(useSession().bell, select)
@@ -160,7 +146,6 @@ export function NotificationsPanel({
   openEntry,
   scope,
 }: {
-  /** The bell's commands. */
   flow: Pick<BellFlow, "dismiss" | "opened" | "clearAll">
   onClose: () => void
   openEntry?: EntryOpener
@@ -254,7 +239,6 @@ function EntryRow({
     units,
     grid.status === "ready" ? { grid: grid.value, now } : undefined,
   )
-  // A contact's request names its requester, and an owed one is paid from its row.
   const share = entry.about.kind === "incomingRequest" ? entry.about.request : undefined
   const today = useStore(useSession().page.wallClock, localDay)
   const landing = notificationLanding(entry, assets)
@@ -287,25 +271,21 @@ function EntryRow({
           </button>
         )
       }
-      // Live rows have no dismiss: they leave when the work settles.
       onDismiss={entry.pending ? undefined : () => onDismiss(entry.id)}
       dismissLabel={copy.panel.dismiss}
     />
   )
 }
 
-/** Where a running operation is, off its record: the tab line says once it is sent. */
 function stageOf(operation: OperationRecord): string | undefined {
   if (operation.state !== "local") return undefined
   return operation.provingStartedAt === undefined ? copy.panel.preparing : copy.panel.proving
 }
 
-/** A transaction still in progress, read off its operation. */
 function OperationRow({ operation }: { operation: OperationRecord }) {
   const flow = flowCopy(operation.flow)
   const stage = stageOf(operation)
   const today = useStore(useSession().page.wallClock, localDay)
-  // Handed to the network: the tab may close, so the row says only that it waits to confirm.
   const sent = operation.state === "sent"
   return (
     <NotificationRow

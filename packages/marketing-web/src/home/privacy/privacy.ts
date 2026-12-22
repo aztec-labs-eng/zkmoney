@@ -28,7 +28,6 @@ type Sweep = {
   you: boolean
 }
 
-/** The vertical light the sweep carries across the scene. */
 function drawPortal(fx: Fx, x: number, y0: number, y1: number, a: number) {
   const { ctx, k } = fx
   const mid = (y0 + y1) / 2
@@ -64,9 +63,6 @@ function drawPortal(fx: Fx, x: number, y0: number, y1: number, a: number) {
   ctx.restore()
 }
 
-/** The "You see" / "The blockchain sees" switch. Without the script the page shows the blockchain's
- * view. While the demo is on screen it flips between the two views on its own, until a visitor
- * touches the switch, and each flip carries a particle sweep across the scene. */
 export function mountPrivacy(root: HTMLElement, reduceMotion: boolean) {
   const demo = root.querySelector<HTMLElement>("[data-privacy-demo]")
   const track = demo?.querySelector<HTMLElement>(".privacy__switch")
@@ -82,8 +78,6 @@ export function mountPrivacy(root: HTMLElement, reduceMotion: boolean) {
     track.style.setProperty("--thumb-w", `${active.offsetWidth}px`)
   }
 
-  // The sweep rides over the secrets and the lock; the CSS keeps the blur, shackle and thumb in
-  // step with data-view, so the scene stays truthful if the canvas is unavailable.
   const fx = reduceMotion ? null : makeFx(demo, "privacy__fx")
   const ink = Array.from(demo.querySelectorAll<HTMLElement>(".privacy__secret"))
   const shackle = demo.querySelector<SVGElement>(".privacy__shackle")

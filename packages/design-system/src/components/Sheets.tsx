@@ -3,12 +3,10 @@ import { GradientText } from "./GradientText"
 import { TopNavIconButton } from "./NavBars"
 
 export interface SheetDragHandleProps {
-  /** White fill opacity. Default 0.3. */
   opacity?: number
   className?: string
 }
 
-/** Top-of-sheet drag-handle capsule, 64x4. */
 export function SheetDragHandle({ opacity = 0.3, className }: SheetDragHandleProps) {
   return (
     <div
@@ -19,14 +17,12 @@ export function SheetDragHandle({ opacity = 0.3, className }: SheetDragHandlePro
 }
 
 export interface SheetSurfaceProps {
-  /** "all" rounds every corner (floating card); "top" for bottom-docked sheets. Default "all". */
   corners?: "all" | "top"
   children: ReactNode
   className?: string
   style?: CSSProperties
 }
 
-/** Bottom-sheet surface: #212121 fill, 24px corners, drag handle overlaid top-center. */
 export function SheetSurface({ corners = "all", children, className, style }: SheetSurfaceProps) {
   return (
     <div
@@ -41,11 +37,9 @@ export function SheetSurface({ corners = "all", children, className, style }: Sh
 
 export interface ConfirmationSheetHeaderProps {
   title: string
-  /** Omit to hide the back button. */
   onClose?: () => void
 }
 
-/** Confirmation-sheet header: centered title with a back chevron in a 40px glass circle at the left. */
 export function ConfirmationSheetHeader({ title, onClose }: ConfirmationSheetHeaderProps) {
   return (
     <div className="zkm-confirm-sheet-header">
@@ -63,12 +57,10 @@ export interface ConfirmationSheetShellProps {
   title: string
   onClose?: () => void
   children: ReactNode
-  /** Primary CTA slot rendered at the bottom. */
   primaryAction: ReactNode
   className?: string
 }
 
-/** Chrome for confirmation bottom sheets: drag handle, header, content, primary action. */
 export function ConfirmationSheetShell({
   title,
   onClose,
@@ -90,7 +82,6 @@ export interface ConfirmationSheetSectionLabelProps {
   children: ReactNode
 }
 
-/** Muted caption labeling a section of a confirmation sheet (e.g. "To", "Details"). */
 export function ConfirmationSheetSectionLabel({ children }: ConfirmationSheetSectionLabelProps) {
   return <div className="zkm-confirm-sheet-section-label">{children}</div>
 }
@@ -98,19 +89,14 @@ export function ConfirmationSheetSectionLabel({ children }: ConfirmationSheetSec
 export interface ConfirmationSheetPartyCardProps {
   name: string
   handle: string
-  /** Amount or summary at the trailing edge. */
   trailingText: string
-  /** Auxiliary badge after the name. */
   nameBadge?: string
-  /** trailingText color. Default primary text. */
   trailingColor?: string
   trailingSubtitle?: string
-  /** Avatar slot at the leading edge. */
   avatar?: ReactNode
   className?: string
 }
 
-/** Counterparty card in a confirmation sheet: avatar, gradient name + handle, trailing amount. */
 export function ConfirmationSheetPartyCard({
   name,
   handle,
@@ -154,7 +140,6 @@ export interface ConfirmationSheetDetailRowProps {
   value: ReactNode
 }
 
-/** Label/value line in a confirmation sheet (fee, total, network …). */
 export function ConfirmationSheetDetailRow({ label, value }: ConfirmationSheetDetailRowProps) {
   return (
     <div className="zkm-confirm-detail-row">

@@ -1,9 +1,3 @@
-/**
- * A queued error report keeps the passkey provider from when it was raised, and a passkey sheet's
- * snapshot travels in its Copy and Report with none of the ceremony's secrets (privacy). A failure's
- * text travels in its Copy and Report too, and never shows on the sheet. Copy reads Copied until
- * the beat ends on the page's clock.
- */
 import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
 import { noPrf, passkeyDiagnosticsText, type PasskeyEnvironment } from "@obsidion/passkey-web"
 import { Network } from "@obsidion/core/constants"
@@ -17,7 +11,6 @@ import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 
 vi.mock("../../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "http://api.test"))
-// The DS button drags in liquid-glass optics that jsdom can't render; the test is about behavior.
 vi.mock("@obsidion/web-ds", () => ({
   PrimaryGradientButton: ({
     title,
@@ -51,10 +44,8 @@ describe("the device a report says it came from", () => {
   let root: Root
   let raise: (title: string) => void
   let report: import("../../src/errors/errorModal").ErrorModal["report"]
-  /** What an earlier visit recorded. */
   let earlier: PasskeyEnvironment | null = null
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true } as Response))
-  /** The page's clock: the Copied beat ends on its seconds. */
   const seconds = memoryStore(0)
   const clock = { now: () => seconds.get(), seconds: seconds.readonly }
 
@@ -73,7 +64,6 @@ describe("the device a report says it came from", () => {
     earlier = null
   })
 
-  /** A fresh page load: its own tracker and modal, over an iCloud Keychain authenticator. */
   async function load() {
     vi.resetModules()
     const { AnalyticsContext, createAnalytics } = await import("../../src/lib/analytics")
@@ -118,7 +108,6 @@ describe("the device a report says it came from", () => {
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === label)
 
-  /** Reports the modal on screen, then closes it; the body its report sent. */
   async function reported(): Promise<Record<string, unknown>> {
     const sent = () => fetchMock.mock.calls.filter(([url]) => url.endsWith("/error-reports"))
     const before = sent().length
@@ -173,14 +162,12 @@ describe("the device a report says it came from", () => {
   })
 
   describe("a report carrying a passkey snapshot", () => {
-    /** Bytes that look like real output: every byte distinct, so any slice of an encoding is found. */
     const secret = (seed: number) =>
       Uint8Array.from({ length: 32 }, (_, i) => (seed * 31 + i * 7 + 11) & 0xff)
     const CHALLENGE = secret(7)
     const SALT_FIRST = secret(5)
     const SALT_SECOND = secret(6)
 
-    /** Every way a value could carry the bytes: hex, base64url, base64 and a run of its numbers. */
     const forms = (bytes: Uint8Array) => {
       const buffer = Buffer.from(bytes)
       return [
@@ -191,7 +178,6 @@ describe("the device a report says it came from", () => {
       ]
     }
 
-    /** Fails on any string holding the ceremony's challenge, salts, credential id or user name. */
     function expectClean(text: string, credentialId: string, where: string): void {
       const secrets = { CHALLENGE, SALT_FIRST, SALT_SECOND }
       for (const [name, bytes] of Object.entries(secrets)) {
@@ -201,7 +187,6 @@ describe("the device a report says it came from", () => {
       expect(text, `${where}: the user name`).not.toContain("alice")
     }
 
-    /** A sign-in whose passkey answered without PRF: the snapshot of a real ceremony's reads. */
     async function refusedSignIn() {
       const { ceremony, passkeyTelemetry } = await load()
       const { credentialId } = await ceremony.create({ ...CREATE, prfFirstSalt: SALT_FIRST })
@@ -247,7 +232,6 @@ describe("the device a report says it came from", () => {
       }
       const encodings = (bytes: Uint8Array) =>
         (["hex", "base64", "base64url"] as const).map((form) => Buffer.from(bytes).toString(form))
-      // The worker's own text, as Firefox's SQLite worker refused the PXE store.
       const workerText = "Unknown failure"
       const message = `${workerText}: ${Object.values(leaked).flatMap(encodings).join(", ")}`
       const thrown = Object.assign(new Error(message), { name: "OperationError" })

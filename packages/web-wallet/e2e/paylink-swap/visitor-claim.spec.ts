@@ -15,8 +15,6 @@ import { fundWalletBalance } from "../support/l1"
 import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
 import { openCreatePaymentLink } from "../support/wallet"
 
-// One onboarded creator; the visitor is a fresh context with no account, paying with the link's
-// voucher. The running relayer must release the burn through the stablecoin withdrawal executor.
 test("visitor with no account withdraws a direct paylink as DAI through the relayer", async ({
   browser,
   context,
@@ -51,7 +49,6 @@ test("visitor with no account withdraws a direct paylink as DAI through the rela
     const visitor = await visitorContext.newPage()
     forwardBrowserProblems(visitor, "visitor")
     await visitor.goto(link)
-    // The memo rides the funding transfer; a browser with no account still reads it.
     await expect(visitor.getByText("for the tickets")).toBeVisible({ timeout: 120_000 })
     await visitor
       .getByRole("button", { name: "Claim to an Ethereum wallet" })
@@ -109,7 +106,6 @@ test("visitor with no account withdraws a direct paylink as DAI through the rela
       )
       .toBe(net)
     await expect.poll(readPayout, { timeout: 60_000 }).toMatchObject({ phase: "done" })
-    // Reopened, the link reports this browser's own withdrawal rather than "someone claimed it".
     await visitor.reload()
     await expect(visitor.getByText("You withdrew")).toBeVisible({ timeout: 60_000 })
   } finally {

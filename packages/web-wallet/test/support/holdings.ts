@@ -1,6 +1,5 @@
 import type { DeploymentHoldings, OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
 
-/** A Sky holding whose held bridge is `held`, as far as a reader keys on it, with its executor view. */
 export const skyHolding = (held: Partial<OxideBridge>, id = "fea-sky"): SkyEscrowHolding =>
   ({
     id,
@@ -12,7 +11,6 @@ export const skyHolding = (held: Partial<OxideBridge>, id = "fea-sky"): SkyEscro
     terms: "erc4626",
     conversion: "DaiUsds",
     escrow: { factory: `0x${"fa".repeat(20)}`, withdrawalExecutor: `0x${"e5".repeat(20)}` },
-    // The deployment's executor runs Sky's moves, as on every deployment that has its adapters.
     executorView: {
       id,
       kind: "yield",
@@ -35,7 +33,6 @@ export const skyHolding = (held: Partial<OxideBridge>, id = "fea-sky"): SkyEscro
     },
   } as SkyEscrowHolding)
 
-/** A deployment's holdings: one Sky holding per held bridge. */
 export const holdingsOf = (...held: Partial<OxideBridge>[]): DeploymentHoldings => ({
   holdings: held.map((bridge, i) => skyHolding(bridge, `fea-sky-${i}`)),
   rejected: [],

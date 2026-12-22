@@ -14,7 +14,6 @@ import contractJson from "../../src/db/cloud-console-read-contract.v1.json"
 export const reportEnvironments = ["staging", "production"] as const
 export type ReportEnvironment = (typeof reportEnvironments)[number]
 
-/** An event received by the local capture endpoint, with the environment of its project key. */
 export interface CapturedEvent {
   environment: ReportEnvironment | undefined
   event: string
@@ -29,28 +28,19 @@ const captureKeys: Record<ReportEnvironment, string> = {
   production: "local-production-capture-key",
 }
 const tiers: Record<ReportEnvironment, string> = { staging: "staging", production: "prod" }
-// Both ingest apps share one per-IP report rate limit, so each environment has its own client IP.
 const viewerAddresses: Record<ReportEnvironment, string> = {
   staging: "192.0.2.1",
   production: "192.0.2.2",
 }
 const metricsKey = "local-report-ingest-key-".repeat(3)
 const reportExportEvent = "error_reported"
-// Two 5-second timer intervals plus slack, so a background job that exported reports on such a
-// timer would have run before the zero-report-export assertion.
 const reportSettleMs = 11_000
 const contract: { view: { name: string; columns: { name: string }[] } } = contractJson
-/** Columns the provider read contract publishes through the restricted view. */
 export const contractColumns = contract.view.columns.map((column) => column.name)
 let instances = 0
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/**
- * Starts real ingest apps for staging and production. Each app uses its own disposable database,
- * receives requests through a local replacement for the wallet proxy, and exports analytics to a
- * local PostHog capture endpoint.
- */
 export async function reportButtonServer() {
   const disposable = process.env.ZKMONEY_API_TEST_DATABASE_URL
   if (!disposable || process.env.DATABASE_URL !== disposable) {
@@ -106,7 +96,6 @@ export async function reportButtonServer() {
     setEnv("POSTHOG_PRODUCTION_HOST", captureUrl)
     for (const environment of reportEnvironments) {
       const database = `zkmoney_api_reports_${instance}_${environment}`
-      // Roles are server-wide, so each fixture instance provisions its own reader logins.
       const reader = {
         role: `cloud-console-error-report-reader-${instance.replace("_", "-")}-${environment}`,
         password: `local-${environment}-reader-${instance}`,
@@ -122,7 +111,6 @@ export async function reportButtonServer() {
       const pool = new pg.Pool({ connectionString: url })
       pools[environment] = pool
       cleanup.push(() => pool.end())
-      // Older than the paylink export delay, so the paylink job exports it on its first run.
       await pool.query(
         `INSERT INTO paylink_events (paylink_pid, stage, flavor, amount_bucket, ts_hour)
          VALUES ('fixture-paylink-pid', 'created', 'direct', '<5',
@@ -133,7 +121,6 @@ export async function reportButtonServer() {
       const ingest = await createApp()
       cleanup.push(ingest.shutdown)
       const proxy = express()
-      // Replaces the wallet proxy, which adds the server-side ingest key and the viewer address.
       proxy.use((req, _res, next) => {
         req.headers["x-metrics-key"] = metricsKey
         req.headers["x-forwarded-for"] = viewerAddresses[environment]
@@ -172,10 +159,6 @@ export async function reportButtonServer() {
         environment: reportEnvironments.find((environment) => captureKeys[environment] === api_key),
       })),
     )
-  /**
-   * Runs `sql` as the restricted reader provisioned for `reader`, against the database of
-   * `database` (by default the reader's own).
-   */
   const readAs = async (reader: ReportEnvironment, sql: string, database = reader) => {
     const { role, password } = readers[reader]
     const client = new pg.Client({
@@ -189,28 +172,20 @@ export async function reportButtonServer() {
     }
   }
   const reportExports = () => exported().filter((event) => event.event === reportExportEvent)
-  /** Waits after the last report request so background jobs have run before the caller asserts. */
   const drain = () => sleep(lastReportAt + reportSettleMs - Date.now())
 
   return {
-    /** Ingest base URL per environment, as clients configure `VITE_ZKMONEY_API_URL`. */
     urls,
-    /** Every event the capture endpoint received. */
     exported,
-    /** Error-report copies. Ingest exports none, so the suites assert this list is empty. */
     reportExports,
-    /** Usage and delayed paylink copies. */
     analyticsExports: () => exported().filter((event) => event.event !== reportExportEvent),
-    /** Stored rows, read as the database administrator. */
     async rows(environment: ReportEnvironment) {
       return (await pools[environment].query("SELECT * FROM error_reports ORDER BY id")).rows
     },
     readAs,
-    /** Rows the environment's restricted reader sees through the provider view. */
     visible: (environment: ReportEnvironment) =>
       readAs(environment, `SELECT * FROM ${contract.view.name} ORDER BY id`),
     drain,
-    /** Drains, then shuts both apps down so their analytics forwarders flush. */
     async close() {
       await drain()
       await stop()

@@ -14,10 +14,6 @@ export const validateAddress = (address: string): boolean => {
 
 const ALL_ZEROS_REGEX = /^0+$/
 
-/**
- * True when `value` is an all-zeros address (both Aztec and Ethereum)
- * Case-insensitive on the `0x` prefix; the prefix is optional
- */
 export const isZeroAddress = (value: string | undefined | null): boolean => {
   if (!value) return false
   const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
@@ -28,13 +24,8 @@ export const validateEthereumAddress = (address: string): boolean => {
   return ETHEREUM_ADDRESS_REGEX.test(address)
 }
 
-/** Amounts are dollars: cents are the finest unit a user may type. */
 export const AMOUNT_MAX_DECIMALS = 2
 
-/**
- * Plain non-negative decimal (`12`, `1.5`, `.5`) — the only shape viem's `parseUnits` accepts from
- * typed text. `Number()` alone lets `1e3`, `0x10` and `Infinity` through and viem throws on them.
- */
 export const isDecimalAmount = (text: string): boolean => /^(\d+\.?\d*|\.\d+)$/.test(text)
 
 export const decimalPlaces = (text: string): number => text.split(".")[1]?.length ?? 0
@@ -42,7 +33,6 @@ export const decimalPlaces = (text: string): number => text.split(".")[1]?.lengt
 export const validateAmount = (amount: string): boolean =>
   isDecimalAmount(amount) && decimalPlaces(amount) <= AMOUNT_MAX_DECIMALS && Number(amount) > 0
 
-// Zod schema for validating addContact inputs
 export const addContactSchema = z
   .object({
     name: z.string().min(1, "Name cannot be empty"),
@@ -51,9 +41,6 @@ export const addContactSchema = z
     email: z.string().email("Invalid email format").optional(),
     verified: z.boolean().optional(),
     tag: z.string().optional(),
-    // Root-level L2 provenance (distinct from l1Wallet.provenance). Parity with
-    // engine/contacts/contacts ContactProvenance; the QR-handshake write path uses
-    // mergeContact directly, but keep the schema in sync.
     provenance: z.enum(["qr-scan"]).optional(),
     avatar: z
       .object({

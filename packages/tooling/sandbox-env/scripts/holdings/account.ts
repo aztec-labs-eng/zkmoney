@@ -1,8 +1,3 @@
-/**
- * The zk.money account the `holdings` commands move from: an Obsidion account whose keys and PXE
- * store persist under the sandbox's state dir, so each command reuses it. It pays fees through the
- * sandbox's SponsoredFPC.
- */
 import { existsSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import type { Account } from "@aztec-labs/aztec.js/account"
@@ -33,17 +28,14 @@ import { depositSandboxToken, fundedDepositorKey } from "../lib/sandboxTokenDepo
 import { createAztecDeploymentWallet } from "../sandboxDeploymentWallet.js"
 import type { Served } from "./served.js"
 
-/** What `account create` saves. Sandbox keys: the state dir is not a secret store. */
 export interface StoredAccount {
   alias: string
   address: string
   masterSecret: string
   signingKey: Hex
-  /** The L1 key a move's recovery opens to. */
   recoveryKey: Hex
 }
 
-/** Where one account's state lives under the state dir. */
 export const accountPaths = (stateDir: string, alias: string) => ({
   keys: join(stateDir, "accounts", `${alias}.json`),
   pxe: join(stateDir, "pxe", alias),
@@ -61,17 +53,12 @@ export interface AccountEnv {
   served: Served
 }
 
-/** The portal's L1 contract. The cast bridges this package's viem client to oxide's. */
 export const portalContract = (l1: PublicClient, portal: string) =>
   new OxidePortalContract(
     l1 as unknown as ConstructorParameters<typeof OxidePortalContract>[0],
     portal as Address,
   )
 
-/**
- * The account's wallet on its PXE store, reading its contracts as the profile names them and its
- * tokens' immutables from `tokenImmutables`.
- */
 function openWallet(
   { stateDir, served }: AccountEnv,
   alias: string,
@@ -98,7 +85,6 @@ const obsidionAccount = (wallet: ObsidionWalletTest, stored: Omit<StoredAccount,
     new EcdsaK256AlphaAuthProvider(Buffer.from(stored.signingKey.slice(2), "hex")),
   )
 
-/** Makes and saves the account; `replace` makes a new one in place of a saved one. */
 export async function createAccount(
   env: AccountEnv,
   alias: string,
@@ -133,19 +119,12 @@ export interface OpenedAccount {
   account: ObsidionAccount
   stored: StoredAccount
   paymentMethod: Awaited<ReturnType<typeof createAztecDeploymentWallet>>["paymentMethod"]
-  /** The account's token service on `bridge`. A burn sets its co-signer; a read needs none. */
   tokenService: (bridge: OxideBridge) => Promise<TokenService>
-  /** Connects the bridge's co-signer. */
   teeSigner: (bridge: OxideBridge) => ReturnType<typeof loadTeeSigner>
-  /** Produces one L2 block: the sandbox makes one only for a tx. */
   advance: () => Promise<void>
   close: () => Promise<void>
 }
 
-/**
- * Opens the saved account on its PXE. `node` replaces the client of the served node URL, for a
- * test that withholds what the node answers.
- */
 export async function openAccount(
   env: AccountEnv,
   alias: string,
@@ -153,9 +132,7 @@ export async function openAccount(
 ): Promise<OpenedAccount> {
   const { l1RpcUrl, deployment } = env.served
   const stored = readStoredAccount(env.stateDir, alias)
-  // A fallback transport: the co-signer's client type takes no other.
   const l1 = createPublicClient({ chain: foundry, transport: fallback([http(l1RpcUrl)]) })
-  // A token's private functions read its immutables from the PXE, which takes them from L1.
   const portals = new Map(deployment.bridges.map((b) => [b.l2Token.toLowerCase(), b.portal]))
   const { wallet, from, paymentMethod } = await openWallet(env, alias, node, async (token) => {
     const portal = portals.get(token.toString().toLowerCase())
@@ -189,7 +166,6 @@ export async function openAccount(
   }
 }
 
-/** One token service per bridge, built on first use; a failed build is built again. */
 function tokenServices(wallet: ObsidionWalletTest, account: Account) {
   const built = new Map<string, Promise<TokenService>>()
   return (bridge: OxideBridge) => {
@@ -207,10 +183,6 @@ function tokenServices(wallet: ObsidionWalletTest, account: Account) {
   }
 }
 
-/**
- * Mints `amount` of the bridge's L1 token, or wraps it where the token is WETH, deposits it to the
- * account and claims the deposit.
- */
 export async function fundAccount(
   opened: OpenedAccount,
   bridge: OxideBridge,

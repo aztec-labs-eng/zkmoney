@@ -1,5 +1,3 @@
-// The pending entry over the session's registration and deposit stores: when the open
-// registration's tag settles and its broadcast is owed, and when it never is.
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createRegistrations,
@@ -32,7 +30,6 @@ import {
 
 fakeClock()
 
-/** A price whose read lands once the test sets it. */
 function later<T>(name: string) {
   let land!: (value: T) => void
   const value = new Promise<T>((resolve) => (land = resolve))
@@ -56,7 +53,6 @@ const signed = (schedule: RegistrationSchedule, feeWaived?: boolean) =>
     minDeposit: String(schedule.min),
     ...(feeWaived ? { feeWaived } : {}),
   })
-/** A paid tag at its live signed quote: it settles with no price to read. */
 const PAID_TAG = { fee: String(PAID.fee), route: "paid", terms: signed(PAID) } as const
 
 async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
@@ -100,7 +96,6 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
     (await loadRecords(registrations.view)).find((r) => r.sipaAddress === sipa)
   const owed = async (sipa = pendingRecord().sipaAddress) =>
     (await sipaDeposits.get(sipa))?.broadcast
-  /** The address shows `amount`, as the SIPA pass reads it. */
   const held = (amount: string) =>
     sipaDeposits.adopt({
       sipaAddress: pendingRecord().sipaAddress,
@@ -116,7 +111,6 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
 describe("registrationEntry", () => {
   it("checks every 5 s while visible, and pauses while hidden", async () => {
     const e = await entry()
-    // A link on this tab keeps the record waiting, so every run reads it.
     e.linkFunds.mockReturnValue(true)
     const steps: Step[] = [
       ["start", e.h.start, 0, 1],

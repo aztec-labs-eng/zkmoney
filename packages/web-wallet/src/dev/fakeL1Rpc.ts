@@ -1,68 +1,36 @@
-/**
- * The slice of an Ethereum JSON-RPC that an offline demo has to answer: viem's read path
- * (`readContract` / `getCode`), its send path (`sendTransaction` over an injected wallet) and its
- * receipt wait. One handler serves both transports the exit flows use — the injected provider
- * (`fakeEthereum.ts`) and the app's own HTTP client over `config.l1RpcUrl`.
- *
- * Unknown methods log and resolve `null`: a demo must degrade to a blank field, never to a throw.
- */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { encodeAbiParameters, toFunctionSelector, type Address, type Hex } from "viem"
 
-/** The demo's L1 EOA — connected wallet, transaction sender, recovery destination and tip target. */
 export const DEMO_L1_ACCOUNT = "0x7c4a1b9d2ef3a5b60c81de4f72a93b5c6d0e8f14" as Hex
 
-/** What `balanceOf` reports for a deposit address: clears the fee below by enough that both exits'
- *  balance guards pass. */
 export const DEMO_SIPA_BALANCE = 2_500_000_000_000_000_000n
 
-/** The forwarding-table deposit row's sweep tip — the relayer's sweep fee, at the deployed figure. */
 export const DEMO_DEPOSIT_FEE = 250_000_000_000_000_000n
 
-/** The plain withdrawal executor's `FEE()`, at the deployed figure. */
 export const DEMO_WITHDRAWAL_FEE = 100_000_000_000_000_000n
 
-/** Who the plain withdrawal executor pays its fee to. */
 export const DEMO_WITHDRAWAL_FEE_BENEFICIARY =
   "0xfee0000000000000000000000000000000000fee" as Address
 
-/** The portal every forwarding-table row names, and the one the withdrawal executor serves. */
 export const DEMO_PORTAL = "0xde1100000000000000000000000000000000da01" as Address
 
-/** The portal's `TX_AMOUNT_CAP()`: the most one sweep may deposit. */
 export const DEMO_TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
-/** What `SIPAFactory.implementationFor` answers for every intent; only its shape matters here. */
 const DEMO_SIPA_IMPLEMENTATION = 0x5117a0000000000000000000000000000000119en
 
-/**
- * The deposit token: the portal's underlying. The mainnet DAI address, so the demo's one row takes the mainnet swap
- * inputs the demo shows.
- */
 export const DEMO_L1_TOKEN = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 
-/** The TEE registry the portal states; a placeholder nothing dials. */
 const DEMO_TEE_REGISTRY = "0x7ee0000000000000000000000000000000007ee0" as Address
 
-/**
- * The rollup identity `OxidePortal` states in the demo. The version is the figure
- * `DEMO_OXIDE_TUPLE.rollupVersion` carries; the addresses are placeholders nothing dials.
- */
 const DEMO_ROLLUP_VERSION = 1n
 const DEMO_ROLLUP_ADDRESS = "0x2011000000000000000000000000000000000a11" as Address
 const DEMO_INBOX_ADDRESS = "0x1b0000000000000000000000000000000000b0c5" as Address
 
-/**
- * How long a submitted transaction stays pending, so a flow's "Waiting for Ethereum confirmation"
- * stage is actually seen. viem re-reads the receipt once per new block, so the wait shows as one
- * block time longer than this.
- */
 export const DEMO_RECEIPT_DELAY_MS = 3_000
 
 const BLOCK_NUMBER = 0x1a2b3cn
 const GAS_PRICE = 1_500_000_000n
 
-/** viem's receipt poller only re-checks on a block number it has not seen, so the head must move. */
 const BLOCK_TIME_MS = 2_000
 
 const SELECTOR = {
@@ -86,14 +54,9 @@ const SELECTOR = {
   inbox: toFunctionSelector("INBOX()"),
 }
 
-/** The deposit token's ERC-20 metadata, as the deposit screens read it off L1. */
 export const DEMO_TOKEN_DECIMALS = 18
 export const DEMO_TOKEN_SYMBOL = WALLET_TOKEN_SYMBOL
 
-/**
- * The picker's non-manifest tokens, at the addresses `MAINNET_TOKENS` lists. Without these every
- * read answers the manifest token's 18 decimals and symbol, and a USDC row reads as DAI.
- */
 export const DEMO_L1_TOKENS: Record<string, { decimals: number; symbol: string; balance: bigint }> =
   {
     "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": {
@@ -108,12 +71,6 @@ export const DEMO_L1_TOKENS: Record<string, { decimals: number; symbol: string; 
     },
   }
 
-/**
- * `recipientCommitment → SIPA address` for the seeded deposits, so `predictSIPA` reproduces each
- * fixture's own address. The self-sweep refuses to deploy anywhere but the predicted address, and
- * the commitment is the only fixture value carried in that call's arguments. The seed fills one per
- * page and hands it to the handler.
- */
 export type SipaPredictions = Map<string, Address>
 
 const commitmentKey = (hex: string) => hex.replace(/^0x/, "").toLowerCase().padStart(64, "0")
@@ -135,12 +92,6 @@ function randomHex(bytes: number): Hex {
   return `0x${Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("")}` as Hex
 }
 
-/**
- * The reads the exits, the deposit screens and the portal identity check make, dispatched on the
- * selector and, for a picker token, on the address it was sent to. An unrecognized one answers the
- * SIPA balance, which is a harmless default for a bare `uint256` and wrong for anything else, so
- * every non-`uint256` return has to be dispatched explicitly.
- */
 function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): Hex {
   const selector = data?.slice(0, 10)
   const token = to ? DEMO_L1_TOKENS[to.toLowerCase()] : undefined
@@ -150,7 +101,6 @@ function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): He
       return encodeAbiParameters([{ type: "string" }], [token.symbol])
     if (selector === SELECTOR.balanceOf) return word(token.balance)
   }
-  // Every token and intent routes to the one portal, at the deposit tip and no beneficiary fee.
   if (selector === SELECTOR.rowFor) {
     return encodeAbiParameters(
       [{ type: "address" }, { type: "address" }, { type: "uint128" }, { type: "uint128" }],
@@ -165,7 +115,6 @@ function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): He
     return encodeAbiParameters([{ type: "address" }], [DEMO_PORTAL])
   }
   if (selector === SELECTOR.txAmountCap) return word(DEMO_TX_AMOUNT_CAP)
-  // The token immutables read the portal's underlying and TEE registry, and the underlying's name.
   if (selector === SELECTOR.underlying) {
     return encodeAbiParameters([{ type: "address" }], [DEMO_L1_TOKEN])
   }
@@ -175,15 +124,11 @@ function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): He
   if (selector === SELECTOR.name) {
     return encodeAbiParameters([{ type: "string" }], [DEMO_TOKEN_SYMBOL])
   }
-  // The demo serves one implementation for every intent, so the intent argument is not read.
   if (selector === SELECTOR.implementationFor) return word(DEMO_SIPA_IMPLEMENTATION)
   if (selector === SELECTOR.decimals) return word(BigInt(DEMO_TOKEN_DECIMALS))
-  // A `string` return is head+tail, not a bare word — the balance default would decode as garbage.
   if (selector === SELECTOR.symbol) {
     return encodeAbiParameters([{ type: "string" }], [DEMO_TOKEN_SYMBOL])
   }
-  // No relayer in the demo, so nothing is ever released ahead of the manual finalize. Load-bearing:
-  // the balance default would decode as `true` and abort the flow as already released.
   if (selector === SELECTOR.isWithdrawalSpent) return word(0n)
   if (selector === SELECTOR.rollupVersion) return word(DEMO_ROLLUP_VERSION)
   if (selector === SELECTOR.rollup) {
@@ -193,11 +138,9 @@ function contractRead(predictions: SipaPredictions, data?: Hex, to?: string): He
     return encodeAbiParameters([{ type: "address" }], [DEMO_INBOX_ADDRESS])
   }
   if (selector === SELECTOR.predictSIPA || selector === SELECTOR.predictLegacySIPA) {
-    // `intentHash` is the second argument: skip the selector and the `implementation` word.
     const sipa = predictions.get(commitmentKey(data!.slice(74, 138)))
     return word(BigInt(sipa ?? `0x${"00".repeat(20)}`))
   }
-  // `balanceOf`, and a harmless default for any other bare-uint256 read.
   return word(DEMO_SIPA_BALANCE)
 }
 
@@ -228,11 +171,6 @@ function block(hash: Hex, number: bigint, now: number) {
   }
 }
 
-/**
- * A demo L1 whose every transaction succeeds, `DEMO_RECEIPT_DELAY_MS` after it was sent. Only the
- * transactions this handler minted are held pending — a hash it never saw (a reload mid-flow)
- * resolves at once. `predictSIPA` answers from `predictions`. Its chain's time is `now`.
- */
 export function createL1RpcHandler(
   chainId: number,
   now: () => number,
@@ -300,8 +238,6 @@ export function createL1RpcHandler(
       case "eth_getBalance":
       case "eth_getTransactionCount":
         return "0x0"
-      // Every SIPA is counterfactual in the demo, so the self-sweep takes the
-      // deploy-and-sweep-through-Multicall3 branch.
       case "eth_getCode":
         return "0x"
       case "eth_call": {
@@ -352,22 +288,14 @@ interface JsonRpcRequest {
   params?: readonly unknown[]
 }
 
-/** The stub, holding the fetch it passes other requests to and the handler of each URL it answers. */
 type StubbedFetch = typeof fetch & {
   passthrough?: typeof fetch
   routes?: ReadonlyMap<string, RpcHandler>
 }
 
-/**
- * Answer the app's own HTTP client at `rpcUrl` from `handle`, beside the URLs an earlier call
- * stubbed, and pass every other request through. Scoped to those URLs exactly — the demo must not
- * intercept the design-system assets, the dev server's HMR, or anything else the page fetches.
- */
 export function installL1RpcStub(rpcUrl: string, handle: RpcHandler): void {
   const current = globalThis.fetch as StubbedFetch
-  // A reseed replaces the stub rather than wrapping it.
   const passthrough = current.passthrough ?? globalThis.fetch.bind(globalThis)
-  // `new URL` adds the trailing slash a bare origin lacks, as the app's client does.
   const routes = new Map(current.routes).set(new URL(rpcUrl).href, handle)
 
   const answer = async (handler: RpcHandler, request: JsonRpcRequest) => ({
@@ -382,7 +310,6 @@ export function installL1RpcStub(rpcUrl: string, handle: RpcHandler): void {
     const handler = routes.get(new URL(url, location.href).href)
     if (!handler) return passthrough(input, init)
     const body = JSON.parse(String(init?.body ?? "{}")) as JsonRpcRequest | JsonRpcRequest[]
-    // `l1Transport` batches, so a same-tick pair of reads arrives as one array.
     const payload = Array.isArray(body)
       ? await Promise.all(body.map((request) => answer(handler, request)))
       : await answer(handler, body)
@@ -391,6 +318,5 @@ export function installL1RpcStub(rpcUrl: string, handle: RpcHandler): void {
       headers: { "Content-Type": "application/json" },
     })
   }
-  // The demo answers every L1 client from fixtures by design, wagmi's and the ENS client included.
   globalThis.fetch = Object.assign(stub, { passthrough, routes })
 }

@@ -4,13 +4,8 @@ import type { Address, PublicClient } from "viem"
 import { portalContract } from "@obsidion/front-core/headless"
 import type { Pace } from "@obsidion/core/cadence"
 
-/** How often a live portal of another generation is checked for its freeze. */
 export const FREEZE_POLL_MS = 30_000
 
-/**
- * Calls `onFrozen` once, when any of `portals` freezes. A freeze is one-shot, so the watch then
- * stops. A failed read is retried at the next poll. Returns the stop function.
- */
 export function watchForFreeze(
   publicClient: PublicClient,
   tuples: readonly OxideEnvTuple[],
@@ -36,7 +31,6 @@ export function watchForFreeze(
   return stop
 }
 
-/** Waits `ms`, or until `signal` aborts, which rejects. */
 export function pause(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const done = () => {
@@ -55,13 +49,6 @@ export function pause(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-/**
- * While a frozen source waits for its destination's migration feature: on each poll, `routed` reads
- * the manifest again and tells whether a waiting source has a usable route now. Only then is
- * `onRoute` called, which probes again. A poll is skipped while the last one is in flight, and a
- * failed read is tried again at the next poll. Returns the stop function; the caller stops it once
- * no source waits.
- */
 export function watchForFeature(
   routed: () => Promise<boolean>,
   onRoute: () => void,

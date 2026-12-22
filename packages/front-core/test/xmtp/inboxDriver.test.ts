@@ -15,10 +15,8 @@ import { LEGACY_XMTP_CURSORS_KEY } from "../../src/storageMigrations/xmtpCursors
 const REQUEST_TYPE = "obsidion.xyz/payment-request:1.0"
 const TEXT_TYPE = "xmtp.org/text:1.0"
 const CONNECT_BACK_TYPE = "obsidion.xyz/connect-back:1.0"
-// The retired transfer lane's content type — now just another unknown content id.
 const LEGACY_TRANSFER_TYPE = "obsidion.xyz/aztec-send-transfer:2.0"
 
-/** An account database: each driver, like each page load, opens its own cursor store over it. */
 class AccountDb {
   readonly entries: Map<string, string>
   constructor(seed: Record<string, string> = {}) {
@@ -29,7 +27,6 @@ class AccountDb {
   }
 }
 
-/** The saved cursors, each a number when lossless, as assertions compare them. */
 async function saved(db: AccountDb) {
   const map = await db.cursors().load()
   const cursors = Object.entries(map.cursors).map(([id, ns]) => [
@@ -50,22 +47,12 @@ interface FakeConversation {
   id: string
   messages: FakeMessage[]
   consent?: "allowed" | "unknown" | "denied"
-  /** Authenticated DM peer address returned by getDmPeerAddresses. */
   peerAddress?: string | null
 }
 
-/**
- * Test-only controls layered onto the faked manager: drive the scripted stream
- * (push a message into the registered callback, close it) and read per-method
- * call counts (for the probe's flat-cost assertions in Unit 5). Existing poll
- * tests ignore these extra members; streaming/probe tests use them.
- */
 interface FakeXmtpControls {
-  /** Fire the registered streamAllMessages callback with a scripted message. */
   pushStreamMessage(message: any): void
-  /** Fire the registered onClose callback and tear the stream down. */
   closeStream(): void
-  /** Whether a stream subscription is currently live. */
   streamActive(): boolean
   counts: {
     listConversations: number
@@ -87,11 +74,6 @@ function buildFakeXmtp(opts: {
 }): XmtpClientManagerLike & FakeXmtpControls {
   const conversations = opts.conversations ?? []
 
-  // Identity-stable SDK Conversation handles, memoized by id — mirrors the real
-  // SDK where list()/findConversation() hand back stable references (the
-  // list-derived topic->id map and messagesAfterLocal(conv) rely on this).
-  // Lazy so a conversation added to the array after construction is still
-  // resolvable, preserving the original fresh-map behavior for existing tests.
   const sdkConvById = new Map<string, any>()
   const getSdkConv = (c: FakeConversation) => {
     let sdk = sdkConvById.get(c.id)
@@ -167,7 +149,6 @@ function buildFakeXmtp(opts: {
         streamOnClose = undefined
       }
     },
-    // ── test-only controls (not part of XmtpClientManagerLike) ──
     pushStreamMessage: (message: any) => streamCb?.(message),
     closeStream: () => {
       streamOnClose?.()
@@ -219,7 +200,6 @@ function buildDriver(opts: {
   })
 }
 
-/** Payment-request message; `requestId` mirrors the message id so tests can key calls by it. */
 function requestMsg(id: string, sentNs: number | bigint): FakeMessage {
   return {
     id,
@@ -251,7 +231,6 @@ function connectBackMsg(id: string, sentNs: number): FakeMessage {
 
 type RequestReceiveInput = { content: any; senderXmtpAddresses: string[]; sentAt?: number }
 
-/** Accepting request receiver; call log lives on the vi.fn mock. */
 function acceptingRequestReceiver() {
   return {
     process: vi.fn(
@@ -263,7 +242,6 @@ function acceptingRequestReceiver() {
   }
 }
 
-/** requestIds fed to an accepting receiver, in call order. */
 function fedRequestIds(receiver: ReturnType<typeof acceptingRequestReceiver>): string[] {
   return receiver.process.mock.calls.map((c) => c[0].content.requestId)
 }
@@ -279,9 +257,6 @@ describe("XmtpInboxReceiverDriver", () => {
       let processCalls = 0
 
       const conv: FakeConversation = { id: "convA", messages: [requestMsg("m1", 100)] }
-      // Minimal hand-rolled manager: only the methods pollOnce's full sweep
-      // touches. Cast through `unknown` (the streaming methods on the interface
-      // aren't exercised here), matching the partial-fake pattern below.
       const xmtp = {
         isReady: () => true,
         get installationId() {
@@ -298,23 +273,17 @@ describe("XmtpInboxReceiverDriver", () => {
       const requestReceiver: RequestReceiverLike = {
         process: async () => {
           processCalls += 1
-          // Block the FIRST cycle inside process so it's still running when
-          // pollNow is called.
           if (processCalls === 1) await firstGate
           return { status: "accepted", kind: "request" }
         },
       }
       const driver = buildDriver({ xmtp, requestReceiver })
 
-      // Cycle 1 starts and blocks in process; currentRun is in flight.
       const p1 = driver.pollOnce()
-      // pollNow must drain the in-flight cycle, then run a guaranteed fresh one.
       const pNow = driver.pollNow()
       releaseFirst()
       await Promise.all([p1, pNow])
 
-      // Two cycles ran (cycle 1 + the fresh cycle pollNow forced). A plain
-      // pollOnce would have coalesced into cycle 1 and left listCalls at 1.
       expect(listCalls).toBe(2)
     })
   })
@@ -350,7 +319,6 @@ describe("XmtpInboxReceiverDriver", () => {
       await driver.pollOnce()
 
       expect(receiver.process).toHaveBeenCalledTimes(3)
-      // Both conversations' cursors advanced.
       const stored = await saved(storage)
       expect(stored.cursors.convA).toBe(200)
       expect(stored.cursors.convB).toBe(150)
@@ -396,11 +364,9 @@ describe("XmtpInboxReceiverDriver", () => {
 
       await driver.pollOnce()
       const after1 = await saved(storage)
-      // Cursor stuck at m1.sentNs because m2 deferred.
       expect(after1.cursors.convA).toBe(100)
 
       await driver.pollOnce()
-      // m2 fed again.
       expect(calls.filter((c) => c === "m2").length).toBe(2)
     })
 
@@ -475,7 +441,6 @@ describe("XmtpInboxReceiverDriver", () => {
 
       await driver.pollOnce()
 
-      // Request receiver only saw the single payment-request message.
       expect(receiver.process).toHaveBeenCalledTimes(1)
       expect(fedRequestIds(receiver)).toEqual(["m3"])
       const stored = await saved(storage)
@@ -558,7 +523,6 @@ describe("XmtpInboxReceiverDriver", () => {
 
   describe("installationId binding", () => {
     it("resets cursor map on installationId mismatch", async () => {
-      // An older build's map, under a different installationId.
       const storage = new AccountDb({
         [LEGACY_XMTP_CURSORS_KEY]: JSON.stringify({
           installationId: "install-OLD",
@@ -575,7 +539,6 @@ describe("XmtpInboxReceiverDriver", () => {
 
       await driver.pollOnce()
 
-      // The reset clears the stale 999, so m1 (sentNs=100) is reprocessed.
       expect(receiver.process).toHaveBeenCalledTimes(1)
       const stored = await saved(storage)
       expect(stored.installationId).toBe("install-NEW")
@@ -596,7 +559,6 @@ describe("XmtpInboxReceiverDriver", () => {
         requestBudgetPerCycle: 2,
       })
       await driver.pollOnce()
-      // History imported below the cursor.
       convA.messages.unshift(requestMsg("r1", 100), requestMsg("r2", 200))
       await driver.pollOnce()
       expect(fedRequestIds(receiver)).toEqual(["r3"])
@@ -766,8 +728,6 @@ describe("XmtpInboxReceiverDriver", () => {
 
   describe("ordering and dedup", () => {
     it("processes by ascending sentNs even if SDK returns reverse order", async () => {
-      // Build the conversation with messages in REVERSE sentNs order in the
-      // fake; the driver should sort by (sentNs, id) defensively.
       const xmtp = buildFakeXmtp({
         conversations: [
           {
@@ -789,11 +749,7 @@ describe("XmtpInboxReceiverDriver", () => {
         conversations: [
           {
             id: "convA",
-            messages: [
-              requestMsg("m1", 100),
-              requestMsg("m1", 100), // exact dup — same id+sentNs
-              requestMsg("m2", 200),
-            ],
+            messages: [requestMsg("m1", 100), requestMsg("m1", 100), requestMsg("m2", 200)],
           },
         ],
       })
@@ -852,14 +808,11 @@ describe("XmtpInboxReceiverDriver", () => {
       const driver = buildDriver({ xmtp, requestReceiver })
 
       const first = driver.pollOnce()
-      // Kick off a second while first is mid-flight.
       const second = driver.pollOnce()
 
-      // Resolve the first.
       resolveFirst()
       await Promise.all([first, second])
 
-      // Receiver only called once because the second pollOnce exited early.
       expect(requestReceiver.process).toHaveBeenCalledTimes(1)
     })
   })
@@ -883,8 +836,7 @@ describe("dirty-signal drain (Unit 3)", () => {
     expect(receiver.process).toHaveBeenCalledTimes(1)
     const stored = await saved(storage)
     expect(stored.cursors.convA).toBe(100)
-    expect(stored.cursors.convB ?? 0).toBe(0) // convB never touched
-    // Targeted drain resolves via findConversation — no full-sweep listConversations.
+    expect(stored.cursors.convB ?? 0).toBe(0)
     expect(xmtp.counts.listConversations).toBe(0)
   })
 
@@ -920,8 +872,6 @@ describe("dirty-signal drain (Unit 3)", () => {
 
     await (driver as any).drainDirty()
 
-    // The single budget slot went to the ALLOWED conversation; the unknown one
-    // was re-queued.
     expect(receiver.process).toHaveBeenCalledTimes(1)
     const stored = await saved(storage)
     expect(stored.cursors.convA).toBe(100)
@@ -936,15 +886,12 @@ describe("dirty-signal drain (Unit 3)", () => {
     }))
     const xmtp = buildFakeXmtp({ conversations: convs })
     const receiver = acceptingRequestReceiver()
-    // Budget = batch cap so the trailing re-drain finds an exhausted budget and
-    // just re-queues (deterministic 20 processed).
     const driver = buildDriver({ xmtp, requestReceiver: receiver, requestBudgetPerCycle: 20 })
     for (const c of convs) (driver as any).dirtyIds.add(c.id)
 
     await (driver as any).drainDirty()
-    await new Promise((r) => setTimeout(r, 0)) // let any trailing drain settle
+    await new Promise((r) => setTimeout(r, 0))
 
-    // Cap = 20: only 20 synced this drain; the 5 overflow stay dirty.
     expect(receiver.process).toHaveBeenCalledTimes(20)
     expect((driver as any).dirtyIds.size).toBe(5)
   })
@@ -960,7 +907,7 @@ describe("dirty-signal drain (Unit 3)", () => {
     const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
     driver.markDirty("a")
-    driver.markDirty("a") // a duplicate while the first drain runs
+    driver.markDirty("a")
     driver.markDirty("b")
 
     await vi.waitFor(() => expect(receiver.process).toHaveBeenCalledTimes(2))
@@ -974,8 +921,6 @@ describe("dirty-signal drain (Unit 3)", () => {
         { id: "convB", messages: [requestMsg("mb", 100)] },
       ],
     })
-    // First process signals it has started, then blocks on `gate` so a mark can
-    // be injected after the first drain's snapshot but before it finishes.
     let openGate!: () => void
     const gate = new Promise<void>((r) => (openGate = r))
     let signalStarted!: () => void
@@ -994,17 +939,16 @@ describe("dirty-signal drain (Unit 3)", () => {
     const driver = buildDriver({ xmtp, requestReceiver })
     ;(driver as any).dirtyIds.add("convA")
 
-    const first = (driver as any).drainDirty() // starts; blocks inside process(convA)
-    await started // snapshot of {convA} is done
+    const first = (driver as any).drainDirty()
+    await started
 
-    // A mark arrives mid-drain -> deferred to a trailing drain.
     driver.markDirty("convB")
 
     openGate()
     await first
-    await new Promise((r) => setTimeout(r, 0)) // let the trailing drain settle
+    await new Promise((r) => setTimeout(r, 0))
 
-    expect(requestReceiver.process).toHaveBeenCalledTimes(2) // convA then convB
+    expect(requestReceiver.process).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -1019,8 +963,6 @@ describe("tiered backstop probe (Unit 5)", () => {
 
     await driver.probeOnce()
 
-    // One batched network sync; conversations read from the LOCAL DB (no
-    // per-conversation messagesAfter network sync).
     expect(xmtp.counts.syncAllConversations).toBe(1)
     expect(xmtp.counts.messagesAfter).toBe(0)
     expect(xmtp.counts.messagesAfterLocal).toBe(5)
@@ -1034,11 +976,6 @@ describe("tiered backstop probe (Unit 5)", () => {
       })
       const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
       await driver.probeOnce()
-      // Count the FULL per-tick network surface: syncAllConversations (1) +
-      // listConversations (1, the local sweep's enumerate) + per-conversation
-      // network syncs (0 — the sweep reads messagesAfterLocal). Summing all three
-      // is what makes this a real O(1) guard: a regression that reintroduced a
-      // per-conversation network sync (messagesAfter) would push the total to N.
       expect(xmtp.counts.messagesAfter).toBe(0)
       network.push(
         xmtp.counts.syncAllConversations +
@@ -1073,7 +1010,7 @@ describe("tiered backstop probe (Unit 5)", () => {
     const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
     await expect(driver.probeOnce()).resolves.toBeUndefined()
-    expect(receiver.process).toHaveBeenCalledTimes(1) // local sweep still ran
+    expect(receiver.process).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -1091,7 +1028,6 @@ describe("characterization (U3 hoist)", () => {
     await driver1.pollOnce()
     expect(receiver1.process).toHaveBeenCalledTimes(1)
 
-    // Fresh driver instance, same storage: the persisted cursor must prevent a re-feed.
     const receiver2 = acceptingRequestReceiver()
     const driver2 = buildDriver({
       xmtp: buildFakeXmtp({ conversations }),
@@ -1106,8 +1042,6 @@ describe("characterization (U3 hoist)", () => {
   })
 
   it("large ns cursor values (>2^53-scale, double-representable) survive persistence without precision loss", async () => {
-    // Realistic XMTP sentNs (~1.7e18) exceed MAX_SAFE_INTEGER. 2^60 and 2^60+256
-    // are exactly representable doubles, so they must round-trip storage exactly.
     const NS1 = 2 ** 60
     const NS2 = 2 ** 60 + 256
     const storage = new AccountDb()
@@ -1124,7 +1058,6 @@ describe("characterization (U3 hoist)", () => {
     const stored = await saved(storage)
     expect(BigInt(stored.cursors.convA)).toBe(BigInt(NS1))
 
-    // Reload from storage: m1 must NOT be re-fed; a strictly-newer m2 must be.
     conversations[0].messages.push(requestMsg("m2", NS2))
     const receiver2 = acceptingRequestReceiver()
     const driver2 = buildDriver({
@@ -1140,8 +1073,6 @@ describe("characterization (U3 hoist)", () => {
   })
 
   it("true-bigint ns cursors (not double-representable) survive persistence without precision loss", async () => {
-    // Browser-sdk timestamps are bigint; 2^60+1 / 2^60+2 have no exact double,
-    // so any number round-trip would collapse them onto 2^60.
     const NS1 = 2n ** 60n + 1n
     const NS2 = 2n ** 60n + 2n
     const storage = new AccountDb()
@@ -1158,7 +1089,6 @@ describe("characterization (U3 hoist)", () => {
     const stored = await saved(storage)
     expect(BigInt(stored.cursors.convA)).toBe(NS1)
 
-    // Reload: m1 (== cursor) must not re-feed; m2 (cursor + 1) must.
     conversations[0].messages.push(requestMsg("m2", NS2))
     const receiver2 = acceptingRequestReceiver()
     const driver2 = buildDriver({
@@ -1205,7 +1135,6 @@ describe("stream fast-path (Unit 4)", () => {
     const streaming = driver.stream(held.signal)
     await vi.waitFor(() => expect(xmtp.streamActive()).toBe(true))
 
-    // toSdkConversation builds topic `/xmtp/mls/1/g-<id>/proto`.
     xmtp.pushStreamMessage({ id: "sm", topic: "/xmtp/mls/1/g-convA/proto" })
     await vi.waitFor(() => expect(fedRequestIds(receiver)).toEqual(["m1"]))
 
@@ -1248,7 +1177,7 @@ describe("stream fast-path (Unit 4)", () => {
     const streaming = driver.stream(held.signal)
     await vi.waitFor(() => expect(xmtp.streamActive()).toBe(true))
     xmtp.pushStreamMessage({ id: "x", topic: "/xmtp/mls/1/g-ghost/proto" })
-    await new Promise((r) => setTimeout(r, 0)) // let the async miss-refresh settle
+    await new Promise((r) => setTimeout(r, 0))
 
     expect(xmtp.counts.findConversation).toBe(0)
     held.abort()
@@ -1260,8 +1189,6 @@ describe("stream fast-path (Unit 4)", () => {
     const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
     const held = new AbortController()
 
-    // Abort before the async subscribeAllMessages resolves: the stream must cancel the
-    // subscription it then opens instead of holding one nobody wants.
     const streaming = driver.stream(held.signal)
     held.abort()
     await streaming
@@ -1305,7 +1232,6 @@ describe("payment-request dispatch", () => {
     })
     const readPeers = xmtp.getDmPeerAddresses
     xmtp.getDmPeerAddresses = vi.fn(readPeers).mockRejectedValueOnce(new Error("offline"))
-    // The binding gate: a request with no sender to bind is ignored, never re-presented.
     const accepted: string[] = []
     const requestReceiver: RequestReceiverLike = {
       process: async (input) => {
@@ -1333,8 +1259,6 @@ describe("payment-request dispatch", () => {
   })
 
   it("skips kind-less content (old-client kind the schema dropped) and advances the cursor", async () => {
-    // The XMTP SDK swallows codec schema errors and returns undefined content — e.g. an
-    // old-version peer's `request-fulfilled` message after the kind was removed from the union.
     const xmtp = buildFakeXmtp({
       conversations: [
         {
@@ -1350,7 +1274,6 @@ describe("payment-request dispatch", () => {
     const storage = new AccountDb()
     await buildDriver({ xmtp, requestReceiver: receiver, storage }).pollOnce()
 
-    // Never dispatched, and the cursor moved past it, so it does not wedge the conversation.
     expect(receiver.process).not.toHaveBeenCalled()
     expect((await saved(storage)).cursors.convA).toBe(100)
   })

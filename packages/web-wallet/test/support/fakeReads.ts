@@ -25,7 +25,6 @@ const FIELDS: Record<Field, true> = {
   savingsPrices: true,
 }
 
-/** Members that are no read: a fake for one stands as given. */
 const PLAIN = new Set([
   "l1Client",
   "invalidateDeployment",
@@ -37,10 +36,8 @@ const PLAIN = new Set([
   "multiStepExecutor",
 ])
 
-/** Members that are services: each ask builds one over its fake. */
 const SERVICES = new Set(["withdrawalRails", "connectFleetSigner"])
 
-/** Page reads over fakes of their reads: each read calls its fake again, an undefined answer as null. */
 export const fakeReads = (fakes: Record<string, (...args: never[]) => unknown>) => {
   const query = testQuery()
   return Object.fromEntries(
@@ -61,11 +58,9 @@ export const fakeReads = (fakes: Record<string, (...args: never[]) => unknown>) 
   ) as unknown as PageChain
 }
 
-/** Puts {@link fakeReads} over `fakes` in place of `reads`' own. */
 export const assignReads = (reads: PageChain, fakes: Parameters<typeof fakeReads>[0]) =>
   Object.assign(reads, fakeReads(fakes))
 
-/** The executors a tuple names, read as serving `portal` and taking `fee` from each withdrawal. */
 export const fakeExecutors = (portal: string, fee = 0n) => ({
   tuple: {
     plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,

@@ -1,9 +1,3 @@
-/**
- * One L1 observation of every tracked SIPA, whatever its flavor: the portal deposits its sweeps made,
- * what left it and what funded it, and what it holds now. A fixed number of requests per window,
- * however many SIPAs.
- */
-
 import type { Address, Hex, PublicClient } from "viem"
 import {
   readPortalDeposits,
@@ -16,30 +10,18 @@ import {
 import { logger } from "../utils/logger"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 
-/** One SIPA address to observe. */
 export interface SipaSubject {
   address: Address
-  /** What its sweeps deposit to: the record's `recipientHash`. */
   commitment: Hex
-  /** The first block to read for it. */
   fromBlock: bigint
-  /** Whether to read what funded it. */
   inflows: boolean
-  /**
-   * A direct deposit's record, not a SIPA: `address` holds nothing on L1, and its commitment alone
-   * names its deposits.
-   */
   direct?: boolean
 }
 
-/** A sweep of one SIPA, with its claim inputs. */
 export interface ObservedSweep {
-  /** The portal whose `Deposit` the sweep made: it names the row the sweep settled on. */
   portal: Address
   index: bigint
-  /** The amount credited on L2. */
   amount: bigint
-  /** The L1→L2 message hash. */
   messageKey: Hex
   blockNumber: bigint
   blockHash: Hex
@@ -48,22 +30,12 @@ export interface ObservedSweep {
 
 export interface ObservedSipa {
   sweeps: ObservedSweep[]
-  /** Every transfer out of the SIPA: sweep legs and recoveries. */
   outflows: TokenTransfer[]
-  /** Transfers out in a transaction with no sweep of this SIPA. */
   recoveries: TokenTransfer[]
-  /** Transfers into the SIPA; undefined when not read. */
   inflows?: TokenTransfer[]
-  /** Balances keyed by lowercased token, ETH under the zero address. */
   balances: Map<string, bigint>
 }
 
-/**
- * Observes `subjects` through `head`, on every one of `portals`. Subjects that share a commitment are read from the earliest of
- * their starts, so a deposit to that commitment always meets the outflow that names its SIPA. Each
- * window is read on its own: a subject whose window or holdings failed is missing from the result,
- * and the rest are observed.
- */
 export async function observeSipas(
   publicClient: PublicClient,
   params: {
@@ -71,16 +43,12 @@ export async function observeSipas(
     tokens: readonly Address[]
     subjects: readonly SipaSubject[]
     head: bigint
-    /** Untracked addresses whose holdings ride the same balance read. */
     holdings?: readonly Address[]
   },
 ): Promise<{
   observed: Map<string, ObservedSipa>
-  /** Deposits to a tracked commitment that no tracked SIPA sent: their SIPAs are not tracked yet. */
   strays: PortalDeposit[]
-  /** What each of `holdings` holds, keyed like `balances`; empty when the read failed. */
   held: Map<string, Map<string, bigint>>
-  /** The head's timestamp, seconds, when the balance read ran. */
   chainTime?: bigint
 }> {
   const { portals, tokens, head } = params
@@ -137,12 +105,9 @@ export async function observeSipas(
     return []
   })
   const out = new Map<string, ObservedSipa>()
-  // SIPAs whose holdings or Sweep logs did not read: unobserved this pass, once their deposits are
-  // told apart.
   const unread = new Set<string>()
   for (const s of reads.flatMap((read) => read.group)) {
     const key = s.address.toLowerCase()
-    // A direct deposit's key holds nothing, so it is never read.
     const held = s.direct ? new Map<string, bigint>() : balances?.get(key)
     if (!held) unread.add(key)
     out.set(key, {
@@ -167,10 +132,6 @@ export async function observeSipas(
     byCommitment.set(key, [...(byCommitment.get(key) ?? []), s])
   }
   const strays: PortalDeposit[] = []
-  // One sender swept the deposit. Several in one transaction are told apart by the Sweep log each
-  // emits: the deposit is the sender that emitted one (any contract can emit the log, so an emitter
-  // that is no sender proves nothing), a stray when no sender did, and left for the next pass, with
-  // its senders unobserved, when the receipt cannot be read.
   for (const deposit of [...deposits.values()].sort(byPosition)) {
     const senders = sendersOf(deposit, byCommitment.get(deposit.recipientCommitment) ?? [], out)
     let owner: string | undefined = senders[0]
@@ -212,7 +173,6 @@ export async function observeSipas(
   return { observed: out, strays, held, chainTime: holdingsRead?.timestamp }
 }
 
-/** Every address's balances and the head's timestamp in one read; undefined when it failed. */
 async function readHoldings(
   publicClient: PublicClient,
   addresses: readonly Address[],
@@ -228,12 +188,6 @@ async function readHoldings(
   )
 }
 
-/**
- * The tracked SIPAs with the deposit's commitment that sent tokens in its transaction, as every
- * sweep does. Commitment alone is not enough: addresses that share a salt, such as one name's
- * registrations at two fees, share it.
- * A direct record has no SIPA: it takes the deposits to its commitment that no tracked SIPA sent.
- */
 function sendersOf(
   deposit: PortalDeposit,
   candidates: readonly SipaSubject[],

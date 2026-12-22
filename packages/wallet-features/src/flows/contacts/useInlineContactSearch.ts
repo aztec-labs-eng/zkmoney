@@ -15,13 +15,8 @@ import {
   shouldResolveInline,
 } from "../../contacts/contactsView"
 
-/** How long a typed @tag holds before the Registry reads it. */
 const RESOLVE_DELAY_MS = 300
 
-/**
- * Registry type-ahead behind any contact search field: the Registry's answer for a typed @tag with
- * no local match, the claim server's for a miss, and `search`'s save of what it found.
- */
 export function useInlineContactSearch(
   session: Pick<ContactSession, "identity"> & TagResolutionPage,
   search: ContactSearchFlow,
@@ -33,7 +28,6 @@ export function useInlineContactSearch(
   const read = useLookup(tag ?? undefined, session.page.chain.tagResolution, {
     delayMs: RESOLVE_DELAY_MS,
   })
-  // The last answer stays while the tag it answers, typed back, is read again.
   const [last, setLast] = useState<{ tag: string; value: RegistryTagResolution }>()
   if (!tag && last) setLast(undefined)
   if (tag && read.status === "answered" && (last?.tag !== tag || last.value !== read.value))
@@ -58,7 +52,6 @@ export function useInlineContactSearch(
     save: async (found: string) => {
       const saved = await search.save(found, resolved)
       if (saved !== "changed") return saved
-      // The Registry moved on: read the tag again, showing "Looking up" as it does.
       setLast(undefined)
       read.retry()
       return null

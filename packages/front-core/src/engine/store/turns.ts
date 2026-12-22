@@ -1,4 +1,3 @@
-/** Runs each call once the one before it settled, whatever its outcome. */
 export type Turn = <T>(run: () => Promise<T>) => Promise<T>
 
 export function createTurn(): Turn {
@@ -10,7 +9,6 @@ export function createTurn(): Turn {
   }
 }
 
-/** A {@link Turn} per key. */
 export type KeyedTurn = <T>(key: string, run: () => Promise<T>) => Promise<T>
 
 export function createKeyedTurn(): KeyedTurn {

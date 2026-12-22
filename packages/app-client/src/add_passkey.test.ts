@@ -30,9 +30,7 @@ const IMPLEMENTATION: Address = '0x00000000000000000000000000000000000000f2';
 const NAME_PORTAL: Address = '0x00000000000000000000000000000000000000f5';
 const METADATA_REGISTRY: Address = '0x00000000000000000000000000000000000000f6';
 const GAS_ESTIMATE = 300_000n;
-// The intrinsic gas of the account call of `buildFixedAddition`.
 const INTRINSIC_GAS = 27_644n;
-// The SIPA and the user operation hash of `buildFixedAddition`.
 const SIPA: Address = '0x4Eef6E31429980701ebcB5DB124A1431f21FB17A';
 const USER_OP_HASH: Hex = '0x5b42c103c2db842b59a118afd6f3c9e9c8a9952086fc84b743e85c6f9220e21d';
 
@@ -187,10 +185,6 @@ describe('buildAddPasskeySipa', () => {
 
 type ContractRead = { address: Address; functionName: string; args?: readonly unknown[] };
 
-/**
- * A client of a chain that holds the SIPA implementation, whose SIPA factory answers with `predictSIPA`, and whose gas
- * estimates answer with `estimateGas`.
- */
 function factoryClient(
   predictSIPA: (read: ContractRead) => Promise<unknown> = () => Promise.resolve(SIPA),
   estimateGas: (request: unknown) => Promise<bigint> = () => Promise.resolve(GAS_ESTIMATE),
@@ -210,7 +204,6 @@ function factoryClient(
   } as unknown as PublicClient;
 }
 
-/** A factory that predicts the SIPA of its arguments from its implementation, as the deployed factory does. */
 function predictFromArgs({ address, args }: ContractRead): Promise<Address> {
   const [intentHash, recoveryCommitment, resweepable] = args as [Hex, Hex, boolean];
   return Promise.resolve(
@@ -223,7 +216,6 @@ function predictFromArgs({ address, args }: ContractRead): Promise<Address> {
   );
 }
 
-/** A passkey addition with fixed inputs. The shared secret salt is random, so a fixed one pins the SIPA. */
 async function buildFixedAddition(
   publicClient: PublicClient,
   overrides: Partial<Parameters<typeof buildAddPasskeySipa>[1]> = {},

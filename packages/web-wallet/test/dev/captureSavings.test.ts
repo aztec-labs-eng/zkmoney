@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The savings capture fixtures are deployments and vaults the wallet's own reads accept. */
 import { expect, it } from "vitest"
 import { createPublicClient, custom } from "viem"
 import { createPace } from "@obsidion/core/cadence"
@@ -16,7 +15,6 @@ import {
   savingsVaultSwapTargets,
 } from "../../scripts/ui-capture/fixtures/savings-seed"
 
-/** The wallet's price read over the fixture's L1. */
 const prices = () => {
   const handle = savingsRpc(createL1RpcHandler(31337, () => Date.now()))
   const l1 = createPublicClient({
@@ -79,7 +77,6 @@ it.each(["in", "out"] as const)(
         savingsQuote(holding.id, direction, amount),
         assetDecimals,
       )
-      // The fixture's fees: under a dollar on a move worth about a hundred.
       expect(fee).toBeGreaterThan(0n)
       expect(fee).toBeLessThan(10n ** 18n)
       expect(value).toBeGreaterThan(99n * 10n ** 18n)

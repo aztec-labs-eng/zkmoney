@@ -1,4 +1,3 @@
-// The store primitive itself, never a module mock of it.
 import {
   memoryStore,
   type BalanceEntry,
@@ -25,7 +24,6 @@ const UNKNOWN: BalanceView = {
   anchor: undefined,
 }
 
-/** The session's balances, holding `view`. */
 export function balancesOf(
   view: Partial<Omit<BalanceView, "main">> & { main?: bigint | null } = {},
 ): Pick<Balances, "view" | "records"> {
@@ -43,7 +41,6 @@ export function balancesOf(
 
 type ViewInput = Parameters<typeof balancesOf>[0]
 
-/** Balances read from `view()` at each render: a fixture a test changes between renders. */
 export function liveBalances(view: () => ViewInput): Pick<Balances, "view" | "records"> {
   let key: string | undefined
   let shown: BalanceView | undefined

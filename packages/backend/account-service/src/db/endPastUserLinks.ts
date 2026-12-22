@@ -1,13 +1,3 @@
-/**
- * End the past-user paylink offer.
- *
- *   DATABASE_URL=... pnpm --silent db:end:past-user-links
- *
- * Deletes every paylink row, with the address each assigned link holds, so the service keeps no
- * past-user address afterwards. Cancel the unclaimed links with `zkmoney paylink` too:
- * the service no longer knows them.
- */
-
 import { deletePastUserLinks } from "../eligibility/PgPastUserLinkStore.js"
 import { createPool } from "./pool.js"
 

@@ -3,8 +3,6 @@ import { formatTransactionReceipt, getAddress, toEventSelector, type Address, ty
 import receiptFixture from "../../fixtures/across/fillReceipt.json"
 import { acrossFills, FILLED_RELAY } from "../../../src/core/services/crossChain/acrossFill"
 
-// A mainnet SpokePool transaction that filled two deposits. In the second, the handler sent USDT
-// back to the depositor instead of swapping.
 const receipt = formatTransactionReceipt(receiptFixture as never)
 const PAID = "0xb28247e84ce3fbeb6e74cb006978a52bb73e0ac6" as Address
 const HANDLER = "0x0f7ae28de1c8532170ad4ee566b5801485c13a0e" as Address
@@ -35,7 +33,6 @@ describe("acrossFillIn", () => {
   it("takes the nearest fill, whatever order the logs come in", () => {
     const shuffled = [...receipt.logs].reverse()
     expect(acrossFillIn(shuffled, PAID)?.depositId).toBe("1271856")
-    // The handler took WETH right after the first fill.
     expect(acrossFillIn(receipt.logs, HANDLER)?.depositId).toBe("1271854")
   })
 

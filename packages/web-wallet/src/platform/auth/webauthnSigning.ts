@@ -5,7 +5,6 @@ import { signedDigest, type PasskeyAssertResult, type PasskeyCeremony } from "@o
 import { WalletError } from "@obsidion/core/errors"
 import type { WalletPasskeys } from "../../lib/passkeyTelemetry"
 
-/** Whether `result` is `pubkey`'s (64-byte x||y) signature over its own WebAuthn message. */
 export async function signatureMatchesKey(
   result: WebAuthnSignResult,
   pubkey: Uint8Array,
@@ -16,38 +15,14 @@ export async function signatureMatchesKey(
   return p256.verify(result.signature, await signedDigest(result), point, { format: "compact" })
 }
 
-/** Where the browser's sheet should open for a credential, and what each answer teaches. */
 export interface SigningSteering {
-  /** Transports to send with the credential; `inferred` when this browser worked them out itself. */
   transports(): Promise<{ transports: readonly string[]; inferred: boolean } | undefined>
-  /** The assertion that answered. */
   learned(assertion: PasskeyAssertResult): void
-  /**
-   * A request steered by an inference ended without an answer. Nothing here can cancel a
-   * signature on purpose, so every failure counts: the steer is only a hint, dropping it costs
-   * one picker, and a browser that rejects the hint outright must not be asked the same way again.
-   */
   refused(): void
 }
 
-/** The passkey telemetry a signature runs under: its tracker and the flow that holds the screen. */
 export type SigningPasskeys = Pick<WalletPasskeys, "tracker" | "activeSigningFlow">
 
-/**
- * signFn for `WebAuthnAlphaAuthProvider`: assert with the 32-byte messageHash as the WebAuthn
- * challenge and convert the DER signature to the 64-byte low-S r||s the account contract
- * verifies. The assertion reads no PRF: a signature never unlocks a session, and the contract
- * verifies the signature against the enrolled key whatever device produced it. The steering only
- * opens the browser's sheet on the device the credential is known to live on (a hardware key);
- * the signature is checked against `pubkey` here, so a wrong recorded key fails before anything
- * is proven or sent.
- *
- * The ceremony is reported to `signing` at its start and end: it is a user-paced system modal, and
- * it is the last beat a send or withdrawal needs the user for. At its end the flow's modal hands
- * the proof to the bell (`OperationHandOff`). A cancelled or failed assertion ends it as `failed`,
- * so those modals stay for the error. Each signature is one `approve_tx`
- * passkey attempt, named for the proving flow that holds the screen when the signature is asked for.
- */
 export function makeWebauthnSignFn(
   passkeys: SigningPasskeys,
   ceremony: PasskeyCeremony,
@@ -58,7 +33,6 @@ export function makeWebauthnSignFn(
   signing?: SigningReport,
 ): (challenge: Buffer, opts?: SignChallengeOptions) => Promise<WebAuthnSignResult> {
   return async (challenge: Buffer, opts?: SignChallengeOptions) => {
-    // Before any await: another flow can take the screen while the steering loads.
     const flow = passkeys.activeSigningFlow()
     signing?.start()
     let result: WebAuthnSignResult
@@ -86,9 +60,6 @@ export function makeWebauthnSignFn(
           authenticatorData: assertion.authenticatorData,
           clientDataJSON: assertion.clientDataJSON,
         }
-        // The passkey signed, but not with the key this browser holds for it. The recorded key is
-        // wrong (a sign-in adopted the other candidate of its signature) and nothing signed with it
-        // can verify.
         if (!(await signatureMatchesKey(signed, pubkey))) {
           throw new WalletError("passkey.signerKeyMismatch")
         }

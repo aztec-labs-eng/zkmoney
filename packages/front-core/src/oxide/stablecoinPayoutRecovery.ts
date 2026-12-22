@@ -1,9 +1,3 @@
-/**
- * The exit of a withdrawal whose release cannot pay: a swapped payout on the stablecoin withdrawal executor, or a
- * route on the `MultiStepExecutor`. The burn's recovery account signs the executor's `recover`, which releases the
- * withdrawal itself and pays its DAI to `target`. Any account can submit it; the connected wallet pays the gas. The
- * signature carries a short deadline, since it is submitted at once.
- */
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
@@ -24,22 +18,16 @@ import { SWAP_ESCROW_RECOVERY_DEADLINE_S, type SwapEscrowExitChannel } from "./s
 
 export interface StablecoinPayoutRecoveryDeps {
   record: WithdrawalRecord
-  /** The burn's release arguments, from its recovery data. */
   release: () => Promise<WithdrawArgs>
-  /** The account and salt the payout's `recoveryCommitment` must open to. */
   recovery: SwapRecovery
-  /** The recovery account's signature over `digest`. */
   signAccount: (account: Address, digest: Hex) => Promise<Hex>
-  /** Where the DAI goes. */
   target: Address
   chainId: number
-  /** Latest L1 block timestamp in seconds: the executor checks the deadline against `block.timestamp`. */
   chainNow: () => Promise<bigint>
   channel: SwapEscrowExitChannel
   store: Pick<Withdrawals, "apply">
 }
 
-/** Send the payout's DAI to `target`, signed by its recovery account. */
 export async function runStablecoinPayoutRecovery(
   deps: StablecoinPayoutRecoveryDeps,
 ): Promise<Hex> {
@@ -55,7 +43,6 @@ export async function runStablecoinPayoutRecovery(
   })
 }
 
-/** Send the DAI of a withdrawal on the `MultiStepExecutor` to `target`, signed by its recovery account. */
 export async function runExecutorWithdrawalRecovery(
   deps: StablecoinPayoutRecoveryDeps,
 ): Promise<Hex> {
@@ -75,7 +62,6 @@ export async function runExecutorWithdrawalRecovery(
   })
 }
 
-/** What one executor's `recover` reads: the recovery commitment its payload holds, and its call. */
 interface ExecutorRecover {
   recoveryCommitment: (release: WithdrawArgs) => Hex
   call: (args: {

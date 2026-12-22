@@ -1,4 +1,3 @@
-/** The account's protection, as Settings' Passkeys row and the Passkeys sheet's card show it. */
 import type { QueryState } from "@obsidion/front-core/headless"
 import type { AccountKeys } from "../flows/backupPasskey/accountKeys"
 
@@ -8,7 +7,6 @@ import {
   type ProtectionLevel,
 } from "../identity/protectionLevel"
 
-/** What a browser's record of a passkey keeps of its account's protection. */
 export type ProtectionRecord = {
   backupEligible?: boolean
   securityKey?: boolean
@@ -16,12 +14,6 @@ export type ProtectionRecord = {
   backup?: unknown
 }
 
-/**
- * The facts a browser's record of a passkey gives: the passkeys the account had when the browser
- * last wrote it, and whether the passkey lives on one device. A record without the backup-eligible
- * flag counts as one device when its creation was judged a security key, and says nothing
- * otherwise.
- */
 export function recordProtection(record: ProtectionRecord): ProtectionFacts {
   const deviceBound =
     record.backupEligible !== undefined
@@ -34,28 +26,18 @@ export function recordProtection(record: ProtectionRecord): ProtectionFacts {
 type Facts = {
   level: ProtectionLevel
   passkeys: number
-  /** The session passkey is on a security key. */
   securityKey: boolean
 }
 
-/**
- * The account's protection. `row` is how Settings' Passkeys row shows it: a synced passkey whose
- * manager this browser recorded names it under the label, any other level trails the row.
- */
 export type Protection = Facts &
   (
     | { row: "manager"; manager: string }
     | {
         row: "level"
-        /** The session passkey's manager, where this browser recorded it. */
         manager?: string
       }
   )
 
-/**
- * Whether the account's key read lists a second key: undefined while the read is out with no value
- * yet, or when its last load failed, so the chain has not told.
- */
 export function selectSecondKey(
   state: QueryState<AccountKeys | "unverified">,
 ): boolean | undefined {
@@ -63,12 +45,6 @@ export function selectSecondKey(
   return typeof state.value === "object" && state.value.authKeyCount > 1
 }
 
-/**
- * The session account's protection, from this browser's record of its passkey and from the chain:
- * `passkeys` is the chain's count where the caller read it, `secondKey` whether the chain lists a
- * second key, undefined while it has not told. `manager` is the session passkey's manager where
- * this browser recorded it. Undefined while the chain does not tell.
- */
 export function selectProtection(
   record: ProtectionRecord | undefined,
   chain: { passkeys?: number; secondKey: boolean | undefined },

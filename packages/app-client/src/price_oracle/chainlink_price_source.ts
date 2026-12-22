@@ -11,13 +11,11 @@ import { addressKey } from './address_key.js';
 
 import { type TokenPrice, type TokenPriceSource, USD_DECIMALS } from './price_oracle.js';
 
-/** It has the 1h heartbeat of the ETH/USD feed, so it gets the same max age. */
 export const MAINNET_BTC_USD_FEED: UsdFeed = {
   address: EthAddress.fromString('0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c'),
   maxAgeSeconds: ETH_USD_MAX_PRICE_AGE_SECONDS,
 };
 
-/** Prices each token at the Chainlink USD price of the asset it tracks. */
 export class ChainlinkPriceSource implements TokenPriceSource {
   private readonly routes: Map<string, { feed: UsdFeed; decimals: number }>;
 
@@ -33,7 +31,6 @@ export class ChainlinkPriceSource implements TokenPriceSource {
       chainId === MAINNET_CHAIN_ID
         ? [
             [addressKey(MAINNET_WETH), { feed: ethUsdFeed, decimals: 18 }],
-            // WBTC is priced as BTC: the WBTC/BTC feed has a 24h heartbeat, too slow for a quote.
             [addressKey(MAINNET_WBTC), { feed: MAINNET_BTC_USD_FEED, decimals: 8 }],
           ]
         : [],

@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest"
 
 import { parseEscrowAmount } from "../../src/utils/escrowAmount"
 
-// The single amount-parse the direct/email paylink hooks and the request-link
-// mint (useReceiveMoneyLink) all delegate to. These amounts become on-chain
-// escrow / request atomic values, so they must be exact at 18 dp for every shape
-// an amount field can forward — including a comma decimal separator,
-// which raw parseUnits rejects.
 describe("parseEscrowAmount (18-dp)", () => {
   const D = 18
 
@@ -32,9 +27,6 @@ describe("parseEscrowAmount (18-dp)", () => {
   })
 
   it("keeps the smallest representable unit but rejects sub-atomic amounts", () => {
-    // 1e-18 is the smallest non-zero atomic value; anything below it rounds to 0
-    // base units, which would escrow nothing / collide with the any-amount
-    // sentinel — so a positive input that scales to zero fails closed.
     expect(parseEscrowAmount("0.000000000000000001", D).atomic).toBe(1n)
     expect(() => parseEscrowAmount("0.0000000000000000004", D)).toThrow()
   })

@@ -13,7 +13,6 @@ export interface OneTimeAddressPoint {
   body: string
 }
 
-/** What a payer has to know about a single-use SIPA address, wherever one is shown. */
 export function oneTimeAddressPoints(symbol: string): OneTimeAddressPoint[] {
   const { loss, rotates, singleUse } = copy.points
   return [
@@ -41,18 +40,15 @@ export function OneTimeAddressPoints({ points }: { points: OneTimeAddressPoint[]
   )
 }
 
-/** The dialog in front of Copy and Show QR. `capacityWarning` is said every time it is set. */
 export function OneTimeAddressWarning({
   capacityWarning,
   onClose,
   onGotIt,
 }: {
-  /** Shared capacity is zero or not confirmed for this address. */
   capacityWarning?: string
   onClose: () => void
   onGotIt: () => void
 }) {
-  // A reading that improves while the dialog is open does not empty it: the last warning stays.
   const [shownWarning, setShownWarning] = useState(capacityWarning)
   if (capacityWarning && capacityWarning !== shownWarning) setShownWarning(capacityWarning)
 

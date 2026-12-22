@@ -118,7 +118,6 @@ describe("receive codes", () => {
     tokenDecimals: 18,
     expiresAt: 9_000,
   }
-  /** `code` as builds before version 2 saved it: dollars, no base units. */
   const { amountAtomic: _, tokenDecimals: __, ...bare } = code
   const legacy = { ...bare, amount: 12.5 }
 
@@ -130,7 +129,6 @@ describe("receive codes", () => {
       ["webwallet.receiveCode.0xnet.sea", JSON.stringify(legacyOther)],
       ["webwallet.receiveCode.0xnet.broken", "{"],
       ["webwallet.receiveCode.unlisted", JSON.stringify(["0xr2"])],
-      // River's requests sit in its store, sea's in the legacy blob.
       ["obsidion.river.acct/requests/0xr1", "{}"],
       ["obsidion.sea.obsidion.payment-requests.v1", JSON.stringify({ requests: [{ id: "0xr2" }] })],
     ])

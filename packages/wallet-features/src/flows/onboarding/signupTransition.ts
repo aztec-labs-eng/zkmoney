@@ -21,16 +21,12 @@ export type Step =
   | "claim"
   | "pending"
 
-/** Where a signup's passkey lives, for the passkey-ready card. */
 export interface SignupPasskey {
-  /** The authenticator's id, which names its password manager where it reports one. */
   aaguid?: string
   securityKey: boolean
-  /** It lives on one device: no copy syncs anywhere. Absent where nothing recorded says. */
   deviceBound?: boolean
 }
 
-/** Why the invitation shows a notice: the copy is the view's. */
 export type InviteNote =
   | { kind: "taken"; handle: string }
   | { kind: "unverified"; error: unknown }
@@ -38,7 +34,6 @@ export type InviteNote =
   | { kind: "refused"; error: unknown }
   | { kind: "failed" }
 
-/** What the pending step says under its sheet. */
 export type PendingNote =
   | { kind: "mismatch" | "notOffered" | "ticketPaused" | "ticketRefused" }
   | { kind: "ticketHold"; state: TicketActivation["state"]; tag: string }
@@ -46,22 +41,18 @@ export type PendingNote =
 export interface SignupState<P extends CreateTypes = CreateTypes> {
   step: Step
   handle: string
-  /** How the tag came: drawn, paid for, or a past user's grant. A drawn or granted one is free. */
   route?: ChosenTag["route"]
   chosenTag?: string
   pickingName: boolean
   inviteBusy: boolean
   inviteNote?: InviteNote
-  /** The invite link's code this device kept, read once when the screen opened. */
   invite?: StoredInvite
   modalBusy: boolean
   busyPhase: "passkey" | "claim"
   signupStage?: SignupStage
   creationWarning?: string
-  /** What failed in the sheet, for the view's message: a passkey, a claim or an entry. */
   modalError?: { kind: "passkey" | "claim" | "enter"; error: unknown }
   modalRefusal?: CreateRefusal<P>
-  /** The pending step's commands running, and the stage the latest one reached. */
   busy: number
   busyStage?: "checking" | "passkey" | "claiming"
   retrying: boolean
@@ -69,45 +60,28 @@ export interface SignupState<P extends CreateTypes = CreateTypes> {
   pendingRefusal?: RouteRefusal
   checkedAt?: number
   reading: boolean
-  /** An identity save failed: only the user's retry enters. */
   entryFailed: boolean
-  /** The claim was sent and the signup entered: its end is the bell's to report. */
   claimLeft: boolean
-  /** The claim a live signup just returned: the deposit panel's deadline and waiver. */
   freshClaim?: NameClaimResponse
-  /** The account the pending step watches, kept after its record closes. */
   oxideAccount?: string
   ticketAttempt: TicketSignupAttempt | null
   keys?: OnboardingKeys
   address?: string
-  /** The account this tab's ceremony created, as against one it signed back in to. */
   created?: string
-  /** The keys came from the pending step's recovery, not a live signup. */
   recovered: boolean
-  /** The sign-up passkey this tab created, once the passkey-ready card shows it. */
   rootPasskey?: SignupPasskey
   backupPasskey?: SignupPasskey
   backupBusy?: boolean
-  /** Why the backup the user just made was refused; the picker shows it. */
   backupRefused?: SignupBackupRefusal
-  /**
-   * The backup the user just made was refused for anything else: the refusal card shows. On the
-   * passkey-ready card, why the backup the account already has was refused.
-   */
   backupRefusal?: RouteRefusal
 }
 
-/**
- * A backup the sign-up can't take: one in the sign-up passkey's own manager, or one whose credential
- * id is longer than a backup key can carry.
- */
 export type SignupBackupRefusal = "same-manager" | "credential-too-long"
 
 export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "to"; step: Step }
   | { type: "checking"; handle: string }
   | { type: "checked"; taken: boolean }
-  /** The tag field changed: a note about the tag it held no longer applies. */
   | { type: "typed" }
   | { type: "inviteFailed"; note?: InviteNote }
   | { type: "inviteSettled" }
@@ -143,14 +117,11 @@ export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "backupAdded"; passkey: SignupPasskey }
   | { type: "backupFailed"; error: unknown }
   | { type: "backupRefusal"; refusal: RouteRefusal }
-  /** A backup the account already has was refused: the passkey-ready card shows why. */
   | { type: "existingBackupRefused"; refusal: RouteRefusal }
-  /** `step` is where the screen goes next, so a sheet that stays up never closes between. */
   | { type: "accountDropped"; step?: Step }
 
 const OP_ENDED = { modalBusy: false, busyPhase: "passkey" } as const
 
-/** The signup screen's one state change. */
 export function signupTransition<P extends CreateTypes>(
   s: SignupState<P>,
   e: SignupEvent<P>,
@@ -165,7 +136,6 @@ export function signupTransition<P extends CreateTypes>(
     case "checked":
       if (e.taken)
         return { ...s, inviteBusy: false, inviteNote: { kind: "taken", handle: s.handle } }
-      // Keys from a cancelled ceremony that completed anyway claim without a second click.
       return s.keys
         ? { ...s, inviteBusy: false, step: "create", modalBusy: true, busyPhase: "claim" }
         : { ...s, inviteBusy: false, step: "terms" }

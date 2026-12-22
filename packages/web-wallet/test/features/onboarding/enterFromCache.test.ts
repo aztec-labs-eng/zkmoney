@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * `/enter` over the session's own key: no ceremony, the record anchors, and the Registry decides
- * between a named account and a nameless one.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
@@ -27,7 +23,6 @@ const h = vi.hoisted(() => ({
   recordedL2: vi.fn(),
   authKeys: vi.fn(),
   markRecordsStale: vi.fn(),
-  /** A signer over a key set: the fake wallet reads the set back off it. */
   providerFor: vi.fn((passkey: { passkeys: readonly string[] }) => ({
     getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)],
     passkeys: passkey.passkeys,
@@ -47,7 +42,6 @@ const fakeAuth = () => ({
   providerFor: h.providerFor,
   recordRecoveryMetadata: h.recordRecoveryMetadata,
   answeredLocally: () => false,
-  // A held key answered no route, so a record mismatch is never the certain wrong key.
   mismatchVerdict: () => "not-reproduced",
 })
 const { deriveBootstrapKey } = await import("@obsidion/front-core")
@@ -56,7 +50,6 @@ const ACTIVE_FACTORY = `0x${"11".repeat(20)}` as const
 const PREVIOUS_FACTORY = `0x${"19".repeat(20)}` as const
 const REGISTRY = `0x${"22".repeat(20)}`
 const METADATA = `0x${"23".repeat(20)}`
-/** The account the resolver predicts for the held key under `factory`. */
 const accountUnder = (factory: Address) =>
   predictAccountAddressLocally(factory, deriveBootstrapKey(msk).address)
 const ACTIVE_ACCOUNT = accountUnder(ACTIVE_FACTORY)
@@ -70,7 +63,6 @@ const CATALOG = [
   generation(`0x${"0b".repeat(32)}`, ACTIVE_FACTORY),
   generation(`0x${"0a".repeat(32)}`, PREVIOUS_FACTORY),
 ]
-/** The chain the identity resolver really reads: both factories, one registry, one record. */
 const reader = {
   readNameOf: async (_registry: string, account: string) =>
     account === ACTIVE_ACCOUNT ? await h.readNameOf() : await h.previousName(),
@@ -97,7 +89,6 @@ const { reusePasskeyAccount } = await import(
 const { isGateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
 
 const ADDR = `0x${"aa".repeat(32)}`
-/** The two-key account a backup add on another browser moved the wallet to. */
 const NEW = `0x${"bb".repeat(32)}`
 const PUBKEY = "ab".repeat(64)
 const BACKUP = "ef".repeat(64)
@@ -106,10 +97,6 @@ const accountAt = (address: string) => ({
   getCompleteAddress: () => ({ toString: () => `${address}:complete` }),
 })
 const account = accountAt(ADDR)
-/**
- * The address exists only under the held key's master key AND a set holding its signing key; the
- * set with the backup key beside it derives the two-key account.
- */
 const deriveAccountAddress = vi.fn(async (candidate: Fr, passkeys: readonly string[]) => ({
   toString: () =>
     candidate.toString() !== msk.toString() || !passkeys.includes(PUBKEY)
@@ -123,7 +110,6 @@ const wallet = {
   createObsidionAccount: async (_msk: Fr, provider: { passkeys?: readonly string[] }) =>
     provider.passkeys?.includes(BACKUP) ? accountAt(NEW) : account,
 } as never
-/** An account's installed keys as the chain lists them, with its total count. */
 const listing = (keys: string[], authKeyCount = keys.length) => ({
   entries: keys.map((key) => ({
     key: { qx: `0x${key.slice(0, 64)}`, qy: `0x${key.slice(64)}` },
@@ -162,7 +148,6 @@ const held: RecoverPasskeyResult = {
 }
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
-/** What a sign-in reads beside its request: the account records and the session it starts in. */
 const { commitSecret, handOffAccount } = await import("../../../src/session/session")
 const signInDeps: WebSignIn = {
   accounts,
@@ -204,7 +189,6 @@ describe("enterWithPasskey from the session's key", () => {
       expect.any(Function),
     )
     expect(h.addWebauthnAccount).toHaveBeenCalledTimes(1)
-    // The record's address is checked under the record's own signing key.
     expect(deriveAccountAddress).toHaveBeenCalledWith(msk, [PUBKEY])
     expect(h.recordRecoveryMetadata).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -237,8 +221,6 @@ describe("enterWithPasskey from the session's key", () => {
   })
 
   it("a ceremony's reuse runs under the caller's cancel past the prompt: closed, nothing is written", async () => {
-    // No held key, so the gate opens and a ceremony answers; the gate's own attempt stays live, and
-    // only the caller's signal is aborted — during the address check, after the prompt.
     h.recoverFromCache.mockResolvedValue(undefined)
     h.beginRecovery.mockResolvedValue(held)
     const op = new AbortController()
@@ -312,7 +294,6 @@ describe("enterWithPasskey from the session's key", () => {
       gate,
       tiers: [],
     })
-    // The browser's own chooser lists whatever holds the passkey, and the anchors decide.
     expect(h.beginRecovery).toHaveBeenCalledWith(expect.objectContaining({ discover: true }))
   })
 
@@ -338,7 +319,6 @@ describe("enterWithPasskey as the arrival probe", () => {
   const PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4) Mobile"
   const nameless = `0x${"0".repeat(64)}`
 
-  // A once-queued answer left by an earlier test must not leak into the next.
   beforeEach(() => h.recoverFromCache.mockReset().mockResolvedValue(held))
 
   it.each([
@@ -439,7 +419,6 @@ describe("enterWithPasskey as the arrival probe", () => {
 })
 
 describe("an account the previous factory holds, after the factory roll", () => {
-  /** The roll moves the address a key predicts, so the active factory holds nothing for this user. */
   const rolledOver = async () => {
     const { composeWireNameHash } = await import("@obsidion/front-core")
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
@@ -471,7 +450,6 @@ describe("an account the previous factory holds, after the factory roll", () => 
     expect(
       await enterWithPasskey(wallet, page, undefined, { ...options, named: "alice" }),
     ).toMatchObject({ entered: true, handle: "alice", address: ADDR })
-    // A carried name is checked against the claim like any other.
     expect(
       await enterWithPasskey(wallet, page, undefined, { ...options, named: "bob" }),
     ).toMatchObject({ entered: false, reason: "confirm" })
@@ -539,7 +517,6 @@ describe("a record the chain's list has moved past", () => {
       setItem: (key: string, value: string) => void stash.set(key, value),
       removeItem: (key: string) => void stash.delete(key),
     })
-    // The tag's account is named, and its user record names the two-key address.
     h.readNameOf.mockResolvedValue(composeWireNameHash("alice", "zkmoney.eth"))
     h.recordedL2.mockReturnValue(NEW)
     h.authKeys.mockResolvedValue(listing([PUBKEY, BACKUP]))
@@ -558,7 +535,6 @@ describe("a record the chain's list has moved past", () => {
       pubkeyHex: PUBKEY,
       passkeys: [PUBKEY, BACKUP],
     })
-    // The record is rewritten after the commit, to the new address under both keys.
     expect(h.commitSecret.mock.invocationCallOrder[0]).toBeLessThan(
       h.recordRecoveryMetadata.mock.invocationCallOrder[0]!,
     )
@@ -573,7 +549,6 @@ describe("a record the chain's list has moved past", () => {
       expect.any(Function),
     )
     expect(h.markRecordsStale).toHaveBeenCalled()
-    // The snapshot names the two-key account, signed by the held credential.
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
       type: "saved",
       completeAddress: `${NEW}:complete`,

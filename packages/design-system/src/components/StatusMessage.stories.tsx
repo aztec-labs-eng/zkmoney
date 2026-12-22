@@ -10,7 +10,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** A split's link opened before its publish landed. */
 export const AlmostReady: Story = {
   args: {
     lead: "spinner",
@@ -19,7 +18,6 @@ export const AlmostReady: Story = {
   },
 }
 
-/** The same link a minute on, still looking. */
 export const NotReady: Story = {
   args: {
     lead: "clock",

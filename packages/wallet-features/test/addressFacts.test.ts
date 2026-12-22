@@ -1,7 +1,3 @@
-/**
- * The fresh-address verdict: what the L1 reads and this wallet's own records say about a
- * destination, and which of them wins when several apply.
- */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
 import { createPace } from "@obsidion/core/cadence"
@@ -67,7 +63,6 @@ const bri = (status: BridgeInRecord["status"] = "filled", extra: Partial<BridgeI
   ({ depositor: TARGET, status, ...extra } as BridgeInRecord)
 
 type Client = ReturnType<typeof cl>
-/** An Error in place of a list is a store that did not load. */
 const rows = <T>(list: T[] | Error) =>
   list instanceof Error ? { records: [], read: false } : { records: list, read: true }
 const deps = (
@@ -150,11 +145,9 @@ describe("addressFacts", () => {
   it.each<[string, FreshAddressVerdict, ReturnType<typeof deps>]>([
     ["balance", "history", deps(cl(0, 1n))],
     ["saved-recipient contact", "withdrew-before", deps(cl(), [], [sav()])],
-    // precedence
     ["everything at once", "contract", deps(cl(3, 5n, "0x6000"), [rec()], [att(), sav()])],
     ["everything but code", "linked-deposit", deps(cl(3, 5n), [rec()], [att(), sav()])],
     ["saved contact, record and nonce", "withdrew-before", deps(cl(3, 5n), [rec()], [sav()])],
-    // failed reads
     ["every read down, nothing local", "unknown", deps(allDown())],
     ["one read down, nothing local", "unknown", deps({ ...cl(), getBalance: down() })],
     ["every read down, attested contact", "linked-deposit", deps(allDown(), [], [att()])],
@@ -162,11 +155,9 @@ describe("addressFacts", () => {
     ["a store throws, nothing else", "unknown", deps(cl(), [], LOCKED)],
     ["records throw, attested contact", "linked-deposit", deps(cl(), LOCKED, [att()])],
     ["deposits throw, nothing else", "unknown", deps(cl(), [], [], LOCKED)],
-    // deposit records
     ["funded a deposit", "linked-deposit", deps(cl(3), [rec()], [], [dep()])],
     ["relayed a bridge fill", "fresh", deps(cl(), [], [], [dep({ funding: "bridge" })])],
     ["funded another deposit", "fresh", deps(cl(), [], [], [dep({ fundingFromAddress: OTHER })])],
-    // bridge-ins
     ["sent a bridge fill", "linked-deposit", deps(cl(), [], [], [], [bri()])],
     ["sent a bridge-in still pending", "linked-deposit", deps(cl(), [], [], [], [bri("pending")])],
     ["a bridge-in that never left", "fresh", deps(cl(), [], [], [], [bri("failed")])],
@@ -175,7 +166,6 @@ describe("addressFacts", () => {
       "fresh",
       deps(cl(), [], [], [], [bri("filled", { pays: {} as BridgeInRecord["pays"] })]),
     ],
-    // local filters
     ["tombstoned contact", "fresh", deps(cl(), [], [att({ deletedAt: 10 })])],
     ["revived contact", "linked-deposit", deps(cl(), [], [att({ deletedAt: 10, lastUsedAt: 20 })])],
     ["removed after last use", "fresh", deps(cl(), [], [sav({ deletedAt: 30, lastUsedAt: 20 })])],

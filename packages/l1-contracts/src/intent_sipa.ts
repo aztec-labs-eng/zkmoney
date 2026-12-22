@@ -1,6 +1,3 @@
-// The SIPAs of the intent factory: one owned factory for every SIPA type, keyed by a `uint8` intent. Its clones also
-// commit to the rollup version and the forwarding table, whose rows are keyed by intent. The per-type factories of
-// `sipa_factory.ts` replace it, but its addresses stay funded and keep sweeping through its own subsidies and table.
 import {
   type Address,
   type Hex,
@@ -14,12 +11,10 @@ import {
   zeroHash,
 } from 'viem';
 
-/** The Solidity `Intent` of the intent factory. */
 export enum SipaIntent {
   None = 0,
   Deposit = 1,
   Registration = 2,
-  // 3 was UserOp. A factory that blessed UserOpSIPA keeps it as intent 3.
   AddPasskey = 4,
 }
 
@@ -48,7 +43,6 @@ export const IntentForwardingTableAbi = parseAbi([
   'function rowFor(address token, uint8 intent) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)',
 ]);
 
-/** The creation args of an intent-factory SIPA. */
 export interface IntentSipaDeployArgs {
   implementation: Address;
   intentHash: Hex;
@@ -73,7 +67,6 @@ export function encodeIntentDeploySIPA(args: IntentSipaDeployArgs): Hex {
   });
 }
 
-/** The implementation that new SIPAs of `intent` clone. Zero when the factory has none for it. */
 export async function readIntentSIPAImplementation(
   publicClient: PublicClient,
   sipaFactory: Address,
@@ -115,7 +108,6 @@ const INTENT_SIPA_ARGS = [
   { type: 'address' },
 ] as const;
 
-/** The address that `predictIntentSIPA` returns, computed without a call. */
 export function computeIntentSIPAAddress(sipaFactory: Address, args: IntentSipaDeployArgs): Address {
   const encoded = encodeAbiParameters(INTENT_SIPA_ARGS, [
     args.intentHash,
@@ -135,8 +127,6 @@ export function computeIntentSIPAAddress(sipaFactory: Address, args: IntentSipaD
   return getContractAddress({ opcode: 'CREATE2', from: sipaFactory, salt: zeroHash, bytecode });
 }
 
-/** `deployAndSweepForSubsidy` of an intent-factory subsidy. The subsidy takes the implementation from its factory's
- *  `implementationFor(intent)` and the rollup version from its portal. */
 export function encodeIntentDeployAndSweepForSubsidy(
   deploy: { forwardingTable: Address; intent: SipaIntent; recoveryCommitment: Hex; resweepable: boolean },
   sweep: { token: Address; relayer: Address; intentData: Hex; proofs: Hex },

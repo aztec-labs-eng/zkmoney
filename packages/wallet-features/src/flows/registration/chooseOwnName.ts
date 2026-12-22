@@ -19,14 +19,12 @@ import {
 } from "./openRegistration"
 import { hasCustody } from "../../registration/admission"
 
-/** Claims `tag` over `replaced`, at a new address. */
 export type ClaimOver = (
   tag: string,
   keys: OnboardingKeys,
   replaced: PendingRegistrationRecord,
 ) => Promise<unknown>
 
-/** Builds the session's claim on a chosen name; onboarding supplies it. */
 export type ChosenNameClaim = (
   session: Session,
   wallet: ObsidionWallet,
@@ -34,7 +32,6 @@ export type ChosenNameClaim = (
   route: RegistrationRoute,
 ) => ClaimOver
 
-/** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(
   session: OpenRegistrationReads &
     KeyedSession &
@@ -46,7 +43,6 @@ export async function chooseOwnName(
   account: ObsidionAccount,
   claim: ClaimOver,
 ): Promise<void> {
-  // Read once the withdrawals load: a ticket's burn may already fund this address.
   const burns = await session.withdrawals.all()
   const open = openRegistration(session, burns)
   const identity = session.identity.get().value
@@ -72,7 +68,6 @@ export async function chooseOwnName(
   await labelSessionPasskey(session, tag)
 }
 
-/** Asks the session passkey's manager to show `tag`, and remembers it as the passkey's tag. */
 export async function labelSessionPasskey(
   session: Pick<Session, "database"> & {
     page: Pick<Page, "config" | "platform">

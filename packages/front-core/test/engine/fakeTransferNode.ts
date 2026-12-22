@@ -1,8 +1,3 @@
-/**
- * An in-memory L1 node for transactions a wallet sends: each waits in the mempool until it is
- * mined, dropped or replaced at its nonce. It answers the viem reads that follow a sent
- * transaction. `fakeTransferNode.l1.test.ts` holds it to the L1 sim.
- */
 import {
   encodeFunctionData,
   erc20Abi,
@@ -15,19 +10,16 @@ import {
   type PublicClient,
 } from "viem"
 
-/** The reads a sender makes of a transaction it sent. */
 export type TransferNodeClient = Pick<
   PublicClient,
   "getTransaction" | "getTransactionCount" | "getTransactionReceipt" | "waitForTransactionReceipt"
 >
 
-/** A transaction to send: an ERC-20 transfer when `token` is set, else an empty call to `to`. */
 export interface TransferSend {
   from: Address
   to: Address
   token?: Address
   amount?: bigint
-  /** Defaults to the sender's next; a pending transaction at this nonce is replaced. */
   nonce?: number
 }
 
@@ -46,9 +38,7 @@ const lower = (a: string) => a.toLowerCase()
 
 export class FakeTransferNode {
   head = 1n
-  /** Fails a client read by method name. */
   failing: (method: keyof TransferNodeClient) => boolean = () => false
-  /** Every transaction the node knows: pending or mined. */
   private readonly known = new Map<Hex, Tx>()
   private readonly confirmed = new Map<string, number>()
   private readonly balances = new Map<string, bigint>()
@@ -68,7 +58,6 @@ export class FakeTransferNode {
           if (!tx) throw new TransactionNotFoundError({ hash })
           return { ...this.rpc(tx), blockNumber: tx.block ?? null }
         }),
-      // The confirmed count: the "latest" tag a sender's check reads.
       getTransactionCount: ({ address }: { address: Address }) =>
         read("getTransactionCount", () => this.confirmedOf(address)),
       getTransactionReceipt: ({ hash }: { hash: Hex }) =>
@@ -93,7 +82,6 @@ export class FakeTransferNode {
     return this.balances.get(`${lower(holder)}:${lower(token)}`) ?? 0n
   }
 
-  /** Puts a transaction in the mempool; resolves its hash. */
   send(s: TransferSend): Hex {
     const nonce = s.nonce ?? this.nextNonce(s.from)
     for (const tx of this.known.values())
@@ -104,12 +92,10 @@ export class FakeTransferNode {
     return hash
   }
 
-  /** The node forgets a pending transaction. */
   drop(hash: Hex): void {
     if (!this.known.get(hash)?.status) this.known.delete(hash)
   }
 
-  /** Mines one block of every pending transaction in nonce order. A transfer not covered reverts. */
   mine(): void {
     this.head += 1n
     const pending = [...this.known.values()]
@@ -164,11 +150,6 @@ export class FakeTransferNode {
     }
   }
 
-  /**
-   * As viem waits: the transaction's own receipt, or, once a transaction of the same sender and
-   * nonce mines in its place, that one's, reported to `onReplaced`. A hash the node never knew
-   * waits on.
-   */
   private wait({ hash, onReplaced }: { hash: Hex; onReplaced?: (replacement: unknown) => void }) {
     const seen = this.known.get(hash)
     return new Promise((resolve) => {

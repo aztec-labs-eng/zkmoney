@@ -6,7 +6,6 @@ const STEPS: readonly { label: string; icon: IconName }[] = [
   { label: "Claim payment", icon: "coins" },
 ]
 
-/** The three steps of a paylink-funded signup (Figma 11118:53747): done, active, to do. */
 export function SignupStepper({ current }: { current: 0 | 1 | 2 }) {
   return (
     <ol className="ww-signup-stepper" aria-label="Signup progress">

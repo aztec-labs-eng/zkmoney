@@ -40,13 +40,8 @@ import {
 import { usePayeeName } from "../../../session/contacts"
 import styles from "./BridgeInStatus.module.css"
 
-/** The status sheet's spacing, for the card that shows it. */
 export const bridgeInStatusSheet = ringStageSheet
 
-/**
- * A sent bridge-in: bridging, arriving once filled on L1, arrived once its deposit address's sweeps
- * are claimed, or failed. The session's tracker, or the caller for a payment, follows the record.
- */
 export function BridgeInStatus({
   record,
   coins,
@@ -59,16 +54,11 @@ export function BridgeInStatus({
   onClose,
 }: {
   record: BridgeInRecord
-  /** The offered coins, for the origin and landing icons. */
   coins: readonly DepositTokenOption[]
   chainName: string
-  /** What reaches the private balance, where the deposit fee is known. */
   arriving?: string
-  /** The tag a request payment goes to; the copy then names them, not the private balance. */
   payee?: string
-  /** The quote's fill time; unknown, the time is left out. */
   fillMinutes?: number
-  /** Minutes the Ethereum deposit takes after the fill. */
   depositMinutes?: number
   onTryAgain: () => void
   onClose: () => void
@@ -76,13 +66,11 @@ export function BridgeInStatus({
   const payeeShown = usePayeeName(payee)
   const session = useSession()
   const { sipaDeposits, page } = session
-  // Every investing asset's L1 token, off the deployment the page booted with.
   const investTokens = useDeploymentInvestTokens(session)
   const deposit = useStore(sipaDeposits.view, (set) => selectSipaDeposit(set, record.recipient))
   const landed = sipaSweepsReceived(deposit)
   const phase = bridgeInPhase(record, landed)
   const invested = bridgeInInvested(record, investTokens)
-  // What it credits, off the fee its deposit stores or its review quoted.
   const net = bridgeInNet(record, deposit)
   const label = (symbol: string) =>
     bridgeTokenLabel(page.config, "in", record.originChainId, symbol)
@@ -92,7 +80,6 @@ export function BridgeInStatus({
     record.symbol,
     label(record.symbol),
   )
-  // Named as the coin it credits; the amount stays the landing's.
   const credit = bridgeCredit(
     coins,
     coins.find((c) => c.symbol === record.outputSymbol),
@@ -107,8 +94,6 @@ export function BridgeInStatus({
     net !== undefined && net !== "unknown"
       ? assetFigure(net, record.outputDecimals, bridgeInLandingSymbol(record))
       : arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
-  // Where it lands waits on the deployment's investing tokens, which the page boots with; once
-  // their read fails, no place is named.
   const where = (investments: string, wallet: string, unplaced: string): ReactNode =>
     invested === undefined ? (
       <span className={styles.wordsWait} aria-busy="true" />
@@ -120,7 +105,6 @@ export function BridgeInStatus({
       wallet
     )
 
-  // A refund of another token than the one sent names both.
   const returned = bridgeInReturned(record)
   const failedLine = fmt(
     record.status === "failed"
@@ -176,7 +160,6 @@ export function BridgeInStatus({
       title: payeeShown
         ? fmt(sendCopy.paying.status, { payee: payeeShown })
         : where(copy.investments.arriving, sendCopy.arriving.title, copy.unplaced.arriving),
-      // With no fee stored yet, it names what was sent until the next scan stores one.
       line:
         net === "unknown"
           ? fmt(copy.arriving.lineUnpriced, { amount })
@@ -192,7 +175,6 @@ export function BridgeInStatus({
       },
       title: fmt(sendCopy.arrived.landedLine, { amount: landing }),
       line: where(copy.investments.arrived, sendCopy.arrived.line, copy.unplaced.arrived),
-      // Linked only while shown; a hidden block only reserves space.
       note: fmtNodes(sendCopy.arrived.note, {
         activity:
           phase === "arrived" ? (

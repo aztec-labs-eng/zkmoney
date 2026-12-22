@@ -19,7 +19,6 @@ const artifacts = ['PlainWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFund
   path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`),
 );
 const built = () => artifacts.every(file => existsSync(file));
-// Anvil's first well-known development account; it signs only on the throwaway local chain.
 const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 const owner = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
 const a = (digit: string) => `0x${digit.repeat(40)}`;
@@ -35,7 +34,6 @@ function freePort(): Promise<number> {
   });
 }
 
-// Runtime code that returns `word` for every call: PUSH32 word, MSTORE at 0, RETURN 32 bytes.
 const returns = (word: string | number) =>
   `0x7f${(typeof word === 'number' ? word.toString(16) : word.slice(2)).padStart(64, '0')}60005260206000f3`;
 
@@ -86,7 +84,6 @@ test('computed plain executor pins match a local deployment', async t => {
     fee: '100000',
     beneficiary: a('9'),
   };
-  // The Portal returns its underlying, the token returns its decimals, and the feed returns its 8 decimals.
   const deployed = await deployOnAnvil(inputs, {
     [inputs.portal]: returns(inputs.asset),
     [inputs.asset]: returns(6),

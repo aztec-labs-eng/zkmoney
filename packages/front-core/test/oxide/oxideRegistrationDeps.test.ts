@@ -81,7 +81,6 @@ describe("oxideEnvFromTuple", () => {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1712
       expect(() => oxideEnvFromTuple(tuple, OPTS)).toThrow(/registration shared block/)
     }
-    // An absent supplied factory (e.g. a staging tuple with no accountFactory) also throws.
     expect(
       () =>
         oxideEnvFromTuple(DEV_TUPLE, { ...OPTS, accountFactory: undefined as unknown as Address }),
@@ -251,7 +250,6 @@ describe("legacyRegistrationSalt", () => {
     const secret = { toString: () => `0x${"11".repeat(31)}` }
     const resolverPrivateKey = 0xb0bn
     const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(resolverPrivateKey).toAffine()
-    // A nameHash below MAX_NONCE sits at day 0, nonce = nameHash.
     const nameHash = `0x${"00".repeat(31)}05` as const
     const asResolver = deriveSharedSecret(
       deriveStealthKey(secret).publicKey,

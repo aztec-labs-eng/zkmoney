@@ -7,11 +7,9 @@ import { Modal } from "../../parts/Modal"
 import styles from "./ReloadPrompt.module.css"
 import copy from "./ReloadPrompt.copy"
 
-/** The new version signs this session in from its cached key, which only a persistent store keeps. */
 const reloadKeepsSession = (auth: WebAlphaAuthService) =>
   walletStoreIsPersistent() && auth.keyCached()
 
-/** Asks to reload onto the new version; Later and closing call `onLater`. */
 export function ReloadPrompt({ onLater }: { onLater(): void }) {
   const { auth } = useSession()
   return (

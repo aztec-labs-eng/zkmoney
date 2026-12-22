@@ -110,7 +110,6 @@ describe('buildSipaDeployAndSweepOperation', () => {
 
   test('a deposit bundle stays far below the 2k broadcast tier capacity', () => {
     const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, depositSubsidy: DEPOSIT_SUBSIDY });
-    // The 2k tier holds 67 fields of 31 bytes.
     expect(operation.calldata.length).toBeLessThan(67 * 31);
   });
 });

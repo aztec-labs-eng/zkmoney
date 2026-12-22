@@ -1,8 +1,3 @@
-/**
- * A minimal valid profile, shaped like a real one but owned by this package. The documents the
- * host ships are its contract with publishing; this is the schema's contract with consumers, so
- * the two move independently.
- */
 const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 
 export function stagingDoc(): any {
@@ -17,8 +12,6 @@ export function stagingDoc(): any {
     },
     current: "0.0.2",
     versions: {
-      // An earlier deployment, predating claimFpc and carrying no oxide pin — key sets and
-      // optional fields differ per version by design.
       "0.0.1": {
         schemaVersion: "1",
         gitSha: "b".repeat(40),
@@ -55,7 +48,6 @@ export function stagingDoc(): any {
           expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
         },
         contracts: {
-          // A second L1 entry — L1 rows never reach a snapshot's L2 map.
           stealthPortal: { address: "0x11196a10ae4ceff9d44b40e254c039e6dd974111" },
           adminAccount: { address: F32(1), classId: F32(101) },
           obsidionAccountAlpha: { classId: F32(102) },
@@ -86,7 +78,6 @@ export function withVersions(...ids: string[]): any {
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
 const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
 
-/** `stagingDoc` whose live version lists a savings vault and two investing assets. */
 export function investDoc(): any {
   const doc = stagingDoc()
   const version = doc.versions["0.0.2"]

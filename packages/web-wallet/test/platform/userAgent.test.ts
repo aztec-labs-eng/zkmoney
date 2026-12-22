@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's browser claims and phone reach: probed once, when a view first reads them. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { phoneReach, userAgentClaims, userAgentInfoSoon } from "../../src/platform/userAgent"
 import { testQuery } from "../support/query"

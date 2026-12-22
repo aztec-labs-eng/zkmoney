@@ -1,7 +1,3 @@
-/**
- * A donate page on a link, for a visitor or an account: the total raised, the amount, the terms,
- * then a visitor's log-in choice, or an account's Withdraw flow to the link's Ethereum address.
- */
 import { useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
@@ -37,7 +33,6 @@ import { WithdrawFlow } from "../../withdraw/WithdrawFlow/WithdrawFlow"
 import copy from "@obsidion/wallet-features/donate/DonateScreen/DonateScreen.copy"
 import styles from "./DonateScreen.module.css"
 
-/** A donation lands on Ethereum: the Withdraw flow offers no bridge. */
 const NO_ROUTES: readonly BridgeOutChain[] = []
 
 const chip = (selected: boolean) =>
@@ -52,10 +47,6 @@ export function DonateScreen({
 }: {
   link: DonationLink
   decimals: number
-  /**
-   * A visitor's page; each takes the whole dollars chosen. In an app's built-in browser, where a
-   * passkey cannot run, `inApp` swaps the log-in choice for a way out to the phone's browser.
-   */
   visitor?: {
     onLogIn: (dollars: bigint) => void
     onCreate: (dollars: bigint) => void
@@ -65,8 +56,6 @@ export function DonateScreen({
   const session = useSession()
   const { page } = session
   const [search, setSearch] = useSearchParams()
-  // X's own browser can't run a passkey or hand the page to a real one, so its ⋮ menu is the way out,
-  // and the address carries the chosen amount there.
   const inX = !!visitor?.inApp && currentIsXInAppBrowser()
   const [leaving, setLeaving] = useState(false)
   const keepAmount = (dollars: bigint | undefined) => {

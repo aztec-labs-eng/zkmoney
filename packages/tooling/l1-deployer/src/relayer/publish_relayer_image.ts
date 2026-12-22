@@ -17,7 +17,6 @@ export function publishRelayerImage(args: string[]): void {
   const configDigest = field(build.configDigest, 'image config digest', digestPattern);
   const localId = field(build.localId, 'local image ID', digestPattern);
   requireValue(imageId === configDigest, 'BuildKit image ID differs from config digest');
-  // The relayers' repository is a fact of the root, so the image is pushed before the release that names its digest.
   const repositoryUri = field(process.env.RELAYER_ECR_REPOSITORY, 'RELAYER_ECR_REPOSITORY');
   requireValue(tagLocal === 'oxide-relayer:build-' + commit, 'unexpected relayer build tag');
   requireValue(cleanCommit() === commit, 'source commit changed since build');

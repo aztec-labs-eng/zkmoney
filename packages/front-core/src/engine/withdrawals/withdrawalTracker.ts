@@ -1,63 +1,3 @@
-/**
- * The withdrawal tracker: drives a withdrawal record through its phases by WATCHING chain, not by
- * talking to a relayer. oxide's relayer finalizes L2→L1 withdrawals headlessly (no status
- * endpoint), so the client only observes:
- *
- *   submitting → l2_mined → awaiting_proven → finalizing_l1 → done
- *                                                           → recovered (the stablecoin executor's `Recovered` in the
- *                                                             release: its recovery account took the withdrawal)
- *
- * A swap-on-withdraw has one more leg: the release funds a counterfactual escrow and a relayer
- * runs the swap. The relayer is headless here too (it drops an operation whose `deployAndExecute` keeps
- * reverting and says nothing), so the tracker watches the escrow through the injected
- * `SwapEscrowReader`:
- *
- *   finalizing_l1 → swapping → done            (the escrow's first run after the release: its log)
- *                 → swapping → recoverable       (funded, and `deployAndExecute` reverts: the route cannot deliver)
- *                            → recovered         (the user's recoverERC20 before any run: the escrow's recovery log)
- *
- * A bridge-out's escrow run deposits to the bridge, so it waits once more, on the bridge's report:
- *
- *   swapping → bridging → done                 (filled on the other chain)
- *                       → recoverable          (the bridge refunded the escrow its input token)
- *                                  → recovered (the user's recoverERC20 emptied it)
- *                       → swapping             (a run an earlier build kept, with no run after the release)
- *
- * A bridge-out on the `MultiStepExecutor` deposits to the bridge in the release itself, so the
- * tracker asks the bridge about the release's tx:
- *
- *   finalizing_l1 → bridging → done            (filled on the other chain)
- *                            → recovered       (the bridge refunded the record's `refundTo`)
- *                 → done                       (no release tx found to ask the bridge about)
- *
- * The flow (`runBurn`) writes the pre-mine `submitting` row, submits the burn, marks it mined and
- * wakes the tracker. Each pass reads chain for every record past submit:
- *   - lazily derive + stamp the `withdrawalId` (needs the burn's tx effect,
- *     which lags mining by a moment — a missing effect is retryable, never a
- *     failure),
- *   - poll `node.getTxReceipt` until the burn is proven-or-later (`isAtLeastProven`),
- *   - poll the injected `WithdrawalFinalizationReader.isSpent(withdrawalId)` — the
- *     authoritative L1 release signal — then best-effort resolve the L1 tx hash for
- *     the explorer link,
- *   - on a swap record, poll the escrow's DAI balance and code, and simulate `deployAndExecute`
- *     while it stays funded.
- *
- * `failed` is reachable from a pre-mine local error (owned by the flow),
- * from a rejected/reverted paylink submission verified by its receipt,
- * or from a reorg-dropped burn (a `demoted` event
- * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
- * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
- * `isWithdrawalDelayed`) — never a false failure notification. Every write
- * here carries the record's `reorgEpoch`, so a demote racing a pass fences
- * the pass's stale write.
- *
- * Layering: `node.getTxReceipt` and `fetchWithdrawalIds` are node RPC (fine
- * in front-core); the L1 CONTRACT read comes only through the injected
- * `WithdrawalFinalizationReader` (sdk layer), so front-core originates no contract
- * call. RPC reads fail loud (logged) and retry next pass; the authoritative
- * `isSpent` path never silently stalls.
- */
-
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -106,26 +46,11 @@ import { task, within, type Task } from "../runtime/runtime"
 import type { Withdrawals } from "./withdrawals"
 import type { WithdrawalPatch } from "./withdrawalTransition"
 
-/**
- * {@link trackSubmission} over a withdrawal record. `stamp` is the burn's `onTxHash`: it saves the
- * hash onto the record and, given `own`, onto its operation, strictly and in one write, so
- * a stamp that did not persist sends nothing. A rejection is answered with the record whenever the
- * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
- * record riding another's tx takes no `own`: that tx's write sends its operation.
- */
-/** What the sdk reports of a burn's tx before the node takes it. */
 export interface BurnTx {
-  /** The finalization request of each withdrawal the tx makes. */
   finalizationRequests?: readonly Hex[]
-  /** When the tx can no longer be included, ms. */
   expiresAtMs?: number
 }
 
-/**
- * Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. A
- * burn that makes one withdrawal saves its finalization request, and every burn its expiry; a new
- * hash drops an older one's.
- */
 async function stampRecord(
   store: Withdrawals,
   localId: string,
@@ -156,7 +81,6 @@ async function stampRecord(
     throw new WalletError("invariant", `withdrawal: no operation ${operationId} to stamp`)
 }
 
-/** Saves a burn's hash on its withdrawal and on the operation the record names, in one write. */
 export function stampWithdrawal(
   own: { db: Database; withdrawals: Withdrawals; operations: Pick<Operations, "apply"> },
   localId: string,
@@ -179,18 +103,12 @@ export function trackWithdrawalSubmission(
   const stampIn = (txHash: string, w?: Write, tx?: BurnTx): Promise<void> =>
     stampRecord(store, localId, operationId, own?.operations, txHash, w, tx)
   return {
-    /** The hash emitted at the submit boundary; undefined until then. */
     get txHash() {
       return submission.txHash
     },
     stamp: (txHash: string, tx?: BurnTx) =>
       own ? own.db.write((w) => stampIn(txHash, w, tx)) : stampIn(txHash, undefined, tx),
-    /** The stamp inside the caller's transaction. */
     stampIn,
-    /**
-     * The record while the burn may still land, else null. A move's burn a node answered dropped
-     * may still land until its expiry: the tracker reads it again.
-     */
     async recover(node: Pick<AztecNode, "getTxReceipt">, now: number) {
       const record = await store.get(localId)
       const mayLand = (receipt: { status: TxStatus }) =>
@@ -201,11 +119,6 @@ export function trackWithdrawalSubmission(
   }
 }
 
-/**
- * The withdrawal whose burn a node still holds, named by its refusal of a later burn of the same
- * notes. Its record can read `failed`: a node answered its receipt as dropped while another kept
- * it. Such a record goes back to `submitting` for the tracker. Null when no withdrawal sent it.
- */
 export async function revivePendingWithdrawal(
   store: Withdrawals,
   txHash: string,
@@ -221,7 +134,6 @@ export async function revivePendingWithdrawal(
       endTime: undefined,
       droppedBurn: undefined,
       burnDroppedAt: undefined,
-      // The tracker derives these again from the burn's receipt, which moves it on to mined.
       withdrawalId: undefined,
       blockNumber: undefined,
       reorgEpoch: record.reorgEpoch,
@@ -230,73 +142,37 @@ export async function revivePendingWithdrawal(
   return revived ?? record
 }
 
-/** A record the tracker steps. A pre-mine record without a hash is the flow's. */
 const tracked = (record: WithdrawalRecord) => !isTerminalPhase(record.phase) && !!record.l2TxHash
 
-/** Records stepped at once. A restored device settles its whole history, each with several L1 reads. */
 const STEP_CONCURRENCY = 4
 
-/**
- * Structural view of the Aztec node the tracker needs: receipts, and the burn's tx effect for the
- * `withdrawalId` derivation.
- */
 export type WithdrawalTrackerNode = AztecNode
 
-/** The L1 readers the manifest's withdrawal rails give the tracker. */
 export interface TrackerRails {
   finalizationReader: WithdrawalFinalizationReader
-  /**
-   * The live deployment: its L1 portal, and its L2 token, whose burn DA attests the withdrawal
-   * message hashes `withdrawalId` derives from.
-   */
   deployment: WithdrawalDeployment
-  /** Reader for a record stamped with another deployment (a retired portal). */
   readerForDeployment?: (deployment: WithdrawalDeployment) => WithdrawalFinalizationReader
-  /**
-   * Escrow reads for swap records. Without one a swap record settles `done` at the release, the
-   * way a direct withdrawal does, and the swap leg goes unwatched.
-   */
   swapEscrowReader?: SwapEscrowReader
-  /**
-   * The withdrawn token, DAI, given with a swap escrow reader. A recovery of another token is not
-   * the withdrawal's.
-   */
   dai?: Address
-  /** The bridge a bridge-out record names, for its deposit's report; null where the page has none. */
   bridgeOut?: (provider: BridgeOutProviderId) => BridgeOutTracking | null
-  /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
-   *  reader's default look-back, which misses an older release. */
   l1BlockAt?: (ms: number) => Promise<bigint | undefined>
 }
 
 export interface TrackerWiring extends TrackerRails {
   node: WithdrawalTrackerNode
-  /** The operations a flow in this page runs: their `submitting` records are the flow's. */
   live: ReadonlyStore<ReadonlySet<string>>
-  /** A burn's withdrawal ids; `fetchWithdrawalIds` unless given. */
   withdrawalIds?: typeof fetchWithdrawalIds
 }
 
-/** A release log's place as the record keeps it. */
 const keptRelease = (at: L1LogPosition) => ({
   blockNumber: at.blockNumber.toString(),
   logIndex: at.logIndex,
 })
 
-/**
- * `endTime` for a record rebuilt from chain that settles on this device. Its settlement was never
- * observed, so the burn time dates it; the wall clock would date it at discovery. Undefined for a
- * live record, whose settlement the store stamps as it happens.
- */
 function rebuiltSettledAt(record: WithdrawalRecord): number | undefined {
   return record.rebuilt ? record.startTime : undefined
 }
 
-/**
- * One pass over every record past submit, 4 at a time. Each step is isolated so one record's RPC
- * error (logged loud) doesn't abort the others; the failing record stays non-terminal and retries
- * next pass.
- */
 export function withdrawalStepper(
   store: Withdrawals,
   wiring: TrackerWiring,
@@ -314,10 +190,8 @@ export function withdrawalStepper(
     l1BlockAt,
     withdrawalIds = fetchWithdrawalIds,
   } = wiring
-  /** Per-portal readers built from `readerForDeployment`. */
   const deploymentReaders = new Map<string, WithdrawalFinalizationReader>()
 
-  /** `fields` on the record, or the record as it stands when the transition refused them. */
   const patch = async (keyOrHash: string, fields: WithdrawalPatch): Promise<WithdrawalRecord> => {
     const record =
       (await store.apply(keyOrHash, { type: "patch", fields })) ?? (await store.get(keyOrHash))
@@ -328,7 +202,6 @@ export function withdrawalStepper(
   const advancePhase = (record: WithdrawalRecord, phase: WithdrawalPhase) =>
     patch(record.l2TxHash!, { phase, phaseEnteredAt: now(), reorgEpoch: record.reorgEpoch })
 
-  /** A post-mine record's delayed timer starts at its first pass, not its `startTime`. */
   const backfillPhaseEnteredAt = async (record: WithdrawalRecord): Promise<void> => {
     if (!isPostMineNonTerminal(record.phase)) return
     if (record.phaseEnteredAt !== undefined) return
@@ -340,7 +213,6 @@ export function withdrawalStepper(
     })
   }
 
-  /** Reader + L2 token for the deployment `record` burned on; the live pair when unstamped. */
   const bindingsFor = (record: WithdrawalRecord) => {
     const stamped = record.deployment
     if (
@@ -359,13 +231,6 @@ export function withdrawalStepper(
     return { reader, l2Token: stamped.l2Token }
   }
 
-  /**
-   * Advance one record as far as chain allows. Deriving `withdrawalId` gates the
-   * rest of the step: until the burn's tx effect is indexed we cannot bind the
-   * finalization poll, and the tx is far too fresh to be proven anyway, so
-   * deferring the whole step is harmless and keeps the record cleanly parked at
-   * its phase.
-   */
   const step = async (mutableRecord: WithdrawalRecord): Promise<void> => {
     let record = mutableRecord
     const l2TxHash = record.l2TxHash!
@@ -373,7 +238,6 @@ export function withdrawalStepper(
     const { reader, l2Token } = bindingsFor(record)
 
     if (record.phase === "submitting") {
-      // Mining publishes the hash before sendTx; don't race the flow that sends it.
       if (record.operationId && live.get().has(record.operationId)) return
       const receipt = await node.getTxReceipt(txHash)
       if (isFailedSubmission(receipt)) {
@@ -390,12 +254,8 @@ export function withdrawalStepper(
     }
 
     if (!record.withdrawalId) {
-      // Burn effect not yet indexed (or transient RPC): the throw defers the rest of the step to
-      // the next pass.
       const [withdrawal] = await withdrawalIds(node, txHash, AztecAddress.fromStringUnsafe(l2Token))
       const derivedId = withdrawal?.withdrawalId.toString() as Hex | undefined
-      // The sender may have lost its receipt after broadcast. Only an indexed burn and
-      // its receipt can advance that durable submitting record to mined.
       if (withdrawal && record.phase === "submitting") {
         const receipt = await node.getTxReceipt(txHash)
         if (receipt.blockNumber === undefined) return
@@ -406,7 +266,7 @@ export function withdrawalStepper(
         })
         record = mined ?? record
       }
-      if (!derivedId) return // no withdrawal log yet — defer
+      if (!derivedId) return
       record = await patch(l2TxHash, {
         phase: record.phase,
         withdrawalId: derivedId,
@@ -420,7 +280,6 @@ export function withdrawalStepper(
         if (record.phase === "l2_mined") await advancePhase(record, "awaiting_proven")
         return
       }
-      // A burn proven long ago is likely released too, so read L1 in this step.
       record = await advancePhase(record, "finalizing_l1")
     }
 
@@ -431,10 +290,6 @@ export function withdrawalStepper(
         await store.apply(l2TxHash, { type: "unspent", reorgEpoch: record.reorgEpoch })
         return
       }
-      // The release tx. The search starts at the burn's time, unless a rebuild stamped its own
-      // clock there: a release before that would be missed, so the reader's own look-back stands.
-      // A release outside the window never blocks `done`. Through an executor a failed read
-      // retries next pass, since the release tells a recovered payout from a paid one.
       const fromBlock =
         record.startTimeEstimated || !l1BlockAt
           ? undefined
@@ -449,7 +304,6 @@ export function withdrawalStepper(
         l1TxHash && executor
           ? await reader.recoveryIn?.(l1TxHash, executor as Address, withdrawalId as Hex)
           : undefined
-      // An executor's bridge-out deposited to Across in the release: its fill is read off that tx.
       const phase = recovery
         ? "recovered"
         : record.bridgeOut?.executor && l1TxHash
@@ -457,9 +311,6 @@ export function withdrawalStepper(
         : withdrawalRecipients(record).viaEscrow && swapEscrowReader
         ? "swapping"
         : "done"
-      // An executor swap pays ETH, which no Transfer log counts: the WETH adapter's unwrap does. An
-      // unwrap pays ETH through the same adapter, but its record keeps none, so a reader takes what
-      // its tips leave.
       const ethFrom = record.executorSwap?.wethAdapter
       const received = recovery
         ? recovery.amount
@@ -503,13 +354,6 @@ export function withdrawalStepper(
     }
   }
 
-  /**
-   * A bridge-out left bridging without its release's place, as a build that took the first run in
-   * the window left it: that run may be a stranger's, so the run after the release replaces it.
-   * The reader's windows can miss a run long after an old release, so the kept run's own tx is read
-   * too. With no run after the release in either, the record drops the run it kept and watches its
-   * escrow again.
-   */
   const anchoredBridge = async (record: WithdrawalRecord): Promise<WithdrawalRecord> => {
     const factory = escrowLeg(record)?.factory ?? record.swapEscrowFactory
     if (escrowRelease(record) || !swapEscrowReader || !record.swapEscrow || !factory) return record
@@ -530,10 +374,6 @@ export function withdrawalStepper(
     })
   }
 
-  /**
-   * A bridge-out's deposit, once its escrow ran or its executor released it: filled on the other
-   * chain, or refunded. An escrow's refund waits in the escrow; an executor's lands on `refundTo`.
-   */
   const stepBridge = async (record: WithdrawalRecord): Promise<void> => {
     const { executor, refundTo } = record.bridgeOut ?? {}
     const depositTx = executor ? record.l1TxHash : record.swapExecuteTxHash
@@ -542,7 +382,6 @@ export function withdrawalStepper(
     if (!provider) return
     const status = await provider.status(depositTx)
     if (status?.status === "filled") {
-      // A failed read throws: the record stays bridging and the next pass reads it again.
       const filled = await provider.fill(
         record.bridgeOut.chainId,
         status.fillTxHash,
@@ -573,13 +412,11 @@ export function withdrawalStepper(
     }
   }
 
-  /** Where the record's release logged, read from its tx. */
   const readRelease = async (record: WithdrawalRecord): Promise<L1LogPosition | undefined> => {
     if (!record.l1TxHash || !record.withdrawalId) return undefined
     return bindingsFor(record).reader.releaseIn?.(record.l1TxHash, record.withdrawalId)
   }
 
-  /** Where the record's release logged: read once from its tx, then kept on the record. */
   const releaseOf = async (record: WithdrawalRecord): Promise<L1LogPosition | undefined> => {
     const kept = escrowRelease(record)
     if (kept) return kept
@@ -593,13 +430,6 @@ export function withdrawalStepper(
     return at
   }
 
-  /**
-   * The escrow leg of a swap record. Whoever runs or recovers a deployed escrow first after the
-   * release takes what the release paid, and the logs say which it was: DAI that reaches the escrow
-   * later, even 1 wei, is someone else's. Nobody can run an escrow that holds no more than its tip.
-   * One the release funded that nobody has run waits on a relayer, and a `deployAndExecute`
-   * simulation says whether anybody can run it.
-   */
   const stepSwap = async (record: WithdrawalRecord): Promise<void> => {
     const reader = swapEscrowReader
     const leg = escrowLeg(record)
@@ -613,15 +443,10 @@ export function withdrawalStepper(
       reader.daiBalance(escrow),
       reader.isDeployed(escrow),
     ])
-    if (!deployed && balance === 0n) return // release not indexed yet, or balance read raced it — defer
+    if (!deployed && balance === 0n) return
 
-    // Without the release's place, a run in the window may predate the release, so only an escrow
-    // no longer funded past its tip is read off its logs.
     const release = deployed ? await releaseOf(record) : undefined
     if (deployed && (release || balance <= tip)) {
-      // A failed log read throws and the step retries: read as "no log" it would misreport. A run
-      // or recovery logged before the release moved someone else's DAI, and a recovery of another
-      // token left the release's DAI where it was.
       const [executed, recovered] = await Promise.all([
         factory ? reader.executedLog(factory, escrow, release) : undefined,
         reader.recoveredLog(escrow, { after: release, token: dai }),
@@ -635,7 +460,6 @@ export function withdrawalStepper(
         })
         return
       }
-      // A bridge-out's run only deposits to the bridge; its fill is read off the run's tx.
       if (executed && record.bridgeOut) {
         const bridging = await patch(l2TxHash, {
           phase: "bridging",
@@ -647,7 +471,6 @@ export function withdrawalStepper(
         return
       }
       if (executed || balance <= tip) {
-        // Without a log in the window, a swap escrow nobody can run any more ran outside it.
         if (!executed && record.bridgeOut) return
         await patch(l2TxHash, {
           phase: "done",
@@ -659,7 +482,6 @@ export function withdrawalStepper(
       }
     }
 
-    // Funded. Without a rebuildable leg nothing can be simulated: the record waits on a relayer.
     if (!leg) return
     const fillable = await reader.deploySimulates(
       leg.factory,
@@ -669,16 +491,10 @@ export function withdrawalStepper(
     if (!fillable && record.phase === "swapping") {
       await advancePhase(record, "recoverable")
     } else if (fillable && record.phase === "recoverable") {
-      // The route can fill again (the pool price moved back): let a relayer or the user run it.
       await advancePhase(record, "swapping")
     }
   }
 
-  /**
-   * A bridge-out whose bridge refunded the escrow, which holds the refund in the bridge's input token
-   * until the user recovers it. Only a recovery of that token after the release ends it: the escrow
-   * holds it only once its run's deposit came back, and DAI that reaches it later is someone else's.
-   */
   const stepRefund = async (record: WithdrawalRecord): Promise<void> => {
     const leg = escrowLeg(record)
     const recovered = await swapEscrowReader!.recoveredLog(record.swapEscrow!, {
@@ -702,8 +518,6 @@ export function withdrawalStepper(
         .get()
         .records.filter(tracked)
         .map((record) =>
-          // Fail loud, stay non-terminal, retry next pass. A mined burn is
-          // never failed by a transient read error.
           bestEffort(
             "withdrawal.stepUnfinished",
             limit(async () => {
@@ -722,15 +536,10 @@ export interface WithdrawalTrackerDeps {
   wallet: Service<Pick<ObsidionWallet, "node">>
   store: Withdrawals
   operations: Pick<Operations, "live">
-  /** The manifest's withdrawal rails; null where it has none. */
   rails(): Promise<TrackerRails | null>
   now: () => number
 }
 
-/**
- * Steps the session's withdrawals every 20 s, and every minute while hidden: a burn already on L2
- * keeps advancing with nobody watching.
- */
 export function withdrawalTracker(deps: WithdrawalTrackerDeps): Task {
   const { wallet, store, rails, now } = deps
   let built:
@@ -743,7 +552,6 @@ export function withdrawalTracker(deps: WithdrawalTrackerDeps): Task {
     backoff: { baseMs: 20_000, maxMs: 300_000 },
     async run({ wallet, signal }) {
       await within(store.ready, "withdrawals", { signal })
-      // The rails read the manifest and build L1 clients: only for a record to step.
       if (!store.list.get().records.some(tracked)) return
       const wired = await within(rails(), "withdrawal rails", { signal })
       if (!wired) return

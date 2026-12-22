@@ -1,20 +1,11 @@
 // @vitest-environment node
-/**
- * Whether a link's creator can take it back now, once it expires, or not at all: read from the
- * chain, as the refund itself decides.
- */
 import type { PaylinkTransaction } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { linkRefundable } from "../../../src/flows/paylink/sponsoredPaylink"
 import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
 
-/** Cancellable until 1500, claimable until 2000. */
 const row = { refundableUntil: 1500, untilClaimable: 2000 } as PaylinkTransaction
 
-/**
- * The link read at `chainNow`, its escrow spent in block `spentAt` if any, while the newest block an
- * L1 checkpoint holds is 10.
- */
 const at = (chainNow: number, link: PaylinkTransaction | null = row, spentAt?: number) => {
   const deps = {
     session: { page: { checkpointedTip: { read: async () => 10 } } },
@@ -43,7 +34,6 @@ describe("linkRefundable", () => {
 
   it("is now inside the cancel window, and later once a cancel could no longer land", async () => {
     expect(await at(500)).toBe("now")
-    // Within the cancel margin of the window's close.
     expect(await at(1480)).toBe("later")
     expect(await at(2000)).toBe("later")
   })

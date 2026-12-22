@@ -1,10 +1,6 @@
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { OnboardingCard, OnboardingSpinnerBody } from "../OnboardingCard"
 
-/**
- * Claim retry modal: shown when the auto-started claim fails so it can be
- * retried without minting a second passkey. Busy variant is the claiming spinner.
- */
 export function ClaimTagModal({
   handle,
   busy,
@@ -18,9 +14,7 @@ export function ClaimTagModal({
   busy: boolean
   error?: string
   onClaim: () => void
-  /** The button's way on when no claim can pass, in place of the claim. */
   instead?: { title: string; onClick: () => void }
-  /** Stops watching the in-flight claim and returns to the idle modal. */
   onCancel: () => void
   onClose: () => void
 }) {

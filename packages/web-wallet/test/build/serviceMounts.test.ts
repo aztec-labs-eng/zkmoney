@@ -12,7 +12,6 @@ const mounts = {
   "/svc/enclave": "https://enclave.example.dev",
 }
 
-/** The page script the plugin injects, run against a fetch that records each request it sends. */
 function pageFetch() {
   const tags = (
     publicOrigin(new URL(origin), mounts).transformIndexHtml as () => HtmlTagDescriptor[]

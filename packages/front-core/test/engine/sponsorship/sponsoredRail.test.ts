@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The sponsored-rail check: asked while subscribed and pending, waiting out a message import. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
@@ -20,10 +19,6 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 const booted: Milestones[] = []
 afterEach(() => booted.splice(0).forEach((m) => m.stop()))
 
-/**
- * A rail whose reads answer `answers` in turn, then the last one again. Its first balance is in
- * unless `balanced` is false.
- */
 function rail(
   answers: (RegistrationPending | false)[],
   read?: typeof sponsoredRailPending,
@@ -116,7 +111,6 @@ describe("sponsoredRail", () => {
       const off = r.entry.subscribe(() => {})
       await vi.advanceTimersByTimeAsync(9_999)
       expect(r.reads()).toBe(0)
-      // The deposit replay never lands: its wait runs out.
       await vi.advanceTimersByTimeAsync(1)
       expect(r.reads()).toBe(1)
 

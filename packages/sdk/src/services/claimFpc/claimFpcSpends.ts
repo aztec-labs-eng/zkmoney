@@ -1,9 +1,3 @@
-/**
- * The facts behind splitting a ClaimFPC allowance by what spent it. Every sponsored batch pops the
- * user's SubscriptionNote and writes a new one, so the notes this PXE holds, spent ones included,
- * name the txs that used the allowance. A SIPA broadcast also sends the user a `SIPA` event in the
- * same tx, which marks the batch as a deposit-address broadcast.
- */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
@@ -13,20 +7,13 @@ import { OxideTokenContract } from "@obsidion/contracts"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 
-/** One SubscriptionNote and the tx that wrote it. */
 export interface ClaimFpcSubscriptionNote {
   txHash: string
   blockNumber: number
   uses: number
-  /** Seconds. Every note of one allowance carries the same value. */
   refilledAt: bigint
 }
 
-/**
- * `user`'s SubscriptionNotes on `railId`, spent and unspent. Read through `ObsidionWallet.getNotes`,
- * over the one note-preimage read `@aztec-labs/pxe` exposes; the note layout is the wallet's own
- * ClaimFPC (`rail, uses, refilled_at`), and the slot comes from the artifact's storage layout.
- */
 export async function readClaimFpcSubscriptionNotes(
   wallet: ObsidionWallet,
   fpcAddress: AztecAddress,
@@ -58,7 +45,6 @@ export async function readClaimFpcSubscriptionNotes(
   })
 }
 
-/** Txs from `fromBlock` on that sent `recipient` a `SIPA` event on `token`: its SIPA broadcasts. */
 export async function readSipaBroadcastTxHashes(
   wallet: ObsidionWallet,
   token: AztecAddress,

@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * A cold page's L1 cost of a pending deposit's processing reason: the observer's terms read costs
- * the forwarding-table row and the portal's cap, and nothing for the deposit-token list.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import type { Address, Hex } from "viem"
@@ -20,10 +16,8 @@ import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFi
 import { defaultConfig } from "../../support/page"
 import { testChain, testQuery } from "../../support/query"
 
-/** What the observer's own read of a deposit's terms cost: the table's row and the portal's cap. */
 const OWN_TERMS_READ_CALLS = 2
 
-/** The page's L1, counting each JSON-RPC request. */
 function countingL1() {
   const handle = createL1RpcHandler(defaultConfig.l1ChainId, () => Date.now())
   const calls = { count: 0 }
@@ -91,7 +85,6 @@ describe("a pending deposit's reason on a cold page", () => {
         deployment: DEMO_OXIDE_DEPLOYMENT,
       },
     )
-    // Capacity reads are the same before and after, so they read no L1 here.
     const registry = createPortalCapacityRegistry({
       read: async () => new Promise(() => {}),
       now: () => Date.now(),
@@ -110,7 +103,6 @@ describe("a pending deposit's reason on a cold page", () => {
       terms: (route, token) => chain.sipaPortalTerms(route, token),
       l1ChainId: defaultConfig.l1ChainId,
     })
-    // The name card subscribes, as the only reader on the page.
     const off = observer.states.subscribe(() => {})
     await vi.waitFor(() =>
       expect(

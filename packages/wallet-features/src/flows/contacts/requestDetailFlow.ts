@@ -1,7 +1,3 @@
-/**
- * The request detail sheet's flow: it loads the request's row once per open, and runs the cancel
- * chain (confirm, local flip, then close).
- */
 import { toFailure } from "@obsidion/core/errors"
 import {
   memoryStore,
@@ -19,15 +15,11 @@ import {
 export interface RequestDetailDeps {
   requestId: string
   initialStep: "detail" | "confirm"
-  /** The saved requests, once loaded. */
   all(): Promise<readonly PaymentRequest[]>
-  /** Flips the request to cancelled: false when it had already ended. */
   cancel(id: string): Promise<boolean>
-  /** Where a failed cancel's event and report go. */
   platform: Pick<WalletPlatform, "telemetry" | "errors">
 }
 
-/** The flow's services from the session it runs in. */
 export function requestDetailFlowDeps(
   session: Parameters<typeof cancelRequestById>[0],
   requestId: string,
@@ -42,7 +34,6 @@ export function requestDetailFlowDeps(
   }
 }
 
-/** What the flow reads from the latest render. */
 export interface RequestDetailInputs {
   onClose: () => void
 }
@@ -57,10 +48,6 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
 
   return {
     state: state.readonly,
-    /**
-     * Loads once per open: the sheet owns the row for its lifetime, and closes when it's gone. A
-     * failed read leaves its code, which the sheet shows.
-     */
     start(signal: AbortSignal) {
       shown = signal
       void find().then(
@@ -79,17 +66,14 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
       dispatch({ type: "confirm" })
     },
 
-    /** Cancelling only flips the local row: the peer's copy stays. */
     async cancel() {
       if (s().busy) return
       dispatch({ type: "cancelling" })
       try {
         if (await deps.cancel(deps.requestId)) {
-          // A sheet already gone leaves the host's close to whatever shows now.
           if (shown && !shown.aborted) latest().onClose()
           return
         }
-        // Lost the race to a terminal status: show what the row became.
         const fresh = await find()
         if (!fresh) latest().onClose()
         dispatch({ type: "lost", row: fresh })

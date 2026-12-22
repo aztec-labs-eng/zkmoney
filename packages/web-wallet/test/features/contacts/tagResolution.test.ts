@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's tag resolutions share a registry read still running, and read again once it fails. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { testPage } from "../../support/page"
 

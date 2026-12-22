@@ -1,4 +1,3 @@
-// A snapshot holds sealed blocks only, so dump refuses state that only the pending block or the nonce pool holds.
 import { describe, expect, it } from "vitest"
 import { L1Chain, createL1Provider } from "../src/index.js"
 

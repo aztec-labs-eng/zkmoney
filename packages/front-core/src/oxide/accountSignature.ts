@@ -21,7 +21,6 @@ interface AccountSigningArgs {
   passkey?: AccountPasskey
 }
 
-/** ERC-1271 signature over `hash` from `account`: the bootstrap key until a passkey is installed. */
 export async function signAccountDigest(
   args: AccountSigningArgs & { bootstrap: PrivateKeyAccount },
 ): Promise<Hex> {
@@ -31,7 +30,6 @@ export async function signAccountDigest(
   return await signWithPasskey(keys, challenge, args.passkey)
 }
 
-/** ERC-1271 signature over `hash` from `account`'s installed passkey; refuses a bootstrap-only account. */
 export async function signAccountDigestWithPasskey(args: AccountSigningArgs): Promise<Hex> {
   const keys = await installedKeys(args)
   if (!keys.length) throw new WalletError("account.passkeyUnset")

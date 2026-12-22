@@ -34,7 +34,6 @@ const REGISTRATION_ROUTES: Record<"invite" | "past-user" | "pay", RegistrationRo
   "pay": "paid",
 }
 
-/** Picks a name of the user's own before the first deposit, in place of the drawn `tag`. */
 export function ChooseNameSheet({
   tag,
   claim: claimName,

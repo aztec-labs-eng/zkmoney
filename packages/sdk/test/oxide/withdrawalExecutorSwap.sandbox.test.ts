@@ -1,9 +1,3 @@
-/**
- * A bridge that replaces its withdrawal executor strands no withdrawal burned before the change.
- * The account's rescan reads each burn's own executor and that executor's fee, and a burn releases
- * through the executor it named, which pays its fee to its own beneficiary. The earlier burn pays
- * the plain executor; the later one a stablecoin executor, whose payload is longer.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash } from "@aztec-labs/stdlib/tx"
@@ -57,7 +51,6 @@ describe("a bridge that replaces its withdrawal executor", () => {
     original = getAddress(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor)
     before = await burn({ ...sandbox.withdrawal, stablecoin: undefined })
 
-    // The bridge deploys a stablecoin executor with another fee and beneficiary and lists it.
     const l1 = createExtendedL1Client(
       [process.env.SANDBOX_L1_RPC_URL || L1_RPC_URL.LOCAL],
       sandbox.oxideStack.relayerPrivateKey,
@@ -100,7 +93,6 @@ describe("a bridge that replaces its withdrawal executor", () => {
         TxHash.fromString(before.txHash),
         sandbox.oxideStack.l1Deployment.l2Token,
       )
-      // The id a finalizer keys the release on.
       expect(of(before.txHash)?.withdrawalId).toBe(attested?.withdrawalId.toString())
       expect(of(before.txHash)).toMatchObject({
         executor: original,

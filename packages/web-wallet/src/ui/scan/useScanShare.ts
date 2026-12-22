@@ -16,7 +16,6 @@ interface Options {
   onDestination: (destination: ScanDestination) => void
 }
 
-/** The shell's one scanner opening, held while its route, identity and Scan availability hold. */
 export function useScanShare(options: Options) {
   const latest = useRef(options)
   latest.current = options
@@ -30,7 +29,6 @@ export function useScanShare(options: Options) {
     setSession(value)
   }, [])
 
-  // A lapsed opening is dropped while rendering, so it can't show again when its inputs return.
   if (session && !visible) setSession(null)
   useDomEffect(() => {
     if (visible) return
@@ -80,7 +78,6 @@ export function useScanShare(options: Options) {
   }
   const destination = (id: number, value: ScanDestination) => {
     if (!active(id)) return
-    // Invalidate old close callbacks before navigation; a late Close never refocuses the opener.
     focusAfterClose.current = null
     publish(null)
     latest.current.onDestination(value)

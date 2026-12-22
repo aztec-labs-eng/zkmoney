@@ -36,10 +36,8 @@ import { openSignInFlow } from "@obsidion/wallet-features/flows/onboarding/signI
 import { askRules } from "../../../app/askRules"
 import type { ConfirmError } from "@obsidion/wallet-features/flows/onboarding/signInTransition"
 
-/** The refusal for a passkey that opens no wallet. */
 const NO_WALLET = "passkey.noWallet"
 
-/** The confirm step's line for why it refused the typed tag: the error's own words, where it has them. */
 function confirmErrorText(error: ConfirmError): string {
   if (error.kind === "notReserved") return fmt(copy.tagNotReserved, { tag: error.tag })
   if (error.kind === "finishFailed") return copy.finishFailed
@@ -47,27 +45,12 @@ function confirmErrorText(error: ConfirmError): string {
   return message ? fmt(copy.tagUnmatchedDetail, { message }) : copy.tagUnmatched
 }
 
-/**
- * Returning user (/enter). As soon as the wallet is ready an arrival probe tries the ceremony-free
- * sources: a cached key enters with no screen and no prompt. Otherwise the sign-in screen: the
- * accounts this browser remembers, one click each; a tag field that resolves as it is typed, whose
- * Login pins the tag's passkey; and "Show passkeys" for the browser's full chooser. Every prompt
- * opens on a tap, never on the tail of a read — the screen prepares (manifest, the one cache proof)
- * before its buttons are live, and a tap-driven entry never restores the cache. The assertion
- * re-derives the account, the anchors decide, and the claim is found on the L1 Registry; when no
- * tag names it, the confirm step asks for the handle, only to NAME the claim (the chain stores its
- * hash). A refusal stays here with the reason, Back to the screen and the cancel: none of them is a
- * reason to create an account. Every action runs under its own AbortController; the user's cancel
- * aborts it, and a result arriving after that is dropped — unless the account was already
- * committed, which is the point of no return: an entry completes, and a moved session reloads.
- */
 export function EnterAppScreen() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const nextRoute = useNextRoute()
   const opened = useSession()
   const { device, page } = opened
-  // The screen's own buttons are the tap before the first prompt; only the second prompt holds.
   const ceremony = useScreenFlow(opened, (latest) =>
     openCeremonyGate(latest, { holdsSignIn: false }),
   )
@@ -89,8 +72,6 @@ export function EnterAppScreen() {
   )
   const s = useStore(flow.state)
   const { refusal, confirming, reserved, shown: start, busy } = s
-  // A stashed paylink is why most visitors reach this screen. Say so, so the passkey prompt reads
-  // as the step between them and the money rather than an unexplained interruption.
   const claimPending = !!peekClaimStash(tabStash)
   const connectPending = hasConnectStash(tabStash)
   const [endpointsOpen, setEndpointsOpen] = useState(false)
@@ -107,8 +88,6 @@ export function EnterAppScreen() {
     </button>
   )
 
-  // These two cards leave for a signup already begun rather than a new one: the tag is reserved
-  // under this account's own key, and the claim server settles that when it is submitted.
   const resuming = !!refusal && cardKey(refusal) === GRANTED_REGISTRATION
 
   if (refusal && !confirming) {
@@ -120,15 +99,11 @@ export function EnterAppScreen() {
       refusal.code === "passkey.storedAddressMismatch" &&
       refusal.data?.verdict === "wrong-key"
     const resumeTag = refusal.resumeTag
-    // The "what went wrong" list stays where it is the only guidance: a phone's closed prompt (a
-    // laptop's own account chooser is the guidance there), or a pinned prompt that matched nothing.
     const causes =
       (notOffered && !laptop) || key === PASSKEY_NOT_ON_DEVICE
         ? promptCauses(currentDevicePosture())
         : undefined
-    // The plain exits: another passkey (where the phone leads), another tag, and the close.
     const plainExits = !resumeTag && !resuming && !refusal.committed && !refusal.probeCommitted
-    // A passkey with no wallet has no retry here (NO_RETRY), so the way on is another passkey.
     const noWallet = plainExits && key === NO_WALLET
     const retryable = flow.retryable(refusal)
     return (
@@ -162,8 +137,7 @@ export function EnterAppScreen() {
                 : wrongKey
                 ? { title: copy.showPasskeys, onClick: showPasskeys, testId: "enter-show-passkeys" }
                 : key === "passkey.setUnread"
-                ? // Back to the screen, where the tag field takes focus; no prompt opens.
-                  { title: copy.typeTag, onClick: back, testId: "enter-type-tag" }
+                ? { title: copy.typeTag, onClick: back, testId: "enter-type-tag" }
                 : resumeTag
                 ? {
                     title: copy.continueSignup,
@@ -180,7 +154,6 @@ export function EnterAppScreen() {
               resumeTag ? (
                 pill(copy.back, "enter-back", back)
               ) : resuming ? (
-                // A passkey picked by mistake, such as another signup's, needs a way to a different one.
                 <>
                   {pill(copy.continueSignup, "enter-continue", () => flow.resume())}
                   {pill(copy.showPasskeys, "enter-show-passkeys", showPasskeys)}
@@ -204,7 +177,6 @@ export function EnterAppScreen() {
                     />
                   )}
                   <TextLink testId="enter-back" onClick={back} inline className={styles.otherTag}>
-                    {/* Other cards' text says "go back", so only this one names the tag. */}
                     {noWallet ? copy.otherTag : copy.back}
                   </TextLink>
                 </>
@@ -216,7 +188,6 @@ export function EnterAppScreen() {
     )
   }
 
-  // The landing card the visitor came from stays behind the sign-in modals.
   const backdrop = (
     <CreateWalletStep
       busy={false}
@@ -225,7 +196,6 @@ export function EnterAppScreen() {
       onLogIn={() => {}}
     />
   )
-  // The security-key step and the spinner hold the endpoints: a sign-in is running.
   if (gateState.kind === "awaiting-action" && !confirming) {
     return (
       <InvitationChrome landing page={page}>
@@ -236,9 +206,6 @@ export function EnterAppScreen() {
       </InvitationChrome>
     )
   }
-  // An app's built-in browser is told before the first prompt, in place of the screen. The
-  // remembered-account rows are not the test: a nameless account, or one the screen hides, is
-  // still a passkey that worked here.
   const inAppMode =
     start && !confirming ? walletInAppUpFront(device.get(), page.config.rpId) : undefined
   if (inAppMode) {
@@ -295,7 +262,6 @@ export function EnterAppScreen() {
             onShowPasskeys={showPasskeys}
             onClose={cancelSignIn}
           />
-          {/* Beside the card, not in it: inside the card's form, Enter in a field would sign in. */}
           {endpointsOpen && (
             <EndpointsModal
               session={opened}

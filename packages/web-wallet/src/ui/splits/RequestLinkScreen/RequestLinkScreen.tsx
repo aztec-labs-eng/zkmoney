@@ -40,10 +40,6 @@ import { useRequestLinkUrl } from "../../requests/useRequestLinkUrl"
 import { ConfirmShareModal } from "../ConfirmShareModal/ConfirmShareModal"
 import styles from "./RequestLinkScreen.module.css"
 
-/**
- * A request link's page, routed at /request-links/:id, laid out as a split's: who paid it, or the
- * payment its payer says they made another way to confirm, and the link to share.
- */
 export function RequestLinkScreen() {
   const id = useParams().id ?? ""
   const back = useBack(REQUESTS_PATH)
@@ -184,7 +180,6 @@ function RequestLinkPage({ request, back }: { request: PaymentRequest; back: () 
   )
 
   const open = !paid && !cancelled
-  // The requester cancelled it here: on to Requests, as a split's page goes.
   if (cancelling && cancelled) return <Navigate to={REQUESTS_PATH} replace />
   return (
     <>

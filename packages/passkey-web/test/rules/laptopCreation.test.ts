@@ -33,7 +33,6 @@ import {
   withdrawing,
 } from "../support/laptopRows.js"
 
-/** A Chrome whose user-agent string alone would admit Apple: real Chrome freezes it at 10_15_7. */
 const MAC_CHROME_UA_UNFROZEN =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_8_1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
 const CROS_UA =
@@ -41,16 +40,13 @@ const CROS_UA =
 const CROS_FIREFOX_UA =
   "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0; rv:139.0) Gecko/20100101 Firefox/139.0"
 const MAC_SAFARI_UA = macSafariUa("26.4")
-/** A Firefox fork that appends its own token reads as Firefox. */
 const WATERFOX_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0 Waterfox/6.5.0"
 const IPAD_CHROME_DESKTOP_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/154.0.8037.55 Safari/604.1"
 
-/** A Chromium that carries no brand of its own: Chrome only by its user-agent token. */
 const chromium = { brand: "Chromium", version: "155" }
 
-/** Phone creation, with the line saying Chrome can create here in Google Password Manager. */
 const tipsChrome: LaptopCreation = { local: false, chromeTip: "gpm" }
 const macChrome = (managers: LocalManager[], withdrawn: LocalManager[] = []): LaptopCreation => ({
   local: true,
@@ -59,9 +55,6 @@ const macChrome = (managers: LocalManager[], withdrawn: LocalManager[] = []): La
   managers,
   withdrawn,
 })
-/**
- * The other-Chromium row of Windows or Linux: the extensions alone, Chrome tipped while it has GPM.
- */
 const extensionsOn = (
   os: "windows" | "linux",
   withdrawn: LocalManager[] = [],
@@ -74,7 +67,6 @@ const extensionsOn = (
   withdrawn,
   ...(chromeTip ? { chromeTip } : {}),
 })
-/** The other-Chromium row of Windows 11: Windows Hello and the extensions, Chrome tipped while it has GPM. */
 const helloOn = (chromeTip: "gpm" | false = "gpm"): LaptopCreation => ({
   local: true,
   os: "windows",
@@ -83,10 +75,6 @@ const helloOn = (chromeTip: "gpm" | false = "gpm"): LaptopCreation => ({
   withdrawn: [],
   ...(chromeTip ? { chromeTip } : {}),
 })
-/**
- * Firefox's row of Windows or Linux with nothing withdrawn: the extensions, with Windows Hello first
- * on Windows, Chrome tipped while it has GPM.
- */
 const firefoxOn = (os: "windows" | "linux", chromeTip: "gpm" | false = "gpm"): LaptopCreation => ({
   local: true,
   os,
@@ -97,7 +85,6 @@ const firefoxOn = (os: "windows" | "linux", chromeTip: "gpm" | false = "gpm"): L
 })
 
 describe("laptopCreationFor", () => {
-  /** macOS 15 and later, the synced-copy floors' inside and outside alike. */
   const admitted = [MACOS_APPLE_PRF_FLOOR, "15.7.4", "26.3.9", "27.0.1"]
 
   it("admits Apple on Mac Chrome from macOS 15, beside Google Password Manager, 1Password and Proton Pass", () => {
@@ -107,7 +94,6 @@ describe("laptopCreationFor", () => {
     }
   })
 
-  /** Versions before macOS 15, and hinted versions the floor check cannot read. */
   const refused = ["14.9.9", "15.0-beta"]
 
   it("offers Mac Chrome without Apple before macOS 15", () => {
@@ -202,7 +188,6 @@ describe("laptopCreationFor", () => {
   })
 
   it("offers Firefox on Windows Windows Hello and the extensions, on Linux the extensions, from its user-agent string", () => {
-    // Firefox sends no Client Hints; a Windows 10 claim in them changes nothing.
     const hinted = (platformVersion: string) =>
       parseUserAgent({
         userAgent: WINDOWS_FIREFOX_UA,
@@ -239,7 +224,6 @@ describe("laptopCreationFor", () => {
   })
 
   it("needs the version from the hints, not from the user-agent string", () => {
-    // The string alone would admit; only the hints guard can send this Mac to the phone.
     const hinted = (brand: { brand: string; version: string }, platformVersion?: string) =>
       parseUserAgent({
         userAgent: MAC_CHROME_UA_UNFROZEN,
@@ -414,7 +398,6 @@ describe("laptopCreationFor", () => {
           withdrawing({ macEdgeBrave: ["1password", "proton"] }),
         ),
       ).toEqual(tipsChrome)
-      // Chrome's own row is untouched by it.
       expect(
         laptopCreationFor(windows(), withdrawing({ windowsEdgeBrave: ["1password", "proton"] })),
       ).toMatchObject({ managers: ["gpm", "windows_hello", "1password", "proton"] })
@@ -458,7 +441,6 @@ describe("currentLaptopCreation", () => {
   })
 
   it("keeps a phone on phone creation", async () => {
-    // A laptop would get the Chrome tip here.
     vi.stubGlobal("navigator", {
       userAgent: WINDOWS_CHROME_UA,
       userAgentData: { platform: "Windows", getHighEntropyValues: async () => ({}) },

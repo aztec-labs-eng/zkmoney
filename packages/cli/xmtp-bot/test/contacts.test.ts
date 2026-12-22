@@ -18,7 +18,6 @@ import {
 } from "../src/contacts.ts"
 import { buildHandshakeLink, encodeInline, HANDSHAKE_LINK_BASE_URL } from "../src/handshake.ts"
 
-// A owns @alice; B made the forged link that claims it.
 const L2_A = "0x" + "0a".repeat(32)
 const XMTP_A = getAddress("0x" + "aa".repeat(20))
 const L2_B = "0x" + "0b".repeat(32)

@@ -82,7 +82,6 @@ describe("upgrade runs", () => {
       batch("remaining-1", "refunded"),
       deposit("0xremaining-1", "pendingClaim", { netAmount: ((96n * DAI) / 10n).toString() }),
     ])
-    // The $10 the batch refunds, and the swept deposit's $9.60.
     expect(run!.total).toBe(100n * (DAI / 10n) + 96n * (DAI / 10n))
   })
 
@@ -91,7 +90,6 @@ describe("upgrade runs", () => {
     expect(upgradeBatchStep({ state: "planned", approved: true })).toBe("approved")
     expect(upgradeBatchStep({ state: "sent", approved: true })).toBe("releasing")
     expect(upgradeBatchStep({ state: "refunded", approved: true })).toBe("releasing")
-    // Received on the destination is not credited yet: the deposit still has to be claimed.
     expect(upgradeBatchStep({ state: "received", approved: true })).toBe("funded")
   })
 

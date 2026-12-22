@@ -9,7 +9,6 @@ import {
 } from "./metadataMigrationFlow"
 import type { ApprovalGate } from "./savedApprovals"
 
-/** Durable migration driver. The host supplies storage and the SDK contract adapter. */
 export class MetadataMigrationController {
   private running?: Promise<MetadataMigrationRecord | null>
   private execution?: { id: string; plan?: string; draft?: string; signal?: AbortSignal }
@@ -40,20 +39,11 @@ export class MetadataMigrationController {
     this.listeners.forEach((listener) => listener())
   }
 
-  /** Load without opening a signing prompt. Resume remains an explicit user action after launch. */
   async load(): Promise<void> {
     const raw = await this.storage.getItem(this.key)
     this.publish(raw ? parseMetadataMigrationRecord(raw) : null)
   }
 
-  /**
-   * start=true is the user's initial action; subsequent calls reconcile the same saved plan.
-   * `observeOnly` never prepares or signs and sends only what the run sent before, and
-   * `promptless` never prepares, signs or broadcasts a bootstrap; `onPrepared` fires once a start
-   * has approved and proven everything it needs. `prompts` (default `start`) off lets a start run
-   * on saved approvals. A start saves `summary`, what it was quoted, with the record. `exclusive`
-   * runs each step that sends one transaction.
-   */
   advance(
     start = false,
     signal?: AbortSignal,
@@ -72,7 +62,6 @@ export class MetadataMigrationController {
       promptless?: boolean
       onPrepared?: () => void
       prepareOnly?: boolean
-      /** Save every approval this run asks for, then return before any proof. */
       approvalsOnly?: boolean
       prompts?: boolean
       summary?: MetadataMigrationSummary

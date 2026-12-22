@@ -15,37 +15,25 @@ import { type AdapterConfig, type Chain, ETH, adapterSteps } from './step.js';
 export type LifiOpen<In extends Address = Address> = {
   token: In;
   destinationChainId: bigint;
-  /** The LI.FI escrow on L1 that holds the input until the fill is proven. */
   inputSettler: Address;
-  /** Proves the fill on L1. It must be on the same oracle network as `outputOracle`. */
   inputOracle: Address;
-  /** Proves the fill on the destination chain. */
   outputOracle: Hex;
-  /** Where the solver fills on the destination chain. */
   outputSettler: Hex;
-  /** On the destination chain, up to 32 bytes, left-padded. `ETH` for the native token of an EVM chain. */
   outputToken: Hex;
-  /** Up to 32 bytes, left-padded. */
   recipient: Hex;
   minOut: bigint;
-  /** Refunded on L1 when no solver fills. */
   refundTo: Address;
   nonce: bigint;
-  /** Seconds after the order opens on L1 until solvers can no longer fill on the destination chain. */
   fillWindow: number;
-  /** Seconds after the order opens on L1 until `refundTo` can take back the input of an unproven fill. Must be longer than `fillWindow`, so a solver has time to prove its fill. */
   expiryWindow: number;
   context: Hex;
 };
 
-/** When the order fills, `hook.target` gets the output and `hook.calldata`, or this adapter runs `hook.lane` and pays `hook.fallbackTo` if it fails. */
 export type LifiOpenWithHook<In extends Address = Address> = Omit<LifiOpen<In>, 'recipient' | 'outputToken'> & {
-  /** An EVM address: a hook runs only on an EVM chain. */
   outputToken: Address;
   hook: { target: Address; calldata: Hex } | { lane: BuildLane; fallbackTo: Address };
 };
 
-/** A lane hook runs only on `chain`. */
 export function lifiSteps(c: AdapterConfig, chain: Chain) {
   const define = adapterSteps(c.address, LifiIntentAdapterAbi);
   return {
@@ -77,7 +65,6 @@ export function lifiSteps(c: AdapterConfig, chain: Chain) {
   };
 }
 
-/** Builds a hook that runs a lane on the adapter itself. */
 function laneHook(
   adapter: Address,
   chain: Chain,
@@ -100,7 +87,6 @@ function laneHook(
   };
 }
 
-/** What the adapter rejects at the finalization, or what would leave the order unfillable. */
 function assertOrder(p: Pick<LifiOpen, 'refundTo' | 'fillWindow' | 'expiryWindow'>) {
   if (isAddressEqual(p.refundTo, zeroAddress)) {
     throw new Error('refundTo must not be zero');
@@ -110,7 +96,6 @@ function assertOrder(p: Pick<LifiOpen, 'refundTo' | 'fillWindow' | 'expiryWindow
   }
 }
 
-/** As `LifiIntentAdapter.outputFilled` reads them. */
 const HOOK_PARAMETERS = parseAbiParameters('address, address, (address target, bytes data)[]');
 
 function openArgs({ recipient, minOut, refundTo, outputToken, ...p }: LifiOpen) {
@@ -123,7 +108,6 @@ function openArgs({ recipient, minOut, refundTo, outputToken, ...p }: LifiOpen) 
   };
 }
 
-/** The order names the native token zero. */
 function outputTokenOf(token: Hex) {
   return pad(token.toLowerCase() === ETH.toLowerCase() ? zeroAddress : token, { size: 32 });
 }

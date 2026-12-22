@@ -5,17 +5,13 @@ import { requireTupleField } from "../registration/registrationFacts"
 import { tokenMetadata } from "./depositTokens"
 
 export type L1TokenBalance = {
-  /** Raw ERC-20 units. */
   raw: bigint
-  /** Display units as a number (for form comparisons). */
   value: number
-  /** `${formatted} ${symbol}` — exact, never rounded up. */
   display: string
   symbol: string
   decimals: number
 }
 
-/** True when `amountDisplay` parses and exceeds `balance.raw` (same units as the transfer). */
 export function amountExceedsBalance(amountDisplay: string, balance: L1TokenBalance): boolean {
   try {
     return parseUnits(amountDisplay.trim(), balance.decimals) > balance.raw
@@ -24,10 +20,6 @@ export function amountExceedsBalance(amountDisplay: string, balance: L1TokenBala
   }
 }
 
-/**
- * Balance of `token` (default: the manifest token; the zero address is the L1's gas coin) for
- * `account` on the active network's L1.
- */
 export async function readL1DepositTokenBalance(
   account: Address,
   token: Address | undefined,
@@ -60,7 +52,6 @@ export async function readL1DepositTokenBalance(
   return l1TokenBalance(raw, decimals, symbol)
 }
 
-/** `raw` units of a token at `decimals`, as the funding form reads them. */
 export function l1TokenBalance(raw: bigint, decimals: number, symbol: string): L1TokenBalance {
   const formatted = formatUnits(raw, decimals)
   return {

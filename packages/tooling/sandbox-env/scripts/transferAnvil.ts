@@ -1,12 +1,3 @@
-/**
- * Fund an arbitrary L1 address on the local anvil with the sandbox oxide token (18-dp DAI), or with
- * the sandbox's WETH, e.g. an external wallet about to make a SIPA deposit. Mints from anvil #0, or
- * wraps its ETH, and tops the recipient up with gas ETH if it has none.
- *
- * Usage (amount is RAW base units; the default is 500 DAI, or 1 WETH):
- *   TRANSFER_AMOUNT=500000000000000000000 pnpm transfer:anvil -- 0xRecipient
- *   pnpm transfer:anvil -- 0xRecipient --asset WETH
- */
 import { parseArgs } from "node:util"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
@@ -29,7 +20,6 @@ import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 const MANIFEST_PATH = process.env.MANIFEST_PATH || SANDBOX_MANIFEST_PATH
-// Anvil account #0 (same default as fundSipaSandbox.ts).
 const MINTER_KEY = (process.env.L1_PRIVATE_KEY ||
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") as Hex
 
@@ -41,7 +31,6 @@ const tokenAbi = parseAbi([
 ])
 
 async function main() {
-  // pnpm forwards the `--` separator as a literal arg — skip it.
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2).filter((a) => a !== "--"),
     allowPositionals: true,
@@ -74,7 +63,6 @@ async function main() {
     ? BigInt(process.env.TRANSFER_AMOUNT)
     : parseUnits(weth ? "1" : "500", decimals)
 
-  // WETH has no mint: anvil #0 wraps its ETH.
   const wrap = async (): Promise<Hex> => {
     const sent = await wrapEth({
       l1RpcUrl: L1_RPC_URL,
@@ -97,7 +85,6 @@ async function main() {
   }
   const mintHash = await (weth ? wrap() : mint())
 
-  // A freshly funded external wallet also needs gas ETH to send its deposit tx.
   let ethTopUp = ""
   if ((await publicClient.getBalance({ address: recipient as Address })) < parseEther("0.1")) {
     const ethHash = await walletClient.sendTransaction({

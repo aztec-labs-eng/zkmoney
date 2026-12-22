@@ -1,9 +1,4 @@
 // @vitest-environment node
-// The link codec's byte checks need one realm, which jsdom splits.
-/**
- * What the sponsored create and refund glue saves: a created link's record and its operation, and
- * a refund's operation, read here as other rollups' readers read them.
- */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
@@ -48,10 +43,8 @@ const PARAMS: PaylinkParams = {
 }
 const SECRET = PARAMS.secret.toString()
 
-/** A display amount at the token's 6 decimals. */
 const usd = (human: number) => ({ atomic: BigInt(human) * 10n ** 6n, human })
 
-/** The rows once every background write has landed, each link funded as its operation says. */
 async function savedRows() {
   await walletStorage.flush()
   const { paylinks, operations } = openTestSession()
@@ -60,7 +53,6 @@ async function savedRows() {
 
 let nextOp = 0
 
-/** A create's operation, begun as `runOperation` begins it. */
 async function createOp(): Promise<string> {
   const operationId = `op-create-${++nextOp}`
   await openTestSession().operations.begin({
@@ -97,7 +89,6 @@ const FIELDS = {
   untilClaimable: 1234,
 }
 
-/** A create past its submit boundary: its operation and its link hold the hash. */
 async function sentLink(flavor: "direct" | "email" = "direct") {
   const operationId = await createOp()
   await savePreparedLink(openTestSession(), draft(operationId, flavor), FIELDS)
@@ -105,7 +96,6 @@ async function sentLink(flavor: "direct" | "email" = "direct") {
   return operationId
 }
 
-/** A refund's operation, begun and given its transfer as the refund flow does before proving. */
 async function refundRow() {
   const operationId = `op-refund-${++nextOp}`
   const { operations } = openTestSession()
@@ -126,7 +116,6 @@ async function refundRow() {
   return { operationId }
 }
 
-/** A flow's rejection before its tx reached the node. */
 const unsent = { survived: async () => null }
 
 let store: Transfers
@@ -187,12 +176,9 @@ describe("paylink activity rows", () => {
       emailPaymentAction: PaylinkActionEnum.CLAIM_BACK,
     })
     expect(create).toMatchObject({ isRefunded: true, refundTxHash: refundHash })
-    // Scrubbed with the refund: the link can never be claimed again.
     expect(create.paylink).toBeUndefined()
   })
 
-  // ULT-876: past the submit boundary the tx may still land, so a rejection is not a failed row —
-  // and the caller has to learn that too, or its screen offers to send the same operation again.
   it("leaves the link alone and surfaces the in-flight hash when the tx reached the node", async () => {
     const operationId = await createOp()
     await savePreparedLink(openTestSession(), draft(operationId), FIELDS)
@@ -230,7 +216,6 @@ describe("paylink activity rows", () => {
     expect(await openTestSession().paylinks.get(linkIdFor(PARAMS))).toBeUndefined()
   })
 
-  // The tab closes after the refund reaches the node: no finish, no refunded flag, only the hash.
   it("a refund submitted before a reload is never read as a recipient's claim", async () => {
     const createId = await sentLink()
     await fundLink(openTestSession(), createId, FIELDS.paylink)

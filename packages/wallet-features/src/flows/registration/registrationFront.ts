@@ -1,4 +1,3 @@
-/** The registration's detection deps over the page's passkey identity map and onboarding telemetry. */
 import type { OxideResumeDeps, Page, ReadonlyStore } from "@obsidion/front-core/headless"
 import {
   buildDetectionDeps,
@@ -6,7 +5,6 @@ import {
   type DetectionStores,
 } from "./registrationDetection"
 
-/** The detection deps over the page's passkey identity map and onboarding telemetry. */
 export function buildPageDetectionDeps(
   { config, platform }: Pick<Page, "config" | "platform">,
   session: DetectionStores & { device: ReadonlyStore<{ credentialId?: string | null }> },

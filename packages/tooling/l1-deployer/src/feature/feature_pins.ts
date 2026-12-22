@@ -5,8 +5,6 @@ import { type Hex, getContractAddress, keccak256 } from 'viem';
 import { address, requireValue, run, stringField } from '../lib/commands.js';
 import { pinVariable } from './feature_seed.js';
 
-// The runtime pins of one contract that the feature project deploys with `creation_proof_mode = "pinned_runtime"`:
-// its address and runtime hash, and the address and runtime hash of each contract that its constructor creates.
 export type FeaturePin = {
   address: string;
   salt: string;
@@ -29,7 +27,6 @@ function freePort(): Promise<number> {
 
 const same = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).toLowerCase();
 
-// Fresh root bindings use a temporary fork. No transaction is sent to forkUrl.
 export async function withPinFork<T>(forkUrl: string | undefined, measure: (rpc: string) => Promise<T>): Promise<T> {
   const port = await freePort();
   const rpc = `http://127.0.0.1:${port}`;
@@ -54,9 +51,6 @@ export async function withPinFork<T>(forkUrl: string | undefined, measure: (rpc:
   }
 }
 
-// Read the existing FeaturePins format from an actual local deployment, including each constructor-created child.
-// A code hash is the hash of the code that eth_getCode returns. Once a fork mines a block, Anvil's eth_getProof gives the
-// empty-code hash for an account that the fork has not written, so `cast codehash` would pin a live contract to it.
 export function readFeaturePin(
   rpc: string,
   parent: Pick<FeaturePin, 'address' | 'salt' | 'initcodeHash'>,
@@ -82,7 +76,6 @@ export function readFeaturePin(
   };
 }
 
-// The Etherplan variables that carry the pins into the feature project.
 export function pinVariables(pins: FeaturePins): Record<string, string> {
   return Object.fromEntries(
     Object.entries(pins).flatMap(([id, pin]) => [

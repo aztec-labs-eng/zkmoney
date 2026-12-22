@@ -11,7 +11,6 @@ const valid = [
   "1234.5678.9012",
   "1.4.0-alpha.1",
   "1.4.0-rc.2",
-  // The mobile app's build number: the UTC minute on iOS, minutes since 1970 on Android.
   "0.0.1+202611271002",
   "0.0.1+29409840",
   "1.4.0-rc.2+7",

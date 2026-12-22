@@ -12,8 +12,6 @@ describe("in-container.sh lock", () => {
   let bin: string
   beforeAll(() => {
     bin = mkdtempSync(join(tmpdir(), "nix-lock-"))
-    // Both record their arguments. `nix eval` answers `missing` with $MISSING until `found` holds the hash `nix-build`
-    // names, and echoes `found` back as gitDeps.
     const stubs = {
       "nix": `const found = args[args.indexOf("found") + 1]
 if (args.includes("lock.aztecToolchainNpmDeps")) console.log("sha256-npm")

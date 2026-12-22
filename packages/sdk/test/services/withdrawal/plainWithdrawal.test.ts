@@ -22,7 +22,6 @@ const tuple = {
 } as OxideEnvTuple
 const wallet = { pxe: {}, node: {} } as never
 const service = { oxideTuple: async () => null, getArtifactForInstance: async () => ({}) } as never
-/** Answers the executor's `FEE()`. */
 const l1 = { readContract: async () => 7n }
 const options: WithdrawalOptions = { tuple, l1: l1 as never }
 const burn = { from, recipient, amount: 1_000n * 10n ** 18n }

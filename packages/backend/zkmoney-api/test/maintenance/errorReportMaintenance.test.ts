@@ -414,7 +414,6 @@ describe("maintenance CLI", () => {
       pgCode: "57014",
     })
 
-    // Counts use pool.query; the run uses its own client and commits one batch per statement.
     function writePool(counts: (object | Error)[], batches: (number | Error)[]) {
       const client = {
         query: vi.fn(async (sql: string) => {
@@ -513,7 +512,6 @@ describe("maintenance CLI", () => {
             batches: 1,
           }),
         ])
-        // Policy and preview only: no remaining count after a failed write.
         expect(query).toHaveBeenCalledTimes(2)
         expect(client.release).toHaveBeenCalledWith(true)
       },

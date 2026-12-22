@@ -26,9 +26,7 @@ import { fakeBroadcaster } from './test_helpers.js';
 
 const DAI = 10n ** 18n;
 const DAI_PER_USDC_UNIT = 10n ** 12n;
-/** What `bridgeArgs()` leaves at the escrow: 100 DAI less the 1 DAI withdrawal and prover tips. */
 const ESCROW_FUNDING = 98n * DAI;
-/** What `bridgeArgs()` burns at the 1% swap floor: the escrow funding less the 3 DAI relayer tip, less 1%. */
 const MIN_BURN = 94_050_000n;
 
 afterEach(() => {
@@ -203,7 +201,6 @@ describe('quoteCctpBridge', () => {
   });
 });
 
-/** Answers the Hyperliquid account lookup of `hyperCoreDestination`. */
 function hyperCore({ accountExists }: { accountExists: boolean }) {
   const role = accountExists ? 'user' : 'missing';
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ role })));

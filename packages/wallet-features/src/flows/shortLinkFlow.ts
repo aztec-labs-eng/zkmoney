@@ -9,33 +9,23 @@ import {
 } from "@obsidion/front-core/headless"
 
 export interface ShortLinkInputs {
-  /** Opens the full fragment the short link stands for. */
   open: (fragment: string) => void
 }
 
 export interface ShortLinkDeps<N extends Needs> {
   page: Pick<Page, "query">
   seed: Uint8Array
-  /** The Services `find` reads with: the lookup waits until they are ready. */
   needs: N
-  /** Reads the link's full fragment: undefined until its announce tx lands. */
   find: (seed: Uint8Array, signal: AbortSignal, ready: Ready<N>) => Promise<string | undefined>
-  /** The words of an error that ends the lookup, or undefined for one read again. */
   refusal?: (error: unknown) => string | undefined
 }
 
 export interface ShortLinkFlow {
-  /** The words of the error that ended the lookup. */
   refused: ReadonlyStore<string | undefined>
-  /** The link was read and isn't on chain yet: its announce tx hasn't landed. */
   unpublished: ReadonlyStore<boolean>
   start(signal: AbortSignal): void
 }
 
-/**
- * A short link's screen. It reads the link's fragment while the screen shows, until the link's
- * announce tx lands, and opens the found fragment once. A refused lookup ends and keeps its words.
- */
 export function openShortLinkFlow<N extends Needs>(
   { page, seed, needs, find, refusal }: ShortLinkDeps<N>,
   latest: () => ShortLinkInputs,
@@ -44,7 +34,6 @@ export function openShortLinkFlow<N extends Needs>(
   const unpublished = memoryStore(false)
   const entry = shortLinkFragments(page.query, needs, find)(seed)
   let opened = false
-  /** Acts on a read that ends the lookup, and says whether it did. */
   const ended = (read: QueryState<string | undefined>): boolean => {
     if (read.status === "ready" && read.value !== undefined) {
       opened = true
@@ -62,7 +51,6 @@ export function openShortLinkFlow<N extends Needs>(
     unpublished: unpublished.readonly,
     start(signal) {
       if (opened || refused.get() !== undefined) return
-      // Subscribing starts the load, which notifies before `subscribe` returns the stop.
       let stop: (() => void) | undefined
       const check = () => {
         if (stop && ended(entry.get())) stop()

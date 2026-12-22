@@ -8,13 +8,8 @@ const SPLIT_KEY_LABEL = "zk.money:split"
 const SHARE_LABEL = "zk.money:split-share"
 const MAX_SPLIT_INDEX = 0xffffffff
 
-/**
- * The key that signs the account's split number "index", counting from 0. Only the master secret
- * derives it, so a new device finds every split by counting up, and nobody else can replace one.
- */
 export function splitLinkKey(masterSecret: FieldLike, index: number): LinkKey {
   const secretHex = masterSecret.toString()
-  // Any other stringification, such as a bigint's digits, would derive a different key.
   if (!/^0x[0-9a-fA-F]+$/.test(secretHex))
     throw new WalletError("invariant", "the master secret must be 0x-hex")
   if (!Number.isInteger(index) || index < 0 || index > MAX_SPLIT_INDEX)
@@ -25,11 +20,6 @@ export function splitLinkKey(masterSecret: FieldLike, index: number): LinkKey {
   return linkKeyFromSecret(hexToBytes(secret))
 }
 
-/**
- * The request id share "share" of the split under "seed" goes by: a field, as a paying send's
- * "Transfer.meta" carries it. Anyone holding the link derives it, so a payer who picks their name
- * pays that share and the requester's devices read which share it was.
- */
 export function splitShareRequestId(seed: Uint8Array, share: number): string {
   if (!Number.isInteger(share) || share < 0 || share > 0xff)
     throw new WalletError("invariant", "no share has index " + share)

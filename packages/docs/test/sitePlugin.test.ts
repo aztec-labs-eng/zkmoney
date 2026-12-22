@@ -16,7 +16,6 @@ afterEach(() => {
   outDir = undefined
 })
 
-/** A build output holding every page's `index.html` except `skip`, and Docusaurus's 404.html. */
 function buildOutput(skip?: string): string {
   const dir = mkdtempSync(join(tmpdir(), "docs-dist-"))
   for (const path of ["/", ...PAGES.map((page) => page.path)]) {

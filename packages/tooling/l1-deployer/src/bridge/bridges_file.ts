@@ -6,16 +6,10 @@ import { address, bytes32, parseJson, record, requireValue, run, stringField } f
 import { rollupVersionPattern } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
-// Oxide's bridges file (ZKM-2240): the public list of an environment's bridges, under the deployment ID and label of
-// each app deployment. Oxide deploys each bridge's Portal, L2 token, prover subsidy and proof submitter and lists them
-// there; zk.money's root reads them from it and deploys the gadgets that point at the Portal. The records that a run
-// publishes pin the bytes it read by SHA-256.
 
 const hex64 = /^[a-f0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-// One bridge of a deployment, as the bridges file lists it. The gadget fields of a bridge from before the split stay
-// in the file, and zk.money's records take them from its own root instead.
 export type OxideBridge = {
   key: string;
   bridgeId: string;
@@ -26,7 +20,6 @@ export type OxideBridge = {
   portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: Record<string, unknown>;
-  // The Portal's transaction cap, which is also the L2 token's largest note (`l2TokenImmutables.maxNoteAmount`).
   txAmountCap: string;
   proverSubsidy: string;
   firstProverProofSubmitter: string;
@@ -36,12 +29,9 @@ export type OxideBridge = {
   frozenNotesRefundVkSha256: string;
   frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  // The addresses of the gadgets that Oxide published before the split. A root that reuses every contract deploys
-  // these again.
   published: Record<string, string>;
 };
 
-// The fields that the bridges of one deployment share: the bridge factory, its L2 and the fleet that serves it.
 export type OxideDeployment = {
   deploymentId: string;
   label: string;
@@ -70,7 +60,6 @@ const gadgetFields = [
   'depositSubsidy',
 ] as const;
 
-// The URL of an environment's bridges file, under its target's oxidePeriphery.bridgeSite.
 export function bridgesFileUrl(site: string): string {
   return new URL('bridges/releases.json', stringField(site, 'Oxide site', /^https:\/\/[^@]+\/$/)).href;
 }
@@ -79,7 +68,6 @@ function sha256(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-// The bridges file at `url`, or the copy of it in `file`. A copy keeps the URL it came from, so a record names it.
 export function readBridgesFile(url: string, file?: string): BridgesFile {
   const bytes = file
     ? readFileSync(file)
@@ -89,10 +77,6 @@ export function readBridgesFile(url: string, file?: string): BridgesFile {
   return { url, sha256: sha256(bytes), bytes, value };
 }
 
-// The deployment `deploymentId` of a bridges file, with every field zk.money's root and records read. Etherplan hashes
-// constructor inputs as strings, so an address that becomes a root variable takes the form that Oxide's root recorded
-// it in, whatever the case the file lists: the Portal owner in lowercase, as Oxide's variable gave it, and the Portal
-// in EIP-55, as Etherplan derived its CREATE2 address.
 export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideDeployment {
   parseUnitId('entry', deploymentId, 'deployment ID');
   const listed = (file.value.deployments as unknown[]).map((item, index) => record(item, `deployments[${index}]`));
@@ -149,7 +133,6 @@ export function oxideDeployment(file: BridgesFile, deploymentId: string): OxideD
   };
 }
 
-// The bridge of `deployment` with the ID `bridgeId`.
 export function oxideBridge(deployment: OxideDeployment, bridgeId: string): OxideBridge {
   const found = Object.values(deployment.bridges).filter(bridge => bridge.bridgeId === bridgeId);
   requireValue(found.length === 1, `${deployment.deploymentId} does not list bridge ${bridgeId} once`);

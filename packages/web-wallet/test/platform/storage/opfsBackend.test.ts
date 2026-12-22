@@ -18,7 +18,6 @@ const reopen = async () => {
   return opfsBackend
 }
 
-// Each case opens an empty database; the fake's map ranges with the SQLite map's bounds.
 backendContract(
   "opfsBackend",
   async () => {

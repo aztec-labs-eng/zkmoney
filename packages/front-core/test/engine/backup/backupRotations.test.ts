@@ -82,7 +82,6 @@ const funding = (over: Partial<BackupFunding> = {}): BackupFunding => ({
   ...over,
 })
 
-/** `r` as a finished record keeps it, its fundings joined to `ops`. */
 const strip = (r: BackupRotationRecord, ops = operationIndex([])) =>
   stripSettled(r, fundingInFlight(r, ops))
 
@@ -122,7 +121,6 @@ const intentWithout = (field: keyof BackupRotationStored["intent"]) => {
   return intent as BackupRotationStored["intent"]
 }
 
-/** The account's rotations over `entries`: a reopen over the same entries is a reload. */
 function rotationsOver(entries = new Map<string, string>()) {
   const backend = memoryBackend(entries)
   return {
@@ -132,11 +130,9 @@ function rotationsOver(entries = new Map<string, string>()) {
   }
 }
 
-/** The record keys saved in the new layout. */
 const savedKeys = (entries: Map<string, string>) =>
   [...entries.keys()].filter((key) => key.startsWith(`${NS}acct/backupRotations/`))
 
-/** A value that fails the record check, one per field the check reads. */
 function damaged(): unknown[] {
   const saved = record()
   const signed = record({ phase: "signed" })
@@ -183,7 +179,6 @@ function damaged(): unknown[] {
         },
       }),
     },
-    // An intent persisted in the earlier call-data shape is refused.
     {
       ...signed,
       rotation: {
@@ -224,7 +219,6 @@ function damaged(): unknown[] {
         ],
       },
     },
-    // Home sums `oneKeyBalances` as bigints, so a figure that is not a decimal must fail the read.
     { ...saved, reroot: { switched: true, oneKeyBalances: [{ token: "t", amount: "1.5" }] } },
     { ...saved, refunds: { links: [{ link: "row-1", state: "sent" }] } },
     { ...saved, refunds: { links: [{ state: "planned" }] } },
@@ -237,7 +231,6 @@ function damaged(): unknown[] {
   ]
 }
 
-/** Every read and write of a store that failed closed rejects; its view is failed, never empty. */
 async function expectClosed(store: BackupRotations) {
   await expect(loadRecords(store.view)).rejects.toBeInstanceOf(WalletError)
   expect(store.view.get().failed).toBe(true)
@@ -246,7 +239,6 @@ async function expectClosed(store: BackupRotations) {
   await expect(store.apply(OWNER, ABANDON)).rejects.toBeDefined()
 }
 
-/** The attempt's add ended while its record was written. */
 const ABANDON = { type: "abandoned", attemptId: "attempt-1", at: 2 } as const
 
 describe("createBackupRotations", () => {
@@ -539,7 +531,6 @@ describe("the backup rotation storage migration", () => {
         fundings: [funding({ operationId: `legacy-${word(30)}`, outcome: "swept" })],
       }),
     )
-    // The blob holds version 1's funding, with the hash and start its Operation now holds.
     const { operationId: _operationId, ...saved } = finished.fundings[0]!
     const v1 = { ...finished, fundings: [{ ...saved, txHash: word(30), sentAt: 5 }] }
     const { store } = rotationsOver(new Map([[LEGACY, blob(OWNER.toLowerCase(), v1)]]))
@@ -559,7 +550,6 @@ describe("the backup rotation storage migration", () => {
 
   it("fails the open, writing nothing, over one record that does not read", async () => {
     const key = OWNER.toLowerCase()
-    // Version 1 saved a funding in flight as `pending`, so the blob carries that one.
     const savedByVersion1 = (value: unknown) =>
       (value as BackupRotationRecord | null)?.fundings?.some(
         (f) => (f.outcome as string) === "pending",
@@ -615,7 +605,6 @@ describe("stripSettled", () => {
     )
     expect(open.rotation?.sharedSecretSalt).toBe(word(9))
     expect(open.rotation?.signature).toBeUndefined()
-    // Its Operation dropped with its hash: it may still land until the chain passes its expiry.
     const dropped = operationIndex([fundingOp(second, "failed", { cause: "dropped" })])
     expect(strip(open, dropped).rotation?.sharedSecretSalt).toBe(word(9))
     const resolved = strip(

@@ -1,4 +1,3 @@
-/** The one-key account a rotated wallet left. */
 import { normalizePubkeyHex, type RecoveryMetadata } from "@obsidion/sdk"
 
 function normalKey(hex: string): string | undefined {
@@ -9,12 +8,6 @@ function normalKey(hex: string): string | undefined {
   }
 }
 
-/**
- * The root key of the one-key account, as x‖y hex with no prefix, from a record of the account that
- * replaced it. A set of exactly two distinct keys holding the record's own is the root and one
- * backup: the record's key on the root's record, the other one on the backup's. Any other record
- * names none.
- */
 export function previousRootKey(
   record: Pick<RecoveryMetadata, "pubkey" | "isMskRoot" | "passkeySet">,
 ): string | undefined {
@@ -26,10 +19,6 @@ export function previousRootKey(
   return own === a ? b : a
 }
 
-/**
- * The identity's root key, as x‖y hex with no prefix: a one-key record's own key, else the root of
- * its set. The accounts of older networks derive from it, whatever set the wallet signs for now.
- */
 export function identityRootKey(
   record: Pick<RecoveryMetadata, "pubkey" | "isMskRoot" | "passkeySet">,
 ): string | undefined {
@@ -37,5 +26,4 @@ export function identityRootKey(
   return previousRootKey(record)
 }
 
-/** Whether `amount` is below the dust floor, the smallest amount Home shows. */
 export const isDust = (amount: bigint, dust: bigint): boolean => amount < dust

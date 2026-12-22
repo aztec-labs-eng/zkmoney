@@ -1,4 +1,3 @@
-/** A bell's flow: its toasts leave one at a time on the page clock, and a close marks the list read. */
 import { describe, expect, it } from "vitest"
 import {
   createNotifications,
@@ -41,7 +40,6 @@ const added = (address: string): NotificationEvent => ({
   data: { address, contactId: address },
 })
 
-/** A started bell over real stores, a panel that opens and closes, and a page clock that ticks. */
 async function world(scope?: NotificationScope) {
   let now = NOW
   const seconds = memoryStore(now)
@@ -60,19 +58,16 @@ async function world(scope?: NotificationScope) {
   const flow = openBellFlow({ session, open: open.readonly, clock }, () => ({ scope, held }))
   const shown = new AbortController()
   flow.start(shown.signal)
-  /** Moves the page's clock on, ticking its seconds as the page does, and lets the beats it ends land. */
   const pass = async (ms: number) => {
     now += ms
     seconds.set(Math.floor(now / 1000) * 1000)
     await new Promise((resolve) => setTimeout(resolve, 0))
   }
-  /** A contact added now, listed and first seen as the bell's writer stamps it. */
   const add = async (address: string) => {
     await notifications.record(added(address))
     await notifications.observe([{ id: added(address).id }], [], now, true)
     return added(address).id
   }
-  /** Opens and closes the panel, then lets the marks the close writes land. */
   const toggle = async () => {
     open.set(true)
     open.set(false)
@@ -81,7 +76,6 @@ async function world(scope?: NotificationScope) {
   const unread = () =>
     [...notifications.state.get().values()].filter((r) => r.readAt === undefined).map((r) => r.id)
   const head = () => flow.state.get().queue[0]?.id
-  /** An open sheet or the keep-open notice holds the toasts, or lets them go, as the bell relists. */
   const hold = (next: boolean) => {
     held = next
     flow.relist()

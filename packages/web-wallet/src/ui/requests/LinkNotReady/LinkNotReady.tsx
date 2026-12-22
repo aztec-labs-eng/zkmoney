@@ -1,7 +1,3 @@
-/**
- * A split's or request's link opened before its publish landed. The page keeps looking and opens it
- * once it does; after a minute it says the sender may need to check it, while it still looks.
- */
 import { useState } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import { StatusMessage } from "@obsidion/web-ds"
@@ -10,7 +6,6 @@ import type { useSession } from "../../../session/session"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
 import styles from "./LinkNotReady.module.css"
 
-/** How long the page waits before it says the link may not be coming. */
 const LATE_MS = 60_000
 
 export function LinkNotReady({

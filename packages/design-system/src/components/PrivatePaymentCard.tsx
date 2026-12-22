@@ -2,26 +2,17 @@ import { useId } from "react"
 import { Icon } from "./Icon"
 
 export interface PrivatePaymentCardProps {
-  /** "From", over the sender. */
   fromLabel: string
-  /** "To", over the recipient; phone widths show it. */
   toLabel: string
-  /** The line under them, such as "Private payment · Today". */
   caption: string
-  /** Who can see the payment, such as "Only you and the recipient can see this". */
   note: string
   className?: string
 }
 
-/** Stand-ins for the sender, the recipient and the amount: blurred, they read as hidden data. */
 const SENDER = "4aeb•6ba654"
 const RECIPIENT = "a51b•0494ed"
 const AMOUNT = "7c63•a04"
 
-/**
- * A private payment as the people outside it see it: a lock, the sender, the recipient and the
- * amount blurred, and a line on who can see it.
- */
 export function PrivatePaymentCard({
   fromLabel,
   toLabel,
@@ -60,7 +51,6 @@ export function PrivatePaymentCard({
   )
 }
 
-/** The silver padlock. */
 function LockArt() {
   const id = useId().replace(/[^\w-]/g, "")
   const ref = (name: string) => `url(#${id}${name})`

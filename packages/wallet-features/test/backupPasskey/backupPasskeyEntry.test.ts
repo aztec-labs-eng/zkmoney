@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import { entryBlocks, type EntryConditions } from "../../src/backupPasskey/backupPasskeyEntry"
 
 const DAI = 10n ** 18n
-/** Every condition met: nothing holds the add. */
 const ENTRY_READY: EntryConditions = {
   sessionIsRoot: true,
   verified: true,

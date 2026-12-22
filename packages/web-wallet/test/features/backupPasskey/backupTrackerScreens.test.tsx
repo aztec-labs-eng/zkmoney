@@ -1,8 +1,3 @@
-/**
- * Which button each tracker screen offers for its props and what it runs, and what only the page
- * shows: one step counter, the idle pay button and each sheet's scroll. What the sheets show for
- * their props is in wallet-features' `trackerSheets.test.ts`.
- */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -68,7 +63,6 @@ const pausedMove: BackupScreen = {
   ask: "retry",
   paused: true,
 }
-/** Step 4 while the move runs, with `progress` over it. */
 const moving = (progress: Partial<Tracked["progress"]>): Tracked => {
   const tracked = at(4, "moving")
   return { ...tracked, progress: { ...tracked.progress, ...progress } }
@@ -87,7 +81,6 @@ function unmount() {
 
 function render(screen: BackupScreen) {
   unmount()
-  // The pay step quotes its speed on the session's wallet; a test session has none built.
   openTestSession()
   const actions = new Proxy({} as Record<string, () => void>, {
     get: (fns, name: string) => (fns[name] ??= vi.fn()),
@@ -172,7 +165,6 @@ describe("the tracker screens", () => {
 
   const counted = new RegExp(trackerCopy.progress.replace("{step}", "\\d"), "g")
   const counters = () => container.textContent?.match(counted) ?? []
-  /** The step each counter on the sheet names. */
   const steps = () => counters().map((counter) => counter.match(/\d/)![0])
   const row = { kind: "main", state: "next" } as const
 
@@ -198,10 +190,8 @@ describe("the tracker screens", () => {
   it("shows B8 while the payment is readied: the tracker's step its one indicator, the button idle", () => {
     for (const stage of ["publish", "pay"] as const) {
       render({ id: "approve", ...at(2, stage), sipa: "0x2b" })
-      // B8's button, not yet payable.
       const pay = container.querySelector<HTMLButtonElement>('[data-testid="backup-fund-continue"]')
       expect(pay?.disabled).toBe(true)
-      // A todo row's ring is drawn empty; only the current step's turns.
       for (const spinner of container.querySelectorAll(".zkm-spinner-icon"))
         expect(spinner.closest('[aria-current="step"]')).not.toBeNull()
     }

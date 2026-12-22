@@ -9,15 +9,11 @@ import { PublicKeys } from '@aztec-labs/stdlib/keys';
 import { unitSalt } from '../lib/unit_salt.js';
 import { readClaimFpcSeed } from './claim_fpc_seed.js';
 
-// ClaimFPC is deployed by the wallet team; its artifact is not in this repository.
-// Match the constructor ABI used by their counterfactual address calculation.
 const CLAIM_FPC_CONSTRUCTOR = {
   name: 'constructor',
   parameters: [{ name: 'password_hash', type: { kind: 'field' }, visibility: 'private' }],
 } as unknown as FunctionAbi;
 
-// ClaimFPC's `password_hash_of`: the password as a str<31>, zero-filled to 31 bytes and read
-// big-endian as one field (FieldCompressedString), then poseidon2-hashed.
 export function claimFpcPasswordBytes(password: string): Buffer {
   const bytes = Buffer.from(password, 'utf8');
   if (!/^[\x20-\x7e]+$/.test(password) || bytes.length > 31) {
@@ -69,7 +65,6 @@ export async function deriveClaimFpcAddress(inputs: {
   return address.toString();
 }
 
-// Prints the ClaimFPC address that a bridge's ClaimFPC seed names, where the L2 deploy places the ClaimFPC.
 export async function deriveClaimFpcAddressCommand(args: string[]): Promise<void> {
   if (args.length !== 2) throw new Error('usage: derive_claim_fpc_address ENVIRONMENT BRIDGE_ID');
   const [environment, bridgeId] = args;
@@ -78,8 +73,6 @@ export async function deriveClaimFpcAddressCommand(args: string[]): Promise<void
   console.log(JSON.stringify({ bridgeId, beneficiary, ...claimFpc }));
 }
 
-// Prints the password hash for a bridge seed. It reads the password from BRIDGE_CLAIM_FPC_PASSWORD, so the password
-// stays out of the shell history.
 export async function claimFpcPasswordHashCommand(args: string[]): Promise<void> {
   if (args.length !== 0) throw new Error('usage: BRIDGE_CLAIM_FPC_PASSWORD=... claim_fpc_password_hash');
   console.log(await claimFpcPasswordHash(process.env.BRIDGE_CLAIM_FPC_PASSWORD ?? ''));

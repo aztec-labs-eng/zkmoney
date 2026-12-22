@@ -20,7 +20,6 @@ const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
 
 const first = Fr.random()
 const second = Fr.random()
-/** The account `msk` gets under `factory`, as the read predicts it. */
 const accountOf = (msk: Fr, factory: Address = FACTORY) =>
   predictAccountAddressLocally(factory, deriveBootstrapKey(msk).address)
 
@@ -34,7 +33,6 @@ function entry(pubkeyHex: string, metadata: Hex = CREDENTIAL_METADATA): AuthKeyE
 type Account = { name?: Hex; code?: Hex; keys?: readonly AuthKeyEntry[]; authKeyCount?: number }
 type Chain = Record<Address, Account>
 
-/** A reader over `chain`, keyed by each account's predicted address. */
 function readerOver(chain: Chain) {
   const readNameOf = vi.fn(
     async (_registry: Address, account: Address) => chain[account]?.name ?? ZERO_HASH,
@@ -50,7 +48,6 @@ function readerOver(chain: Chain) {
   return { readNameOf, getCode, readAuthKeysCounted }
 }
 
-/** A registered account: named, deployed, holding `keys`. */
 const deployed = (...keys: AuthKeyEntry[]): Account => ({
   name: NAME_HASH,
   code: "0x6080" as Hex,
@@ -133,7 +130,6 @@ describe("readInstalledPasskeyKey", () => {
   })
 
   it("an account the registry does not name contributes nothing, and is never read", async () => {
-    // Anyone can put code at a predicted address; only a name from the registry makes it the user's.
     const reader = readerOver({ [accountOf(first)]: { code: "0x6080", keys: [entry(REAL)] } })
     expect(await read(reader)).toEqual({ kind: "none" })
     expect(reader.getCode).not.toHaveBeenCalled()
@@ -212,7 +208,6 @@ describe("readInstalledPasskeyKey", () => {
     }
     const malformed = readerOver({ [accountOf(first)]: deployed(entry(REAL), short) })
     expect(await read(malformed)).toEqual({ kind: "incomplete" })
-    // An account that holds no possible key is not judged at all.
     const elsewhere = readerOver({
       [accountOf(first)]: deployed(entry(REAL)),
       [accountOf(second)]: { ...deployed(entry(UNRELATED)), authKeyCount: 20 },

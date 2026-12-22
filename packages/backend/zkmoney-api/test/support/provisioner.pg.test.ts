@@ -9,7 +9,6 @@ it("drops a database once its open session has closed, and does not end the sess
   await session.connect()
   const dropped = dropDatabase(database)
   const drops = `SELECT FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'DROP DATABASE%'`
-  // A forced drop ends the session, and its query fails. Postgres waits 5 seconds for the session to close.
   await vi.waitFor(async () => expect((await session.query(drops)).rowCount).toBe(1), {
     timeout: 4_000,
   })

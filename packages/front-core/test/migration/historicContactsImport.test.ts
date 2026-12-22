@@ -34,12 +34,10 @@ const pending: Contact = {
 const book = (version: string, contacts: unknown) =>
   retiredDatabaseOf(version, { [CONTACT_STORAGE_KEY]: JSON.stringify(contacts) })
 
-/** A retired database a contacts store opened on: its records, and the blob it left behind. */
 const recordsBook = (version: string, contacts: Contact[], blob: unknown[] = []) =>
   retiredDatabaseOf(version, {
     [CONTACT_STORAGE_KEY]: JSON.stringify(blob),
     "acct/meta/contacts": "1",
-    // Saved out of order: the book reads in id order.
     ...Object.fromEntries(
       contacts
         .map((c, i) => [`acct/contacts/${timeKey(i)}`, encodeRecord({ ...c, id: timeKey(i) })])
@@ -54,7 +52,6 @@ const readOf =
 
 const openContacts = () =>
   createContacts({ db: openDatabase(memoryBackend()), now: () => Date.now() })
-/** The book without its ids. */
 const entries = async (contacts: Contacts) =>
   (await contacts.all()).map(({ id, ...contact }) => (void id, contact))
 

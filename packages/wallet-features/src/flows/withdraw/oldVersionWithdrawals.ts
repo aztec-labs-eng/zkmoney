@@ -1,8 +1,3 @@
-/**
- * The record of each "Withdraw to Ethereum" run from old versions. Activity and the bell show it,
- * pending until the old portals ran every refund or L2 dropped its broadcast. A closed tab resumes
- * the check in the wallet runtime.
- */
 import type { Address, Hex, PublicClient } from "viem"
 import {
   OldVersionWithdrawalStorage,
@@ -17,7 +12,6 @@ import { OxidePortalAbi } from "@obsidion/sdk"
 
 type AccountStorage = WalletPlatform["storage"]["account"]
 
-/** What the records read: the L1 the old portals ran their refunds on, and the account's storage. */
 export interface OldVersionPage {
   chain: Pick<PageChainCore, "l1Client">
   platform: { storage: Pick<WalletPlatform["storage"], "account"> }
@@ -26,18 +20,15 @@ export interface OldVersionPage {
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const stores = new WeakMap<AccountStorage, OldVersionWithdrawalStorage>()
 
-/** The records kept in the account's `storage`: one store for each storage, which every reader shares. */
 export function getOldVersionWithdrawalStore(storage: AccountStorage): OldVersionWithdrawalStorage {
   let store = stores.get(storage)
   if (!store) stores.set(storage, (store = new OldVersionWithdrawalStorage(storage)))
   return store
 }
 
-/** What a withdrawal sends, net of tips, in 18-decimal USD: every refund L2 did not drop. */
 export const withdrawalSent = (record: OldVersionWithdrawal) =>
   record.refunds.reduce((sum, refund) => (refund.dropped ? sum : sum + BigInt(refund.usd)), 0n)
 
-/** The refund ids a sent, unfinished withdrawal holds, which no new refund may take. */
 export const pendingRefundIds = (records: readonly OldVersionWithdrawal[]) =>
   new Set(
     records.flatMap((r) =>
@@ -45,7 +36,6 @@ export const pendingRefundIds = (records: readonly OldVersionWithdrawal[]) =>
     ),
   )
 
-// The record a zk.money run in this tab is still sending.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let producing: string | undefined
 
@@ -53,11 +43,6 @@ export function setProducingOldVersionWithdrawal(id: string | undefined) {
   producing = id
 }
 
-/**
- * The refund the user may send themselves: the first one no relayer ran within the wait a swap gets
- * before Run swap manually. A refund needs no L2 network proof, so its relayer runs it once its
- * broadcast lands.
- */
 export function oldVersionRefundOffer(record: OldVersionWithdrawal, now: number) {
   if (record.phase !== "sending" || record.id === producing) return undefined
   return record.refunds.find(
@@ -68,7 +53,6 @@ export function oldVersionRefundOffer(record: OldVersionWithdrawal, now: number)
 
 const LOG_RANGE = 10_000n
 
-/** The portal's L1 transaction that ran a refund of `ids`, from `fromBlock` on. */
 async function refundTx(client: PublicClient, portal: Address, ids: string[], fromBlock: bigint) {
   const head = await client.getBlockNumber()
   for (let start = fromBlock; start <= head; start += LOG_RANGE) {
@@ -89,10 +73,6 @@ async function refundTx(client: PublicClient, portal: Address, ids: string[], fr
 
 type RefundedDeposits = NonNullable<OldVersionWithdrawal["refunds"][number]["deposits"]>
 
-/**
- * Reads which refunds of `id` ran on L1, and with `l2State` which broadcasts L2 dropped, and saves
- * them into the latest copy of the record. Resolves to the record as saved.
- */
 export async function settleOldVersionWithdrawal(
   page: OldVersionPage,
   moves: RefundedMoves,
@@ -127,7 +107,6 @@ export async function settleOldVersionWithdrawal(
   const next = await records.update(id, (latest) =>
     withPhase({
       ...latest,
-      // A refund saved as run since the read stays run.
       refunds: latest.refunds.map((refund) =>
         refund.l1TxHash ? refund : { ...refund, ...checked.get(refund.l2TxHash) },
       ),
@@ -147,10 +126,6 @@ function withPhase(record: OldVersionWithdrawal): OldVersionWithdrawal {
   }
 }
 
-/**
- * Saves the refund the user sent themselves as run, whatever L2 made of its broadcast. No run sends
- * the record anymore, since the offer skips one that does, so no refund joins it after this.
- */
 export async function noteSelfRefunded(
   page: Pick<OldVersionPage, "platform">,
   moves: RefundedMoves,

@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The wallet's envelope opener over a real assertion: the user must have been verified, the PRF
- * the assertion returned opens an envelope sealed under it in either slot, and nothing else does.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import type { WalletError } from "@obsidion/core/errors"
@@ -18,7 +14,6 @@ import {
 
 const ACCOUNT = `0x${"11".repeat(20)}` as const
 
-/** One passkey on a fake authenticator, and an assertion from it carrying both PRF slots. */
 async function passkey(opts: FakeCeremonyOptions = {}) {
   const ceremony = new FakePasskeyCeremony({ route: "local", ...opts })
   const { credentialId } = await ceremony.create({
@@ -35,7 +30,6 @@ async function passkey(opts: FakeCeremonyOptions = {}) {
       prfFirstSalt: MSK_PRF_SALT,
       prfSecondSalt: contextualiseLocal(MSK_PRF_SALT),
     })
-  /** `masterKey` sealed for this passkey under the PRF the fake returns for `slot`. */
   const seal = (masterKey: Fr, slot: PrfSlot = "first", account = ACCOUNT) =>
     sealMasterKey({
       masterKey: new Uint8Array(masterKey.toBuffer()),

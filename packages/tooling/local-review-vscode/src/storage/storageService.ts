@@ -6,13 +6,8 @@ import { CommentsFile, ReviewThread, ReviewComment } from '../types';
 import { LocalPrManager } from '../services/localPrManager';
 
 export class StorageService {
-    /** Timestamp of the extension's most recent write, so the file watcher can
-     *  tell our own saves apart from edits made by other processes. */
     lastWriteAt = 0;
 
-    /** Thread ids whose code has drifted from their anchor snapshot (or were
-     *  applied). Transient — recomputed by the controller from the working files,
-     *  never persisted. Read by styling + the navigator to flag "outdated". */
     outdatedThreadIds = new Set<string>();
 
     constructor(private localPrManager: LocalPrManager) {}
@@ -28,7 +23,6 @@ export class StorageService {
                 return JSON.parse(data);
             }
         } catch {
-            // ignore parse errors
         }
 
         return {
@@ -49,11 +43,6 @@ export class StorageService {
 
         this.lastWriteAt = Date.now();
 
-        // Always write, even when empty. We used to delete the file+dir on zero
-        // threads, but that turned a transient "active review flipped to an empty
-        // one" (e.g. a review keyed on a branch that momentarily resolved to HEAD)
-        // into permanent data loss: the orphaned review's comments dir got removed
-        // out from under it. An empty {threads:[]} file is harmless; deletion isn't.
         const dir = path.dirname(filePath);
         if (!fs.existsSync(dir)) {
             fs.mkdirSync(dir, { recursive: true });
@@ -72,7 +61,6 @@ export class StorageService {
             filePath,
             startLine,
             endLine,
-            // A comment you write is an instruction, so it goes straight to Claude.
             stage: 'claude',
             comments: [{
                 id: crypto.randomUUID(),
@@ -107,7 +95,6 @@ export class StorageService {
         return comment;
     }
 
-    /** Change one stored thread with `change` and save it; a no-op if it's gone. */
     updateThread(threadId: string, change: (thread: ReviewThread) => void): void {
         const comments = this.loadComments();
         if (!comments) { return; }
@@ -119,7 +106,6 @@ export class StorageService {
         }
     }
 
-    /** Persist a thread's anchor snapshot (the code it was written against). */
     setAnchor(threadId: string, anchor: { code: string }): void {
         const comments = this.loadComments();
         if (!comments) { return; }
@@ -140,7 +126,6 @@ export class StorageService {
 
         thread.comments = thread.comments.filter(c => c.id !== commentId);
 
-        // If no comments left, remove the thread
         if (thread.comments.length === 0) {
             comments.threads = comments.threads.filter(t => t.id !== threadId);
         }

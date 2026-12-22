@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * Every contract artifact the build ships slim keeps what the chain and the prover read: each
- * function's bytecode and verification key byte for byte, and the contract class id. Only the
- * debug-only fields may differ. Only a build run with STRIP_CONTRACT_DEBUG=true slims them.
- */
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -32,7 +27,6 @@ const jsonIn = (dir: string) =>
         .map((f) => join(dir, f))
     : []
 
-/** Every file the plugin would slim, from every copy of those packages the bundler could import. */
 function slimmedFiles(): { aztec: string[]; ours: string[] } {
   const store = join(REPO, "node_modules/.pnpm")
   const aztec = dirs(store).flatMap((entry) =>
@@ -68,7 +62,6 @@ const name = (file: string) => file.slice(file.lastIndexOf("/node_modules/") + 1
 const classId = async (json: unknown) =>
   (await getContractClassFromArtifact(loadContractArtifact(json as never))).id.toString()
 
-/** The artifact with its debug-only fields dropped, for comparing everything else. */
 function withoutDebug(json: Record<string, unknown>) {
   const { file_map: _a, fileMap: _b, ...rest } = json
   return {
@@ -104,7 +97,6 @@ describe("slim contract artifacts", () => {
           fn.verification_key ?? fn.verificationKey,
         )
       })
-      // The debug data is what goes, and it is most of the file.
       expect(JSON.stringify(slim).length).toBeLessThan(JSON.stringify(original).length)
       expect(await classId(slim)).toBe(await classId(original))
     },
@@ -121,7 +113,6 @@ describe("slim contract artifacts", () => {
 })
 
 describe("the STRIP_CONTRACT_DEBUG switch", () => {
-  /** The plugins `vite build` runs under this environment. */
   async function buildPlugins(flag: string | undefined): Promise<Plugin[]> {
     const saved = process.env.STRIP_CONTRACT_DEBUG
     if (flag === undefined) delete process.env.STRIP_CONTRACT_DEBUG
@@ -141,7 +132,6 @@ describe("the STRIP_CONTRACT_DEBUG switch", () => {
     }
   }
 
-  /** What the build loads for an artifact: the first plugin `load` that answers, else the file. */
   async function builtArtifact(plugins: Plugin[], file: string): Promise<string> {
     for (const plugin of plugins) {
       const load = typeof plugin?.load === "function" ? plugin.load : plugin?.load?.handler

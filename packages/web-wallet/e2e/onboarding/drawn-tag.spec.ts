@@ -23,11 +23,9 @@ test("a fresh visitor enters on a drawn tag after one passkey prompt", async ({
     timeout: FIRST_LOAD_MS,
   })
   await page.getByTestId("create-wallet").click()
-  // Adding the passkey keeps the drawn tag shown in the card's header.
   await page.getByTestId("activation-create-passkey").click()
   await continuePastPhoneSteps(page)
   await passReadyCard(page)
-  // The unfunded tag holds Home on its activation card.
   await expect(page.getByTestId("activation-home")).toBeVisible({ timeout: 180_000 })
 
   const identity = JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as {

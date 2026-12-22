@@ -28,7 +28,6 @@ describe("ConnectBackContentTypeId", () => {
     expect(ConnectBackContentTypeId.typeId).toBe("connect-back")
     expect(ConnectBackContentTypeId.versionMajor).toBe(1)
     expect(ConnectBackContentTypeId.versionMinor).toBe(0)
-    // Sanity: the formatted string the XMTP SDK uses for wire routing.
     expect(
       `${ConnectBackContentTypeId.authorityId}/${ConnectBackContentTypeId.typeId}:` +
         `${ConnectBackContentTypeId.versionMajor}.${ConnectBackContentTypeId.versionMinor}`,
@@ -176,8 +175,6 @@ describe("ConnectBackCodec.decode error paths", () => {
   })
 
   it("throws CodecDecodeError when a foreign content-type's payload is fed in", () => {
-    // Wrong content type on the wrapper + a body that does not match the
-    // connect-back schema → schema validation rejects it.
     const foreign = JSON.stringify({ senderTag: "alice", amount: "1000000" })
     expect(() =>
       CODEC.decode({
@@ -194,7 +191,6 @@ describe("ConnectBackCodec.fallback", () => {
   it("returns a non-empty, identity-free string", () => {
     const fallback = CODEC.fallback(validContent())
     expect(fallback.length).toBeGreaterThan(0)
-    // Must not leak the redeemed UUID or any sender identity.
     expect(fallback).not.toContain(SAMPLE_UUID)
   })
 })

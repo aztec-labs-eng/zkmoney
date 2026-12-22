@@ -1,8 +1,3 @@
-/**
- * A fresh-browser sign-in over the real auth service and real P-256 signatures, with only an anchor
- * that looks at the master key (as the campaign's signup record does). `signInHooks` resets what
- * each test reads: the L1 reads the installed-key read takes, the account records and storage.
- */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
@@ -19,18 +14,15 @@ import { openTestSession } from "./session"
 
 export const h = {
   service: undefined as unknown,
-  /** The installed-key read's name read; the resolver's control below stays nameless. */
   readNameOf: vi.fn(),
   getCode: vi.fn(),
   readAuthKeys: vi.fn(),
-  /** The published generations a test wants read instead of the unnamed default. */
   generations: undefined as unknown,
 }
 
 const FACTORY = `0x${"11".repeat(20)}` as const
 export const NAME = `0x${"ab".repeat(32)}`
 export const NAMELESS = `0x${"0".repeat(64)}`
-/** One published generation that admits, holding no name: the legitimate new-user control. */
 export const unnamedGenerations = {
   reader: {
     readNameOf: async () => NAMELESS,
@@ -50,7 +42,6 @@ export const unnamedGenerations = {
     },
   ],
 }
-/** The L1 reads the installed-key read takes. */
 const installedReader = {
   readNameOf: h.readNameOf,
   getCode: h.getCode,
@@ -64,7 +55,6 @@ const { composeWireNameHash, deriveBootstrapKey, MAX_PASSKEY_CANDIDATES, readIns
   await import("@obsidion/front-core")
 
 export const ADDR = `0x${"aa".repeat(32)}`
-/** The Registry holds "alice" for the account, and its record names `ADDR`. */
 export const nameAlice = () => {
   h.generations = {
     ...unnamedGenerations,
@@ -76,7 +66,6 @@ export const nameAlice = () => {
   }
 }
 export let accounts = recordingAccounts()
-/** What a sign-in reads beside its request: the account records and the session it starts in. */
 export const signInDeps: WebSignIn = {
   get accounts() {
     return accounts
@@ -89,7 +78,6 @@ export const signInDeps: WebSignIn = {
   handOff: handOffAccount,
 }
 const { predictAccountAddressLocally } = await import("@obsidion/l1-contracts/account.js")
-/** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
 export const accountOf = (secret: Fr) =>
   predictAccountAddressLocally(FACTORY, deriveBootstrapKey(secret).address)
 
@@ -115,13 +103,11 @@ export const page = {
   recoveryLogs: recoveryLogsHolding(),
 } as never
 
-/** An anchor that names only `secret`, as the campaign's signup record does. */
 export const masterKeyOnly = (secret: Fr): AnchorTier[] => {
   const probe: CandidateProbe = async (msk) => (msk.equals(secret) ? "anchored" : "absent")
   return [{ name: "campaign", probes: [probe] }]
 }
 
-/** A gate that starts one attempt, picks `route`, and lets the approve-again tap through. */
 export function gateFor(route?: "this-device" | "phone" | "security-key") {
   const controller = new AbortController()
   const gate = vi.fn(async (options?: { again?: AbortSignal }) => ({
@@ -140,7 +126,6 @@ export const serviceOver = (ceremony: FakePasskeyCeremony) =>
     posture: () => "phone",
   })
 
-/** A passkey created on one browser, and a second browser with nothing stored signing in with it. */
 export async function freshBrowserWithPasskey(manager: "icloud" | "gpm" = "icloud") {
   const ceremony = new FakePasskeyCeremony({ route: "local", manager })
   const created = await serviceOver(ceremony).createPasskey("@alice")
@@ -148,7 +133,6 @@ export async function freshBrowserWithPasskey(manager: "icloud" | "gpm" = "iclou
   openTestSession({ auth: h.service })
   ceremony.asserts.length = 0
   const createObsidionAccount = vi.fn(async () => account)
-  // Only the passkey's own master key AND its own signing key derive the account.
   const deriveAccountAddress = vi.fn(async (msk: Fr, [pubkeyHex]: readonly string[]) => ({
     toString: () =>
       msk.equals(created.secretKey) && pubkeyHex === created.pubkey ? ADDR : `0x${"bb".repeat(32)}`,
@@ -158,10 +142,8 @@ export async function freshBrowserWithPasskey(manager: "icloud" | "gpm" = "iclou
 }
 
 const store = new Map<string, string>()
-/** What this browser holds in `localStorage`, for asserting that a refusal wrote nothing. */
 export const held = () => JSON.stringify([...store].sort())
 
-/** Registers the hooks that give each test a fresh browser and nameless L1 reads. */
 export function signInHooks() {
   beforeEach(() => {
     accounts = recordingAccounts()

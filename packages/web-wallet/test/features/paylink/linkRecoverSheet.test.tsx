@@ -1,5 +1,3 @@
-// Link recovery waits for a new link's create before it runs, and shows a refused one under its code
-// alone, never by its text.
 import { act } from "react"
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -38,8 +36,6 @@ describe("LinkRecoverModal", () => {
 
   const onClose = vi.fn()
   const render = (action: "reclaim" | "cancel", deps: unknown = DEPS) =>
-    // `deps` is passed through as-is; pass null (not undefined) for the still-loading case, or the
-    // default parameter takes over.
     act(async () => {
       root.render(
         <LinkRecoverModal

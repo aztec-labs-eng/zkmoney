@@ -1,4 +1,3 @@
-/** A request from a saved contact, answered in its chat: a failed answer opens the error sheet. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"

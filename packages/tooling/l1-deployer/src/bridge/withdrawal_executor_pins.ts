@@ -4,13 +4,10 @@ import { type Abi, type Hex, encodeDeployData, getContractAddress, keccak256, pa
 
 import { address, bytes32, l1Artifacts, parseJson, record, requireValue, stringField } from '../lib/commands.js';
 
-// Etherplan's bundled atomic CREATE2 factory. Etherplan deploys every contract with a salt through it.
 export const create2Factory = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
 
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-// The immutables of each contract in the order of their declarations. The compiler gives the AST IDs in source
-// order, so the sorted IDs of `immutableReferences` match these names.
 const contracts = {
   executor: {
     artifact: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
@@ -29,11 +26,8 @@ export type FpcFunderInputs = {
   l2Beneficiary: string;
 };
 
-// The constructor inputs of the withdrawal executor and the state that its constructor reads. `asset` is the Portal
-// underlying: the token that the executor pays out and that its subsidy holds. `beneficiary` receives the fee.
 export type WithdrawalExecutorInputs = BridgeWithdrawalExecutorInputs & { beneficiary: string };
 
-// The fee beneficiary is unknown until the bridge L1 contracts are built.
 export type BridgeWithdrawalExecutorInputs = {
   mixer: string;
   portal: string;
@@ -44,7 +38,6 @@ export type BridgeWithdrawalExecutorInputs = {
   fee: string;
 };
 
-// The pins that Etherplan commits to before it signs the executor deployment.
 export type WithdrawalExecutorPins = {
   salt: string;
   initcodeHash: string;
@@ -74,7 +67,6 @@ export function readArtifact(file: string): Artifact {
   };
 }
 
-// Writes each immutable value into every place that the compiler marked for it, and hashes the result.
 function runtimeCodeHash(artifact: Artifact, names: readonly string[], values: Record<string, Hex>): string {
   const ids = Object.keys(artifact.references).sort((a, b) => Number(a) - Number(b));
   requireValue(ids.length === names.length, `the artifact has ${ids.length} immutables, not ${names.length}`);
@@ -136,7 +128,6 @@ export function resolveWithdrawalExecutorInputs(
   return { ...inputs, beneficiary };
 }
 
-// The executor initcode with its constructor arguments, as Etherplan sends it to the CREATE2 factory.
 export function withdrawalExecutorInitcode(inputs: WithdrawalExecutorInputs): Hex {
   validateInputs(inputs);
   const artifact = readArtifact(contracts.executor.artifact);
@@ -144,9 +135,6 @@ export function withdrawalExecutorInitcode(inputs: WithdrawalExecutorInputs): He
   return encodeDeployData({ abi: artifact.abi, bytecode: artifact.bytecode, args });
 }
 
-// Computes the executor and subsidy pins offline from the built artifacts and the constructor inputs. Etherplan
-// derives the salt from the mixer and deploys through its CREATE2 factory. The executor constructor creates the
-// subsidy with its first CREATE, so the subsidy is at CREATE(executor, 1).
 export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs): WithdrawalExecutorPins {
   const initcode = withdrawalExecutorInitcode(inputs);
   const executorContract = contracts.executor;
@@ -190,7 +178,6 @@ export function parseWithdrawalExecutorPins(value: unknown): WithdrawalExecutorP
   };
 }
 
-// Requires the saved bridge plan to deploy the withdrawal executor exactly where, and as, the pins expect.
 export function requireBridgePlanMatchesPins(plan: Record<string, unknown>, pins: WithdrawalExecutorPins): void {
   requireValue(Array.isArray(plan.resources), 'Etherplan plan has no resource list');
   const resource = plan.resources

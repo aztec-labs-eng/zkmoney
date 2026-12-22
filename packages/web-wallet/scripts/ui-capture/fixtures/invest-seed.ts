@@ -23,18 +23,8 @@ const MINUTE = 60_000
 const KINDS = ["held", "arriving", "bridging", "heldBridging", "long"] as const
 export type InvestFixture = (typeof KINDS)[number]
 
-/** Keeps the fixture across the app's own navigation, which drops the query. */
 const KEY = "ui-capture.invest-fixture"
 
-/**
- * `?investFixture=<kind>`: ETH listed and priced, with its activity.
- * - `held`: 0.5 ETH held, landed a couple of minutes ago, and a dollar deposit that landed today;
- * - `arriving`: none held, and 0.5 ETH on its way;
- * - `bridging`: as `arriving`, with 0.0998 ETH bridged in from Base, filled, its address not yet
- *   funded, each with its fee stored unless `?feeKnown=no`;
- * - `heldBridging`: 0.3 ETH held, and the same bridge-in from Base on its way;
- * - `long`: as `held`, with a dollar deposit large enough that its amount wraps in the bell.
- */
 export function investFixture(): InvestFixture | null {
   if (!fixtureState()) return null
   const name =
@@ -60,11 +50,9 @@ export const INVEST_WORDS = {
 }
 
 export const WETH: Address = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-/** The ETH row's cap on one credit, as staging's forwarding table reads it. */
 export const ETH_ROW_CAP = 3n * 10n ** 17n
 export const PORTAL: Address = "0xde1100000000000000000000000000000000e7e0"
 const EXECUTOR: Address = "0x0e5e000000000000000000000000000000000e5e"
-/** $3,424.80 a token, at the price's 8 decimals. */
 const USD = 342_480_000_000n
 const HELD = UNIT / 2n
 
@@ -86,7 +74,6 @@ export const INVEST_ASSET = {
   txAmountCap: 3n * UNIT,
 } as unknown as SpotAsset
 
-/** The ETH row's own token, WETH, under the asset's symbol, as the profile names its portal. */
 export const INVEST_ROW_COIN: DepositTokenOption = {
   address: WETH,
   symbol: "ETH",
@@ -95,7 +82,6 @@ export const INVEST_ROW_COIN: DepositTokenOption = {
   swapped: false,
 }
 
-/** The coin the asset's deposit address takes: ether, which it wraps. */
 export const INVEST_COIN: DepositTokenOption = {
   address: zeroAddress,
   symbol: "ETH",
@@ -120,7 +106,6 @@ export function investLine(kind: InvestFixture): InvestLine {
   }
 }
 
-/** The fixture's price reads: a fixed price, a day that rose 1.21%, and a chart that climbs. */
 export const investPrices: AssetPriceReads = {
   price: async () => price,
   dayChange: async () => 121,
@@ -140,7 +125,6 @@ export const investMarket = async (): Promise<AssetMarket> => ({
   totalSupply: 122_300_000n * 100n,
 })
 
-/** The asset's activity: deposits and a withdrawal over the month, and the kind's newest deposit. */
 export async function seedInvest(session: Session, kind: InvestFixture): Promise<void> {
   const { sipaDeposits, withdrawals, operations } = session
   const now = Date.now()
@@ -188,7 +172,6 @@ export async function seedInvest(session: Session, kind: InvestFixture): Promise
     executorUnwrap: { executor: EXECUTOR, nonce: field("6e") as Hex },
   })
   if (kind !== "arriving" && kind !== "bridging" && kind !== "heldBridging") {
-    // Yesterday's send, already read: the bell's one row that opens no page of its own.
     const sentAt = now - 23 * 60 * MINUTE - 32 * MINUTE
     await operations.begin(
       { operationId: "capture-invest-send", flow: "send", summary: "$24.00 to @ada" },
@@ -215,7 +198,6 @@ export async function seedInvest(session: Session, kind: InvestFixture): Promise
       rowToken: WETH,
       tokenDecimals: 18,
       startTime: now - MINUTE,
-      // Its funding pass read the WETH row's fee, unless `?feeKnown=no` says it could not.
       ...(kind === "bridging" && feeKnown() && { fee: SWEEP_FEE.toString() }),
     } satisfies SipaDepositFields)
   if (kind !== "bridging" && kind !== "heldBridging") return
@@ -236,15 +218,12 @@ export async function seedInvest(session: Session, kind: InvestFixture): Promise
     status: "filled",
     startTime: now - 3 * MINUTE,
     endTime: now - 2 * MINUTE,
-    // The fee its review quoted, unless `?feeKnown=no` seeds it as rebuilt from its fill.
     ...(feeKnown() && { sweepFee: SWEEP_FEE.toString() }),
   })
 }
 
-/** The WETH row's sweep fee. */
 const SWEEP_FEE = (UNIT * 27n) / 100_000n
 
-/** `?feeKnown=no`, kept across the app's own navigation as the fixture is. */
 const feeKnown = () => {
   const given = new URLSearchParams(location.search).get("feeKnown")
   if (given !== null) sessionStorage.setItem(FEE_KEY, given)

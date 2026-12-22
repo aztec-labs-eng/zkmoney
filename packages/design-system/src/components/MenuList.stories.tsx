@@ -23,7 +23,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Portfolio's accounts on brand tiles: two open with balances, two coming soon. */
 export const Accounts: Story = {
   args: { ariaLabel: "Accounts", children: null },
   render: (args) => (
@@ -63,7 +62,6 @@ export const Accounts: Story = {
   ),
 }
 
-/** Balances still being read: one known and refreshing, one not known yet. */
 export const Busy: Story = {
   args: { ariaLabel: "Accounts", children: null },
   render: (args) => (
@@ -89,7 +87,6 @@ export const Busy: Story = {
   ),
 }
 
-/** Sections not open yet, dimmed instead of labelled. */
 export const Dimmed: Story = {
   args: { ariaLabel: "Accounts", children: null },
   render: (args) => (
@@ -100,7 +97,6 @@ export const Dimmed: Story = {
   ),
 }
 
-/** Payments' verbs: rows without a value. */
 export const Verbs: Story = {
   args: { ariaLabel: "Move funds", children: null },
   render: (args) => (
@@ -139,13 +135,11 @@ export const Verbs: Story = {
   ),
 }
 
-/** On a phone, long labels end in an ellipsis. */
 export const Phone: Story = {
   ...Accounts,
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
 }
 
-/** Rows that lead with an avatar instead of an icon disc, as Savings' positions and Contacts. */
 export const WithLeading: Story = {
   args: { ariaLabel: "Your position", children: null },
   render: (args) => (
@@ -167,7 +161,6 @@ export const WithLeading: Story = {
   ),
 }
 
-/** A contact whose rating opens its explainer, while the rest of the row opens the contact. */
 export const WithAction: Story = {
   args: { ariaLabel: "Contacts", children: null },
   render: (args) => (
@@ -185,7 +178,6 @@ export const WithAction: Story = {
   ),
 }
 
-/** A "New" pill leading the subtitle line, as a vault just added to Savings. */
 export const WithBadge: Story = {
   args: { ariaLabel: "Your position", children: null },
   render: (args) => (
@@ -209,7 +201,6 @@ export const WithBadge: Story = {
   ),
 }
 
-/** A row whose labels wrap rather than end in an ellipsis, as the Contacts requests entry. */
 export const Wrapping: Story = {
   args: { ariaLabel: "Requests", children: null },
   render: (args) => (
@@ -227,7 +218,6 @@ export const Wrapping: Story = {
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
 }
 
-/** The Activity page's entry card: the tighter gaps that `tight` sets. */
 export const Tight: Story = {
   args: { ariaLabel: "Paylinks", children: null },
   render: (args) => (
@@ -246,7 +236,6 @@ export const Tight: Story = {
   decorators: [(Story) => <div style={{ width: 402 }}>{Story()}</div>],
 }
 
-/** Settings: the compact density, with a value, a toggle, a segmented control, a described row and external links. */
 export const Settings: Story = {
   args: { ariaLabel: "General", children: null, density: "compact" },
   render: (args) => (
@@ -289,7 +278,6 @@ export const Settings: Story = {
   ),
 }
 
-/** A request from someone not in the contacts: a chip beside the tag, the amount and two pills. */
 export const RequestRows: Story = {
   args: { ariaLabel: "Requests", children: null },
   render: (args) => (

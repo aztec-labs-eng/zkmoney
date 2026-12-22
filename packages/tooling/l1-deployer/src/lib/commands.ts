@@ -3,16 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// The repository root, Oxide's checkout and the forge output of @obsidion/l1-contracts. The deployer reads every
-// contract it deploys from the forge output. Only the tests read Oxide's checkout.
 export const repoRoot = path.resolve(root, '../../..');
 export const oxideRoot = path.join(repoRoot, 'vendor/oxide');
 export const l1Artifacts = path.join(repoRoot, 'packages/l1-contracts/solidity/out');
-// The environments' profiles and app seeds. run_local_root points it at the ones it writes for its local chain.
 export function environmentsDirectory(): string {
   return process.env.ZKMONEY_ENVIRONMENTS_DIR || path.join(root, 'environments');
 }
-// The Noir artifacts that @obsidion/contracts pins: its pin list, and the Broadcaster artifact that its extract writes.
 export const contractPins = path.join(repoRoot, 'packages/contracts/pinned/pins.json');
 export const broadcasterArtifact = path.join(
   repoRoot,
@@ -28,7 +24,6 @@ export function requireValue(condition: unknown, message: string): asserts condi
   if (!condition) throw new Error(message);
 }
 
-// `toStderr` shows the child's output without mixing it into this command's stdout, which callers may capture.
 export function run(
   command: string,
   args: string[],
@@ -89,7 +84,6 @@ export function stringField(value: unknown, name: string, pattern?: RegExp): str
   return value;
 }
 
-// Fails unless `file` is inside the repository and gitignored, so a run's output can never be committed.
 export function requireIgnoredOutput(file: string, what = 'output'): string {
   const resolved = path.resolve(file);
   requireValue(resolved.startsWith(`${root}${path.sep}`), `${what} must be inside the repository`);

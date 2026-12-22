@@ -1,10 +1,3 @@
-/**
- * Error reports stay in Postgres. The real app runs with both capture keys set against its own
- * database: it stores reports, leaves delivery state from earlier builds untouched, and still
- * exports usage and delayed paylink events. migrationRunner.test.ts covers fresh installs, the
- * upgrade of default-state rows and the invalid-index stop; this file covers replay over rows that
- * carry delivery state.
- */
 import express from "express"
 import pg from "pg"
 import type { Server } from "node:http"
@@ -70,8 +63,6 @@ describe("error reports without a PostHog export", () => {
     "stores %s reports and leaves delivery state alone while usage and paylink exports run",
     async (tier, environment, viewer) => {
       const other = environment === "staging" ? "production" : "staging"
-      // A build that runs the report export worker claims the pending row on its first run, which
-      // starts with the app.
       await pool.query(
         `INSERT INTO error_reports
            (title, message, report_environment, posthog_next_attempt_at)
@@ -85,7 +76,6 @@ describe("error reports without a PostHog export", () => {
                  '{"event":"error_reported"}', now() - interval '1 day')`,
         [environment],
       )
-      // Older than the paylink export delay, so the paylink job exports it on its first run.
       await pool.query(
         `INSERT INTO paylink_events (paylink_pid, stage, flavor, amount_bucket, ts_hour)
          VALUES ('fixture-paylink-pid', 'created', 'direct', '<5',
@@ -188,8 +178,6 @@ describe("error reports without a PostHog export", () => {
         })
       }
 
-      // The onboarding event waits for the hourly job (posthog/passkeyForward.ts): kept at its hour
-      // with no platform, it leaves only once that hour has closed.
       const onboarding = await pool.query(
         `SELECT platform, created_at = date_trunc('hour', created_at) AS on_hour
            FROM events WHERE event = 'onboarding_started'`,

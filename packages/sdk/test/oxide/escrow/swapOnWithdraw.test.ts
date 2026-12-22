@@ -71,7 +71,6 @@ describe("swap escrow self-execution and recovery calls", () => {
       deadline: DEADLINE,
     })
 
-  /** `recoverERC20`'s args, addresses lowercased. */
   const recoverArgs = (data: `0x${string}`) => {
     const decoded = decodeFunctionData({ abi: SwapEscrowAbi, data })
     expect(decoded.functionName).toBe("recoverERC20")
@@ -127,8 +126,6 @@ describe("swap escrow self-execution and recovery calls", () => {
 })
 
 describe("legacy swap escrows", () => {
-  // The prod manifest's `swapEscrowFactory`: its `predictEscrowAddress` returns LEGACY_ESCROW for
-  // LEGACY_ARGS.
   const LEGACY_FACTORY = "0x03b21bba8e75a1bd0354c5ecbec078cf59c85343"
   const LEGACY_ARGS: LegacySwapEscrowArgs = {
     route: SwapRoute.USDC,

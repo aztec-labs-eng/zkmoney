@@ -1,18 +1,15 @@
-/** The sandbox's WETH bridge, for the Invest QA flows: its manifest entry and L1 sends to it. */
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import type { Page } from "@playwright/test"
 import { L1_RPC } from "./l1"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
-/** Anvil's first dev account. */
 const FUNDER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
 export function cast(args: string[]): string {
   return execFileSync("cast", [...args, "--rpc-url", L1_RPC], { encoding: "utf8" }).trim()
 }
 
-/** The sandbox's WETH, the token of the pinned deployment's `weth` bridge, and its fee jar. */
 export async function wethBridge(): Promise<{ token: string; feeJar: string }> {
   const manifest = (await (await fetch(MANIFEST_URL)).json()) as {
     deployments: {
@@ -29,7 +26,6 @@ export async function wethBridge(): Promise<{ token: string; feeJar: string }> {
   return { token: bridge.token, feeJar: deployment.fees.jar }
 }
 
-/** Wraps `amount` wei of the funder's ether and sends the WETH to `to`. */
 export function sendWeth(weth: string, to: string, amount: bigint): void {
   cast(["send", weth, "deposit()", "--value", amount.toString(), "--private-key", FUNDER_KEY])
   cast([
@@ -43,7 +39,6 @@ export function sendWeth(weth: string, to: string, amount: bigint): void {
   ])
 }
 
-/** `holder`'s balance of `token`, or of ether without one, in base units. */
 export function l1Balance(holder: string, token?: string): bigint {
   const read = token
     ? cast(["call", token, "balanceOf(address)(uint256)", holder])
@@ -51,7 +46,6 @@ export function l1Balance(holder: string, token?: string): bigint {
   return BigInt(read.split(" ")[0]!)
 }
 
-/** The Activity export's rows, each by its column names. It clicks Export CSV on Activity. */
 export async function exportedActivity(page: Page): Promise<Record<string, string>[]> {
   const [download] = await Promise.all([
     page.waitForEvent("download"),

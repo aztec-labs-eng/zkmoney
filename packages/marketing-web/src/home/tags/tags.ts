@@ -1,8 +1,4 @@
 import { movementHold } from "../shared/movementHold"
-/** Plays the chat on a loop while it is on screen: typing dots, the messages, the request, a tap on
- * its button, the reply and the receipt, then it clears and starts again. Hover or keyboard focus
- * pauses it, and using the Pay button stops it for good. Without the script, or with reduced
- * motion, the whole chat shows at once. */
 export function mountTags(root: HTMLElement, reduceMotion: boolean) {
   const chat = root.querySelector<HTMLElement>("[data-tags-chat]")
   const pay = chat?.querySelector<HTMLElement>("[data-tags-pay]")
@@ -10,7 +6,6 @@ export function mountTags(root: HTMLElement, reduceMotion: boolean) {
   if (reduceMotion || !chat || !pay || steps.length !== 5) return
   const [hey, tickets, request, reply, status] = steps
 
-  // The demo's Pay becomes a real button. Using it stops the loop and shows the finished chat.
   const control = document.createElement("button")
   control.type = "button"
   control.className = pay.className
@@ -32,7 +27,6 @@ export function mountTags(root: HTMLElement, reduceMotion: boolean) {
   const show = (el: HTMLElement, on = true) => el.classList.toggle("tags__step--shown", on)
   const dots = (el: HTMLElement, on: boolean) => el.classList.toggle("tags__typing--shown", on)
 
-  // Typing dots stand where the next message lands.
   const placeDots = (el: HTMLElement, over: HTMLElement, side: "them" | "me") => {
     el.style.setProperty("--dots-top", `${over.offsetTop}px`)
     el.style.setProperty(
@@ -128,7 +122,6 @@ export function mountTags(root: HTMLElement, reduceMotion: boolean) {
   let focused = false
   let stopped = false
 
-  // The loop and the typing dots stop while the chat is offscreen, held or in a hidden tab.
   const running = () => !stopped && inView && !hovered && !focused && !document.hidden
   const syncPaused = () => {
     chat.classList.toggle("tags__chat--paused", !running())

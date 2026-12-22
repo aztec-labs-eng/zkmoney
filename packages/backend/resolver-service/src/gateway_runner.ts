@@ -9,7 +9,6 @@ import { createRateLimiter } from './memory_rate_limiter.js';
 import { readDepositSIPAFactory } from './registry_reads.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 
-/** The CCIP gateway with its nonce store and rate limiter. */
 export type RunningGatewayService = {
   gateway: RunningGateway;
   stop: () => Promise<void>;

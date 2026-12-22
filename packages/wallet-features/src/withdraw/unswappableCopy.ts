@@ -1,27 +1,16 @@
-/**
- * What to tell someone whose withdrawal escrow holds funds its run cannot deliver. A swap escrow
- * refuses a fill below its slippage floor and an ETH recipient that rejects ETH; which one it is
- * cannot be read off the record, so the copy names both and ends on the exit that is left. A
- * bridge-out whose bridge refunded holds the refund instead. A swapped payout holds no escrow: the
- * release itself waits. A route on the multi-step executor holds none either, and its release reverts.
- */
 import type { WithdrawalRecord } from "@obsidion/front-core/headless"
 import { coinFigure } from "../format"
 
-/** What front-core's `isBridgeRefund` and `escrowLeg` read off a stuck escrow's record. */
 export interface StuckEscrow {
   bridgeRefund: boolean
-  /** The record holds the leg a recovery needs. */
   recoverable: boolean
 }
 
-/** The token a stuck escrow holds, as the exit names it. */
 export const escrowHeldSymbol = (
   record: WithdrawalRecord,
   { bridgeRefund }: Pick<StuckEscrow, "bridgeRefund">,
 ): string => (bridgeRefund ? record.swapOutput ?? "DAI" : "DAI")
 
-/** `atomic` base units of the token a stuck escrow holds, as the exit shows them. */
 export const escrowHeldFigure = (
   record: WithdrawalRecord,
   escrow: Pick<StuckEscrow, "bridgeRefund">,

@@ -2,10 +2,6 @@ import { Modal } from "./Modal"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import copy from "./LogoutBlockedModal.copy"
 
-/**
- * Shown to a logout while the tag is still registering. OK keeps the session; the small link
- * under it logs out all the same, for someone who has weighed that.
- */
 export function LogoutBlockedModal({
   onClose,
   onConfirm,

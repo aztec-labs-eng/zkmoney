@@ -1,18 +1,3 @@
-/**
- * TEE signer registration on the L1 `TeeRegistry`:
- *
- *   1. `decodeAttestationTbs(fixture.attestationCose)` splits the COSE_Sign1 doc into the
- *      (Sig_structure bytes, keccak, signature) triple the registry takes.
- *   2. Stage the Nitro CA intermediates, the leaf cert and the COSE-Sign1 verify on the registry's
- *      cert manager and validator. Under EIP-7883 per-tx gas limits the attestation cannot be
- *      verified inline in `registerTee`, which then checks it against the staged state.
- *   3. `registerTee(tbs, signature, pubX, pubY, encX, encY)` records the keys and sends the
- *      registration message to L2. The registry derives the eth address from the secp256k1 key.
- *
- * The registry accepts only the PCR0 it was deployed with. A signer is usable once its registration
- * message is in the L1->L2 message tree: {@link awaitTeeRegistrationMessage}.
- */
-
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
@@ -31,38 +16,26 @@ import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
 import { SANDBOX_URL } from "../constants.js"
 import type { TestAttestationFixture } from "./gen_test_attestation.js"
 
-/** EIP-7825: the most gas any L1 transaction may declare. */
 const MAX_L1_TX_GAS = 2n ** 24n
 
 export interface RegisterTeeSignerParams {
   signer: EnclaveIdentity
   teeRegistry: TeeRegistryContract
-  /** Nitro attestation fixture bound to the signer's keys. */
   fixture: TestAttestationFixture
   l1Client: ExtendedViemWalletClient
-  /** Drives the sandbox time warp. */
   network: NetworkType
   logger?: Logger
 }
 
-/** The registration message the registry sent to L2 for a signer, and its leaf in the L1->L2 tree. */
 export interface TeeRegistration {
   messageKey: Fr
   leafIndex: bigint
 }
 
-/**
- * Register `signer` on the `TeeRegistry`. Re-staging a chain the cert manager already verified is a
- * no-op, so a second enclave under the same root only adds its own leaf.
- */
 export async function registerTeeSigner(params: RegisterTeeSignerParams): Promise<TeeRegistration> {
   const logger = params.logger ?? createLogger("registerTeeSigner")
   const { signer, teeRegistry, fixture } = params
 
-  // The fixture's certs and COSE timestamp are minted against the wall clock, but the cert manager
-  // and staleness checks read L1 block.timestamp, and an idle sandbox chain lags wall time. The
-  // node's warp goes through the automine sequencer, which owns L1 time, so it cannot race the
-  // sequencer's own timestamps; "at least" makes it a no-op on a chain already past wall time.
   if (params.network === Network.SANDBOX) {
     const nowTs = Math.ceil(Date.now() / 1000)
     if (Number((await params.l1Client.getBlock()).timestamp) < nowTs) {
@@ -87,9 +60,6 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   )
 
   logger.info(`Staging the attestation cert chain on TeeRegistry ${teeRegistry.address}`)
-  // Each step sends at the 2^24 per-tx cap (EIP-7825) with no estimate: the client cert verify needs
-  // about 13M gas, a tx pays only for what it uses, and an estimate reruns the costly verify at least
-  // twice, which on the in-process L1 sim is most of a registration's time.
   const staged = { waitForReceipt: true, gas: MAX_L1_TX_GAS }
   const { ca, client, leafCertHash } = getCertStagingEntries(fixture.attestationCose)
   for (const { cert, parentCertHash } of ca)
@@ -99,8 +69,6 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   await teeRegistry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, staged)
 
   logger.info(`Registering TEE ${signer.ethAddress}`)
-  // registerTee sends an Inbox message. A tx mined in a later second than its estimate opens a new
-  // Inbox bucket and needs about 40k more gas, so pad the estimate.
   const call = {
     address: teeRegistry.address.toString() as Hex,
     abi: TeeRegistryAbi,
@@ -125,11 +93,6 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   return registration
 }
 
-/**
- * Wait until a registration message is in the L1->L2 message tree. On the sandbox, the node's debug
- * RPC mines the blocks; elsewhere this polls. Pass `nodeUrl` when the wallet's node is not the
- * default sandbox node.
- */
 export async function awaitTeeRegistrationMessage(args: {
   wallet: ObsidionWallet
   registration: TeeRegistration

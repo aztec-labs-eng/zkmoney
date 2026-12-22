@@ -1,8 +1,3 @@
-/**
- * The acknowledged paylink → PostHog export on real PostgreSQL: the cursor moves only over batches
- * PostHog acknowledged, a refused batch is resent under the same uuids, young rows wait out the
- * delay, and two replicas never both send.
- */
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
 import pg from "pg"
 
@@ -30,7 +25,6 @@ interface Sent {
   properties: Record<string, unknown>
 }
 
-/** A PostHog stand-in answering each post from `replies` (acknowledged when exhausted). */
 function capture(replies: Response[] = []) {
   const posts: { historical: boolean; batch: Sent[] }[] = []
   const fetchFn = vi.fn(async (_url: string, init: RequestInit) => {
@@ -92,7 +86,6 @@ describe("acknowledged paylink export", () => {
     expect(accepted.batch.map((e) => e.uuid)).toEqual(
       [created, opened, claimed].map((id) => paylinkEventUuid(PEPPER, id)),
     )
-    // Identical on every send: what PostHog deduplicates on.
     const identity = (e: Sent) => [e.uuid, e.event, e.distinct_id, e.timestamp]
     expect(accepted.batch.map(identity)).toEqual(refused.batch.map(identity))
     expect(accepted.batch.map((e) => e.properties.amount_bucket)).toEqual(["<50", "unknown", "<50"])
@@ -102,7 +95,6 @@ describe("acknowledged paylink export", () => {
       "claimed",
     ])
     expect(accepted.batch[2].properties.time_to_claim).toBe("<1w")
-    // A later run has nothing left to send.
     expect(await forwardPaylinkEvents(pool, recovered.forwarder, PEPPER)).toBe(0)
     expect(recovered.posts).toHaveLength(1)
   })

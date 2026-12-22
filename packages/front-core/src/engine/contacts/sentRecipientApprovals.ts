@@ -13,7 +13,6 @@ export const SENT_RECIPIENT_APPROVALS_KEY = "acct/sentRecipientApprovals/v1"
 const isHexAddress = (value: string | undefined): value is string =>
   !!value && /^0x[0-9a-f]+$/i.test(value)
 
-/** Deduplicated L2 addresses that completed outgoing sends in saved history paid. */
 export function sentRecipientAddresses(
   transfers: readonly Transaction[],
   operations: readonly OperationRecord[],
@@ -43,11 +42,6 @@ export interface SentRecipientApprovalDeps {
   operations: Pick<Operations, "view">
 }
 
-/**
- * One-time reconciliation for sends saved on earlier builds: approves any `autoAdded` contact whose
- * L2 address appears in saved outgoing sends, committing the contact updates and done marker in one
- * write. Never creates contacts, so deleted ones stay deleted. A failed write retries with backoff.
- */
 export function sentRecipientApprovals(deps: SentRecipientApprovalDeps): Task {
   return task("sentRecipientApprovals", {
     needs: {},

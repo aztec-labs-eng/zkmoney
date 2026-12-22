@@ -1,10 +1,3 @@
-/**
- * PendingPaylinkMigrationStore — creator paylinks left behind on a retired oxide deployment because
- * the migration ran while their claim window was open. The contract only refunds outside the
- * window, so these wait here until chain time passes `untilClaimable`. The link's record in
- * `paylinks` stays the source of truth: every field here re-derives from it on reconcile.
- */
-
 import type { IStorageAdapter } from "../storages/adapter"
 import type { PaylinkTransaction } from "../../types/transactions"
 import { RecordStorage } from "./RecordStorage"
@@ -13,17 +6,12 @@ import { WalletError } from "../../engine/errors"
 export type PendingPaylinkMigrationStatus = "waiting" | "claimable" | "resolved"
 
 export interface PendingPaylinkMigrationRecord {
-  /** Create-row txHash; the key and the join back to the activity row. */
   txHash: string
-  /** Unix seconds the claim window closes — refund is possible after this. */
   untilClaimable: number
-  /** Historic l2Token the escrow sits on, when the row carries it. */
   tokenAddress?: string
-  /** Network the escrow lives on (rollup L1 address); reconcile only judges records of the active one. */
   networkId?: string
   flavor: PaylinkTransaction["flavor"]
   status: PendingPaylinkMigrationStatus
-  /** Why the record settled without a reclaim: the escrow was spent, or the row lost its refund material. */
   resolvedReason?: "claimed" | "refunded" | "migrated" | "unavailable"
   detectedAtMs: number
   updatedAtMs: number

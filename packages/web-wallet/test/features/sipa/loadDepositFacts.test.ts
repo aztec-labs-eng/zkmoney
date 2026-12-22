@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The row a funding settles on, and what a deposit of a picked token credits. */
 import { describe, expect, it } from "vitest"
 import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
 import type { WebWalletConfig } from "../../../src/config/env"

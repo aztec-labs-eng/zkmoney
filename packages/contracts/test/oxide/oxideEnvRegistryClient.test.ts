@@ -1,17 +1,3 @@
-/**
- * OxideEnvRegistryClient — unit tests.
- *
- * The client is pure HTTP plus in-memory state, so everything here runs offline
- * with an injected fetchFunction. The fixture
- * (`fixtures/manifest.v4.json`) is the CANONICAL manifest fixture.
- *
- * Covered invariants (plan U2):
- *   - atomic frozen tuple
- *   - an incompatible manifest or a failed fetch applies nothing, fail-closed
- *   - initialize() lifecycle, with a boot retry only while no tuple exists
- *   - dispose() cancels timers and aborts an in-flight fetch
- */
-
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { readFileSync } from "fs"
 import { fileURLToPath } from "url"
@@ -125,9 +111,7 @@ describe("OxideEnvRegistryClient", () => {
 
         await client.initialize()
 
-        // Non-blocking: the drifted tuple still applied.
         expect(client.getCurrentTuple()?.gitSha).toBe(FIXTURE_GIT_SHA)
-        // And the drift was surfaced.
         expect(driftWarnings()).toHaveLength(1)
       },
     )
@@ -150,7 +134,6 @@ describe("OxideEnvRegistryClient", () => {
     })
 
     it("is silent for a profile without expectedGitSha (staging) regardless of gitSha", async () => {
-      // Module PROFILE carries no expectedGitSha — the staging posture.
       const client = makeClient({ fetchFunction: fetchReturning(fixture) })
       await client.initialize()
       expect(client.getCurrentTuple()?.gitSha).toBe(FIXTURE_GIT_SHA)
@@ -202,14 +185,12 @@ describe("OxideEnvRegistryClient", () => {
     await client.initialize()
     expect(client.getCurrentTuple()).toBeNull()
 
-    // Two scheduled retries: the second succeeds.
     await vi.advanceTimersByTimeAsync(10_000)
     await vi.advanceTimersByTimeAsync(10_000)
 
     expect(attempt).toBe(3)
     expect(client.getCurrentTuple()).not.toBeNull()
 
-    // A tuple is applied, so no further retry fetches.
     await vi.advanceTimersByTimeAsync(600_000)
     expect(attempt).toBe(3)
   })
@@ -248,7 +229,6 @@ describe("OxideEnvRegistryClient", () => {
 
     client.dispose()
     client.dispose()
-    // The in-flight request was actively cancelled, not just ignored.
     expect(observedSignal!.aborted).toBe(true)
 
     release()

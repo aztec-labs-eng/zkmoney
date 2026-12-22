@@ -1,4 +1,3 @@
-/** The PRF salts every ceremony sends, against the fixture the sdk's contextualization is pinned to. */
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"

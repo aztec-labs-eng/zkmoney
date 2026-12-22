@@ -11,7 +11,6 @@ export interface StructuredLogInput {
   [field: string]: LogPrimitive | undefined
 }
 
-/** Host plus a short digest of the complete URL, without credentials, paths, or queries. */
 export function fingerprintUrl(url: string | undefined): string {
   if (!url) return "(unset)"
   const digest = createHash("sha256").update(url).digest("hex").slice(0, 8)
@@ -22,12 +21,6 @@ export function fingerprintUrl(url: string | undefined): string {
   }
 }
 
-/**
- * Removes HTTP and websocket URLs from arbitrary error text.
- *
- * The match deliberately favors confidentiality over punctuation fidelity. Provider credentials
- * commonly live in URL userinfo, paths, or queries, so none of those components survive.
- */
 export function scrubUrls(text: string): string {
   return text.replace(/\b(?:https?|wss?):\/\/[^\s"`]+/gi, (match) => {
     const trailing = match.match(/['").,;\]}]+$/)?.[0] ?? ""
@@ -36,7 +29,6 @@ export function scrubUrls(text: string): string {
   })
 }
 
-/** Removes common wallet identifiers and credentials from otherwise-safe diagnostic text. */
 export function scrubSensitiveText(text: string): string {
   return scrubUrls(text)
     .replace(/(?:0x)?[a-f0-9]{32,}/gi, "[identifier]")
@@ -44,7 +36,6 @@ export function scrubSensitiveText(text: string): string {
     .replace(/\bbearer\s+[^\s,;]+/gi, "Bearer [credential]")
 }
 
-/** Bounded, URL-scrubbed error detail suitable for an operational log field. */
 export function safeErrorDetail(error: unknown, maxLength = 1_000): string {
   const detail = error instanceof Error ? error.message : String(error)
   return credentialParts(error)
@@ -52,13 +43,6 @@ export function safeErrorDetail(error: unknown, maxLength = 1_000): string {
     .slice(0, maxLength)
 }
 
-/**
- * The parts that can hold a credential of each URL an error or its causes carry in a `url` field,
- * as viem's request errors do: the path and query, together and apart, and each path segment or
- * query value long enough to be a key. scrubUrls misses them when a provider's error body echoes
- * them without a scheme, as in `Cannot POST /v2/<key>`. Longest first, so a shorter part never
- * splits a longer one. A chain that throws while it is read ends the walk, so logging never fails.
- */
 function credentialParts(error: unknown): string[] {
   const parts = new Set<string>()
   const seen = new Set<unknown>()
@@ -79,13 +63,10 @@ function credentialParts(error: unknown): string[] {
       }
       current = current.cause
     }
-  } catch {
-    // The parts found so far still apply.
-  }
+  } catch {}
   return [...parts].sort((a, b) => b.length - a.length)
 }
 
-/** Builds a JSON-safe, low-cardinality envelope. Undefined optional fields are omitted. */
 export function structuredLogRecord(
   input: StructuredLogInput,
   now: () => Date = () => new Date(),

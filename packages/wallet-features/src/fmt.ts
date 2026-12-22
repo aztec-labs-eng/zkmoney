@@ -1,4 +1,3 @@
-/** The `{name}` placeholders a copy string holds, read from its literal type. */
 export type Placeholders<T extends string> = T extends `${string}{${infer Name}}${infer Rest}`
   ? Name | Placeholders<Rest>
   : never
@@ -7,7 +6,6 @@ export type Vars<T extends string, V = string | number> = [Placeholders<T>] exte
   ? []
   : [vars: Record<Placeholders<T>, V>]
 
-/** A copy string with its placeholders filled; a missing or unknown one is a type error. */
 export function fmt<T extends string>(template: T, ...[vars]: Vars<T>): string {
   if (!vars) return template
   const values = vars as Record<string, string | number>

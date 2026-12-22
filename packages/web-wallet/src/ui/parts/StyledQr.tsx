@@ -4,10 +4,8 @@ import { encode } from "uqr"
 
 const DARK = "#141413"
 const FINDER = 7
-/** The logo's clear zone as a share of the code's width; ECC level H forgives up to 30% of the area. */
 const LOGO_SHARE = 0.24
 
-/** The three finder patterns, as rounded squares. */
 function finders(n: number): string {
   const corners: [number, number][] = [
     [0, 0],
@@ -32,10 +30,6 @@ function inFinder(x: number, y: number, n: number): boolean {
   return (left && top) || (right && top) || (left && bottom)
 }
 
-/**
- * A QR code drawn as round modules with rounded finder corners, on white so any camera reads it,
- * with an optional logo in the middle. `value` is what a scanner gets, unchanged.
- */
 export function StyledQr({
   value,
   icon,
@@ -45,11 +39,8 @@ export function StyledQr({
   busy = false,
 }: {
   value: string
-  /** An image for the center; raises the error correction so the covered modules are spare. */
   icon?: string
-  /** In place of `icon`, an element laid over the center, such as the zk.money tile. */
   mark?: ReactNode
-  /** A spinner in the center's place, drawn over the code so the compositor animates it. */
   busy?: boolean
   size?: number
   label?: string

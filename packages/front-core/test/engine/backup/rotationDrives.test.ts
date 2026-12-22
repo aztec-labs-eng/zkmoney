@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The page's runs of the saved rotations: their one Transition, the drives they join with the
- * records the account owns, and the Selectors the Task and the views read off those drives.
- */
 import { describe, expect, it } from "vitest"
 import { WalletError } from "../../../src/engine/errors"
 import {
@@ -139,7 +135,6 @@ describe("resumeKey", () => {
     ]
     expect(new Set(keys).size).toBe(keys.length)
     expect(at([f], operationIndex([fundingOp(f, "local")]))).toBe(keys[0])
-    // A failed Operation that holds the hash ends nothing until the flow saves the chain's word.
     expect(at([f], operationIndex([fundingOp(f, "failed", { cause: "dropped" })]))).toBe(keys[0])
     expect(at([f], operationIndex([fundingOp(f, "failed")]))).toBe(keys[0])
   })
@@ -192,7 +187,6 @@ describe("rotationDrives", () => {
     await rotations.put(signedRecord("published"))
     expect(drive()).not.toHaveProperty("resume")
     expect(drive()?.checkedAt).toBe(100)
-    // The funding's Operation moving it to another state is a change to the record as it stands.
     const funded = signedRecord("published", { fundings: [unsentFunding()] })
     await rotations.put(funded)
     runs.apply(OWNER, answered({ key: resumeKey(funded, NONE) }))
@@ -260,7 +254,6 @@ describe("the Task's cadence", () => {
       RESUME_POLL_SOON_MS,
     )
     expect(rotationPollMs(drives(drive({ resume: { wait: "chunk" } })))).toBe(RESUME_POLL_MS)
-    // A tap-bound answer marked soon is not polled, so it sets no pace.
     expect(rotationPollMs(drives(drive({ resume: { wait: "approval", soon: true } })))).toBe(
       RESUME_POLL_MS,
     )

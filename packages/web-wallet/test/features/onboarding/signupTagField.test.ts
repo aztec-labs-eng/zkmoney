@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The signup's tag field: what is typed, and the probe its step runs, over a real session. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { composeWireNameHash, stashTicketSignup } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -14,7 +13,6 @@ import { closeTestSession } from "../../support/page"
 const ENS = "obsidion.eth"
 const DEBOUNCE = 350
 
-/** The service's answer per tag, and each probe it saw. */
 let answers: Record<string, string>
 let probes: { tag: string; grantToken?: string }[]
 
@@ -58,7 +56,6 @@ afterEach(() => {
 
 let ended: AbortController | undefined
 
-/** A flow over the test session; the screen's inputs patched by `over`. */
 async function open(over: Partial<SignupInputs> = {}, grant?: { handle: string; token: string }) {
   const session = openTestSession({ wallet: { networkId: "0xnet" }, contractService: {}, primed })
   await session.registrations.ready

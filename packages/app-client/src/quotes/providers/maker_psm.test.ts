@@ -6,7 +6,6 @@ import { STEPS, fakeClient, stepData } from '../test_helpers.js';
 import { makerPsm } from './maker_psm.js';
 
 const DAI_AMOUNT = 2_500n * 10n ** 18n;
-// 2500 DAI at a 0.1% fee.
 const USDC_OUT = 2_497_502_497n;
 
 const psmClient = () => fakeClient({ tout: () => 10n ** 15n, to18ConversionFactor: () => 10n ** 12n });

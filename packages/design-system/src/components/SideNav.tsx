@@ -6,19 +6,14 @@ import { ComingSoonPill } from "./Rows"
 export interface SideNavProps {
   brand: ReactNode
   search?: ReactNode
-  /** The top entries: SideNavItem, SideNavGroupLabel, SideNavExpandable. */
   children: ReactNode
-  /** Entries pinned to the bottom, such as Activity and Contacts. */
   bottom?: ReactNode
-  /** Last in the column, under `bottom`: a SideNavFooterCard. */
   footer?: ReactNode
   ariaLabel: string
-  /** "rail" is the 300px column beside the content; "drawer" fills a phone dialog. */
   variant?: "rail" | "drawer"
   className?: string
 }
 
-/** The shell's side navigation: brand, search, a rule, the entries, then pinned bottom entries. */
 export function SideNav({
   brand,
   search,
@@ -54,21 +49,15 @@ export interface SideNavItemProps {
   icon: string
   label: string
   selected?: boolean
-  /** Label of a neutral ComingSoonPill at the trailing edge. */
   comingSoon?: string
-  /** Trailing node, such as a CountBadge. */
   badge?: ReactNode
-  /** A count pill at the trailing edge, such as the open requests; hidden at zero. */
   count?: number
-  /** What the count counts, read after the label, such as "3 open requests". */
   countLabel?: string
-  /** A sub-entry under a SideNavExpandable: a 36px row, indented to the header's label. */
   sub?: boolean
   onClick?: () => void
   testId?: string
 }
 
-/** One navigation entry: a 16px glyph and a label; the selected entry is the current page. */
 export function SideNavItem({
   icon,
   label,
@@ -116,7 +105,6 @@ export function SideNavItem({
   )
 }
 
-/** A muted heading over a group of entries, such as "Accounts". */
 export function SideNavGroupLabel({ children }: { children: ReactNode }) {
   return <div className="zkm-side-nav-label">{children}</div>
 }
@@ -124,25 +112,16 @@ export function SideNavGroupLabel({ children }: { children: ReactNode }) {
 export interface SideNavExpandableProps {
   icon: string
   label: string
-  /** The header's own page is current. */
   selected?: boolean
-  /** One of the sub-entries' pages is current. */
   childSelected?: boolean
   onSelect: () => void
-  /** False drops the chevron: the sub-entries always show under a plain SideNavItem header. */
   collapsible?: boolean
-  /** Accessible name of the chevron button; required while collapsible. */
   toggleLabel?: string
-  /** SideNavItems with `sub`, shown under the header while expanded. */
   children: ReactNode
-  /** With `onExpandedChange`, the open state from `useSideNavExpanded` held by the caller, so it
-   * survives the entry remounting. Without it the entry holds its own. */
   expanded?: boolean
   onExpandedChange?: (expanded: boolean) => void
 }
 
-/** A SideNavExpandable's open state: open at first, and reopened whenever its page or a
- * sub-entry's becomes current; the chevron wins until then. */
 export function useSideNavExpanded(selected = false, childSelected = false) {
   const [expanded, setExpanded] = useState(true)
   const [current, setCurrent] = useState({ selected, childSelected })
@@ -153,10 +132,6 @@ export function useSideNavExpanded(selected = false, childSelected = false) {
   return [expanded, setExpanded] as const
 }
 
-/**
- * An entry with sub-entries: the label opens the section, the chevron shows or hides its entries.
- * It opens whenever its page or a sub-entry's becomes current, and the chevron wins until then.
- */
 export function SideNavExpandable({
   icon,
   label,
@@ -174,7 +149,6 @@ export function SideNavExpandable({
   const held = heldExpanded !== undefined && onExpandedChange !== undefined
   const expanded = held ? heldExpanded : ownExpanded
   const setExpanded = held ? onExpandedChange : setOwnExpanded
-  // Collapsed over a current sub-entry, the header carries the selection so the page stays located.
   const showSelected = selected || (childSelected && !expanded)
   const header = collapsible ? (
     <div
@@ -228,7 +202,6 @@ export interface SideNavFooterCardProps {
   onClick?: () => void
 }
 
-/** The card at the foot of the side navigation, such as "Give feedback": a brand tile, a label and an outward arrow. */
 export function SideNavFooterCard({ icon, label, onClick }: SideNavFooterCardProps) {
   return (
     <button type="button" className="zkm-btn-reset zkm-side-nav-footer" onClick={onClick}>
@@ -242,19 +215,12 @@ export function SideNavFooterCard({ icon, label, onClick }: SideNavFooterCardPro
 }
 
 export type SearchFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "size"> & {
-  /** Muted text after the input, such as ".zk.money". */
   suffix?: ReactNode
-  /** "md", the default, is the 48px input a list or a dialog leads with, as the network and token
-   *  picker's. "sm" is the navigation's 44px field; "lg" is the 56px capsule a page leads with, as
-   *  Send's. */
   size?: "sm" | "md" | "lg"
-  /** After the input, such as a `SearchFieldButton` that pastes or clears. */
   trailing?: ReactNode
-  /** Applies to the field's frame; the other props reach the input. */
   className?: string
 }
 
-/** A search input with a leading magnifying glass and an optional trailing suffix or button. */
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField(
   { suffix, size = "md", trailing, className, ...inputProps },
   ref,
@@ -285,12 +251,9 @@ export interface SearchFieldButtonProps {
   label: string
   icon: string
   onClick: () => void
-  /** Shows only `icon` in a 40px circle; the label becomes the accessible name. */
   iconOnly?: boolean
 }
 
-/** The capsule inside a large `SearchField`, as "Paste", or the circle that clears it. On a phone the
- *  capsule drops its label to a circle too, so the placeholder keeps its room. */
 export function SearchFieldButton({
   label,
   icon,

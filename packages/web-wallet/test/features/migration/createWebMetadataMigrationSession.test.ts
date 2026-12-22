@@ -1,7 +1,3 @@
-/**
- * The browser's migration run is one session's: the account signed in under another passkey ends
- * its writes and its consent prompts, as another account signed in does.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 

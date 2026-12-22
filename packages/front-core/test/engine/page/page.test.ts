@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The engine's page, built from its platform alone: no DOM is in reach of this suite. */
 import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/sdk"
 import { expect, it, vi } from "vitest"
@@ -14,7 +13,6 @@ const platform = (overrides: Partial<WalletPlatform> = {}): WalletPlatform => ({
   pace: createPace(),
   now: () => Date.now(),
   startedAt: 0,
-  // The page hands its host to the flows and asks none of it itself.
   passkey: {} as never,
   session: {} as never,
   navigation: {} as never,

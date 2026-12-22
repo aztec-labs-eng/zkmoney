@@ -48,7 +48,6 @@ const RECORD = {
   resolverOperator: addr(0xa8),
 }
 
-/** A P-256 passkey that answers like an authenticator. */
 class SoftwareKey {
   readonly priv = p256.utils.randomPrivateKey()
   readonly key: R1PublicKeyArg
@@ -90,7 +89,6 @@ const ADD = {
   envelope: `0x${"33".repeat(62)}` as Hex,
 }
 
-/** An EntryPoint, account, factory and SIPA implementation that answer from this state. */
 function fakeClient(state: { nonce: bigint; keys: AuthKeyEntry[] }): PublicClient {
   const readContract = vi.fn(async (params: { functionName: string; args?: unknown[] }) => {
     switch (params.functionName) {
@@ -137,7 +135,6 @@ const expected: ExpectedUserOp = {
 
 let rotation: AddPasskeySipa
 
-/** Oxide's addition of `ADD` with `encryptedWalletKey` behind its metadata prefix. */
 const build = (encryptedWalletKey: Hex) =>
   buildAddPasskeySipa(fakeClient({ nonce: 7n, keys: [] }), {
     addPasskeySIPAFactory: FACTORY,

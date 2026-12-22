@@ -1,7 +1,3 @@
-/**
- * The allowance split reads the payer's notes and the broadcasts of every account that spent them:
- * the payer's own before a rotation, the acting account's after it.
- */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { readAllowanceUsage } from "../../../src/flows/broadcasts/readAllowanceUsage"

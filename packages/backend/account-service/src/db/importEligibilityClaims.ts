@@ -1,12 +1,3 @@
-/**
- * Load the nullifiers the campaign burned, so a past user who claimed there cannot claim again.
- *
- *   DATABASE_URL=... pnpm --silent db:import:eligibility -- --csv <file>
- *
- * Each line is `category,nullifier`, the nullifier in 0x hex; a `category,nullifier` header is
- * skipped. Rows already present are left as they are, so the import can run again.
- */
-
 import { readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 

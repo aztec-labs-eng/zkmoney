@@ -4,17 +4,14 @@ import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec-labs/foundatio
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { WalletError } from "@obsidion/core/errors"
 
-/** Unpacked `PaylinkNote.data` — amount + claim window timestamps. */
 export type PaylinkNoteData = {
   amount: bigint
   from_claimable: bigint
   until_claimable: bigint
 }
 
-/** Claim-window phase derived from on-chain timestamps vs wall clock. */
 export type PaylinkClaimWindowStatus = "gracePeriod" | "claimable" | "expired"
 
-/** On-chain `PaylinkNote` fields returned by `sync_note()`. */
 export type RawPaylinkNote = {
   hash: Fr
   sender_hash: Fr
@@ -25,24 +22,17 @@ export type RawPaylinkNote = {
   token_address: AztecAddress
 }
 
-/** Display-ready paylink note — output of `PaylinkService.sync_notes`. */
 export type PaylinkNoteView = RawPaylinkNote & {
   amount: bigint
   tokenAddress: AztecAddress
-  /** Unix seconds — claim window opens (grace period ends). */
   claimableFrom: number
-  /** Unix seconds — recipient claim deadline. */
   claimableUntil: number
-  /** ISO 8601 of `claimableUntil`. */
   validUntil: string
-  /** Same as `claimableUntil`. */
   expiresAt: number
-  /** Unix seconds — end of the creator refund window, which opens at creation. */
   refundableUntil: number
   isInGracePeriod: boolean
   isClaimable: boolean
   isExpired: boolean
-  /** Creator can refund now: not yet past `refundableUntil`, or past `claimableUntil`. */
   isRefundable: boolean
   status: PaylinkClaimWindowStatus
 }
@@ -59,10 +49,6 @@ function fieldToBigInt(data: FieldLike): bigint {
   return toFr(data).toBigInt()
 }
 
-/**
- * Mirrors `paylink_note::unpack_data` — decodes the packed `PaylinkNote.data` field
- * (u128 amount + u64 from_claimable + u64 until_claimable, big-endian in 32 bytes).
- */
 export function unpackPaylinkData(data: FieldLike): PaylinkNoteData {
   const bytes = fieldToBytes(data)
   if (bytes.length !== 32) {
@@ -87,23 +73,16 @@ export function unpackPaylinkData(data: FieldLike): PaylinkNoteData {
   return { amount, from_claimable, until_claimable }
 }
 
-/** Mirrors `paylink_note::pack_data`. */
 export function packPaylinkData(amount: bigint, fromClaimable: bigint, untilClaimable: bigint): Fr {
   return new Fr((amount << 128n) | (fromClaimable << 64n) | untilClaimable)
 }
 
-/** Mirrors the deposit's `sender_hash`, which binds refund rights to the funder. */
 export function paylinkSenderHash(sender: AztecAddress): Promise<Fr> {
   return poseidon2Hash([sender.toField()])
 }
 
-/** "PLTM", as `paylink_note::paylink_terms` separates it. */
 const TERMS_SEPARATOR = 0x504c544d
 
-/**
- * Mirrors `paylink_note::paylink_terms`: one hash over every note field. A link carries it and a
- * claim asserts it, so a link opens only the escrow it was made for.
- */
 export function paylinkTerms(note: RawPaylinkNote): Promise<Fr> {
   return poseidon2HashWithSeparator(
     [
@@ -119,7 +98,6 @@ export function paylinkTerms(note: RawPaylinkNote): Promise<Fr> {
   )
 }
 
-/** Refuse a note other than the one the link was made for. */
 export async function assertPaylinkTerms(
   link: { terms?: Fr },
   note: RawPaylinkNote,
@@ -129,11 +107,6 @@ export async function assertPaylinkTerms(
   }
 }
 
-/**
- * The trailing `terms` a claim on an escrow of this artifact takes; none on a class made before
- * them. A link without terms, made before them or rebuilt by a resync from its creator's own
- * funding transfer, claims against the note it reads.
- */
 export async function claimTermsArgs(
   artifact: ContractArtifact,
   link: { terms?: Fr },
@@ -144,7 +117,6 @@ export async function claimTermsArgs(
   return [link.terms ?? (await paylinkTerms(await readNote()))]
 }
 
-/** Shape a raw synced note into display-ready fields (amount, valid until, expiry status). */
 export function buildPaylinkNoteView(
   raw: RawPaylinkNote,
   nowSec: number = Math.floor(Date.now() / 1000),

@@ -10,7 +10,6 @@ import {
 } from "@obsidion/front-core/headless"
 import { notUpgradedTags } from "../../../src/flows/contacts/notUpgradedTags"
 
-/** A session whose Registry answers each tag with `answers[tag]`, rejecting on an Error. */
 function session(
   answers: Record<string, unknown>,
   updateL2Address = vi.fn(async (): Promise<string[]> => []),

@@ -10,13 +10,11 @@ import type { PastUserProofReply, PastUserProofRequest } from "./pastUserProof.w
 
 type ServiceConfig = Pick<PageIdentityConfig, "accountServiceUrl">
 
-/** A proof and its four public inputs, as the account service takes them. */
 export interface PastUserProof {
   proof: Hex
   publicInputs: [Hex, Hex, Hex, Hex]
 }
 
-/** The old wallet signs the fixed message; the proof is made from that signature alone. */
 export function signPastUserMessage(wagmi: Config, account: Hex): Promise<Hex> {
   return signMessage(wagmi, { account, message: ELIGIBILITY_SIGN_MESSAGE })
 }
@@ -25,7 +23,6 @@ export function pastUserLeavesUrl(config: ServiceConfig): string {
   return new URL(`${config.accountServiceUrl}/domain/eligibility/leaves`, location.href).href
 }
 
-/** Runs one request in a one-shot worker. */
 function inWorker(req: PastUserProofRequest): Promise<PastUserProofReply & { ok: true }> {
   const worker = new Worker(new URL("./pastUserProof.worker.ts", import.meta.url), {
     type: "module",
@@ -39,7 +36,6 @@ function inWorker(req: PastUserProofRequest): Promise<PastUserProofReply & { ok:
       }
     }
     worker.onerror = (event) => {
-      // A worker script that fails to download fires a plain Event, with no text.
       const text = event instanceof ErrorEvent ? diagnosticText(event) : ""
       console.error("[past-user] worker error", text, event.filename, event.lineno, event)
       reject(new WalletError("unknown", text || "The proving worker did not load."))
@@ -48,7 +44,6 @@ function inWorker(req: PastUserProofRequest): Promise<PastUserProofReply & { ok:
   }).finally(() => worker.terminate())
 }
 
-/** Proves that `signature` comes from a past user, for the subject `owner`. */
 export async function provePastUser(
   config: ServiceConfig,
   req: { signature: Hex; owner: Hex },
@@ -63,7 +58,6 @@ export async function provePastUser(
   return reply
 }
 
-/** Whether `address` is on the past-user list. The address stays in this browser. */
 export async function lookupPastUser(config: ServiceConfig, address: Hex): Promise<boolean> {
   const reply = await inWorker({
     kind: "lookup",
@@ -74,7 +68,6 @@ export async function lookupPastUser(config: ServiceConfig, address: Hex): Promi
   return "eligible" in reply && reply.eligible
 }
 
-/** `proving`'s proof, or `listed: false` when the wallet that signed is not on the past-user list. */
 export async function pastUserListing<P extends object>(
   proving: Promise<P>,
 ): Promise<{ listed: false } | ({ listed: true } & P)> {
@@ -86,7 +79,6 @@ export async function pastUserListing<P extends object>(
   }
 }
 
-/** Proves `signature` before any passkey exists: the proof names no owner, so it can earn one name grant. */
 export async function provePastUserForGrant(
   config: ServiceConfig,
   signature: Hex,

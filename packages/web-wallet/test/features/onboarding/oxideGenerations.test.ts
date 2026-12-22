@@ -20,7 +20,6 @@ import {
 
 const REGISTRY = "0x1111111111111111111111111111111111111111"
 const TUPLE = { registry: REGISTRY }
-/** An L1 where the current rollup's factories hold no name for any passkey. */
 const L1_CLIENT = {
   readContract: async ({ address, functionName }: { address: Address; functionName: string }) => {
     if (functionName === "nameOf") return `0x${"00".repeat(32)}`
@@ -83,8 +82,6 @@ describe("loadOxideGenerations", () => {
       namePortal: RETIRED_TUPLE.namePortal,
       rollupVersion: "6",
     })
-    // The retired candidate is built from static manifest fields alone: the only live catalog
-    // read is the one call for the current rollup, never anything keyed by the retired rollup.
     expect(h.readClaimFpcIdentityCatalog).toHaveBeenCalledTimes(1)
   })
 
@@ -112,7 +109,6 @@ describe("loadOxideGenerations", () => {
     }
 
     it("is refused, not offered a name claim, when the retired read fails", async () => {
-      // Its account may sit under a factory only a retired rollup lists.
       h.retired.mockRejectedValue(new Error("manifest fetch failed"))
       expect(await signIn()).toThrow(expect.objectContaining({ code: "identity.unavailable" }))
     })

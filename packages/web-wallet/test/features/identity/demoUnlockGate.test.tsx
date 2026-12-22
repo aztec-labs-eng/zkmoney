@@ -1,4 +1,3 @@
-/** Guards: the unlock gate hides the wallet surface while the account record is unread. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -10,7 +9,6 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-// Each test re-imports the front-core graph; the first one pays the cold transform.
 vi.setConfig({ testTimeout: 30_000 })
 
 let container: HTMLDivElement
@@ -20,7 +18,6 @@ async function render(): Promise<string> {
   const { UnlockGate } = await import("../../../src/ui/identity/UnlockGate/UnlockGate")
   const { memoryStore } = await import("@obsidion/front-core")
   const { openTestSession } = await import("../../support/session")
-  // A cold session before the account record loads: no wallet, no account, no error to retry from.
   const unread = memoryStore({ value: undefined, loaded: false }).readonly
   openTestSession({ accountRecord: { view: unread } })
   await act(async () => {

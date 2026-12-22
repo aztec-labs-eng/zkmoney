@@ -9,7 +9,6 @@ import { reportBlockAction } from "@obsidion/wallet-features/flows/backupPasskey
 import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen.copy"
 
-/** B1 when a short balance is all that holds the add: what the add takes, and where to deposit. */
 export function LowBalanceScreen({ screen, actions }: BackupScreenProps<"lowBalance">) {
   const session = useSession()
   const hidden = useStore(session.device, (s) => s.hideBalances)
@@ -29,7 +28,6 @@ export function LowBalanceScreen({ screen, actions }: BackupScreenProps<"lowBala
           testId: "backup-deposit",
         },
       })}
-      // Never pressable: the add's first screen replaces this sheet once the balance covers it.
       secondary={{ label: copy.add, onClick: () => undefined, disabled: true }}
     />
   )

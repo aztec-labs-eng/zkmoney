@@ -32,7 +32,6 @@ import {
 } from "../utils/claimFpc/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpc/claimFpcGasRecorder.js"
 
-/** Every tier the wallet broadcasts, each sent by its own sandbox account under its own name. */
 const TIERS = [
   {
     fn: "broadcast_l1_operation_2k",
@@ -76,7 +75,6 @@ describe("ClaimFPC L1 operation broadcasts", () => {
     await setup?.wallet.stop()
   })
 
-  /** Subscribe `tier`'s account on `fixture`, then sponsor the lone broadcast and record it. */
   async function sponsorLoneBroadcast(fixture: ClaimFPCFixture, tier: Tier) {
     const user = setup.accounts[tier.account]!.getAddress()
     const rail = fixtureRail(fixture, TEST_RAIL_REGISTERED)
@@ -130,7 +128,6 @@ describe("ClaimFPC L1 operation broadcasts", () => {
     await sponsorLoneBroadcast(fpc, tier)
   })
 
-  // Priced from the budgets the open cases' rows feed, so its fixture is built only when it runs.
   describe("under a per-call policy", () => {
     let strict: ClaimFPCFixture
 

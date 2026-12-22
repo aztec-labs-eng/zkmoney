@@ -13,9 +13,7 @@ const USD = 10n ** BigInt(USD_DECIMALS);
 const SEPOLIA_CHAIN_ID = 11_155_111n;
 
 describe('Erc4626PriceSource', () => {
-  /** Assets per whole share of each vault. */
   let assetsPerShare: Map<string, bigint>;
-  /** The price of each asset that `assetPrices` prices. */
   let assetPrices: Map<string, TokenPrice>;
   let client: any;
   let assetSource: TokenPriceSource;
@@ -49,7 +47,6 @@ describe('Erc4626PriceSource', () => {
       decimals: 18,
     });
 
-    // The rate is read on every price, so yield shows up at once.
     assetsPerShare.set(addressKey(MAINNET_SUSDS), 106n * 10n ** 16n);
     await expect(source.getTokenPrice(MAINNET_SUSDS)).resolves.toEqual({
       usdPerToken: 106n * 10n ** 16n,
@@ -60,7 +57,6 @@ describe('Erc4626PriceSource', () => {
   it('prices the assets of a vault share at the price and decimals of the asset', async () => {
     assetPrices.set(addressKey(MAINNET_USDC), { usdPerToken: 2n * USD, decimals: 6 });
     const source = new Erc4626PriceSource(client, MAINNET_CHAIN_ID, assetSource);
-    // One share is two whole USDC, at two USD each.
     await expect(source.getTokenPrice(MAINNET_STEAKUSDC)).resolves.toEqual({ usdPerToken: 4n * USD, decimals: 18 });
   });
 

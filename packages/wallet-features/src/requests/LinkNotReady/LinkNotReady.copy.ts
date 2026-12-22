@@ -1,4 +1,3 @@
-/** A split's or request's link opened before it is on chain. Proposed copy for the late screen. */
 export default {
   almostReady: "Almost ready",
   justCreated: {

@@ -1,4 +1,3 @@
-/** The pick of a backup passkey the account already has, over the fake ceremony. */
 import { describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
 import { runExistingBackupAssertion } from "../src/drivers.js"
@@ -6,7 +5,6 @@ import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePas
 
 const RP_ID = "wallet.test"
 
-/** An authenticator holding the sign-up passkey and its backup, which the next prompt answers with. */
 async function holding(opts: FakeCeremonyOptions = {}) {
   const ceremony = new FakePasskeyCeremony({ route: "local", manager: "icloud", ...opts })
   const salts = { prfFirstSalt: new Uint8Array(32), prfSecondSalt: new Uint8Array(32) }

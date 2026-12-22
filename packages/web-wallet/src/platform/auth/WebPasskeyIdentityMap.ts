@@ -15,16 +15,13 @@ import { readFromOtherDatabases } from "../storage/walletStorage"
 const MAP_VERSION = 1
 const MAP_KEY = DEVICE_KEYS.passkeyMap
 
-/** Where a synced passkey answered a laptop's prompt from: a phone over QR, or this computer. */
 export type PasskeyAnswer = "remote" | "local"
 
-/** `usertag` is the claimed tag in the exact form that hashes to the on-chain nameHash. */
 type StoredEntry = StoredRecoveryMetadata & {
   rpId: string
   createdAt: number
   usertag?: string
   answered?: PasskeyAnswer
-  /** When a session last committed with this passkey here. */
   usedAt?: number
 }
 type StoredMap = { version: number; entries: Record<string, StoredEntry> }
@@ -39,11 +36,9 @@ function parseMap(raw: string | null): StoredMap | undefined {
   }
 }
 
-/** The saved map's entries; `map` is the page device's `passkeyMap`. */
 const entriesOf = (map: string | null): Record<string, StoredEntry | undefined> =>
   parseMap(map)?.entries ?? {}
 
-/** The map a write starts from: one of another version, or unreadable, starts empty. */
 function writable(raw: string | null | undefined): StoredMap {
   const parsed = parseMap(raw ?? null)
   return parsed?.version === MAP_VERSION && !Array.isArray(parsed.entries)
@@ -51,10 +46,6 @@ function writable(raw: string | null | undefined): StoredMap {
     : { version: MAP_VERSION, entries: {} }
 }
 
-/**
- * Edits the map in one write, alone among `db`'s writes. `stillOwns` is asked inside it: an
- * operation that ended while waiting writes nothing, as does an `edit` that returns false.
- */
 function editMap(
   db: Database,
   edit: (map: StoredMap) => boolean | void,
@@ -63,14 +54,12 @@ function editMap(
   return db.write((w) => stageMap(w, (map) => (stillOwns && !stillOwns() ? false : edit(map))))
 }
 
-/** {@link editMap} staged in a write the caller opened. */
 async function stageMap(w: Write, edit: (map: StoredMap) => boolean | void): Promise<void> {
   const map = writable(await w.get(MAP_KEY))
   if (edit(map) === false) return
   w.put(MAP_KEY, JSON.stringify(map))
 }
 
-/** {@link editMap} on `rpId`'s entry for `credentialId`: no entry, or a false `change`, writes nothing. */
 const editEntry = (
   db: Database,
   rpId: string,
@@ -89,7 +78,6 @@ const editEntry = (
     stillOwns,
   )
 
-/** Raw 64-byte `x‖y` as lowercase hex without `0x`, the form every key comparison uses. */
 const normalKey = (hex: string) => hex.replace(/^0x/i, "").toLowerCase()
 
 function refuseForeignSet(meta: StoredRecoveryMetadata): void {
@@ -98,24 +86,14 @@ function refuseForeignSet(meta: StoredRecoveryMetadata): void {
   }
 }
 
-/**
- * Whether a record opens the wallet: its PRF derives the master key (a root), or opens an
- * envelope holding it (a backup). A rotated signing credential does neither.
- */
 export function opensWallet(record: Pick<RecoveryMetadata, "isMskRoot" | "backup">): boolean {
   return record.isMskRoot || record.backup !== undefined
 }
 
-/**
- * Sync probe for route gating: does this device hold a breadcrumb for a passkey that opens a
- * wallet under `rpId`? A breadcrumb only proves a passkey WAS recorded here — deletion at the
- * authenticator is invisible until an assertion fails.
- */
 export function hasOpeningBreadcrumb(map: string | null, rpId: string): boolean {
   return Object.values(entriesOf(map)).some((e) => e?.rpId === rpId && opensWallet(e))
 }
 
-/** The address of this device's record for `credentialId` under `rpId`, if it holds one. */
 export function recordAddress(
   map: string | null,
   rpId: string,
@@ -125,7 +103,6 @@ export function recordAddress(
   return (entry?.rpId === rpId && entry.l2Address) || undefined
 }
 
-/** Sync probe: the backup passkey this device keeps for `l2Address` under `rpId`, as a registration installs it. */
 export function accountBackupFor(
   map: string | null,
   rpId: string,
@@ -156,7 +133,6 @@ export function accountBackupFor(
   }
 }
 
-/** Sync probe: the credential of the sign-up passkey this device keeps for `l2Address` under `rpId`. */
 export function accountRootFor(
   map: string | null,
   rpId: string,
@@ -172,21 +148,14 @@ export function accountRootFor(
   )?.credentialId
 }
 
-/** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
 export const hasRecordFor = (map: string | null, rpId: string, credentialId: string): boolean =>
   recordAddress(map, rpId, credentialId) !== undefined
 
-/** What the payment screen's passkey advice reads from a record. */
 export type AnswerRecord = Pick<
   StoredEntry,
   "answered" | "prfAaguid" | "transports" | "inferredTransports"
 >
 
-/**
- * Sync probe: where this credential's passkey answered from, and what is known of its
- * authenticator. Takes no RP: it is asked about the session's own credential, and `answered` is
- * only ever written under the entry's RP.
- */
 export function answerRecordFor(
   map: string | null,
   credentialId: string,
@@ -194,13 +163,11 @@ export function answerRecordFor(
   return entriesOf(map)[credentialId]
 }
 
-/** What the backup reminder reads from a record. */
 export type BackupRecord = Pick<
   StoredEntry,
   "backupEligible" | "securityKey" | "backup" | "passkeySet" | "prfAaguid"
 >
 
-/** Sync probe: what this browser knows of a credential's backups. No RP, as `answerRecordFor`. */
 export function backupRecordFor(
   map: string | null,
   credentialId: string,
@@ -208,13 +175,6 @@ export function backupRecordFor(
   return entriesOf(map)[credentialId]
 }
 
-/**
- * The tag this credential claimed, so /enter can name a recovered claim without
- * asking for it. Only ever a HINT: the caller re-hashes it against the on-chain
- * nameHash, so a stale or absent one costs a manual confirm, never a wrong
- * identity. Absent on a browser that has never held this account (the tag lives
- * on-chain as a hash and nowhere else), which is why /enter keeps the prompt.
- */
 export function usertagFor(
   map: string | null,
   rpId: string,
@@ -224,7 +184,6 @@ export function usertagFor(
   return entry?.rpId === rpId ? entry.usertag : undefined
 }
 
-/** The handle this credential was created under on this browser; the key a rename needs. */
 export function userHandleFor(
   map: string | null,
   rpId: string,
@@ -234,13 +193,11 @@ export function userHandleFor(
   return entry?.rpId === rpId ? entry.userHandle : undefined
 }
 
-/** What this browser recorded of the authenticator holding the passkey for a pubkey. */
 export type AuthenticatorRecord = Pick<
   StoredEntry,
   "prfAaguid" | "authenticatorType" | "securityKey" | "transports" | "inferredTransports" | "usedAt"
 >
 
-/** The authenticator this browser recorded for the passkey holding `pubkeyHex`, if it ever held one. */
 export function authenticatorFor(
   map: string | null,
   pubkeyHex: string,
@@ -253,13 +210,8 @@ export function authenticatorFor(
 
 export type { RememberedAccount }
 
-/** A key of a wallet's set, with this browser's record of it. */
 export type WalletKey = KeyOfWallet<AccountKey>
 
-/**
- * The keys of the set `credentialId`'s record names, in its order. Undefined unless that record
- * opens a wallet under `rpId`. Sync, for the screens that offer a choice among them.
- */
 export function walletKeysFor(
   map: string | null,
   rpId: string,
@@ -283,7 +235,6 @@ export function walletKeysFor(
   })
 }
 
-/** An entry with the fields a sign-in reads: its credential, its signing key and its address. */
 type WellFormedEntry = StoredEntry & { credentialId: string; pubkey: string; l2Address: string }
 
 const wellFormedUnder = (e: StoredEntry | undefined, rpId: string): e is WellFormedEntry =>
@@ -300,34 +251,17 @@ const accountKeyOf = (e: WellFormedEntry): AccountKey => ({
   ...(typeof e.usedAt === "number" ? { usedAt: e.usedAt } : {}),
 })
 
-/**
- * Every record under `rpId` that opens a wallet and carries a claimed tag, newest first: the
- * sign-in screen's remembered-account rows. Sync, like the probes above, so the screen renders
- * without a loading frame. No cap — the screen shows five rows and scrolls the rest.
- */
 export function listUsertagCandidates(map: string | null, rpId: string): RememberedAccount[] {
   return candidatesIn(parseMap(map), rpId, opensWallet)
 }
 
-/**
- * The same rows from this browser's other rollups' databases, roots only: a retired backup's
- * envelope is not in the current map, and a row naming only its credential would send it down the
- * discovery path, where its way in is the tag. A move to a new rollup starts an empty database
- * there, so its accounts are found in the ones before it. Hints only, as on the active rollup:
- * nothing is copied over, and a malformed map lists nothing.
- */
 export async function listRetiredUsertagCandidates(rpId: string): Promise<RememberedAccount[]> {
   const maps = await readFromOtherDatabases(MAP_KEY)
   return maps.flatMap((raw) => candidatesIn(parseMap(raw), rpId, (e) => Boolean(e.isMskRoot)))
 }
 
-/** A record from another rollup's identity map, with the tag it names as a hint. */
 export type RetiredRecord = StoredRecoveryMetadata & { usertag?: string }
 
-/**
- * `credentialId`'s record in a raw identity map from another rollup's database, when it opens a
- * wallet under `rpId` and its key is in its own set.
- */
 export function openingRecordIn(
   raw: string | undefined,
   rpId: string,
@@ -365,7 +299,6 @@ function candidatesIn(
     }))
 }
 
-/** `stillOwns` is asked inside the write: a hint whose sign-in ended while waiting is not written. */
 export function rememberUsertag(
   db: Database,
   rpId: string,
@@ -382,18 +315,10 @@ export function rememberUsertag(
   )
 }
 
-/**
- * Recovery-breadcrumb store (`credentialId → RecoveryMetadata`). Browser
- * storage is device-local, so a fresh browser legitimately has no record —
- * callers must handle map-less recovery (pubkey recovery + verify-before-
- * commit) rather than treat absence as an error. Entries are tagged with the
- * RP they were registered under and ignored when read under a different RP.
- */
 export class WebPasskeyIdentityMap {
   constructor(
     private readonly db: Database,
     private readonly rpId: string,
-    /** The page's clock, which stamps when a passkey was saved and last used. */
     private readonly now: () => number,
   ) {}
 
@@ -401,20 +326,11 @@ export class WebPasskeyIdentityMap {
     return writable(await this.db.get(MAP_KEY))
   }
 
-  /**
-   * `stillOwns` is asked inside the write: a caller whose operation ended writes nothing. A set
-   * that lacks the record's own key is a programming error and is refused before the write. A write
-   * without a `backup` drops a stored one; a `backup` write is stored as a non-root.
-   */
   async upsert(meta: StoredRecoveryMetadata, stillOwns?: () => boolean): Promise<void> {
     refuseForeignSet(meta)
     await editMap(this.db, (map) => this.merge(map, meta), stillOwns)
   }
 
-  /**
-   * `upsert` for several records, staged in `w`, a write on this map's database: they commit with
-   * the caller's other writes, so a reload reads all of them or none.
-   */
   async upsertIn(w: Write, metas: readonly StoredRecoveryMetadata[]): Promise<void> {
     metas.forEach(refuseForeignSet)
     await stageMap(w, (map) => {
@@ -423,13 +339,8 @@ export class WebPasskeyIdentityMap {
   }
 
   private merge(map: StoredMap, meta: StoredRecoveryMetadata): void {
-    // Spread the existing entry first: re-recording a credential (every /enter) must not drop
-    // the usertag hint written after the claim.
     const stored = map.entries[meta.credentialId]
     const previous = stored?.rpId === this.rpId ? stored : undefined
-    // An inference is only ever written by `setInferredTransports`; a stored one survives here.
-    // A creation list and the backup flag are written once: a stored one stays, whatever this
-    // write carries.
     const {
       inferredTransports: _,
       transports: incoming,
@@ -451,12 +362,6 @@ export class WebPasskeyIdentityMap {
     }
   }
 
-  /**
-   * Set the transports this browser's assertions implied, on an entry that exists for this RP and
-   * carries neither a creation list nor an inference yet; `undefined` removes the inference. Judged
-   * inside the write, so a racing creation-list write wins and a queued clear lands before a later
-   * set. `stillOwns` is asked there too. Nothing else on the entry changes.
-   */
   async setInferredTransports(
     credentialId: string,
     transports: readonly string[] | undefined,
@@ -477,10 +382,6 @@ export class WebPasskeyIdentityMap {
     )
   }
 
-  /**
-   * Record where the passkey last answered from, on an entry that exists for this RP. `stillOwns`
-   * is asked inside the write, as in `setInferredTransports`.
-   */
   async setAnswered(
     credentialId: string,
     where: PasskeyAnswer,
@@ -495,10 +396,6 @@ export class WebPasskeyIdentityMap {
     )
   }
 
-  /**
-   * Record the backup flag a prompt reported, on an entry that exists for this RP and carries none
-   * yet: the flag never changes for a credential, so the first reading stands.
-   */
   async setBackupEligible(
     credentialId: string,
     backupEligible: boolean,
@@ -513,15 +410,10 @@ export class WebPasskeyIdentityMap {
     )
   }
 
-  /** Stamp the passkey as the one a session just committed with, on an entry that exists for this RP. */
   async setUsed(credentialId: string): Promise<void> {
     await editEntry(this.db, this.rpId, credentialId, (entry) => ({ ...entry, usedAt: this.now() }))
   }
 
-  /**
-   * Write the fee payer for one ClaimFPC instance on an entry that exists for this RP. Nothing else
-   * on the entry changes, so the record keeps its place among the opening records.
-   */
   async setFeePayer(credentialId: string, fpc: string, payer: FeePayerEntry): Promise<void> {
     await editEntry(this.db, this.rpId, credentialId, (entry) => ({
       ...entry,
@@ -534,7 +426,6 @@ export class WebPasskeyIdentityMap {
     return entry?.rpId === this.rpId ? entry : undefined
   }
 
-  /** The root record of `l2Address` for this RP: the credential whose PRF derives its master key. */
   async getRootRecord(l2Address: string): Promise<StoredRecoveryMetadata | undefined> {
     const wanted = l2Address.toLowerCase()
     return Object.values((await this.load()).entries)
@@ -545,10 +436,6 @@ export class WebPasskeyIdentityMap {
       .sort((a, b) => b.createdAt - a.createdAt)[0]
   }
 
-  /**
-   * A record for this RP that opens a wallet: the one that opened `l2Address` when given (none
-   * when this browser holds no such record for that account), else the most recently created.
-   */
   async getOpeningRecord(l2Address?: string): Promise<RecoveryMetadata | undefined> {
     const wanted = l2Address?.toLowerCase()
     const entries = Object.values((await this.load()).entries)

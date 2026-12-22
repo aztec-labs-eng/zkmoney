@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The recovery logs a sign-in reads: one entry per tag over the page's node, opened under the key
- * the caller derives. A node that does not answer leaves the entry failed, never an empty read.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
 import type { LogResult, PrivateLogsQuery } from "@aztec-labs/stdlib/logs"
@@ -45,7 +41,6 @@ const record: AccountRecord = {
   keys: [],
 }
 
-/** A node holding `entries`, whose first `failures` log reads fail. */
 async function nodeWith(entries: RecoveryEntry[], failures: number) {
   const [address] = await classOnlyAddresses(bundledNoticeboard, DEFAULT_CONTRACTS.noticeboard)
   const byTag = new Map<string, LogResult[]>()

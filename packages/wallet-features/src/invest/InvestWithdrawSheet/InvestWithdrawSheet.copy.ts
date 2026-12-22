@@ -1,10 +1,8 @@
-// Proposed copy, pending review.
 export default {
   label: "Withdraw {symbol}",
   title: "Withdraw {symbol}",
   close: "Close",
   back: "Back",
-  /** The tray's line while the burn is built, then once its amount is read. */
   summary: "Withdrawal to Ethereum",
   summaryAmount: "{amount} to Ethereum",
   address: {
@@ -30,13 +28,11 @@ export default {
   feeOverAmount: "Enter more than the fee.",
   unquoted: "We couldn't price this withdrawal. Check that the address can receive ETH.",
   fee: "Fee",
-  /** An amount of the asset beside what it is worth in dollars. */
   priced: "{amount} ({usd})",
   receives: "You receive",
   arrival: "ETH arrives in one Ethereum transaction, once the network confirms your withdrawal.",
   review: "Review",
   from: "From",
-  // Proposed copy, pending review: the account renamed from Invest.
   invest: "Investments",
   to: "To",
   amount: "Amount",

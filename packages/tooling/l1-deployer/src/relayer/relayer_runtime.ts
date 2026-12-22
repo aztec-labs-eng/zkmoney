@@ -164,7 +164,6 @@ export async function startRelayer(args: string[]): Promise<void> {
   state(ctx, 'runtime');
   const instance = field(outputValue(outputs(ctx, 'runtime'), 'instance_id'), 'instance ID', instancePattern);
   await waitHost(ctx.config, instance);
-  // The host reads its release only on service start, so a redeploy onto a running relayer must restart it.
   const started = await ssm(ctx.config, instance, [
     'set -e',
     'cloud-init status --wait',
@@ -178,7 +177,6 @@ export async function startRelayer(args: string[]): Promise<void> {
   console.log('Relayer service started on ' + instance);
 }
 
-// The Portals the relayer's manifest and policy select, as the receipt records them.
 export async function selectedPortals(config: Config): Promise<string[]> {
   const entries = await readReleases(config.manifest_url);
   const pinned = pinnedRelease(entries, config.portal);
@@ -186,7 +184,6 @@ export async function selectedPortals(config: Config): Promise<string[]> {
   return selectReleases(entries, pinned, config.policy).selected.map(entry => entry.portal);
 }
 
-// The fields of a relayer deployment that identify its host and what it must be running.
 export type RelayerHost = {
   aws_region: string;
   environment: string;
@@ -197,8 +194,6 @@ export type RelayerHost = {
   policy: Config['policy'];
 };
 
-// Requires the relayer host to run the recorded image against the recorded Portal and report fresh health metrics.
-// `foundation` and `runtime` are Terraform output values, as a relayer receipt records them.
 export async function requireRelayerRunning(
   config: RelayerHost,
   foundation: Json,
@@ -235,8 +230,6 @@ export async function requireRelayerRunning(
     await sleep(10_000);
   }
   requireValue(streams > 0, 'relayer has not written a CloudWatch log stream');
-  // Per-worker behaviour is left to the cursor-stale alarm and to the app entry's funded-deposit smoke; the
-  // receipt records the Portals the policy selected at verification, which the composer reads as its snapshot.
   const portals = await selectedPortals(config as Config);
   return { instance, group, portals };
 }

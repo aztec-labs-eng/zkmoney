@@ -27,7 +27,6 @@ describe('lifi', () => {
     expiryWindow: 3600,
     context: '0x',
   } as const;
-  // `open` under the names of `LifiIntentAdapter.Open`.
   const { minOut, refundTo, ...passThrough } = open;
   const openArgs = {
     ...passThrough,

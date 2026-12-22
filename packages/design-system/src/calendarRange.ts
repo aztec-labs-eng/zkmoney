@@ -1,6 +1,4 @@
-/** A calendar day as ISO `YYYY-MM-DD`, free of any time zone. */
 export type CalendarDay = string
-/** A calendar month as ISO `YYYY-MM`. */
 export type CalendarMonth = string
 
 export interface DateRange {
@@ -41,19 +39,16 @@ export function daysInMonth(month: CalendarMonth): number {
   return new Date(Date.UTC(year, index, 0)).getUTCDate()
 }
 
-/** The same day of the month `months` away, clamped to that month's last day. */
 export function addMonthsToDay(day: CalendarDay, months: number): CalendarDay {
   const month = addMonths(monthOfDay(day), months)
   const date = Math.min(Number(day.slice(8, 10)), daysInMonth(month))
   return `${month}-${String(date).padStart(2, "0")}`
 }
 
-/** ISO weekday: 1 is Monday, 7 is Sunday. */
 export function isoWeekday(day: CalendarDay): number {
   return ((new Date(toUtc(day)).getUTCDay() + 6) % 7) + 1
 }
 
-/** -1, 0 or 1 as `a` falls before, on or after `b`. */
 export function compareDays(a: CalendarDay, b: CalendarDay): number {
   return a < b ? -1 : a > b ? 1 : 0
 }
@@ -64,7 +59,6 @@ export function clampDay(day: CalendarDay, min?: CalendarDay, max?: CalendarDay)
   return day
 }
 
-/** The month's weeks, each seven days long, with `null` for the days of the months beside it. */
 export function monthGrid(month: CalendarMonth, firstDayOfWeek = 1): (CalendarDay | null)[][] {
   const first = firstDayOfMonth(month)
   const lead = (isoWeekday(first) - firstDayOfWeek + 7) % 7
@@ -87,7 +81,6 @@ export function isInRange(day: CalendarDay, range: DateRange): boolean {
   return day >= range.from && day <= range.to
 }
 
-/** The range after picking `day`: it completes an open range, or starts a new one. */
 export function nextRange(range: DateRange, day: CalendarDay): DateRange {
   if (!range.from || range.to || day < range.from) return { from: day }
   return { from: range.from, to: day }

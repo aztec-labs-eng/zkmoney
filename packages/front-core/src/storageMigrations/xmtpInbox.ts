@@ -8,16 +8,9 @@ import { WalletError } from "../engine/errors"
 import { encodeRecord } from "../engine/store/persistentStore"
 import type { XmtpInboxRecord } from "../engine/messaging/xmtpInbox"
 
-/** Older builds' key prefixes: the lowercase identity, or the inbox id, follows each. */
 export const LEGACY_INBOX_ID_PREFIX = "xmtp.v2.inboxId."
 export const LEGACY_REVOKED_AT_PREFIX = "xmtp.v2.revokedAt."
 
-/**
- * Version 1 carries, per inbox, the identity this device built an installation for and the revoke
- * stamp. Without the identity an upgraded device cold-starts, and at the installation cap that
- * revokes the least recently active installation, which may be this one. A key that does not read
- * is dropped. The keys stay for one release.
- */
 export async function migrateXmtpInbox(
   from: number | undefined,
   w: Write,

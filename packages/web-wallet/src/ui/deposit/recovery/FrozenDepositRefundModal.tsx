@@ -21,7 +21,6 @@ import { refundFrozenDeposit } from "@obsidion/wallet-features/flows/deposit/fro
 import type { StrandedFrozenDeposit } from "@obsidion/wallet-features/flows/deposit/strandedToken"
 import { desktopBridgeChannel, injectedWalletChannel } from "../../../session/l1ExitChannels"
 
-/** Refunds a previous version's deposit stuck in its frozen portal, or hands it to the upgrade. */
 export function FrozenDepositRefundModal({
   found: { record, frozen },
   onClose,
@@ -37,7 +36,6 @@ export function FrozenDepositRefundModal({
   const [typed, setTyped] = useState("")
   const [paid, setPaid] = useState<{ amount: bigint; to: Address }>()
   const typedValid = isAddress(typed.trim())
-  // Empty pays the connected wallet. The desktop helper picks its payer later, so it needs one typed.
   const target = typedValid
     ? (typed.trim() as Address)
     : typed || bridgeMode || l1.wrongChain

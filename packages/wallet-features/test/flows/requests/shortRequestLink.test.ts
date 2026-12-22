@@ -1,4 +1,3 @@
-/** What a request's share and QR show, and when its hand-out publishes: the rules Receive's hook calls. */
 import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
 import {
@@ -33,17 +32,14 @@ const REQUEST = {
   tokenDecimals: 18,
 }
 
-/** The seed a short URL carries. */
 const seedOf = (url: string) => decodeLinkFragment(url.slice(url.indexOf("#") + 1))?.seed
 
-/** A deployment whose contracts state a link locator, or none. */
 const contracts = (locator: boolean) =>
   fixed("contractService", {
     getConfiguredClassId: () => (locator ? "0x01" : undefined),
     getKnownClassIds: async () => [],
   } as unknown as LinkAnnouncer)
 
-/** A session whose announces the case lands or fails, recording each announced key. */
 function session({ locator = true, unlocked = true } = {}) {
   const announced: LinkKey[] = []
   let land = (): void => undefined
@@ -74,7 +70,6 @@ function session({ locator = true, unlocked = true } = {}) {
   return { session: built, part, announced, land: () => land(), fail: (e: Error) => fail(e) }
 }
 
-/** Follows a store as a view would, so its sources load. */
 function watched<T>(store: ReadonlyStore<T>) {
   store.subscribe(() => undefined)
   return store

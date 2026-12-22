@@ -18,7 +18,6 @@ export function checkSteps(c: AdapterConfig) {
   const define = adapterSteps(c.address, CheckAdapterAbi);
   return {
     ...c,
-    /** Reverts unless `read` returns `result`. */
     holds<const abi extends Abi, fn extends ContractFunctionName<abi, 'pure' | 'view'>>(
       read: { address: Address; abi: abi; functionName: fn; args: ContractFunctionArgs<abi, 'pure' | 'view', fn> },
       result: ContractFunctionReturnType<abi, 'pure' | 'view', fn>,

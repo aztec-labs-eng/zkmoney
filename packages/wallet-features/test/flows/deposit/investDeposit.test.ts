@@ -43,7 +43,6 @@ const PORTAL = "0x1343b7e36e0b1aa3d6682bcb772196e24363e416"
 const DAI_PORTAL = "0x00000000000000000000000000000000000da1da"
 const asset = (underlying: string) => ({ held: { underlying, portal: PORTAL } } as SpotAsset)
 
-/** A 0.0001 fee under a cap of 3. */
 const TERMS = { sweepFeeAtomic: E18 / 10_000n, txAmountCap: 3n * E18 }
 const capacity = (availableAtomic: bigint): CapacityEligibility =>
   ({
@@ -121,8 +120,6 @@ describe("a bridge-in to an investing coin", () => {
     })
   })
 
-  // The investing assets' read is pending or failed: the invest lines are empty, as they are when no
-  // asset takes ETH, so the landing must come from the read's status, not from the empty lines.
   const BASE_ETH = { symbol: "ETH" }
   const landingWhile = (lines: { asset: SpotAsset }[], read: "pending" | "ready" | "failed") =>
     bridgeLanding(

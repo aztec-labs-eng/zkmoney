@@ -1,5 +1,4 @@
 // @vitest-environment node
-// The sign-in cards a browser earns: a Windows manager's advice, and an app's built-in browser.
 import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
@@ -27,10 +26,8 @@ const UA = {
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
   linux:
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
-  // Chrome itself: a browser the in-app rule misses, so a request runs and can fail there.
   androidChrome:
     "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
-  // An app's web view on the System WebView, with `wv` stripped: only its Chrome major tells.
   androidChromeStale:
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
   iosSafari:

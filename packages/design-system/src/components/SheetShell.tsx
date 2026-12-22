@@ -7,35 +7,22 @@ export interface SheetAction {
   onClick: () => void
   disabled?: boolean
   loading?: boolean
-  /** Stable hook for the e2e, so a copy change is not a red suite. */
   testId?: string
 }
 
-/**
- * key = a step of a flow; ready = a step done, the flow going on; protected = an account's
- * passkeys in place; warning = a wait or a fix; error = a failure; success = done;
- * added = something saved, as a new contact.
- */
 export type SheetHero = "key" | "ready" | "protected" | "warning" | "error" | "success" | "added"
 
 const HERO_BADGE = { key: "key-fill", ready: "check" } as const
 
 export interface SheetShellProps {
-  /** Omit for a step that opens on its title alone. */
   hero?: SheetHero
   title: string
   lead?: ReactNode
-  /** Boxes under the lead, stacked 12px apart. */
   children?: ReactNode
-  /** "plain" is the gray capsule for a sheet whose only way on is to close it. */
   primary?: SheetAction & { style?: "gradient" | "plain" }
-  /** Text button under the primary. */
   secondary?: SheetAction
-  /** A line above the primary that stays in view with it, e.g. which passkey to pick. */
   note?: string
-  /** Keeps the title clear of the host's back and close buttons on its row. */
   titleInset?: boolean
-  /** A quiet line under the primary, e.g. that a payment is final. */
   footnote?: string
   ref?: Ref<HTMLDivElement>
 }
@@ -70,10 +57,6 @@ function SheetHeroMark({ hero }: { hero: SheetHero }) {
   }
 }
 
-/**
- * Body of a guided-flow sheet: hero mark, title, lead, boxes, actions. Transparent: the host dialog
- * draws the card and the close button, and on phones docks it as the bottom sheet.
- */
 export function SheetShell({
   hero,
   title,
@@ -137,10 +120,6 @@ export interface SheetActionsProps {
   className?: string
 }
 
-/**
- * A sheet's actions, pinned to the bottom of its scrolling card while the content scrolls under
- * them.
- */
 export function SheetActions({ children, className }: SheetActionsProps) {
   return (
     <div
@@ -152,12 +131,10 @@ export function SheetActions({ children, className }: SheetActionsProps) {
 }
 
 export interface SheetCardProps {
-  /** Caption above the box, e.g. "On this account". */
   label?: string
   children: ReactNode
 }
 
-/** Bordered box that groups rows on a sheet. */
 export function SheetCard({ label, children }: SheetCardProps) {
   const box = <div className="zkm-sheet-card">{children}</div>
   if (!label) return box

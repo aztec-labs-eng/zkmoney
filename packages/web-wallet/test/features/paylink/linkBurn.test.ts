@@ -1,6 +1,4 @@
 // @vitest-environment node
-// The link codec's byte checks need one realm, which jsdom splits.
-/** A link has one burn to L1: a cash-out and an L1 claim of it share one operation. */
 import { afterEach, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
@@ -27,7 +25,6 @@ const hash = `0x${"ab".repeat(32)}`
 const opened = () => switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
 const cancelled = flowCancelled(testPage().platform)
 
-/** A burn that proves until `release`, then sends `hash` and leaves the record to the chain. */
 function burn() {
   let release!: () => void
   const proving = new Promise<void>((resolve) => (release = resolve))

@@ -13,12 +13,6 @@ import {
 } from "@aztec-labs/pxe/client/lazy"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 
-/**
- * Test wallet variant that uses the obsidionAccountAlphaTest contract
- * (ECDSA K256 signing instead of WebAuthn/passkeys).
- *
- * Use this for E2E testing where biometric prompts can't be automated.
- */
 export class ObsidionAlphaTestWallet extends ObsidionWallet {
   protected getAccountContractName(): ContractName {
     return DEFAULT_CONTRACTS.obsidionAccountAlphaTest

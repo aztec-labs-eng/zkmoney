@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A reminder blocks the next one for the remind interval, measured from when it was sent. */
 import { describe, expect, it } from "vitest"
 import { REMIND_INTERVAL_MS, remindedRecently } from "../../../src/engine/messaging/requests"
 

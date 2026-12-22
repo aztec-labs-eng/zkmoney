@@ -7,10 +7,6 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { useState } from "react"
 
-/**
- * The session's sponsored-transaction allowance, read again when a first reader opens. An inactive
- * reader starts no read.
- */
 export function useSponsoredAllowance(
   { sponsoredAllowance: allowance }: Pick<Session, "sponsoredAllowance">,
   active = true,

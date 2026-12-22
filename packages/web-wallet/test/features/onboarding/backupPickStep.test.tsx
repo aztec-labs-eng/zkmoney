@@ -1,4 +1,3 @@
-// The backup picker after a failed add: the failure's words show on the step, and Add tries again.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"

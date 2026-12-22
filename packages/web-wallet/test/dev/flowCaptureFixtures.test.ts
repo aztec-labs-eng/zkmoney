@@ -39,7 +39,6 @@ const handled = <T>(promise: Promise<T>) =>
   )
 
 describe("capture service boundary contracts", () => {
-  /** The signatures the page's prover heard, in order. */
   const events: { kind: string; failed?: boolean }[] = []
   let offSigning = () => {}
 
@@ -58,7 +57,6 @@ describe("capture service boundary contracts", () => {
         tab.delete(key)
       },
     })
-    // The faked flows run inside real operations, whose store persists here.
     const local = new Map<string, string>()
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => local.get(key) ?? null,
@@ -247,10 +245,8 @@ describe("capture service boundary contracts", () => {
       "location",
       new URL("http://localhost/?demo=activity&flowFixture=success&desktopFixture=unresolved"),
     )
-    // No account rows here, and the session's clock would keep every timer running.
     closeTestSession()
     const calls: string[] = []
-    // The fixture sends nothing, so it reads no deps.
     const sent = handled(
       fundDeposit(
         {
@@ -352,7 +348,6 @@ describe("capture service boundary contracts", () => {
       await vi.advanceTimersByTimeAsync(6000)
       const { value, error } = await result
       expect(error).toBeUndefined()
-      // The claim's operation is its only record: the chain files no row for it.
       expect(await session.transfers.all()).toEqual([])
       const { operations } = session
       expect(operations.view.get().records.map((op) => op.kind)).toEqual(["paylink-claim"])

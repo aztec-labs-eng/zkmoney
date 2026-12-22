@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Earlier SIPA sets: a deployment that replaced its factory, table and implementations still holds
- * the addresses handed out under the set before. Discovery reads an event's address under each one.
- */
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -22,9 +18,7 @@ const ONE = 10n ** 18n
 const OLD_FACTORY = "0x00000000000000000000000000000000000001f1" as Address
 const OLD_TABLE = "0x00000000000000000000000000000000000001f2" as Address
 const OLD_IMPL = "0x00000000000000000000000000000000000001f3" as Address
-/** A clone of the earlier factory under an implementation the manifest does not list. */
 const UNLISTED_IMPL = "0x00000000000000000000000000000000000001f4" as Address
-/** The earlier table's deposit fee, unlike the current one's. */
 const OLD_FEE = 3n * 10n ** 17n
 
 const REPLACED: OxideEnvTuple = {
@@ -34,7 +28,6 @@ const REPLACED: OxideEnvTuple = {
   ],
 }
 
-/** The earlier set's factory and table on the chain, answering for themselves. */
 function earlierSet(w: PipelineWorld) {
   const factory = w.l1.contract(OLD_FACTORY, "factory")
   const table = w.l1.contract(OLD_TABLE, "table")
@@ -42,7 +35,6 @@ function earlierSet(w: PipelineWorld) {
   return { factory, table }
 }
 
-/** An event the account's PXE holds for an address handed out under the earlier set. */
 async function earlierAddress(w: PipelineWorld, n: number, implementation = OLD_IMPL) {
   const sipa = await w.derive(salt(n), {
     sipaFactory: OLD_FACTORY,
@@ -122,7 +114,6 @@ describe("earlier SIPA sets", () => {
     const sipa = await earlierAddress(w, 1)
     w.pay(sipa.address, ONE, DAI, w.l1.head - 600n)
     w.sweep(sipa, 7n, { block: w.l1.head - 500n })
-    // A pass that did not know the earlier set leaves the event a record and the cursor at the head.
     await w.pass()
     w.l1.head += 1000n
 
@@ -303,8 +294,6 @@ describe("earlier SIPA sets", () => {
     expect(w.l1.count({ fn: "aggregate3" })).toBe(1)
   })
 
-  // A device handed out the earlier-set address before the set was replaced, and another reused
-  // its slot under the current set: the event's own address is paid first, the older one later.
   it.each([
     { device: "that replayed the event", handedOut: false },
     { device: "that handed out the newer address", handedOut: true },

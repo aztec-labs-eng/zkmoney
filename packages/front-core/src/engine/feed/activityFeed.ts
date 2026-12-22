@@ -1,7 +1,3 @@
-/**
- * The activity feed as typed items: every source merged once, every exclusion applied here, keyed,
- * newest first. Views render from `selectFeed` and the selectors over it, never from the records.
- */
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import { hiddenBehindOwnWithdrawal, itemStartTime, type ActivityItem } from "./feedRules"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
@@ -100,59 +96,39 @@ import { burnForMove, isMoveSettled, landsIn, type MoveRecord } from "../moves/m
 import { fulfillingReceive, type PaymentRequest } from "../messaging/requests"
 import { rowKey } from "../transfers/transfers"
 
-/** An amount in base units at its decimals. */
 export interface Money {
   atomic: bigint
   decimals: number
 }
 
-/** The stored records the feed reads, and wall time. */
 export interface FeedSources {
-  /**
-   * The transfers the feed lists, with every pending one and
-   * request payment, so lookups by hash or request find theirs. `loaded` once every read landed.
-   */
   rows: RecordSet<Transaction>
-  /** The links the feed lists; their funding transfers among `rows` show as the link. */
   links: RecordSet<PaylinkRecord>
-  /** Every operation: a link's funding and refund state are its operations'. */
   operations: RecordSet<OperationRecord>
-  /** The time of the oldest row listed while older rows are not read: older items wait for them. */
   cutoff?: number
   requests: readonly PaymentRequest[]
-  /** False until the saved requests load. */
   requestsLoaded?: boolean
   deposits: RecordSet<SipaDeposit>
   withdrawals: Loaded<WithdrawalRecord>
   bridgeIns: Loaded<BridgeInRecord>
-  /** `recipients`: every deposit address a run pays, a live source's included. */
   upgrades: {
     items: readonly UpgradeBatchItem[]
     recipients: ReadonlySet<string>
     loaded: boolean
   }
-  /** The holdings' moves: each shows as one item, which its burn's withdrawal joins. */
   moves: RecordSet<MoveRecord>
-  /** The session's move replay ran: history a fresh device rebuilds from the chain is in. */
   movesReplayed: boolean
-  /** "Withdraw to Ethereum" runs from old versions. */
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
-  /** The read of `oldVersionWithdrawals` failed, so it may miss saved runs. */
   oldVersionWithdrawalsUnread?: boolean
-  /** Why a deposit waits for its sweep, by lowercase address. */
   processing: ReadonlyMap<string, SipaProcessingState>
-  /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
   rotations: readonly BackupRotationRecord[] | "unread"
-  /** The read of `rotations` failed, on a saved row it cannot read; they stay `unread`. */
   rotationsFailed?: boolean
-  /** The boot sync is still replaying history. A later catch-up leaves the feed shown and adds rows. */
   syncing: boolean
   now: number
 }
 
 export type FeedBase = Omit<FeedSources, "rows">
 
-/** Several reads as one, each record once: loaded once all are, failed if any is. */
 export function mergedRows<R extends { id: string } = Transaction>(
   sets: readonly ReadonlyStore<RecordSet<R>>[],
 ): ReadonlyStore<RecordSet<R>> {
@@ -163,50 +139,27 @@ export function mergedRows<R extends { id: string } = Transaction>(
   }))
 }
 
-/** What the feed reads beside the stores. */
 export interface FeedContext {
   contacts: { rows: readonly ContactRow[]; hydrated: boolean; failed: boolean }
   registrations: Registrations
-  /** The pending registration's own row, while it has one. */
   registration?: { sipaAddress: string; ts: number }
-  /** Chain time; no creator recovery is offered until it is read. */
   chainNowSec?: number
-  /** The active rollup's network: a link made on another is retired here. */
   activeNetworkId?: string
-  /**
-   * The session's account: a link another account made offers no creator recovery, and a send
-   * from the previous account to it is the wallet's own move.
-   */
   account?: string
   balanceReadAt?: BalanceReadAt
-  /** Each holding's price by holding id. */
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
-  /** The holding a deposit swept on an L1 token lands in, by that token in lowercase. */
   savingsTokens?: ReadonlyMap<string, string>
-  /** The L1 token of each investing asset, in lowercase. */
   investTokens?: ReadonlySet<string>
-  /** The holdings are not known yet, so no swept deposit can be placed. */
   savingsUnknown?: boolean
-  /** What the account holds on old versions. */
   oldVersions?: ArrivingFunds
-  /** What a backup passkey add has yet to move into the account, as `balanceToMove` reads it. */
   backupMove?: BackupMove
-  /**
-   * A rotated wallet's previous account. Transfers from it leave the feed, and so do deposits still
-   * waiting there, which the Passkeys panel's check finds.
-   */
   previousAccount?: string
-  /**
-   * The account is saved but not activated: the chain holds nothing of it yet, so the feed waits
-   * for its saved records only, not for the history scan or the Savings replay.
-   */
   activating?: boolean
 }
 
 interface Base {
   id: string
   ts: number
-  /** Where funds move: out of the balance, or into it. */
   direction: "in" | "out"
   pending: boolean
 }
@@ -220,7 +173,6 @@ export type FeedItem = Base &
         request: PaymentRequest
         role: RequestRole
         amount: Money
-        /** A link whose deposit shows funds before the claim pays it. */
         detected: boolean
         contact?: ContactRow
       }
@@ -230,16 +182,13 @@ export type FeedItem = Base &
         tx: TokenTransaction | FaucetTransaction | PaylinkTransaction
         amount: Money
         contact?: ContactRow
-        /** The counterparty's tag, saved or not: its conversation opens by it. */
         counterpartyTag?: string
-        /** A claim of a link: what its row shows. */
         link?: PaylinkRowView
       }
     | {
         kind: "link"
         link: PaylinkRecord
         funding: Funding
-        /** The operation that funded it, while this device keeps it. */
         op?: OperationRecord
         amount: Money
         view: PaylinkRowView
@@ -252,7 +201,6 @@ export type FeedItem = Base &
         kind: "withdrawalGroup"
         group: WithdrawalGroup
         head: WithdrawalRecord
-        /** The leg whose release waits longer than usual. */
         delayed?: WithdrawalRecord
         exit?: { record: WithdrawalRecord; exit: WithdrawalExit }
         unsent: boolean
@@ -261,40 +209,28 @@ export type FeedItem = Base &
     | {
         kind: "withdrawal"
         record: WithdrawalRecord
-        /** What the burn paid for, as {@link withdrawalIntent} reads it. */
         intent: WithdrawalRecord["intent"]
         delayed: boolean
         exit?: WithdrawalExit
-        /** A burn to this wallet's registration SIPA paid for its tag. */
         registrationTag?: string
         recovery?: FundingRecovery
-        /** A backup passkey funding whose add finished, as {@link backupAdded} reads it. */
         added?: true
-        /** A backup passkey funding's fee and hold, as {@link backupFee} reads them. */
         fee?: BackupFee
-        /** A registration burn's cost, as {@link registrationCost} reads it. */
         cost?: bigint
-        /** A backup passkey funding whose add still runs, as {@link backupAddRunning} reads it. */
         running?: true
       }
     | {
         kind: "deposit"
         record: SipaDeposit
-        /** The inbox index of a past payment to the address, split out of its record. */
         payment?: string
         processing?: SipaProcessingState
         intent: "deposit" | "registration" | "migration" | "backup"
-        /** A backup passkey's deposit whose add stopped, shown when no funding here carries it. */
         stopped?: true
-        /** A backup passkey's deposit that was swept: the add ran. */
         added?: true
         tag?: string
         offer: DepositOffer | null
-        /** What the timestamp slot says instead of the time. */
         subline?: { reason: SipaProcessingState["reason"]["kind"] } | "stuck"
-        /** A migration's arrival before its funds land; no figure while a fee is unknown. */
         arriving?: { net?: bigint }
-        /** The bridge-in that paid the address from another chain. */
         bridgeIn?: BridgeInRecord
       }
     | { kind: "registration" }
@@ -302,7 +238,6 @@ export type FeedItem = Base &
     | {
         kind: "bridgeIn"
         record: BridgeInRecord
-        /** Set when it pays someone else: an outgoing payment. */
         pays?: BridgeInPays
       }
   )
@@ -310,15 +245,12 @@ export type FeedItem = Base &
 interface MoveFields {
   kind: "move"
   move: MoveRecord
-  /** The burn's withdrawal: absent on a replayed move this device has no record of. */
   burn?: WithdrawalRecord
   state: MoveState
 }
 
-/** A holding move's row. */
 export type MoveItem = Base & MoveFields
 
-/** The move row `id` names: its row id, or its burn's withdrawal id, which a notification carries. */
 export const findMoveItem = (
   items: readonly { kind: string }[],
   id: string,
@@ -332,21 +264,16 @@ export interface ArrivingFunds {
   savings: bigint
 }
 
-/** `ArrivingFunds`, and the part of `savings` each holding has in a swap out of it. */
 export interface Arriving extends ArrivingFunds {
-  /** In dollars, by the holding the swap leaves. */
   vaultSwapping: ReadonlyMap<string, bigint>
-  /** `savings` by the holding the funds land in. Older versions' funds name no holding. */
   savingsInto: ReadonlyMap<string, bigint>
 }
 
-/** Main's atomic units, and each holding's shares by holding id. */
 export interface BackupMove {
   main: bigint
   shares: ReadonlyMap<string, bigint>
 }
 
-/** When each stored balance's read resolved, ms: Main's, and each holding's shares by holding id. */
 export interface BalanceReadAt {
   main?: number
   holdings?: ReadonlyMap<string, number>
@@ -354,39 +281,22 @@ export interface BalanceReadAt {
 
 export interface Feed {
   items: FeedItem[]
-  /**
-   * The outgoing requests the user cancelled lately, newest first: none of `items`, kept so
-   * Requests can dim each row in its place before letting it go (`selectRequestRows`).
-   */
   cancelled: FeedItem[]
-  /** The bridge records the feed shows, newest first: what deep links and details resolve. */
   bridge: ActivityItem[]
   groups: WithdrawalGroup[]
   upgradeRuns: UpgradeRun[]
-  /** Every source served its last-known state and the boot sync is not replaying history. */
   hydrated: boolean
-  /** The contacts could not be read, so incoming requests are hidden. */
   requestsUnavailable: boolean
-  /** This browser's old-version withdrawals could not be read, so they are hidden. */
   oldVersionWithdrawalsUnread: boolean
   arriving: Arriving
-  /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
-  /**
-   * The Savings account's rows, direction as Savings sees it. Hydrated as the feed is: once the
-   * burns are read and no chain scan is rebuilding history, so a finished move never shows as
-   * moving first. On a device with no moves, not until the replay ran either, so history never
-   * shows empty while it rebuilds.
-   */
   savings: { items: MoveItem[]; hydrated: boolean }
-  /** The exports' records; the view adds the Main token's metadata once it is read. */
   csv: Omit<ActivityCsvSources, "walletToken" | "chainName" | "readsFills">
   savingsCsv: Omit<SavingsCsvSources, "walletToken">
 }
 
 const lower = (value: string) => value.toLowerCase()
 
-/** A stored request's or Receive code's amount, as the `Money` a view formats. */
 export function requestMoney(
   request: Pick<PaymentRequest, "amountAtomic" | "tokenDecimals">,
 ): Money {
@@ -396,7 +306,6 @@ export function requestMoney(
 const isExpired = (request: PaymentRequest, now: number) =>
   request.expiresAt != null && now > request.expiresAt
 
-/** Lowercased tags of the L2 contacts the user added, not of senders added from a transfer. */
 export function approvedContactTags(contacts: readonly ContactRow[]): Set<string> {
   return new Set(
     contacts.flatMap((c) =>
@@ -405,7 +314,6 @@ export function approvedContactTags(contacts: readonly ContactRow[]): Set<string
   )
 }
 
-/** An incoming request from someone outside the contact book: kept out of Activity and Home. */
 export function isFromNonContact(
   request: Pick<PaymentRequest, "direction" | "contactTag">,
   contactTags: ReadonlySet<string>,
@@ -415,7 +323,6 @@ export function isFromNonContact(
   )
 }
 
-/** The inbox for requests from non-contacts: pending, unexpired, unpaid, newest first. */
 export function nonContactInbox(
   requests: readonly PaymentRequest[],
   contacts: readonly ContactRow[],
@@ -432,7 +339,6 @@ export interface PaidLinkPayer {
   contact?: ContactRow
 }
 
-/** Who paid a request link, from the receive that paid it. */
 export function payerForPaidLink(
   request: Pick<PaymentRequest, "id" | "fulfillmentTxHash">,
   rows: readonly Transaction[],
@@ -447,7 +353,6 @@ export function payerForPaidLink(
   return { displayName: from.startsWith("@") ? from : `@${from}` }
 }
 
-/** The paid screen's "Added to your contacts": the payer is now a full contact. */
 export function payerAddedToContacts(contact: ContactRow | undefined): boolean {
   return !!contact && contact.addressKind === "aztec-l2" && !contact.autoAdded
 }
@@ -460,7 +365,6 @@ const directoryOf = (contacts: readonly ContactRow[]): TxContactDirectory => ({
 const isPaidLink = (r: PaymentRequest) =>
   r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled"
 
-// A refund is not a movement of its own: the creator's PAY row carries the round trip.
 const VISIBLE_ACTIONS: ReadonlySet<string> = new Set([
   "send",
   "receive",
@@ -474,7 +378,6 @@ type VisibleTx = TokenTransaction | FaucetTransaction | PaylinkTransaction
 const isVisible = (tx: Transaction): tx is VisibleTx =>
   "token" in tx && tx.token != null && VISIBLE_ACTIONS.has(tx.action)
 
-/** The state of the transaction `txHash`, as its operation or its row has it. */
 function statusOf(
   txHash: string | undefined,
   ops: OperationIndex,
@@ -543,7 +446,6 @@ function txItems(
   nowSec: number,
   { previousAccount, account }: Pick<FeedContext, "previousAccount" | "account">,
 ): FeedItem[] {
-  // A receive that paid a request link shows as the paid link.
   const paidByLink = new Set(
     requests.flatMap((r) =>
       isPaidLink(r) && r.fulfillmentTxHash ? [lower(r.fulfillmentTxHash)] : [],
@@ -556,7 +458,6 @@ function txItems(
     .filter((tx) => !isMoveFromPrevious(tx, previousAccount, account))
     .sort((a, b) => b.timestamp - a.timestamp)
     .map((tx): FeedItem => {
-      // A created link's row with no link record: one an older build never finished.
       const create = tx.action === PaylinkActionEnum.PAY
       const view =
         create || tx.action === PaylinkActionEnum.CLAIM
@@ -596,10 +497,6 @@ function txItems(
 
 type DepositView = Extract<ActivityItem, { kind: "bridge.sipaDeposit" }>
 
-/**
- * The deposit row a paid request link stands for: the payment `resolveRequests` counted for it, by
- * its sweep's inbox index, or the address's own row when that payment has none.
- */
 function paidLinkDeposit(
   { paidByDeposit: paid }: PaymentRequest,
   views: readonly DepositView[],
@@ -613,11 +510,6 @@ function paidLinkDeposit(
   )
 }
 
-/**
- * The deposit rows request links stand for: every payment at an address with a pending request,
- * and the payment that paid a paid one. Any other payment there is a deposit of its own, at a
- * cancelled request's address too: a payment that paid it would make it read paid.
- */
 function requestLinkedDeposits(
   requests: readonly PaymentRequest[],
   paidBy: (request: PaymentRequest) => DepositView | undefined,
@@ -661,7 +553,6 @@ function requestItems(
           ? "outgoingLink"
           : "outgoingContact"
       const deposit = request.sipaAddress ? bySipa.get(lower(request.sipaAddress)) : undefined
-      // Any evidence of funds counts; paid waits for the claim.
       const detected =
         role === "outgoingLink" &&
         !!deposit &&
@@ -692,7 +583,6 @@ function requestItems(
     return {
       kind: "paidLink",
       id: request.id,
-      // When it was paid: the row stands in for the payment, which can land long after the ask.
       ts: deposit ? deposit.endTime ?? deposit.startTime : receive?.timestamp ?? request.createdAt,
       direction: "in",
       pending: false,
@@ -703,7 +593,6 @@ function requestItems(
   return [...open, ...paid]
 }
 
-/** How long the feed keeps a cancelled request, longer than the 30s tick of the clock it reads. */
 const CANCELLED_KEPT_MS = 35_000
 
 function cancelledRequestItems(
@@ -738,11 +627,9 @@ function cancelledRequestItems(
     .sort((a, b) => b.ts - a.ts)
 }
 
-/** What the feed shows of the bridge, as the bell's feed lists it: newest first. */
 function bridgeOf(sources: FeedSources): ActivityItem[] {
   const withdrawals = sources.withdrawals.records
   const { upgrades } = sources
-  // Deposits no run of this device covers, once its runs are read, so none is listed twice.
   const chainBatches = upgrades.loaded
     ? chainUpgradeBatches(sources.deposits.records, upgrades.recipients)
     : []
@@ -786,7 +673,6 @@ function withdrawalItem(
     direction: "out",
     pending:
       !WITHDRAWAL_TERMINAL_PHASES.has(record.phase) ||
-      // In progress until the add finishes, its final approval included.
       (running && !added) ||
       recovery?.state === "sent" ||
       recovery?.state === "unread",
@@ -819,11 +705,9 @@ function depositItems(
     (r) => r.intent === "migration" && lower(r.recipient) === address,
   )
   const unfunded = isUnfundedSipaDeposit(record)
-  // A migration's arrival shows from its exit on; unfunded behind a failed burn it never fills.
   if (((!burn || burn.phase === "failed") && unfunded) || hide.linked(item)) return []
   const arriving = !!burn && unfunded
   const exitTime = burn ? burn.endTime ?? burn.startTime : undefined
-  // A migration's arrival sits directly above its exit.
   const ts =
     exitTime !== undefined
       ? Math.max(arriving ? 0 : bridgeItemTime(item), exitTime + 1)
@@ -843,7 +727,6 @@ function depositItems(
   return [
     {
       kind: "deposit",
-      // A past payment to the address is a row of its own.
       id: payment ? `${record.sipaAddress}:${payment}` : record.sipaAddress,
       ts,
       direction: "in",
@@ -872,11 +755,6 @@ function depositItems(
   ]
 }
 
-/**
- * Bridge-ins from another chain, once their call is sent. One still delivering shows until its
- * deposit is funded, then the deposit's row carries it. One that pays someone else is an outgoing
- * payment.
- */
 function bridgeInItems(sources: FeedSources): FeedItem[] {
   const deposits = new Map(sources.deposits.records.map((d) => [lower(d.sipaAddress), d]))
   return sources.bridgeIns.records.flatMap((record): FeedItem[] => {
@@ -889,7 +767,6 @@ function bridgeInItems(sources: FeedSources): FeedItem[] {
         id: record.id,
         ts: record.startTime,
         direction: record.pays ? "out" : "in",
-        // Filled, it is still swept into the balance; a payment is done.
         pending: record.status === "pending" || (!record.pays && record.status === "filled"),
         record,
         ...(record.pays && { pays: record.pays }),
@@ -925,26 +802,13 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
   })
 }
 
-/**
- * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
- * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net:
- * Savings' for a deposit on a holding's token, at that holding's price. A migration or a holding
- * move counts once its burn has left the source, at its quote, then at its deposit once the route
- * has run, until its destination's balance, a move in's own holding's, is read after the claim. A replayed move never counts: another device may have claimed
- * its deposit into the balance already. An upgrade's own deposits never count: the upgrade lock
- * holds Home's figure until the balance holds them. A backup passkey add's move counts until the
- * balance holds each chunk, each holding's shares at its own price. Shares of a holding with no
- * price yet count as nothing: no other holding's price stands in.
- */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
   burns: readonly WithdrawalRecord[]
   moves: readonly MoveRecord[]
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
   savingsTokens?: ReadonlyMap<string, string>
-  /** The L1 token of each investing asset, in lowercase: a deposit on one credits no dollar balance. */
   investTokens?: ReadonlySet<string>
-  /** A deposit is held until its row can be placed: the balance rises late, never drops. */
   savingsUnknown?: boolean
   rows: readonly Transaction[]
   balanceReadAt?: BalanceReadAt
@@ -965,36 +829,28 @@ export function arrivingFunds(input: {
     savings += usd
     savingsInto.set(holdingId, (savingsInto.get(holdingId) ?? 0n) + usd)
   }
-  // A holding's shares in dollars; nothing until its price is read.
   const worth = (holdingId: string, shares: bigint) => {
     const price = holdingPrices?.get(holdingId)
     return price ? holdingUsd(shares, price) : 0n
   }
   for (const [holdingId, shares] of backupMove?.shares ?? [])
     into(holdingId, worth(holdingId, shares))
-  // When the balance funds land in was read: a holding's shares, else Main.
   const readAt = (holdingId: string | undefined) =>
     (holdingId === undefined ? balanceReadAt.main : balanceReadAt.holdings?.get(holdingId)) ?? 0
   const swept = (record: SipaDeposit) => record.phase === "pendingClaim" && record.netAmount != null
-  // A spent deposit is history the balance already holds or spent.
   const spent = (record: SipaDeposit) =>
     !!record.pendingSweeps?.some((s) => s.inboxIndex === record.inboxIndex && s.spent)
   const depositBySipa = new Map(deposits.map((d) => [lower(d.sipaAddress), d] as const))
-  // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
     !!burn && burn.phase !== "submitting" && burn.phase !== "failed"
-  // A read resolved after a claim landed holds it, though the record still awaits `claimed`.
   const held = ({ claimLanded, inboxIndex }: SipaDeposit, holdingId: string | undefined) =>
     !!claimLanded && claimLanded.inboxIndex === inboxIndex && readAt(holdingId) >= claimLanded.at
   const previous = input.previousAccount && lower(input.previousAccount)
   for (const record of deposits) {
-    // A SIPA the account pays itself is not a deposit the user waits on.
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
     if (!swept(record) || spent(record) || upgrade || toPrevious || input.savingsUnknown) continue
-    // An investing asset's units show in Invest once its balance holds them.
     if (input.investTokens?.has(lower(record.tokenAddress ?? ""))) continue
-    // A swept record reads as its row's token: a holding's shares, else Main's.
     const holdingId = input.savingsTokens?.get(lower(record.tokenAddress ?? ""))
     if (held(record, holdingId)) continue
     const net = BigInt(record.netAmount!)
@@ -1025,7 +881,6 @@ export function arrivingFunds(input: {
       main += landed ?? move.quote?.conversionOut ?? 0n
       continue
     }
-    // Shares, and a quote in the vault's asset: unknown until the holding they land in is priced.
     const price = holdingPrices?.get(holding)
     if (!price) continue
     const usd =
@@ -1049,11 +904,6 @@ export function arrivingFunds(input: {
 
 const SETTLED_MOVE: ReadonlySet<MoveState["kind"]> = new Set(["done", "failed", "recovered"])
 
-/**
- * Each move as an item with its burn's withdrawal, by local id or, on a replayed move, by hash. A
- * dropped move never burned and shows none. `burns`: the move each withdrawal the items carry
- * funds, by the withdrawal's local id.
- */
 function moveItems(
   moves: readonly MoveRecord[],
   withdrawals: readonly WithdrawalRecord[],
@@ -1069,9 +919,7 @@ function moveItems(
       {
         kind: "move",
         id: `move:${move.id}`,
-        // Where the row sorts: its burn's withdrawal's end, once it has ended.
         ts: burn ? bridgeItemTime({ kind: "bridge.withdrawal", record: burn }) : move.startTime,
-        // Into a holding is out of the balance.
         direction: landsIn(move) === undefined ? "in" : "out",
         pending: !SETTLED_MOVE.has(state.kind),
         move,
@@ -1083,7 +931,6 @@ function moveItems(
   return { items, burns }
 }
 
-/** Every source merged into the feed. */
 export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const { now } = sources
   const rows = sources.rows.records
@@ -1098,12 +945,9 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const views = bridge.filter((item): item is DepositView => item.kind === "bridge.sipaDeposit")
   const paidBy = (request: PaymentRequest) => paidLinkDeposit(request, views)
   const hide = {
-    // Request-link SIPAs show as the request.
     linked: requestLinkedDeposits(sources.requests, paidBy),
-    // An upgrade is one row over its batches; their deposits are its legs.
     upgradeArrivals: upgradeRecipients(bridge),
   }
-  // A registration a burn from this wallet paid: the burn's row is the registration's.
   const burnFunded = new Set(
     withdrawals.filter((r) => r.intent === "registration").map((r) => lower(r.recipient)),
   )
@@ -1113,7 +957,6 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   const statusByHash = new Map(
     rows.flatMap((tx) => (tx.txHash ? [[lower(tx.txHash), tx.status] as const] : [])),
   )
-  // A listed link's funding transfer shows as the link.
   const funded = fundingKeys(links)
   const clockSec = ctx.chainNowSec ?? Math.floor(now / 1000)
   const items: FeedItem[] = [
@@ -1146,7 +989,6 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       if (item.kind === "bridge.withdrawal") {
         const { record } = item
         if (record.groupId || holdingMoves.burns.has(record.localId)) return []
-        // A move's burn no move here carries yet: the move replay rebuilds it.
         if (record.skyMove || record.vaultMove) return []
         return [withdrawalItem(record, sources, ctx, ops)]
       }
@@ -1171,7 +1013,6 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
 
   const burns = new Map(withdrawals.map((record) => [record.localId, record] as const))
   const movesRead = sources.moves.loaded && !sources.moves.failed
-  // What a move's row reads beside its record: its burn, and history the boot sync is not replaying.
   const movesSettled =
     movesRead && sources.withdrawals.hydrated && (ctx.activating === true || !sources.syncing)
   return {
@@ -1196,7 +1037,6 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       (ctx.contacts.hydrated || ctx.contacts.failed),
     requestsUnavailable: ctx.contacts.failed,
     oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
-    // The store, not the feed: the feed hides a deposit behind the burn that paid it.
     arriving: arrivingFunds({
       deposits,
       burns: withdrawals,
@@ -1227,7 +1067,6 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
         status: FUNDING_STATUS[withOperation(link, ops).funding],
       })),
       items: bridge,
-      // A swap's funds stay in Savings, so only a move in or out is Main's.
       moveBurns: new Map(
         [...holdingMoves.burns].flatMap(([localId, move]) =>
           move.intoHoldingId === undefined ? [[localId, move.direction] as const] : [],
@@ -1243,13 +1082,11 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
   }
 }
 
-/** A request nobody has paid: it files under Pending, never Sent or Received. */
 export const isUnpaidRequest = (item: FeedItem) => item.kind === "request"
 
 export const isIncomingRequest = (item: FeedItem) =>
   item.kind === "request" && item.role === "incoming"
 
-/** Home: incoming requests in their own slot above the feed. */
 export function selectHome(feed: Feed): { requests: FeedItem[]; feed: FeedItem[] } {
   return {
     requests: feed.items.filter(isIncomingRequest),
@@ -1267,7 +1104,6 @@ export function matchesFilter(item: Base & { kind?: string }, filter: ActivityFi
   return true
 }
 
-/** The Activity list for a filter, Main's feed or the Savings account's. */
 export function selectActivity<T extends Base & { kind?: string }>(
   items: readonly T[],
   filter: ActivityFilter,
@@ -1275,7 +1111,6 @@ export function selectActivity<T extends Base & { kind?: string }>(
   return items.filter((item) => matchesFilter(item, filter))
 }
 
-/** Requests' boxes: the unpaid ones made by the user and those made to them by contacts. */
 export function selectRequests(feed: Feed): { sent: FeedItem[]; received: FeedItem[] } {
   const unpaid = feed.items.filter(isUnpaidRequest)
   return {
@@ -1284,13 +1119,8 @@ export function selectRequests(feed: Feed): { sent: FeedItem[]; received: FeedIt
   }
 }
 
-/** How long a cancelled request's row stays on Requests: dimmed for 1.5s, then 0.35s to fold. */
 export const CANCELLED_ROW_MS = 1_850
 
-/**
- * Requests' rows: `selectRequests`'s boxes, with each request cancelled less than
- * `CANCELLED_ROW_MS` before `now` back in its place among the sent ones, its id in `leaving`.
- */
 export function selectRequestRows(
   feed: Feed,
   now: number,

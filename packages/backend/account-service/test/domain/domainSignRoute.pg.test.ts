@@ -1,8 +1,3 @@
-/**
- * /domain/sign as the wire sees it: a REAL bootstrap-key credential gate over the real claim
- * ledger and name-policy store, proving the stored key_id carries the gate-verified kind prefix —
- * the test-mode smoke only ever exercises the `test:` fallback.
- */
 import { createHash } from "node:crypto"
 import express, { type Express } from "express"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"

@@ -40,7 +40,6 @@ describe("fetchConfigProfile", () => {
     expect(resolveVersion(profile).versionId).toBe("0.0.2")
     expect(resolveVersion(profile, "0.0.1").versionId).toBe("0.0.1")
     expect(() => resolveVersion(profile, "0.0.9")).toThrow(ConfigProfileError)
-    // An override must not reach the prototype chain and hand back `Object` as a version.
     expect(() => resolveVersion(profile, "constructor")).toThrow(ConfigProfileError)
   })
 
@@ -115,7 +114,6 @@ describe("fetch tolerates keys a build predates", () => {
     doc.shared.laterShared = "x"
     doc.versions["0.0.2"].laterVersion = 1
     doc.versions["0.0.2"].oxide.laterPointer = "z"
-    // Contract entries are closed shapes: their extension point is `meta`, which passes verbatim.
     doc.versions["0.0.2"].contracts.claimFpc.meta.laterField = "y"
 
     const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
@@ -140,8 +138,6 @@ describe("fetch tolerates keys a build predates", () => {
   })
 
   it("prunes a field this build does not know from an otherwise current-shape document", async () => {
-    // `canonical` shipped in no published document, but the shape it represents — a field this
-    // build no longer knows — is exactly what an already-published profile may grow.
     const doc = stagingDoc()
     doc.canonical = "0.0.2"
 
@@ -166,8 +162,6 @@ describe("fetch tolerates keys a build predates", () => {
       address: "0x" + "1".repeat(64),
       classId: "0x" + "2".repeat(64),
     }
-    // An unknown key alongside the violation forces the prune-and-reparse to actually run —
-    // the violation must survive the second parse, not just the first.
     doc.futureField = true
     expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
       "INVALID_PROFILE",
@@ -208,10 +202,6 @@ describe("fetchConfigProfile timeout", () => {
   })
 })
 
-/**
- * One rule: a 4xx is the server answering, everything else non-OK is silence. `Response` refuses
- * statuses outside 200–599, so the out-of-range rows use a bare object shaped like one.
- */
 describe("fetchConfigProfile classifies how the server failed", () => {
   const answering = (status: number, json: () => Promise<unknown> = async () => ({})) =>
     (async () => ({ ok: status >= 200 && status <= 299, status, json })) as unknown as typeof fetch
@@ -340,8 +330,6 @@ describe("an entry schema this build does not speak", () => {
   })
 
   it("refuses to certify a hand-built entry the marker alone vouches for", () => {
-    // The parser never produces this; the resolver supports hand-built profiles, so the marker
-    // must not be the only thing standing between a bare object and a certified ConfigVersion.
     const doc = withVersions("0.0.2")
     doc.versions["0.0.2"] = { schemaVersion: "1" }
     try {
@@ -372,8 +360,6 @@ describe("an entry schema this build does not speak", () => {
   })
 
   it("classifies a malformed marker as invalid, never as an app-update ask", () => {
-    // Only a well-formed marker this build does not know earns "app update required" — junk a
-    // hand-built object can carry (the wire never produces it) must not wear that message.
     for (const marker of [undefined, 1, "", "0", "01", "v2"]) {
       const doc = withVersions("0.0.2")
       doc.versions["0.0.2"] = { ...doc.versions["0.0.2"], schemaVersion: marker }

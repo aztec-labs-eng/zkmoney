@@ -18,11 +18,9 @@ describe("the derived description", () => {
   })
 
   it("truncates on a word boundary, never mid-word", () => {
-    // 6-character words, so a hard 155-character cut would land inside one.
     const long = describeMarkdown(`# T\n\n${"alpha ".repeat(40)}`)
     expect(long.length).toBeLessThanOrEqual(156)
     expect(long.endsWith("…")).toBe(true)
-    // Every word that survived is whole.
     for (const word of long.slice(0, -1).trim().split(" ")) expect(word).toBe("alpha")
   })
 

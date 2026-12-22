@@ -12,7 +12,6 @@ import { MAINNET_USDS } from './usd_pegged_price_source.js';
 export const MAINNET_SUSDS = EthAddress.fromString('0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD');
 export const MAINNET_STEAKUSDC = EthAddress.fromString('0xbeef088055857739c12cd3765f20b7679def0f51');
 
-/** Prices a known ERC-4626 share on mainnet at its live vault rate, with the asset priced by `assetPrices`. */
 export class Erc4626PriceSource implements TokenPriceSource {
   private readonly vaultAssets: ReadonlyMap<string, EthAddress>;
   private readonly decimals: TokenDecimalsCache;
@@ -51,7 +50,6 @@ export class Erc4626PriceSource implements TokenPriceSource {
   }
 }
 
-/** Address key of each known vault on mainnet, to its asset. */
 const MAINNET_VAULT_ASSETS = new Map([
   [addressKey(MAINNET_SUSDS), MAINNET_USDS],
   [addressKey(MAINNET_STEAKUSDC), MAINNET_USDC],

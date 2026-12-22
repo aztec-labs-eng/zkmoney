@@ -7,7 +7,6 @@ import {
 } from "@obsidion/config-client"
 import type { ProfileTarget } from "./features.ts"
 
-/** The reads the checks make on one chain. */
 export interface ChainReader {
   getChainId(): Promise<number>
   getCode(args: { address: Address }): Promise<string | undefined>
@@ -25,14 +24,9 @@ const viemReader: ChainReaderFor = (rpcUrl) =>
 
 export interface ChainCheckResult {
   errors: string[]
-  /** A token whose on-chain symbol differs, such as USDT0's "USD₮0": shown, never refused. */
   warnings: string[]
 }
 
-/**
- * Live reads before a publish, over what each feature says it names on chains: every RPC reports
- * its chain, and every contract and token has code there. Too slow and too networked for `validate`.
- */
 export async function checkFeatureChains<R extends FeatureRegistry = typeof FEATURES>(
   document: FeaturesDocument<R>,
   target: ProfileTarget,

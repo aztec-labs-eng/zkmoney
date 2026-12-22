@@ -9,7 +9,6 @@ import {
 
 const hash = `0x${"11".repeat(32)}` as const
 const prover = createProver({ now: () => Date.now() })
-/** The wallet's send reaching Mining with its hash, in its own turn. */
 const mining = (operationId: string, txHash: string) =>
   prover.turn(async (progress) => progress.stage(ProvingStage.Mining, operationId, txHash))
 const receipt = (status: TxStatus, executionResult?: TxExecutionResult) => ({
@@ -50,7 +49,6 @@ it.each([
   }
 })
 
-// The bug this exists for: an unreachable node is not evidence the transfer failed.
 it("keeps the hash when the receipt lookup itself fails", async () => {
   const submission = trackSubmission(prover.progress, "op")
   const node = {

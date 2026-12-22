@@ -1,5 +1,4 @@
 export default {
-  /** The receipt's title, by the phase the cash-out ended in. */
   title: {
     done: "Payment claimed",
     recovered: "Claim recovered",

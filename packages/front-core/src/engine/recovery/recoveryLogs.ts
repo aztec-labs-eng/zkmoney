@@ -1,8 +1,3 @@
-/**
- * The recovery entries a sign-in reads before the sweep: what the chain holds under each entry's
- * tag, cached by that tag, and opened by the caller under the key it derived. A cache key never
- * holds the secret the tag derives from.
- */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   openAccountRecord,
@@ -23,16 +18,10 @@ import type { Query, QueryFactory } from "../runtime/query"
 import type { Service } from "../runtime/service"
 import { recoverySecret } from "./accountRecovery"
 
-/** The sealed payloads under one entry's tag, oldest first. */
 export type RecoveryLogs = Query<[kind: RecoveryEntryKind, tag: Fr], Fr[][]>
 
-/**
- * How long a read stands. The key settle and the anchors of one sign-in ask the same record, and a
- * later sign-in on the page reads again, since a broadcast may have landed since.
- */
 const RECOVERY_LOGS_STALE_MS = 30_000
 
-/** The recovery logs over the page's node, whose tags silo under the contract service's noticeboard. */
 export function recoveryLogs(
   query: QueryFactory,
   wallet: Service<ObsidionWallet>,
@@ -47,7 +36,6 @@ export function recoveryLogs(
   })
 }
 
-/** The account record sealed under `masterSecret`, or undefined when none opens. */
 export async function recordUnder(
   logs: RecoveryLogs,
   masterSecret: FieldLike,
@@ -57,7 +45,6 @@ export async function recordUnder(
   return openAccountRecord(key, await logs(key.kind, key.tag).read(signal))
 }
 
-/** The backup pointer sealed under a passkey's own `candidate`, or undefined when none opens. */
 export async function pointerUnder(
   logs: RecoveryLogs,
   candidate: FieldLike,
@@ -67,7 +54,6 @@ export async function pointerUnder(
   return openBackupPointer(key, await logs(key.kind, key.tag).read(signal))
 }
 
-/** The credential ids the credential list under a tag's `nameHash` names, oldest first. */
 export async function credentialsListedUnder(
   logs: RecoveryLogs,
   nameHash: Hex,

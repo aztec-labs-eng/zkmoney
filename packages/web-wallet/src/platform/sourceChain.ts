@@ -1,7 +1,3 @@
-/**
- * Opening a retired deployment's chain: its rollup through the node the profile names for it, or
- * another generation's session when that node runs another Aztec generation.
- */
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { OpenSourceChain, SourceChain } from "@obsidion/front-core"
@@ -9,7 +5,6 @@ import type { SourceChainKeys } from "@obsidion/front-core"
 import { openSourceGenerationSession, type SourcePage } from "./sourceGeneration"
 import { openSourceRollupWallet, type SourceRollupWallet } from "./sourceRollupWallet"
 
-/** The account on a retired tuple's rollup; the active wallet when the tuple is on this rollup. */
 export async function sourceChain(
   page: SourcePage,
   active: SourceRollupWallet,
@@ -34,7 +29,6 @@ export async function sourceChain(
   return { kind: "pxe", ...(await openSourceRollupWallet(config, nodeUrl, active, auth)) }
 }
 
-/** {@link sourceChain} on `page` with `auth`, as the migration's readers take it from their caller. */
 export const sourceChainOpener =
   (page: SourcePage, auth: SourceChainKeys): OpenSourceChain =>
   (active, current, historic) =>

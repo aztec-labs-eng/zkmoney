@@ -1,4 +1,3 @@
-/** Receive's code over memory: a ready address per read, mints it records, and payments the test marks. */
 import {
   createReceiveCodes,
   memoryBackend,
@@ -10,11 +9,9 @@ import type { CodeDeps, ReadyAddress } from "../../src/receive/receiveCode"
 
 export const addr = (n: number): ReadyAddress["address"] => `0x${n.toString(16).padStart(40, "0")}`
 
-/** A code's amount, in base units of the 18-decimal token the harness mints in. */
 export const codeAmount = (whole: number) => (BigInt(whole) * 10n ** 18n).toString()
 
 let seq = 0
-/** With `requester`, each code is minted for the account's address then. */
 export function harness(ready: Array<ReadyAddress | null> = [], requester?: string) {
   ++seq
   const db = openDatabase(memoryBackend())

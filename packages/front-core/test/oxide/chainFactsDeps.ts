@@ -5,13 +5,8 @@ import { createChainFacts, type ChainFactsConfig } from "../../src/oxide/chainFa
 import type { ChainReadsDeps } from "../../src/oxide/chainReads"
 import { deploymentScans } from "../../src/oxide/resolverOperatorRecords"
 
-/** A live profile read while the config service is unreachable. */
 const profileUnread = () => Promise.reject(new Error("the config service is unreachable"))
 
-/**
- * A page's chain deps: a query factory over its own timers, always visible, an L1 client at
- * `l1RpcUrl` that batches its calls, as the wallet's does, and no config service.
- */
 export const chainDeps = (l1RpcUrl = "http://l1.test") => ({
   query: queries({
     pace: createPace(),
@@ -22,10 +17,6 @@ export const chainDeps = (l1RpcUrl = "http://l1.test") => ({
   liveProfilePortal: profileUnread,
 })
 
-/**
- * The chain reads' deps over {@link chainDeps}: no bridge chain, no ENS, and a recorded SIPA
- * settling on the pinned bridge's underlying token.
- */
 export const chainReadsDeps = (l1RpcUrl = "http://l1.test"): ChainReadsDeps => ({
   ...chainDeps(l1RpcUrl),
   now: () => Date.now(),
@@ -36,7 +27,6 @@ export const chainReadsDeps = (l1RpcUrl = "http://l1.test"): ChainReadsDeps => (
   recordedRowToken: async ({ pinned }) => pinned.underlying as Address,
 })
 
-/** The chain core the reads are built over: its facts, scans in an in-memory database, no broadcaster. */
 export const chainCore = (config: ChainFactsConfig, deps: ChainReadsDeps) => ({
   ...createChainFacts(config, { ...deps, liveProfilePortal: profileUnread }),
   scans: deploymentScans(deps.query, deps.client, openDatabase(memoryBackend())),

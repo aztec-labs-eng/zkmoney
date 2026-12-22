@@ -21,7 +21,6 @@ import { useSubmit } from "./hooks"
 import copy from "./FeedbackModals.copy"
 import usageDataCopy from "./usageData.copy"
 
-/** The analytics consent behind Settings' usage data switch, read and saved by the caller. */
 type UsageData = {
   analyticsConsent: boolean
   onAnalyticsConsent: (granted: boolean) => void
@@ -34,7 +33,6 @@ function Sheet({
   children,
 }: {
   title: string
-  /** Shown above the title. */
   lead?: ReactNode
   onClose: () => void
   children: ReactNode
@@ -79,7 +77,6 @@ function SendFailed() {
   )
 }
 
-/** Offered when the form opens with sharing off, and kept until it closes once turned on here. */
 function UsageDataRow({ analyticsConsent, onAnalyticsConsent }: UsageData) {
   const [offered] = useState(!analyticsConsent)
   if (!offered) return null
@@ -95,7 +92,6 @@ function UsageDataRow({ analyticsConsent, onAnalyticsConsent }: UsageData) {
   )
 }
 
-// `as="div"` for groups of buttons: a <label> would forward clicks to the first one.
 function Field({
   label,
   as: Tag = "label",
@@ -173,7 +169,6 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
   )
 }
 
-/** `onSent` keeps the report the API accepted, by the id it gave it; the id names `network`. */
 export function BugReportModal({
   onClose,
   onSent,
@@ -191,7 +186,6 @@ export function BugReportModal({
   const { status, submit } = useSubmit(async () => {
     const report = await sendBugReport(text, analytics, demo, network)
     if (report === undefined) return false
-    // The email is out: a failed save must neither hold the sheet nor send the report again.
     await bestEffort("storage.unavailable", onSent(report.id, report.text))
     setSent(report.text)
     return true
@@ -219,20 +213,6 @@ export function BugReportModal({
             onChange={(e) => setText(e.target.value)}
           />
         </Field>
-        {/* Screenshot attachment needs multipart through the svc proxy + Mailgun — ULT-778.
-        <Field label="Attach file">
-          <span className="ww-feedback__file">
-            <Icon name="image-upload" size={16} />
-            {file?.name ?? "Select file"}
-          </span>
-          <input
-            type="file"
-            accept="image/*"
-            className="ww-feedback__file-input"
-            onChange={(e) => setFile(e.target.files?.[0])}
-          />
-        </Field>
-        */}
         <UsageDataRow {...usageData} />
       </div>
       {status === "failed" && <SendFailed />}

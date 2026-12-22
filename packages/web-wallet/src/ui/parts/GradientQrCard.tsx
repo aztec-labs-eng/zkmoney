@@ -2,7 +2,6 @@ import type { ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import { renderSVG } from "uqr"
 
-/** White-on-gradient QR over a copyable label band — the app's standard share card. */
 export function GradientQrCard({
   payload,
   label,
@@ -16,7 +15,6 @@ export function GradientQrCard({
   ariaLabel: string
   copied: boolean
   onCopy: () => void
-  /** Optional copy glyph; copied feedback keeps its checkmark. */
   copyIcon?: ReactNode
 }) {
   return (

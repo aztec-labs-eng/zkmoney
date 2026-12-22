@@ -9,7 +9,6 @@ import {
 import { type TeeRegistryContract, deployNitroValidator, deployTeeRegistry } from '@oxide/l1-contracts';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 
-/** Deploys a `TeeRegistry` for `LOCAL_DEV_PCR0` on a test cert chain, for tests that register no enclave. */
 export async function deployLocalTeeRegistry(
   client: ExtendedViemWalletClient,
   args: { registry: EthAddress; rollupVersion: bigint },

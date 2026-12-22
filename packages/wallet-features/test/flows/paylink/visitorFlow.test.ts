@@ -1,10 +1,4 @@
 // @vitest-environment node
-// The link codec's byte checks need one realm, which jsdom splits.
-/**
- * The visitor page's flow: when it starts the voucher read and with which token, a link the chain's
- * time has closed, the signup a link elsewhere sent here for, the ticket step's one report, and
- * the ticket intent a leave drops.
- */
 import { beforeEach, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import { Network, REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
@@ -36,7 +30,6 @@ const tabStash = {
   remove: (key: string) => void tab.delete(key),
 }
 
-/** A real Service that builds once `up` runs. */
 function service<T>(value: T) {
   const when = memoryStore(false)
   const built = realService(
@@ -48,7 +41,6 @@ function service<T>(value: T) {
 }
 
 const TICKET: GoldenTicketOffer = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
-/** A threshold no link's note reaches. */
 const OUT_OF_REACH: GoldenTicketOffer = { ...TICKET, threshold: (10n ** 30n).toString() }
 
 const registrations = (records: unknown[] = []) => ({
@@ -57,7 +49,6 @@ const registrations = (records: unknown[] = []) => ({
 
 function world(offer: GoldenTicketOffer | null = null, over: Partial<PaymentLink> = {}) {
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })
-  /** Each voucher read the page started, with the token it read with. */
   const reads: { token: string | undefined; answer: (uses: number) => void }[] = []
   const chainClock = memoryStore<ChainTime | undefined>(undefined)
   const services = { wallet: service({}), contractService: service({}) }
@@ -114,7 +105,6 @@ function world(offer: GoldenTicketOffer | null = null, over: Partial<PaymentLink
     flow.start(leave.signal)
     return { flow, leave: () => leave.abort() }
   }
-  /** The status reads are over, with the link as they left it. */
   const settle = async (seen: Partial<PaymentLink> = {}) => {
     linkPage.set({ ...linkPage.get(), link: { ...link, ...seen }, statusSettled: true })
     await vi.advanceTimersByTimeAsync(0)
@@ -124,12 +114,10 @@ function world(offer: GoldenTicketOffer | null = null, over: Partial<PaymentLink
     session.contractService.up()
     await vi.advanceTimersByTimeAsync(0)
   }
-  /** The last voucher read answers. */
   const answer = async (uses: number) => {
     reads.at(-1)!.answer(uses)
     await vi.advanceTimersByTimeAsync(0)
   }
-  /** The chain's time moves. */
   const tick = async (seconds: number) => {
     chainClock.set({ seconds } as ChainTime)
     await vi.advanceTimersByTimeAsync(0)
@@ -149,7 +137,6 @@ it("starts the voucher read once the status reads settle and the Services are re
   expect(w.reads).toHaveLength(0)
   await w.settle()
   expect(w.reads.map((r) => r.token)).toEqual([undefined])
-  // A token the page's reads find later doesn't start the read again.
   await w.settle({ tokenAddress: "0x" + "cd".repeat(20) })
   expect(w.reads).toHaveLength(1)
   expect(flow.state.get().voucher).toEqual({ token: undefined })
@@ -189,11 +176,9 @@ it("opens the ticket signup a link elsewhere sent here for, once the ticket is e
   expect(peekTicketSignup(tabStash)).toMatchObject({ fragment: PAYLINK_FRAGMENT, threshold: "1" })
   expect(w.analytics.chose).toHaveBeenCalledExactlyOnceWith("account", true)
   expect(w.analytics.ticketStarted).toHaveBeenCalledOnce()
-  // The page reacting again neither starts the signup again nor reports the step twice.
   await w.tick(1)
   expect(w.analytics.chose).toHaveBeenCalledOnce()
   expect(w.analytics.ticketStarted).toHaveBeenCalledOnce()
-  // Back from it stays on the choice.
   flow.exitSignup()
   await w.tick(2)
   expect(flow.state.get().signup).toBe(false)
@@ -267,7 +252,6 @@ it("drops an uncommitted ticket intent on Back and on leaving, and keeps one the
   expect(w.reads).toHaveLength(2)
   await w.answer(1)
   expect(again.flow.startSignup()).toBe(true)
-  // The signup handed the page to the account's session, which holds the ticket's registration.
   w.inputs.session = {
     registrations: registrations([
       {

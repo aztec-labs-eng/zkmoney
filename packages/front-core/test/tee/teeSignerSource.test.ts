@@ -10,10 +10,6 @@ const PORTAL = "0x10c20f5ec11aa51de97edd0cfb01bfcb11e8fbf3"
 const ENCLAVE_URL = "http://enclave/rpc"
 const SIGNER = { teeRegistry: { toString: () => "0xregistry" } } as unknown as RegisteredTeeSigner
 
-/**
- * A source over the page's tuple, with `connect` in place of a fleet, and its Reload check, a Query
- * that answers `outOfDate` and counts its loads in `checks`.
- */
 function world(
   connect: (url: string, portal: string) => Promise<RegisteredTeeSigner>,
   outOfDate = false,

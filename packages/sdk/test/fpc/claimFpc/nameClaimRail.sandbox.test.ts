@@ -1,12 +1,3 @@
-/**
- * ClaimFPC e2e: the four-rail test FPC's NameClaim-gated rails, followed through one user's
- * subscription: the claim, follow-up sponsorships, the anchor bound on the window `subscribe` opens,
- * rail independence, and the negative paths that
- * spend or probe that subscription. Serial by construction: several tests assert the allowance left
- * by the ones before them.
- *
- * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
@@ -58,7 +49,6 @@ import {
   setupClaimFpcSuite,
 } from "./suite.js"
 
-/** How far past its anchor a ClaimFPC tx stays includable (libs/fpc `MAX_AUTHORIZATION_TTL_SECONDS`). */
 const CLAIM_FPC_TX_TTL_SECONDS = 3600n
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
@@ -102,7 +92,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         userAuthProvider,
         1,
       )
-      // The account needs no setup: its first batch authorizes intents like any other.
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
@@ -116,9 +105,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         gate: nameClaimGate(witness),
       })
 
-      // Not recorded: the shipped NameClaim rail admits the SIPA publish alone, so a NameClaim
-      // subscribe carrying a transfer is a fixture convenience, not a shape the table should
-      // price. The registration-gated cases below record the real first-tx shapes.
       await wallet.sendTx(payload, {
         from: NO_FROM,
         sendMessagesAs: user.getAddress(),
@@ -176,11 +162,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "subscribe: the window it opens cannot start more than one hour before the block including it",
     async () => {
-      // A prover picks the anchor block, up to MAX_TX_LIFETIME (24h) behind inclusion. Stamped
-      // from an unbounded anchor, `refilled_at` could sit a whole refill period in the past and the
-      // first refill would fire at once: two windows for one. `subscribe` pulls the tx's include-by
-      // deadline in to one hour past its anchor, the same bound `sponsor` and `refuel` set, and
-      // the kernel's expiration on the simulated tx is where that shows.
       const { account, provider } = await freshFundedUser()
       const freshBootstrap = ("0x" + Fr.random().toBuffer().toString("hex")) as Hex
       const { witness } = await makeNameClaimWitness(
@@ -231,9 +212,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "keeps a second rail's subscription, allowance and one-shot claim separate from the first",
     async () => {
-      // The user is subscribed to the open rail by now. The second rail of the SAME deployment
-      // knows nothing about that: its note does not exist yet, its allowance is its own, and its
-      // one-subscription nullifier is a different one.
       expect(
         Boolean(
           (
@@ -272,8 +250,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fee: claimFpcSponsoredFee(singleShotRail.policy, []),
       }
 
-      // The same claim admits the same identity on the second rail: one witness, one subscription
-      // per rail.
       const openUsesBefore = Number(
         (
           await fpcContract.methods
@@ -283,7 +259,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       )
       await wallet.sendTx(await subscribeToSingleShot(), singleShotSendOpts)
 
-      // Its single use went to the subscribe itself, and the open rail's allowance never moved.
       expect(
         Number(
           (
@@ -303,12 +278,10 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         ),
       ).toBe(openUsesBefore)
 
-      // Subscribing to the same rail twice replays that rail's spent nullifier.
       await expect(
         wallet.sendTx(await subscribeToSingleShot(), singleShotSendOpts),
       ).rejects.toThrow()
 
-      // `refill_period` 0: the rail's first allowance was its only one.
       await expect(
         wallet.sendTx(
           await buildClaimSponsorPayload({
@@ -329,10 +302,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "refuses a subscribe whose gate admits a different L2 address",
     async () => {
-      // The gate attests about the address its witnesses cover, and `subscribe` mints for the
-      // address the batch names. Forge the pair apart — a gate receipt for one L2 address, a
-      // subscribe for another — and the entrypoint refuses. Without that check, anyone seeing a
-      // claim (public on L1) could mint a subscription for their own address.
       const other = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
       const { witness } = await makeNameClaimWitness(other.getAddress(), NAME_HASH, BOOTSTRAP_PK)
       const forOther = await buildClaimSubscribePayload({
@@ -345,8 +314,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         gate: nameClaimGate(witness),
       })
 
-      // The gate's witnesses ride the tx as a hash, so rewriting the entrypoint's own `user` field
-      // leaves the receipt attesting about `other`.
       const entrypointCall = forOther.calls[0]!
       const rewritten = entrypointCall.args.map((arg) =>
         arg.equals(other.getAddress().toField()) ? user.getAddress().toField() : arg,
@@ -375,9 +342,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "sponsors a bare authorize_intents batch (the account call's standalone measurement)",
     async () => {
-      // A minimal one-call batch: authorizes an intent nothing consumes. Real shape for
-      // pre-authorizing a later tx, and the gas recorder's standalone datum for
-      // authorize_intents (whole tx minus the computed base = the call's marginal).
       const intentHash = Fr.random()
       const combinedWitness = await userAuthProvider.createAuthWit(
         await intentsAuthWitHash(user, [intentHash]),
@@ -425,11 +389,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "charges exactly CLAIM_FPC_OVERHEAD_GAS for a batch that adds no side effects",
     async () => {
-      // A private tx is metered on its side effects, and `noop` emits none — so this tx IS the
-      // entrypoint's own overhead: the number the circuit charges once per batch and the deploy
-      // config subtracts from measured txs to get per-call marginals. Two things are asserted
-      // against the live sandbox: the gas the wallet would cap this tx at, and the side effects
-      // that number is computed from.
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
@@ -461,12 +420,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       expect(effect, "sponsored tx effect not indexed").toBeDefined()
       const { nullifiers, noteHashes, privateLogs, publicDataWrites, l2ToL1Msgs } = effect!.data
       expect({
-        // The tx-request nullifier plus the spent SubscriptionNote.
         nullifiers: nullifiers.length,
-        // The refreshed SubscriptionNote and its delivery log.
         noteHashes: noteHashes.length,
         privateLogs: privateLogs.length,
-        // The fee payer's balance, written by the private tx base rollup.
         publicDataWrites: publicDataWrites.length,
         l2ToL1Msgs: l2ToL1Msgs.length,
       }).toEqual({
@@ -484,11 +440,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "dispatches a PUBLIC call in a sponsored batch",
     async () => {
-      // Open sponsorship covers public calls: the FPC enqueues them with the calldata hash the
-      // batch carries (`FunctionCall.args_hash` is the calldata hash when `is_public`), and the
-      // preimage rides the payload's hashed args so the PXE resolves it. A committed entry could
-      // not bind such a call — its function comes from the calldata's first field, not the
-      // selector — so only the `ByAny` leaf matches one (config.nr, claimFpcPolicy.test.ts).
       const publicCall = (await token.methods.decimals().request()).calls[0]!
       expect(publicCall.type).toBe("public")
       const payload = await buildClaimSponsorPayload({
@@ -513,8 +464,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         fee: claimFpcSponsoredFee(sponsoredRail.policy, []),
       })
 
-      // The public leg ran: `executionResult` is the AVM's verdict on the enqueued call (a revert
-      // there would show up as "reverted" while the tx still mines), and the batch spent one use.
       const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
       const receipt = await wallet.node.getTxReceipt(txHash)
       expect(receipt.executionResult).toBe("success")
@@ -533,8 +482,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "rejects a forged policy witness on-chain",
     async () => {
-      // Inflate the committed `ByAny` entry's per-batch budget: the client-side matcher accepts
-      // it (kind and shape are right), but its leaf does not reproduce the on-chain root.
       const byAnyWitness = sponsoredRail.policy.witnesses[0]!
       const forgedEntry = { ...byAnyWitness.entry, max_fee: byAnyWitness.entry.max_fee * 2n }
       const forgedPolicy = {

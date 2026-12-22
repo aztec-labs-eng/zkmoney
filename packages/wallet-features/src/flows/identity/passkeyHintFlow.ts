@@ -1,7 +1,3 @@
-/**
- * The passkey hint's showings. Each passkey prompt the line sits beside counts one showing, all but
- * the one already up when the line appeared, and the line goes once its showings are spent.
- */
 import {
   bestEffort,
   memoryStore,
@@ -9,24 +5,18 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 
-/** Signature attempts the line accompanies before it stops by itself. */
 export const HINT_SHOWINGS = 3
 
 export interface PasskeyHintInputs {
-  /** The page's prover progress: each `signing.started` is one prompt. */
   progress: ReadonlyStore<Pick<ProvingProgress, "signing">>
-  /** Counts one showing, and resolves with the count before it. */
   countShowing: () => Promise<number>
-  /** Saves that the line never shows again. */
   saveDismissed: () => void
 }
 
-/** `shown`: whether the line shows when the working beat appears. */
 export function openPasskeyHintFlow(shown: boolean, latest: () => PasskeyHintInputs) {
   const show = memoryStore(shown)
   return {
     show: show.readonly,
-    /** "Don't show again": the line goes, here and on every later working beat. */
     dismiss() {
       latest().saveDismissed()
       show.set(false)

@@ -73,7 +73,6 @@ export function manifestOf(entries: Record<string, unknown>[]): DeploymentManife
   return parseManifest(MANIFEST_URL, manifestDocument(entries));
 }
 
-/** A one-entry manifest whose bridge is the destination of a migration from each of `sources`. */
 export function migrationManifestOf(sources: Address[], overrides: Record<string, unknown> = {}): DeploymentManifest {
   const deployment = deploymentOf(entry(overrides));
   const [bridge] = deployment.bridges as Record<string, unknown>[];

@@ -4,10 +4,6 @@ import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
 
-/**
- * marketing-web's traffic sources (its metrics.ts `trafficSource`), `wallet` for a link inside the
- * wallet app, and `direct`.
- */
 export const WAITLIST_SOURCES = [
   "direct",
   "email",
@@ -21,15 +17,12 @@ export const WAITLIST_SOURCES = [
   "other",
 ] as const
 
-/** The general list on /waitlist/ and the campaign lists on /mobile-app/, /card/ and /beta/. */
 export const WAITLIST_LISTS = ["general", "app", "card", "beta"] as const
 
-/** What a person can ask to hear about: the mobile app, the Card and the beta program. */
 export const WAITLIST_INTERESTS = ["app", "card", "beta"] as const
 
 export const WAITLIST_PHONES = ["iphone", "android"] as const
 
-/** The regions the Card's invites open by. */
 export const WAITLIST_REGIONS = [
   "north-america",
   "latin-america-caribbean",
@@ -40,10 +33,8 @@ export const WAITLIST_REGIONS = [
   "east-asia-pacific",
 ] as const
 
-/** The general list's form names Latin America without the Caribbean; both are one region. */
 const REGION_ALIASES: Record<string, string> = { "latin-america": "latin-america-caribbean" }
 
-/** A campaign list's page asks about its own product, so joining it is that interest. */
 const LIST_INTEREST: Record<(typeof WAITLIST_LISTS)[number], string | undefined> = {
   general: undefined,
   app: "app",
@@ -54,7 +45,6 @@ const LIST_INTEREST: Record<(typeof WAITLIST_LISTS)[number], string | undefined>
 export const SUGGESTION_MAX = 280
 export const UTM_MAX = 100
 
-/** A utm tag as the visit carried it, cut to UTM_MAX. Anything that is not text is dropped. */
 const utm = z
   .string()
   .trim()
@@ -62,7 +52,6 @@ const utm = z
   .optional()
   .catch(undefined)
 
-/** A closed answer the page may not send. A value this list does not know is dropped, not refused. */
 const answer = <T extends readonly [string, ...string[]]>(values: T) =>
   z.enum(values).optional().catch(undefined)
 
@@ -73,7 +62,6 @@ export const WaitlistSchema = z.object({
     .toLowerCase()
     .max(254)
     .pipe(z.email({ pattern: z.regexes.unicodeEmail })),
-  // A signup that names no list joins the app's.
   list: z.enum(WAITLIST_LISTS).default("app"),
   interests: z
     .array(z.unknown())
@@ -92,21 +80,15 @@ export const WaitlistSchema = z.object({
     .max(SUGGESTION_MAX)
     .transform((value) => value || undefined)
     .optional(),
-  // A source the page names before this list does is stored as `other`, never refused.
   source: z.enum(WAITLIST_SOURCES).default("direct").catch("other"),
   utm_source: utm,
   utm_medium: utm,
   utm_campaign: utm,
-  // A field people never see. A bot that fills it gets the usual answer, and nothing is stored.
   website: z.unknown().optional(),
 })
 
 export type WaitlistSignup = z.output<typeof WaitlistSchema>
 
-/**
- * One row per email. A repeat signup adds its list and interests to the row's, replaces an answer
- * only with a new one, and keeps the utm tags of the first visit that had any.
- */
 const UPSERT = `
 INSERT INTO waitlist_signups AS w (email, source, lists, interests, phone_platform, card_region,
   feature_suggestion, utm_source, utm_medium, utm_campaign)
@@ -145,8 +127,6 @@ export function upsertParams(signup: WaitlistSignup): unknown[] {
   ]
 }
 
-// The only limit here guards Postgres. Browsers post straight to api.<domain>, so req.ip is the
-// CDN hop, not the visitor: the backend WAF's Waitlist rule (iac/modules/app-tier/waf.tf) limits each visitor.
 const globalLimiter = rateLimit({
   windowMs: 60_000,
   max: 600,
@@ -156,18 +136,12 @@ const globalLimiter = rateLimit({
   message: { error: "Waitlist at capacity" },
 })
 
-/**
- * The waitlists on marketing-web's /waitlist/, /mobile-app/, /card/ and /beta/ pages. Public and
- * ungated, like the minimum version. It answers 204 for a new email and a listed one alike, so it
- * never says who is on a list.
- */
 export function createWaitlistRouter(pool: Pool): Router {
   const router = Router()
 
   router.post("/", globalLimiter, async (req, res) => {
     const parsed = WaitlistSchema.safeParse(req.body)
     if (!parsed.success) {
-      // Never log the body: it holds an email.
       const emailIssue = parsed.error.issues.some((issue) => issue.path[0] === "email")
       res.status(400).json({ error: emailIssue ? "invalid email" : "invalid signup" })
       return

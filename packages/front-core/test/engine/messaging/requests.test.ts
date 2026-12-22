@@ -27,7 +27,6 @@ const TX = "0x" + "ab".repeat(32)
 const REQ = "0x" + "0c".repeat(32)
 const SIPA = "0xabcdef0123456789abcdef0123456789abcdef01"
 const OTHER_SIPA = "0x1234567890abcdef1234567890abcdef12345678"
-/** One Ethereum transaction that swept two deposit addresses. */
 const BATCH = "0xbatch"
 
 const request = (over: Partial<StoredRequest> = {}): StoredRequest => ({
@@ -76,7 +75,6 @@ const resolve = (
 
 const NO_PAYMENTS: RequestPayments = { rows: [], deposits: [] }
 
-/** The store over `backend`, once its requests have loaded. */
 async function open(backend: MemoryBackend = memoryBackend()) {
   const payments = memoryStore({ ...NO_PAYMENTS, loaded: true, failed: false })
   const requests = createRequests({
@@ -205,7 +203,6 @@ describe("a request's short link", () => {
 })
 
 describe("requestTransition", () => {
-  /** Each stored status with what it can resolve to. */
   const STATES: [StoredRequest["status"], RequestStatus][] = [
     ["pending", "pending"],
     ["pending", "fulfilled"],
@@ -714,7 +711,6 @@ describe("payersToApprove", () => {
 describe("payerApprovals", () => {
   afterEach(() => void vi.useRealTimers())
   const settle = () => new Promise((resolve) => setTimeout(resolve))
-  /** The task in a runtime of its own; returns its stop. */
   const running = (deps: Parameters<typeof payerApprovals>[0]) => {
     const runtime = sessions(startRuntime)
     runtime.tasks.push(payerApprovals(deps))
@@ -722,7 +718,6 @@ describe("payerApprovals", () => {
     return runtime.end
   }
 
-  /** A contacts book where `approve` makes a wallet-added contact full, as `approveContact` does. */
   async function watch(backend: MemoryBackend = memoryBackend()) {
     const { requests, payments } = await open(backend)
     const rows = memoryStore<readonly Transaction[]>([])
@@ -757,7 +752,6 @@ describe("payerApprovals", () => {
     autoAdded.set("0xalice", true)
     receiveAll([receive()])
     await settle()
-    // Deleted, then added back by a transfer that pays no request.
     autoAdded.set("0xalice", true)
     receiveAll([receive(), receive({ id: "b", txHash: "0xb", requestId: undefined })])
     await settle()

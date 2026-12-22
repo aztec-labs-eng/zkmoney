@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** How far a balance figure can be trusted, and a sum of figures. */
 import { describe, expect, it } from "vitest"
 import { selectFigure, sumFigures } from "../src/balanceFigure"
 

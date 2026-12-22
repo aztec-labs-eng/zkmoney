@@ -28,10 +28,8 @@ import { memoryStore } from "../../../src/engine/store/store"
 import { loadRecords } from "../../../src/engine/store/persistentStore"
 import { createOperations, type Operations } from "../../../src/engine/operations/operations"
 
-/** The chain the task reads: every tx the prover sent, and what became of it. */
 class FakeChain {
   readonly txs = new Map<string, BroadcastTxState>()
-  /** SIPA addresses whose broadcast is on chain, whoever sent it. */
   readonly landed = new Set<string>()
   include(txHash: string, address: string) {
     this.txs.set(txHash, "included")
@@ -40,24 +38,14 @@ class FakeChain {
   state = async (txHash: string): Promise<BroadcastTxState> => this.txs.get(txHash) ?? "dropped"
 }
 
-/** A prover that sends what it is asked, in order, unless a test holds or fails the next send. */
 class FakeProver implements BroadcastExecutor {
   readonly sent: string[] = []
-  /** Each landing its owner recorded, with the hash the chain included when the task sent it. */
   readonly recorded: (BroadcastJob & { txHash?: string })[] = []
   private count = 0
-  /**
-   * An error fails the build, before any hash; `fail-after-hash` fails once the node may hold it.
-   * A deferral sends nothing.
-   */
   next?: "hang" | "hang-after-hash" | "fail-after-hash" | Error | BroadcastDeferral
-  /** Owner writes still to fail. */
   failRecords = 0
-  /** Landings whose owner records cannot follow yet. */
   deferRecords = 0
-  /** Whether the saved hash was readable from the database when `onTxHash` resolved, per send. */
   readonly hashDurable: boolean[] = []
-  /** The tokens each send's routes sweep. */
   tokens: Address[] = []
   constructor(
     private readonly chain: FakeChain,
@@ -89,7 +77,6 @@ class FakeProver implements BroadcastExecutor {
     await attempt.onTxHash(txHash, this.tokens)
     this.hashDurable.push((await this.saved(job.address)) === txHash)
     if (next === "hang-after-hash") return new Promise<string>(() => {})
-    // The node holds it either way; only the wait for it failed.
     this.chain.txs.set(txHash, "pending")
     if (next === "fail-after-hash") throw new Error("timed out waiting for the tx")
     return txHash
@@ -127,7 +114,6 @@ const record = (operations: Operations, id: string) =>
 const open = (db: Database): SipaDeposits =>
   createSipaDeposits({ db, account: true, now: () => Date.now() })
 
-/** The hash a fresh page reads for the broadcast of `address`, from the database alone. */
 async function savedHash(address: string): Promise<string | undefined> {
   const db = openDatabase(backend)
   const operationId = (await open(db).get(address))?.broadcast?.operationId
@@ -135,7 +121,6 @@ async function savedHash(address: string): Promise<string | undefined> {
   return (await createOperations({ db, now: () => Date.now() }).get(operationId))?.txHash
 }
 
-/** The shared database, its records read a moment after the store opens. */
 const slowRecords = (): DatabaseBackend => ({
   ...backend,
   range: async (prefix, opts) => {
@@ -144,7 +129,6 @@ const slowRecords = (): DatabaseBackend => ({
   },
 })
 
-/** One page: its store, operation store, prover and task over the shared database. */
 function page(
   opts: {
     busy?: () => boolean
@@ -179,7 +163,6 @@ function page(
   })
   runtimes.push(runtime)
   const job = (n: number) => broadcastJob(store.view.get().records, address(n))
-  /** The Operation the job of address `n` runs as. */
   const operation = (n: number) => {
     const operationId = job(n)?.operationId
     return operationId === undefined ? undefined : record(operations, operationId)
@@ -188,7 +171,6 @@ function page(
     clock += 1
     return store.oweBroadcast(address(n), owed)
   }
-  /** Another sender owes the broadcast of address `n` sent, its Operation holding `txHash`. */
   const oweSent = async (n: number, txHash: string) => {
     const operationId = `sent_${n}`
     await store.ready
@@ -205,7 +187,6 @@ function page(
     })
     operations.release(operationId)
   }
-  /** Runs the task until nothing new happens; the chain includes whatever was sent, if asked to. */
   const drain = async ({ mine = true } = {}) => {
     for (let i = 0; i < 30; i++) {
       const before = JSON.stringify(store.view.get().records)
@@ -234,7 +215,6 @@ describe("sipaBroadcasts", () => {
     await p.owe(4, { ...registration })
     await p.store.ready
     await p.runtime.wake(p.broadcasts.task)
-    // Undecided on chain: nothing else is sent over it.
     expect(p.prover.sent).toEqual([address(4)])
     await p.drain()
     expect(p.prover.sent).toEqual([address(4), address(3), address(2), address(1)])
@@ -453,7 +433,6 @@ describe("sipaBroadcasts", () => {
   it("leaves a hash this page is still sending to that send, and decides it once released", async () => {
     const p = page()
     const release = p.broadcasts.hold(address(1))
-    // Saved before the node takes the tx: the node reads it as dropped until then.
     await p.oweSent(1, "0xmine")
     await p.drain({ mine: false })
     expect(p.job(1)?.state).toBe("sent")

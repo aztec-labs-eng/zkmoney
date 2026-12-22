@@ -132,7 +132,6 @@ describe("quoteExecutorBridgeOut", () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  /** Across's suggested fees for a route to Arbitrum, whose USDC has 6 decimals. */
   const acrossFees = () =>
     vi.stubGlobal("fetch", async () =>
       Response.json({
@@ -143,7 +142,6 @@ describe("quoteExecutorBridgeOut", () => {
       }),
     )
 
-  /** An ETH/USD feed, and an executor whose Lite PSM pays `poolPays` USDC for the DAI. */
   function fakeChain(poolPays: bigint) {
     const readContract = async ({
       address: target,
@@ -211,7 +209,6 @@ describe("quoteExecutorBridgeOut", () => {
       fee: FEE,
     })
 
-  /** The conversion floor a burn of `AMOUNT` carries at the simulation's one-unit tip. */
   const floor = stableConversionMinOut({
     amount: AMOUNT,
     proverTip: PROVER_TIP,

@@ -9,7 +9,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** A phone contact's header: the trust ring and the more button (Figma 2643:55394). */
 export const ContactActions: Story = {
   args: {
     children: (

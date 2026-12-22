@@ -4,7 +4,6 @@ import copy from "./Warning.copy"
 
 export type WarningTone = "warning" | "success" | "error" | "info"
 
-/** An info note leads with its title alone. */
 const TONE_ICON: Record<WarningTone, string | undefined> = {
   success: "shield-check",
   warning: "alert-circle",
@@ -12,10 +11,6 @@ const TONE_ICON: Record<WarningTone, string | undefined> = {
   info: undefined,
 }
 
-/**
- * Inline warning card. With a body it shows only its title until tapped open, unless `expanded`
- * keeps the body in view.
- */
 export function Warning({
   title,
   tone,
@@ -31,9 +26,7 @@ export function Warning({
   role?: "status" | "note" | "alert"
   style?: CSSProperties
   children?: ReactNode
-  /** Adds a close button to a card with a body. */
   onDismiss?: () => void
-  /** The body stays open and cannot be folded away. */
   expanded?: boolean
   testId?: string
 }) {
@@ -79,7 +72,6 @@ export function Warning({
             className="zkm-btn-reset ww-withdraw__warning-dismiss"
             aria-label={copy.dismiss}
             onClick={(e) => {
-              // Inside the summary, so it would also toggle the card.
               e.preventDefault()
               onDismiss()
             }}

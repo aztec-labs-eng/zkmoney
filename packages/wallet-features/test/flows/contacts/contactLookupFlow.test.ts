@@ -1,4 +1,3 @@
-/** A contact visit's flow: when it asks the Registry, and what it keeps of the answer. */
 import { describe, expect, it, vi } from "vitest"
 import {
   memoryStore,

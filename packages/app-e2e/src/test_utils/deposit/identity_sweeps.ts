@@ -37,15 +37,12 @@ import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 
 
 import { hashToScalar, privateR1KeyToPublicKey } from '../../utils.js';
 
-/** The registry only accepts on-curve public keys, and no suite resolves these names, so a record carries the
- * secp256k1 generator. */
 export const SECP256K1_G = {
   x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
   y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
 };
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
-/** Hands out the NameRegistry's domain nonces. A nonce is spent registry-wide, so every claim takes the next one. */
 export class DomainNonces {
   private next = 1n;
 
@@ -54,7 +51,6 @@ export class DomainNonces {
   }
 }
 
-/** The registry contracts that a registration settles through. */
 export interface IdentityContracts {
   nameRegistry: Address;
   accountMetadataRegistry: Address;
@@ -62,12 +58,9 @@ export interface IdentityContracts {
   accountFactory: Address;
 }
 
-/** Everything a payer settles before funding a registration SIPA, and the sweep that the relayer runs. */
 export interface RegistrationFixture {
   bootstrap: PrivateKeyAccount;
-  /** The bootstrap key's 4337 account: the record's `owner` and the account the sweep deploys. */
   owner: Address;
-  /** The P-256 key the sweep installs on that account. */
   r1Key: R1PublicKeyArg;
   nameHash: Hex;
   intentData: Hex;
@@ -78,10 +71,6 @@ export interface RegistrationFixture {
   operation: BroadcastL1Operation;
 }
 
-/**
- * Builds a registration: the identity record (owner, name, metadata record), the authorizations that the sweep
- * reveals, the SIPA address that all of it commits to, and the sweep through `depositSubsidy`.
- */
 export async function prepareRegistrationSipa(
   publicClient: PublicClient,
   args: {
@@ -95,12 +84,9 @@ export async function prepareRegistrationSipa(
     token: Address;
     recoveryCommitment: Fr;
     rollupVersion: bigint;
-    /** The L2 account that the record names and that the deposit's remainder bridges to. */
     recipient: AztecAddress;
     name: string;
-    /** The whole fee the controller charges. */
     fee: bigint;
-    /** The L2 recipient of the name relay, or none. */
     namePortalRecipient?: Hex;
   },
 ): Promise<RegistrationFixture> {
@@ -115,7 +101,6 @@ export async function prepareRegistrationSipa(
     resolverOperator: args.resolverOperator,
   };
 
-  // The remainder of the deposit bridges to this L2 recipient, exactly as a plain deposit's does.
   const sharedSecretSalt = Fr.random();
   const recipientCommitment = bytesToHex(
     (await computeRecipientCommitment(sharedSecretSalt, args.recipient)).toBuffer(),
@@ -130,16 +115,12 @@ export async function prepareRegistrationSipa(
   });
   const intentHash = keccak256(intentData);
 
-  // The address the payer funds, which the consent below names.
   const sipa = await predictSIPA(publicClient, contracts.registrationSIPAFactory, {
     intentHash,
     recoveryCommitment: args.recoveryCommitment.toString() as Hex,
     resweepable: false,
   });
 
-  // Consent covers the record slice, bound to this chain, this metadata registry, and the settling address. One
-  // signature authorizes one address. The owner account validates it through ERC-1271, so the bootstrap key signs
-  // the account's ERC-7739 PersonalSign wrapper of the digest.
   const recordData = encodeRegistrationRecord(owner, nameHash, record);
   const consentDigest = keccak256(
     encodeAbiParameters(
@@ -159,7 +140,6 @@ export async function prepareRegistrationSipa(
     deadline,
   });
 
-  // The r1 install: the SIPA rebuilds this exact UserOp at sweep time, so the bootstrap key signs its hash.
   const r1Key = privateR1KeyToPublicKey(hashToScalar(`r1:${args.name}`, P256_N));
   const keys = [{ key: r1Key, metadata: '0x' as Hex }];
   const installOp = buildR1InstallUserOp(
@@ -195,11 +175,6 @@ export async function prepareRegistrationSipa(
   return { bootstrap, owner, r1Key, nameHash, intentData, intentHash, proofs, sipa, sharedSecretSalt, operation };
 }
 
-/**
- * Deploys an Oxide account for a new bootstrap key and claims `name` for it, with the domain owner acting as the
- * registration controller. The account has no auth key, so its bootstrap key signs for it. The caller sets the real
- * controller afterwards.
- */
 export async function deployNamedAccount(
   l1Client: ExtendedViemWalletClient,
   publicClient: PublicClient,
@@ -224,7 +199,5 @@ export async function deployNamedAccount(
   return { bootstrap, owner, nameHash };
 }
 
-/** A stand-in 20-byte passkey credential ID. */
 export const CREDENTIAL_ID = bytesToHex(new Uint8Array(20).fill(0x11));
-/** A stand-in encrypted wallet key of the real size: 62 bytes. */
 export const ENCRYPTED_WALLET_KEY = bytesToHex(new Uint8Array(62).fill(0xee));

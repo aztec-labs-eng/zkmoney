@@ -1,9 +1,3 @@
-/**
- * Sends an earlier signature covers: one signature authorizes a batch of intents, and a later
- * sponsored transfer whose intent is in that batch goes out with no signature at all, by the
- * intents note the first batch wrote. A batch signed ahead but written by no transaction yet rides
- * its first send with the stored signature.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { AuthWitness } from "@aztec-labs/aztec.js/authorization"
@@ -44,9 +38,7 @@ describe("sponsored sends an earlier signature covers", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let sponsor: ClaimSponsorContext
   let acting: ObsidionAccount
-  /** Whether the account's key answers a prompt; off once a batch is signed. */
   let signing = true
-  /** What the subscribing send's one signature covers: its own transfer and two later ones. */
   let firstBatch: Fr[]
   const later = { first: Fr.random(), second: Fr.random() }
 
@@ -180,7 +172,6 @@ describe("sponsored sends an earlier signature covers", () => {
       const before = await balanceOf(acting)
       await sendCovered(later.first, { intents: firstBatch })
       expect(await balanceOf(acting)).toBe(before - AMOUNT)
-      // Consumed: the token's authwit nullifier refuses the same intent again.
       await expect(sendCovered(later.first, { intents: firstBatch })).rejects.toThrow()
       expect(await balanceOf(acting)).toBe(before - AMOUNT)
     },

@@ -1,4 +1,3 @@
-/** The invite read: the code and whether a referral is credited. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
@@ -13,7 +12,6 @@ afterEach(() => vi.unstubAllGlobals())
 
 const config = { accountServiceUrl: "https://account.test", accountServiceTestMode: false }
 
-/** An account service answering the invite code and `credited` referrals. */
 function service(credited: number) {
   const fetch = vi.fn(async (url: string) => {
     const path = new URL(url).pathname
@@ -24,7 +22,6 @@ function service(credited: number) {
   return fetch
 }
 
-/** A session over a page with `config`, whose auth holds `secretKey`. */
 const session = (secretKey: Fr | undefined) =>
   ({
     page: { config, now: () => Date.now() },
@@ -56,7 +53,6 @@ describe("loadInvite", () => {
   })
 })
 
-/** An account service the test changes as it goes: its `credited` referrals, or down. */
 function changingService() {
   const world = { credited: 0, down: false }
   const fetch = vi.fn(async (url: string) => {
@@ -70,7 +66,6 @@ function changingService() {
   return { world, fetch }
 }
 
-/** The session's invite, as a view that shows it subscribes. */
 function shownInvite(): QueryEntry<Invite> {
   const query = queries({
     pace: createPace(),

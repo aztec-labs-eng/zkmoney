@@ -15,22 +15,16 @@ import type { CalendarDay, CalendarMonth, DateRange } from "../calendarRange"
 import { Icon } from "./Icon"
 
 export interface MonthCalendarProps {
-  /** The month shown, as `YYYY-MM`. */
   month: CalendarMonth
   onMonthChange: (month: CalendarMonth) => void
   range: DateRange
   onSelect: (day: CalendarDay) => void
-  /** Days before it are disabled. */
   min?: CalendarDay
-  /** Days after it are disabled. */
   max?: CalendarDay
-  /** Marked as the current date. */
   today?: CalendarDay
-  /** BCP 47 tag; the user's locale when omitted. */
   locale?: string
   previousMonthLabel: string
   nextMonthLabel: string
-  /** Names the calendar as a whole. */
   ariaLabel: string
 }
 
@@ -55,7 +49,6 @@ function utcDate(day: CalendarDay): Date {
 
 const MOVES: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
 
-/** A month of days to pick a date range from, with the range's ends in the brand gradient. */
 export function MonthCalendar({
   month,
   onMonthChange,

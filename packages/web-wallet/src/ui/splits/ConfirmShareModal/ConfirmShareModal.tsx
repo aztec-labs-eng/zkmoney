@@ -6,7 +6,6 @@ import { fmtNodes } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"
 import styles from "./ConfirmShareModal.module.css"
 
-/** Did a payment made another way arrive? Yes marks the share paid and tells everyone with the link. */
 export function ConfirmShareModal({
   name,
   amount,
@@ -18,10 +17,8 @@ export function ConfirmShareModal({
 }: {
   name: string
   amount: string
-  /** The way the payer said they paid with, while it is still saved. */
   method?: PayMethod
   busy: boolean
-  /** Why the last confirm failed, in words. */
   failure?: string
   onConfirm: () => void
   onClose: () => void

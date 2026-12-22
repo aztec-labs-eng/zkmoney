@@ -1,8 +1,3 @@
-/**
- * The contracts publish merges an envelope written by another process. Everything asserted here is
- * the boundary between them: a version composed from a stale, foreign, or shapeless envelope is
- * indistinguishable from a good one once it reaches the store.
- */
 import { spawnSync } from "node:child_process"
 import {
   chmodSync,
@@ -27,7 +22,6 @@ const NETWORK = STAGING.network
 const SLOT = "0.0.3"
 const SHA = "a".repeat(40)
 const MANIFEST_URL = "https://env-registry.example/staging.v4.json"
-// The Portals the staging target names: DAI, Sky's savings, the Steakhouse vault's and WETH's.
 const stagingSavings = (conversion: string) =>
   STAGING.portals.savings.find((entry: { conversion: string }) => entry.conversion === conversion)
 const PORTAL = STAGING.portals.main[0]
@@ -39,7 +33,6 @@ const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
 const STEAKUSDC = "0xbeef088055857739C12CD3765F20b7679Def0f51"
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-// The live v6-staging WETH bridge, not the target's portal, so a mistyped target fails.
 const WETH_PORTAL = "0xf8C85A40C4ef394a680ED22972fbF68861c070A3"
 const OXIDE_SHA = "d".repeat(40)
 
@@ -57,7 +50,6 @@ const SKY_FEATURE = {
   bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
   contracts: { skyEscrowFactory: address("fa"), skyWithdrawalExecutor: address("e5") },
 }
-// The executor a vault holding moves through.
 const MULTISTEP_FEATURE = {
   project: "multistep",
   bridges: {},
@@ -70,7 +62,6 @@ const MULTISTEP_FEATURE = {
     uniswapV3Adapter: address("a5"),
   },
 }
-/** A manifest of one deployment, as Oxide publishes it, written to `file`. */
 const writeManifest = (
   file: string,
   deployment: { label: string; updatedAt: string; rollupVersion: string; chainId: string },
@@ -156,18 +147,11 @@ beforeEach(() => {
   slicePath = join(dir, "run", "contracts.json")
   mkdirSync(join(dir, "bin"))
   mkdirSync(dirname(slicePath))
-  // The store facts resolve to NONE, so the compose starts from a skeleton and never touches S3;
-  // any aws call at all would mean the publish reached past the boundary under test.
   stub(join(dir, "bin", "read-ssm-facts.sh"), "echo NONE\necho NONE")
   stub(join(dir, "bin", "aws"), 'echo "unexpected aws call: $*" >&2\nexit 1')
   serveStaging()
 })
 
-/**
- * Serves the staging target's manifest, which the publish reads to check the target's holdings:
- * the DAI entry as the deploy read it, the savings Portals the target names, and under `features`
- * Sky's savings, by default keyed by the Sky feature the target words, and the vault's executor.
- */
 const serveStaging = (
   features: Record<string, unknown> = {
     ...Object.fromEntries(
@@ -270,8 +254,6 @@ describe("contracts publish: the envelope must have contracts in it", () => {
         },
       }),
     ],
-    // Two documents in one file: the merge reads the first, so the second must not be what
-    // decides whether the file is acceptable.
     [
       "a second document hiding a bad first one",
       JSON.stringify(envelope({ contracts: null })) + JSON.stringify(envelope()),
@@ -325,7 +307,6 @@ describe("contracts publish: the envelope must describe this deployment", () => 
 
 describe("contracts publish: composition", () => {
   it("takes contracts from the envelope and pins the entry the deploy read", () => {
-    // An older deploy's envelope still carries the zkJWT vkey hash; no profile version takes it.
     write(envelope({ vkeys: { zkJwtVkeyHash: "0x" + "2e".repeat(32) } }))
     const { status, stderr } = runPublish()
     expect(status, stderr).toBe(0)
@@ -373,7 +354,6 @@ describe("contracts publish: composition", () => {
     const version = composed().versions["0.1.0"]
     expect(version).not.toHaveProperty("network")
     expect(version).not.toHaveProperty("slot")
-    // The target's own portals, holdings and Invest assets are profile fields, not envelope metadata.
     const fromTarget = ["holdings", "portals", "invest", "investCopy"].filter(
       (field) => field in STAGING,
     )
@@ -393,7 +373,6 @@ describe("contracts publish: composition", () => {
 })
 
 describe("contracts publish: the target's portals and holdings", () => {
-  // The committed prod target, against a manifest built from the portals it names.
   const prod = JSON.parse(readFileSync(join(REPO_ROOT, "targets/prod.json"), "utf8"))
   const PROD_URL = "https://oxide.example/v6/v6-prod/releases.json"
   const [DAI_PORTAL] = prod.portals.main
@@ -401,7 +380,6 @@ describe("contracts publish: the target's portals and holdings", () => {
   const savings = (id: string) =>
     prod.portals.savings.find((entry: { id: string }) => entry.id === id)
   const vault = savings("steakhouse-usdc")
-  // The live v6-prod manifest's bridges, not the target's portals, so a mistyped target fails.
   const LIVE = {
     dai: { portal: "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042", token: DAI },
     susds: { portal: "0x2EbFEE284bABf94869FAC44BC85eDb3C34e536D8", token: SUSDS },
@@ -466,7 +444,6 @@ describe("contracts publish: the target's portals and holdings", () => {
     expect(version.holdingCopy).toEqual(prod.holdingCopy)
   })
 
-  // The compose takes a named vault's conversion on the target's word; nothing else checks it.
   it("routes each savings vault from the DAI portal through its token's conversion", () => {
     expect(prod.portals.savings).toEqual([
       { id: SKY, portal: LIVE.susds.portal, base: LIVE.dai.portal, conversion: "DaiUsds" },
@@ -570,8 +547,6 @@ describe("publish: the store accepts only what the validator accepts", () => {
   describe("the store protocol: version objects are create-only, current.json is a copy", () => {
     const VERSION_KEY = "profiles/v5/0.1.0.json"
     const CURRENT_KEY = "profiles/v5/current.json"
-    // A testnet profile: the store protocol does not depend on the network, and a mainnet profile
-    // would make the publish probe its L1 RPC live.
     const fullProfile = () => ({
       profileId: `${TARGET}-v5`,
       network: "testnet",
@@ -596,17 +571,10 @@ describe("publish: the store accepts only what the validator accepts", () => {
         },
       },
     })
-    // The same version, published a day earlier: the shape of a same-commit re-run.
     const republished = () => ({ ...fullProfile(), publishedAt: "2026-08-12T00:00:00Z" })
     const recorded = (name: string) =>
       existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : ""
 
-    /**
-     * The stubbed store. head-object answers from `state`, and flips to present once a put-object
-     * succeeds, as S3 would, which also stores the body; get-object hands back `stored` rendered the
-     * way the publish renders its own file, so byte identity is decided by content alone. Every
-     * write records its argv.
-     */
     const stubStore = ({
       state,
       owner = SHA,

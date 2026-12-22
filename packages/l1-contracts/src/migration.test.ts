@@ -263,14 +263,12 @@ describe('readMigrationSubsidyTerms and readMigrationSubsidyState', () => {
 
 describe('estimateMigrationSubsidy', () => {
   it('prices the flow ceiling plus the fresh-balance gas at the feed price and adds the profit', () => {
-    // (3_110_000 + 17_100) gas × 2 gwei = 0.0062542 ETH; × 2000 DAI/ETH = 12.5084 DAI; + 0.1 DAI profit.
     expect(
       estimateMigrationSubsidy(status(), { flow: MigrationFlow.FrozenNotesRefund, gasPriceWei: 2_000_000_000n }),
     ).toBe(12_608_400_000_000_000_000n);
   });
 
   it('uses the given ETH price and the token decimals', () => {
-    // (427_000 + 17_100) gas × 1 gwei × 3000 USD/ETH = 1.3323 USD, in 6 decimals; + 0.1 USD profit.
     const usdc = status({ tokenDecimals: 6, config: { ...status().config, targetRelayerProfit: 100_000n } });
     expect(
       estimateMigrationSubsidy(usdc, { flow: MigrationFlow.Withdrawal, gasPriceWei: 1_000_000_000n, usdPerEth: 3000 }),

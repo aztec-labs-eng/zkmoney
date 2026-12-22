@@ -1,4 +1,3 @@
-/** A `DatabaseBackend` kept in one JSON file, so each command reads what the last one wrote. */
 import { existsSync, readFileSync } from "node:fs"
 import { WalletError } from "@obsidion/core/errors"
 import { selectRange, type DatabaseBackend } from "@obsidion/front-core/headless"
@@ -25,7 +24,6 @@ export function fileBackend(path: string, save = atomicWrite): DatabaseBackend {
         if (value === null) next.delete(key)
         else next.set(key, value)
       }
-      // The file takes the writes first: a failed save leaves the reads as they were.
       save(path, JSON.stringify(Object.fromEntries(next)))
       entries = next
     },

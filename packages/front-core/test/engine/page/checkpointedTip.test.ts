@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's checkpointed tip: each read loads it again, and reads at once share one load. */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"

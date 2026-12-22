@@ -17,7 +17,6 @@ import {
   withFeatureBridges,
 } from './feature_seed.js';
 
-// Feature roles name selected bridge keys; the root connects their owned resources.
 export function featureInputs(
   environment: string,
   id: string,
@@ -58,8 +57,6 @@ export function featureInputs(
   }
   const configure = seed.project === 'migration' ? parseMigrationSubsidyConfig(seed.variables) : {};
   const declared = declaredVariables(directory);
-  // Carry the module's declared zero pin defaults while a fork measures them. Final root preparation requires a
-  // matching measured pin for every pinned contract; these defaults can never become final preparation evidence.
   const defaults: Record<string, string> = {};
   const declarations = path.join(directory, 'variables.ethp');
   for (const block of parseHcl(declarations, readFileSync(declarations, 'utf8')).blocks) {

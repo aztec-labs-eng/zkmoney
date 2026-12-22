@@ -1,9 +1,3 @@
-/**
- * Unit tests for assertFpcPassword — the fail-closed guard that is the PasswordFPC drain boundary.
- * Pure; no env/IO. Every rejection branch is exercised, and the no-leak property (the offending
- * value never appears in the thrown message) is asserted.
- */
-
 import { describe, it, expect } from "vitest"
 import {
   assertFpcPassword,
@@ -11,7 +5,7 @@ import {
   FPC_PASSWORD_MAX_LENGTH,
 } from "./assertFpcPassword.js"
 
-const VALID = "s3cr3t-Passw0rd-never-leak-x12y" // 31 printable-ASCII chars
+const VALID = "s3cr3t-Passw0rd-never-leak-x12y"
 
 describe("assertFpcPassword", () => {
   it("returns a valid password unchanged", () => {
@@ -45,8 +39,7 @@ describe("assertFpcPassword", () => {
   })
 
   it("never includes the offending value in the thrown message", () => {
-    // A valid-length, valid-charset-but-placeholder value still must not be echoed.
-    const tooLong = "leak-me-leak-me-leak-me-leak-me-X" // 33 chars, triggers length branch
+    const tooLong = "leak-me-leak-me-leak-me-leak-me-X"
     expect(tooLong.length).toBeGreaterThan(FPC_PASSWORD_MAX_LENGTH)
     try {
       assertFpcPassword(tooLong)

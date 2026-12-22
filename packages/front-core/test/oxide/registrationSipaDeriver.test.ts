@@ -49,7 +49,6 @@ const INPUT = {
   masterSecret: new Fr(7n),
 }
 
-/** The SIPA factory's prediction, as a fake that answers a fixed address. */
 const predict = h.predictSIPA
 const env = () =>
   oxideEnvFromTuple(TUPLE, {

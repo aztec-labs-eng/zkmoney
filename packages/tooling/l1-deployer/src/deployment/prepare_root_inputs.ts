@@ -44,8 +44,6 @@ function selectedIds(value: unknown, kind: UnitKind): Record<string, string> {
   );
 }
 
-// A root deploys the gadgets of the bridges that one deployment of Oxide's bridges file lists, and the app units that
-// serve them. `oxideDeployment` is that deployment's ID in the bridges file.
 export function rootSelection(selectionValue: unknown) {
   const selection = record(selectionValue, 'root selection');
   const allowed = [
@@ -99,8 +97,6 @@ export function rootSelection(selectionValue: unknown) {
   };
 }
 
-// The bridges file that a run reads, from its saved copy when the bindings name one. Every later step of a run reads
-// the copy that prepare_root_bindings saved, so the plan and the apply use the same bytes.
 export function rootBridgesFile(environment: string, bindings?: Record<string, unknown>): BridgesFile {
   const url = bridgesFileUrl(record(deployEnvironment(environment).oxide, 'Oxide site').site as string);
   if (!bindings?.bridgesFile) return readBridgesFile(url, process.env.OXIDE_BRIDGES_FILE || undefined);
@@ -111,8 +107,6 @@ export function rootBridgesFile(environment: string, bindings?: Record<string, u
   return file;
 }
 
-// The values that every module of the root shares: the environment's L1 and Registry, and the L2, the Portal owner
-// and the bridges of the selected deployment of the bridges file, checked against the live chain.
 export function rootCommonInputs(selected: ReturnType<typeof rootSelection>, file: BridgesFile) {
   const { environment, oxideDeploymentId, bridgeIds } = selected;
   const chain = environmentChain(environment);
@@ -151,8 +145,6 @@ export function rootCommonInputs(selected: ReturnType<typeof rootSelection>, fil
   return { common, chain, deployment, bridges };
 }
 
-// The Portal owner as the environment's PORTAL_OWNER param writes it. Oxide's bridge factory recorded the param as
-// written and Oxide's root passed that on, so its case is part of the inputs hash of every contract it owns.
 export function rootPortalOwner(listed: string): string {
   const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
   requireValue(
@@ -162,13 +154,11 @@ export function rootPortalOwner(listed: string): string {
   return owner;
 }
 
-// The root variables of the shared values. The root reads the L2 as its rollup version; the Rollup is evidence.
 export function commonVariables(common: RootCommon) {
   const { rollup: _rollup, ...variables } = common;
   return variables;
 }
 
-// The runtime hash of the OperationExecutor that the channel module deploys. Its runtime has no immutables.
 export function operationExecutorRuntimeHash(): string {
   const artifact = record(
     parseJson(
@@ -193,8 +183,6 @@ export async function rootResources(varFile: string) {
   return { spec, resources: prepareResources(spec, null, await loadArtifacts(spec, file)).resources };
 }
 
-// Selection contains IDs and keys. Bindings contain the bridges file that the run read, the feature and name-core pin
-// results, the address of each forwarding table, and the addresses of the fee-jar setter and the FeePool.
 export async function rootInputs(selectionValue: unknown, bindingsValue: unknown, bucket: string) {
   const parsed = rootSelection(selectionValue);
   const {
@@ -220,7 +208,6 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const file = rootBridgesFile(environment, bindings);
   const root = rootCommonInputs(parsed, file);
   const { common } = root;
-  // The bridges' withdrawal executors pay the jar of the fees, as the forwarding tables do.
   const { jar } = feesJar(environment, feesId, common);
   const bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>> = {};
   for (const [key, id] of Object.entries(bridgeIds)) {
@@ -352,10 +339,6 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   };
 }
 
-// The address of one contract in each instance of a root module, by module key: the forwarding table, at which
-// name-core reads the rows that its factories need, the deposit subsidy of each name row, which keeps its recorded
-// config and ceilings only while its address is the recorded one, and the fee-jar setter and the FeePool of the fees,
-// which give the jar's releaser.
 export function moduleContractAddresses(
   spec: ParsedSpec,
   resources: PreparedResource[],
@@ -373,8 +356,6 @@ export function moduleContractAddresses(
   return addresses;
 }
 
-// Requires a runtime pin for each pinned contract of one module instance, which the spec deploys exactly as the pin
-// measured.
 function requireModulePins(
   spec: Awaited<ReturnType<typeof rootResources>>['spec'],
   resources: Awaited<ReturnType<typeof rootResources>>['resources'],
@@ -422,7 +403,6 @@ function requireModulePins(
   }
 }
 
-// prepare_root_inputs SELECTION_JSON BINDINGS_JSON OUTPUT_DIR RELEASES_BUCKET
 export async function prepareRootInputs(args: string[]): Promise<void> {
   const [selectionFile, bindingsFile, directory, bucket, ...extra] = args;
   requireValue(
@@ -459,7 +439,6 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
     ({ spec, resources } = await rootResources(vars));
     for (const [key, feature] of Object.entries(prepared.features))
       requireModulePins(spec, resources, feature.project, key, feature.evidence.pins, `feature ${key}`);
-    // The fee jar's releaser was found for the setter and the FeePool that the root deploys.
     const measured = prepared.evidence.fees.measured;
     requireValue(
       prepared.evidence.fees.releaser !== null &&

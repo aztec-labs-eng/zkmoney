@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * The record's turn, which the Task's resumes and the user's steps share: a step waits for the
- * resume in flight, which never prompts, a recheck ends with the resume that answers it, and a
- * resume the Task drops mid-send is not sent again.
- */
 import { DAI } from "../../../../front-core/test/core/rotation/rotationFlowHarness"
 import type { BackupRotationRecord, MovePreauth } from "@obsidion/front-core/headless"
 import { afterEach, expect, it, vi } from "vitest"
@@ -23,9 +18,7 @@ fakeClock()
 const ends: (() => void)[] = []
 afterEach(() => ends.splice(0).forEach((end) => end()))
 
-/** Past the re-root, its funding swept, nothing moved: the first chunk waits on the user's tap. */
 const REROOTED = signedRecord("rerooted", { fundings: [funding({ outcome: "swept" })] })
-/** The same move, its first chunk covered by the pay's approval: a resume sends it with no prompt. */
 const COVER: MovePreauth = {
   funding: "attempt-1",
   batches: [{ intents: [word(0x31), word(0x32)], witness: "0x5a" }],
@@ -34,7 +27,6 @@ const COVER: MovePreauth = {
 
 const stays = new AbortController().signal
 
-/** A promise and the call that settles it. */
 function gate() {
   let open!: () => void
   const opened = new Promise<void>((resolve) => (open = resolve))
@@ -60,7 +52,6 @@ async function under(record: BackupRotationRecord) {
     send,
     resumes: () => vi.mocked(deps.verify).mock.calls.length,
     at: () => w.drive(OWNER),
-    /** Holds the next resume or step at its first read until the gate opens. */
     holdCheck() {
       const held = gate()
       vi.mocked(deps.verify).mockImplementationOnce(async () => {
@@ -69,7 +60,6 @@ async function under(record: BackupRotationRecord) {
       })
       return held.open
     },
-    /** The first chunk of the latest run, as it reads now. */
     chunk: async () => h.joined((await h.store.get(OWNER))!.move!.runs.at(-1)!.chunks[0]!),
   }
 }
@@ -103,7 +93,6 @@ it("runs the user's Approve after the resume in flight, which answers without a 
   })
   open()
   await flush()
-  // The resume's answer: a chunk only the tap sends. The step holds the turn and sends it.
   expect(r.at()).toMatchObject({ approving: true, resume: { wait: "approval" } })
   expect(r.send).toHaveBeenCalledTimes(1)
   sending.open()
@@ -120,7 +109,6 @@ it("resumes the record with no prompt after a step that failed", async () => {
   const asked = r.resumes()
   await expect(r.work.approve(OWNER, stays)).rejects.toBe(down)
   await flush()
-  // The step's check, then the resume it woke.
   expect(r.resumes()).toBe(asked + 2)
   expect(r.send).toHaveBeenCalledTimes(1)
   expect(r.at()).toMatchObject({ approving: false, resume: { wait: "approval" } })
@@ -158,7 +146,6 @@ it.each([
     )
     await flush()
     expect(r.send).toHaveBeenCalledTimes(1)
-    // The Runtime drops the run when the wallet leaves, and runs the Task again once it is back.
     r.wallet.lose()
     await flush()
     r.wallet.ready({})

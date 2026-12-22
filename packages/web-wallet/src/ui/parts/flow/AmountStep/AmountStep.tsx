@@ -8,10 +8,6 @@ import { WalletPill } from "../WalletPill/WalletPill"
 import copy from "./AmountStep.copy"
 import styles from "./AmountStep.module.css"
 
-/**
- * The note under To: nothing before an amount, a dash before any fee, the last fee faded while the
- * next is quoted, or why no fee came.
- */
 export type FeeNote = "none" | "unknown" | { figure: string; stale?: boolean } | { error: string }
 
 interface AmountField {
@@ -19,11 +15,8 @@ interface AmountField {
   onPickWho?: () => void
   whoTestId?: string
   value: string
-  /** Unset, the field is read-only. */
   onChange?: (text: string) => void
-  /** The figure waits on a read, as on a quote: it shimmers, as a fee being quoted does, and is read-only. */
   loading?: boolean
-  /** Replaces the field's default accessible name. */
   ariaLabel?: string
   inputTestId?: string
   testId?: string
@@ -32,28 +25,20 @@ interface AmountField {
 
 export interface AmountStepProps {
   title: string
-  /** The wallet the move runs through, under the title. */
   pill?: { name: string; address: string }
-  /** Under the title when there is no pill. */
   subtitle?: string
   send: AmountField & {
-    /** Read while `loading`. */
     balance?: { figure: string; loading?: boolean }
-    /** In place of the balance, such as what a fixed amount sends. */
     note?: string
     max?: { onClick: () => void; disabled?: boolean }
   }
   receive: AmountField & {
-    /** The figure follows from a typed From and may differ from what lands. */
     approx?: boolean
     fee: FeeNote
     feeTestId?: string
   }
-  /** Shown as soon as they apply; one with a `testId` is one tests or captures wait for. */
   errors?: readonly (string | { text: string; testId?: string })[]
-  /** Why the button is off, shown once it is pressed, until the amounts change. */
   disabledHint?: string
-  /** Route notices under the fields. */
   notices?: ReactNode
   button: {
     title: string
@@ -64,7 +49,6 @@ export interface AmountStepProps {
   }
 }
 
-/** The step every move sizes its amount on: deposits from a wallet and withdrawals. */
 export function AmountStep({
   title,
   pill,
@@ -76,7 +60,6 @@ export function AmountStep({
   notices,
   button,
 }: AmountStepProps) {
-  // The amounts the disabled button was pressed at.
   const typed = `${send.value}|${receive.value}`
   const [pressedAt, setPressedAt] = useState<string>()
   const input = (field: AmountField, label: string, autoFocus = false) => (
@@ -98,7 +81,6 @@ export function AmountStep({
     />
   )
   const { fee } = receive
-  // A fee still being quoted shimmers like a balance still being read.
   const feeLine = (figure: string, loading: boolean) => (
     <span data-testid={receive.feeTestId}>
       {flowCopy.fee}{" "}
@@ -187,7 +169,6 @@ export function AmountStep({
         {notices}
       </div>
       {disabledHint && pressedAt === typed && <span className="ww-pay__error">{disabledHint}</span>}
-      {/* A disabled button takes no clicks, so the wrapper hears one. */}
       <span className={styles.cta} onClick={() => button.disabled && setPressedAt(typed)}>
         <PrimaryGradientButton
           title={button.title}

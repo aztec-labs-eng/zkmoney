@@ -1,13 +1,11 @@
 import { SkyEscrowFactoryAbi } from "@obsidion/app-client/sky/sky_savings.js"
 import type { Address, PublicClient } from "viem"
 
-/** The two portals a Sky escrow factory's escrows deposit into: DAI's moving out, sUSDS's moving in. */
 export interface SkyFactoryPortals {
   daiPortal: Address
   sUsdsPortal: Address
 }
 
-/** `factory`'s `DAI_PORTAL()` and `SUSDS_PORTAL()`: immutables. */
 export async function readSkyFactoryPortals(
   client: Pick<PublicClient, "readContract">,
   factory: Address,

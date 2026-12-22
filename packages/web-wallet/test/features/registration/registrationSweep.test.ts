@@ -1,4 +1,3 @@
-// The manual registration sweep over its injected deployment, L1 reads, claim and channel.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { toFunctionSelector, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -34,7 +33,6 @@ import { viewedSipaDeposit } from "../../support/sipaDeposits"
 import { FakeTransferNode } from "../../../../front-core/test/engine/fakeTransferNode"
 import { testQuery } from "../../support/query"
 
-/** When the saved sweeps were sent. */
 const SENT = Date.now()
 const OWNER = `0x${"11".repeat(20)}` as Address
 const SIPA = `0x${"33".repeat(20)}` as Address
@@ -76,7 +74,6 @@ const ORIGIN = {
   accountFactory: OWNER,
   forwardingTable: TABLE,
 } as const
-/** What the wallet's key derives for the record; `SALT` is the salt the address was seeded with. */
 const DERIVATION = {
   sipaAddress: SIPA,
   sipaArgs: {
@@ -101,7 +98,6 @@ const STABLES: [SipaFundingToken, ...SipaFundingToken[]] = [
   DAI_ROW,
   { address: USDC, symbol: "USDC", decimals: 6 },
 ]
-/** The random-tag floor in USDC units, and the least USDC that clears it after the swap's loss. */
 const USDC_FLOOR = (RANDOM.fee + RANDOM.min) / 10n ** 12n
 const USDC_CLEARS = (USDC_FLOOR * 10_000n) / 9_900n + 1n
 
@@ -119,7 +115,6 @@ const keys = {
   secretKey: new Fr(123n),
   account: { getAddress: () => ({ toString: () => L2 }), getAuthProvider: () => ({}) },
 } as never
-/** The record's claim, signed on `terms`. */
 const claimOn = (terms?: NameClaimRecord["terms"]): NameClaimRecord => ({
   address: L2,
   handle: record.tag,
@@ -131,10 +126,8 @@ const claimOn = (terms?: NameClaimRecord["terms"]): NameClaimRecord => ({
 })
 
 let session: Session
-/** The L1 node, holding the sweep the wallet sends: `TX`, from `OWNER` at nonce 0. */
 let node: FakeTransferNode
 let TX: Hex
-/** Another transaction of the sender mines at the sweep's nonce: the sweep never lands. */
 const passed = () => {
   node.drop(TX)
   node.send({ from: OWNER, to: TABLE, nonce: 0 })
@@ -166,7 +159,6 @@ const deps = (): RegistrationSweepDeps => ({
       callPerWord: 30_000n,
       batchCall: 20_000n,
     }),
-    // The account has no code yet, so consent signs with the bootstrap key.
     getCode: async () => undefined,
   } as never,
   derive,
@@ -182,7 +174,6 @@ const deps = (): RegistrationSweepDeps => ({
 })
 const sweep = () => runRegistrationSweep(deps(), record, { keys })
 const hold = (token: Address, amount: bigint) => held.set(token.toLowerCase(), amount)
-/** What the address showed the rail, as the seeder wrote it. */
 const seedRail = (patch: {
   phase: "broadcast" | "resolved"
   amountAtomic: string
@@ -194,7 +185,6 @@ const seedRail = (patch: {
     tokenDecimals: 18,
     messageSecret: patch.messageSecret ?? HASH,
   })
-/** The deposits' processing observer over a portal with `availableAtomic` of room. */
 function portalWithRoom(availableAtomic: bigint) {
   const registry = createPortalCapacityRegistry({
     read: async (key: PortalCapacityKey) => ({
@@ -261,7 +251,6 @@ describe("runRegistrationSweep", () => {
   })
 
   it("retires the address before signing when the claim derives another, and sweeps once the seeded salt lands it", async () => {
-    // The wallet's key now derives another address; only the seeded salt lands on this one.
     derive.mockImplementation(async ({ sharedSecretSalt }: { sharedSecretSalt?: Hex }) =>
       sharedSecretSalt === SALT ? DERIVATION : { ...DERIVATION, sipaAddress: OWNER },
     )
@@ -306,7 +295,6 @@ describe("runRegistrationSweep", () => {
     await expect(sweep()).rejects.toMatchObject({ code: "registration.quoteUnusable" })
     expect(schedule).toHaveBeenCalledTimes(1)
     signedNothing()
-    // The deployment's own schedule prices a terms-less claim when it names the committed fee.
     schedule.mockResolvedValue({ fee: RANDOM.fee, min: RANDOM.min })
     await expect(sweep()).resolves.toBe(TX)
   })
@@ -335,7 +323,6 @@ describe("the capacity gate", () => {
   }
 
   it("lets a converted stable deposit through while any capacity is left", async () => {
-    // Converted credit is unknown, so 1 DAI of room is not read as too little.
     tokens = STABLES
     hold(TOKEN, 0n)
     hold(USDC, USDC_CLEARS)
@@ -352,7 +339,6 @@ describe("the capacity gate", () => {
   })
 
   it("measures a topped-up deposit at the balance it just read, not the smaller stored amount", async () => {
-    // 1 DAI stored fits the 1 DAI of room after the fee; the 5 DAI on chain does not.
     await seedRail({ phase: "broadcast", amountAtomic: String(10n ** 18n) })
     hold(TOKEN, 5n * DAI)
     portalWithRoom(DAI)
@@ -425,7 +411,6 @@ describe("a submitted sweep", () => {
   })
 
   it("is cleared once the sender's nonce passes it unmined, and a new sweep is signed", async () => {
-    // Dropped: nothing swept the address, so it still holds the deposit.
     await seedRegistration(submitted())
     passed()
     send.mockResolvedValueOnce(SECOND)
@@ -437,7 +422,6 @@ describe("a submitted sweep", () => {
   it("reads the sender and nonce of a sweep saved by hash alone, and clears it once gone", async () => {
     const alone = { ...record, submittedSweep: { txHash: TX, at: SENT } }
     await seedRegistration(alone)
-    // The page closes while the receipt is still out.
     wait.mockImplementationOnce(() => new Promise(() => {}))
     void runRegistrationSweep(deps(), alone, { keys })
     await vi.waitFor(async () =>

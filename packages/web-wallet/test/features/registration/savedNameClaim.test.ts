@@ -1,4 +1,3 @@
-/** The name-claim gate reads the NameClaim of the session it was handed, not the current one. */
 import { afterEach, expect, it } from "vitest"
 import { type NameClaimRecord, savedNameClaim } from "@obsidion/front-core"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"

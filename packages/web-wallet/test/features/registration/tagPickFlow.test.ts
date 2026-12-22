@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The tag pick sheets' flow, over the real availability probe with the account service stubbed. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { composeWireNameHash, createSignupStash } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -16,7 +15,6 @@ import { answered, testQuery } from "../../support/query"
 const ENS = "obsidion.eth"
 const DEBOUNCE = 350
 
-/** The service's answer per tag; a tag it does not list fails the read. */
 let answers: Record<string, "available" | "reserved" | "blocked">
 const reads: string[] = []
 

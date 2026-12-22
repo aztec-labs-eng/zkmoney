@@ -14,10 +14,6 @@ import styles from "./BackupPlaceChoices.module.css"
 
 const picker = BACKUP_ADD_SHEET_COPY
 
-/**
- * Where a backup passkey may live, in the sign-up sheet's dropdown, over the help page's list of
- * managers.
- */
 export function BackupPlaceChoices({
   place,
   selected,
@@ -30,9 +26,7 @@ export function BackupPlaceChoices({
   selected: BackupAddChoice
   onPick: (choice: BackupAddChoice) => void
   disabled?: boolean
-  /** An option's label, where the screen has a better one than the option's own. */
   labelOf?: (option: BackupAddOption) => string | undefined
-  /** Under the dropdown, for the chosen option. */
   help?: (option: BackupAddOption) => ReactNode
 }) {
   const label = useId()

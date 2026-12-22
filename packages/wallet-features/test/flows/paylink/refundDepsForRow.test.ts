@@ -1,8 +1,3 @@
-/**
- * A creator refund runs through the deployment that holds the escrow's token: the live deps for
- * the current token (or an unknown/delisted one), the retired generation's token service, TEE
- * signer and tuple for a historic token.
- */
 import { describe, expect, it, vi } from "vitest"
 import { refundDepsForRow } from "../../../src/flows/paylink/sponsoredPaylink"
 
@@ -23,7 +18,6 @@ const liveDeps = {
 } as unknown as SponsoredPaylinkDeps
 const row = (tokenAddress?: string) => ({ tokenAddress } as never)
 
-/** Retired generations that list `tuple`, whose token context is `context`. */
 const generations = (tuple: unknown, context: unknown = {}) => ({
   findHistoricTuple: vi.fn(async () => tuple),
   historicTokenContext: vi.fn(async () => context),

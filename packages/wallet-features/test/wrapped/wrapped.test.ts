@@ -1,4 +1,3 @@
-/** When the Wrapped pill shows, the X post it shares, the time label and the depths it reports. */
 import { describe, expect, it } from "vitest"
 import copy from "../../src/wrapped/wrapped.copy"
 import {

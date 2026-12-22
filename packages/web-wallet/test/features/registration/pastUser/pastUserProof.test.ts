@@ -20,14 +20,12 @@ const wasm = (path: string) => ({ module_or_path: readFileSync(require.resolve(p
 
 const pastUser = privateKeyToAccount(`0x${"11".repeat(32)}`)
 const OWNER: Hex = "0x17c5185167401ed00cf5f5b2fc97d9bbfdb7d025"
-// The campaign's nullifier for `pastUser`'s signature, so campaign claims stay spent.
 const CAMPAIGN_NULLIFIER =
   18446540441679897329889196622992952050830878484121347127091100538641101703449n
 
 const field = (value: bigint | Hex) => numberToHex(BigInt(value), { size: 32 })
 
 describe("past-user proof", () => {
-  // The served leaf file: past-user leaf hashes, sorted, 32 bytes each.
   let leaves: Uint8Array
 
   afterEach(() => {

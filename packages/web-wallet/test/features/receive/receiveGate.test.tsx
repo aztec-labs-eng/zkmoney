@@ -1,4 +1,3 @@
-/** Receive's gate over a real session: an account whose registrations can't be read reaches Receive, which shows that. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"

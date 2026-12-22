@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The bridge-in tracker's fake origin chain, held to the real JSON-RPC reader on the L1 sim with
- * automine off: the same sends and mines answer the same reads on both.
- */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { startL1Sim } from "@obsidion/l1-sim"
 import {
@@ -32,12 +28,10 @@ const UNSEEN = `0x${"ee".repeat(32)}` as Hex
 const TOKEN = { symbol: "DAI", decimals: 18 }
 const CHAIN_ID = foundry.id
 
-/** One origin chain as a case drives it. */
 interface Chain {
   origin: OriginChain
   from: Address
   token: Address
-  /** Sends `data` to the token at `nonce`; `reverts` sends a call that reverts once mined. */
   send(nonce: number, reverts?: boolean): Promise<Hex>
   mine(): Promise<void>
 }

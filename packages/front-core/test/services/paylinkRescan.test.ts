@@ -36,7 +36,6 @@ function event(over: Partial<ScannedTransferEvent>): ScannedTransferEvent {
   }
 }
 
-// Each link has its own secret, and its identity is derived from it.
 const params = (txHash: string) => ({
   secret: txHash === "0x1" ? secret : Fr.fromString(txHash),
   fallbackSecret,
@@ -111,18 +110,15 @@ function makeDeps(
   }
 }
 
-/** The payouts the rescan recorded, which replace a receive. */
 const payouts = (store: { record: unknown }): Transaction[] =>
   vi
     .mocked(store.record as (row: Transaction, opts?: { replaces?: string }) => unknown)
     .mock.calls.filter(([row]) => row.action !== PaylinkActionEnum.PAY)
     .map(([row]) => row)
 
-/** Every row, each link on its funding row. */
 const rowsOf = (store: Storage) =>
   linkedActivity(store, store.paylinks, createOperations({ db: store.db, now: () => Date.now() }))
 
-/** The links the rescan filed, on their funding rows, oldest first. */
 const filed = async (store: Storage) =>
   (await rowsOf(store)).filter(
     (row) => (row as PaylinkTransaction).payToEmailSecret && row.txHash !== "0xknown",
@@ -134,9 +130,9 @@ describe("rebuildPaylinks", () => {
       event({ txHash: "0x2", blockNumber: 20 }),
       event({ txHash: "0x1", blockNumber: 10 }),
       event({ txHash: "0xknown", blockNumber: 30 }),
-      event({ txHash: "0xin", from: "0xother", to: ME }), // a receive
-      event({ txHash: "0xplain", paylinkCreated: undefined }), // a plain send
-      event({ txHash: "0xforged", to: "0xelsewhere" }), // lane does not derive the payee
+      event({ txHash: "0xin", from: "0xother", to: ME }),
+      event({ txHash: "0xplain", paylinkCreated: undefined }),
+      event({ txHash: "0xforged", to: "0xelsewhere" }),
     ])
 
     const { created, complete } = await rebuildPaylinks(deps)
@@ -206,9 +202,7 @@ describe("rebuildPaylinks", () => {
     })
   })
 
-  // Claimed at the claim's block, whose time the source reads as 5_000.
   const CLAIMED = { isClaimed: true, claimedAt: 5_000, claimedBy: "self" }
-  // Refunded 4 s after its funding: a cancel.
   const REFUNDED = { isRefunded: true, refundTxHash: "0xpayout", refundKind: "cancel" }
   it.each([
     [
@@ -302,7 +296,6 @@ describe("a rebuilt refund's kind", () => {
       b === 10 ? 1_000 : b === 12 ? payoutAt : undefined,
     )
 
-  // Another device reads "Cancelled" where the creator's device does, not "Refunded".
   it.each([
     ["a cancel within a day of its funding", 1_000 + 22 * HOUR, "cancel"],
     ["unnamed later, with no expiry to read", 1_000 + 30 * HOUR, undefined],
@@ -329,7 +322,6 @@ describe("a rebuilt refund's kind", () => {
     const storage = seededActivity()
     const pass = () =>
       rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
-    // Rebuilt while unspent: its note gives the expiry, 200 s.
     await pass()
 
     deps.source.listIncoming.mockResolvedValue([event({}), payout])
@@ -432,7 +424,7 @@ describe("paylink rescan cursor", () => {
       backend.entries.set(KEY, "100")
 
       await rebuildPaylinks({ ...deps, source, endpointScope: "A" })
-      expect(source.listIncoming).toHaveBeenLastCalledWith(1, 201) // cursorless under A
+      expect(source.listIncoming).toHaveBeenLastCalledWith(1, 201)
       expect(backend.entries.get(SCOPED_KEY)).toBe("200")
       expect(backend.entries.get(KEY)).toBe("100")
 
@@ -467,7 +459,6 @@ describe("paylink rescan ownership", () => {
       (await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db }))
         .created,
     ).toHaveLength(1)
-    // Also covers a scanner that passed its hasTxHash check before recovery wrote.
     if (order === "paylink-first") await writeSend()
     expect(
       (await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db }))
@@ -522,7 +513,6 @@ describe("paylink rescan ownership", () => {
       expect.objectContaining({ txHash: "0x2", action: PaylinkActionEnum.CLAIM_BACK }),
     ])
     expect((rows[0] as { paylink?: string }).paylink).toBeUndefined()
-    // The transfer scanner now sees the payout as filed.
     expect(await storage.hasTxHash("0x2")).toBe(true)
   })
 
@@ -539,7 +529,6 @@ describe("paylink rescan ownership", () => {
     const { deps } = makeDeps([funding], { paylinkClaimBlock: vi.fn(async () => 12) })
     const storage = seededActivity()
 
-    // The funding event is decrypted before the payout: the link reads claimed by someone else.
     await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
     expect(await rowsOf(storage)).toEqual([
       expect.objectContaining({ txHash: "0x1", isClaimed: true, paylink: "https://link/0x1" }),
@@ -547,7 +536,7 @@ describe("paylink rescan ownership", () => {
 
     deps.source.listIncoming.mockResolvedValue([funding, payout])
     await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
-    await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db }) // idempotent
+    await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
     const rows = await rowsOf(storage)
     expect(rows).toEqual([
       expect.objectContaining({
@@ -601,7 +590,6 @@ describe("paylink rescan ownership", () => {
 })
 
 describe("a rebuilt claim in the bell", () => {
-  // The link was funded at 1_000 and claimed at 5_000: a day after the claim, its creation is old.
   const now = 5_000 + NOTIFICATION_WINDOW_MS - 1
   async function rebuiltClaim(...passes: ScannedTransferEvent[][]) {
     const storage = seededActivity()

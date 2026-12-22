@@ -8,10 +8,7 @@ import {
   walletStorageKeys,
 } from "../support/browser"
 
-// An active session, passkey breadcrumb and claimed identity, enough to reach the PXE boot. With no
-// AccountStorage record, the unlock gate routes to /enter once the PXE is up.
 const IDENTITY = { handle: "smoketest", address: "0x0", claimedAt: 0 }
-// The adapter namespace ("obsidion.") — WebPasskeyIdentityMap reads through it.
 const IDENTITY_MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
 const IDENTITY_MAP = {
   version: 1,
@@ -30,7 +27,6 @@ const IDENTITY_MAP = {
 const SESSION: Record<string, string> = {
   "webwallet.identity": JSON.stringify(IDENTITY),
   [IDENTITY_MAP_KEY]: JSON.stringify(IDENTITY_MAP),
-  // Session pointers are raw strings; startup clears identities without them.
   "webwallet.credentialId": "seeded",
   "webwallet.storageId": "smoke-storage",
 }
@@ -41,15 +37,10 @@ test("home boots the PXE against the local stack with no console errors", async 
   await page.addInitScript((seed) => {
     window.__zkmWalletSeed = seed
   }, SESSION)
-  // Pin the passkey prompt open — headless Chromium has no authenticator, and an instant
-  // rejection would bounce /enter back to /claim before the boot could be observed.
   await page.addInitScript(() => {
-    // Non-configurable, so the page's lock leaves the stand-in where it is.
     Object.defineProperty(navigator.credentials, "get", { value: () => new Promise(() => {}) })
   })
   await page.goto("/")
-  // A seeded identity with no recoverable account lands on /enter, which only
-  // renders once the PXE is up (AccountGate) — the boot is what's asserted.
   await continueSignIn(page, 120_000)
   await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 120_000 })
   await expect(page).toHaveURL(/\/enter$/)
@@ -59,10 +50,6 @@ test("home boots the PXE against the local stack with no console errors", async 
   )
 })
 
-// A browser that last ran a build keeping wallet state in localStorage: its session, cached key
-// included, at the top level, in this rollup's partition and in another's. None of it is read, and
-// the boot removes it, with an older build's Google sign-in relay; device and third-party keys
-// stay.
 test("old wallet keys in localStorage are removed at boot and never read", async ({
   page,
   request,
@@ -136,7 +123,6 @@ test("claim landing renders without waiting for the PXE", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
-  // The claim-link handle prefills the input, so the valid check and the CTA are live.
   await expect(page.getByTestId("handle-valid-check")).toBeVisible()
   await expect(page.getByTestId("unlock-access")).toBeEnabled()
 })

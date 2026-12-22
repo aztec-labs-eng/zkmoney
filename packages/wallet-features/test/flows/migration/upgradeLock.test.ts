@@ -24,10 +24,6 @@ const empty = (number: bigint, priorFinal: boolean) => ({
   priorFinal,
 })
 
-/**
- * A session over an in-memory wallet store, with no saved upgrade runs, and its rotation marks;
- * `move` commits a mark the way an identity move does.
- */
 async function sessionOf() {
   const items = new Map<string, string>()
   const db = openDatabase(memoryBackend())

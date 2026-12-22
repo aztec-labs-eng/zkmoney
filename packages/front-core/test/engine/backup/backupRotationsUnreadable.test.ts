@@ -1,4 +1,3 @@
-/** What a saved backup rotation that fails its check tells telemetry, before the read fails. */
 import { describe, expect, it, vi } from "vitest"
 import {
   createBackupRotations,
@@ -30,7 +29,6 @@ function rotationsOver(entries: Map<string, string>, hook?: (row: UnreadableRota
   return { store, heard }
 }
 
-/** A store opened once, so the next open reads `value` as a saved row with nothing to carry. */
 async function savedRow(value: unknown) {
   const entries = new Map<string, string>()
   await rotationsOver(entries).store.ready

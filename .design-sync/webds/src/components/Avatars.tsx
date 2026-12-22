@@ -3,19 +3,13 @@ import { avatarColors } from "../avatarPalette"
 
 export interface GradientInitialAvatarProps {
   name: string
-  /** Gradient pair; omit to derive deterministically from `name`. */
   colors?: readonly [string, string]
   size?: number
-  /** White "story" ring (current user). */
   ringed?: boolean
   className?: string
   style?: CSSProperties
 }
 
-/** Gradient circle avatar with centered uppercase initial; optional white ring.
- *  One element: the gradient is clipped to the content box (padding = the ring
- *  inset) and the ring is an inset box-shadow on the same box, so they can
- *  never drift apart. */
 export function GradientInitialAvatar({
   name,
   colors,
@@ -51,22 +45,16 @@ export function GradientInitialAvatar({
 
 export interface StoryRingAvatarProps {
   name: string
-  /** Avatar disc diameter (ring adds to it). Default 48. */
   size?: number
   ringWidth?: number
   ringGap?: number
-  /** Colored ring when true (default), white when false. */
   hasUnviewedStory?: boolean
-  /** Ring color when unviewed. Default gold; Home top bar uses #A000FF. */
   unviewedRingColor?: string
   showNotificationDot?: boolean
   notificationDotColor?: string
   className?: string
 }
 
-/** Circular initial avatar with an outer story ring and optional top-right notification dot.
- *  Ring and disc share one element (gradient clipped to the content box, ring as
- *  an inset box-shadow); only the dot is a separate positioned child. */
 export function StoryRingAvatar({
   name,
   size = 48,

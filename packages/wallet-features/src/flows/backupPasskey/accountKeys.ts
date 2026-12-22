@@ -31,20 +31,16 @@ export type Row = {
   pubkeyHex: string
   label: KeyLabel
   signsHere: boolean
-  /** The passkey manager, where this browser recorded it at creation. */
   provider?: string
 }
 
 export type AccountKeys = {
   rows: Row[]
   authKeyCount: number
-  /** The L1 account the keys are installed on. */
   owner: Address
-  /** The key signing this session, hex. */
   session: string
 }
 
-/** What the key read reads of its session; a front passes its own, with more. */
 export interface AccountKeysParts extends Pick<Session, "wallet" | "contractService"> {
   auth: KeyedSession["auth"]
   device: ReadonlyStore<{ passkeyMap: string | null }>
@@ -54,11 +50,8 @@ export interface AccountKeysParts extends Pick<Session, "wallet" | "contractServ
     }
 }
 
-/** The front-core reads the key list makes, which its tests replace. */
 export interface AccountKeyReads {
-  /** The L1 account the MSK's bootstrap owner names, verified against the session's addresses. */
   resolveOxideIdentity: typeof resolveOxideIdentity
-  /** The MSK's bootstrap owner. */
   deriveBootstrapKey: (
     secretKey: Parameters<typeof deriveBootstrapKey>[0],
   ) => Pick<ReturnType<typeof deriveBootstrapKey>, "address">
@@ -66,7 +59,6 @@ export interface AccountKeyReads {
 
 const READS: AccountKeyReads = { resolveOxideIdentity, deriveBootstrapKey }
 
-/** The sign-up passkey keeps its raw credential id; a backup passkey carries an envelope the opener accepts. */
 export function keyLabel(parsed: ParsedKeyMetadata): KeyLabel {
   if (parsed.kind === "credential-id") return "Sign-up"
   if (parsed.kind !== "envelope-prefixed") return "Unknown key"
@@ -98,8 +90,6 @@ async function readAccountKeys(
     address,
     generationAddresses(page, `0x${session}`)(keys.secretKey, address),
   )
-  // An account the catalog shows and does not verify, or none at all, is not registered; a read
-  // that could not conclude is a failed read, so it gets a retry rather than that verdict.
   if (identity.kind === "unverified" || identity.kind === "none") return "unverified"
   if (identity.kind !== "verified") throw new WalletError("unknown", `identity ${identity.kind}`)
   const { entries, authKeyCount } = await page.readAuthKeys(identity.identity.account)
@@ -119,7 +109,6 @@ async function readAccountKeys(
   return { rows, authKeyCount, owner: identity.identity.account, session }
 }
 
-/** The manager this browser recorded for a key; a hardware key no table names is called what it is. */
 function providerFor(
   passkey: Pick<PasskeyPolicy, "providerName" | "isPhysicalOnly">,
   record: AuthenticatorRecord | undefined,
@@ -135,10 +124,6 @@ function providerFor(
   return securityKey ? "Security key" : undefined
 }
 
-/**
- * The passkeys installed on the account at an L2 address, read from L1 once the wallet and the
- * contract service are built. Every subscribe reads again while the last read stays on screen.
- */
 export const accountKeys = (
   query: QueryFactory,
   own: AccountKeysParts,
@@ -152,10 +137,6 @@ export const accountKeys = (
   })
 }
 
-/**
- * Reads the account's keys again when a backup rotation is done: its key was installed well
- * before, so the read lists the backup. Returns the stop.
- */
 export function readKeysOnDone(
   keys: ReturnType<typeof accountKeys>,
   rotations: ReadonlyStore<RecordSet<BackupRotationRecord>>,

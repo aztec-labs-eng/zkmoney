@@ -1,4 +1,3 @@
-/** The hook's no-double-send guard: one announce per request, across remounts and racing taps. */
 import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -50,12 +49,10 @@ let CODE = {
 }
 let requests = 0
 
-/** The seed a short URL carries, as the announce sees it. */
 function seedOf(url: string): string {
   return hex(decodeLinkFragment(url.slice(url.indexOf("#") + 1))!.seed)
 }
 
-/** Every mounted probe: each unmounts before its session closes. */
 const roots: ReturnType<typeof pageRoot>[] = []
 
 async function mount() {
@@ -74,7 +71,6 @@ async function mount() {
 
 describe("useShortRequestLink", () => {
   beforeEach(() => {
-    // Links are kept per request for the session, so each case shares a request of its own.
     CODE = { ...CODE, requestId: `0x0a1b${++requests}` }
     h.announced.length = 0
     h.sendTx.mockReset()
@@ -85,12 +81,10 @@ describe("useShortRequestLink", () => {
       contractService: {},
       sponsors: { context: async () => ({ fpcAddress: "0xfpc", railId: 1, policy: {} } as never) },
     })
-    // The session builds its short links over its own services: these are swapped in after.
     Object.defineProperty(session, "shortLinks", {
       value: sessionShortLinks(session, session.requests),
     })
     const { page } = session
-    // Request links open on the production wallet's origin, as a deploy there mints them.
     page.platform.links.requestOrigin = (network) =>
       requestLinkOrigin("https://wallet.zk.money", network)
   })

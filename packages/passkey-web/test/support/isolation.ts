@@ -1,9 +1,3 @@
-/**
- * What the built package may reach: its own files, `@obsidion/core` and `@noble/curves`. Anything
- * else in an emitted specifier, a specifier that cannot be read, and any `Buffer` is a leak into a
- * consumer that has neither a node polyfill nor the sdk chain. The emitted files are parsed with
- * the TypeScript compiler, so comments, strings and regexes cannot hide or fake a reference.
- */
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join, resolve, sep } from "node:path"
 import ts from "typescript"
@@ -13,11 +7,8 @@ export const ALLOWED_PACKAGES: readonly string[] = ["@obsidion/core", "@noble/cu
 export type IsolationFinding = { file: string; problem: string }
 
 export type ModuleReferences = {
-  /** Every string-literal specifier: static imports and re-exports, `import()`, `require()`, `import x = require()`, `import("x").T`. */
   specifiers: string[]
-  /** `import()` or `require()` calls whose argument is not a plain string, so nothing can be checked. */
   computed: number
-  /** Identifiers named `Buffer`, and `globalThis["Buffer"]`-style lookups. */
   bufferReferences: number
 }
 
@@ -30,8 +21,6 @@ export function moduleReferences(source: string, fileName: string): ModuleRefere
   const kind = fileName.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind)
   const refs: ModuleReferences = { specifiers: [], computed: 0, bufferReferences: 0 }
-  // `/// <reference types="…" />` and `/// <reference path="…" />` are dependencies a consumer's
-  // typecheck resolves like imports.
   for (const directive of file.typeReferenceDirectives) refs.specifiers.push(directive.fileName)
   for (const directive of file.referencedFiles) refs.specifiers.push(`./${directive.fileName}`)
   const visit = (node: ts.Node): void => {
@@ -70,7 +59,6 @@ export function moduleReferences(source: string, fileName: string): ModuleRefere
   return refs
 }
 
-/** Emitted code and declarations: a type-only import erased from the `.js` still ships in the `.d.ts`. */
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name)
@@ -80,7 +68,6 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/** Findings over every emitted file under `distDir`; an empty list means the build is isolated. */
 export function checkIsolation(distDir: string): IsolationFinding[] {
   const root = resolve(distDir)
   const inside = (path: string) => path === root || path.startsWith(root + sep)

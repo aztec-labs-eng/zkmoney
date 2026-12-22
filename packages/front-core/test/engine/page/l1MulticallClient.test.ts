@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The registration discovery derives every fee under both salts at once; through
- * `l1MulticallClient` the deriver's reads leave as one implementation read and one predictSIPA batch.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
@@ -34,7 +30,6 @@ const TUPLE = {
 
 type Call = { id: number; method: string; params: [{ to: string; data: Hex }] }
 
-/** The L1 node: it answers each Multicall3 call with one address per read, recording its size. */
 function multicallL1() {
   const batches: { to: string; calls: number }[] = []
   const address = encodeAbiParameters([{ type: "address" }], [`0x${"00".repeat(19)}b2`])

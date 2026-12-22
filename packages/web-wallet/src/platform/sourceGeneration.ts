@@ -12,13 +12,11 @@ import { iosSettings } from "./barretenberg"
 import type { SourceChainKeys } from "@obsidion/front-core"
 import { rootSigner } from "@obsidion/wallet-features/flows/identity/rootSigner"
 
-/** Where the build serves each source generation's bundle, by Aztec major version. */
 const BUNDLES: Readonly<Record<string, string>> = { "5": "generations/v5/index.js" }
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const modules = new Map<string, Promise<SourceGenerationModule>>()
 
-/** The bundle built for Aztec `major`, loaded once. */
 export function loadSourceGeneration(major: string): Promise<SourceGenerationModule> {
   let loaded = modules.get(major)
   if (!loaded) {
@@ -37,7 +35,6 @@ async function importBundle(major: string): Promise<SourceGenerationModule> {
       `This build cannot read an Aztec ${major} network`,
     )
   }
-  // From the app's root, not the current route's.
   const root = new URL(import.meta.env.BASE_URL, window.location.origin)
   const module = (await import(
     /* @vite-ignore */ new URL(path, root).href
@@ -45,7 +42,6 @@ async function importBundle(major: string): Promise<SourceGenerationModule> {
   return checkedModule(major, module)
 }
 
-/** `module`, if it serves this build's protocol for Aztec `major`. */
 export function checkedModule(major: string, module: SourceGenerationModule) {
   if (module.protocol !== SOURCE_GENERATION_PROTOCOL) {
     throw new WalletError(
@@ -70,10 +66,6 @@ let signThrough: ((sign: SourceSign) => SourceSign) | undefined
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let signerTurn: Promise<unknown> = Promise.resolve()
 
-/**
- * Runs `step` with every passkey prompt of a source generation going through `wrap`. Runs share
- * one session's keys, so each step waits for the one before it.
- */
 export function withSourceSigner<T>(
   wrap: (sign: SourceSign) => SourceSign,
   step: () => Promise<T>,
@@ -90,7 +82,6 @@ export function withSourceSigner<T>(
   return run
 }
 
-/** The identity's keys on an older network, in the plain form a source generation takes. */
 export async function sourceAccountKeys(
   account: ObsidionAccount,
   auth: SourceChainKeys,
@@ -112,11 +103,6 @@ export async function sourceAccountKeys(
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const sessions = new Map<string, Promise<SourceGenerationSession>>()
 
-/**
- * The account on another generation's rollup: one session per node and root key for the page's
- * lifetime. Its account derives from the root key, not this generation's address, which a backup
- * add moves; a second session would find the rollup's PXE store held by the first.
- */
 export async function openSourceGenerationSession(
   page: SourcePage,
   nodeUrl: string,
@@ -136,7 +122,6 @@ export async function openSourceGenerationSession(
   return session
 }
 
-/** The config a source generation's session opens over, and the page's node reads. */
 export type SourcePage = {
   config: WebWalletConfig
   chain: { nodeGenerations: Pick<NodeGenerations, "major" | "isOther"> }

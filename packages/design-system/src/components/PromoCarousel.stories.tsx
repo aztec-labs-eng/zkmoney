@@ -37,7 +37,6 @@ type Story = StoryObj<typeof meta>
 
 export const Explore: Story = {}
 
-/** A phone's column: one and a half cards. */
 export const Phone: Story = {
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
 }

@@ -1,4 +1,3 @@
-/** The ticket prover reports its proof's phases on the signup stream, with no device class. */
 import { describe, expect, it, vi } from "vitest"
 import { browserGoldenTicketProver } from "../../src/noir/goldenTicketProver"
 
@@ -12,9 +11,9 @@ const h = vi.hoisted(() => ({
 }))
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-2188
-vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm) // debt-check-ignore: replaces web-wallet/test/features/paylink/ticket/goldenTicketProof.test.ts's mock of src/platform/noirProver.ts; mocks a third-party wasm build, not a wallet module
+vi.mock("@aztec-foundation/noir-acvm_js/web/acvm_js.js", () => h.acvm)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-2188
-vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi) // debt-check-ignore: replaces web-wallet/test/features/paylink/ticket/goldenTicketProof.test.ts's mock of src/platform/noirProver.ts; mocks a third-party wasm build, not a wallet module
+vi.mock("@aztec-foundation/noir-noirc_abi/web/noirc_abi_wasm.js", () => h.abi)
 
 describe("browserGoldenTicketProver", () => {
   it("reports the phases a failed proof finished and still fails", async () => {

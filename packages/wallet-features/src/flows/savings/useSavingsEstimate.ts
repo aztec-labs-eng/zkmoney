@@ -9,10 +9,6 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { useState } from "react"
 
-/**
- * Savings' figures as the screen shows them, on the page's estimate clock: they tick every
- * `SAVINGS_ESTIMATE_TICK_MS` while they move and the page shows.
- */
 export function useSavingsEstimate(
   { page }: Pick<Session, "page">,
   savings: SavingsLine,

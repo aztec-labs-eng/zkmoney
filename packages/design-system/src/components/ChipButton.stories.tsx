@@ -10,13 +10,10 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** After an input, as "Add a name or @tag". */
 export const Default: Story = {}
 
-/** Inside a row that is the button, as a contact to add. */
 export const InRow: Story = { args: { onClick: undefined } }
 
 export const Disabled: Story = { args: { disabled: true } }
 
-/** Indigo, as the Fill in under a split's amount. */
 export const Accent: Story = { args: { label: "Fill in $25.00", tone: "accent" } }

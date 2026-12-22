@@ -1,17 +1,7 @@
-/**
- * A split bill's shares as the requester's outgoing requests, and the share states those requests
- * give back. Every device of the requester derives the same rows from the split and its key, so a
- * new device that reads the split back holds the same requests.
- */
 import type { PaymentRequest, StoredRequest } from "../../engine/messaging/requests"
 import type { ShareState, Split } from "./splitCodec"
 import { splitShareRequestId } from "./splitKeys"
 
-/**
- * The outgoing request share `i` of split `index` goes by. A tag's is a contact request, which its
- * payer gets in their wallet. A name's and an open place's are paid from the split's link, and an
- * open place's deposit address is the split's own.
- */
 export function splitShareRows(
   split: Split,
   index: number,
@@ -46,12 +36,6 @@ export function splitShareRows(
   })
 }
 
-/**
- * Split `index` with each share in the state its request reads, or undefined when every share
- * already reads so. A request the requester confirmed reads paid another way; any other paid
- * request reads paid. A share paid another way stays so: nothing undoes a confirm, so a request read
- * before this device took another device's confirm never turns the share back to owed.
- */
 export function splitWithRequestStates(
   split: Split,
   index: number,

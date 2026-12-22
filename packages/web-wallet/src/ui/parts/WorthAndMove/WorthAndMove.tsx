@@ -3,7 +3,6 @@ import { fmt } from "../../../lib/fmt"
 import copy from "./WorthAndMove.copy"
 import styles from "./WorthAndMove.module.css"
 
-/** A worth over its day's move, as an asset's row and the Accounts row show them. */
 export function WorthAndMove({ worth, move }: { worth: string; move?: PercentMove }) {
   return (
     <span className={styles.worth}>

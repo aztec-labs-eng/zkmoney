@@ -5,7 +5,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { ChainFacts } from "@obsidion/front-core/headless"
 import { findHistoricTuple } from "../migration/historicTokenContext"
 
-/** What a link's source reads of its page: the pinned tuple, and the config the old ones are found by. */
 export interface PaylinkSourcePage {
   config: Parameters<typeof findHistoricTuple>[0]
   chain: Pick<ChainFacts, "oxideTuple">

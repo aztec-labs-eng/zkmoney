@@ -43,7 +43,6 @@ import { publishAndLockOxideTokenWithArtifact } from "@oxide/oxide-client/token_
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
 
-/** A sponsored transfer as its intent fixes it; `meta` comes from the send's display fields. */
 function sponsoredTransferOp(
   from: AztecAddress,
   to: AztecAddress,
@@ -61,12 +60,10 @@ function sponsoredTransferOp(
   }
 }
 
-/** What fixes a sponsored exit's intent: who burns, how much, and where the withdrawal goes. */
 export interface SponsoredExitPlanOptions {
   userAccount?: ObsidionAccount
   useRawAmount?: boolean
   withdrawal: WithdrawalOptions
-  /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
   proverTip?: bigint
 }
 
@@ -88,10 +85,6 @@ export type TokenTransferEventClaims = {
   useRawAmount?: boolean
 }
 
-/**
- * Discriminated result of `TokenService.verifyTransferClaims`.
- *
- */
 export type VerifyTransferClaimsResult =
   | {
       ok: true
@@ -100,7 +93,6 @@ export type VerifyTransferClaimsResult =
         to: AztecAddress
         amount: bigint
         blockNumber: number
-        /** Sender-asserted `meta` fields (request id, tag, memo), when set. */
         requestId?: string
         senderTag?: string
         memo?: string
@@ -108,14 +100,8 @@ export type VerifyTransferClaimsResult =
     }
   | { ok: false; reason: "mismatch" | "not-yet-available" | "threw"; cause?: unknown }
 
-/**
- * TokenService — user-facing wrapper around the vendored OxideTokenContract
- * for private balance + transfer operations. The contract owns balances + acts
- * as the L1 bridge endpoint.
- */
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
-  /** The token contract: its load, in flight or done. A failed load is not kept. */
   private bridgeContract?: Promise<OxideTokenContract>
   private relayerUrl?: string
   private relayerHeaders?: Record<string, string>
@@ -126,8 +112,6 @@ export class TokenService extends ServiceContractBase {
     public account: Account,
     teeSigner?: RegisteredTeeSigner,
   ) {
-    // Single-asset by construction: the contract binding is always the
-    // consolidated oxideToken — callers don't (and can't) pick a token.
     super(DEFAULT_CONTRACTS.oxideToken, wallet, undefined, undefined, undefined, teeSigner)
   }
 
@@ -143,20 +127,13 @@ export class TokenService extends ServiceContractBase {
     if (contractAddress) {
       service.contractAddress = contractAddress
     } else {
-      // Try to resolve existing address
       try {
         const address = await service.getContractAddress()
         service.contractAddress = address
       } catch (error) {
-        // A manifest outage or configuration fault, not "token not deployed" — an addressless
-        // service would fail every flow generically until restart, so surface it to the caller.
         if (error instanceof OxideTupleUnresolvedError) throw error
-        // Token not deployed yet — that's OK for deploy scenarios
       }
     }
-    // The first balance read needs the token contract, whose load starts on the node, so it runs
-    // while the PXE work below waits its turn behind the PXE's sync. A failed start leaves that
-    // read to retry.
     if (service.contractAddress) void bestEffort("unknown", service.requireBridgeContract())
 
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
@@ -170,7 +147,6 @@ export class TokenService extends ServiceContractBase {
     await service.ensureContractsRegistered()
 
     if (contractAddress) {
-      // Another asset's token, or a retired deployment's, can be new to this PXE.
       await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, contractAddress, () =>
         service.contractService.getArtifactForContract(
           DEFAULT_CONTRACTS.oxideToken,
@@ -187,16 +163,6 @@ export class TokenService extends ServiceContractBase {
     return service
   }
 
-  // ============================================================
-  // PUBLIC LIFECYCLE / SETUP
-  // ============================================================
-
-  /**
-   * Register the relayer's L2 account as a PXE sender so claim notes
-   * minted by `/sweep` jobs become visible to `balance_of_private`. Safe to
-   * call repeatedly (e.g. on pull-to-refresh if the relayer wasn't up at
-   * first TokenService.create).
-   */
   public async ensureRelayerSenderRegistered(
     relayerUrl?: string,
     relayerHeaders?: Record<string, string>,
@@ -236,16 +202,10 @@ export class TokenService extends ServiceContractBase {
     return this.contractAddress
   }
 
-  /**
-   * The token address, or null before it resolves. For render-path callers: `tokenAddress`
-   * throws, and optional chaining does not guard a throwing getter, so reading it during the
-   * window where balances hydrate from cache ahead of deployment lookup would crash.
-   */
   public get tokenAddressOrNull(): AztecAddress | null {
     return this.contractAddress ?? null
   }
 
-  /** The token's address, name, symbol and decimals; throws before `fetchTokenInformation` reads them. */
   public get metadata(): Token {
     if (!this.tokenInfo)
       throw new WalletError("invariant", `Token ${this.contractName} metadata not read`)
@@ -271,7 +231,6 @@ export class TokenService extends ServiceContractBase {
     return this.contractAddress
   }
 
-  /** The token contract, loaded once. */
   private loadBridgeContract(): Promise<OxideTokenContract> {
     if (!this.bridgeContract) {
       const load = this.getContract(this.requireTokenAddress()).then(
@@ -285,7 +244,6 @@ export class TokenService extends ServiceContractBase {
     return this.bridgeContract
   }
 
-  /** The token contract, with its immutables stored: every token function, `sync_state` included, reads them. */
   private async requireBridgeContract(): Promise<OxideTokenContract> {
     const contract = await this.loadBridgeContract()
     await this.wallet.ensureTokenImmutablesStored(
@@ -296,38 +254,20 @@ export class TokenService extends ServiceContractBase {
     return contract
   }
 
-  /** The token contract, with its immutables stored so its private functions can run. */
   public async getTokenContract(): Promise<Contract> {
     return (await this.requireBridgeContract()) as unknown as Contract
   }
 
-  /**
-   * Record a swept SIPA deposit into THIS PXE as a `Deposit`. The
-   * utility `store_deposit` verifies the deposit's L1→L2 message
-   * against the synced settled root and writes a capsule hint under
-   * `recipient`'s scope — no tx, no gas, no proving; the recipient's next
-   * transfer/withdraw consumes it on-chain. It must run in the recipient's
-   * PXE and fails until the message settles. The claim inputs (`inboxIndex`,
-   * net `amount`) come from the portal's `Deposit` event for the sweep;
-   * the contract reads its own portal binding, and re-storing an
-   * already-claimed index is rejected by the contract's inbox-index dedup.
-   */
   public async claimSweptDeposit(params: {
     inboxIndex: bigint
     amount: bigint
     recipient: AztecAddress
     sharedSecretSalt: Fr
   }): Promise<void> {
-    // Resolved before the lease: storing the token's immutables never holds the anchor.
     await this.requireBridgeContract()
-    // The message settles in a recent block, so the read runs at the chain head.
     await this.wallet.atAnchor(() => this.storeSweptDeposit(params), { fresh: true })
   }
 
-  /**
-   * `claimSweptDeposit` at the current anchor, for a caller that holds a lease at the chain head
-   * over several claims.
-   */
   public async storeSweptDeposit(
     params: Parameters<TokenService["claimSweptDeposit"]>[0],
   ): Promise<void> {
@@ -343,7 +283,6 @@ export class TokenService extends ServiceContractBase {
       .simulate({ from: params.recipient })
   }
 
-  /** Reconcile a chain-verified deposit after restart, including one already spent by this account. */
   public async ensureSweptDeposit(
     params: Parameters<TokenService["claimSweptDeposit"]>[0],
   ): Promise<void> {
@@ -354,12 +293,6 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  /**
-   * Metadata for deposits the batch may spend: the
-   * caller's explicit resolver, else one derived from the user's
-   * ObsidionAccount. Undefined for fixture accounts — a batch that then
-   * consumes a claim fails with `buildTeeOperation`'s explicit error.
-   */
   private async resolveDepositSpendMetadataFor(
     userAccount: Account,
     options?: { resolveDepositSpendMetadata?: DepositSpendMetadataResolver },
@@ -369,10 +302,6 @@ export class TokenService extends ServiceContractBase {
       return userAccount.makeDepositSpendMetadataResolver()
     return undefined
   }
-
-  // ============================================================
-  // PUBLIC QUERY OPERATIONS
-  // ============================================================
 
   public async getBalance(userAccount: Account = this.account): Promise<bigint> {
     try {
@@ -388,7 +317,6 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  /** The token's address, and its name, symbol and decimals from its immutables. */
   public async fetchTokenInformation(): Promise<Token> {
     if (this.tokenInfo) return this.tokenInfo
     const address = this.requireTokenAddress()
@@ -399,34 +327,17 @@ export class TokenService extends ServiceContractBase {
     return this.tokenInfo
   }
 
-  // ============================================================
-  // PUBLIC WRITE OPERATIONS
-  // ============================================================
-
   public async sendToken(
     recipient: AztecAddress,
     amount: string,
     options?: MethodOptions<{
       userAccount?: Account
       useRawAmount?: boolean
-      /**
-       * Resolves spend metadata for each nullified note the TEE will sign
-       * over. Production callers obtain this via
-       * `ObsidionAccountContractManager.makeSpendMetadataResolver()`. Test
-       * fixtures bind it directly to `buildSpendMetadata` from
-       * `@oxide/oxide-client` for Schnorr-fixture accounts. Required because
-       * `transfer` always nullifies spending notes.
-       */
       resolveSpendMetadata?: SpendMetadataResolver
-      /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
-      /** Payment request this send fulfills; rides the `Transfer` event meta as its reference entry. */
       requestId?: string
-      /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
       senderTag?: string
-      /** Recipient's bare tag, carried in `meta` so the sender's own history scan can re-adopt the contact. */
       recipientTag?: string
-      /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
       memo?: string
     }>,
   ) {
@@ -438,10 +349,6 @@ export class TokenService extends ServiceContractBase {
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    // Merge caller-supplied operationId onto sendOptions. With the U4 dispatch
-    // path (`buildTeeOperation` + `sendAndWait`), the final `BatchCall.send`
-    // routes back through `wallet.sendTx`, so op-id minting, its stages and
-    // persistPendingRecord run as expected.
     const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
     const sendOptions =
       options?.operationId !== undefined
@@ -459,28 +366,16 @@ export class TokenService extends ServiceContractBase {
       options,
     )
 
-    // Reuse the already-resolved fee payment method from `sendOptionsBase` —
-    // `getSendOptions` returned either the caller's `sendOptions` or the wallet
-    // default. Calling `resolveFeePaymentMethod` again here would invoke
-    // `wallet.getDefaultSendOptions` a second time. The non-paylink TokenService
-    // paths have no `submitContext` and therefore don't need the 3-step chain.
     const paymentMethod = sendOptions.fee?.paymentMethod
 
     return this.sendAndWait(
       async () => {
-        // The consolidated bridge owns balances directly, so private transfer
-        // routes through `transfer(from, to, amount, authwit_nonce)`. The
-        // TEE-attested DA capsules built by `buildTeeOperation` accompany the
-        // tx — without them, `validate_note` fails on PXE discovery and the
-        // recipient's note is silently dropped.
         const tokenContract = await this.getTokenContract()
         const { batchCall, sendOpts } = await buildTeeOperation(
           {
             wallet: this.wallet,
             node: this.wallet.node,
             paymentMethod,
-            // Benchmark correlation (U3) — inert unless the flag + a caller
-            // operationId are both set. Flow tag = the kind send-option.
             operationId: options?.operationId,
             benchmarkFlow: options?.kind,
           },
@@ -538,13 +433,6 @@ export class TokenService extends ServiceContractBase {
         profile: options?.profile,
         operationId: options?.operationId,
         kind: options?.kind,
-        // Lazy-start: the sendAndWait third-arg options bag is
-        // cherry-picked (not the full `options`), so `confirmGate`
-        // and `silent` must be listed explicitly or they never reach
-        // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
-        // leg from emitting PROVING/FAILED status; `confirmGate` blocks
-        // signing/prove/submit until the user confirms.
-        // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
         silent: options?.silent,
       },
@@ -566,7 +454,6 @@ export class TokenService extends ServiceContractBase {
     }
 
     try {
-      // The claimed transfer is recent, so the read runs at the chain head.
       const { value: events } = await this.wallet.atAnchor(
         () =>
           this.wallet.getPrivateEvents<TransferEvent>(OxideTokenContract.events.Transfer, {
@@ -608,40 +495,15 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  /**
-   * Exit tokens from L2 private balance to L1. Burns tokens on L2 and emits an
-   * L2->L1 message for withdrawal on L1.
-   *
-   * The consolidated bridge holds the balance state directly, so there is no
-   * cross-contract burn and no `authwit_nonce`. The burn settles into the
-   * deployment's plain withdrawal executor, which pays `WITHDRAW_RELAYER_TIP` to
-   * the relayer and the rest to `l1Recipient` (see `planWithdrawal`). The portal
-   * keeps `proverTip` (default `0n`) off the top for the first prover of the burn's
-   * checkpoint.
-   *
-   * Routed through `buildTeeOperation + sendAndWait`, so the final
-   * `BatchCall.send` flows back through `wallet.sendTx` and the
-   * stage + persist pipeline runs.
-   */
   public async exitToL1Private(
     l1Recipient: EthAddress,
     amount: string,
     options: MethodOptions<{
       withdrawal: WithdrawalOptions
-      /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
       proverTip?: bigint
       userAccount?: Account
       useRawAmount?: boolean
-      /**
-       * Resolves spend metadata for each nullified note the TEE will sign
-       * over. Production callers obtain this via
-       * `ObsidionAccountContractManager.makeSpendMetadataResolver()`. Test
-       * fixtures bind it directly to `buildSpendMetadata` from
-       * `@oxide/oxide-client` for Schnorr-fixture accounts. Required because
-       * `withdraw` always nullifies spending notes.
-       */
       resolveSpendMetadata?: SpendMetadataResolver
-      /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
     }>,
   ) {
@@ -652,10 +514,6 @@ export class TokenService extends ServiceContractBase {
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    // Merge caller-supplied operationId / kind onto sendOptions. With the U4
-    // dispatch path (`buildTeeOperation` + `sendAndWait`), the final
-    // `BatchCall.send` routes back through `wallet.sendTx`, so op-id minting,
-    // its stages and persistPendingRecord run as expected.
     const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
     const sendOptions =
       options?.operationId !== undefined || options?.kind !== undefined
@@ -679,9 +537,6 @@ export class TokenService extends ServiceContractBase {
       options,
     )
 
-    // See `sendToken` for the same rationale: reuse the already-resolved fee
-    // payment method from `sendOptionsBase` to avoid a duplicate
-    // `wallet.getDefaultSendOptions` call.
     const paymentMethod = sendOptions.fee?.paymentMethod
 
     return this.sendAndWait(
@@ -704,8 +559,6 @@ export class TokenService extends ServiceContractBase {
             wallet: this.wallet,
             node: this.wallet.node,
             paymentMethod,
-            // Benchmark correlation (U3) — inert unless the flag + a caller
-            // operationId are both set. Flow tag = the kind send-option.
             operationId: options?.operationId,
             benchmarkFlow: options?.kind,
           },
@@ -751,29 +604,12 @@ export class TokenService extends ServiceContractBase {
         profile: options?.profile,
         operationId: options?.operationId,
         kind: options?.kind,
-        // Lazy-start: the sendAndWait third-arg options bag is
-        // cherry-picked (not the full `options`), so `confirmGate`
-        // and `silent` must be listed explicitly or they never reach
-        // wallet.sendTx / sendAndWait. `silent` keeps the speculative pre-confirm
-        // leg from emitting PROVING/FAILED status; `confirmGate` blocks
-        // signing/prove/submit until the user confirms.
-        // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
         silent: options?.silent,
       },
     )
   }
 
-  /**
-   * ClaimFPC-sponsored, TEE-attested transfer — the `NO_FROM`, gasless counterpart of
-   * {@link sendToken} for fronts with no fee service (web). Batch shape
-   * `[authorize_intents, transfer, publish_da]`: the FPC dispatches `transfer(from=user, ...)`
-   * itself, so msg_sender is the FPC and the spend rides a delegated intent the user signs once.
-   * The call matches the FPC's policy (the shipped `ByAny` entry matches any non-FPC private call).
-   *
-   * Resolves once the transfer is mined — there is no intermediate `sentTx`/`txPromise` handle as on
-   * the self-paid path, because the sponsored send owns the whole simulate-attest-prove pipeline.
-   */
   public async sendTokenSponsored(
     recipient: AztecAddress,
     amount: string,
@@ -783,20 +619,13 @@ export class TokenService extends ServiceContractBase {
       useRawAmount?: boolean
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
-      /** Payment request this send fulfills; rides the `Transfer` event meta as its reference entry. */
       requestId?: string
-      /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
       senderTag?: string
-      /** Recipient's bare tag, carried in `meta` so the sender's own history scan can re-adopt the contact. */
       recipientTag?: string
-      /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
       memo?: string
       onTxHash?: TxHashCallback
-      /** Stops the send up to its passkey prompt. */
       signal?: AbortSignal
-      /** The transfer's authwit nonce; a fresh one when absent. */
       authwitNonce?: Fr
-      /** An earlier signature covers the transfer's intent: the send asks for none. */
       preauthorized?: PreauthorizedIntents
     }>,
   ): Promise<{
@@ -831,8 +660,6 @@ export class TokenService extends ServiceContractBase {
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
     const { chainId, version } = await chainInfoFields(this.wallet)
 
-    // The fresh nonce salts the authwit hash, so repeat sends of the same amount to the same
-    // recipient never collide on the authwit nullifier.
     const transferOp = sponsoredTransferOp(
       user,
       recipient,
@@ -881,7 +708,6 @@ export class TokenService extends ServiceContractBase {
         buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
-        // `transfer` matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
         ...authorized,
         gate: sponsor.subscribe?.gate,
@@ -914,11 +740,6 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  /**
-   * The intent a sponsored transfer of `amount` from `from` to `recipient` under `authwitNonce`
-   * carries, as `sendTokenSponsored` computes it for a send with no meta: what an earlier signature
-   * has to cover for that send to ask for none.
-   */
   public async sponsoredTransferIntent(
     from: AztecAddress,
     recipient: AztecAddress,
@@ -935,17 +756,6 @@ export class TokenService extends ServiceContractBase {
     )
   }
 
-  /**
-   * ClaimFPC-sponsored, TEE-attested exit to L1 — the `NO_FROM`, gasless counterpart of
-   * {@link exitToL1Private} for fronts with no fee service (web). The burn is authorized BY the
-   * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
-   * an `authorize_intents` account call rides the batch:
-   * `[authorize_intents, withdraw, escrow run?, finalization request, publish_da]`. The calls match
-   * the FPC's policy (the shipped `ByAny` entry matches any non-FPC private call).
-   *
-   * Recovery and finalization (oxide relayer, the client's withdrawal tracker)
-   * are identical to the self-paid path.
-   */
   public async exitToL1PrivateSponsored(
     l1Recipient: EthAddress,
     amount: string,
@@ -956,12 +766,9 @@ export class TokenService extends ServiceContractBase {
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
       withdrawal: WithdrawalOptions
-      /** See {@link exitToL1Private}. */
       proverTip?: bigint
       onTxHash?: TxHashCallback
-      /** Intents of later sends the burn's one signature also covers, at most three. */
       alsoAuthorize?: Fr[]
-      /** Hears the list the signature covers, the burn's own intent first, before the burn is sent. */
       onAuthorized?: (batch: { intents: Fr[]; witness: AuthWitness }) => Promise<void>
     }>,
   ): Promise<{
@@ -1027,7 +834,6 @@ export class TokenService extends ServiceContractBase {
         buildOperationCall: (op, capsules) => buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
-        // The withdraw call matches by address or the `ByAny` entry — no class witness needed.
         operationClassWitnesses: [undefined],
         ...authorized,
         plainWithdrawal: planned.plainWithdrawal,
@@ -1060,11 +866,6 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  /**
-   * A sponsored exit as its batch carries it. The FPC dispatches `withdraw(from=user, ...)`, so the
-   * user authorizes {caller: FPC, action: withdraw} as an intent; the nonce salts the authwit hash
-   * so exits with identical parameters never collide on the authwit nullifier.
-   */
   private async planSponsoredExit(
     l1Recipient: EthAddress,
     amount: string,
@@ -1115,14 +916,6 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  // ============================================================
-  // PUBLIC DEPLOY OPERATIONS
-  // ============================================================
-
-  /**
-   * Publish the counterfactual token `immutables` commit to and store its immutables in this PXE.
-   * The token address is fixed by the immutables, so publishing a token that exists fails.
-   */
   public async publishToken(
     immutables: OxideTokenImmutables,
     options?: { deployerAccount?: Account },
@@ -1146,10 +939,6 @@ export class TokenService extends ServiceContractBase {
     return contract
   }
 
-  // ============================================================
-  // PUBLIC UTILITIES
-  // ============================================================
-
   public async parseAmount(amount: string | number): Promise<bigint> {
     const tokenInfo = await this.fetchTokenInformation()
     try {
@@ -1167,10 +956,6 @@ export class TokenService extends ServiceContractBase {
       throw new Error(`Invalid amount format: ${amount}`)
     }
   }
-
-  // ============================================================
-  // PRIVATE HELPERS
-  // ============================================================
 
   private assertPositiveAmount(amount: string | number | bigint, operation: string): void {
     const numAmount = typeof amount === "bigint" ? amount : Number(amount)
@@ -1193,21 +978,6 @@ export class TokenService extends ServiceContractBase {
     return toString.call(actual).toLowerCase() === expected.toString().toLowerCase()
   }
 
-  // ============================================================
-  // PAYLINK CONSTRUCTION HELPERS — paylink-driven transfer needs a
-  // contract-side redesign. The consolidated bridge's `transfer` asserts
-  // `from == msg_sender`, so the authwit produced here will not satisfy
-  // on-chain checks for cross-contract paylink flows. The method stays on the
-  // surface for compile-time compatibility; replace with a paylink-redesign
-  // path when `PaylinkService` migrates.
-  // ============================================================
-
-  /**
-   * @deprecated The bridge's `transfer(from, to, amount)` requires
-   * `from == msg_sender`, so this authwit will not validate when called from
-   * a different contract. Retained for build compatibility with
-   * `PaylinkService`; replace with a paylink-redesign path.
-   */
   public async constructTransferCallAuthwit(
     amount: bigint,
     sender: AztecAddress,
@@ -1216,8 +986,6 @@ export class TokenService extends ServiceContractBase {
   ): Promise<AuthWitness> {
     const bridgeContract = await this.requireBridgeContract()
 
-    // `meta` must be the exact fields the pulling contract passes to `transfer`; the intent hash
-    // covers every argument.
     const transferCall = bridgeContract.methods.transfer(sender, contractAddress, amount, meta, 0)
 
     const authwit = await this.wallet.createAuthWit(sender, {
@@ -1229,6 +997,4 @@ export class TokenService extends ServiceContractBase {
   }
 }
 
-// Re-export for parity with the prior surface — callers that imported
-// `DEFAULT_CONTRACTS` from this module still resolve.
 export { DEFAULT_CONTRACTS }

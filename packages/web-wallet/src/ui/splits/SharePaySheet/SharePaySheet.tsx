@@ -51,21 +51,10 @@ import { fmt } from "../../../lib/fmt"
 import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 import styles from "./SharePaySheet.module.css"
 
-/**
- * A request paid in one tap over the page, a split share or not: the Pay sheet. The bell, Requests
- * and the chat open a contact's request by its request id. A request's or split's link opens the
- * request its signed-in payer took there, as E2.Z2 draws it. A request already paid opens on its
- * paid page.
- */
 export function SharePaySheet(
   props: ({ requestId: string } | { linkShare: LinkShare }) & {
     onClose: () => void
-    /** The balance is short of the share: Add money, then this share again once it covers it. */
     onAddMoney?: (amountAtomic: bigint) => void
-    /**
-     * The request's own sheet, shown first as a step: its Pay goes straight to the passkey, or
-     * slides to the Pay sheet where the balance is known short.
-     */
     intro?: (pay: () => void) => ReactNode
   },
 ) {
@@ -115,13 +104,9 @@ function ShareSheet({
 }: {
   share: PayableShare
   link?: ShareLink
-  /** This device said the payer paid it another way. */
   claim?: Claim
-  /** The requester's ways the link names, which name the way a claim says. */
   payDetails?: PayDetailsRef
-  /** Paid already: `undefined` while that is not known yet. */
   fulfilled: boolean | undefined
-  /** The payment adds the requester to the contacts. A link's sheet says so. */
   savesRequester?: boolean
   intro?: (pay: () => void) => ReactNode
   onClose: () => void
@@ -149,7 +134,6 @@ function ShareSheet({
   )
   const s = useStore(flow.state)
   const reminder = useStore(flow.reminder)
-  // An hour after the payer last said they paid another way, they can say it again.
   const remindDue = useStore(
     session.page.wallClock,
     (now) => !!reminder && remindable(reminder.at, now),
@@ -171,17 +155,14 @@ function ShareSheet({
   const name = payeeName(contacts, share.contactTag)
   const words = sharePayWords(share, name)
   const chatPath = `/contacts/${encodeURIComponent(share.contactTag)}`
-  // On the chat page itself, closing the sheet is the way there.
   const openChat = () => {
     onClose()
     if (pathname !== chatPath) navigate(chatPath)
   }
   const paying = s.phase === "paying"
   const done = s.phase === "done" || (!paying && fulfilled === true)
-  // Only a known shortfall blocks: a balance still loading reads 0 and would flag every share.
   const checking = !balance.readThisSession || fulfilled === undefined
   const overspent = exceedsBalance(balance, BigInt(share.amountAtomic))
-  // A request over the limit is one no send can pay.
   const limitError = sendLimitError(
     BigInt(share.amountAtomic),
     share.tokenDecimals ?? DEFAULT_DECIMALS,
@@ -189,9 +170,6 @@ function ShareSheet({
   const unsponsored = useSponsoredActionBlock(true)
   const main = balance.main
   const [atIntro, setAtIntro] = useState(!!intro)
-  // The intro's Pay: the passkey at once, as the payment waits for the wallet itself, and a
-  // cancelled passkey comes back to the intro. Only a balance known short goes on to the Pay sheet,
-  // with Add money; a payment that fails shows its error there.
   const payFromIntro = () => {
     if (overspent && !checking) setAtIntro(false)
     else void flow.pay()
@@ -207,8 +185,6 @@ function ShareSheet({
       {...(intro && { step: "pay", stepDepth: 1 })}
     >
       {paying ? (
-        // Past the passkey the sheet closes and the bell carries the payment, as a send to a tag
-        // does.
         <OperationHandOff onLeave={flow.leave} />
       ) : done ? (
         <>
@@ -321,11 +297,6 @@ function ShareSheet({
   )
 }
 
-/**
- * A request's own sheet, then its payment: Pay goes straight to the passkey, and a cancelled passkey
- * comes back to the request's sheet. Only a balance known short slides on to the Pay sheet. Back
- * from Add money, the Pay sheet waits for Pay.
- */
 export function RequestPayer({
   requestId,
   intro,
@@ -352,11 +323,6 @@ export function RequestPayer({
   )
 }
 
-/**
- * Add money for a share the balance is short of: opens Add money as the rest of the app does, and
- * once Add money is closed and the balance covers the share, hands `sheet` back to `reopen`, so its
- * pay sheet opens again.
- */
 export function useAddMoneyFor<T>(
   reopen: (sheet: T) => void,
 ): (sheet: T, amountAtomic: bigint) => void {

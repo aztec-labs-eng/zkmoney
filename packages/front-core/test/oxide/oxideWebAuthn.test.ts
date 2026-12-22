@@ -10,14 +10,12 @@ import {
   type PasskeySignResult,
 } from "../../src/oxide/oxideWebAuthn"
 
-// Fixed P-256 key (deterministic).
 const PRIV = hexToBytes(`0x${"07".repeat(32)}`)
-const PUB = p256.getPublicKey(PRIV, false) // 65 bytes: 0x04 ‖ x ‖ y
+const PUB = p256.getPublicKey(PRIV, false)
 
 const AUTHENTICATOR_DATA = `0x${"ab".repeat(37)}`
 const CLIENT_DATA_JSON = `{"type":"webauthn.get","challenge":"AAAA","origin":"https://obsidion"}`
 
-// The exact message the OZ/oxide verifier checks: sha256(authenticatorData ‖ sha256(clientDataJSON)).
 function webauthnMessageHash(authenticatorDataHex: string, clientDataJSON: string): Uint8Array {
   const authData = hexToBytes(authenticatorDataHex as `0x${string}`)
   const clientHash = new Uint8Array(sha256(new TextEncoder().encode(clientDataJSON)))
@@ -68,11 +66,11 @@ describe("toWebAuthnAuthArg", () => {
 
   it("normalizes a high-s authenticator signature back to low-s (still verifies)", () => {
     const sig = p256.sign(msgHash, PRIV, { lowS: true })
-    const highS = p256.CURVE.n - sig.s // the malleable sibling an authenticator might emit
+    const highS = p256.CURVE.n - sig.s
     expect(highS > p256.CURVE.n / 2n).toBe(true)
 
     const arg = toWebAuthnAuthArg(passkeyResult(sig.r, highS))
-    expect(BigInt(arg.s)).toBe(sig.s) // folded back to canonical low-s
+    expect(BigInt(arg.s)).toBe(sig.s)
     const compact = hexToBytes(`0x${arg.r.slice(2)}${arg.s.slice(2)}`)
     expect(p256.verify(compact, msgHash, PUB)).toBe(true)
   })
@@ -93,7 +91,6 @@ describe("toWebAuthnAuthArg", () => {
   })
 })
 
-// base64url of raw bytes, no padding — the form WebAuthn hands the wallet.
 function toBase64Url(bytes: Uint8Array): string {
   return Buffer.from(bytes)
     .toString("base64")
@@ -104,13 +101,11 @@ function toBase64Url(bytes: Uint8Array): string {
 
 describe("credentialIdToMetadata", () => {
   it("decodes a base64url credential id to its raw bytes as 0x-hex", () => {
-    // "cred-id-001" — length 11, so its base64 needs one "=" of padding the url form drops.
     const id = toBase64Url(new TextEncoder().encode("cred-id-001"))
     expect(credentialIdToMetadata(id)).toBe(`0x${Buffer.from("cred-id-001").toString("hex")}`)
   })
 
   it("maps the url-safe alphabet (- and _) back to + and /", () => {
-    // 0xFB 0xFF 0xBF encodes to "+/+/"→ url-safe "-_-_"; a decoder that skipped the swap would corrupt it.
     const bytes = Uint8Array.from([0xfb, 0xff, 0xbf])
     const url = toBase64Url(bytes)
     expect(url).toContain("-")

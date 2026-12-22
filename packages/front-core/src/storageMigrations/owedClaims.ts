@@ -11,7 +11,6 @@ export const OWED_CLAIMS_KEY = "analytics.paylinkClaims"
 
 const isStr = (v: unknown): v is string => typeof v === "string"
 
-/** The blob's entry under `paylinkId` as a claim; undefined for one that does not read as one. */
 function claimOf(value: unknown, paylinkId: string): OwedClaim | undefined {
   const v = value as Partial<OwedClaim> | null
   if (!v || !isStr(v.paylink_ph) || !isStr(v.flavor) || !isStr(v.amount_bucket)) return undefined
@@ -25,11 +24,6 @@ function claimOf(value: unknown, paylinkId: string): OwedClaim | undefined {
   }
 }
 
-/**
- * Version 1 carries every owed claim, so none is sent twice or lost. Older builds read a blob that
- * does not parse as none owed, and so does the carry; an entry that does not read is dropped. The
- * blob stays for one release.
- */
 export async function migrateOwedClaims(
   from: number | undefined,
   w: Write,

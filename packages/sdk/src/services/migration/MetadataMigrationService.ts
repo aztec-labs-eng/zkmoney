@@ -51,90 +51,48 @@ import {
   type MigrationDestinationContext,
 } from "./migrationDeposit.js"
 
-/**
- * Runs one step that sends one transaction, as the operation it names to the step. The host uses it
- * to send each transaction in its turn on the prover. `sent` saves the hash on that operation,
- * once the step's own record holds it, so a reload settles it from the chain. The default runs the
- * step immediately.
- */
 export type MigrationSendGate = <T>(
   step: (operationId?: string, sent?: (txHash: string) => Promise<void>) => Promise<T>,
 ) => Promise<T>
 
 export type SubmittedFundsState = "waiting" | "complete" | "replan" | "repair" | "unknown"
 
-/** `unknown` preserves the journal for recovery. Only `replan` releases the run for fresh approval. */
 export type SubmittedMigrationObservation = { kind: SubmittedFundsState | "subscribe" }
 
 type SaveSetupHash = (hash: string) => Promise<void>
-/** Saves a bootstrap's hash with the EntryPoint nonce of the record update it carries. */
 type SaveBootstrapHash = (hash: string, recordNonce: bigint) => Promise<void>
 
 interface SubmittedSetup {
   bootstrapTx?: string
   subscriptionTx?: string
-  /** The nonce of the record update the bootstrap carries, in decimal. */
   recordNonce?: string
 }
 
-/** A source generation supplies public DTOs; its Aztec objects/prover never cross into this SDK. */
 export interface MetadataMigrationSource {
-  /** Includes source rollup, portal, asset and proof generation. */
   identity: string
-  /**
-   * The source moves only funds, never the record update: its run is a recovery-only run, as with
-   * {@link MetadataMigrationServiceOptions.recoveryOnly}. Every frozen source is funds-only.
-   */
   readonly fundsOnly?: boolean
-  /** Read actual source state. A source that is not frozen moves nothing. */
   state(): Promise<"frozen" | "empty">
-  /** Send every planned batch once recurring sponsorship exists. It sends each transaction inside `gate`. */
   recoverRemaining(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
-  /**
-   * Plan and prove every batch inside the user's action, so recovery only sends. A source without it
-   * plans each batch during recovery. It chooses its batches by its own minimum.
-   */
   prepareRemaining?(opts: {
-    /** Coordinates that the run's plan already uses. */
     reserved?: { day: number; nonce: number }[]
     signal?: AbortSignal
     onApproval?: (approved: number, total: number) => Promise<void>
   }): Promise<void>
-  /** Whether every planned batch has been sent. */
   remainingSent?(): Promise<boolean>
-  /**
-   * Bring every sent batch up to date from chain evidence. It asks no approval. It can send again
-   * a broadcast that a relayer did not run in time, byte for byte as first sent. A cancelled
-   * `signal` stops it before a send records a new hash. It sends each transaction inside `gate`.
-   */
   reconcileRemaining?(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
   remainingComplete(): Promise<boolean>
-  /** Follow the source journal without an executable plan, including a send started before its hash was saved. */
   observeSubmitted?(sendStarted: boolean): Promise<SubmittedFundsState>
-  /** Reissue only a recoverable submission under the current route. Never plan an unsent batch. */
   repairSubmitted?(signal?: AbortSignal, gate?: MigrationSendGate): Promise<void>
-  /** What a run moves from here now, by the rules its batches apply. */
   quote?(): Promise<MigrationSourceQuote>
-  /** Everything the source holds for the account. */
   holdings?(): Promise<bigint>
 }
 
-/** Funds still on the source, read from chain. A refund counts until it executes on L1. */
 export interface MigrationSourceQuote {
-  /** What a run moves now. */
   movable: bigint
-  /** What no batch can afford. */
   stranded: bigint
-  /** What the source can't refund yet. */
   waiting: bigint
-  /** How many refund batches move it. */
   batches?: number
-  /**
-   * Approvals a run asks for: the record update until it settles, and one per batch that asks one.
-   * A source's own quote counts only its batches.
-   */
   approvals?: number
-  /** What the batches pay. A frozen batch pays no fee and no relayer tip. */
   fees?: bigint
 }
 
@@ -143,14 +101,8 @@ type FpcOptions = MigrationBootstrapOptions["fpc"]
 export interface MetadataMigrationServiceOptions
   extends Omit<MigrationDestinationContext, "node" | "recipient" | "recoveryAccount"> {
   wallet: MigrationBootstrapOptions["wallet"]
-  /** Ordinary deposits can preserve an asset after the fee-token registration update. */
   depositDestination?: MigrationDestinationContext["destination"]
-  /**
-   * Another run establishes registration; prepare only the source's batches. A source with
-   * `fundsOnly` runs so too, and waits for registration as an asset recovery does.
-   */
   recoveryOnly?: boolean
-  /** The registered OxideAccount; it recovers every migration SIPA. */
   owner: Address
   record: UserRecordArg
   source: MetadataMigrationSource
@@ -159,37 +111,28 @@ export interface MetadataMigrationServiceOptions
   nameClaim(): Promise<
     Extract<MigrationBootstrapOptions["sponsorship"], { kind: "bootstrap" }>["gate"]
   >
-  /** The registration gate's key witnesses for the account's bootstrap key and `nameHash`. */
   registrationKeyProof(nameHash: Hex): Omit<RegistrationWitness, "leafIndex">
-  /** The installed passkey that signs the record update. */
   recordPasskey: R1PublicKeyArg
-  /** Signs a record update's `userOpHash`; an approval holds only over `expectedStateHash`. */
   signRecordUpdate(userOpHash: Hex, expectedStateHash: Hex): Promise<WebAuthnAuthArg>
-  /** Scan bound captured before publication, persisted with the signed plan. */
   fromBlock?: bigint
-  /** Saved direct refunds of the account. An ordinary receive SIPA cannot share their coordinates. */
   reservedCoordinates?(): Promise<{ day: number; nonce: number }[]>
 }
 
-/** What a preparation saves before it signs, so resuming it asks for the same approvals. */
 interface Draft {
   day: number
   nonce: number
 }
 
 interface Plan {
-  /** This source follows the registration run and only moves funds. */
   recoveryOnly?: boolean
   binding: string
   day: number
   nonce: number
   fromBlock: string
   sourceState: "frozen" | "empty"
-  /** The signed record update; absent when the destination record was already current. */
   recordUpdate?: string
 }
 
-/** Contract adapter used by the shared front-core durable driver. No L1 writes or relayer requests. */
 export class MetadataMigrationService {
   private prepared?: { plan: string; batch: Awaited<ReturnType<typeof prepareMigrationBootstrap>> }
   constructor(private readonly options: MetadataMigrationServiceOptions) {}
@@ -226,12 +169,10 @@ export class MetadataMigrationService {
     )
   }
 
-  /** Whether this run moves only funds: another run updates the record, or the source moves only funds. */
   private get fundsOnly(): boolean {
     return !!this.options.recoveryOnly || !!this.options.source.fundsOnly
   }
 
-  /** This asset settles on another bridge than the fee token's, which carries registration. */
   private separateAsset(): boolean {
     const o = this.options
     return (
@@ -260,10 +201,6 @@ export class MetadataMigrationService {
     )
   }
 
-  /**
-   * Prepare from `draft` when one was saved, else from new coordinates. `saveDraft` persists each step
-   * before the approval that follows it; `signal` stops before each approval and before returning.
-   */
   async prepare(
     draft?: string,
     saveDraft?: (draft: string) => Promise<void>,
@@ -306,7 +243,6 @@ export class MetadataMigrationService {
       await this.prepareLater(saved, signal, onApproval)
       return plan({ recoveryOnly: true })
     }
-    // The run with no source updates the record; a frozen source moves only funds.
     if (sourceState === "frozen")
       throw new Error("A frozen source moves only funds; it cannot update the record")
     const consent = await this.consentApprovals()
@@ -321,20 +257,16 @@ export class MetadataMigrationService {
       : undefined
     await onApproval?.(consent, consent)
     signal?.throwIfAborted()
-    // Preparing the real payload also checks the rails and the call budget before front-core
-    // persists the plan. It does not prove or submit a transaction.
     const prepared = signed && (await this.bootstrap(signed))
     const raw = await plan(signed ? { recordUpdate: serializeRecordUpdate(signed) } : {})
     this.prepared = prepared ? { plan: raw, batch: prepared } : undefined
     return raw
   }
 
-  /** The record update counts as an approval until the destination record is current. */
   async consentApprovals(): Promise<number> {
     return (await this.bootstrapSkipped()) ? 0 : 1
   }
 
-  /** Plan and prove every batch, beside the plan's own coordinates. */
   private async prepareLater(
     plan: Pick<Plan, "day" | "nonce">,
     signal?: AbortSignal,
@@ -349,11 +281,6 @@ export class MetadataMigrationService {
     })
   }
 
-  /**
-   * The user's own step before anything else is sent: rebuild from saved approvals what the next
-   * publication needs, approve any planned batch whose approval is missing, and plan and prove funds
-   * that reached the source since. A cancel during it sends nothing.
-   */
   async ready(
     raw: string,
     signal?: AbortSignal,
@@ -368,7 +295,6 @@ export class MetadataMigrationService {
         this.prepared = { plan: raw, batch: await this.bootstrap(signed) }
     }
     signal?.throwIfAborted()
-    // The plan's state is a snapshot: a source empty at preparation can hold refundable funds now.
     await this.prepareLater(plan, signal, onApproval)
   }
 
@@ -377,7 +303,6 @@ export class MetadataMigrationService {
     if (plan.binding !== (await this.binding()))
       throw new Error("Migration account or deployment changed")
     if (plan.recoveryOnly) {
-      // A funds-only plan may carry empty metadata fields.
       if (
         !(
           plan.sourceState === "frozen" ||
@@ -390,19 +315,16 @@ export class MetadataMigrationService {
         throw new Error("Stored asset recovery does not match the destination")
       return plan
     }
-    // A plan that signed a metadata-update SIPA, which this wallet no longer sends.
     if (plan.intentData !== undefined)
       throw new StalePlanError("This upgrade was prepared by an earlier version; prepare it again")
     return plan
   }
 
-  /** The plan's signed record update, checked against the chain before it is published. */
   private async fresh(plan: Plan): Promise<PreparedRecordUpdate> {
     const signed = await restoreRecordUpdate(plan.recordUpdate!, this.recordContext)
     return checkRecordUpdate(this.options.client, this.options.destination, signed)
   }
 
-  /** A current destination record with recurring sponsorship needs no bootstrap: recovery only moves funds. */
   private async bootstrapSkipped(): Promise<boolean> {
     const o = this.options
     return (
@@ -412,7 +334,6 @@ export class MetadataMigrationService {
     )
   }
 
-  /** What a run moves from the source now, by the rules its batches apply. A frozen batch pays no fee. */
   async quote(): Promise<MigrationSourceQuote> {
     const o = this.options
     if (!o.source.quote) throw new Error("This migration source cannot quote its funds")
@@ -424,7 +345,6 @@ export class MetadataMigrationService {
     return (await this.quote()).movable > 0n
   }
 
-  /** What the source holds for the account, or undefined when it can't say. */
   async holdings(): Promise<bigint | undefined> {
     return this.options.source.holdings?.()
   }
@@ -451,8 +371,6 @@ export class MetadataMigrationService {
       ))
     )
       return false
-    // A zero-use note may refill. Ask the contract through a read-only sponsor simulation,
-    // using its actual anchor and policy instead of duplicating the refill calculation.
     const innerCalls = await this.receiveCalls(0, 0)
     const payload = await buildClaimSponsorPayload({ ...o.registered, innerCalls })
     try {
@@ -489,8 +407,6 @@ export class MetadataMigrationService {
     if (!plan.recordUpdate)
       throw new StalePlanError("The destination record changed; prepare the upgrade again")
     const signed = await this.fresh(plan)
-    // Reuse every collected signature in this process. A cold restart re-creates only the
-    // unpublished L2 transaction; the signed record update stays in the plan on disk.
     const prepared =
       this.prepared?.plan === raw ? this.prepared.batch : await this.bootstrap(signed)
     await o.wallet.sendTx(prepared.payload, {
@@ -523,11 +439,6 @@ export class MetadataMigrationService {
     return { message, nameHash }
   }
 
-  /**
-   * Whether the destination record is the upgrade's. A published record update settles once it
-   * ran and its record holds. Before the registered subscription exists, so before any refund is
-   * sent, an update that can no longer run stops the run.
-   */
   private async metadataSettled(
     plan: Plan,
     published: boolean,
@@ -542,8 +453,6 @@ export class MetadataMigrationService {
     const read = () =>
       readRecordUpdateResult(o.client, update, { fromBlock: BigInt(plan.fromBlock) })
     let result = await read()
-    // The reader reads the logs, then the nonce: an update that lands between them reads as not run
-    // with its nonce used. Read after the nonce moved, its logs show it.
     if (result.status === "not-run" && result.nonceUsed) result = await read()
     if (result.status === "succeeded" && (result.recordHeld || subscribed)) return true
     if (subscribed && current) return true
@@ -567,7 +476,6 @@ export class MetadataMigrationService {
       : await this.metadataSettled(
           plan,
           !!record.bootstrapTx,
-          // Spent allowance only holds sending back: the subscription still shows refunds may be out.
           recurringSponsorship ||
             (await hasClaimFpcSubscription(
               o.wallet,
@@ -597,7 +505,6 @@ export class MetadataMigrationService {
     }
   }
 
-  /** Observe durable submissions against today's destination. This never restores a plan, proves or sends. */
   async observeSubmitted(
     record: SubmittedSetup & { fundsSent?: boolean },
   ): Promise<SubmittedMigrationObservation> {
@@ -615,8 +522,6 @@ export class MetadataMigrationService {
     if (funds === "unknown") return { kind: "unknown" }
     if (this.fundsOnly || this.separateAsset()) return { kind: "waiting" }
 
-    // A setup transaction counts once its block is final: what is left then comes from the chain.
-    // A dropped one is gone and a final revert stops the run, as in a live run.
     const pending = async (hash: string | undefined, step: string) => {
       const tx = await this.setupState(hash)
       if (!tx || tx.state === "dropped") return false
@@ -632,10 +537,8 @@ export class MetadataMigrationService {
         return { kind: await this.registrationStep(o.registrationKeyProof(nameHash).keyWitness) }
       if (message) return { kind: "waiting" }
     }
-    // Refunds in flight settle before a new plan.
     if ((await pending(record.bootstrapTx, "bootstrap")) || funds === "waiting")
       return { kind: "waiting" }
-    // Only an account that sponsors itself can send a refund's repair.
     if (funds === "repair") return { kind: "unknown" }
     if (recurring) return { kind: "replan" }
     const spent = await claimFpcIdentitySubscribed(
@@ -645,25 +548,20 @@ export class MetadataMigrationService {
       o.bootstrap.railId,
     )
     if (!spent) return { kind: "replan" }
-    // Nothing can pay for another bootstrap: the run goes on only through the record update a
-    // landed bootstrap carries, whichever of its sends landed. It can run while its nonce is unused.
     return { kind: (await this.recordUpdateCanRun(record.recordNonce)) ? "waiting" : "unknown" }
   }
 
-  /** Whether the run's record update can still run, or ran after the record was read. */
   private async recordUpdateCanRun(nonce: string | undefined): Promise<boolean> {
     if (nonce === undefined) return false
     const o = this.options
     if ((await getAccountNonce(o.client, CANONICAL_ENTRY_POINT_V08, o.owner)) <= BigInt(nonce))
       return true
-    // An update that lands between the record read and the nonce read shows in a record read after it.
     return (
       (await readMetadataDestinationState(o.client, o.destination, o.owner)) ===
       userRecordStateHash(o.record)
     )
   }
 
-  /** Repair a known refund submission only while the destination account can sponsor it. */
   async repairSubmitted(signal?: AbortSignal, gate?: MigrationSendGate) {
     signal?.throwIfAborted()
     if (await this.bootstrapSkipped()) await this.options.source.repairSubmitted?.(signal, gate)
@@ -686,17 +584,11 @@ export class MetadataMigrationService {
     return { state: "unknown" }
   }
 
-  /**
-   * Activate the registered rail. Another flow of the wallet, such as the deposit-address ledger, can subscribe the
-   * account first: the run then sends nothing. The rail admits one subscription per key, so a key that subscribed
-   * with no note this wallet holds for the account, once it has synced past that subscription, stops the run instead.
-   */
   async subscribe(raw: string, onTxHash: SaveSetupHash, operationId?: string): Promise<void> {
     const plan = await this.restore(raw)
     await this.sendSubscription(plan, BigInt(plan.fromBlock), onTxHash, operationId)
   }
 
-  /** Subscribe after observing a landed setup, without reusing its payload or coordinates. */
   async subscribeSubmitted(onTxHash: SaveSetupHash, operationId?: string) {
     const coordinates = migrationSipaCoordinates(
       Date.now(),
@@ -718,7 +610,6 @@ export class MetadataMigrationService {
         block,
       )
     if (!(await subscribed())) return "subscribe"
-    // The note and the subscription are read at one anchor, at the chain head.
     const { value } = await o.wallet.atAnchor(
       async () => ({
         held: await hasClaimFpcSubscription(
@@ -732,7 +623,6 @@ export class MetadataMigrationService {
       }),
       { fresh: true },
     )
-    // An anchor that has not seen the subscription reads again on a later pass.
     return value.held || !value.seen ? "waiting" : "unknown"
   }
 
@@ -759,7 +649,6 @@ export class MetadataMigrationService {
       throw new Error(
         "The account's key already subscribed on the registered rail, and this wallet holds no subscription note for the account",
       )
-    // ClaimFPC requires at least one real batched call: publish the ordinary receive SIPA.
     const innerCalls = await this.receiveCalls(day, nonce)
     const payload = await buildClaimSubscribePayload({
       ...o.registered,
@@ -787,11 +676,6 @@ export class MetadataMigrationService {
     )
   }
 
-  /**
-   * Bring the run's sent batches up to date from chain evidence, and send again each broadcast that
-   * is due. It asks no approval. A cancelled `signal` stops it before a send records a new hash.
-   * The source sends each transaction inside `gate`.
-   */
   async reconcileRemaining(
     raw: string,
     signal?: AbortSignal,
@@ -801,7 +685,6 @@ export class MetadataMigrationService {
     await this.options.source.reconcileRemaining?.(signal, gate)
   }
 
-  /** The source sends each transaction inside `gate`. */
   async recoverRemaining(
     raw: string,
     signal?: AbortSignal,

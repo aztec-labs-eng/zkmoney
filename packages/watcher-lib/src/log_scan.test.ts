@@ -63,7 +63,6 @@ const RATE_LIMITS: Array<[string, unknown]> = [
   ['a rejection that is not an Error', 'Too Many Requests'],
 ];
 
-/** Rejects each window wider than `maxSpan` with `error`, and returns one log per block for the others. */
 function fetchWithCap(maxSpan: bigint, error: Error) {
   return (fromBlock: bigint, toBlock: bigint): Promise<bigint[]> => {
     if (toBlock - fromBlock + 1n > maxSpan) {
@@ -77,7 +76,6 @@ function fetchWithCap(maxSpan: bigint, error: Error) {
   };
 }
 
-/** Rejects every call with `error`, and records the window of each call. */
 function failingFetch(error: unknown) {
   const calls: Array<[bigint, bigint]> = [];
   const fetch = (fromBlock: bigint, toBlock: bigint): Promise<never> => {

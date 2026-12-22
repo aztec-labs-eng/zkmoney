@@ -2,7 +2,6 @@ import type { Session } from "@obsidion/front-core/headless"
 import { useEffect, useState } from "react"
 import { elapsedSince } from "../../cutover/cutoverView"
 
-/** How long `active` has held, on the page's clock; undefined before it first holds. */
 export function useElapsed(session: Pick<Session, "page">, active: boolean): number | undefined {
   const { now } = session.page
   const [since, setSince] = useState<number>()

@@ -26,18 +26,11 @@ import {
 export interface FundingCapacity {
   view: FundingCapacityView
   eligibility: CapacityEligibility
-  /** The active deployment's store, once its key is known. */
   store?: PortalCapacityStore
-  /** What the portal would credit for `amountAtomic`, in the store's settlement token. */
   required: RequiredCredit
-  /** For Retry / Check again: a new read, or a new attempt at the deployment key. */
   retry: () => void
 }
 
-/**
- * Live shared-capacity state for new funding to the active deployment. `amountAtomic` is the entered amount in the
- * settlement token's base units; it is the credit only when `exactCredit`.
- */
 export function useFundingCapacity(
   {
     page,
@@ -48,7 +41,6 @@ export function useFundingCapacity(
     }
   },
   input: {
-    /** The row the picked token settles on; the pinned bridge's when unset. */
     rowToken?: string
     amountAtomic?: bigint
     decimals: number
@@ -60,7 +52,6 @@ export function useFundingCapacity(
     unknownCapacity?: UnknownCapacityPolicy
   },
 ): FundingCapacity {
-  // Each row is its own bucket, its key read once per page.
   const keyRead = page.chain.capacityKey(input.rowToken)
   const keyState = useStore(keyRead)
   const key = keyState.status === "ready" ? keyState.value : undefined

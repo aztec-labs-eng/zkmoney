@@ -1,4 +1,3 @@
-/** The feed's lists with a split's share requests folded into one entry. */
 import { expect, it } from "vitest"
 import type {
   FeedItem,

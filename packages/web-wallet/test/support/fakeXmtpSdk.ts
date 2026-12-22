@@ -10,11 +10,6 @@ import {
 } from "@obsidion/front-core"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 
-/**
- * A fake `@xmtp/browser-sdk` for WebXmtpClient's tests, with what they build from it. The test
- * file mocks the SDK with `sdkModule` and calls `useFakeSdk` once.
- */
-
 export const build = vi.fn()
 export const create = vi.fn()
 export const createBackend = vi.fn()
@@ -25,14 +20,8 @@ export const getInboxIdForIdentifier = vi.fn()
 export const opfsClose = vi.fn()
 export const opfsInit = vi.fn()
 export const revokeInstallations = vi.fn()
-/** Every client the code constructed, in order. */
 export const constructed: { close: () => void }[] = []
 
-/**
- * A warm start constructs a client and initializes it. `build` stands for that pair: once it
- * resolves, the constructed client takes on the fake it returned. A client with no database is the
- * one that reads key package statuses.
- */
 function FakeClient(options: { dbPath?: string | null }) {
   const client = {
     close: vi.fn(),
@@ -70,12 +59,10 @@ export const CAP_ERROR = new Error(
   "Cannot register a new installation because the InboxID 81e13de9204a0 has already registered 10/10 installations. Please revoke existing installations first.",
 )
 
-/** The account's XMTP inbox store over a memory database holding `legacy` keys. */
 export function memoryInbox(legacy: Record<string, string> = {}): XmtpInbox {
   return createXmtpInbox({ db: openDatabase(memoryBackend(new Map(Object.entries(legacy)))) })
 }
 
-/** An inbox store that built `inboxId` for this account's identity. */
 export async function builtInbox(inboxId: string): Promise<XmtpInbox> {
   const inbox = memoryInbox()
   await inbox.markBuilt(BOOTSTRAP_ADDRESS, inboxId)
@@ -89,7 +76,6 @@ const OWN_INSTALLATION = "inst-own"
 interface FakeClientOptions {
   inboxId?: string
   registered?: boolean
-  /** Whether the network lists this client's installation in its inbox. */
   listed?: boolean
   fetchInboxState?: () => Promise<unknown>
   register?: () => Promise<void>
@@ -117,10 +103,6 @@ export function fakeClient(overrides: FakeClientOptions = {}) {
   }
 }
 
-/**
- * `count` installations, created in index order, so index 0 is the oldest. Each one last uploaded
- * a key package after it was created, and `idle` longest ago.
- */
 export function installations(count: number, idle = 0) {
   return Array.from({ length: count }, (_, i) => ({
     id: `inst-${i}`,
@@ -130,7 +112,6 @@ export function installations(count: number, idle = 0) {
   }))
 }
 
-/** The key package statuses of `list`, as the network answers them. */
 export function keyPackagesOf(list: ReturnType<typeof installations>) {
   const statuses = new Map()
   for (const { id, lastActive } of list) {
@@ -140,14 +121,12 @@ export function keyPackagesOf(list: ReturnType<typeof installations>) {
   return statuses
 }
 
-/** Put the account's inbox on the network with the given installations and their key packages. */
 export function inboxWith(list: ReturnType<typeof installations>) {
   getInboxIdForIdentifier.mockResolvedValue(INBOX_ID)
   fetchInboxStates.mockResolvedValue([{ inboxId: INBOX_ID, installations: list }])
   fetchKeyPackageStatuses.mockResolvedValue(keyPackagesOf(list))
 }
 
-/** A page clock over the test's timers, an hour behind the system's, so a stamp read off `Date.now` shows. */
 export const pageNow = () => Date.now() - 60 * 60_000
 const clock = { now: pageNow, seconds: createClock(1_000, pageNow) }
 
@@ -163,7 +142,6 @@ export async function createWith(inbox: XmtpInbox, msk: FieldLike = MSK, signal?
   })
 }
 
-/** Runs a start on fake timers, so its waits and backoffs elapse at once. */
 export async function createThroughBackoff(inbox: XmtpInbox, signal?: AbortSignal) {
   vi.useFakeTimers()
   try {
@@ -182,7 +160,6 @@ export function expectNoCapCheck() {
   expect(revokeInstallations).not.toHaveBeenCalled()
 }
 
-/** Before each test, resets every fake to an empty network that answers each call. */
 export function useFakeSdk() {
   beforeEach(() => {
     resetSdk()

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A screen reports its opening once per mount, whatever the starts. */
 import { describe, expect, it } from "vitest"
 import { openedFlow } from "../../src/ui/parts/useScreenFlow"
 

@@ -1,8 +1,3 @@
-// hermes-check: skipped until S9 -- ZKM-2271
-/**
- * Maps the product-limit policy and the sponsored-transaction allowance onto the About limits facts.
- * Nothing here reads the chain; the callers pass what their owners already read.
- */
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import type { AllowanceSnapshot, PortalCapacityState } from "@obsidion/front-core/headless"
 import { capacityStateLabel } from "./fundingCapacity"
@@ -13,7 +8,6 @@ import type {
   SponsorshipFacts,
 } from "./aboutLimitsView"
 
-/** The published dollar maximum of each operation, and each of `assets`' maximum in its own units. */
 export function productLimitFacts(assets: readonly AssetLimitFact[] = []): ProductLimitFacts {
   const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
   return {
@@ -63,11 +57,6 @@ export function sponsorshipFacts(snapshot: AllowanceSnapshot): SponsorshipFacts 
   }
 }
 
-/**
- * One capacity store state. The last snapshot of a failed read is not shown; the sheet only says the
- * read failed. `symbol` is the settlement token the bucket is metered in. `panel` is the funding
- * panel's view of a current read with no amount, so both surfaces word it the same way.
- */
 export function capacityFacts(
   state: PortalCapacityState | undefined,
   symbol: string,

@@ -56,7 +56,6 @@ describe("sipaDeployArgCandidates", () => {
     expect(candidate.args.intentHash).toBe(intent.intentHash)
     expect(candidate.args.intentHash).toBe(keccak256(intent.intentData))
 
-    // Sensitivity: a different recipient hash must move the commitment.
     const [other] = sipaDeployArgCandidates({ ...record, recipientHash: `0x${"bb".repeat(32)}` }, [
       deploymentA,
     ])

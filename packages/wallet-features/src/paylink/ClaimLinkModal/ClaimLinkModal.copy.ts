@@ -3,10 +3,8 @@ export default {
   decline: "Decline",
   tryAgain: "Try again",
   close: "Close",
-  /** The passkey sheet's title. */
   working: "Claiming your payment…",
   title: "Claim your payment",
-  /** The title once the link names its sender. */
   titleFrom: "Claim your payment from {name}",
   acceptLead: "Accept to receive the money in your account",
   note: "Note",

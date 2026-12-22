@@ -103,16 +103,10 @@ describe("quoteExecutorSwap", () => {
   const FEED = at(0xfe)
   const AMOUNT = 100n * 10n ** 18n
   const PROVER_TIP = 10n ** 16n
-  /** The pools' prices: the PSM pays USDC at par, and Uniswap pays ETH at USD 2,000. */
   const usdcFor = (dai: bigint) => dai / 10n ** 12n
   const ethFor = (usdc: bigint) => usdc * 5n * 10n ** 8n
 
-  /**
-   * An ETH/USD feed, adapters that pay at the pools' prices, and an executor whose simulated release
-   * runs unless it `reverts`.
-   */
   function fakeChain({ reverts = false } = {}) {
-    /** The transfers each simulated release carried. */
     const simulated: { amount: bigint; recipient: string }[][] = []
     const readContract = async ({
       address: target,
@@ -144,7 +138,6 @@ describe("quoteExecutorSwap", () => {
     }: {
       blocks: [{ stateOverrides: StateOverride; calls: { to: Address; data: Hex }[] }]
     }) => {
-      // A step quote reads the payout's balance around the adapter's call.
       if (block.calls.length === 3) {
         const amountIn = BigInt(block.stateOverrides[0]!.stateDiff![0]!.value)
         const psm = isAddressEqual(block.calls[1]!.to, ADAPTERS.makerPsm)

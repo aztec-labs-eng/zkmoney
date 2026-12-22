@@ -9,7 +9,6 @@ import {
   encodeUserHandle,
 } from "../../src/ceremony/userHandle.js"
 
-/** The context byte each name writes, as the layout fixes it. */
 const CONTEXT_BYTES: Record<CreationContext, number> = {
   unknown: 0x00,
   ios_app: 0x01,
@@ -37,7 +36,6 @@ const MAC_LOCAL: UserHandleProvenance = {
 const ascii = (text: string) => [...new TextEncoder().encode(text)]
 const bytes = (...parts: (number | number[])[]) => new Uint8Array(parts.flat())
 
-/** Sixteen fixed tail bytes with zeros inside them, so the first separator rule is pinned. */
 const RANDOM_TAIL = [
   0x00, 0x11, 0x22, 0x00, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x00,
 ]
@@ -61,13 +59,13 @@ describe("the passkey user handle", () => {
     fixRandom(RANDOM_TAIL)
     expect([...encodeUserHandle("alice", MAC_LOCAL)]).toEqual([
       ...ascii("alice"),
-      0x00, // separator
-      0x01, // format version
-      0x10, // Mac browser, local route
+      0x00,
+      0x01,
+      0x10,
       26,
       4,
-      1, // macOS 26.4.1
-      0x01, // arm
+      1,
+      0x01,
       ...RANDOM_TAIL,
     ])
   })
@@ -108,7 +106,6 @@ describe("the passkey user handle", () => {
     expect(() => encodeUserHandle("")).toThrow()
     expect(() => encodeUserHandle("a".repeat(42))).toThrow()
     expect(() => encodeUserHandle("é".repeat(21))).toThrow()
-    // The longest handles, 64 bytes, still read their name and their tail.
     for (const name of ["a".repeat(41), "é".repeat(20) + "a", "😀".repeat(10) + "a"]) {
       const handle = encodeUserHandle(name, MAC_LOCAL)
       expect(handle).toHaveLength(64)
@@ -157,7 +154,6 @@ describe("older and malformed handles", () => {
     const noSeparator = bytes(Array.from({ length: 32 }, (_, i) => 0x61 + (i % 26)))
     expect(decodeUserHandle(noSeparator)).toBeUndefined()
     expect(decodeUserHandleProvenance(noSeparator)).toBeUndefined()
-    // A separator at offset 9 and a version byte, but a context no page writes.
     const nearMiss = bytes(
       ascii("abcdefghi"),
       0x00,
@@ -174,7 +170,6 @@ describe("older and malformed handles", () => {
   })
 
   it("cannot tell a random handle that takes the new shape from a real one", () => {
-    // The accepted collision: 32 bytes whose first separator sits at offset 9 before a valid tail.
     const collision = bytes(
       ascii("abcdefghi"),
       0x00,

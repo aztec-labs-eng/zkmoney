@@ -1,8 +1,3 @@
-/**
- * The open registration an account record names, on a browser that never held it. A sign-in that
- * reaches an account the Registry does not name yet picks its signup up at the address the record's
- * broadcast published, at the fee that address commits to, instead of claiming the tag again.
- */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { bytesToHex, type Address, type Hex } from "viem"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
@@ -29,17 +24,11 @@ import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import { sipaEventSeen } from "./registrationResume"
 import type { RegistrationStore } from "./registrations"
 
-/** How long a sign-in waits to read the record's broadcast off its account's PXE before it restores
- *  nothing. A browser that never held the account syncs the token's events for it from scratch. */
 export const RESTORE_BROADCAST_READ_MS = 30_000
 
-/** What restoring derives with: the deployment and its L1, the account's stores, and the wallet
- *  whose PXE holds the account's `SIPA` events. */
 export interface RegistrationRestoreDeps {
   page: Pick<RegistrationPage, "chain"> & Pick<Page, "now">
   wallet: Pick<ObsidionWallet, "getPrivateEvents" | "atAnchor">
-  /** Registers what the PXE reads the account's `SIPA` events with: the senders their tags name
-   *  and `tuple`'s token, which sent them. A browser that never held the account holds neither. */
   eventSources: (tuple: OxideEnvTuple) => Promise<unknown>
   networkId: string
   masterSecret: Fr
@@ -48,7 +37,6 @@ export interface RegistrationRestoreDeps {
   sipaDeposits: Pick<SipaDeposits, "apply">
 }
 
-/** The backup a registration installs after the sign-up passkey, as the record lists it. */
 function recordedBackup(
   entry: AccountRecord["keys"][number],
 ): PendingRegistrationBackup | undefined {
@@ -59,22 +47,11 @@ function recordedBackup(
     credentialId: credentialIdToMetadata(parsed.credentialId),
     envelope: bytesToHex(parsed.envelope),
   }
-  // Only a backup whose install rebuilds the record's own entry.
   return backupKeyEntry(backup).metadata.toLowerCase() === entry.metadata.toLowerCase()
     ? backup
     : undefined
 }
 
-/**
- * The account's open registration, restored from `record` when this browser holds none: the deposit
- * address derived from the recorded fee and salt and seeded for the deposit sync, and the keys in the
- * record's order, the sign-up passkey first. Its terms are the record's: the hold's end, the signed
- * schedule at the recorded fee, and the link that funds it, each only where the record kept it, and
- * none for a record written before terms. A record a rotation wrote names no address, and one whose
- * keys this wallet would not install the same way restores nothing; nor does a browser that holds the
- * account's open registration already, which its sign-in resumes the way it always has. It throws
- * when the account holds no `SIPA` event of the record's broadcast for the derived address.
- */
 export async function restoreRecordedRegistration(
   deps: RegistrationRestoreDeps,
   record: AccountRecord,
@@ -105,9 +82,6 @@ export async function restoreRecordedRegistration(
     record.fee,
     record.salt,
   )
-  // The record keeps the fee and the salt, but the address also commits to what the deployment
-  // gives today: the resolver operator it selects, the rollup and the name's domain. Only the
-  // `SIPA` event the record's broadcast sent the account shows it published this address.
   const salt = record.salt
   const published = await within(
     deps.eventSources(tuple).then(() =>

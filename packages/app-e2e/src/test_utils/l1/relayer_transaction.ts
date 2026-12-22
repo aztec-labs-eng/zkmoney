@@ -17,31 +17,19 @@ import { expect } from 'vitest';
 
 import { FEED_DECIMALS } from './price_feed_stub.js';
 
-/** The gas of any L1 transaction, before its calldata and execution. */
 export const INTRINSIC_TX_GAS = 21_000n;
 
-/**
- * A relayer transaction: one call to `OperationExecutor.execute` that executes an L1 operation. Amounts are in the
- * payout token, an 18-decimal token pegged 1:1 to USD.
- */
 export interface RelayerTransaction {
   receipt: TransactionReceipt;
-  /** The transaction. It carries the fee ceiling and the priority fee that the relayer bid. */
   tx: Transaction;
-  /** The base fee of the block that included the transaction. */
   baseFeePerGas: bigint;
-  /** What the executor forwarded to the relayer: the user's share and the subsidy. */
   payout: bigint;
-  /** What the subsidy paid into the executor. It is 0 when no subsidy paid. */
   subsidyPaid: bigint;
   requiredPayout: bigint;
-  /** The `gasToCover` that the relayer sent to the executor: the gas that the executor requires the payout to cover. */
   gasToCover: bigint;
-  /** The `tokenWeiPerEth` that the relayer sent to the executor: the price at which the executor values that gas. */
   tokenWeiPerEth: bigint;
 }
 
-/** The relayer transactions in which `executor` paid `relayer` in `token`, from block `fromBlock` on. */
 export async function findRelayerTransactionHashes(
   l1Client: ExtendedViemWalletClient,
   {
@@ -61,10 +49,6 @@ export async function findRelayerTransactionHashes(
   return payouts.map(({ transactionHash }) => transactionHash);
 }
 
-/**
- * Reads the relayer transaction `hash`: its receipt, its fees, the payout to `relayer`, and the share that `subsidy`
- * paid.
- */
 export async function readRelayerTransaction(
   l1Client: ExtendedViemWalletClient,
   hash: Hex,
@@ -110,12 +94,10 @@ export async function readRelayerTransaction(
   };
 }
 
-/** What the gas of `relayerTx` cost the relayer, in the payout token, at the feed answer `ethUsdAnswer`. */
 export function gasCostOf({ receipt }: RelayerTransaction, ethUsdAnswer: bigint): bigint {
   return (receipt.gasUsed * receipt.effectiveGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS);
 }
 
-/** Expects `relayer` to have sent `relayerTx`, and its required payout to cover the gas that it paid. */
 export function expectRelayerTransactionPaysItsGas(
   relayerTx: RelayerTransaction,
   relayer: EthAddress,
@@ -127,7 +109,6 @@ export function expectRelayerTransactionPaysItsGas(
   expect(relayerTx.payout).toBeGreaterThanOrEqual(relayerTx.requiredPayout);
 }
 
-/** The cost of `gas` at `baseFeePerGas`, in DAI at the feed answer `ethUsdAnswer`. */
 export function gasCostInDAI(gas: bigint, baseFeePerGas: bigint, ethUsdAnswer: bigint): bigint {
   return (gas * baseFeePerGas * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS);
 }

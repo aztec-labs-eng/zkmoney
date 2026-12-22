@@ -1,4 +1,3 @@
-// The sign-in flow on /enter: its arrival, the tag field, the completion writes and the reload guard.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { service } from "@obsidion/front-core"
 import { SLOW_READ_MS } from "@obsidion/wallet-features/flows/onboarding/signInFlow"
@@ -37,7 +36,6 @@ describe("the arrival", () => {
     expect(lastEntry()).toMatchObject({ cacheOnly: true })
     expect(lastEntry().restoreCache).toBeUndefined()
     expect(flow.state.get()).toMatchObject({ shown: true, prepared: "ready", refusal: undefined })
-    // The probe fetched the manifest and made the one cache proof: nothing more to prepare.
     expect(io.warm).not.toHaveBeenCalled()
     expect(io.landing).toHaveBeenCalledWith("login")
   })

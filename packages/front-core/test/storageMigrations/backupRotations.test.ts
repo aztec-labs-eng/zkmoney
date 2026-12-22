@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Backup rotations as version 1 saved them, carried to version 2 at open: each send's state and hash
- * go to its Operation, written in the same step for a send still in flight.
- */
 import { describe, expect, it } from "vitest"
 import { createBackupRotations, fundingLocalId } from "../../src/engine/backup/backupRotations"
 import { WalletError } from "../../src/engine/errors"
@@ -17,7 +13,6 @@ const KEY = `acct/backupRotations/${OWNER.toLowerCase()}`
 const DAY = 86_400_000
 const EXPIRES = 90_000_000
 
-/** Funding `n` as version 1 saved it. */
 const v1Funding = (n: number, outcome: string, over: object = {}) => ({
   attemptId: `attempt-${n}`,
   localId: fundingLocalId(`attempt-${n}`),
@@ -28,7 +23,6 @@ const v1Funding = (n: number, outcome: string, over: object = {}) => ({
   ...over,
 })
 
-/** A chunk of `amount` as version 1 saved it. */
 const v1Chunk = (state: string, over: object = {}) => ({
   token: "tok",
   amount: "1000",
@@ -36,19 +30,15 @@ const v1Chunk = (state: string, over: object = {}) => ({
   ...over,
 })
 
-/** A rotation as version 1 saved it, over a signed record's other fields. */
 const v1Rotation = (over: object) => ({ ...signedRecord("rerooted"), ...over })
 
-/** The entries of a version 1 database holding `rotation` and `more`. */
 const v1 = (rotation: object, more: [string, string][] = []) =>
   new Map([["acct/meta/backupRotations", "1"], [KEY, encodeRecord(rotation)], ...more])
 
-/** The rotations and the Operations over `entries`, opened as a session opens them. */
 async function opened(entries: Map<string, string>) {
   const db = openDatabase(memoryBackend(entries))
   const operations = createOperations({ db, now: () => 0 })
   const rotations = createBackupRotations({ db, after: operations.ready })
-  // A refused row fails `ready`. The tests that refuse a row assert it through `rotations.get`.
   await Promise.allSettled([rotations.ready])
   return { rotations, ops: () => loadRecords(operations.view) }
 }
@@ -117,7 +107,6 @@ describe("the backup rotations' version 1", () => {
         },
       }),
       [
-        // Withdrawal rows that name their withdraw Operation, which the seventh still has.
         [
           `acct/withdrawals/${fundingLocalId("attempt-2")}`,
           encodeRecord({ operationId: "withdraw-2" }),

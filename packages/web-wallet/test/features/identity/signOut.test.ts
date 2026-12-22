@@ -1,8 +1,3 @@
-/**
- * Signing out ends the in-memory session at the call, then removes the tuple under the session lock
- * and unbinds the tab only once the store has let it go; the wizard keeps its pointers. Every
- * user-initiated sign-out also clears the tuple out of other rollups' databases.
- */
 import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { browserHost } from "../../../src/app/browserHost"
@@ -29,7 +24,6 @@ const page = { auth: { lockOut }, config, database: deviceDb, device, sessionLoc
 
 const cache = { v: 1 as const, storageId: "s", credentialId: "c", msk: `0x${"11".repeat(32)}` }
 
-/** Another rollup's saved wallet state. */
 const other = () => testWalletDbs().db("other").state
 
 const seedOtherSessions = () => {
@@ -48,7 +42,6 @@ describe("signOut", () => {
   beforeEach(async () => {
     localStorage.clear()
     lockOut.mockClear()
-    // A persistent store: only one clears other rollups' sessions.
     await closeWalletStore()
     await openWalletStore(config.profileRollupVersion, { persistent: true })
     await writeDeviceKeys(deviceDb, {
@@ -60,7 +53,6 @@ describe("signOut", () => {
 
   it("ends the in-memory session at the call, then drops the cache and the pointers", async () => {
     const pending = signOut(page)
-    // The fence is synchronous: nothing reads the key back while the lock is pending.
     expect(lockOut).toHaveBeenCalledTimes(1)
     await pending
     expect(cachedMsk(committed())).toBeNull()

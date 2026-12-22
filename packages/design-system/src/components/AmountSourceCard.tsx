@@ -2,7 +2,6 @@ import type { CSSProperties, ReactNode } from "react"
 import { GradientInitialAvatar } from "./Avatars"
 import { Spinner } from "./Effects"
 
-/** "$" currency, 0 fraction digits when whole else 2. */
 function formatBalance(balance: number): string {
   return Number.isInteger(balance) ? `$${balance}` : `$${balance.toFixed(2)}`
 }
@@ -11,16 +10,11 @@ export interface AmountSourceCardProps {
   senderName: string
   senderHandle: string
   balance: number
-  /** Amount view at the trailing edge (text, input, or formatted node). */
   amount: ReactNode
   className?: string
   style?: CSSProperties
 }
 
-/**
- * Amount-entry source card for send/request amount screens: "From:" + balance
- * header row, then avatar + name/handle with the amount slot at the trailing edge.
- */
 export function AmountSourceCard({
   senderName,
   senderHandle,
@@ -66,30 +60,18 @@ const CORNERS: Record<NonNullable<TransferAmountCardProps["cornerStyle"]>, strin
 }
 
 export interface TransferAmountCardProps {
-  /** Header label, e.g. "From:" or "To:". */
   roleLabel: string
   person: TransferAmountPerson
-  /** Formatted balance, e.g. "$120.50". Default "$0". */
   balanceText?: string
-  /** Swaps the balance value for a small spinner. */
   balanceLoading?: boolean
-  /** Amount text color. Default primary text. */
   amountColor?: string
-  /** Small caption under the amount (e.g. a fiat conversion). */
   amountCaption?: string
-  /** "top"/"bottom" flatten the facing corners so two cards stack with a 4px seam. */
   cornerStyle?: "top" | "bottom" | "all"
-  /** Amount view at the trailing edge (text, input, or formatted node). */
   amount: ReactNode
   className?: string
   style?: CSSProperties
 }
 
-/**
- * Stacked From/To variant of AmountSourceCard: role label header, person row,
- * amount + optional caption at the trailing edge. Stack a "top" and "bottom"
- * card for two-party transfer entry.
- */
 export function TransferAmountCard({
   roleLabel,
   person,

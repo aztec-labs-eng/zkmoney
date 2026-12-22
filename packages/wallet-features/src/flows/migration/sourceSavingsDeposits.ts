@@ -12,7 +12,6 @@ import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk
 import type { Address, PublicClient } from "viem"
 import { portalContract } from "@obsidion/front-core/headless"
 
-/** Recover the deposits of Savings moves between the retired rollup's tokens. */
 export async function sourceSavingsDeposits(o: {
   page: Pick<Page, "config" | "chain">
   chain: SourceChain

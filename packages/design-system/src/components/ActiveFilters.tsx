@@ -8,15 +8,12 @@ export interface ActiveFilter<T extends string> {
 export interface ActiveFiltersProps<T extends string> {
   items: readonly ActiveFilter<T>[]
   onRemove: (value: T) => void
-  /** Each chip's accessible name from its label, such as "Remove Savings". */
   removeLabel: (label: string) => string
   clearLabel: string
   onClear: () => void
-  /** Names the row, such as "Applied filters". */
   ariaLabel: string
 }
 
-/** The filters applied to a list, each removable, then a "Clear all" text button. */
 export function ActiveFilters<T extends string>({
   items,
   onRemove,

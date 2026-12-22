@@ -1,6 +1,4 @@
 // @vitest-environment node
-// A move whose burn a node answers dropped, as one does for any tx it does not hold: the device
-// that made it keeps the move moving, and claims its deposit once the burn lands.
 import { describe, expect, it } from "vitest"
 import { TxInFlightError } from "@obsidion/core/errors"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -25,7 +23,6 @@ import {
 
 const VAULT_AMOUNT = 1_000n * 10n ** 18n
 
-/** Each kind of move, as the device that makes it sends it, and what claims its deposit. */
 const MOVES = {
   in: {
     world: { rail: "executor", balances: { [DAI_PORTAL]: VAULT_AMOUNT } },
@@ -47,7 +44,6 @@ const MOVES = {
   },
 } satisfies Record<string, { world: WorldOptions } & Record<string, unknown>>
 
-/** A move whose burn went out and was left in flight, and the tracker over a node that drops it. */
 async function sentMove(kind: keyof typeof MOVES = "in") {
   const world = await moveWorld({ burns: "inFlight", ...MOVES[kind].world })
   await expect(MOVES[kind].send(world)).rejects.toThrow(TxInFlightError)
@@ -61,7 +57,6 @@ async function sentMove(kind: keyof typeof MOVES = "in") {
     {
       node,
       live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
-      // The fake L2 token is no field element; only the fake ids read it.
       deployment: { portal: SKY_HOLDING.base.portal as Hex, l2Token: `0x${"0b".repeat(32)}` },
       withdrawalIds: (async () => [
         { withdrawalId: { toString: () => burn?.withdrawalId } },
@@ -74,7 +69,6 @@ async function sentMove(kind: keyof typeof MOVES = "in") {
     () => world.clock.now,
   )
   const land = () => void (receipt = { status: TxStatus.CHECKPOINTED, blockNumber: 7 })
-  /** What Savings shows of the move now. */
   const shown = async () => {
     const read = await world.read(record.id)
     const withdrawal = await world.withdrawals.get(record.withdrawalLocalId ?? "")
@@ -114,7 +108,6 @@ describe("a move whose burn a node answered dropped", () => {
   it("is claimed once its burn lands after an older build failed it and a conflict revived it", async () => {
     const { world, move, step, land } = await sentMove()
     await endAsOlderBuild(world, move, "failed")
-    // A later burn of the same notes is refused for this one, which a node still holds.
     const localId = move.withdrawalLocalId ?? ""
     const { l2TxHash } = (await world.withdrawals.get(localId)) ?? {}
     const revived = await revivePendingWithdrawal(world.withdrawals, l2TxHash ?? "")

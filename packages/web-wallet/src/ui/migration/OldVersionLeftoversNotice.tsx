@@ -4,7 +4,6 @@ import { usdAtomicFloor } from "../parts/format"
 import type { OldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
 import { withdrawableSources } from "@obsidion/wallet-features/flows/migration/oldVersionWithdraw"
 
-/** Names what an old version still holds that Home's balances leave out, and what can move it. */
 export function OldVersionLeftoversNotice({ left }: { left: OldVersionLeftovers }) {
   const withdrawable = useStore(withdrawableSources).some(
     (source) => left.deposited[source.savings ? "savings" : "main"],

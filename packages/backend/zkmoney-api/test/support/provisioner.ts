@@ -1,7 +1,3 @@
-/**
- * Helpers for provider tests on the disposable server globalSetup readies: extra databases, SQL run through node-pg,
- * and the reader provisioner's own SQL.
- */
 import { execFileSync } from "node:child_process"
 import { readFileSync, readdirSync } from "node:fs"
 import pg from "pg"
@@ -11,7 +7,6 @@ if (!serverUrl) {
   throw new Error("Run provider tests through vitest.pg.config.ts so globalSetup owns the database")
 }
 
-/** Superuser URL for `database` on the disposable server. */
 export function testDatabaseUrl(database: string): string {
   const url = new URL(serverUrl!)
   url.pathname = `/${database}`
@@ -25,7 +20,6 @@ export function readerUrl(role: string, password: string, database: string): str
   return url.toString()
 }
 
-/** Runs `run` on a connection of its own to `database`, as the superuser. */
 async function connected<T>(database: string, run: (client: pg.Client) => Promise<T>): Promise<T> {
   const client = new pg.Client({ connectionString: testDatabaseUrl(database) })
   await client.connect()
@@ -36,14 +30,12 @@ async function connected<T>(database: string, run: (client: pg.Client) => Promis
   }
 }
 
-/** Runs `text` on `database` as the superuser, in one simple query as psql runs a line. */
 export async function sql(database: string, text: string): Promise<void> {
   await connected(database, (client) => client.query(text))
 }
 
 const copyEscapes: Record<string, string> = { "\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r" }
 
-/** `select`'s rows as `COPY (select) TO STDOUT` writes them: text values, tab-separated, \N for null, a row a line. */
 export async function copyText(database: string, select: string): Promise<string> {
   const result = await connected(database, (client) =>
     client.query<unknown[]>({
@@ -61,11 +53,6 @@ export async function copyText(database: string, select: string): Promise<string
     .join("\n")
 }
 
-/**
- * Runs a psql script on `database` as `psql -v ON_ERROR_STOP=1` does, on one connection: its SQL as written, and a
- * one-line query ending in \gexec by running each value it returns. The provisioner's SQL uses no other psql command,
- * so any other refuses.
- */
 export async function runPsqlScript(database: string, script: string): Promise<void> {
   await connected(database, async (client) => {
     let pending = ""
@@ -91,10 +78,8 @@ export async function runPsqlScript(database: string, script: string): Promise<v
 }
 
 const scriptPath = new URL("../../../../../iac/scripts/cloud-console-reader.sh", import.meta.url)
-/** The provisioner's Python SQL generator. */
 const generator = readFileSync(scriptPath, "utf8").split("python3 - <<'PY'\n")[1].split("\nPY")[0]
 
-/** The SQL the provisioner feeds psql for one reader. The script's own psql/TLS handling is not exercised. */
 export function provisionerSql(input: {
   database: string
   environment: string
@@ -121,14 +106,12 @@ export function migrationQueries(through?: string): string[] {
     .map((f) => readFileSync(new URL(f, dir), "utf8"))
 }
 
-/** Applies the migrations through `through` to `database`, one query per file like migrate.ts. */
 export async function migrate(database: string, through?: string): Promise<void> {
   await connected(database, async (client) => {
     for (const query of migrationQueries(through)) await client.query(query)
   })
 }
 
-/** Creates `database` with the full chain applied twice, one query per file like migrate.ts. */
 export async function createReportDatabase(
   database: string,
   reader?: { environment: string; role: string; password: string },
@@ -139,10 +122,6 @@ export async function createReportDatabase(
   if (reader) await runPsqlScript(database, provisionerSql({ database, ...reader }).toString())
 }
 
-/**
- * Drops `database` unforced, so Postgres waits for its sessions to close: a pool's end() resolves before the server
- * has closed its connections. WITH (FORCE) ends a session that is still closing, with an error that its pool throws.
- */
 export async function dropDatabase(database: string): Promise<void> {
   await sql("postgres", `DROP DATABASE IF EXISTS ${database}`)
 }

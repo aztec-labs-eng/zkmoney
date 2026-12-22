@@ -5,28 +5,19 @@ import { StatusBadge, type StatusBadgeStyle } from "./StatusPill"
 
 export interface TransactionRowAction {
   title: string
-  /** "neutral" = translucent capsule; "gradient" = brand gradient capsule. */
   actionStyle?: "neutral" | "gradient"
-  /** Optional leading icon (the app uses "share"). */
   icon?: string
   onClick?: () => void
 }
 
 export interface ActivityListRowProps {
   counterparty: string
-  /** Gold badge text next to the name (e.g. "Requested"). */
   counterpartyBadge?: string
-  /** Pre-formatted timestamp line (e.g. "Today, 11:15"). */
   timestamp: string
-  /** Signed amount string; a "+" prefix renders green. */
   amount: string
-  /** Status label under the amount (Pending / Unclaimed / You owe / Failed / Cancelled / Replaced / Refunded / Expired). */
   statusLabel?: string
-  /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
   avatar?: ReactNode
-  /** Icon name rendered on a brand-gradient disc instead of the initial avatar (e.g. "link", "wallet"). */
   avatarIcon?: string
-  /** Action buttons under the row (e.g. Claim / Share). */
   actions?: TransactionRowAction[]
   className?: string
 }
@@ -43,10 +34,6 @@ const STATUS_STYLE: Record<string, StatusBadgeStyle> = {
   Unclaimed: "awaitingClaim",
 }
 
-/**
- * Activity-feed transaction row card: avatar + counterparty + timestamp on the
- * left, amount + status badge on the right, optional action buttons beneath.
- */
 export function ActivityListRow({
   counterparty,
   counterpartyBadge,

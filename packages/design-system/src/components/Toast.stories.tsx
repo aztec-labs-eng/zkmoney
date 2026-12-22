@@ -26,7 +26,6 @@ export const Progress: Story = {
   },
 }
 
-/** A failed publish as the bell reports it, capped at the panel's 344px: the message wraps inside. */
 export const LongMessage: Story = {
   decorators: [(Story) => <div style={{ width: 344 }}>{Story()}</div>],
   args: {

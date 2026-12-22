@@ -10,42 +10,24 @@ import type { TransferEvent } from './transfer_ingester.js';
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
 type Row = Record<string, unknown>;
 
-/**
- * Persists ERC20 Transfer events ingested from L1 so a watcher can match its own candidate addresses against them
- * locally
- */
 export interface TransferEventStore {
-  /** Idempotent: re-inserting an already-stored `(txHash, logIndex)` is a no-op. */
   insert(events: TransferEvent[]): Promise<void>;
-  /** Recipients among `candidates` that ever received a transfer of one of `tokens`. */
   findRecipients(tokens: EthAddress[], candidates: EthAddress[]): Promise<EthAddress[]>;
   findFunders(tokens: EthAddress[], sipa: EthAddress): Promise<EthAddress[]>;
-  /** Purges rows at or above `block`. */
   deleteFromBlock(block: bigint): Promise<void>;
-  /**
-   * Drops rows observed before `cutoff`, except rows whose recipient is in `keepRecipients`: their funder evidence
-   * must outlive the retention window. Returns the number of rows dropped.
-   */
   pruneObservedBefore(cutoff: Date, keepRecipients?: EthAddress[]): Promise<number>;
   close(): Promise<void>;
 }
 
-/**
- * SQLite caps a query at 32766 bound parameters (`SQLITE_MAX_VARIABLE_NUMBER`). `findRecipients` binds one parameter
- * per candidate, so a large candidate set is chunked.
- */
 export const MAX_CANDIDATES_PER_QUERY = 500;
 
 const SCHEMA_VERSION = 2;
 
-/** SQLite implementation of {@link TransferEventStore}. */
 export class SqliteTransferEventStore implements TransferEventStore {
   private constructor(private readonly db: SqliteDatabase) {}
 
   static async open(filename: string): Promise<SqliteTransferEventStore> {
     await mkdir(path.dirname(path.resolve(filename)), { recursive: true });
-    // sqlite3 is a CJS native addon: its exports resolve as ESM named imports only as types, so the
-    // runtime driver class comes off the default import.
     // eslint-disable-next-line import-x/no-named-as-default-member
     const db = await open({ filename, driver: sqlite3Driver.Database });
     await db.exec('PRAGMA busy_timeout = 5000');
@@ -83,7 +65,6 @@ export class SqliteTransferEventStore implements TransferEventStore {
     `);
   }
 
-  /** Inserts the whole batch in one transaction, rolling back if any row fails. */
   async insert(events: TransferEvent[]): Promise<void> {
     if (events.length === 0) {
       return;
@@ -169,8 +150,6 @@ export class SqliteTransferEventStore implements TransferEventStore {
     );
   }
 
-  // `keepRecipients` binds one parameter per address and stays far below the 32766-parameter cap: it is the set of
-  // resolutions between FUNDED and finalization, not a full candidate list, so no chunking is needed.
   async pruneObservedBefore(cutoff: Date, keepRecipients: EthAddress[] = []): Promise<number> {
     const keepClause =
       keepRecipients.length > 0 ? ` AND recipient NOT IN (${keepRecipients.map(() => '?').join(', ')})` : '';

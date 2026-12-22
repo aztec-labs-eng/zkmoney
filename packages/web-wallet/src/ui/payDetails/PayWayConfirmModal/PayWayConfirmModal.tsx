@@ -3,7 +3,6 @@ import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEdit
 import { Modal } from "../../parts/Modal"
 import styles from "./PayWayConfirmModal.module.css"
 
-/** A question about a change to a way to pay, with its two answers side by side. */
 export function PayWayConfirmModal({
   title,
   body,
@@ -20,10 +19,8 @@ export function PayWayConfirmModal({
   body: string
   secondary: string
   primary: string
-  /** The primary answer removes something. */
   danger?: boolean
   busy: boolean
-  /** Why the last try failed, in words. */
   failure?: string
   onSecondary: () => void
   onPrimary: () => void

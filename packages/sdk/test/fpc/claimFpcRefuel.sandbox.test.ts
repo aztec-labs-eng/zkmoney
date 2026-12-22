@@ -1,15 +1,3 @@
-/**
- * ClaimFPC deterministic-deploy + configure + refuel e2e, against a live sandbox.
- *
- *  1. Configure gate: a wrong password cannot configure, a second configure cannot land
- *     (one-shot initialization nullifier). The fixture's own setup already proves the TS
- *     password hash matches the circuit's (`configure` would revert on a mismatch).
- *  2. `refuel`: a FeeJuicePortal deposit to the FPC with the config's PUBLIC claim secret is
- *     claimable by a bare NO_FROM tx, fee-paid by the claimed juice itself.
- *  3. `FpcRefuelService`: reads the claim secret, names the nullifier a claim leaves, and tops
- *     the FPC up end to end, also from a deposit too small for the FPC's fee-per-gas. Finding the
- *     deposit is front-core's scan.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
@@ -70,14 +58,11 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     admin = setup.accounts[0]!
     sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
 
-    // refuel never touches the policy, so the production-shaped `ByAny` entry just satisfies
-    // config validation.
     const deploymentConfig = await makeTestClaimFpcConfig([openRailSpec()])
     config = deploymentConfig.config
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, deploymentConfig)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
 
-    // Its own key: other files run beside this one, and anvil #0 is the sequencer's publisher.
     const hdAccount = privateKeyToAccount(generatePrivateKey())
     l1Client = createExtendedL1Client(
       [CORE_L1_RPC_URL.LOCAL],
@@ -96,9 +81,6 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     return (await wallet.node.getPublicStorageAt("latest", feeJuice, slot)).toBigInt()
   }
 
-  /** Mint + approve + deposit through the canonical portal with the CONFIG's public secret,
-   * i.e. exactly what oxide's skim pool does; returns the claim coordinates and ripens the
-   * message (sandbox mines only on txs). Deposits the whole mint unless given a smaller `part`. */
   async function depositSkim(
     part?: bigint,
   ): Promise<{ amount: bigint; leafIndex: bigint; messageHash: Fr }> {
@@ -139,7 +121,6 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     return { amount, leafIndex: event.args.index, messageHash }
   }
 
-  /** The FPC's balance once a claim lifts it above `before`, or `before` after two minutes. */
   async function balanceAfterClaim(before: bigint): Promise<bigint> {
     let after = before
     const deadline = Date.now() + 120_000
@@ -150,7 +131,6 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     return after
   }
 
-  /** Whether the chain holds `nullifier` at the latest block. */
   async function held(nullifier: Fr): Promise<boolean> {
     const [leaf] = await wallet.node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
       nullifier,
@@ -195,7 +175,6 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
         amount,
         leafIndex,
       ).request()
-      // feePayer must be declared or the test wallet merges its default sponsored fee call in.
       const payload = new ExecutionPayload(
         requested.calls,
         requested.authWitnesses,
@@ -203,9 +182,6 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
         requested.extraHashedArgs,
         fpc.fpcAddress,
       )
-      // refuel is a fixed-shape tx (its side effects don't vary with the args), so this send IS
-      // the measurement: the artifact's REFUEL_OVERHEAD_GAS literal is pinned to it exactly, like
-      // CLAIM_FPC_OVERHEAD_GAS to its noop batch.
       let simulated: ClaimFpcMeasuredTx | undefined
       const baseOpts: {
         from: typeof NO_FROM
@@ -239,12 +215,9 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       expect(effect, "refuel tx effect not indexed").toBeDefined()
       const { nullifiers, noteHashes, privateLogs, publicDataWrites, l2ToL1Msgs } = effect!.data
       expect({
-        // The tx-request nullifier plus the L1->L2 message consumption.
         nullifiers: nullifiers.length,
         noteHashes: noteHashes.length,
         privateLogs: privateLogs.length,
-        // The FPC's fee-juice balance: credited by `_increase_public_balance`, debited by the fee
-        // charge — same leaf, squashed into one write.
         publicDataWrites: publicDataWrites.length,
         l2ToL1Msgs: l2ToL1Msgs.length,
       }).toEqual({
@@ -257,7 +230,6 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
 
       const after = await feeJuiceBalance(fpc.fpcAddress)
       const credited = after - before
-      // Full claim minus at most the refuel fee cap (REFUEL_OVERHEAD_GAS at the config price).
       const refuelGas = claimFpcRefuelGas()
       const maxRefuelFee =
         BigInt(refuelGas.daGas) * config.max_fee_per_da_gas +
@@ -275,13 +247,11 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       const { amount, leafIndex, messageHash } = await depositSkim()
       const target = { address: fpc.fpcAddress, artifact: fpc.fpcArtifact }
       const service = new FpcRefuelService(wallet, wallet.node)
-      // A wrong claim secret or nullifier derivation names a nullifier the claim never leaves.
       const { claimSecret, maxFeesPerGas } = await service.refuelConfig(target)
       const [nullifier] = await service.claimNullifiers(claimSecret, [messageHash])
       expect(await held(nullifier!)).toBe(false)
       const before = await feeJuiceBalance(fpc.fpcAddress)
 
-      // The refuel send itself is NO_WAIT.
       await service.refuel(target, { amount, leafIndex, maxFeesPerGas })
 
       const after = await balanceAfterClaim(before)
@@ -299,7 +269,6 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       const target = { address: fpc.fpcAddress, artifact: fpc.fpcArtifact }
       const service = new FpcRefuelService(wallet, wallet.node)
       const { maxFeesPerGas: fpcFees } = await service.refuelConfig(target)
-      // Half of what a refuel declares at the FPC's fee-per-gas, which the circuit caps at the deposit.
       const { amount, leafIndex } = await depositSkim(claimFpcRefuelMaxFee(fpcFees) / 2n)
       const maxFeesPerGas = claimFpcRefuelFees(
         amount,

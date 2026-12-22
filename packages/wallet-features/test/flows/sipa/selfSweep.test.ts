@@ -7,7 +7,6 @@ const forwardingTable = `0x${"aa".repeat(20)}` as const
 const token = `0x${"22".repeat(20)}` as const
 const route = { forwardingTable, token, rowKey: `0x${"d1".repeat(20)}` as const }
 
-/** A client whose forwarding table answers `rowFor` with `row`: a revert where it has none. */
 const tableClient = (row: () => unknown) =>
   ({
     readContract: async ({ functionName }: { functionName: string }) => {

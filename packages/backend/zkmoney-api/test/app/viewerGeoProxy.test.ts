@@ -1,9 +1,3 @@
-/**
- * The deployed /svc proxy in front of the real ingest gate and routes, on loopback. CloudFront is
- * represented by the Function URL events it produces; this shows what the proxy and the API do with
- * those headers, not what CloudFront itself does with a viewer's request. Postgres and PostHog are
- * fakes, so nothing leaves the process.
- */
 import { readFileSync } from "node:fs"
 import type { Server } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -31,7 +25,6 @@ const ORIGIN_VERIFY = "cloudfront-only"
 const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 const wallet = { session_id: sid, platform: "web", app_version: "dev" }
 
-/** Every viewer location header the wallet distribution's origin request policy adds. */
 const CLOUDFRONT_LOCATION = {
   "cloudfront-viewer-country": "US",
   "cloudfront-viewer-country-region": "CA",
@@ -118,7 +111,6 @@ beforeAll(async () => {
       GetParametersByPathCommand: class {},
       process: { env: { SECRETS_PATH: "/t/", ORIGIN_VERIFY } },
       fetch: (target: string, init: RequestInit) => {
-        // Loopback only: the route table above is the only upstream.
         expect(target.startsWith(upstream)).toBe(true)
         return fetch(target, init)
       },
@@ -134,7 +126,6 @@ beforeEach(async () => {
   posthogFetch.mockClear()
 })
 
-/** A request as CloudFront hands it to the Function URL. */
 const viaEdge = (
   path: string,
   body: Record<string, unknown>,

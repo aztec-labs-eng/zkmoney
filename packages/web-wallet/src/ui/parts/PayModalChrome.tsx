@@ -2,7 +2,6 @@ import type { ReactNode } from "react"
 import { fmtNodes } from "../../lib/fmt"
 import { GradientInitialAvatar, TopNavIconButton } from "@obsidion/web-ds"
 
-/** Back + close + avatar header shared by the pay modal and the activity tx detail sheet. */
 export function PayModalChrome({
   title,
   subtitle,
@@ -20,10 +19,8 @@ export function PayModalChrome({
   onBack?: () => void
   avatar?: ReactNode
   name?: string
-  /** Makes the avatar a button, named `avatarLabel`. */
   onAvatar?: () => void
   avatarLabel?: string
-  /** Whether the named person is a saved contact: indigo when saved, grey when not. Default true. */
   saved?: boolean
 }) {
   return (
@@ -52,13 +49,11 @@ export function PayModalChrome({
   )
 }
 
-/** A pay sheet's title, its payee's name a button that opens their chat. */
 export function PayeeTitle({
   template,
   name,
   onOpen,
 }: {
-  /** The title, with `{name}` where the payee's name goes. */
   template: "Pay {name}"
   name: string
   onOpen: () => void
@@ -72,7 +67,6 @@ export function PayeeTitle({
   })
 }
 
-/** A sheet's avatar, title and handle, centered; the avatar is a button when `onAvatar` is set. */
 function PayHead({
   avatar,
   title,

@@ -10,7 +10,6 @@ import { makeResolveTag } from "../pipeline/mount.ts"
 export interface SendPaymentOptions {
   tag: string
   recipient: string
-  /** Human-readable amount, e.g. "10" for 10 DAI. Decimals OK. */
   amount: string
   note?: string
   config: ResolvedConfig
@@ -44,13 +43,6 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     l1RpcUrl: opts.config.l1RpcUrl,
   })
 
-  // NOTE: the previous `ensureFunded({ wallet, amount })` call has been
-  // removed (the legacy bridge faucet drip is gone); the wallet must
-  // be pre-funded via the L1-deposit flow or an out-of-band step before
-  // calling `transferToTag`. This is a known regression for the xmtp-bot
-  // test/dev path; a follow-up PR will add a relayer-mint-driven seeding
-  // helper.
-
   log.info("performing tag-to-tag transfer", {
     from: identity.persisted.tag,
     to: opts.recipient,
@@ -58,8 +50,6 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     amount: opts.amount,
     token: wallet.defaultTokenAddress,
   })
-  // The sender tag rides the on-chain `Transfer.meta`; the recipient's chain scan
-  // discovers the event by PXE sync and attributes it via the registry.
   const { txHash, amountAtomic } = await wallet.transferToTag({
     recipientL2Address: recipient.l2Address,
     amount: opts.amount,

@@ -10,24 +10,16 @@ import { useState } from "react"
 export const ACROSS_TERMS_URL = "https://across.to/terms-of-service"
 export const ACROSS_PRIVACY_URL = "https://across.to/privacy-policy"
 
-/**
- * Across's terms, which Across's API terms (clause 1.4) require an account to accept before its
- * first transfer through Across. `version` is the date Across's terms carry, so new terms ask again.
- */
 export const ACROSS_TERMS: TermsRow = {
   id: "across",
   words: { terms: [{ url: ACROSS_TERMS_URL }, { url: ACROSS_PRIVACY_URL }], version: "2026-10-21" },
 }
 
-/** Whether a transfer through Across may go, and the box that accepts its terms. */
 export interface AcrossTermsState {
-  /** The account accepted these terms before, so the box hides. */
   remembered: boolean
   ticked: boolean
   setTicked: (ticked: boolean) => void
-  /** Remembered, or ticked now. */
   accepted: boolean
-  /** Keeps the acceptance, as the transfer is sent. A failed save asks again next time. */
   save: () => Promise<void>
 }
 

@@ -1,32 +1,19 @@
-// The calculator's arithmetic, after Harry's earnMath (#2198). `rate` is a holding's yearly rate
-// at `RATE_SCALE`.
 import { RATE_SCALE } from "@obsidion/core/savingsRate"
 
-/** One sUSDS share, 18 decimals; a share price is the assets this many shares redeem for. */
 export const SHARE = 10n ** 18n
 
-/** What `shares` redeem for at `sharePrice`, the vault's assets per `SHARE`. */
 export const savingsValue = (shares: bigint, sharePrice: bigint): bigint =>
   (shares * sharePrice) / SHARE
 
 const MS_PER_YEAR = 365 * 24 * 60 * 60 * 1000
 
-/** The rate as a yearly fraction, for the float math of a projection. */
 const yearly = (rate: bigint): number => Number(rate) / Number(RATE_SCALE)
 
-/**
- * What moving `net` from a vault at rate `from` into one at `to` earns more a year. Undefined when
- * `to` earns no more.
- */
 export function savingsVaultSwapGain(net: bigint, from: bigint, to: bigint): bigint | undefined {
   if (to <= from) return undefined
   return (net * (to - from)) / RATE_SCALE
 }
 
-/**
- * `valueAtomic` carried from `readAt` to `now` at `rate`: the between-reads estimate behind the
- * ticking figure. A rate at or below zero projects nothing. (Harry's, #2198.)
- */
 export function projectValueAtomic(
   valueAtomic: bigint,
   readAt: number,
@@ -36,20 +23,17 @@ export function projectValueAtomic(
   const apy = yearly(rate)
   const ms = now - readAt
   if (valueAtomic <= 0n || ms <= 0 || !(apy > 0)) return valueAtomic
-  // Growth over a short interval is a tiny fraction; expm1/log1p keep it where pow would round it.
   const growth = Math.expm1((ms / MS_PER_YEAR) * Math.log1p(apy))
   return valueAtomic + (valueAtomic * BigInt(Math.round(growth * 1e18))) / SHARE
 }
 
 export interface SavingsProjectionYear {
   year: number
-  /** The start amount plus every top-up so far. */
   added: number
   earned: number
   balance: number
 }
 
-/** A start amount plus a monthly top-up, compounding at `rate`, at the end of each year. */
 export function projectSavings(
   start: number,
   monthly: number,
@@ -63,13 +47,11 @@ export function projectSavings(
 
 export interface SavingsProjectionMonth {
   month: number
-  /** The start amount plus every top-up so far. */
   added: number
   earned: number
   balance: number
 }
 
-/** The same projection one month at a time: `rate` compounded to a twelfth, then the top-up. */
 export function projectSavingsMonthly(
   start: number,
   monthly: number,

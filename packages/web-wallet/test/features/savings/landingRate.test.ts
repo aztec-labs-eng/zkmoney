@@ -1,6 +1,4 @@
 // @vitest-environment node
-// The landing's live Savings rate: the highest share price growth of the vaults the profile lists,
-// each read over L1 once per page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/core/savingsRate"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
@@ -14,7 +12,6 @@ const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
 const L1_URL = "http://profile-l1.test"
 const SKY_PORTAL = `0x${"bb".repeat(20)}`
 const HEAD = 2n * RATE_WINDOW_BLOCKS
-/** What one share redeems for now, and a window before the head. */
 const PRICE_NOW = 1_050_000_000_000_000_000n
 const PRICE_THEN = 1_049_000_000_000_000_000n
 const DECIMALS = toFunctionSelector("decimals()")
@@ -23,7 +20,6 @@ const SYMBOL = toFunctionSelector("symbol()")
 const USDS = `0x${"d3".repeat(20)}` as const
 const CONVERT = toFunctionSelector("convertToAssets(uint256)")
 const uint = (value: bigint | number) => encodeAbiParameters([{ type: "uint256" }], [BigInt(value)])
-/** A vault that earns more than Sky, and one whose every read fails. */
 const STEAK = `0x${"d4".repeat(20)}`
 const STEAK_THEN = 1_045_000_000_000_000_000n
 const BROKEN = `0x${"d5".repeat(20)}`
@@ -40,7 +36,6 @@ const bridge = (key: string, token: string, portal: string, byte: string) => ({
   plainWithdrawalExecutor: `0x${byte.repeat(20)}`,
 })
 
-/** Each vault's feature, on the deployment's executor. */
 const vault = (key: string) => ({
   project: "position",
   bridges: { main: "brg-dai-sandbox", position: `brg-${key}-sandbox` },
@@ -112,14 +107,9 @@ let sky: boolean
 let vaults: boolean
 let calls: string[]
 let config: Awaited<ReturnType<typeof sandboxConfig>>
-/** Whether the L1 node refuses every read, and how many it was asked. */
 let l1Down: boolean
 let l1Asked: number
 
-/**
- * An L1 node's answer to each read: the head, and each vault's decimals, asset, the asset's symbol
- * and share price. Every read of the broken vault reverts.
- */
 function answer({ id, method, params }: Call) {
   const result = (value: string) => ({ jsonrpc: "2.0", id, result: value })
   calls.push(method)
@@ -158,7 +148,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** A page over the sandbox config, or one that lists `holdings`, with chain reads of its own. */
 const page = (holdings?: string[]) => {
   const listing = holdings ? { ...config, holdings } : config
   return { config: listing, chain: testPageChain(listing) }

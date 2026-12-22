@@ -3,17 +3,12 @@ export type DateRangeEnd = "from" | "to"
 export interface DateRangeFieldsProps {
   fromLabel: string
   toLabel: string
-  /** The start, already formatted; empty for none yet. */
   fromText: string
-  /** The end, already formatted; empty for none yet. */
   toText: string
-  /** The end the next pick sets, outlined more strongly. */
   active: DateRangeEnd
-  /** Makes each box a toggle button that activates its end. */
   onActivate?: (end: DateRangeEnd) => void
 }
 
-/** The From and To boxes above a calendar, side by side. */
 export function DateRangeFields({
   fromLabel,
   toLabel,

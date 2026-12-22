@@ -1,25 +1,11 @@
-/**
- * Fetch + WASM + simulator interception for profiling.
- *
- * Every interceptor takes the `Profiler` instance and wraps work through its `runSpan`, which
- * routes through `runInSpan` (zone.js) so async context propagates and each captured span carries
- * the right `parentId`.
- */
-
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { ServiceBase } from "@obsidion/sdk"
 import type { Profiler } from "./index"
 import { findAncestorSpan } from "./context"
 import type { Profiled } from "./types"
 
-// Categories to skip when re-parenting batched fetches. A batched RPC call is triggered by a
-// setTimeout scheduled inside a `node` method, so it would otherwise nest under that first node
-// call. Skipping `node` makes the batch record a sibling of the node calls it groups.
 const SKIP_FOR_BATCH_PARENT: ReadonlySet<"node" | "rpc"> = new Set(["node", "rpc"])
 
-// ─── Fetch interceptor ──────────────────────────────────────────────────────
-
-/** Backend hops the wallet reaches same-origin through the CDN / dev-server proxy. */
 const SERVICE_PATH_PREFIX = "/svc/"
 
 function requestUrl(input: RequestInfo | URL): URL | null {
@@ -31,14 +17,6 @@ function requestUrl(input: RequestInfo | URL): URL | null {
   }
 }
 
-/**
- * Label a request, and decide whether it is worth a span at all.
- *
- * Anything carrying a body is instrumented: that is every JSON-RPC call to the node plus the REST
- * hops to account-service, the TEE enclave and analytics — and never a static asset. Bodyless
- * requests only qualify under `/svc/`, which keeps the WASM, CRS and chunk downloads out of the
- * profile.
- */
 function describeRequest(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
@@ -49,7 +27,6 @@ function describeRequest(
   ).toUpperCase()
   const body = init?.body
 
-  // Parse only a body that opens as JSON: a plain one would log a throw on every request.
   if (typeof body === "string" && (body.startsWith("{") || body.startsWith("["))) {
     const parsed = bestEffortSync("unknown", () => JSON.parse(body), undefined)
     if (Array.isArray(parsed)) {
@@ -78,9 +55,6 @@ export function installFetchInterceptor(profiler: Profiler): () => void {
     const described = describeRequest(input, init)
     if (!described) return original(input, init)
 
-    // For batched fetches, re-parent above any node ancestors so the batch is a sibling of the
-    // node calls it bundled rather than nested under the first one, which is only where the
-    // setTimeout happened to land.
     const parentOverride = described.batched
       ? findAncestorSpan(SKIP_FOR_BATCH_PARENT) ?? null
       : undefined
@@ -99,28 +73,21 @@ export function installFetchInterceptor(profiler: Profiler): () => void {
   }
 }
 
-// ─── Msgpack operation name decoder ─────────────────────────────────────────
-// bb.js backend.call receives msgpack-encoded [["OperationName", ...args]]. Extract just the
-// operation name from the first few bytes.
-
 function decodeMsgpackOpName(buf: Uint8Array): string | null {
   try {
     let pos = 0
     const u8 = (o: number) => buf[o]
 
-    // Outer fixarray header (0x90..0x9f)
     const outer = u8(pos++)
     if ((outer & 0xf0) !== 0x90) return null
-    // Inner fixarray header
     const inner = u8(pos++)
     if ((inner & 0xf0) !== 0x90) return null
-    // String header
     const strHdr = u8(pos++)
     let strLen: number
     if ((strHdr & 0xe0) === 0xa0) {
-      strLen = strHdr & 0x1f // fixstr
+      strLen = strHdr & 0x1f
     } else if (strHdr === 0xd9) {
-      strLen = u8(pos++) // str 8
+      strLen = u8(pos++)
     } else {
       return null
     }
@@ -134,17 +101,12 @@ function decodeMsgpackOpName(buf: Uint8Array): string | null {
   }
 }
 
-// ─── WASM interceptor ───────────────────────────────────────────────────────
-
-/** A bb.js backend: `call` runs one msgpack-encoded operation. */
 interface Backend {
   call: Profiled<(input: Uint8Array) => unknown>
 }
 
-/** A bb.js singleton instance, whose `backend` bb.js's types keep protected. */
 type Instance = { backend?: Backend } | undefined
 
-/** One of bb.js's singleton classes, as the profiler reaches it. */
 interface Singleton {
   getSingleton(): Instance
   initSingleton?: Profiled<(...args: unknown[]) => Promise<Instance>>
@@ -167,15 +129,9 @@ function wrapBackendCall(backend: Backend, profiler: Profiler, fallbackName: str
   }
 }
 
-/**
- * Instrument bb.js's two singletons: `BarretenbergSync` (main-thread hashing — poseidon, pedersen)
- * and `Barretenberg` (the proving worker). Either may be uninitialized at install time, so
- * `initSingleton` is patched to catch the instance whenever it is created.
- */
 export async function installWasmInterceptor(profiler: Profiler): Promise<() => void> {
   const restores: (() => void)[] = []
 
-  // Without @aztec-foundation/bb.js there is no WASM profiling.
   await bestEffort(
     "unknown",
     (async () => {
@@ -190,7 +146,6 @@ export async function installWasmInterceptor(profiler: Profiler): Promise<() => 
       for (const [Class, fallbackName] of singletons) {
         if (!Class) continue
 
-        // `getSingleton` throws until the singleton is initialized.
         bestEffortSync(
           "unknown",
           () => {
@@ -220,15 +175,6 @@ export async function installWasmInterceptor(profiler: Profiler): Promise<() => 
   return () => restores.forEach((r) => r())
 }
 
-// ─── TEE signer interceptor ────────────────────────────────────────────────
-
-/**
- * A `tee` span per enclave call, wrapping the signer by reference.
- *
- * `TeeSigner`'s methods live on a class prototype and it carries readonly key material beside
- * them, so this is a Proxy rather than a copied object: functions are wrapped on the way out and
- * everything else — `publicKey`, `ethAddress`, `encryptionPublicKey` — passes through untouched.
- */
 function wrapTeeSigner<T extends object>(signer: T, profiler: Profiler): T {
   if (!signer || typeof signer !== "object" || (signer as Profiled<T>).__profiled) return signer
   const facade = new Proxy(signer, {
@@ -245,15 +191,6 @@ function wrapTeeSigner<T extends object>(signer: T, profiler: Profiler): T {
   return facade
 }
 
-/**
- * Catch the signer where it is handed to the services rather than where it is built: the session's
- * `teeSigner` resolves it from an injected source and fans it in through `setTeeSigner`, which every service
- * inherits from `ServiceBase`. Patching that one prototype method covers TokenService and
- * PaylinkService both, and leaves the signer source, front-core and the sdk untouched.
- *
- * The enclave round-trip inside `signTokenOperation` is a POST, so the fetch interceptor records
- * it as an `rpc` child of the `tee` span — the gap between the two is the local crypto.
- */
 export async function installTeeInterceptor(profiler: Profiler): Promise<() => void> {
   const install = async (): Promise<() => void> => {
     const sdk = await import("@obsidion/sdk")
@@ -272,23 +209,17 @@ export async function installTeeInterceptor(profiler: Profiler): Promise<() => v
       proto.setTeeSigner = original
     }
   }
-  // An sdk that doesn't resolve or patch installs no TEE profiling.
   return (await bestEffort("unknown", install())) ?? (() => {})
 }
 
-// ─── Simulator + oracle callback interceptor ───────────────────────────────
-
-/** An ACIR callback: one function per oracle, keyed by its name. */
 type OracleCallback = Record<string, unknown>
 
-/** A circuit's artifact, as far as its span's label reads it. */
 interface Artifact {
   name?: string
   functionName?: string
   contractName?: string
 }
 
-/** One of the simulator's two execute methods, as the profiler patches it. */
 type Execute = Profiled<
   (
     this: unknown,
@@ -299,19 +230,11 @@ type Execute = Profiled<
   ) => unknown
 >
 
-/** The circuit simulator's prototype, reached through the PXE. */
 interface SimulatorProto {
   executeUserCircuit?: Execute
   executeProtocolCircuit?: Execute
 }
 
-/**
- * Wrap every method on an ACIRCallback (oracle) object with profiling. Each key is an oracle
- * function name (getNotes, getPublicDataTreeWitness, ...).
- *
- * Returns a NEW object with wrapped methods — the original callback is left untouched and the ACVM
- * only ever sees the wrapped one.
- */
 function wrapOracleCallback(
   callback: OracleCallback | undefined,
   profiler: Profiler,
@@ -333,14 +256,6 @@ function wrapOracleCallback(
   return wrapped
 }
 
-/**
- * Patch the circuit simulator's prototype by reaching through the PXE instance, which avoids
- * importing @aztec-labs/simulator or @aztec-labs/pxe/server (both carry node deps that break the browser
- * build).
- *
- * `executeUserCircuit` records the circuit execution and wraps the oracle callback so every oracle
- * call gets its own span; `executeProtocolCircuit` records protocol circuit execution.
- */
 export function installSimulatorInterceptorFromPXE(
   pxe: { simulator?: object },
   profiler: Profiler,
@@ -396,9 +311,3 @@ export function installSimulatorInterceptorFromPXE(
 
   return () => restores.forEach((r) => r())
 }
-
-// Standalone functions imported via `import { foo } from 'bar'` (simulateViaNode, waitForTx) are
-// not captured: ESM imports are live bindings to the exporter's local variable, not the namespace
-// object, so monkey-patching the namespace at runtime does not reach existing importers. Their
-// work still shows through the interceptors that capture their internals — RPC/fetch for
-// simulateViaNode, the node.getTxReceipt polls for waitForTx.

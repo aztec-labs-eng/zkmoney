@@ -1,22 +1,15 @@
 import type { Database } from "../store/database"
 import { persistentStore } from "../store/persistentStore"
 
-/** What the backup passkey funnel already reported of one add attempt. */
 export interface BackupFunnelMark {
   attemptId: string
-  /** The steps reported: rotation phases, `attention:<reason>`, `recovery:<state>`, `delay:<delay>`. */
   reported: string[]
-  /** The last phase reported while the record stood at it, and the record's `updatedAt` then. */
   timed?: { step: string; at: number }
 }
 
 export type BackupFunnelMarks = Readonly<Record<string, BackupFunnelMark>>
 
 export interface BackupFunnel {
-  /**
-   * Reads the marks saved for `ids` and saves the ones `decide` returns for them in one write.
-   * Resolves, once committed, to what `decide` reports: a step is reported by one call only.
-   */
   report<T>(
     ids: readonly string[],
     decide: (marks: BackupFunnelMarks) => { next: BackupFunnelMarks; events: T[] },

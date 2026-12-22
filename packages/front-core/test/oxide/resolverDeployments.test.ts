@@ -9,9 +9,6 @@ import {
   type ResolverDeploymentSource,
 } from "../../src/oxide/resolverPayments"
 
-// The chain reads run for real against an L1 client fake that answers the registry's and the
-// factories' getters.
-
 const DAI_PORTAL = "0xda10000000000000000000000000000000000001"
 const SUSDS_PORTAL = "0x5005000000000000000000000000000000000002"
 const DAI_TABLE = "0xda20000000000000000000000000000000000003"
@@ -63,7 +60,6 @@ const sources: ResolverDeploymentSource[] = [
   { tuple: susdsTuple, tokens: [DAI] },
 ]
 
-/** The DAI deployment after an in-place upgrade replaced its SIPA set, with the earlier set listed. */
 const upgraded = (earlier: { depositSIPAImplementation?: string } = {}): OxideEnvTuple =>
   ({
     ...daiTuple,
@@ -73,11 +69,6 @@ const upgraded = (earlier: { depositSIPAImplementation?: string } = {}): OxideEn
     ],
   } as unknown as OxideEnvTuple)
 
-/**
- * An L1 client whose account record in `REGISTRY` names an operator on `table`; `OTHER_REGISTRY`
- * holds no record. The implementation read of `failing` fails, or never answers, and `pointers`
- * re-points a factory.
- */
 function l1({
   table = DAI_TABLE,
   failing,
@@ -126,7 +117,6 @@ const read = (publicClient: PublicClient, from: ResolverDeploymentSource[] = sou
     stealthPublicKey: STEALTH_PUBLIC,
   })
 
-/** Each deployment served, as its factory, table and implementation. */
 const served = (deployments: ResolverDeployment[]) =>
   deployments.map((d) => [d.sipaFactory, d.forwardingTable, d.implementation])
 

@@ -1,5 +1,3 @@
-// The `holdings` commands' functions on the running sandbox, for Sky's savings on the executor. The
-// cases share one account, in order.
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -56,7 +54,6 @@ const figures = async () => {
   return { main, shares: holdings[0]?.shares ?? 0n }
 }
 
-/** The move once settled; one still open after the wait fails with where it stands. */
 async function settled(id: string): Promise<MoveRecord> {
   const state = moveState(current(), id)
   let timer: NodeJS.Timeout | undefined
@@ -66,7 +63,6 @@ async function settled(id: string): Promise<MoveRecord> {
   return Promise.race([settledMove(current(), id), late]).finally(() => clearTimeout(timer))
 }
 
-/** Quotes, starts and settles a move as `holdings in` and `out` do; resolves to what landed. */
 async function moved(direction: MoveDirection, amount: bigint) {
   const quote = await current().quote(SKY, direction, amount).read()
   const move = await startMove(current(), direction, SKY, amount, quote)
@@ -76,7 +72,6 @@ async function moved(direction: MoveDirection, amount: bigint) {
   return deposit?.amount ?? 0n
 }
 
-/** The saved moves with each one's burn, in an order no database decides. */
 async function savedMoves() {
   const burns = await current().withdrawals.all()
   const moves = (await listMoves(current())).map(({ move }) => ({

@@ -15,7 +15,6 @@ import copy from "@obsidion/wallet-features/deposit/DepositCoinModal/DepositCoin
 import styles from "./DepositCoinModal.module.css"
 import type { DepositTokenOption } from "@obsidion/front-core"
 
-/** The coin the user sends, with what the deposit costs and its least amount, before the address. */
 export function DepositCoinModal({
   title,
   subtitle,
@@ -35,14 +34,11 @@ export function DepositCoinModal({
   subtitle?: string
   coins?: DepositTokenOption[]
   coinName?: (token: DepositTokenOption) => string
-  /** Unset until the accepted tokens are read; `status` then says why. */
   token?: DepositTokenOption
   onPick?: (token: DepositTokenOption) => void
-  /** The fee and minimum rows, where no step before this one showed them. */
   rows?: ReactNode
   note?: ReactNode
   footer?: ReactNode
-  /** Why no coin can be picked yet; replaces the picker. */
   status?: ReactNode
   canContinue?: boolean
   onContinue?: () => void
@@ -147,10 +143,6 @@ export function DepositCoinModal({
   )
 }
 
-/**
- * Stands in for the coin picker while the accepted tokens are read, or once a read failed: the screen names no
- * token, fee or limit before the table says what it accepts.
- */
 export function DepositTokensStatus({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
   return failed ? (
     <div className="ww-deposit__unresolved" role="alert" data-testid="deposit-tokens-failed">

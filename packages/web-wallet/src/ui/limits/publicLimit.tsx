@@ -11,7 +11,6 @@ import "./aboutLimits.css"
 
 type Operation = "deposit" | "withdrawal" | "move"
 
-/** One compact limit row. `info` is the button that opens the explanation. */
 export function LimitLine({
   kind,
   info,
@@ -29,7 +28,6 @@ export function LimitLine({
   )
 }
 
-/** Why an amount cannot go, next to the field, with the one correction the wallet can offer. */
 export function LimitNotice({
   operation,
   problem,
@@ -39,7 +37,6 @@ export function LimitNotice({
 }: {
   operation: Operation
   problem: LimitProblem
-  /** Display figure of the largest amount that passes; never the protocol ceiling itself. */
   maximum?: string
   onUseMaximum?: () => void
   onAboutLimits?: () => void
@@ -71,7 +68,6 @@ const OPERATION_VERB: Record<Operation, string> = {
   move: "move",
 }
 
-/** One blocking reason, with the action that resolves it when there is one. */
 export function LimitReason({
   title,
   reason,
@@ -80,7 +76,6 @@ export function LimitReason({
 }: {
   title?: string
   reason: string
-  /** Opens the About limits sheet from an info icon after the title. */
   onAboutLimits?: () => void
   action?: { label: string; onSelect: () => void }
 }) {

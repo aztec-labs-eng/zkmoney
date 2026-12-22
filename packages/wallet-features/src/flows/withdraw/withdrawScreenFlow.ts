@@ -67,38 +67,29 @@ import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./wi
 import type { SavedL1Wallet } from "@obsidion/front-core/headless"
 import type { L1Wallet } from "@obsidion/front-core/headless"
 
-/** What a submitted withdrawal's record tells the flow. */
 export type SentRecord = Pick<WithdrawalRecord, "localId" | "phase" | "rawAmount" | "tokenDecimals">
 
 export interface WithdrawFlowDeps {
   initial: WithdrawState
-  /** A start's passkey prompt, in place of a live burn's hand-off. */
   signing?: ReadonlyStore<boolean>
-  /** Sends the plan through its gateway. */
   send(
     plan: WithdrawPlan,
     screener: AddressScreener,
     onStage: (stage: WithdrawStage) => void,
   ): Promise<SentRecord>
   auth: { beginSigning(): AbortController; endSigning(window: AbortController): void }
-  /** Whether a send failed because the user closed its passkey prompt. */
   passkey: Pick<PasskeyPolicy, "isCancelled">
-  /** Where a send's events and failures go. */
   platform: Pick<WalletPlatform, "telemetry" | "errors">
-  /** The page's clock, which times a send. */
   now: () => number
-  /** Saves the recipient as a contact; absent for a visitor. */
   saveRecipient?: (plan: WithdrawPlan, etherfi: boolean) => Promise<unknown>
   saveEtherfi?: (address: `0x${string}`, previous?: `0x${string}`) => Promise<unknown>
   recordBurn(ms: number): Promise<unknown>
   l1Wallet: Pick<L1Wallet, "connectAnother" | "view">
   bridgeOutQuote: (ask: BridgeOutAsk) => QueryEntry<BridgeOutAnswer>
   swapQuote: (key: SwapKey) => QueryEntry<SwapQuote>
-  /** The active executor's fee, which prices the direct route. */
   executorTerms: QueryEntry<ExecutorTerms>
 }
 
-/** The session a withdrawal screen runs in: a withdrawal's, with its page's bridge-out reads, L1 wallet and quotes. */
 export type WithdrawScreenSession = WithdrawSession & {
   auth: WithdrawFlowDeps["auth"]
   page: { chain: BridgeOutReads } & Pick<
@@ -107,31 +98,25 @@ export type WithdrawScreenSession = WithdrawSession & {
   > & { activeExecutorTerms: WithdrawFlowDeps["executorTerms"] }
 }
 
-/** The hand-off a send's surface shows: its beat, and the leave that hands the operation to the bell. */
 export interface SendHandOff {
   beat: "preparing" | "signing" | "proving"
   leave(): void
 }
 
-/** What the flow reads from the latest render. */
 export interface WithdrawInputs {
   view: WithdrawQuoteView
   quotes: WithdrawQuotes
   balance: WithdrawBalance
   screener: AddressScreener
-  /** The name of the network the withdrawal lands on. */
   network: string
-  /** The recipient is an ether.fi Cash address, which saves as ether.fi. */
   etherfiCash: boolean
   saved: readonly SavedL1Wallet[]
   outcome: ProvingOutcome
   handOff: { current: SendHandOff | null }
   onClose: () => void
-  /** Past the hand-off: where the withdrawal's running row shows. */
   toWallet: () => void
 }
 
-/** The flow's opening state, from its entry and its start. */
 export function withdrawInitial(
   entry: WithdrawFlowEntry,
   l1ChainId: number,
@@ -160,7 +145,6 @@ export function withdrawInitial(
   }
 }
 
-/** The gateway a plan's route takes. */
 export function sendPlan(session: WithdrawScreenSession) {
   return (
     plan: WithdrawPlan,
@@ -207,7 +191,6 @@ export function sendPlan(session: WithdrawScreenSession) {
   }
 }
 
-/** The flow's services from the session it runs in. */
 export function withdrawFlowDeps(
   session: WithdrawScreenSession,
   initial: WithdrawState,
@@ -245,23 +228,16 @@ const abs = (n: bigint) => (n < 0n ? -n : n)
 const same = (a?: string | null, b?: string | null) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase()
 
-/**
- * The withdraw modal's flow: its steps, the amount and route, the To→From solve, the review's fee
- * check, the burn and its cancel, and the wallet a connect brings in.
- */
 export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawInputs) {
   const state = memoryStore<WithdrawState>(deps.initial)
   const s = () => state.get()
   const dispatch = (event: WithdrawEvent) => state.set(withdrawTransition(s(), event))
   let shown: AbortSignal | undefined
-  /** The solve pricing its guesses; answers meanwhile are its own, or for a guess it left. */
   let solving: AbortController | undefined
   let ceremony: AbortController | undefined
   let cancel: AbortController | undefined
-  /** Stops waiting on a wallet the picker connects. */
   let following: (() => void) | undefined
 
-  /** A To the fee moved under is solved again. */
   const resolveIfMoved = (fee: bigint) => {
     const { amount, solve } = s()
     if (solving || amount.side !== "to" || !solve) return
@@ -269,7 +245,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       void bestEffort("unknown", solveTo())
   }
 
-  /** What From lands and costs on the current route, priced afresh. */
   const price = async (
     view: WithdrawQuoteView,
     from: bigint,
@@ -291,8 +266,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       return { received: answer.quote.minReceived, fee: bridgeFee(from, answer.quote, toDecimals) }
     }
     if (view.direct) {
-      // The last render priced the fee at the speed and route it showed, which may have moved since.
-      // Direct DAI lands From less the fee exactly, so a guess under the fee still solves.
       const { floorAtomic: fee } = routeFee(pricedTip, await deps.executorTerms.read(signal))
       return { received: from - fee, fee }
     }
@@ -309,7 +282,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     return quote.estimate && { received: quote.estimate.amountOut, fee: quote.fee.floorAtomic }
   }
 
-  /** Re-prices From until what lands is within a cent of the typed To, at most twice. */
   async function solveTo() {
     solving?.abort()
     const run = (solving = new AbortController())
@@ -337,7 +309,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       }
       if (signal.aborted || !priced || (!view.direct && priced.received === 0n)) return
       const miss = to - priced.received
-      // Stablecoins convert one to one; ETH at the rate the quote just gave.
       const missDai =
         view.coin === "ETH"
           ? (miss * (from - priced.fee)) / priced.received
@@ -352,11 +323,9 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
   }
   const solve = () => void bestEffort("unknown", solveTo())
 
-  /** A bridge answer for `ask`, kept with its floor, and its fee when it prices From itself. */
   const bridgePriced = (ask: BridgeOutAsk, answer: BridgeOutAnswer) => {
     const { view } = latest()
     const decimals = bridgeOutDecimals(ask.token, ask.chainId)
-    // A probe under the fixed fees only names the floor.
     const own = answer.quote && ask.amount === view.fundsAtomic
     const fee = own ? bridgeFee(ask.amount, answer.quote, decimals) : undefined
     dispatch({
@@ -377,10 +346,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     ReadonlyStore<QueryState<BridgeOutAnswer>>
   >()
 
-  /**
-   * The plan a send burns: a bridge-out's quote read again now. A worse one goes back to the review
-   * with its figures, and nothing is burned.
-   */
   const sendable = async (
     plan: WithdrawPlan,
     view: WithdrawQuoteView,
@@ -408,7 +373,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
   }
 
   const observed = new WeakMap<QueryEntry<SwapQuote>, ReadonlyStore<QueryState<SwapQuote>>>()
-  /** A live swap quote answered on `key`'s route and tip. */
   const swapPriced = (key: SwapKey, fee: bigint) => {
     const route = feeRoute(latest().quotes.l1ChainId, key.output, key.proverTip ?? 0n)
     dispatch({
@@ -419,7 +383,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     resolveIfMoved(fee)
   }
 
-  /** The connected wallet, as the recipient on the amount step. */
   const land = (account: string, walletName: string | null) => {
     if (s().history.at(-1) !== "amount") return
     dispatch({ type: "choose", chosen: connectedRecipient(account, latest().saved, walletName) })
@@ -443,7 +406,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (s().amount.side === "to") solve()
     },
 
-    /** The bridge quote a view reads: every answer is kept through `priced`. */
     bridgeQuote(ask: BridgeOutAsk): QueryEntry<BridgeOutAnswer> {
       const entry = deps.bridgeOutQuote(ask)
       return {
@@ -456,7 +418,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       }
     },
 
-    /** The review's bridge quote: each answer its poll brings is kept through `priced`. */
     bridgeReview(ask: BridgeOutAsk): ReadonlyStore<QueryState<BridgeOutAnswer>> {
       const entry = deps.bridgeOutQuote(ask)
       const known = reviewed.get(entry)
@@ -483,7 +444,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       return store
     },
 
-    /** The burn's live swap quote a view reads: each answer's fee is what the review checks. */
     swapQuote(key: SwapKey): ReadonlyStore<QueryState<SwapQuote>> {
       const entry = deps.swapQuote(key)
       const known = observed.get(entry)
@@ -526,7 +486,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     choose(chosen: Chosen, then?: WithdrawStep) {
       dispatch({ type: "choose", chosen, then })
     },
-    /** The ether.fi step's address, saved first when asked. */
     chooseEtherfi(
       address: `0x${string}`,
       opts: { save: boolean; unsaved: boolean; previous?: `0x${string}` },
@@ -561,13 +520,8 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     speed(speed: WithdrawalSpeed) {
       const moved = latest().view.speed !== speed
       dispatch({ type: "speed", speed })
-      // A typed To stays; From solves again at the new tip.
       if (moved && s().amount.side === "to") solve()
     },
-    /**
-     * The passkey beat of a live burn's hand-off. Once the passkey is done the sheet closes: the
-     * burn runs on, the top notice says to keep the tab open, and the bell carries the rest.
-     */
     beat(beat: SendHandOff["beat"]) {
       dispatch({ type: "signing", signing: beat !== "proving" })
       if (beat !== "proving" || !s().stage || s().closed) return
@@ -578,14 +532,9 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     },
     solve,
 
-    /** Connects a wallet from the address step; resolves with it, or undefined. */
     connectWallet() {
       return deps.l1Wallet.connectAnother(shown)
     },
-    /**
-     * The wallet picker closed on a change: a switched account becomes the recipient at once,
-     * and another wallet once it connects while the picker is up.
-     */
     walletPicked() {
       following?.()
       const from = s().chosen?.recipient
@@ -611,7 +560,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       })
     },
 
-    /** Burns the review's plan: the signing window, the gateway, then the contact save. */
     async submit() {
       const { view } = latest()
       const plan = view.plan()
@@ -627,7 +575,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       telemetry.event("withdraw_confirmed", { asset: "main" })
       const elapsed = lapTimer(deps.now)
       const onStage = (stage: WithdrawStage) => {
-        // Only here: past `proving` the burn may be away, and a cancel would drop its record.
         if (stage === "proving" && cancelled.signal.aborted) throw cancelled.signal.reason
         outcome.updateStage(stage)
         dispatch({ type: "staged", stage })
@@ -640,7 +587,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         }
         const record = await deps.send(burning, screener, onStage)
         outcome.finish()
-        // `submitting`: sent, receipt pending. Only a mined burn's duration spans confirm to mine.
         const mined = record.phase !== "submitting"
         const durationMs = elapsed()
         if (mined && plan.route.kind !== "bridge")
@@ -650,7 +596,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
           duration_ms: mined ? durationMs : undefined,
           amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
         })
-        // A Cash address saves as ether.fi, so the next visit knows it.
         if (plan.route.kind !== "bridge" && !unsaved && deps.saveRecipient)
           void bestEffort("unknown", deps.saveRecipient(plan, etherfiCash))
         dispatch({ type: "staged", stage: undefined, localId: record.localId })
@@ -673,10 +618,8 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       }
     },
 
-    /** Closing while the burn builds cancels it; once it proves, the bell carries it. */
     close() {
       const { handOff, outcome, onClose } = latest()
-      // Only the prompt this burn holds open; it rejects as a passkey cancel.
       if (handOff.current?.beat === "signing") ceremony?.abort()
       const { stage } = s()
       if (stage === "building") cancel?.abort()
@@ -688,7 +631,6 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       onClose()
     },
 
-    /** From a failed status, back to the amount. */
     retry() {
       dispatch({ type: "back", to: "amount" })
     },

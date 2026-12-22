@@ -4,7 +4,6 @@ import receiptFixture from "../../../front-core/test/fixtures/across/fillReceipt
 import { fillReader } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { bridgeFillDetectors } from "../../src/flows/bridgeFillDetectors"
 
-// A mainnet SpokePool transaction that filled two deposits; the second paid USDT to its depositor.
 const receipt = formatTransactionReceipt(receiptFixture as never)
 const HASH = receipt.transactionHash as Hex
 const PAID = "0xb28247e84ce3fbeb6e74cb006978a52bb73e0ac6" as Address

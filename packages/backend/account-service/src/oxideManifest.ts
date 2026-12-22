@@ -9,11 +9,6 @@ export type { LoadOxideManifestOpts } from "@obsidion/core/oxide"
 
 export interface LoadedOxideManifest {
   tuple: OxideEnvTuple
-  /**
-   * The entry's chain id, normalized. Oxide publishes it as a decimal STRING while the config
-   * profile carries a number, so the two are only comparable once both are bigint — a raw `!==`
-   * between them can never be equal, and a loose compare would accept malformed input.
-   */
   chainId: bigint
 }
 

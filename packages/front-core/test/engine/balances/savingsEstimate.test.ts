@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The Savings figure's carry at the rate. */
 import { describe, expect, it } from "vitest"
 import { RATE_SCALE } from "@obsidion/core/savingsRate"
 import type { HoldingLedger } from "../../../src/engine/balances/holdingLedger"
@@ -25,7 +24,6 @@ describe("selectSavingsEstimate", () => {
     shareDecimals: 18,
     assetDecimals: 18,
   }
-  /** The 900 shares went in for 950. */
   const ledger: HoldingLedger = { basis: 950n * WAD, counted: 1, shares: 900n * WAD, excluded: [] }
   const line = (id: string, held: SavingsPosition | null = position): SavingsLineFigures => ({
     line: { id } as HoldingLine,
@@ -67,7 +65,6 @@ describe("selectSavingsEstimate", () => {
 
   it("carries each line at its own rate, in dollars, and leaves a line without one as read", () => {
     const { rate: _, ...unrated } = position
-    // 500 of a six-decimal asset at twice the rate.
     const usdc = {
       ...position,
       value: 500n * 10n ** 6n,

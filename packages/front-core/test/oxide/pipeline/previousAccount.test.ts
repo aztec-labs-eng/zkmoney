@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A rotated wallet's old account: what the sign-in's history pass and a later check do with it. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
 import { selectFeed, type FeedSources } from "../../../src/engine/feed/activityFeed"
@@ -44,13 +43,11 @@ describe("a payment to the old account while signed out", () => {
     w.l1.head += 10n
     w.l1.setBalance(sipa.address, DAI, ONE / 2n)
 
-    // The sign-in's history pass publishes nothing and claims with no token service.
     expect(await w.scan({ republishes: false })).toMatchObject({ republished: 0 })
     await w.claim({ tokenServiceFor: undefined })
     const kept = (await w.get(sipa.address))!
     expect(kept).toMatchObject({ phase: "claimed", amountAtomic: "900000000000000000" })
     const later = Date.now() + STUCK_SWEEP_MS
-    // A replayed deposit shows once the bridge-in rebuild has read its funding receipt.
     expect(feed({ ...kept, funding: "plain" }, later)).toMatchObject([
       { kind: "deposit", offer: null },
     ])

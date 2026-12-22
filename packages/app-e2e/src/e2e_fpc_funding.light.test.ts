@@ -28,14 +28,11 @@ import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harnes
 import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
-/** Sepolia UniversalRouter, pinned in `FPCFunderTestnet`. The mock router is etched here. */
 const UNIVERSAL_ROUTER = '0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b' as Address;
-/** The fpc-funding mode never touches the portal; the manifest just needs a syntactically valid address. */
 const DUMMY_PORTAL = '0x0000000000000000000000000000000000000001' as Address;
 const TOKEN_UNIT = 10n ** 18n;
 const FUNDING_CAP = 500n * TOKEN_UNIT;
 const DAY = 86_400n;
-/** A FeePool rate cap that never limits a pull in these tests. */
 const UNLIMITED_AMOUNT_PER_PERIOD = 10n ** 30n;
 
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
@@ -72,9 +69,7 @@ describe('e2e_fpc_funding', () => {
   beforeAll(async () => {
     rollupSetup = await LightRollupSetup.start();
     l1Client = rollupSetup.context.deployL1ContractsValues.l1Client;
-    // This account receives the fee juice but never sends a transaction in these tests.
     beneficiary = rollupSetup.context.accounts[1];
-    // At this price a bounty that has not ramped, 1 bps of the funded balance, clears the relayer's floor.
     await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
   }, TIMEOUT);
 
@@ -91,7 +86,6 @@ describe('e2e_fpc_funding', () => {
     ]);
     inputToken = getContract({ address: inputTokenAddress, abi: TestERC20Abi, client: l1Client });
 
-    // Stub the swap route. The mainnet fork tests cover the real pools.
     const mockRouter = await deploy(l1Client, MockSwapRouterAbi, MockSwapRouterBytecode);
     await l1Client.request({
       method: 'anvil_setCode' as never,
@@ -264,10 +258,6 @@ describe('e2e_fpc_funding', () => {
     expect(await getFeeJuiceBalance(beneficiary, rollupSetup.context.aztecNode)).toBe(balanceBefore + feeAssetAmount);
   });
 
-  /**
-   * Without `allowUnprofitable`, the relayer keeps the production profit policy: it calls the funder once the bounty
-   * covers its gas.
-   */
   async function startRelayer(allowUnprofitable: boolean): Promise<void> {
     const relayerPrivateKey = getL1PrivateKey(9);
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
@@ -295,7 +285,6 @@ describe('e2e_fpc_funding', () => {
   }
 
   async function refillRouter(): Promise<void> {
-    // The mock pays its whole fee-asset balance, so each funding call needs a refill.
     await waitForL1(l1Client, await feeAssetHandler.write.mint([UNIVERSAL_ROUTER]));
   }
 

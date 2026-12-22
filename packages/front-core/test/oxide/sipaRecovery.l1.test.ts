@@ -57,7 +57,6 @@ import {
   type SipaOrigin,
 } from "../../src/engine/deposits/sipaDeposits"
 
-/** A real store holding `record` as the recovery screen finds it. */
 async function savedDeposit(record: Pick<SipaDeposit, "sipaAddress"> & Partial<SipaDeposit>) {
   const store = createSipaDeposits({
     db: openDatabase(memoryBackend()),
@@ -105,8 +104,6 @@ let forwardingTable: Address
 beforeAll(async () => {
   const l1 = await startL1Sim({ hardfork: "osaka" })
   stop = l1.stop
-  // The L1 sim mines each transaction as it arrives: viem's default for a chain with no block time
-  // polls a receipt every 4s.
   const pollingInterval = 50
   client = createPublicClient({ chain: foundry, pollingInterval, transport: http(l1.rpcUrl) })
   wallet = createWalletClient({
@@ -125,7 +122,6 @@ beforeAll(async () => {
     18,
   ])
   accountFactory = await deployOxideAccountFactory(wallet, client)
-  // Recovery never sweeps, so the table the factory pins lists no row.
   forwardingTable = await deployForwardingTable(wallet, client, {
     owner: deployer.address,
     rollupVersion,
@@ -170,7 +166,6 @@ const predict = (candidate: SipaRecoverCandidate | EncodedSipaDeploy) => {
   return predictSipaAddress(client, candidate.sipaFactory, candidate.args)
 }
 
-/** A per-type deposit factory's SIPA whose recovery `account` commits to. */
 async function accountDeposit(label: string, account: Address) {
   const intentHash = keccak256(toBytes(label))
   const recoveryCommitment = deriveRecoveryCommitment(

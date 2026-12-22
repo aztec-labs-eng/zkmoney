@@ -12,7 +12,6 @@ const PASSKEY = { qx: "0x01", qy: "0x02" }
 
 type Progress = (approved: number, total: number) => Promise<void>
 
-/** The registration run's source is this version: it holds nothing to move. */
 function fixture(options: object = {}) {
   const fpc = { equals: () => true, toString: () => FPC }
   const source = {
@@ -46,7 +45,6 @@ function fixture(options: object = {}) {
   return { service, source }
 }
 
-/** A frozen source moves only funds, by its own batches. */
 function fundsOnly(options: object = {}) {
   const f = fixture(options)
   const prepareRemaining = vi.fn(async (opts: { signal?: AbortSignal; onApproval?: Progress }) => {

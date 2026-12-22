@@ -6,7 +6,6 @@ export interface ClaimFpcPin {
   address: string
 }
 
-/** The pair oxide publishes on the pinned entry: the salt and the address its FPCFunder pays. */
 export function requireClaimFpcPin(
   network: Network,
   tuple: Pick<OxideEnvTuple, "fpcBeneficiary" | "fpcBeneficiarySalt">,
@@ -20,7 +19,6 @@ export function requireClaimFpcPin(
   return { salt: tuple.fpcBeneficiarySalt, address: tuple.fpcBeneficiary }
 }
 
-/** The counterfactual rederived from the salt must be the address the funder pays. */
 export function assertClaimFpcPin(
   network: Network,
   pin: ClaimFpcPin,

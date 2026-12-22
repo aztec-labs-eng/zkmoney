@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The catch-up: a session, from boot on and while it stays open, adopts the two-key account a backup
- * add on another device moved the wallet to, and nothing else moves it.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   deriveBootstrapKey,
@@ -46,7 +42,6 @@ const h = {
   unlocked: undefined as unknown,
   record: undefined as unknown,
   held: true,
-  /** What the tag's user record names on the chain, and a hook on reading it. */
   chainRecord: "" as string,
   onRecordRead: undefined as (() => Promise<void>) | undefined,
   generations: vi.fn(),
@@ -56,7 +51,6 @@ const h = {
   markRecordsStale: vi.fn(),
   saveIdentity: vi.fn(),
   reload: vi.fn(),
-  /** A signer over a key set: the fake wallet reads the set back off it. */
   providerFor: vi.fn((passkey: { passkeys: readonly string[] }) => ({
     getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)],
     passkeys: passkey.passkeys,
@@ -71,16 +65,10 @@ const BACKUP = "ef".repeat(64)
 const FACTORY = `0x${"11".repeat(20)}` as Address
 const REGISTRY = `0x${"22".repeat(20)}` as Address
 const METADATA = `0x${"23".repeat(20)}` as Address
-/** The L1 account the deployment's factory predicts for the session's key. */
 const ACCOUNT = predictAccountAddressLocally(FACTORY, deriveBootstrapKey(msk).address)
 const NAME = `0x${"5a".repeat(32)}`
 const MARK = "zkm.once.movedAccount"
 
-/**
- * The deployment as the catch-up loads it: one generation on the current rollup, over a chain where
- * `ACCOUNT` holds the tag and its user record names `h.chainRecord`. Resolving that address verifies
- * it; resolving another finds the account unverified.
- */
 const generations = (): OxideIdentityDeps => ({
   reader: {
     readNameOf: async (_registry: Address, account: Address) =>
@@ -106,7 +94,6 @@ const generations = (): OxideIdentityDeps => ({
   ],
 })
 
-/** The session the web runs the catch-up over. */
 type WebCatchUpSession = Pick<
   Session,
   | "auth"
@@ -121,7 +108,6 @@ type WebCatchUpSession = Pick<
   | "sessionLock"
 >
 
-/** The web's adapters, with the chain reads and the page's writes faked. */
 const deps: CatchUpDeps<WebCatchUpSession> = {
   savedRotations: (session) => savedRotations(rotationView(session).get()),
   stillCommitted,
@@ -135,7 +121,6 @@ const accountAt = (address: string) => ({
   getAddress: () => ({ toString: () => address }),
   getCompleteAddress: () => ({ toString: () => `${address}:complete` }),
 })
-/** The address exists under the session's key and a set holding its signing key: two keys derive the new one. */
 const wallet = {
   deriveAccountAddress: async (candidate: Fr, passkeys: readonly string[]) => ({
     toString: () =>
@@ -155,7 +140,6 @@ const listing = (keys: string[], authKeyCount = keys.length) => ({
   })),
   authKeyCount,
 })
-/** The session's master secret and its signer over `passkeys`, whose key is the record's root. */
 const sessionKeys = (passkeys: readonly string[] = [ROOT]) => ({
   secretKey: msk,
   authProvider: {
@@ -175,15 +159,12 @@ const oldRecord = () => ({
   transports: ["internal"],
 })
 const SIGNER = { credentialId: "cred", pubkey: ROOT, authenticatorType: "platform" as const }
-/** The browser's stored account at `address`, signed by the session's passkey. */
 const storedAccount = (address: string) => ({
   completeAddress: `${address}:complete`,
   signKeyConfig: { type: AUTH_TYPE.WEB_AUTHN, webauthnData: SIGNER },
 })
-/** The save that stored the account at `address`. */
 const accountSaved = (address: string) =>
   ({ type: "saved", completeAddress: `${address}:complete`, signer: SIGNER } as const)
-/** A backup add on this device, signed but not yet switched, over the session's account. */
 const pendingReroot = () =>
   signedRecord({
     rotation: storedRotation({
@@ -235,13 +216,11 @@ async function open(state: Rotations = []) {
 const run = (signal = new AbortController().signal) =>
   catchUpMovedAccount(session, wallet, {} as never, signal, deps)
 
-/** The session on the two-key account with its record rewritten under it. */
 const switchedToNew = () => {
   h.unlocked = sessionKeys([ROOT, BACKUP])
   h.record = { ...oldRecord(), l2Address: NEW, passkeySet: [ROOT, BACKUP] }
 }
 
-/** Another account's sign-in committed on this page: the device points at its namespace. */
 const anotherAccountCommitted = () => seedDeviceKeys({ storageId: "other", credentialId: "cred" })
 
 beforeEach(async () => {
@@ -258,7 +237,6 @@ beforeEach(async () => {
   h.commitSecret.mockImplementation(async (_input: unknown, stillOwns: () => boolean) =>
     stillOwns() ? 1 : false,
   )
-  // The tag's record names the two-key address: the old one is unverified, the new one verified.
   h.chainRecord = NEW
   h.onRecordRead = undefined
   h.generations.mockImplementation(async () => generations())
@@ -343,8 +321,6 @@ describe("catchUpMovedAccount", () => {
     expect(await snapshot.get()).toEqual(storedAccount(NEW))
     expect(stash.get(MARK)).toBeUndefined()
     expect(h.reload).not.toHaveBeenCalled()
-    // The next run finds the session on the two-key account, its record rewritten, and the
-    // identity row still naming the one before.
     switchedToNew()
     await run()
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
@@ -368,8 +344,6 @@ describe("catchUpMovedAccount", () => {
     expect(await snapshot.get()).toEqual(storedAccount(OLD))
     expect(h.saveIdentity).not.toHaveBeenCalled()
     expect(h.reload).not.toHaveBeenCalled()
-    // The next run finds the session on the two-key account, its record rewritten, and the
-    // snapshot and the identity row still naming the one before.
     switchedToNew()
     await run()
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
@@ -392,8 +366,6 @@ describe("catchUpMovedAccount", () => {
     expect(await snapshot.get()).toEqual(storedAccount(OLD))
     expect(h.saveIdentity).not.toHaveBeenCalled()
     expect(h.reload).not.toHaveBeenCalled()
-    // The next run finds the session on the two-key account and its record, snapshot and identity
-    // row still naming the one before.
     h.unlocked = sessionKeys([ROOT, BACKUP])
     await run()
     expect(h.commitSecret).toHaveBeenCalledTimes(1)
@@ -519,7 +491,6 @@ describe("catchUpMovedAccount", () => {
 
   it("a newer commit once the snapshot is saved gets no identity, mark or reload from this run", async () => {
     const lock = session.sessionLock
-    // The session changes hands at the first lock taken after the snapshot landed.
     Object.defineProperty(session, "sessionLock", {
       configurable: true,
       value: (work: () => Promise<unknown>) =>
@@ -580,10 +551,6 @@ describe("movedAccountCatchUp", () => {
     vi.useRealTimers()
   })
 
-  /**
-   * A runtime per session over the catch-up, the wallet and the account ready and the contracts
-   * pending until `contracts`; `checks` counts its reads of the tag's record.
-   */
   const harness = () => {
     const rt = sessions(startRuntime)
     end = rt.end

@@ -45,10 +45,8 @@ import { BalanceHero } from "../../portfolio/BalanceHero/BalanceHero"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
 
-/** Rows each section shows before its "View all". */
 const PREVIEW_ROWS = 3
 
-/** The spending account: its balance and actions, the invite link, recent transactions, then the ways into Requests and Paylinks. */
 export function WalletScreen() {
   return (
     <ActivityDetailHost>
@@ -72,7 +70,6 @@ function Wallet() {
   const { feed, movePrice } = useActivityHost()
   const { hydrated, requestsUnavailable } = feed
   const totals = useAccountTotals(feed)
-  // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const receivedCount = selectRequests(feed).received.length
   const unclaimedLinks = feed.items.filter(isOutstandingLink).length
   const investing = useInvestingAssets(session)
@@ -145,7 +142,6 @@ function Wallet() {
         </BalanceHero>
         <InviteRow />
         {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
-        {/* Until the account is upgraded, the upgrade still moves these funds. */}
         {hydrated && lock.state === "released" && (
           <OldVersionLeftoversNotice left={oldVersionLeft} />
         )}

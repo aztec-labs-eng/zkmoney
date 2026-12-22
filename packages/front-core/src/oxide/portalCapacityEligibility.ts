@@ -1,10 +1,3 @@
-/**
- * Whether an amount fits the portal's shared deposit capacity, from one store state. Pure: every screen that asks
- * the same question about the same state gets the same answer. Amounts stay in settlement-token base units.
- *
- * A capacity read reserves nothing. `fits` means the amount fits the observed capacity, not that a later deposit
- * will be processed without waiting.
- */
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
   DEFAULT_PORTAL_CAPACITY_POLICY,
@@ -13,18 +6,10 @@ import {
   type PortalCapacityState,
 } from "./portalCapacityStore"
 
-/**
- * The net amount the portal would credit, which is what its capacity meters. The route computes it after its own
- * fees. A route that cannot establish it (a conversion without a supported output bound) passes `unknown`.
- */
 export type RequiredCredit =
   | { status: "known"; atomic: bigint; token: string; decimals: number }
   | { status: "unknown" }
 
-/**
- * Time until the shortfall refills. `none`: the portal refills at rate zero. `unsupported`: no supported refill
- * calculation is available to this wallet, so no time is shown.
- */
 export type CapacityEstimate =
   | { status: "supported"; seconds: bigint }
   | { status: "unsupported" }
@@ -50,11 +35,8 @@ export type CapacityEligibility =
       reason: CapacityUnsupportedReason | "amount-token-mismatch" | "amount-decimals-mismatch"
       detail: string
     }
-  /** Above the portal's per-operation cap. Refill cannot help. */
   | { kind: "exceeds-operation-cap"; requiredAtomic: bigint; txAmountCap: bigint }
-  /** Capacity is known; no amount to compare. */
   | ({ kind: "amount-unknown"; low: boolean; zero: boolean } & Observed)
-  /** Above the bucket ceiling. Even a full bucket cannot take it. */
   | ({ kind: "exceeds-ceiling"; requiredAtomic: bigint } & Observed)
   | ({
       kind: "exceeds-available"
@@ -67,11 +49,8 @@ export type CapacityEligibility =
 export interface CapacityEligibilityInput {
   state: PortalCapacityState
   required: RequiredCredit
-  /** The portal's `TX_AMOUNT_CAP()`. Defaults to the capacity read's own. */
   txAmountCap?: bigint
-  /** Epoch ms. */
   now: number
-  /** Defaults to the store policy default. Pass the store's `policy.staleAfterMs` when it differs. */
   staleAfterMs?: number
 }
 
@@ -122,7 +101,6 @@ export function evaluateCapacityEligibility(input: CapacityEligibilityInput): Ca
   }
 
   const observed: Observed = { snapshot: state.snapshot, fetchedAt: state.fetchedAt }
-  // Timers in a background tab can fire late; the age is checked again here, from the start of the read.
   if (input.now - state.fetchedAt >= staleAfterMs)
     return { kind: "stale", reason: "age", ...observed }
 
@@ -149,7 +127,6 @@ export function evaluateCapacityEligibility(input: CapacityEligibilityInput): Ca
   return { kind: "fits", requiredAtomic: required.atomic, low, ...observed }
 }
 
-/** A fresh `fits`: the only eligibility that establishes the amount fits. */
 export function isCapacityAffirmative(
   eligibility: CapacityEligibility,
 ): eligibility is Extract<CapacityEligibility, { kind: "fits" }> {

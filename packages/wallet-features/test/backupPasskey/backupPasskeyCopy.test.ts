@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Which step and line each stage of a backup add picks, and the figures its lines carry. */
 import { describe, expect, it } from "vitest"
 import {
   approveCopy,
@@ -10,7 +9,6 @@ import {
 } from "../../src/backupPasskey/backupPasskeyCopy"
 import type { BackupProgress, BackupStage } from "../../src/flows/backupPasskey/backupScreen"
 
-/** The figures a line shows, in order. */
 const figures = (line: string | undefined) => line?.match(/\d+/g) ?? []
 
 const at = (stage: BackupStage, over: Partial<BackupProgress> = {}): BackupProgress => ({

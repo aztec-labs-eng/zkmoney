@@ -1,8 +1,3 @@
-/**
- * Receive's code Task: it opens each visit on a plain code, replaces a code only while it waits for
- * an address or is stale, keeps the next code while the receipt shows, and takes turns with the
- * screen's writes.
- */
 import { expect, it, vi } from "vitest"
 import { periodicSteps, table } from "../../../../front-core/test/engine/taskTable"
 import { setCodeAmount } from "../../../src/receive/receiveCode"
@@ -16,7 +11,6 @@ const receive = (ready: Parameters<typeof receiveWork>[0], requester?: string) =
   return { ...r, wake: () => r.wake(r.work.task) }
 }
 
-/** A screen that stays: its writes are never let go. */
 const stays = new AbortController().signal
 
 it("looks for an address every 10 s while Receive shows a code without one, paused while hidden, at once on show and restart", async () => {

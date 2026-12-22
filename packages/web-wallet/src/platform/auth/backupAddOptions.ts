@@ -10,10 +10,6 @@ import {
   providerSlugFor,
 } from "@obsidion/passkey-web"
 
-/**
- * The Passkeys sheet's backup options for what the probe said, with this page's own reads taken now.
- * `signUpAaguid` is the sign-up passkey's, where this browser recorded it.
- */
 export function backupAddSheetOptions(input: {
   reach: PhoneReach
   signUpAaguid?: string

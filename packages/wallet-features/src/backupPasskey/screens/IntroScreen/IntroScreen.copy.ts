@@ -7,7 +7,6 @@ export default {
   costHint: {
     title: "How the cost adds up",
     fixed: "Service fees, which don't change",
-    // Gas, and Faster's tip.
     network: "Network fees, which vary",
     note: "You'll see the exact amount before you pay.",
   },
@@ -20,7 +19,6 @@ export default {
     move: "Move money to your new account",
     doneIn: "Done in about {minutes} min",
   },
-  // Request links made before the add stop working once it moves the account.
   requestLinks: {
     title: "Old request links will stop working",
     body: "Once your backup is set up, create new ones.",
@@ -30,8 +28,6 @@ export default {
     many: "Your open paylinks will be cancelled",
     detail: "The money goes back to your balance.",
   },
-  // Opens the picker.
   choose: "Choose a place",
-  // Opens the browser's passkey prompt where there is no picker.
   continue: "Continue",
 } as const

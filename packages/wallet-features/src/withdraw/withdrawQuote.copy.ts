@@ -1,5 +1,4 @@
 export default {
-  /** Shown wherever a route's fee cannot be read, so no screen prices a withdrawal it cannot quote. */
   feeUnavailable: "The fee can't be read right now. Check your connection and try again.",
   protocolFee: "Includes a {fee} protocol fee.",
   protocolFeeTo: "Includes a {fee} protocol fee paid to {beneficiary}.",

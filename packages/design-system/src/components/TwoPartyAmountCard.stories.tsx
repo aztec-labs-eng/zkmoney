@@ -43,7 +43,6 @@ export const SingleWithBalance: Story = {
   },
 }
 
-/** A person who isn't a saved contact, as Request on their page: a grey avatar. */
 export const UnsavedPerson: Story = {
   args: {
     role: "youRequest",

@@ -3,21 +3,10 @@ import { WalletError, bestEffortSync } from "@obsidion/core/errors"
 import { bytesToHex, hexToBytes } from "./bytes.js"
 import type { PasskeyAssertResult } from "./passkeyCeremony.js"
 
-/**
- * Recover a credential's P-256 public key from its assertions, for the
- * fresh-browser case where no local identity-map record holds the pubkey
- * (assertion responses never carry it).
- *
- * ECDSA public-key recovery yields two candidates per signature; both verify
- * that same signature, so one assertion cannot disambiguate. Two assertions
- * over different payloads share exactly one candidate — the credential's key.
- */
-
 async function sha256(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource))
 }
 
-/** The digest a WebAuthn signature is over: SHA-256(authenticatorData ‖ SHA-256(clientDataJSON)). */
 export async function signedDigest(
   assertion: Pick<PasskeyAssertResult, "authenticatorData" | "clientDataJSON">,
 ): Promise<Uint8Array> {
@@ -28,13 +17,11 @@ export async function signedDigest(
   return sha256(payload)
 }
 
-/** The (up to two) candidate pubkeys a single assertion's signature recovers to, as 64-byte x||y hex. */
 export async function candidatePubkeys(assertion: PasskeyAssertResult): Promise<string[]> {
   const digest = await signedDigest(assertion)
   const signature = p256.Signature.fromDER(assertion.signatureDer)
   const candidates: string[] = []
   for (const recoveryBit of [0, 1]) {
-    // A recovery bit can be invalid for a given r — skip it.
     bestEffortSync(
       "unknown",
       () => {
@@ -47,7 +34,6 @@ export async function candidatePubkeys(assertion: PasskeyAssertResult): Promise<
   return candidates
 }
 
-/** Returns the 64-byte x||y shared by both assertions' candidate sets. */
 export async function recoverPubkeyFromAssertions(
   first: PasskeyAssertResult,
   second: PasskeyAssertResult,

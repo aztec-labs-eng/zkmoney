@@ -1,6 +1,3 @@
-/** Shared profiling types. */
-
-/** A function the profiler patched, marked so a second install leaves it alone. */
 export type Profiled<F> = F & { __profiled?: true }
 
 export type Category =
@@ -15,15 +12,11 @@ export type Category =
   | "tee"
 
 export interface ProfileRecord {
-  /** Unique span id. Always present. */
   id: string
-  /** Parent span id from async context, or null for root spans. */
   parentId: string | null
   name: string
   category: Category
-  /** ms from recording origin. */
   start: number
-  /** ms duration. */
   duration: number
   detail?: string
   error?: boolean
@@ -31,11 +24,9 @@ export interface ProfileRecord {
 
 export interface ProfileReport {
   name: string
-  /** Date.now() at recording start. */
   startedAt: number
   durationMs: number
   records: ProfileRecord[]
-  /** Build + environment the recording came from, so a shared JSON is attributable to a tier. */
   env: ProfileEnv
 }
 
@@ -45,7 +36,6 @@ export interface ProfileEnv {
   appVersion: string
   origin: string
   userAgent: string
-  /** False only if zone.js failed to load: every span is a root and the waterfall is flat. */
   zoneTracking: boolean
   proverEnabled: boolean
   hardwareConcurrency: number

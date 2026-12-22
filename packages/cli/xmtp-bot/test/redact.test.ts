@@ -22,7 +22,6 @@ describe("scrubUrls", () => {
 
 describe("stringifyScrubbed", () => {
   test("emits parseable JSON when a scrubbed string abuts an escaped quote", () => {
-    // Scrubbing the SERIALIZED form ate the backslash of \" and left an unescaped quote here.
     const payload = { kind: "text", body: `see https://rpc.example/path?key=${SECRET}" then continue` }
 
     const line = stringifyScrubbed(payload)
@@ -73,7 +72,6 @@ describe("installOutputScrubber", () => {
     try {
       installOutputScrubber()
       process.stdout.write(`plain https://rpc.example/v2/${SECRET}\n`)
-      // A Buffer write bypasses a string-only guard entirely.
       process.stdout.write(Buffer.from(`buffered https://rpc.example/v2/${SECRET}\n`))
     } finally {
       process.stdout.write = original

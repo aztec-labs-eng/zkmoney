@@ -1,10 +1,4 @@
 // @vitest-environment node
-/**
- * The page's L1 transport sends every call of a tick as one JSON-RPC batch. publicnode, the
- * production L1 RPC, refuses a body over 1,000,000 bytes, so a batch over `L1_REQUEST_BODY_LIMIT`
- * leaves as several requests within it, each call answered with its own result. A smaller batch
- * still leaves as one request, and a request the node refuses fails the whole batch.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
@@ -28,11 +22,6 @@ const uint = (value: bigint) => encodeAbiParameters([{ type: "uint256" }], [valu
 
 type Call = { id: number; method: string; params: [{ to: string; data: Hex }] }
 
-/**
- * What publicnode answers an eth_call: each read of a Multicall3 call its own value, and any other
- * call its own calldata. A balance read answers its address as a number, twice that for ETH, and
- * the timestamp read answers 7.
- */
 function answer({ id, params }: Call) {
   const { to, data } = params[0]
   if (to.toLowerCase() !== MULTICALL3_ADDRESS.toLowerCase())
@@ -54,17 +43,11 @@ function answer({ id, params }: Call) {
   return { jsonrpc: "2.0", id, result }
 }
 
-/** What publicnode answers a body over its cap. */
 const bodyTooLarge = () =>
   new Response('{"jsonrpc":"2.0","id":-1,"error":"Request body size limit reached."}', {
     status: 503,
   })
 
-/**
- * publicnode: it refuses a body over its cap with `bodyTooLarge`. From the first body that holds
- * `marker` on, it answers every body with `refuse`, so a retry that batches the calls apart is
- * refused too. Returns the size of each body it was sent.
- */
 function publicnode(refusal?: { marker: string; refuse: () => Response }) {
   const bodies: number[] = []
   let refusing = false
@@ -86,7 +69,6 @@ function publicnode(refusal?: { marker: string; refuse: () => Response }) {
 const client = () =>
   l1PublicClient({ l1Chain: mainnet, l1RpcUrl: "https://ethereum-rpc.publicnode.test" })
 
-/** Calldata for `count` calls, each `bytes` long and starting with its own index. */
 const calldata = (count: number, bytes: number) =>
   Array.from(
     { length: count },

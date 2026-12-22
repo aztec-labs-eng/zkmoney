@@ -1,6 +1,5 @@
 import type { z } from "zod"
 
-/** Drop only the keys a `strictObject` rejected (paths from zod); every other issue still fails. */
 type UnrecognizedKeys = Extract<z.ZodError["issues"][number], { code: "unrecognized_keys" }>
 
 const isUnrecognizedKeys = (issue: z.ZodError["issues"][number]): issue is UnrecognizedKeys =>
@@ -29,21 +28,14 @@ export class DocumentFetchError extends Error {
   }
 }
 
-/** A 4xx is the server answering; every other non-OK status (5xx, 0, out of range) is silence. */
 const isClientError = (status: number) => status >= 400 && status <= 499
 
-/**
- * One store document as JSON. `UNREACHABLE` means the server never answered: the request failed,
- * the deadline passed, the body stream ended, or the status was not a 4xx.
- */
 export async function fetchJsonDocument(
   url: string,
   label: string,
   options: { fetchImpl: typeof fetch; timeoutMs: number },
 ): Promise<unknown> {
   const { fetchImpl, timeoutMs } = options
-  // The deadline covers the BODY too: headers-then-stall is the same hang, and aborting rejects
-  // a pending `json()` like a pending fetch.
   const controller = new AbortController()
   const expiry = setTimeout(() => controller.abort(), timeoutMs)
   const timedOut = (e: unknown) =>
@@ -65,8 +57,6 @@ export async function fetchJsonDocument(
     try {
       return await response.json()
     } catch (e) {
-      // Abort is checked first: a body cut off by the deadline can surface as a SyntaxError.
-      // Only a fully received body that is not JSON is invalid; a terminated stream is unreachable.
       if (controller.signal.aborted || !(e instanceof SyntaxError)) throw e
       throw new DocumentFetchError("NOT_JSON", `${label} is not JSON: ${e.message}`)
     }

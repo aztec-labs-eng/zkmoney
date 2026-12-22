@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { ACCOUNT_MAX_CALLS, buildTeeOperation } from "../../../src/services/tee/teeOperation.js"
 
-// Guard math: [...ops, publish_da] + 1 wallet-merged fee call must fit ACCOUNT_MAX_CALLS.
 const MAX_OPS = ACCOUNT_MAX_CALLS - 2
 
 function build(opCount: number) {

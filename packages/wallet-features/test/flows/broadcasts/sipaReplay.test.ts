@@ -1,8 +1,3 @@
-/**
- * Two decisions the deposit addresses make without the chain: how many of today's slots are spent,
- * read off this wallet's own salts, and what an address shown earlier still publishes once it no
- * longer re-derives.
- */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getAddress, type Hex } from "viem"
@@ -65,8 +60,6 @@ describe("publishInputsFromRecord", () => {
       resweepable: true,
       recoveryAddress: RECOVERY,
     })
-    // The factory the address was derived under travels with it; a broadcast must not pair the
-    // args with another one.
     expect(inputs!.candidate).toMatchObject({ protocol: "legacy-eoa", sipaFactory: FACTORY })
   })
 

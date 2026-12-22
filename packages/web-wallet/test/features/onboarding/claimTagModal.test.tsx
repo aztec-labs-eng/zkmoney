@@ -1,4 +1,3 @@
-// The claim modal's button: a failed claim that no retry can pass offers its way on instead.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

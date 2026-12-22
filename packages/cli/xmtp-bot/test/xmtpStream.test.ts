@@ -3,7 +3,6 @@ import type { Client, DecodedMessage } from "@xmtp/node-sdk"
 import { ConnectBackContentTypeId } from "@obsidion/sdk"
 import { streamAllMessages, type StreamHandlers } from "../src/xmtp.ts"
 
-/** A client whose stream hands each message straight to the subscriber. */
 function fakeClient() {
   let push: ((msg: DecodedMessage<unknown>) => void) | undefined
   const client = {

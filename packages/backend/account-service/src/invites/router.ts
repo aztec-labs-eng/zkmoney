@@ -38,7 +38,6 @@ export function createInviteRouter(
 ): Router {
   const router = Router()
 
-  // The service-wide freeze gate lets GETs through; this one writes a row on its first call.
   const unlessFrozen: RequestHandler = (_req, res, next) => {
     if (frozen) res.status(503).json({ error: "service frozen" })
     else next()

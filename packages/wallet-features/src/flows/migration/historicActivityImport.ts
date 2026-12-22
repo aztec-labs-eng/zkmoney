@@ -1,9 +1,3 @@
-/**
- * Once per page load, account and source: the activity this browser kept for the account on retired
- * rollups, or a source generation rebuilt, carried into this rollup's stores. An account switch during
- * the read drops the import, and the next boot tries again; the writes hold the session lock, so no
- * switch lands between them.
- */
 import {
   importHistoricActivity,
   importHistoricContacts,
@@ -24,7 +18,6 @@ import type {
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const imports = new Map<string, Promise<HistoricActivityImported | null>>()
 
-/** A database from elsewhere, read only when its own marker is absent. */
 export interface HistoricSource {
   key: string
   read(): Promise<RetiredDatabase>
@@ -38,7 +31,6 @@ type ImportSession = CommittedSession &
     }
   }
 
-/** This browser's retired databases, or `from` in their place. */
 export function importHistoricActivityOnce(
   session: ImportSession,
   storageId: string,
@@ -48,7 +40,6 @@ export function importHistoricActivityOnce(
   let run = imports.get(memo)
   if (!run) {
     run = (async () => {
-      // A retired move counts in the current Sky holding's ledger: the upgrade carried its shares.
       const sky = savingsHoldingRef(
         await session.page.chain.holdings.read(),
         session.page.config.holdings,
@@ -78,10 +69,6 @@ export function importHistoricActivityOnce(
   return run
 }
 
-/**
- * The activity and contacts this browser kept for the account on retired rollups, once per session;
- * a failed import is tried again next boot. They wait for the wallet: the rows carry its network.
- */
 export function historicImports(
   wallet: Service<unknown>,
   { storageId, contacts }: { storageId: string; contacts: Contacts },

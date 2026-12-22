@@ -1,25 +1,3 @@
-/**
- * Self-funded PasswordFPC bootstrap — the step that runs before `runDeployment`.
- *
- * The deploy admin is a governance key and must never hold fee juice, so the FPC that pays for the
- * deploy cannot be paid for by the admin. Instead fee juice is bridged to the FPC's counterfactual
- * address and the deploying transaction claims it and spends from it, with the FPC naming itself
- * fee payer from inside its own constructor.
- *
- * The bridge is the framework's own: `L1FeeJuicePortalManager` generates the claim secret and
- * returns it after the deposit mines, so the window between broadcasting the deposit and recording
- * its claim is unprotected — a crash there strands `bridgeAmount`. A marker written before the send
- * makes a retry on the same state refuse rather than bridge again; it holds no secret, so the
- * deposit behind it is not recoverable from the record.
- *
- * Every record carries the chain incarnation it was made against and is reconciled against the
- * fee-juice message nullifier on each run: spent records are dropped, a live one for another
- * address or for an instance that is already whole refuses the run by name.
- *
- * Creation and crash-resume only. Refilling a live FPC is an operator action with its own script:
- * nobody runs a deploy in order to top up an FPC, and folding it in would make every deploy carry a
- * bridge it almost never needs.
- */
 import { BatchCall } from "@aztec-labs/aztec.js/contracts"
 import { publishContractClass, publishInstance } from "@aztec-labs/aztec.js/deployment"
 import type { L2AmountClaim } from "@aztec-labs/aztec.js/ethereum"
@@ -54,11 +32,9 @@ import {
 
 const log = createLogger("backend:passwordfpc-bootstrap")
 
-/** What the on-chain instance is missing. Each part is published or run separately. */
 export interface BootstrapInventory {
   classPublished: boolean
   instancePublished: boolean
-  /** The FPC's own storage carries the expected password hash, so its initializer ran with our args. */
   initialised: boolean
   balance: bigint
 }
@@ -68,15 +44,6 @@ export type BootstrapAction =
   | { kind: "build"; publishClass: boolean; publishInstance: boolean; initialise: boolean }
   | { kind: "empty" }
 
-/**
- * Which transaction this run owes, given what is on chain. Phase-ordered, not a predicate list:
- * an instance that is not yet whole is completed before its balance is allowed to decide anything,
- * because the transaction that completes it is also the one that funds it.
- *
- * Topping a live FPC up is deliberately NOT here. Nobody runs a deploy in order to refill an FPC,
- * and folding it in would make every deploy carry a bridge it almost never needs. A live reserve
- * that has run dry is reported, not repaired.
- */
 export function planBootstrap(inv: BootstrapInventory, _threshold: bigint): BootstrapAction {
   const whole = inv.classPublished && inv.instancePublished && inv.initialised
   if (!whole) {
@@ -87,19 +54,14 @@ export function planBootstrap(inv: BootstrapInventory, _threshold: bigint): Boot
       initialise: !inv.initialised,
     }
   }
-  // Zero is the only balance a deploy cannot proceed from, since every step pays through this FPC.
-  // Anything above it still pays, and `threshold` only decides whether to warn.
   return inv.balance === 0n ? { kind: "empty" } : { kind: "ready" }
 }
 
 export interface BootstrapParams {
-  /** Registry slot salt — the same one the deploy graph uses, so the FPC rotates per slot. */
   salt: Fr
   password: string
   maxFee: bigint
-  /** Reserve floor. The bootstrap's own fee is deducted before anything reads the reserve. */
   threshold: bigint
-  /** Bridged per top-up. Size it so `amount - bootstrapFee` still clears `threshold`. */
   bridgeAmount: bigint
   artifact: ContractArtifact
 }
@@ -109,18 +71,11 @@ export interface BootstrapDeps {
   wallet: ObsidionWalletBackend
   admin: Account
   store: BootstrapClaimStore
-  /** The chain incarnation records are bound to; a mismatch refuses the run. */
   chain: ChainIdentity
-  /** Bridge fee juice to `recipient`; returns once the L1 deposit has mined. */
   bridge: (recipient: AztecAddress, amount: bigint) => Promise<L2AmountClaim>
-  /**
-   * Block until an L1→L2 message is consumable. Tx-driven chains need blocks driven; wall-clock
-   * chains only need polling — the caller knows which it is.
-   */
   awaitMessageReady: (messageHash: Fr) => Promise<void>
 }
 
-/** Derive the counterfactual. Universal deploy: the address must not depend on who sends. */
 export async function derivePasswordFpcInstance(
   params: BootstrapParams,
   admin: AztecAddress,
@@ -136,16 +91,9 @@ export async function derivePasswordFpcInstance(
 export interface BootstrapResult {
   instance: ContractInstanceWithAddress
   artifact: ContractArtifact
-  /** True when this run published or initialised the instance, as opposed to finding it whole. */
   created: boolean
 }
 
-/**
- * Bring a PasswordFPC into existence without the admin holding any fee juice.
- *
- * Creation only. A live FPC is used as-is; refilling one is an operator action with its own script,
- * not something a deploy should carry.
- */
 export async function bootstrapPasswordFpc(
   deps: BootstrapDeps,
   params: BootstrapParams,
@@ -155,11 +103,8 @@ export async function bootstrapPasswordFpc(
   const address = instance.address.toString()
   log.info(`PasswordFPC counterfactual ${address}`)
 
-  // The FPC must be known to this PXE before anything simulates against it.
   await deps.wallet.registerContract(instance, params.artifact)
 
-  // Reconcile every record before the inventory decides anything: a spent one is noise, a live one
-  // for another address is real money, and a marker means a deposit may exist whose secret is gone.
   const pending = await reconcileRecords(deps, address)
 
   const inventory = await inventoryPasswordFpc(deps, instance, params)
@@ -190,8 +135,6 @@ export async function bootstrapPasswordFpc(
     return { instance, artifact: params.artifact, created: false }
   }
 
-  // An incomplete instance holding fee juice means a batch consumed its claim and then reverted.
-  // Bridging again would double-fund it; completing it without a claim is the operator tool's job.
   if (inventory.balance > 0n && !pending) {
     throw new Error(
       `PasswordFPC ${address} is incomplete but already holds ${inventory.balance} fee juice — a ` +
@@ -217,10 +160,6 @@ function toPendingClaim(record: ClaimRecord): PendingClaim {
   }
 }
 
-/**
- * Drop records the chain shows as spent; refuse on anything still live that this run cannot
- * consume. Returns our own live claim, if there is one.
- */
 async function reconcileRecords(
   deps: BootstrapDeps,
   address: string,
@@ -277,11 +216,6 @@ function sameChain(a: ChainIdentity, b: ChainIdentity): boolean {
   )
 }
 
-/**
- * Bridge, recording a marker first. The portal manager mints the secret internally and returns it
- * only after the deposit mines, so the marker is all that stands between a crash in that window and
- * a retry bridging a second time.
- */
 async function bridgeAndRecord(
   deps: BootstrapDeps,
   params: BootstrapParams,
@@ -309,8 +243,6 @@ async function inventoryPasswordFpc(
   const onChain = await deps.node.getContract(instance.address)
   const classMeta = await deps.wallet.getContractClassMetadata(instance.currentContractClassId)
 
-  // Initialisation is read off the FPC's own storage rather than the protocol nullifier: the
-  // password slot proves not only that the initializer ran, but that it ran with our arguments.
   const passwordSlot = params.artifact.storageLayout?.["password"]?.slot
   let initialised = false
   if (onChain && passwordSlot) {
@@ -338,7 +270,6 @@ async function feeJuiceBalance(
   return BigInt(result.toString())
 }
 
-/** The shape `sendBootstrapBatch` spends. */
 interface PendingClaim {
   claimAmount: bigint
   claimSecret: Fr
@@ -354,7 +285,6 @@ async function isClaimConsumed(node: AztecNode, messageHash: Fr, secret: Fr): Pr
   return (await node.getNullifierMembershipWitness("latest", nullifier)) !== undefined
 }
 
-/** `headroom` multiplies the fee-per-gas cap; a quote reused across a long run needs some. */
 export async function bootstrapGasSettings(node: AztecNode, headroom = 1): Promise<GasSettings> {
   const { txsLimits } = await node.getNodeInfo()
   const base = await getBlockBaseMaxFees(node)
@@ -364,16 +294,6 @@ export async function bootstrapGasSettings(node: AztecNode, headroom = 1): Promi
   })
 }
 
-/**
- * The calls that bring the FPC into existence and pay for themselves.
- *
- * Order is load-bearing. Sequencers admit only allow-listed public calls while setup is open, and
- * the fee-juice claim is on that list while ordinary publications are not — so the claim goes
- * first, and the publications must land after `constructor_and_pay` closes setup, which is why
- * they are deferred out of the deploy request rather than left inside it.
- *
- * Exported so a test can append a call and submit the payload itself.
- */
 export async function bootstrapBatchCalls(
   deps: Pick<BootstrapDeps, "wallet" | "admin">,
   params: BootstrapParams,
@@ -445,21 +365,12 @@ async function sendBootstrapBatch(
   } as never)
 }
 
-/**
- * Headroom on the one fee quote the whole run reuses. The framework quotes once and every layer
- * pays at that cap, so a base-fee rise mid-run would leave later transactions underpriced and
- * dropped. The sponsored branch takes 10x for the same reason; this stays lower because an FPC
- * call's declared fee is also checked against the contract's immutable `max_fee`, and 4x keeps a
- * worst-case declaration comfortably inside it.
- */
 const FEE_QUOTE_HEADROOM = 4
 
-/** The gas settings every deploy transaction declares — quoted once, reused for the whole run. */
 export async function graphGasSettings(node: AztecNode): Promise<GasSettings> {
   return await bootstrapGasSettings(node, FEE_QUOTE_HEADROOM)
 }
 
-/** Build the payment method every deploy transaction pays through, once the FPC is live. */
 export async function passwordFpcFeePolicy(
   node: AztecNode,
   result: BootstrapResult,
@@ -479,6 +390,4 @@ export async function passwordFpcFeePolicy(
   }
 }
 
-// `isL1ToL2MessageReady` is re-exported so callers building an `awaitMessageReady` for a
-// wall-clock chain do not need a second aztec.js import path.
 export { isL1ToL2MessageReady }

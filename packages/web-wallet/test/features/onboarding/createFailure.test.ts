@@ -1,5 +1,4 @@
 // @vitest-environment node
-// How a failed passkey step of the signup ends: its card, the sheet again, an error, or nothing.
 import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -44,7 +43,6 @@ const onComputer: CreateAttempt = {
 const classify = (err: unknown, attempted?: CreateAttempt, fastRefusals = 0) =>
   classifyCreateFailure(platform, err, { attempted, portable: false, fastRefusals })
 const closed = () => new DOMException("closed", "NotAllowedError")
-/** Refused before any prompt could open: another passkey dialog held the request. */
 const refusedAtOnce = () => {
   const refused = closed()
   recordRequestHeld(refused, 200)

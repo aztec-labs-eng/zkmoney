@@ -1,4 +1,3 @@
-// The sign-in flow over a real session, every outside call a spy the test answers.
 import { vi } from "vitest"
 import { createPasskeyTelemetry } from "@obsidion/passkey-web"
 import {
@@ -18,7 +17,6 @@ export const L2 = `0x${"ac".repeat(32)}`
 export const OTHER = `0x${"bd".repeat(32)}`
 export const ACCOUNT = `0x${"11".repeat(20)}`
 export const CREDENTIAL = "cred-alice"
-/** @alice's one installed key, as the L1 read lists it. */
 export const KEYS = [
   {
     pubkeyHex: "ab".repeat(64),
@@ -26,7 +24,6 @@ export const KEYS = [
     parsed: { kind: "credential-id" as const, credentialId: CREDENTIAL },
   },
 ]
-/** What Login pins: the tag's account and its keys. */
 export const FOUND = { account: ACCOUNT, l2Address: L2, keys: KEYS }
 export const resolved = (tag = "alice", keys: unknown[] = KEYS, moreKeys = false) => ({
   kind: "resolved",
@@ -58,7 +55,6 @@ export const unknownResult = (extra: object = {}) => ({
   addresses: [OTHER],
   ...extra,
 })
-/** A recovered account with no registered name, committed under `session`. */
 export const nameless = (session: Session, extra: object = {}) => ({
   entered: false,
   reason: "unclaimed",
@@ -70,7 +66,6 @@ export const nameless = (session: Session, extra: object = {}) => ({
   ...extra,
 })
 
-/** This browser's root records, each with the tag it claimed. */
 export function remember(
   ...rows: { credentialId: string; usertag?: string; createdAt?: number; l2Address?: string }[]
 ) {
@@ -98,10 +93,6 @@ const LAPTOP: GateResult<BrowserPasskey> = {
   signal: new AbortController().signal,
 }
 
-/**
- * The flow as `/enter?<search>` opens it, over a ready wallet unless `wallet` is given, against a
- * live account service.
- */
 export async function openSignIn(
   search = "",
   options: {
@@ -170,12 +161,10 @@ export async function openSignIn(
     await flush()
   }
   if (options.start !== false) await start()
-  /** The last sign-in's options, and its tag. */
   const lastEntry = (): Record<string, unknown> => {
     const call = io.enterWithPasskey.mock.calls.at(-1) as unknown[] | undefined
     return { tag: call?.[2], ...(call?.[3] as object) }
   }
-  /** Every failed entry counted, as (action, code). */
   const failures = () =>
     io.fire.mock.calls
       .filter(([name]) => name === "action_failed")
@@ -184,7 +173,6 @@ export async function openSignIn(
   return { flow, io, session, gate, navigate, ended, start, lastEntry, failures, entered }
 }
 
-/** Types `tag` and presses Login, which reads it. */
 export async function typeTag(flow: ReturnType<typeof openSignInFlow>, tag: string) {
   flow.tagChanged(tag)
   flow.login()

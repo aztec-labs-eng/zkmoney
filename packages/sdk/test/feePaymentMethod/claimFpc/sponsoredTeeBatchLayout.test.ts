@@ -1,11 +1,3 @@
-/**
- * The sponsored TEE batch's call layout and its MAX_SPONSORED_CALLS accounting, pinned at the
- * seam where the FPC payload is assembled: [account auth?, ...ops, ...teeUnsignedInteractions,
- * ...finalization requests, publish_da] — the TEE-unsigned riders (oxide `submit`'s seam of the
- * same name, carrying an escrow's L1-operation broadcast) and each withdrawal's finalization
- * request sit between the ops and `publish_da` and count against the 5-call budget. Only the sim shape is exercised; the finalized shape reuses the same assembler.
- * The last suite builds the real payload: which batches may carry intents without a signature.
- */
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -50,7 +42,6 @@ const deps = {
 
 const addr = (n: number) => AztecAddress.fromNumberUnsafe(n)
 const EXECUTOR = EthAddress.fromNumber(0xe0)
-// Every size tier answers with one call; oxide's encoder picks the tier.
 const broadcaster = {
   methods: new Proxy({}, { get: () => () => interaction("broadcast_finalization_request") }),
 }
@@ -104,18 +95,13 @@ describe("buildSponsoredTeeOperation batch layout", () => {
       innerCalls: { name: string }[]
       classWitnesses: unknown[]
     }
-    // Sim shape (publish_da joins at finalize): auth, op, unsigned, finalization request — in
-    // oxide submit's order.
     expect(assembled.innerCalls.map((c) => c.name)).toEqual([
       "authorize_intents",
       "withdraw",
       "broadcast_l1_operation_2k",
       "broadcast_finalization_request",
     ])
-    // Riders match by address or ByAny — no class witness.
     expect(assembled.classWitnesses).toEqual([{ leaf: 0 }, undefined, undefined, undefined])
-    // The declared fee prices the burn at the recovery chunks it emits, the rider, and the
-    // publish_da the finalized batch appends.
     const [auth, burn, ...rest] = assembled.innerCalls
     expect(feeSpy.mock.calls[0]![1]).toEqual([
       auth,
@@ -126,7 +112,6 @@ describe("buildSponsoredTeeOperation batch layout", () => {
   })
 
   it("counts riders against MAX_SPONSORED_CALLS", async () => {
-    // auth + op + rider + finalization request + publish_da fills the budget exactly.
     await expect(build({ teeUnsignedInteractions: [interaction("a")] })).resolves.toBeDefined()
     await expect(
       build({ teeUnsignedInteractions: [interaction("a"), interaction("b")] }),
@@ -135,7 +120,6 @@ describe("buildSponsoredTeeOperation batch layout", () => {
 })
 
 describe("buildSponsoredTeeOperation per-call pricing", () => {
-  // Names each broadcast by its size tier, as the real Broadcaster does.
   const tiered = {
     methods: new Proxy({}, { get: (_, method) => () => interaction(String(method)) }),
   }
@@ -181,10 +165,8 @@ describe("a vault move's burn under the open policy every network commits", () =
     methods: new Proxy({}, { get: (_, method) => () => interaction(String(method)) }),
   }
   const accountCall = { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } }
-  /** The largest vault burn measured on a mainnet fork: a `Psm` move sponsored by the ClaimFPC. */
   const MEASURED = { l2Gas: 962_501, daGas: 5_600 }
 
-  /** A move into a USDS vault whose memo is the shortest that makes its burn emit `chunks`. */
   const burnOf = async (chunks: number) => {
     const route = await readHoldingRoute(
       fakeChain() as never,
@@ -237,7 +219,6 @@ describe("a vault move's burn under the open policy every network commits", () =
         call.name === "withdraw" ? { ...call, recoveryChunks: chunks as number } : call,
       ),
     )
-    // The model bounds a real burn, and the caps bound the model.
     expect(metered.daGas).toBeGreaterThanOrEqual(MEASURED.daGas)
     expect(metered.l2Gas).toBeGreaterThanOrEqual(MEASURED.l2Gas)
     expect(metered.daGas).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.daGas)
@@ -258,7 +239,6 @@ describe("buildSponsoredTeeOperation plain withdrawals", () => {
   })
 
   it("refuses a relayer tip the executor's fee leaves it unable to pay", async () => {
-    // 1_000 minus a 985 prover tip leaves the executor 15; its 6 fee leaves 9, below the 10 tip.
     const plainWithdrawal = { executor: EXECUTOR, fee: 6n }
     await expect(build({ operations: [withdrawOp(10n, 985n)], plainWithdrawal })).rejects.toThrow(
       /relayer tip 10 exceeds the amount after the fee 9/,

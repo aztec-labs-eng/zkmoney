@@ -1,5 +1,3 @@
-// The lifecycle table every task passes, and the engine tests' shared fakes: front-core's here,
-// web-wallet's through a relative import. `start` is the package's own `startRuntime`.
 import { createPace, type Pace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, expect, vi } from "vitest"
 import { openDatabase, type Database } from "../../src/engine/store/database"
@@ -26,7 +24,6 @@ type Start = (
 
 export const flush = () => vi.advanceTimersByTimeAsync(0)
 
-/** Fake timers and a quiet `console.warn` around each test of the calling suite. */
 export function fakeClock() {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -38,7 +35,6 @@ export function fakeClock() {
   })
 }
 
-/** A service pending until the test makes it ready, replaces its value, or loses it. */
 export function later<T>(name: string) {
   const state = memoryStore<ServiceState<T>>({ status: "pending" })
   const ready = (signal?: AbortSignal) => readyOf(state.readonly, name, signal)
@@ -52,7 +48,6 @@ export function later<T>(name: string) {
 
 const reachedAll: Milestones = { after: async () => true, reached: () => false }
 
-/** A runtime over `tasks` per start, as each session starts one, over one database and visibility. */
 export function sessions(start: Start, milestones = reachedAll) {
   const db = openDatabase(memoryBackend())
   const visible = memoryStore(true)
@@ -83,7 +78,6 @@ export function sessions(start: Start, milestones = reachedAll) {
 type Sessions = ReturnType<typeof sessions>
 export type Step = [label: string, act: () => void, ms: number, runs: number]
 
-/** Each step's act, then `ms` of fake time, then the count of runs so far. */
 export async function table(steps: Step[], runs: () => number): Promise<void> {
   for (const [label, act, ms, expected] of steps) {
     act()
@@ -92,7 +86,6 @@ export async function table(steps: Step[], runs: () => number): Promise<void> {
   }
 }
 
-/** A task run every `every` ms while visible, paused while hidden, started before its need is ready. */
 export const periodicSteps = (h: Sessions, ready: () => void, every: number): Step[] => [
   ["start, a need pending", h.start, every, 0],
   ["the need is ready", ready, 0, 1],
@@ -103,7 +96,6 @@ export const periodicSteps = (h: Sessions, ready: () => void, every: number): St
   ["restart", h.start, 0, 4],
 ]
 
-/** A task run once per session, started before its need is ready. */
 export const onceSteps = (h: Sessions, ready: () => void): Step[] => [
   ["start, a need pending", h.start, 60_000, 0],
   ["the need is ready", ready, 0, 1],

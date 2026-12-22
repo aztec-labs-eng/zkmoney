@@ -1,9 +1,3 @@
-/**
- * Bot-side contacts: a scanned link's sharer is saved only when the Registry confirms its tag or has
- * no record of it, and a send's recipient is the Registry's record of the tag, else a scanned
- * contact when the Registry has none. The retired ens-gateway is not consulted.
- */
-
 import {
   WalletError,
   previewQRHandshake,
@@ -22,8 +16,6 @@ export interface ResolvedRecipient {
   xmtpAddress: string | null
 }
 
-// The Contact shape has no XMTP field; the bot keeps its own tag→handle map
-// learned from handshake scans (the Registry binding is the other source).
 const XMTP_BINDINGS_KEY = "bot.xmtpBindings"
 
 async function readBindings(storage: IStorageAdapter): Promise<Record<string, string>> {
@@ -51,7 +43,6 @@ export async function lookupXmtpBinding(
   return (await readBindings(storage))[key.toLowerCase()] ?? null
 }
 
-/** The Registry's record of `tag`, with an invalid tag read as unregistered. A failed read throws. */
 async function readTag(
   resolveTag: (tag: string) => Promise<RegistryTagResolution>,
   tag: string,
@@ -66,15 +57,6 @@ async function readTag(
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-/**
- * Save the sharer of a scanned connect link, as the wallet's scanner does: front-core's
- * `previewQRHandshake` checks the link's tag in the Registry, then the sharer is saved with the
- * XMTP handle the link carries. Throws, saving nothing, when the Registry contradicts the tag, holds
- * it on another rollup, or can't be read, when a link the Registry can't confirm names a tag already
- * bound to another inbox, and when the book keeps another contact for the link. A confirmed link
- * moves a contact held under its tag to the Registry's address and marks it verified, unless another
- * contact holds that address. Returns null for the bot's own link.
- */
 export async function saveScannedContact(args: {
   link: string
   contacts: Pick<Contacts, "mergeContact" | "updateL2Address" | "all">
@@ -160,10 +142,6 @@ export async function saveScannedContact(args: {
   return scanned
 }
 
-/**
- * The tag of the L2 contact at `l2Address`, when the Registry vouched for it. A scan the Registry
- * didn't confirm names no transfer.
- */
 export async function vouchedTagAt(
   contacts: Pick<Contacts, "all">,
   l2Address: string,
@@ -183,11 +161,6 @@ export async function vouchedTagAt(
   }
 }
 
-/**
- * Resolve a send/request recipient from the Registry. A tag it has no record of reaches a scanned
- * contact with that tag and an L2 address. A record on another rollup, or a failed read, refuses
- * the send.
- */
 export async function resolveRecipient(args: {
   recipient: string
   contacts: Pick<Contacts, "all">

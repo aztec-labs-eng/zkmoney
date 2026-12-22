@@ -1,8 +1,3 @@
-/**
- * Manual error-report maintenance. Every command previews by default; `--execute` performs the bounded
- * write. The deployment's OBSIDION_TIER and the database policy row must both match `--environment`.
- * Operations: internal-docs/cloud-console-maintenance.md.
- */
 import "dotenv/config"
 import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
@@ -131,10 +126,6 @@ export async function runMaintenance(
   }
 }
 
-/**
- * Counts are unbounded reads that only describe a run. Around `--execute` a failed count prints
- * `outcome: "failed"` instead, so it cannot block the bounded write or change its exit status.
- */
 async function printCount(
   action: string,
   environment: ClassificationScope["environment"],
@@ -152,7 +143,6 @@ async function printCount(
   }
 }
 
-/** Fixed text for stderr: usage messages, or a validated SQLSTATE without query data. */
 export function maintenanceFailureMessage(error: unknown): string {
   if (error instanceof MaintenanceUsageError) return error.message
   const pgCode = sqlState(error)

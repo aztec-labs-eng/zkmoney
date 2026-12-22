@@ -8,7 +8,6 @@ import {
 } from "../../../src/engine/runtime/milestones"
 import { fakeClock, flush } from "../taskTable"
 
-/** The real catch-up flag, with an outside pass to toggle and a count of the holds the sync takes. */
 function catchUpSource() {
   const real = createCatchUp()
   let outside: (() => void) | undefined
@@ -42,7 +41,6 @@ const RESTORE: After = { firstBalance: true, depositsReplayed: { whenCatchingUp:
 const SETTLED: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
 const AT_HEAD: After = { ...SETTLED, historyAtHead: true }
 
-/** Milestones over a catch-up flag the test toggles. */
 function boot(waits = {}) {
   const catchUp = catchUpSource()
   const m = createMilestones({ catchUp, waits, sinceLoad: () => performance.now() })
@@ -71,14 +69,11 @@ describe("milestones", () => {
 
     mark("firstBalance")
     await flush()
-    // A first-balance reader goes without the deposits.
     expect(released()).toEqual(["FIRST"])
-    // No boot sync: nothing to replay.
     expect(m.reached("movesReplayed")).toBe(true)
 
     mark("depositsReplayed")
     await flush()
-    // Restore readers wait for the balance like the rest.
     expect(released()).toEqual(["FIRST", "RESTORE", "SETTLED"])
 
     mark("historyAtHead")
@@ -109,7 +104,6 @@ describe("milestones", () => {
     const replayed = boot()
     replayed.mark("firstBalance")
     await flush()
-    // A boot sync never opened, so the moves count as replayed with the balance.
     expect(replayed.m.reached("settled")).toBe(false)
     replayed.mark("depositsReplayed")
     expect(replayed.m.reached("settled")).toBe(true)
@@ -164,7 +158,7 @@ describe("milestones", () => {
     catchUp.set(true)
     catchUp.set(false)
     expect(syncing()).toBe(true)
-    expect(catchUp.status.get()).toBe(true) // bridges the gap before the next catch-up
+    expect(catchUp.status.get()).toBe(true)
     mark("firstBalance", "depositsReplayed", "movesReplayed", "oldVersionsRead")
     await flush()
     expect(syncing()).toBe(false)
@@ -202,7 +196,6 @@ describe("milestones", () => {
     catchUp.set(true)
     const settled = waiter({ ...SETTLED, depositsReplayed: 1_000, movesReplayed: 1_000 })
     mark("firstBalance", "oldVersionsRead")
-    // Each bound starts when the wait before it ends.
     await vi.advanceTimersByTimeAsync(2_000)
     expect(settled.over).toBe(true)
     expect(syncing()).toBe(true)
@@ -257,9 +250,9 @@ describe("milestones", () => {
     const { m, catchUp, mark } = boot()
     mark("oldVersionsRead")
     m.progress("deposits", 1, 4)
-    expect(m.sync.get().progress).toBeNull() // no sync open yet
+    expect(m.sync.get().progress).toBeNull()
     catchUp.set(true)
-    expect(m.sync.get().progress).toBeNull() // total not known yet
+    expect(m.sync.get().progress).toBeNull()
     m.progress("deposits", 1, 4)
     expect(m.sync.get().progress).toBe(0.25)
     mark("firstBalance", "depositsReplayed", "movesReplayed")
@@ -274,7 +267,7 @@ describe("milestones", () => {
     const progress = () => m.sync.get().progress
     catchUp.set(true)
     m.progress("deposits", 1, 2)
-    expect(progress()).toBe(1 / 3) // an unreported read counts as one unit
+    expect(progress()).toBe(1 / 3)
     mark("depositsReplayed")
     expect(progress()).toBe(2 / 3)
     m.progress("oldVersions", 1, 2)
@@ -289,9 +282,9 @@ describe("milestones", () => {
     catchUp.set(true)
     m.progress("oldVersions", 0, 2)
     mark("oldVersionsRead")
-    expect(progress()).toBe(2 / 3) // an unreported pass counts as one unit
+    expect(progress()).toBe(2 / 3)
     m.progress("deposits", 1, 4)
-    expect(progress()).toBe(2 / 3) // 3/6 would go down
+    expect(progress()).toBe(2 / 3)
     m.progress("deposits", 3, 4)
     expect(progress()).toBe(5 / 6)
   })
@@ -306,7 +299,6 @@ describe("milestones", () => {
 
   it("ends a wait false on its abort or on stop, and logs the settled balance once", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
-    // A spy on console.log from an earlier test is this one again, with its calls.
     log.mockClear()
     const { m, mark } = boot()
     const aborted = new AbortController()

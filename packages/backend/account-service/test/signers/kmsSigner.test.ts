@@ -13,7 +13,6 @@ import {
 import { createKmsAccount } from "@obsidion/service-runtime/signers/kmsAccount"
 import { OperatorSigner } from "../../src/signers/OperatorSigner.js"
 
-// What the fake KMS answers; each test starts from a valid secp256k1 signing key.
 const kms = {
   spki: null as Buffer | null,
   keySpec: "ECC_SECG_P256K1" as string | undefined,
@@ -22,7 +21,6 @@ const kms = {
   signDigest: null as ((digest: Uint8Array) => Uint8Array) | null,
 }
 
-/** A KMS client that answers from `kms`, signing locally with a known key. */
 const client = {
   async send(command: unknown) {
     if (command instanceof GetPublicKeyCommand) {
@@ -40,14 +38,11 @@ const client = {
   },
 } as unknown as KMSClient
 
-// Standard secp256k1 SubjectPublicKeyInfo DER prefix (the verifier reads the
-// trailing 04||X||Y, but a realistic SPKI exercises the real extraction).
 const SPKI_PREFIX = Buffer.from("3056301006072a8648ce3d020106052b8104000a034200", "hex")
 const PRIV = Uint8Array.from(Buffer.from("11".repeat(32), "hex"))
 const WRONG_PRIV = Uint8Array.from(Buffer.from("22".repeat(32), "hex"))
 const N = secp256k1.CURVE.n
 
-/** Minimal DER encoder for (r, s) — lets us force a high-s value KMS could return. */
 function derEncode(r: bigint, s: bigint): Uint8Array {
   const enc = (x: bigint): Buffer => {
     let b = Buffer.from(x.toString(16).padStart(64, "0"), "hex")
@@ -70,7 +65,7 @@ function derEncode(r: bigint, s: bigint): Uint8Array {
 
 function signWith(priv: Uint8Array, highS: boolean): (digest: Uint8Array) => Uint8Array {
   return (digest) => {
-    const sig = secp256k1.sign(digest, priv) // low-s by default
+    const sig = secp256k1.sign(digest, priv)
     return derEncode(sig.r, highS ? N - sig.s : sig.s)
   }
 }
@@ -78,7 +73,7 @@ function signWith(priv: Uint8Array, highS: boolean): (digest: Uint8Array) => Uin
 let expectedAddress: string
 
 beforeAll(() => {
-  const pub = secp256k1.getPublicKey(PRIV, false) // 65-byte uncompressed 04||X||Y
+  const pub = secp256k1.getPublicKey(PRIV, false)
   kms.spki = Buffer.concat([SPKI_PREFIX, Buffer.from(pub)])
   expectedAddress = ("0x" + keccak256(toHex(Buffer.from(pub).subarray(1))).slice(-40)).toLowerCase()
 })
@@ -101,13 +96,12 @@ describe("createKmsAccount", () => {
   })
 
   it("normalizes a high-s KMS signature to low-s and still recovers", async () => {
-    kms.signDigest = signWith(PRIV, true) // KMS returns the high-s half
+    kms.signDigest = signWith(PRIV, true)
     const account = await createKmsAccount({ keyArn: "arn:test", client })
     const sig = await account.signMessage({ message: "high-s" })
 
     const recovered = await recoverMessageAddress({ message: "high-s", signature: sig })
     expect(recovered.toLowerCase()).toBe(expectedAddress)
-    // the emitted signature must carry the canonical low-s half
     const s = BigInt("0x" + sig.slice(66, 130))
     expect(s <= N / 2n).toBe(true)
   })
@@ -149,7 +143,7 @@ describe("createKmsAccount", () => {
   })
 
   it("throws when the signature recovers to neither v=27 nor v=28 (key mismatch)", async () => {
-    kms.signDigest = signWith(WRONG_PRIV, false) // signs with a different key than GetPublicKey returned
+    kms.signDigest = signWith(WRONG_PRIV, false)
     const account = await createKmsAccount({ keyArn: "arn:test", client })
     await expect(account.signMessage({ message: "mismatch" })).rejects.toThrow(/recovery failed/)
   })

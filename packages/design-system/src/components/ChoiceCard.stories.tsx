@@ -55,7 +55,6 @@ export const Disabled: Story = {
   args: { ...Unchecked.args, disabled: true },
 }
 
-/** Help under the description: following the link leaves the choice as it was. */
 export const WithHelp: Story = {
   args: {
     ...Checked.args,
@@ -99,7 +98,6 @@ function Group() {
   )
 }
 
-/** Three cards sharing one name: picking one unpicks the others. */
 export const OneChoice: Story = {
   args: Checked.args,
   render: () => <Group />,

@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The sent links' rescan and claim sweep as a session task: it waits for the boot milestones, runs
- * every minute while visible, and reports whether its latest rebuild read every link.
- */
 import { afterEach, expect, it, vi } from "vitest"
 import { startRuntime, type ReadonlyStore, type Task } from "@obsidion/front-core/headless"
 import { paylinkSweep, type SweepPass } from "../../../src/flows/paylink/paylinkTasks"
@@ -14,7 +10,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** A pass whose rebuild answers `complete`, or throws when it is an Error. */
 function fakePass(complete: () => boolean | Error | Promise<boolean>) {
   const calls = { rescans: 0, reconciles: 0 }
   const pass: SweepPass = {

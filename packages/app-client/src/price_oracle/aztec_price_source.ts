@@ -9,10 +9,8 @@ import type { PriceOracle, TokenPrice, TokenPriceSource } from './price_oracle.j
 
 export const MAINNET_AZTEC = EthAddress.fromString('0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2');
 
-/** The ETH/AZTEC Uniswap V4 pool that the validators price AZTEC with. */
 export const MAINNET_AZTEC_POOL_ID = '0xce2899b16743cfd5a954d8122d5e07f410305b1aebee39fd73d9f3b9ebf10c2f';
 
-/** Prices AZTEC at the latest spot price of its mainnet pool, with ETH priced by `ethPrices`. */
 export class AztecPriceSource implements TokenPriceSource {
   private readonly aztec: EthAddress | undefined;
 

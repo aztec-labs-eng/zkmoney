@@ -1,7 +1,3 @@
-/**
- * The copied report carries the error and where it happened, one fact per line. A sent report
- * carries scrubbed text and the wallet's own frames, never the raw message or stack.
- */
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ErrorModalPayload } from "../../src/errors/errorModal"
@@ -65,7 +61,6 @@ function fetchFailure(): Error {
   return error
 }
 
-/** The report `sendErrorReport` posts for `payload`. */
 async function sent(payload: ErrorModalPayload): Promise<string> {
   const posted = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
   await expect(sendErrorReport(payload, testAnalytics())).resolves.toBe(true)
@@ -127,7 +122,6 @@ describe("sendErrorReport", () => {
       { message: "seal/failed/TypeError for [hex]" },
     ],
   ])("sends %s", async (_case, payload, expected) => {
-    // The report id is random hex, which can spell part of ADDRESS.
     const { session_id: _, ...report } = JSON.parse(await sent(payload()))
     expect(report).toMatchObject(expected)
     expect(JSON.stringify(report)).not.toMatch(/alice|rpc\.example|chrome-extension|abab/)
@@ -135,7 +129,6 @@ describe("sendErrorReport", () => {
 
   it("sends the report without frames when the stack cannot be parsed", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
-    // A thrown value can carry anything as its stack, and the parser takes only text.
     const error = Object.assign(fetchFailure(), { stack: 42 as unknown as string })
     const report = JSON.parse(await sent({ title: "t", message: "m", error }))
     expect(report.type).toBe("TypeError")

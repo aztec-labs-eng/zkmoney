@@ -1,4 +1,3 @@
-/** Guards: no send past balance, fee, limit or the row's capacity; one send; a hold saved first. */
 import { testErrors } from "../../support/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -77,19 +76,15 @@ vi.mock("../../../src/ui/parts/screening", () => ({
 }))
 
 const DAI = 10n ** 18n
-/** The DAI row's bucket: its token is the one the sheet's credit is metered in. */
 const KEY = {
   chainId: 11155111,
   portal: "0x1111111111111111111111111111111111111111",
   token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
 } as const
-/** What the fake portal reports; each read takes the current values. */
 const capacity = vi.hoisted(() => ({
   availableAtomic: 0n,
   fail: false,
-  /** Answered reads. */
   reads: 0,
-  /** Reads asked for, answered or not. */
   attempts: 0,
   store: undefined as unknown,
   rowTokens: [] as (string | undefined)[],
@@ -124,7 +119,6 @@ const { DepositFromWalletModal } = await import(
   "../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal"
 )
 const { openTestSession } = await import("../../support/session")
-// Not sandbox: the balance ceiling only applies where nothing is minted on the way.
 const config = await (await import("../../support/seedBootConfig")).testnetConfig()
 beforeEach(() => void openTestSession({ config, fundDeposit: deposit, capacity: capacityFake }))
 afterEach(closeTestSession)
@@ -167,7 +161,6 @@ const onNotApproved = vi.fn()
 async function render(
   fee?: string,
   pick = token,
-  /** `null`: no valuation for this token. */
   valuation: UsdValuation | null = NOMINAL_USD_VALUATION,
   paying: { payee?: string; fixedAmount?: string } = {},
   wallet: unknown = l1,
@@ -193,11 +186,9 @@ async function render(
   })
   await settleReads()
 }
-/** Lets the key lookup and capacity reads land. */
 async function settleReads() {
   for (let i = 0; i < 5; i++) await act(async () => {})
 }
-/** The To field: what lands. The From field shows that plus the fee. */
 const receiveInput = () =>
   container.querySelector<HTMLInputElement>('[aria-label="Amount to receive"]')!
 const sendInput = () => container.querySelector<HTMLInputElement>('[aria-label="Amount to send"]')!
@@ -212,20 +203,15 @@ async function type(value: string) {
 const button = (title: string) =>
   Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)!
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-/** The coin the To side lands as. */
 const receiveSymbol = () =>
   Array.from(byTestId("fund-to")?.querySelectorAll("b") ?? []).at(-1)?.textContent
-/** Why the last send stopped before any transfer, shown next to the funding action. */
 const reason = () => byTestId("funding-action-reason")?.textContent
-/** The capacity line's reason; empty while capacity is healthy. */
 const capacityReason = () => byTestId("funding-capacity-status")?.textContent
 
 const transfer = vi.fn()
-/** A gateway that runs the caller's last check, then "transfers". */
 const checkedDeposit = (feeDisplay = "0.5", approval = false) =>
   deposit.mockImplementationOnce(async (params) => {
     await params.preflight({ feeDisplay })
-    // The desktop bridge records the approval only once the recheck passed in time.
     if (approval) await params.beforeApprove?.("submission-1")
     transfer(params.amountDisplay)
     params.onSubmitted?.("0xabc")
@@ -375,13 +361,11 @@ describe("DepositFromWalletModal", () => {
     expect(button("Review").disabled).toBe(true)
     const notice = container.querySelector('[data-testid="limit-notice"]')!
     expect(notice.getAttribute("role")).toBe("alert")
-    // Said once: the fields keep their figures instead of repeating the reason.
     for (const note of container.querySelectorAll(
       '[data-testid="fund-from"] small, [data-testid="fund-to"] small',
     ))
       expect(note.textContent).not.toMatch(/limit|maximum/i)
 
-    // The correction is the user's choice, never applied on its own.
     expect(receiveInput().value).toBe(typed(LIMIT - 0.49))
     await act(async () =>
       notice.querySelector<HTMLButtonElement>('[data-testid="limit-notice-use-maximum"]')!.click(),
@@ -391,8 +375,6 @@ describe("DepositFromWalletModal", () => {
   })
 
   it("checks the credit against the protocol ceiling separately from the published limit", async () => {
-    // A valuation under a dollar puts the published limit above the ceiling, so only the ceiling
-    // stops 5,166.01; the correction names no figure for it.
     const cheap: UsdValuation = { source: "test", usdPerToken: { numerator: 4n, denominator: 10n } }
     balance.current = holds(String(2 * LIMIT))
     await render("0.5", token, cheap)
@@ -470,7 +452,6 @@ describe("DepositFromWalletModal", () => {
     )
     expect(onClose).not.toHaveBeenCalled()
     await act(async () => resolveDeposit())
-    // The connected-wallet leg of the deposit funnel: funded is stamped with its funding source.
     expect(fireEvent).toHaveBeenCalledWith(
       "deposit_funded",
       expect.objectContaining({ funding: "wallet" }),
@@ -487,12 +468,10 @@ describe("DepositFromWalletModal", () => {
     await type("2")
     await act(async () => button("Review").click())
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
-    // The charged amount is the whole figure the caller needs; the fee is already inside it.
     expect(onSent).toHaveBeenCalledWith(
       expect.objectContaining({ txHash: "0xabc", amountAtomic: 2_500_000_000_000_000_000n }),
     )
     expect(onSendFailed).toHaveBeenCalled()
-    // A reverted confirmation is a failure, never a funded funnel step.
     expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
     expect(fireEvent).toHaveBeenCalledWith(
       "action_failed",
@@ -512,18 +491,15 @@ describe("DepositFromWalletModal shared capacity", () => {
     await type("2000")
     expect(button("Review").disabled).toBe(true)
     expect(capacityReason()).toBe("This deposit needs 2,000 DAI; 500 DAI is available now.")
-    // Said once, by the capacity line.
     expect(reason()).toBeUndefined()
     await act(async () => button("Review").click())
     expect(deposit).not.toHaveBeenCalled()
     expect(transfer).not.toHaveBeenCalled()
 
-    // A smaller amount only when the user asks for it.
     expect(receiveInput().value).toBe("2000")
     await act(async () => byTestId("funding-capacity-use-available")!.click())
     expect(receiveInput().value).toBe("500")
     expect(button("Review").disabled).toBe(false)
-    // A fit is not a promise: the whole of a low bucket says only that it is low.
     expect(capacityReason()).toBe("Network capacity is low.")
   })
 
@@ -676,7 +652,6 @@ describe("DepositFromWalletModal shared capacity", () => {
 describe("DepositFromWalletModal from mainnet USDC", () => {
   const symbol = "USDC"
   const address = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
-  // Swapped to DAI by the sweep, so the credit capacity meters is not known before the send.
   const pick = tokenOption(symbol, address, 6, MAINNET_DAI)
   const holdsStable = (display: string): L1TokenBalance => ({
     raw: parseUnits(display, 6),
@@ -732,13 +707,8 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
 describe("DepositFromWalletModal waiting on the wallet", () => {
   const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."
   const note = () => byTestId("wallet-prompt-stall")
-  // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
   const stall = () => act(async () => vi.advanceTimersByTime(31_000))
   const cancel = () => act(async () => note()!.querySelector("button")!.click())
-  /**
-   * Reaches the confirm step, then a transfer the wallet holds until the test answers for it. The timers are fake
-   * before the form renders, because its capacity starts the Page clock.
-   */
   async function toPrompt() {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     await render("0.5")

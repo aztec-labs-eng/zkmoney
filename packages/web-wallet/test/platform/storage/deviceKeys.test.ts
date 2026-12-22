@@ -1,7 +1,3 @@
-/**
- * The device keys commit through the page's database, one fact per write and nothing on failure, and
- * the page's device store follows each commit from its writes.
- */
 import { LEDGER_NANO_X_AAGUID, YUBIKEY_5_USB_C_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import { memoryBackend, openDatabase, type DatabaseBackend } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
@@ -45,7 +41,6 @@ describe("the session tuple", () => {
 })
 
 describe("the device store", () => {
-  /** A backend whose reads answer, with what was saved when asked, only once `release` runs. */
   function slowReads(backend: DatabaseBackend) {
     let release!: () => void
     const released = new Promise<void>((resolve) => (release = resolve))

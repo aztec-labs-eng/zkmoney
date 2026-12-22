@@ -9,7 +9,6 @@ import { ProtocolError, type ProtocolVersion } from './protocol.js';
 import { RunnerCallError, RunnerClient } from './runner_client.js';
 import { type RunnerHandlers, serveRunner } from './runner_server.js';
 
-// While `on`, each write to a runner's log lands 250 ms late, as on a busy disk.
 const slowLog = vi.hoisted(() => ({ on: false }));
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs')>();
@@ -118,8 +117,6 @@ describe('serveRunner', () => {
   });
 });
 
-// A runner written by hand in plain JavaScript, so these tests check the client against the wire format and not
-// against the library's own server. FAKE_MODE picks how it misbehaves.
 const FAKE_RUNNER = `
 const fs = require('node:fs');
 const out = fs.createWriteStream('', { fd: 3 });

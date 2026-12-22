@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import { memoryStore } from "../../../src/engine/store/store"
 import { legacyStore } from "../../../src/engine/store/legacyStore"
 
-/** A source whose reads resolve only when the test says so, with the value as it was at the read. */
 function slowSource(initial: string) {
   let value = initial
   const changes = memoryStore(0)
@@ -20,7 +19,6 @@ function slowSource(initial: string) {
       value = next
       changes.update((n) => n + 1)
     },
-    /** Resolves the reads in flight, oldest first unless `order` says otherwise. */
     async resolve(order: "oldest" | "newest" = "oldest") {
       const reads = pending.splice(0)
       for (const r of order === "oldest" ? reads : reads.reverse()) r()
@@ -46,7 +44,6 @@ describe("legacyStore", () => {
     const changes = memoryStore(0)
     const store = legacyStore(
       {
-        // The change lands while the first read is in flight, after it read the old value.
         read: async () => {
           const seen = value
           if (seen === "a") {

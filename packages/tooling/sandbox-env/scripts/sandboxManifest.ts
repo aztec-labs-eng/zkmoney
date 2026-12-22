@@ -16,16 +16,13 @@ const ZERO_L1 = "0x" + "0".repeat(40)
 const FULL_SHA = /^[0-9a-f]{40}$/
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
-/** One bridge of a deployment: the fields of the bridge alone. */
 type SandboxBridgeEntry = Record<string, unknown> & { portal: string }
 
-/** A schema 5 deployment: its own fields and its bridges. */
 export type SandboxDeployment = Record<string, unknown> & {
   label: string
   bridges: SandboxBridgeEntry[]
 }
 
-/** The manifest the sandbox writes and serves, a schema 5 document. */
 export interface SandboxManifest {
   schemaVersion: "5"
   deployments: SandboxDeployment[]
@@ -38,11 +35,8 @@ const deploymentFields = (deployment: SandboxDeployment): Record<string, unknown
   return fields
 }
 
-/** One forwarding-table row's Portal and the periphery bound to it. */
 export type SandboxBridgeOutputs = {
-  /** The row's key: the bridge is `brg-<key>-<label>`. */
   key: string
-  /** The row's token: the Portal's underlying. */
   token: string
   portal: string
   l2Token: string
@@ -51,29 +45,21 @@ export type SandboxBridgeOutputs = {
   withdrawalSubsidy: string
   proverSubsidy: string
   plainWithdrawalExecutor: string
-  /** The Portal's second executor and the subsidy that relays its withdrawals: the fee token's bridge has them. */
   stablecoinWithdrawalExecutor?: string
   stablecoinWithdrawalSubsidy?: string
-  /** The bridge's FPC funder and first-prover gadget, where a root deployed them. */
   fpcFunder?: string
   firstProverProofSubmitter?: string
 }
 
-/** Contracts that serve bridges beside their Portals, as oxide's deployment entry lists them. */
 export type SandboxFeature = {
   project: string
-  /** Role → the key of the bridge the contracts bind. */
   bridges: Record<string, string>
   contracts: Record<string, string>
-  /** Values the feature's contracts were deployed with, such as a migration's `sourcePortal`. */
   variables?: Record<string, string>
 }
 
-/** The sUSDS bridge and the Sky feature of a deployment's outputs, as core's holdings reader takes them. */
 export function skyOutputs(sky: {
-  /** The fee token's row key. */
   daiRow: string
-  /** The sUSDS bridge. */
   bridge: SandboxBridgeOutputs
   skyWithdrawalExecutor: string
   skyEscrowFactory: string
@@ -95,9 +81,7 @@ export function skyOutputs(sky: {
   }
 }
 
-/** A deployment's contracts. The top-level bridge fields are the fee token's bridge. */
 export type OxideSandboxOutputs = {
-  /** The fee token's row key. */
   bridgeKey: string
   token: string
   registry: string
@@ -116,10 +100,8 @@ export type OxideSandboxOutputs = {
   frozenDepositsRefundVerifier?: string
   unprocessedDepositRefundVerifier?: string
   portal: string
-  /** The table every SIPA of this generation commits to, and the token registrations settle in. */
   forwardingTable: string
   feeToken: string
-  /** The implementations this generation's factories deployed, which its SIPA addresses commit to. */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
   addPasskeySIPAImplementation?: string
@@ -138,15 +120,12 @@ export type OxideSandboxOutputs = {
   l2Token: string
   l2Broadcaster: string
   rollupVersion: string
-  /** The other rows' bridges. */
   bridges?: SandboxBridgeOutputs[]
-  /** By feature key: the feature is `fea-<key>-<label>`. */
   features?: Record<string, SandboxFeature>
 }
 
 interface SandboxDeploymentMeta {
   label?: string
-  /** The block the deployment started at: every bridge that names no later one starts here. */
   deployedAtBlock: string
   enclaveUrl: string
   pcr0: string
@@ -156,12 +135,10 @@ interface SandboxDeploymentMeta {
   ensDomain: string
   ensNode: string
   resolverGatewayUrl: string
-  /** The resolver operator's record owner. */
   resolverOperator: string
   accountServiceUrl: string
   fpcBeneficiary: string
   fpcBeneficiarySalt: string
-  /** What a withdrawal's protocol fee pays: the manifest's `fees.jar`. */
   feeJar: string
   frozenNotesRefundVkSha256?: string
   frozenDepositsRefundVkSha256?: string
@@ -196,7 +173,6 @@ function requireContract(bridge: SandboxBridgeOutputs, key: BridgeContract): str
   return address
 }
 
-/** A bridge's stablecoin withdrawal executor and subsidy, which come as a pair. */
 function stablecoinContracts(bridge: SandboxBridgeOutputs): Record<string, string> {
   if (
     bridge.stablecoinWithdrawalExecutor === undefined &&
@@ -210,7 +186,6 @@ function stablecoinContracts(bridge: SandboxBridgeOutputs): Record<string, strin
   }
 }
 
-/** The ID of the bridge on row `key` of the deployment `label`. */
 export const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
 
 const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs => ({
@@ -228,17 +203,11 @@ const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs =>
   firstProverProofSubmitter: outputs.firstProverProofSubmitter,
 })
 
-/** Every bridge of the deployment, the fee token's last. */
 export const deploymentBridges = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs[] => [
   ...(outputs.bridges ?? []),
   feeTokenBridgeOf(outputs),
 ]
 
-/**
- * The schema 5 deployment of the outputs: the deployment's fields, and one entry per bridge with the fields of that
- * bridge. The fee token's bridge is last, so a reader that takes the newest bridge finds the one registrations settle
- * in.
- */
 export function sandboxDeployment(
   outputs: OxideSandboxOutputs,
   meta: SandboxDeploymentMeta,
@@ -262,8 +231,6 @@ export function sandboxDeployment(
     gitSha: FULL_SHA.test(gitSha) ? gitSha : "0".repeat(40),
     rollupVersion: outputs.rollupVersion,
     chainId: meta.chainId,
-    // The deployed factory recovers through accounts; after a roll the relayer keeps serving a
-    // retired entry only when it names the L1-operation protocol.
     sipaRecoveryProtocol: "account",
     withdrawalProtocol: "l1-operation",
     ...optional("depositSIPAImplementation", outputs.depositSIPAImplementation),
@@ -382,10 +349,6 @@ function assertFrozenFields(
 const hasPortal = (deployment: SandboxDeployment, portal: string): boolean =>
   deployment.bridges.some((bridge) => sameAddress(bridge.portal, portal))
 
-/**
- * The manifest with `deployment` replacing the deployment of its label in place, or appended. A republish keeps every
- * bridge, the deployment's first `deployedAt`, and every frozen field; a bridge belongs to one deployment.
- */
 export function upsertDeployment(
   manifest: SandboxManifest,
   deployment: SandboxDeployment,
@@ -425,11 +388,6 @@ export function upsertDeployment(
   return sandboxManifest(manifest.deployments.map((d) => (d === previous ? placed : d)))
 }
 
-/**
- * The manifest with `feature` (its bridges are bridge ids, as a deployment lists them) as feature `id` of deployment
- * `label`. The label's other features stay. `replaces` picks the label's features that `id` replaces, so a feature can
- * move to a new id.
- */
 export function withDeploymentFeature(
   manifest: SandboxManifest,
   label: string,
@@ -462,7 +420,6 @@ export function nextSandboxLabel(manifest: SandboxManifest): string {
   return `${SANDBOX_LABEL}-${n}`
 }
 
-/** The fee token's bridge of the newest deployment, where registrations settle; else its last bridge. */
 export function newestPortal(manifest: unknown): string {
   const newest = oxideManifestGroups(manifest).at(-1) ?? []
   const feeBridge = newest.find(
@@ -475,7 +432,6 @@ export function newestPortal(manifest: unknown): string {
   return portal
 }
 
-/** The sandbox manifest at `path`, a schema 5 document. */
 export function readSandboxManifest(path: string): SandboxManifest {
   const resolved = resolve(path)
   if (!existsSync(resolved)) {

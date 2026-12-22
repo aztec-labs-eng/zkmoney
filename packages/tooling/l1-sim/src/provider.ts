@@ -15,13 +15,8 @@ import {
 
 type Hex = `0x${string}`
 
-/** An EIP-1193 provider: what viem's `custom()` transport and the page's wallet adapters call. */
 export interface L1Provider {
   request(args: { method: string; params?: unknown[] | Record<string, unknown> }): Promise<unknown>
-  /**
-   * Runs `step` in the requests' own order, with no request between its reads and writes: for a caller in this process
-   * that writes the chain directly beside callers over JSON-RPC.
-   */
   exclusive<T>(step: () => Promise<T>): Promise<T>
 }
 
@@ -29,12 +24,6 @@ const hex = (n: bigint | number) => `0x${n.toString(16)}` as Hex
 const big = (value: unknown) =>
   value === undefined || value === null ? undefined : BigInt(value as string)
 
-/**
- * The JSON-RPC surface over an {@link L1Chain}: the reads, sends and
- * simulations the app, viem and the deploy scripts make, plus anvil's and
- * hardhat's cheat codes. In process, so no server; {@link serveHttp} wraps it
- * for tools that need a URL (forge).
- */
 export function createL1Provider(chain: L1Chain): L1Provider {
   const blockNumberOf = (tag: unknown): number => {
     const head = Number(chain.head.header.number)
@@ -179,7 +168,6 @@ export function createL1Provider(chain: L1Chain): L1Provider {
     eth_simulateV1: async ([payload, tag]) =>
       simulateV1(chain, payload as SimulatePayload, blockNumberOf(tag)),
 
-    // anvil / hardhat cheat codes
     anvil_setBalance: ([address, balance]) =>
       chain.setBalance(address as Hex, BigInt(balance as string)),
     anvil_setNonce: ([address, nonce]) => chain.setNonce(address as Hex, BigInt(nonce as string)),
@@ -233,11 +221,9 @@ export function createL1Provider(chain: L1Chain): L1Provider {
   ])
     handlers[hardhat] = handlers[anvil]
 
-  // One request at a time: every write mines, and a read mid-mine would see half a block.
   let queue: Promise<unknown> = Promise.resolve()
   const exclusive = <T>(step: () => Promise<T>): Promise<T> => {
     const run = queue.then(step)
-    // The tail only orders the steps; each caller's promise carries its own step's failure.
     queue = Promise.allSettled([run])
     return run
   }
@@ -302,10 +288,6 @@ interface SimulatePayload {
   returnFullTransactions?: boolean
 }
 
-/**
- * eth_simulateV1: each entry is a block of calls on one view, overrides
- * applied first, state carried from block to block, nothing kept.
- */
 async function simulateV1(
   chain: L1Chain,
   payload: SimulatePayload,

@@ -2,7 +2,6 @@ import type { ReactNode } from "react"
 import { Icon } from "./Icon"
 
 export interface TopNavBarProps {
-  /** Plain title, or use `titleNode` for a custom center (e.g. TopNavBarStackedTitle). */
   title?: string
   titleNode?: ReactNode
   leading?: ReactNode
@@ -10,7 +9,6 @@ export interface TopNavBarProps {
   className?: string
 }
 
-/** Centered-title top nav for tab screens; title stays true-center regardless of slot widths. */
 export function TopNavBar({ title, titleNode, leading, trailing, className }: TopNavBarProps) {
   return (
     <div className={["zkm-top-nav", className].filter(Boolean).join(" ")}>
@@ -25,7 +23,6 @@ export function TopNavBar({ title, titleNode, leading, trailing, className }: To
   )
 }
 
-/** Two-line center title: name over muted @handle. */
 export function TopNavBarStackedTitle({ name, handle }: { name: string; handle: string }) {
   return (
     <span className="zkm-top-nav__stacked">
@@ -41,24 +38,15 @@ export interface TopNavIconButtonProps {
   ariaLabel?: string
   disabled?: boolean
   testId?: string
-  /**
-   * "glass" for phone nav bars; "outline" is the shell's action-bar circle; "brand" fills it with
-   * the brand gradient, as the phone's account button; "sheet" is a modal's 36px back or close
-   * (Paper 1H3W-7).
-   */
   variant?: "glass" | "outline" | "brand" | "sheet"
-  /** The glyph's size, for a glyph whose drawing fills more of its box than its neighbors'. */
   iconSize?: number
-  /** Pinned to the top-right corner, such as a CountBadge. */
   badge?: ReactNode
-  /** Laid over the whole circle without catching the pointer, such as a progress ring. */
   overlay?: ReactNode
   expanded?: boolean
   hasPopup?: "dialog" | "menu"
   controls?: string
 }
 
-/** 40px circle icon button for nav bars and the shell's action bar. */
 export function TopNavIconButton({
   icon,
   onClick,
@@ -107,16 +95,13 @@ export function TopNavIconButton({
 export interface ScreenNavBarProps {
   title: string
   subtitle?: string
-  /** Leading glass button glyph. Default "back". */
   leadingIcon?: "back" | "close"
-  /** Omit to hide the leading button (title position is preserved). */
   onLeading?: () => void
   titleAlignment?: "center" | "leading"
   trailing?: ReactNode
   className?: string
 }
 
-/** Standard nav bar for full-screen/modal screens: glass back/close button + title (+subtitle) + trailing slot. */
 export function ScreenNavBar({
   title,
   subtitle,

@@ -18,7 +18,6 @@ import { homeScreen, openCreatePaymentLink } from "../support/wallet"
 
 const SHOTS = process.env.E2E_SHOTS_DIR
 
-/** Both frame sizes of what the page shows now. */
 async function shot(page: Page, name: string): Promise<void> {
   if (!SHOTS) return
   for (const [width, height] of [
@@ -31,9 +30,6 @@ async function shot(page: Page, name: string): Promise<void> {
   }
 }
 
-// A golden-ticket signup takes a backup the way a plain one does (golden-ticket.md §4.1, §4.5): the
-// backup is made after the sign-up passkey and before the account derives, the ticket's binding
-// moves to the two-key address, and the ticket's registration installs both keys.
 test("golden ticket: a backup passkey at sign-up rides the ticket's registration", async ({
   browser,
   context,
@@ -43,7 +39,6 @@ test("golden ticket: a backup passkey at sign-up rides the ticket's registration
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   forwardBrowserProblems(page, "creator")
-  // The creator signs up without a backup.
   const creatorAddress = await onboard(page, suiteHandle("gbc"), FLOW_TIMEOUT)
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
   await openCreatePaymentLink(page)

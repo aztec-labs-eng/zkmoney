@@ -2,10 +2,6 @@ import { Router, type RequestHandler } from "express"
 import { HttpError, respondHttpError } from "../httpError.js"
 import type { PgPastUserLinkStore } from "./PgPastUserLinkStore.js"
 
-/**
- * GET /domain/eligibility/links — open; how many past-user paylinks are left, never a link.
- * Without a store, which needs the link key, it answers 503.
- */
 export function createPastUserLinksRouter(
   limiter: RequestHandler,
   store: PgPastUserLinkStore | undefined,

@@ -172,7 +172,6 @@ describe("recoveryReasonFor", () => {
   )
 
   it("runs the clock from the last ask to publish again, however the payment is dated", () => {
-    // A payment found late is dated hours back; on a chain ahead of this clock, it is ahead.
     for (const startTime of [NOW - 2 * 60 * 60_000, NOW + 60 * 60_000]) {
       const asked = at({ startTime, republishAskedAt: NOW })
       expect(recoveryReasonFor(asked, NOW + STUCK_SWEEP_MS - 1)).toBeNull()
@@ -181,7 +180,6 @@ describe("recoveryReasonFor", () => {
   })
 
   it("offers nothing without the note's message secret", () => {
-    // Half the recovery key derives from it.
     expect(recoveryReasonFor(at({ messageSecret: "" }), NOW)).toBeNull()
     expect(recoveryReasonFor(at({ messageSecret: "", phase: "recoverable" }), NOW)).toBeNull()
   })
@@ -252,22 +250,18 @@ describe("fundingRecovery", () => {
     })
   })
 
-  // An attempt ends at recovered only once none of its fundings can land, so later money is not this one's.
   it("keeps a recovered funding recovered, with its own recovery, when money lands later", () => {
     const later = { txHash: `0x${"07".repeat(32)}` as Hex }
     const own = { state: "recovered", deposited: "1800", recoveryTxHash: recovery.txHash }
     const reparked = stopped({ suspended: "recovered", plan, recovered: recovery })
     expect(of([reparked])).toEqual(own)
     expect(of([{ ...reparked, recovery: later }])).toEqual(own)
-    // Back at recovered once the later money went back too.
     const ended = stopped({ phase: "recovered", attention: undefined, suspended: undefined })
     expect(of([{ ...ended, plan, recovery: later, recovered: recovery }])).toEqual(own)
-    // An attempt that ended without `recovered` names no recovery rather than the later money's.
     const unnamed = stopped({ suspended: "recovered", plan, recovery: later })
     expect(of([unnamed])).toEqual({ state: "recovered", deposited: "1800" })
   })
 
-  // The Recovered card's Done removes the attempt's record.
   it("reads a recovered funding from its deposit address once no attempt holds it", () => {
     const recovered = { ...held, phase: "recovered", recoveryTxHash: recovery.txHash } as const
     const expected = { state: "recovered", recoveryTxHash: recovery.txHash }
@@ -296,7 +290,6 @@ describe("fundingRecovery", () => {
     expect(of([healthy])).toBeUndefined()
     expect(of([stopped({ fundings: [] })])).toBeUndefined()
     expect(of([])).toBeUndefined()
-    // Money paid after the change ran, then recovered, was never this funding's.
     const swept = { ...held, sweepTxHash: "0x01", recoveryTxHash: recovery.txHash } as SipaDeposit
     expect(of([], swept)).toBeUndefined()
   })
@@ -319,7 +312,6 @@ describe("backupAdded", () => {
 
   it("reads added only once the attempt is done", () => {
     expect(backupAdded(funding, [attempt({ phase: "done" })], unswept)).toBe(true)
-    // Past the account change, the final approval is still to come.
     for (const phase of ["swept", "installed", "rerooted", "moved"] as const) {
       expect(backupAdded(funding, [attempt({ phase })], swept)).toBe(false)
     }
@@ -332,13 +324,11 @@ describe("backupAdded", () => {
     expect(backupAdded({ ...funding, phase: "finalizing_l1" }, done, swept)).toBe(false)
     expect(backupAdded({ ...funding, phase: "failed" }, done, swept)).toBe(false)
     expect(backupAdded(funding, [attempt({ phase: "funded" })], swept)).toBe(false)
-    // Parked on a route that does not pay, the change has not run.
     const route = attempt({ phase: "attention", attention: "route", suspended: "funded" })
     expect(backupAdded(funding, [route], unswept)).toBe(false)
     expect(backupAdded(funding, [attempt({ phase: "recovered" })], unswept)).toBe(false)
   })
 
-  // The Recovered card's Done removes the attempt's record; the deposit address outlives it.
   it("reads the deposit address once the attempts are read and none holds the funding", () => {
     expect(backupAdded(funding, [], swept)).toBe(true)
     expect(backupAdded(funding, [], unswept)).toBe(false)
@@ -363,7 +353,6 @@ describe("registrationTagForDeposit", () => {
 
 describe("migrationAmounts", () => {
   it("takes the tip, the executor fee and the arrival fee off the amount", () => {
-    // 85 less the 0.1 tip, the 0.05 executor fee and the 0.25 arrival fee.
     expect(
       migrationAmounts({
         amount: "85",
@@ -393,7 +382,6 @@ describe("backupFee", () => {
     withdrawalFee: cents(15n),
     tokenDecimals: 18,
   } as WithdrawalRecord
-  // 1.10 reached the address: 0.50 ran the change and 0.60 came back.
   const sweep = { inboxIndex: "1", sweepTxHash: "0x01", netAmount: cents(60n), fee: cents(50n) }
   const credit = {
     ...stuck,
@@ -419,7 +407,6 @@ describe("backupFee", () => {
     expect(backupFee(funding, [], credit)).toEqual(returned)
   })
 
-  // Someone else's 0.20 swept with the funding would read as hold until the claim splits it.
   it("reads the planned hold until the credit is claimed, whatever the sweep credited", () => {
     expect(backupFee({ ...funding, phase: "finalizing_l1" }, [attempt()], undefined)).toEqual(held)
     const sweep = { index: "1", blockHash: `0x${"0a".repeat(32)}` as Hex, credited: cents(80n) }
@@ -430,7 +417,6 @@ describe("backupFee", () => {
     expect(backupFee({ ...funding, intent: undefined }, [], credit)).toEqual(returned)
   })
 
-  // The address cannot be swept twice, so later money reopens its record for recovery.
   it("keeps the price when money reaches the address after its sweep", () => {
     const reopened = {
       ...credit,
@@ -444,7 +430,6 @@ describe("backupFee", () => {
   it("prices nothing while neither the plan nor the claimed credit is known", () => {
     expect(backupFee(funding, [], unclaimed)).toBeUndefined()
     expect(backupFee({ ...funding, phase: "finalizing_l1" }, "unread", undefined)).toBeUndefined()
-    // A credit at an address that is no backup passkey's is not this funding's.
     expect(backupFee(funding, [], { ...credit, intent: undefined })).toBeUndefined()
   })
 
@@ -452,7 +437,6 @@ describe("backupFee", () => {
     expect(backupFee({ ...funding, intent: "registration" }, [attempt()], credit)).toBeUndefined()
   })
 
-  // No sweep will take this funding, so its money stays at the address to recover.
   it("holds nothing back once the change ran without this funding, or the attempt stranded it", () => {
     const releasing = { ...funding, phase: "finalizing_l1" } as const
     expect(backupFee(releasing, [attempt({ phase: "installed" })], undefined)).toBeUndefined()
@@ -461,7 +445,6 @@ describe("backupFee", () => {
     expect(backupFee(releasing, [attempt({ phase: "conflict" })], undefined)).toBeUndefined()
   })
 
-  // Someone else's 0.10 swept with the funding's 1.10 would read as 0.10 more returned.
   it("prices nothing when the sweep took other money with this funding's", () => {
     const shared = [{ ...sweep, netAmount: cents(70n) }]
     expect(backupFee(funding, [attempt()], { ...credit, sweeps: shared })).toBeUndefined()
@@ -472,7 +455,6 @@ describe("backupFee", () => {
     expect(backupFee({ ...funding, relayerTip: undefined }, [], credit)).toBeUndefined()
   })
 
-  // A retry pays the same address, so a failed burn would otherwise take the add's price.
   it("prices nothing for a burn that did not land, or an add that stopped", () => {
     expect(backupFee({ ...funding, phase: "failed" }, [attempt()], credit)).toBeUndefined()
     const stopped = attempt({ phase: "attention", attention: "stranded", suspended: "funded" })
@@ -519,7 +501,6 @@ describe("backupAddRunning", () => {
 
 describe("backupFundingQuote", () => {
   const cents = (n: bigint) => n * 10n ** 16n
-  // 1.30 sent, 1.10 reaches the deposit address, 0.60 comes back to the new account.
   const plan = {
     fundingAmount: cents(130n).toString(),
     deposited: cents(110n).toString(),
@@ -555,7 +536,6 @@ describe("withdrawalIntent", () => {
 })
 
 describe("notification target -> bridge row", () => {
-  // Bridge targets carry the producer's lowercased SIPA address; records keep it checksummed.
   const SIPA = "0xAbCdEf0000000000000000000000000000000001"
   const items = [
     { kind: "bridge.withdrawal", record: { localId: "w1", l2TxHash: "0xBurn" } },
@@ -638,7 +618,6 @@ describe("moveExitOffer", () => {
 
   it("offers a dropped vault move's recovery before its finalize, and a Sky move's finalize", () => {
     const later = Date.now() + 365 * 24 * 3_600_000
-    // A Sky escrow holds nothing to recover until the release; a vault move's recovery is the release.
     expect(moveExitOffer({ state: dropped, move: burned, burn: proven }, both, later)).toBe(
       "finalize",
     )
@@ -654,7 +633,6 @@ describe("moveExitOffer", () => {
     const stuck = 1_000 + SWAP_STUCK_THRESHOLD_MS
     expect(moveExitOffer({ state: pending, move: burned, burn: spent }, both, stuck - 1)).toBeNull()
     expect(moveExitOffer({ state: pending, move: burned, burn: spent }, both, stuck)).toBe("run")
-    // Its run sheet offers recovery too, so a rail that cannot recover offers no run.
     const runOnly = { recoverable: false, runnable: true }
     expect(moveExitOffer({ state: pending, move: burned, burn: spent }, runOnly, stuck)).toBeNull()
     const ran = { ...burned, phase: "released" } as const
@@ -666,11 +644,8 @@ describe("moveExitOffer", () => {
     const executor = { phase: "burned", rail: "executor" } as const
     const later = Date.now() + 365 * 24 * 3_600_000
     expect(moveExitOffer({ state: late, move: executor, burn: proven }, both, later)).toBe("run")
-    // A replayed move holds no burn record.
     expect(moveExitOffer({ state: late, move: executor }, both, later)).toBe("run")
-    // A rail that sends no release offers the recovery alone.
     expect(moveExitOffer({ state: late, move: executor }, recoverOnly, later)).toBe("recover")
-    // Its route ran in the release, so there is nothing left to run.
     const released = { ...proven, phase: "done", endTime: 0 } as WithdrawalRecord
     const pending = { kind: "pending" } as const
     expect(

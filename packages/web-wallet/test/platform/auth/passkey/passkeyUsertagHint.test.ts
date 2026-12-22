@@ -1,9 +1,3 @@
-/**
- * The usertag hint: the passkey's breadcrumb carries the claimed tag, so the /enter path can
- * name a recovered claim (whose plaintext exists nowhere on-chain) without asking for it again.
- * The hint must survive what clears the identity record — logout, account switching, a later
- * re-recording of the same credential — and must stay scoped to its RP.
- */
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest"
 import { STAGE_NOTHING } from "@obsidion/front-core"
@@ -21,7 +15,6 @@ import { testPage, committed } from "../../../support/page"
 
 const deviceDb = testPage().database
 
-/** The sandbox profile's RP. */
 const RP = "localhost"
 
 const CREDENTIAL = "cred-1"
@@ -51,7 +44,7 @@ describe("usertag hint", () => {
     await saveIdentity(testPage(), { handle: "alice", address: "0x1", claimedAt: 1 }, STAGE_NOTHING)
     await setIdentity(null)
     await writeSessionTuple(deviceDb, NO_SESSION)
-    await seedBreadcrumb() // what /enter's adopt step does
+    await seedBreadcrumb()
     expect(usertagFor(committed().passkeyMap, RP, CREDENTIAL)).toBe("alice")
   })
 

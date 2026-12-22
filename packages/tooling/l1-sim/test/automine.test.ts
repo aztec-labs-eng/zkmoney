@@ -1,5 +1,3 @@
-// With automine off, l1-sim pools each transaction until the next mine, as anvil does: it reads as pending, a resend at
-// its nonce replaces it only for higher fees, it can be dropped, and a mine takes each sender's in nonce order.
 import { describe, expect, it } from "vitest"
 import { L1Chain, createL1Provider } from "../src/index.js"
 

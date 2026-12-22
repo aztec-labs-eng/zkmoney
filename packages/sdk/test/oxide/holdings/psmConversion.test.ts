@@ -24,7 +24,6 @@ import {
 const PSM = getAddress(PSM_MAINNET.litePsm)
 const SCALE = 10n ** 12n
 const BALANCE_SLOT = 0n
-/** USDC per whole share. */
 const USDC_RATE = 1_050_000n
 const ONE = 10n ** 18n
 
@@ -34,10 +33,6 @@ interface Call {
   functionName?: string
 }
 
-/**
- * A LitePSM of `gem`, and simulations whose step pays `pays(step's adapter, amount in)` to a
- * recipient that already holds `prefunded`.
- */
 function fakeChain(
   pays: (adapter: Address, amount: bigint) => bigint,
   gem: Address = USDC,

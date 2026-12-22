@@ -79,7 +79,6 @@ const PUBLIC_PATHS = [
   "/startup/1206x2622.png",
 ]
 
-// Mirrors the CDN's viewer-request exemptions (iac/modules/app-tier/modules/web-wallet).
 describe("isPublicPath — what the local gate serves without a credential", () => {
   it("GET and HEAD of a shared link's page, card image, the wallet icons and the Home Screen app's files", () => {
     for (const path of PUBLIC_PATHS) {

@@ -1,10 +1,3 @@
-/**
- * Recovery entries on a real node: one Noticeboard `post` call writes up to eight entries, a longer
- * write takes a second call, and each reader finds its entries by their siloed tags.
- *
- * Run:
- *   pnpm test:sandbox test/recovery/recoveryNotices.sandbox.test.ts
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
@@ -36,7 +29,6 @@ import { setupTest } from "../utils/helper.js"
 type Classes = Parameters<typeof recoveryPayloads>[1]
 type Node = Parameters<typeof recoveryPayloads>[0]
 
-/** What a reader holding `secret` opens of the logs under its tag. */
 async function readOpened<T>(
   node: Node,
   classes: Classes,

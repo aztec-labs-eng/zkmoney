@@ -13,23 +13,13 @@ import {
   type QRHandshakeScanDeps,
 } from "../../src/index.js"
 
-/**
- * Serverless scanner-flow test. The pure `runQRHandshakeScan` core composes the
- * injected decodeInline + add + connect-back collaborators and emits a
- * discriminated result the React layer navigates on. `decodeInline` is mocked
- * here, so the fake (non-canonical) addresses below never hit the real codec.
- */
-
 const CONNECT_BACK_VERSION = 1
 const FIXED_UUID = "deadbeef-cafe-400d-8011-223344556677"
 const SHARER_XMTP = "0xSHARER0000000000000000000000000000000001"
 const SHARER_L2 = "0xL2SHARER"
-const PKT = "Zm9vYmFyYmF6cXV4" // an opaque base64url packet token (mock ignores it)
+const PKT = "Zm9vYmFyYmF6cXV4"
 
-// A well-formed handshake link the scanner emits as the raw QR string. The host carries no
-// identity, so the tagged / tag-less distinction lives in the decoded packet, not here.
 const CONNECT_LINK = `https://wallet.staging.zk.money/connect#${PKT}`
-// A legacy bare-tag link the OLD `openTag` path handles.
 const BARE_TAG_LINK = "https://bob.zk.money"
 
 function packet(overrides: Partial<HandshakeInlinePacket> = {}): HandshakeInlinePacket {
@@ -67,8 +57,6 @@ function makeDeps(overrides: Partial<QRHandshakeScanDeps> = {}): {
   return { deps, decodeInline, mergeContact, sendConnectBack }
 }
 
-// `sendConnectBack` is fire-and-forget (kicked off with `void` inside the
-// core), so a microtask flush lets its mock settle before we assert on it.
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
 describe("runQRHandshakeScan (serverless scanner flow)", () => {
@@ -78,7 +66,6 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    // Decoded locally from the fragment packet — no server fetch.
     expect(decodeInline).toHaveBeenCalledTimes(1)
     expect(decodeInline).toHaveBeenCalledWith(PKT)
 
@@ -262,7 +249,6 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    // No registry integrity guard for a tag-less packet — accepted, documented.
     expect(verifyTag).not.toHaveBeenCalled()
     expect(mergeContact).toHaveBeenCalledWith(expect.objectContaining({ verified: false }))
     expect(sendConnectBack).toHaveBeenCalledTimes(1)
@@ -368,7 +354,6 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
 
   it("error: an unsupported kind (future privacy) → Invalid QR, no add, no connect-back", async () => {
     const { deps, mergeContact, sendConnectBack } = makeDeps({
-      // A kind the codec might one day emit but the scanner doesn't yet handle.
       decodeInline: (() =>
         packet({
           kind: "privacy" as unknown as HandshakeInlinePacket["kind"],

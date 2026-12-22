@@ -1,4 +1,3 @@
-/** Leaving an unfinished attempt reports it: cancelled when the screen goes, abandoned when the page goes. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"

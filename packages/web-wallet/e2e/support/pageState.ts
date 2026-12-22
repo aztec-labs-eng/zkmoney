@@ -1,16 +1,10 @@
 import type { Page } from "@playwright/test"
 
-/** The lines a failure prints from each end of a page's aria snapshot: a modal renders last, in a portal. */
 const HEAD_LINES = 60
 const TAIL_LINES = 60
 const LINE_CHARS = 200
-/** The state of a page that closed before the dump. */
 export const CLOSED = "closed"
 
-/**
- * What `page` displays, as its URL and its aria snapshot, for a failed test's log. Bounded in size and time, and
- * never throws.
- */
 export async function pageState(page: Page, label: string): Promise<string> {
   const head = `[page state] ${label} ${page.url()}`
   if (page.isClosed()) return `${head}: ${CLOSED}`

@@ -99,12 +99,11 @@ describe("rebuildWithdrawals", () => {
     })
     await vi.waitFor(() => expect(source.blockTimestampMs).toHaveBeenCalled())
     endScan()
-    expect(syncCatchUp.status.get()).toBe(true) // the rescan still holds it
+    expect(syncCatchUp.status.get()).toBe(true)
     open()
     await rebuild
     expect(syncCatchUp.status.get()).toBe(false)
 
-    // Without a catch-up in progress the rescan never starts one.
     await rebuildWithdrawals({
       now: () => Date.now(),
       networkId: "0xnet",
@@ -163,7 +162,6 @@ describe("rebuildWithdrawals", () => {
       recipientProvenance: "saved-recipient",
     })
     expect(direct.swapOutput).toBeUndefined()
-    // A burn through an executor that takes no fee records none.
     expect(direct.withdrawalFee).toBeUndefined()
     expect(withdrawalRecipients(direct).viaEscrow).toBe(false)
   })
@@ -593,12 +591,9 @@ describe("isMoveBurn", () => {
     expect(isMoveBurn(plain, holdings)).toBe(false)
     expect(isMoveBurn({ ...plain, sky: {} as never }, holdings)).toBe(true)
     expect(isMoveBurn({ executor: EXECUTOR.toLowerCase() as Hex }, holdings)).toBe(true)
-    // A bridge-out or a swap on the move executor is no move.
     expect(isMoveBurn({ executor: EXECUTOR, executorBridge: {} as never }, holdings)).toBe(false)
     expect(isMoveBurn({ executor: EXECUTOR, executorSwap: {} as never }, holdings)).toBe(false)
-    // The executor of a deployment with no vault is no move's.
     expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
-    // A burn the scan read as an unwrap pays the same executor, and is a withdrawal.
     expect(isMoveBurn({ executor: EXECUTOR, executorUnwrap: {} as never }, holdings)).toBe(false)
   })
 })

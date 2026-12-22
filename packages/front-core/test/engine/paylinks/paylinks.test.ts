@@ -1,10 +1,4 @@
 // @vitest-environment node
-// The link codec's byte checks need one realm, which jsdom splits.
-/**
- * The account's created links and their move out of the activity rows: activity's open moves every
- * link in its own write, the secret is in the new record before the row loses it, and the paylinks
- * store opens after it.
- */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { DEFAULT_CONTRACTS, PaylinkActionEnum } from "@obsidion/core/constants"
@@ -33,13 +27,10 @@ import type { PaylinkTransaction, Transaction } from "../../../src/types/transac
 const NS = "obsidion.ns."
 const SECRET = new Fr(7n).toString()
 const OTHER_SECRET = new Fr(8n).toString()
-/** The rows' URLs name no rollup this build reads, so their records' rollup is their network. */
 const ID = linkId("direct", SECRET, "0xnet")
 
-/** The row's token without the display copy older builds kept beside its base units. */
 const CURRENT_TOKEN = { symbol: "DAI", name: "Dai", address: "0xtoken", logo: "", decimals: 18 }
 
-/** A created link's activity row as builds before this one saved it. */
 const linkRow = (over: Record<string, unknown> = {}) => ({
   id: "op-1",
   operationId: "op-1",
@@ -75,7 +66,6 @@ const linkRow = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-/** Rows an `activity` store at `activityVersion` kept, or, with none, rows under `transfers`. */
 function seed(rows: Record<string, unknown>[], activityVersion: string | null = "3") {
   const backend = memoryBackend()
   const prefix = activityVersion ? "acct/activity" : "acct/transfers"
@@ -86,13 +76,11 @@ function seed(rows: Record<string, unknown>[], activityVersion: string | null = 
 const db = (backend: MemoryBackend) => openDatabase(backend).scoped(NS)
 const row = (backend: MemoryBackend, id: string, prefix = "acct/transfers") =>
   decodeRecord(backend.entries.get(`${NS}${prefix}/${id}`)!) as Record<string, unknown>
-/** The session's two stores: activity's open moves the links, and paylinks opens after it. */
 const openStores = (backend: MemoryBackend) =>
   createPaylinks({
     db: db(backend),
     transfers: createTransfers({ db: db(backend), now: () => Date.now() }),
   })
-/** What an activity migration does with the rows it holds. */
 const activityMoves = (backend: MemoryBackend, ids: string[]) =>
   db(backend).write((w) => moveLinksOut(w, ids))
 const secretInKeys = (backend: MemoryBackend, secret: string) =>
@@ -100,7 +88,6 @@ const secretInKeys = (backend: MemoryBackend, secret: string) =>
     key.toLowerCase().includes(secret.slice(2).toLowerCase()),
   )
 
-/** A link's fragment params on rollup `rollupVersion`. */
 const params = (rollupVersion: number): PaylinkParams => ({
   secret: new Fr(7n),
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
@@ -440,7 +427,6 @@ describe("createPaylinks: the open order", () => {
   it("a crash between the two opens loses nothing, and a later run changes nothing", async () => {
     const backend = seed([linkRow()])
     await activityMoves(backend, ["op-1"])
-    // The page dies here; the next one opens paylinks over what the first committed.
     await openStores(backend).ready
     const settled = new Map(backend.entries)
     await activityMoves(backend, ["op-1"])
@@ -474,7 +460,6 @@ describe("createPaylinks: the deleted stores' keys", () => {
     expect(dead.filter((key) => backend.entries.has(key))).toEqual([])
     expect((await loadRecords(paylinks.view)).map((l) => l.id)).toEqual([ID])
 
-    // A store at a later version reads none of them again.
     backend.entries.set(dead[0]!, "written-later")
     await openStores(backend).ready
     expect(backend.entries.get(dead[0]!)).toBe("written-later")

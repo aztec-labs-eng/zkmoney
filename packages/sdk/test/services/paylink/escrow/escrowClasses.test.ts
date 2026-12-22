@@ -1,8 +1,3 @@
-/**
- * Paylink escrows across classes. Escrow keys ignore the class, so a link carries its class and the
- * wallet opens it under that class, and a new link never takes a slot an escrow of another class
- * already holds (the two would share a secret). Real compiled artifacts; no PXE, no node.
- */
 import { describe, expect, it, vi } from "vitest"
 import { readFileSync } from "fs"
 import { resolve } from "path"
@@ -32,7 +27,6 @@ const target = (path: string) =>
     ) as NoirCompiledContract,
   )
 const CURRENT = target("paylink_direct/paylink_direct-PaylinkDirect.json")
-// Another escrow class with the same derivation, standing in for an earlier PaylinkDirect class.
 const EARLIER = target("paylink_email/paylink_email-PaylinkEmail.json")
 const classId = async (artifact: typeof CURRENT) =>
   (await getContractClassFromArtifact(artifact)).id.toString()
@@ -124,7 +118,6 @@ describe("paylink escrow classes", () => {
 
   describe("payout lanes", () => {
     const ACCOUNT = AztecAddress.fromBigIntUnsafe(11n)
-    /** One incoming Transfer from `from`, carrying a direct payout lane for these keys. */
     const listFrom = async (
       from: AztecAddress,
       keys: { secretKey: Fr; fallbackKeyHash: Fr },

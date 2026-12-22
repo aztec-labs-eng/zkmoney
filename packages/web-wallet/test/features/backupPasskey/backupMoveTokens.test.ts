@@ -38,7 +38,6 @@ const reads = fakeReads({
   },
 }) as never
 
-/** A balance held in `notes`, none of it in deposits. */
 const shape = (...notes: bigint[]): SpendShape => ({
   balance: notes.reduce((a, b) => a + b, 0n),
   notes,
@@ -70,7 +69,6 @@ describe("readMoveBalances", () => {
 })
 
 describe("moveValue", () => {
-  /** A 1.07 share price. */
   const price: HoldingPrice = {
     sharePrice: (107n * DAI) / 100n,
     shareDecimals: 18,

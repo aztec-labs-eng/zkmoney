@@ -1,9 +1,3 @@
-/**
- * A split's link as a payer opens it. A visitor picks their name from the bill, or takes the open
- * place by its link, or lands on its ways to pay where the list names nobody. With an account it
- * waits while their sends are unknown, and a signup it hosts leaves before the page sends the new
- * account Home. The requester's own link opens the split's own page.
- */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
@@ -81,14 +75,12 @@ afterEach(async () => {
   closeTestSession()
 })
 
-/** Every location the router shows, in order. */
 function Trail() {
   const { pathname, state } = useLocation()
   entries.push({ pathname, state })
   return null
 }
 
-/** The signup the page hosts: its exit replaces the entry with its own state, as `go` does. */
 function Signup() {
   const navigate = useNavigate()
   const { pathname, hash, state } = useLocation()
@@ -102,7 +94,6 @@ function Signup() {
   )
 }
 
-/** Opens the split's link in a session whose two sources of sends read as given. */
 async function open(
   sources: { paying?: RecordSet<Transaction>; transfers?: RecordSet<Transaction> } = {},
   {
@@ -120,7 +111,6 @@ async function open(
     published?: boolean
     arrives?: Split | null
     claims?: PaidClaims
-    /** The page's clock, in place of the wall clock. */
     clock?: Store<number>
   } = {},
 ) {

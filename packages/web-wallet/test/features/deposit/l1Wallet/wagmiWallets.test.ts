@@ -1,13 +1,7 @@
-/**
- * The wallet picker's Popular group: RainbowKit's stock list plus Rabby, listed by name because
- * people look for it there. The Rabby entry is the extension when it is injected and the app over
- * WalletConnect otherwise.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { testDemo } from "../../../support/demo"
 import type { WebWalletConfig } from "../../../../src/config/env"
 
-// Shared with the hoisted mocks: the stock extension's installed flag and connector sentinels.
 const stock = vi.hoisted(() => ({
   installed: undefined as boolean | undefined,
   extensionConnector: () => "extension",

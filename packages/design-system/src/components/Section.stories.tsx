@@ -11,7 +11,6 @@ type Story = StoryObj<typeof meta>
 
 const tile = { height: 72, borderRadius: 16, background: "rgba(255, 255, 255, 0.03)" }
 
-/** Two sections of a page, as Accounts and Explore: 12px under each title, 24px between them. */
 export const TwoSections: Story = {
   render: () => (
     <div

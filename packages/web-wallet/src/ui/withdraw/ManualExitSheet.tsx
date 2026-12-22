@@ -1,10 +1,6 @@
 import type { Pace } from "@obsidion/core/cadence"
 import { SheetHeader } from "../parts/SheetHeader/SheetHeader"
 import { Modal } from "../parts/Modal"
-/**
- * The confirm sheet for sending funds out from the user's own L1 wallet, such as a withdrawal no
- * relayer sent: the copy, the facts, and a button.
- */
 import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
@@ -26,13 +22,10 @@ import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"
 
 export interface ManualExitRunOptions {
   wagmi: Config
-  /** The connected injected wallet, which submits and takes the tip. */
   from?: Hex
   onHelperOpened: (submitUrl: string) => void
   onStage: (stage: L1ExitStage) => void
-  /** A run of several transactions: the next one is a new wallet request. */
   nextRequest: () => void
-  /** The page's: the L1 receipt wait polls at its interval. */
   pace: Pick<Pace, "foreignMs">
 }
 
@@ -59,18 +52,12 @@ export function ManualExitSheet({
   explainer: ReactNode
   facts: ReactNode
   buttonTitle: string
-  /** Holds the button, such as while the recipient is unchecked. */
   blocked?: boolean
-  /** Shown while no wallet stage runs. */
   preparing?: string
-  /** Under the button, such as another way out. */
   secondary?: ReactNode
-  /** Sends the transactions; resolves to their L1 hashes. */
   run: (opts: ManualExitRunOptions) => Promise<Hex | Hex[]>
   onSent?: (elapsedMs: number) => void
-  /** The words for a failure the user can act on. Any other failure goes to `onError`. */
   refusal?: (e: unknown) => string | undefined
-  /** Reports a failure the user did not cause by cancelling. */
   onError: (e: unknown) => void
   done: ReactNode
   onClose: () => void
@@ -90,7 +77,6 @@ export function ManualExitSheet({
   const [refused, setRefused] = useState<string>()
   const prompt = useWalletPrompt()
   const stalled = useWalletPromptStall(phase === "working" && stage === "signing")
-  // Back to the form; the transaction the wallet still holds is handled when it answers.
   const cancelPrompt = () => {
     prompt.cancel()
     setStage(undefined)
@@ -108,7 +94,6 @@ export function ManualExitSheet({
     setSubmitUrl(undefined)
     const elapsed = lapTimer(page.now)
     let request: WalletPromptToken | undefined
-    // Confirming means the wallet answered; the slot frees before the receipt lands.
     const onStage = (next: L1ExitStage) => {
       setStage(next)
       if (next === "confirming") prompt.settle(request)

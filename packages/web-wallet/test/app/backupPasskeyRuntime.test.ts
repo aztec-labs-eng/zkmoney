@@ -57,10 +57,8 @@ import {
 } from "../../src/app/backupPasskeyRuntime"
 import { fmt } from "../../src/lib/fmt"
 
-// What the flow's dependencies read off the session and the other services, set per test.
 const fakes = {
   store: {} as unknown,
-  /** The unlocked session's signer and the account its wallet builds for it. */
   keys: undefined as { authProvider: unknown; account: unknown } | undefined,
   sponsor: { fpcAddress: { fpc: true }, fpcArtifact: { artifact: true } },
   tokenService: {
@@ -74,7 +72,6 @@ const fakes = {
     ),
   },
   burnHash: `0x${"01".repeat(32)}`,
-  /** The least the deposit address must hold for the sweep to run. */
   sweepNeeds: 0n,
   client: {} as unknown,
   tuple: {} as unknown,
@@ -84,7 +81,6 @@ const fakes = {
   envFactory: `0x${"af".repeat(20)}`,
   generations: vi.fn(),
   savings: Promise.resolve(undefined) as Promise<unknown>,
-  /** Savings' share price; unread while unset. */
   price: undefined as HoldingPrice | undefined,
   readSpendShape: vi.fn(),
   prepareBackupRotation: vi.fn(),
@@ -103,7 +99,6 @@ const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
 const h = { auth: { providerFor: () => ({}) } as Record<string, unknown> }
 const fakeAuth = () => h.auth
 
-/** The reads and chain calls the flow runs over, each the test's. */
 const FLOW_READS: BackupFlowReads = {
   l1PublicClient: () => fakes.client as PublicClient,
   observeSipas: fakes.observe,
@@ -113,7 +108,6 @@ const FLOW_READS: BackupFlowReads = {
   readBridgeDestination: async () => fakes.tuple as never,
   fundingAmount: fakes.fundingAmount,
   buildBackupSweep: async () => ({ sweep: true } as never),
-  // The sweep reverts unless the deposit address holds what the test sets.
   simulateBackupSweep: async (_client, { funding }) => {
     if (funding < fakes.sweepNeeds) throw new RevertingSweepError("short", new Error("revert"))
     return funding
@@ -129,7 +123,6 @@ const FLOW_READS: BackupFlowReads = {
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
 
-/** The page reads this file drives. */
 const READS = fakeReads({
   feeTokenBridgeTuple: async () => ({
     plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
@@ -139,7 +132,6 @@ const READS = fakeReads({
   }),
   tokenMetadata: async (token: string) =>
     token === L1_DAI ? { symbol: "DAI", decimals: 18 } : undefined,
-  // The funding's executor charges nothing.
   withdrawalExecutorAt: async () => ({
     kind: "plain",
     address: `0x${"e8".repeat(20)}`,
@@ -165,10 +157,8 @@ const READS = fakeReads({
   },
 })
 
-/** The page's sponsor context: the suite's sponsor for every account. */
 const sponsors = { context: async () => fakes.sponsor as never }
 
-/** A test session whose page serves every token through the suite's fake token service. */
 const openSession: typeof openTestSession = (values) => {
   const session = openTestSession(values)
   Object.assign(session.page, {
@@ -178,7 +168,6 @@ const openSession: typeof openTestSession = (values) => {
   return session
 }
 
-/** Opens the suite's session over the chain reads, with an estimator that has seen no proofs. */
 const openReading = () => {
   const { page } = openSession({ auth: fakeAuth(), sponsors })
   Object.assign(page.chain, READS)
@@ -192,10 +181,6 @@ beforeEach(async () => {
   openReading()
 })
 
-/**
- * Unlocks the session over `root`: its auth hands out `secretKey` and a signer over the key, and its
- * wallet builds `account` for that signer.
- */
 const unlock = (
   root: { qx: string; qy: string },
   account: unknown = {},
@@ -211,7 +196,6 @@ const unlock = (
   Object.assign(h.auth, { sessionKeys: async () => ({ secretKey, authProvider }) })
 }
 
-/** `wallet`, building the unlocked session's account for its signer. */
 const sessionWallet = (wallet: unknown) =>
   Object.assign(Object.create(wallet as object), {
     createObsidionAccount: (secretKey: unknown, provider: unknown) => {
@@ -221,7 +205,6 @@ const sessionWallet = (wallet: unknown) =>
     },
   })
 
-/** The open session over `wallet` and `rotations`, its paylinks and operations its own stores. */
 const sessionWith = (rotations: unknown = fakes.store, wallet: unknown = {}): Session =>
   Object.assign(Object.create(openSession()), {
     backupRotations: rotations,
@@ -382,7 +365,6 @@ describe("the route check", () => {
 
   it("parks on the route when the chain refuses the sweep", async () => {
     const deps = await setup()
-    // Any refusal the sdk names parks, whichever read raised it.
     fakes.fundingAmount.mockRejectedValueOnce(new RevertingSweepError("does not run", new Error()))
     expect(await deps.route(rotation)).toBe("route")
   })
@@ -416,7 +398,6 @@ describe("signedChangeFor", () => {
   })
 })
 
-/** One try of a move send, as the rotation flow hands it to the send it makes. */
 const attempt = (over: Partial<MoveAttempt> = {}): MoveAttempt => ({
   operationId: "op-move",
   prompt: true,
@@ -427,12 +408,10 @@ const attempt = (over: Partial<MoveAttempt> = {}): MoveAttempt => ({
 
 describe("the move's send", () => {
   beforeEach(() => {
-    // The send runs as its Operation, which needs a session whose stores load.
     closeTestSession()
     openReading()
   })
 
-  /** Flow deps over a rerooted record whose one-key and two-key accounts are the signed change's. */
   const moveDeps = async () => {
     const rotation = storedRotation()
     const root = rotation.expectedKeys[0]!.key
@@ -443,7 +422,6 @@ describe("the move's send", () => {
     fakes.store = store
     const contractService = { contractService: true }
     openSession({ contractService: contractService })
-    // The one-key account is the signed change's source; the two-key address is the plan's.
     const wallet = {
       deriveAccountAddress: async (_secret: unknown, set: string[]) => ({
         toString: () => (set.length === 1 ? source : PLAN.address),
@@ -509,7 +487,6 @@ describe("the move's send", () => {
 describe("the move's paylinks", () => {
   const rotation = storedRotation()
   const source = rotation.builtOver.l2Address
-  /** Link `n`'s fragment, which carries its secret. */
   const fragment = (n: number) =>
     encodePaylinkInline({
       secret: new Fr(BigInt(n)),
@@ -520,7 +497,6 @@ describe("the move's paylinks", () => {
       rollupVersion: 1,
       escrowTagSecret: Grumpkin.generator,
     })
-  /** Link `n` the one-key account made, filed under the record id its fragment names. */
   const link = (n: number, over: Partial<PaylinkRecord> = {}): PaylinkRecord => ({
     id: linkIdFor(decodePaylinkInline(fragment(n))),
     timestamp: 1_000,
@@ -537,12 +513,10 @@ describe("the move's paylinks", () => {
   })
 
   beforeEach(() => {
-    // The suite's session outlives each test; the links need one whose stores load.
     closeTestSession()
     openReading()
   })
 
-  /** The flow's deps over a rerooted record, and their session, whose paylinks hold `links`. */
   const linkDeps = async (...links: PaylinkRecord[]) => {
     const root = rotation.expectedKeys[0]!.key
     unlock(root, { getAddress: () => ({ toString: () => source }) })
@@ -595,7 +569,6 @@ describe("the move's paylinks", () => {
   it("finds a listed link again by its secret when it checks it, as the store holds it then", async () => {
     const { session, deps } = await linkDeps(link(1))
     const [listed] = await deps.move.links()
-    // The rescan saw the recipient's claim since the listing.
     const claimed = await session.paylinks.apply(link(1).id, {
       type: "claimed",
       at: 2_000,
@@ -609,7 +582,6 @@ describe("the move's paylinks", () => {
   it("takes a link back again after a reorg dropped its refund, once its record has lost the URL", async () => {
     const { session, deps } = await linkDeps(link(1))
     const [listed] = await deps.move.links()
-    // An included refund drops the URL from the link.
     const refunded = await session.paylinks.apply(link(1).id, { type: "refunded" })
     expect(refunded?.paylink).toBeUndefined()
     await deps.move.refundable(listed!)
@@ -660,7 +632,6 @@ describe("the move's paylinks", () => {
     fakes.recover.mockImplementationOnce(recoverSponsoredLink as never)
     const { operations } = session
     let running: { listed: boolean; tabBound: boolean } | undefined
-    // The claim runs once the refund's Operation began, and its throw stops the refund there.
     const stop = new Error("stop")
     const claim = async () => {
       running = {
@@ -675,7 +646,6 @@ describe("the move's paylinks", () => {
 })
 
 describe("the move's tokens", () => {
-  /** Flow deps over a rerooted record, built with `savings` as the deployment's Savings read. */
   const flowDeps = async (savings: Promise<unknown>) => {
     fakes.savings = savings
     const rotation = storedRotation()
@@ -713,7 +683,6 @@ describe("the move's tokens", () => {
   })
 
   it("plans the sends over Main Account's balance and Savings' shares, and the add's time over the rollup's epoch", async () => {
-    // The suite's session outlives each test; a fresh one loads the identity this test saves.
     closeTestSession()
     openReading()
     await setIdentity({ address: storedRotation().builtOver.l2Address })
@@ -738,9 +707,7 @@ describe("the move's tokens", () => {
       ...record,
       backup: { ...record.backup, credentialId: "AQID" },
     })
-    // Main's 3 under a cap of 2 is two sends; Savings' 10 under a cap of 7 is two more.
     expect(plan.moves).toBe(4)
-    // No burns yet and no proofs this node can show: 600 s, 32 slots of 36 s, 300 s, 15 min.
     expect(plan.takesMs).toBe(2_952_000)
   })
 })
@@ -755,11 +722,8 @@ describe("the funding", () => {
     session: "life-1",
   }
   type Plan = typeof PLAN & { proverTip?: string }
-  /** The session the deps run over, read back for what the burn persisted. */
   let open: Session
-  /** What the burn owes the session's refuel task. */
   let owed: ReturnType<typeof vi.spyOn>
-  /** The deployment the fee token bridge's tuple names. */
   const DEPLOYMENT = {
     portal: `0x${"b0".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
@@ -767,16 +731,11 @@ describe("the funding", () => {
   }
 
   beforeEach(() => {
-    // The suite's session outlives each test; the burn's operation needs one whose stores load.
     closeTestSession()
     Object.assign(openSession({ auth: fakeAuth(), sponsors }).page.chain, READS)
     fakes.tokenService.exitToL1PrivateSponsored.mockClear()
   })
 
-  /**
-   * Flow deps over a published record with `plan`; the burn runs as an operation through the
-   * gateway, over the session's stores.
-   */
   const fundDeps = async (plan: Plan) => {
     const root = rotation.expectedKeys[0]!.key
     unlock(root, { getAddress: () => ({ toString: () => source }) })
@@ -801,7 +760,6 @@ describe("the funding", () => {
       createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
     } as unknown as ObsidionWallet
-    // The burn reads its wallet off the session it runs in.
     openSession({ contractService: {} })
     open = sessionWith(store, wallet)
     owed = vi.spyOn(open, "oweFpcRefuel")
@@ -865,7 +823,6 @@ describe("the funding", () => {
       flow: "withdraw",
       state: "settled",
     })
-    // The sponsor's bookkeeping runs once the burn mined.
     expect(owed).toHaveBeenCalledTimes(1)
   })
 
@@ -889,7 +846,6 @@ describe("the funding", () => {
         breakdown: { ...charges, proverTip },
       }),
     )
-    // What the deposit address holds once the untipped funding is released, less its charges.
     const held = BigInt(PLAN.fundingAmount) - charges.withdrawalFee - charges.relayerTip
     const tipped = await fundDeps({
       ...PLAN,
@@ -899,7 +855,6 @@ describe("the funding", () => {
     try {
       fakes.sweepNeeds = held
       expect(await tipped.deps.route(persistedRotation(rotation))).toBe("ok")
-      // Run over the gross funding, or with the tip left on, the sweep would hold this much.
       fakes.sweepNeeds = held + 1n
       expect(await tipped.deps.route(persistedRotation(rotation))).toBe("route")
     } finally {
@@ -922,8 +877,6 @@ describe("the funding", () => {
       { token: MAIN_TOKEN },
       expect.anything(),
     )
-    // Twenty notes of 0.1 DAI: the balance covers 2 DAI, the eighteen notes one transfer proves
-    // do not.
     fakes.readSpendShape.mockResolvedValue({
       notes: Array.from({ length: 20 }, () => DAI / 10n),
       depositTotal: 0n,
@@ -961,7 +914,6 @@ describe("the funding", () => {
 describe("the stranded deposit's recovery", () => {
   const tuple = { factory: addr(0xfa), token: addr(0xd4), portal: addr(0x90) }
   const secretKey = new Fr(5n)
-  // The account the bootstrap key predicts under the factory the recovery checks.
   const owner = predictAccountAddressLocally(
     ACCOUNT_FACTORY as Address,
     deriveBootstrapKey(secretKey).address,
@@ -1152,7 +1104,6 @@ describe("the re-root", () => {
         getCompleteAddress: () => ({ toString: () => `0x${"2b".repeat(288)}` }),
       }),
     } as unknown as ObsidionWallet
-    // The session runs no Task, so the replay never reads; this account holds no Savings move.
     const session = Object.assign(sessionWith(undefined, wallet), {
       savingsReplayed: memoryStore(true).readonly,
     })

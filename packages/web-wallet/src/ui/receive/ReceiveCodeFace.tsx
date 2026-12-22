@@ -15,7 +15,6 @@ import { fmt } from "../../lib/fmt"
 
 export const CODE_LOGO = coinLogo
 
-/** The white pay card full screen shows: "Scan to pay", the amount and note, the code and the tag. */
 export function ReceiveCodeCard({
   tag,
   code,
@@ -24,9 +23,7 @@ export function ReceiveCodeCard({
 }: {
   tag: string
   code?: ReceiveCode
-  /** What the QR encodes, when not the code's own link. */
   url?: string
-  /** The code's short link is publishing. */
   busy?: boolean
 }) {
   return (
@@ -46,7 +43,6 @@ export function ReceiveCodeCard({
   )
 }
 
-/** Frames 5 and 6: what paid the code, the code it moved to, and the way back to it. */
 export function ReceivePaid({
   payment,
   next,

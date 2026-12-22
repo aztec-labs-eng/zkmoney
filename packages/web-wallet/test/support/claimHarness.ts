@@ -1,4 +1,3 @@
-/** A claim's deps over the open test session, with its chain reads and account service faked. */
 import { vi } from "vitest"
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -30,7 +29,6 @@ export const ENV = {
   namePortalRecipient: L2,
   entryPoint: "0x4337084d9e255ff0702461cf8895ce9e3b5ff108" as Address,
 }
-/** What the wallet's key derives for a new registration. */
 export const DERIVATION = {
   sipaAddress: NEW,
   sipaArgs: {},
@@ -58,7 +56,6 @@ export const keys = {
   account: { getAddress: () => ({ toString: () => L2 }), getAuthProvider: () => ({}) },
 } as never
 
-/** A refund receipt moving `amount` of the token off `from`. */
 export const transfer = (amount: bigint, from: Address = OLD) => ({
   status: "success",
   logs: [
@@ -123,7 +120,6 @@ export function claimHarness(session: Session, tag = "demo") {
           callPerWord: 30_000n,
           batchCall: 20_000n,
         }),
-        // The account has no code yet, so consent signs with the bootstrap key.
         getCode: async () => undefined,
       } as never,
       deriveRegistrationSipa: h.derive,

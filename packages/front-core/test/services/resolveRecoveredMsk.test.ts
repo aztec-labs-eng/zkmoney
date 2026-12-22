@@ -7,7 +7,6 @@ import {
   type CandidateProbe,
 } from "../../src/core/services/resolveRecoveredMsk"
 
-// Sentinel candidates: the resolver only compares them by `toString()` and hands them to probes.
 const first = { toString: () => "first-msk" } as never
 const second = { toString: () => "second-msk" } as never
 const derive = async (msk: Fr) => ((msk as never) === first ? "0xfirst" : "0xsecond")
@@ -25,7 +24,6 @@ function recovered(partial: Partial<RecoverPasskeyResult>): RecoverPasskeyResult
   } as RecoverPasskeyResult
 }
 
-/** A probe that anchors the listed addresses and answers absent for the rest. */
 const anchoring =
   (...addresses: string[]): CandidateProbe =>
   async (_msk, address) =>

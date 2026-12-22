@@ -23,9 +23,6 @@ import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 
 const handleOf = (contact: Contact) => (contact.tag ? `@${contact.tag}` : contact.name)
 
-/** Post-unlock landing for an inbound connect link: decode + verify the stashed packet, then
- *  require an explicit "Add contact" before anything is written or queued (AE10). Rendered as a
- *  sheet over the contacts directory, which is where a dismiss lands. */
 export function ConnectReceiveScreen() {
   const navigate = useNavigate()
   const session = useSession()
@@ -33,8 +30,6 @@ export function ConnectReceiveScreen() {
     openConnectReceiveFlow(
       connectReceiveFlowDeps(session, {
         takeStash: () => {
-          // In-app navigations reach here without passing the App-mount capture — stash-and-strip
-          // again (no-op when the fragment is already gone), then consume.
           stashInboundConnect(window.location, window.history, tabStash)
           return takeConnectStash(tabStash)
         },
@@ -75,7 +70,6 @@ export function ConnectReceiveScreen() {
           </Modal>
         )
       case "error":
-        // The reportable-error sheet already carries the message.
         return <Navigate to="/contacts" replace />
       case "confirm": {
         const { contact } = state.preview

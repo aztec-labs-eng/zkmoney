@@ -1,17 +1,3 @@
-// The self-finalize exit for an L2->L1 withdrawal the relayer has not released: given the burn tx
-// hash and its finalization data, assemble the `OxidePortal.withdraw` call anyone may submit. The
-// data is the burn's finalization request, as the wallet kept it at submit, or the owner recovers it
-// from the burn's recovery events. The portal pays the executor
-// the burn named, which takes its fee, pays the burn's relayer tip to `tipRecipient` and the rest to
-// the recipient the burn named.
-//
-// A relayer that wins the race makes this call revert (`OxidePortal__WithdrawalAlreadyClaimed`);
-// the already-finalized read below is the cheap refusal before the enclave signs.
-//
-// This module stops at the calldata; who signs and broadcasts it is the caller's business.
-//
-// Narrow subpath imports only — the `@oxide/*` barrels re-export node-only modules that break
-// browser bundles.
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Wallet } from "@aztec-labs/aztec.js/wallet"
@@ -38,16 +24,9 @@ import { decodeFunctionData, type Address, type Hex, type PublicClient } from "v
 import { computeWithdrawalId, recoverBurnWithdrawals } from "./burnWithdrawals.js"
 import { isWithdrawalSpent } from "./withdrawalFinalization.js"
 
-/**
- * The failures a caller can say something honest about. Everything else — an unreachable node, a
- * malformed burn, an enclave that answered and refused — propagates raw.
- */
 export type WithdrawFinalizationFailure =
-  /** `$isWithdrawalSpent` is already true: someone else released this withdrawal. */
   | "already-finalized"
-  /** No outbox membership witness yet — the burn's epoch is not proven on L1. */
   | "not-yet-finalizable"
-  /** The request never reached a working enclave. */
   | "enclave-unavailable"
 
 export class WithdrawFinalizationError extends Error {
@@ -63,51 +42,33 @@ export class WithdrawFinalizationError extends Error {
 
 export interface WithdrawFinalizationDeps {
   node: AztecNode
-  /** The owner's wallet, which reads the burn's recovery events. Unused with a finalization request. */
   wallet?: Pick<Wallet, "getPrivateEvents">
-  /** Enclave RPC. Unauthenticated — it checks the request against chain data, not against a caller. */
   signer: RegisteredTeeSigner
   portal: PortalDomain
-  /** The executor the burn's record names; a burn through any other executor is refused. */
   executor: Hex
-  /** L1 client for the already-finalized pre-flight, the portal's freeze state and the Inbox's messages. */
   l1: PublicClient
 }
 
-/** Where a burn's finalization data comes from. */
 export type BurnFinalizationSource =
   | {
-      /** The account the burn spent from, whose recovery events hold it. */
       owner: AztecAddress
-      /** Which of the owner's withdrawals in the burn. A wallet burn makes one. */
       withdrawalIndex?: number
     }
   | {
-      /** The burn's finalization request, as oxide-lib's `encodeFinalizationData` encodes it. */
       finalizationRequest: Hex
     }
 
 export type WithdrawFinalizationArgs = BurnFinalizationSource & {
-  /** L2 burn tx hash. Everything else re-derives from it and the finalization data. */
   burnTxHash: Hex
-  /** Who the executor pays the burn's relayer tip and the subsidy to. */
   tipRecipient: Hex
 }
 
 export interface WithdrawFinalizationCall {
-  /** The portal. */
   to: Address
   data: Hex
   withdrawalId: Hex
 }
 
-/**
- * Build the finalization call for `burnTxHash`.
- *
- * Ordered cheapest-first: the recovery read and the already-finalized read cost a few round trips, the
- * outbox witness one more, and only then does the enclave signature run — it replays the burn
- * checkpoint's blocks with bodies, which is a large fetch and must never be speculative.
- */
 export async function buildWithdrawFinalizationCall(
   deps: WithdrawFinalizationDeps,
   args: WithdrawFinalizationArgs,
@@ -130,8 +91,6 @@ export async function buildWithdrawFinalizationCall(
     )
   }
 
-  // Built server-side from the node's own Outbox; absent until a proven root covers the burn's
-  // checkpoint, which is exactly the "not finalizable yet" signal.
   if (!(await node.getL2ToL1MembershipWitness(txHash, withdrawal.messageHash))) {
     throw new WithdrawFinalizationError(
       "not-yet-finalizable",
@@ -143,8 +102,6 @@ export async function buildWithdrawFinalizationCall(
     tipRecipient: EthAddress.fromString(args.tipRecipient),
   })
 
-  // A node keeps the world state of recent checkpoints only, so the finalization anchors at the
-  // latest proven checkpoint, and rebuilds the burn block's L1->L2 witness from the Inbox's messages.
   const l1PortalContract = new OxidePortalContract(deps.l1, portal.l1Portal)
   let data: Hex
   try {
@@ -187,7 +144,6 @@ export async function buildWithdrawFinalizationCall(
   return { to: l1Portal, data, withdrawalId }
 }
 
-/** The burn's withdrawal, verified against the tx that made it. */
 async function burnWithdrawal(
   deps: WithdrawFinalizationDeps,
   source: BurnFinalizationSource & { burnTxHash: Hex },
@@ -219,10 +175,6 @@ async function burnWithdrawal(
   return withdrawal
 }
 
-/**
- * The burn's release arguments, as its finalization call carries them: what the portal's
- * `withdraw` and a `MultiStepExecutor.recover` take. Refuses as `buildWithdrawFinalizationCall`.
- */
 export async function buildBurnReleaseArgs(
   deps: WithdrawFinalizationDeps,
   args: WithdrawFinalizationArgs,

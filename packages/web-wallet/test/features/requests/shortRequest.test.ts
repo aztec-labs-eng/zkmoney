@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A request's short link goes out as one sponsored announce, which the bell lists. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -47,7 +46,6 @@ const REQUEST = "0x0a1b"
 const BY_ANY_ROOT = "0x132c3179e1b98a786a84be2824a607a50271804d108870905f64b3e80fb5e141"
 const ZERO = `0x${"00".repeat(32)}`
 
-/** The deployment's ClaimFPC with one open rail, gated by a NameClaim, and the bundled locator. */
 const contractService = {
   ...bundledLinkLocator,
   getConfiguredClassId: () => undefined,
@@ -80,7 +78,6 @@ const auth = {
 }
 const account = { getAddress: () => USER, getAuthProvider: () => authProvider }
 
-/** A wallet whose PXE holds every contract; `send` stands for its `sendTx`. */
 function fakeWallet(send: (options: WalletSendOptions) => Promise<void> = async () => {}) {
   const sent: {
     payload: { calls: { name: string; args: Fr[] }[] }
@@ -101,7 +98,6 @@ function fakeWallet(send: (options: WalletSendOptions) => Promise<void> = async 
   return { wallet, sent }
 }
 
-/** What the wallet asks of a send that lands; `land` stands for the node accepting it. */
 const landing =
   (land: () => void = () => {}) =>
   (options: WalletSendOptions) =>
@@ -122,7 +118,6 @@ const handle = (operationId = "op-1"): OperationHandle => ({
   leaveToChain: vi.fn(),
 })
 
-/** The pinned tuple the request link's ENS name comes from. */
 const primed = { tuple: { rollupVersion: "1", ensDomain: "zk.money" } as never }
 afterEach(closeTestSession)
 
@@ -196,7 +191,6 @@ describe("announceLink", () => {
     )
 
     const [{ payload, options }] = sent
-    // The FPC's `user` is `sponsor`'s last argument.
     expect(payload.calls[0]!.args.at(-1)).toEqual(PAYER.toField())
     expect(options).toMatchObject({ sendMessagesAs: USER, additionalScopes: [PAYER, USER] })
   })

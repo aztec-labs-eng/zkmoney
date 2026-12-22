@@ -1,5 +1,4 @@
 // @vitest-environment node
-// The heal that rebuilds a registration's deposit record from the unlocked wallet's secret.
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
@@ -46,7 +45,6 @@ const registration = (tag: string, sipaAddress: string): PendingRegistrationReco
     startTime: 0,
   } as PendingRegistrationRecord)
 
-/** An L1 client whose every read fails. */
 const l1Down = new Proxy({} as Record<string, unknown>, {
   get: () => async () => {
     throw new Error("L1 down")

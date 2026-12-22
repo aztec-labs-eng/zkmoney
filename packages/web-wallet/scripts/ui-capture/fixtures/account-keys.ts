@@ -4,7 +4,6 @@ import type { Hex } from "viem"
 import { backupFixture, keyPubkey, sessionPubkeyHex, type FixtureKey } from "./backup-passkey"
 export * from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
 
-// The backup fixture answers every read the key list makes, so nothing uses these values.
 const unread = new Proxy(
   {},
   {
@@ -15,7 +14,6 @@ const unread = new Proxy(
   },
 )
 
-/** The service as built: its value resolves, and its state reads ready, which a Query waits for. */
 const built = <T>(service: Service<T>): Service<T> => {
   const state = { status: "ready", value: unread as T } as const
   return Object.assign(Object.create(service) as Service<T>, {
@@ -25,13 +23,11 @@ const built = <T>(service: Service<T>): Service<T> => {
   })
 }
 
-/** A raw credential id for the sign-up key; oxide's envelope prefix for a backup. */
 const metadataOf = (key: FixtureKey): Hex =>
   key.role === "sign-up" ? `0x${"c1".repeat(32)}` : `0x01${"ab".repeat(32)}0101${"00".repeat(60)}`
 
 type Page = actual.AccountKeysParts["page"]
 
-/** The keys installed on the account, answered from the open backup fixture. */
 const readAuthKeys: Page["readAuthKeys"] = async () => {
   const fixture = backupFixture()
   if (fixture?.keys === "loading") return new Promise<never>(() => {})
@@ -48,10 +44,6 @@ const readAuthKeys: Page["readAuthKeys"] = async () => {
   return { entries, authKeyCount: entries.length }
 }
 
-/**
- * The Passkeys sheet's key read. Under a backup fixture its wallet and contract services answer
- * `ready()`, as the capture already shows them built, and the page reads the fixture's keys.
- */
 export const accountKeys: typeof actual.accountKeys = (query, own, reads) => {
   const real = actual.accountKeys(query, own, reads)
   const shown = actual.accountKeys(

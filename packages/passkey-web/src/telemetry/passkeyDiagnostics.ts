@@ -1,11 +1,3 @@
-/**
- * The snapshot a passkey refusal or failure sheet copies or sends: the device as the page reads it,
- * the request the attempt made, how it ended, what the answer said, and what the browser says it
- * can do. Built from what the ceremony already parsed. It never holds an id, a key, a signature, a
- * user handle or PRF output: the request's salts and credential ids become a shape and a count, and
- * the answer's PRF results become byte lengths.
- */
-
 import { WalletError, bestEffort, diagnosticText } from "@obsidion/core/errors"
 import {
   type DevicePosture,
@@ -39,23 +31,18 @@ import {
 
 export const PASSKEY_DIAGNOSTICS_VERSION = 1
 
-/** A capability read: its value, or why there is none; `pending` until the read answers. */
 export type PasskeyCapabilityRead<T> =
   | { state: "read"; value: T }
   | { state: "absent" | "timeout" | "failed" | "pending" }
 
 export type PasskeyCapabilities = {
-  /** `PublicKeyCredential.getClientCapabilities()`, its boolean entries only. */
   clientCapabilities: PasskeyCapabilityRead<Record<string, boolean>>
-  /** `PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()`. */
   platformAuthenticator: PasskeyCapabilityRead<boolean>
 }
 
 export type PasskeyDiagnostics = {
   version: typeof PASSKEY_DIAGNOSTICS_VERSION
-  /** Short and random; the user quotes it, and support finds the report by it. */
   reference: string
-  /** ISO time the snapshot was taken. */
   takenAt: string
   device: {
     userAgent: string
@@ -63,42 +50,30 @@ export type PasskeyDiagnostics = {
     osVersion: string
     browser: BrowserFamily
     browserVersion: string
-    /** Client Hints supplied the platform, its version or the browser. */
     clientHints: boolean
     maxTouchPoints?: number
     posture: DevicePosture
     isIosDevice: boolean
     iosBehindMacUserAgent: boolean
   }
-  /** The attempt the request belonged to; absent when nothing was attempted on this page. */
   attempt?: { ceremony: PasskeyCeremonyKind; flow?: PasskeyFlow }
-  /** The attempt's latest request; absent when it ended before asking the browser. */
   request?: {
     kind: "create" | "get"
-    /** How the answer was reached, read as the `passkey_ceremony` row reads it. */
     route: PasskeyRoute
-    /** Creation only: the authenticator class asked for. */
     attachment?: PasskeyAttachment
-    /** Creation only. */
     residentKey?: PasskeyResidentKey
     hints: PasskeyHint[]
-    /** Assertion only: the transports named for the allowed credentials. */
     transports: string[]
-    /** Assertion only: how many credentials the request named. */
     allowCredentials: number
     prf: PasskeyPrfRequested
   }
   outcome: {
     outcome?: PasskeyOutcome
     reason?: PasskeyReason
-    /** The thrown value's name, and the message of a browser exception. */
     error?: { name: string; message?: string }
-    /** A refusal's code, or its class where it has no code, and its kind where it carries one. */
     refusal?: { class: string; kind?: string }
-    /** Whether `request` and `response` belong to this outcome, not to an earlier attempt. */
     sameError: boolean
   }
-  /** What the answer said; absent when no request was answered. */
   response?: {
     provider: PasskeyProvider
     aaguid?: string
@@ -111,7 +86,6 @@ export type PasskeyDiagnostics = {
   capabilities: PasskeyCapabilities
 }
 
-/** What a snapshot is built from. */
 export type PasskeyDiagnosticsInput = {
   reference: string
   takenAt: number
@@ -133,21 +107,14 @@ const MESSAGE_MAX = 300
 const USER_AGENT_MAX = 512
 const TRANSPORTS_MAX = 8
 
-/**
- * A name as the report route takes one: letters, digits and `:.+-_`, each run of anything else as
- * one `_`, at most 64 characters. Undefined for an empty one, so the snapshot drops that field
- * alone instead of the route dropping the snapshot.
- */
 const labelOf = (name: string): string | undefined =>
   name.replace(/[^\w:.+-]+/g, "_").slice(0, 64) || undefined
 
-/** A version as the report route takes one: up to four parts of up to six digits, else unknown. */
 const versionOf = (version: string): string =>
   /^\d{1,6}(?:\.\d{1,6}){0,3}(?!\d)/.exec(version)?.[0] ?? "unknown"
 
 const transportsOf = (transports: readonly string[]): string[] =>
   transports.flatMap((t) => labelOf(t) ?? []).slice(0, TRANSPORTS_MAX)
-/** Whether a name is one a browser's WebAuthn exception carries; only those send their message. */
 const browserError = (name: string): boolean =>
   name !== "other" &&
   name !== "TypeError" &&
@@ -164,7 +131,6 @@ function errorOf(error: unknown): PasskeyDiagnostics["outcome"]["error"] {
   }
 }
 
-/** A refusal by its code and `data.kind` where it is a `WalletError`, else by its name and `kind`. */
 function refusalOf(error: unknown): PasskeyDiagnostics["outcome"]["refusal"] {
   const { name, kind } =
     error instanceof WalletError
@@ -216,7 +182,6 @@ function responseOf(evidence: PasskeyAnswerEvidence): PasskeyDiagnostics["respon
   }
 }
 
-/** The snapshot of one ending, from values already read. */
 export function passkeyDiagnosticsFor(input: PasskeyDiagnosticsInput): PasskeyDiagnostics {
   const { userAgent, posture } = input.environment
   const touch: TouchSnapshot = input.environment.device ?? { userAgent: "" }
@@ -262,7 +227,6 @@ export function passkeyDiagnosticsFor(input: PasskeyDiagnosticsInput): PasskeyDi
 
 const REFERENCE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
-/** Eight characters a person can read out, as `XXXX-XXXX`. */
 export function passkeyReference(
   random: (bytes: Uint8Array) => Uint8Array = (bytes) => crypto.getRandomValues(bytes),
 ): string {
@@ -270,7 +234,6 @@ export function passkeyReference(
   return `${chars.slice(0, 4).join("")}-${chars.slice(4).join("")}`
 }
 
-/** How long each capability read may take before the snapshot goes without it. */
 export const CAPABILITY_WAIT_MS = 1_500
 
 const CAPABILITY_KEY = /^[\w:.-]{1,64}$/
@@ -312,10 +275,6 @@ function booleanEntries(value: unknown): Record<string, boolean> | undefined {
   return Object.fromEntries(kept.slice(0, CAPABILITY_MAX))
 }
 
-/**
- * What the browser says it can do, each read bounded on `wait`, the caller's clock, so a call that
- * never answers leaves the snapshot without it instead of holding the sheet.
- */
 export async function readPasskeyCapabilities(
   wait: CeremonyClock["wait"],
   waitMs: number = CAPABILITY_WAIT_MS,
@@ -345,7 +304,6 @@ function lines(value: unknown, path: string): string[] {
   return [`${path}: ${String(value)}`]
 }
 
-/** The snapshot as text a person can paste: one `field: value` line per field, reference first. */
 export function passkeyDiagnosticsText(diagnostics: PasskeyDiagnostics): string {
   const { reference, ...rest } = diagnostics
   return ["zk.money passkey report", `reference: ${reference}`, ...lines(rest, "")].join("\n")

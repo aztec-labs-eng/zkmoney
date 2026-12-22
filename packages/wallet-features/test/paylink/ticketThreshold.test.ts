@@ -1,7 +1,3 @@
-/**
- * The golden-ticket threshold check a new ticket signup starts on. It compares base units, so a
- * figure rounded for display can never pass a note one wei short, or refuse one exactly at it.
- */
 import { describe, expect, it } from "vitest"
 import { ticketEligibility } from "../../src/paylink/ticketThreshold"
 

@@ -1,21 +1,13 @@
 import type { ReactNode } from "react"
 import { Icon } from "./Icon"
 
-/** One mark of a `MarkStack`: what is held, solid, or what is coming, dashed. */
 export interface StackMark {
-  /** A held mark's own art, such as a coin's logo; unset for a coming mark. */
   art?: ReactNode
-  /** A coming mark's glyph. */
   icon?: string
 }
 
-/** The most marks a stack shows; the last is the "more" plus. */
 const MAX_MARKS = 4
 
-/**
- * Overlapping 64px marks, each 50px right of the last and under it: the held ones solid, then the
- * coming ones, dashed, then a plus for more. Never more than four.
- */
 export function MarkStack({ marks, label }: { marks: readonly StackMark[]; label: string }) {
   const shown = [...marks.slice(0, MAX_MARKS - 1), { icon: "plus" }]
   return (

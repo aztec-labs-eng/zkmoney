@@ -11,15 +11,10 @@ import {
   parseConnectLink,
   type HandshakeInlinePacket,
 } from "../src/handshake.ts"
-// The SAME golden vector the front-core codec test reads — the shared drift
-// guard. If the bot's mirror diverges from front-core's codec, this fails.
 import golden from "../../../front-core/test/handshake/fixtures/inline-golden-vector.json"
 
-// These mirror front-core's link helpers (core/handshake/connectLink.ts)
-// and inline codec. Keep them in sync — drift here would mint
-// links / packets the app's scanner can't read (or vice-versa).
 describe("handshake link helpers (inline)", () => {
-  const packet = "owEBAgEDAEQ1quYF-_Quux42AAA-_BBB" // an opaque base64url packet token
+  const packet = "owEBAgEDAEQ1quYF-_Quux42AAA-_BBB"
 
   test("buildHandshakeLink → parseConnectLink round-trips on the landing origin", () => {
     const link = buildHandshakeLink(HANDSHAKE_LINK_BASE_URL, packet)

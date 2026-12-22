@@ -39,12 +39,10 @@ const row = (id: string, at: number, status = "done", extra: Partial<Row> = {}):
   status,
   ...extra,
 })
-/** Lets reads started by commits and opens land. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 const ids = (set: RecordSet<Row>) => set.records.map((r) => r.id)
 const keysUnder = (backend: MemoryBackend, prefix: string) =>
   [...backend.entries.keys()].filter((key) => key.startsWith(prefix)).sort()
-/** Subscribes and returns the last value it saw. */
 function watch<T>(store: ReadonlyStore<T>) {
   const seen: T[] = []
   const off = store.subscribe(() => seen.push(store.get()))
@@ -56,7 +54,6 @@ function open(over: Partial<PersistentStoreSpec<Row, Index>> = {}, backend = mem
   return { backend, db, rows: persistentStore(db, spec(over)) }
 }
 
-/** A backend whose commits wait for `land()`. */
 function heldBackend(inner: DatabaseBackend) {
   const waiting: (() => void)[] = []
   const backend: DatabaseBackend = {
@@ -412,7 +409,6 @@ describe("loadRecords", () => {
 })
 
 describe("persistentStore migration", () => {
-  /** Saves `n` records the way a store with no indexes left them, at version 1. */
   async function legacy(n: number, backend = memoryBackend()) {
     const old = persistentStore(openDatabase(backend), { ...spec(), indexes: undefined })
     await old.ready
@@ -435,7 +431,6 @@ describe("persistentStore migration", () => {
     await rows.ready
     expect(migrate).toHaveBeenCalledTimes(1)
     expect(migrate.mock.calls[0][0]).toBe(1)
-    // migrate, one clear, three build chunks.
     expect(applies).toHaveBeenCalledTimes(5)
     expect(backend.entries.get("acct/meta/rows")).toBe("2")
     expect(backend.entries.has("acct/meta/rows.build")).toBe(false)

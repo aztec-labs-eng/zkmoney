@@ -3,20 +3,15 @@ import { type Address, type Hex, encodeAbiParameters, encodeFunctionData, keccak
 import { StablecoinWithdrawalExecutorAbi } from '../artifacts.js';
 import type { WithdrawArgs } from '@oxide/l1-contracts/oxide_portal.js';
 
-/** The executor sends the withdrawal to its own portal, so `recover` takes no portal. */
 export type StablecoinWithdrawalRecovery = {
-  /** `recover` ignores `relayerPayload`. */
   args: WithdrawArgs;
   recoverySalt: Hex;
   account: Address;
-  /** Over the digest: `personal_sign` by an EOA, or ERC-1271 by an account with code. */
   signature: Hex;
   recipient: Address;
-  /** Unix seconds. */
   deadline: bigint;
 };
 
-/** As `StablecoinWithdrawalExecutor.recover` computes it. */
 export function stablecoinWithdrawalRecoveryDigest(p: {
   executor: Address;
   chainId: bigint;
@@ -35,7 +30,6 @@ export function stablecoinWithdrawalRecoveryDigest(p: {
   );
 }
 
-/** Anyone can send it to the executor. */
 export function encodeStablecoinWithdrawalRecover(r: StablecoinWithdrawalRecovery): Hex {
   return encodeFunctionData({
     abi: StablecoinWithdrawalExecutorAbi,

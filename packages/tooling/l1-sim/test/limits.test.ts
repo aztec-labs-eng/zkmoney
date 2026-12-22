@@ -1,4 +1,3 @@
-// l1-sim refuses what mainnet's geth would: a non-blob tx over 128 KiB, and a gas limit over 2^24.
 import { describe, expect, it } from "vitest"
 import { L1Chain, createL1Provider } from "../src/index.js"
 

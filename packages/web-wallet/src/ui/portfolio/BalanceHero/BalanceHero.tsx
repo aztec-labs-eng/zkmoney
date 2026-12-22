@@ -12,10 +12,6 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { splitCents } from "../../parts/format"
 import copy from "./BalanceHero.copy"
 
-/**
- * The balance hero with the wallet's actions, shared by Accounts and Wallet: Deposit, Receive,
- * Send and Withdraw, without Receive on a phone.
- */
 export function BalanceHero(props: {
   figure: string
   loading: boolean

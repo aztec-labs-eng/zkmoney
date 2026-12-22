@@ -33,7 +33,6 @@ import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
 import { connectedRecipient } from "@obsidion/wallet-features/flows/withdraw/walletRecipient"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.copy"
 
-/** How to add a history-free account in the wallets users most often already hold. */
 const WALLET_GUIDES = [
   {
     name: "MetaMask",
@@ -113,11 +112,9 @@ function FreshAddressHowTo() {
   )
 }
 
-/** `.ww-privacy__pop`'s distance from the row's center, and the room it keeps from the edge. */
 const POP_GAP = 17
 const POP_MARGIN = 8
 
-/** Whether a privacy row's popover fits between its badge and the page's visible bottom. */
 function popFitsBelow(row: HTMLElement) {
   const pop = row.querySelector<HTMLElement>(".ww-privacy__pop")
   if (!pop) return true
@@ -127,27 +124,15 @@ function popFitsBelow(row: HTMLElement) {
   return top + pop.offsetHeight + POP_MARGIN <= Math.min(main, window.innerHeight)
 }
 
-/**
- * `/withdraw`: the entry banners over the saved wallets, each opening `WithdrawFlow`.
- * `/withdraw/fresh`, `/withdraw/bridge` and `/withdraw/etherfi` open it on that entry, and a
- * navigation carrying {@link WithdrawLocationState} opens it at once.
- */
-export function WithdrawMethodScreen({
-  start,
-}: {
-  /** Where the landing and its flow open on their first showing. */
-  start?: WithdrawStart
-}) {
+export function WithdrawMethodScreen({ start }: { start?: WithdrawStart }) {
   const session = useSession()
   const { page } = session
   const { config } = page
-  // The start holds for the flow's first showing only: closing it ends it.
   const [opening, setOpening] = useState(start)
   const available = useFreshAddressAvailable(session)
   const { wallets: saved, failed: savedFailed } = useSavedL1WalletList(Infinity)
   const rated = useWalletPrivacy(session, saved)
   const [ratedOpen, setRatedOpen] = useState(false)
-  // The saved wallet whose privacy popover opens above its badge.
   const [popAbove, setPopAbove] = useState<string>()
   const { routes, withdrawChains, routesKnown } = useBridgeOutRoutes()
   const location = useLocation()
@@ -156,7 +141,6 @@ export function WithdrawMethodScreen({
   const requested = (location.state as WithdrawLocationState | null)?.withdraw
   const [flow, setFlow] = useState<WithdrawFlowEntry | undefined>(start?.entry ?? requested)
   const segment = useMatch("/withdraw/:entry")?.params.entry
-  // The bridge entry waits for the routes, so a remembered bridge chain can open it.
   const routed: WithdrawFlowEntry | undefined =
     segment === "fresh"
       ? {}
@@ -166,21 +150,17 @@ export function WithdrawMethodScreen({
       ? { start: "etherfi" }
       : undefined
   const entry = routed ?? flow
-  // A start's page opens the flow in place. A card pushes its entry's route, marked so closing
-  // the flow leaves that entry instead of stacking another /withdraw on it.
   const pushed = (location.state as WithdrawEntryState | null)?.entry === "pushed"
   const open = (path: string, next: WithdrawFlowEntry) =>
     start
       ? setFlow(next)
       : navigate(`/withdraw/${path}`, { state: { entry: "pushed" } satisfies WithdrawEntryState })
   const analytics = useAnalytics()
-  // Reports the landing's open once, the first time it shows without an entry's sheet over it.
   const atPicker = useMatch("/withdraw") !== null
   const [pickerShown, setPickerShown] = useState(atPicker)
   if (atPicker && !pickerShown) setPickerShown(true)
 
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  /** For the connected account, the network its wallet is on, where the flow offers it. */
   const walletStart = (address: string) =>
     l1.account?.toLowerCase() === address.toLowerCase()
       ? withdrawChains.find((c) => c.chainId === l1.chainId)?.chainId
@@ -191,7 +171,6 @@ export function WithdrawMethodScreen({
       let dropped = false
       let shown: AbortSignal | undefined
       return {
-        /** Drops the request that opened the flow, so a reload does not reopen it. */
         start(signal: AbortSignal) {
           shown = signal
           const { requested, location, navigate } = live()
@@ -199,13 +178,10 @@ export function WithdrawMethodScreen({
           dropped = true
           navigate(location.pathname + location.search, { replace: true, state: null })
         },
-        /** Connects a new wallet, then opens the flow to it on the network and coin picker. */
         async connectThenPick() {
-          // The desktop launcher has no wallet extension to connect: the address step takes one.
           if (isDesktopL1SubmitActive()) return setFlow({})
           const wallet = await page.l1Wallet.connectAnother(shown)
           const { saved, withdrawChains, entry: open } = live()
-          // A wallet connected from an open flow is that flow's.
           if (!wallet || open) return
           const { account, chainId, walletName } = wallet
           const entry = saved.find((w) => w.address.toLowerCase() === account.toLowerCase())?.entry
@@ -256,7 +232,6 @@ export function WithdrawMethodScreen({
                   </IconStack>
                 </MethodOption>
               )}
-              {/* Always offered: with no bridge route it opens on the address step. */}
               <MethodOption
                 banner
                 title={copy.bridge.title}
@@ -303,7 +278,6 @@ export function WithdrawMethodScreen({
               </span>
               <RowChevron />
             </button>
-            {/* Without a banner that opens it, the address step keeps its own row. */}
             {!available && routes.length === 0 && (
               <button
                 type="button"

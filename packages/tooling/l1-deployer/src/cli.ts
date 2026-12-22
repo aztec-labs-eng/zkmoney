@@ -43,8 +43,6 @@ import { readResolverOperatorAccount } from './resolver/read_resolver_operator_a
 import { writeResolverDbUrl } from './resolver/write_resolver_db_url.js';
 import { seedAwsParams } from './seed_aws_params.js';
 
-// The commands of zk.money's Oxide periphery deployer: oxide's deployer CLI at c6806ecc without the commands of the
-// bridges, the bridge factory and the TEE fleet, which Oxide keeps.
 const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> = {
   freeze_portals: freezePortals,
   ens_cutover: ensCutover,

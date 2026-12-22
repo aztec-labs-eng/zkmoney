@@ -25,7 +25,6 @@ describe("account-service preimages", () => {
 })
 
 describe("account-service preimage parity (pinned)", () => {
-  // Pinned in BOTH this test and the account-service route test.
   it("the reservation lookup preimage matches the pinned vector", () => {
     expect(
       DOMAIN_RESERVATION_PREIMAGE("0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf", 1_789_500_000),
@@ -69,10 +68,7 @@ describe("withClaimRetry", () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  // The page's clocks on fake timers: the budget is spent by the waits the retry itself asks for, so
-  // a test never waits and the attempt count is exactly what the budget pays for.
   const clocks = () => ({ now: () => Date.now(), seconds: createClock(1_000, () => Date.now()) })
-  /** Lets every wait the retry asks for pass; observing it first keeps an early refusal handled. */
   const settle = async <T>(retry: Promise<T>): Promise<T> => {
     void Promise.allSettled([retry])
     await vi.advanceTimersByTimeAsync(2 * CLAIM_RETRY_BUDGET_MS)
@@ -125,7 +121,6 @@ describe("withClaimRetry", () => {
     const attempt = vi.fn().mockRejectedValue(err)
 
     await expect(settle(withClaimRetry(attempt, clocks()))).rejects.toBe(err)
-    // Backoff doubles from 400ms to a 6s cap, so the default budget buys a bounded handful.
     expect(attempt.mock.calls.length).toBeGreaterThan(4)
     expect(attempt.mock.calls.length).toBeLessThan(15)
   })
@@ -396,7 +391,6 @@ describe("AccountServiceClient.claimedNames", () => {
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
 
-  /** Headers arrive at once; the body never finishes until the request is aborted. */
   const stalledBody = (status: number) => (_url: string, init: RequestInit) => {
     const body = new ReadableStream({
       start(controller) {
@@ -421,7 +415,6 @@ describe("AccountServiceClient.claimedNames", () => {
     expect(url).toBe("https://as.example.com/domain/reservation")
     expect(init.method).toBe("POST")
     expect(init.headers[BOOTSTRAP_SIGNATURE_HEADER]).toBe(`0x${"ee".repeat(65)}`)
-    // The grant token is only ever spent at /domain/sign.
     expect(JSON.parse(init.body)).toEqual({ keyId: SUBJECT, timestamp: 1_789_500_000 })
     expect(signClientDataHash).toHaveBeenCalledWith(
       sha256(Buffer.from(DOMAIN_RESERVATION_PREIMAGE(SUBJECT, 1_789_500_000), "utf-8")),

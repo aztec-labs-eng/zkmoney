@@ -1,21 +1,3 @@
-/**
- * Profiling orchestrator.
- *
- * Instruments the wallet, PXE, node client, fetch and bb.js WASM from the outside — no changes to
- * front-core or sdk are needed for a span to appear.
- *
- * Parent attribution comes from async-context propagation via zone.js (see `context.ts`). Every
- * span carries an explicit `parentId` taken from the real causal chain, so concurrent async
- * operations are never mistaken for nested ones — no timing heuristics.
- *
- * Usage:
- *   await profiler.install()            // global interceptors
- *   profiler.instrumentWallet(wallet)   // wrap the wallet + its PXE, node and stores
- *   profiler.start("send")
- *   // ... perform the operation ...
- *   const report = profiler.stop()
- */
-
 // eslint-disable-next-line local/barrel -- ZKM-1668
 import { service, type Service } from "@obsidion/front-core"
 import { WalletError, bestEffortSync } from "@obsidion/core/errors"
@@ -34,15 +16,10 @@ import type { Category, ProfileEnv, Profiled, ProfileRecord, ProfileReport } fro
 
 export type { Category, ProfileRecord, ProfileReport, ProfileEnv } from "./types"
 
-// ─── Method wrapping ─────────────────────────────────────────────────────────
-
-/** An object the profiler reads and patches by property name. */
 type Fields = Record<string, unknown>
 
-/** A method as the profiler finds it: called with whatever receiver and arguments its caller passes. */
 type Method = Profiled<(this: unknown, ...args: unknown[]) => unknown> & { __zoneBound?: true }
 
-/** The parts of a wallet it wraps; `aztecNode` lets a wallet shape from another kit instrument too. */
 interface WalletParts {
   node?: Fields
   aztecNode?: Fields
@@ -52,9 +29,7 @@ interface WalletParts {
 const isFields = (value: unknown): value is Fields => !!value && typeof value === "object"
 const isMethod = (value: unknown): value is Method => typeof value === "function"
 
-// Methods to skip — internal plumbing, getters, or things that break if wrapped.
 const SKIP: ReadonlySet<string> = new Set([
-  // JS fundamentals
   "constructor",
   "toString",
   "toJSON",
@@ -62,10 +37,9 @@ const SKIP: ReadonlySet<string> = new Set([
   "hasOwnProperty",
   "isPrototypeOf",
   "propertyIsEnumerable",
-  "then", // wrapping 'then' would break Promise detection
+  "then",
   "catch",
   "finally",
-  // Logging
   "log",
   "warn",
   "error",
@@ -73,10 +47,8 @@ const SKIP: ReadonlySet<string> = new Set([
   "info",
   "verbose",
   "trace",
-  // Lifecycle (usually called during init, not during a profiled operation)
   "dispose",
   "destroy",
-  // Event emitter
   "on",
   "off",
   "once",
@@ -87,14 +59,12 @@ const SKIP: ReadonlySet<string> = new Set([
   "removeEventListener",
 ])
 
-/** Collect method names from an object and its prototype chain, stopping at Object.prototype. */
 function collectMethods(target: object): string[] {
   const seen = new Set<string>()
   let obj: object | null = target
   while (obj && obj !== Object.prototype) {
     for (const name of Object.getOwnPropertyNames(obj)) {
       if (SKIP.has(name) || name.startsWith("_")) continue
-      // Read the descriptor, so no getter runs.
       if (typeof Object.getOwnPropertyDescriptor(obj, name)?.value === "function") seen.add(name)
     }
     obj = Object.getPrototypeOf(obj)
@@ -102,23 +72,6 @@ function collectMethods(target: object): string[] {
   return [...seen]
 }
 
-/**
- * Whether a write to `target` is observable through a subsequent read.
- *
- * A Proxy whose `get` trap synthesizes methods forwards writes to the object underneath while
- * reads keep answering from the trap — PXE's caching node wrapper (`withCache`) is one, handing
- * back either a closure from its `cachedReads` table or a per-read `value.bind(target)`. Patching
- * methods on such an object installs the wrapper *below* the trap, and the trap's closure then
- * calls straight back into it: unbounded recursion, surfacing as "Maximum call stack size
- * exceeded" on the first node read.
- *
- * The hazard is write-opacity, not read-instability (the trap's `cachedReads` closures are
- * identical on every read — the dangerous methods look stable), so probe it directly: write a
- * function under a synthetic key and see whether it reads back untouched. Any get trap that
- * mediates function reads (bind, memoized or not) fails the probe. If we cannot observe our own
- * writes we do not own the methods, so we leave them alone. A frozen object fails too, which is
- * equally correct: it cannot be patched either way.
- */
 function canObserveOwnWrites(target: Fields): boolean {
   const key = "__profilerProbe"
   const probe = () => {}
@@ -131,18 +84,6 @@ function canObserveOwnWrites(target: Fields): boolean {
   return bestEffortSync("unknown", observe, false)
 }
 
-/**
- * Span-wrap a staged-execution finalizer travelling inside an options bag.
- *
- * `wallet.sendTx(payload, opts)` takes `opts.finalize`, and the whole TEE payload cost lives in
- * there: the L1→L2 membership-witness reads per spent deposit, the spend-metadata resolution per
- * nullified note, the token-operation build, and only then the enclave call. Wrapping it as it
- * passes through gives that phase one parent span, so the gathering reads and the `tee` sign land
- * as its children and `finalize − signTokenOperation` is the assembly cost.
- *
- * Restricted to a plain object literal: spreading a class instance would drop its prototype, and
- * an options bag is the only shape that carries this hook.
- */
 function wrapStagedFinalizer(arg: unknown, profiler: Profiler): unknown {
   if (!isFields(arg) || !isMethod(arg.finalize)) return arg
   if (Object.getPrototypeOf(arg) !== Object.prototype) return arg
@@ -153,11 +94,6 @@ function wrapStagedFinalizer(arg: unknown, profiler: Profiler): unknown {
   return { ...arg, finalize }
 }
 
-/**
- * Zone-bind callback arguments so custom queues and schedulers that call them later keep the async
- * context (zone.js covers Promise/setTimeout/addEventListener natively; user-space callback
- * patterns like SerialQueue.put need this), and span-wrap a staged finalizer in passing.
- */
 function prepareArgs(args: unknown[], profiler: Profiler): unknown[] {
   return args.map((a) => {
     if (isMethod(a) && !a.__zoneBound) return bindCurrentZone(a)
@@ -212,14 +148,6 @@ function wrapAllMethods(target: Fields, category: Category, profiler: Profiler):
   return () => restores.forEach((r) => r())
 }
 
-/**
- * A profiling layer *in front of* `target`, for objects whose methods cannot be patched in place
- * (see {@link canObserveOwnWrites}). Rather than writing through the foreign trap, callers'
- * references are repointed at this facade (`root[key] = facade`), so every read lands here first
- * and is wrapped on the way out. Nothing on `target` is mutated, so its own trap logic — e.g.
- * `withCache`'s hash-pinned read cache — keeps working, and cache-served reads show up as
- * near-zero-duration spans, which in-place wrapping of the raw node underneath cannot see.
- */
 function profilingFacade(target: Fields, category: Category, profiler: Profiler): Fields {
   const existing = profiler.facades.get(target)
   if (existing) return existing
@@ -240,11 +168,6 @@ function profilingFacade(target: Fields, category: Category, profiler: Profiler)
   return facade
 }
 
-/**
- * Detect queue-like objects whose `get`/`put`/`process` are worker-loop infrastructure rather than
- * application operations. Their blocking `get()` can span seconds of idle time and swamp the
- * profile.
- */
 function isQueueLike(obj: Fields): boolean {
   try {
     return typeof obj.get === "function" && typeof obj.put === "function"
@@ -253,7 +176,6 @@ function isQueueLike(obj: Fields): boolean {
   }
 }
 
-/** Build/tier attribution stamped into every report; empty before {@link Profiler.install}. */
 function captureEnv(config: WebWalletConfig | undefined): ProfileEnv {
   return {
     network: config?.network ?? "",
@@ -267,9 +189,6 @@ function captureEnv(config: WebWalletConfig | undefined): ProfileEnv {
   }
 }
 
-// ─── Profiler ────────────────────────────────────────────────────────────────
-
-/** One page's profiler: the panel builds it once and drives it. */
 class Profiler {
   private _recording = false
   private _origin = 0
@@ -281,17 +200,7 @@ class Profiler {
   private _installPromise: Promise<void> | undefined
   private _config: WebWalletConfig | undefined
   private _instrumentedWallets = new WeakSet<object>()
-  /**
-   * One facade per underlying object, so every property holding the same proxy (pxe.node,
-   * contractSyncService.node, synchronizer.node, …) is swapped for the same facade and spans are
-   * not attributed to clones.
-   */
   readonly facades = new WeakMap<object, Fields>()
-  /**
-   * Generation counter — incremented on each start() so leaked zones from a previous recording
-   * cannot pollute the current one, and spans that started during the current recording can still
-   * finalize after stop().
-   */
   private _generation = 0
 
   get isRecording() {
@@ -301,11 +210,6 @@ class Profiler {
     return this._installed
   }
 
-  /**
-   * Push a completed record. Called by the interceptors and method wrappers. Records from the
-   * given generation are accepted even after stop(), so a span whose promise resolves late still
-   * gets its duration recorded.
-   */
   record(
     generation: number,
     id: string,
@@ -330,15 +234,6 @@ class Profiler {
     })
   }
 
-  /**
-   * Run `fn` as a profiled span, inside a new zone carrying the span context so nested async
-   * operations discover this span as their parent via `currentSpan()`.
-   *
-   * @param parentOverride - Used as the span's parent instead of whatever `currentSpan()` returns.
-   *   The new zone is still forked from `Zone.current` (so downstream callbacks in it see the new
-   *   span); only the recorded `parentId` changes. This is what re-parents a batched fetch out
-   *   from under the node call that happened to schedule the batch's setTimeout.
-   */
   runSpan<T>(
     name: string,
     category: Category,
@@ -397,11 +292,9 @@ class Profiler {
     })
   }
 
-  /** Install the global interceptors (fetch, bb.js WASM, TEE signer). Idempotent. */
   async install(config: WebWalletConfig) {
     this._config = config
     if (this._installed) return this._installPromise
-    // Set the flag BEFORE any await to prevent a concurrent double-install.
     this._installed = true
     this._installPromise = (async () => {
       this._cleanups.push(installFetchInterceptor(this))
@@ -411,20 +304,10 @@ class Profiler {
     return this._installPromise
   }
 
-  /**
-   * Manually instrument a code block. Convenience wrapper around `runSpan`.
-   * @example
-   *   await profiler.span("myOperation", "wallet", async () => { ... })
-   */
   span<T>(name: string, category: Category, fn: () => T | Promise<T>): T | Promise<T> {
     return this.runSpan(name, category, fn)
   }
 
-  /**
-   * Wrap an `ObsidionWallet` plus its PXE, node client and PXE-internal stores. Called once per
-   * wallet; `aztecNode` is accepted alongside `node` so a wallet shape from another kit still
-   * instruments.
-   */
   instrumentWallet(wallet: object) {
     if (!wallet || this._instrumentedWallets.has(wallet)) return
     this._instrumentedWallets.add(wallet)
@@ -453,14 +336,6 @@ class Profiler {
     }
   }
 
-  /**
-   * Walk an object's properties and wrap methods on sub-objects, recursing `depth` levels to catch
-   * nested objects like `jobCoordinator.kvStore`, whose `transactionAsync` needs its callback
-   * argument zone-bound for context to propagate.
-   *
-   * Queue-like objects (BaseMemoryQueue, FifoQueue, …) are skipped: their `get`/`put`/`process` are
-   * worker-loop infrastructure that blocks for seconds waiting for items.
-   */
   private instrumentInternals(root: Fields, alreadyWrapped: Set<object>, depth = 2) {
     if (depth <= 0) return
     for (const key of Object.getOwnPropertyNames(root)) {
@@ -476,16 +351,11 @@ class Profiler {
       const methods = collectMethods(value)
       if (methods.length === 0) continue
 
-      // Queue-like: has `get`+`put`, and its blocking `get()` can span seconds of idle time.
       if (isQueueLike(value)) {
         alreadyWrapped.add(value)
         continue
       }
 
-      // An object that cannot be patched in place (a get-trap Proxy like PXE's caching node
-      // wrapper) is profiled by repointing this reference at a facade. This runs per property site
-      // — several PXE services hold their own field for the same proxy and each must be repointed
-      // — so it comes before the alreadyWrapped identity check.
       if (!canObserveOwnWrites(value)) {
         const facade = profilingFacade(value, "store", this)
         bestEffortSync(
@@ -569,15 +439,6 @@ class Profiler {
   }
 }
 
-/**
- * The panel's screen flow. It installs the interceptors, parks the profiler on `window.__profiler`
- * for scripted recordings from the console or a Playwright run (`__profiler.start()` and
- * `.stop()` around a flow, `.download(report)` to save it), and wraps each wallet the page builds,
- * a rebuilt one included, until the panel goes.
- *
- * The wrap is a Service built from the wallet, so the flow never asks for the wallet, which would
- * boot a PXE the page doesn't want yet, and never reads its status.
- */
 function openProfilerFlow({
   profiler,
   config,

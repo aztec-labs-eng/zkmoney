@@ -1,8 +1,3 @@
-/**
- * The capacity of an address the wallet shows, read from the bucket of the portal that address
- * forwards to. The active deployment is used only for an address derived from it in this session; a
- * recorded SIPA is keyed by its own forwarding-table row's portal; anything else is unknown.
- */
 import { useCallback, useMemo } from "react"
 import {
   depositCapacityStore,
@@ -46,7 +41,6 @@ export function useTargetCapacity(
   const { config, chain } = page
   const { record, recordLoading } = targetRecord(target, useStore(sipaDeposits.view))
   const route = useMemo(() => (record ? sipaRecordRoute(record) : undefined), [record])
-  // The active bucket's key, or the recorded row's terms that name it.
   const keyRead = target.kind === "active" ? chain.capacityKey(target.token) : undefined
   const termsRead =
     target.kind !== "active" && route

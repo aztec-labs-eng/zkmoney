@@ -1,5 +1,4 @@
 // @vitest-environment node
-// The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
@@ -36,12 +35,10 @@ const page = {
   platform: { storage: { tabStash }, links },
   chain: { resolveTag: vi.fn() },
 } as never
-/** The link's escrow read, answered by each test. */
 const viewLink = vi.fn<(deps: ViewLinkDeps, fragment: string) => Promise<PaymentLink>>()
 const unknownTiming = { status: "unclaimed" as const } as PaymentLink
 const known = { status: "unclaimed" as const, claimableFrom: 1_800_000_100 } as PaymentLink
 
-/** A session whose `linkStatus` reads through `viewLink`, over the given contracts. */
 function session(contractService = fixed("contractService", {})) {
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })
   const services = { wallet: fixed("wallet", {}), contractService }
@@ -140,7 +137,6 @@ describe("the tab's read of a link", () => {
     watch()
     await vi.advanceTimersByTimeAsync(0)
 
-    // A reload: the link opens with the amount, window, memo, sender and funding tx, and nothing else.
     const { amount, claimableFrom, claimableUntil, memo, senderTag, txHash } = read
     expect(seededLink(page, PAYLINK_FRAGMENT)).toEqual({
       ...decodeLink(page, PAYLINK_FRAGMENT),
@@ -152,8 +148,6 @@ describe("the tab's read of a link", () => {
       txHash,
     })
 
-    // Its read misses the note: the window stands, and the link is read again for what was not
-    // kept (the token).
     viewLink.mockResolvedValueOnce(unknownTiming).mockResolvedValueOnce(read)
     const w = watch()
     await vi.advanceTimersByTimeAsync(0)

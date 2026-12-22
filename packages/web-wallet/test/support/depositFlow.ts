@@ -9,25 +9,20 @@ const press = (id: string) =>
     el.click()
   })
 
-/** A button inside the deposit flow's dialog, not on the landing under it. */
 const flowButtons = () => [
   ...document.querySelectorAll<HTMLButtonElement>(".ww-deposit-sheet button"),
 ]
 
 const flowOpen = () => !!document.querySelector(".ww-deposit-sheet")
 
-/** The network and coin picker, the flow's first step. */
 const coinPicker = () => document.querySelector<HTMLElement>("[data-testid^='deposit-chain-']")
 
-/** The deposit flow's method row that leads to the address. */
 const addressMethod = () =>
   flowButtons().find((b) => b.querySelector("b")?.textContent === "Show deposit address")
 
-/** The method step's row that sends from a wallet. */
 export const walletMethod = () =>
   flowButtons().find((b) => b.querySelector("b")?.textContent === "Connect wallet")
 
-/** Closes the deposit flow, step by step, back to the landing. */
 export async function closeFlow() {
   for (let i = 0; i < 6 && flowOpen(); i++) {
     const close = [
@@ -38,7 +33,6 @@ export async function closeFlow() {
   }
 }
 
-/** Back from a later step, such as the address sheet, to the method step; its wallet row. */
 export async function backToMethod() {
   for (let i = 0; i < 4 && !walletMethod(); i++) {
     const back = [...document.querySelectorAll<HTMLElement>("[aria-label='Back']")].at(-1)
@@ -48,7 +42,6 @@ export async function backToMethod() {
   return walletMethod()
 }
 
-/** In the picker: the L1, listed first, then `symbol` or its first coin. */
 export async function pickL1Coin(symbol?: string) {
   const l1 = coinPicker()
   if (!l1) throw new Error("no network picker")
@@ -60,15 +53,12 @@ export async function pickL1Coin(symbol?: string) {
   await act(async () => coin.click())
 }
 
-/** To the coin step of Home's deposit sheet, past its privacy step. A step already passed is skipped. */
 export async function toDepositCoinStep() {
   if (!byTestId("deposit-coin-select") && byTestId("deposit-privacy-continue"))
     await press("deposit-privacy-continue")
 }
 
-/** Walks the deposit flow from wherever it stands to the address sheet for `symbol`. */
 export async function openDepositSheet(symbol: string) {
-  // From the method step the coin is already picked.
   const method = addressMethod()
   if (method) {
     await act(async () => method.click())
@@ -76,7 +66,6 @@ export async function openDepositSheet(symbol: string) {
   }
   if (byTestId("deposit-privacy-continue")) return press("deposit-privacy-continue")
   await pickL1Coin(symbol)
-  // A ready address moves on to privacy; else the method step.
   const row = addressMethod()
   if (row) await act(async () => row.click())
   await press("deposit-privacy-continue")
@@ -84,7 +73,6 @@ export async function openDepositSheet(symbol: string) {
 
 const ADDRESS_TITLE = /^(Creating your address\.\.\.|Send \S+ to this address|Waiting for your \S+)/
 
-/** The address sheet: its own dialog over Home, or the deposit flow's current step on the page. */
 export function depositAddressSheet(): HTMLElement | null {
   const own = document.querySelector<HTMLElement>("dialog[aria-label='Deposit address']")
   if (own) return own

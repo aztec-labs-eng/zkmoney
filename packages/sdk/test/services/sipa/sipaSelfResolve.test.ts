@@ -114,7 +114,6 @@ it("replays the salt an address was derived with before the self key, in place o
   const resolver = new SipaSelfResolver({ stealthScalar: 123n, selfSipaKey: new Fr(789n) })
   const user = AztecAddress.fromBigIntUnsafe(10n)
   const recovery = EthAddress.fromString(`0x${"33".repeat(20)}`)
-  // The ECDH salt the wallet derived against the resolver's registry key.
   const earlier = deriveSharedSecret(resolver.userPublicKey, 456n, 123, 4)
   const replayed = await resolver.resolve(user, 123, 4, recovery, earlier)
   expect(replayed.messageSecret.equals(earlier)).toBe(true)

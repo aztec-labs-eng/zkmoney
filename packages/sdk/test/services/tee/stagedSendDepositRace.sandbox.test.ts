@@ -1,14 +1,3 @@
-/**
- * ZKM-1787: a deposit recorded while the enclave signs a staged TEE send. Proving executes the
- * token again and selects the new deposit, so the proof spends other inputs than the simulation
- * the enclave signed. Before the check, the tx mined, the recipient's and the change notes failed
- * validation, and the consumed deposit was lost.
- *
- * The production claim, `TokenService.claimSweptDeposit` that the `sipaClaim` task runs, reads at
- * a fresh anchor, so it waits until the send submits. A deposit recorded outside the anchor gate
- * still changes the proof, and `sendTx` refuses that proof before submit. Both rails are covered:
- * `sendToken`, and `sendTokenSponsored` that the web send uses.
- */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
@@ -65,7 +54,6 @@ const authProvider = () =>
 
 const bob = () => sandbox.accounts[1]!
 
-/** Two L1 deposits to a fresh account: `low` first, so it has the lower inbox index. */
 async function fundTwoDeposits() {
   const user = await sandbox.wallet.createObsidionAccount(Fr.random(), authProvider())
   const deposit = (amount: bigint) =>
@@ -93,7 +81,6 @@ const claim = (user: ObsidionAccount, d: FrozenDepositDescriptor) =>
     sharedSecretSalt: Fr.fromString(d.sharedSecretSalt),
   })
 
-/** Records the deposit straight into the PXE, outside the anchor gate. */
 const storeOutsideGate = (user: ObsidionAccount, d: FrozenDepositDescriptor) =>
   sandbox.tokenContract
     .withWallet(sandbox.wallet)
@@ -106,7 +93,6 @@ const storeOutsideGate = (user: ObsidionAccount, d: FrozenDepositDescriptor) =>
     .simulate({ from: user.getAddress() })
     .then(() => undefined)
 
-/** The real enclave, keeping the nullifiers it signed; `duringSigning` runs and settles while it signs. */
 function recordingSigner(duringSigning?: () => Promise<void>) {
   const seen = { requiredNullifiers: [] as `0x${string}`[] }
   const signer = new Proxy(sandbox.teeSigner, {
@@ -146,7 +132,6 @@ const rails = {
 }
 type Rail = keyof typeof rails
 
-/** Sends 30 to Bob and reports what reached the chain; `duringSigning` runs while the enclave signs. */
 async function sendAndRead(
   rail: Rail,
   funded: Awaited<ReturnType<typeof fundTwoDeposits>>,
@@ -221,7 +206,6 @@ beforeAll(async () => {
     policy: rail.policy,
   }
 
-  // The payer subscribes to the rail with a send of its own, as tokenService.payer does.
   const from = payer.getAddress()
   const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
   const amount = 10n ** 18n
@@ -311,14 +295,12 @@ describe.each(Object.keys(rails) as Rail[])(
         const funded = await fundTwoDeposits()
         const { user, low, high } = funded
         await claim(user, high)
-        // The sipaClaim task's next run asks for the lower-index sweep while the send is in flight.
         let lowClaim: Promise<void> | undefined
         const result = await sendAndRead(rail, funded, async () => {
           lowClaim = claim(user, low)
         })
         await lowClaim
 
-        // The send proved without the low deposit, so it spent the high one.
         expect(result).toMatchObject({
           refusal: undefined,
           attestedMissing: 0,

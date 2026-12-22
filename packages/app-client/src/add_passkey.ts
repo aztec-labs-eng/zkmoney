@@ -46,18 +46,10 @@ import {
 import { SIMULATED_SENDER_BALANCE } from './l1_operation_quote.js';
 import { USER_OP_VERIFICATION_GAS, configuredChainId, intrinsicGas, recordUpdateCalls } from './record_update.js';
 
-/**
- * A passkey's auth key metadata: version (1 byte) ‖ keccak256(tag ‖ credential ID) ‖ encrypted wallet key. The
- * account's original passkey has empty metadata.
- */
 export function passkeyMetadata(credentialId: Hex, encryptedWalletKey: Hex): Hex {
   return concat([metadataPrefix(credentialId), encryptedWalletKey]);
 }
 
-/**
- * The auth key of `owner` whose metadata names `credentialId`, or undefined when none does. A key removal can move the
- * key to another index, so read the index again before each signature.
- */
 export async function findPasskey(
   publicClient: PublicClient,
   owner: Address,
@@ -73,7 +65,6 @@ export async function findPasskey(
   return { index: BigInt(index), passkey: key, encryptedWalletKey: `0x${metadata.slice(prefix.length)}` };
 }
 
-/** An add-passkey intent, its SIPA, and the user operation hash that the account's signer signs. */
 export type AddPasskeySipa = {
   sharedSecretSalt: Fr;
   newRecord: UserRecordArg;
@@ -83,21 +74,14 @@ export type AddPasskeySipa = {
   userOpHash: Hex;
 };
 
-/**
- * An add-passkey SIPA of `owner`: one user operation adds the `add` passkey and points the record to `recipient`. The
- * operation writes the record to `metadataRegistry` and notifies `namePortal`. Its call gas comes from a gas estimate
- * on the chain, so it follows the gas costs of the chain.
- */
 export async function buildAddPasskeySipa(
   publicClient: PublicClient,
   args: {
-    /** The add-passkey SIPA factory. Its implementation fixes what the SIPA writes and notifies. */
     addPasskeySIPAFactory: Address;
     metadataRegistry: Address;
     namePortal: Address;
     rollupVersion: bigint;
     owner: Address;
-    /** The owner's record before the passkey addition. */
     record: UserRecordArg;
     recipient: AztecAddress;
     add: { passkey: R1PublicKeyArg; credentialId: Hex; encryptedWalletKey: Hex };
@@ -163,7 +147,6 @@ export async function buildAddPasskeySipa(
   return { sharedSecretSalt, newRecord, intent, deployArgs, sipa, userOpHash };
 }
 
-/** The operation that deploys and sweeps a signed add-passkey SIPA. */
 export function buildAddPasskeySweep(
   addition: AddPasskeySipa,
   signature: Hex,
@@ -191,7 +174,6 @@ export function buildAddPasskeySweep(
   });
 }
 
-/** Throws unless the AddPasskey SIPA `implementation` writes to `metadataRegistry` and notifies `namePortal`. */
 async function checkSipaTargets(
   publicClient: PublicClient,
   implementation: Address,
@@ -212,7 +194,6 @@ async function checkSipaTargets(
   }
 }
 
-/** The user operation that the SIPA submits for `intent`, without its signature. */
 export function buildAddPasskeyUserOp(
   intent: AddPasskeyIntent,
   targets: { metadataRegistry: Address; namePortal: Address },
@@ -230,7 +211,6 @@ export function buildAddPasskeyUserOp(
   };
 }
 
-/** The account call of a passkey addition: it adds the passkey, writes the record and notifies the name portal. */
 function addPasskeyCallData(
   intent: Pick<AddPasskeyIntent, 'owner' | 'key' | 'metadata' | 'record' | 'namePortalRecipient' | 'rollupVersion'>,
   targets: { metadataRegistry: Address; namePortal: Address },
@@ -248,11 +228,6 @@ function addPasskeyCallData(
   ]);
 }
 
-/**
- * The call gas of a passkey addition: {@link padGasEstimate} of the gas that the EntryPoint uses to run `callData` on
- * `owner` now, less the intrinsic gas of a transaction, which the account call does not use. Throws when the run fails
- * or when the call gas is more than {@link MAX_ADD_PASSKEY_CALL_GAS}.
- */
 async function addPasskeyCallGas(publicClient: PublicClient, owner: Address, callData: Hex): Promise<bigint> {
   let estimate: bigint;
   try {
@@ -260,7 +235,6 @@ async function addPasskeyCallGas(publicClient: PublicClient, owner: Address, cal
       account: CANONICAL_ENTRY_POINT_V08,
       to: owner,
       data: callData,
-      // A node caps an estimate at what the sender's balance pays for, and the EntryPoint can hold no ETH.
       stateOverride: [{ address: CANONICAL_ENTRY_POINT_V08, balance: SIMULATED_SENDER_BALANCE }],
     });
   } catch (err) {
@@ -273,18 +247,11 @@ async function addPasskeyCallGas(publicClient: PublicClient, owner: Address, cal
   return callGas;
 }
 
-/** The metadata version and the credential ID hash, which start a passkey's metadata. */
 function metadataPrefix(credentialId: Hex): Hex {
   return concat([PASSKEY_METADATA_VERSION, keccak256(concat([CREDENTIAL_ID_TAG, credentialId]))]);
 }
 
-/**
- * The most call gas that a passkey addition signs. The relayer's gas limit must be more than the call gas, so the cap
- * keeps the sweep in the relayer's simulation gas.
- */
 export const MAX_ADD_PASSKEY_CALL_GAS = 4_000_000n;
 
-/** The version of the passkey metadata format. */
 const PASSKEY_METADATA_VERSION: Hex = '0x01';
-/** The domain tag of a credential ID hash in passkey metadata. */
 const CREDENTIAL_ID_TAG = stringToHex('oxide.passkey.credential-id.v1');

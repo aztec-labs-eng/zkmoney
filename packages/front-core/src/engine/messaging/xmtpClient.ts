@@ -3,7 +3,6 @@ import { within } from "../runtime/runtime"
 import { service, type Backoff, type Service } from "../runtime/service"
 import type { ReadonlyStore } from "../store/store"
 
-/** Bound on building the client: past it the build fails, and backs off. */
 export const XMTP_CREATE_CLIENT_TIMEOUT_MS = 60_000
 
 const RETRY: Backoff = { baseMs: 5_000, maxMs: 300_000 }
@@ -13,24 +12,13 @@ export interface XmtpClientHandle {
 }
 
 export interface XmtpClientDeps<C extends XmtpClientHandle> {
-  /** The account whose keys the client derives from: it builds once the account is ready. */
   account: Service<unknown>
-  /** Builds only while true, such as while the page shows and the first balance is read. */
   when: ReadonlyStore<boolean>
-  /** Whether this browser can run the client at all: an unsupported one never builds it. */
   supported: boolean
-  /** The shared `deriveKeyFromSecret(msk, "xmtp-store")` key. Must yield 32 bytes. */
   deriveDbKey(): Promise<Uint8Array>
-  /** `signal` fires once the build times out, fails or is given up: start no further SDK work. */
   createClient(dbEncryptionKey: Uint8Array, signal: AbortSignal): Promise<C>
 }
 
-/**
- * The account's XMTP client while messaging may run: built once the account is ready and `when`
- * holds, closed when `when` stops holding or the service closes (a lock or a sign-out), bounded
- * while it builds, and built again after a failure on the service's backoff. The wallet runs in
- * one tab, so one client. An unsupported browser's build fails at once, and never again.
- */
 export function openXmtpClient<C extends XmtpClientHandle>({
   account,
   when,
@@ -62,7 +50,6 @@ export function openXmtpClient<C extends XmtpClientHandle>({
         })
       } catch (err) {
         attempt.abort()
-        // A build given up on may still settle: close it, so the database's one connection is free.
         if (pending)
           void bestEffort(
             "unknown",

@@ -17,7 +17,6 @@ const m = vi.hoisted(() => ({
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   FrozenWithdrawalSource: class {},
-  // One batch per candidate that moves at least the minimum.
   planFrozenSelfRefunds: (o: { candidates: { amount: string }[]; minimumAmount: bigint }) =>
     o.candidates
       .filter((c) => BigInt(c.amount) >= o.minimumAmount)
@@ -29,7 +28,6 @@ const page = {
   chain: { l1Client: () => ({ getBlockNumber: async () => 100n } as never) },
   platform: { storage: { account: {} as never } },
 }
-// Ethereum is read again at once rather than after a live network's interval.
 const exit = () => zkMoneyExit({} as never, page, createPace({ maxMs: 0 }), m.register)
 vi.mock("../../../../wallet-features/src/flows/withdraw/oldVersionWithdrawals", () => ({
   getOldVersionWithdrawalStore: () => ({
@@ -84,7 +82,6 @@ function source(name: string, savings: boolean, amounts: bigint[]) {
   }
 }
 
-// Savings shares are worth twice their units here.
 const usd = (ws: { savings: boolean }, amount: bigint) => (ws.savings ? 2n * amount : amount)
 
 beforeEach(() => {
@@ -97,7 +94,6 @@ beforeEach(() => {
     m.order.push("register")
     return { phase: "done" }
   })
-  // The portals run the refunds on the second look.
   m.settle.mockReset().mockImplementation(async (_config: unknown, _moves: unknown, id: string) => {
     const record = m.saved.at(-1)!
     expect(record.id).toBe(id)
@@ -118,7 +114,6 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
 
     const result = await exit().run([savings.ws, main.ws], TO, (stage) => m.order.push(stage), usd)
 
-    // Safe to close only once every refund is broadcast.
     expect(m.order).toEqual(["preparing", "register", "refund m", "refund s", "sending"])
     expect(main.frozen.refundTo).toHaveBeenCalledWith(TO, TIP, expect.anything())
     expect(m.saved.map((r) => r.refunds.length)).toEqual([1, 2, 2])
@@ -132,7 +127,6 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
       ],
     })
     expect(result).toEqual({ sent: 2n * TIP + 8n * TIP, left: 3n + 6n, hash: "0xl11" })
-    // Process manually stays off the record only while the run sends.
     expect(m.producing.mock.calls).toEqual([[m.saved[0]!.id], [undefined]])
   })
 

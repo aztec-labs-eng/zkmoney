@@ -71,46 +71,31 @@ import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
 
 type Json = Record<string, unknown>;
 
-// A bridge deployment may carry a channel; an app deployment always does. An entry has a channel when it carries
-// `withdrawalProtocol: 'l1-operation'`.
 export const deploymentTypes = ['oxide-bridge', 'oxide-app'] as const;
 export type DeploymentType = (typeof deploymentTypes)[number];
 
 const zeroAddress = `0x${'0'.repeat(40)}`;
-// The warning an app entry carries while its funded-deposit smoke step has not run, because no relayer served it.
 export const skippedDepositWarning = 'funded-deposit-smoke-skipped';
-// The warning an app entry carries while its names smoke did not run, because the environment holds no key of the
-// accounts' domain owner, so the smoke could not register its test name.
 export const skippedNamesWarning = 'names-smoke-skipped';
-// The reason a smoke gives for a deposit step that it skipped because nothing broadcasts the funded SIPA on L2.
 export const noSipaBroadcasterReason = 'no-sipa-broadcaster';
 
-// The fields of one bridge of a deployment: its Portal, its token and the periphery bound to that Portal.
 export type BridgeFields = {
-  // The forwarding-table row of the bridge; absent on a bridge deployment, which has no table.
   key?: string;
   bridgeId: string;
   deployedAtBlock: string;
   token: string;
   underlying: string;
-  // The runtime code hash of the underlying token, from the bridges file.
   underlyingCodeHash: string;
   portal: string;
-  // The runtime code hash of the Portal, from its creation proof.
   portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: Record<string, unknown>;
-  // The FPC funder and the ClaimFPC that it pays. A bridge without a funder omits them, which the relayer reads as no
-  // funder.
   fpcFunder?: string;
   fpcBeneficiary?: string;
   fpcBeneficiarySalt?: string;
   proverSubsidy: string;
   withdrawalSubsidy: string;
-  // The Portal's default executor: withdrawals with the plain payload, the refunds and the withdrawal fee use it.
   plainWithdrawalExecutor: string;
-  // A second executor of the Portal, which reads the packed stablecoin payload, and its own withdrawal subsidy. Absent
-  // until the bridge revision deploys it.
   stablecoinWithdrawalExecutor?: string;
   stablecoinWithdrawalSubsidy?: string;
   firstProverProofSubmitter: string;
@@ -120,13 +105,9 @@ export type BridgeFields = {
   frozenNotesRefundVkSha256: string;
   frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  // The deposit subsidy of the bridge's forwarding-table row, when it has one.
   depositSubsidy?: string;
 };
 
-// The fields of one feature of a deployment: its Etherplan project, the bridges it binds by role, the addresses of
-// the contracts it deployed and of the contracts that their constructors created (`<id><Getter>`), and the variables
-// of its seed.
 export type FeatureFields = {
   project: string;
   bridges: Record<string, string>;
@@ -134,7 +115,6 @@ export type FeatureFields = {
   variables: Record<string, string | number | boolean>;
 };
 
-// The fields every bridge of a deployment shares: the bridge factory, its L2 and the fleet that serves it.
 export type BridgeEntry = {
   deploymentId: string;
   deploymentType: DeploymentType;
@@ -146,22 +126,16 @@ export type BridgeEntry = {
   rollupVersion: string;
   teeRegistry: string;
   portalFactory: string;
-  // The PortalFactory owner: the `portalOwner` of the deployment root, which deploys each Portal and owns the
-  // periphery of each bridge.
   portalOwner: string;
   certManager: string;
   nitroValidator: string;
   pcr0: string;
   enclaveUrl: string;
   bridges: BridgeFields[];
-  // Present only when the deployment has features, keyed by feature ID.
   features?: Record<string, FeatureFields>;
-  // Present only when the deployment has fees.
   fees?: FeesFields;
 };
 
-// The fees of a deployment: the L2 address of the ClaimFPC that the funder bridges to, the fee asset, and the
-// contracts. The relayer of the bridge with that FPC calls the funder.
 export type FeesFields = {
   id: string;
   fpcBeneficiary: string;
@@ -191,7 +165,6 @@ export type AppEntry = ChannelEntry & {
   depositSIPAImplementation: string;
   registrationSIPAImplementation: string;
   addPasskeySIPAImplementation: string;
-  // The table that every SIPA of this deployment routes through, and the token that registrations settle in.
   forwardingTable: string;
   feeToken: string;
   sipaResolver: string;
@@ -217,7 +190,6 @@ export function isApp(entry: Entry): entry is AppEntry {
   return entry.deploymentType === 'oxide-app';
 }
 
-// The fields of a schema 4 entry that moved into its one bridge.
 const bridgeFieldNames = [
   'bridgeId',
   'deployedAtBlock',
@@ -241,7 +213,6 @@ const bridgeFieldNames = [
   'depositSubsidy',
 ] as const;
 
-// A schema 4 entry has one bridge, with its fields at the top level. Schema 5 lists the bridges.
 export function upgradeEntry<T extends Json>(value: T): T {
   if (Array.isArray(value.bridges)) return value;
   const bridge = Object.fromEntries(bridgeFieldNames.filter(name => name in value).map(name => [name, value[name]]));
@@ -249,8 +220,6 @@ export function upgradeEntry<T extends Json>(value: T): T {
   return { ...rest, bridges: [bridge] } as unknown as T;
 }
 
-// One bridge of a request. A bridge deployment has one bridge under the role `bridge`; an app deployment has the
-// bridges of its rows, under `bridge:<key>`.
 export type RequestBridge = { key: string | null; ref: CatalogRef };
 
 export type ComposeRequest = {
@@ -263,7 +232,6 @@ export type ComposeRequest = {
   forwardingTable?: CatalogRef;
   operator?: CatalogRef;
   fees?: CatalogRef;
-  // By feature ID.
   features?: Record<string, CatalogRef>;
 };
 
@@ -271,7 +239,6 @@ export type FeatureRecords = { ref: CatalogRef; feature: FeatureRecord };
 
 export type BridgeRecords = { key: string | null; ref: CatalogRef; bridge: BridgeReceipt };
 
-// Oxide's half of a deployment comes from its bridges file: the deployment that lists the bridges of the records.
 export type Records = {
   request: ComposeRequest;
   environment: string;
@@ -296,8 +263,6 @@ export function requestRole(bridge: { key: string | null }): string {
   return bridge.key === null ? 'bridge' : bridgeRole(bridge.key);
 }
 
-// The bridge that registrations and the funded smoke deposit use: the fee-token row of an app, or the one bridge of
-// a bridge deployment.
 export function smokeBridge(records: Records): BridgeRecords {
   if (!records.forwardingTable || !records.nameCore) return records.bridges[0]!;
   const key = feeTokenRow(nameCoreTableRows(records.nameCore), nameCoreSeed(records.nameCore).feeTokenAddress);
@@ -315,8 +280,6 @@ export type ComposeRefs = {
   features?: Record<string, unknown>;
 };
 
-// zk.money composes app deployments: the bridges of its forwarding-table rows, a channel and the name units. Oxide
-// composes the deployments of its bridges alone.
 export function parseRequest(deploymentId: string, type: string, refs: ComposeRefs, environment: string): ComposeRequest {
   parseUnitId('entry', deploymentId, 'deployment ID');
   requireValue(type === 'oxide-app', `zk.money composes oxide-app deployments, not ${type}`);
@@ -365,14 +328,11 @@ export function parseRequest(deploymentId: string, type: string, refs: ComposeRe
   };
 }
 
-// The bridges file of an environment, from its saved copy when OXIDE_BRIDGES_FILE names one.
 export function environmentBridgesFile(environment: string): BridgesFile {
   const url = bridgesFileUrl(deployEnvironment(environment).oxide.site);
   return readBridgesFile(url, process.env.OXIDE_BRIDGES_FILE || undefined);
 }
 
-// Checks 1 to 6, 10 to 13 and 16 to 18: everything that reads only catalog records. Each record's parser checks
-// that it is on the environment's chain.
 export function resolveRecords(
   request: ComposeRequest,
   store: Store,
@@ -390,8 +350,6 @@ export function resolveRecords(
   const portals = bridges.map(item => item.bridge.portal.toLowerCase());
   requireValue(new Set(portals).size === portals.length, 'two bridges of a deployment have the same Portal');
 
-  // Every bridge of the deployment comes from one deployment of Oxide's bridges file, which still lists it with the
-  // Portal, token and code hash its record fixed.
   const first = bridges[0]!.bridge;
   const deploymentId = first.bridgesFile.deploymentId;
   requireValue(
@@ -415,7 +373,6 @@ export function resolveRecords(
     );
     requireSameL2(bridge, first, `bridge ${bridge.id} is on another L2 than ${first.id}`);
   }
-  // A feature serves bridges of this deployment on their L2; it binds each by identity, so any revision serves.
   const features: FeatureRecords[] = Object.entries(request.features ?? {}).map(([id, ref]) => {
     const feature = readRecord(store, featureUnit, ref);
     requireCurrentRevision(store, featureUnit, id, ref, `feature ${id} reference is not its current revision`);
@@ -429,8 +386,6 @@ export function resolveRecords(
     }
     return { ref, feature };
   });
-  // The fees fund the ClaimFPC of a bridge of this deployment, so that bridge's relayer calls their funder. A bridge
-  // without an FPC funder has no ClaimFPC.
   const fees = request.fees && readRecord(store, feesUnit, request.fees);
   if (fees) {
     requireCurrentRevision(store, feesUnit, fees.id, request.fees!, `fees ${fees.id} reference is not their current revision`);
@@ -452,12 +407,8 @@ export function resolveRecords(
   };
   if (!request.channel) return records;
 
-  // A channel serves one L2 and has one revision per ID; it must be the bridges' L2. Its parser already requires
-  // the environment's L1 chain.
   const channel = readRecord(store, channelUnit, request.channel);
   for (const { bridge } of bridges) requireSameL2(channel, bridge, `channel is on another L2 than bridge ${bridge.id}`);
-  // A feature variable `operationExecutorCodeHash`, such as the one of a migration subsidy, names the code of the
-  // channel's executor. The feature pins that hash in its contracts, so only a new feature revision can change it.
   for (const { feature } of features) {
     const codeHash = feature.seed.variables.operationExecutorCodeHash;
     requireValue(
@@ -483,7 +434,6 @@ export function resolveRecords(
     "forwarding-table reference is not the forwarding table's current revision",
   );
   requireCurrentRevision(store, operatorUnit, operator.id, request.operator, "operator reference is not the operator's current revision");
-  // name-core is bound to its accounts, and its SIPA factories pin the table.
   requireSatisfied(nameCore.requires.accounts, request.accounts, accounts, 'name-core is bound to other accounts');
   nameCoreSipaFactories(nameCore);
   requireSatisfied(
@@ -494,7 +444,6 @@ export function resolveRecords(
   );
   if (nameCore.requires.channel)
     requireSatisfied(nameCore.requires.channel, request.channel, channel, 'name-core is bound to another channel');
-  // The deployment's bridges are the rows that name-core wrote on the table.
   const tableRows = nameCoreTableRows(nameCore);
   const keys = bridges.map(item => item.key!).sort();
   requireValue(
@@ -511,13 +460,11 @@ export function resolveRecords(
   }
   feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
   requireValue(equalHex(forwardingTable.rollupVersion, first.rollupVersion), 'the forwarding table is on another L2');
-  // A table that pays the jar of fees needs those fees in the deployment, so the manifest names the funder they pay.
   if (forwardingTable.requires.fees)
     requireValue(
       sameIdentity(forwardingTable.requires.fees, records.fees),
       `the forwarding table pays the jar of ${forwardingTable.requires.fees.id}, which the deployment does not compose`,
     );
-  // The operator configured its watcher from this exact name-core revision.
   requireSatisfied(operator.requires.nameCore, request.nameCore, nameCore, 'operator serves another name-core revision');
   requireSatisfied(operator.requires.accounts, request.accounts, accounts, 'operator entry lives in other accounts');
   requireSatisfied(
@@ -601,7 +548,6 @@ function feesFields(fees: FeesRecord): FeesFields {
   };
 }
 
-// Parses the records into the type's full list of fields.
 export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): Entry {
   const { bridges, oxide } = records;
   const first = bridges[0]!.bridge;
@@ -620,7 +566,6 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     certManager: oxide.certManager,
     nitroValidator: oxide.nitroValidator,
     pcr0: oxide.pcr0.toLowerCase(),
-    // The relayer reads this URL from the public entry.
     enclaveUrl: oxide.enclaveUrl,
     bridges: bridges.map(item => bridgeFields(records, item)),
     ...(records.features.length
@@ -668,8 +613,6 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
   };
 }
 
-// The fields the composer relies on; the rest of a stored entry is compared as written. An entry stored before
-// schema 5 is read in the schema 5 shape.
 function parseStoredEntry(value: unknown, id: string): Entry {
   const entry = upgradeEntry(record(value, 'entry'));
   requireValue(
@@ -691,21 +634,15 @@ function parseStoredEntry(value: unknown, id: string): Entry {
 
 type EntryBody = Json & { entry: Entry; smoke?: Json };
 
-// The record wraps the public entry as `entry`, so the optional publisher adds only a label and no catalog path
-// reaches the public files. A bridge deployment ID stays on the bridge it was first composed with; an app deployment
-// ID stays on its accounts, the names of its users. Bridges can join a deployment but never leave it, so a Portal
-// that moves needs a new deployment ID. Everything else, such as a new forwarding table or channel, is a revision.
 export const entryUnit: UnitSpec<EntryBody> = {
   kind: 'entry',
   stages: ['composed'],
   anchoredBy: requires => (requires.forwardingTable ? ['accounts'] : ['bridge']),
   fixed: () => ({}),
-  // Provenance and timestamps alone publish nothing.
   facts: ({ entry: { gitSha: _gitSha, deployedAt: _deployedAt, updatedAt: _updatedAt, ...facts } }) => facts,
   parseBody: (r, { id }) => ({ ...r, entry: parseStoredEntry(r.entry, id) }),
 };
 
-// What the entry pins: the exact revision of every unit it composes.
 function entryRequires(records: Records): Requires {
   const { request } = records;
   return {
@@ -727,26 +664,20 @@ function entryRequires(records: Records): Requires {
   };
 }
 
-// The requires role of a deployment's feature.
 function featureRole(id: string): string {
   return `feature:${id}`;
 }
 
-// The bridge roles of a deployment's requires.
 function bridgeRoles(requires: Requires): string[] {
   return Object.keys(requires).filter(role => role === 'bridge' || role.startsWith('bridge:'));
 }
 
 export type EntryPlan = { current?: Current<EntryBody>; candidate: Candidate<EntryBody>; changed: boolean };
 
-// What an entry has committed to: a channel brings it into the environment's relayer list, and the app units
-// give it names and SIPA addresses. Neither can be taken back.
 function level(entry: Entry): number {
   return isApp(entry) ? 2 : hasChannel(entry) ? 1 : 0;
 }
 
-// Plans the entry's next revision. It is published only when a field other than provenance changes or a pinned
-// revision moves.
 export function planEntry(store: Store, records: Records, entry: Entry, smoke?: Json): EntryPlan {
   const id = records.request.deploymentId;
   const current = readCurrent(store, entryUnit, id);
@@ -757,15 +688,12 @@ export function planEntry(store: Store, records: Records, entry: Entry, smoke?: 
       level(entry) >= level(stored),
       `${describe(entry)} would drop what ${describe(stored)} committed to; a channel, names and SIPA addresses cannot be withdrawn`,
     );
-    // Users hold notes of every bridge a deployment listed, so a bridge cannot leave it or move under its row. A
-    // new bridge for a row is a new deployment.
     for (const role of bridgeRoles(current.record.requires)) {
       requireValue(
         sameIdentity(current.record.requires[role], requires[role]),
         `${current.record.requires[role]!.id} is fixed for ${id} as ${role}; a new bridge for it needs a new deployment ID`,
       );
     }
-    // Withdrawals and escrows name a feature's contracts, so a feature cannot leave a deployment once listed.
     for (const role of Object.keys(current.record.requires).filter(name => name.startsWith('feature:'))) {
       requireValue(
         sameIdentity(current.record.requires[role], requires[role]),
@@ -792,11 +720,9 @@ function describe(entry: Entry): string {
   return isApp(entry) ? 'an app deployment' : hasChannel(entry) ? 'a bridge with a channel' : 'a bridge';
 }
 
-// The first revision's deployment time stays; the current entry must be the one the plan read.
 function entryOptions(current: Current<EntryBody> | undefined) {
   return {
     expected: current?.ref ?? null,
-    // A revision without a new smoke keeps the evidence of the last one.
     carry: (stored: Current<EntryBody>, next: Candidate<EntryBody>) => ({
       ...next,
       entry: {
@@ -836,20 +762,16 @@ function requireEqual(actual: string, expected: unknown, name: string): void {
   requireValue(equalHex(actual, expected), `${name} differs: ${actual} is not ${String(expected)}`);
 }
 
-// The first token of a `cast call` result: cast appends a scientific form to large numbers.
 function value(output: string): string {
   return output.split(' ')[0]!;
 }
 
-// Checks 7 to 9 for one bridge: Oxide's Portal still runs the code and holds the values that the bridge record fixed,
-// its gadgets run the code their creation proofs recorded and point at that Portal, and its warnings.
 async function liveBridge(records: Records, item: BridgeRecords, rpc: string, warnings: string[]): Promise<void> {
   const { chain } = records;
   const { bridge } = item;
   requireValue(cast(rpc, ['chain-id']) === String(bridge.l1ChainId), 'L1 RPC chain differs from bridge record');
   requireEqual(cast(rpc, ['block', '0', '--field', 'hash']), bridge.l1GenesisHash, 'L1 genesis');
   const portal = bridge.portal;
-  // The bridge's L2 is the rollup the Registry knows for its version.
   const l2 = registryL2(chain.registryAddress, bridge.rollupVersion, rpc);
   requireEqual(l2.rollup, bridge.rollup, 'Registry rollup for the bridge rollup version');
   requireEqual(cast(rpc, ['codehash', portal]), bridge.portalCodeHash, 'Portal code hash');
@@ -872,7 +794,6 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
     ['TX_AMOUNT_CAP()(uint128)', bridge.txAmountCap, 'Portal transaction amount cap'],
   ] as [string, unknown, string][])
     requireEqual(value(call(rpc, portal, signature)), expected, name);
-  // The gadgets this bridge revision names run the code it recorded and point at this Portal.
   const gadgets = bridge.gadgetDeployment;
   for (const [name, contract, proof, getter, expected] of [
     ['PlainWithdrawalExecutor', bridge.plainWithdrawalExecutor, gadgets.plainWithdrawalExecutor, 'PORTAL()(address)', portal],
@@ -910,7 +831,6 @@ async function liveBridge(records: Records, item: BridgeRecords, rpc: string, wa
   if (!equalHex(canonical, bridge.rollup) && !warnings.includes('rollup-not-canonical')) warnings.push('rollup-not-canonical');
 }
 
-// The stablecoin withdrawal executor and its subsidy: the code each runs, and the contracts each points at.
 function stablecoinWithdrawalChecks(bridge: BridgeRecords['bridge']): [string, string, DeploymentProof, string, string][] {
   const { stablecoinWithdrawalExecutor: executor, stablecoinWithdrawalSubsidy: subsidy, withdrawalPriceFeed } = bridge;
   const { stablecoinWithdrawalExecutor: executorProof, stablecoinWithdrawalSubsidy: subsidyProof } =
@@ -924,7 +844,6 @@ function stablecoinWithdrawalChecks(bridge: BridgeRecords['bridge']): [string, s
   ];
 }
 
-// Every feature contract, and every contract that its constructor created, runs the code its revision recorded.
 function liveFeatures(records: Records, rpc: string): void {
   for (const { feature } of records.features) {
     for (const [id, contract] of Object.entries(feature.contracts)) {
@@ -938,7 +857,6 @@ function liveFeatures(records: Records, rpc: string): void {
   }
 }
 
-// The fee contracts run the code their revision recorded, and the jar still pays the FeePool through the setter.
 function liveFees(records: Records, rpc: string): void {
   const { fees } = records;
   if (!fees) return;
@@ -952,18 +870,14 @@ function liveFees(records: Records, rpc: string): void {
   );
 }
 
-// The TeeRegistry of the bridges accepts the PCR0 that the bridges file lists. Oxide checks its fleet.
 function liveTeeRegistry(records: Records, rpc: string): void {
   const { oxide } = records;
   requireEqual(call(rpc, oxide.teeRegistry, 'PCR0_HASH()(bytes32)'), pcr0Hash(oxide.pcr0), 'TeeRegistry PCR0 hash');
 }
 
-// Checks 14 and 15: the channel's contracts are the ones its receipt verified.
 async function liveChannel(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>): Promise<void> {
   const { executor, broadcaster } = records.channel!;
   requireEqual(cast(rpc, ['codehash', executor.address]), executor.codeHash, 'OperationExecutor code hash');
-  // A stablecoin withdrawal subsidy pays only the withdrawals of an executor that runs the OperationExecutor code it
-  // was built with.
   for (const { bridge } of records.bridges) {
     if (bridge.stablecoinWithdrawalSubsidy === null) continue;
     requireValue(
@@ -981,13 +895,8 @@ async function liveChannel(records: Records, rpc: string, node: ReturnType<typeo
   );
 }
 
-// The units whose contracts or entry a deposit resolves through. A funded smoke runs when one of them moves. A new
-// row moves name-core, and a new bridge for a listed row moves the forwarding table, so they stand for the bridges.
 const smokeRoles = ['accounts', 'nameCore', 'forwardingTable', 'operator'] as const;
 
-// The funded-deposit step of a smoke: `passed` carries the sweep evidence; `skipped` means the step has not been
-// exercised yet. Its reason says why: `no-serving-relayer` when no relayer served the Portal, `no-sipa-broadcaster`
-// when nothing broadcasts the funded SIPA on L2.
 export type DepositStatus = 'passed' | 'skipped';
 
 export function depositStatus(smoke: Json): DepositStatus {
@@ -997,8 +906,6 @@ export function depositStatus(smoke: Json): DepositStatus {
   return status;
 }
 
-// Whether the whole names smoke was skipped: the environment held no key of the accounts' domain owner, so the
-// smoke registered no test name, and it has no CCIP proof and no funded deposit either.
 export function namesSkipped(smoke: Json): boolean {
   if (smoke.names === undefined) return false;
   const names = record(smoke.names, 'names exercise');
@@ -1007,27 +914,21 @@ export function namesSkipped(smoke: Json): boolean {
   return true;
 }
 
-// Whether a serving relayer can let the deposit step pass. It cannot when nothing broadcasts the funded SIPA on L2.
 function skippedForRelayer(smoke: Json): boolean {
   return record(smoke.fundedDeposit, 'funded-deposit exercise').reason !== noSipaBroadcasterReason;
 }
 
-// The warnings an entry carries for its smoke evidence.
 export function smokeWarnings(smoke: Json | undefined): string[] {
   if (!smoke) return [];
   if (namesSkipped(smoke)) return [skippedNamesWarning];
   return depositStatus(smoke) === 'skipped' ? [skippedDepositWarning] : [];
 }
 
-// Whether an app entry needs fresh smoke evidence: it has none yet, a deposit-path unit moved since it ran, or its
-// deposit step was skipped for want of a relayer and a relayer serves the Portal now. A repeat skip changes nothing
-// in the entry, so it publishes no revision; a pass clears the warning and does.
 export function smokeRequired(store: Store, records: Records, serving: ServingRelayer | null = null): boolean {
   if (!records.nameCore) return false;
   const current = readCurrent(store, entryUnit, records.request.deploymentId);
   if (!current?.record.smoke) return true;
   const smoke = record(current.record.smoke, 'entry smoke');
-  // A relayer cannot help a skipped names smoke; it runs again when a deposit-path unit moves.
   if (depositStatus(smoke) === 'skipped' && serving && !namesSkipped(smoke) && skippedForRelayer(smoke)) return true;
   return smokeRoles.some(role => {
     const ref = records.request[role];
@@ -1052,10 +953,6 @@ function l1Receipt(rpc: string, hash: string, to: string): Json {
   return receipt;
 }
 
-// Checks smoke evidence against the entry's units and the chain: the test name, the CCIP proof through the
-// operator's gateway and, when the deposit step ran, the L2 broadcast of the sweep and the L1 sweep through this
-// entry's channel executor into the fee token's Portal. Whichever relayer swept it is a note in the evidence, not a
-// check.
 export async function verifySmokeEvidence(records: Records, evidence: Json, rpc: string): Promise<void> {
   const { channel, nameCore, operator, accounts } = records;
   requireValue(nameCore && operator && accounts && channel, 'smoke evidence belongs to an app entry');
@@ -1091,7 +988,6 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
   const extraData = stringField(proof.extraData, 'CCIP extra data', /^0x[a-fA-F0-9]+$/);
   const resolveWithProof = (bytes: string) =>
     call(rpc, resolver, 'resolveWithProof(bytes,bytes)(bytes)', [bytes, extraData]).toLowerCase();
-  // The gateway allocates a fresh SIPA on every request, so check the captured answer on-chain.
   requireValue(
     resolveWithProof(stringField(proof.response, 'captured CCIP response', /^0x[a-fA-F0-9]+$/)) ===
       stringField(proof.expectedResult, 'expected CCIP result', /^0x[a-fA-F0-9]+$/).toLowerCase(),
@@ -1143,9 +1039,6 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
   );
 }
 
-// Checks 16 to 20 against live state: the registry points at name-core, the operator entry is the one recorded,
-// and the gateway still serves a proof the Resolver accepts. A smoke whose deposit step was skipped leaves the
-// entry with a warning until a later smoke passes it.
 async function liveFull(records: Records, rpc: string, smoke: Json | undefined, warnings: string[]): Promise<void> {
   const { accounts, nameCore, operator, forwardingTable } = records;
   const registry = accounts!.contracts.nameRegistry;
@@ -1169,7 +1062,6 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
       live.publicKey.y.toString() === operator!.entry.publicKey.y,
     'the live operator entry differs from the operator receipt',
   );
-  // The table still routes each row that name-core wrote to its Portal, with the fees of name-core's factories.
   const missing = await planRowWrites(
     createPublicClient({ transport: http(rpc) }),
     forwardingTable!.table as Address,
@@ -1183,7 +1075,6 @@ async function liveSmoke(records: Records, rpc: string, smoke: Json | undefined,
   const { nameCore } = records;
   if (!smoke) return;
   warnings.push(...smokeWarnings(smoke));
-  // A skipped names smoke has no CCIP request to send again.
   if (namesSkipped(smoke)) return;
   const ccip = record(smoke.ccip, 'smoke CCIP request');
   const response = await fetch(stringField(ccip.url, 'CCIP URL'), { signal: AbortSignal.timeout(30_000) });
@@ -1196,7 +1087,6 @@ async function liveSmoke(records: Records, rpc: string, smoke: Json | undefined,
   requireValue(/^0x0{24}[a-fA-F0-9]{40}$/.test(resolved), 'the Resolver rejected the gateway proof');
 }
 
-// The gateway check replays the newest smoke's CCIP request; before a required smoke runs there is none to replay.
 export async function liveChecks(records: Records, store: Store, smoke?: Json, needsSmoke = false): Promise<LiveState> {
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
@@ -1355,7 +1245,6 @@ export async function composeDeployment(args: string[], operations = composeOper
     }
     return;
   }
-  // The composer is the only writer of these paths; the pointer write fails if another run moved it meanwhile.
   const { ref, record: published } = publishEntry(store, plan);
   writeJson(path.join(directory, 'entry.json'), published.entry);
   writeJson(path.join(directory, 'entry-ref.json'), ref);

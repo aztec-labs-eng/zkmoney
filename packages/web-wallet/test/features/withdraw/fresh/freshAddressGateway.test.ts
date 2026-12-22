@@ -1,8 +1,3 @@
-/**
- * The fresh-address withdrawal: one burn whose payout lands the funds as the picked asset and the gas
- * share as ETH, its route floor on top of what the recipient should receive. The stablecoin
- * withdrawal executor swaps the gas share; the ETH route's escrow takes none.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
@@ -18,7 +13,6 @@ const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const RECIPIENT = getAddress(`0x${"dd".repeat(20)}`) as Address
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
 const PORTAL = `0x${"70".repeat(20)}`
-// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
 const EXECUTORS = fakeExecutors(PORTAL)
 const SWAP_TUPLE = {
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
@@ -31,7 +25,6 @@ const SWAP_TUPLE = {
   bridgeKey: "dai",
   feeJar: `0x${"6a".repeat(20)}`,
 }
-// The deployment's MultiStepExecutor, with every adapter a swap to ETH calls.
 const EXECUTOR = {
   id: "fea-multistep-v6",
   address: getAddress(`0x${"e0".repeat(20)}`),
@@ -107,7 +100,6 @@ type ExitOpts = {
 }
 type ExitCall = [{ toString(): string }, string, unknown, ExitOpts]
 
-/** A burn that mines what it was asked to burn. */
 const exitMock = () =>
   vi.fn(async (_to: unknown, amount: string) => ({
     txHash: BURN_TX,
@@ -215,7 +207,6 @@ describe("submitFreshAddressWithdrawal", () => {
     })
     expect(record.swapDaiForGas).toBeUndefined()
     expect(exitCalls(d)[0]![1]).toBe(BURN.toString())
-    // The executor's route pays only the fee and the swap: no gas share rides along.
     const { multiStep } = exitCalls(d)[0]![3].withdrawal
     expect(multiStep!.executor).toBe(EXECUTOR)
     expect(

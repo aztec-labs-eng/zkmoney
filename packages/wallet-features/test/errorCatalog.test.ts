@@ -12,7 +12,6 @@ describe("errorCopy", () => {
     const entry: ErrorEntry = errorCatalog[code]
     const pieces = entry.words === undefined ? [] : [entry.words].flat()
     const choices = pieces.filter((piece): piece is Choice => typeof piece !== "string")
-    // Each case of each choice once, the other choices on their defaults.
     const picks: Record<string, string>[] = [
       {},
       ...choices.flatMap((choice) =>

@@ -1,34 +1,21 @@
 import { useState, type ReactNode } from "react"
 import { Icon } from "./Icon"
 
-/** How well an account survives losing a passkey. */
 export type ProtectionLevel = "poor" | "good" | "excellent"
 
 const FILLED: Record<ProtectionLevel, number> = { poor: 1, good: 2, excellent: 3 }
 
 export interface ProtectionCardProps {
   level: ProtectionLevel
-  /** e.g. "Account protection". */
   title: string
-  /** The level's name, e.g. "Good". */
   levelLabel: string
-  /** One sentence on what the level means for this account. */
   children: ReactNode
   defaultOpen?: boolean
-  /** The level as a tinted pill, as on the passkey-ready card; plain text by default. */
   pill?: boolean
-  /**
-   * A section of an enclosing card: no border, corners, padding or tint of its own, and a quieter
-   * secondary title and sentence, as the first section of the passkey-ready list.
-   */
   flush?: boolean
   testId?: string
 }
 
-/**
- * The account's protection: a header row with the level that opens a three-part bar, red, gold or
- * green, and one sentence.
- */
 export function ProtectionCard({
   level,
   title,
@@ -84,7 +71,6 @@ export function ProtectionCard({
   )
 }
 
-/** A protection level's name in its color, as on a settings row. */
 export function ProtectionLevelText({
   level,
   pill = false,

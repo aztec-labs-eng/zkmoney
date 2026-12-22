@@ -9,14 +9,8 @@ import type { WalletIdentity } from "../engine/account/identity"
 import { encodeRecord } from "../engine/store/persistentStore"
 import { ownAddress } from "./registrations"
 
-/** Where older builds kept the identity. This build reads it once to carry it, and writes it on. */
 export const LEGACY_IDENTITY_KEY = "webwallet.identity"
 
-/**
- * Version 1 carries the legacy identity when it is this namespace's: its address is the saved
- * account's, or the passkey's when none is saved. The saved version records that the carry ran, so
- * a later removal stays removed.
- */
 export async function migrateIdentity(
   from: number | undefined,
   w: Write,
@@ -33,7 +27,6 @@ export async function migrateIdentity(
   if (own === carried.address.toLowerCase()) w.put(record, encodeRecord(carried))
 }
 
-/** The legacy record as older builds read it: one that does not parse is none. */
 function decodeIdentity(raw: string | undefined): WalletIdentity | null {
   try {
     if (!raw) return null

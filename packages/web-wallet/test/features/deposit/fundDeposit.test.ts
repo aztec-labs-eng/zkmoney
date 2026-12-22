@@ -1,8 +1,3 @@
-/**
- * The funding path's last check runs immediately before any transfer request, on the injected-wallet path and on the
- * desktop hand-off, and again each time the desktop helper is about to send. A failed check requests nothing. With the
- * connected-deposit check, capacity that cannot be established does not stop a USDC or USDT transfer.
- */
 import { createPace } from "@obsidion/core/cadence"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
@@ -34,13 +29,11 @@ const TOKEN = `0x${"ee".repeat(20)}` as Address
 const SIPA = `0x${"ab".repeat(20)}` as Address
 const HASH = `0x${"11".repeat(32)}` as Hex
 const order: string[] = []
-/** Each wallet write: the contract called and its arguments. */
 const writes: { address: string; args: unknown[] }[] = []
 const bridge = { active: false, submit: vi.fn() }
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const USDC = `0x${"a0".repeat(20)}` as Address
 const USDT = `0x${"da".repeat(20)}` as Address
-// The DAI row, with the USDC and USDT its SIPA swaps into DAI.
 const DECIMALS: Record<Address, number> = { [TOKEN]: 18, [USDC]: 6, [USDT]: 6 }
 
 const stamp = vi.fn(async () => undefined)
@@ -208,7 +201,6 @@ describe("fundDeposit preflight", () => {
     await send(preflight, beforeApprove)
     expect(order).toEqual(["preflight", "handoff", "preflight"])
     expect(preflight).toHaveBeenLastCalledWith({ feeDisplay: "0.5" })
-    // The bridge client records the approval; the funding path only hands the caller's hook through.
     expect(bridge.submit.mock.calls[0]![0]).toMatchObject({ beforeApprove })
     const { display } = bridge.submit.mock.calls[0]![0] as {
       display: { lines: [string, string][] }
@@ -245,7 +237,6 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
       availableAtomic: 0n,
       txAmountCapAtomic: TX_AMOUNT_CAP,
     }))
-  // What the connected deposit form passes: a conversion credit is not known before the swap.
   const connectedCheck = (store?: PortalCapacityStore) => (fresh: { feeDisplay: string }) =>
     runFundingPreflight({
       store,

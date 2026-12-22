@@ -123,7 +123,6 @@ describe("openMoves", () => {
     const rails = recoverableRails(world.ports.rails.get())
     const move = await olderSkyMove(world, "in", 100n)
     expect(selectMoveRecoverable(move, rails)).toBe(true)
-    // Before its release there is nothing to recover, and after it nothing until the escrow is paid.
     await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
       code: "move.noRecovery",
     })
@@ -138,7 +137,6 @@ describe("openMoves", () => {
       recoveredTo: TO,
       l1: { recoveryTx: txHash },
     })
-    // The settle pass reads the same recovery from L1 and leaves the move as it is.
     await world.settle()
     expect((await world.read(move.id)).l1?.recoveryTx).toBe(txHash)
 
@@ -155,7 +153,6 @@ describe("openMoves", () => {
   it("refuses to recover a move whose escrow ran, though it holds the token again, and claims it", async () => {
     const world = await moveWorld()
     const move = await olderSkyMove(world, "in", 100n)
-    // The escrow ran and no settle pass has seen it; then someone paid the escrow dust.
     await runRoute(world, move, { assets: 97n, deposit: 90n })
     await world.l1.fund(world.l1.escrowFor(move.nonce), 1n)
 
@@ -173,7 +170,6 @@ describe("openMoves", () => {
     const world = await moveWorld()
     const move = await olderSkyMove(world, "in", 100n)
     const escrow = world.l1.escrowFor(move.nonce)
-    // Someone paid the escrow dust before the release funded it.
     await world.l1.fund(escrow, 1n)
 
     await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
@@ -181,7 +177,6 @@ describe("openMoves", () => {
     })
     expect(world.l1.fundsOf(escrow)).toBe(1n)
     expect((await world.read(move.id)).phase).toBe("burned")
-    // The release, run and deposit that follow are still the move's.
     await runRoute(world, move, { assets: 97n, deposit: 90n })
     await world.settle()
     expect((await world.read(move.id)).phase).toBe("claimed")
@@ -218,7 +213,6 @@ describe("openMoves", () => {
 
     const txHash = await world.service.recover(move.id, TO)
     expect(world.l1.fundsOf(world.l1.escrowFor(move.nonce))).toBe(0n)
-    // Unchecked, the recovery is not recorded: the settle pass reads it from L1.
     expect((await world.read(move.id)).phase).toBe("burned")
     down = false
     await world.settle()
@@ -258,7 +252,6 @@ describe("openMoves", () => {
     const { made } = await runRoute(world, move, { assets: 97n, deposit: 90n })
     world.l1.inTransit.add(made.deposit.messageKey)
     await world.l1.fund(escrow, 1n)
-    // The pass saves the run after the command has read the move as burned.
     pass = async () => {
       pass = async () => {}
       await world.settle()
@@ -291,7 +284,6 @@ describe("openMoves", () => {
     const escrow = world.l1.escrowFor(move.nonce)
     await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
     await world.l1.fund(escrow, 97n)
-    // A relayer runs the escrow before the recovery is mined, and the escrow is paid dust.
     overtake = async () => {
       await runRoute(world, move, { assets: 97n, deposit: 90n })
       await world.l1.fund(escrow, 1n)
@@ -367,8 +359,6 @@ describe("openMoves", () => {
           runnable: runnableRails(rails).has(move.rail),
         }
         expect(rail.recoverable).toBe(true)
-        // The sheet on the device that burned it: none while the relayer may still release it, then
-        // the release with recovery beside it once it is late, ahead of a finalize.
         const burn = await world.withdrawals.get(move.withdrawalLocalId ?? "")
         const offer = () => {
           const now = world.clock.now

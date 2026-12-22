@@ -1,4 +1,3 @@
-/** The view's refund read; the session's recovery is wallet-features'. */
 import type {
   PendingRegistrationRecord,
   RegistrationRecovery,
@@ -6,7 +5,6 @@ import type {
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 
-/** Whether the record's refund settled; the `registrationRefunds` task reconciles it. */
 export function useRegistrationRefunded(
   {
     sipaDeposits,

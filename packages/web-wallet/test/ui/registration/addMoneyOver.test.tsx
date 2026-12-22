@@ -1,4 +1,3 @@
-/** Add money over a page keeps the page's router state and hash, and closing it restores them. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom"

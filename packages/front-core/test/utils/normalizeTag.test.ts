@@ -27,11 +27,6 @@ describe("normalizeTag", () => {
     }
   })
 
-  /**
-   * The two ENSIP-15 rules the charset can still spell. A tag is registered as the
-   * `<tag>.<ensDomain>` label and nothing downstream re-checks it, so a leak here lands a claim on
-   * a node no ENS client resolves.
-   */
   it("rejects an underscore past the leading run", () => {
     for (const tag of ["honk_the_g00se", "bob_", "a_b"]) {
       expect(normalizeTag(tag), tag).toBeNull()
@@ -44,7 +39,6 @@ describe("normalizeTag", () => {
     }
   })
 
-  /** How a wire decoder asks "is this already canonical?" without folding on the caller's behalf. */
   it("round-trips only a tag that is already bare and usable", () => {
     for (const tag of ["alice", "honk-goose", "_alice"]) {
       expect(normalizeTag(tag) === tag, tag).toBe(true)

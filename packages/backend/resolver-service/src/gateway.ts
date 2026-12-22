@@ -1,4 +1,3 @@
-// The CCIP HTTP service of the resolver.
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
@@ -34,26 +33,18 @@ import type { ResolveOutcome, ResolverTelemetry } from './resolver_telemetry.js'
 import { sendJson } from './send_json.js';
 
 const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view returns (address)']);
-// Minimal `resolve(bytes,bytes)` fragment — recovers the wrapped `addr(node)` call the sender forwarded.
 const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']);
 
 export type GatewayDeps = {
   config: ResolverConfig;
-  /** The deposit SIPA factory of the Resolver. SIPA create2 address prediction targets it. */
   depositSIPAFactory: Address;
   store: ResolverStore;
   publicClient: PublicClient;
   rateLimiter: RateLimiter;
   log: ReturnType<typeof createLogger>;
-  /** Resolution core; injectable so gateway tests can stub the proving path. */
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
   telemetry?: ResolverTelemetry;
-  /**
-   * When true, flush metrics before the HTTP response (Lambda gateway mode). AWS may freeze the process as soon as
-   * the response is sent, so a later flush may not run. Leave false for long-lived local mode, which exports on a timer.
-   */
   flushAfterEachRequest: boolean;
-  /** The last day for which this gateway pruned the nonce counters. */
   prunedDay?: number;
 };
 
@@ -66,11 +57,6 @@ export class GatewayError extends Error {
   }
 }
 
-/**
- * A resolve addressed to a module this gateway does not answer for. Separate from the other 4xx errors because the
- * client is not at fault: it takes the sender from the record ENS names, so a mismatch means the deployment and the
- * name disagree, and every ENS-rooted resolve fails until they agree.
- */
 export class UnexpectedSenderError extends GatewayError {
   constructor(sender: Hex, expected: string) {
     super(400, `unexpected sender ${sender}`);
@@ -80,7 +66,6 @@ export class UnexpectedSenderError extends GatewayError {
   readonly expected: string;
 }
 
-/** Expected after a rollup migration for every account that has not migrated. */
 export class UndepositablePortalError extends GatewayError {
   constructor(reason: string) {
     super(409, `name cannot receive deposits: ${reason}`);
@@ -93,7 +78,6 @@ export class UnknownNameError extends GatewayError {
   }
 }
 
-/** Wraps proof or store failures so {@link classifyResolveError} can map them to a metric outcome. */
 export class ResolveStageError extends Error {
   constructor(
     readonly stage: 'proof' | 'store',
@@ -103,7 +87,6 @@ export class ResolveStageError extends Error {
   }
 }
 
-/** Maps errors to the fixed {@link ResolveOutcome} values recorded in metrics. */
 export function classifyResolveError(err: unknown): ResolveOutcome {
   if (err instanceof GatewayError) {
     if (err instanceof UnexpectedSenderError) {
@@ -135,22 +118,12 @@ export function classifyResolveError(err: unknown): ResolveOutcome {
   return 'internal_error';
 }
 
-// Candidate tokens: any whitespace-delimited token that mentions infura — deliberately coarse so no key format,
-// subdomain, path, or query-param variant slips through. The replace callback keeps non-URL prose.
 const INFURA_TOKEN_RE = /\S*infura\S*/gi;
 
-/**
- * Redacts anything that looks like an Infura URL from a message before it goes into a client-visible error body. A
- * viem transport error formats the full RPC URL, key included, and viem's own sanitizer (wevm/viem#4564) strips only
- * basic-auth credentials, not path-embedded keys. Only URL-shaped tokens (containing a path separator) are redacted;
- * prose that merely says "infura" stays, so client errors remain specific enough for users to report. The key is the
- * only leakable secret the resolver holds, so this redaction only targets Infura URLs.
- */
 export function redactInfuraKeys(message: string): string {
   return message.replace(INFURA_TOKEN_RE, token => (token.includes('/') ? '<infura-url>' : token));
 }
 
-/** Recovers the queried `nameHash` from a CCIP `resolve(name, addr(node))` calldata blob. */
 export function decodeNameHash(callData: Hex): Hex {
   try {
     const { args } = decodeFunctionData({ abi: RESOLVE_ABI, data: callData });
@@ -160,10 +133,6 @@ export function decodeNameHash(callData: Hex): Hex {
   }
 }
 
-/**
- * Drops the nonce counters of past days, at most once a day for each process. A failure is only logged: a stale
- * counter costs storage, not correctness, because the day is part of the key and never moves back.
- */
 export function pruneNoncesOncePerDay(deps: GatewayDeps, day: number): void {
   if (deps.prunedDay !== undefined && deps.prunedDay >= day) {
     return;
@@ -175,20 +144,9 @@ export function pruneNoncesOncePerDay(deps: GatewayDeps, day: number): void {
   );
 }
 
-/**
- * Core CCIP work: name → fresh nonce → resolution proof.
- * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the SIPAResolver's
- * `resolveWithProof` consumes.
- *
- * @dev `expectedSIPA` is the address that the gateway derived; the SIPAResolver reverts if its own derivation
- * disagrees, so registry updates between resolution and redemption cannot send funds to an address that the recipient
- * does not derive.
- */
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient, depositSIPAFactory } = deps;
 
-  // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
-  // https://linear.app/aztec-labs/issue/OX-988
   const [registration, block] = await Promise.all([
     readRegistration(publicClient, config.nameRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
@@ -198,7 +156,6 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   }
   const { userAddress, user } = registration;
 
-  // Checked before the nonce allocation, so a refused name spends no nonce.
   const undepositable = await undepositableReason(
     publicClient,
     depositSIPAFactory,
@@ -223,7 +180,6 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(userAddress));
 
-  // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak, not the raw word.
   const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
   const proofStart = performance.now();
   const proofPromise = generateResolutionProof(
@@ -253,7 +209,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     predictSIPA(publicClient, depositSIPAFactory, {
       intentHash,
       recoveryCommitment: recoveryCommitment.toString(),
-      resweepable: true, // CCIP resolutions always produce resweepable SIPAs.
+      resweepable: true,
     }),
   ]);
 
@@ -261,22 +217,11 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
 }
 
-/**
- * The address the rate limiter buckets by. What is authoritative depends on the ingress:
- *   - `apigw`     → last X-Forwarded-For entry, the one API Gateway appended (earlier entries are client-forgeable)
- *   - `cloudfront`→ CloudFront-Viewer-Address, which CloudFront sets itself and strips any client-supplied version
- *                   of. XFF is now a two-hop chain and its last entry is only API Gateway's view of the CloudFront
- *                   edge, so trusting it would collapse every viewer under one POP into one bucket
- *   - `none`      → socket peer address; every forwarded-for header is ignored as client-controlled
- * A missing header falls back to the socket address (never to a spoofable entry, never to `unknown`-except-as-a-last-
- * resort).
- */
 function clientIp(req: IncomingMessage, proxyKind: ProxyKind): string {
   if (proxyKind === 'cloudfront') {
     const raw = req.headers['cloudfront-viewer-address'];
     const header = Array.isArray(raw) ? raw[raw.length - 1] : raw;
     if (typeof header === 'string' && header.length > 0) {
-      // Shape: "<ipv4>:<port>" or "[<ipv6>]:<port>". Strip the trailing `:port` and any brackets.
       return header.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
     }
     return req.socket.remoteAddress ?? 'unknown';
@@ -297,12 +242,6 @@ function clientIp(req: IncomingMessage, proxyKind: ProxyKind): string {
   return req.socket.remoteAddress ?? 'unknown';
 }
 
-/**
- * Parses `{sender}` / `{data}` out of an EIP-3668 GET (`/{sender}/{data}.json`) or POST body.
- *
- * TODO(GK-740): For prod replace this hand-rolled parsing with a standard framework with more validation, e.g. Express
- * + body-parser. See https://linear.app/aztec-labs/issue/GK-740
- */
 export async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex; data: Hex }> {
   if (req.method === 'GET') {
     const segments = (req.url ?? '').split('/').filter(s => s.length > 0);
@@ -333,14 +272,12 @@ export async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex;
   throw new GatewayError(405, 'method not allowed');
 }
 
-/** Spends one rate-limit token. Limiter errors are 503, not 429 — no limit was exceeded, the check was unavailable. */
 async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Promise<void> {
   let allowed: boolean;
   try {
     allowed = await deps.rateLimiter.allow(ip, nameHash);
   } catch (err) {
     deps.log.error(`rate limiter check failed: ${(err as Error).message}`);
-    // Fail closed: an unreachable limiter must never become a bypass.
     throw new GatewayError(503, 'rate limiter unavailable');
   }
   if (!allowed) {
@@ -348,8 +285,6 @@ async function checkRateLimit(deps: GatewayDeps, ip: string, nameHash: Hex): Pro
   }
 }
 
-/** Accepts only the Resolver module this gateway answers for. `sender` is client-supplied, so this is a fail-fast
- *  check for a mismatched module, not a security control. */
 function checkSender(deps: GatewayDeps, sender: Hex): void {
   const expected = deps.config.resolverAddress.toString();
   if (addressKey(sender) !== addressKey(expected)) {
@@ -368,8 +303,6 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
   try {
     const { sender, data } = await parseRequest(req);
     const nameHash = decodeNameHash(data);
-    // Throttle per (IP, name): one IP gets a bounded number of resolves for any single name. Runs before the
-    // sender check so the check's cache-miss RPC read is rate-limited too.
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
     checkSender(deps, sender);
     const response = await deps.resolve(deps, nameHash);
@@ -382,14 +315,11 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     if (status >= 500) {
       deps.log.error(`gateway error: ${(err as Error).message}`);
     } else if (err instanceof UnexpectedSenderError) {
-      // Logged although it is a 4xx: the client is not at fault, and this names both sides of the mismatch that
-      // makes every ENS-rooted resolve fail.
       deps.log.error(`${err.message}; this gateway answers for ${err.expected}`);
     }
     body = { message: redactInfuraKeys((err as Error).message) };
   }
   deps.telemetry?.resolveCompleted(outcome, (performance.now() - startedAt) / 1000);
-  // Flush here, before the response. After sendJson the Lambda can freeze and a later flush would be lost.
   if (deps.flushAfterEachRequest) {
     await deps.telemetry?.flushBounded();
   }
@@ -402,7 +332,6 @@ export type RunningGateway = {
   close: () => Promise<void>;
 };
 
-/** Builds the gateway deps and starts the HTTP listener. */
 export async function startGateway(
   config: ResolverConfig,
   store: ResolverStore,
@@ -411,7 +340,6 @@ export async function startGateway(
   depositSIPAFactory: Address,
   overrides: Partial<Pick<GatewayDeps, 'resolve' | 'telemetry' | 'flushAfterEachRequest' | 'log'>> = {},
 ): Promise<RunningGateway> {
-  // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
   getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
   const deps: GatewayDeps = {
     config,
@@ -421,7 +349,6 @@ export async function startGateway(
     rateLimiter,
     log: createLogger('oxide:resolver:gateway'),
     resolve: computeResolveResponse,
-    // True only for Lambda. Local mode exports on a timer and must not wait on a flush per request.
     flushAfterEachRequest: config.mode === 'gateway',
     ...overrides,
   };
@@ -434,7 +361,6 @@ export async function startGateway(
           message: redactInfuraKeys((err as Error).message),
         });
       } catch {
-        // response already sent
       }
     });
   });

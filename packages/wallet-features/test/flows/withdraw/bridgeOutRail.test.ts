@@ -1,4 +1,3 @@
-// A bridge-out runs on the deployment's MultiStepExecutor, paying the fee jar.
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -168,7 +167,6 @@ describe("planBridgeLeg on the executor", () => {
         relayerTip: quote.tip.relayerTip.toString(),
       },
     })
-    // A link's burn on this leg pays the fee jar, not the plain executor, and no relayer tip.
     const plainFee = 3n
     expect(burnCharges(leg, plainFee)).toEqual({
       withdrawalFee: WITHDRAWAL_FEES.dai,

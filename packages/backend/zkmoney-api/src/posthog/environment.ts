@@ -1,6 +1,5 @@
 import { metricsEnvironment } from "../environment.js"
 
-/** Deployment identity selects the staging or production project. */
 export function posthogDestination(env: NodeJS.ProcessEnv) {
   const environment = metricsEnvironment(env)
   const stagingKey = env.POSTHOG_STAGING_API_KEY?.trim()

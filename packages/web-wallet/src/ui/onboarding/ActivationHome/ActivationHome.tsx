@@ -66,10 +66,8 @@ import { useScreenFlow } from "../../parts/useScreenFlow"
 import flowStyles from "../../parts/flow/flow.module.css"
 import copy from "@obsidion/wallet-features/onboarding/ActivationHome/ActivationHome.copy"
 
-/** The chosen-name claim under this build's asks. */
 const claimName = claimChosenName(askRules)
 
-// A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))
 const PAID_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("standard"), 18))
 const TITLES: Record<ActivationStep["id"], string> = copy.titles
@@ -80,10 +78,6 @@ const depositPitch = (amount: string) => fmt(copy.depositPitch, { amount })
 
 const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
 
-/**
- * The draft's controls in the shell's top bar: the theme switch, and the way out that drops the
- * draft, Log out on a desktop and the logo on a phone.
- */
 function DraftActions({ onLogOut }: { onLogOut: () => void }) {
   const { page } = useSession()
   const { lead, end } = useContext(HeaderSlot)
@@ -117,24 +111,15 @@ function DraftActions({ onLogOut }: { onLogOut: () => void }) {
   )
 }
 
-/**
- * The welcome card: done steps and the ones after it as rows, the current step as `current`.
- * `detail` is each row's second line.
- */
 function ActivationSteps(props: {
   testId: string
   tag: string
-  /** Beside the tag while it can still change. */
   tagActions?: ReactNode
-  /** Replaces the lede under the tag; null drops it, once nothing is left to do. */
   subtitle?: string | null
   steps: ActivationStep[]
   detail: Record<ActivationStep["id"], string>
-  /** A past user's old wallet checked out: a chip under the tag says so, and names it when known. */
   verified?: { account?: string }
-  /** Under the block, at its width: the past-user offer, not tied to the account yet. */
   below?: ReactNode
-  /** Under the passkey step once it is done. */
   passkeys?: ReactNode
   current: ReactNode
   children?: ReactNode
@@ -205,8 +190,6 @@ function ActivationSteps(props: {
       </div>
     </section>
   )
-  // The modals sit outside the section: its entry transform and size container would trap a
-  // sheet that drops out of the top layer, such as under RainbowKit's modal.
   return (
     <>
       {props.below ? (
@@ -247,7 +230,6 @@ function StepHero(props: {
   )
 }
 
-/** Shuffle and own-tag chips beside the drawn tag. */
 function TagActions(props: {
   tag: string
   free: boolean
@@ -316,7 +298,6 @@ function PasskeyHero(props: { onCreate: () => void }) {
   )
 }
 
-/** A passkey's row text: where it lives, then how far it reaches. */
 function PasskeyText(props: { passkey: SignupPasskey }) {
   const row = signupPasskeyRow(props.passkey)
   return (
@@ -327,17 +308,11 @@ function PasskeyText(props: { passkey: SignupPasskey }) {
   )
 }
 
-/** The account's passkeys under the done passkey step: the sign-up one, then its backup or a gap. */
 function AccountPasskeys(props: {
   root: SignupPasskey
   backup?: SignupPasskey
-  /**
-   * The tag the account claims, and the other one its backup was made for, which can't open the
-   * account on a new device.
-   */
   tag: string
   staleFor?: string
-  /** Absent after the claim, where a backup waits for the account to be active. */
   onAddBackup?: () => void
 }) {
   const staleFor = props.backup && props.staleFor
@@ -396,10 +371,6 @@ function AccountPasskeys(props: {
   )
 }
 
-/**
- * The deposit step's button. It activates the account, and names the deposit while a claim holds
- * the tag.
- */
 function ActivateButton(props: { amount?: string; onClick: () => void }) {
   return (
     <button
@@ -414,14 +385,12 @@ function ActivateButton(props: { amount?: string; onClick: () => void }) {
   )
 }
 
-/** The past-user offer under the block, until the old wallet checks out. */
 function PastUserBanner() {
   const session = useSession()
   const { pastUser } = session
   const { step, error } = usePastUserCheck(session).state
   const checking = (step === "sign" || step === "check") && !error
   return (
-    // The whole card verifies; the button's click bubbles up and keeps it keyboard reachable.
     <div className="ww-past-user" onClick={() => pastUser.setOpen(true)}>
       <img className="ww-past-user__art" src={pastUserArt} alt="" />
       <b>{copy.pastUser.title}</b>
@@ -438,25 +407,18 @@ function PastUserBanner() {
   )
 }
 
-/** Home before any account: the drawn tag in the header, then the passkey named after it. */
 export function ActivationDraft(props: {
-  /** The tag the claim server drew. */
   drawn: string
-  /** The tag picked; the passkey step is next. */
   chosen?: string
-  /** Why the last pick was refused, shown over the choice it reopens. */
   notice?: InviteNotice
   onKeep: () => void
   onChooseOwn: () => void
   onCreate: () => void
-  /** The deposit step's button, once the passkey exists: the claim, then the deposit. */
   onActivate: () => void
   onAddBackup: () => void
-  /** The passkey this signup made, and its backup, before the account is saved. */
   madePasskey?: SignupPasskey
   madeBackup?: SignupPasskey
   onReroll: () => Promise<void>
-  /** Drops the drawn tag and returns to the landing. */
   onLogOut: () => void
 }) {
   const { pastUser, device, page } = useSession()
@@ -465,17 +427,14 @@ export function ActivationDraft(props: {
   const root = saved.root ?? props.madePasskey
   const backup = saved.backup ?? props.madeBackup
   const verifying = useStore(pastUser.state, (s) => s.open)
-  // A past user's proof is spent only at the claim, so every pick before it is free.
   const verified = useStore(pastUser.state, (s) => s.verified)
   const free = pastUserPickFree(verified)
-  // A chosen name is paid unless it is the drawn one kept, or a past user's.
   const earned = pastUserPickFree(verified, props.chosen) || props.chosen === props.drawn
   const steps = activationSteps({ account: root !== undefined, deposited: false })
   const deposit = depositPitch(props.chosen && !earned ? PAID_TAG_DEPOSIT : RANDOM_TAG_DEPOSIT)
   const pick = () => {
     if (!props.chosen) props.onKeep()
   }
-  // Every choice stays open until the claim: a cancelled ceremony leaves them all here.
   return (
     <>
       <DraftActions onLogOut={props.onLogOut} />
@@ -500,7 +459,6 @@ export function ActivationDraft(props: {
               tag={tag}
               staleFor={saved.staleFor}
               onAddBackup={() => {
-                // The backup is made under the tag shown, which a refused pick may not have kept.
                 pick()
                 props.onAddBackup()
               }}
@@ -548,7 +506,6 @@ export function ActivationDraft(props: {
   )
 }
 
-/** Home's lead while the account is unfunded: the passkey done and the deposit at hand. */
 export function ActivationHome() {
   const session = useSession()
   const analytics = useAnalytics()
@@ -579,16 +536,13 @@ export function ActivationHome() {
       report: (e) => latest().page.platform.errors.report(e, "registration:deposit"),
     }),
   )
-  // The page's overlay holds its loader while the re-sign runs.
   const renewing = useStore(flow.state, (s) => s.renewing)
   const depositTokens = useDepositTokensRead(session, "registration")
   const device = useStore(session.device)
-  // A registered account hosts the past-user check here, opened by a link to it: it earns the paylink.
   if (!open)
     return verifying && named ? (
       <VerifyPastUserModal registered claim={claimName} onChoose={() => setOwn(true)} />
     ) : null
-  // Unknown while the withdrawals load: Home waits rather than ask for a deposit already funded.
   if (open.stage === undefined || open.stage === "failed") return null
   const { record } = open
   const { route } = record
@@ -600,7 +554,6 @@ export function ActivationHome() {
   const pastUser = route === "past_user"
   const verifiedAccount = verified?.tag === record.tag ? verified.account : undefined
   const decimals = tokenDecimalsForNetwork(session.page.config.network)
-  // A paid tag waiting on activation: a past-user pass makes it free.
   const paidPending = route === "paid" && !confirmed
   const deposited = !depositOwed(open.stage)
   const steps = activationSteps({
@@ -608,7 +561,6 @@ export function ActivationHome() {
     deposited,
     ticket: registrationOffer(terms).funding === "paylink",
   })
-  // Whole dollars read as "$5", as the deposit screen's ask does.
   const total =
     ask?.total === undefined
       ? RANDOM_TAG_DEPOSIT

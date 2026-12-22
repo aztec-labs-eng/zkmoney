@@ -10,15 +10,12 @@ import { paylinkWindowRevert } from "../engine/paylinks/claims"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import { dropDisplayAmount } from "./displayAmounts"
 
-/** A record as builds before version 3 saved it: a failure's message beside or instead of its code. */
 type SavedOperation = OperationRecord & { error?: string }
 
-/** The page-wide blob older builds kept every namespace's operations in, each with its `scope`. */
 export const OPERATIONS_STORAGE_KEY = "@obsidion/operations"
 
 const STATES: ReadonlySet<unknown> = new Set(["local", "sent", "settled", "failed"])
 
-/** Each field a shipped record holds, and the type it holds it as; `scope` may also be null. */
 const FIELDS: Record<string, { type: string; required?: true }> = {
   operationId: { type: "string", required: true },
   flow: { type: "string", required: true },
@@ -49,11 +46,6 @@ const isShipped = (r: Record<string, unknown>) =>
 
 const unreadable = (detail: string) => new WalletError("unknown", `operations: ${detail}`)
 
-/**
- * The flows whose batches spent the account's registered allowance. The voucher and
- * registration-broadcast rails refused with the same "allowance exhausted", but their one-use
- * allowance was not the account's.
- */
 const REGISTERED_RAIL_FLOWS: ReadonlySet<string> = new Set([
   "send",
   "withdraw",
@@ -62,21 +54,15 @@ const REGISTERED_RAIL_FLOWS: ReadonlySet<string> = new Set([
   "request-link",
 ])
 
-/**
- * The code the notifications panel read off a failed record's message before failures were codes: a
- * claim outside its window, then a batch the ClaimFPC refused. Undefined for any other message.
- */
 function legacyFailureCode(flow: string, error: string): ErrorCode | undefined {
   const window = flow === "paylink-claim" ? paylinkWindowRevert(error) : undefined
   if (window) return window === "notOpen" ? "paylink.windowNotOpen" : "paylink.windowClosed"
   if (/insufficient fee payer balance/i.test(error)) return "sponsorship.paused"
-  // `_assert_fee_within_max` in claim_fpc/src/main.nr.
   if (/gas settings exceed whitelist max_fee/i.test(error)) return "sponsorship.feesTooHigh"
   if (REGISTERED_RAIL_FLOWS.has(flow) && /allowance exhausted/i.test(error))
     return "sponsorship.allowanceExhausted"
 }
 
-/** A record as version 3 keeps it: its message goes, and a message the panel read becomes its code. */
 function coded(record: SavedOperation): OperationRecord {
   if (record.error === undefined) return record
   const { error, ...rest } = record
@@ -84,10 +70,6 @@ function coded(record: SavedOperation): OperationRecord {
   return code ? { ...rest, failure: { code } } : rest
 }
 
-/**
- * The records one namespace held in the legacy blob, without their scope. A blob or record that
- * does not parse fails the open and keeps its bytes.
- */
 function legacyOperations(raw: string | undefined, scope: string | null): SavedOperation[] {
   if (raw === undefined) return []
   let parsed: unknown
@@ -109,10 +91,6 @@ function legacyOperations(raw: string | undefined, scope: string | null): SavedO
   })
 }
 
-/**
- * The namespace's legacy records. A `local` one whose transfer row or burn holds a hash was sent:
- * older builds saved the hash there first and reported it to the operation after.
- */
 async function carried(
   db: Pick<Database, "range">,
   w: Pick<Write, "get">,
@@ -135,13 +113,6 @@ async function carried(
   )
 }
 
-/**
- * Version 1 carries the namespace's records out of the page-wide blob: the chain cannot say a
- * transaction this page started, nor whether the user read its ending. Version 2 carries the hashes
- * builds of version 1 saved only on a row or burn. Version 3 turns each failure's message into the
- * code the notifications panel read off it, and drops the message. Version 4 drops the display
- * copy of a send's or payout's amount.
- */
 export async function migrateOperations(
   from: number | undefined,
   w: Write,
@@ -169,7 +140,6 @@ export async function migrateOperations(
     w.put(`${prefix}/${record.operationId}`, encodeRecord(withoutDisplay(coded(record))))
 }
 
-/** A send's or payout's record without its token's display copy. */
 function withoutDisplay(record: OperationRecord): OperationRecord {
   if (!record.kind) return record
   const payload = dropDisplayAmount(record.payload)

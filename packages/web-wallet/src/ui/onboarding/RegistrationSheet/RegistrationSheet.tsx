@@ -23,55 +23,34 @@ import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDeposi
 import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
 
 export interface RegistrationSheetProps {
-  /** Bare tag, rendered as the @tag pill. */
   tag: string
-  /** Sheet heading, with the wallet badge and tag. Absent where the body names the tag itself. */
   title?: string
-  /** When the name's hold ends, unix ms. */
   reservedUntil?: number
-  /** The Page's wall clock: which day the hold's date reads as today. */
   now: number
-  /** State prose the design has no slot for: expired, wrong chain, queued. */
   note?: ReactNode
-  /** What the registration costs, before the claim returns an address. */
   payment?: {
     chainLabel: string
-    /** The deposit to ask for. Unknown while the schedule it is quoted on is still being settled. */
     total?: bigint
     fee?: bigint
     sweepFee?: bigint
-    /** No schedule is being read: the sheet asks the total alone, with no fee or balance rows. */
     scheduleUnavailable?: boolean
-    /** The schedule this registration is quoted on. */
     kind: RegistrationKind
     tokenSymbol: string
-    /** The funding tokens the sweep swaps into the settlement token; unset where none are. */
     swapAssets?: string
     tokenDecimals: number
   }
-  /** Paylink-funded signup: split the note instead of asking for an L1 deposit. The quote is
-   *  absent while the figures that price it are unread. */
   settlement?: {
     quote?: PaylinkSignupQuote
     tokenSymbol: string
     tokenDecimals: number
     speed?: ReactNode
   }
-  /** Inline feedback under the payment block. */
   notices?: ReactNode
-  /** Caller CTAs — deposit, enter-now, log out. */
   actions?: ReactNode
-  /** Withheld while the gate is not dismissible: a queued user has nothing to close back to. */
   onClose?: () => void
   onBack?: () => void
 }
 
-/**
- * The one registration sheet (Figma 10788:26927 / 10788:27111). Every surface that shows a
- * reservation opens this: the terms step with what it costs before the address exists, and the
- * pending step, whose notices resolve a registration that needs attention. A fixed sheet whose card scrolls, so the close button always sits in
- * the same corner.
- */
 export function RegistrationSheet({
   tag,
   title,
@@ -124,7 +103,6 @@ export function RegistrationSheet({
   )
 }
 
-/** What the registration costs before the claim: the summary line, the amounts, and the network. */
 function RegistrationSheetPayment({
   chainLabel,
   ...terms
@@ -137,7 +115,6 @@ function RegistrationSheetPayment({
   const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
 
-  // A swapped token's arrival sets the opening balance at the market rate.
   const swapped = fundingTokens?.options.find((t) => t.symbol === tokenSymbol)?.swapped
 
   return (
@@ -151,7 +128,6 @@ function RegistrationSheetPayment({
               {copy.summary.confirming}
             </>
           ) : scheduleUnavailable ? (
-            // No schedule, so no fee to name: the ask alone, and whether the tag is paid for.
             free ? (
               fmt(copy.summary.free, { amount: due(total) })
             ) : (
@@ -166,7 +142,6 @@ function RegistrationSheetPayment({
           ) : (
             fmt(copy.summary.claim, { amount: due(total) })
           )}
-          {/* What and where, with logos, right under the ask: readers looked for it here. */}
           <span className={styles.fund} data-testid="registration-sheet-funding">
             <span className={styles.fundRow}>
               <span className={styles.fundLogos}>
@@ -213,7 +188,6 @@ function RegistrationSheetPayment({
       {aboutLimits && (
         <WalletAboutLimitsSheet
           topic={aboutLimits}
-          // Before the claim: no account yet, and the address will come from the active deployment.
           capacity={{ kind: "active", token: fundingTokens?.settlement.address }}
           settlementSymbol={fundingTokens?.settlement.symbol}
           account={false}

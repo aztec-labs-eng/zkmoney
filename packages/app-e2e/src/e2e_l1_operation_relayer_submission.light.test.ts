@@ -28,11 +28,8 @@ import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
-// Clears the gas-priced `minPayout` at the stubbed 2000 USD/ETH feed.
 const REWARD = 100n * 10n ** 18n;
-// About 4M gas of work, so a much lower gas limit lets the work run out of gas while the target still returns.
 const CATCHING_OPERATION_WORK_ROUNDS = 32_000n;
-/** Listed in the SDN fixture the relayer downloads at startup. */
 const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96';
 
 describe('e2e_l1_operation_relayer_submission', () => {
@@ -57,7 +54,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
       from: accounts[0],
     }));
 
-    // L1 side: the payout token and the executor the relayer submits through.
     token = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
       'Oxide E2E USD',
       'oUSD',
@@ -76,7 +72,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
         broadcaster: broadcaster.address.toString(),
         operationExecutor: executor,
       }),
-      // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
       teeSigner: {} as RegisteredTeeSigner,
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
@@ -86,7 +81,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
         disableSubmission: false,
         allowUnprofitable: false,
         l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
-        // No executor override: the relayer defaults to the manifest entry's operationExecutor.
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
       },
     });
@@ -97,7 +91,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
     await rollupSetup?.teardown();
   });
 
-  /** A target that pays `reward` of `payoutToken`, funded with it. */
   async function deployOperation(payoutToken: Address = token, reward: bigint = REWARD): Promise<Address> {
     const { l1Client } = rollupSetup.context.deployL1ContractsValues;
     const operation = await deploy(l1Client, MockOperationAbi, MockOperationBytecode, [payoutToken, reward]);
@@ -106,7 +99,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
     return operation;
   }
 
-  /** Broadcasts `(target, payoutToken, calldata, condition)` on L2 and returns the operation's content hash. */
   async function broadcast(
     target: Address,
     calldata: Buffer,
@@ -162,7 +154,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
     'holds a balance-condition operation until its recipient is funded, then executes it',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-      // An operation target that is not funded yet: its `run` pays out only once the reward reaches it.
       const operation = await deploy(l1Client, MockOperationAbi, MockOperationBytecode, [token, REWARD]);
       const runCalldata = Buffer.from(
         encodeFunctionData({ abi: MockOperationAbi, functionName: 'run' }).slice(2),
@@ -175,7 +166,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
       );
 
       const discovered = await relayer.waitForOperation(operationId);
-      // Held without a quote: no simulation, no retry budget spent, however many polls go by.
       expect(discovered.status).toBe('waiting');
       await sleep(2 * L1_OPERATIONS_POLL_INTERVAL_MS);
       const stillWaiting = (await relayer.store.getPendingL1Operation(operationId))!;
@@ -184,7 +174,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
       expect(stillWaiting.attempts).toBe(0);
       expect(await readExecuted(operation)).toBe(false);
 
-      // The transfer the condition names: the relayer ingests it and the operation joins the quote loop.
       const tokenContract = getContract({ address: token, abi: TestERC20Abi, client: l1Client });
       await waitForL1(l1Client, await tokenContract.write.mint([operation, REWARD]));
 
@@ -220,8 +209,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
     'never relays an operation that pays in a token the relayer cannot price',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-      // Anyone can deploy and mint a token. The relayer prices every payout as the portal underlying, so this payout
-      // clears the minimum by its raw amount and has no value.
       const worthless = await deploy(l1Client, TestERC20Abi, TestERC20Bytecode, [
         'Worthless',
         'WRTH',
@@ -240,7 +227,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
       expect(await readExecuted(worthlessOperation)).toBe(false);
       const worthlessContract = getContract({ address: worthless, abi: TestERC20Abi, client: l1Client });
       expect(await worthlessContract.read.balanceOf([relayerAddress])).toBe(0n);
-      // The sentinel is the only transaction the relayer paid gas for.
       expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore + 1);
     },
     TIMEOUT,
@@ -250,7 +236,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
     'defers an operation whose payout does not cover its gas',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-      // One base unit of the underlying is below the gas-priced `minPayout` at any non-zero gas price.
       const operation = await deployOperation(token, 1n);
       const nonceBefore = await l1Client.getTransactionCount({ address: relayerAddress });
       const runCalldata = Buffer.from(
@@ -261,7 +246,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
 
       const held = await relayer.waitForOperation(operationId, row => row.lastReason === 'unprofitable');
 
-      // Deferred, not dropped: the operation stays pending until a lower gas price makes it pay for itself.
       expect(held.status).toBe('pending');
       expect(await readExecuted(operation)).toBe(false);
       expect(await l1Client.getTransactionCount({ address: relayerAddress })).toBe(nonceBefore);
@@ -273,9 +257,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
     'blocks an operation whose target is listed',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-      // The screen runs on the simulated execution, so the listed target must be an operation that executes: the
-      // runtime of a freshly deployed one is relocated to the listed address (immutables travel with the code) and
-      // funded like any other.
       const operation = await deployOperation();
       await l1Client.request({
         method: 'anvil_setCode' as never,
@@ -322,9 +303,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
     'is paid only when the work that a target runs in a try/catch completes',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
-      // The work pays REWARD. After the try/catch, the target pays a tip of REWARD that alone covers the gas. If the
-      // work runs out of gas, the target still returns and the tip still covers the gas cost, so the relayer is paid
-      // for an operation whose work did not run. Only the quoted payout in the simulation at the gas limit prevents it.
       const operation = await deploy(l1Client, MockCatchingOperationAbi, MockCatchingOperationBytecode, [
         token,
         REWARD,

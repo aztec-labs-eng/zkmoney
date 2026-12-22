@@ -9,7 +9,6 @@ import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import copy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
-/** A bridge-in opened from Activity or the bell: the bridge sheet's status, over the page. */
 export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () => void }) {
   const navigate = useNavigate()
   const openDeposit = useOpenDeposit()
@@ -37,7 +36,6 @@ export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () =
         payee={pays?.payee}
         onTryAgain={() => {
           onClose()
-          // A payment starts over on its payee's pay page, with the wallet-pay sheet.
           if (pays)
             navigate(`/pay/${encodeURIComponent(pays.payee)}`, { state: { external: true } })
           else openDeposit()

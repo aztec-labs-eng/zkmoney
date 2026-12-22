@@ -1,9 +1,3 @@
-/**
- * Drift guard for TRANSFER_META_LEN: the `meta` passthrough length is aztec-nr's
- * `MAX_EVENT_SERIALIZED_LEN - 3`, so an SDK bump can move it. paylink_note and deposit call
- * `transfer` on whichever asset they are handed, and a length mismatch is a selector mismatch.
- * contracts' bridge-abi test covers OxideToken; TestToken, the sandbox asset, is checked here.
- */
 import { describe, expect, it } from "vitest"
 import { loadContractArtifact, type ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"

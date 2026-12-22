@@ -2,7 +2,6 @@ import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEdit
 import { ChoiceSheet } from "../../parts/ChoiceSheet/ChoiceSheet"
 import { Modal } from "../../parts/Modal"
 
-/** What kind of way to pay to add: a bank account, or something else, which opens on the apps. */
 export function AddWayModal({
   onBank,
   onOther,

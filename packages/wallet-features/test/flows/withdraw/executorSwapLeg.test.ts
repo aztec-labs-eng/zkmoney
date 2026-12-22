@@ -1,4 +1,3 @@
-// An ETH payout runs on the deployment's MultiStepExecutor where it has the swap's adapters.
 import { describe, expect, it } from "vitest"
 import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -49,7 +48,7 @@ describe("planPayoutLeg for ETH", () => {
       swapEstimatedOut: COMMIT.amountOut.toString(),
       executorSwap: {
         executor: EXECUTOR.address,
-        minOut: "29400000000000000", // 2% under the quote
+        minOut: "29400000000000000",
         wethAdapter: ADAPTERS.weth,
       },
     })

@@ -30,7 +30,6 @@ export * from "./registrationTransition"
 
 const PREFIX = "acct/registrations"
 
-/** A record's id: its lowercase address. */
 const newestFirst = (records: Iterable<PendingRegistrationRecord>) =>
   [...records].sort((a, b) => b.startTime - a.startTime)
 
@@ -40,7 +39,6 @@ const ofWallet = (record: PendingRegistrationRecord, l2Address?: string) =>
 const isFailed = (record: PendingRegistrationRecord) =>
   record.phase === "failed_taken" || record.phase === "failed_terminal"
 
-/** The L1 account's newest record: the one its sessions and ticks act on. */
 export function latestRegistration(
   records: readonly PendingRegistrationRecord[],
   account: string,
@@ -48,7 +46,6 @@ export function latestRegistration(
   return newestFirst(records).find((r) => sameAddress(r.account, account)) ?? null
 }
 
-/** The newest open record, of one wallet when `l2Address` names it. */
 export function currentRegistration(
   records: readonly PendingRegistrationRecord[],
   l2Address?: string,
@@ -60,10 +57,6 @@ export function currentRegistration(
   )
 }
 
-/**
- * Whether a record, closed ones too, names the link `paylinkId` and the link's claim burned to the
- * record's address. A record whose link was never claimed leaves the link claimable.
- */
 export function registrationSpentLink(
   records: readonly PendingRegistrationRecord[],
   paylinkId: string,
@@ -76,7 +69,6 @@ export function registrationSpentLink(
   })
 }
 
-/** The newest failed record, of one wallet when `l2Address` names it. */
 export function latestFailedRegistration(
   records: readonly PendingRegistrationRecord[],
   l2Address?: string,
@@ -84,7 +76,6 @@ export function latestFailedRegistration(
   return newestFirst(records).find((r) => isFailed(r) && ofWallet(r, l2Address)) ?? null
 }
 
-/** The record at `sipaAddress`, if the loaded set holds one. */
 export function registrationAt(
   records: readonly PendingRegistrationRecord[],
   sipaAddress: string,
@@ -94,7 +85,6 @@ export function registrationAt(
 
 export type RegistrationPayRun = "checking" | "sending" | "confirming" | "check" | "sent"
 
-/** This wallet's payment to a registration address: past the screen's run, the saved one. */
 export function registrationPayment(
   address: string,
   record: Pick<PendingRegistrationRecord, "submittedFunding" | "fundedAt" | "sweptAt"> | null,
@@ -108,19 +98,8 @@ export function registrationPayment(
   return "idle"
 }
 
-/**
- * How long a hash saved without its sender may stay unknown to the node before it reads as gone.
- * Private relays drop what they cannot land within minutes (Flashbots Protect after 25 blocks). The
- * accepted cost: a transfer the read node never saw that still lands after the hour pays twice.
- */
 export const UNKNOWN_HASH_MS = 60 * 60 * 1000
 
-/**
- * Whether a saved transaction is still to land. With no receipt for its hash, a sender nonce
- * confirmed past its own means it was replaced or dropped: it never will. A save without the
- * sender and nonce reads them from the node and hands them to `learned`. A hash the node does not
- * know waits until `UNKNOWN_HASH_MS` after it was sent.
- */
 export async function submissionGone(
   client: Pick<PublicClient, "getTransaction" | "getTransactionCount" | "getTransactionReceipt">,
   saved: SubmittedTx,
@@ -138,7 +117,6 @@ export async function submissionGone(
     }
     await learned({ ...saved, from, nonce })
   }
-  // Read first: a transaction mined after this read still shows its receipt below.
   const confirmed = await client.getTransactionCount({ address: from, blockTag: "latest" })
   try {
     await client.getTransactionReceipt({ hash: txHash })
@@ -149,13 +127,6 @@ export async function submissionGone(
   return confirmed > nonce
 }
 
-/**
- * The start, carrying the account's spent one-shot rail. An earlier address of the account that
- * broadcast, closed or not, spent it: this one can only be swept by hand. A record the wallet closed
- * itself, such as one whose address stopped deriving, reaches the next start as nobody's
- * predecessor, so the start reads the records rather than trust the session to name it. Its
- * broadcast would also be the same `SIPA` event this address's broadcast check looks for.
- */
 function inheritSpentRail(
   records: readonly PendingRegistrationRecord[],
   event: Extract<RegistrationEvent, { type: "started" }>,
@@ -182,7 +153,6 @@ function inheritSpentRail(
   }
 }
 
-/** Whether a write that confirms the tag owes the address's broadcast. */
 function owesBroadcast(record: PendingRegistrationRecord): boolean {
   return (
     !isTerminalRegistrationPhase(record.phase) &&
@@ -193,63 +163,36 @@ function owesBroadcast(record: PendingRegistrationRecord): boolean {
 }
 
 export interface RegistrationsDeps {
-  /** The account's database. */
   db: Database
-  /** The page's database, where older builds kept the device-wide side keys. */
   legacy: Pick<Reads, "getMany">
-  /** The account's SIPA deposits: an owed broadcast is filed on the address's record. */
   deposits: Pick<SipaDeposits, "ready" | "get" | "apply">
-  /** Whether the namespace is an account's: a page with no account files no registration. */
   account: boolean
-  /** Hears each change this store committed itself, after its commit: the funnel's source. */
   committed?(changes: readonly RegistrationChange[]): void
   now: () => number
 }
 
-/**
- * The account's registrations, one record per registration SIPA, keyed by lowercase address. A
- * record changes only through `registrationTransition`, and none is ever removed. Every record
- * loads. A failed open reports `failed` and every write rejects.
- */
 export interface RegistrationStore {
   readonly view: ReadonlyStore<RecordSet<PendingRegistrationRecord>>
-  /** Settles once `view` has loaded, with every write committed before it settles. */
   readonly ready: Promise<void>
   get(sipaAddress: string, w?: Write): Promise<PendingRegistrationRecord | undefined>
-  /** The change when `event` changed the record. */
   apply(
     sipaAddress: string,
     event: RegistrationEvent,
     w?: Write,
   ): Promise<RegistrationChange | undefined>
-  /** Applies each event to its record in order, in one transaction. */
   applyAll(
     events: readonly (readonly [string, RegistrationEvent])[],
     w?: Write,
   ): Promise<RegistrationChange[]>
-  /**
-   * A session's record, in one write: the account's other open records close as replaced, and a
-   * route that confirms the tag owes the address's broadcast.
-   */
   start(event: Extract<RegistrationEvent, { type: "started" }>): Promise<PendingRegistrationRecord>
-  /** The user settled on the tag, and the address's broadcast is owed, in one write. */
   confirmTag(sipaAddress: string): Promise<RegistrationChange | undefined>
-  /**
-   * The link that was to pay the deposit closed unclaimed. Its binding goes, and a settled tag owes
-   * the address's broadcast, in one write: the user is asked for the deposit again.
-   */
   releaseLink(sipaAddress: string): Promise<RegistrationChange | undefined>
-  /**
-   * A broadcast of `sipaAddress` landed. When the account opened another record since, it spent
-   * that record's rail too, in the same write.
-   */
   broadcastSent(sipaAddress: string): Promise<void>
 }
 
 export function createRegistrations(deps: RegistrationsDeps): RegistrationStore {
   const { db, legacy } = deps
 
-  // The migration owes broadcasts on the deposit records, so it opens once their store has.
   const opening: Promise<PersistentStore<PendingRegistrationRecord>> = deps.deposits.ready.then(
     () =>
       persistentStore<PendingRegistrationRecord>(db, {
@@ -292,7 +235,6 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     await store.ready
     return db.write((w) => fn(store, w))
   }
-  /** `events` in order, in `w`; the caller hears the changes. */
   const applied = async (
     store: PersistentStore<PendingRegistrationRecord>,
     events: readonly (readonly [string, RegistrationEvent])[],
@@ -301,7 +243,6 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     const changes: RegistrationChange[] = []
     const now = deps.now()
     for (const [address, event] of events) {
-      // The store's own queue for `w`: concurrent changes to one record each read the last.
       await store.apply(
         registrationId(address),
         (current) => {
@@ -314,7 +255,6 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
     }
     return changes
   }
-  /** A write this store commits itself, heard once it lands. */
   const own = async (
     fn: (
       store: PersistentStore<PendingRegistrationRecord>,

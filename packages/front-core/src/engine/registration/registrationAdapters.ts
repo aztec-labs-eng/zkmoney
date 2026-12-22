@@ -1,4 +1,3 @@
-/** What the registration rail's sessions, retries and gate witnesses need from the wallet's keys. */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { WalletError } from "@obsidion/core/errors"
 import { toBytes, toHex, type Hex, type PublicClient } from "viem"
@@ -41,7 +40,6 @@ function bigintTo32(value: bigint): Uint8Array {
   return toBytes(toHex(value, { size: 32 }))
 }
 
-/** Account-service request auth signed by the bootstrap key itself. */
 export function bootstrapKeyProvider(bootstrap: PrivateKeyAccount): BootstrapKeyProvider {
   return {
     subject: bootstrap.address.toLowerCase(),
@@ -50,10 +48,6 @@ export function bootstrapKeyProvider(bootstrap: PrivateKeyAccount): BootstrapKey
   }
 }
 
-/**
- * The bootstrap-key request-auth provider for `/domain/sign` (front-core `BootstrapKeyProvider`,
- * PR #1174): the wallet's own bootstrap key signs the request's `clientDataHash` directly.
- */
 function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): BootstrapKeyProvider {
   return bootstrapKeyProvider(deriveBootstrapKey(masterSecret))
 }
@@ -64,20 +58,14 @@ export function accountServiceFor(
   now: () => number,
   grantToken?: string,
 ): AccountServiceClient {
-  // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
-  // entitlements) to the same subject production does.
   return new AccountServiceClient(config.accountServiceUrl, {
     testMode: config.accountServiceTestMode,
-    // Sandbox testMode skips the HTTP gate; the bootstrap subject still names the ticket owner
-    // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
     bootstrapProvider: bootstrapProviderFor(keys.secretKey),
     grantToken,
     now,
   })
 }
 
-/** The account's passkey credential id, or a loud failure — registration installs the r1 key
- *  through the sweep and cannot without it. */
 async function requireCredentialId(account: AccountOf): Promise<string> {
   const credentialId = (await account?.get())?.signKeyConfig.webauthnData.credentialId
   if (!credentialId) {
@@ -89,10 +77,8 @@ async function requireCredentialId(account: AccountOf): Promise<string> {
   return credentialId
 }
 
-/** The session's account record; a visitor's session has none. */
 type AccountOf = Pick<AccountRecord, "get"> | null
 
-/** What deriving this wallet's registration address needs; the session and recovery share it. */
 export async function registrationAddressDeps(
   handle: string,
   secretKey: Fr,
@@ -112,8 +98,6 @@ export async function registrationAddressDeps(
     l2Address,
     now: page.now,
     accountService: accountServiceFor(page.config, { secretKey }, page.now, grantToken),
-    // Read live at derivation: the committed fee must be exactly what the controller checks at
-    // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
     scheduleFee: () => readRegistrationSchedule(page).then((schedule) => schedule.fee),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
@@ -130,7 +114,6 @@ export async function registrationAddressDeps(
   }
 }
 
-/** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
 export async function registrationSessionDeps(
   handle: string,
   keys: OnboardingKeys,
@@ -148,7 +131,6 @@ export async function registrationSessionDeps(
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const l2Address = keys.account.getAddress().toString() as Hex
-  // A sign-up backup is in the account's passkey set, so the registration installs it beside the root.
   const { passkeyMap } = own.device.get()
   const { identityMap } = page.platform
   const backup = identityMap.accountBackupFor(passkeyMap, page.config.rpId, l2Address)
@@ -164,7 +146,6 @@ export async function registrationSessionDeps(
       undefined,
       own.signup.grantToken(handle),
     )),
-    // Only a session mints an address a deposit will be asked for; recovery's search never does.
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
       env,
@@ -193,11 +174,6 @@ export async function registrationSessionDeps(
   }
 }
 
-/**
- * What rebuilding a registration's broadcast needs: re-derive the SIPA, re-request the claim,
- * re-sign the consent. The bootstrap key gates `/domain/sign` directly, so this arms on any
- * deployment with an unlocked wallet.
- */
 export async function buildRetrySignDeps(
   grantToken: string | undefined,
   keys: OnboardingKeys,
@@ -236,11 +212,6 @@ export async function buildRetrySignDeps(
   }
 }
 
-/**
- * What both ClaimFPC gates rest on: the name the L1 side commits to, the bootstrap key that
- * CREATE2-derives the OxideAccount holding it, and that key's signature over this L2 address. The
- * signature never leaves the device, and every part re-derives from the master secret.
- */
 export async function buildOxideAccountBinding(
   keys: Pick<OnboardingKeys, "account" | "secretKey">,
   nameHash: Hex,
@@ -252,14 +223,6 @@ export async function buildOxideAccountBinding(
   )
 }
 
-/**
- * The NameClaim gate's eligibility witness: the binding above plus the REAL NameClaim the domain
- * owner signed.
- *
- * `nameHash` is what the signature actually covers, so a recovered claim passes the value from the
- * Registry's `NameClaimed` log rather than recomposing it — recovery then needs no plaintext tag,
- * and a stale `handle` can't silently produce a node the signature doesn't match.
- */
 export async function buildClaimSubscribeWitness(
   handle: string,
   keys: Pick<OnboardingKeys, "account" | "secretKey">,

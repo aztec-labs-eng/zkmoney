@@ -1,4 +1,3 @@
-/** The endpoints hold: one per showing of the screen that holds, whatever else holds. */
 import { describe, expect, it } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import { openEndpointsHold } from "../../src/session/endpointsHold"
@@ -9,7 +8,6 @@ describe("the endpoints hold", () => {
     const other = new AbortController()
     openEndpointsHold(() => ({ holds })).start(other.signal)
     const hold = openEndpointsHold(() => ({ holds }))
-    // StrictMode shows the screen, ends that showing and shows it again.
     const replayed = new AbortController()
     hold.start(replayed.signal)
     replayed.abort()

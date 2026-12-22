@@ -1,4 +1,3 @@
-/** The external-wallet pay sheet: which sheet opens, a pay click that waits on a wallet, and the amounts. */
 import { describe, expect, it } from "vitest"
 import type { RequestInlinePacket } from "@obsidion/front-core/headless"
 import { openPayFlow, type PayInputs } from "../../../src/flows/requests/payFlow"
@@ -8,7 +7,6 @@ import type { ConnectedWallet, L1Wallet } from "@obsidion/front-core/headless"
 
 const WALLET: ConnectedWallet = { account: `0x${"ee".repeat(20)}`, chainId: 1, walletName: "Rabby" }
 
-/** A wallet whose connects wait until the test answers them, the latest one answering last. */
 function wallet() {
   const out: ((w: ConnectedWallet | undefined) => void)[] = []
   const l1: Pick<L1Wallet, "connectAnother"> = {
@@ -118,7 +116,6 @@ describe("payTransition", () => {
     const opened = payStart(start)
     expect(opened).toMatchObject({ sheet: "bridge", opening: start })
     expect(payTransition(opened, { type: "closed", ended: true }).opening).toBeUndefined()
-    // A wallet send's back leaves the start for the bridge's next showing.
     expect(payTransition(opened, { type: "closed" }).opening).toBe(start)
   })
 

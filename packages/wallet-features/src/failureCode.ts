@@ -1,13 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import { errorCatalog } from "./errorCatalog"
 
-/**
- * Closed set of failure labels. Error text never reaches the backend: onboarding messages
- * interpolate wire names and account addresses (`Registry resolves <tag>.zk.money to 0x…`), and
- * publishing those would link a plaintext tag to its account — the pairing the on-chain design
- * avoids by storing only the tag hash. A label comes from a code alone, so an error without one is
- * "unknown".
- */
 export type FailureCode =
   | "tag_taken"
   | "tag_mismatch"
@@ -30,10 +23,7 @@ export type FailureCode =
   | "passkey_no_wallet"
   | "passkey_unsupported_provider"
   | "passkey_phone_unreachable"
-  // The sign-in prompt closed without a passkey: a deliberate cancel and a "no passkeys" sheet
-  // are counted together, since the wallet cannot tell them apart.
   | "passkey_prompt_closed"
-  // Find my passkey by tag, one per terminal outcome (findPasskeyByTag.ts BY_TAG_FAILURE_CODES).
   | "bytag_tag_not_found"
   | "bytag_stale_rollup"
   | "bytag_no_key_installed"
@@ -47,18 +37,11 @@ export type FailureCode =
   | "passkey_wrong_credential"
   | "registry_unanchored"
   | "passkey_key_mismatch"
-  // A backup passkey answered, but its envelope did not open.
   | "backup_envelope_failed"
   | "unknown"
 
-/** How deep a label looks for a contract miss in an error's `cause`. */
 const CAUSE_DEPTH = 5
 
-/**
- * The label an error is counted under: a `WalletError`'s from its catalog entry. An error counted
- * as "unknown" that wraps `contract.missing` within five causes, as a move's route read does,
- * counts as `contract_missing`. null when nothing failed, so nothing is counted.
- */
 export function failureCode(error: unknown): FailureCode | null {
   const report = error instanceof WalletError ? errorCatalog[error.code].report : "unknown"
   if (report !== "unknown") return report
@@ -68,7 +51,6 @@ export function failureCode(error: unknown): FailureCode | null {
   return "unknown"
 }
 
-/** Sends `action_failed` for `action` under the error's label, and nothing when the label is null. */
 export function actionFailed(
   send: (event: "action_failed", props: { action: string; code: FailureCode }) => void,
   action: string,

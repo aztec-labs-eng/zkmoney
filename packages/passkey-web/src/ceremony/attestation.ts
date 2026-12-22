@@ -1,17 +1,8 @@
-/**
- * The registration response's key material, read from the attestation object itself. The
- * browser's `getPublicKey()` and `getPublicKeyAlgorithm()` are convenience parsers over this same
- * object, and a browser that cannot parse a given attestation answers them with defaults rather
- * than errors — so a good key can arrive looking like "algorithm 0". Whether a credential is P-256
- * is a property of its bytes, and the bytes are always here.
- */
-
 import { WalletError } from "@obsidion/core/errors"
 import { parseAuthenticatorDataFlags } from "./authenticatorData.js"
 
 type Cbor = number | string | Uint8Array | Cbor[] | Map<Cbor, Cbor> | null | boolean | undefined
 
-/** Decodes one definite-length CBOR item — all WebAuthn attestation objects use them. */
 function decode(bytes: Uint8Array, start: number): [Cbor, number] {
   const head = bytes[start]
   if (head === undefined) throw new WalletError("passkey.responseMalformed", "CBOR: unexpected end")
@@ -65,7 +56,6 @@ function decode(bytes: Uint8Array, start: number): [Cbor, number] {
   }
 }
 
-/** The `authData` byte string of an attestation object, wherever it sits in the map. */
 export function authDataFromAttestation(attestationObject: Uint8Array): Uint8Array | undefined {
   try {
     const [value] = decode(attestationObject, 0)
@@ -82,11 +72,6 @@ const CREDENTIAL_ID_LENGTH_OFFSET = AAGUID_OFFSET + 16
 const COSE_KTY_EC2 = 2
 const COSE_CRV_P256 = 1
 
-/**
- * The P-256 point of the credential's COSE key as `x || y`, or undefined when the key is not P-256
- * or the buffer carries no attested credential. Only the curve decides: the `alg` field is
- * optional in a COSE key, and a P-256 key is one whether or not it says so.
- */
 export function p256FromAuthData(authData: Uint8Array): Uint8Array | undefined {
   try {
     if (!parseAuthenticatorDataFlags(authData).attestedCredentialData) return undefined
@@ -108,13 +93,11 @@ export function p256FromAuthData(authData: Uint8Array): Uint8Array | undefined {
   }
 }
 
-/** The DER prefix every P-256 SubjectPublicKeyInfo starts with; the 65-byte point follows. */
 const P256_SPKI_PREFIX = [
   0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a,
   0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
 ]
 
-/** The P-256 point of a `getPublicKey()` SPKI as `x || y`, or undefined when it is any other key. */
 export function p256FromSpki(spki: Uint8Array): Uint8Array | undefined {
   if (spki.length !== P256_SPKI_PREFIX.length + 65) return undefined
   if (!P256_SPKI_PREFIX.every((b, i) => spki[i] === b)) return undefined

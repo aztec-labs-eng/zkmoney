@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * What a phone reads to add the wallet to its Home Screen: the manifest, the icons and, through a
- * real, minimal `vite build` of the wallet's own index.html, the launch screens in every page.
- */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -16,7 +12,6 @@ const PACKAGE = join(__dirname, "../..")
 const INDEX_HTML = readFileSync(join(PACKAGE, "index.html"), "utf8")
 const publicFile = (path: string) => readFileSync(join(PACKAGE, "public", path))
 
-// Node 24's; @types/node 18 predates it.
 const { crc32 } = zlib as unknown as { crc32(data: Uint8Array): number }
 
 function png(bytes: Uint8Array) {
@@ -42,7 +37,6 @@ function png(bytes: Uint8Array) {
   }
 }
 
-// Grayscale, RGB, or a palette without a transparency chunk.
 const isOpaque = ({ colorType, chunks }: ReturnType<typeof png>) =>
   colorType === 0 || colorType === 2 || (colorType === 3 && !chunks.tRNS)
 
@@ -136,7 +130,6 @@ describe("startupImages", () => {
       const image = png(bundle.get(href.slice(1)) as Uint8Array)
       const [, width, height] = href.match(/(\d+)x(\d+)\.png$/)!.map(Number)
       expect([image.width, image.height], href).toEqual([width, height])
-      // A one-entry palette: every pixel is that color.
       expect([image.colorType, image.chunks.PLTE[0].toString("hex")], href).toEqual([
         3,
         bootBackground,

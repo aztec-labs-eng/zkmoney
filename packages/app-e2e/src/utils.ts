@@ -31,8 +31,6 @@ export async function expectOffchainLookup(
   throw new Error('resolve unexpectedly returned instead of reverting with OffchainLookup');
 }
 
-// TODO: Find a proper place for these stuffs in packages.
-
 export function webAuthnSign(privateKey: bigint, challenge: Hex): WebAuthnAuthArg {
   const clientDataJSON = `{"type":"webauthn.get","challenge":"${Buffer.from(hexToBytes(challenge)).toString(
     'base64url',

@@ -30,13 +30,11 @@ import { BACKUP, ENV, MSK, OWNER, R1KEY } from "../../oxide/oxideRegistrationFak
 
 const PRF = new Uint8Array(32).fill(7)
 const ROOT = { key: R1KEY, metadata: "0x0134" as Hex }
-/** The backup as the rotation's record writes it: on a Ledger, as its creation reported. */
 const LEDGER_BACKUP = {
   ...backupKeyEntry(BACKUP),
   facts: { aaguid: LEDGER_NANO_X_AAGUID, securityKey: true },
 }
 const CREATED_AT = 1_764_590_000_000
-/** The account nonce the rotation was signed at: it moves the account to the next one. */
 const NONCE = 2n
 
 async function rotation(over: {

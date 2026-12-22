@@ -3,11 +3,6 @@ import { savePrefs } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 import { useAttention } from "../parts/AttentionProvider/AttentionProvider"
 
-/**
- * Whether Accounts shows the pill that says ETH is in Investments: Investments is open, this device
- * has neither opened it nor dismissed the pill, and nothing else holds the place, neither the 2026
- * Wrapped pill nor a keep-open notice.
- */
 export function useEthNotice({
   onAccounts,
   investIsOpen,

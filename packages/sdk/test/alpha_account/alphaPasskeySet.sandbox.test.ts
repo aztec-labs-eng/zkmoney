@@ -1,12 +1,3 @@
-/**
- * The passkey set and the address it feeds, against a real PXE: the address depends on the master
- * key and the whole set, a stored address the derivation does not reproduce is refused, the wallet
- * keeps one account object per address with the newest request's provider as its signer, and an
- * account is registered once.
- *
- * Run:
- *   pnpm test:sandbox test/alpha_account/alphaPasskeySet.sandbox.test.ts
- */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { CompleteAddress } from "@aztec-labs/stdlib/contract"
@@ -27,7 +18,6 @@ import { setupTest } from "../utils/helper.js"
 
 const randomSigningKey = () => new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 
-/** A K256 provider whose set resolves only after `release`, holding its request before the cache lookup. */
 class StalledProvider extends EcdsaK256AlphaAuthProvider {
   release!: () => void
   private readonly gate = new Promise<void>((resolve) => (this.release = resolve))
@@ -38,7 +28,6 @@ class StalledProvider extends EcdsaK256AlphaAuthProvider {
   }
 }
 
-/** Two K256 keys committed together: a fresh provider for either key over the set `[A, B]`. */
 async function twoKeys() {
   const keyA = randomSigningKey()
   const keyB = randomSigningKey()
@@ -73,7 +62,6 @@ afterAll(() => {
   vi.restoreAllMocks()
 })
 
-/** A cheap sponsored protocol call signed by the account's current provider. */
 async function sendFrom(account: ObsidionAccount) {
   const from = account.getAddress()
   await FeeJuiceContract.withWallet(wallet)
@@ -86,7 +74,6 @@ async function isRegistered(account: ObsidionAccount) {
   return registered.some((a: CompleteAddress) => a.address.equals(account.getAddress()))
 }
 
-/** The complete address the test wallet builds for these inputs, without registering anything. */
 async function completeAddressOf(secret: Fr, provider: AlphaAuthProvider) {
   const contractName = DEFAULT_CONTRACTS.obsidionAccountAlphaTest
   const manager = await ObsidionAccountContractManager.create(
@@ -165,7 +152,6 @@ describe("the address binds the master key and the passkey set", () => {
         wallet.getObsidionAccountWallet(Fr.random(), provider, { completeAddress: stored }),
       ).rejects.toThrow(/re-onboarding/)
 
-      // The same key over a wider set is another account.
       const own = await pubkeyHexOf(provider)
       const other = await pubkeyHexOf(otherProvider)
       const widened = new EcdsaK256AlphaAuthProvider(signingKey, [own, other])
@@ -173,9 +159,6 @@ describe("the address binds the master key and the passkey set", () => {
         wallet.getObsidionAccountWallet(secret, widened, { completeAddress: stored }),
       ).rejects.toThrow(/re-onboarding/)
 
-      // The whole preimage must match, not only the address: stale public keys behind the right
-      // address would feed encryption and spend metadata. `CompleteAddress.create` refuses such a
-      // preimage, so the tampered one is built around it.
       const another = await wallet.createObsidionAccount(Fr.random(), provider)
       const tampered: CompleteAddress = Object.assign(Object.create(CompleteAddress.prototype), {
         address: stored.address,
@@ -197,7 +180,6 @@ describe("the address binds the master key and the passkey set", () => {
       const secretB = Fr.random()
       const providerB = new EcdsaK256AlphaAuthProvider(randomSigningKey())
 
-      // Hold A's registration open so its build stays pending.
       let releaseA!: () => void
       const gate = new Promise<void>((resolve) => (releaseA = resolve))
       const original = ContractService.prototype.registerUserAccount
@@ -276,7 +258,6 @@ describe("one account per address; the newest request's provider signs", () => {
   it(
     "concurrent requests A then B leave B as the signer whichever completes first",
     async () => {
-      // B completes first: A resumes behind a newer signer and is refused.
       {
         const secret = Fr.random()
         const { providerB, keyA, hexA, hexB } = await twoKeys()
@@ -291,8 +272,6 @@ describe("one account per address; the newest request's provider signs", () => {
         expect(await wallet.getAccountFromAddress(account.getAddress())).toBe(account)
       }
 
-      // A completes first and its registration is held open until B has joined the pending build:
-      // B shares the account, the registration runs once, and B installs itself.
       {
         const secret = Fr.random()
         const { keyA, keyB, hexA, hexB } = await twoKeys()
@@ -315,8 +294,6 @@ describe("one account per address; the newest request's provider signs", () => {
         const requestB = wallet.createObsidionAccount(secret, b)
         a.release()
         await started
-        // B looks the pending build up right after its manager resolves, before the registration
-        // released below can finish.
         let managerBuilt!: () => void
         const joined = new Promise<void>((resolve) => (managerBuilt = resolve))
         const create = ObsidionAccountContractManager.create.bind(ObsidionAccountContractManager)
@@ -349,21 +326,18 @@ describe("one account per address; the newest request's provider signs", () => {
       const account = await wallet.createObsidionAccount(secret, a)
       const stored = account.getCompleteAddress()
 
-      // The same key over the one-key set is another address.
       const narrowed = new EcdsaK256AlphaAuthProvider(keyA)
       await expect(
         wallet.getObsidionAccountWallet(secret, narrowed, { completeAddress: stored }),
       ).rejects.toThrow(/re-onboarding/)
       expect(account.getAuthProvider()).toBe(a)
 
-      // A provider whose own key is outside its set never reaches the account.
       const outsider = new EcdsaK256AlphaAuthProvider(randomSigningKey(), [hexA, hexB])
       await expect(wallet.createObsidionAccount(secret, outsider)).rejects.toThrow(
         /not in its passkey set/,
       )
       expect(account.getAuthProvider()).toBe(a)
 
-      // The signer still works and a later valid request still advances.
       await sendFrom(account)
     },
     TIMEOUT,
@@ -391,7 +365,6 @@ describe("one account per address; the newest request's provider signs", () => {
       await expect(viaGet).rejects.toThrow(/stale request/)
       expect(account.getAuthProvider()).toBe(a)
 
-      // A fresh request for B is newer than everything applied and installs B.
       const b = providerB()
       expect(await wallet.getObsidionAccountWallet(secret, b, {})).toBe(account)
       expect(account.getAuthProvider()).toBe(b)
@@ -449,7 +422,6 @@ describe("registration", () => {
       const registrations = vi.spyOn(ContractService.prototype, "registerUserAccount")
       const { providerA } = await twoKeys()
 
-      // register: false, then createObsidionAccount.
       const secret1 = Fr.random()
       const a1 = providerA()
       const built1 = await wallet.getObsidionAccountWallet(secret1, a1, { register: false })
@@ -461,7 +433,6 @@ describe("registration", () => {
       expect(await wallet.createObsidionAccount(secret1, a1)).toBe(built1)
       expect(registrations).toHaveBeenCalledTimes(1)
 
-      // register: false, then register: true.
       const secret2 = Fr.random()
       const a2 = providerA()
       const built2 = await wallet.getObsidionAccountWallet(secret2, a2, { register: false })
@@ -470,7 +441,6 @@ describe("registration", () => {
       expect(await isRegistered(built2)).toBe(true)
       expect(registrations).toHaveBeenCalledTimes(2)
 
-      // Mixed concurrent requests share one build and one registration.
       const secret3 = Fr.random()
       const a3 = providerA()
       const [plain, created, registering] = await Promise.all([

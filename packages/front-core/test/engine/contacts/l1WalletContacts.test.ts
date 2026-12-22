@@ -195,7 +195,6 @@ describe("updateSavedL1WalletContact", () => {
   })
 })
 
-/** The task in a runtime of its own; returns its stop. */
 function naming(names: EnsNames): () => void {
   const runtime = sessions(startRuntime)
   runtime.tasks.push(ensContactNames(contacts, names))

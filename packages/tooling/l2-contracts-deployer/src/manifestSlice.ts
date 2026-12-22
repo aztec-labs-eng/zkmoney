@@ -1,16 +1,3 @@
-/**
- * The deployment manifest's contracts slice — the shape compose_contracts_slice.sh embeds under
- * versions[].contracts — plus the envelope the deploy hands it.
- *
- * A class id is a pure function of an artifact, so the deploy computes it from the artifact it
- * actually deployed with rather than inferring it later from an address record. Oxide-owned
- * addresses (the account factory included) are reached through the manifest pointer at read time
- * and are never copied here.
- *
- * Nothing here imports a workspace package at runtime, so the slice can be exercised in a checkout
- * with no built packages and no compiled contract artifacts.
- */
-
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { SchnorrInitializerlessAccountContractArtifact } from "@aztec-labs/accounts/schnorr"
@@ -18,7 +5,6 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import type { ContractName } from "@obsidion/core/types"
 
-/** Catalog contracts the manifest publishes; each entry's class id comes from that artifact. */
 const CATALOG_ENTRIES = [
   "sponsorFPC",
   "oidcKeyRegistry",
@@ -31,13 +17,8 @@ const CATALOG_ENTRIES = [
   "noticeboard",
 ] as const satisfies readonly ContractName[]
 
-/**
- * The admin's class is an Aztec account contract, not a catalog entry. It lives here so the
- * deploy and the published provenance can only ever name the same artifact.
- */
 export const ADMIN_ACCOUNT_ARTIFACT = SchnorrInitializerlessAccountContractArtifact
 
-/** Entries pinned by class alone — no canonical instance is ever deployed for them. */
 const CLASS_ONLY = [
   "paylinkDirect",
   "paylinkEmail",
@@ -46,17 +27,11 @@ const CLASS_ONLY = [
   "noticeboard",
 ] as const
 
-/**
- * Entries the deploy can publish an instance of. An address for anything else is refused rather
- * than copied through: `oxideToken` is not a manifest entry at all, so it cannot be reached
- * even by a caller that resolves a class id for it.
- */
 const INSTANCE_ENTRIES: ReadonlySet<string> = new Set([
   "adminAccount",
   ...CATALOG_ENTRIES.filter((name) => !(CLASS_ONLY as readonly string[]).includes(name)),
 ])
 
-/** Every manifest entry's artifact, keyed by manifest name. */
 export function manifestArtifacts(
   catalog: Partial<Record<ContractName, ContractArtifact>>,
 ): Record<string, ContractArtifact> {
@@ -86,11 +61,6 @@ export async function manifestClassIds(
 export interface ClaimFpcMeta {
   configHash?: string
   policyManifest?: unknown
-  /**
-   * Instances displaced by an oxide portal roll. Each still sponsors the calls its immutable
-   * policy pins (the retired generation's token/broadcaster), so clients keep them selectable
-   * for cross-generation flows like a retired paylink's refund.
-   */
   retired?: RetiredClaimFpcGeneration[]
 }
 
@@ -99,13 +69,6 @@ export interface RetiredClaimFpcGeneration {
   policyManifest: unknown
 }
 
-/**
- * The retired list a new envelope should carry, given the previous one at the same slice path:
- * the previous retired entries plus the previous live claimFpc when the address moved. Deduped by
- * address — a fresh sandbox chain reuses the canonical address with a different config, and the
- * record being displaced is the live one, so a same-address hit replaces. Entries equal to the new
- * live address are dropped (crash-after-retire leaves one behind).
- */
 export function carryRetiredClaimFpc(
   previous: ManifestEnvelope | undefined,
   currentAddress: string,
@@ -128,7 +91,6 @@ export function carryRetiredClaimFpc(
 
 export interface ManifestSliceInput {
   classIds: Record<string, string>
-  /** Manifest entry → L2 address, holding only what this run deployed. */
   addresses: Record<string, string>
   claimFpcMeta?: ClaimFpcMeta
 }
@@ -137,13 +99,11 @@ export interface ManifestSlice {
   contracts: Record<string, unknown>
 }
 
-/** Provenance of the oxide read this deployment bound itself to. */
 export interface ManifestOxideProvenance {
   rollupVersion?: string
   manifestUrl: string
   portal: string
   timestamp: string
-  /** The entry's commit, only when it names one — oxide's local builds publish a placeholder. */
   gitSha?: string
 }
 
@@ -177,11 +137,6 @@ export interface ManifestHandoff {
   gitSha: string
 }
 
-/**
- * The profile handoff is an optional pair — a deploy given neither is chain-only (the on-chain
- * inventory is the record). Half of it is an error the caller resolves before any chain work, not
- * after a completed deployment.
- */
 export function resolveManifestHandoff(options: {
   manifestSlicePath?: string
   sourceCommit?: string
@@ -219,7 +174,6 @@ export function buildManifestSlice(input: ManifestSliceInput): ManifestSlice {
   return { contracts }
 }
 
-/** Atomic so the publisher can never read a torn envelope. */
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -247,11 +201,6 @@ function assertRetiredList(retired: unknown, where: string): void {
   })
 }
 
-/**
- * The seed's ClaimFPC record must have the shape the carry reads — 32-byte addresses, a policy on
- * every record, one entry per retired address — or the deploy stops before any chain call. What a
- * policy manifest means is its consumer's business.
- */
 function assertSeedClaimFpc(envelope: unknown, path: string): void {
   if (!isRecord(envelope) || !isRecord(envelope.contracts)) {
     throw new Error(`seed envelope ${path} has no contracts map`)

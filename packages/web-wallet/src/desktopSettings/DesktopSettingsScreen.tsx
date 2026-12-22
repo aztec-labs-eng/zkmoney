@@ -20,17 +20,14 @@ const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",
   bootFromBakedProfile: "OBSIDION_BOOT_FROM_BAKED_PROFILE",
 }
-// The launcher answers on loopback; a request still open after this counts as unanswered.
 const REQUEST_TIMEOUT_MS = 15_000
 
 type Status = { tone: "error" | "info"; text: string }
 type Answer = { ok: true; status?: string } | { ok: false; error: string } | "no-answer"
 
-/** Why the launcher or the wallet would refuse this URL; undefined when neither would. */
 function profileUrlError(url: string, shipped: boolean, network: Network): string | undefined {
   if (url === "") return undefined
   if (tryNormalizeEndpoint(url) === undefined) return copy.notHttp
-  // The switch starts the wallet without fetching, so the URL goes unused.
   if (shipped) return undefined
   try {
     assertHostProfileUrl(url, network)
@@ -76,7 +73,6 @@ function banners(state: DesktopSettingsState, shippedOn: boolean): ReactNode[] {
   }
   const probe = state.profileProbe
   if (!probe) return out
-  // Names whatever served the configuration, so the copy stays true under an override.
   const from = probe.overridden ? "overridden" : "service"
   const detail = probe.detail
   const shipped = <strong>{copy.shipped.title}</strong>
@@ -106,12 +102,6 @@ function banners(state: DesktopSettingsState, shippedOn: boolean): ReactNode[] {
   return out
 }
 
-/**
- * The desktop launcher's settings page: the wallet's endpoint editor above the configuration
- * setting the launcher keeps. It runs without a booted wallet, so it opens when the wallet cannot
- * start. Saving posts the configuration first (the step that can fail on the far side), then
- * writes the endpoint record, then asks for the relaunch; each step that succeeds is not repeated.
- */
 export function DesktopSettingsScreen({
   state = readDesktopSettingsState(),
   network = parseNetwork(import.meta.env.VITE_NETWORK),
@@ -136,17 +126,12 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
   const [url, setUrl] = useState(state.values.configProfileUrl ?? "")
   const [shipped, setShipped] = useState(state.values.bootFromBakedProfile === true)
   const [saved, setSaved] = useState({ url, shipped })
-  // Saving rewrites a settings file the launcher could not use, as its banner promises.
   const [repair, setRepair] = useState(state.problems.some((p) => p.source !== "env"))
   const [busy, setBusy] = useState(false)
   const [relaunching, setRelaunching] = useState(false)
-  // A reset saves the defaults even where the fields already showed them: another window may have
-  // saved since this one opened.
   const [resetAsked, setResetAsked] = useState(false)
 
   const typedUrl = url.trim()
-  // A URL is checked once this page would put it to use: typed here, or brought back by turning the
-  // switch off. One the launcher already runs on (an environment value among them) is its to report.
   const urlActivated = typedUrl !== saved.url || (saved.shipped && !shipped)
   const urlError = urlActivated ? profileUrlError(typedUrl, shipped, network) : undefined
   const configChanged = repair || resetAsked || typedUrl !== saved.url || shipped !== saved.shipped
@@ -154,7 +139,6 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
   const profileUrl = <code>{state.profile.url ?? ""}</code>
   const canSave = editor.valid && urlError === undefined && !busy && !relaunching
 
-  // Closing the page mid-save would leave it half done with nobody told.
   useDomEffect(() => {
     if (!busy) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()
@@ -228,7 +212,6 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     })
   }
 
-  // Clears the fields only; nothing is stored until Save & relaunch.
   const reset = () => {
     editor.edit({ node: "", nodeApiKey: "", sourceNode: "", l1Rpc: "", enclave: "" })
     setUrl("")

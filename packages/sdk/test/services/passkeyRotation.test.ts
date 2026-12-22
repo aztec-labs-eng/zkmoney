@@ -1,7 +1,3 @@
-/**
- * The rotation over a scripted L1: a history of account snapshots the fake client serves by block
- * number, tag or hash, with the factory, the registry and the subsidy answering as deployed ones do.
- */
 import { describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -141,13 +137,10 @@ interface Snapshot {
 
 function fakeChain(initial: Partial<Snapshot> = {}) {
   const history: Snapshot[] = [{ nonce: 3n, keys: [ROOT], record: RECORD, ...initial }]
-  /** How many times each height was replaced: a replaced block has another hash. */
   const forks = new Map<number, number>()
   const hashOf = (n: number) => keccak256(toHex(n + 1_000 * (forks.get(n) ?? 0)))
   const state = {
-    /** Watches every contract read; a test replaces a block from here. */
     onRead: undefined as ((functionName: string) => void) | undefined,
-    /** The first block the account, registry and entry point have code at. */
     deployedAt: 0,
     implementation: IMPL as Address,
     listed: true,
@@ -156,7 +149,6 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
     subsidyPortal: PORTAL as Address,
     row: [PORTAL, BENEFICIARY, 0n, TIP] as [Address, Address, bigint, bigint] | undefined,
     withdrawalFee: ONE_ETH / 10n,
-    /** What `eth_estimateGas` answers for the add's account call. */
     estimate: 1_200_000n,
     failing: new Set<string>(),
   }
@@ -254,7 +246,6 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
     advance(change: Partial<Snapshot>) {
       history.push({ ...latest(), ...change })
     },
-    /** Another block takes height `n`: its state and its hash change under any read in flight. */
     replace(n: number, change: Partial<Snapshot>) {
       history[n] = { ...history[n]!, ...change }
       forks.set(n, (forks.get(n) ?? 0) + 1)
@@ -268,7 +259,6 @@ const applied = (prepared: PreparedBackupRotation): Partial<Snapshot> => ({
   record: prepared.rotation.newRecord,
 })
 
-/** Mines the settled depth, so the latest block's state is what the settled read shows. */
 const settle = (chain: ReturnType<typeof fakeChain>) => {
   for (let i = 0n; i < L1_SETTLED_DEPTH; i++) chain.advance({})
 }
@@ -683,7 +673,6 @@ describe("verifyPersistedRotation", () => {
     ).toBe("the record's shape")
     expect(await corrupt({ sipa: "0x12" as Address })).toBe("the record's shape")
     expect(await corrupt({ signature: "0xzz" as Hex })).toBe("the record's shape")
-    // One nibble short: the bytes it decodes to depend on who pads it.
     expect(await corrupt({ signature: `0x${record.signature.slice(3)}` as Hex })).toBe(
       "the record's shape",
     )
@@ -717,7 +706,6 @@ describe("verifyPersistedRotation", () => {
     expect(await corrupt({ deployArgs: { ...deployArgs, implementation: OTHER_IMPL } })).toBe(
       "the deploy args' implementation",
     )
-    // The factory's implementation named over another's deploy args: caught before any address read.
     chain.state.implementation = OTHER_IMPL
     expect(await corrupt({ implementation: OTHER_IMPL })).toBe("the deploy args' implementation")
     expect(
@@ -730,7 +718,6 @@ describe("verifyPersistedRotation", () => {
     expect(
       await corrupt({ deployArgs: { ...deployArgs, intentHash: `0x${"05".repeat(32)}` } }),
     ).toBe("the intent hash")
-    // One intent field changed alone, the stored hash kept: the hash answers before the field.
     const changes: Partial<AddPasskeyIntent>[] = [
       { record: { ...intent.record, resolverOperator: BENEFICIARY } },
       { namePortalRecipient: ONE_KEY.toString() as Hex },
@@ -755,8 +742,6 @@ describe("verifyPersistedRotation", () => {
     const intentArgs = { ...deployArgs, rollupVersion: ROLLUP_VERSION, forwardingTable: TABLE }
     expect(await corrupt({ deployArgs: intentArgs })).toBe("the record is of the intent factory")
     expect(await corrupt({ sipa: OTHER_IMPL })).toBe("the SIPA address")
-    // The intent changed with its hash and the SIPA recomputed over it, the stored signature kept:
-    // the field checks name the field.
     const rehashed = (changed: AddPasskeyIntent): Partial<PersistedRotation> => {
       const args = { ...deployArgs, intentHash: keccak256(encodeAddPasskeyIntentData(changed)) }
       return { intent: changed, deployArgs: args, sipa: sipaOf(args) }
@@ -771,7 +756,6 @@ describe("verifyPersistedRotation", () => {
         rehashed({ ...intent, record: { ...intent.record, resolverOperator: BENEFICIARY } }),
       ),
     ).toBe("the record")
-    // No local truth names the operator, so the record built over is what binds the intent's.
     expect(await corrupt({ builtOver: { ...RECORD, resolverOperator: BENEFICIARY } })).toBe(
       "the record",
     )
@@ -786,8 +770,6 @@ describe("verifyPersistedRotation", () => {
     expect(await corrupt({ add: { ...ADD, credentialId: toHex("other-credential") } })).toBe(
       "the metadata",
     )
-    // Another added key moves the recipient derived from it, and its commitment, before the key is
-    // compared.
     const byKeys: RotationLocalTruth = {
       ...TRUTH,
       derive: (keys) =>
@@ -801,14 +783,11 @@ describe("verifyPersistedRotation", () => {
       ...changed,
       signature: await signUserOpHash(A, rotationUserOpHash(chain.client, changed.intent!, TUPLE)),
     })
-    // Another allowed call gas passes the gas rule; only the root signature tells it from the one signed.
     const otherGas = rehashed({ ...intent, accountGasLimits: gasLimits(400_001n) })
     expect(await corrupt(otherGas)).toBe("the signature: the challenge")
     expect(await corrupt(await resigned(otherGas))).toBe("verified")
-    // A record signed over the old fixed call gas still verifies.
     const fixedGas = rehashed({ ...intent, accountGasLimits: gasLimits(400_000n) })
     expect(await corrupt(await resigned(fixedGas))).toBe("verified")
-    // Gas limits outside oxide's rule are refused even under a root signature over them.
     for (const accountGasLimits of [
       gasLimits(MAX_ADD_PASSKEY_CALL_GAS + 1n),
       gasLimits(0n),
@@ -818,15 +797,12 @@ describe("verifyPersistedRotation", () => {
         "the gas limits",
       )
     }
-    // A tuple naming other targets hashes another operation than the one signed.
     expect(await corrupt({}, { ...TUPLE, metadataRegistry: OTHER_IMPL })).toBe(
       "the signature: the challenge",
     )
     expect(await corrupt({}, { ...TUPLE, namePortal: OTHER_IMPL })).toBe(
       "the signature: the challenge",
     )
-    // A new salt with both commitments, the intent hash and the SIPA recomputed over it: the same
-    // recipient and owner-bound recovery, and the signed operation untouched.
     const salt = Fr.random()
     const resalted = {
       ...intent,
@@ -901,7 +877,6 @@ describe("verifyWebAuthnUserOpSignature", () => {
       { reason: "the authenticator data is short" },
     )
     expect(reason({ typeIndex: auth.typeIndex + 1n })).toMatchObject({ reason: "the type" })
-    // The account slices the client data's bytes: a byte-order mark a string decoder drops moves the type.
     expect(reason({ clientDataJSON: `\uFEFF${auth.clientDataJSON}` })).toMatchObject({
       reason: "the type",
     })
@@ -940,8 +915,6 @@ describe("verifyWebAuthnUserOpSignature", () => {
         hash,
       ),
     ).toMatchObject({ reason: "the type" })
-    // The index lands on the length word's last byte, so a length ending in the type field's
-    // opening quote followed by the rest of the field reads as the field.
     const challengeField = auth.clientDataJSON.match(/"challenge":"[^"]*"/)![0]
     const wrapped = Buffer.alloc(0x122, 0x20)
     wrapped.write(`type":"webauthn.get",${challengeField}`)

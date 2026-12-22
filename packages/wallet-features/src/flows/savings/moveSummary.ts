@@ -3,11 +3,6 @@ import { fmt } from "../../fmt"
 import { usdAtomicFloor } from "../../format"
 import copy from "../../savings/moveSummary.copy"
 
-/**
- * What the tray and the bell call a move while it sends: its dollar value and where it goes, the
- * shares of a move out or a swap priced at their holding's price. Without a price the line names
- * only the route.
- */
 export function moveSummary(
   route: MoveDirection | "vaultSwap",
   amount: bigint,

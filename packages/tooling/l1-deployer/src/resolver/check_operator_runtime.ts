@@ -11,16 +11,12 @@ async function publicHealth(url: string): Promise<void> {
         requireValue(body.status === 'ok', 'gateway health response is not ready');
         return;
       }
-    } catch {
-      // CloudFront and Lambda can take time to become reachable after apply.
-    }
+    } catch {}
     await new Promise(resolve => setTimeout(resolve, 15_000));
   }
   throw new Error(`gateway health did not become reachable at ${url}`);
 }
 
-// The operator's gateway answers its public health check. The contract links it serves are name-core's, and name-core
-// checks them when it publishes.
 export async function checkOperatorRuntime(
   runtime: Record<string, unknown>,
   mode: 'static' | 'live',
@@ -33,7 +29,6 @@ export async function checkOperatorRuntime(
   return observed;
 }
 
-// check_operator_runtime RUNTIME_OUTPUT_JSON {static|live}
 export async function checkOperatorRuntimeCommand(args: string[]): Promise<void> {
   const [runtimeFile, mode, ...extra] = args;
   requireValue(

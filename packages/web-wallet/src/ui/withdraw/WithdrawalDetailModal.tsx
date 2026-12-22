@@ -1,13 +1,3 @@
-/**
- * Withdrawal detail — the L2→L1 counterpart of the deposit detail sheet: hero amount over a facts
- * card whose Status row names the leg the tracker is on and flips to Paid when the L1 release
- * lands, or, for a backup passkey funding whose attempt stopped, names its recovery instead. A
- * backup passkey fee leads with the fee and any hold, and folds the chain facts away. The sheet
- * stays open on the live store row, so the status updates as phases advance.
- *
- * The re-check and the exit it offers are the row's own, handed back so one owner drives the chain
- * watcher and the exit handoff.
- */
 import {
   swapWithdrawalAmounts,
   withdrawalOutput,
@@ -70,7 +60,6 @@ const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   failed: "failed",
 }
 
-/** The phases a withdrawal spends releasing its burn on Ethereum. */
 const RELEASING_PHASES: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
   "l2_mined",
   "awaiting_proven",
@@ -96,7 +85,6 @@ export function withdrawalStatus(
   if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
     return { ...status, label: copy.waiting.finalization }
   }
-  // The shared table names Ethereum; a bridge-out is released toward its destination.
   if (record.bridgeOut && RELEASING_PHASES.has(record.phase)) {
     return { ...status, label: fmt(copy.releasingTo, { chain: record.bridgeOut.chainName }) }
   }
@@ -109,11 +97,6 @@ export function withdrawalStatus(
   return status
 }
 
-/**
- * The row's and the sheet's figure, in dollars like the balance: the burn, or what it cost where
- * the burn overstates that by money sent back, as a backup passkey add's hold or a registration's
- * return. `cost` is in base units. A burn of an investing asset reads in `unit`, the asset's.
- */
 export function withdrawalHeroAmount(
   record: Pick<WithdrawalRecord, "amount" | "rawAmount" | "tokenDecimals">,
   cost?: bigint,
@@ -144,27 +127,17 @@ export function WithdrawalDetailModal({
   notice,
   onClose,
 }: {
-  /** Full text of the notification that opened this detail. */
   notice?: string
   record: WithdrawalRecord
-  /** The page clock's time, ms epoch, which the record's wait is measured against. */
   now: number
-  /** What the burn paid for, as the feed row reads it: a rebuilt record names none. */
   intent?: WithdrawalRecord["intent"]
-  /** Headline figure, as the feed row shows it. */
   amount: string
-  /** The symbol the record counts in, when it burned an investing asset's token. */
   unit?: string
   fee?: BackupFee
-  /** A backup passkey funding whose add finished. */
   added?: true
-  /** A backup passkey funding whose add still runs. */
   running?: true
-  /** The re-check the row offers, if any. */
   onCheckAgain?: () => void
-  /** The exit the row offers, if any: finalize manually, run the swap yourself, or recover. */
   exit?: { title: string; onStart: () => void }
-  /** A backup passkey funding whose attempt stopped: the Passkeys panel recovers it, not this sheet. */
   recovery?: FundingRecovery
   onOpenPasskeys?: () => void
   onClose: () => void
@@ -172,7 +145,6 @@ export function WithdrawalDetailModal({
   const { config, demo, wallClock } = useSession().page
   const today = useStore(wallClock, localDay)
   const { l1TxUrl, l1AddressUrl } = l1Links({ config, demo })
-  // A registration's or a backup passkey's burn pays this wallet's own deposit address, not a recipient.
   const registration = intent === "registration"
   const backup = intent === "backup"
   const dollars = (atomic: bigint) => usdFigure(formatUnits(atomic, record.tokenDecimals))
@@ -190,13 +162,11 @@ export function WithdrawalDetailModal({
   const output = withdrawalOutput(record)
   const swapOption = output ? withdrawalReceiveAsset(output) : undefined
   const burnedSymbol = unit ?? displayTokenSymbol(record.tokenSymbol)
-  /** An amount of the burned coin: an investing asset's at its own precision. */
   const coins = (atomic: bigint, display: string) =>
     unit
       ? assetFigure(atomic, record.tokenDecimals, unit)
       : `${tokenAmount(display)} ${burnedSymbol}`
   const tokenOption = swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
-  // The Token row: the burned coin, then what the recipient receives where that differs.
   const receivedSymbol = tokenOption?.symbol ?? burnedSymbol
   const landedLabel = (symbol: string) =>
     bridgeTokenLabel(config, "out", record.bridgeOut?.chainId, symbol)
@@ -206,13 +176,8 @@ export function WithdrawalDetailModal({
     label: burnedSymbol,
     icon: burnedIcon && <img src={burnedIcon} alt="" width={16} height={16} />,
   }
-  // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or
-  // an output figure.
   const unpaid = record.phase === "failed" || record.phase === "recovered"
-  // A migration's recipient is the new balance, which also pays the arrival's fee.
   const migration = intent === "migration" ? migrationAmounts(record) : undefined
-  // A registration's burn has no recipient to receive a net: the address it pays is swept for the
-  // name, so the sheet states what was sent and leaves the withdrawal arithmetic out.
   const showBreakdown =
     !swap &&
     intent !== "migration" &&
@@ -225,7 +190,6 @@ export function WithdrawalDetailModal({
   const estimate = !unpaid ? swap?.estimate : undefined
   const { bridgeOut } = record
   const recipientLabel = record.phase === "done" ? copy.recipientReceived : copy.recipientReceives
-  // A bridge-out's recipient is on the destination chain, so its own explorer shows it.
   const recipientUrl = bridgeOut
     ? originAddressUrl(bridgeOut.chainId, record.recipient)
     : l1AddressUrl(record.recipient)
@@ -235,11 +199,9 @@ export function WithdrawalDetailModal({
     ? copy.recipientAlias.backup
     : record.recipientAlias
 
-  // Where the burn went and what it moved.
   const chainFacts = (
     <>
       <DepositFact label={copy.facts.to}>
-        {/* A migration pays this wallet's own arrival address, which means nothing to a user. */}
         {intent === "migration" ? (
           <b>{record.recipientAlias}</b>
         ) : (
@@ -489,7 +451,6 @@ export function WithdrawalDetailModal({
             {estimate && swapOption && (
               <>
                 <hr className="ww-divider" />
-                {/* What the fill paid, else the bridge's minimum or the swap's quoted output. */}
                 <DepositFact
                   label={
                     !bridgeOut

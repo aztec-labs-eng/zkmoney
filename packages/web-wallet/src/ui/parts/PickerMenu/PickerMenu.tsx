@@ -3,23 +3,15 @@ import { PickerList, type PickerItem } from "../PickerList/PickerList"
 import { usePickerDismiss } from "../usePickerDismiss"
 import styles from "./PickerMenu.module.css"
 
-/** What a picker offers: its rows, the one chosen, and the name a screen reader gives the list. */
 export interface PickerChoices {
   label: string
   items: readonly PickerItem[]
   selected?: string
   onPick: (id: string) => void
-  /** Unset, the menu has no search box. */
   searchLabel?: string
-  /** False leaves focus on the trigger when the menu opens, instead of in the search box. */
   focusSearch?: boolean
 }
 
-/**
- * A picker's choices, hung under the card that opens them. It is `anchor`'s last child, beside
- * `trigger`: a press outside `anchor`, or Escape with focus back on `trigger`, calls `onDismiss`.
- * A pick puts focus back on `trigger` too.
- */
 export function PickerMenu({
   anchor,
   trigger,

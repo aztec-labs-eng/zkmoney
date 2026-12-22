@@ -1,7 +1,6 @@
 import type { DatabaseBackend, RangeOptions } from "./database"
 import { WalletError } from "../errors"
 
-/** The entries of `entries` a `range(prefix, opts)` returns. */
 export function selectRange(
   entries: Iterable<readonly [string, string]>,
   prefix: string,
@@ -21,13 +20,10 @@ export function selectRange(
 }
 
 export interface MemoryBackend extends DatabaseBackend {
-  /** What the backend holds; shared, so a test can inspect or seed it. */
   readonly entries: Map<string, string>
-  /** While set, reads or commits reject and change nothing. */
   failing: { reads?: boolean; commits?: boolean }
 }
 
-/** A backend that keeps nothing past the process. */
 export function memoryBackend(entries: Map<string, string> = new Map()): MemoryBackend {
   const read = <T>(value: () => T): Promise<T> =>
     backend.failing.reads

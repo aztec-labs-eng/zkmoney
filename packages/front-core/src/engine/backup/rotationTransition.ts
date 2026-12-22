@@ -14,23 +14,8 @@ import type {
 import { withOperation, type OperationIndex } from "../operations/operations"
 import { moveSendTransition, type MoveSendEvent } from "./moveSends"
 
-/**
- * What became of one funding send. `pending` until its transaction is finalized on L2 or fails;
- * `never-sent` when the send stopped before the node took it; `swept` once its withdrawal reached the
- * deposit address and a sweep took the money; `reverted` once a finalized block holds it reverted, and
- * `dead` once the chain passed its expiry without it.
- */
 export type FundingState = "pending" | "never-sent" | "mined" | "swept" | "reverted" | "dead"
 
-/**
- * A funding's state: its saved outcome first, then its withdraw Operation joined from `ops`. An
- * Operation that holds the hash keeps the funding `pending` even once it failed: the settle Task fails
- * it on one dropped receipt, and the transaction can still land until its expiry, so only the flow's
- * read of the chain saves it `reverted` or `dead`. A funding is `never-sent` only with no Operation
- * running or holding a hash, no expiry saved on the entry, and no life of the wallet left behind it:
- * its `session` and expiry go once a send this life started stopped before its hash, or once a
- * resume found no hash on its Operation or its withdrawal row. Anything else may still land.
- */
 export function fundingState(
   funding: Pick<BackupFunding, "operationId" | "session" | "expiresAtMs" | "outcome">,
   ops: OperationIndex,
@@ -42,52 +27,38 @@ export function fundingState(
   return "never-sent"
 }
 
-/** Whether the funding's hash went out: saved on the entry before the node took it, or on its Operation. */
 export const fundingSent = (funding: BackupFunding, ops: OperationIndex): boolean =>
   funding.expiresAtMs !== undefined || !!withOperation(funding, ops).op?.txHash
 
-/** Whether a funding's money may reach the deposit address with no sweep to take it: pending, or on L2 and not swept. */
 export const fundingLanding = (funding: BackupFunding, ops: OperationIndex): boolean => {
   const state = fundingState(funding, ops)
   return state === "pending" || state === "mined"
 }
 
-/** Whether any funding of the attempt may still land at the deposit address. */
 export const fundingInFlight = (
   record: Pick<BackupRotationRecord, "fundings">,
   ops: OperationIndex,
 ): boolean => record.fundings.some((f) => fundingLanding(f, ops))
 
-/** Whether a funding entry was ever appended; the next send mints its own id. */
 export const fundingStarted = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
   record.fundings.length > 0
 
-/** Whether the sweep is still re-read from the chain: it has a block to compare and is not yet deep or lost. */
 export const sweepWatched = (record: Pick<BackupRotationRecord, "sweep">): boolean =>
   record.sweep?.blockNumber !== undefined &&
   (record.sweep.recheck === undefined || record.sweep.recheck === "gone")
 
-/** Whether a reorg dropped the sweep and the relayer's re-sweep has yet to settle. */
 export const sweepGone = (record: Pick<BackupRotationRecord, "sweep">): boolean =>
   record.sweep?.recheck === "gone"
 
-/** Whether the move waits for the user to ask again after they closed a refund's or a chunk's prompt. */
 export const moveDeclined = (
   record: Pick<BackupRotationRecord, "phase" | "move" | "refunds">,
 ): boolean =>
   (record.phase === "rerooted" || record.phase === "moved") &&
   (!!record.move?.runs.at(-1)?.declined || !!record.refunds?.declined)
 
-/** Whether a block holds the send with its effect: checkpointed, or included and not reverted. */
 export const moveSendLanded = (send: MoveSend): boolean =>
   !!send.checkpointed || (!!send.inclusion && send.effect !== "reverted")
 
-/**
- * The record as `done` keeps it: the signature, the envelope, its recovery pointer and the moves'
- * pre-authorization gone, the salt too once no funding can land unswept (`landing`, as
- * {@link fundingInFlight} joins it), nothing is held and the sweep is no longer re-read. A record
- * whose funding resolves later is stripped again by the same function.
- */
 export function stripSettled(
   settled: BackupRotationRecord,
   landing: boolean,
@@ -105,10 +76,6 @@ export function stripSettled(
   return { ...record, backup, rotation }
 }
 
-/**
- * {@link stripSettled} as fields over the record it strips. The pre-authorization is named, so the
- * merge over the stored record drops it too instead of keeping the stored one.
- */
 const settled = (
   record: BackupRotationRecord,
   landing: boolean,
@@ -117,10 +84,6 @@ const settled = (
   preauth: undefined,
 })
 
-/**
- * `read` over `saved`, token by token: a token read takes its read figure, a zero included, and
- * one whose read failed keeps its saved figure.
- */
 export const withReadBalances = (
   saved: readonly TokenAmount[],
   read: readonly TokenAmount[],
@@ -129,14 +92,12 @@ export const withReadBalances = (
   ...read,
 ]
 
-/** The plan's funding without its prover tip: what the burn carries before a speed is chosen. */
 export function untippedFunding(
   plan: Pick<BackupRotationPlan, "fundingAmount" | "proverTip">,
 ): bigint {
   return BigInt(plan.fundingAmount) - BigInt(plan.proverTip ?? 0)
 }
 
-/** The plan funded with `tip` on top of its untipped funding; a zero tip leaves no field behind. */
 function tippedPlan(plan: BackupRotationPlan, tip: bigint): BackupRotationPlan {
   const tipped = { ...plan, fundingAmount: (untippedFunding(plan) + tip).toString() }
   if (tip > 0n) tipped.proverTip = tip.toString()
@@ -144,7 +105,6 @@ function tippedPlan(plan: BackupRotationPlan, tip: bigint): BackupRotationPlan {
   return tipped
 }
 
-/** The side state, keeping the phase it interrupts so the record can return there. */
 const attention = (
   current: BackupRotationRecord,
   reason: NonNullable<BackupRotationRecord["attention"]>,
@@ -154,7 +114,6 @@ const attention = (
   suspended: current.phase === "attention" ? current.suspended : current.phase,
 })
 const CLEARED = { attention: undefined, suspended: undefined } as const
-/** Back to `created`, the backup kept: the signed change is dropped for a fresh one. */
 const RESTART: Partial<BackupRotationRecord> = {
   phase: "created",
   plan: undefined,
@@ -163,13 +122,8 @@ const RESTART: Partial<BackupRotationRecord> = {
   publish: undefined,
   ...CLEARED,
 }
-/** The account's keys changed elsewhere, so the signed change cannot run; nothing of it was funded. */
 const CONFLICT: Partial<BackupRotationRecord> = { phase: "conflict", ...CLEARED }
 
-/**
- * Whether the user may still drop the attempt from this state; never while a funding may land
- * (`landing`, as {@link fundingInFlight} joins it).
- */
 export function cancellable(record: BackupRotationRecord, landing: boolean): boolean {
   if (landing) return false
   switch (record.phase) {
@@ -189,22 +143,12 @@ export function cancellable(record: BackupRotationRecord, landing: boolean): boo
   }
 }
 
-/**
- * Whether the user may send the deposit address's money back out: from a stranded record, or a
- * damaged one that cannot be cancelled. A damaged record that can be cancelled is started over.
- * Never while the sweep is gone: that money is the relayer's to sweep again. The panel shows its
- * recovery card on the same test, so it never offers what `noteRecovery` would refuse.
- */
 export const recoverable = (record: BackupRotationRecord, landing: boolean): boolean =>
   record.phase === "attention" &&
   !sweepGone(record) &&
   (record.attention === "stranded" ||
     (record.attention === "corrupt" && !cancellable(record, landing)))
 
-/**
- * `next` stamped with the time it entered its attention state: kept while the same one goes on,
- * stamped when the record enters one or its reason changes, and dropped once it leaves.
- */
 function stampHold(
   current: BackupRotationRecord,
   next: BackupRotationRecord,
@@ -218,7 +162,6 @@ function stampHold(
 
 const SETTLED: readonly BackupRotationPhase[] = ["funded", "swept", "rerooted", "moved", "done"]
 const rank = (phase: BackupRotationPhase) => SETTLED.indexOf(phase)
-/** A side state ranks below every settled phase, so a settled phase supersedes it. */
 const before = (record: BackupRotationRecord, phase: BackupRotationPhase) =>
   rank(record.phase) < rank(phase)
 
@@ -229,11 +172,6 @@ const sameFunding = (a: BackupFunding, b: BackupFunding) =>
   a.outcome === b.outcome &&
   a.expiresAtMs === b.expiresAtMs
 
-/**
- * Whether the store still reads as the snapshot a step decided over, so the decision applies: the
- * same phase and side state, the same signed change, the same sweep as last read, and the same
- * fundings entry for entry.
- */
 const unmoved = (c: BackupRotationRecord, snapshot: BackupRotationRecord) =>
   c.phase === snapshot.phase &&
   c.attention === snapshot.attention &&
@@ -244,36 +182,26 @@ const unmoved = (c: BackupRotationRecord, snapshot: BackupRotationRecord) =>
   c.fundings.length === snapshot.fundings.length &&
   c.fundings.every((f, i) => sameFunding(f, snapshot.fundings[i]!))
 
-/** Whether the move runs still read as the snapshot a cut was taken over. */
 const sameRuns = (c: BackupRotationRecord, snapshot: BackupRotationRecord) =>
   JSON.stringify(c.move?.runs ?? []) === JSON.stringify(snapshot.move?.runs ?? [])
 
-/** Whether the refunds still read as the snapshot a step decided over. */
 const sameRefunds = (c: BackupRotationRecord, snapshot: BackupRotationRecord) =>
   JSON.stringify(c.refunds ?? null) === JSON.stringify(snapshot.refunds ?? null)
 
-/** Whether the move runs still read as the snapshot, in its phase. */
 const sameMove = (c: BackupRotationRecord, snapshot: BackupRotationRecord) =>
   c.phase === snapshot.phase && sameRuns(c, snapshot)
 
-/** Whether the refunds still read as the snapshot, in its phase, with no run planned yet. */
 const refundsUnplanned = (c: BackupRotationRecord, snapshot: BackupRotationRecord) =>
   c.phase === snapshot.phase && !c.move?.runs.length && sameRefunds(c, snapshot)
 
-/** Whether the record still holds the signed change the broadcast executor read, by its deposit address. */
 const sameChange = (c: BackupRotationRecord, sipa: Address | undefined) =>
   c.rotation?.sipa !== undefined && c.rotation.sipa === sipa
 
-/**
- * Funding `attemptId` while this life's send may still hold it: no chain fact, and its session
- * kept. A resolved entry declines a write over it.
- */
 const unresolved = (c: BackupRotationRecord, attemptId: string) =>
   c.fundings.find(
     (f) => f.attemptId === attemptId && f.outcome === undefined && f.session !== undefined,
   )
 
-/** The entry with its `session` and `expiresAtMs` gone: nothing went out under it. */
 const unsent = (c: BackupRotationRecord, attemptId: string) =>
   c.fundings.map((f) => {
     if (f.attemptId !== attemptId) return f
@@ -284,20 +212,16 @@ const unsent = (c: BackupRotationRecord, attemptId: string) =>
 const withEntry = (c: BackupRotationRecord, attemptId: string, fields: Partial<BackupFunding>) =>
   c.fundings.map((f) => (f.attemptId === attemptId ? { ...f, ...fields } : f))
 
-/** `record` with `events` applied in order; one that does not apply leaves it as it is. */
 const withSends = (record: BackupRotationRecord, events: readonly MoveSendEvent[]) =>
   events.reduce((r, event) => moveSendTransition(r, event) ?? r, record)
 
 type SweepKept = NonNullable<BackupRotationRecord["sweep"]>
 type Recovery = NonNullable<BackupRotationRecord["recovery"]>
 type Reroot = NonNullable<BackupRotationRecord["reroot"]>
-/** The record as the step read it: the step applies only while the store still reads so. */
 type Basis = { basis: BackupRotationRecord }
 
-/** A move send's event that names the try holding it, by its Operation. */
 export type HeldSendEvent = Extract<MoveSendEvent, { type: "sent" | "failed" | "rejected" }>
 
-/** Where a resume's reads leave the record once its fundings, phase and sweep are reconciled. */
 export type ResumeOutcome =
   | { type: "swept"; sweep: SweepKept }
   | { type: "installed"; blockHash: Hex; held: boolean }
@@ -306,98 +230,51 @@ export type ResumeOutcome =
   | { type: "restarted" }
   | { type: "corrupt" }
 
-/** What a step found or did, from the reads the flow made of the chain and the other stores. */
 export type RotationStep =
-  /** The add ended while its record was written. */
   | { type: "abandoned" }
-  /** The root key signed the prepared change. */
   | { type: "signed"; plan: BackupRotationPlan; rotation: BackupRotationStored; fromBlock: number }
-  /** The change ran on chain and is not settled yet. */
   | ({ type: "appliedPending" } & Basis)
-  /** A reason the user must see, with the fundings when a reconciliation read them. */
   | ({ type: "parked"; reason: BackupRotationAttention; fundings?: BackupFunding[] } & Basis)
-  /** The account's keys changed elsewhere. */
   | ({ type: "conflicted" } & Basis)
-  /** The factory no longer clones the signed change. */
   | ({ type: "restarted" } & Basis)
-  /**
-   * The change ran without this wallet's funding, read at settled block `blockHash`; `held`
-   * while money sits at the deposit address.
-   */
   | ({ type: "installed"; blockHash: Hex; held: boolean } & Basis)
-  /** The deposit address is written to the rail and its broadcast enqueued. */
   | ({ type: "published" } & Basis)
-  /** The deposit address already holds the funding, settled. */
   | ({ type: "depositFunded" } & Basis)
-  /** A funding's entry, appended before its send goes out, and the prover tip it carries. */
   | ({ type: "fundingSeeded"; entry: BackupFunding; proverTip: bigint } & Basis)
-  /** Funding `funding` got its hash, which expires at `expiresAtMs`, with the moves its approval also authorized. */
   | {
       type: "fundingHashed"
       funding: string
       expiresAtMs: number
       preauth?: Omit<MovePreauth, "funding">
     }
-  /** The tracker did not take the funding's hash, so the send is aborted. */
   | { type: "fundingUnstamped"; funding: string }
-  /**
-   * The funding's send threw. `sent` is the joined answer: its Operation still runs or holds a
-   * hash, or its withdrawal row holds one. Only an entry with no hash, saved or joined, was never sent.
-   */
   | { type: "fundingUnsent"; funding: string; sent: boolean }
-  /** The sweep is settled, with the fundings as the reconciliation read them. */
   | ({ type: "swept"; sweep: SweepKept; fundings: BackupFunding[] } & Basis)
-  /** The sweep the record counted is gone before it settled. */
   | ({ type: "sweepLost" } & Basis)
-  /** A re-root checkpoint completed; the re-root started at `from`. */
   | { type: "rerootCheckpointed"; from: BackupRotationPhase; reroot: Reroot }
-  /** The one-key account's balances, read before the switch. */
   | { type: "oneKeyRead"; from: BackupRotationPhase; balances: TokenAmount[] }
   | { type: "rerooted"; from: BackupRotationPhase; reroot: Reroot }
-  /** What the node shows of the latest run's chunks. */
   | ({ type: "chunksRead"; events: MoveSendEvent[] } & Basis)
-  /**
-   * The run's chunks at `planned`, read with no try in flight and no approval covering them, cut
-   * again over the live shape as `recut`; `depositBound` when a cut was planned over deposits.
-   */
   | ({
       type: "runRecut"
       planned: number[]
       recut: TokenAmount[]
       depositBound: boolean
     } & Basis)
-  /** A fresh run of `chunks`, each riding covered send `cover` when it has one. */
   | ({
       type: "runPlanned"
       chunks: { plan: TokenAmount; cover?: number }[]
       depositBound: boolean
     } & Basis)
-  /** Every chunk of the run is included, and not all of them are checkpointed. */
   | { type: "runIncluded" }
-  /** A move send's event, only while its sends still read as `basis`. */
   | ({ type: "moveSend"; event: MoveSendEvent } & Basis)
-  /** What the try holding a chunk or refund learned; its Operation is the guard. */
   | { type: "heldSend"; event: HeldSendEvent }
-  /** The one-key account's open paylinks, listed once before the first run. */
   | ({ type: "refundsListed"; links: string[] } & Basis)
-  /** What the node shows of the paylink refunds; `left` while one, read so, has yet to be sent. */
   | ({ type: "refundsRead"; events: MoveSendEvent[]; left: boolean } & Basis)
-  /**
-   * Nothing is left to move; `held` while money sits at the deposit address, and `landing` while a
-   * funding may land there, as {@link fundingInFlight} joins it.
-   */
   | ({ type: "finished"; held: boolean; landing: boolean } & Basis)
-  /** The user asked again after closing a send's prompt. */
   | { type: "declineCleared" }
-  /** The reason for the side state passed. */
   | ({ type: "lifted" } & Basis)
-  /** Nothing can land at a finished attempt's deposit address, and nothing is held there. */
   | ({ type: "unstranded"; landing: boolean } & Basis)
-  /**
-   * A resume's reconciliation: the fundings as read, the phase they take the record to, the sweep
-   * when its re-read changed it, then where the reads leave it. `held` while money sits at a
-   * finished attempt's deposit address, `landing` while one of the fundings as read may land there.
-   */
   | ({
       type: "resumed"
       fundings: BackupFunding[]
@@ -407,42 +284,20 @@ export type RotationStep =
       held: boolean
       landing: boolean
     } & Basis)
-  /** The recovery took the money, and it is settled. */
   | ({ type: "recovered"; recovery: Recovery; landing: boolean } & Basis)
-  /** The recovery the attempt waits on, read from the chain. */
   | ({ type: "recoverySeen"; recovery: Recovery } & Basis)
-  /** Money may sit at a finished attempt's deposit address. */
   | ({ type: "lateFunding" } & Basis)
-  /** The user's L1 transaction that sent the deposit address's money back out. */
   | { type: "recoveryNoted"; txHash: Hex; landing: boolean }
-  /** The user left the done screen. */
   | ({ type: "dismissed" } & Basis)
-  /** A dismissed record's sweep is no longer re-read. */
   | ({ type: "watchClosed" } & Basis)
-  /** The user dropped the attempt, while no funding may land. */
   | ({ type: "cancelled"; landing: boolean } & Basis)
-  /** The broadcast for deposit address `sipa` is about to go out. */
   | { type: "publishSent"; sipa: Address | undefined }
   | { type: "publishLanded"; sipa: Address | undefined; l2Block: number }
 
 export type RotationEvent =
-  /** A new attempt's record. */
   | { type: "created"; record: BackupRotationRecord }
-  /** A step of attempt `attemptId`, at time `at`. */
   | (RotationStep & { attemptId: string; at: number })
 
-/**
- * The one place a backup rotation record changes: the next record, `undefined` to leave it as it
- * is, or `null` to remove it.
- * - `created` makes a record only where none is saved. Every other event is for the attempt it
- *   names, so a replaced or removed attempt takes none.
- * - A step decided over `basis`, the record as the step read it, applies only while the store
- *   still reads so: the same phase and side state, signed change, sweep and fundings, or the same
- *   move runs or refunds for a move step.
- * - Cancel, dismiss and an abandoned add remove the record; a dismissed one stays, marked, while its
- *   sweep is re-read.
- * - Each write stamps `updatedAt`, and `heldAt` when the record enters a side state.
- */
 export function rotationTransition(
   current: BackupRotationRecord | undefined,
   event: RotationEvent,
@@ -538,7 +393,6 @@ function stepped(
     case "refundsRead": {
       if (!refundsUnplanned(c, e.basis)) return undefined
       const links = withSends(c, e.events).refunds?.links ?? []
-      // A decline holds only over a refund still to send.
       const declined = e.left && c.refunds?.declined
       return { refunds: { links, ...(declined && { declined }) } }
     }
@@ -564,7 +418,6 @@ function stepped(
     }
     case "lifted":
       if (!unmoved(c, e.basis) || !c.suspended) return undefined
-      // A stranded record goes back without the recovery it was parked with.
       return {
         phase: c.suspended,
         ...CLEARED,
@@ -591,8 +444,6 @@ function stepped(
     case "recoverySeen":
       return unmoved(c, e.basis) ? { recovery: e.recovery } : undefined
     case "lateFunding":
-      // The earlier recovery goes: kept, it would read as sent for this new money and end the new
-      // park on the old transaction.
       return unmoved(c, e.basis) ? { ...attention(c, "stranded"), recovery: undefined } : undefined
     case "recoveryNoted":
       return recoverable(c, e.landing) ? { recovery: { txHash: e.txHash } } : undefined
@@ -617,7 +468,6 @@ function stepped(
   }
 }
 
-/** The sweep recorded; which funding it took is judged by the reconciliation, not here. */
 function swept(c: BackupRotationRecord, sweep: SweepKept): Partial<BackupRotationRecord> {
   return {
     ...(before(c, "swept") ? { phase: "swept", ...CLEARED } : {}),
@@ -626,7 +476,6 @@ function swept(c: BackupRotationRecord, sweep: SweepKept): Partial<BackupRotatio
   }
 }
 
-/** The change ran without this wallet's funding; money already held at the deposit address stays the user's to recover. */
 function installed(blockHash: Hex, held: boolean): Partial<BackupRotationRecord> {
   return {
     phase: "installed",
@@ -669,10 +518,6 @@ function outcome(c: BackupRotationRecord, read: ResumeOutcome): Partial<BackupRo
   }
 }
 
-/**
- * The latest run with its chunks at `planned` cut again as `recut`, after the chunks a block
- * holds and those a cover rides.
- */
 function recutRun(
   c: BackupRotationRecord,
   planned: readonly number[],
@@ -687,7 +532,6 @@ function recutRun(
     ...run,
     m: kept.length + recut.length,
     depositBound: run.depositBound || depositBound,
-    // A decline holds only over a chunk still to send.
     declined: recut.length > 0 ? run.declined : undefined,
   }
   const trimmed = run.chunks
@@ -702,7 +546,6 @@ function recutRun(
   return { move: withSends(resizedRecord, [...trimmed, ...replanned]).move }
 }
 
-/** A fresh run of `chunks`, planned at `at`, back at `rerooted`. */
 function freshRun(
   c: BackupRotationRecord,
   chunks: readonly { plan: TokenAmount; cover?: number }[],
@@ -722,7 +565,6 @@ function freshRun(
   return { phase: "rerooted", move: withSends(withRun, planned).move }
 }
 
-/** The open paylinks as refunds to send, each riding the covered send that names its link. */
 function listedRefunds(c: BackupRotationRecord, links: readonly string[]) {
   const sends = c.preauth?.sends ?? []
   const planned = links.map((link, i): MoveSendEvent => {

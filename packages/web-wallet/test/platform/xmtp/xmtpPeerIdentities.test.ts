@@ -117,7 +117,6 @@ describe("WebXmtpClient.getDmPeerAddresses", () => {
         getConversationById: async () => dm,
       },
     })
-    // The binding gate: a request with no sender to bind is ignored, never presented again.
     const accepted: string[] = []
     const requestReceiver: RequestReceiverLike = {
       process: async (input) => {

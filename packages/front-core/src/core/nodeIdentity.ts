@@ -1,9 +1,3 @@
-/**
- * The boot cross-check between the node and L1: the node's `getNodeInfo()` must agree with the
- * identity read through the portal on chain id, rollup version, rollup address and Inbox address.
- * Pure; the platform boot performs both reads and decides what a mismatch means.
- */
-
 import type { NodeInfo } from "@aztec-labs/stdlib/contract"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { WalletError } from "../engine/errors"
@@ -12,7 +6,6 @@ export { L1IdentityUnavailableError, PortalIdentityMismatchError } from "@obsidi
 
 export type NodeIdentityField = keyof ChainIdentity
 
-/** The `node.identityMismatch` error for `field`, with `field`, `expected` and `got` in `data`. */
 export const nodeIdentityMismatch = (
   field: NodeIdentityField,
   expected: string | number,
@@ -26,7 +19,6 @@ export type NodeIdentityInfo = Pick<NodeInfo, "l1ChainId" | "rollupVersion"> & {
   l1ContractAddresses: Pick<NodeInfo["l1ContractAddresses"], "rollupAddress" | "inboxAddress">
 }
 
-/** Throws `node.identityMismatch` for the first field the node and L1 disagree on. */
 export function verifyNodeIdentity({
   nodeInfo,
   expected,
@@ -51,10 +43,6 @@ export function verifyNodeIdentity({
   }
 }
 
-/**
- * The profile's `shared.rollupVersion` against the pinned identity's. A difference is config drift,
- * not a node fault; the platform decides what it costs.
- */
 export function profileRollupSkew(
   profileRollupVersion: string,
   identity: Pick<ChainIdentity, "rollupVersion">,

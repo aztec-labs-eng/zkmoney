@@ -1,4 +1,3 @@
-/** An address committed to an earlier table still finds a bridge the pinned deployment has since replaced. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import type { OxideDeployment } from "@obsidion/core/oxide"

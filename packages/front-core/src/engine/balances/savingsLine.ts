@@ -33,66 +33,39 @@ import {
 import { savingsHoldings, selectHoldings, startsMoves, type HoldingLine } from "./holdings"
 import type { ObsidionAccount } from "@obsidion/sdk"
 
-/** The shares held, valued at the vault's price. */
 export interface SavingsPosition {
   shares: bigint
-  /** What the shares redeem for, in the vault asset's base units. */
   value: bigint
-  /** What one whole share redeems for. */
   sharePrice: bigint
-  /** The yearly rate at `RATE_SCALE`; absent when unread. */
   rate?: bigint
-  /** When the price was read. */
   readAt: number
   shareDecimals: number
-  /** The vault's asset's, which `value` is in. */
   assetDecimals: number
-  /** When the balance store last wrote the shares: a claim counts as arriving until then. */
   sharesReadAt?: number
-  /** The PXE block the shares were read at; shares moved in a later block are not in them. */
   sharesAnchor?: number
-  /** The token the balance store keeps the shares under. */
   sharesToken?: string
 }
 
-/** One line's shares, valued at its own vault's price. */
 export interface SavingsLineFigures {
   line: HoldingLine
-  /** The line's price; undefined until read, and when its read failed with none kept. */
   price?: SavingsPrice
-  /** The shares held; undefined until the balance store reads them. */
   shares?: bigint
-  /** Null until the shares and their price are read. */
   position: SavingsPosition | null
-  /** What the line's moves say its shares cost. */
   ledger: HoldingLedger
 }
 
-/** The account's Savings: every line it can move into or holds shares of, on any rail. */
 export interface SavingsLine {
-  /** The profile's lines in its order, then each unlisted one the account holds, exit-only. */
   lines: readonly SavingsLineFigures[]
-  /**
-   * The deployment is read and, where the account has lines, every line's shares are read and the
-   * first price read has answered, with a price or not. With no lines, nothing is held once every
-   * deployment holding's shares are read for the account, or at once on a deployment with none.
-   */
   hydrated: boolean
-  /**
-   * When the balance store last read each of the deployment's holdings' shares, by holding id. A
-   * holding without a line keeps its read, so a claim into a line since emptied stays read.
-   */
   sharesReadAt: ReadonlyMap<string, number>
 }
 
-/** A visitor's: it holds no Savings. */
 export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
   lines: [],
   hydrated: false,
   sharesReadAt: new Map(),
 }).readonly
 
-/** What one whole share of the holding held at `portal` redeems for. */
 export async function sharePriceAt(
   chain: Pick<ChainReads, "holdings" | "holdingPrice">,
   portal: string,
@@ -106,10 +79,6 @@ export async function sharePriceAt(
 
 const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 
-/**
- * Each holding's price by id: its own holding's, read by its share token. Absent until read, and
- * for a holding whose price failed or the deployment does not have.
- */
 export function selectHoldingPrices(
   holdings: QueryState<DeploymentHoldings>,
   prices: QueryState<readonly SavingsPriceRead[]>,
@@ -127,7 +96,6 @@ export function selectHoldingPrices(
   )
 }
 
-/** Whether the wallet lists a holding: what offers Savings to an account that holds no shares. */
 export function selectSavingsListed(
   holdings: QueryState<DeploymentHoldings>,
   listed: readonly string[] | undefined,
@@ -136,7 +104,6 @@ export function selectSavingsListed(
   return !!deployment && holdingCatalog(deployment, listed).holdings.length > 0
 }
 
-/** The account's lines and their figures, from what is already read. */
 export function selectSavingsLine(
   listed: readonly string[] | undefined,
   holdings: QueryState<DeploymentHoldings>,
@@ -201,14 +168,8 @@ export function selectSavingsLine(
   }
 }
 
-/** A position's value as read, at `DEFAULT_DECIMALS`. */
 const usdAsRead = (position: SavingsPosition): bigint => assetUsd(position.value, position)
 
-/**
- * What Savings is worth, at `DEFAULT_DECIMALS`: every line's shares at their own vault's price,
- * each valued by `usdOf`. Undefined until every line's shares are read and one line is priced, and
- * while a line with shares is unpriced, since its shares must never count as nothing.
- */
 export function savingsTotal(savings: SavingsLine, usdOf = usdAsRead): bigint | undefined {
   let total: bigint | undefined
   for (const { shares, position } of savings.lines) {
@@ -218,18 +179,12 @@ export function savingsTotal(savings: SavingsLine, usdOf = usdAsRead): bigint | 
   return total
 }
 
-/**
- * What Savings has earned, at `DEFAULT_DECIMALS`: each line's value less what its shares cost, plus
- * what `usdOf` adds to the value read. Unknown while the total or a line's cost is, and with no
- * shares held and no move counted.
- */
 export function selectSavingsEarned(savings: SavingsLine, usdOf = usdAsRead): bigint | undefined {
   if (savingsTotal(savings) === undefined) return undefined
   const idle = ({ shares, ledger }: SavingsLineFigures) => !shares && ledger.counted === 0
   if (savings.lines.every(idle)) return undefined
   let earned = 0n
   for (const { position, ledger } of savings.lines) {
-    // A line without a position holds no shares here: the total is unknown otherwise.
     const { value = 0n, shares = 0n, shareDecimals = 0 } = position ?? {}
     const own = holdingEarned(ledger, value, shares, shareDecimals)
     if (own === undefined) return undefined
@@ -238,15 +193,9 @@ export function selectSavingsEarned(savings: SavingsLine, usdOf = usdAsRead): bi
   return earned
 }
 
-/** Whether Earned waits on a burn the wallet has not yet seen mined. */
 export const selectEarnedPending = (savings: SavingsLine): boolean =>
   savings.lines.some(({ ledger }) => holdingEarnedPending(ledger))
 
-/**
- * The rate Savings shows: the rates of the lines with shares or funds arriving, weighted by value
- * plus `arriving` (dollars by holding id), leaving out a line without a price or a rate. None while
- * nothing is held or arriving: no one vault's rate is the account's.
- */
 export function selectSavingsRate(
   savings: SavingsLine,
   arriving: ReadonlyMap<string, bigint> = new Map(),
@@ -262,24 +211,15 @@ export function selectSavingsRate(
     weight += value
     weighted += value * price.rate
   }
-  // Shares worth nothing weigh nothing: their line's rate stands.
   return weight > 0n ? weighted / weight : first
 }
 
-/**
- * The line a move in goes to when none is picked: the listed one with the highest rate, so the one
- * Savings advertises. The first the profile lists while no listed line has a rate.
- */
 export const moveInLine = (savings: SavingsLine): SavingsLineFigures | undefined => {
   const listed = moveLines(savings, "in")
   const top = highestRate(listed.map(({ price }) => price?.rate))
   return listed.find(({ price }) => price?.rate === top)
 }
 
-/**
- * The holding a deposit swept on each L1 token lands in, by that token in lowercase: every holding
- * Savings prices, in the profile's order. Undefined until the deployment is read.
- */
 export function selectSavingsTokens(
   holdings: QueryState<DeploymentHoldings>,
   listed: readonly string[] | undefined,
@@ -294,10 +234,6 @@ export function selectSavingsTokens(
   return tokens
 }
 
-/**
- * The shares a backup passkey add has yet to move into the account at `address`, by the holding of
- * each line that still waits for some. `oneKey` is `balanceToMove`'s.
- */
 export const selectBackupShares = (
   lines: readonly SavingsLineFigures[],
   rotations: readonly BackupRotationRecord[],
@@ -317,16 +253,10 @@ export const selectBackupShares = (
     }),
   )
 
-/** Shares worth less cannot pay for a move. */
 const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
 
 type PricedLine = SavingsLineFigures & { position: SavingsPosition }
 
-/**
- * The line a move out starts on. A line the profile no longer lists comes first, so it empties;
- * one holding under a cent passes to the next, as no move can carry it. Passed over are an unpriced
- * line, whose shares cannot be sized, and one the executor cannot move. Undefined when none is left.
- */
 export function moveOutSource(savings: SavingsLine): PricedLine | undefined {
   const priced = savings.lines.filter(
     (l): l is PricedLine => l.position !== null && startsMoves(l.line),
@@ -336,11 +266,6 @@ export function moveOutSource(savings: SavingsLine): PricedLine | undefined {
   return lines.find(({ position }) => usdAsRead(position) >= CENT) ?? listed[0] ?? lines[0]
 }
 
-/**
- * The line a move uses: the one picked, or none when it cannot take the move, as a line the profile
- * no longer lists takes no move in, and one the executor cannot move takes none at all. With nothing
- * picked, a move in's `moveInLine`, or the line `moveOutSource` empties first.
- */
 export function moveLine(
   savings: SavingsLine,
   direction: MoveDirection,
@@ -353,25 +278,15 @@ export function moveLine(
   return direction === "in" && asked?.line.exitOnly ? undefined : asked
 }
 
-/** The lines a move can start on: listed ones going in, those with shares going out. */
 export const moveLines = (savings: SavingsLine, direction: MoveDirection) =>
   savings.lines.filter(
     ({ line, shares }) =>
       startsMoves(line) && (direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n),
   )
 
-/**
- * The rate Savings advertises: that of the line a move in goes to, the highest a listed line has,
- * whatever the account holds. None while no listed line has one. `selectSavingsRate` is the
- * account's own rate.
- */
 export const selectOfferedRate = (savings: SavingsLine): bigint | undefined =>
   moveInLine(savings)?.price?.rate
 
-/**
- * Whether shares of a line can swap into another vault: of `holdingId`'s line, or of any line.
- * What names a move out "Move funds".
- */
 export const selectVaultSwappable = (
   savings: SavingsLine,
   targets: ReadonlyMap<string, readonly string[]>,
@@ -382,13 +297,11 @@ export const selectVaultSwappable = (
       (holdingId === undefined || line.id === holdingId) && (targets.get(line.id)?.length ?? 0) > 0,
   )
 
-/** What the Savings line reads of its page. */
 export interface SavingsPage {
   config: CorePage["config"]
   chain: Pick<ChainReads, "holdings" | "savingsPrices">
 }
 
-/** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */
 export function savingsLine(
   session: Pick<Session, "moves" | "withdrawals"> & { page: SavingsPage },
   account: Service<ObsidionAccount>,

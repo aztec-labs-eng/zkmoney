@@ -1,16 +1,12 @@
-/** A hardware wallet's key at sign-up, over the fake ceremony, when the browser reports its id. */
 import { describe, expect, it } from "vitest"
 import type { DevicePosture } from "../src/browser/devicePosture.js"
 import { runPasskeyCreation } from "../src/drivers.js"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
 
-/** The id a Ledger Nano S Plus reported in Firefox, refused before Ledger's ids were admitted. */
 const NANO_S_PLUS = "58b44d0b-0a7c-f33a-fd48-f7153c871352"
-/** The one id Trezor's firmware reports, which Chromium zeros and Firefox keeps. */
 const TREZOR = "d6d0bdc3-62ee-c4db-de8d-7a656e4a4487"
 const UNLISTED_KEY = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
 
-// Firefox 153 or later keeps the key's own id; a key returns no PRF at creation.
 const key = (aaguid: string, over: FakeCeremonyOptions = {}): FakeCeremonyOptions => ({
   route: "cross-device",
   manager: "security-key",

@@ -21,12 +21,9 @@ import {
 import { type ChannelBody, channelUnit } from './channel_record.js';
 import { broadcasterSalt } from './derive_broadcaster_salt.js';
 
-// deploy_l2_broadcaster returns once its deployment is checkpointed; proving can lag well behind that.
 const checkpointedWaitMs = 10 * 60_000;
 const checkpointedPollMs = 30_000;
 
-// Publishes the channel of the completed root: the OperationExecutor of its channel module and the Broadcaster that
-// deploy_l2_broadcaster gave as `result`.
 export async function publishChannel(
   bucket: string,
   id: string,
@@ -35,7 +32,6 @@ export async function publishChannel(
 ): Promise<CatalogRef> {
   parseUnitId('channel', id);
   const { name: environment, chain } = deployEnvironment();
-  // The workflow selects the L2 (select_l2) from the bridge factory of the deployment.
   const l2 = registryL2(chain.registryAddress, stringField(process.env.ROLLUP_VERSION, 'ROLLUP_VERSION'));
   const salt = broadcasterSalt(environment, id);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
@@ -52,7 +48,6 @@ export async function publishChannel(
     stringField(result.salt, 'Broadcaster salt', bytes32).toLowerCase() === salt.toLowerCase(),
     'Broadcaster deployment used another salt than its channel ID derives',
   );
-  // The address the artifact and the derived salt give; the channel ID alone decides where its Broadcaster lives.
   const artifactFile = broadcasterArtifact;
   const artifactValue = loadContractArtifact(JSON.parse(readFileSync(artifactFile, 'utf8')) as NoirCompiledContract);
   requireValue(artifactValue.name === 'Broadcaster', `Expected Broadcaster artifact, found ${artifactValue.name}`);
@@ -71,7 +66,6 @@ export async function publishChannel(
     "Aztec node serves another L2 than the channel's",
   );
   const broadcaster = AztecAddress.fromStringUnsafe(broadcasterAddress);
-  // Checkpointed, not proven: publishing doesn't wait for epoch proving.
   let instance = await node.getContract(broadcaster, 'checkpointed');
   for (const deadline = Date.now() + checkpointedWaitMs; !instance && Date.now() < deadline; ) {
     console.error(
@@ -111,9 +105,6 @@ export async function publishChannel(
       deployment: result,
     },
   });
-  // A channel that would publish nothing keeps its current revision. For a new revision, the L1 chain and the proof
-  // of the executor are read again first, and the artifact is uploaded. A different contract under the same ID is
-  // refused.
   const unchanged = unchangedRevision(
     store,
     channelUnit,

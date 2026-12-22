@@ -1,7 +1,3 @@
-// The environment's operations funder: a key that holds Sepolia ETH and the L1 fee asset, and tops up the keys the
-// pipeline creates for a unit (a fleet's registrar, a relayer, a resolver watcher) as soon as they exist, so no
-// rollout waits for someone to fund them by hand. Top-ups are idempotent: a key at or above its minimum gets nothing.
-// It is not the L1 deployer key, whose nonces Etherplan reserves while an apply runs.
 import { NO_FROM } from '@aztec-labs/aztec.js/account';
 import { L1FeeJuicePortalManager } from '@aztec-labs/aztec.js/ethereum';
 import { FeeJuicePaymentMethodWithClaim } from '@aztec-labs/aztec.js/fee';
@@ -31,7 +27,6 @@ import { waitForReceipt } from './l1_receipt.js';
 
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-/** How much to send so a balance below `minimum` reaches `target`; zero when it is at or above the minimum. */
 export function topUpAmount(balance: bigint, minimum: bigint, target: bigint): bigint {
   requireValue(minimum <= target, 'the top-up minimum is above its target');
   return balance >= minimum ? 0n : target - balance;
@@ -57,8 +52,6 @@ function secretValue(secretId: string): string {
   return stringField(response.SecretString, `${secretId} value`);
 }
 
-// fund_l1_key SECRET_ID MINIMUM_WEI TARGET_WEI: tops up the Ethereum key in SECRET_ID to TARGET_WEI when it holds
-// less than MINIMUM_WEI.
 export async function fundL1Key(args: string[]): Promise<void> {
   const [secretId, minimumText, targetText, ...extra] = args;
   requireValue(
@@ -105,8 +98,6 @@ export async function fundL1Key(args: string[]): Promise<void> {
 
 type PendingClaim = { claimAmount: string; claimSecret: string; messageHash: string; messageLeafIndex: string };
 
-// A bridged claim is the only way to spend the bridged fee asset, so it is kept in the releases bucket from the L1
-// bridge until the L2 claim lands; a crashed run resumes it instead of bridging again.
 function claimStore(bucket: string, environment: string, recipient: string) {
   const key = catalogPath(environment, `operations/fee-juice-claims/${recipient.toLowerCase()}.json`);
   const temporary = () => mkdtempSync(path.join(os.tmpdir(), 'oxide-fee-juice-claim-'));
@@ -146,11 +137,6 @@ const erc20 = parseAbi(['function balanceOf(address) view returns (uint256)']);
 const l2AccountKinds = ['initializerless', 'schnorr', 'l2-deployer'] as const;
 type L2AccountKind = (typeof l2AccountKinds)[number];
 
-/**
- * The keys of an L2 account from its secret value. An `initializerless` or `schnorr` account stores `{secret, salt}`.
- * The `l2-deployer` stores only its secret: it is an initializerless account with salt zero, as `seed_aws_params`
- * creates it.
- */
 export function l2AccountKeys(kind: L2AccountKind, value: string): { secret: Fr; salt: Fr; initializerless: boolean } {
   if (kind === 'l2-deployer') {
     return {
@@ -167,11 +153,6 @@ export function l2AccountKeys(kind: L2AccountKind, value: string): { secret: Fr;
   };
 }
 
-// fund_l2_account SECRET_ID {initializerless|schnorr|l2-deployer} MINIMUM AMOUNT [--check]: bridges AMOUNT of the fee
-// asset to the Aztec account in SECRET_ID when it holds less than MINIMUM Fee Juice or, for a Schnorr account, is not
-// deployed yet, then claims it on L2; the claim deploys a Schnorr account. A registrar operator is an initializerless
-// account; a resolver watcher is a Schnorr account; the environment's L2 deployer is funded by hand with `l2-deployer`.
-// With --check it sends nothing: it prints the account, the funder's balances and the action a run would take.
 export async function fundL2Account(args: string[]): Promise<void> {
   const check = args.includes('--check');
   const [secretId, kind, minimumText, amountText, ...extra] = args.filter(arg => arg !== '--check');
@@ -192,7 +173,6 @@ export async function fundL2Account(args: string[]): Promise<void> {
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: true } });
   try {
-    // The same derivations the registrar, the resolver watcher and the bridge deployments use for their accounts.
     const account: AccountManager =
       initializerless
         ? await wallet.createSchnorrInitializerlessAccount(secret, salt, deriveMasterMessageSigningSecretKey(secret))
@@ -269,7 +249,6 @@ export async function fundL2Account(args: string[]): Promise<void> {
       claimSecret: Fr.fromHexString(pending.claimSecret),
       messageLeafIndex: BigInt(pending.messageLeafIndex),
     });
-    // A deployed or initializerless account claims with a lone claim call; a Schnorr account claims while deploying.
     const tx = deployed
       ? await wallet.sendTx(await payment.getExecutionPayload(), { from: recipient })
       : await (await account.getDeployMethod()).send({ from: NO_FROM, fee: { paymentMethod: payment } });

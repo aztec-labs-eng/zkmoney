@@ -79,7 +79,6 @@ const BRIDGE_ESCROW = predictAcrossBridgeEscrowAddressLocally(
 const hex = (s: string) => [...Buffer.from(s.slice(2), "hex")]
 const entry = (type: number, value: number[]) => [type, value.length, ...value]
 
-/** The bytes `encodeWithdrawalMemo({ swap: SWAP })` lays out. */
 function swapBytes(commitment = hex(SWAP.recoveryCommitment)): number[] {
   return [
     0x01,
@@ -92,7 +91,6 @@ function swapBytes(commitment = hex(SWAP.recoveryCommitment)): number[] {
   ]
 }
 
-/** The bytes `encodeWithdrawalMemo({ sky: SKY })` lays out, with `route` as the route byte. */
 function skyBytes(route: number = SKY.route): number[] {
   return [
     0x01,
@@ -105,7 +103,6 @@ function skyBytes(route: number = SKY.route): number[] {
   ]
 }
 
-/** The bytes `encodeWithdrawalMemo({ bridge: BRIDGE })` lays out. */
 function bridgeBytes(): number[] {
   return [
     0x01,
@@ -124,14 +121,12 @@ function bridgeBytes(): number[] {
 
 const MOVE_NONCE = `0x${"aa".repeat(32)}` as Hex
 
-/** The bytes `encodeWithdrawalMemo({ vaultMove: { nonce } })` lays out. */
 function vaultMoveBytes(nonce: number[] = hex(MOVE_NONCE)): number[] {
   return [0x01, ...entry(0x10, nonce)]
 }
 
 const decode = (bytes: number[]) => decodeWithdrawalMemo(Buffer.from(bytes))
 
-/** `bytes` without the entry of `type`. */
 function withoutEntry(bytes: number[], type: number): number[] {
   for (let pos = 1; pos < bytes.length; pos += 2 + bytes[pos + 1]!) {
     if (bytes[pos] === type)

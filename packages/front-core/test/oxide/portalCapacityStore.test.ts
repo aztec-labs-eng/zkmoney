@@ -65,9 +65,7 @@ function harness(over: Partial<PortalCapacityStoreOptions> = {}) {
     pending,
     options,
     setVisible: visible.set,
-    /** The store's state now, by the clock it was given. */
     state: (store: PortalCapacityStore) => store.state(options.now()),
-    /** Resolve the oldest open read and let the store apply it. */
     async answer(value: PortalCapacitySnapshot | Error = snapshot()) {
       const next = pending.shift()!
       if (value instanceof Error) next.reject(value)
@@ -276,7 +274,7 @@ describe("createPortalCapacityStore", () => {
       await vi.advanceTimersByTimeAsync(15_000)
       await h.answer(snapshot({ blockNumber: 100n }))
     }
-    expect(h.state(store).status).toBe("fresh") // 60 s without a new block is still within the limit
+    expect(h.state(store).status).toBe("fresh")
     await vi.advanceTimersByTimeAsync(15_000)
     await h.answer(snapshot({ blockNumber: 100n }))
     expect(h.state(store)).toMatchObject({
@@ -467,7 +465,7 @@ describe("createPortalCapacityStore", () => {
       const store = createPortalCapacityStore(KEY, h.options)
       store.reads.subscribe(() => {})
       const submit = store.refreshForSubmit()
-      expect(h.read).toHaveBeenCalledTimes(2) // the subscription's poll, then the submit read
+      expect(h.read).toHaveBeenCalledTimes(2)
       await vi.advanceTimersByTimeAsync(5_000)
       await h.answer(snapshot())
       await h.answer(snapshot())
@@ -479,7 +477,6 @@ describe("createPortalCapacityStore", () => {
 describe("reference L1 time", () => {
   const LAG = 300_000
   const seconds = (ms: number) => BigInt(Math.floor(ms / 1000))
-  /** The Aztec node's view: the real current L1 time. */
   const liveReference = () =>
     vi.fn(async () => ({ l1ChainId: KEY.chainId, l1Timestamp: seconds(Date.now()) }))
   const flush = () => vi.advanceTimersByTimeAsync(0)
@@ -488,7 +485,6 @@ describe("reference L1 time", () => {
     const delayed = (blockNumber: bigint) =>
       snapshot({ blockNumber, blockTimestamp: seconds(Date.now() - LAG) })
 
-    // Without a reference, the slow clock hides the delay and every advancing block looks fresh.
     const blind = harness({ now: () => Date.now() - LAG })
     const unguarded = createPortalCapacityStore(KEY, blind.options)
     unguarded.reads.subscribe(() => {})
@@ -640,26 +636,25 @@ describe("reference L1 time", () => {
     await h.answer(snapshot())
     await h.answer(snapshot({ portal: OTHER.portal }))
 
-    await vi.advanceTimersByTimeAsync(15_000) // both polls, 15 s after the fetch started
+    await vi.advanceTimersByTimeAsync(15_000)
     expect(reference).toHaveBeenCalledTimes(1)
     await h.answer(snapshot({ blockNumber: 101n }))
     await h.answer(snapshot({ portal: OTHER.portal, blockNumber: 101n }))
 
-    await vi.advanceTimersByTimeAsync(15_000) // 30 s: past referenceMaxAgeMs, so a new fetch
+    await vi.advanceTimersByTimeAsync(15_000)
     expect(reference).toHaveBeenCalledTimes(2)
   })
 
   it("fetches a new reference for a submit or retry read, even with a fresh one shared", async () => {
-    let nodeTime = () => seconds(Date.now()) - 30n // a node lagging 30 s: still bounds a current RPC
+    let nodeTime = () => seconds(Date.now()) - 30n
     const reference = vi.fn(async () => ({ l1ChainId: 1, l1Timestamp: nodeTime() }))
     const h = harness({ reference })
     const store = createPortalCapacityStore(KEY, h.options)
     store.reads.subscribe(() => {})
     await flush()
     await h.answer(snapshot({ blockTimestamp: seconds(Date.now()) - 70n }))
-    expect(h.state(store).status).toBe("stale") // 70 s behind the device clock: old
+    expect(h.state(store).status).toBe("stale")
 
-    // The submit read must not reuse the shared fetch: the node has since caught up.
     nodeTime = () => seconds(Date.now()) + 0n
     const h2 = harness({ now: () => Date.now() - 120_000, reference })
     const slowClock = createPortalCapacityStore(KEY, h2.options)
@@ -669,7 +664,7 @@ describe("reference L1 time", () => {
     expect(h2.state(slowClock).status).toBe("fresh")
     const calls = reference.mock.calls.length
 
-    nodeTime = () => seconds(Date.now()) + 20n // newer L1 evidence than the shared fetch
+    nodeTime = () => seconds(Date.now()) + 20n
     const submit = slowClock.refreshForSubmit()
     await flush()
     expect(reference).toHaveBeenCalledTimes(calls + 1)
@@ -694,17 +689,17 @@ describe("reference L1 time", () => {
     )
     const h = harness({ now: () => Date.now() - 120_000, reference })
     const store = createPortalCapacityStore(KEY, h.options)
-    store.reads.subscribe(() => {}) // a poll whose reference fetch is still running
+    store.reads.subscribe(() => {})
     await flush()
     const submit = store.refreshForSubmit()
     expect(reference).toHaveBeenCalledTimes(2)
 
-    answers[1]!({ l1ChainId: 1, l1Timestamp: seconds(Date.now()) }) // the submit's own fetch: current
+    answers[1]!({ l1ChainId: 1, l1Timestamp: seconds(Date.now()) })
     await flush()
     await h.answer(snapshot({ blockTimestamp: seconds(Date.now()) - 90n }))
     expect(await submit).toMatchObject({ status: "stale", head: { cause: "behind-reference" } })
 
-    answers[0]!({ l1ChainId: 1, l1Timestamp: seconds(Date.now()) - 3_600n }) // the obsolete fetch
+    answers[0]!({ l1ChainId: 1, l1Timestamp: seconds(Date.now()) - 3_600n })
     await flush()
     await h.answer(snapshot({ blockTimestamp: seconds(Date.now()) - 90n }))
     expect(h.state(store)).toMatchObject({ status: "stale", head: { cause: "behind-reference" } })

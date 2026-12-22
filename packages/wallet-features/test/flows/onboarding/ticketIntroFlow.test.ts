@@ -6,7 +6,6 @@ import {
   type TicketIntroState,
 } from "../../../src/flows/onboarding/ticketIntroFlow"
 
-/** The intro over a page clock the test moves, as the page ticks its seconds. */
 function intro({ shows = true, reducedMotion = false } = {}) {
   let now = 10_400
   const seconds = memoryStore(Math.floor(now / 1000) * 1000)

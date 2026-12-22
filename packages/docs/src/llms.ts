@@ -1,10 +1,6 @@
 import { docNav, type DocPage } from "./docs"
 import { SITE_DESCRIPTION } from "./site"
 
-/**
- * A page's own opening paragraph, flattened to one line for llms.txt. Derived rather than authored
- * so it cannot drift from the page, and so adding a page needs no second piece of copy.
- */
 export function describe(markdown: string): string {
   const body = markdown.replace(/^#.*$/m, "")
   const para = body
@@ -24,7 +20,6 @@ export function describe(markdown: string): string {
 
 export type LlmsPage = { page: DocPage; markdown: string }
 
-/** llms.txt: an index of every page, grouped as the sidebar groups them. */
 export function llmsIndex(pages: LlmsPage[], origin: string): string {
   const lines = new Map<string, string>()
   for (const { page, markdown } of pages) {
@@ -57,7 +52,6 @@ export function llmsIndex(pages: LlmsPage[], origin: string): string {
   ].join("\n")
 }
 
-/** llms-full.txt: every page's markdown in one file, which is what the docs already are. */
 export function llmsFull(pages: LlmsPage[], origin: string): string {
   return pages
     .map(({ page, markdown }) => `<!-- ${origin}${page.path} -->\n\n${markdown.trim()}\n`)

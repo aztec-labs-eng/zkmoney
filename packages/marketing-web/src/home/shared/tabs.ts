@@ -1,5 +1,3 @@
-/** Turns a list of items into tabs, one per panel. The items keep their heading and text, which
- *  name and describe each tab. `show` swaps the panels when the selection changes. */
 export function mountTabs(
   list: HTMLElement,
   tabs: HTMLElement[],
@@ -49,7 +47,6 @@ export function mountTabs(
   select(current)
 }
 
-/** Calls `play` once, the first time `target` is mostly in view. */
 export function onFirstView(target: HTMLElement, play: () => void) {
   if (!("IntersectionObserver" in window)) return play()
   const io = new IntersectionObserver(

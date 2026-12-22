@@ -10,15 +10,10 @@ import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/Key
 import styles from "./KeysScreen.module.css"
 import { useSession } from "../../../../session/session"
 
-/**
- * The user's name for the key and its manager. Signing this session doesn't place a key on this
- * device: a phone over QR signs it too.
- */
 const keyDetail = (key: BackupKey): string =>
   [key.name, key.provider].filter(Boolean).join(" · ") ||
   (key.signsHere ? copy.current : copy.added)
 
-/** A1: the account's protection, its keys, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
   const { keys, count, add, busy } = screen
   const { telemetry } = useSession().page.platform
@@ -27,7 +22,6 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
       <KeysHead passkeys={Math.max(1, count)} />
       {screen.cancelled && <InfoBox title={copy.cancelled}>{panelCopy.leftoverPasskey}</InfoBox>}
       {keys.length === 0 ? (
-        // An account not registered yet: its keys aren't on the chain to list.
         <p className={`ww-sheet__note ${styles.note}`}>{copy.unregistered}</p>
       ) : (
         <SheetCard label={copy.onAccount}>

@@ -9,7 +9,6 @@ const decode = (s: string) =>
     .replace(/\s+/g, " ")
     .trim()
 
-/** The FAQ section as schema.org FAQPage, read from the page markup so the visible answers stay the only source. */
 export function faqPage(html: string) {
   const items = [
     ...html.matchAll(
@@ -27,7 +26,6 @@ export function faqPage(html: string) {
   }
 }
 
-/** The pages search engines should index while the campaign pages stay out of the launch build. */
 const PAGES = ["/", "/waitlist/"]
 
 export function sitemap(lastmod: string) {

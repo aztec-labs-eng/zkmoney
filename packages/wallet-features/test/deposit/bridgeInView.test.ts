@@ -18,7 +18,6 @@ describe("a bridge-in's status", () => {
     [{ status: "pending", pays }, false, "bridging", false],
     [{ status: "filled" }, false, "arriving", false],
     [{ status: "filled" }, true, "arrived", false],
-    // A payment lands at the payee's address: nothing here waits on this wallet's deposits.
     [{ status: "filled", pays }, false, "arriving", true],
     [{ status: "filled", pays }, true, "arriving", true],
     [{ status: "expired", pays }, false, "failed", false],

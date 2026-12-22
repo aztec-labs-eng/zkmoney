@@ -13,13 +13,11 @@ export interface ExecutionStep {
   gateCount: number
 }
 
-/** The shape every profiling helper in this file returns. */
 export interface Profiled {
   steps: ExecutionStep[]
   totalGateCount: number
 }
 
-/** Maps raw TxProfileResult execution steps into the shared {@link Profiled} shape. */
 const toProfiled = (result: TxProfileResult): Profiled => {
   let totalGateCount = 0
   const steps = result.executionSteps.map((step, i) => {
@@ -29,11 +27,6 @@ const toProfiled = (result: TxProfileResult): Profiled => {
   return { steps, totalGateCount }
 }
 
-/**
- * Profile an already-built ExecutionPayload through a wallet (gates mode, no proving). Use for
- * interactions `.profile()` can't handle — e.g. the TEE flows' `BatchCall`, whose payload carries
- * per-call capsules.
- */
 export const profileExecutionPayload = async (
   wallet: Pick<Wallet, "profileTx">,
   payload: ExecutionPayload,
@@ -70,17 +63,14 @@ export const profile = async (
 
   const { steps, totalGateCount } = toProfiled(result)
 
-  // Create table header
   console.log("\n" + "=".repeat(80))
   console.log("EXECUTION PROFILE: ", executionNames)
   console.log("=".repeat(80))
 
-  // Table header
   console.log("┌─────┬──────────────────────────────────────┬─────────────┐")
   console.log("│ ID  │ Method                               │ Gate Count  │")
   console.log("├─────┼──────────────────────────────────────┼─────────────┤")
 
-  // Table rows
   for (const step of steps) {
     const id = step.id.toString().padStart(3)
     const method = step.method.padEnd(36)
@@ -88,7 +78,6 @@ export const profile = async (
     console.log(`│ ${id} │ ${method} │ ${gateCount} │`)
   }
 
-  // Table footer with total
   console.log("├─────┼──────────────────────────────────────┼─────────────┤")
   const totalStr = totalGateCount.toString().padStart(11)
   console.log(`│     │ TOTAL                                │ ${totalStr} │`)
@@ -98,7 +87,6 @@ export const profile = async (
   return { steps, totalGateCount }
 }
 
-/** Render a profile result as a markdown table section (used by the handshake profile docs). */
 export const renderProfileMarkdown = (
   title: string,
   profiled: { steps: ExecutionStep[]; totalGateCount: number },

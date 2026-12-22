@@ -30,13 +30,8 @@ const config: Config = {
   onDuplicateRoutes: "throw",
 
   markdown: {
-    // Plain CommonMark for .md, as the pages were written: raw HTML anchors, autolinks.
     format: "detect",
     hooks: { onBrokenMarkdownLinks: "throw" },
-    // content/ holds prose only. Each page's route, tab title and sidebar label come from the page
-    // table in src/docs.ts, and a page that is not in the table fails the build. The meta
-    // description is the page's opening paragraph, as in llms.txt. src/theme/DocItem/Metadata
-    // shows tab_title as is, without the site's suffix.
     async parseFrontMatter(params) {
       const result = await params.defaultParseFrontMatter(params)
       const file = relative(CONTENT_DIR, params.filePath)
@@ -76,7 +71,6 @@ const config: Config = {
             "./src/css/custom.css",
           ],
         },
-        // `/` only redirects (src/pages/index.tsx).
         sitemap: { ignorePatterns: ["/search", "/"] },
       } satisfies Preset.Options,
     ],
@@ -106,7 +100,6 @@ const config: Config = {
     colorMode: { defaultMode: "light", disableSwitch: false, respectPrefersColorScheme: false },
     navbar: {
       title: "zk.money",
-      // The brand opens the docs index, which is the home page.
       logo: { alt: "zk.money", src: "favicon.png", href: "/docs" },
       items: [
         {
@@ -120,7 +113,6 @@ const config: Config = {
     },
     docs: { sidebar: { hideable: false } },
     tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 3 },
-    // Monochrome code on the theme's card surface: no syntax colors.
     prism: {
       theme: {
         plain: { color: "var(--text-primary)", backgroundColor: "var(--surface-card)" },

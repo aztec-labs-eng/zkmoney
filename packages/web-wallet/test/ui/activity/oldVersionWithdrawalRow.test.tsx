@@ -1,4 +1,3 @@
-/** An old-version withdrawal row reads the Page's wall clock, so it turns stuck on the clock's tick. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -27,7 +26,6 @@ const { ActivityDetailHost } = await import(
 )
 const { ActivityRow } = await import("../../../src/ui/activity/ActivityRow/ActivityRow")
 
-/** When the refund went out, on the test's own clock. */
 const SENT = Date.now()
 const record: OldVersionWithdrawal = {
   id: "w1",
@@ -76,7 +74,6 @@ afterEach(async () => {
   closeTestSession()
 })
 
-/** The row's time line, and whether it offers its manual exit. */
 const timeLine = () => container.querySelector(".zkm-activity-row__time")?.textContent
 const offersExit = () => container.querySelector(".zkm-activity-row__actions") !== null
 

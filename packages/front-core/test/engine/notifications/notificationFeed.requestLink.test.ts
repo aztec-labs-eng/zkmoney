@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A request link's publish is no payment: its bell row opens the request it publishes. */
 import { describe, expect, it } from "vitest"
 import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
 import {

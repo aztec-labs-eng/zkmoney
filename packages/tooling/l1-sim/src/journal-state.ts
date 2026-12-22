@@ -10,11 +10,6 @@ import { keccak_256 } from "@noble/hashes/sha3"
 
 const keccak256 = (bytes: Uint8Array) => keccak_256(bytes)
 
-/**
- * Where state comes from below the first local block: nothing for a fresh
- * chain, a public RPC pinned at the fork block for a mainnet fork. Reads only;
- * every write lands in the journal above it.
- */
 export interface StateSource {
   getAccount(address: string): Promise<Account | undefined>
   getCode(address: string): Promise<Uint8Array>
@@ -27,12 +22,6 @@ export const emptySource: StateSource = {
   getStorage: async () => new Uint8Array(0),
 }
 
-/**
- * What one block changed: an account as its RLP (null for deleted), code,
- * storage by slot (hex, as the EVM keys it), and the addresses whose storage
- * was cleared before this block's writes to them. The unit of history and of
- * a snapshot.
- */
 export interface StateDiff {
   accounts: Map<string, Uint8Array | null>
   code: Map<string, Uint8Array>
@@ -53,7 +42,6 @@ export function isEmptyDiff(diff: StateDiff): boolean {
   )
 }
 
-/** Folds `child` into `parent`: a clear in the child drops the parent's writes to that address first. */
 function mergeInto(parent: StateDiff, child: StateDiff): void {
   for (const address of child.cleared) {
     parent.storage.delete(address)
@@ -68,7 +56,6 @@ function mergeInto(parent: StateDiff, child: StateDiff): void {
   }
 }
 
-/** A value's versions by block number, ascending; `at(n)` is the latest at or before `n`. */
 class Versions<V> {
   readonly blocks: number[] = []
   readonly values: V[] = []
@@ -76,7 +63,6 @@ class Versions<V> {
     this.blocks.push(block)
     this.values.push(value)
   }
-  /** Index of the latest version at or before `block`, or -1. */
   indexAt(block: number): number {
     let lo = 0
     let hi = this.blocks.length - 1
@@ -92,12 +78,6 @@ class Versions<V> {
   }
 }
 
-/**
- * The chain's state as a source plus one diff per sealed block, indexed by
- * key so a read at any block is a binary search. A fresh chain is the empty
- * source; a fork is a remote one. Its per-block diffs are what a snapshot
- * stores, so a snapshot of a fork is only what the app changed.
- */
 export class JournalStore {
   private readonly accounts = new Map<string, Versions<Uint8Array | null>>()
   private readonly code = new Map<string, Versions<Uint8Array>>()
@@ -109,7 +89,6 @@ export class JournalStore {
 
   constructor(readonly source: StateSource = emptySource) {}
 
-  /** The number of the latest sealed block, -1 before genesis. */
   get head(): number {
     return this.diffs.length - 1
   }
@@ -122,13 +101,11 @@ export class JournalStore {
     return this.rootIndex.get(bytesToHex(root))
   }
 
-  /** The root `diff` would seal to on top of the head: synthetic, a hash of the parent root and the diff. */
   rootFor(diff: StateDiff): Uint8Array {
     const parent = this.head >= 0 ? this.roots[this.head] : new Uint8Array(32)
     return keccak256(concat([parent, encodeDiffDigest(diff)]))
   }
 
-  /** Records `diff` as block `head + 1`. */
   seal(diff: StateDiff): number {
     const block = this.head + 1
     const root = this.rootFor(diff)
@@ -171,7 +148,6 @@ export class JournalStore {
     const versions = this.storage.get(address)?.get(slot)
     const at = versions?.indexAt(block) ?? -1
     const clearedAt = lastAtOrBefore(this.clears.get(address), block)
-    // A write in the block that cleared the address came after the clear (a diff folds clears first).
     if (at >= 0 && versions!.blocks[at] >= clearedAt) return versions!.values[at]
     if (clearedAt >= 0) return new Uint8Array(0)
     return this.source.getStorage(address, slot)
@@ -203,13 +179,11 @@ function concat(parts: Uint8Array[]): Uint8Array {
   return out
 }
 
-/** A deterministic digest of a diff (sorted keys), what a synthetic state root hashes. */
 function encodeDiffDigest(diff: StateDiff): Uint8Array {
   const json = JSON.stringify(diffToJson(diff))
   return keccak256(new TextEncoder().encode(json))
 }
 
-/** A diff as plain JSON with sorted keys: a snapshot's per-block entry. */
 export interface StateDiffJson {
   accounts: [string, string | null][]
   code: [string, string][]
@@ -247,23 +221,12 @@ export function diffFromJson(json: StateDiffJson): StateDiff {
   }
 }
 
-/**
- * The EVM's view of the store at one block: reads fall through its own
- * checkpoint frames to the store at `block`, writes stay in the frames. The
- * tip view's base frame is the pending block (what the next seal records,
- * cheat-code writes included); a view at an older block is a throwaway for a
- * call or a simulation.
- */
 export class JournalStateManager implements StateManagerInterface {
   private frames: StateDiff[] = [emptyDiff()]
   readonly originalStorageCache: StateManagerInterface["originalStorageCache"]
   private readonly originals = new Map<string, Uint8Array>()
 
-  constructor(
-    readonly store: JournalStore,
-    /** The sealed block reads fall through to; `undefined` follows the store's head. */
-    private readonly atBlock?: number,
-  ) {
+  constructor(readonly store: JournalStore, private readonly atBlock?: number) {
     this.originalStorageCache = {
       get: async (address: Address, key: Uint8Array) => {
         const id = `${address.toString()}_${bytesToHex(key)}`
@@ -285,14 +248,12 @@ export class JournalStateManager implements StateManagerInterface {
     return this.frames[this.frames.length - 1]
   }
 
-  /** The pending diff (the base frame), once every checkpoint has closed. */
   pending(): StateDiff {
     if (this.frames.length !== 1)
       throw new Error(`l1-sim: ${this.frames.length - 1} checkpoint(s) still open`)
     return this.frames[0]
   }
 
-  /** Hands the pending diff over (to be sealed) and starts an empty one. */
   takePending(): StateDiff {
     const diff = this.pending()
     this.frames = [emptyDiff()]
@@ -396,7 +357,6 @@ export class JournalStateManager implements StateManagerInterface {
 
   clearCaches(): void {}
 
-  /** The root the pending diff would seal to; the sealed root when nothing is pending. */
   async getStateRoot(): Promise<Uint8Array> {
     if (this.atBlock === undefined) {
       const pending = this.frames[0]
@@ -419,7 +379,6 @@ export class JournalStateManager implements StateManagerInterface {
     return this.store.blockOfRoot(root) !== undefined
   }
 
-  /** An isolated copy at the same block, its frames copied so writes never leak back. */
   shallowCopy(): JournalStateManager {
     const copy = new JournalStateManager(this.store, this.block)
     const merged = emptyDiff()
@@ -428,7 +387,6 @@ export class JournalStateManager implements StateManagerInterface {
     return copy
   }
 
-  /** A throwaway view at sealed block `block`, plus this view's pending writes when `block` is the head. */
   viewAt(block: number, includePending: boolean): JournalStateManager {
     const view = new JournalStateManager(this.store, block)
     if (includePending) {

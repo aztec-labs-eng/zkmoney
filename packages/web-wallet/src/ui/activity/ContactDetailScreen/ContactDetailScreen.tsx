@@ -118,12 +118,7 @@ import { useDomEffect } from "../../parts/useDomEffect"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { l2ContactLabel } from "@obsidion/wallet-features/contactName"
 
-/** Contact detail: identity header, delete, the payments chat — the chronological R15 record
- *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
- *  contact — plus L2 payment-request actions and Send, or L1 Deposit + Withdraw. A registered tag
- *  that is not saved opens here too, with Add contact in place of delete. */
 export function ContactDetailScreen() {
-  // Another person is another page: no form, answer or late result carries over.
   const { idOrTag } = useParams()
   return (
     <ActivityDetailHost>
@@ -158,7 +153,6 @@ function ContactDetail() {
   const stored = useStore(book, (b) => findContactEntry(b.records, idOrTag ?? ""))
   const loaded = useStore(book, (b) => b.loaded)
   const unreadable = useStore(book, (b) => b.failed && !b.loaded)
-  // What the visit first read of the book, and the registry's answer when it held nobody.
   const lookup = useScreenFlow({}, () =>
     openContactLookupFlow(contactLookupFlowDeps(session, book, idOrTag ?? "")),
   )
@@ -176,19 +170,15 @@ function ContactDetail() {
   const [renameError, setRenameError] = useState("")
   const [menuOpen, setMenuOpen] = useState(false)
   const [explainerOpen, setExplainerOpen] = useState(false)
-  // A person still on an older zk.money keeps their history here but can't be paid or asked. A
-  // request waits for the answer, and a form opened before it closes.
   const upgraded = useRecipientUpgraded(
     session,
     entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
   )
   const notUpgraded = upgraded === false
-  /** The open inline request form; undefined when closed, so closing also drops the draft. */
   const [draft, setRequestDraft] = useState<{ amount: string; note: string }>()
   const requestDraft = notUpgraded ? undefined : draft
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
-  // An Ethereum address is rated by the same reads as the Withdraw picker's saved wallets.
   const asRated = useMemo(
     () =>
       entry?.addressKind === "ethereum-l1" ? [{ address: entry.address as Address, entry }] : [],
@@ -201,7 +191,6 @@ function ContactDetail() {
       : undefined
   const host = useActivityHost()
   const requests = host.feed.csv.requests
-  // The chat lists the rows exchanged with the contact's L2 addresses.
   const party = entry ? chatContactOf(entry) : undefined
   const peers =
     party?.addressKind === "aztec-l2" && party.address
@@ -212,7 +201,6 @@ function ContactDetail() {
     [session.transfers, session.operations, peers],
   )
   const { feed } = useFeed({ rows: chatRows })
-  // Kept while the bubbles and their day labels say the same, so a clock tick changes nothing.
   const { wallClock } = useSession().page
   const thread = useStore(
     wallClock,
@@ -239,7 +227,6 @@ function ContactDetail() {
   const inboxState = useStore(session.xmtpCatchUp)
   const chatBody = useRef<HTMLDivElement>(null)
   const chatFooter = useRef<HTMLDivElement>(null)
-  // Only a new message scrolls the chat to its end.
   const latestMessage = messages.at(-1)?.id
   useDomEffect(() => {
     const el = chatBody.current
@@ -250,14 +237,12 @@ function ContactDetail() {
     } else if (el) el.scrollTop = el.scrollHeight
   }, [messages.length, latestMessage, phone])
 
-  // Phones scroll the page, so the request form and its error can open below the fold.
   const requestAmountError = amountError(requestDraft?.amount ?? "")
   const requestAmountInvalid = Boolean(requestAmountError)
   const requesting = Boolean(requestDraft)
   useDomEffect(() => {
     if (phone && requesting) chatFooter.current?.scrollIntoView({ block: "end" })
   }, [phone, requesting, requestAmountInvalid])
-  // The keyboard covers the page's foot, so the page needs room below the form to scroll it clear.
   const [panel, setPanel] = useState<HTMLDivElement | null>(null)
   useKeyboardInset(
     useMemo(() => ({ current: panel }), [panel]),
@@ -309,13 +294,10 @@ function ContactDetail() {
           name: alias,
         })
       } else {
-        // A 0x… name reads as a messaging address saved before the tag resolved, so it would
-        // never show.
         if (/^0x[0-9a-f]+$/i.test(alias.trim())) {
           setRenameError(copy.errors.aliasIsAddress)
           return
         }
-        // Blank goes back to the tag, which is what every zk.money contact saves under.
         const renamed = { ...entry, name: alias.trim() || entry.tag! }
         await accountContacts(session).modifyEntry(renamed, removeIdentityOf(entry))
       }
@@ -331,8 +313,6 @@ function ContactDetail() {
     }
   }
 
-  // Compose: persist the outgoing row (the chat subscription renders the "Owes you" bubble
-  // immediately), then announce over XMTP in the background — delivery is best-effort.
   const submitRequest = async () => {
     if (!entry?.tag || !requestDraft || submitting || upgraded !== true) return
     setSubmitting(true)
@@ -365,7 +345,6 @@ function ContactDetail() {
         broadcaster,
         resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
         requesterTag,
-        // The wire value peers compare on receive.
         networkId,
         token: {
           address: tokenAddress,
@@ -378,10 +357,7 @@ function ContactDetail() {
     }
   }
 
-  // Same route as the activity feed's Send-on-request: ContactPayScreen fulfills the row and
-  // signals the requester over XMTP once the transfer lands.
   const payRequest = async (m: ChatMessage) => {
-    // Read once loaded: a request paid since may still show as pending.
     const row = (await session.requests.all()).find((r) => r.id === m.id)
     if (row?.status === "pending") host.send(row)
   }
@@ -392,12 +368,10 @@ function ContactDetail() {
     import.meta.env.DEV && session.page.demo.active(),
   )
 
-  // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
     const { source } = m.item
     if (source.kind === "chatRequest") {
       const { request } = source
-      // An open request to the account opens its pay sheet, until its payment is signed.
       if (m.role === "request-in" && request.status === "pending" && !notUpgraded)
         return host.openReceived(request)
       return setRequestDetail({ id: request.id, step: "detail" })
@@ -416,8 +390,6 @@ function ContactDetail() {
     })
   }
 
-  // Open-request buttons: incoming → Decline / Pay, outgoing → Cancel / Remind. Cancel runs
-  // through the detail modal's confirm step.
   const requestActions = (m: ChatMessage): PaymentBubbleAction[] | undefined => {
     if (m.role === "request-in") {
       const decline = {
@@ -502,8 +474,6 @@ function ContactDetail() {
       : undefined
     : `${handle}.zk.money`
   const renamable = saved && (isL1 || Boolean(entry.tag))
-  // Payment rails need a completed handshake (payable L2 address) and a tag registered on the
-  // current zk.money. An Ethereum address is the bridge counterparty: Deposit and Withdraw only.
   const chat = chatContactOf(entry)
   const payable =
     !notUpgraded && chat.addressKind === "aztec-l2" && Boolean(chat.address && entry.tag)
@@ -545,15 +515,12 @@ function ContactDetail() {
     atAmount: true,
     ...(kind === "app" && { etherfi: true }),
   }
-  // The withdrawal opens over this page. When it waits on something first (a refund, a move, a
-  // backup, a tag), the route's gate says what.
   const withdraw = () =>
     guard("withdraw", () =>
       withdrawOpen
         ? setWithdrawing(true)
         : navigate("/withdraw", { state: { withdraw: toWallet } satisfies WithdrawLocationState }),
     )
-  // The deposit opens over this page too, unless an owed registration sends it elsewhere.
   const deposit = () =>
     guard("deposit", () =>
       selectDepositRoute(session.owedRegistration.get()) === "/deposit"
@@ -612,8 +579,6 @@ function ContactDetail() {
             subtitle={subtitle}
           />
         </span>
-        {/* A phone, and the compact width, group the ring and the more button in one pill (Figma
-            2643:55394). */}
         {compact ? (
           <ActionPill>{barActions}</ActionPill>
         ) : (

@@ -8,7 +8,6 @@ import {
   savingsValue,
 } from "../../../src/core/services/savings/savingsMath"
 
-/** 5.5% and 4.5% a year, at `RATE_SCALE`. */
 const RATE = 55n * 10n ** 15n
 const LOW_RATE = 45n * 10n ** 15n
 
@@ -47,7 +46,6 @@ describe("projectSavingsMonthly", () => {
       earned: year.earned,
       balance: year.balance,
     })
-    // Each month compounds the last and adds the top-up.
     const rate = Math.expm1(Math.log1p(0.055) / 12)
     expect(months[0].balance).toBeCloseTo(500 * (1 + rate) + 50, 9)
     expect(months[1].balance).toBeCloseTo(months[0].balance * (1 + rate) + 50, 9)
@@ -62,7 +60,6 @@ describe("projectSavingsMonthly", () => {
 
 describe("savingsVaultSwapGain", () => {
   it("earns the rate difference on the net, and nothing into a vault that earns no more", () => {
-    // $1,000 from 4.5% to 5.5%: $10 more a year.
     expect(savingsVaultSwapGain(1000n * SHARE, LOW_RATE, RATE)).toBe(10n * SHARE)
     expect(savingsVaultSwapGain(1000n * SHARE, RATE, LOW_RATE)).toBeUndefined()
     expect(savingsVaultSwapGain(1000n * SHARE, RATE, RATE)).toBeUndefined()

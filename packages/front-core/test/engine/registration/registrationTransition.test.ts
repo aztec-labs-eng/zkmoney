@@ -75,7 +75,6 @@ const events: Record<string, RegistrationEvent> = {
   "sweepSubmitted": { type: "sweepSubmitted", tx: { txHash: TX, at: NOW } },
   "submissionFailed": { type: "submissionFailed", txHash: TX },
   "fundingLanded": { type: "fundingLanded", txHash: TX },
-  // Only the saved transfer's own hash settles it, never the sweep's.
   "fundingLandedOther": { type: "fundingLanded", txHash: OTHER_TX },
   "refunded": { type: "refunded", txHash: TX, amount: "10", entry },
   "broadcastSent": { type: "broadcastSent" },
@@ -97,10 +96,8 @@ const events: Record<string, RegistrationEvent> = {
 
 const NONE = Object.fromEntries(Object.keys(events).map((e) => [e, "-"]))
 
-/** Every event on an open record before custody. */
 const OPEN: Record<string, string> = {
   "started": "awaiting_deposit terms",
-  // A restore never replaces a record this browser holds.
   "restored": "-",
   "replaced": "replaced endTime",
   "funded": "funded firstFundedAt,fundedAt,fundingTxHash",
@@ -128,7 +125,6 @@ const OPEN: Record<string, string> = {
   "derivedHere": "-",
 }
 
-/** A funded record keeps its custody: abandon, fund and lapse no longer apply. */
 const FUNDED: Record<string, string> = {
   ...OPEN,
   started: "funded terms",
@@ -147,7 +143,6 @@ const FUNDED: Record<string, string> = {
   derivedElsewhere: "funded retiredAt",
 }
 
-/** A closed record takes a reopening start, its broadcast, a refund and the user's acknowledgement. */
 const closed = (phase: string, ack: string, notice = ""): Record<string, string> => ({
   ...NONE,
   started: `awaiting_deposit endTime,${notice}route,startTime,terms`,
@@ -156,7 +151,6 @@ const closed = (phase: string, ack: string, notice = ""): Record<string, string>
   noticeAcknowledged: ack,
 })
 
-// `phase changed-fields`, or "-" when the record is left as it is.
 const table: Record<string, Record<string, string>> = {
   absent: { ...NONE, started: "new", restored: "new" },
   awaiting: OPEN,
@@ -166,13 +160,10 @@ const table: Record<string, Record<string, string>> = {
     ...FUNDED,
     swept: "-",
     refunded: "funded refunds",
-    // A swept address registered the name: nothing is left to recover.
     derivedElsewhere: "-",
   },
-  // A failed receipt clears only its own hash; a refund that reopens the ask clears the transfer's.
   submitted: {
     ...FUNDED,
-    // The same hash again rewrites the record as it is.
     fundingSubmitted: "funded ",
     submissionFailed: "funded submittedFunding",
     fundingLanded: "funded submittedFunding",
@@ -183,7 +174,6 @@ const table: Record<string, Record<string, string>> = {
   failed: closed("failed_terminal", "failed_terminal notice"),
   recovery: closed("confirmed", "confirmed notice", "notice,"),
   replaced: closed("replaced", "-"),
-  // The derivation that lands here again clears the stamp; another miss keeps the first one.
   retired: { ...FUNDED, derivedElsewhere: "-", derivedHere: "funded retiredAt" },
 }
 
@@ -253,7 +243,6 @@ describe("registrationTransition", () => {
     expect(change?.record).toMatchObject({ tagConfirmed: true, refunds: { txHashes: [TX] } })
     expect(change?.record).not.toHaveProperty("notice")
     expect(change?.record).not.toHaveProperty("lapsedAt")
-    // The address was seen before, so its creation is not new.
     expect(change?.first).not.toContain("startTime")
   })
 

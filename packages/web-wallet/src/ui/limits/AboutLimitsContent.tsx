@@ -15,13 +15,11 @@ import { useDomEffect } from "../parts/useDomEffect"
 import { useSession } from "../../session/session"
 import "./aboutLimits.css"
 
-/** Label and value rows in the sheet's style, for a caller's own detail. */
 export function LimitsRows({
   rows,
   recheck,
 }: {
   rows: (LimitsRow & { testId?: string })[]
-  /** Shown after the value of a `recheck` row. */
   recheck?: ReactNode
 }) {
   return (
@@ -53,7 +51,6 @@ function LimitsSection({
   view: LimitsSectionView<string> & { canRetry?: boolean }
   expanded: boolean
   onToggle: () => void
-  /** The calling surface's own lines for this section, shown first. */
   detail?: ReactNode
   onRetry?: () => void
 }) {
@@ -62,11 +59,8 @@ function LimitsSection({
   const bodyId = useId()
   const statusRef = useRef<HTMLParagraphElement>(null)
   const retried = useRef(false)
-  // A read with a check time is checked again from that row.
   const rowRetry = !!onRetry && view.rows.some((row) => row.recheck)
   const showRetry = !!view.canRetry && !!onRetry && !rowRetry
-  // A successful retry removes the focused button. Keep keyboard focus in the section, unless the
-  // user already moved it elsewhere.
   useDomEffect(() => {
     if (showRetry || !retried.current) return
     retried.current = false
@@ -151,14 +145,8 @@ function LimitsSection({
 
 const ORDER: LimitsTopic[] = ["limit", "capacity", "sponsorship"]
 
-/** A calling surface's own lines, by section. */
 export type LimitsDetails = Partial<Record<LimitsTopic, ReactNode>>
 
-/**
- * Body of the About limits sheet. Facts come from their owners; this only presents them. With a
- * `topic`, that section comes first and opens expanded; the others start collapsed. Without one, every
- * section is expanded. `details` adds the calling surface's own lines to a section.
- */
 export function AboutLimitsContent({
   facts,
   topic,
@@ -174,7 +162,6 @@ export function AboutLimitsContent({
   onRetryCapacity?: () => void
   onRetrySponsorship?: () => void
   format?: AboutLimitsFormat
-  /** False leaves the capacity section out. */
   showCapacity?: boolean
 }) {
   const view = aboutLimitsView(facts, format)

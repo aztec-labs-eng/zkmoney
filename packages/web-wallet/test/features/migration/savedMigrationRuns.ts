@@ -41,7 +41,6 @@ export function setupSavedRuns({ h, incomplete, notes, withTokenService }: Migra
       .filter(([, opts]) => filter(opts as RunOptions))
       .map(([controller]) => (controller as Controller).historic.portal)
 
-  // Each run's controller shows the phase the test sends it.
   const sendingRuns = async () => {
     const sending: Record<string, Record<string, unknown>> = {}
     const listeners: (() => void)[] = []

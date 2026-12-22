@@ -9,20 +9,10 @@ import {
   type ContractArtifact,
 } from "@aztec-labs/stdlib/abi"
 
-/** The node read this needs; utility simulations read the same public storage. */
 export interface PublicStorageReader {
   getPublicStorageAt(block: "latest", contract: AztecAddress, slot: Fr): Promise<Fr>
 }
 
-/**
- * A `PublicImmutable` value read straight from public storage, typed by the utility function that
- * returns it. It needs no PXE registration and no simulation, so a contract the PXE has never seen
- * costs no class hash. aztec-nr has no TypeScript reader for this layout yet: internal-docs/conventions/
- * public-immutable-reads.md records why this one is local and what removes it.
- *
- * aztec-nr's `WithHash` stores the packed value at `slot..slot+N-1` and its poseidon2 hash at
- * `slot+N`. The hash is checked, and a zero hash means the value was never initialized.
- */
 export async function readPublicImmutable(
   node: PublicStorageReader,
   contract: AztecAddress,

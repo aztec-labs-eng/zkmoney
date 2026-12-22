@@ -16,13 +16,8 @@ import {
 } from "@obsidion/front-core/headless"
 import { selectSavingsShown } from "../../savings/savingsShown"
 
-/** The Savings surfaces show after the first balance. */
 const SHOWN_AFTER: After = { firstBalance: true }
 
-/**
- * The session's Savings for a view: its lines, each valued at its vault's price, and whether
- * Savings shows. It shows once the first balance is in, where the account has a line.
- */
 export function useSavings({
   milestones,
   savingsLine,
@@ -32,10 +27,6 @@ export function useSavings({
   return { available: selectSavingsShown(line, shown), ...line }
 }
 
-/**
- * The holding a deposit swept on each L1 token lands in, once the deployment is read; pending for
- * a visitor.
- */
 export function useSavingsTokens({
   moveCommands,
   page,
@@ -45,7 +36,6 @@ export function useSavingsTokens({
   return useMemo(() => selectSavingsTokens(holdings, listed), [holdings, listed])
 }
 
-/** Whether Savings takes funds: the wallet lists a holding, or the account has a line. */
 export function useSavingsAvailable({
   page,
   savingsLine,
@@ -55,7 +45,6 @@ export function useSavingsAvailable({
   return listed || held
 }
 
-/** Each holding's price by id; a visitor has none. */
 export function useHoldingPrices({
   moveCommands,
   page,

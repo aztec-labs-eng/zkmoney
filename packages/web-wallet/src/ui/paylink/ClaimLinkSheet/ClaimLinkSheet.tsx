@@ -49,20 +49,6 @@ import {
 } from "@obsidion/wallet-features/flows/paylink/claimFlow"
 import { TextLink } from "@obsidion/web-ds"
 
-/**
- * Home's claim of an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim sheet
- * for the beat that needs the user present (the passkey), and the
- * sheet closes as the passkey ends: the bell carries the claim from there. A failure before the
- * hand-off reopens the prompt behind an error sheet, the prompt being the retry. The link can
- * instead burn to Ethereum, which runs as a withdrawal with its own live row.
- *
- * A link that paid for this account's signup is claimed by Home's own task; its review opens when
- * asked for, once that claim ended without a claim, when the reads stopped without the window, or
- * when the link closed. Closing it keeps the link stashed, since the signup's funding waits for it.
- *
- * `requested`: an activation surface asked for this link's review, so it opens whatever the claim's
- * state. `onReviewClosed`: that review closed while Home's own claim is still to come.
- */
 export function ClaimLinkSheet({
   fragment,
   requested,
@@ -111,16 +97,12 @@ export function ClaimLinkSheet({
     windowStatus: windowState,
   } = useClaimOffer(session, fragment, s, chainNow)
 
-  // The signup this link paid for, while this account still owes it the claim's burn. Until the
-  // burns load, a signup's own burn is missing and it reads as unfunded or funded elsewhere.
   const burnList = useStore(session.withdrawals.list)
   const registrationsRead = useStore(session.registrations.view, (v) => v.loaded || v.failed)
   const burns = burnList.hydrated ? burnList.records : null
   const entered = useStore(session.identity, (i) => i.value?.address)
   const address = claimDeps && entered
   const continuation = burns ? ticketSignupContinuation(session, fragment, address, burns) : null
-  // This account's registration still waiting for its deposit, when no registration is this
-  // link's yet: the link pays it when its note covers the deposit, the fees and the tip.
   const accountAddress = entered
   const unfunded =
     accountAddress && burns && continuation === null && !ticketSignupCommitted(session, fragment)
@@ -140,7 +122,6 @@ export function ClaimLinkSheet({
       )
     : undefined
   const submitted = continuation?.activation.state === "submitted"
-  // The review's amount: the note as the signup read it, else as this sheet's own read has it.
   const paylinkAmount =
     continuation?.stash.amount !== undefined
       ? BigInt(continuation.stash.amount)
@@ -148,7 +129,6 @@ export function ClaimLinkSheet({
       ? parseUnits(link.amount, decimals)
       : undefined
   const reviewing = continuation !== null && (requested || tapOnly || tried)
-  // Only a ready signup has a fundable quote; the split it was offered stands in.
   const reviewSchedule = !continuation
     ? undefined
     : continuation.activation.state === "ready"
@@ -157,7 +137,6 @@ export function ClaimLinkSheet({
         fee: BigInt(continuation.stash.schedule.fee),
         min: BigInt(continuation.stash.schedule.minDeposit),
       }
-  // Only the review on screen quotes, and only while nothing burned yet.
   const quoting = reviewing && !!link && !s.l1Open && !running && !submitted
   const reviewRecord = continuation?.record
   const reviewTerms = useRegistrationTerms(session, reviewRecord?.account, reviewRecord?.tag)
@@ -173,10 +152,6 @@ export function ClaimLinkSheet({
     initialSpeed: reviewTerms?.speed,
   })
 
-  // The registration this link may fund: its split, shown before the claim, with the speed choice
-  // that commits the tip. A link with no voucher, or a note short of the split, claims as any other.
-  // The sheet's decision budget bounds the voucher read: a slow phone answers after the visitor
-  // page's deadline.
   const voucher = useLinkVoucher(session, unfunded ? link : null, { deadlineMs: DETECT_BUDGET_MS })
   const fundSchedule = unfunded?.schedule
   const fundFee = useActiveWithdrawalFee(session, !!unfunded)
@@ -186,7 +161,6 @@ export function ClaimLinkSheet({
     schedule: fundSchedule,
     withdrawalFee: fundFee,
   })
-  // The review is chosen, and priced, only once the voucher and the sweep fee answered.
   const fundFigures =
     voucher.uses !== undefined &&
     sweepFee !== undefined &&
@@ -203,8 +177,6 @@ export function ClaimLinkSheet({
       : undefined
   const fundQuote =
     fundFigures && paylinkSignupQuote({ ...fundFigures, funding: ticketSignupFunding(fundFigures) })
-  // Which modal applies is decided before any shows: the plain prompt never flashes ahead of the
-  // review. A read that fails, or a decision past its time, falls back to the plain prompt.
   const fundRefused =
     !unfunded ||
     voucher.uses === 0 ||
@@ -218,8 +190,6 @@ export function ClaimLinkSheet({
     !s.detectExpired &&
     (!registrationsRead || !burns || (!fundRefused && fundQuote === undefined))
   inputs.detecting = detecting
-  // The hero asks for no deposit while the link may pay an entered account's unfunded registration,
-  // and leads back to the review once it does.
   const linkFunding =
     !unfunded || link?.status !== "unclaimed"
       ? null
@@ -244,8 +214,6 @@ export function ClaimLinkSheet({
     flow.claim(true, bound ?? Promise.resolve(), false)
   }
 
-  // A signup's tapped claim keeps its review on screen while it runs; an email link's sign-in has
-  // the claim sheet, unless the review was asked for.
   const reviewKept = continuation !== null && (requested || link?.flavor === "direct")
   const windowStatus =
     windowState === "checking"
@@ -253,7 +221,6 @@ export function ClaimLinkSheet({
       : windowState === "notYet"
       ? errorCatalog["paylink.windowNotOpen"].words
       : undefined
-  // The tap commits the speed the review shows; the claim burns it once saved.
   const onClaim = () =>
     guard("claim", () => {
       const shown = reviewSpeed.decision
@@ -267,7 +234,6 @@ export function ClaimLinkSheet({
               shown.withdrawalFee,
             )
           : Promise.resolve()
-      // A claim that does not start leaves the save on its own.
       void bestEffort("unknown", saved)
       void flow.claim(continuation !== null, saved)
     })
@@ -328,7 +294,6 @@ export function ClaimLinkSheet({
         }
         statusDetail={submitted && !running ? copy.sweeping : undefined}
         amount={paylinkAmount}
-        // A claim at work or sent has nothing left to claim; its status says what follows.
         settled={running || submitted}
         error={
           running || submitted
@@ -382,7 +347,6 @@ export function ClaimLinkSheet({
         error={failure}
         claimable={fundQuote?.covers === true && offeredWait === 0 && !running}
         onClaim={fundAndClaim}
-        // Close keeps the link: the hero leads back to this review.
         onClose={onDone}
       />
     )

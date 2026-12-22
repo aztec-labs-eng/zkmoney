@@ -1,7 +1,3 @@
-/**
- * The ether.fi verdict as the withdraw flow reads it: through the wallet's own L1 client on mainnet,
- * a public mainnet RPC elsewhere, and Optimism's, pinned to the address still in the field.
- */
 import { act, createElement } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -95,7 +91,6 @@ describe("useEtherfiAddressVerdict", () => {
     await render(TARGET)
     await pass(300)
     expect(kind()).toBe("checking")
-    // Past the retries' backoff.
     await pass(1_500)
     expect(kind()).toBe("unknown")
   })

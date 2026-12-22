@@ -30,13 +30,11 @@ import { expect } from 'vitest';
 import type { Portal } from './portal/portal.js';
 import type { AppRollupRoot } from './rollup/rollup_setup.js';
 
-/** What the relayer decided about an operation it evaluated: executed it, or deferred it below its profit floor. */
 export type RelayerDecision = 'executed' | 'unprofitable';
 
 export interface RelayerHarnessDeployment {
   chainId: bigint;
   label: string;
-  /** The Portal the deployment settles into. */
   portal: string;
   l2Token: string;
   token: string;
@@ -51,9 +49,7 @@ export interface RelayerHarnessDeployment {
   plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
-  /** The L2 address of the bridge's ClaimFPC, which the deployment's `fees` name as the FPC they fund. */
   fpcBeneficiary?: string;
-  /** The deployment's fees, in the published manifest shape. */
   fees?: Record<string, unknown>;
 }
 
@@ -61,30 +57,19 @@ export interface RelayerHarnessStartArgs {
   rollupSetup: AppRollupRoot;
   tempDirPrefix: string;
   relayerPrivateKey: Hex;
-  /** The deployment that the relayer is pinned to. `store` reads its state. */
   deployment: RelayerHarnessDeployment;
-  /** Earlier deployments on the same rollup. The relayer runs a worker for each and finalizes their withdrawals. */
   historical?: RelayerHarnessDeployment[];
   config: Omit<
     RunConfig,
     'deploymentEnvManifestUrl' | 'portal' | 'excludePortals' | 'aztecNodeUrl' | 'state' | 'sdnUrl'
   >;
   teeSigner?: RegisteredTeeSigner;
-  /**
-   * The signer of each deployment's portal, before `teeSigner`, for a relayer that finalizes the withdrawals of
-   * several.
-   */
   teeSignerFor?: (portal: EthAddress) => RegisteredTeeSigner | undefined;
-  /**
-   * Serve the suite's prover node on an admin server that requires an API key, and point the relayer's
-   * `proverNodeUrl` and `proverNodeApiKey` at it.
-   */
   serveProverNode?: boolean;
 }
 
 const SDN_FIXTURE = readFileSync(new URL('../../../watcher-lib/src/sanctions/fixtures/sdn.xml', import.meta.url));
 
-/** The relayer keeps one SQLite file per deployment and puts the portal address in its name. */
 const STATE_PATH_TEMPLATE = 'state-{portal}.sqlite';
 
 const PROVER_NODE_API_KEY = 'e2e-prover-node-api-key';
@@ -94,7 +79,6 @@ export class RelayerHarness {
 
   private constructor(
     readonly store: SqliteStateStore,
-    /** The state of each historical deployment, in the order of {@link RelayerHarnessStartArgs.historical}. */
     readonly historicalStores: SqliteStateStore[],
     private readonly errorState: { error: unknown },
     private readonly dir: string,
@@ -107,11 +91,6 @@ export class RelayerHarness {
     private readonly relayerPromise: Promise<void>,
   ) {}
 
-  /**
-   * Starts the relayer. With the `l1-operations` mode, returns once the relayer has read the deployment's broadcaster.
-   * A new relayer reads broadcasts after the proven tip, and a node that proves each block when it seals it has the
-   * newest block there, so a broadcast before that first read would never reach the relayer.
-   */
   static async start(args: RelayerHarnessStartArgs): Promise<RelayerHarness> {
     const harness = await RelayerHarness.launch(args);
     if (!args.config.modes.includes('l1-operations')) {
@@ -220,7 +199,6 @@ export class RelayerHarness {
     }
   }
 
-  /** The admin server of the prover node, if {@link RelayerHarnessStartArgs.serveProverNode} started one. */
   get proverNodeUrl(): string | undefined {
     return this.proverNodeHttpServer?.url;
   }
@@ -234,12 +212,6 @@ export class RelayerHarness {
     }
   }
 
-  /**
-   * Waits for the relayer to store the operation in a state that `predicate` accepts, and returns that row. The
-   * relayer can discover, quote and execute an operation before the sender's receipt poll resolves, so the row can
-   * be past `pending` at the first check. `store` is the pinned deployment's state unless the caller gives a
-   * historical one.
-   */
   async waitForOperation(
     operationId: Hex,
     predicate: (row: PendingL1Operation) => boolean = () => true,
@@ -257,14 +229,6 @@ export class RelayerHarness {
     );
   }
 
-  /**
-   * Waits for what the relayer decides about `operationId` in evaluations it writes after `after` (epoch ms):
-   * `executed`, or `unprofitable` once two consecutive evaluations defer the operation. The second evaluation starts
-   * after the first one is written, so it reads only inputs from after `after`, even when the first one was already
-   * running. An evaluation that fails, for example because an input changed while it ran, only makes this wait. So
-   * does a charged attempt: the relayer can quote an operation again after its relayer transaction lands and before it
-   * records the operation as executed, and that quote reverts. A dropped or blocked operation throws.
-   */
   async waitForDecision(
     operationId: Hex,
     { after = Date.now(), store = this.store }: { after?: number; store?: SqliteStateStore } = {},
@@ -313,11 +277,6 @@ export class RelayerHarness {
     }
   }
 
-  /**
-   * Expects that the relayer never stores `operationId`. The sentinel is an operation from a later L2 block that the
-   * relayer executes. The relayer reads L2 blocks in order, so after it executes the sentinel, the absent row is a
-   * decision and not a race with discovery.
-   */
   async expectNeverStored(operationId: Hex, sentinelId: Hex, store: SqliteStateStore = this.store): Promise<void> {
     await this.waitForOperation(sentinelId, row => row.status === 'executed', store);
     expect(await store.getPendingL1Operation(operationId)).toBeUndefined();
@@ -344,11 +303,9 @@ export class RelayerHarness {
 
 type RelayerManifestEntry = Omit<RelayerHarnessDeployment, 'chainId'>;
 
-/** A manifest entry with the fields a test names. The other fields take the filler values. */
 type RelayerManifestInput = Partial<RelayerManifestEntry> &
   Pick<RelayerManifestEntry, 'portal' | 'rollupVersion' | 'token'>;
 
-/** Filler for the fields a test does not exercise: label `local`, zero addresses, no enclave. */
 const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVersion' | 'token'> = {
   label: 'local',
   l2Token: AztecAddress.ZERO.toString(),
@@ -364,11 +321,6 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   fpcFunder: EthAddress.ZERO.toString(),
 };
 
-/**
- * Build the deployment entry for a portal that the suite deploys without `PortalFactory`. The caller names the
- * environment token and the addresses that the suite exercises. An address that stays unnamed keeps the
- * zero-address filler.
- */
 export function relayerDeploymentAt(
   portal: string,
   rollupSetup: AppRollupRoot,
@@ -384,12 +336,6 @@ export function relayerDeploymentAt(
   };
 }
 
-/**
- * Build the deployment entry for a portal under test. The portal and the rollup setup give every address that
- * the suite does not deploy itself, so a caller names only its own contracts, such as the broadcaster or the
- * operation executor. An address that stays unnamed keeps the zero-address filler, which stops the relayer from
- * reaching a component that the suite does not exercise.
- */
 export function relayerDeploymentFor(
   portal: Portal,
   rollupSetup: AppRollupRoot,
@@ -406,10 +352,6 @@ export function relayerDeploymentFor(
   });
 }
 
-/**
- * Write a schema 5 manifest for a local relayer run: the pinned entry, then one entry for each historical deployment.
- * Entries with one label are the bridges of one deployment.
- */
 async function writeRelayerDeploymentEnvManifest(
   deploymentEnvManifestPath: string,
   entry: RelayerManifestInput,
@@ -418,7 +360,6 @@ async function writeRelayerDeploymentEnvManifest(
   const deployments: ReturnType<typeof manifestDeployment>[] = [];
   for (const deployment of [
     manifestDeployment(entry),
-    // The relayer runs a worker only for a historical deployment that finalizes withdrawals through L1 operations.
     ...historical.map(item => ({ ...manifestDeployment(item), withdrawalProtocol: 'l1-operation' })),
   ]) {
     const sameLabel = deployments.find(item => item.label === deployment.label);
@@ -435,7 +376,6 @@ async function writeRelayerDeploymentEnvManifest(
   await writeFile(deploymentEnvManifestPath, JSON.stringify({ schemaVersion: '5', deployments }, null, 2));
 }
 
-/** One deployment with one bridge. The bridge holds the fields of its Portal; the deployment holds the shared ones. */
 function manifestDeployment(entry: RelayerManifestInput) {
   const deployment: RelayerManifestEntry = { ...RELAYER_MANIFEST_FILLER, ...entry };
   return {

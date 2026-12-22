@@ -23,12 +23,9 @@ import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 
-// Real wallet codecs, bootstrap assembly, source adapter and durable driver. Contract responses
-// and source proofs are synthetic. This does not implement or claim compatibility with Aztec v6.
 const chain = vi.hoisted(() => ({
   recurring: false,
   attestationBlock: undefined as bigint | undefined,
-  /** The SIPAs, and direct deposits' commitments, whose every deposit the rail has claimed. */
   received: new Set<string>(),
   subscribe: vi.fn(async (args) => ({ calls: args.innerCalls, gate: args.gate })),
   sponsor: vi.fn(async (args) => ({ calls: args.innerCalls })),
@@ -137,7 +134,6 @@ function fixture() {
           return state.hash
         case "predictSIPA":
           return addPasskey ? metadataSipa : depositSipa
-        // The table routes every intent to the destination portal; a metadata update tips more.
         case "rowFor":
           return [
             destination.portal,
@@ -149,7 +145,6 @@ function fixture() {
           return 10n ** 30n
         case "$sweepGasCeilings":
           return [100_000n, 100_000n]
-        // The deposit subsidy deploys and sweeps the SIPA it derives from these.
         case "PORTAL":
           return destination.portal
         case "SIPA_FACTORY":
@@ -191,7 +186,6 @@ function fixture() {
         },
       })),
       findLeavesIndexes: async () => [state.bootstrapSpent ? { index: 1n } : undefined],
-      // A send resolves once its transaction is included.
       getTxReceipt: async () => ({
         status: TxStatus.PROVEN,
         executionResult: TxExecutionResult.SUCCESS,
@@ -228,7 +222,6 @@ function fixture() {
     destinationPortal: destination.portal,
   }
   const runtime: FrozenMigrationRuntime = {
-    // A frozen source moves only through its destination's migration executor.
     migration: route,
     minimumMigratedAmount: vi.fn(async () => 0n),
     assertMigrationReady: vi.fn(async () => {}),
@@ -257,7 +250,6 @@ function fixture() {
   }
   const batches = new Map<string, MigrationFundingBatch>()
   const tokenService = { ensureSweptDeposit: vi.fn(async () => {}) }
-  // This chain claims a sweep as it lands.
   const registered = { user, fpcAddress, railId: 2, policy: {}, fpcArtifact: {} }
   const makeSource = () =>
     new FrozenMetadataMigrationSource({
@@ -272,7 +264,6 @@ function fixture() {
       tokenService,
       broadcaster: calls,
       registered,
-      // The rail claimed a received batch's whole amount, or nothing.
       directDepositClaimed: async (commitment: Hex) =>
         chain.received.has(commitment) ? 10n ** 30n : 0n,
       batches: {
@@ -314,7 +305,6 @@ function fixture() {
       raw = value
     },
   }
-  // The registration run: its source is this version, which holds nothing to move.
   const externalSource = {
     identity: "external",
     state: async () => "empty" as const,
@@ -439,7 +429,6 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     },
   )
 
-  // With the allowance spent, only the record update a landed bootstrap carries can go on.
   it.each([
     ["0", 0n, "waiting"],
     ["0", 1n, "unknown"],
@@ -550,11 +539,9 @@ describe("inter-rollup wallet behavior against a synthetic future destination", 
     expect(f.controller.getSnapshot()?.error).toBeUndefined()
     expect(f.controller.getSnapshot()?.bootstrapTx).toBeUndefined()
     expect(f.runtime.build).toHaveBeenCalledTimes(2)
-    // No record update: a funds-only run updates no registration.
     expect(f.signRecordUpdate).not.toHaveBeenCalled()
     expect(f.sends).toHaveLength(2)
     for (const [i, send] of f.sends.entries()) {
-      // Each refund's L1 operation calls the subsidy, with no tip, and its deposit is announced.
       const operation = send.calls.find((call: any) =>
         String(call.name).includes("broadcast_l1_operation"),
       )

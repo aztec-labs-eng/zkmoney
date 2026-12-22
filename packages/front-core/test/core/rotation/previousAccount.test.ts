@@ -48,22 +48,18 @@ describe("previousRootKey", () => {
   })
 
   it("names the root from records as the wallet writes them", () => {
-    // The re-root's pair: the root's stored fields carried over, the backup's from the rotation.
     const rerootRoot = root({ prfSlot: "first", authenticatorType: "platform" })
     const rerootBackup = {
       ...backup({ prfSlot: "second", authenticatorType: "security-key", transports: ["usb"] }),
       userHandle: "YWxpY2U",
     }
-    // A sign-in by tag takes the set in the chain's order, which may list the backup first.
     const byTagRoot = root({ prfSlot: "first", passkeySet: [B, A], authenticatorType: "platform" })
     const byTagBackup = backup({
       prfSlot: "second",
       passkeySet: [B, A],
       authenticatorType: "platform",
     })
-    // A browser only ever opened with the backup holds the backup's record alone.
     const backupOnly = backup({ prfSlot: "first", authenticatorType: "platform" })
-    // A Ledger's raw credential id may begin with the byte oxide's envelope prefix uses.
     const raw = new Uint8Array(95).map((_, i) => (i * 37 + 11) & 0xff)
     raw[0] = 0x01
     const ledgerRoot = root({

@@ -16,7 +16,6 @@ const EXAMPLES = ["maya", "leo", "private-otter"]
 
 type State = TagStatus | "idle" | "error"
 
-/** Live tag check and wallet handoff. The CTA stays enabled so every press gets an answer. */
 export function mountStart(
   root: HTMLElement,
   reduceMotion: boolean,
@@ -47,7 +46,6 @@ export function mountStart(
       ? next
       : "unknown"
   const checked = (tag: string, result: "available" | "taken" | "invalid" | "unknown") => {
-    // Only one ping per settled tag; a stale request or a re-render does not repeat it.
     if (tag === lastCheck && result === lastResult) return
     lastCheck = tag
     lastResult = result

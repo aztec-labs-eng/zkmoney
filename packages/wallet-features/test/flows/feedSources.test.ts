@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** What the recent people read: the newest transfers merged with the feed's, and every request. */
 import { describe, expect, it, vi } from "vitest"
 import {
   memoryStore,

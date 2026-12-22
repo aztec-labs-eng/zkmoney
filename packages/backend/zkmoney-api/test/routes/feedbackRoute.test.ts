@@ -6,13 +6,10 @@ import express from "express"
 import { createFeedbackRouter, emailSubject, type Feedback } from "../../src/routes/feedback.js"
 import type { Mailer } from "../../src/mailgun.js"
 
-// Route-level coverage without Mailgun: a stub mailer captures the outgoing email.
 const send = vi.fn<Mailer["send"]>(async () => true)
 const mailer: Mailer = { send }
 
 const app = express()
-// The 5/min/IP limiter would trip across this suite's requests; trust proxy + a unique
-// x-forwarded-for per request keeps every call under it.
 app.set("trust proxy", true)
 app.use(express.json({ limit: "16kb" }))
 app.use("/feedback", createFeedbackRouter(mailer))
@@ -122,7 +119,7 @@ describe("POST /feedback", () => {
       { kind: "feedback" },
       { kind: "feedback", text: "   " },
       { kind: "bug" },
-      { kind: "bug", text: " ", rating: "bad" }, // a bug report needs text; rating doesn't stand in
+      { kind: "bug", text: " ", rating: "bad" },
     ]) {
       const res = await post(body)
       expect(res.status).toBe(400)

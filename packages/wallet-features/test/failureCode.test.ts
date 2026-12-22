@@ -7,8 +7,6 @@ import { errorCatalog } from "../src/errorCatalog"
 import { actionFailed, failureCode } from "../src/failureCode"
 
 describe("failureCode", () => {
-  // The dangerous shapes: a tag may contain hyphens, and the verification errors carry a bare wire
-  // name beside the account address with no @ anywhere. Both must reduce to a label.
   it("labels a hyphenated tag without echoing the tag", () => {
     const taken = new WalletError("name.registered", undefined, { data: { handle: "alice-bob" } })
     expect(failureCode(taken)).toBe("tag_taken")
@@ -103,7 +101,6 @@ describe("failureCode", () => {
   })
 
   it("gives a creation the browser mislabelled and left incomplete its own code", () => {
-    // Its own bucket, so the Safari cohort is not folded into the provider refusals.
     const err = new WalletError("passkey.creationIncomplete", undefined, {
       data: { kind: "mislabelled" },
     })
@@ -111,7 +108,6 @@ describe("failureCode", () => {
   })
 
   it("has no code for a browser that can't run passkeys, whichever way it says so", () => {
-    // Android web views and iOS app browsers; their refusal card must not change these codes.
     const unsupported = new DOMException(
       "Error connecting to Web Authentication service",
       "NotSupportedError",

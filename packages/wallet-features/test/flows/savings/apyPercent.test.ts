@@ -2,7 +2,6 @@ import { RATE_SCALE } from "@obsidion/core/savingsRate"
 import { describe, expect, it } from "vitest"
 import { apyPercent } from "../../../src/flows/savings/apyPercent"
 
-/** A yearly rate of `n` hundredths of a percent, at `RATE_SCALE`. */
 const hundredths = (n: bigint) => (n * RATE_SCALE) / 10_000n
 
 describe("apyPercent", () => {

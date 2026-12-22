@@ -1,10 +1,3 @@
-/**
- * The message `authorize_intents` verifies: the intents-only hash bound to the account, chain id and
- * rollup version.
- *
- * Run:
- *   pnpm test test/feePaymentMethod/claimFpc/intentsOnlyAuthWitHash.test.ts
- */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"

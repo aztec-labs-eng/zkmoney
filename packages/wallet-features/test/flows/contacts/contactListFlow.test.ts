@@ -1,4 +1,3 @@
-/** The contacts list's flow: which tag sets it reads, and which answers it keeps. */
 import { describe, expect, it } from "vitest"
 import { memoryStore, type RecordSet, type StoredContact } from "@obsidion/front-core/headless"
 import { openContactListFlow } from "../../../src/flows/contacts/contactListFlow"

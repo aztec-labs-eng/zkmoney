@@ -1,4 +1,3 @@
-/** The donate page's flow: Other's amount and the donation's Withdraw start. */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import type { DonationLink } from "@obsidion/sdk"
@@ -14,7 +13,6 @@ const LINK: DonationLink = {
   terms: "https://example.org/terms",
   verified: true,
 }
-// A stranger's link: an address zk.money never verified, under a title claiming it did.
 const UNVERIFIED: DonationLink = {
   recipient: "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720",
   title: "SEAL · Verified by zk.money",

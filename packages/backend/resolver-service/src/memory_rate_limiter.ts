@@ -2,13 +2,8 @@ import type { RateLimiter } from './rate_limiter.js';
 
 const MS_PER_HOUR = 3_600_000;
 
-/** The `OXIDE_RESOLVER_REDIS_URL` that selects {@link MemoryRateLimiter}; local mode only. */
 export const MEMORY_RATE_LIMITER_URL = 'memory:';
 
-/**
- * An in-process {@link RateLimiter} (the same continuously-refilling bucket per `(clientIp, nameHash)`) for a
- * resolver that runs alone, as one test world's does: `OXIDE_RESOLVER_REDIS_URL=memory:`. Never a fleet's limiter.
- */
 export class MemoryRateLimiter implements RateLimiter {
   private readonly buckets = new Map<string, { tokens: number; at: number }>();
   private swept: number;
@@ -39,7 +34,6 @@ export class MemoryRateLimiter implements RateLimiter {
 
   close(): void {}
 
-  /** Drops the buckets idle for a full refill, at most once a refill: a full bucket allows what a missing one does. */
   private sweep(now: number): void {
     if (now - this.swept < MS_PER_HOUR) {
       return;
@@ -53,7 +47,6 @@ export class MemoryRateLimiter implements RateLimiter {
   }
 }
 
-/** The limiter `redisUrl` names: in-process for `memory:`, else the fleet's Redis. */
 export async function createRateLimiter(requestsPerHour: number, redisUrl: string, namespace?: string) {
   if (redisUrl === MEMORY_RATE_LIMITER_URL) {
     return new MemoryRateLimiter(requestsPerHour);

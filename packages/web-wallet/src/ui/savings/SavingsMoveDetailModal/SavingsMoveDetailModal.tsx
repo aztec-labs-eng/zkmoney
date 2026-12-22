@@ -36,10 +36,6 @@ import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdr
 import copy from "@obsidion/wallet-features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.copy"
 import styles from "./SavingsMoveDetailModal.module.css"
 
-/**
- * The sheet's status: the row's one state, or the done state once the deposit is claimed. A delay
- * carries what the move waits on as its reason.
- */
 function moveStatus(
   move: MoveRecord,
   state: MoveState,
@@ -65,11 +61,6 @@ function moveStatus(
   }
 }
 
-/**
- * Why a failed burn failed, for the sheet's status: a reorg that took it back or a burn that never
- * got sent (no L2 hash), both leaving the funds in `keptIn`, else the error's first line, or a
- * plain drop by the network when it recorded none.
- */
 function burnFailureReason(burn: WithdrawalRecord, keptIn: string): string | undefined {
   if (burn.phase !== "failed") return undefined
   const kept = fmt(copy.kept, { account: keptIn })
@@ -80,7 +71,6 @@ function burnFailureReason(burn: WithdrawalRecord, keptIn: string): string | und
     code === "withdrawal.dropped" ||
     code === "withdrawal.reorged"
   if (!dropped && !burn.l2TxHash) {
-    // The burn's error names the active-tab takeover: another tab became the wallet before the send.
     const why = code === "withdrawal.inactiveTab" ? copy.inactiveTab : copy.notSent
     return `${why} ${kept}`
   }
@@ -89,10 +79,6 @@ function burnFailureReason(burn: WithdrawalRecord, keptIn: string): string | und
   return dropped ? copy.dropped : undefined
 }
 
-/**
- * A move between Main and Savings, or a swap between two vaults: its legs, figures and status,
- * with its burn and escrow as links.
- */
 export function SavingsMoveDetailModal({
   move,
   state,
@@ -107,18 +93,12 @@ export function SavingsMoveDetailModal({
 }: {
   move: MoveRecord
   state: MoveState
-  /** The burn's withdrawal record, for its leg and its transactions. */
   burn?: WithdrawalRecord
-  /** The move's holding, once priced. It values the move and names its vault. */
   price?: HoldingPrice
-  /** A swap's destination, once priced. */
   into?: HoldingPrice
-  /** How long the move still takes, while it is in flight. */
   eta?: SavingsMoveEta
   onCheckAgain?: () => void
-  /** The withdrawal sheet's exit for a burn the relayer has not released: finalize it by hand. */
   exit?: { title: string; onStart: () => void }
-  /** Opens Withdraw, for a move an old version closed before it finished. */
   onWithdraw?: () => void
   onClose: () => void
 }) {
@@ -144,18 +124,15 @@ export function SavingsMoveDetailModal({
     ? quoted - routed
     : undefined
   const fee = feeValue === undefined ? undefined : usdAtomic(feeValue)
-  // What the source gave up, in dollars: the quote's value, else the shares at the vault's price.
   const moved = vaultSwapFigure
     ? vaultSwapFigure.left
     : savingsMoveFigure(move, into ? "main" : "savings", price)
-  // What the destination got, in dollars, once the deposit is found: what the row credits.
   const landed = vaultSwapFigure
     ? move.deposit && vaultSwapFigure.landed
     : move.deposit
     ? savingsMoveFigure(move, into ? "savings" : "main", price)
     : undefined
   const received = landed === undefined ? undefined : usdAtomicFloor(landed)
-  // The shares the move landed, in the vault they landed in.
   const landedIn = vaultSwapped ? intoPrice : into ? price : undefined
   const shares =
     move.deposit && landedIn
@@ -167,10 +144,8 @@ export function SavingsMoveDetailModal({
   const escrow = move.rail === "skyEscrow" ? move.escrow.address : undefined
   const claimed = move.phase === "claimed"
   const recoveryTx = move.l1?.recoveryTx
-  // Once the burn is out, what remains is the settle pass, and a way to run it now.
   const crediting = status.badge === "pending" && burn?.phase === "done"
   const stranded = isStrandedMove(move)
-  // Withdraw refunds a deposit on an old portal this version reads, not an escrow that never ran.
   const destinationWithdrawable = useStore(withdrawableSources).some(
     (source) => source.savings === (savingsMoveDestination(move) === "savings"),
   )

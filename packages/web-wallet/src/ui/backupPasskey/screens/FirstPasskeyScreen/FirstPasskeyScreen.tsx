@@ -8,11 +8,6 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/FirstPasskeyScreen/FirstPasskeyScreen.copy"
 
-/**
- * B4, signed in with the backup: entered from A1's button, or raised over the step only the first
- * passkey can sign. Names the key signed in and the one to sign in with. A one-key account does not
- * list the session's key, so that row may have no name.
- */
 export function FirstPasskeyScreen({ screen, actions }: BackupScreenProps<"firstPasskey">) {
   const { telemetry } = useSession().page.platform
   const { keys } = screen

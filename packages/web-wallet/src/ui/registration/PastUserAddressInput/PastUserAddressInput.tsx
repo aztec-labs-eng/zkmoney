@@ -5,7 +5,6 @@ import { L1AddressText } from "../../parts/L1AddressText"
 import copy from "@obsidion/wallet-features/registration/PastUserAddressInput/PastUserAddressInput.copy"
 import { ADDRESS_RE, type LookupState } from "@obsidion/wallet-features/registration/pastUser"
 
-/** Truncated address, MetaMask's ends in bold (0x19E7a…Aff2A). */
 function FormattedAddress({ address }: { address: string }) {
   return (
     <span className="ww-verify-addr">
@@ -14,19 +13,12 @@ function FormattedAddress({ address }: { address: string }) {
   )
 }
 
-/** The old wallet's address, pasted or typed, checked against the past-user list in this browser. */
 export function PastUserAddressInput(props: {
   address: string
   state: LookupState
-  /** The connected wallet: the eligible card asks to connect it when it is a different one. */
   connected: boolean
-  /**
-   * The screening of a listed address: only a cleared one shows as eligible, and a refused one
-   * shows neither the tick nor the card.
-   */
   verdict: "checking" | "cleared" | "refused"
   onAddress: (address: string) => void
-  /** Runs the lookup again after it failed; the same address pasted again changes nothing. */
   onRetry?: () => void
 }) {
   const { address, state } = props
@@ -43,7 +35,6 @@ export function PastUserAddressInput(props: {
     else inputRef.current?.focus()
   }
 
-  // A complete address shows truncated; clicking it hands editing back.
   const showRaw = !ADDRESS_RE.test(address) || editing
   const bad = state.kind === "not-found" || state.kind === "error" || state.kind === "invalid"
   const eligible = state.kind === "found" && props.verdict === "cleared"

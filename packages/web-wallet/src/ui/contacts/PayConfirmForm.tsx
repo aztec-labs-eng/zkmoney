@@ -27,21 +27,17 @@ export function PayConfirmForm({
   amount: number
   note: string
   ready: boolean
-  /** Another tx flow is running; the wallet is single-flight. */
   busy: boolean
   overspent: boolean
   balanceUnconfirmed: boolean
   limitError?: string
   isSend: boolean
-  /** Paying a request or a pay page: the amount leads, with the balance under it. */
   payee?: { tag: string; savesContact: boolean; amount: string; balance?: string }
   onConfirm: () => void
-  /** Opens Add money; the button offers it in place of the send while the balance is short. */
   onAddMoney?: () => void
 }) {
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(isSend)
-  // A send waits for this session's balance read; paying a request opens here.
   const checking = isSend && balanceUnconfirmed
   const cta = payee ? copy.pay : copy.confirm[isSend ? "send" : "request"]
   return (
@@ -70,14 +66,12 @@ export function PayConfirmForm({
           {note.trim() && <ConfirmationSheetDetailRow label={copy.note} value={note.trim()} />}
         </div>
       )}
-      {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
       {overspent && !payee ? (
         <span className="ww-pay__error">{copy.overspent}</span>
       ) : (
         limitError && <span className="ww-pay__error">{limitError}</span>
       )}
       <SponsoredActionNotice reason={unsponsored} />
-      {/* A request is not signed with the passkey. */}
       {isSend && <LocalPasskeyHint />}
       {overspent && onAddMoney && !checking && !busy ? (
         <PrimaryGradientButton title={copy.addMoney} onClick={onAddMoney} />

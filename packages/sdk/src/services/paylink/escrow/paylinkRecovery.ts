@@ -18,14 +18,10 @@ import {
   type PaylinkDerivedKeyMaterial,
 } from "./paylinkKeys.js"
 
-// 2026-08-06 — the day nonce-derived paylink escrows shipped. No derived escrow can predate it, so
-// recovery scans start here when the caller has nothing better (e.g. the account creation day).
 export const PAYLINK_NONCE_EPOCH_DAY = 20671
 
-/** The node's cap on leaves per `findLeavesIndexes` call. */
 const MAX_LEAVES_PER_QUERY = 100
 
-/** The two node reads recovery needs — a Pick so tests can stub them without a PXE. */
 export type PaylinkScanNode = Pick<AztecNode, "findLeavesIndexes" | "getBlock">
 
 export interface RecoveredPaylinkEscrow {
@@ -38,19 +34,9 @@ export interface RecoveredPaylinkEscrow {
   l2BlockNumber: BlockNumber
 }
 
-/**
- * Enumerate every escrow a creator ever made from the master secret alone: derive the
- * `(day, n, flavor)` key grid under both slot derivations, compute each candidate's counterfactual
- * address under the artifact's class and each of `classIds` (zero `initHash`, keys and class as the
- * only variable inputs) and probe its private initialization nullifier — public tree data, no
- * notes, no logs, no local state.
- */
-// ponytail: cost is linear in days scanned (~128 derivations + one RPC per 100 candidates per day, empty or not);
-// narrow the window with a per-account start day before this matters.
 export async function scanPaylinkEscrows(args: {
   node: PaylinkScanNode
   artifact: ContractArtifact
-  /** Other classes the flavor has had; their escrows at the same slots are found too. */
   classIds?: string[]
   flavor: ContractName
   masterSecret: Fr
@@ -109,11 +95,6 @@ export async function scanPaylinkEscrows(args: {
   return hits
 }
 
-/**
- * The deposit tx of a recovered escrow, located from public data: the init nullifier's block is
- * known from the probe, and exactly one tx effect in it carries that nullifier. The tx hash is what
- * the refund pipeline needs to sync the escrow note.
- */
 export async function findDepositTxHash(
   node: PaylinkScanNode,
   escrow: Pick<RecoveredPaylinkEscrow, "address" | "initHash" | "l2BlockNumber">,
@@ -130,10 +111,6 @@ export async function findDepositTxHash(
   throw new Error(`recovery: no tx in block ${escrow.l2BlockNumber} carries the init nullifier`)
 }
 
-/**
- * The tx that funded an escrow, from its init nullifier alone — public tree data, so a link holder
- * finds it with nothing but the secret. Undefined while the escrow is not yet initialized.
- */
 export async function findEscrowDepositTx(
   node: PaylinkScanNode,
   instance: Pick<ContractInstanceWithAddress, "address" | "initializationHash">,

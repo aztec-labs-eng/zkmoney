@@ -1,4 +1,3 @@
-// A holding's vault share price and yearly rate, read on L1.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
@@ -11,56 +10,36 @@ import { rescale } from "../../../utils/rescale"
 
 export type HoldingsL1 = Pick<PublicClient, "readContract" | "getBlockNumber">
 
-/** The vault's side of a holding, read on L1. */
 export interface HoldingPrice {
-  /** What one whole share redeems for, in the vault asset's base units. */
   sharePrice: bigint
   shareDecimals: number
-  /** The share token's symbol, as the vault gives it. */
   shareSymbol: string
   assetDecimals: number
-  /** The vault asset's symbol, as its token gives it. */
   assetSymbol: string
-  /** The yearly yield in `RATE_SCALE`; absent before the vault is a window old, or when unread. */
   rate?: bigint
   readAt: number
 }
 
-/** How often a holding's price is read while something shows it. */
 export const HOLDING_PRICE_EVERY_MS = 60_000
-/** Holdings read at once: a few calls each, never one burst. */
 const HOLDINGS_AT_ONCE = 3
-/** What `shares` redeem for at `price`, in the vault asset's base units. */
 export const holdingValue = (shares: bigint, price: HoldingPrice): bigint =>
   (shares * price.sharePrice) / 10n ** BigInt(price.shareDecimals)
 
-/** What `shares` redeem for, at `DEFAULT_DECIMALS`: the scale the wallet's dollar figures share. */
 export const holdingUsd = (shares: bigint, price: HoldingPrice): bigint =>
   assetUsd(holdingValue(shares, price), price)
 
-/** An amount of the vault's asset, at `DEFAULT_DECIMALS`. */
 export const assetUsd = (assets: bigint, price: Pick<HoldingPrice, "assetDecimals">): bigint =>
   rescale(assets, price.assetDecimals, DEFAULT_DECIMALS)
 
-/** A vault with no code at the block read: it is younger than the window. */
 const unborn = (err: unknown) =>
   !!(err as Partial<BaseError>).walk?.((e) => e instanceof ContractFunctionZeroDataError)
 
-/**
- * Each holding's price, keyed by its vault: read when a view subscribes, every minute while it
- * does, and by a task's `read()` once a minute old. A pass reads the L1 head once, and per holding
- * the latest share price and the price a window before that head, three holdings at a time; the
- * decimals and symbols of the share and of the asset are read once. Only the earlier read is
- * pinned, so a node a block behind still prices the holding.
- */
 export function holdingPrices(
   query: QueryFactory,
-  /** Opened on the first read, so building the reads opens no client. */
   l1: () => HoldingsL1,
   now: () => number,
 ): (holding: Pick<Holding, "held">) => QueryEntry<HoldingPrice> {
   const limit = makeLimiter(HOLDINGS_AT_ONCE)
-  // Half the price's period, so every price of one pass shares a head and the next pass reads anew.
   const head = query<[], bigint>("holdingsHead", {
     load: () => l1().getBlockNumber({ cacheTime: 0 }),
     stale: HOLDING_PRICE_EVERY_MS / 2,

@@ -13,13 +13,6 @@ import { retryUntil } from "@aztec-labs/foundation/retry"
 import { createAztecNodeDebugClient } from "@aztec-labs/stdlib/interfaces/client"
 import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 
-/**
- * The fee a new tx must actually cover to be admitted. `getCurrentMinFees` is only the
- * fee floor; under accumulated excess mana the block base fee sits well above it, and the
- * sequencer drops any tx priced below the base fee at inclusion (surfacing as "Tx dropped by
- * P2P node" / "Insufficient fee per gas"). Returns max(floor, latest block base fee) per
- * dimension so callers price against reality, not the floor.
- */
 export async function getBlockBaseMaxFees(
   node: Pick<AztecNode, "getCurrentMinFees" | "getBlockData">,
 ): Promise<GasFees> {
@@ -32,13 +25,6 @@ export async function getBlockBaseMaxFees(
   )
 }
 
-/**
- * Helper method to create an async transaction with immediate hash and delayed completion.
- *
- * @param initFn Function that initializes and sends the transaction
- * @param waitFn Function that processes the transaction result after waiting
- * @returns Object with txPromise, txHash, and sentTx promises
- */
 export const createAsyncTransaction = <T, R>(
   initFn: () => Promise<T & { txHash: string }>,
   waitFn: (result: T & { txHash: string }) => Promise<R>,
@@ -47,24 +33,17 @@ export const createAsyncTransaction = <T, R>(
   txHash: Promise<string>
   sentTx: Promise<T & { txHash: string }>
 } => {
-  // Execute initialization once and store result
   const initPromise = initFn()
 
-  // Chain the promises for the full result
   const promiseChain = initPromise.then(waitFn)
 
-  // Create txHash promise from initPromise
   const txHashPromise = initPromise.then((result) => result.txHash)
 
-  // Mark txHash as handled to prevent unhandled rejection warnings
-  // when initPromise fails - the error will still be propagated through txPromise
   txHashPromise.catch(() => {})
 
-  // `sentTx` exposes the full send-time result.
   const sentTxPromise = initPromise.then((result) => result)
   sentTxPromise.catch(() => {})
 
-  // Return the three promises
   return {
     txPromise: promiseChain,
     txHash: txHashPromise,
@@ -72,7 +51,6 @@ export const createAsyncTransaction = <T, R>(
   }
 }
 
-// Helper function to process a batch of addresses with a given processor function
 export const processBatch = async <T, R>(
   batch: T[],
   processor: (item: T) => Promise<R>,
@@ -85,11 +63,8 @@ export const processBatch = async <T, R>(
   return results
 }
 
-/** Per wallet: a handle sends through the wallet, and so the node, it is bound to. */
 const feeJuiceContracts = new WeakMap<ObsidionWallet, FeeJuiceContract>()
 
-// `null` means intentionally omit an external fee payer and let the account pay
-// with its existing fee juice balance.
 export type EmptyTxFeePaymentMethod = FeePaymentMethod | null
 
 export const sendEmptyTx = async (
@@ -101,7 +76,6 @@ export const sendEmptyTx = async (
 
   let feeJuiceContract = feeJuiceContracts.get(wallet)
   if (!feeJuiceContract) {
-    // Lazy: keeps the ~1MB FeeJuice artifact out of the entry chunk.
     const { FeeJuiceContract } = await import("@aztec-labs/aztec.js/protocol")
     feeJuiceContract = FeeJuiceContract.withWallet(wallet)
     feeJuiceContracts.set(wallet, feeJuiceContract)
@@ -140,9 +114,8 @@ export const sendEmptyTxs = async (
     const currentBlock = await wallet.node.getBlockNumber()
     await sendEmptyTx(wallet, account, feePaymentMethod)
 
-    // Wait for block to increment
     while (true) {
-      await new Promise((resolve) => setTimeout(resolve, 500)) // Wait 0.5 seconds
+      await new Promise((resolve) => setTimeout(resolve, 500))
       const newBlock = await wallet.node.getBlockNumber()
       if (newBlock > currentBlock) {
         break
@@ -177,12 +150,6 @@ async function warpSandboxUntil(
   )
 }
 
-/**
- * Sandbox-only: advance blocks until an L1→L2 inbox message is consumable.
- *
- * Each block comes from the local network's debug RPC: no tx, no key, no client-side proving.
- * Pass `nodeUrl` when `node` is not the default sandbox node.
- */
 export async function waitForSandboxL1ToL2Message(
   node: AztecNode,
   messageHash: Fr,
@@ -213,16 +180,12 @@ export async function warpSandboxTimeTo(
   )
 }
 
-/** The L2 anchor day the FPC checks freshness against — chain time, never the browser clock. */
 export async function chainEpochDay(wallet: ObsidionWallet): Promise<number> {
   const block = await wallet.node.getBlock("latest" as never)
   if (!block) throw new Error("no L2 block — is the node running?")
   return epochDay(block.header.globalVariables.timestamp)
 }
 
-/** Days since epoch — the circuit's u32 `day`. Feed it the chain's anchor timestamp, not wall clock.
- * Shared by the paylink and SIPA services.
- */
 export function epochDay(timestampSeconds: number | bigint): number {
   return Number(BigInt(timestampSeconds) / 86400n)
 }

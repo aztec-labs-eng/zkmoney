@@ -1,11 +1,3 @@
-/**
- * Offline paylink codegen: recompile the zkJWT circuit and the paylink contracts, rewriting the
- * marker-bounded `ZKJWT_VKEY_HASH` section in `@obsidion/core/constants` and printing the class
- * ids. No registry, wallet, PXE, or on-chain transactions — class ids are a pure function of the
- * Noir source. Run via `pnpm recompile:paylinks`; the canonical package test
- * runs Check D against the committed verification key and both core pins.
- */
-
 import {
   readFileSync,
   writeFileSync,
@@ -30,7 +22,6 @@ const ZKJWT_VKEY_HASH_BEGIN = "// ── BEGIN AUTO-GEN: zkjwt vkey hash ──"
 const ZKJWT_VKEY_HASH_END = "// ── END AUTO-GEN: zkjwt vkey hash ──"
 
 export interface PaylinkCompileResult {
-  /** Map of camelCase contract name → class ID (e.g. { paylinkEmail: "0x..." }) */
   classIds: Record<string, string>
 }
 
@@ -40,7 +31,6 @@ interface ZkJwtVkeyHashRefreshResult {
   changed: boolean
 }
 
-/** Atomic write (tempfile + rename). */
 function writeAtomic(path: string, data: string | Buffer): void {
   const tmpPath = `${path}.tmp-${process.pid}`
   try {
@@ -64,16 +54,6 @@ function requireTool(tool: string): void {
   }
 }
 
-/**
- * Strict marker-based section splitter. Returns the substrings BEFORE the
- * begin marker, the section content (markers included), and AFTER the end
- * marker. Throws on:
- *   - missing or duplicate begin marker
- *   - missing or duplicate end marker
- *   - end marker preceding begin marker
- * — any of which means manual edits drifted the file out of the regenerator's
- * contract and a section rewrite would silently corrupt the file.
- */
 function splitAroundMarkedSection(
   source: string,
   beginMarker: string,
@@ -104,28 +84,7 @@ function splitAroundMarkedSection(
   }
 }
 
-/**
- * Derive the pinned zkJWT circuit's verification key, compute the plain
- * Poseidon2 hash of the vk fields, and write it to the `ZKJWT_VKEY_HASH`
- * constant in `@obsidion/core/constants` — alongside refreshing the committed
- * binary vk at `circuits/zkJWT/target/vk/vk`.
- *
- * the vkey hash is no longer a baked global in `paylink_email` (it is a
- * per-deposit note binding the SDK sources from `ZKJWT_VKEY_HASH`), so this no
- * longer touches Noir source, and recompile ordering vs `paylink_email` no
- * longer matters for any class id. The constant and the committed vk are
- * written from the SAME bb output, so they can never disagree — the canonical Check D test
- * enforces exactly that pairing.
- *
- * Idempotent at the file-diff level: when the recomputed hash equals the
- * current constant, the constant file is left untouched; the binary vk is
- * rewritten with identical bytes (no git diff). `bb write_vk` writes a tempdir,
- * cleaned up after.
- *
- * Throws on any failure (toolchain missing, vk length mismatch).
- */
 export async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
-  // 0. Toolchain preflight — opaque ENOENT errors from execSync are hard to diagnose.
   requireTool("aztec-bb")
 
   const zkJwtDir = resolve(repoRoot, "packages/contracts/circuits/zkJWT")
@@ -134,7 +93,6 @@ export async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult
     "packages/contracts/src/artifacts/target/zkJWT/zkJWT.json",
   )
 
-  // 2. Derive the VK via bb write_vk. Use noir-recursive target (Poseidon2-compatible, ZK).
   const vkOutDir = mkdtempSync(join(tmpdir(), "zkjwt-vk-"))
   try {
     console.log("   Deriving zkJWT verification key...")
@@ -143,13 +101,6 @@ export async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult
       { stdio: "inherit" },
     )
 
-    // 3. Compute Poseidon2 hash matching bb's NativeVerificationKey::hash().
-    //    bb uses plain Poseidon2(vk_fields) with sponge IV = `len << 64` and no
-    //    domain separator. `poseidon2HashWithSeparator(vk, 115)` is WRONG here —
-    //    it prepends 115 as an extra input field (116 total), which produces a
-    //    totally different hash. The Noir-side `VKEY_HASH_SEP=115` global in
-    //    paylink_email/main.nr is unused legacy code; the actual hash check
-    //    lives inside `verify_proof_with_type` and uses bb's native VK hash.
     const vkJson = JSON.parse(readFileSync(join(vkOutDir, "vk.json"), "utf-8")) as { vk: string[] }
     if (!Array.isArray(vkJson.vk)) {
       throw new Error("refreshZkJwtVkeyHash: bb write_vk output missing 'vk' array")
@@ -165,21 +116,10 @@ export async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult
     const newHashFr = await poseidon2Hash(vkFields)
     const newHash = newHashFr.toString()
 
-    // 3b. Refresh the committed binary vk that Check D hashes. It is the raw
-    //     concatenation of the vk fields as 32-byte big-endian words (exactly
-    //     what Fr.fromBuffer reads back), reconstructed from the SAME bb output
-    //     used for the hash below — so the constant and this file derive from
-    //     one source and can never disagree post-recompile. Without it a
-    //     circuit change would refresh the constant but strand the committed
-    //     vk, turning Check D red on a correct constant.
     const vkBinPath = resolve(zkJwtDir, "target/vk/vk")
     mkdirSync(dirname(vkBinPath), { recursive: true })
     writeAtomic(vkBinPath, Buffer.concat(vkFields.map((f) => f.toBuffer())))
 
-    // 4. Write ZKJWT_VKEY_HASH into the marker-bounded auto-gen section of
-    //    @obsidion/core/constants. moved the vkey hash out of the
-    //    paylink_email bytecode (it is now a per-deposit note binding) into
-    //    this constant, which the SDK supplies as the deposit `vkey_hash`.
     const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
     const currentConstants = readFileSync(constantsPath, "utf-8")
     const { before, section, after } = splitAroundMarkedSection(
@@ -217,19 +157,7 @@ export async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult
   }
 }
 
-/**
- * Compile the given paylink contracts and return their class IDs. Paylink class
- * ids are a pure function of the Noir source — no address is baked into the
- * bytecode (the token, OIDC key registry, and zkJWT vkey hash are all runtime
- * per-deposit args), so this just compiles and reads back the class ids.
- *
- * @param contractDirs - Which paylink contract dirs to compile (e.g. ["paylink_email", "paylink_direct"])
- */
 export async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCompileResult> {
-  // Compile contracts and collect class IDs.
-  // Map contract dir → its camelCase ContractName key. Enumerated rather than
-  // derived so an unmapped dir throws below instead of silently producing a
-  // key that matches nothing.
   const CONTRACT_DIR_TO_NAME: Record<string, string> = {
     paylink_email: "paylinkEmail",
     paylink_direct: "paylinkDirect",
@@ -266,20 +194,11 @@ export async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCo
   return { classIds }
 }
 
-/**
- * The full refresh chain:
- *   1. refreshZkJwtVkeyHash() — regenerate the ZKJWT_VKEY_HASH constant +
- *      committed vk. Not baked into bytecode, but the email deposit sources
- *      its vkey_hash from the constant, so it must stay fresh (Check D).
- *   2. compilePaylinks(allPaylinks) — compile and read back class ids.
- */
 export async function recompilePaylinks(): Promise<PaylinkCompileResult> {
   console.log(`\n🔄 Recompiling paylink contracts...`)
   const pinned = "packages/contracts/scripts/pinned-contracts.mjs"
-  // The vk must come from the toolchain that compiled the pinned circuit.
   const bin = execFileSync("node", [pinned, "toolchain"], { cwd: repoRoot, encoding: "utf8" })
   process.env.PATH = `${bin.trim()}${delimiter}${process.env.PATH}`
-  // The build extracts pinned packages, so re-pin the circuit and both paylinks before reading them.
   execFileSync("node", [pinned, "pin", "zkJWT", "paylink_email", "paylink_direct"], {
     cwd: repoRoot,
     stdio: "inherit",

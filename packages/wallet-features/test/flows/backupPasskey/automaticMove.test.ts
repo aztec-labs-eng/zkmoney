@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The screens of a move the pay's approval authorized: no prompt where it covers a send, a prompt where not. */
 import type {
   BackupRotationRecord,
   MoveChunkRecord,
@@ -20,16 +19,13 @@ import {
   word,
 } from "../../../../front-core/test/__test-helpers__/backupRotation"
 
-/** No passkey failure: these screens read none. */
 const PASSKEY: BackupScreenPasskey = {
   isCancelled: () => false,
   written: () => false,
   providerName: () => undefined,
 }
-/** The funding the pay sent: still landing, or `swept` as the driver last read it. */
 const sent = (outcome?: "swept") => ({ fundings: [funding(outcome ? { outcome } : {})] })
 
-/** The sends the pay's first signature covers, its further prompt closed: later moves ask. */
 const PARTIAL: MovePreauth = {
   funding: "attempt-1",
   batches: [{ intents: [word(1), word(2), word(3)], witness: "0x01" }],
@@ -38,14 +34,12 @@ const PARTIAL: MovePreauth = {
     { token: "tok", amount: "1", nonce: word(5), batch: 0 },
   ],
 }
-/** The same sends as the whole plan the pay approved. */
 const PREAUTH: MovePreauth = { ...PARTIAL, complete: true }
 const chunk = (over: Partial<MoveChunkRecord>): MoveChunkRecord => ({
   token: "tok",
   amount: "1",
   ...over,
 })
-/** A try's Operation with its hash out. */
 const sentOp = (operationId: string): OperationRecord => ({
   operationId,
   flow: "backup-move",
@@ -83,7 +77,6 @@ describe("a move the pay's approval authorized", () => {
   it("says so while the add waits on the network, and asks for nothing", () => {
     const waiting = screenOf(signedRecord("funded", { preauth: PREAUTH, ...sent() }))
     expect(waiting).toMatchObject({ id: "adding", progress: { step: 3, automatic: true } })
-    // An earlier build's record, or a pay whose moves could not be planned, keeps the prompted move.
     const prompted = progress(screenOf(signedRecord("funded", sent())))
     expect(prompted).not.toHaveProperty("automatic")
   })
@@ -132,9 +125,7 @@ describe("a move the pay's approval authorized", () => {
   })
 
   it.each([
-    // Funds that arrived after paying, cut into a chunk no intent covers.
     ["a chunk past the plan", [chunk({ preauth: 0 }), chunk({})]],
-    // A covered send that failed gives its chunk up to a prompt.
     [
       "a covered send that failed",
       [chunk({ amount: "2", checkpointed: true, preauth: 0 }), chunk({})],

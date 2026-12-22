@@ -17,7 +17,6 @@ import {
   type MigrationExecutorRoute,
 } from "./FrozenMetadataMigrationSource.js"
 
-/** The executor flow of a refund of `kind`. */
 export function migrationFlowOf(kind: FrozenRefundKind): MigrationFlow {
   switch (kind) {
     case "frozen-deposit":
@@ -29,11 +28,6 @@ export function migrationFlowOf(kind: FrozenRefundKind): MigrationFlow {
   }
 }
 
-/**
- * One runtime's view of a migration subsidy. The terms (immutables, ceilings, feed) are read once
- * and kept. The state (balance, config, frozen flag, feed answer) is read with them on first use,
- * and again on a fresh read, as one multicall when the client has one.
- */
 export class MigrationSubsidyReader {
   private terms?: Promise<MigrationSubsidyTerms>
   private status?: Promise<MigrationSubsidyStatus>
@@ -53,23 +47,12 @@ export class MigrationSubsidyReader {
     private readonly subsidy: Address,
   ) {}
 
-  /**
-   * The client the state is read with. viem's `multicall` needs the chain's Multicall3 address,
-   * which a local chain such as viem's `foundry` does not carry; a client without one reads the
-   * state as one call per value instead of throwing.
-   */
   private stateClient(): Parameters<typeof readMigrationSubsidyState>[0] {
     const client = this.client
     if (client.multicall && client.chain?.contracts?.multicall3) return client
     return { readContract: client.readContract.bind(client) }
   }
 
-  /**
-   * Throws unless the subsidy serves `route`: its executor, its old and new portals, its payout
-   * token, and the code of the destination's operation executor, which is the only caller it pays.
-   * The executor must also name this subsidy and the same portals. It reads only immutable values,
-   * each one time: the subsidy's terms, the executor's terms and the code hash.
-   */
   async assertServes(route: MigrationExecutorRoute): Promise<void> {
     const terms = await this.readTerms()
     if (
@@ -99,7 +82,6 @@ export class MigrationSubsidyReader {
       throw new Error("The migration subsidy does not pay the relayer of this deployment")
   }
 
-  /** The `MigrationExecutor`'s subsidy and portals, read one time. They never change. */
   private readExecutorTerms(executor: Address) {
     if (!this.executorTerms) {
       const read = (functionName: "SUBSIDY" | "SOURCE_PORTAL" | "DESTINATION_PORTAL") =>
@@ -125,7 +107,6 @@ export class MigrationSubsidyReader {
     return this.executorTerms
   }
 
-  /** The subsidy's terms, read once. */
   private readTerms(): Promise<MigrationSubsidyTerms> {
     if (!this.terms) {
       const pending = readMigrationSubsidyTerms(this.client, this.subsidy)
@@ -137,13 +118,11 @@ export class MigrationSubsidyReader {
     return this.terms
   }
 
-  /** The status the runtime keeps, read on first use. */
   read(): Promise<MigrationSubsidyStatus> {
     if (!this.status) this.keep(this.fresh())
     return this.status!
   }
 
-  /** The kept terms with the state read now, as before a broadcast. */
   async fresh(): Promise<MigrationSubsidyStatus> {
     const terms = await this.readTerms()
     const status = migrationSubsidyStatus(
@@ -154,12 +133,6 @@ export class MigrationSubsidyReader {
     return status
   }
 
-  /**
-   * Throws {@link MigrationSubsidyNotReadyError} with oxide's `canMigrate` reasons unless the
-   * subsidy pays the relayer of a refund of `kind` and `amount`, at the latest block's gas price
-   * and time. `fresh` reads the state again first. A check on the kept state that fails reads the
-   * state once again before it throws, so a pot funded or a feed updated since clears it.
-   */
   async check(kind: FrozenRefundKind, amount: bigint, fresh: boolean): Promise<void> {
     const [status, block, gasPriceWei] = await Promise.all([
       fresh ? this.fresh() : this.read(),

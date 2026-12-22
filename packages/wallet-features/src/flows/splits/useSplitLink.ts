@@ -8,11 +8,6 @@ import type { SplitReads } from "./splits"
 
 const UNASKED: QueryState<FoundSplit | null> = { status: "pending", refreshing: false }
 
-/**
- * The split the link's seed (0x-hex) names, with the requester's ways to be paid it shows, and the
- * read again a failed one asks for. While the split is not on chain yet, its arrival read looks
- * for it every few seconds and shows it as soon as it lands.
- */
 export function useSplitLink(
   page: { splitOf: SplitReads; splitArrivalOf: SplitReads; payDetailsOf: PayDetailsReads },
   seed: string,

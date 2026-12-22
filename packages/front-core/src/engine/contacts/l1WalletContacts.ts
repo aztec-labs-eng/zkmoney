@@ -10,16 +10,13 @@ import type { RecordSet } from "../store/persistentStore"
 
 const UNKNOWN_PROVIDER = "unknown"
 
-/** Provider slug of the saved ether.fi Cash address; a real slug, so it never collapses into a manual row. */
 export const ETHERFI_PROVIDER = "etherfi"
 
-/** The name an ether.fi Cash address is saved under. */
 export const ETHERFI_CONTACT_NAME = "ether.fi Cash"
 
 export const isEtherfiContact = (entry: Contact) =>
   entry.addressKind === "ethereum-l1" && entry.l1Wallet?.provider === ETHERFI_PROVIDER
 
-/** The most recently used live ether.fi Cash address of `book`; undefined while it reads. */
 export function savedEtherfiAddress({
   records,
   loaded,
@@ -27,7 +24,6 @@ export function savedEtherfiAddress({
 }: RecordSet<Contact>): Address | null | undefined {
   if (failed) return null
   if (!loaded) return undefined
-  // A removed row is a tombstone that a later save revives.
   const [row] = records
     .filter((e) => {
       const w = e.l1Wallet
@@ -46,10 +42,6 @@ export interface UpsertDepositL1WalletContactParams {
   lastUsedAt?: number
 }
 
-/**
- * Persist the on-chain funder as a deposit-attested L1 contact. A token mint reports the zero
- * address — skip it, it is not a wallet.
- */
 export async function upsertDepositL1WalletContact(
   contacts: Pick<Contacts, "upsertL1WalletContact">,
   {
@@ -86,12 +78,10 @@ export async function upsertDepositL1WalletContact(
 export interface UpsertSavedL1WalletContactParams {
   address: string
   name?: string | null
-  /** A real slug keeps the row apart from user-typed recipients; defaults to `"manual"`. */
   provider?: string
   lastUsedAt?: number
 }
 
-/** Persist a withdrawal recipient so it reappears as an L1 contact. */
 export async function upsertSavedL1WalletContact(
   contacts: Pick<Contacts, "upsertL1WalletContact">,
   { address, name, provider = "manual", lastUsedAt }: UpsertSavedL1WalletContactParams,
@@ -118,11 +108,6 @@ export async function upsertSavedL1WalletContact(
 const unnamedL1 = (entry: Contact): boolean =>
   !!entry.l1Wallet && !entry.l1Wallet.deletedAt && !isUserLabel(entry.name)
 
-/**
- * Names each unlabeled L1 contact (stored as the placeholder, so shown by its address) after its
- * ENS primary name, on each change of the book. A label the user typed is never replaced. A failed
- * write runs again after 1 s, doubling to a minute.
- */
 export function ensContactNames(
   contacts: Pick<Contacts, "view" | "nameUnlabeledL1Contact">,
   names: EnsNames,
@@ -146,20 +131,12 @@ export function ensContactNames(
 }
 
 export interface UpdateSavedL1WalletContactParams {
-  /** Identity of the row being edited. */
   originalAddress: string
   provider: string
-  /** New values. An empty/placeholder name clears back to `UNLABELED_L1_NAME`. */
   address: string
   name?: string | null
 }
 
-/**
- * User edit of an L1 wallet row (label and/or address). The book records replaced addresses so
- * the old address stops surfacing under "Recent", and creates a saved-recipient row when the
- * edited row was deposit-history-only. Unlike the upsert helpers this throws on failure (invalid
- * address, address collision) so the caller can surface the error.
- */
 export async function updateSavedL1WalletContact(
   contacts: Pick<Contacts, "updateL1WalletContact">,
   { originalAddress, provider, address, name }: UpdateSavedL1WalletContactParams,

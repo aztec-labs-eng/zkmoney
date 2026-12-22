@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Where the keyboard overlays the page, the visual viewport measures it, once it settles. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   keyboardInset,
@@ -8,7 +7,6 @@ import {
 } from "../../src/ui/parts/keyboardInset"
 import { viewportSettled } from "../../src/ui/parts/viewportSettled"
 
-/** iOS Safari's visual viewport: the page keeps its height while the keyboard covers part of it. */
 class FakeViewport extends EventTarget {
   height = 800
   offsetTop = 0
@@ -94,7 +92,6 @@ describe("revealAboveKeyboard", () => {
 })
 
 describe("revealFocusedField", () => {
-  /** A field at `top`..`top + 50` in a sheet that scrolls, shown from 0 to 800 on the page. */
   function sheet(top: number, { focused = true, scrollTop = 0 } = {}) {
     const dialog = {}
     const scroller = {

@@ -1,7 +1,3 @@
-/**
- * Backup passkey reporters: one row per add attempt and per sign-in, through the consent-gated
- * events path, kept apart from the wallet's passkey tracker.
- */
 import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@obsidion/core/constants"
 import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES, createClock } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
@@ -34,10 +30,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/**
- * Fresh modules and a page load's analytics over them, with the consent answer given; the policy
- * package from the same registry.
- */
 async function load(consent = true) {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
@@ -56,7 +48,6 @@ const posted = (event: string) =>
     .map(([url, init]) => ({ url: String(url), body: JSON.parse(String(init?.body)) }))
     .filter(({ body }) => body.event === event)
 
-/** The props of every row of `event`, without the viewport every usage event carries. */
 const rows = (event: string) =>
   posted(event).map(({ body }) => {
     const { viewport: _viewport, ...props } = body.props
@@ -74,10 +65,8 @@ const key = (over: FakeCeremonyOptions = {}): FakeCeremonyOptions => ({
 
 type Loaded = Awaited<ReturnType<typeof load>>
 
-/** The tab's passkey request goes nowhere: these adds open no sheet. */
 const noRequest = () => {}
 
-/** One add through the driver on `fake`, with `after` standing in for the rest of the add step. */
 function add(
   loaded: Loaded,
   fake: FakeCeremonyOptions | FakePasskeyCeremony,
@@ -300,7 +289,6 @@ describe("backupPasskeyOutcomeFor", () => {
 })
 
 describe("the backup ceremony", () => {
-  /** A platform passkey with both PRF slots, as the browser hands it back. */
   async function browserCredential() {
     const { publicKey } = await crypto.subtle.generateKey(
       { name: "ECDSA", namedCurve: "P-256" },
@@ -351,14 +339,11 @@ describe("the backup ceremony", () => {
 
     await addOn()
     expect(create).toHaveBeenCalledOnce()
-    // An attempt that heard no request sends nothing, so no passkey_ceremony row on any channel.
     expect(posted("passkey_ceremony")).toEqual([])
-    // The backup's own row takes the consent-gated channel, not the signup one.
     expect(posted("backup_passkey_add").map(({ body }) => body)).toEqual([
       expect.objectContaining({ platform: "web", session_id: expect.any(String) }),
     ])
 
-    // The same add on the wallet's tracked ceremony is heard, on the signup channel.
     fetchSpy.mockClear()
     const { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } = loaded.policy
     await addOn(
@@ -377,7 +362,6 @@ describe("the backup ceremony", () => {
   it("names the provider of a saved passkey whose response it could not decode", async () => {
     const loaded = await load()
     const credential = await browserCredential()
-    // Attested data with the id and no key, under flags that say backed up; the browser says RS256.
     const authData = new Uint8Array(55)
     authData[32] = 0x5d
     authData.set(loaded.policy.hexToBytes(APPLE_ICLOUD_AAGUID.replaceAll("-", "")), 37)

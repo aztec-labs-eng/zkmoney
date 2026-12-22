@@ -11,7 +11,6 @@ export function submittedTransactionCases(
     addr(n: number): Address
   },
 ) {
-  // Only the saved hash was dropped: the node holds whatever replaced it.
   const dropOnly = (f: InterRollupFixture, dropped: Hex) =>
     Object.assign(f.wallet.node, {
       getTxReceipt: async (hash: TxHash) => ({
@@ -69,7 +68,6 @@ export function submittedTransactionCases(
     await live.advance(true)
     dropOnly(f, f.field(80))
     expect(await live.advance()).toMatchObject({ bootstrapTx: f.field(81) })
-    // The first send lands and spends the allowance, so its replacement drops.
     f.state.bootstrapSpent = true
     Object.assign(f.wallet.node, {
       getTxReceipt: async (hash: TxHash) =>
@@ -78,7 +76,6 @@ export function submittedTransactionCases(
           : { status: TxStatus.DROPPED },
     })
     expect(await reopen()).toMatchObject({ phase: "waiting", halt: undefined })
-    // Its record update used the nonce, yet the record is not the upgrade's.
     f.state.nonce += 1n
     expect(await reopen()).toMatchObject({ phase: "needsAttention", halt: "submission" })
     expect(f.sends).toHaveLength(2)

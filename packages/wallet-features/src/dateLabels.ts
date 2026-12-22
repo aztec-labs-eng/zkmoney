@@ -1,22 +1,13 @@
 import copy from "./dateLabels.copy"
 
-/**
- * Noon of `now`'s local day. Narrowed through it, the Page's wall clock changes only when the day
- * turns, so a view that shows only dates renders again only then.
- */
 export function localDay(now: number): number {
   return new Date(now).setHours(12, 0, 0, 0)
 }
 
-/** Calendar days from `timestamp`'s local day to `now`'s: 0 for today, 1 for yesterday. */
 export function dayOffset(timestamp: number, now: number): number {
   return Math.round((localDay(now) - localDay(timestamp)) / 86_400_000)
 }
 
-/**
- * Day and time labels for activity rows and chat separators, in the device's time zone. `now` is
- * any moment of the day that reads as today.
- */
 export function formatDateLabel(timestamp: number, now: number): string {
   const offset = dayOffset(timestamp, now)
   if (offset === 0) return copy.today
@@ -27,10 +18,6 @@ export function formatDateLabel(timestamp: number, now: number): string {
   return `${day} ${month}`
 }
 
-/**
- * `Today, 16:34` or `Yesterday, 09:12`, and an older day as `12 Dec 2026`, for a short list that is
- * not grouped by day.
- */
 export function rowDateLabel(timestamp: number, now: number): string {
   const offset = dayOffset(timestamp, now)
   if (offset === 0 || offset === 1)

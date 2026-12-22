@@ -1,8 +1,3 @@
-/**
- * The contacts list's flow: while the list shows, it follows the set of the book's L2 tags and
- * reads each new set once. The read also gives a contact carried over from a retired rollup the
- * address its tag resolves to now.
- */
 import {
   memoryStore,
   selectContactDirectory,
@@ -20,13 +15,10 @@ import {
 type Book = ReadonlyStore<RecordSet<StoredContact>>
 
 export interface ContactListDeps {
-  /** The account's contact book. */
   book: Book
-  /** The tags among `tags` still on a retired rollup. */
   notUpgraded(tags: readonly string[]): Promise<string[]>
 }
 
-/** The flow's services from the session it runs in. */
 export function contactListFlowDeps(
   session: Parameters<typeof notUpgradedTags>[0],
   book: Book,
@@ -48,7 +40,6 @@ export function openContactListFlow(deps: ContactListDeps) {
         reading = key
         if (!key) return
         void deps.notUpgraded(key.split("\n")).then((notUpgraded) => {
-          // An answer for a set the book has left, or for a list that went, is dropped.
           if (!signal.aborted && reading === key) dispatch({ type: "read", notUpgraded })
         })
       }
@@ -59,7 +50,6 @@ export function openContactListFlow(deps: ContactListDeps) {
   }
 }
 
-/** The book's L2 tags as one key, equal for an equal set. */
 function l2TagSet(book: RecordSet<StoredContact>): string {
   const tags = selectContactDirectory(book)
     .contacts.filter((c) => c.addressKind === "aztec-l2")

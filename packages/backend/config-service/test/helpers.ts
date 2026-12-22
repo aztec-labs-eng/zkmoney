@@ -9,7 +9,6 @@ import { DEFAULT_PROFILES_DIR, loadProfileFile } from "../src/profiles.ts"
 export const STAGING_PROFILE_ID = "staging-v5"
 export const STAGING_PROFILE_PATH = join(DEFAULT_PROFILES_DIR, `${STAGING_PROFILE_ID}.json`)
 
-/** Deep-cloned real staging document — the shipped seed is the fixture, mutated per test. */
 export function stagingDoc(): any {
   return JSON.parse(JSON.stringify(loadProfileFile(STAGING_PROFILE_PATH).profile))
 }

@@ -11,17 +11,12 @@ import {
 import type { LedgerMove } from "../../../src/engine/balances/holdingLedger"
 
 const ONE = 10n ** 18n
-/** Shares at a 1.07 share price: what `usds` buys. */
 const sharesFor = (usds: bigint) => (usds * 100n) / 107n
 
-/** One Sky move. `at`: when a move in's deposit landed, or a move out's burn mined. */
 interface Step {
   direction: "in" | "out"
-  /** Moving in, the shares that landed; moving out, the shares burned. */
   shares: bigint
-  /** The USDS a move in put into the vault. */
   cost?: bigint
-  /** A move in's claim, or a move out's burn. */
   state: "claimed" | "unclaimed" | "mined" | "sent" | "proving" | "failed"
   startTime: number
   at?: number
@@ -89,7 +84,6 @@ const ledgerMove = (step: Step, i: number): LedgerMove => ({
     : {}),
 })
 
-/** The ledger and earned figure for `steps`. */
 function figuresOf(steps: readonly Step[], value: bigint, held: bigint) {
   const holding = holdingLedger(steps.map(ledgerMove), burnsOf(steps))
   return {
@@ -124,7 +118,6 @@ describe("holdingLedger: Sky's moves", () => {
       reads: [[0n, 0n, { basis: 0n, shares: 0n, counted: 2, earned: 0n }]],
     },
     {
-      // A move out mined before a top-up landed takes none of the top-up's cost.
       case: "replays in the order shares moved, whatever order the store lists them",
       steps: [
         into(60n * ONE, 50n * ONE, { startTime: 1, at: 300 }),
@@ -154,7 +147,6 @@ describe("holdingLedger: Sky's moves", () => {
       reads: [
         [108n * ONE, HELD + 3n, { earned: ONE }],
         [108n * ONE, HELD - 3n, { earned: ONE }],
-        // Shares no move accounts for, as on a fresh device: they would read as earnings.
         [216n * ONE, 2n * HELD, { earned: undefined }],
       ],
     },
@@ -265,7 +257,6 @@ describe("holdingLedger", () => {
   })
 
   it("keeps a vault of a 6-decimal asset's cost and earnings in that asset, not the base's 18", () => {
-    // 800 DAI in through a Psm: the vault took 799.37 USDC for 760 shares.
     const usdc = (cents: bigint) => cents * 10_000n
     const psmIn: LedgerMove = {
       id: "p",
@@ -288,7 +279,6 @@ describe("holdingLedger", () => {
     }
     const ledger = holdingLedger([psmIn, half], new Map())
     expect(ledger).toMatchObject({ counted: 2, shares: 380n * ONE, basis: usdc(79_937n) / 2n })
-    // The 380 shares left redeem 402.80 USDC.
     expect(holdingEarned(ledger, usdc(40_280n), 380n * ONE, 18)).toBe(
       usdc(40_280n) - usdc(79_937n) / 2n,
     )

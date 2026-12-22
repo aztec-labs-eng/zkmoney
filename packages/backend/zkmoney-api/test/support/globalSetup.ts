@@ -1,15 +1,3 @@
-/**
- * Vitest global setup for the Postgres view tests: readies the disposable server TEST_DATABASE_URL names, which the
- * suite's runner provides (scripts/run_test.sh packages/backend/zkmoney-api test:pg, a CI3 compose project). The suite
- * starts no database itself.
- *
- * - The server's TCP logins are SCRAM, so a wrong password is refused
- * - Creates zkmoney_reporting BEFORE migrating, so the grant DO-blocks take the granting branch
- * - Applies every migration TWICE: replay safety is part of the contract under test
- * - A missing server is a HARD FAILURE, not a silent skip
- * - Exports the database as ZKMONEY_API_TEST_DATABASE_URL, which test guards compare DATABASE_URL to
- */
-
 import { readFileSync, readdirSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -46,7 +34,6 @@ export async function setup() {
   }
 }
 
-/** The URL without its password, for an error message. */
 function redacted(url: string): string {
   const parsed = new URL(url)
   if (parsed.password) parsed.password = "***"

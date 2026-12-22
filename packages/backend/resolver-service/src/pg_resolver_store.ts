@@ -9,22 +9,12 @@ import type { Hex } from 'viem';
 import { EXPIRATION_TIME_DAYS, type ResolverStore } from './resolver_store.js';
 
 export type PgResolverStoreOptions = {
-  /** Pool size. The gateway runs 1 connection per instance. */
   poolMax: number;
   schema?: string;
-  /** A local run may create its schema; deployments bootstrap it with the app role. */
   createSchema?: boolean;
-  /** CA bundle for TLS to the server (the baked RDS bundle in prod). Absent → no TLS (local dev/CI). */
   caPath?: string;
 };
 
-/**
- * Postgres-backed {@link ResolverStore}: one shared store for the auto-scaling gateway fleet. Every mutation is a
- * single guarded statement so concurrent instances can't hand out duplicate nonces.
- *
- * @dev Query configs never set `name`: named prepared statements pin an RDS Proxy client connection to one backend
- * connection, defeating pooling.
- */
 export class PgResolverStore implements ResolverStore {
   private constructor(
     private readonly pool: pg.Pool,
@@ -40,21 +30,15 @@ export class PgResolverStore implements ResolverStore {
       throw new Error('The resolver database schema must be a lowercase SQL identifier.');
     }
     const ssl = options.caPath ? { ca: await readFile(options.caPath, 'utf8') } : undefined;
-    // Bounded well under the gateway's 30 s ceiling: a stalled store must fail a resolve fast instead of pinning a
-    // concurrency slot until the Lambda timeout, and must not wedge on a half-open connection (which keepalive
-    // detects; the pg default waits forever on a dead peer).
     const pool = new pg.Pool({
       connectionString: url,
       max: options.poolMax,
       ssl,
       connectionTimeoutMillis: 5_000,
-      // eslint-disable-next-line camelcase -- pg spells this option in snake_case
+      // eslint-disable-next-line camelcase
       query_timeout: 10_000,
       keepAlive: true,
     });
-    // An idle pooled connection dropping (proxy recycle, failover) emits on the pool, and pg.Pool is a bare
-    // EventEmitter — unhandled, that ends the process. The pool discards the dead client itself, so logging is the
-    // whole handler; the next query dials fresh.
     const log = createLogger('oxide:resolver:store');
     pool.on('error', err => log.warn(`idle store connection dropped: ${err.message}`));
     const store = new PgResolverStore(pool, options.schema);
@@ -100,9 +84,6 @@ export class PgResolverStore implements ResolverStore {
   }
 
   async nextNonce(userIdentifier: Hex, day: number): Promise<number> {
-    // Single-statement upsert-increment so concurrent gateway instances can't be handed the same nonce — duplicates
-    // would derive the same SIPA, colliding two resolutions on one SIPA and breaking unlinkability. The WHERE filters
-    // out an exhausted counter, surfacing as zero rows.
     const res = await this.pool.query<{ nonce: number }>({
       text: `
         INSERT INTO ${this.#table('nonces')} (user_address, day, n) VALUES ($1, $2, 1)

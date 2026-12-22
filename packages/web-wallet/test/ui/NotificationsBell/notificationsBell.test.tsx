@@ -1,4 +1,3 @@
-/** The bell follows what it reads: a new scope lists it again, and a new Session builds it again. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -18,7 +17,6 @@ import { leaveTestPage, pageRoot, testPage } from "../../support/page"
 const VISITOR: Namespace = { id: null, prefix: "" }
 const ACCOUNT: Namespace = { id: "acct-a", prefix: "a." }
 
-/** A scope that admits one contact's entry, keyed by that contact. */
 const only = (address: string) => ({
   key: address,
   entry: (entry: NotificationEntry) => entry.id === `contact:added:${address}`,
@@ -42,10 +40,6 @@ afterEach(() => {
   leaveTestPage()
 })
 
-/**
- * Makes the namespace's Session current, booted so that its bell's list is complete. A hand-off
- * replaces an open Session whose account record failed to open.
- */
 async function current(namespace: Namespace, handoff?: ObsidionAccount): Promise<Session> {
   let session!: Session
   await act(async () => {
@@ -68,7 +62,6 @@ const show = (scope?: ReturnType<typeof only>) =>
     ),
   )
 
-/** A contact added now in the Session's own Stores, first seen as the bell's writer stamps it. */
 const add = (session: Session, address: string) =>
   act(async () => {
     const id = `contact:added:${address}`

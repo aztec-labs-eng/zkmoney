@@ -1,7 +1,3 @@
-/**
- * Which address the withdraw flow pays when a wallet connects or switches account, and which
- * recipient gets a wallet pill.
- */
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
 import {

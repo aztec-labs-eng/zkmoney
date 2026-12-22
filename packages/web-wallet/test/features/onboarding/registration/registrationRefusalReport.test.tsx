@@ -1,7 +1,3 @@
-/**
- * Guards: a passkey refusal on a registration screen keeps the refused error as its card's cause,
- * so Report this issue carries the refusal and the attempt it ended.
- */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -12,7 +8,6 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 vi.setConfig({ testTimeout: 30_000 })
 
-/** An auth with nothing cached whose every passkey prompt ends in `refusal`. */
 const refusingAuth = (refusal: Error) => ({
   rpId: "localhost",
   recoverFromCache: async () => undefined,
@@ -53,7 +48,6 @@ afterEach(async () => {
   while (testErrors().shown.get().length) testErrors().dismiss()
 })
 
-/** Taps Continue on the sign-in sheet, so the passkey is asked. */
 async function continueSignIn() {
   await act(async () =>
     container.querySelector<HTMLElement>('[data-testid="sign-in-continue"]')!.click(),
@@ -61,7 +55,6 @@ async function continueSignIn() {
   await flush()
 }
 
-/** Clicks the card's Report this issue and returns the outcome its snapshot carries. */
 async function reportedOutcome() {
   await act(async () =>
     container.querySelector<HTMLElement>('[data-testid="passkey-report"]')!.click(),

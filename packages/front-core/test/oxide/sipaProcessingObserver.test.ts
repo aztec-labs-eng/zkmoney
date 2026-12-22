@@ -35,7 +35,6 @@ const TERMS: Record<string, SipaPortalTerms> = {
   [OLD_TABLE]: { portal: OLD_PORTAL, token: DAI, depositFee: E18, txAmountCap: TX_CAP },
 }
 
-/** A deposit's row in `forwardingTable`. */
 const route = (forwardingTable: Address): SipaRecordRoute => ({
   forwardingTable,
   intent: SipaIntent.Deposit,
@@ -123,7 +122,6 @@ function setup(termsSpec: { stale?: number; poll?: number } = {}) {
   })
   const clock = createClock(1_000, () => Date.now())
   let following = 0
-  /** The page's clock, counting who follows it. */
   const seconds: ReadonlyStore<number> = {
     get: clock.get,
     subscribe(listener) {
@@ -176,7 +174,6 @@ describe("createSipaProcessingObserver", () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(read.mock.calls.map(([key]) => key.portal)).toEqual([OLD_PORTAL])
-    // 101 gross less the 1 deposit fee needs 100; the old portal has 50.
     expect(observer.stateFor(SIPA)?.reason).toEqual({
       kind: "capacity",
       requiredAtomic: 100n * E18,
@@ -235,7 +232,6 @@ describe("createSipaProcessingObserver", () => {
         key: { chainId: CHAIN, portal: OLD_PORTAL, token: DAI },
       })
       expect(listener.mock.calls.length).toBeGreaterThan(notified)
-      // No reason to explain, so no capacity read either.
       expect(read).not.toHaveBeenCalled()
       stop()
     }
@@ -420,7 +416,6 @@ describe("createSipaProcessingObserver", () => {
       ...rest,
       origin: { ...origin!, forwardingTable: ACTIVE_TABLE },
     })
-    // The active portal has room for it; the stored origin's old portal has 50.
     expect(state?.reason).toMatchObject({ kind: "capacity", availableAtomic: 50n * E18 })
   })
 
@@ -460,7 +455,6 @@ describe("createSipaProcessingObserver", () => {
     expect(held?.reason).toMatchObject({ kind: "capacity", requiredAtomic: 100n * E18 })
     expect(sipaSweepAllowed(held)).toBe(false)
 
-    // Later fresh reads of the same bucket still measure the live balance, not the stored 40.
     await vi.advanceTimersByTimeAsync(120_000)
     await observer.retry(SIPA)
     expect(observer.stateFor(SIPA)?.reason).toMatchObject({ requiredAtomic: 100n * E18 })
@@ -603,8 +597,6 @@ describe("createSipaProcessingObserver", () => {
   })
 
   it("stops hearing terms whose subscribe notifies at once when the last subscriber leaves", async () => {
-    // Stale after a poll: subscribing to terms read a poll ago starts a read, which notifies as it
-    // begins.
     const { observer, readTerms, terms, upsert } = setup({ poll: 1_000 })
     await upsert()
     await terms(route(OLD_TABLE), DAI).read()

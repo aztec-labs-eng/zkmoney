@@ -10,15 +10,10 @@ import type { Transaction } from "../types/transactions"
 
 const OPERATIONS = "acct/operations"
 
-/**
- * A create whose funding failed with a hash, and whose operation is gone, keeps that failure as a
- * quiet failed operation, so its link never reads funded off its hash.
- */
 export async function carryFailedFundings(w: Write, rows: readonly Transaction[]): Promise<void> {
   for (const row of rows) {
     const { txHash } = row
     if (row.status !== "failed" || !txHash) continue
-    // An older build's row may name no operation: the link then joins this one by its hash.
     const operationId = row.operationId ?? `legacy-${row.id}`
     if ((await w.get(`${OPERATIONS}/${operationId}`)) !== undefined) continue
     const at = row.endTime ?? row.timestamp

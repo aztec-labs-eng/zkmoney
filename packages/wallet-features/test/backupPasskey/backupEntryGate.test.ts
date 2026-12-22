@@ -1,6 +1,4 @@
 // @vitest-environment node
-// The backup entry shows its open links only once every read is in, and fails closed on any that
-// failed: a move the replay missed would land after the switch, unclaimed.
 import { describe, expect, it } from "vitest"
 import { gatedLinks, type EntryReads } from "../../src/backupPasskey/backupEntryGate"
 

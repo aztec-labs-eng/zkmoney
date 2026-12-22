@@ -57,14 +57,11 @@ const OPENS_ON: PriceTimeframe = "1D"
 
 const TIMEFRAMES = PRICE_TIMEFRAMES.map((value) => ({ value, label: value }))
 
-/** An investing asset's page: what the account holds of it, its market, what it is, and its activity. */
 export function InvestAssetScreen({
   openMigrationDialog,
   activity,
 }: {
-  /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
   openMigrationDialog: () => void
-  /** The asset's activity, which Activity draws. */
   activity?: (line: InvestLineFigures) => ReactNode
 }) {
   const { assetId } = useParams()
@@ -74,7 +71,6 @@ export function InvestAssetScreen({
   const { page } = session
   const line = invest.lines.find((l) => l.asset.id === assetId)
   const { seen } = useInvestNew(true)
-  // A closed Investments, or a line read and not there, sends the link to Investments.
   if (!investOpen(page.config.invest, invest) || (!line && (invest.hydrated || invest.failed)))
     return <Navigate to={INVEST_PATH} replace />
   if (!line)
@@ -138,7 +134,6 @@ function AssetPage({
   })
   const onDeposit = actions.deposit(line)
   const onWithdraw = actions.withdraw(line)
-  // Money on its way can't leave yet: Withdraw shows, off, with why.
   const waiting = hero.withdraw === "off"
   const heroActions: HomeQuickAction[] = [
     ...(onDeposit ? [{ title: copy.actions.deposit, icon: "arrow-down", onClick: onDeposit }] : []),
@@ -234,7 +229,6 @@ function AssetPage({
   )
 }
 
-/** The holding card's figure as it reads, split at the cents; undefined while unread. */
 function heroFigure(
   figure: AssetFigure | undefined,
   decimals: number,
@@ -254,7 +248,6 @@ function heroFigure(
   }
 }
 
-/** One token's price, how it moved today, and its chart over a timeframe the user picks. */
 function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
   const { assetPrices, wallClock } = useSession().page
   const { coin } = asset.price
@@ -266,7 +259,6 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
   const price = selectPriceView(priceRead, changeRead)
   const chart = selectChartView(useStore(assetPrices.chart(coin, timeframe)))
   const move = selectRangeMove(priceRead, changeRead, chart, timeframe)
-  // The chart's point under the pointer, shown in place of the live price while it is there.
   const pointed =
     typeof chart === "object" && point !== undefined
       ? chartPointView(chart, point, timeframe, today)
@@ -353,7 +345,6 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
   )
 }
 
-/** What the asset is, from the profile's words, and its market figures once read. */
 function AboutAsset({
   asset,
   name,

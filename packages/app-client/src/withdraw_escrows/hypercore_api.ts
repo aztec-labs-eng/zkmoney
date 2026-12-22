@@ -1,16 +1,13 @@
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-/** Hyperliquid's API on mainnet. */
 export const HYPERLIQUID_API_URL = 'https://api.hyperliquid.xyz';
 
 const HYPERLIQUID_API_TIMEOUT_MS = 10_000;
 
 export type HyperliquidApiOptions = {
-  /** Default `HYPERLIQUID_API_URL`. */
   baseUrl?: string;
 };
 
-/** Whether `account` exists on HyperCore. The first deposit to a new account pays the activation fee. */
 export async function fetchHyperCoreAccountExists(
   account: EthAddress,
   options: HyperliquidApiOptions = {},

@@ -1,4 +1,3 @@
-/** Samsung Pass at sign-up, over the fake ceremony: admitted only on its own Android phone. */
 import type { WalletError } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
 import { bytesToHex } from "../src/ceremony/bytes.js"
@@ -25,7 +24,6 @@ const FIREFOX_ANDROID = parseUserAgent({
 })
 const PROVIDER_NAME = providerNameFor(SAMSUNG_PASS_AAGUID)
 
-// As measured on the phone: no PRF at creation, and the key on the read after it.
 const samsungPass = (over: FakeCeremonyOptions = {}): FakeCeremonyOptions => ({
   manager: "1password",
   aaguid: SAMSUNG_PASS_AAGUID,

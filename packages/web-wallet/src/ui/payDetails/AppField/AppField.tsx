@@ -9,17 +9,12 @@ import styles from "./AppField.module.css"
 
 const APPS = [...PAY_APP_IDS].sort((a, b) => waysCopy.apps[a].localeCompare(waysCopy.apps[b]))
 
-/** An app, or a way the user names themselves. */
 export type AppChoice = PayApp | "other"
 
 const OTHER_TILE = (size: number) => (
   <IconCircle name="plus" size={size} glyphSize={size / 2} square />
 )
 
-/**
- * The app a way to pay goes through: its logo and name, picked from a searchable menu that ends
- * with Add a new method, which stays whatever the search.
- */
 export function AppField({
   value,
   onChange,

@@ -31,7 +31,6 @@ const DEPOSIT_SIPA_FACTORY = '0x00000000000000000000000000000000000000d5';
 const NAME_HASH = '0x00000000000000000000000000000000000000000000000000000000deadbeef' as Hex;
 const RESOLVE_RESPONSE = '0x1234' as Hex;
 
-/** A CCIP `resolve(name, data)` calldata blob; `data` defaults to the well-formed `addr(NAME_HASH)` call. */
 function resolveCallData(
   data: Hex = encodeFunctionData({
     abi: parseAbi(['function addr(bytes32 node) view returns (address)']),
@@ -125,7 +124,6 @@ describe('redactInfuraKeys', () => {
 type RoundTrip = {
   gateway: RunningGateway;
   limiterCalls: { ip: string; nameHash: string }[];
-  /** The outcome of each resolve, in the order the gateway records it. */
   outcomes: string[];
   errorLogs: string[];
   url: string;
@@ -207,8 +205,6 @@ describe('gateway HTTP round-trip', () => {
     }
   });
 
-  // The gateway answers for the module it is configured with, not for whichever module the NameRegistry names: a
-  // deployment env that preserves its registry keeps that pointer on an earlier generation's module.
   it('rejects a module that is not the one this gateway answers for', async () => {
     const t = await startStubbedGateway({});
     try {
@@ -229,17 +225,12 @@ describe('gateway HTTP round-trip', () => {
       const put = await fetch(t.url, { method: 'PUT' });
       expect(put.status).toBe(405);
 
-      // The metric, not just the status: the alarm counts outcomes, so a request path that fell back to a generic
-      // 4xx would still answer 400 here while going silent in CloudWatch.
       expect(t.outcomes).toContain('unexpected_sender');
     } finally {
       await t.gateway.close();
     }
   });
 
-  // A rejected sender is the one 4xx that means the deployment is broken rather than the caller: the sender comes
-  // from the record ENS names, so a mismatch fails every ENS-rooted resolve. It must not share an outcome with
-  // malformed input, which the `oxide-resolver-gateway-failed-requests` alarm excludes as caller error.
   it('records a rejected sender as its own outcome, apart from malformed input', () => {
     expect(classifyResolveError(new UnexpectedSenderError('0xbb', '0xaa'))).toBe('unexpected_sender');
     expect(classifyResolveError(new GatewayError(400, 'bad request'))).toBe('invalid_request');
@@ -247,8 +238,6 @@ describe('gateway HTTP round-trip', () => {
   });
 
   it('redacts Infura URLs from error bodies while keeping the message reportable', async () => {
-    // A viem transport error carries the full RPC URL; the key must come out, the rest must survive so users can
-    // report what actually failed.
     const key = 'aaaabbbbccccddddeeeeffff00001111';
     const t = await startStubbedGateway({
       resolve: () =>
@@ -345,8 +334,6 @@ describe('gateway HTTP round-trip', () => {
   it('rate-limits by the proxy-appended (last) X-Forwarded-For entry when a proxy is trusted', async () => {
     const t = await startStubbedGateway({ mode: 'gateway' });
     try {
-      // A spoofer controls every entry but the last one, which the trusted proxy hop appended. Both requests must
-      // therefore land in the same bucket rather than minting a fresh allowance each time.
       await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'x-forwarded-for': '6.6.6.6, 9.9.9.9' },
       });
@@ -362,11 +349,9 @@ describe('gateway HTTP round-trip', () => {
   it('tolerates odd X-Forwarded-For shapes without falling back to a spoofable entry', async () => {
     const t = await startStubbedGateway({ mode: 'gateway' });
     try {
-      // Whitespace and a trailing empty entry must not shift which entry is authoritative...
       await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'x-forwarded-for': '6.6.6.6 ,  9.9.9.9 , ' },
       });
-      // ...and an empty header falls back to the socket address, never to nothing.
       await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, { headers: { 'x-forwarded-for': '' } });
       expect(t.limiterCalls.map(c => c.ip)).toEqual(['9.9.9.9', '127.0.0.1']);
     } finally {
@@ -390,19 +375,15 @@ describe('gateway HTTP round-trip', () => {
   it('rate-limits by CloudFront-Viewer-Address when the ingress is cloudfront', async () => {
     const t = await startStubbedGateway({ mode: 'gateway', proxyKind: 'cloudfront' });
     try {
-      // CloudFront sets this header itself and strips any client-supplied version, so the IP is authoritative even
-      // when XFF (which now carries a two-hop chain: CloudFront then API Gateway) points at the CloudFront edge.
       await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: {
           'cloudfront-viewer-address': '203.0.113.7:52345',
           'x-forwarded-for': '203.0.113.7, 130.176.0.10',
         },
       });
-      // IPv6 form: brackets and port must both come off.
       await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'cloudfront-viewer-address': '[2001:db8::1]:65535' },
       });
-      // Missing header falls back to the socket peer, never to XFF.
       await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'x-forwarded-for': '6.6.6.6' },
       });

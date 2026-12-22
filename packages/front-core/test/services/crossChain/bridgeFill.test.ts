@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A funding receipt read by every bridge the wallet knows, each in turn. */
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { bridgeFillIn } from "../../../src/core/services/crossChain/bridgeFill"

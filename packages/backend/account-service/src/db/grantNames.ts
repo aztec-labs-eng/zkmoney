@@ -1,16 +1,3 @@
-/**
- * Create name-bound grant tokens in the account-service database.
- *
- *   DATABASE_URL=... ENS_DOMAIN=zk.money pnpm --silent db:grant:names -- --name alice --out grants.json
- *   DATABASE_URL=... ENS_DOMAIN=zk.money pnpm --silent db:grant:names -- --csv names.csv --out grants.json
- *
- * CSV input must contain one `name` column. Only token hashes are stored, so the emitted JSON is
- * the sole copy of the bearer tokens. `--out` creates the file 0600 and exclusively BEFORE any
- * grant exists, because a grant whose token cannot be delivered still holds its name. Without
- * `--out` the tokens may only go to a pipe: a terminal keeps them in scrollback and a shell
- * redirect creates the file at the caller's umask.
- */
-
 import { createHash, randomBytes } from "node:crypto"
 import {
   closeSync,
@@ -49,7 +36,6 @@ Required environment:
 `
 }
 
-/** pnpm runs the script from the package directory; paths the operator typed are relative to theirs. */
 function fromInvocationDirectory(path: string): string {
   return resolve(process.env.INIT_CWD ?? process.env.PWD ?? process.cwd(), path)
 }
@@ -79,13 +65,11 @@ function validateNames(names: readonly string[]): void {
   }
 }
 
-/** Tokens may only be handed to a consumer that owns their protection, never to a file the shell made. */
 function pipedStdout(): boolean {
   const stdout = fstatSync(1)
   return stdout.isFIFO() || stdout.isSocket()
 }
 
-/** Creates the output file empty, 0600 and exclusively, so delivery is settled before the mint. */
 function reserveOutput(path: string): number {
   try {
     return openSync(path, "wx", 0o600)
@@ -107,17 +91,11 @@ function prepareGrant(name: string, ensDomain: string): Grant {
   }
 }
 
-/**
- * Mints the grants and hands over their tokens in one transaction: the rows commit only once
- * delivery has succeeded, so a write that fails leaves no grant holding a name whose token nobody
- * has. A crash between delivery and commit loses the grant instead, which is the harmless way round.
- */
 async function mintAndDeliver(grants: readonly Grant[], outFd: number | undefined): Promise<void> {
   const pool = createPool()
   const client = await pool.connect()
   try {
     await client.query("BEGIN")
-    // RETURNING has no ordering, so the ids come back keyed by token hash.
     const result = await client.query<{ id: string; token_hash: string }>(
       `INSERT INTO name_grants (token_hash, name_hash)
        SELECT decode(input.token_hash, 'hex'), decode(input.name_hash, 'hex')
@@ -136,7 +114,6 @@ async function mintAndDeliver(grants: readonly Grant[], outFd: number | undefine
   }
 }
 
-/** id revokes the grant without the token; nameHash is what the revocation query keys on. */
 async function deliver(
   grants: readonly Grant[],
   ids: Map<string, string>,
@@ -158,21 +135,13 @@ async function deliver(
   closeSync(outFd)
 }
 
-/**
- * Resolves once the kernel holds the whole payload, and rejects on a broken pipe, so the caller
- * learns the outcome while it can still roll the grants back. A pipe accepts one buffer at a time,
- * and a fire-and-forget write would report neither the backpressure nor the failure in time.
- */
 function writeStdout(payload: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    // The listener stays attached: stdout re-emits the failure after the callback has reported it,
-    // and an unhandled `error` there takes the process down with a stack dump mid-rollback.
     process.stdout.on("error", reject)
     process.stdout.write(payload, (error) => (error ? reject(error) : resolve()))
   })
 }
 
-/** writeSync accepts as many bytes as it likes; the count is what says the payload is out. */
 function writeFully(fd: number, payload: string): void {
   const bytes = Buffer.from(payload)
   let offset = 0
@@ -183,18 +152,13 @@ function writeFully(fd: number, payload: string): void {
   }
 }
 
-/** Drops the reserved file after a failed run; its fd may or may not still be open. */
 function discardOutput(fd: number, path: string): void {
   try {
     closeSync(fd)
-  } catch {
-    // already closed by deliver
-  }
+  } catch {}
   try {
     unlinkSync(path)
-  } catch {
-    // never created
-  }
+  } catch {}
 }
 
 async function main(): Promise<void> {
@@ -234,8 +198,6 @@ async function main(): Promise<void> {
   const ensDomain = process.env.ENS_DOMAIN?.trim()
   if (!ensDomain) throw new Error("ENS_DOMAIN is required")
 
-  // The destination is reserved before the grants exist, so a missing directory, a taken path or an
-  // unwritable one fails while there is still nothing to lose.
   const outFd = outPath === undefined ? undefined : reserveOutput(outPath)
 
   const grants = names.map((name) => prepareGrant(name, ensDomain))

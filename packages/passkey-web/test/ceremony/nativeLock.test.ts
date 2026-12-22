@@ -1,10 +1,3 @@
-/**
- * The page-start lock, driven through the script text the wallet ships. A `node:vm` realm stands
- * in for the page: its `navigator.credentials` prototype carries the realm's real `Object.create`
- * and `Reflect.get` as `create` and `get` (named natives print as the browser's own), and its
- * `PublicKeyCredential` carries the three probes as functions the realm's
- * `Function.prototype.toString` prints as native, since no real native carries those names.
- */
 import { createContext, runInContext } from "node:vm"
 import { afterEach, describe, expect, it } from "vitest"
 import {
@@ -41,7 +34,6 @@ type Realm = {
   credentials: Record<string, unknown>
   proto: Record<string, unknown>
   pkc: Record<string, unknown>
-  /** A function the realm prints as `function <name>() { [native code] }`. */
   native: (name: string) => (...args: unknown[]) => unknown
   run: () => Record<string, string>
   record: () => unknown
@@ -49,10 +41,6 @@ type Realm = {
   descriptor: (container: object, name: string) => PropertyDescriptor | undefined
 }
 
-/**
- * A page-like realm. `setup` edits the scope before the script runs; with `webauthn: false` the
- * realm has no `PublicKeyCredential`.
- */
 function realm(setup?: (r: Realm) => void, options: { webauthn?: boolean } = {}): Realm {
   const context = createContext({})
   const boot = runInContext(
@@ -104,7 +92,6 @@ const locked = (r: Realm, container: object, name: string) => {
   expect(typeof desc!.value).toBe("function")
 }
 
-/** The kept slot as the lock publishes it: frozen, prototype-free, holding exactly `entries`. */
 const keptExactly = (r: Realm, entries: Record<string, unknown>) => {
   const slot = Object.getOwnPropertyDescriptor(r.context, KEPT_PASSKEY_API_KEY)
   expect(slot).toBeDefined()
@@ -118,7 +105,6 @@ const keptExactly = (r: Realm, entries: Record<string, unknown>) => {
   for (const [name, value] of Object.entries(entries)) expect(kept[name]).toBe(value)
 }
 
-/** A wrapper as an extension's page script assigns it: a plain function from the page's realm. */
 const wrapper = () => runInContext("(function create(e) { return e })", realm().context)
 
 const protonCreate = () => wrapperFrom(PROTON_PASS_CREATE)
@@ -287,7 +273,6 @@ describe("the lock script", () => {
   })
 
   describe("1Password's accessor", () => {
-    /** Hooks `create` and `get` as 1Password does; its settings load once `settled` turns true. */
     const hooked = (r: Realm) => {
       const state = { settled: false }
       const hook = runInContext(`(${ONEPASSWORD_HOOK})`, r.context)
@@ -359,7 +344,6 @@ describe("the lock script", () => {
     })
 
     it("restores a native-printing own value too, since the browser never puts one there", () => {
-      // Firefox's exportFunction yields a forwarder that prints as a named native.
       const r = realm((r) => {
         r.credentials.create = r.native("create")
       })

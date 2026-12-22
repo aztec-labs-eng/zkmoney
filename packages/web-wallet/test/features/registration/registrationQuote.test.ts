@@ -44,7 +44,6 @@ describe("the schedule that prices one registration", () => {
   })
 
   it("prices nothing off a signed schedule that names another fee", () => {
-    // A signed minimum paired with the committed fee would be a schedule nobody signed.
     expect(scheduleForRecord(signed, undefined, 9n)).toBeUndefined()
   })
 
@@ -63,10 +62,8 @@ describe("what a registration deposit is worth", () => {
     const sweep = { fee: String(5n * 10n ** 17n), minDeposit: "0" }
     expect(wireTermsFundTicket({ ...sweep, ticket: true })).toBe(true)
     expect(wireTermsFundTicket({ ...sweep, ticket: true, reduced: true })).toBe(true)
-    // Reduced alone is an earned tag: its deposit is asked for, never burned from a link.
     expect(wireTermsFundTicket({ ...sweep, reduced: true })).toBe(false)
     expect(wireTermsFundTicket(sweep)).toBe(false)
-    // A ticket that prices no sweep, or nothing at all, cannot be paid by a burn.
     expect(
       wireTermsFundTicket({ fee: "0", minDeposit: String(5n * 10n ** 18n), ticket: true }),
     ).toBe(false)
@@ -92,17 +89,13 @@ describe("what a registration deposit is worth", () => {
       funding: "paylink",
       blocked: true,
     })
-    // A funded flag without the link's identity names no link to continue with.
     expect(registrationOffer({ ...stored, paylinkFunded: true }).funding).toBe("external_deposit")
-    // An unpriced quote cannot waive a fee it never priced.
     expect(registrationOffer({ fee: "0", minDeposit: "0", feeWaived: true }).kind).toBe("standard")
   })
 })
 
 describe("what to ask for and what the chain takes are two figures", () => {
-  // The default schedules: each floor is its fee plus its minimum.
   const earned = RANDOM
-  // An earned schedule whose floor is over the earned ask.
   const overAsk = { min: RANDOM_ASK, fee: RANDOM.fee }
 
   it.each([["before any schedule is known, with no split", undefined, undefined, undefined]])(
@@ -126,25 +119,20 @@ describe("what to ask for and what the chain takes are two figures", () => {
   it("reads a signed earned floor under the ask as quotable, and one over it as not", () => {
     expect(floorExceedsAsk(askRules, earned, "earned_tag")).toBe(false)
     expect(floorExceedsAsk(askRules, overAsk, "earned_tag")).toBe(true)
-    // The standard ask leaves the same schedule inside its own bar.
     expect(floorExceedsAsk(askRules, overAsk, "standard")).toBe(false)
   })
 
   it("refuses a kind nothing here prices, rather than quoting it as standard", () => {
-    // The compiler forbids this; the runtime backstop is what stops a third kind priced as the
-    // cheapest one if a wire value ever reaches here uncoerced.
     expect(() => askedTotal("future_kind" as never)).toThrow("future_kind")
   })
 
   it("quotes a floor above the asked total, never a refused figure, and the read reports it", () => {
     const report = vi.spyOn(console, "error").mockImplementation(() => {})
     try {
-      // Renders call this, so a misconfigured deployment must not take the screen down with it.
       const quote = registrationQuote(askRules, { min: dai(15), fee: dai(1) }, "standard")
       expect(quote.total).toBe(dai(16))
       expect(quote.floor).toBe(dai(16))
       expect(report).not.toHaveBeenCalled()
-      // The schedule's read reports it, not each render.
       reportShortAsk(askRules, { min: dai(15), fee: dai(1) })
       expect(report).toHaveBeenCalledTimes(1)
     } finally {
@@ -156,9 +144,7 @@ describe("what to ask for and what the chain takes are two figures", () => {
     expect(quotedRegistrationKind(askRules, false, undefined)).toBe("standard")
     expect(quotedRegistrationKind(askRules, undefined, earned)).toBe("standard")
     expect(quotedRegistrationKind(askRules, true, earned)).toBe("earned_tag")
-    // A waived schedule whose floor outgrew the earned ask is quoted on the standard one.
     expect(quotedRegistrationKind(askRules, true, overAsk)).toBe("standard")
-    // With no schedule the waiver's hint stands.
     expect(quotedRegistrationKind(askRules, true, undefined)).toBe("earned_tag")
   })
 })

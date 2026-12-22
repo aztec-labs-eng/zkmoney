@@ -1,6 +1,5 @@
 import type { CSSProperties, ReactNode } from "react"
 
-/** Canonical icon names. SF Symbol names are accepted as aliases. */
 export type IconName =
   | "arrow-right"
   | "arrow-left"
@@ -145,7 +144,6 @@ export type IconName =
   | "speaker-x"
   | "arrow-counter-clockwise"
 
-/** SF Symbol → canonical name aliases. */
 const SF_ALIASES: Record<string, IconName> = {
   "arrow.right": "arrow-right",
   "arrow.left": "arrow-left",
@@ -214,7 +212,6 @@ const SF_ALIASES: Record<string, IconName> = {
 }
 
 type IconDef = {
-  /** Defaults to "0 0 24 24". */
   viewBox?: string
   stroke?: boolean
   evenodd?: boolean
@@ -225,11 +222,6 @@ const disc = "M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20z"
 const octagon = "M7.9 2h8.2L22 7.9v8.2L16.1 22H7.9L2 16.1V7.9z"
 const exclaim = "M11 6.8h2v6.7h-2zM11 15.4h2v2.4h-2z"
 
-/*
- * Path data for the custom glyphs comes from Figma traces / Streamline Remix.
- * Generic icons (chevrons, ±, alerts…) are drawn on a
- * 24x24 grid.
- */
 const ICONS: Record<IconName, IconDef> = {
   "coins": {
     viewBox: "0 0 256 256",
@@ -348,7 +340,6 @@ const ICONS: Record<IconName, IconDef> = {
       />
     ),
   },
-  // Phosphor "bank": a bank transfer, and a bank as a way to withdraw.
   "bank": {
     viewBox: "0 0 256 256",
     content: (
@@ -450,13 +441,11 @@ const ICONS: Record<IconName, IconDef> = {
       <path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z" />
     ),
   },
-  // Remix "calculator-fill": the Calculator tile.
   "calculator": {
     content: (
       <path d="M4 2H20C20.5523 2 21 2.44772 21 3V21C21 21.5523 20.5523 22 20 22H4C3.44772 22 3 21.5523 3 21V3C3 2.44772 3.44772 2 4 2ZM7 12V14H9V12H7ZM7 16V18H9V16H7ZM11 12V14H13V12H11ZM11 16V18H13V16H11ZM15 12V18H17V12H15ZM7 6V10H17V6H7Z" />
     ),
   },
-  // Remix "funds-fill": the Savings glyph.
   "earn": {
     content: (
       <path d="M3.90145 17.8636L7.81249 13.9526L10.6409 16.781L15.212 12.2099L17.0049 14.0028V9.00281H12.0049L13.7978 10.7957L10.6409 13.9526L7.81249 11.1241L2.86662 16.07C2.31276 14.8274 2.00488 13.4511 2.00488 12.0028C2.00488 6.47996 6.48204 2.00281 12.0049 2.00281C17.5277 2.00281 22.0049 6.47996 22.0049 12.0028C22.0049 17.5257 17.5277 22.0028 12.0049 22.0028C8.67116 22.0028 5.71844 20.3715 3.90145 17.8636Z" />
@@ -661,7 +650,6 @@ const ICONS: Record<IconName, IconDef> = {
       </>
     ),
   },
-  // The same pair turned to point across, for a swap between two things side by side.
   "payments-arrows-horizontal": {
     viewBox: "1 -1 18 20",
     content: (
@@ -758,7 +746,6 @@ const ICONS: Record<IconName, IconDef> = {
     ),
   },
 
-  // Phosphor "receipt": Split this amount with friends.
   "receipt": {
     viewBox: "0 0 256 256",
     content: (
@@ -829,7 +816,6 @@ const ICONS: Record<IconName, IconDef> = {
       />
     ),
   },
-  // Phosphor "wallet": every wallet, zk.money and crypto alike (Paper 17UT-1).
   "wallet": {
     viewBox: "0 0 256 256",
     content: (
@@ -867,7 +853,6 @@ const ICONS: Record<IconName, IconDef> = {
       <path d="M21 9.5v3c0 2.485-4.03 4.5-9 4.5s-9-2.015-9-4.5v-3c0 2.485 4.03 4.5 9 4.5s9-2.015 9-4.5zm-18 5c0 2.485 4.03 4.5 9 4.5s9-2.015 9-4.5v3c0 2.485-4.03 4.5-9 4.5s-9-2.015-9-4.5v-3zm9-2.5c-4.97 0-9-2.015-9-4.5S7.03 3 12 3s9 2.015 9 4.5S16.97 12 12 12z" />
     ),
   },
-  /* Chat status pills (Figma struck share-forward-fill). */
   "reply-slash": {
     viewBox: "0 0 12 12",
     content: (
@@ -1008,42 +993,36 @@ const ICONS: Record<IconName, IconDef> = {
       </g>
     ),
   },
-  // Phosphor "play" fill: start a video.
   "play-fill": {
     viewBox: "0 0 256 256",
     content: (
       <path d="M240,128a15.74,15.74,0,0,1-7.6,13.51L88.32,229.65a16,16,0,0,1-16.2.3A15.86,15.86,0,0,1,64,216.13V39.87a15.86,15.86,0,0,1,8.12-13.82,16,16,0,0,1,16.2.3L232.4,114.49A15.74,15.74,0,0,1,240,128Z" />
     ),
   },
-  // Phosphor "pause" fill: pause a video.
   "pause-fill": {
     viewBox: "0 0 256 256",
     content: (
       <path d="M216,48V208a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V48a16,16,0,0,1,16-16h40A16,16,0,0,1,216,48ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Z" />
     ),
   },
-  // Phosphor "speaker-high": a video's sound is on.
   "speaker-high": {
     viewBox: "0 0 256 256",
     content: (
       <path d="M155.51,24.81a8,8,0,0,0-8.42.88L77.25,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V32A8,8,0,0,0,155.51,24.81ZM32,96H72v64H32ZM144,207.64,88,164.09V91.91l56-43.55Zm54-106.08a40,40,0,0,1,0,52.88,8,8,0,0,1-12-10.58,24,24,0,0,0,0-31.72,8,8,0,0,1,12-10.58ZM248,128a79.9,79.9,0,0,1-20.37,53.34,8,8,0,0,1-11.92-10.67,64,64,0,0,0,0-85.33,8,8,0,1,1,11.92-10.67A79.83,79.83,0,0,1,248,128Z" />
     ),
   },
-  // Phosphor "speaker-x": a video's sound is off.
   "speaker-x": {
     viewBox: "0 0 256 256",
     content: (
       <path d="M155.51,24.81a8,8,0,0,0-8.42.88L77.25,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V32A8,8,0,0,0,155.51,24.81ZM32,96H72v64H32ZM144,207.64,88,164.09V91.91l56-43.55Zm101.66-61.3a8,8,0,0,1-11.32,11.32L216,139.31l-18.34,18.35a8,8,0,0,1-11.32-11.32L204.69,128l-18.35-18.34a8,8,0,0,1,11.32-11.32L216,116.69l18.34-18.35a8,8,0,0,1,11.32,11.32L227.31,128Z" />
     ),
   },
-  // Phosphor "arrow-counter-clockwise": play a video again.
   "arrow-counter-clockwise": {
     viewBox: "0 0 256 256",
     content: (
       <path d="M224,128a96,96,0,0,1-94.71,96H128A95.38,95.38,0,0,1,62.1,197.8a8,8,0,0,1,11-11.63A80,80,0,1,0,71.43,71.39a3.07,3.07,0,0,1-.26.25L44.59,96H72a8,8,0,0,1,0,16H24a8,8,0,0,1-8-8V56a8,8,0,0,1,16,0V85.8L60.25,60A96,96,0,0,1,224,128Z" />
     ),
   },
-  // Remix "edit-box-line": edit a saved way to pay.
   "edit-box-line": {
     content: (
       <path d="M16.7574 2.99678L14.7574 4.99678H5V18.9968H19V9.23943L21 7.23943V19.9968C21 20.5491 20.5523 20.9968 20 20.9968H4C3.44772 20.9968 3 20.5491 3 19.9968V3.99678C3 3.4445 3.44772 2.99678 4 2.99678H16.7574ZM20.4853 2.09729L21.8995 3.5115L12.7071 12.7039L11.2954 12.7064L11.2929 11.2897L20.4853 2.09729Z" />
@@ -1155,28 +1134,19 @@ const ICONS: Record<IconName, IconDef> = {
 }
 
 export interface IconProps {
-  /** Canonical name (e.g. "clock") or an SF Symbol name (e.g. "clock.fill"). */
   name: IconName | string
-  /** Height in px (width scales with the glyph's aspect ratio). Default 20. */
   size?: number
-  /** Color; defaults to currentColor. */
   color?: string
-  /** Stroke width for line icons. Default 2. */
   strokeWidth?: number
   className?: string
   style?: CSSProperties
 }
 
-/** Resolve an SF Symbol or canonical name to an icon definition. */
 export function resolveIconName(name: string): IconName | undefined {
   if (name in ICONS) return name as IconName
   return SF_ALIASES[name]
 }
 
-/**
- * Vector icon set: custom glyphs use traced path data; generic glyphs are drawn on a 24x24 grid. Color inherits
- * from text color unless `color` is set.
- */
 export function Icon({ name, size = 20, color, strokeWidth = 2, className, style }: IconProps) {
   const key = resolveIconName(String(name))
   const def = key ? ICONS[key] : undefined

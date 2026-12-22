@@ -22,10 +22,6 @@ import type { ReadonlyStore } from "../store/store"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 
-/**
- * The TEE co-signer, connected with no account behind it: a visitor cashing a link out signs too.
- * It connects while `when` holds, and a failed connect retries on the backoff.
- */
 export function openTeeSigner(
   source: TeeSignerSource,
   when: ReadonlyStore<boolean>,
@@ -43,15 +39,12 @@ export function openTeeSigner(
 export interface TokenDeps {
   wallet: Service<ObsidionWallet>
   account: Service<ObsidionAccount>
-  /** The token's contracts resolve through it. */
   contractService: Service<ContractService>
   teeSigner: ReadonlyStore<ServiceState<RegisteredTeeSigner>>
-  /** Builds only while true. */
   when: ReadonlyStore<boolean>
   create(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
 }
 
-/** The wallet token's service, with its metadata read and the current TEE signer attached. */
 export function openToken(deps: TokenDeps): Service<TokenService> {
   return service(
     "token",
@@ -75,13 +68,8 @@ export function openToken(deps: TokenDeps): Service<TokenService> {
   )
 }
 
-/** The page's token services, by account and token, over the page's wallet. */
 export type TokenServices = KeyedService<[ObsidionAccount, string], TokenService>
 
-/**
- * One service per L2 token and account: every reader of a token shares it, so the PXE registers
- * the token once. A new wallet builds each again. A failed create is tried again on the next call.
- */
 export const pageTokenServices = (wallet: Service<ObsidionWallet>): TokenServices =>
   keyedService(
     "tokenService",

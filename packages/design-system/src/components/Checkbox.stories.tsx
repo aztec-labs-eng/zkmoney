@@ -10,7 +10,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Uncontrolled host so the box flips on tap; args.checked seeds it. */
 const InteractiveCheckbox = ({ checked, label }: { checked: boolean; label: string }) => {
   const [on, setOn] = useState(checked)
   return <Checkbox checked={on} onChange={setOn} label={label} />

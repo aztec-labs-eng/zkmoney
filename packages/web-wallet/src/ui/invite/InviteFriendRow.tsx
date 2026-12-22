@@ -12,7 +12,6 @@ export function InviteFriendRow(props: {
 }) {
   const { copied, copy } = useCopy(useSession().page)
   const { code, credited } = props.invite
-  // A div, so the copy button can sit inside the card.
   return (
     <div
       role="radio"

@@ -2,24 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Icon } from "./Icon"
 
 export interface TopBarProps {
-  /** Start of the bar, such as the phone search field; the actions stay at the end. */
   leading?: ReactNode
-  /**
-   * With no `banner`, `leading` takes all the room the actions leave, and its own line under them
-   * once its minimum no longer fits beside them.
-   */
   leadingGrows?: boolean
-  /** Actions, right-aligned: TopNavIconButtons and an AccountPill. */
   children: ReactNode
-  /**
-   * A status, such as a running transaction, centered in the room the actions leave from the bar's
-   * top edge: shrinking before they do, and on its own line under them once its minimum no longer fits.
-   */
   banner?: ReactNode
   className?: string
 }
 
-/** The shell's action bar above the content. */
 export function TopBar({ leading, leadingGrows, children, banner, className }: TopBarProps) {
   const bannerRef = useRef<HTMLDivElement>(null)
   const actionsRef = useRef<HTMLDivElement>(null)
@@ -27,7 +16,6 @@ export function TopBar({ leading, leadingGrows, children, banner, className }: T
   const hasBanner = banner !== undefined
   const grows = !!leading && !!leadingGrows && !hasBanner
 
-  // Marks the bar while the banner has its own line, so the banner can lay out for a full line.
   useEffect(() => {
     const own = bannerRef.current
     const actions = actionsRef.current
@@ -67,19 +55,14 @@ export function TopBar({ leading, leadingGrows, children, banner, className }: T
 
 export interface AccountPillProps {
   name: string
-  /** Muted text after the name, such as ".zk.money": under it beside an avatar, on its line without one. */
   domain?: string
-  /** A 32px avatar, such as GradientInitialAvatar size 32. Without one the pill is a plain capsule reading "name.domain". */
   avatar?: ReactNode
-  /** Trailing down chevron, for a pill that opens a menu. */
   chevron?: boolean
   onClick?: () => void
   ariaLabel: string
-  /** The pill opens a menu: whether it is open, and the menu's id. */
   menu?: { expanded: boolean; controls: string }
 }
 
-/** The signed-in account in the action bar: avatar, name over domain. Avatar only on a phone. */
 export function AccountPill({
   name,
   domain,

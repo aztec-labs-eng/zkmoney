@@ -11,9 +11,6 @@ import {
   CommitInfo,
 } from "../types";
 
-/** One change region between a reviewed snapshot and the working file. `oldStart`/
- *  `oldCount` index the snapshot (1-based, git convention); `newLines` is the
- *  working-side content to splice in to advance the snapshot over this hunk. */
 export interface DiffHunk {
   oldStart: number;
   oldCount: number;
@@ -22,8 +19,6 @@ export interface DiffHunk {
   newLines: string[];
 }
 
-// Suffix for temp blob/base files. One counter for every GitService, so the
-// worktrees of a stack never write the same file.
 let tmpCounter = 0;
 
 export class GitService {
@@ -34,14 +29,11 @@ export class GitService {
   readonly onDidChangeBranch = this._onDidChangeBranch.event;
   private _onDidChangeHead = new vscode.EventEmitter<void>();
   readonly onDidChangeHead = this._onDidChangeHead.event;
-  // Fires on any repo state change (staging, index, working tree) — drives live
-  // refresh of the staged/unstaged grouping in 'uncommitted' mode.
   private _onDidChangeState = new vscode.EventEmitter<void>();
   readonly onDidChangeState = this._onDidChangeState.event;
   private _lastBranch: string | undefined;
   private _lastCommit: string | undefined;
   private stateListener: vscode.Disposable | undefined;
-  // Ends initialize()'s wait for the repository, when the service is disposed first.
   private stopWaiting: (() => void) | undefined;
 
   constructor(
@@ -63,9 +55,6 @@ export class GitService {
     }
 
     const api: GitApi = gitExtension.exports.getAPI(1);
-    // The repository whose root is the review root's top level. A repository that
-    // only contains the root, such as the main checkout around a worktree under
-    // it, is a different checkout with its own branch.
     const top =
       (await this.execGitAllow("rev-parse --show-toplevel")).trim() || this.workspaceRoot;
     const holdsRoot = (repo: GitRepository) =>
@@ -79,7 +68,6 @@ export class GitService {
       return true;
     }
 
-    // Wait for git extension to discover repositories (up to 10 seconds)
     return new Promise<boolean>((resolve) => {
       const timeout = setTimeout(() => {
         disposable.dispose();
@@ -148,7 +136,6 @@ export class GitService {
       return localNames;
     }
 
-    // Also include remote tracking branches (origin/*)
     try {
       const remoteBranches = await this.repo.getBranches({ remote: true });
       const remoteNames = remoteBranches
@@ -167,10 +154,6 @@ export class GitService {
     if (fromApi) {
       return fromApi;
     }
-    // The built-in git extension can be slow to populate HEAD for a worktree
-    // (its repo scan can outlast our initialize() timeout), leaving this.repo
-    // null. Fall back to a direct rev-parse so review creation isn't silently
-    // blocked. Returns undefined on a detached HEAD (matches the null-HEAD case).
     const branch = (
       await this.execGit("rev-parse --abbrev-ref HEAD").catch(() => "")
     ).trim();
@@ -187,7 +170,6 @@ export class GitService {
   }
 
   async getChangedFiles(source: string, target: string): Promise<FileChange[]> {
-    // If target is the current branch, compare against working tree (includes uncommitted changes)
     const isWorkingTree = await this.isCurrentBranch(target);
     const diffCmd = isWorkingTree
       ? `diff --name-status ${source}`
@@ -237,16 +219,6 @@ export class GitService {
       });
   }
 
-  /**
-   * Resolve the base ref for 'branch' mode.
-   *
-   * A user-chosen `override` is tried first, then the `localPrReview.defaultBase`
-   * setting, then the branch below HEAD in a stack, then the remote's default
-   * branch (origin/HEAD), then origin/main and origin/master. Each candidate is
-   * used as a merge-base with HEAD, so the diff stays correct as commits are
-   * added; a candidate that exists but shares no history is used directly.
-   * Falls back to HEAD (no diff) when nothing resolves.
-   */
   async resolveBranchBase(override?: string): Promise<string> {
     const configured = vscode.workspace
       .getConfiguration("localPrReview")
@@ -258,7 +230,6 @@ export class GitService {
         await this.execGit("symbolic-ref --short refs/remotes/origin/HEAD")
       ).trim();
     } catch {
-      /* origin/HEAD not set locally */
     }
     const parent = await this.stackParent(def || "origin/main");
     const candidates = [override, configured, parent, def].filter(
@@ -272,7 +243,6 @@ export class GitService {
           return mb;
         }
       } catch {
-        /* deleted/unrelated — try next */
       }
     }
     for (const c of candidates) {
@@ -280,16 +250,11 @@ export class GitService {
         await this.execGit(`rev-parse --verify ${c}`);
         return c;
       } catch {
-        /* not present locally */
       }
     }
     return "HEAD";
   }
 
-  /**
-   * The branch below HEAD in a stack: the closest remote branch that HEAD builds
-   * on and `trunk` lacks. Matches .claude/scripts/stack-parent.
-   */
   private async stackParent(trunk: string): Promise<string | undefined> {
     try {
       const own = (await this.execGit("branch --show-current")).trim();
@@ -316,10 +281,6 @@ export class GitService {
     }
   }
 
-  /**
-   * Working-tree changes vs HEAD, split into staged / unstaged / untracked groups.
-   * A partially-staged file legitimately appears in both staged and unstaged.
-   */
   async getUncommittedFiles(): Promise<FileChange[]> {
     const [staged, unstaged, untracked] = await Promise.all([
       this.execGit("diff --name-status --cached").catch(() => ""),
@@ -334,7 +295,6 @@ export class GitService {
     ];
   }
 
-  /** Whole-branch changes (committed + uncommitted) vs the resolved base. */
   async getBranchFiles(baseRef: string): Promise<FileChange[]> {
     const output = await this.execGit(`diff --name-status ${baseRef}`).catch(
       () => "",
@@ -342,7 +302,6 @@ export class GitService {
     return this.parseNameStatus(output);
   }
 
-  /** New, not-yet-tracked files (relative paths from repo root). */
   async getUntrackedFiles(): Promise<FileChange[]> {
     const out = await this.execGit(
       "ls-files --others --exclude-standard",
@@ -356,13 +315,6 @@ export class GitService {
       .map((p) => ({ status: "added" as const, filePath: p }));
   }
 
-  /**
-   * Blob hash of each path's current working-tree content (`git hash-object`),
-   * used as a content fingerprint for the reviewed-file staleness check. Paths
-   * that are not a file on disk (deleted, or a directory such as an untracked
-   * nested repository) are omitted, because hash-object aborts the whole batch
-   * on them. Hashes come back in input order, one per line.
-   */
   async hashWorkingFiles(paths: string[]): Promise<Map<string, string>> {
     const result = new Map<string, string>();
     const existing = paths.filter((p) => {
@@ -387,7 +339,6 @@ export class GitService {
     return result;
   }
 
-  /** Tracked paths with uncommitted working-tree changes (staged or unstaged) vs HEAD. */
   async getLocallyChangedPaths(): Promise<Set<string>> {
     const out = await this.execGit("diff --name-only HEAD").catch(() => "");
     return new Set(out.trim() ? out.trim().split("\n") : []);
@@ -397,7 +348,6 @@ export class GitService {
     return `"${p.replace(/(["\\$`])/g, "\\$1")}"`;
   }
 
-  /** Stage paths (handles new, modified and deleted files). */
   async stage(paths: string[]): Promise<void> {
     if (paths.length === 0) {
       return;
@@ -407,7 +357,6 @@ export class GitService {
     );
   }
 
-  /** Unstage paths (reset the index entry back to HEAD). */
   async unstage(paths: string[]): Promise<void> {
     if (paths.length === 0) {
       return;
@@ -425,11 +374,6 @@ export class GitService {
     }
   }
 
-  // Reviewed snapshots are content-addressed files under the worktree's own
-  // `.vscode/local-reviews/snapshots/<sha>`, NOT loose git objects. Worktrees share
-  // one object store, so writing snapshots there both pollutes it and lets a stray
-  // sha resolve to another worktree's blob; a per-worktree file store is isolated
-  // and survives `git gc`.
   private get snapshotDir(): string {
     return path.join(
       this.workspaceRoot,
@@ -440,13 +384,11 @@ export class GitService {
   }
 
   private snapshotPath(sha: string): string | undefined {
-    // Guard the join: only a real 40-hex sha becomes a path.
     return /^[0-9a-f]{40}$/.test(sha)
       ? path.join(this.snapshotDir, sha)
       : undefined;
   }
 
-  /** Persist `content` under its sha (idempotent — same sha ⇒ same content). */
   private async storeSnapshot(
     sha: string,
     content: string | Buffer,
@@ -459,11 +401,6 @@ export class GitService {
     await fs.promises.writeFile(p, content);
   }
 
-  /**
-   * Snapshot the file's current working content and return its sha — the "last
-   * reviewed" watermark. The sha is `hash-object` (no `-w`, so the shared object
-   * store is untouched); the content lands in our per-worktree snapshot store.
-   */
   async blessFile(filePath: string): Promise<string> {
     const abs = path.join(this.workspaceRoot, filePath);
     if (!fs.existsSync(abs)) {
@@ -482,13 +419,6 @@ export class GitService {
     }
   }
 
-  /**
-   * Content of a reviewed snapshot by sha (inverse of blessFile/writeBlob); '' if
-   * gone. Reads the per-worktree store; a pre-hardening watermark that only exists in
-   * the shared object store is read once via `cat-file` and migrated into the store
-   * (so future reads are store-only and it survives gc). A sha in neither → '' (the
-   * caller falls back to the base diff).
-   */
   async getBlobContent(sha: string): Promise<string> {
     const p = this.snapshotPath(sha);
     if (p && fs.existsSync(p)) {
@@ -507,8 +437,6 @@ export class GitService {
     }
   }
 
-  /** Whether a reviewed snapshot is retrievable — in our store, or (back-compat) the
-   *  object store before it's been migrated/gc'd. */
   async blobExists(sha: string): Promise<boolean> {
     const p = this.snapshotPath(sha);
     if (p && fs.existsSync(p)) {
@@ -519,13 +447,6 @@ export class GitService {
       .catch(() => false);
   }
 
-  /**
-   * Persist `content` as a reviewed snapshot and return its sha — used to advance a
-   * snapshot by one hunk. `filePathForFilters` makes git apply the same gitattributes
-   * (eol/clean) it would for that path when computing the sha, so it lines up with
-   * `hashWorkingFiles`/`blessFile`. As with blessFile, `-w` is omitted: the content
-   * goes to the per-worktree store, not the shared object database.
-   */
   async writeBlob(
     content: string,
     filePathForFilters: string,
@@ -547,16 +468,10 @@ export class GitService {
       return sha;
     } finally {
       fs.promises.unlink(tmp).catch(() => {
-        /* best-effort */
       });
     }
   }
 
-  /**
-   * The change hunks between a reviewed-snapshot `baseContent` and the working file
-   * — i.e. the parts not yet reviewed. `-U0` so each hunk is a minimal, precisely
-   * spliceable region. Returns [] when the working file is gone or identical.
-   */
   async getHunks(baseContent: string, filePath: string): Promise<DiffHunk[]> {
     const abs = path.join(this.workspaceRoot, filePath);
     if (!fs.existsSync(abs)) {
@@ -568,15 +483,12 @@ export class GitService {
     );
     await fs.promises.writeFile(tmp, baseContent);
     try {
-      // --no-index diffs two files outside the index and exits 1 when they
-      // differ, so swallow the exit code and parse stdout.
       const out = await this.execGitAllow(
         `diff --no-index --no-color -U0 -- ${this.quoteArg(tmp)} ${this.quoteArg(abs)}`,
       );
       return parseHunks(out);
     } finally {
       fs.promises.unlink(tmp).catch(() => {
-        /* best-effort */
       });
     }
   }
@@ -623,7 +535,6 @@ export class GitService {
     });
   }
 
-  /** Like execGit, but runs git without a shell, so a ref or a path is one argument whatever it holds. */
   private execGitFile(args: readonly string[]): Promise<string> {
     return new Promise((resolve, reject) => {
       cp.execFile(
@@ -641,8 +552,6 @@ export class GitService {
     });
   }
 
-  /** Like execGit but resolves stdout regardless of exit code — for `git diff`,
-   *  which exits non-zero merely because the inputs differ. */
   private execGitAllow(args: string): Promise<string> {
     return new Promise((resolve) => {
       cp.exec(
@@ -653,9 +562,6 @@ export class GitService {
     });
   }
 
-  /** exec git, resolving stdout AND the exit code — `git merge-file` encodes the
-   *  number of conflicts in its exit status, which we need to distinguish a clean
-   *  merge from one that needs a reset. Never rejects. */
   private execGitWithCode(
     args: string,
   ): Promise<{ stdout: string; code: number }> {
@@ -672,13 +578,6 @@ export class GitService {
     });
   }
 
-  /**
-   * Three-way merge of file content: replay the base→theirs change onto `ours`.
-   * Used to rebase a reviewed snapshot when the review's merge-base advances, so
-   * changes already in the (new) base branch stop showing as "to review". Returns
-   * the merged content and whether it applied cleanly (clean=false means the base
-   * edit and your reviewed edit overlap — the caller resets that file to the new base).
-   */
   async threeWayMerge(
     ours: string,
     base: string,
@@ -704,15 +603,12 @@ export class GitService {
     } finally {
       for (const p of Object.values(paths)) {
         fs.promises.unlink(p).catch(() => {
-          /* best-effort */
         });
       }
     }
   }
 }
 
-/** Parse `git diff -U0` output into hunks (the `@@ -a,b +c,d @@` headers + the
- *  working-side `+` lines). A missing `,n` means a count of 1 (git's shorthand). */
 function parseHunks(diff: string): DiffHunk[] {
   const hunks: DiffHunk[] = [];
   let cur: DiffHunk | undefined;

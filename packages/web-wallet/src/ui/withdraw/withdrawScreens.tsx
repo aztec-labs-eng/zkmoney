@@ -1,4 +1,3 @@
-/** The withdrawal's screens (Figma "Migration" page, LobEQ1bmcPDw0ahexKy1iI: W2 to W8 and F1). */
 import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -62,23 +61,16 @@ function Option(props: {
   )
 }
 
-/** W2, and E3 when the zk.money fee is more than the balance. */
 export function WithdrawChoice(props: {
-  /** Everything that leaves, once read. */
   total?: bigint
-  /** The zk.money route's fee, from the amount; undefined while not read. */
   zkMoneyFee?: bigint
-  /** Its fee could not be read. */
   zkMoneyFeeFailed: boolean
   receive: Record<WithdrawRoute, string>
-  /** The wallet route's gas, in USD; undefined while not read. */
   walletFee?: bigint
   route: WithdrawRoute
   onRoute: (route: WithdrawRoute) => void
   onBack: () => void
-  /** The network has no proven checkpoint yet, so the zk.money route waits. */
   waiting?: boolean
-  /** Called with the route shown, which a low balance or a wait makes the wallet's. */
   onContinue: (route: WithdrawRoute) => void
   onUpgrade: () => void
   overlay?: ReactNode
@@ -176,7 +168,6 @@ export function WithdrawChoice(props: {
   )
 }
 
-/** W6 and W7: the zk.money route proves here, then relayers send it. */
 export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: bigint }) {
   const session = useSession()
   const to = shortL1Addr(props.to)
@@ -223,14 +214,10 @@ export function ZkProgress(props: { stage: ZkMoneyExitStage; to: string; total: 
   )
 }
 
-/** F1: the own-wallet route proves here, then the user approves each refund in their wallet. */
 export function WalletProgress(props: {
-  /** Undefined while the proof runs. */
   stage?: L1ExitStage
-  /** "your browser" in the desktop app, else the wallet's name. */
   approveIn: string
   total: bigint
-  /** What earlier refunds of this run sent. */
   sent?: bigint
 }) {
   const session = useSession()
@@ -259,7 +246,6 @@ export function WalletProgress(props: {
       caption={approving ? copy.waitingYou : proving ? copy.withdrawing : upgradingCopy.left(2)}
       title={copy.title}
       body={props.sent ? `${body}. ${copy.sentSoFar(usdAtomicFloor(props.sent))}` : body}
-      // Another refund can follow this one, and it needs the app open.
       banner={
         approving
           ? { tone: "warn", title: copy.waiting.title, body: copy.waiting.body(props.approveIn) }
@@ -272,12 +258,9 @@ export function WalletProgress(props: {
   )
 }
 
-/** W8 and F1 Done. */
 export function WithdrawDone(props: {
   amount: bigint
-  /** What the old versions still hold, which a later withdrawal sends. */
   left: bigint
-  /** The wallet's name, if the user connected one. */
   wallet: string | null
   to: string
   hashes: Hex[]

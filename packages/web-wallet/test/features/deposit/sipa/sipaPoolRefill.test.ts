@@ -1,4 +1,3 @@
-/** The pool task, once boot let it run, refills on a hand-out's wake rather than its cadence. */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
@@ -32,7 +31,6 @@ const TUPLE = {
 let stop: (() => void) | undefined
 afterEach(() => stop?.())
 
-/** A page whose pool holds one landed address whose broadcast routes `tokens`. */
 async function pool(tokens: Address[]) {
   const pooled: SipaDeposit = {
     sipaAddress: POOLED,
@@ -61,14 +59,12 @@ async function pool(tokens: Address[]) {
     },
   }
   const backend = memoryBackend()
-  // Saved by this version: no migration runs over it.
   await backend.apply([
     [`acct/sipaDeposits/${POOLED}`, encodeRecord(pooled)],
     ["acct/meta/sipaDeposits", "3"],
   ])
   const db = openDatabase(backend)
   const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
-  // The fill's first L2 read: it shows the refill started, and holds it there.
   const getBlock = vi.fn(() => new Promise<never>(() => {}))
   const addresses = createSipaAddresses({
     page: {
@@ -105,7 +101,6 @@ async function pool(tokens: Address[]) {
 describe("sipaPool", () => {
   it("refills as soon as a hand-out takes the pooled address, not on its next tick", async () => {
     const { addresses, runtime, getBlock } = await pool([POOL_TOKEN])
-    // Boot's run finds the pool full and fills nothing.
     await runtime.wake(addresses.pool)
     expect(getBlock).not.toHaveBeenCalled()
 
@@ -118,7 +113,6 @@ describe("sipaPool", () => {
   it("neither hands out nor counts a landed address whose routes miss a table token", async () => {
     const { addresses, runtime, getBlock } = await pool([`0x${"e2".repeat(20)}` as Address])
 
-    // Boot's run finds the pool empty and starts a fill, which the fake holds.
     void runtime.wake(addresses.pool)
 
     await vi.waitFor(() => expect(getBlock).toHaveBeenCalledOnce(), { timeout: 1_000 })

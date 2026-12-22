@@ -7,17 +7,12 @@ export interface ProfileHeaderAction {
 }
 
 export interface ProfileHeaderProps {
-  /** The bold part of the identity, as the tag "alex". */
   name: string
-  /** Muted after the name, as ".zk.money". */
   domain?: string
-  /** A short line under the name, as "Private by default". */
   subtitle?: string
-  /** Glass capsules under the identity that share its width, as "Your code" and "Share link". */
   actions?: readonly ProfileHeaderAction[]
 }
 
-/** The signed-in account at the head of a page: a 72px brand avatar, the name and its actions. */
 export function ProfileHeader({ name, domain, subtitle, actions = [] }: ProfileHeaderProps) {
   return (
     <div className="zkm-profile-header">

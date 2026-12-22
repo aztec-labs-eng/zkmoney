@@ -1,4 +1,3 @@
-/** Reconstruct SIPA identities from `SIPA` events within the same rollup/deployment version. */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
@@ -19,22 +18,6 @@ import {
 } from "@obsidion/sdk"
 import type { RefundableSipaEvent, RefundableSipaSource } from "./refundableDeposits"
 
-/**
- * This helper is intentionally intra-rollup: the events, tuple, deposit implementation and address
- * formula must all belong to the same deployed version.
- *
- * The implementations and the forwarding table come from the tuple and nowhere else.
- * `SIPAFactory.implementationFor` names the implementation the owner points new SIPAs at, not the
- * one a retired generation's addresses commit to — reading it here would derive an address no
- * deposit was ever sent to. A tuple that publishes no implementation has SIPAs with a different
- * address preimage, not derivable by this formula either: fail loudly rather than report zero
- * balances.
- *
- * The tuple's `sipaRecoveryProtocol` selects the address preimage: a legacy-eoa deployment commits
- * to the stealth recovery address, an account deployment commits to the recovery commitment of
- * the owner's L1 account, which the caller supplies as `recoveryAccount`. An intent-factory address
- * also commits to the rollup version and the forwarding table.
- */
 export async function deriveRefundableSipaSources(args: {
   events: readonly RefundableSipaEvent[]
   recipientL2Address: string
@@ -81,7 +64,6 @@ export async function deriveRefundableSipaSources(args: {
     factory: EthAddress.fromString(depositFactory),
     implementation: EthAddress.fromString(depositSIPAImplementation),
   }
-  // Registration is the other intent the wallet announces to itself.
   const registration = args.tuple.registrationSIPAImplementation
   const registrationFactory = sipaFactoryFor(args.tuple, "registration")
   const otherDerivations =
@@ -98,9 +80,7 @@ export async function deriveRefundableSipaSources(args: {
   for (const event of args.events) {
     const secret = Fr.fromString(event.messageSecret)
     const recipientCommitment = await computeStealthRecipientHash(secret, recipient)
-    // Deposit intentData is the 32-byte recipient commitment; intentHash = keccak256 of it.
     const depositIntentHash = keccak256(recipientCommitment.toBuffer())
-    // An event that carries no intent predates intent hashes: a deposit.
     const carried =
       event.intentHash && !isAllZeroHex(event.intentHash)
         ? Buffer.from(event.intentHash.slice(2).padStart(64, "0"), "hex")

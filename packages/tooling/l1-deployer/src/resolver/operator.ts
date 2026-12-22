@@ -75,15 +75,10 @@ function parseEntry(value: unknown): OperatorEntry {
     },
     l2Address: stringField(e.l2Address, 'operator L2 address', bytes32).toLowerCase(),
     url: stringField(e.url, 'operator gateway URL', /^https:\/\/[^@]+$/),
-    // Revisions from before the forwarding table name the Portal in the same entry slot.
     forwardingTable: stringField(e.forwardingTable ?? e.oxidePortal, 'operator forwarding table', address).toLowerCase(),
   };
 }
 
-// A resolver operator: its keys, its entry in the accounts' AccountMetadataRegistry, and the gateway that serves it.
-// Users' records name the operator address, so the operator and its accounts fix the ID. Everything it serves
-// (name-core, forwarding table, channel) can move under the same ID: each move repoints the entry or the gateway.
-// Revisions from before the forwarding table require a bridge in its place; they still parse.
 export const operatorUnit: UnitSpec<OperatorBody> = {
   kind: 'operator',
   stages: ['deployed'],
@@ -108,7 +103,6 @@ export function readOperator(store: Store, ref: unknown): OperatorReceipt {
   return readRecord(store, operatorUnit, ref);
 }
 
-/** The CCIP-Read URL template an operator registers for its gateway. */
 export function operatorGatewayUrl(publicUrl: string): string {
   return `${publicUrl.replace(/\/+$/, '')}/{sender}/{data}.json`;
 }
@@ -121,8 +115,6 @@ type Resolved = {
   requires: Requires;
 };
 
-// The operator serves the forwarding table that its name-core's SIPA factories pin. The channel must be on the table's
-// L2.
 export function resolveOperator(
   store: Store,
   accountsRef: CatalogRef,
@@ -142,7 +134,6 @@ export function resolveOperator(
   );
   const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
   requireSameL2(channel, forwardingTableBridge(store, forwardingTable), 'channel is on another L2 than the forwarding table');
-  // The name-core's deposit subsidies pay only the sweeps its channel's executor relays.
   if (nameCore.requires.channel)
     requireSatisfied(nameCore.requires.channel, channelRef, channel, 'name-core is bound to another channel');
   return {
@@ -153,8 +144,6 @@ export function resolveOperator(
     requires: {
       accounts: dependency('identity', accountsRef, accounts),
       nameCore: dependency('exact', nameCoreRef, nameCore),
-      // The entry names the table, which is fixed for its ID. The operator follows the exact name-core revision, and
-      // the table that its factories pin.
       forwardingTable: dependency('identity', forwardingTableRef, forwardingTable),
       channel: dependency('identity', channelRef, channel),
     },
@@ -165,8 +154,6 @@ function refFile(file: string, environment: string, kind: 'accounts' | 'nameCore
   return parseRevisionRef(parseJson(readFileSync(file), file), environment, kind).ref;
 }
 
-// prepare_operator ACCOUNTS_REF NAME_CORE_REF FORWARDING_TABLE_REF CHANNEL_REF BUCKET ENVIRONMENT OPERATOR_ID
-// OUTPUT_DIR [--runtime-only]
 export function prepareOperator(args: string[]): void {
   const [accountsFile, nameCoreFile, tableFile, channelFile, bucket, environment, id, directory, flag, ...extra] = args;
   requireValue(
@@ -196,16 +183,12 @@ export function prepareOperator(args: string[]): void {
   const { forwardingTable, nameCore, accounts } = resolved;
   const operator = resolverOperator(environment);
   const current = readCurrent(store, operatorUnit, id);
-  // A runtime update changes the image or runtime of a deployed operator; its entry stays.
   requireValue(!runtimeOnly || current, 'a runtime update needs a deployed operator');
-  // It keeps the entry, so it cannot serve a table that the entry does not name.
   requireValue(
     !runtimeOnly || current!.record.entry.forwardingTable.toLowerCase() === forwardingTable.table.toLowerCase(),
     'the forwarding table moved; run the operator stage',
   );
   requireAnchor(operatorUnit, current, { operator } as OperatorBody, resolved.requires);
-  // The gateway release of iac/oxide-periphery, less the image digest that apply_resolver_runtime adds. The root owns
-  // the gateway's capacity, its domains and its alarms.
   writeJson(path.join(directory, 'gateway.json'), {
     name_registry_address: accounts.contracts.nameRegistry,
     resolver_address: nameCore.contracts.resolver,
@@ -222,23 +205,15 @@ export function prepareOperator(args: string[]): void {
   console.log(JSON.stringify({ operator, forwardingTable: forwardingTable.table, nameCore: refs.nameCore }, null, 2));
 }
 
-// The foundation needs only the environment and the operator id: the resolver release of iac/oxide-periphery without a
-// gateway, and the database bootstrap schema. It runs before the accounts, name-core and channel exist. The root owns
-// the domains, the capacity and the alarms.
-// prepare_foundation ENVIRONMENT OPERATOR_ID OUTPUT_DIR
 export function prepareFoundation(args: string[]): void {
   const [environment, id, directory, ...extra] = args;
   requireValue(environment && id && directory && extra.length === 0, 'usage: prepare_foundation ENVIRONMENT OPERATOR_ID OUTPUT_DIR');
   parseUnitId('operator', id);
   writeJson(path.join(directory, 'foundation.tfvars.json'), { resolver: { operator_id: id } });
-  // bootstrap_resolver_db.sh creates this schema; keep it equal to the resolver module's default.
   writeJson(path.join(directory, 'db-bootstrap.json'), { db_schema: 'resolver' });
   console.log(JSON.stringify({ operatorId: id }, null, 2));
 }
 
-// The image job publishes the resolver image record; the operator job reads it back into the files
-// publish_operator expects, after checking that it was built from this checkout for this operator.
-// read_operator_image IMAGE_REF_JSON BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR
 export function readOperatorImage(args: string[]): void {
   const [refFile, bucket, environment, id, directory, ...extra] = args;
   requireValue(
@@ -310,10 +285,6 @@ function circuitPublicKey(): { x: string; y: string } {
   return { x: BigInt(`0x${raw.slice(0, 64)}`).toString(), y: BigInt(`0x${raw.slice(64)}`).toString() };
 }
 
-// set_operator_entry OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID: points the operator's entry at the gateway, the
-// operator's L2 account and the forwarding table. Only the operator key can write the entry, and the users' records
-// name the operator, so the run writes its entry whatever the entry holds, also an entry that an earlier pipeline
-// wrote. It keeps the entry it replaced as `previous` in operator-entry.json.
 export async function setOperatorEntry(args: string[]): Promise<void> {
   const [directory, bucket, environment, id, ...extra] = args;
   requireValue(
@@ -405,12 +376,10 @@ function bootstrapPrefix(environment: string, id: string): string {
   return catalogPath(environment, `${unitDirectory('operator', id)}/bootstrap/`);
 }
 
-// The resolver's foundation and runtime are both in the state of the target's iac/oxide-periphery root.
 function stateKey(environment: string): string {
   return peripheryStateKey(environment);
 }
 
-// `terraform output -json` omits null outputs, so a retired bootstrap host has no entry at all.
 function bootstrapRetired(foundation: Json): boolean {
   return (foundation.bootstrap_instance_id ?? null) === null;
 }
@@ -498,8 +467,6 @@ function bootstrapRecord(
   return selected[0]!;
 }
 
-// The foundation's Terraform plans are published by the job that applies them; a plan reference file is absent when
-// that step did not run (the ensure step defers to the bootstrap when a host is active).
 function foundationPlanRef(environment: string, id: string, bucket: string, kind: string): CatalogRef | undefined {
   const directory = process.env.NAMES_PLAN_DIR;
   if (!directory) return undefined;
@@ -514,7 +481,6 @@ function foundationPlanRef(environment: string, id: string, bucket: string, kind
   return ref;
 }
 
-// verify_operator_bootstrap BUCKET ENVIRONMENT OPERATOR_ID FOUNDATION_OUTPUT_JSON
 export function verifyOperatorBootstrap(args: string[]): void {
   const [bucket, environment, id, foundationFile, ...extra] = args;
   requireValue(
@@ -529,7 +495,6 @@ export function verifyOperatorBootstrap(args: string[]): void {
   console.log(JSON.stringify(bootstrapRef(bucket, environment, id, foundation), null, 2));
 }
 
-// publish_operator_bootstrap FOUNDATION_OUTPUT_JSON BUCKET ENVIRONMENT OPERATOR_ID INSTANCE_ID SSM_COMMAND_ID
 export function publishOperatorBootstrap(args: string[]): void {
   const [foundationFile, bucket, environment, id, instanceId, commandId, ...extra] = args;
   requireValue(
@@ -605,9 +570,6 @@ export function publishOperatorBootstrap(args: string[]): void {
 
 const imageDigestPattern = /^sha256:[a-f0-9]{64}$/;
 
-// The identity of a published resolver image is what runs: the pinned URI, its digest and the verifier pins.
-// Two builds of the same bytes produce the same record and the same reference, so an operator whose image did not
-// change keeps its revision. Who built it, when, and under which ECR tag is evidence beside it (a push note).
 export function operatorImageRecord(environment: string, id: string, image: Json, resolverPin: unknown): Json {
   const digest = stringField(image.digest, 'resolver image digest', imageDigestPattern);
   const uri = stringField(image.image, 'resolver image URI');
@@ -625,7 +587,6 @@ function imagePushDirectory(id: string): string {
   return `${unitDirectory('operator', id)}/image-pushes`;
 }
 
-// publish_operator_image IMAGE_JSON BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_REF
 export function publishOperatorImage(args: string[]): void {
   const [imageFile, bucket, environment, id, outputFile, ...extra] = args;
   requireValue(
@@ -652,7 +613,6 @@ export function publishOperatorImage(args: string[]): void {
   console.log(JSON.stringify({ image: ref, push }, null, 2));
 }
 
-// The push note that proves this checkout built the digest a record names.
 function findImagePush(bucket: string, environment: string, id: string, digest: string, sourceCommit: string): CatalogRef {
   const store = s3Store(bucket, environment);
   const prefix = `${imagePushDirectory(id)}/`;
@@ -674,16 +634,13 @@ function secretEvidence(environment: string, arns: Json): Json {
       return [name, current];
     }),
   );
-  // The operator signs its entry with the resolver operator keystore, which falls back to the name owner's.
   const keystore = resolve(environment, undefined, ['RESOLVER_OPERATOR_KEYSTORE_JSON']).get(
     'RESOLVER_OPERATOR_KEYSTORE_JSON',
   );
   requireValue(keystore?.secret, 'resolver operator keystore is missing');
-  // The keystore is an SSM SecureString, so its version is the parameter's.
   return { ...versions, 'resolver-operator-keystore': parameterVersion(keystore.path) };
 }
 
-// publish_operator OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID
 export async function publishOperator(args: string[]): Promise<void> {
   const [directory, bucket, environment, id, ...extra] = args;
   requireValue(
@@ -704,7 +661,6 @@ export async function publishOperator(args: string[]): Promise<void> {
   const current = readCurrent(store, operatorUnit, id);
   const expected = selection.previous === null ? null : parseRevisionRef(selection.previous, environment, 'operator').ref;
   requireValue(sameRef(current?.ref, expected), 'operator current receipt changed since preparation');
-  // A runtime update keeps the entry and foundation plan its deployed revision recorded.
   const kept = selection.runtimeOnly === true ? current?.record : undefined;
   requireValue(selection.runtimeOnly !== true || kept, 'a runtime update needs a deployed operator');
   const foundation = terraformOutputs(path.join(directory, 'resolver-foundation.json'));
@@ -748,7 +704,6 @@ export async function publishOperator(args: string[]): Promise<void> {
     'running gateway image differs from pinned digest',
   );
   const observed = await checkOperatorRuntime(runtime, 'live');
-  // The record keeps the operator L2 account under its earlier name, `watcherAccount`, so earlier revisions parse.
   const watcherAccount = readJson(path.join(directory, 'operator-account.json'), 'operator L2 account');
   requireValue(
     !kept || watcherAccount.account === record(kept.watcherAccount, 'current operator L2 account').account,
@@ -764,9 +719,6 @@ export async function publishOperator(args: string[]): Promise<void> {
     fetchCatalogBytes(bucket, ref);
     return ref;
   };
-  // The foundation was planned and applied by the provisioning job; its bootstrap receipt names those plans. The
-  // ensure plan created or updated the foundation; when the ensure step deferred to an active host, the bootstrap
-  // plan is the one that applied it.
   const foundationPlans = record(bootstrapReceipt.plans ?? {}, 'bootstrap plans');
   const foundationPlan = foundationPlans.ensure ?? foundationPlans.bootstrap;
   requireValue(kept || foundationPlan, 'bootstrap receipt names no foundation plan');
@@ -796,7 +748,6 @@ export async function publishOperator(args: string[]): Promise<void> {
     entry: parseEntry(entry.entry),
     entryTxHash: entry.txHash ?? null,
     image: imageRef,
-    // The digest is the fact a revision turns on; the record reference above is stable for the same bytes.
     imageDigest: digest,
     foundation,
     runtime,

@@ -1,9 +1,3 @@
-/**
- * The session a retired rollup's database kept. A move to a new rollup opens an empty wallet
- * database, so a browser signed in before the move holds no session after it. This one lets /enter
- * sign it in again from the cached key with no prompt; the chain picks the account, as for any
- * sign-in. Nothing is copied here: that sign-in writes this rollup's session.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ReadonlyStore } from "@obsidion/front-core"
@@ -22,7 +16,6 @@ export type RetiredSession = {
 
 const MAP_KEY = WEB_STORAGE_PREFIX + PASSKEY_IDENTITY_MAP_KEY
 
-/** Looked up once this tab holds the wallet database, before the app mounts. Never throws. */
 export async function findRetiredSession(
   device: ReadonlyStore<DeviceState>,
   rpId: string,
@@ -48,7 +41,6 @@ async function readRetiredSession(rpId: string): Promise<RetiredSession | undefi
     if ((await storageIdFromSecret(new Uint8Array(msk.toBuffer()))) !== cache.storageId) continue
     sessions.push({ storageId: cache.storageId, credentialId: cache.credentialId, msk, record })
   }
-  // Retired databases naming different sessions: none of them is known to be the latest.
   const [first] = sessions
   const agree = sessions.every(
     (s) => s.storageId === first?.storageId && s.credentialId === first.credentialId,

@@ -153,7 +153,6 @@ describe("the moves' tasks", () => {
       world.l1.pending.clear()
       const localId = move.withdrawalLocalId ?? ""
       const l2TxHash = (await world.withdrawals.get(localId))?.l2TxHash ?? ""
-      // A later burn of the same notes is refused for the failed one, which a node still holds.
       if (ended === "failed") await revivePendingWithdrawal(world.withdrawals, l2TxHash)
       await world.withdrawals.apply(localId, { type: "mined", l2TxHash, blockNumber: 7 })
       expect(replayed.get()).toBe(false)

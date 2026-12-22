@@ -40,7 +40,6 @@ const sources = {
 
 export type PhoneIconName = keyof typeof sources
 
-/** Opt-in glyphs exported from the web-wallet phone Figma frames. */
 export function PhoneIcon({
   name,
   size = 24,

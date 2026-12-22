@@ -10,7 +10,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Requests with nothing on either side (Figma 3297:4714). */
 export const NoRequests: Story = {
   args: {
     icon: "arrows-down-up",
@@ -19,7 +18,6 @@ export const NoRequests: Story = {
   },
 }
 
-/** One side of Requests empty: the message alone, with no disc. */
 export const OneLine: Story = {
   args: {
     body: "No requests waiting to be paid.",

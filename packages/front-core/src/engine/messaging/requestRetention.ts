@@ -1,26 +1,16 @@
 import { encodeRecord } from "../store/persistentStore"
 import type { StoredRequest } from "./requests"
 
-/** A cap on stored incoming requests: how many, and their stored size in UTF-8 bytes. */
 export interface RequestBudget {
   count: number
   bytes: number
 }
 
-/**
- * What the account keeps of the incoming requests it has not paid: open, expired, declined and
- * cancelled ones, newest first, within `perSender` for each sender and `account` for the account,
- * as `overBudget` fits them. A request within the wire caps is stored in at most about 1.3 KB.
- */
 export const INCOMING_REQUEST_BUDGETS = {
   perSender: { count: 20, bytes: 16 * 1024 },
   account: { count: 500, bytes: 256 * 1024 },
 } as const satisfies Record<string, RequestBudget>
 
-/**
- * A declined incoming request keeps only what tells a re-delivery of it apart: its id, its
- * requester and its date. The wallet never shows a declined incoming request.
- */
 export function declinedIncoming(row: StoredRequest): StoredRequest {
   const { id, contactTag, asset, direction, createdAt, kind, tokenDecimals } = row
   return {
@@ -41,12 +31,6 @@ const storedBytes = (row: StoredRequest) => new TextEncoder().encode(encodeRecor
 const fits = (used: RequestBudget, bytes: number, budget: RequestBudget) =>
   used.count + 1 <= budget.count && used.bytes + bytes <= budget.bytes
 
-/**
- * The ids of the incoming requests the budgets drop. Newest first, each unpaid request is kept when
- * it fits in what its sender's and the account's newer kept requests leave of `perSender` and
- * `account`. `paid` names the requests a payment fulfilled, which never count. A dropped request
- * that arrives again is dropped again while the newer requests kept stay as they are.
- */
 export function overBudget(stored: readonly StoredRequest[], paid: ReadonlySet<string>): string[] {
   const { perSender, account: accountBudget } = INCOMING_REQUEST_BUDGETS
   const held = stored

@@ -15,7 +15,6 @@ import {
 } from "../../../src/engine/paylinks/claimStash"
 import type { TabStash } from "../../../src/engine/page/page"
 
-/** A tab stash over a map. */
 function fakeTabStash(): TabStash {
   const map = new Map<string, string>()
   return {

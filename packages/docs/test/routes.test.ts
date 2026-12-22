@@ -11,7 +11,6 @@ import type { FaqEntry } from "../src/faq"
 
 const CONTENT_DIR = fileURLToPath(new URL("../content", import.meta.url))
 
-/** The FAQ route and its sidebar entry exist only while this build renders at least one entry. */
 const FAQ_LIVE = faqVisible(CONTENT_DIR, { showDrafts: showDrafts(process.env) })
 const PAGES = docPages({ faq: FAQ_LIVE })
 

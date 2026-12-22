@@ -19,30 +19,16 @@ import {
   walletBalance,
 } from "../support/wallet"
 
-/**
- * A backup passkey opens its wallet on a browser that has never held it. The account adds a backup
- * through the wallet (the real rotation: the sign-up passkey approves, the fee is paid, the relayer
- * sweeps, and the funds move to the two-key account). Then the origin is wiped and the sign-up
- * passkey leaves the authenticator: the sign-in, with the backup alone, reads the account from the
- * tag its user handle names, opens the envelope from L1 and lands on the funds the rotation moved.
- */
-
 const home = homeScreen
 
-/** How long a press waits for a step that left the sheet before it landed. */
 const PRESS_TIMEOUT = 10_000
 
-/**
- * Press through the add, each step's own button as it shows, until the sheet says the account is
- * protected. Mines while it waits, since the sweep and the fund move land in mined blocks.
- */
 async function addBackup(page: Page): Promise<void> {
   await navigateTo(page, "Settings")
   await page.getByRole("button", { name: /^Passkeys/ }).click()
   const sheet = page.getByRole("dialog", { name: "Passkeys" })
   await sheet.getByTestId("backup-start").click()
   const protectedTitle = page.getByRole("heading", { name: "Your account is protected" })
-  // The sheet is a modal: only its own buttons can be pressed while it is open.
   const steps = [
     sheet.getByRole("button", { name: "Choose a place" }),
     sheet.getByRole("button", { name: "Continue", exact: true }),
@@ -59,10 +45,8 @@ async function addBackup(page: Page): Promise<void> {
     const error = page.getByTestId("backup-error")
     if (await error.isVisible()) throw new Error(`backup add failed: ${await error.innerText()}`)
     for (const step of steps) {
-      // Shown and enabled in one read: a step can leave between two.
       const button = step.and(enabled).first()
       if (!(await button.isVisible())) continue
-      // A delay lifts by itself: when its step leaves before the press, the next pass reads the sheet.
       await button.click({ timeout: PRESS_TIMEOUT }).catch(async (error: unknown) => {
         if (await button.isVisible()) throw error
       })
@@ -72,7 +56,6 @@ async function addBackup(page: Page): Promise<void> {
     await page.waitForTimeout(2_000)
   }
   await sheet.getByRole("button", { name: "Done", exact: true }).click()
-  // Done returns to the sheet's key list, which now names the backup.
   await expect(sheet.getByText("Backup passkey", { exact: true })).toBeVisible()
   await sheet.getByRole("button", { name: "Close" }).click()
   await expect(sheet).toBeHidden()
@@ -97,7 +80,6 @@ test("a backup passkey alone opens its wallet on a wiped browser, funds and all"
   const rootRaw = Buffer.from(rootId, "base64url").toString("base64")
   const backup = credentials.find((c) => c.credentialId !== rootRaw)
   expect(backup, "the add saved a backup on the authenticator").toBeDefined()
-  // The funds the rotation moved to the two-key account, once they settle there.
   await navigateTo(page, "Home")
   await expect(page.getByText("Crediting", { exact: true }).filter({ visible: true })).toHaveCount(
     0,
@@ -107,7 +89,6 @@ test("a backup passkey alone opens its wallet on a wiped browser, funds and all"
   const funds = await walletBalance(page)
   await mineBlocks(2)
 
-  // A new device: nothing local, and the backup is the only passkey the authenticator holds.
   await wipeBrowserData(context, page)
   await authenticator.cdp.send("WebAuthn.removeCredential", {
     authenticatorId: authenticator.authenticatorId,

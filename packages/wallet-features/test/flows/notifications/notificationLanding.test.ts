@@ -1,4 +1,3 @@
-/** An arrived deposit's notification opens where its money landed. */
 import { describe, expect, it } from "vitest"
 import type { NotificationEntry } from "@obsidion/front-core/headless"
 import { notificationLanding } from "../../../src/flows/notifications/notificationLanding"

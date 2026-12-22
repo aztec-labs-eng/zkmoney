@@ -30,7 +30,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   findRegistrationMessage,
 }))
 let currentFpc = ""
-/** The L2 address the name's L1 record names: the acting account's, unless a case moves it. */
 let recordNames = ""
 
 import { WalletError } from "@obsidion/core/errors"
@@ -70,7 +69,6 @@ const HISTORIC_TUPLE = tuple("v6", `0x${"a1".repeat(32)}`)
 const POLICY = { root: "0xpolicy" }
 const BUNDLED = { name: "ClaimFPC:bundled" }
 const REGISTERED = { name: "ClaimFPC:registered" }
-/** The deployment's second rail: what the wallet's declared name resolves to. */
 const SPONSORED_RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: POLICY }
 
 const address = (s: string) => ({ toString: () => s } as never)
@@ -107,10 +105,7 @@ describe("claimSponsorContext", () => {
       RAIL_REGISTERED,
     )
 
-    // A read against an unregistered FPC throws, which would fail every sponsored batch on a device
-    // whose PXE never held the FPC.
     expect(order).toEqual(["register", "read"])
-    // The read runs against the registered artifact, not the bundled one it was built from.
     expect(hasClaimFpcSubscription.mock.calls[0][2]).toBe(REGISTERED)
     expect(sponsor.fpcArtifact).toBe(REGISTERED)
     expect(sponsor.subscribe).toBeUndefined()
@@ -131,30 +126,22 @@ describe("claimSponsorContext", () => {
       RAIL_REGISTERED,
     )
 
-    // The FPC's entrypoint needs the instance in the PXE whichever leg the batch rides, so
-    // registration is per op; only the chain answer is memoized.
     expect(registerSponsorFpc).toHaveBeenCalledTimes(2)
     expect(hasClaimFpcSubscription).toHaveBeenCalledTimes(1)
   })
 })
 
 const STRICT_POLICY = { root: "0xstrict" }
-/** The shipped deployment: the one-shot broadcast rail first, then the refilling product rail. */
 const DEPLOYED_RAILS = [
   { railId: 0, name: RAIL_REGISTRATION_BROADCAST, gate: "nameClaim", policy: STRICT_POLICY },
   { railId: 1, name: RAIL_REGISTERED, gate: "registration", policy: POLICY },
 ]
 
-/** The session's unlocked keys: every account here signs with their provider. */
 const SECRET = new Fr(0x5eedn)
 const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
 const sessionKeys = vi.fn(async () => ({ secretKey: SECRET, authProvider }))
 const CLAIM = { signature: `0x${"11".repeat(65)}`, nonce: "1", deadline: "2", nameHash: NAME_HASH }
 
-/**
- * The L1 the identity is read on: every published generation binds the registry through one
- * factory, the key's account holds `NAME_HASH`, and its record names `recordNames` on this rollup.
- */
 const l1 = {
   getBlockNumber: async () => 9_000n,
   readContract: async ({ address, functionName }: { address: Address; functionName: string }) => {
@@ -237,7 +224,6 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
 
     expect(sponsor.railId).toBe(0)
     expect(sponsor.policy).toBe(STRICT_POLICY)
-    // The subscribe leg is the gate witness alone: the batch carries no account call.
     const claim = await buildClaimSubscribeWitness(
       "taga",
       { account: signer("0xacc4") as never, secretKey: SECRET },
@@ -255,7 +241,6 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
       "0xacc8",
     )) as Record<string, unknown>
     const acting = signer("0xacc9")
-    // The session's own account signs with another key, so only the acting account's keys mint.
     const payer = { getAddress: () => address("0xacc8"), getAuthProvider: () => ({}) }
     const own = deps.session as { page: { sponsors: object } }
     const payers = { ...own.page.sponsors, accounts: async () => ({ payer, acting }) }

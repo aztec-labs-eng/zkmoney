@@ -51,43 +51,19 @@ export type WithdrawalDeployment = Pick<
 >
 
 export interface WithdrawalOptions {
-  /** The source deployment. Absent: the contract service's current tuple. */
   tuple?: WithdrawalDeployment
-  /** Reads the executor's fee. */
   l1: Pick<PublicClient, "readContract">
-  /**
-   * A vault move `buildMove` built, a bridge-out `buildExecutorBridgeOut` built, an unwrap
-   * `buildExecutorUnwrap` built, or an ETH swap `buildExecutorSwap` built: the burn pays
-   * `operation`'s executor, the deployment's `MultiStepExecutor`, which the burn's recipient names,
-   * under a route through `executor`'s adapters and to the deployment's fee jar. Its memo names the
-   * move, the bridge-out, the unwrap or the swap.
-   */
   multiStep?: { operation: WithdrawOperation; executor: MultiStepExecutor }
-  /**
-   * A burn to its recipient through the deployment's stablecoin withdrawal executor, whose subsidy relays the
-   * finalization request. Absent, a burn to its recipient pays the plain executor, as a backup funding does.
-   */
   stablecoin?: StablecoinPayout
 }
 
-/**
- * What a stablecoin payout pays the recipient: DAI as is, or what the executor swaps at release, which is USDC or USDT
- * and optionally a gas share of ETH.
- */
 export type StablecoinPayout = { route: "DAI" } | SwappedStablecoinPayout
 
-/** A payout with a swap at release. A swap can fail, so the wallet holds the payout's recovery. */
 export interface SwappedStablecoinPayout {
   route: "DAI" | "USDC" | "USDT"
-  /** The least the recipient gets, in the output token's decimals; 0 on the DAI route. Less reverts the release,
-   *  which then waits for `recover`. */
   minOut: bigint
-  /** DAI the executor swaps to ETH for the recipient before its route. A pool off the price feed skips it, and the DAI
-   *  stays in the route. */
   daiForGas?: bigint
-  /** The account that may sign `recover`, and the salt its commitment hides it under. */
   recovery: SwapRecovery
-  /** What the salt derives from. The burn's memo carries it, so a rebuilt record can still recover. */
   nonce: Hex
 }
 
@@ -96,17 +72,11 @@ export const isSwappedPayout = (payout: StablecoinPayout): payout is SwappedStab
 
 const OUTPUT_TOKENS = { USDC: MAINNET_USDC, USDT: MAINNET_USDT } as const
 
-/** Where a burn settles and what it commits to; the burn itself is a direct withdraw or a nested one. */
 export interface PlannedPayout {
-  /** The executor the burn pays. */
   executor: EthAddress
-  /** The executor whose payload the batch checks, and its fee. */
   plainWithdrawal: PlainWithdrawalContext
-  /** The user payload the burn commits to: the recipient it pays and the relayer tip. */
   userPayload: Buffer
-  /** Where the burn tx broadcasts the finalization request, so a relayer can release the burn. */
   finalizationRequest: FinalizationRequestBroadcastParams
-  /** The burn's recovery memo, so a rescan rebuilds its record. */
   memo: Buffer
 }
 
@@ -114,21 +84,12 @@ export interface PlannedWithdrawal extends Pick<PlannedPayout, "plainWithdrawal"
   operation: WithdrawOperation
 }
 
-/** The user payload a wallet burn to `recipient` commits to; it offers `WITHDRAW_RELAYER_TIP`. */
 export function plainUserPayload(recipient: EthAddress): Buffer {
   return encodePlainWithdrawalPayload({ recipient, relayerTip: WITHDRAW_RELAYER_TIP })
 }
 
-/**
- * A DAI payout with no gas share never fails, so nobody needs its `recover`: its recovery commits to `recipient` under
- * a zero salt, which shows nothing the payload does not.
- */
 const DAI_RECOVERY_SALT = Fr.ZERO
 
-/**
- * The user payload a burn to `recipient` through the stablecoin withdrawal executor commits to, DAI when no `payout`
- * names a swap; it offers `WITHDRAW_RELAYER_TIP`. An email link's proof binds it before the burn is planned.
- */
 export function stablecoinUserPayload(
   recipient: EthAddress,
   payout: StablecoinPayout = { route: "DAI" },
@@ -147,7 +108,6 @@ export function stablecoinUserPayload(
   })
 }
 
-/** What a burn moves: `proverTip` defaults to zero. */
 export interface PlannedBurn {
   from: AztecAddress
   recipient: EthAddress
@@ -155,12 +115,6 @@ export interface PlannedBurn {
   proverTip?: bigint
 }
 
-/**
- * Plan a burn of `amount` from `from` to `recipient`, and the finalization request the same tx broadcasts. A
- * stablecoin payout settles into the deployment's stablecoin withdrawal executor, whose subsidy the request targets.
- * A vault move, an executor bridge-out, an executor unwrap or an executor ETH swap pays the `MultiStepExecutor`
- * `recipient` names. Any other burn settles into the plain withdrawal executor.
- */
 export async function planPayout(
   wallet: ObsidionWallet,
   service: ContractService,
@@ -210,7 +164,6 @@ export async function planPayout(
   }
 }
 
-/** A burn to its recipient through the deployment's stablecoin withdrawal executor. */
 async function planStablecoinPayout(
   wallet: ObsidionWallet,
   service: ContractService,
@@ -236,7 +189,6 @@ async function planStablecoinPayout(
       EthAddress.fromString(stablecoinWithdrawalSubsidy),
     ),
   ])
-  // The request targets the executor's subsidy, as buildStablecoinWithdrawal's own request does.
   const finalizationRequest = {
     broadcaster,
     portal: EthAddress.fromString(tuple.portal),
@@ -272,7 +224,6 @@ async function planStablecoinPayout(
   }
 }
 
-/** The withdrawal a contract's nested `withdraw` makes for `payout`, as its batch declares it. */
 export function nestedWithdrawal(
   payout: PlannedPayout,
   burn: { from: AztecAddress; amount: bigint; proverTip: bigint },
@@ -289,7 +240,6 @@ export function nestedWithdrawal(
   }
 }
 
-/** {@link planPayout} as a direct `withdraw` from `from`. */
 export async function planWithdrawal(
   wallet: ObsidionWallet,
   service: ContractService,
@@ -320,11 +270,6 @@ export async function planWithdrawal(
   }
 }
 
-/**
- * Throws unless `route` is this burn's, alone, over a route through its executor's adapters and
- * the deployment's fee jar. The route never names its sender, so a link's escrow burns a route
- * built before its address is known.
- */
 function assertMultiStepBurn(
   burn: PlannedBurn,
   route: NonNullable<WithdrawalOptions["multiStep"]>,
@@ -354,7 +299,6 @@ async function currentDeployment(service: ContractService): Promise<WithdrawalDe
   return tuple
 }
 
-/** The Broadcaster at `l2Broadcaster`, registered in the PXE, for building its calls. */
 export async function registerBroadcaster(
   wallet: ObsidionWallet,
   service: ContractService,

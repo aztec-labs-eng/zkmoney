@@ -70,13 +70,11 @@ const post = (body: Record<string, unknown>, geo?: string, contentType = "applic
     body: JSON.stringify(body),
   })
 
-/** The stored payload of the one row this test inserted. */
 const stored = () => {
   expect(query).toHaveBeenCalledOnce()
   return JSON.parse(query.mock.calls[0][1][5] as string) as Record<string, unknown>
 }
 
-/** Every event PostHog received, with the forwarder's envelope. */
 const exported = async () => {
   await forwarder.flush()
   return fetchFn.mock.calls.flatMap(([, init]) => JSON.parse(init.body as string).batch) as {

@@ -18,7 +18,6 @@ const GLOBAL = encodeErrorResult({ abi: OxidePortalAbi, errorName: "Caps__Global
 const TX = encodeErrorResult({ abi: OxidePortalAbi, errorName: "Caps__TxLimitSurpassed" })
 const FROZEN = encodeErrorResult({ abi: OxidePortalAbi, errorName: "OxidePortal__FrozenPortal" })
 
-/** Solidity's built-in `Error(string)` revert. */
 const REASON_ABI = [
   { type: "error", name: "Error", inputs: [{ name: "message", type: "string" }] },
 ] as const
@@ -26,7 +25,6 @@ const REASON_ABI = [
 const ACCOUNT = "0x0000000000000000000000000000000000000001"
 const SIPA = "0x0000000000000000000000000000000000000002"
 
-/** A client whose provider rejects every request with `error`, the way a node or wallet does. */
 function rejectingClient(error: unknown) {
   return createPublicClient({
     transport: custom(
@@ -105,7 +103,6 @@ describe("classifyPortalCapError", () => {
   })
 
   it("reads the raw data of a revert the calling ABI could not decode", async () => {
-    // A deployed SIPA is swept directly, through the SIPA ABI, which lacks the portal's errors.
     const err = await rejection(
       rejectingClient({ code: 3, message: "execution reverted", data: GLOBAL }).simulateContract({
         account: ACCOUNT,
@@ -149,7 +146,6 @@ describe("classifyPortalCapError", () => {
   })
 
   it("leaves the Multicall3 revert of an undeployed SIPA's deploy-and-sweep unclassified", async () => {
-    // Multicall3 drops the failing sweep's data and reverts with its own reason string.
     const batch = encodeErrorResult({
       abi: REASON_ABI,
       errorName: "Error",

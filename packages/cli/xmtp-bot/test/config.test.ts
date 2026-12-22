@@ -10,8 +10,6 @@ const ENV_KEYS = [
   "XMTP_BOT_HOME",
   "VITE_ENS_GATEWAY_URL",
   "VITE_AZTEC_NODE_URL",
-  // Without clearing these a developer or runner that exports one turns the fixture-fed cases
-  // into something else — and a stray profile URL makes them fetch the wrong document.
   "XMTP_BOT_CONFIG_PROFILE_URL",
   "XMTP_BOT_CONFIG_EXPECTED_PROFILE_ID",
   "XMTP_BOT_CONFIG_VERSION",
@@ -143,8 +141,6 @@ describe("resolveConfig", () => {
       portal: PORTAL,
       expectedGitSha: undefined,
     })
-    // Empty default — CLI auto-fetches rollup address from the Aztec node at runtime
-    // so it stays in sync with the wallet's convention.
     expect(cfg.rollupId).toBe("")
   })
 

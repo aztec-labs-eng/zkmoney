@@ -28,7 +28,6 @@ const bytes = (length: number, seed: number) =>
 const hex = (length: number, seed: number): Hex => bytesToHex(bytes(length, seed))
 const masterSecret = bytes(32, 1)
 
-// Each kind's tag under `masterSecret`, recorded when the separators were frozen.
 const PINNED_TAGS = [
   "0x01de5c98caabebfb8f7a93eb2b196d7458d1aef0cae05fe0ac6f58c95a004574",
   "0x246a5a949da41d64032ac65752eb4da83df8749a9f3a9cb38c3f191bbddb5ebc",
@@ -164,7 +163,6 @@ describe("account record", () => {
   })
 
   it("decodes a record written before terms, with none", () => {
-    // A sign-up passkey with an 8-byte credential id and a salt, as the layout without terms wrote it.
     const old = hexToBytes(
       "0x06019ad9c2978004aee18d8f00000000000000000000000000000000000000aa05616c696365034c4b4001040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dd0101080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3da020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4db0008030a11181f262d34",
     )

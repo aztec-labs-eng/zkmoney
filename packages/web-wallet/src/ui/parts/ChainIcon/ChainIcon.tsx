@@ -20,7 +20,6 @@ import robinhood from "../../../assets/chains/robinhood.svg"
 import arc from "../../../assets/chains/arc.svg"
 import styles from "./ChainIcon.module.css"
 
-/** Mainnet and testnet ids share a logo; a chain without one shows its initial. */
 const CHAIN_LOGOS: Record<number, string> = {
   1: ethereum,
   11155111: ethereum,

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The verdict the wallet put on a stored-address mismatch, which picks the screens' card. */
 import { judgedMismatch, WalletError } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import { mismatchVerdictOf, observedOf } from "../../../src/platform/auth/WebAlphaAuthService"

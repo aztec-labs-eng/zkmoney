@@ -1,7 +1,6 @@
 export default {
   charged: "Charged",
   nothing: "Nothing",
-  // Proposed copy, pending review. The flow reaches these sheets only before any funding lands.
   funding: "Your funding",
   otherPlace: "Choose another place",
   usePhone: "Use my phone instead",
@@ -26,7 +25,6 @@ export default {
   },
   mismatch:
     "This passkey doesn't match the one this browser saved for it. Clear this site's data and sign in again.",
-  // Proposed copy, pending review, except `idle`.
   report: {
     idle: "Report a bug",
     sending: "Sending…",

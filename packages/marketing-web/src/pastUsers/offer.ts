@@ -1,14 +1,10 @@
-/** The past-user offer's count card, read again every 30 seconds while the tab is visible. */
 import copy from "./pastUsers.copy"
 import { REFRESH_MS, type PaylinkCount } from "./paylinks"
 
-/** `ended`: none left from an empty supply, so there is no count to show. */
 type View = PaylinkCount["state"] | "loading" | "ended"
 
-/** The count as the page's pings report it: an empty supply has none left too. */
 export type OfferState = Exclude<View, "ended">
 
-/** The `data-when` groups each view shows. */
 const SHOWN: Record<View, string[]> = {
   loading: ["offer"],
   left: ["offer", "count", "left"],
@@ -18,18 +14,15 @@ const SHOWN: Record<View, string[]> = {
 }
 
 export interface OfferOptions {
-  /** The page's `[data-offer]` element. */
   root: HTMLElement
   read: () => Promise<PaylinkCount>
   every: (ms: number, run: () => void) => void
   hidden: () => boolean
-  /** Runs once, when the first read shows. */
   viewed: (offer: OfferState) => void
 }
 
 const format = (n: number) => n.toLocaleString("en-US")
 
-/** Shows the count and keeps it current. Returns the count the page shows now. */
 export function mountOffer({ root, read, every, hidden, viewed }: OfferOptions): () => OfferState {
   const field = (name: string) => root.querySelector<HTMLElement>(`[data-${name}]`)!
 
@@ -43,7 +36,6 @@ export function mountOffer({ root, read, every, hidden, viewed }: OfferOptions):
   }
 
   const render = (count: PaylinkCount) => {
-    // None left stays shown through a failed read, so the page never offers $10 again.
     if (count.state === "unavailable" && (shown === "claimed" || shown === "ended")) return
     if (count.state === "claimed" && count.total === 0) return show("ended")
     if (count.state !== "unavailable") {

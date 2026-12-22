@@ -33,11 +33,6 @@ type WayOut =
   | { kind: "reopen" }
   | { kind: "link"; href: string; url: string }
 
-/**
- * What a way out to the phone's browser can carry. A built link is the address without its
- * fragment; the app's own menu opens the whole address; nothing carries this browser's storage or
- * router memory, so there only the link the user was sent can start again.
- */
 function wayOut(
   landing: Landing,
   path: string | undefined,
@@ -57,12 +52,6 @@ function wayOut(
 
 export type EscapeRetry = { onClick: () => void; busy: boolean; testId: string }
 
-/**
- * The way out of an app's built-in browser, shown from the start beside the refusal, then the
- * refusal's retry: a pill once a way out to the browser leads. `path` names the wallet page
- * to open there instead of this one. `mode` is the up-front card's (`InAppUpFront`). `telemetry`
- * counts the way out, once it renders, and its taps; without it nothing is counted.
- */
 export function OpenInBrowser({
   path,
   retry,
@@ -109,9 +98,7 @@ export function OpenInBrowser({
 
   return (
     <>
-      {/* Routing may have dropped the landing's stamp; the app's own menu opens the address bar. */}
       {way.kind !== "none" && <Opened key={way.kind} fire={() => analytics.landing.stamp()} />}
-      {/* Counted once per card and screen. */}
       {counted && (
         <Opened
           key={`${counted.when}:${counted.screen}`}

@@ -27,9 +27,6 @@ const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
 const DEFAULT_MINTER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const HEX_PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/
-// The sandbox L2 has no continuous sequencer — an L1->L2 message only becomes consumable once
-// blocks are produced, and only filler txs produce them here. The resolver's SIPA watcher polls
-// every ~12s, so give it (plus the relayer's sweep) a generous window before giving up.
 const SWEEP_WAIT_MS = 2 * 60 * 1000
 
 const tokenAbi = parseAbi([
@@ -84,11 +81,6 @@ function requirePrivateKey(value: string): Hex {
   return value as Hex
 }
 
-/**
- * Sender-side CCIP resolve of `<tag>.<ensDomain>` to a deposit address. The resolver derives the
- * address itself, so — unlike one the wallet derives locally — it is already watched and needs no
- * broadcast from the recipient before the relayer will sweep it.
- */
 async function resolveTag(
   publicClient: PublicClient,
   tuple: OxideEnvTuple,
@@ -102,11 +94,9 @@ async function resolveTag(
   }
   const name = `${tag}.${tuple.ensDomain}`
   try {
-    // The sdk builds against the @aztec/viem fork; same duck type, incompatible nominal types.
     return await resolveSipaAddress(publicClient as never, tuple.sipaResolver as Address, name)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    // The resolver rejects an unowned name; the metadata registry rejects an owner with no record.
     if (
       message.includes("Resolver__UserNotFound") ||
       message.includes("AccountMetadataRegistry__UserRecordNotFound")
@@ -144,7 +134,6 @@ async function main(): Promise<void> {
     return
   }
 
-  // With --tag there is no address positional, so the leading positional is the amount.
   const tag = values.tag?.trim()
   const sipa = values.sipa ?? (tag ? undefined : positionals[0])
   if (tag && values.sipa) {
@@ -202,7 +191,6 @@ async function main(): Promise<void> {
     }),
   ])
   const amount = parseUnits(amountText, decimals)
-  // A sweep credits the whole balance less the fee, and the Portal refuses a credit above its cap.
   if (!values.allowAboveCap && beforeBalance + amount > txAmountCap + fee) {
     throw new Error(
       `${formatUnits(
@@ -231,7 +219,6 @@ async function main(): Promise<void> {
   console.log(`  fee floor:  ${formatUnits(fee, decimals)} ${symbol}`)
   console.log(`  balance:    ${formatUnits(beforeBalance, decimals)} ${symbol}`)
 
-  // WETH has no mint: the token owner wraps its ETH.
   const { mintHash, transferHash } = isDeploymentWeth(deployment, token)
     ? await wrapEth({ l1RpcUrl, senderKey: privateKey, weth: token, amount, to: sipaAddress }).then(
         (sent) => ({ mintHash: sent.wrapHash, transferHash: sent.transferHash }),
@@ -255,10 +242,6 @@ async function main(): Promise<void> {
 
   if (values.skipBlockAdvance) return
 
-  // The sandbox L2 produces a block only when a tx lands in one — nothing drives it on a timer. The
-  // relayer's sweep sends an L1->L2 message that needs blocks to become consumable, so without this
-  // the deposit can sit "discovered but not credited" indefinitely. Poll the SIPA's L1 balance for
-  // the sweep, driving L2 blocks throughout, then advance a few more so the resulting message ripens.
   console.log("")
   console.log(
     "Waiting for the sweep and advancing L2 blocks (sandbox has no continuous sequencer)...",
@@ -298,7 +281,6 @@ async function main(): Promise<void> {
   }
 }
 
-/** The pinned deployment's bridge whose token is `asset`, by symbol or address; the pinned bridge by default. */
 async function rowBridge(
   publicClient: PublicClient,
   manifest: unknown,
@@ -320,10 +302,6 @@ async function rowBridge(
   throw new Error(`the pinned sandbox deployment has no row for ${asset}`)
 }
 
-/**
- * Send `amount` of `token` to `to` from the token owner. The test token is minted; a vault share (sUSDS) is a deposit
- * of minted USDS, made out to `to`.
- */
 async function send(
   publicClient: PublicClient,
   walletClient: ReturnType<typeof createWalletClient>,

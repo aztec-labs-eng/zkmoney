@@ -4,44 +4,23 @@ import { Icon } from "./Icon"
 import { TileBadge } from "./TileBadge"
 import type { TransactionRowAction } from "./ActivityListRow"
 
-/**
- * A row's amount: "in" green, "out" primary, "muted" while in progress, "failed" struck through,
- * "words" smaller and secondary for a figure that is words, as "Any amount".
- */
 export type ActivityAmountTone = "in" | "out" | "muted" | "failed" | "words"
 
 export interface ActivityFeedRowProps {
   title: string
-  /** The time, or what the row is doing instead, such as "Sending…" or "Failed · 09:12". */
   subtitle: string
-  /** Signed, such as "-$45.00". */
   amount: string
   amountTone?: ActivityAmountTone
-  /** A smaller secondary line under the amount, such as its worth in dollars. */
   amountDetail?: string
-  /** Glyph on a neutral 40px tile. */
   icon?: string
-  /** In place of the glyph tile, such as a vault's coin or a chain's mark, 40px. */
   leading?: ReactNode
-  /** A small mark on the tile's corner; "waiting" is a clock, for a row that waits on the user. */
   badge?: "progress" | "failed" | "waiting" | "recovery"
-  /** The badge for screen readers, such as "In progress". */
   badgeLabel?: string
-  /** Buttons under the row, for a row that needs the user, such as Recover. */
   actions?: readonly TransactionRowAction[]
-  /**
-   * Buttons just before the amount, in place of `actions` where the row has room, so every row's
-   * amount lines up at the end, as Paper p-D-0 23EU-4 draws Cancel link and Copy link.
-   */
   trailingActions?: readonly TransactionRowAction[]
   onClick?: () => void
   ariaLabel?: string
   testId?: string
-  /**
-   * The row is going: dimmed with no buttons and no tap, it folds away toward its middle in 0.35s,
-   * `later` after 1.5s, as a request just cancelled, or `now`. `held` keeps it dimmed, as a split
-   * while its cancel publishes. The list drops it once it has folded.
-   */
   leaving?: "later" | "now" | "held"
 }
 
@@ -65,7 +44,6 @@ function ActionButton({ action }: { action: TransactionRowAction }) {
   )
 }
 
-/** One entry of the activity feed: a tile, what happened over when, and the amount. */
 export function ActivityFeedRow({
   title,
   subtitle,
@@ -163,11 +141,6 @@ export function ActivityFeedRow({
   )
 }
 
-/**
- * The feed while it loads: a date label over `rows` placeholders the size of an
- * `ActivityFeedRow`, spaced as loaded rows are, so nothing moves when the feed arrives. `label`
- * false drops the date label, for a short list that is not grouped by day.
- */
 export function ActivityFeedSkeleton({
   rows = 5,
   label = true,

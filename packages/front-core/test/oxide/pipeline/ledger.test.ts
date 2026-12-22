@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The claim ledger: each claimed sweep's entry, and fees a pass lost. */
 import { describe, expect, it } from "vitest"
 import { DAI, FEE, pipelineWorld } from "./world"
 
@@ -47,7 +46,6 @@ describe("the claim ledger", () => {
       ],
     })
 
-    // Ledgered: the next pass rides the cursor.
     w.l1.head += 10n
     const calls = w.l1.calls.length
     await w.scan({ historyStartBlock: async () => start })
@@ -108,7 +106,6 @@ describe("the claim ledger", () => {
     expect(claimed).toMatchObject({ phase: "claimed", observedFrom: w.l1.head.toString() })
     expect(claimed.fee).toBeUndefined()
 
-    // The cursor sits past the sweep: only the per-pass backfill can land the fee.
     w.l1.head += 2_000n
     await w.scan()
     expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed", fee: FEE.toString() })

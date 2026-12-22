@@ -1,4 +1,3 @@
-/** Whether Savings shows, from the first balance and the account's lines. */
 import type { SavingsLineFigures } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { selectSavingsShown } from "../../src/savings/savingsShown"

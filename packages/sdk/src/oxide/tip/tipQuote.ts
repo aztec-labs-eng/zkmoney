@@ -1,7 +1,3 @@
-/**
- * Prices prover tips and relayer tips. A tip pays for L1 gas in the token the operation pays out, so a quote needs the
- * ETH/USD price and that token's price. Each quote states the token's price source here; the gas maths stays oxide's.
- */
 import {
   ETH_USD_FEED_DECIMALS,
   priceFeedForChainId,
@@ -21,26 +17,17 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { Address, FeeValuesEIP1559, PublicClient } from "viem"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 
-/** How a tip token is valued in USD. */
 export type TipTokenPrice =
-  /** A fixed price: one USD per whole token for a dollar-pegged token. */
   | { kind: "fixed"; price: PortalTokenPrice }
-  /**
-   * A Chainlink token/USD feed with `ETH_USD_FEED_DECIMALS` decimals that answers at least hourly: `readUsdPerEth`
-   * refuses an older answer.
-   */
   | { kind: "feed"; feed: Address; decimals: number }
 
-/** An 18-dec dollar token such as DAI. */
 export const PAR_TIP_TOKEN: TipTokenPrice = { kind: "fixed", price: PAR_TOKEN_PRICE }
 
-/** Where the ETH/USD price comes from: the chain's canonical feed, or one a contract names. */
 export type EthUsdSource = { chainId: bigint } | { feed: Address }
 
 type FeedReader = Parameters<typeof readUsdPerEth>[0]
 type TipPriceReader = FeedReader & Pick<PublicClient, "readContract">
 
-/** ETH's price in USD, `ETH_USD_FEED_DECIMALS` decimals, from `chainId`'s pinned feed; throws when stale. */
 export function readEthUsd(client: FeedReader, chainId: bigint): Promise<bigint> {
   return readUsdPerEth(client, EthAddress.fromString(ethUsdFeedOf({ chainId })))
 }
@@ -65,7 +52,6 @@ const FEED_DECIMALS_ABI = [
 
 const FEED_TO_USD = 10n ** (18n - ETH_USD_FEED_DECIMALS)
 
-/** USD per whole token, 18 decimals. Throws on a stale or non-positive feed answer. */
 async function readTokenPrice(
   client: TipPriceReader,
   token: TipTokenPrice,
@@ -92,7 +78,6 @@ async function readTokenPrice(
 }
 
 export interface TipPrices {
-  /** ETH/USD feed answer, `ETH_USD_FEED_DECIMALS` decimals. */
   usdPerEth: bigint
   token: PortalTokenPrice
 }
@@ -108,17 +93,14 @@ export async function readTipPrices(
   return { usdPerEth, token }
 }
 
-/** The token amount worth `usd` (18 decimals), rounded up as a cost must be. */
 function usdToToken(usd: bigint, price: PortalTokenPrice): bigint {
   return (usd * 10n ** BigInt(price.decimals) + price.usdPerToken - 1n) / price.usdPerToken
 }
 
-/** Token units one ETH is worth: `OperationExecutor.execute`'s `tokenWeiPerEth`. */
 export function tokenWeiPerEth(prices: TipPrices): bigint {
   return usdToToken(weiToUSD(WEI_PER_ETH, prices.usdPerEth), prices.token)
 }
 
-/** The token amount that pays for `gasToCover` at the relayer's quote price: the base fee plus the priority fee. */
 export function tipQuote(
   prices: TipPrices,
   gas: { gasToCover: bigint; block: L1OperationQuoteBlock; feeValues: FeeValuesEIP1559 },
@@ -126,7 +108,6 @@ export function tipQuote(
   return gasCostAtQuotePrice(gas.gasToCover, gas.block, gas.feeValues, tokenWeiPerEth(prices))
 }
 
-/** The relayer's floor with the wallet's margin, which covers gas rising before the relayer sends. */
 export function withTipMargin(minPayout: bigint): bigint {
   return (minPayout * L1_OPERATION_TIP_MARGIN_BPS + 9_999n) / 10_000n
 }

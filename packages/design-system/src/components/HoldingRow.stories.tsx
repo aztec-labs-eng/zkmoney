@@ -37,13 +37,11 @@ export const New: Story = {
   },
 }
 
-/** A long rate name at phone width wraps onto a second line rather than being cut off. */
 export const LongName: Story = {
   decorators: [(Story) => <div style={{ width: 300 }}>{Story()}</div>],
   args: New.args,
 }
 
-/** A row that opens the holding: a button ending in a chevron. */
 export const Clickable: Story = {
   args: { ...Funded.args, onClick: () => {} },
 }
@@ -52,12 +50,10 @@ export const NoRate: Story = {
   args: { icon: coin("#2775ca"), title: "USDC", subtitle: "Move out only", value: "$315.00" },
 }
 
-/** A worth that may still change: it shimmers and is marked busy. */
 export const Busy: Story = {
   args: { ...Funded.args, valueBusy: true },
 }
 
-/** A worth not known yet: a shimmering placeholder stands in for it. */
 export const Unknown: Story = {
   args: { ...Funded.args, value: undefined, valueBusy: true },
 }

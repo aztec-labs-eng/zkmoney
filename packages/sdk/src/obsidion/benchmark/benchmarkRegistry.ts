@@ -1,33 +1,11 @@
-// Per-operation benchmark registry (internal-docs/plans/2026-06-03-001, U2). sdk-owned.
-//
-// Correlates the two instrumentation legs of a benchmarked tx — the TEE leg
-// (the staged-execution finalizer in `teeOperation.ts`: the `enclave` phase)
-// and the prove leg (`ObsidionWallet.sendTx`: `sync`/`simulation` + the prove
-// phases) — keyed by `options.operationId`. When BOTH legs have reported for
-// an id, it auto-finalizes a core `BenchmarkSample` and emits it via the
-// registered sink. No orchestrator owns the finalize, so coverage is
-// orchestrator-independent (every benchmarked flow runs `buildTeeOperation`'s
-// finalizer inside `sendTx`).
-//
-// Emits core DTOs only; never imports front-core. All public methods are
-// defensively wrapped — a benchmark bug must NEVER throw into the real send.
-
 import type { BenchmarkFlow, BenchmarkSample, SimFunctionTiming } from "@obsidion/core/types"
 
-/** TEE-leg contribution (the `enclave` phase + spent-note count), from the finalizer. */
 export interface TeeLegContribution {
   flow: BenchmarkFlow
   enclave: number
-  /** Notes the tx nullifies — count only, never values. */
   notesUsed?: number
 }
 
-/**
- * Prove-leg contribution (every phase except `enclave`), from `sendTx`
- * post-submit. `sync` is the wall-clock of the explicit entry `pxe.sync()` plus
- * the residual prove-stats sync (~0 under manual sync); `simulation` is the
- * single kernelless pre-simulation.
- */
 export interface ProveLegContribution {
   flow: BenchmarkFlow
   sync: number
@@ -36,9 +14,7 @@ export interface ProveLegContribution {
   kernelWitgen: number
   proving: number
   unaccounted: number
-  /** true when prove-side stats were missing — finalizes as `incomplete`. */
   incomplete: boolean
-  /** Per-function breakdown of the simulation; `undefined` when stats absent. */
   simFunctions?: SimFunctionTiming[]
 }
 
@@ -50,7 +26,6 @@ interface PartialEntry {
   createdAt: number
 }
 
-/** Hard caps so a leaked single-leg op can never grow the map unbounded. */
 const MAX_PARTIALS = 32
 const PARTIAL_TTL_MS = 5 * 60 * 1000
 
@@ -82,7 +57,6 @@ function finalize(tee: TeeLegContribution, prove: ProveLegContribution): Benchma
   return sample
 }
 
-/** Surface a single-leg orphan (abandoned / TTL-evicted) as `incomplete`. */
 function finalizeOrphan(entry: PartialEntry): BenchmarkSample {
   const { tee, prove } = entry
   const sample: BenchmarkSample = {
@@ -110,19 +84,16 @@ class BenchmarkRegistry {
   private readonly partials = new Map<string, PartialEntry>()
   private sink: BenchmarkSampleSink | undefined
 
-  /** Register (or clear with `undefined`) the sample sink. */
   setSampleSink(sink: BenchmarkSampleSink | undefined): void {
     this.sink = sink
   }
 
-  /** Contribute the TEE leg (the `enclave` phase) for `operationId`. */
   contributeTee(operationId: string, data: TeeLegContribution): void {
     this.merge(operationId, (e) => {
       e.tee = data
     })
   }
 
-  /** Contribute the prove leg (every phase except `enclave`) for `operationId`. */
   contributeProve(operationId: string, data: ProveLegContribution): void {
     this.merge(operationId, (e) => {
       e.prove = data
@@ -141,34 +112,22 @@ class BenchmarkRegistry {
       } else {
         this.enforceCap()
       }
-    } catch {
-      // Benchmark capture must never throw into the real send path.
-    }
+    } catch {}
   }
 
-  /**
-   * Drop `operationId`'s partial. A single-leg orphan (the other leg never
-   * arrived — e.g. a pre-submit error) is surfaced as an `incomplete` sample
-   * so the driver can fail loud; a fully-finalized op is a no-op (its entry
-   * was already deleted on finalize).
-   */
   abandon(operationId: string): void {
     try {
       const entry = this.partials.get(operationId)
       if (!entry) return
       this.partials.delete(operationId)
       if (entry.tee || entry.prove) this.emit(finalizeOrphan(entry))
-    } catch {
-      // never throw into the caller
-    }
+    } catch {}
   }
 
   private emit(sample: BenchmarkSample): void {
     try {
       this.sink?.(sample)
-    } catch {
-      // a misbehaving sink must not break capture
-    }
+    } catch {}
   }
 
   private evictStale(): void {
@@ -192,5 +151,4 @@ class BenchmarkRegistry {
   }
 }
 
-/** Process-wide singleton — both instrumentation legs write into this. */
 export const benchmarkRegistry = new BenchmarkRegistry()

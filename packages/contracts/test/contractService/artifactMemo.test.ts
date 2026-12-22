@@ -1,7 +1,3 @@
-/**
- * A page parses each bundled artifact once and hashes each artifact's class once, however often a
- * read resolves them: on a phone each costs tens to hundreds of ms.
- */
 import { describe, expect, it, vi } from "vitest"
 
 const h = vi.hoisted(() => ({ classHashes: 0 }))

@@ -92,14 +92,11 @@ const VARIANTS: Record<TxRaceVariant, VariantConfig> = {
 export interface TxRaceTerminalPillProps {
   variant: TxRaceVariant
   flow?: TxRaceFlow
-  /** Custom message override. */
   message?: string
-  /** Shows the variant's trailing link when provided. */
   onLinkClick?: () => void
   className?: string
 }
 
-/** Terminal-state banner for a cancellation race — tinted panel with icon, message, optional underlined link. */
 export function TxRaceTerminalPill({ variant, flow = "send", message, onLinkClick, className }: TxRaceTerminalPillProps) {
   const cfg = VARIANTS[variant]
   return (

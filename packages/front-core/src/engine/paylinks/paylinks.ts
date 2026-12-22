@@ -26,7 +26,6 @@ import { carryFailedFundings } from "../../storageMigrations/paylinks"
 import { removeDeadKeys } from "../../storageMigrations/deadKeys"
 import { dropDisplayAmounts } from "../../storageMigrations/displayAmounts"
 
-/** The escrow's recovery key: a hash of its contract type and secret, so no key holds the secret. */
 export function linkIdentity(paylinkType: string, secret: string): string {
   return keccak256(toBytes(["paylink-withdrawal-v2", paylinkType, secret].join(":")))
 }
@@ -34,19 +33,12 @@ export function linkIdentity(paylinkType: string, secret: string): string {
 const typeOf = (flavor: PaylinkRecord["flavor"]) =>
   flavor === "email" ? DEFAULT_CONTRACTS.paylinkEmail : DEFAULT_CONTRACTS.paylinkDirect
 
-/** The rollup a link's fragment names: its L1 chain id and rollup version. */
 export const linkRollup = (params: Pick<PaylinkParams, "chainId" | "rollupVersion">) =>
   `${params.chainId}:${params.rollupVersion}`
 
-/**
- * The record id of the `flavor` link with this secret made on `rollup`. A secret derives from the
- * master secret, the day and the slot, so two rollups' links can share one; the rollup tells them
- * apart.
- */
 export const linkId = (flavor: PaylinkRecord["flavor"], secret: string, rollup: string) =>
   keccak256(toBytes(["paylink-record-v1", typeOf(flavor), secret, rollup].join(":")))
 
-/** The record id of the link a fragment names. */
 export const linkIdFor = (params: PaylinkParams) =>
   linkId(
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
@@ -54,10 +46,6 @@ export const linkIdFor = (params: PaylinkParams) =>
     linkRollup(params),
   )
 
-/**
- * A link's record id: its rollup is the one its URL names, else, for a URL this build cannot read,
- * the one its record is stamped with. No fragment lookup reaches a link of the second kind.
- */
 export function linkIdOf(
   link: Pick<PaylinkRecord, "flavor" | "payToEmailSecret" | "paylink" | "networkId">,
 ): string {
@@ -70,9 +58,7 @@ export type PaylinkIndex = "hash" | "open" | "claimed" | "operation"
 
 const PREFIX = "acct/paylinks"
 const TRANSFERS = "acct/transfers"
-/** The `open` index value of a link still in escrow. */
 export const OPEN = "open"
-/** The transfers store's value for a row in escrow, in the index it keeps for builds before this one. */
 const OPEN_ROW = "1"
 
 const lower = (value: string | undefined) =>
@@ -85,7 +71,6 @@ const INDEXES: Record<PaylinkIndex, (link: PaylinkRecord) => readonly string[]> 
   operation: (link) => lower(link.operationId),
 }
 
-/** The fields that leave a transfer row for the link's record. */
 const LINK_FIELDS = [
   "payToEmailSecret",
   "fallbackSecret",
@@ -109,32 +94,24 @@ const LINK_FIELDS = [
 
 type CreatedRow = PaylinkTransaction & { payToEmailSecret: string }
 
-/** The link a stored full URL names, or undefined when it names none. */
 function urlParams(url: string): PaylinkParams | undefined {
   try {
     return decodePaylinkInline(url.slice(url.indexOf("#") + 1))
   } catch {
-    // A row from an older build with a malformed URL holds no link to move.
     return undefined
   }
 }
 
-/**
- * A created link's row, its secret and flavor read from its URL when an older build saved only
- * the URL. Undefined for any other row.
- */
 function createdLink(row: Transaction): CreatedRow | undefined {
   const tx = row as PaylinkTransaction
   if (tx.emailPaymentAction !== PaylinkActionEnum.PAY) return undefined
   if (tx.payToEmailSecret) return tx as CreatedRow
   const params = tx.paylink ? urlParams(tx.paylink) : undefined
   if (!params) return undefined
-  // The URL names its contract; a flavor on the row may be the legacy reader's default.
   const flavor = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   return { ...tx, payToEmailSecret: params.secret.toString(), flavor }
 }
 
-/** The link a created link's row holds, under `id`. */
 export function recordOf(row: CreatedRow, id = linkIdOf(row)): PaylinkRecord {
   const link: Record<string, unknown> = {
     id,
@@ -158,14 +135,12 @@ export function recordOf(row: CreatedRow, id = linkIdOf(row)): PaylinkRecord {
   return link as PaylinkRecord
 }
 
-/** The transfer row without its link: the funding transfer, which `transfers` keeps. */
 export function fundingOf<T extends Transaction>(row: T): T {
   const out: Record<string, unknown> = { ...row }
   for (const field of LINK_FIELDS) delete out[field]
   return out as T
 }
 
-/** `kept` with what `other` knows that `kept` does not. */
 const merged = (kept: PaylinkRecord, other: PaylinkRecord): PaylinkRecord =>
   ({
     ...other,
@@ -179,7 +154,6 @@ const entries = (link: PaylinkRecord) =>
     values(link).map((value) => `${PREFIX}.i/${index}/${value}/${link.id}`),
   )
 
-/** Stages a record over `before` with its index entries, as the store's own put would. */
 function stage(w: Write, link: PaylinkRecord, before?: PaylinkRecord): void {
   w.put(recordKey(link.id), encodeRecord(link))
   const next = new Set(entries(link))
@@ -187,10 +161,6 @@ function stage(w: Write, link: PaylinkRecord, before?: PaylinkRecord): void {
   for (const key of next) w.put(key, "")
 }
 
-/**
- * Files each link among `rows` under its identity. A link already filed keeps what it holds and
- * takes only what it lacks, so no field leaves a row without reaching the record.
- */
 async function file(w: Write, rows: readonly Transaction[]): Promise<Set<string>> {
   const links = new Map<string, PaylinkRecord>()
   const created = rows.flatMap((r) => createdLink(r) ?? [])
@@ -211,19 +181,12 @@ async function file(w: Write, rows: readonly Transaction[]): Promise<Set<string>
   return new Set(ids)
 }
 
-/**
- * Moves every created link out of the account's transfer rows into its record, in `w`. A link is
- * filed before its row loses the fields, in the same write, so a secret is never in neither place.
- * Idempotent: a filed link is kept and a stripped row is left. `ids` are the transfer rows to read
- * through `w`, which sees what the write staged. The legacy blob is never edited.
- */
 export async function moveLinksOut(w: Write, ids: readonly string[]): Promise<void> {
   const raws = await w.getMany(ids.map((id) => `${TRANSFERS}/${id}`))
   const rows = raws.flatMap((raw) => (raw === undefined ? [] : [decodeRecord(raw) as Transaction]))
   await file(w, rows)
   for (const row of rows.flatMap((r) => createdLink(r) ?? [])) {
     w.put(`${TRANSFERS}/${row.id}`, encodeRecord(fundingOf(row)))
-    // The rows' own index entries that name the link: its secret's, its escrow's and its claim's.
     const index = `${TRANSFERS}.i`
     w.remove(`${index}/link/${row.payToEmailSecret.toLowerCase()}/${row.id}`)
     w.remove(`${index}/open/${OPEN_ROW}/${row.id}`)
@@ -236,36 +199,24 @@ export async function moveLinksOut(w: Write, ids: readonly string[]): Promise<vo
 
 const isKey = (key: string | undefined): key is string => !!key
 
-/** The hashes and operation ids of `links`' funding transfers. */
 export const fundingKeys = (links: readonly PaylinkRecord[]): ReadonlySet<string> =>
   new Set(links.flatMap((l) => [l.txHash && l.txHash.toLowerCase(), l.operationId].filter(isKey)))
 
-/** Whether `tx` is the funding transfer of a link `funded` names, by hash or by operation. */
 export const isLinkFunding = (tx: Transaction, funded: ReadonlySet<string>) =>
   (!!tx.txHash && funded.has(tx.txHash.toLowerCase())) ||
   (!!tx.operationId && funded.has(tx.operationId))
 
 export interface Paylinks {
   readonly ready: Promise<void>
-  /** Every link: a feed joins them to whichever rows it lists. */
   readonly view: ReadonlyStore<RecordSet<PaylinkRecord>>
   where(index: PaylinkIndex, at: string | IndexRange): ReadonlyStore<RecordSet<PaylinkRecord>>
   get(id: string, w?: Write): Promise<PaylinkRecord | undefined>
-  /** The link funded, or refunded, by this transaction. */
   byHash(txHash: string, w?: Write): Promise<PaylinkRecord | undefined>
-  /** Drops a link no transaction funded, in the write that reads its hash. */
   remove(id: string, w: Write): Promise<void>
-  /** Files a link made or rebuilt here; one already filed keeps what it holds. */
   put(link: PaylinkRecord, w?: Write): Promise<void>
-  /** Applies `event` through `paylinkTransition`; resolves to the new record, or undefined. */
   apply(id: string, event: PaylinkEvent, w?: Write): Promise<PaylinkRecord | undefined>
 }
 
-/**
- * The account's created links: the chain cannot give back a link no transfer announced, nor who
- * claimed one. The transfers open moves them out of its rows, or out of the legacy blob, so this
- * store opens after it: a read never finds it empty before the move lands, and fails with it.
- */
 export function createPaylinks({
   db,
   transfers,
@@ -284,7 +235,6 @@ export function createPaylinks({
       if (from !== undefined && from !== 1 && from !== 2)
         throw new WalletError("invariant", `paylinks: unknown version ${from}`)
       if (from !== 2) await removeDeadKeys(db, w)
-      // The transfers open moves created links here with the rows' display copies.
       await dropDisplayAmounts(db, w, PREFIX)
     },
   })
@@ -320,7 +270,6 @@ const STATUS: Record<Funding, Pick<Transaction, "status" | "detailedStatus">> = 
   failed: { status: "failed", detailedStatus: QueueStatus.FAILED },
 }
 
-/** The funding row's fields a link's row shows in that format. */
 const ROW_FIELDS = [
   "status",
   "detailedStatus",
@@ -333,10 +282,6 @@ const ROW_FIELDS = [
   "blockHash",
 ] as const
 
-/**
- * `rows` in the format older builds kept, which other rollups' readers take: each link as its
- * funding row, its status from its operation, else from its funding row among `rows`.
- */
 export function legacyLinkRows(
   rows: readonly Transaction[],
   links: readonly PaylinkRecord[],
@@ -367,7 +312,6 @@ export function legacyLinkRows(
   return [...out, ...links.filter((link) => !shown.has(link.id)).map((link) => linked(link))]
 }
 
-/** Every transfer row with every link folded in, in {@link legacyLinkRows}' format, read once. */
 export async function linkedActivity(
   transfers: { all(): Promise<readonly Transaction[]> },
   paylinks: Pick<Paylinks, "view">,

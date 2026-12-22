@@ -1,7 +1,6 @@
 import type { Request, Response, NextFunction } from "express"
 import { type z, ZodError } from "zod"
 
-/** Validate request body/params/query against a Zod schema (mirrors ens-gateway). */
 export function validateRequest<T extends z.ZodTypeAny>(
   schema: T,
   source: "body" | "params" | "query" = "body",

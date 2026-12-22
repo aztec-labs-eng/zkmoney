@@ -17,7 +17,6 @@ import {
   type TxHash,
   type TxReceipt,
 } from "@aztec-labs/stdlib/tx"
-// import { NoteDao, NotesFilter } from "@aztec-labs/stdlib/note"
 import {
   type AlphaAccountType,
   type FeePaymentOptions,
@@ -43,7 +42,6 @@ import {
   type PXEConfig,
   type PXECreationOptions,
 } from "@aztec-labs/pxe/server"
-// import { PXE, PXECreationOptions, PXEConfig, getPXEConfig } from "@aztec-labs/pxe/client/lazy"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/sponsored_fpc.js"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -56,30 +54,12 @@ import { DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
 
 type SchnorrTestAccountType = "schnorr" | "schnorr_initializerless"
 
-/**
- * Test-only wallet extension with unsafe utilities.
- *
- * WARNING: DO NOT USE IN PRODUCTION.
- *
- * This class extends ObsidionWallet with additional methods that are only
- * suitable for testing and development:
- * - createSchnorrAccount / createECDSAKAccount / createECDSARAccount: Create standard Aztec accounts
- * - proveTx: Prove transactions without sending (privacy risk)
- * - getNotes: Access internal note data (exposes contract internals)
- */
-/**
- * Where a PXE store named `name` lives: a relative name under PXE_DATA_ROOT when a test run gives one (the light-node
- * configs: a directory of the run's own), else beside the process. Anything that reads a store's files by name (a
- * snapshot of it) resolves it here too.
- */
 export function pxeDataDirectory(name: string): string {
   const root = process.env.PXE_DATA_ROOT
   return root && !name.startsWith("/") ? `${root}/${name}` : name
 }
 
 export class ObsidionWalletTest extends ObsidionWallet {
-  // Integration tests share anvil account #0 with the sandbox sequencer's L1 publisher; waiting
-  // for CHECKPOINTED keeps test L1 writes out of the publisher's in-flight window.
   public override readonly defaultWaitOpts: WaitOpts = {}
 
   constructor(pxe: PXE, node: AztecNode, networkId: string, walletOpts?: ObsidionWalletOptions) {
@@ -94,12 +74,6 @@ export class ObsidionWalletTest extends ObsidionWallet {
     return DEFAULT_CONTRACTS.obsidionAccountAlphaTest
   }
 
-  // Helper to add accounts to the wallet, e.g. test accounts from
-  // `getInitialTestAccountsData()` (Schnorr fixtures) or alpha accounts
-  // already registered via `createObsidionAccount`. When `type` is
-  // omitted, ObsidionAccount instances are tagged `"alpha"` and the rest
-  // default to `"schnorr"` (the upstream sandbox fixture's account type);
-  // pass an explicit type for ECDSA test accounts or to override.
   async setAccounts(accounts: Account[], type?: AlphaAccountType) {
     for (const account of accounts) {
       const effectiveType: AlphaAccountType =
@@ -126,16 +100,6 @@ export class ObsidionWalletTest extends ObsidionWallet {
     return new ObsidionWalletTest(pxe, node, networkId, walletOpts)
   }
 
-  // -- Account Creation (TEST ONLY) --
-  /**
-   * Create a Schnorr account for testing purposes.
-   * This creates a standard Aztec Schnorr account (not an Obsidion account).
-   *
-   * @param secret - The secret key for the account
-   * @param salt - The salt for contract deployment
-   * @param signingKey - Optional signing key (derived from secret if not provided)
-   * @returns AccountManager for the created account
-   */
   async createSchnorrAccount(
     secret: Fr,
     salt: Salt,
@@ -179,37 +143,16 @@ export class ObsidionWalletTest extends ObsidionWallet {
     return await this.createTestAccountInternal(secret, salt, contract, "schnorr")
   }
 
-  /**
-   * Create an ECDSA K256 (secp256k1) account for testing purposes.
-   * This creates a standard Aztec ECDSA account (not an Obsidion account).
-   *
-   * @param secret - The secret key for the account
-   * @param salt - The salt for contract deployment
-   * @param signingKey - The ECDSA signing key buffer
-   * @returns AccountManager for the created account
-   */
   async createECDSAKAccount(secret: Fr, salt: Salt, signingKey: Buffer): Promise<AccountManager> {
     const contract = new EcdsaKAccountContract(signingKey)
     return await this.createTestAccountInternal(secret, salt, contract, "ecdsasecp256k1")
   }
 
-  /**
-   * Create an ECDSA R256 (secp256r1) account for testing purposes.
-   * This creates a standard Aztec ECDSA account (not an Obsidion account).
-   *
-   * @param secret - The secret key for the account
-   * @param salt - The salt for contract deployment
-   * @param signingKey - The ECDSA signing key buffer
-   * @returns AccountManager for the created account
-   */
   async createECDSARAccount(secret: Fr, salt: Salt, signingKey: Buffer): Promise<AccountManager> {
     const contract = new EcdsaRAccountContract(signingKey)
     return await this.createTestAccountInternal(secret, salt, contract, "ecdsasecp256r1")
   }
 
-  /**
-   * Internal helper to create test accounts.
-   */
   private async createTestAccountInternal(
     secret: Fr,
     salt: Salt,
@@ -223,13 +166,6 @@ export class ObsidionWalletTest extends ObsidionWallet {
     this.addAccount(accountManager.address, await accountManager.getAccount(), type)
     return accountManager
   }
-
-  /**
-   * NOTE: Use aztec's SponsoredFeePaymentMethod by default.
-   * Get the default send options for the wallet.
-   * @param from - The address to send from
-   * @returns The default send options
-   */
 
   override async getDefaultSendOptions(
     from: AztecAddress,
@@ -248,18 +184,9 @@ export class ObsidionWalletTest extends ObsidionWallet {
     }
   }
 
-  /**
-   * Override completeFeeOptions to automatically inject sponsored fee payment
-   * when no fee payment method is provided.
-   *
-   * This allows tests to call `contract.methods.foo().send({ from: address })`
-   * without explicitly passing fee options - the sponsored fee will be used by default.
-   */
   protected override async completeFeeOptions(
     config: CompleteFeeOptionsConfig,
   ): Promise<FeeOptions> {
-    // If no fee payer is provided (i.e., no fee payment method was embedded),
-    // inject the sponsored fee payment method automatically
     if (!config.feePayer) {
       const sponsoredPaymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
       const maxFeesPerGas =
@@ -278,23 +205,9 @@ export class ObsidionWalletTest extends ObsidionWallet {
       }
     }
 
-    // If fee payer is provided, use the default behavior from BaseWallet
     return super.completeFeeOptions(config)
   }
 
-  // -- Unsafe Testing Utilities --
-
-  /**
-   * Prove a transaction without sending it.
-   *
-   * WARNING: DO NOT USE IN PRODUCTION.
-   * Proven transactions can be intercepted and tracked by malicious nodes.
-   * This also makes it difficult for the wallet to track the interaction.
-   *
-   * @param exec - The execution payload to prove
-   * @param opts - The options to configure the interaction
-   * @returns A proven transaction ready to be sent
-   */
   async proveTx(exec: ExecutionPayload, opts: SendOptions): Promise<ProvenTx> {
     const fee = await this.completeFeeOptions({
       from: opts.from,
@@ -302,8 +215,6 @@ export class ObsidionWalletTest extends ObsidionWallet {
       gasSettings: opts.fee?.gasSettings,
     })
     const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(exec, opts.from, fee)
-    // This prove path skips `sendTx`, so it takes its own fresh lease: settled reads need a
-    // recent anchor.
     const { value: txProvingResult } = await this.atAnchor(
       () =>
         proveTxWithProgress(this.pxe, txRequest, {
@@ -321,25 +232,6 @@ export class ObsidionWalletTest extends ObsidionWallet {
     )
   }
 
-  /**
-   * Get notes based on the provided filter.
-   *
-   * WARNING: DO NOT USE IN PRODUCTION.
-   * This exposes contract internal implementation details.
-   * Use contract-specific getter functions instead (e.g., get_balance on Token contract).
-   *
-   * @param filter - The filter to apply to the notes
-   * @returns The requested notes
-   */
-  // TODO: implement this with our own pxe
-  // getNotes(filter: NotesFilter): Promise<NoteDao[]> {
-  //   return this.pxe.getNotes(filter)
-  // }
-
-  /**
-   * Stop the PXE service.
-   * Useful for cleanup in tests.
-   */
   async stop(): Promise<void> {
     await this.pxe.stop()
   }
@@ -353,9 +245,6 @@ export type ProvenTxSendReturn<T extends NoWait | WaitOpts | undefined> = T exte
   ? TxHash
   : TxReceipt
 
-/**
- * A proven transaction that can be sent to the network. Returned by the `prove` method of the test wallet
- */
 export class ProvenTx extends Tx {
   constructor(
     private node: AztecNode,

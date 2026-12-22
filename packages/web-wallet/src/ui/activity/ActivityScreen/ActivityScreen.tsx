@@ -82,19 +82,16 @@ function downloadCsv(csv: string, fileName: string): void {
   URL.revokeObjectURL(url)
 }
 
-/** Demo mode boots no token service; its fixtures are in the wallet token. */
 const DEMO_WALLET_TOKEN: ActivityCsvToken = {
   symbol: WALLET_TOKEN_SYMBOL,
   decimals: DEFAULT_DECIMALS,
 }
 
-/** The Main token the exports report in, once its metadata is read; under the wallet token's symbol. */
 function useWalletToken(): ActivityCsvToken | undefined {
   const decimals = useStore(useSession().mainToken)?.decimals
   return decimals === undefined ? undefined : { symbol: WALLET_TOKEN_SYMBOL, decimals }
 }
 
-/** A day's label: Today, else its date, with the year once it is not this year's. */
 function dayLabel(day: string, today: string): string {
   if (day === today) return copy.today
   return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, {
@@ -105,14 +102,9 @@ function dayLabel(day: string, today: string): string {
   })
 }
 
-/**
- * Activity: the feed under date labels, the way to Requests, and filters. `?account=wallet` and
- * `?account=savings` open on an account, which its "View all" links to.
- */
 export function ActivityScreen() {
   const { transfers, reads } = useSession()
   const pages = useMemo(() => transferPages(transfers), [transfers])
-  // A paid link's row dates it, wherever the row sits.
   const rows = useMemo(
     () => mergedRows([pages.rows, reads.paying, reads.transfers]),
     [pages, reads],
@@ -157,12 +149,9 @@ function Activity({ pages }: { pages: TransferPages }) {
   const assetsRead = list.account === "main" ? list.assets : undefined
   const shown = hydrated && !assetsRead
   const total = onSavings ? feed.savings.items.length : feed.items.length
-  // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const open = selectRequests(feed).received.length
   const unclaimed = feed.items.filter(isOutstandingLink).length
   const applied = activeFilters(filters)
-  // A move under the Savings filter reads as on the Wallet: unsigned, its direction in its line.
-  // A split's unpaid shares list as one entry, which opens the split.
   const listed: readonly ListedItem[] = onSavings
     ? list.items
     : withSplitEntries(list.items, splits)
@@ -195,7 +184,6 @@ function Activity({ pages }: { pages: TransferPages }) {
     if (!walletToken) return
     const name = activityCsvFileName(new Date(session.now()), onSavings ? "savings" : "main")
     if (onSavings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
-    // Every row, read once for the file, and every transfer this device made.
     const csv = transfers.all().then((rows) =>
       activityCsv({
         ...feed.csv,
@@ -365,7 +353,6 @@ function Activity({ pages }: { pages: TransferPages }) {
             <RowGroup>{rows}</RowGroup>
           </Section>
         ))}
-      {/* Keyed by the page, so each page watches the end afresh. */}
       {!onSavings && shown && !page.complete && (
         <PageEnd key={page.records.length} onReach={pages.more} />
       )}

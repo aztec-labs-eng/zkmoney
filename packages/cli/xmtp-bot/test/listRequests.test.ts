@@ -11,7 +11,6 @@ afterAll(() => rmSync(home, { recursive: true, force: true }))
 describe("list-requests", () => {
   it("fails with the read's error when the saved requests cannot be read", async () => {
     const config = { home, network: "sandbox" } as ResolvedConfig
-    // Saved by a later version: the requests store refuses to open, while the payments read.
     mkdirSync(join(home, "sandbox", "alice"), { recursive: true })
     writeFileSync(
       join(home, "sandbox", "alice", "store.json"),

@@ -1,4 +1,3 @@
-/** The contact search's save: what it adds, what drops it, and the failure it leaves. */
 import { describe, expect, it } from "vitest"
 import type {
   InlineResolveResult,

@@ -22,7 +22,6 @@ const service = () =>
 
 type Created = Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>
 
-/** `created`'s session and record in `version`'s database, as that rollup's wallet left them. */
 async function seedRetired(version: string, created: Created, passkeySet?: unknown) {
   const storageId = await storageIdFromSecret(new Uint8Array(created.secretKey.toBuffer()))
   const { credentialId, pubkey, prfSlot } = created
@@ -76,7 +75,6 @@ describe("retired session", () => {
     )
     expect(cached?.expectedAddress).toBeUndefined()
     expect(cached?.usertag).toBe("alice")
-    // A tap's read never takes it.
     expect(await auth.recoverFromCache({ restore: false })).toBeUndefined()
   })
 

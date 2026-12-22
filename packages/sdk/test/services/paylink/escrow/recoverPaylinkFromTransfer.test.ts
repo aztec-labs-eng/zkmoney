@@ -1,9 +1,3 @@
-/**
- * `PaylinkService.recoverPaylinkFromTransfer`: the lane in a funding Transfer's meta yields the link
- * only when its secret and tagging key derive the escrow the transfer paid AND the creator's master
- * secret re-derives that secret on the lane's day. Pure key derivation over the real escrow
- * artifact; no PXE, no node.
- */
 import { describe, expect, it } from "vitest"
 import { readFileSync } from "fs"
 import { resolve } from "path"
@@ -39,7 +33,6 @@ const target = (path: string) =>
     ) as NoirCompiledContract,
   )
 const ARTIFACT = target("paylink_direct/paylink_direct-PaylinkDirect.json")
-// Another escrow class with the same derivation, standing in for an earlier PaylinkDirect class.
 const EARLIER = target("paylink_email/paylink_email-PaylinkEmail.json")
 const classIdOf = async (artifact: typeof ARTIFACT) =>
   (await getContractClassFromArtifact(artifact)).id
@@ -71,7 +64,6 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
     })
     const meta = service.depositMeta(DEFAULT_CONTRACTS.paylinkDirect, { paylinkKeys: keys })
     const decoded = decodeTransferMeta(meta)
-    // The lane never carries the fallback secret; only the key's hash and the nonce day.
     expect(decoded.paylinkCreated).toEqual({
       flavor: "direct",
       day,
@@ -101,7 +93,6 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
     expect(params!.fallbackKeyHash.equals(keys.fallbackKeyHash)).toBe(true)
     expect(params!.classId.equals(escrow.currentContractClassId)).toBe(true)
 
-    // A link holder rebuilds the funded escrow's address from the secret and the fallback hash.
     const claimer = await derivePaylinkKeys({
       secretKey: params!.secret,
       fallbackKeyHash: params!.fallbackKeyHash,
@@ -114,18 +105,14 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
     expect(claimer.fallbackSecret).toBeUndefined()
     expect(params!.escrowTagSecret).toBeDefined()
 
-    // A link holder holds the lane too, but not the master secret: nothing comes back.
     expect(await service.recoverPaylinkFromTransfer(event, Fr.random())).toBeNull()
 
-    // The same lane on a transfer to any other address is not this creator's escrow.
     const stray = { ...event, to: AztecAddress.fromBigIntUnsafe(99n).toString() }
     expect(await service.recoverPaylinkFromTransfer(stray, masterSecret)).toBeNull()
 
-    // A lane stamped with the wrong day names no slot that derives the secret.
     const wrongDay = { ...event, paylinkCreated: { ...decoded.paylinkCreated!, day: day + 1 } }
     expect(await service.recoverPaylinkFromTransfer(wrongDay, masterSecret)).toBeNull()
 
-    // Keys without a nonce (bring-your-own) announce no link.
     const bare = { ...keys }
     delete bare.nonce
     expect(service.depositMeta(DEFAULT_CONTRACTS.paylinkDirect, { paylinkKeys: bare })).toEqual(
@@ -138,7 +125,6 @@ describe("PaylinkService.recoverPaylinkFromTransfer", () => {
       ),
     ).toBeNull()
 
-    // An email lane carries the plaintext email through to the link's display hint.
     const emailMeta = buildTransferMeta({
       paylinkCreated: { ...decoded.paylinkCreated!, email: "a@b.c" },
     })

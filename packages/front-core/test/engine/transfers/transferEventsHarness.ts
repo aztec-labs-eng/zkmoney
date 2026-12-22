@@ -27,23 +27,17 @@ export function event(overrides: Partial<ScannedTransferEvent> = {}): ScannedTra
   }
 }
 
-/** A scanner over a seeded transfer store and a scripted event source. */
 export function harness(opts: {
   contactTag?: string
   contactAutoAdded?: boolean
   approveThrows?: () => boolean
   events?: ScannedTransferEvent[]
   head?: number | (() => number)
-  /** PXE synced block; unset means the source has no anchorBlock. */
   anchor?: () => number
-  /** Range-aware event source; wins over `events`. */
   list?: (fromBlock: number, toBlockExclusive: number) => ScannedTransferEvent[]
   resolve?: (tag: string) => Promise<{ l2Address: string } | null>
-  /** Hashes already held by a row of some OTHER action (a paylink claim/refund). */
   otherRowHashes?: string[]
-  /** Throw from the store write, to exercise a poison event. */
   addThrows?: () => boolean
-  /** Block time read; defaults to `block * 1000`. Undefined means the node could not serve it. */
   blockTime?: (block: number) => number | undefined
   sourceTimeoutMs?: number
 }) {
@@ -76,7 +70,6 @@ export function harness(opts: {
     blockTimestampMs: async (b) => (opts.blockTime ? opts.blockTime(b) : b * 1000),
     ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
   }
-  /** The persisted cursor, read straight from storage — call args are not proof of state. */
   const cursor = async () => Number(backend.entries.get(`acct/transferScanCursor/net/${ME}`) ?? 0)
   const scanner = transferEvents({
     now: () => Date.now(),

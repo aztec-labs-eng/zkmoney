@@ -10,7 +10,6 @@ import { nodeRefusal, TxRejectedError } from "../../src/obsidion/TxRejectedError
 
 const HASH = "0x01ff"
 
-/** A node's JSON-RPC server, whose `sendTx` refuses as the node does, behind the wallet's client. */
 let url: string
 let stop: () => Promise<void>
 let acceptHash: string | undefined

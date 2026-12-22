@@ -1,8 +1,4 @@
 // @vitest-environment jsdom
-/**
- * The diagnostic snapshot a passkey sheet copies or sends, taken from the real ceremony's own reads
- * of a fake browser answer.
- */
 import { APPLE_ICLOUD_AAGUID } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -31,7 +27,6 @@ import { installCredentials } from "../support/extensionWrappers.js"
 
 const IPHONE_27_3 =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1"
-/** An iPad, or an iPhone asking for the desktop site, on iOS 27.3: a Mac's string and touch points. */
 const IPAD_DESKTOP_27_3 =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15"
 
@@ -58,7 +53,6 @@ const CREATE: PasskeyCreateRequest = {
   prfSecondSalt: new Uint8Array(32).fill(2),
 }
 
-/** rpIdHash, flags UP UV BE BS AT, counter, the iCloud AAGUID, a 16-byte id and a stand-in key. */
 function creationAuthData(): Uint8Array {
   const authData = new Uint8Array(37 + 16 + 2 + 16 + 4)
   authData[32] = 0x01 | 0x04 | 0x08 | 0x10 | 0x40
@@ -67,7 +61,6 @@ function creationAuthData(): Uint8Array {
   return authData
 }
 
-/** A creation the browser answered: an iCloud Keychain passkey, PRF off, \`rk\` reported. */
 function icloudCreation() {
   const spki = new Uint8Array(91)
   spki.set(hexToBytes("3059301306072a8648ce3d020106082a8648ce3d030107034200"))
@@ -120,7 +113,6 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
   return { telemetry, ceremony, sent }
 }
 
-/** Lets the capability read and the environment read answer. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 const IPHONE_DEVICE = {
@@ -221,7 +213,6 @@ describe("the diagnostic snapshot of a passkey attempt that did not succeed", ()
 
   it("reads an iPad on iOS 27.3 behind a Mac's user agent from the live browser", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPAD_DESKTOP_27_3)
-    // jsdom has no touch points to spy on.
     Object.defineProperty(navigator, "maxTouchPoints", { value: 5, configurable: true })
     const credentials = installCredentials({
       create: () => Promise.reject(new DOMException("not allowed", "NotAllowedError")),
@@ -308,7 +299,6 @@ describe("the diagnostic snapshot of a passkey attempt that did not succeed", ()
 })
 
 describe("what a snapshot never holds", () => {
-  /** Bytes that look like real output: every byte distinct, so any slice of an encoding is found. */
   const secret = (seed: number, length = 32) =>
     Uint8Array.from({ length }, (_, i) => (seed * 31 + i * 7 + 11) & 0xff)
   const PRF_FIRST = secret(1)
@@ -320,7 +310,6 @@ describe("what a snapshot never holds", () => {
   const CHALLENGE = secret(7)
   const USER_HANDLE = encodeUserHandle("alice")
 
-  /** Every way a value could carry the bytes: hex, base64url, base64 and a run of its numbers. */
   const forms = (bytes: Uint8Array) => {
     const base64 = btoa(String.fromCharCode(...bytes))
     return [
@@ -332,7 +321,6 @@ describe("what a snapshot never holds", () => {
   }
   const SECRETS = { PRF_FIRST, PRF_SECOND, SIGNATURE, RAW_ID, SALT_FIRST, SALT_SECOND, CHALLENGE }
 
-  /** Fails on any typed array or buffer, and on any string holding one of the secrets' forms. */
   function expectClean(value: unknown, where: string): void {
     const text = typeof value === "string" ? value : JSON.stringify(value)
     for (const [name, bytes] of Object.entries(SECRETS)) {

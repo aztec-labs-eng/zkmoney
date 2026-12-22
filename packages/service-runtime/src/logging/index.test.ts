@@ -21,8 +21,6 @@ describe("logging confidentiality", () => {
     ["a websocket endpoint", "wss://rpc.example/socket?key=SECRET"],
     ["userinfo", "https://user:SECRET@rpc.example/path"],
     ["an IPv6 host", "https://[2001:db8::1]/path?key=SECRET"],
-    // The run stops only at whitespace, a double quote or a backtick. Ending it on punctuation is
-    // what would leave `b?key=SECRET` behind for a URL containing a paren or sitting in brackets.
     ["a paren in the path", "https://rpc.example/a)b?key=SECRET"],
     ["an apostrophe sub-delimiter", "https://rpc.example/a'b?key=SECRET"],
   ])("scrubs %s", (_label, url) => {
@@ -93,7 +91,6 @@ describe("logging confidentiality", () => {
       const error = new Error(`HTTP request failed.\nURL: ${url}\nDetails: ${body}`, {
         cause: Object.assign(new Error("HTTP request failed."), { url }),
       })
-      // The URL line keeps the digest of the whole URL, as the boot log prints it.
       expect(safeErrorDetail(error)).toBe(
         `HTTP request failed.\nURL: ${fingerprintUrl(url)}\nDetails: ${safe}`,
       )

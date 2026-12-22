@@ -1,4 +1,3 @@
-/** App-wide logger — use instead of `console` in front-core. */
 export const logger = {
   log: (...args: unknown[]): void => console.log(...args),
   info: (...args: unknown[]): void => console.info(...args),

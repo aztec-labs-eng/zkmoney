@@ -10,7 +10,6 @@ import {
 import { singleKeyAccount, sponsorAccounts } from "../../../src/engine/sponsorship/sponsorAccounts"
 import { createKeyedTurn } from "../../../src/engine/store/turns"
 
-/** The front's error for a session that changed on the way. */
 type Deps = Parameters<typeof sponsorAccounts>[0]
 type Session = Deps["session"]
 
@@ -49,13 +48,9 @@ interface Harness {
   providerFor: ReturnType<typeof vi.fn>
   recordFeePayer: ReturnType<typeof vi.fn>
   holdsSubscription: ReturnType<typeof vi.fn>
-  /** Switches the session to `key`'s signer. */
   signInWith(key: string): void
-  /** The signer the wallet's account at `at` signs with now. */
   signerOf(at: string): AlphaAuthProvider | undefined
-  /** Holds the next wallet lookup of a held account until it resolves. */
   holdLookup(gate: Promise<void>): void
-  /** Holds the next account registration until it resolves. */
   holdRegistration(gate: Promise<void>): void
 }
 
@@ -72,7 +67,6 @@ function harness(opts: {
   subscribed?: string[]
 }): Harness {
   const held = new Map((opts.held ?? []).map((at) => [at, account(at)]))
-  // One account per address; the registration that finishes last installs its signer.
   const signers = new Map<string, AlphaAuthProvider>()
   const created: AlphaAuthProvider[] = []
   const providerFor = vi.fn((p: { pubkeyHex: string }) => provider(p.pubkeyHex))
@@ -136,7 +130,6 @@ const backupRecord = () =>
     backup: { envelopeHex: "01".repeat(62) },
   })
 
-/** Whether a signer is one the auth service built to sign, not one that refuses. */
 const signsWith = (h: Harness, signer: AlphaAuthProvider | undefined) =>
   !!signer && h.providerFor.mock.results.some((result) => result.value === signer)
 
@@ -317,7 +310,6 @@ describe("singleKeyAccount", () => {
   it("leaves a signing signer whether the rotation's own registration of the account runs before or after", async () => {
     for (const rotationFirst of [true, false]) {
       const h = harness({ sessionKey: KEY_A })
-      // The rotation registers the one-key account with the root passkey's provider directly.
       const rotation = () =>
         (h.deps.wallet as never as ObsidionWallet).createObsidionAccount(
           "msk" as never,

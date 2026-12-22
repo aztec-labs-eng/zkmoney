@@ -1,4 +1,3 @@
-/** Serializes mutations while letting failed operations release the queue. */
 export class SerialQueue {
   private tail: Promise<unknown> = Promise.resolve()
   run<T>(work: () => Promise<T>): Promise<T> {
@@ -24,7 +23,6 @@ export class Once {
   }
 }
 
-/** Stops new work for a suite and lets teardown wait only for that suite's in-flight operations. */
 export class SuiteActivity {
   private suites = new Map<string, { closing: boolean; pending: Set<Promise<unknown>> }>()
 
@@ -54,7 +52,6 @@ export class SuiteActivity {
   }
 }
 
-/** The node refuses a block whose slot ended while it built; the refused block never lands. */
 const EXPIRED_SLOT = /Checkpoint or block for slot \d+ is expired/
 const SLOT_REFUSALS = 2
 
@@ -93,7 +90,6 @@ export class ChainCoordinator {
     if (!state || state.closing) throw new Error(`Inactive suite ${id}`)
   }
 
-  /** The tip, unqueued. A read costs no chain time, and callers set a progress target from it. */
   block() {
     return this.chain.block()
   }
@@ -146,7 +142,6 @@ export class ChainCoordinator {
   }
 }
 
-/** Keeps fixture admission and chain exclusivity on one lifecycle with safe teardown ordering. */
 export class SuiteLifecycle {
   private activity = new SuiteActivity()
 
@@ -167,9 +162,6 @@ export class SuiteLifecycle {
   }
 
   async deactivate(id: string) {
-    // Stop pending progress at its next active check, but retain the suite's chain reservation
-    // until every in-flight operation drains. Releasing it earlier could let an expiry suite warp
-    // while an old deposit or funding request is still mutating the chain.
     this.chain.beginDeactivate(id)
     try {
       await this.activity.deactivate(id)
@@ -179,11 +171,6 @@ export class SuiteLifecycle {
   }
 }
 
-/**
- * An idle chain sits behind wall time by construction: anvil stamps the next block with the clock
- * when it is mined. Only a chain ahead of the browser clock endangers expiry logic, so only that
- * direction is bounded. Returns the drift in seconds.
- */
 export function assertSafeChainDrift(
   chainTimestamp: number,
   nowSeconds: number,

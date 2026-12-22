@@ -1,6 +1,3 @@
-// A node serves a tx by hash from the moment it is sent, as its pool holds it. The light node shows a block before
-// its sendTx returns, and Oxide's relayer reads a broadcast's payload by its tx hash: a tx missing in between loses
-// the operation for good.
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { NO_WAIT } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"

@@ -14,12 +14,6 @@ import styles from "./KeepOpenNotice.module.css"
 
 const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties
 
-/**
- * The one place that says to keep the tab open while a transaction is made here, then that it is
- * sent and the tab may close. It hangs from the window's top edge. Under the shell it sits in
- * `slot`, the room its top bar leaves; over an open sheet it rises into the top layer above it. The
- * browser tab's title says it too. A failure shows for the same moment, then the bell keeps it.
- */
 export function KeepOpenNotice({ slot = null }: { slot?: HTMLElement | null }) {
   return useOpenSession() ? <Notice slot={slot} /> : null
 }
@@ -59,7 +53,6 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
     : own
     ? ""
     : fmt(copy.safe, { summary })
-  // Over a sheet it joins the top layer, raised again whenever another sheet opens on top.
   const over = sheets > 0
   const inline = !!slot && !over
   const tab = useRef<HTMLDivElement>(null)
@@ -70,11 +63,6 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
     el.showPopover()
   }, [over, sheets, notice?.line])
 
-  // On a desktop the tab is drawn fixed to the window's top edge, centered in the room the top bar
-  // leaves beside its actions, so it stays put while the page overscrolls. A hidden copy spans that
-  // room and measures the tab's one line. The tab may run wider than the room, over the actions, as
-  // far as the side nav's inner edge and the page's right edge; short of that, it stacks its hint
-  // under the subject.
   const anchor = useRef<HTMLDivElement>(null)
   const [pin, setPin] = useState<{ center: number; room: number; stacked: boolean }>()
   const pinnable = inline && !phone
@@ -111,7 +99,6 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
     const watch = new ResizeObserver(place)
     watch.observe(el)
     watch.observe(document.documentElement)
-    // The bar marks a wrap after its own measure, often with no size change left for `watch` to see.
     const bar = el.closest(".zkm-top-bar")
     const marks = new MutationObserver(place)
     if (bar) marks.observe(bar, { attributes: true, attributeFilter: ["class"] })

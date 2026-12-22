@@ -1,41 +1,30 @@
-/**
- * The upgrade and withdrawal strings, verbatim from the Figma "Migration" page
- * (LobEQ1bmcPDw0ahexKy1iI). Live figures, such as fees, are arguments.
- */
-
 const COUNT = ["", "once", "twice", "three times", "four times", "five times", "six times"]
 const times = (n: number) => COUNT[n] ?? `${n} times`
 const restartWarning = "If you stop now, you'll need to restart the upgrade later."
 
-/** Figma 350:23847 / 409:33893. */
 export const chooseCopy = {
   title: "Upgrade to keep using zk.money",
-  /** Figma D1 425:2252: the network has no proven checkpoint yet. */
   waitingTitle: "Upgrade opens once v6 is live",
   stamp: "About 5 min",
   waitingStamp: "Waiting for network",
   waitingNote: "Your balance is safe and will be waiting on v6.",
   balance: "Your balance",
   note: "Unclaimed paylinks have been refunded to your balance.",
-  /** The link at the end of the note (Figma 489:38760). */
   seeTransactions: "See all activity",
   pills: ["Faster deposits", "Faster withdrawals", "Higher limits"],
   upgrade: "Upgrade now",
   withdraw: "Withdraw instead",
-  /** Above the disabled Upgrade while the check runs: first the balance, then the rest. */
   reading: "Reading your balance",
   preparing: "Preparing your upgrade",
   slow: "This can take a few minutes.",
 }
 
-/** Figma 388:30582 / 409:33997. */
 export const moveFundsCopy = {
   title: "Move your money",
   body: "Use your passkey to move your money to your upgraded wallet. This takes about 5 minutes.",
   moving: "Moving",
   next: "What happens next?",
   nextEyebrow: "WHAT HAPPENS NEXT",
-  /** The steps for the passkey confirmations still to give. */
   steps: (approvals?: number): (readonly [string, string])[] => [
     ...(approvals === undefined
       ? [["Check remaining steps", "Use your passkey if another approval is needed."] as const]
@@ -51,36 +40,29 @@ export const moveFundsCopy = {
     ["Wait for the upgrade", "You can use your wallet when the upgrade is complete."],
   ],
   button: "Confirm with passkey",
-  /** No approval is left to give. */
   start: "Upgrade now",
-  /** The upgrade moves no funds: it only updates the account. */
   update: {
     title: "Update your account",
     body: "Use your passkey to update your account on the new zk.money.",
   },
 }
 
-/** The sheet over a working run (Figma 409:36603, 409:36710). */
 export const workingCopy = {
   preparing: "Preparing your upgrade…",
   signing: "Confirm with passkey...",
-  /** The run waits for the tap that opens its next passkey prompt. */
   ask: (number: number, total: number) => `Approval ${number} of ${total}`,
   usePasskey: "Use passkey",
   cancel: "Cancel",
 }
 
-/** Figma 389:31309, 409:34464, 409:34205, 423:2188. */
 export const upgradingCopy = {
   title: "Upgrading…",
-  /** Behind the ring's info mark (Figma 409:34205). */
   tip: "This usually takes 5 minutes, up to 10 depending on your device.",
   body: "Moving your money to your upgraded wallet",
   moving: "Moving",
   steps: ["Update your account", "Withdraw from old wallet", "Deposit to new wallet"],
   updating: "Updating",
   withdrawing: "Withdrawing",
-  /** An upgrade that moves no funds: its one step is the first of `steps`. */
   updateBody: "Updating your account on the new zk.money",
   keepOpen: { title: "Keep zk.money open", body: restartWarning },
   longer: {
@@ -98,7 +80,6 @@ export const upgradingCopy = {
   didNotComplete: "Did not complete",
 }
 
-/** Figma 389:31506 / 409:34339. */
 export const leaveCopy = {
   title: "Leave upgrade?",
   body: restartWarning,
@@ -106,7 +87,6 @@ export const leaveCopy = {
   stop: "Stop upgrade",
 }
 
-/** Figma 389:31770 / 409:35096. */
 export const upgradeDoneCopy = {
   title: "Upgrade complete",
   body: (balance: string) =>
@@ -117,7 +97,6 @@ export const upgradeDoneCopy = {
   button: "Go to wallet",
 }
 
-/** Figma 401:1947 / 409:38283. */
 export const stoppedCopy = {
   title: "Your upgrade didn't finish",
   body: "You left before it was ready. Your balance is safe. Start again to upgrade.",
@@ -127,7 +106,6 @@ export const stoppedCopy = {
   withdraw: "Withdraw instead",
 }
 
-/** Figma 401:2054 / 425:2030. A run with a submission still needs user action. */
 export const finishCopy = {
   title: "Finish your upgrade",
   body: "Restart the upgrade to finish the remaining steps.",
@@ -139,7 +117,6 @@ export const finishCopy = {
   resume: "Restart upgrade",
 }
 
-/** Figma 409:37782 / 442:1105. */
 export const errorCopy = {
   title: "Something went wrong",
   body: "The upgrade did not complete. Nothing moved and your balance is safe.",
@@ -147,7 +124,6 @@ export const errorCopy = {
   reference: "Reference",
   retry: "Retry",
   support: "Report this issue",
-  /** A hard halt: the run cannot go on, so the sheet sends its report. */
   halted:
     "The upgrade did not complete and can't continue on its own. Report this issue so the team can look into it.",
   report: {
@@ -158,7 +134,6 @@ export const errorCopy = {
   },
 }
 
-/** Figma W2 394:2165 / 426:1941, and E3 398:2009 / 426:2135 when the fee is more than the balance. */
 export const withdrawChoiceCopy = {
   eyebrow: "WITHDRAW",
   title: "How should your money leave?",
@@ -172,7 +147,6 @@ export const withdrawChoiceCopy = {
     lowBody: (fee: string) => `Not available: the ${fee} fee is more than your balance.`,
     low: (fee: string, balance: string) => `Fee ${fee} · balance ${balance}`,
     feeFailed: "Couldn't read the fee",
-    /** Figma E1 400:1940: the network has no proven checkpoint yet. */
     waitingBody: "Opens once v6 is live.",
     waiting: "Waiting for network",
   },
@@ -189,7 +163,6 @@ export const withdrawChoiceCopy = {
   upgrade: "Upgrade now instead",
 }
 
-/** Figma W3 392:2145 / 424:1964. */
 export const destinationCopy = {
   title: "Withdraw",
   subtitle: "Money from zk.money",
@@ -201,7 +174,6 @@ export const destinationCopy = {
   continue: "Continue",
 }
 
-/** Figma W4 392:2317 / 424:2108, F1 Review 392:3064 / 424:3137, E2 400:1998 / 425:2352. */
 export const reviewCopy = {
   title: "Review your withdrawal",
   walletBody: (wallet: string) =>
@@ -239,10 +211,8 @@ export const reviewCopy = {
   withdrawAnyway: (balance: string) => `Withdraw ${balance}`,
 }
 
-/** Figma W6 392:2569, W7 392:2757, F1 Approve 392:3204. */
 export const withdrawingCopy = {
   title: "Withdrawing...",
-  /** An old version's withdrawal as an operation's one line, after its verb ("Withdrawing"). */
   summary: (amount: string) => `${amount} from an old version`,
   body: "Sending your money to Ethereum",
   onItsWay: (to: string) => `On its way to ${to}`,
@@ -271,7 +241,6 @@ export const withdrawingCopy = {
   sentSoFar: (amount: string) => `${amount} sent so far.`,
 }
 
-/** Figma W8 409:37205 / 424:2891 and F1 Done 392:3292 / 424:3380. */
 export const withdrawDoneCopy = {
   title: "Withdrawal complete",
   body: (amount: string, where: string, tag?: string) =>
@@ -283,7 +252,6 @@ export const withdrawDoneCopy = {
   notice: "Your withdrawal is complete.",
 }
 
-/** The transactions sheet the Choose page opens (Figma 489:38896). */
 export const transactionsCopy = {
   title: "Your activity",
   body: "Everything on your balance before the upgrade.",

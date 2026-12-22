@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * A fresh-browser sign-in into an account whose registration broadcast landed but never settled: the
- * account record that broadcast wrote names the tag, the fee and the salt, so the sign-in picks the
- * registration up at the address that broadcast published, with either passkey, and owes nothing.
- */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex, PublicClient } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -66,13 +61,11 @@ const { accountRecordEntries, backupKeyEntry, backupPointerEntry, deriveMskFromP
   await import("@obsidion/sdk")
 const { computeSIPAAddress } = await import("@obsidion/l1-contracts/sipa_factory.js")
 
-/** The account's L2 address: a field element, as the self resolver reads it. */
 const ADDR = `0x${"0a".repeat(32)}`
 const account = {
   getAddress: () => ({ toString: () => ADDR }),
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
 }
-/** The catalog's account factory, which the record names. */
 const FACTORY = `0x${"11".repeat(20)}` as Address
 const IMPLEMENTATION = `0x${"b2".repeat(20)}` as Address
 const TUPLE = {
@@ -97,7 +90,6 @@ const ENV = {
   namePortalRecipient: `0x${"00".repeat(32)}` as Hex,
   entryPoint: `0x${"43".repeat(20)}` as Address,
 }
-/** L1 as the SIPA factory answers it: its implementation, and the clone address it predicts. */
 const publicClient = {
   readContract: async ({
     address,
@@ -118,15 +110,12 @@ const publicClient = {
       : IMPLEMENTATION,
 } as unknown as PublicClient
 const deriver = createRegistrationSipaDeriver({ publicClient, env: ENV, tuple: TUPLE as never })
-/** The fee the signup committed, and the one a claim made today would quote instead. */
 const SIGNED_FEE = 5n * 10n ** 18n
 const TODAY_FEE = 7n * 10n ** 18n
 
 const keyOf = (pubkey: string) =>
   ({ qx: `0x${pubkey.slice(0, 64)}`, qy: `0x${pubkey.slice(64)}` } as const)
 
-/** The signup on the first browser: its passkeys, the address it derived, and the record it wrote,
- *  with the `terms` it was signed on and where each passkey lives, when it wrote them. */
 async function signedUp(
   terms?: AccountRecord["terms"],
   facts: { root?: PasskeyFacts; backup?: PasskeyFacts } = {},
@@ -184,7 +173,6 @@ async function signedUp(
   const set = [root.pubkey, backup.pubkey]
   const derive = async (msk: Fr, keys: readonly string[]) =>
     msk.equals(root.secretKey) && keys.join() === set.join() ? ADDR : "0xbb"
-  /** The `SIPA` event the signup's broadcast sent the account, as its PXE holds it. */
   const published = (intentHash: Hex) => ({
     event: {
       shared_secret_salt: BigInt(original.derivation.sharedSecretSalt),
@@ -199,7 +187,6 @@ async function signedUp(
     createObsidionAccount: async () => account,
     getPrivateEvents: async () => events,
     atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
-    // The PXE holds the token that sent the event.
     pxe: {
       getContractInstance: async () => ({ originalContractClassId: "0xc1a55" }),
       getContractArtifact: async () => ({}),
@@ -210,7 +197,6 @@ async function signedUp(
   return { ceremony, root, backup, owner, backupEntry, original, logs, events, wallet }
 }
 
-/** A second browser, with nothing stored, signing in with `credentialId`, its L1 answering `oxideEnv`. */
 async function signInWith(
   up: Awaited<ReturnType<typeof signedUp>>,
   credentialId: string,
@@ -239,7 +225,6 @@ async function signInWith(
         return signInDeps.session
       },
       handOff: signInDeps.handOff,
-      // The committed session's PXE SIPA discovery, set up by `discovery`.
       commit: async (...args: Parameters<typeof signInDeps.commit>) => {
         const committed = await signInDeps.commit(...args)
         if (committed)
@@ -258,7 +243,6 @@ async function signInWith(
   })
 }
 
-/** The tab a reopened link is stashed on. */
 const tab = new Map<string, string>()
 vi.stubGlobal("sessionStorage", {
   getItem: (key: string) => tab.get(key) ?? null,
@@ -267,7 +251,6 @@ vi.stubGlobal("sessionStorage", {
 })
 
 signInHooks()
-// Each case signs a new account in.
 afterEach(leaveTestPage)
 
 describe("a sign-in into an unfinished registration restores it from the account record", () => {
@@ -284,7 +267,6 @@ describe("a sign-in into an unfinished registration restores it from the account
       const { registrations, sipaDeposits } = result.session
       const [restored, ...others] = await loadRecords(registrations.view)
       expect(others).toEqual([])
-      // The address the signup derived, which a claim at today's fee would not give back.
       const today = await deriveRegistrationAddress(
         {
           masterSecret: up.root.secretKey,
@@ -303,16 +285,13 @@ describe("a sign-in into an unfinished registration restores it from the account
         sipaAddress: up.original.derivation.sipaAddress,
         fee: SIGNED_FEE.toString(),
         phase: "awaiting_deposit",
-        // The keys in the record's order: the sign-up passkey, then its backup.
         r1Key: keyOf(up.root.pubkey),
         credentialId: up.root.credentialId,
         backup: { pubkey: keyOf(up.backup.pubkey) },
-        // The broadcast that wrote the record published this address: nothing broadcasts again.
         broadcast: true,
         tagConfirmed: true,
       })
       expect(result.restored).toEqual(restored)
-      // The deposit sync watches the address, and no broadcast is owed on it.
       const deposit = await sipaDeposits.get(up.original.derivation.sipaAddress)
       expect(deposit).toMatchObject({
         phase: "broadcast",
@@ -336,7 +315,6 @@ describe("a sign-in into an unfinished registration restores it from the account
   })
 
   it("a page that served another account restores nothing under it, and the reloaded page restores", async () => {
-    // The page serves account A, whose session holds its stores.
     await seedDeviceKeys({ storageId: "storage-a" })
     const served = openTestSession()
     expect(testCore().current.served).toBe("storage-a")
@@ -346,7 +324,6 @@ describe("a sign-in into an unfinished registration restores it from the account
     expect(switched.restored).toBeUndefined()
     expect(await loadRecords(served.registrations.view)).toEqual([])
     expect(await loadRecords(switched.session.registrations.view)).toEqual([])
-    // The page reloads for the account the sign-in committed, and enters it again.
     leaveTestPage()
     const again = await signInWith(up, up.root.credentialId)
     if (again.entered || again.reason !== "unclaimed") throw new Error("not unclaimed")
@@ -374,7 +351,6 @@ describe("a sign-in into an unfinished registration restores it from the account
       publicClient,
     }))
     if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
-    // Today's derivation lands elsewhere than the address the signup's broadcast published.
     const today = await deriveRegistrationAddress(
       {
         masterSecret: up.root.secretKey,
@@ -430,12 +406,10 @@ describe("a sign-in into an unfinished registration restores it from the account
     const up = await signedUp()
     const result = await signInWith(up, up.backup.credentialId)
     if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
-    // The identity the sign-in saves as it enters the wallet.
     await setIdentity({ handle: "alice", address: ADDR, pending: true })
     const target = registrationDepositTarget(result.session)
     const stop = target.subscribe(() => undefined)
     await flush()
-    // The broadcast that wrote the record published the address, so nothing withholds it.
     expect(target.get()).toMatchObject({
       kind: "registration",
       address: {
@@ -450,9 +424,7 @@ describe("a sign-in into an unfinished registration restores it from the account
 })
 
 describe("a restored registration keeps the terms it was signed on", () => {
-  /** A hold the claim server still keeps. */
   const held = () => Math.floor(Date.now() / 1000) + 600
-  /** A signed minimum whose floor is above the deposit asked by default, so the ask is the signed one. */
   const SIGNED_MIN = 25n * 10n ** 18n
   const unclaimed = async (terms?: AccountRecord["terms"]) => {
     const up = await signedUp(terms)
@@ -517,7 +489,6 @@ describe("a restored registration keeps the terms it was signed on", () => {
       paylinkId,
       blocked: false,
     })
-    // The link reopened on this tab continues the signup on Home, ready to burn to its address.
     const sipa = up.original.derivation.sipaAddress
     const now = Date.now()
     stashClaimLink(result.session.page.platform.storage.tabStash, PAYLINK_FRAGMENT)
@@ -527,7 +498,6 @@ describe("a restored registration keeps the terms it was signed on", () => {
         activation: { state: "ready", schedule: { fee: SIGNED_FEE, min: 0n } },
       },
     )
-    // Its claim burns the signed schedule to the address, with nothing left to publish.
     const executors = fakeExecutors(TUPLE.portal)
     const slice = await registrationSlice(
       {
@@ -564,7 +534,6 @@ describe("a restored account names where each passkey lives, as its record does"
     securityKey: true,
     backupEligible: false,
   }
-  /** This browser's record of the passkey `credentialId`, after the sign-in. */
   const stored = (result: Awaited<ReturnType<typeof signInWith>>, credentialId: string) => {
     if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
     return backupRecordFor(result.session.device.get().passkeyMap, credentialId)
@@ -574,8 +543,6 @@ describe("a restored account names where each passkey lives, as its record does"
     "a 1Password sign-up passkey and a Ledger backup, signed in with the %s passkey",
     async (which) => {
       const up = await signedUp(undefined, { root: ONEPASSWORD, backup: LEDGER })
-      // Each passkey's own assertion reports its backup flag, and the Ledger answers from outside
-      // the phone, as a security key does.
       if (which === "backup") {
         up.ceremony.opts.backupEligible = false
         up.ceremony.opts.attachment = "cross-platform"
@@ -592,8 +559,6 @@ describe("a restored account names where each passkey lives, as its record does"
           : { prfAaguid: LEDGER_NANO_X_AAGUID, securityKey: true, backupEligible: false }
       expect(stored(result, answering.credentialId)).toMatchObject(facts(answering))
       expect(stored(result, other.credentialId)).toMatchObject(facts(other))
-      // Home's rows, the sign-up passkey first: the 1Password passkey syncs, the Ledger lives on
-      // the key.
       if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
       const rows = selectAccountPasskeys(result.session.device.get(), "localhost", "alice")
       expect(rows).toEqual({
@@ -638,7 +603,6 @@ describe("a restored account names where each passkey lives, as its record does"
   it("an older record that names nothing writes nothing, so where it lives stays unknown", async () => {
     const up = await signedUp()
     const result = await signInWith(up, up.root.credentialId)
-    // The answering passkey keeps only what its assertion proves; the other, nothing.
     expect(stored(result, up.root.credentialId)).toMatchObject({ backupEligible: true })
     const other = stored(result, up.backup.credentialId)
     expect(other).toBeDefined()
@@ -649,7 +613,6 @@ describe("a restored account names where each passkey lives, as its record does"
       expect(stored(result, passkey.credentialId)?.prfAaguid).toBeUndefined()
       expect(stored(result, passkey.credentialId)?.securityKey).toBeUndefined()
     }
-    // Home names the backup plainly, never as this device.
     if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
     const { backup } = selectAccountPasskeys(result.session.device.get(), "localhost", "alice")
     expect(signupPasskeyRow(backup!)).toEqual({ name: copy.passkey.unknown })

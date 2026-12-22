@@ -1,7 +1,3 @@
-/**
- * The reader runs against a real viem client over an in-memory `eth_getLogs`, so the event filter
- * is encoded to topics and the portal's `WithdrawalOrRefund` logs are decoded exactly as on L1.
- */
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
@@ -32,7 +28,6 @@ const TX1 = ("0x" + "01".repeat(32)) as Hex
 const TX2 = ("0x" + "02".repeat(32)) as Hex
 const TX3 = ("0x" + "03".repeat(32)) as Hex
 
-/** `IExecutor.Flow`. */
 const Flow = { Withdrawal: 0, FrozenNotesRefund: 1 } as const
 
 interface Release {
@@ -43,7 +38,6 @@ interface Release {
   tx: Hex
 }
 
-/** A viem client whose node holds `releases`, recording each `eth_getLogs` range it serves. */
 function chain(releases: Release[], head = 1_000n) {
   const ranges: [bigint, bigint][] = []
   const logs: HeldLog[] = releases.map((release) => ({
@@ -77,7 +71,6 @@ function reader(
 
 describe("isSpent", () => {
   it("reads $isWithdrawalSpent on the portal", async () => {
-    // Our portal has spent WID_A only.
     const readContract = async (read: { address: Hex; functionName: string; args: [Hex] }) =>
       read.address.toLowerCase() === PORTAL.toLowerCase() &&
       read.functionName === "$isWithdrawalSpent" &&

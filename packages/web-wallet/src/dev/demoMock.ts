@@ -1,7 +1,3 @@
-/**
- * A dev `/dev/mock/<area>/<name>` page: the Page's fake reads, the records it seeds through the real
- * Stores, and where its screen opens. Demo mode only: its fakes keep the rest off the network.
- */
 import type { Address } from "viem"
 import { bestEffort } from "@obsidion/core/errors"
 import { clockPasses, type BridgeInProvider, type Session } from "@obsidion/front-core"
@@ -15,22 +11,13 @@ import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 export interface DemoMock {
   loaders: Partial<PageLoaders>
-  /** The bridge in place of the demo's. */
   bridgeInProvider?: BridgeInProvider
-  /** The fake wallet starts connected. */
   connected: boolean
-  /** The private balance, atomic DAI, in place of the scenario's. */
   balance?: bigint
-  /** The deposit screen's fixture address, in place of the demo's. */
   demoDepositAddress?: (tag: string) => ShownAddress
-  /**
-   * Writes the mock's records and starts its journey; resolves to where its screen opens. A record
-   * whose sweep the fake Registry must predict registers its address in `predictions`.
-   */
   seed(session: Session, predictions: SipaPredictions): Promise<PageScreens>
 }
 
-/** A saved recipient's L1 wallet contact. */
 export const savedWallet = (
   name: string,
   address: Address,
@@ -46,7 +33,6 @@ export const savedWallet = (
   },
 })
 
-/** Writes `wallets` as the session's saved L1 wallets. */
 export async function seedSavedWallets(session: Session, wallets: SavedL1Wallet[]): Promise<void> {
   for (const { name, address, entry } of wallets)
     await session.contacts?.upsertL1WalletContact({
@@ -58,7 +44,6 @@ export async function seedSavedWallets(session: Session, wallets: SavedL1Wallet[
     })
 }
 
-/** Runs each step `at` ms from now on the page's clock, until the page is leaving. */
 export function playJourney(
   session: Session,
   steps: { at: number; run: () => Promise<unknown> }[],
@@ -70,7 +55,6 @@ export function playJourney(
     })
 }
 
-/** `ethereum`, `l1` or the L1's id; a bridge chain's name or id. */
 export function chainFor(
   network: string | null,
   bridged: boolean,

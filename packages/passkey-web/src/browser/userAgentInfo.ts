@@ -1,15 +1,7 @@
-/**
- * What the browser says it is. Versions are recorded as reported: Safari on macOS freezes at
- * 10.15.7, and from iOS 26 every iOS browser freezes the OS token (18.6 on iOS 26, 18.7 on 27.3).
- * Safari's own `Version/` still names the release there, so on iOS it is read from 26 on; Chrome,
- * Firefox and Edge keep the frozen token. Nothing else here corrects them, so every consumer treats
- * the values as claims.
- */
 import { bestEffort } from "@obsidion/core/errors"
 import { type TouchSnapshot, iosBehindMacUserAgent } from "./devicePosture.js"
 
 export type OsFamily = "ios" | "macos" | "android" | "windows" | "linux" | "chromeos" | "unknown"
-/** Brave only where its brand is exposed; elsewhere it reads as the family it imitates. */
 export type BrowserFamily =
   | "safari"
   | "chrome"
@@ -22,24 +14,18 @@ export type BrowserFamily =
 export type UserAgentInfo = {
   osFamily: OsFamily
   osVersionReported: string
-  /** Present when Client Hints, not the user-agent string, supplied the OS version. */
   osVersionFromHints?: true
-  /** Client Hints `architecture` (`arm`, `x86`), a claim like the versions; absent without hints. */
   architectureReported?: string
-  /** Present when Client Hints named the platform; Linux hints carry no version, only this. */
   platformFromHints?: true
   browserFamily: BrowserFamily
   browserVersionReported: string
-  /** Present when a Client Hints brand, not the user-agent string, named the browser. */
   browserFromHints?: true
 }
 
 export type UserAgentSnapshot = TouchSnapshot & {
   userAgentData?: {
     platform?: string
-    /** Client Hints high-entropy `platformVersion`, when the caller asked for it. */
     platformVersion?: string
-    /** Client Hints high-entropy `architecture`, when the caller asked for it. */
     architecture?: string
     brands?: readonly { brand: string; version: string }[]
   }
@@ -51,14 +37,11 @@ const dotted = (raw: string | undefined) => (raw ? raw.replace(/_/g, ".") : UNKN
 
 const HINTED_PLATFORMS = ["Android", "macOS", "Windows", "Chrome OS", "Linux"]
 
-/** Chrome, Firefox and Edge on iOS name themselves; a `Version/` token beside one copies a Safari's. */
 const IOS_BROWSER_TOKEN = /(?:CriOS|FxiOS|EdgiOS)\//
 
-/** Safari's own version on iOS, which is its iOS release; another browser's names nothing. */
 const iosSafariVersion = (ua: string) =>
   IOS_BROWSER_TOKEN.test(ua) ? undefined : ua.match(/Version\/(\d+(?:\.\d+)*)/)?.[1]
 
-/** The first iOS whose Safari freezes the OS token, leaving `Version/` to name the release. */
 const IOS_FROZEN_TOKEN_FROM = "26"
 
 function osFrom(
@@ -76,8 +59,6 @@ function osFrom(
       : { osVersionReported: fromUserAgent }),
     ...(hinted ? { platformFromHints: true as const } : {}),
   })
-  // The string's claim counts only while the hints name no other platform: an overridden string
-  // must not borrow the hinted platform's version.
   const named = hinted !== undefined && HINTED_PLATFORMS.includes(hinted)
   const says = (platform: string, pattern: RegExp) =>
     hinted === platform || (!named && pattern.test(ua))
@@ -87,8 +68,6 @@ function osFrom(
     const release = safari && atLeast(safari, IOS_FROZEN_TOKEN_FROM) ? safari : dotted(ios[1])
     return { osFamily: "ios", osVersionReported: release }
   }
-  // An iOS device behind a Mac's string names no iOS version. Safari's own version is its iOS
-  // release; another browser's `Version/` token is a frozen Safari's (Chrome sends 11.1.1).
   if (!named && iosBehindMacUserAgent(snapshot)) {
     return { osFamily: "ios", osVersionReported: dotted(iosSafariVersion(ua)) }
   }
@@ -114,10 +93,6 @@ function osFrom(
   return { osFamily: "unknown", osVersionReported: UNKNOWN }
 }
 
-/**
- * Checked in this order whatever order the brands come in. Brave's version is Chromium's. Chrome's
- * brand is matched whole: it admits a password manager, so a name that only contains it is not it.
- */
 const BRAND_FAMILIES: [RegExp, BrowserFamily][] = [
   [/Microsoft Edge/, "edge"],
   [/Brave/, "brave"],
@@ -176,10 +151,6 @@ type NavigatorWithHints = Navigator & {
   }
 }
 
-/**
- * The live browser's claims; asks Client Hints for the platform version and the architecture
- * where the API exists.
- */
 export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
   if (typeof navigator === "undefined") return parseUserAgent({ userAgent: "" })
   const nav = navigator as NavigatorWithHints
@@ -199,7 +170,6 @@ export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
   })
 }
 
-/** The live browser's claims from its user-agent string alone, for callers that cannot wait. */
 export function currentUserAgentInfoSync(): UserAgentInfo {
   if (typeof navigator === "undefined") return parseUserAgent({ userAgent: "" })
   return parseUserAgent({
@@ -208,7 +178,6 @@ export function currentUserAgentInfoSync(): UserAgentInfo {
   })
 }
 
-/** Compares dotted version strings numerically, missing components counting as zero. */
 export function versionBelow(reported: string, floor: string): boolean {
   if (reported === UNKNOWN) return false
   const a = reported.split(".").map(Number)
@@ -224,23 +193,13 @@ export function versionBelow(reported: string, floor: string): boolean {
 
 const STRICT_VERSION = /^\d+(\.\d+){0,2}$/
 
-/**
- * Whether a version is at or above a floor, for a floor that must fail closed: only a plain
- * dotted version of one to three numbers qualifies, so `unknown`, an empty string or a suffix
- * such as `-beta` never passes. `versionBelow` is the lenient comparison for refusals.
- */
 export function atLeast(version: string, floor: string): boolean {
   if (!STRICT_VERSION.test(version)) return false
   return !versionBelow(version, floor)
 }
 
-/**
- * The first macOS on each branch measured to read a synced iPhone-made passkey right. Below either,
- * a Mac can read the wrong secret key from its own copy.
- */
 export const MACOS_SYNCED_COPY_FLOORS = { sequoia: "15.7.5", tahoe: "26.4.1" } as const
 
-/** Whether a macOS version is in a range measured to read its synced copy right. Fails closed. */
 export function macosSyncedCopyReadsRight(version: string): boolean {
   return (
     atLeast(version, MACOS_SYNCED_COPY_FLOORS.tahoe) ||
@@ -248,28 +207,20 @@ export function macosSyncedCopyReadsRight(version: string): boolean {
   )
 }
 
-/** Apple Passwords returns no key material on a macOS before this one. */
 export const MACOS_APPLE_PRF_FLOOR = "15"
 
-/** Whether a macOS version is one where Apple Passwords returns key material. Fails closed. */
 export function macosGivesApplePrf(version: string): boolean {
   return atLeast(version, MACOS_APPLE_PRF_FLOOR)
 }
 
-/** iOS before this release had a cross-device passkey bug the phone flow trips on. */
 export const IOS_PASSKEY_FLOOR = "18.4"
 
-/** Whether the browser claims an iOS below the floor; a missing version claims nothing. */
 export function iosBelowFloor(
   info: Pick<UserAgentInfo, "osFamily" | "osVersionReported">,
 ): boolean {
   return info.osFamily === "ios" && versionBelow(info.osVersionReported, IOS_PASSKEY_FLOOR)
 }
 
-/**
- * Windows 10 or 11 by Client Hints, whose Windows `platformVersion` is 13 or more on Windows 11.
- * Undefined without hints: every user-agent string says "Windows NT 10.0" on both.
- */
 export function windowsReleaseFromHints(
   info: Pick<UserAgentInfo, "osFamily" | "osVersionReported" | "osVersionFromHints">,
 ): "10" | "11" | undefined {

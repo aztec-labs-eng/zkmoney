@@ -49,7 +49,6 @@ export class LocalPrItem extends vscode.TreeItem {
             this.iconPath = new vscode.ThemeIcon('git-pull-request');
         }
 
-        // Click to activate
         this.command = {
             command: 'localPrReview.activateReview',
             title: 'Activate Review',

@@ -61,8 +61,6 @@ import usageDataCopy from "../parts/usageData.copy"
 import copy from "@obsidion/wallet-features/settings/SettingsScreen/SettingsScreen.copy"
 import styles from "./SettingsScreen.module.css"
 
-// ponytail: hoist to config once a FAQ page exists.
-/** The chosen-name claim under this build's asks. */
 const claimName = claimChosenName(askRules)
 
 const FAQ_URL = "https://docs.zk.money/docs/faq"
@@ -98,10 +96,6 @@ function Section({
   )
 }
 
-/**
- * Settings: on a phone no title, and the account and its Your code and Share link first; the feedback cards; General,
- * Security, Payment requests, Others, Socials and Advanced; then Log out.
- */
 export function SettingsScreen() {
   const navigate = useNavigate()
   const phone = usePhoneLayout()
@@ -131,7 +125,6 @@ export function SettingsScreen() {
   >()
   const session = useSession()
   const nonContact = useNonContactInbox()
-  // The bell's move entry opens Account history through the router; closing it consumes the link.
   const routed = !!(useLocation().state as { openAccountHistory?: true } | null)?.openAccountHistory
   const closeHistory = () => {
     setModal(undefined)

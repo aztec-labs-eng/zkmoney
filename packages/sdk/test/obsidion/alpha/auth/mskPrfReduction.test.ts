@@ -1,4 +1,3 @@
-/** The PRF → MSK reduction with the real `Fr`, against the shared reduction vectors. */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"

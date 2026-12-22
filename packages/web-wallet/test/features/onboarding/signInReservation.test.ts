@@ -1,5 +1,4 @@
 // @vitest-environment node
-// A nameless account account-service holds a claim for: its signup continues as the claim's tag.
 import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
 import { WalletError } from "@obsidion/front-core"
@@ -16,10 +15,6 @@ const BOOTSTRAP = "0xE0A0000000000000000000000000000000000001"
 
 beforeEach(() => seedDeviceKeys({ storageId: "storage-a" }))
 
-/**
- * The arrival probe recovers a nameless account whose claims hash to `held`; `extra` adds to its
- * result, and `beforeStart` sees the flow before it starts.
- */
 async function arrive(
   search = "",
   held: Promise<string[]> | string[] = hashes("cris"),
@@ -33,7 +28,6 @@ async function arrive(
   io.enterWithPasskey.mockResolvedValueOnce(nameless(session, extra))
   if (held instanceof Promise) io.reservedNameHashes.mockReturnValueOnce(held)
   else io.reservedNameHashes.mockResolvedValueOnce(held)
-  // The claim cannot be replayed here, so a matched tag ends on the card that resumes its signup.
   io.claimTag.mockRejectedValue(new Error("claim ledger unavailable"))
   await opened.start()
   return opened
@@ -128,7 +122,6 @@ describe("a registration the sign-in restored from the account record", () => {
     expect(flow.state.get()).toMatchObject({ confirming: false, refusal: undefined })
   })
 
-  /** The identity write's sheet, as the save lands; `refuse` fails that save. */
   const atIdentitySave = (opened: Awaited<ReturnType<typeof open>>, refuse = false) => {
     const seen: boolean[] = []
     testWalletDbs().onApply = (_version, ops) => {

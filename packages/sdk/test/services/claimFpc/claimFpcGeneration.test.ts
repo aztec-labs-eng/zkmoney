@@ -1,13 +1,3 @@
-/**
- * ClaimFPC selection across oxide deployment generations. A balance on a retired generation can only
- * be spent through the ClaimFPC that generation named: that FPC's immutable Config pins the L1
- * NamePortal its registration gate consumes, and the FPC's own address is part of the message leaf
- * the gate looks for. Selecting any other instance produces a message search that can never hit.
- *
- * The manifests here carry the shape a real deploy publishes — every rail whitelists BY_ANY — so
- * nothing about a generation can be inferred from its policy entries.
- */
-
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractService } from "@obsidion/contracts"

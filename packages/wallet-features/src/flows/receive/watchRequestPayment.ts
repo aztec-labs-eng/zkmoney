@@ -18,18 +18,13 @@ import {
 export interface CodePayment {
   amount: Money
   via: "private" | "ethereum"
-  /** Who paid; an Ethereum payment names nobody. */
   payer?: string
-  /** The payer is a full contact. */
   added?: boolean
-  /** The paid code held an address, so the next one holds a new one. */
   hadAddress: boolean
 }
 
-/** A payment as saved: `added` is read from the payer's contact as it changes. */
 export type PaidCode = Omit<CodePayment, "added"> & { payerId?: string }
 
-/** The payment as Receive shows it: `added` is read from the payer's contact as it is now. */
 export function shownPayment(
   paid: PaidCode | undefined,
   contacts: readonly ContactRow[],
@@ -39,13 +34,11 @@ export function shownPayment(
   return { ...shown, added: payerAddedToContacts(contacts.find((c) => c.id === payerId)) }
 }
 
-/** What a deposit record holds, at its token's decimals. */
 const depositMoney = (record: SipaDeposit): Money => ({
   atomic: BigInt(record.amountAtomic),
   decimals: record.tokenDecimals ?? DEFAULT_DECIMALS,
 })
 
-/** A funded rail record for the code's address pays the code on Ethereum. */
 export function ethereumPayment(
   code: ReceiveCode | undefined,
   record: SipaDeposit | undefined,
@@ -54,10 +47,6 @@ export function ethereumPayment(
   return { via: "ethereum", amount: depositMoney(record) }
 }
 
-/**
- * Calls `onPaid` once, when the code's request reads paid: by a receive carrying its id, else by a
- * deposit to its address. A failed read leaves it to the next update. Returns the stop.
- */
 export function watchRequestPayment(
   code: ReceiveCode,
   deps: {
@@ -67,7 +56,6 @@ export function watchRequestPayment(
   },
 ): () => void {
   const { requests, transfers, sipaDeposits } = deps.session
-  /** What a claimed deposit to the code's address credited; the request's own amount without one. */
   const sweptAmount = async (requested: Money) => {
     if (!code.address) return requested
     const record = await sipaDeposits.get(code.address)
@@ -75,7 +63,6 @@ export function watchRequestPayment(
     return credited && credited.atomic > 0n ? credited : requested
   }
   let done = false
-  // One read at a time; a failed one lets the next update try again.
   let reading = false
   const check = async () => {
     const row = requests.view.get().find((r) => r.id === code.requestId)

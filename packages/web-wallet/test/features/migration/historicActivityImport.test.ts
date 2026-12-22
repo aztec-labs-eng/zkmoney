@@ -31,10 +31,8 @@ const CURSOR = `@obsidion/transfer-scan/cursor/v1/${OLD_NETWORK}/0xacc`
 
 const scoped = (id: string, key: string) => `${WEB_STORAGE_PREFIX}${id}.${key}`
 
-/** The active account, committed, as a booted wallet has it. */
 const activate = (id: string) => seedDeviceKeys({ storageId: id })
 
-/** A row as an older build kept it in the legacy blob, with the token's display copy. */
 const row = (txHash: string) => ({
   action: "send",
   token: {
@@ -53,7 +51,6 @@ const row = (txHash: string) => ({
   to: "0xbob",
 })
 
-// The setup's store is in memory, which has no other databases; a persistent one does.
 beforeEach(async () => {
   await closeWalletStore()
   await openWalletStore(ROLLUP, { persistent: true })

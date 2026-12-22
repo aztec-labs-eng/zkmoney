@@ -1,10 +1,3 @@
-/**
- * bankFormats — how a bank account is written in each country. A country with its own domestic
- * format gets dedicated fields, checked the way its banks check them where a check exists; a
- * country in the IBAN registry takes an IBAN; every other country takes the details as free text.
- * Czechia and Slovakia also take their local "prefix-number/bank" form, and the United Kingdom
- * takes a sort code and account number before an IBAN.
- */
 import {
   composeIBAN,
   electronicFormatIBAN,
@@ -52,17 +45,14 @@ export type BankFieldKey =
 
 export interface BankField {
   key: BankFieldKey
-  /** Longest value the record takes, in characters, after normalizing. */
   max: number
   optional?: boolean
-  /** What is stored for what was typed: trimmed, and spaces or dashes dropped where they carry nothing. */
   normalize(raw: string): string
   valid(value: string): boolean
 }
 
 export interface BankFormat {
   id: BankFormatId
-  /** Its code in the pay-details record. Never reused. */
   code: number
   fields: readonly BankField[]
 }
@@ -75,22 +65,18 @@ const digits =
   (value: string) =>
     value.length >= min && value.length <= max && /^\d+$/.test(value)
 
-/** The weighted digit sum of "value", each digit times its weight, the weights repeating. */
 const weighted = (value: string, weights: readonly number[], each = (n: number) => n) =>
   [...value].reduce((sum, d, i) => sum + each(Number(d) * weights[i % weights.length]!), 0)
 
-/** An ABA routing number's weighted digit sum (3, 7, 1) is a multiple of 10. */
 const routingValid = (value: string) =>
   /^\d{9}$/.test(value) && weighted(value, [3, 7, 1]) % 10 === 0
 
-/** A CLABE's 18th digit checks the first 17, weighted 3, 7, 1 and each product taken mod 10. */
 function clabeValid(value: string): boolean {
   if (!/^\d{18}$/.test(value)) return false
   const sum = weighted(value.slice(0, 17), [3, 7, 1], (n) => n % 10)
   return (10 - (sum % 10)) % 10 === Number(value[17])
 }
 
-/** A CBU is two blocks, 8 and 14 digits, each closed by a check digit over the digits before it. */
 function cbuValid(value: string): boolean {
   if (!/^\d{22}$/.test(value)) return false
   const check = (block: string, weights: number[]) =>
@@ -101,10 +87,6 @@ function cbuValid(value: string): boolean {
   )
 }
 
-/**
- * A Czech or Slovak account: an optional prefix of up to 6 digits and a dash, then a number of 2 to
- * 10 digits. Each part, padded to its full length, has a weighted digit sum that is a multiple of 11.
- */
 function czAccountValid(value: string): boolean {
   const match = /^(?:(\d{1,6})-)?(\d{2,10})$/.exec(value)
   if (!match) return false
@@ -224,7 +206,6 @@ export const BANK_FORMATS: Readonly<Record<BankFormatId, BankFormat>> = {
   },
 }
 
-/** The format a record's code names; undefined for one only a newer build knows. */
 export const bankFormatByCode = (code: number): BankFormat | undefined =>
   Object.values(BANK_FORMATS).find((format) => format.code === code)
 
@@ -249,23 +230,16 @@ const DOMESTIC: Readonly<Record<string, readonly BankFormatId[]>> = {
 
 const SPECS = getCountrySpecifications()
 
-/** Every ISO 3166 country code, A to Z. */
 export const BANK_COUNTRIES: readonly string[] = Object.keys(SPECS).sort()
 
 export const isBankCountry = (country: string): boolean => Object.hasOwn(SPECS, country)
 
-/** How many characters an IBAN from `country` has; none outside the IBAN registry. */
 export const ibanLength = (country: string): number | undefined =>
   (Object.hasOwn(SPECS, country) && SPECS[country]!.IBANRegistry && SPECS[country]!.chars) ||
   undefined
 
-/** Whether banks in `country` take a SEPA payment, which is always in euros. */
 export const isSepaCountry = (country: string): boolean => isSEPACountry(country)
 
-/**
- * The IBAN a bank account takes: its own, or the one a Czech or Slovak account converts to, the
- * bank code then the prefix and the number, each padded with zeros. None for any other format.
- */
 export function bankIban(account: {
   country: string
   format: BankFormatId
@@ -279,7 +253,6 @@ export function bankIban(account: {
   return composeIBAN({ countryCode: country, bban }) ?? undefined
 }
 
-/** The formats a bank account in "country" can take, the one its banks use first. */
 export function bankFormatsFor(country: string): readonly BankFormatId[] {
   const domestic = DOMESTIC[country]
   if (domestic) return domestic

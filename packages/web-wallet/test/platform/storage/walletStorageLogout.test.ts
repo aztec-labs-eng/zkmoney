@@ -8,7 +8,6 @@ import {
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testPage } from "../../support/page"
 
-/** A page on rollup 9, whose database the suite opens. */
 const page = () => testPage(undefined, { profileRollupVersion: "9", features: {} } as never)
 
 const dbs = testWalletDbs()
@@ -37,7 +36,6 @@ afterEach(() => {
 
 describe("signOut across rollups", () => {
   it("clears the session from every rollup's database and from older builds' localStorage", async () => {
-    // An older-build tab's late writes, beside keys that are not old wallet state.
     for (const key of ["webwallet.msk", "rollup.9.webwallet.msk", "rollup.7.webwallet.msk"]) {
       localStorage.setItem(key, "late")
     }

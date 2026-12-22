@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The tag probe over the real account-service client, with `fetch` standing in for the service. */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -138,7 +137,6 @@ describe("nameCheck", () => {
       grantToken: "grant-token",
     })
 
-    // An equal key is the same check: no second probe.
     key.set({ handle: "admin", grantToken: "grant-token" })
     await vi.advanceTimersByTimeAsync(350)
     expect(fetchMock).toHaveBeenCalledTimes(1)

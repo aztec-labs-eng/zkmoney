@@ -2,7 +2,6 @@ import type { CSSProperties } from "react"
 import { BrandTile } from "../BrandTile/BrandTile"
 import styles from "./BrandIcon.module.css"
 
-/** The brand tile, rounded. */
 export function BrandIcon({ size = 32 }: { size?: number }) {
   return (
     <span

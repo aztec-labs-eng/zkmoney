@@ -1,4 +1,3 @@
-/** The session's registration pricing, for views; the queries are wallet-features'. */
 import {
   UNREAD,
   type PendingRegistrationRecord,
@@ -18,10 +17,6 @@ import { retryPricing, type RegistrationPricing } from "./registrationPricing"
 
 const valueIn = <T>(s: QueryState<T>) => (s.status === "ready" ? s.value : undefined)
 
-/**
- * The sweep fee while `enabled`, and the schedule too while `schedule`: undefined while unread.
- * `failed` says the fee's last read failed.
- */
 export function useRegistrationPricing(
   pricing: Pick<Session, "sweepFee" | "registrationSchedule">,
   enabled: boolean,
@@ -47,7 +42,6 @@ declare module "@obsidion/front-core/headless" {
     fundingTransfers: ReturnType<typeof fundingTransfers>
     railPending: RailQuery
     subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
-    /** What the open registration's ask is priced from; `selectRegistrationAsk` prices it. */
     registrationAsk: ReadonlyStore<RegistrationAskFacts | null>
   }
 }

@@ -1,8 +1,3 @@
-/**
- * The identity reader over a fake client and over a real viem client whose transport
- * is a scripted `fetchFn`, so every failure shape viem produces — and the ABI selection and decoding
- * on the happy path — is the real one.
- */
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import {
   BaseError,
@@ -25,7 +20,6 @@ import {
 } from "../../../src/oxide/portal/portalIdentity.js"
 
 const PORTAL = ("0x" + "1a".repeat(20)) as Hex
-// Checksummed (mixed-case), so the reader's lower-casing is observable.
 const ROLLUP = getAddress("0x" + "ab".repeat(20))
 const INBOX = getAddress("0x" + "cd".repeat(20))
 const ROLLUP_VERSION = 1821665230n
@@ -55,11 +49,8 @@ describe("readPortalChainIdentity over a fake client", () => {
   })
 })
 
-// ── Real viem client over a scripted fetch ───────────────────────────
-
 type RpcRequest = { id: number; method: string; params?: unknown[] }
 
-/** What the transport gets back for one JSON-RPC request: a per-item body, or a whole-response failure. */
 type ItemAnswer = { result: Hex } | { rpcError: { code: number; message: string; data?: Hex } }
 type WholeAnswer =
   | { httpStatus: number }
@@ -72,9 +63,7 @@ const isWhole = (answer: Answer): answer is WholeAnswer =>
   !("result" in answer) && !("rpcError" in answer)
 
 interface Script {
-  /** Answer for `eth_chainId`. */
   chainId: Answer
-  /** Answer for one getter's `eth_call`; the other getters decode. */
   getter?: { name: Getter; answer: Answer }
 }
 
@@ -83,7 +72,6 @@ const abortRejection = (signal: AbortSignal | null | undefined) =>
     signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
   })
 
-/** Answers each request from the script; a whole-response failure (status, JSON, throw, hang) applies to the request carrying it. */
 function scriptedFetch(script: Script) {
   const answerFor = (request: RpcRequest): Answer => {
     if (request.method === "eth_chainId") return script.chainId
@@ -169,7 +157,6 @@ describe.each([
       rollupAddress: ROLLUP.toLowerCase(),
       inboxAddress: INBOX.toLowerCase(),
     })
-    // A batching client sends the chain id and the getters in one round trip.
     expect(fetchFn).toHaveBeenCalledTimes(batch ? 1 : 4)
   })
 
@@ -184,14 +171,12 @@ describe.each([
     it("from eth_chainId → unavailable, naming the call, the original error as cause", async () => {
       const { client } = realClient({ chainId: answer }, { batch, timeout })
       const err = await readPortalChainIdentity(client, PORTAL, CHAIN_ID).catch((e) => e)
-      // A well-formed quantity is an answer, not a failure: the mismatch case above.
       if ("result" in answer && answer.result === "0x1234") {
         expect(err).toBeInstanceOf(PortalIdentityMismatchError)
         return
       }
       expect(err).toBeInstanceOf(L1IdentityUnavailableError)
       expect(err.call).toBe("eth_chainId")
-      // An empty quantity fails inside viem's hex parsing (a SyntaxError); every other shape is viem's own error.
       expect(err.cause).toBeInstanceOf("result" in answer ? SyntaxError : BaseError)
     })
 
@@ -202,8 +187,6 @@ describe.each([
       )
       const err = await readPortalChainIdentity(client, PORTAL, CHAIN_ID).catch((e) => e)
       expect(err).toBeInstanceOf(L1IdentityUnavailableError)
-      // A whole-response failure takes down the batch the chain id shares with the getters, and the
-      // chain id is judged first.
       expect(err.call).toBe(batch && isWhole(answer) ? "eth_chainId" : "ROLLUP")
       expect(err.cause).toBeInstanceOf(BaseError)
     })

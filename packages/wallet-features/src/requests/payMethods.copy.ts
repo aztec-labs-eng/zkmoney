@@ -1,12 +1,9 @@
-/** The ways a requester takes payment outside zk.money, as a payer reads and pays them. */
 export default {
   otherWays: "Other ways to pay",
-  /** A bank account's row: its country, then how it takes a payment, where its details show it. */
   bankIn: "Bank transfer · {country}",
   bankSepa: "SEPA, from your bank app",
   bankLocal: "Local, from your bank app",
   bankBody: "From your own bank app",
-  /** A way's page: its title, what to do, and its details to copy. */
   method: {
     bank: "Pay {tag} by bank transfer",
     bankHow: "Use your bank app and these details.",
@@ -27,7 +24,6 @@ export default {
   },
   copy: "Copy {label}",
   back: "Back",
-  /** Each app's own name. */
   apps: {
     pix: "Pix",
     upi: "UPI",
@@ -47,13 +43,11 @@ export default {
     wise: "Wise",
     revolut: "Revolut",
   },
-  /** Each crypto network's name. */
   networks: {
     evm: "Ethereum",
     bitcoin: "Bitcoin",
     solana: "Solana",
   },
-  /** Each bank detail's label. */
   bankFields: {
     iban: "IBAN",
     bic: "BIC",

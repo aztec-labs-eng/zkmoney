@@ -9,7 +9,6 @@ import { demoBootInput } from "../../../src/dev/demoProfile"
 
 const FIXTURE_VERSION = sandboxProfile().shared.rollupVersion
 
-/** What builds before the wallet database left in `localStorage`, with the active rollup at 7. */
 const OLD_WALLET_KEYS = [
   "webwallet.identity",
   "webwallet.storageId",
@@ -25,15 +24,10 @@ const OLD_WALLET_KEYS = [
   "rollup.7.obsidion-google-callback-alive:abc",
   "zkm_wallet_imported.7",
   "wagmi.store",
-  // Reservations no build reads.
   "webwallet.handoff",
   "webwallet.hide-withdraw-privacy-disclaimer",
 ]
 
-/**
- * What must survive: device keys, the older preferences and payment holds device state carries, and
- * third-party keys.
- */
 const KEPT_KEYS = [
   ...DEVICE_STORAGE_KEYS,
   ...Object.values(PREF_KEYS),
@@ -72,7 +66,6 @@ describe("device keys and old wallet keys", () => {
     expect(() => removeOldWalletKeys()).not.toThrow()
   })
 
-  // Checked by the compiler; never run.
   const misuse = () => {
     // @ts-expect-error a preference lives in device state
     deviceStorage.setItem("webwallet.hide-balances", "true")

@@ -6,11 +6,8 @@ import { StatusBadge, type StatusBadgeStyle } from "./StatusPill"
 
 export interface TransactionRowAction {
   title: string
-  /** "neutral" = translucent capsule; "gradient" = brand gradient capsule. */
   actionStyle?: "neutral" | "gradient"
-  /** Optional leading icon (the app uses "arrow-square-out"). */
   icon?: string
-  /** A spinner in place of the label, and no taps, while the action runs. */
   isLoading?: boolean
   isDisabled?: boolean
   onClick?: () => void
@@ -18,23 +15,14 @@ export interface TransactionRowAction {
 
 export interface ActivityListRowProps {
   counterparty: string
-  /** Gold badge text next to the name (e.g. "Requested"). */
   counterpartyBadge?: string
-  /** Pre-formatted timestamp line (e.g. "Today, 11:15"). */
   timestamp: string
-  /** Signed amount string; a "+" prefix renders green. */
   amount: string
-  /** The amount is words, as a request link's "Any amount": smaller, in the secondary color. */
   amountMuted?: boolean
-  /** Status label under the amount; `STATUS_STYLE` gives its badge. */
   statusLabel?: StatusLabel
-  /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
   avatar?: ReactNode
-  /** Icon name rendered on a neutral disc instead of the initial avatar (e.g. "link", "wallet"). */
   avatarIcon?: string
-  /** Action buttons under the row (e.g. Claim / Share). */
   actions?: TransactionRowAction[]
-  /** Optional interaction for the informational top area; action buttons remain separate. */
   onClick?: () => void
   ariaLabel?: string
   className?: string
@@ -49,38 +37,26 @@ export const STATUS_STYLE = {
   "Cancelled": "cancelled",
   "Recovered": "cancelled",
   "Reclaimed": "cancelled",
-  // A link refunded before the row recorded which recovery ran.
   "Refunded": "cancelled",
   "Owes you": "request",
   "You owe": "request",
   "Pending": "pending",
-  // A withdrawal between the burn and the payout: still in flight, so the pending yellow.
   "Releasing": "pending",
-  // A Savings move's burn, the same leg in the move's words.
   "Moving to Savings": "pending",
   "Moving to Main Account": "pending",
-  // A Savings switch from one vault to another.
   "Switching": "pending",
-  // A Savings move whose release the relayer dropped.
   "Delayed": "pending",
   "Swapping": "pending",
-  // An upgrade batch before its refund is sent.
   "Waiting for approval": "pending",
   "Approved": "pending",
-  // A deposit on its way in.
   "Waiting for deposit": "pending",
   "Receiving": "pending",
   "Arriving": "pending",
   "Updating balance": "pending",
-  // A paylink refund on its way back to the creator.
   "Cancelling": "pending",
   "Reclaiming": "pending",
-  // A backup passkey's funding on its way back from its deposit address.
   "Recovering": "pending",
-  // A backup passkey add's fee, until the add runs.
   "In progress": "pending",
-  // Money has arrived but is not credited yet — the same in-flight yellow a deposit row wears,
-  // since that is the deposit this row stands in for.
   "Payment detected": "pending",
   "Migrated": "pending",
   "Unclaimed": "awaitingClaim",
@@ -89,22 +65,12 @@ export const STATUS_STYLE = {
   "Claimed": "paid",
 } as const satisfies Record<string, StatusBadgeStyle>
 
-/** A row label this component draws a badge for. Callers type their label maps with it. */
 export type StatusLabel = keyof typeof STATUS_STYLE
 
-/**
- * The badge style a row label draws, or undefined for a label this component styles no badge for —
- * in which case the row renders NO badge and the state goes invisible. Exported so callers can pin
- * the labels they emit in a test rather than discovering the silence in the UI.
- */
 export function statusBadgeStyle(label: string): StatusBadgeStyle | undefined {
   return (STATUS_STYLE as Record<string, StatusBadgeStyle | undefined>)[label]
 }
 
-/**
- * Activity-feed transaction row card: avatar + counterparty + timestamp on the
- * left, amount + status badge on the right, optional action buttons beneath.
- */
 export function ActivityListRow({
   counterparty,
   counterpartyBadge,
@@ -137,7 +103,6 @@ export function ActivityListRow({
         <div className="zkm-activity-row__name-line">
           <span
             className={
-              // Long titles (addresses, sentences) get a readable shrink floor; see styles.css.
               counterparty.length > 8
                 ? "zkm-activity-row__name zkm-activity-row__name--long"
                 : "zkm-activity-row__name"

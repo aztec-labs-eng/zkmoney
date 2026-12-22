@@ -5,10 +5,6 @@ import { useSecondsSince } from "@obsidion/wallet-features/flows/deposit/useSeco
 import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
 import copy from "@obsidion/wallet-features/deposit/WaitingBlock/WaitingBlock.copy"
 
-/**
- * A watched address while its deposit is awaited: what it holds, when it was last read, and the
- * pill that reads it again. The caller owns the reads; this only shows them.
- */
 export function WaitingBlock({
   title = copy.title,
   line,
@@ -20,21 +16,14 @@ export function WaitingBlock({
   card = false,
 }: {
   title?: string
-  /** The balance at the address, or how short a partial deposit falls. */
   line: string
   lastReadAt?: number
-  /** The last read failed. */
   readError?: boolean
-  /** A read is out. */
   checking: boolean
-  /** Reads again; without it there is no pill. */
   onCheck?: () => void
-  /** Sits beside the pill. */
   action?: ReactNode
-  /** A card with the dot beside the text, and "Last checked" on its own row beside the pill. */
   card?: boolean
 }) {
-  // "Last checked 8s ago" ticks once a second.
   const session = useSession()
   const sinceRead = useSecondsSince(session, lastReadAt)
   const pill = onCheck && (

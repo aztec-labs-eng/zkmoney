@@ -1,5 +1,3 @@
-// What the registration deposit's detail shows of its address, over the record and what reached
-// the address.
 import {
   fundsIn,
   isTerminalRegistrationPhase,
@@ -10,10 +8,6 @@ import {
   type RegistrationTerms,
 } from "@obsidion/front-core/headless"
 
-/**
- * What the registration deposit's detail shows: whether its deposit needs a refund, and the
- * publishing row. While the deposit is owed, the deposit screen's sheet asks for it.
- */
 export function selectRegistrationDeposit(
   record: PendingRegistrationRecord,
   terms: RegistrationTerms | null,
@@ -30,8 +24,6 @@ export function selectRegistrationDeposit(
   const closed = isTerminalRegistrationPhase(record.phase) || record.sweptAt !== undefined
   return {
     needsRefund,
-    // Funds wait on an address not yet published; one whose deposit must be recovered instead is
-    // not published.
     publishing:
       !!stage && fundsIn(stage) && !registrationAddressPublished(record) && !needsRefund && !closed,
   }

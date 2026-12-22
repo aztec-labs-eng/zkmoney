@@ -8,7 +8,6 @@ import {
 import { selectMoving } from "../../src/backupPasskey/moving"
 
 const DAI = 10n ** 18n
-/** Savings over lines of `[shares, value]`, a null value an unpriced line. */
 const savings = (...lines: [bigint, bigint | null][]): SavingsLine => ({
   lines: lines.map(
     ([shares, value]) =>

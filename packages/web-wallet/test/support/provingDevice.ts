@@ -1,4 +1,3 @@
-/** Puts the page on a device of this class; the returned undo restores it. */
 export function stubProvingDevice(isolated: boolean, cores: number): () => void {
   const undo = [
     override(globalThis, "crossOriginIsolated", isolated),

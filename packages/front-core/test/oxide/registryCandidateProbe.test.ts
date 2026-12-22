@@ -25,7 +25,6 @@ const ZERO_HASH = `0x${"00".repeat(32)}`
 const NAME_HASH = `0x${"ab".repeat(32)}`
 
 const msk = Fr.random()
-/** The account the probe predicts for `msk` under the catalog's factory. */
 const ACCOUNT = predictAccountAddressLocally(FACTORY, deriveBootstrapKey(msk).address)
 
 function probeWith(chain: {

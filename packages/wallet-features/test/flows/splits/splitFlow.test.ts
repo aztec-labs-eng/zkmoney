@@ -1,4 +1,3 @@
-/** The split form's screen flow: from the bill to the split it creates and the page it opens. */
 import { expect, it } from "vitest"
 import { WalletError } from "@obsidion/front-core/headless"
 import type { CreatedSplit, NewSplit } from "../../../src/flows/splits/splits"

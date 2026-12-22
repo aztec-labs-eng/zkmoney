@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Guards: each failed sheet offers a way on that can work, and a way back. */
 import { backupRefused, type BackupAddOptions } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, BackupSetConflictError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
@@ -55,7 +54,6 @@ describe("failedSheet", () => {
       primary: "back",
       secondary: "close",
     })
-    // With no picker under it, the only way on leaves the flow.
     expect(sheet(same)).toEqual({ kind: "refused", secondary: "close" })
   })
 

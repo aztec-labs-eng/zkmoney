@@ -1,12 +1,9 @@
-/** The request landing's states: a signed-in payer's hand-off, and an accountless payer's panel. */
 import type { PayProblem } from "../../requests/payProblem"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 
-/** A signed-in payer's landing: checking until it hands off to the send screen, or why it can't. */
 export type SignedInLanding =
   | { kind: "checking" }
   | { kind: "problem"; problem: PayProblem }
-  /** The checks failed for a reason that isn't the request's. */
   | { kind: "failed" }
 
 export type SignedInLandingEvent = { type: "problem"; problem: PayProblem } | { type: "failed" }
@@ -19,32 +16,23 @@ export function signedInLandingTransition(
   return e.type === "problem" ? { kind: "problem", problem: e.problem } : { kind: "failed" }
 }
 
-/** An accountless payer's panel: the payee's address resolved for the request, or why not. */
 export type AccountlessPanel =
   | { kind: "loading" }
   | { kind: "problem"; problem: PayProblem }
   | { kind: "resolved"; result: AccountlessResolveResult }
-  /** `final`: a registry refusal the payer can't retry, which the view words. */
   | { kind: "error"; final?: unknown }
 
 export type AccountlessPanelEvent =
-  /** A resolve starts. A requote keeps the last quote on screen, so an open pay sheet stays open. */
-  { type: "resolving" } | { type: "settled"; panel: AccountlessPanel }
+  | { type: "resolving" }
+  | { type: "settled"; panel: AccountlessPanel }
 
-/** Telling the requester the payer paid another way: `failed` holds why the last try didn't. */
 export type Report = { kind: "idle" } | { kind: "sending" } | { kind: "failed"; error: unknown }
 
-/** The payer's word that they paid by the requester's way `method`, last said at `at`. */
 export type Claim = { method: number; at: number }
 
-/**
- * An accountless payer's way through the requester's own ways to be paid: the ways, one way's page
- * with the payer telling the requester they paid by it, and the page once the requester heard.
- */
 export type RequestWay =
   | { step: "ways" }
   | { step: "method"; method: number; report: Report }
-  /** The requester was told: `claim` is what the payer said, and `remind` is saying it again. */
   | { step: "sent"; claim: Claim; remind?: Report }
 
 export type RequestWayEvent =
@@ -53,7 +41,6 @@ export type RequestWayEvent =
   | { type: "reporting" }
   | { type: "reportFailed"; error: unknown }
   | { type: "reported"; claim: Claim }
-  /** This device told the requester earlier: the link opens on it sent. */
   | { type: "claimed"; claim: Claim }
   | { type: "reminding" }
   | { type: "remindFailed"; error: unknown }

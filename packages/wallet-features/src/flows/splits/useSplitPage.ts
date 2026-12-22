@@ -14,7 +14,6 @@ import { useSplits } from "./useSplits"
 
 const NO_METHODS: readonly PayMethod[] = []
 
-/** Split `index` and what its page shows; no record while it isn't on this device. */
 export function useSplitPage(
   session: {
     splits: Splits | null

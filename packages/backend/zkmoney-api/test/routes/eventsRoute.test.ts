@@ -16,12 +16,10 @@ import type { Pool } from "../../src/db/pool.js"
 import { PosthogForwarder, type FetchLike, type PosthogEvent } from "../../src/posthog/forwarder.js"
 import { omit } from "../support/omit.js"
 
-// Route-level coverage without a live Postgres: a stub pool captures the INSERT.
 const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
 const app = express()
-// Mirrors app.ts: text/plain parses as JSON for the marketing-web page pings.
 app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
 app.use("/events", createEventsRouter(pool))
 
@@ -82,7 +80,7 @@ describe("POST /events", () => {
     expect(res.status).toBe(204)
     const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
     expect(params[0]).toBe("marketing_landing_view")
-    expect(params[1]).toBeNull() // no session id, by design
+    expect(params[1]).toBeNull()
   })
 
   it("maps an insert failure to a generic 500 without leaking detail", async () => {
@@ -159,22 +157,21 @@ describe("POST /events", () => {
         platform: "web",
         app_version: "dev",
         props: {
-          duration_ms: 1234.6, // rounded server-side
+          duration_ms: 1234.6,
           amount_bucket: "<50",
           deposit_intent: false,
           code: "tag_taken",
-          unknown_key: "anything", // key not in the schema
-          email_locked: false, // an older build's key, no longer in the schema
-          stage: "dGVzdGV4ZmlsdA", // allowlisted key, out-of-enum (base64-shaped) value
-          reason: "alice", // allowlisted key, out-of-enum (name-shaped) value
-          action: "smuggledtag", // allowlisted key, out-of-enum value
-          flavor: "carrier-pigeon", // enum key, out-of-enum value
-          notes_used: Number.POSITIVE_INFINITY, // int key, unbounded
-          l1_wait_ms: -5, // int key, negative
+          unknown_key: "anything",
+          email_locked: false,
+          stage: "dGVzdGV4ZmlsdA",
+          reason: "alice",
+          action: "smuggledtag",
+          flavor: "carrier-pigeon",
+          notes_used: Number.POSITIVE_INFINITY,
+          l1_wait_ms: -5,
         },
       })
       expect(res.status).toBe(204)
-      // Positive boundary: each value must fit its key's declared domain.
       expect(capture).toHaveBeenCalledWith({
         event: "send_submitted",
         distinctId: sid,
@@ -188,7 +185,6 @@ describe("POST /events", () => {
         },
       })
 
-      // Claim outcomes retain their flow for the Proving health breakdown.
       capture.mockClear()
       for (const event of ["proving_cancelled", "proving_abandoned"]) {
         const res = await post2({
@@ -205,8 +201,6 @@ describe("POST /events", () => {
         })
       }
 
-      // Hostile envelope: forged identifiers degrade to anonymous / drop, never smuggle content.
-      // A 0x address is not a UUID; "marketing-web/1"-style versions and free-text platforms drop.
       capture.mockClear()
       await post2({
         event: "send_submitted",
@@ -220,7 +214,6 @@ describe("POST /events", () => {
         properties: {},
       })
 
-      // The vocabulary the wallet emits today forwards intact.
       capture.mockClear()
       await post2({
         event: "deposit_address_shown",
@@ -286,8 +279,6 @@ describe("POST /events", () => {
         { flow: "paylink-claim", status: "ok", proving_ms: 41_000, ...device },
       ])
 
-      // The campaign waitlist pings (ULT-774) forward intact: identifier-free (no session_id ⇒
-      // anonymous), platform campaign-web, closed prop sets.
       capture.mockClear()
       await post2({
         event: "campaign_landing_view",
@@ -318,7 +309,6 @@ describe("POST /events", () => {
         platform: "campaign-web",
         app_version: "1",
       })
-      // A reminder email click (ULT-1048); launch-campaign-web's reminderClick test pins this body.
       await post2({
         event: "campaign_reminder_clicked",
         platform: "campaign-web",
@@ -363,7 +353,6 @@ describe("POST /events", () => {
         },
       ])
 
-      // marketing-web's pings: identifier-free, closed props; an off-list cta drops alone.
       capture.mockClear()
       await post2({
         event: "marketing_landing_view",
@@ -390,7 +379,6 @@ describe("POST /events", () => {
         app_version: "1",
         props: { section: "faq" },
       })
-      // The API adds the device and browser buckets; Node's fetch reads as neither.
       const envelope = {
         platform: "marketing-web",
         app_version: "1",
@@ -417,8 +405,6 @@ describe("POST /events", () => {
         },
       ])
 
-      // The waitlist pages: page, campaign and referrer are closed values, and a raw utm tag, an
-      // email or free text drops.
       capture.mockClear()
       await post2({
         event: "marketing_landing_view",
@@ -466,7 +452,6 @@ describe("POST /events", () => {
         },
       ])
 
-      // A join from the wallet's Investments screen keeps its own source and campaign.
       capture.mockClear()
       await post2({
         event: "marketing_waitlist_joined",
@@ -488,7 +473,6 @@ describe("POST /events", () => {
         },
       ])
 
-      // The page's tag picker: the check's result, never the tag.
       capture.mockClear()
       await post2({
         event: "marketing_tag_checked",
@@ -514,8 +498,6 @@ describe("POST /events", () => {
         ["marketing_tag_claim_clicked", { tag_result: "available", ...envelope }],
       ])
 
-      // The buckets come from the User-Agent header: a page's own device_class never wins, and
-      // other platforms get none.
       capture.mockClear()
       query.mockClear()
       const safari =
@@ -545,8 +527,6 @@ describe("POST /events", () => {
         expect(JSON.stringify(call[1])).not.toContain("windows")
       }
 
-      // Through the wallet's /svc proxy the request's own User-Agent is the proxy's: the viewer's
-      // arrives in x-viewer-user-agent and wins, and it is never stored.
       capture.mockClear()
       query.mockClear()
       await fetch(`http://127.0.0.1:${port}/events`, {
@@ -568,8 +548,6 @@ describe("POST /events", () => {
       })
       expect(JSON.stringify(query.mock.calls)).not.toContain("iPhone")
 
-      // The docs site's pings: identifier-free, closed props. A search's words and a page off the
-      // list stay in Postgres.
       capture.mockClear()
       query.mockClear()
       const docs = { platform: "docs-web", app_version: "1" }
@@ -603,7 +581,6 @@ describe("POST /events", () => {
           properties: { doc: "limits", found: false, ...docs },
         },
       ])
-      // The search's words are stored, without the user agent the other rows keep.
       const [depthRow, searchRow] = query.mock.calls.slice(2) as unknown as [string, unknown[]][]
       expect(depthRow![1][4]).toEqual(expect.any(String))
       expect(searchRow![1].slice(4)).toEqual([
@@ -611,8 +588,6 @@ describe("POST /events", () => {
         '{"doc":"limits","found":false,"query":"seed phrase"}',
       ])
 
-      // The in-app browser card: shown and tapped forward every value of their closed props; a
-      // value outside a set is dropped and the event still forwards.
       capture.mockClear()
       await post2({
         event: "campaign_in_app_shown",
@@ -712,8 +687,6 @@ describe("POST /events", () => {
         },
       ])
 
-      // A landing view or a reservation reached from the card's link, or a reservation an old page
-      // marked try_anyway, forwards `via` and `in_app`; an unknown `via` is dropped.
       capture.mockClear()
       await post2({
         event: "campaign_landing_view",
@@ -739,7 +712,6 @@ describe("POST /events", () => {
         app_version: "1",
         props: { fee_waived: true, attempt: "1", via: "escape", in_app: "android_x" },
       })
-      // A marked arrival whose link named no app it knows.
       await post2({
         event: "campaign_landing_view",
         platform: "campaign-web",
@@ -807,8 +779,6 @@ describe("POST /events", () => {
         },
       ])
 
-      // The laptop help card: shown, tapped and answered forward their closed props; a value
-      // outside a set is dropped and the event still forwards.
       capture.mockClear()
       const help = { platform: "campaign-web", app_version: "1" }
       await post2({
@@ -857,7 +827,6 @@ describe("POST /events", () => {
           control: "dismiss",
         },
       })
-      // A phone's page load reached from the card's link, and its reservation.
       await post2({
         event: "campaign_landing_view",
         ...help,
@@ -924,8 +893,6 @@ describe("POST /events", () => {
         },
       ])
 
-      // The reservation attempt and the wallet hand-off forward their closed props; a value
-      // outside a prop's set, or a key no campaign event sends, stays in Postgres.
       capture.mockClear()
       const campaign = { platform: "campaign-web", app_version: "1" }
       await post2({ event: "campaign_reserve_attempted", ...campaign, props: { attempt: "2+" } })
@@ -1009,7 +976,6 @@ describe("POST /events", () => {
         },
       ])
 
-      // ULT-777 vocabulary forwards intact: the registration terms and an admission failure.
       capture.mockClear()
       await post2({
         event: "registration_terms_accepted",
@@ -1026,8 +992,6 @@ describe("POST /events", () => {
         { action: "admission_check", code: "admission_unreachable" },
       ])
 
-      // Find my passkey by tag: the resolved lookup, the by-tag action and every outcome code
-      // forward intact; a tag, credential id or address riding along is stripped.
       capture.mockClear()
       await post2({
         event: "passkey_by_tag_lookup_resolved",
@@ -1068,7 +1032,6 @@ describe("POST /events", () => {
         ...byTagCodes.map((code) => ({ action: "enter:by-tag", code })),
       ])
 
-      // A creation the browser mislabelled and left incomplete keeps its own code.
       capture.mockClear()
       await post2({
         event: "action_failed",
@@ -1089,12 +1052,10 @@ describe("POST /events", () => {
         { code: "corrupt", attempts: 1 },
       ])
 
-      // Unknown event names land in Postgres (lenient ingest) but are never exported.
       capture.mockClear()
       expect((await post2({ event: "totally_unknown_event" })).status).toBe(204)
       expect(capture).not.toHaveBeenCalled()
 
-      // A failed insert must not forward — Postgres is authoritative.
       capture.mockClear()
       query.mockRejectedValueOnce(new Error("down"))
       await post2({ event: "send_submitted" })
@@ -1363,7 +1324,6 @@ describe("POST /events", () => {
     const sha = "0123456789abcdef0123456789abcdef01234567"
     const credentialId = "q1r0Jv6bXk3nZ8yLw2tHcA9pE4sUoGfM7dViKjNlB5Q"
     const aaguid = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
-    // Postgres truncates this instant to its UTC hour; the pg suite covers the SQL itself.
     const clock = "2026-09-16T10:42:17.123Z"
     const fetchFn = vi.fn<FetchLike>(async () => ({ ok: true, status: 200 }))
     const forwarder = new PosthogForwarder(
@@ -1473,7 +1433,6 @@ describe("POST /events", () => {
         os_major: 18,
         browser: "safari",
         browser_major: 26,
-        // The signup front sends a flow; the projection drops it, as it does for the campaign.
         flow: "onboarding",
       }
       const res = await postPasskey({
@@ -1549,7 +1508,6 @@ describe("POST /events", () => {
       name: string
       body: Record<string, unknown>
       stored: [sessionId: string | null, platform: string | null, appVersion: string | null]
-      /** The inline capture's envelope; null when the row is left to the hourly forward. */
       forwarded: { platform?: string; app_version?: string } | null
     }
     it.each<EnvelopeCase>([
@@ -1649,7 +1607,6 @@ describe("POST /events", () => {
             appVersion,
             null,
             '{"outcome":"succeeded"}',
-            // Only wallet rows keep full time; the rest are stored at their hour.
             ...(platform === "web" ? [] : [clock]),
           ],
         ])
@@ -1790,7 +1747,6 @@ describe("POST /events", () => {
       const received = { receipt: "rejected", rejection: "no_key" }
       const adopted = { key_source: "handoff", material: "accepted" }
 
-      // Whatever the envelope claims, the name alone picks the anonymous projection.
       it.each([
         ["no platform", {}],
         ["an empty platform object", { platform: {} }],
@@ -1804,9 +1760,7 @@ describe("POST /events", () => {
         for (const [event, props, stored] of [
           ["handoff_received", received, received],
           ["handoff_adopted", adopted, adopted],
-          // The daily wallet ping keeps nothing but its name and envelope.
           ["wallet_opened", { has_account: true, viewport: "sm" }, {}],
-          // The phone hand-off keeps the computer's OS and the control, never the link it showed.
           ["onboarding_phone_handoff_shown", { os: "linux" }, { os: "linux" }],
           [
             "onboarding_phone_handoff_exit",
@@ -2052,7 +2006,6 @@ describe("POST /events", () => {
     })
   })
 
-  // Last: the limiter counts every request this file has sent from 127.0.0.1.
   it("rate limits past the per-IP threshold", async () => {
     let last = 0
     for (let i = 0; i < 305; i++) {

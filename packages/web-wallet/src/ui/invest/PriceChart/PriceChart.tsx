@@ -5,11 +5,6 @@ import styles from "./PriceChart.module.css"
 const WIDTH = 720
 const HEIGHT = 180
 
-/**
- * A price over time as a line with a fade under it, colored by whether it rose or fell. A pointer
- * over it, or a finger dragged across it, marks the nearest price and hands its index to `onPoint`.
- * It is also a slider: once focused, the arrow keys, Home and End move the mark.
- */
 export function PriceChart({
   prices,
   tone,
@@ -18,13 +13,10 @@ export function PriceChart({
   pointText,
   onPoint,
 }: {
-  /** The prices, oldest first, in any one unit. */
   prices: readonly bigint[]
   tone: "up" | "down" | "flat"
   label: string
-  /** The index of the marked price, if any. */
   point?: number
-  /** The marked price and its time, read out for the slider's value. */
   pointText?: string
   onPoint: (index: number | undefined) => void
 }) {

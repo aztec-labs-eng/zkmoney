@@ -1,4 +1,3 @@
-/** A deposit address's broadcast lands by its own recipient's events. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -28,7 +27,6 @@ const PREVIOUS = `0x${"0d".repeat(32)}`
 const SALT = `0x0${"5a".repeat(31)}a`
 const sipa = (n: number) => `0x${(0xe00 + n).toString(16).padStart(40, "0")}` as Address
 
-/** The wallet's PXE: `recipient` holds one SIPA event, published with `SALT`. */
 const walletWithEventsOf = (recipient: string) => {
   const getPrivateEvents = vi.fn(async (_event: unknown, filter: { scopes: AztecAddress[] }) =>
     filter.scopes[0]!.toString() === recipient
@@ -52,7 +50,6 @@ const walletWithEventsOf = (recipient: string) => {
   return { wallet, getPrivateEvents }
 }
 
-/** A deposit record for `recipient`, its address published with `SALT`. */
 const recordFor = (recipient?: string) =>
   ({
     ...(recipient ? { recipientL2Address: recipient } : {}),

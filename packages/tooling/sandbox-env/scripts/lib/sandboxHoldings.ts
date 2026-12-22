@@ -1,8 +1,3 @@
-/**
- * The sandbox's vault holdings, from `holdings.json`. A vault is a MockVault the deploy makes over
- * Main's token (`mock`, its share symbol), or one already on L1 (`address`), which the deploy skips
- * where it has no code, as a mainnet vault on a plain sandbox. Each gets a bridge of its shares.
- */
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -19,14 +14,12 @@ const BUILD = fileURLToPath(new URL("../build-contracts.sh", import.meta.url))
 const TAG = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
 export interface SandboxVault {
-  /** The vault's bridge row key, and its feature's tag. */
   tag: string
   name: string
   conversion: VaultConversion
   vault: { mock: string } | { address: Address }
 }
 
-/** A vault the deploy placed: its share token and the Portal it deployed for it. */
 export interface DeployedVault {
   tag: string
   conversion: VaultConversion
@@ -36,7 +29,6 @@ export interface DeployedVault {
   deployedAtBlock: string
 }
 
-/** The compiled MockVault; `build` compiles it first, a no-op when it is current. */
 export function mockVaultArtifact({ build = false } = {}): { abi: Abi; bytecode: Hex } {
   if (build) execFileSync(BUILD, { stdio: "inherit" })
   const { abi, bytecode } = JSON.parse(readFileSync(ARTIFACT, "utf8"))
@@ -78,15 +70,9 @@ function sandboxVault(entry: unknown, where: string): SandboxVault {
   return entry as SandboxVault
 }
 
-/**
- * Each vault, with a Portal of its shares from `deployPortal`. A vault already on L1 with conversion
- * `None` must hold Main's token; the sdk checks a converting vault's asset when it binds the route.
- */
 export async function deployVaults(params: {
   client: ExtendedViemWalletClient
-  /** Turns the mock vaults' knobs. */
   owner: Address
-  /** Main's token. */
   asset: Address
   vaults: readonly SandboxVault[]
   deployPortal: (underlying: Address) => Promise<{ portal: Address; l2Token: string }>

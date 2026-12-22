@@ -9,7 +9,6 @@ import {
 } from "../utils/jwt/jwt.js"
 import fs from "fs"
 
-// JWT to sign
 const jwt = {
   iat: 1740588000,
   nbf: 1740587700,
@@ -28,13 +27,10 @@ const jwt = {
   given_name: "Johnny",
 }
 
-// File path for storing keys
 const keyFilePath = path.join(__dirname, "jwks.json")
 
-// Number of key pairs to generate/use
-const NUM_KEY_PAIRS = 2 // Can be changed to any number
+const NUM_KEY_PAIRS = 2
 
-// Load or generate key pairs
 let keyPairs: KeyPair[] = []
 if (fs.existsSync(keyFilePath)) {
   keyPairs = loadKeyPairs(keyFilePath)
@@ -42,20 +38,15 @@ if (fs.existsSync(keyFilePath)) {
   keyPairs = generateKeyPairs(keyFilePath, NUM_KEY_PAIRS)
 }
 
-// Use the first key pair for signing
 const signingKeyPair = keyPairs[0]!
 
-// Generate JWT token
 const token = generateJwt(jwt, signingKeyPair)
 
-// Generate JWKS
 const jwks = generateJwks(keyPairs)
 
-// Output JWT, JWKS, and all key pairs
 console.log("JWT Token:\n", token)
 console.log("\nJWKS:\n", JSON.stringify(jwks, null, 2))
 
-// Output all key pairs
 keyPairs.forEach((keyPair: KeyPair, index: number) => {
   console.log(`\nKey Pair ${index + 1}:`)
   console.log(`  Kid: ${keyPair.kid}`)
@@ -63,5 +54,4 @@ keyPairs.forEach((keyPair: KeyPair, index: number) => {
   console.log(`  Private Key (PEM):\n${keyPair.privateKey}`)
 })
 
-// Verify the JWT token using the JWKS
 verifyJwt(token, jwks)

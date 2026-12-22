@@ -16,7 +16,6 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = readFileSync(join(root, "index.html"), "utf-8")
 const document = new JSDOM(html).window.document as unknown as Document
 
-/** zkmoney-api's FORWARDED_PROPS `cta` enum: a value outside it never reaches PostHog. */
 const FORWARDED_CTAS = new Set([
   "nav_wallet",
   "nav_sign_in",
@@ -63,7 +62,6 @@ const FORWARDED_CTAS = new Set([
   "waitlist_terms",
 ])
 
-/** zkmoney-api's FORWARDED_PROPS `section` enum. */
 const FORWARDED_SECTIONS = new Set([
   "overview",
   "private",

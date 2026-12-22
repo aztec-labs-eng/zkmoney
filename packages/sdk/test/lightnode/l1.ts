@@ -1,7 +1,3 @@
-// The light node's L1. An l1-sim chain in this process, loaded from a snapshot of Aztec's L1 contracts as the
-// local network deploys them (fixtures/aztec-l1.json, written by `aztec-l1-fixture.ts`), and served on a local port
-// in this process (fetchRoutes.ts) for code that dials an L1 URL. The fixture holds two rollups; each light node
-// follows one through its own view of the chain (`LightL1.rollup`).
 import { readFileSync } from "node:fs"
 import { InboxContract, OutboxContract, RollupContract } from "@aztec-labs/ethereum/contracts"
 import { createPublicClient, custom, encodeAbiParameters, hexToBigInt, keccak256 } from "viem"
@@ -10,7 +6,6 @@ import { span } from "./spans.js"
 import { route, unroute } from "./fetchRoutes.js"
 import { L1Chain, type L1Snapshot, createL1Provider } from "@obsidion/l1-sim"
 
-/** One Aztec deployment on the L1: its own registry, rollup, Inbox and Outbox. */
 export interface RollupFixture {
   addresses: Record<string, `0x${string}`>
   rollupVersion: number
@@ -21,7 +16,6 @@ export interface AztecL1Fixture {
   snapshot: L1Snapshot
 }
 
-/** One L1 to L2 message as the archiver's message store keeps it. */
 export interface InboxMessage {
   index: bigint
   leaf: import("@aztec-labs/foundation/curves/bn254").Fr
@@ -29,50 +23,29 @@ export interface InboxMessage {
   inboxRollingHash: import("@aztec-labs/foundation/curves/bn254").Fr
 }
 
-/** An L1 chain as {@link LightL1.snapshot} records it: the chain and how far the light node has read its Inbox. */
 export interface LightL1Snapshot {
   chain: L1Snapshot
   scanned: string
 }
 
 export interface LightL1 {
-  /** The chain now; {@link LightL1.restore} replaces it behind the same URL. */
   readonly chain: L1Chain
   url: string
-  /** The rollup this view follows. */
   fixture: RollupFixture
-  /**
-   * MessageSent events mined since the last committed scan, in Inbox order, and the L1 block the read reached.
-   * The scan position moves only through {@link LightL1.inboxScanned}, so a block that fails reads them again.
-   */
   newInboxMessages(): Promise<{ messages: InboxMessage[]; through: bigint }>
-  /** Commits a scan through L1 block `through`, once the block that took its messages is sealed. */
   inboxScanned(through: bigint): void
-  /** Whether L1 has mined blocks the light node has not scanned its Inbox in. */
   hasUnscannedBlocks(): boolean
-  /** The Outbox, read the way the archiver reads it. */
   readonly outbox: OutboxContract
-  /**
-   * Records a checkpoint on L1 as proposing and proving it would: its archive and the chain tips on the rollup, and
-   * its epoch's Outbox root (one checkpoint per epoch). Writes storage directly, as the rollup cheat codes do, and
-   * mines a block at the checkpoint's time, as the propose would land.
-   */
   settleCheckpoint(
     checkpoint: bigint,
     archiveRoot: bigint,
     outHash: bigint,
     timestamp: number,
   ): Promise<void>
-  /** Moves L1's clock to at least `timestamp` and mines a block there. */
   warpTo(timestamp: number): Promise<void>
   snapshot(): LightL1Snapshot
   restore(snapshot: LightL1Snapshot): Promise<void>
-  /** Answers one JSON-RPC request body (single or batch), as the URL's handler does. */
   handle(body: string): Promise<string>
-  /**
-   * The same chain, behind the same URL, seen for the fixture's rollup `index`: its own Inbox scan and checkpoints.
-   * The first rollup's view is this one. A snapshot records the view's own scan, and a restore sets every view's.
-   */
   rollup(index: number): LightL1
   close(): Promise<void>
 }
@@ -88,7 +61,6 @@ export async function startLightL1(): Promise<LightL1> {
   let chain!: L1Chain
   let provider!: ReturnType<typeof createL1Provider>
   let client!: ReturnType<typeof createPublicClient>
-  /** What each rollup's view reads: its Inbox and Outbox on the current chain, and how far it has scanned. */
   const views = rollups.map((fixture) => ({
     fixture,
     inbox: undefined as unknown as InboxContract,
@@ -116,9 +88,6 @@ export async function startLightL1(): Promise<LightL1> {
       view.scanned = scannedTo
     }
   }
-  // A block with no transactions sends no Inbox message, so one mined right after a scan needs no scan of its own.
-  // Only inside `provider.exclusive`, as every direct write here is: a JSON-RPC send (a relayer's) mined between the
-  // read and the mine would otherwise be skipped by every view, and its Inbox message lost.
   const mineEmpty = async () => {
     const before = BigInt(chain.head.header.number)
     await chain.mineEmpty()

@@ -1,4 +1,3 @@
-/** Guards: B1, B3 and B4 show what holds the add and what clears it. */
 import { act, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -67,7 +66,6 @@ const text = () => container.textContent ?? ""
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === label)
 const rows = () => container.querySelectorAll(".zkm-checklist-row")
-/** A balance of 0.80 short of a 2.0551 funding. */
 const LOW = {
   id: "lowBalance",
   need: (20551n * DAI) / 10000n,
@@ -88,11 +86,9 @@ describe("B1, what holds the add", () => {
     expect(rows()).toHaveLength(4)
     expect(container.querySelectorAll(".zkm-checklist-row--muted")).toHaveLength(1)
     expect(text()).toContain(blockedCopy.registered.done.label)
-    // The need rounds up and the balance down, so the two never read as equal while one is short.
     expect(text()).toContain(fmt(blockedCopy.balance.label, { need: "$2.01" }))
     expect(text()).toContain(fmt(blockedCopy.balance.detail, { have: "$1.00" }))
     expect(button(blockedCopy.withdrawal.action)).toBeDefined()
-    // A paylink that can only expire has nothing to open.
     expect(button(blockedCopy.link.action)).toBeUndefined()
     expect(button(blockedCopy.add)?.disabled).toBe(true)
     await act(async () => button(blockedCopy.balance.action)!.click())
@@ -102,7 +98,6 @@ describe("B1, what holds the add", () => {
   it("gives a short balance its own sheet: the need, Deposit, the add closed", async () => {
     const onAct = vi.fn()
     await show(<LowBalanceScreen screen={LOW} actions={actions(onAct)} />)
-    // The need rounds up, as the total Pay shows at Standard.
     expect(text()).toContain(fmt(lowCopy.lead, { need: "$2.06", have: "$0.80" }))
     expect(button(lowCopy.add)?.disabled).toBe(true)
     await act(async () => button(lowCopy.deposit)!.click())
@@ -161,7 +156,6 @@ describe("B4, signed in with the backup", () => {
       />,
     )
     expect(text()).toContain(fmt(firstCopy.needed.at, { where: "Mac" }))
-    // A one-key account does not list the session's key.
     expect(text()).toContain(firstCopy.signedIn.plain)
     expect(button(firstCopy.signOut)).toBeDefined()
   })

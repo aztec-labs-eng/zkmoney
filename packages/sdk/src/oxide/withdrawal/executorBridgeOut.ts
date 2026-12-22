@@ -1,9 +1,3 @@
-/**
- * A bridge-out on the deployment's `MultiStepExecutor`: the release pays the protocol fee to the
- * deployment's fee jar, converts the rest of the DAI into the bridge's token and deposits it on
- * Across, in one L1 transaction. The deposit refunds to the recovery account when no Across
- * relayer fills it.
- */
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -44,17 +38,12 @@ import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
 import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
 import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
 
-/** Where a bridge-out lands and what Across keeps of it. */
 export interface ExecutorBridgeOutTerms {
   token: BridgeOutToken
   chainId: number
-  /** Where Across lands the output on `chainId`. */
   recipient: Address
-  /** Across input-token units the deposit leaves Across. */
   acrossFee: bigint
-  /** Across input-token units the conversion must return at least. */
   conversionMinOut: bigint
-  /** Who receives an Across refund, and who may `recover` a release that reverts. */
   refundTo: Address
 }
 
@@ -62,13 +51,9 @@ export interface ExecutorBridgeOutArgs extends Omit<ExecutorBridgeOutTerms, "ref
   from: AztecAddress
   amount: bigint
   proverTip: bigint
-  /** The release's tip, in DAI. */
   relayerTip: bigint
-  /** The protocol fee the fee jar takes, in DAI. */
   fee: bigint
-  /** Who may take the burn back with `MultiStepExecutor.recover`, and who Across refunds. */
   recovery: { salt: Fr; account: Address }
-  /** What the salt derives from; the burn's memo carries it. */
   nonce: Hex
 }
 
@@ -77,10 +62,6 @@ export interface ExecutorBridgeOut {
   payload: MultiStepPayload
 }
 
-/**
- * The burn to the executor that runs a bridge-out. Throws `move.routeTooLong` when its recovery
- * data takes more than a sponsored withdrawal's budget.
- */
 export function buildExecutorBridgeOut(
   deployment: ExecutorRouteDeployment,
   args: ExecutorBridgeOutArgs,
@@ -111,16 +92,10 @@ export function buildExecutorBridgeOut(
   return { operation, payload: decodeMultiStepPayload(operation.userPayload) }
 }
 
-/** Where a simulated route sends what it deposits; only nonzero matters. */
 const SIMULATION_ADDRESS: Address = `0x${"0b".repeat(20)}`
 
-/** The release tip the simulation pays: nonzero, so the measured gas counts the tip's transfer. */
 const SIMULATION_TIP = 1n
 
-/**
- * Prices a bridge-out of `amount`: the release's tip, by simulating the route on the executor,
- * then Across's fee on what the conversion deposits after the fee and the tip.
- */
 export async function quoteExecutorBridgeOut(
   client: QuoteClient,
   eth: EthUsdSource,
@@ -140,13 +115,11 @@ export async function quoteExecutorBridgeOut(
     amount: args.amount,
     withdrawalRelayerTip: 0n,
     proverTip: args.proverTip,
-    // As the escrow's tip, so a refusal of too small an amount names the release's tip.
     relayerTip: releaseTip,
     plainWithdrawalExecutor: { address: EthAddress.ZERO, fee: args.fee },
     route: across,
   })
   const api = { baseUrl: args.acrossApiUrl }
-  // A tip only shrinks the deposit, so the tip-free fee is one the simulated route can afford.
   const free = funding(0n)
   const tipFreeFees = await fetchAcrossFees(free, api)
   const ceiling = quoteAcrossBridge(free, tipFreeFees)
@@ -155,7 +128,6 @@ export async function quoteExecutorBridgeOut(
     chainId: args.chainId,
     recipient: SIMULATION_ADDRESS,
     acrossFee: ceiling.acrossFee,
-    // The floor the burn will carry, so a pool that pays less refuses the quote, not the release.
     conversionMinOut: stableConversionMinOut({
       amount: args.amount,
       proverTip: args.proverTip,
@@ -169,7 +141,6 @@ export async function quoteExecutorBridgeOut(
       client,
       { executor: deployment.executor.address as Address },
       { portal: deployment.portal, token: deployment.token },
-      // The payload holds the fee's transfer to the fee jar ahead of the route's.
       {
         ...route,
         transfers: [{ amount: args.fee, recipient: deployment.feeJar }, ...route.transfers],
@@ -183,10 +154,6 @@ export async function quoteExecutorBridgeOut(
   return { acrossFee, minReceived, tip }
 }
 
-/**
- * The least a route's DAI-to-stablecoin conversion must return of `amount` after the fee and the
- * tip, in 6-decimal units: 1% under the peg.
- */
 export function stableConversionMinOut(args: {
   amount: bigint
   proverTip: bigint
@@ -202,24 +169,16 @@ export function stableConversionMinOut(args: {
   })
 }
 
-/** What an executor bridge-out's payload names, read back on a device that did not make it. */
 export interface ExecutorBridgeOutRoute {
   token: BridgeOutToken
   chainId: number
   recipient: Address
   acrossFee: bigint
-  /** Output-token units the recipient receives at the conversion's floor. */
   minReceived: bigint
-  /** Who Across refunds, and who may `recover` the release. */
   refundTo: Address
-  /** The protocol fee the route's transfer pays. */
   fee: bigint
 }
 
-/**
- * The bridge-out a payload runs: one fee transfer to `feeJar`, a conversion, then an Across
- * deposit of a route Across has. Anything else reads as no bridge-out.
- */
 export function decodeExecutorBridgeOut(
   payload: MultiStepPayload,
   feeJar: Address | undefined,
@@ -266,7 +225,6 @@ function decodeConversionMinOut(data: Hex): bigint | undefined {
     if (call.functionName === "psmBuyGem") return call.args[2]
     if (call.functionName === "curveExchange") return call.args[4]
   } catch {
-    // Neither conversion: no bridge-out.
   }
   return undefined
 }
@@ -280,10 +238,8 @@ function decodeAcrossDeposit(data: Hex) {
   }
 }
 
-/** Curve's DAI–USDC–USDT pool, which a bridge-out of USDT swaps through. */
 const THREE_POOL_MAINNET: Address = "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7"
 
-/** The route the remainder runs: the conversion, then the Across deposit. */
 function compileExecutorBridgeOut(
   deployment: ExecutorRouteDeployment,
   terms: ExecutorBridgeOutTerms,

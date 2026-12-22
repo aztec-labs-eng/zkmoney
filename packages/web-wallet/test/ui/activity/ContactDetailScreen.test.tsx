@@ -1,4 +1,3 @@
-/** The contact detail screen's Add: a contact book that refuses the save shows contact.unsaved. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"

@@ -66,7 +66,6 @@ function Result(props: {
   )
 }
 
-/** A signed-in pass: its welcome-back ticket and the one action under it. */
 function TicketResult(props: {
   step: string
   ticket: ReactNode
@@ -88,24 +87,14 @@ function TicketResult(props: {
   )
 }
 
-/**
- * Proves a past zk.money wallet. The address is checked against the list in this browser before
- * any signature. A pass before any account goes on to the signup on its link's page, and a pass
- * with no link left goes on to the free name's pick. A signed-in pass shows its link as its
- * ticket, under which it claims `tag` (a paid tag waiting on activation) at the free price or
- * picks its free name.
- */
 export function VerifyPastUserModal(props: {
   tag?: string
   claim: ChosenNameClaim
   onChoose: () => void
-  /** The account has its tag already: a pass earns only the paylink. */
   registered?: boolean
 }) {
   const session = useSession()
   const { state: check, owner } = usePastUserCheck(session)
-  // A registered account holds its tag already, so a pass recalled from earlier earns nothing more:
-  // it checks again for the paylink.
   const state =
     props.registered && check.step === "confirmed" ? { step: "connect" as const } : check
   const wallet = useL1Wallet()
@@ -128,7 +117,6 @@ export function VerifyPastUserModal(props: {
   )
   const { address, lookup, claiming, error: claimError } = useStore(flow.view)
   const ticket = useStore(flow.ticket)
-  // A listed address is screened before it signs, and a blocked check shows the verdict it ended on.
   const screened = useScreenedAddress(
     state.step === "blocked" ? state.account ?? null : lookup.kind === "found" ? address : null,
   )
@@ -168,7 +156,6 @@ export function VerifyPastUserModal(props: {
 
   if (state.step === "confirmed" || state.step === "linked") {
     const { tag } = props
-    // The flow hands this pass on: to its link's page, or to the free name's pick.
     if (state.step === "confirmed" && !tag && (!ticket || !owner)) return null
     const art = (
       <GoldenTicket
@@ -178,7 +165,6 @@ export function VerifyPastUserModal(props: {
         tag={tag ?? ""}
         variant="welcomeBack"
         unpaid={!ticket}
-        // A linked pass earned only its link, not a free name.
         free={state.step === "confirmed"}
       />
     )

@@ -17,12 +17,10 @@ export const Filter: Story = {
   args: { icon: "filter", ariaLabel: "Filter" },
 }
 
-/** The shell's action-bar circle. */
 export const Outline: Story = {
   args: { icon: "bell", ariaLabel: "Notifications", variant: "outline" },
 }
 
-/** A modal's close. */
 export const Sheet: Story = {
   args: { icon: "x", ariaLabel: "Close", variant: "sheet" },
 }

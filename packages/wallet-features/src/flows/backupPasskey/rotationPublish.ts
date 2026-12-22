@@ -12,27 +12,18 @@ import type { SipaGeneration } from "@obsidion/core/types"
 import type { Address } from "viem"
 import { oweRotationBroadcast, type RotationSession } from "../broadcasts/rotationBroadcastExecutor"
 
-/** The session's stores a rotation's deposit address is written to, and the page's clock. */
 type PublishSession = RotationSession & { page: Pick<Session["page"], "now"> }
 
 export interface RotationDepositInput {
   session: PublishSession
   record: BackupRotationRecord
   l1ChainId: number
-  /** The wallet's network, stamped on the deposit record. */
   networkId: string
   token: Address
-  /** The deployment's SIPA sets, the current one first. */
   generations: readonly SipaGeneration[]
-  /** The factory that predicts the account from its bootstrap key. */
   accountFactory: Address
 }
 
-/**
- * Writes the deposit address's rail record with the origin its recovery needs
- * (`rotationDepositOrigin`); the rail record keeps the salt. A record written without the origin
- * gains it, even after the attempt dropped its own salt.
- */
 export async function seedRotationDeposit(input: RotationDepositInput): Promise<SipaDeposit> {
   const { plan, rotation } = input.record
   if (!rotation) throw new WalletError("invariant", "nothing signed to publish")
@@ -69,11 +60,6 @@ export async function seedRotationDeposit(input: RotationDepositInput): Promise<
   return (await deposits.apply(sipa, { type: "rotationSeeded", fields })) ?? fields
 }
 
-/**
- * Publishes a rotation's deposit address: the rail's record for it, then its broadcast on the
- * ledger. Resolves once the broadcast landed, through however many attempts: the funding goes out
- * only after it. Rejects once the ledger drops the job.
- */
 export async function publishRotationAddress(
   input: RotationDepositInput & { owner: Address; rotation: PersistedRotation },
 ): Promise<void> {
@@ -87,10 +73,6 @@ export async function publishRotationAddress(
   }
 }
 
-/**
- * Sends the deposit address's landed broadcast again, from the block `sinceBlock` reads, or owes a
- * fresh one when the ledger lost the job; the flow decides when. False while a send is already owed.
- */
 export async function republishRotationAddress(
   session: PublishSession,
   owner: Address,

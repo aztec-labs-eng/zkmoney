@@ -1,8 +1,3 @@
-/**
- * The past-user proof's witness, built from the old wallet's signature and the served leaf file
- * (the eligible leaves' Poseidon2 hashes, sorted, 32 bytes each). The old address is a private
- * input: it stays in the browser, and only the proof leaves it.
- */
 import type { BarretenbergSync } from "@aztec-foundation/bb.js"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
@@ -39,7 +34,6 @@ function indexOf(leaves: Uint8Array, leaf: Hex): number {
   return -1
 }
 
-/** Leaves fill from index 0; a missing node is the empty subtree of its level. */
 function merklePath(leaves: Uint8Array, index: number, hash: Hash) {
   let layer = leaves
   let empty = new Uint8Array(32)
@@ -66,7 +60,6 @@ function lowS(signature: Hex): number[] {
 const leafOf = (api: BarretenbergSync, address: Hex) =>
   bytesToHex(api.poseidon2Hash({ inputs: [field(PAST_USER), field(address)] }).hash)
 
-/** Whether `address` is on the past-user list, checked without a signature. */
 export async function isPastUserAddress(
   address: Hex,
   leaves: Uint8Array,

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The claim half: the pending sweeps the scan half left, claimed with no L1 read of its own. */
 import { describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
@@ -8,7 +7,6 @@ import { FEE, L2_TOKEN, pipelineWorld } from "./world"
 
 const ONE = 10n ** 18n
 
-/** One address swept twice, at inbox 7 and 9, observed and not yet claimed. */
 async function twoSweeps(settle = true) {
   const w = await pipelineWorld()
   const sipa = await w.announced(1)
@@ -172,7 +170,6 @@ describe("the balance refresh", () => {
     await vi.waitFor(() => expect(refreshBalance).toHaveBeenCalledTimes(1))
     expect(w.l2.claims).toHaveLength(2)
     expect((await w.records()).map((r) => r.phase)).toEqual(["pendingClaim", "pendingClaim"])
-    // A read resolved after the claim landed holds the deposit: arriving funds stop counting it.
     for (const r of await w.records())
       expect(r.claimLanded).toMatchObject({ at: expect.any(Number) })
 
@@ -232,7 +229,6 @@ describe("the balance refresh", () => {
 })
 
 describe("spent sweeps", () => {
-  /** One address swept twice; another device claimed and spent the first before this one observed. */
   async function spentFirst() {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)

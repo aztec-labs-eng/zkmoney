@@ -14,10 +14,6 @@ import { capacityFacts } from "../../limits/aboutLimitsFacts"
 import type { CapacitySource } from "../../limits/capacitySources"
 import type { CapacityFacts } from "../../limits/aboutLimitsView"
 
-/**
- * The sheet's capacity facts, from the shared registry's store for `source`. Only `active` resolves
- * the deployment's key; a recorded deposit never falls back to it.
- */
 export function useAboutLimitsCapacity(
   session: {
     page: Pick<Page, "now" | "seconds"> &
@@ -43,7 +39,6 @@ export function useAboutLimitsCapacity(
   if (keyRead && keyState.status === "failed") {
     return { facts: { state: "unavailable" }, retry: keyRead.refresh }
   }
-  // The funding panel's rules and words for a current read with no amount: low, or none available.
   const eligibility =
     store && state
       ? evaluateCapacityEligibility({
@@ -63,7 +58,6 @@ export function useAboutLimitsCapacity(
           exactCredit: true,
         })
       : undefined
-  // A late timer can leave an old read marked fresh; the panel calls it out of date, and so does the sheet.
   const shown: PortalCapacityState | undefined =
     state?.status === "fresh" && eligibility?.kind === "stale"
       ? { ...state, status: "stale", reason: "age" }

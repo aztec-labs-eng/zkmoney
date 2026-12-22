@@ -6,10 +6,6 @@ import flowStyles from "../flow.module.css"
 import { SheetHeader } from "../../SheetHeader/SheetHeader"
 import styles from "./FlowCard.module.css"
 
-/**
- * One step of a flow inside `ModalSteps`: the sheet with its close button, and back where set. With
- * a `title`, the buttons and title sit in a header bar over an unpadded body.
- */
 export function FlowCard({
   label,
   title,
@@ -22,11 +18,9 @@ export function FlowCard({
 }: {
   label: string
   title?: string
-  /** Beside the bar title; it shrinks before the title does. */
   titleAside?: ReactNode
   onBack?: () => void
   onClose: () => void
-  /** Shown between the corner buttons, over the step. */
   crumb?: ReactNode
   className?: string
   children: ReactNode
@@ -69,7 +63,6 @@ export function FlowCard({
   )
 }
 
-/** A step's title; `below` takes the subtitle's place. */
 export function FlowHead({
   title,
   subtitle,

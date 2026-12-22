@@ -4,7 +4,6 @@ import type { Address, PublicClient } from "viem"
 import { executorAdapter } from "../holdingDeployment.js"
 import type { TermsAdapter, TermsReader } from "../terms.js"
 
-/** The reads a move needs from an ERC-4626 vault. */
 export function erc4626Reader(
   client: Pick<PublicClient, "readContract">,
   vault: Address,
@@ -20,7 +19,6 @@ export function erc4626Reader(
   }
 }
 
-/** An ERC-4626 vault's shares: the vault step deposits its asset and redeems the shares. */
 export const erc4626Terms: TermsAdapter = {
   kind: "erc4626",
   bind(client, deployment, executor) {

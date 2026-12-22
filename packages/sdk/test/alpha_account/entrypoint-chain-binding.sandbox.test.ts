@@ -1,18 +1,3 @@
-/**
- * The entrypoint witness is bound to the account, chain id and rollup version, checked against the
- * real K256 test class through `pxe.proveTx`.
- *
- * The control signs the wrapped message and mines. The regression guard signs the bare payload hash
- * and attaches that witness under both the bare key and the wrapped key: a contract that did not
- * bind the challenge would read it under the bare key and accept, this one reads it under the
- * wrapped key and refuses inside `validate`. Two more cases sign the wrapped message for another
- * chain id or another version and offer it under this chain's key, the shape of a replay; the
- * signature check alone refuses those. A last case does the same to `authorize_intents`, the
- * sponsored path's own signature.
- *
- * Run:
- *   pnpm test:sandbox test/alpha_account/entrypoint-chain-binding.sandbox.test.ts
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AuthWitness, computeOuterAuthWitHash } from "@aztec-labs/stdlib/auth-witness"
@@ -59,7 +44,6 @@ beforeAll(async () => {
   chainInfo = await wallet.getChainInfo()
 }, TIMEOUT)
 
-/** A cheap sponsored protocol call through `entrypoint`, with the hashes the entrypoint signs over. */
 async function buildRequest() {
   const feeJuice = FeeJuiceContract.withWallet(wallet)
   const exec = mergeExecutionPayloads([
@@ -86,7 +70,6 @@ async function buildRequest() {
   return { request, inner, outer }
 }
 
-/** The same request with the entrypoint witness (the last one) replaced. */
 function withEntrypointWitnesses(request: TxExecutionRequest, witnesses: AuthWitness[]) {
   return TxExecutionRequest.from({
     ...request,
@@ -166,8 +149,6 @@ describe("Alpha Account: the entrypoint witness is bound to the account, chain a
       const outer = await computeIntentsOnlyAuthWitHash(account.getAddress(), chainInfo, intents)
       const bare = await provider.createAuthWit(inner)
       const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
-      // The outer tx rides `entrypoint_with_intent`, signed correctly; only the inner call's
-      // witness is the bare one, offered under both keys.
       await expect(
         Contract.at(account.getAddress(), artifact, wallet).methods.authorize_intents!(intents)
           .with({

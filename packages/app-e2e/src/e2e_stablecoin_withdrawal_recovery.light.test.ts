@@ -23,7 +23,6 @@ const TIMEOUT = 600_000;
 
 const AMOUNT = 1_000n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
-/** Seconds the recovery signature stays valid. */
 const RECOVERY_WINDOW = 3600n;
 const RECOVERY_RECIPIENT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
 const PAYOUT_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
@@ -51,7 +50,6 @@ describe('e2e_stablecoin_withdrawal_recovery', () => {
       const recoveryAccount = privateKeyToAccount(generatePrivateKey());
       await portal.depositAndStore(alice, AMOUNT);
 
-      // Alice wants to withdraw to Bob through the stablecoin withdrawal executor.
       const { operation, recoverySalt } = buildStablecoinWithdrawal({
         from: alice,
         executor,
@@ -65,7 +63,6 @@ describe('e2e_stablecoin_withdrawal_recovery', () => {
       await rollupSetup.waitForReceiptProven(initiation.receipt);
       await rollupSetup.pruneWorldStateHistoryPast(initiation.receipt.blockNumber!);
 
-      // The portal's withdraw arguments, as a finalization would send them. `recover` takes the same.
       const args = await buildWithdrawArgs(portal.l1Context(), {
         withdrawal: initiation.withdrawals[0],
         archiveRoot: await resolveWithdrawalArchive(
@@ -76,7 +73,6 @@ describe('e2e_stablecoin_withdrawal_recovery', () => {
         relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: EthAddress.ZERO }),
       });
 
-      // The recovery account signs the digest with personal_sign, and anyone sends recover.
       const block = await l1Client.getBlock();
       const deadline = block.timestamp + RECOVERY_WINDOW;
       const recipient = RECOVERY_RECIPIENT.toString() as Address;

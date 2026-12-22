@@ -1,9 +1,3 @@
-/**
- * Sky savings as a bridge of the sandbox deployment, laid out as staging's: USDS, DaiUsds and sUSDS (mocks, or the
- * contracts the caller names), an sUSDS Portal from the deployment's own PortalFactory, the SkyWithdrawalExecutor
- * that redeems the Portal's withdrawals to DAI, and the SkyEscrowFactory that moves funds between the DAI and sUSDS
- * Portals.
- */
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -29,7 +23,6 @@ export interface SkyBridge {
   portal: Address
   l2Token: string
   deployedAtBlock: string
-  /** Redeems a withdrawal's shares to DAI. */
   skyWithdrawalExecutor: Address
   proverSubsidy: Address
   skyEscrowFactory: Address
@@ -38,13 +31,10 @@ export interface SkyBridge {
 export async function deploySkyBridge(params: {
   client: ExtendedViemWalletClient
   owner: EthAddress
-  /** The deployment's DAI. */
   dai: Address
   daiPortal: Address
   priceFeed: EthAddress
-  /** Publishes the L2 token and deploys the Portal of `underlying` from the deployment's factory. */
   deployPortal: (underlying: Address) => Promise<{ portal: EthAddress; l2Token: string }>
-  /** Sky contracts already on the L1, bound in place of the mocks. */
   existing?: Omit<SkyContracts, "dai">
 }): Promise<SkyBridge> {
   const { client, dai } = params

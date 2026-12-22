@@ -2,28 +2,21 @@ import { migrateXmtpCursors } from "../../storageMigrations/xmtpCursors"
 import type { Database } from "../store/database"
 import { encodeRecord, loadRecords, persistentStore } from "../store/persistentStore"
 
-/** How far the inbox read one conversation, under the installation that read it. */
 export interface XmtpCursor {
   conversationId: string
-  /** The newest message handled, in ns; 0 when none was. */
   sentNs: bigint
   installationId: string | null
-  /** The next full sweep starts here: the last one ran out of request budget in it. */
   resume?: true
 }
 
-/** The inbox's read position: each conversation's cursor, all bound to one installation. */
 export interface XmtpCursorMap {
   installationId: string | null
   cursors: Record<string, bigint>
   resumeConversationId?: string
 }
 
-/** The inbox driver's cursors, one record per conversation. */
 export interface XmtpCursors {
-  /** Rejects when the saved cursors do not read. */
   load(): Promise<XmtpCursorMap>
-  /** Saves `map` in one write. */
   save(map: XmtpCursorMap): Promise<void>
 }
 

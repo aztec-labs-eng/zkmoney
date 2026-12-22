@@ -12,7 +12,6 @@ import {
 import { nodeUrl } from "../support/chain"
 import { pendingRegistrationRecord, signUpToBroadcast } from "../support/onboarding"
 
-/** The one of the two authenticators that answers the next prompt; the other never sees a touch. */
 async function answering(cdp: CDPSession, on: string, off: string): Promise<void> {
   await cdp.send("WebAuthn.setAutomaticPresenceSimulation", {
     authenticatorId: off,
@@ -21,13 +20,6 @@ async function answering(cdp: CDPSession, on: string, off: string): Promise<void
   await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: on, enabled: true })
 }
 
-/**
- * A sign-up with a backup passkey whose broadcast never lands leaves no account record. A sign-in
- * with the sign-up passkey on a wiped browser restarts that sign-up at its passkey-ready card, where
- * "Use existing backup" picks the backup the first run made. The account is then the first run's:
- * the deposit opens at the registration address the first run predicted, for the same L2 account.
- * Each passkey sits on its own authenticator, so each prompt is answered by the one passkey it names.
- */
 test("a sign-in to a registration with no record restarts it, and its existing backup keeps the first account", async ({
   context,
   page,
@@ -39,7 +31,6 @@ test("a sign-in to a registration with no record restarts it, and its existing b
   const { cdp } = signUp
   await answering(cdp, signUp.authenticatorId, backup)
   forwardBrowserProblems(page, "sign-up device")
-  // No broadcast reaches the node, so no account record names the passkeys.
   await context.route(
     (url) => url.origin === new URL(nodeUrl()).origin,
     (route) =>
@@ -69,14 +60,9 @@ test("a sign-in to a registration with no record restarts it, and its existing b
   forwardBrowserProblems(page, "new device")
   await page.goto("/")
   await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 180_000 })
-  // The sign-in names the tag, as the claim link's does: account-service's test mode never offers
-  // the step that confirms a reservation's tag, so only a tag the attempt names resumes one.
   await page.goto(`/enter?handle=${handle}`)
   await continueSignIn(page, 180_000)
 
-  // No record names the key, so the sign-in approves twice, and account-service's claim records
-  // pick the account. It lands on the restarted sign-up's passkey-ready card, rather than Home's
-  // deposit for a one-passkey account.
   const existing = page.getByTestId("signup-ready-existing-backup")
   const coinStep = page
     .getByRole("dialog")
@@ -98,8 +84,6 @@ test("a sign-in to a registration with no record restarts it, and its existing b
   await answering(cdp, signUp.authenticatorId, backup)
   await proceed.click()
 
-  // Home's deposit, as a sign-up's: its coin step's Continue opens the address. The click waits
-  // for the sheet the claim reopens to settle.
   await coinStep.getByTestId("deposit-coin-continue").click({ timeout: 180_000 })
   const address = page.getByTestId("deposit-address")
   await expect(address).toBeVisible({ timeout: 60_000 })

@@ -1,8 +1,3 @@
-/**
- * Receive's screen flow: the form it mints onto the visit's code once it settles, the reset a code
- * from elsewhere brings, the receipt a payment shows while the Task mints the next code, and a
- * contact request's progress.
- */
 import { expect, it, vi } from "vitest"
 import {
   createRequests,
@@ -34,7 +29,6 @@ const river: IdentityView = {
   value: { handle: "river", address: "0xriver", claimedAt: NOW },
 }
 
-/** The flow over the Task's work and a session's memory stores, started as Receive shows. */
 function receiveScreen(
   work: ReturnType<typeof receiveWork>,
   demo?: ReceiveDemo,
@@ -44,7 +38,6 @@ function receiveScreen(
 ) {
   const db = openDatabase(memoryBackend())
   const now = () => Date.now()
-  /** The rail watches an address on its fast cadence while this is true. */
   const railWatched = memoryStore(false)
   const events: { name: string; props?: object }[] = []
   const session = {
@@ -91,7 +84,6 @@ function receiveScreen(
   }
 }
 
-/** A Service whose one build settles when the test says. */
 function building() {
   let settle!: { built: () => void; failed: (error: unknown) => void }
   const build = new Promise<object>((resolve, reject) => {
@@ -100,7 +92,6 @@ function building() {
   return { wallet: service("wallet", { from: [], retry: "manual" }, () => build), ...settle }
 }
 
-/** Requests as `requestFromContact` does: once `wallet` is built, until the screen goes. */
 function requestOnceBuilt(wallet: ReturnType<typeof building>["wallet"]) {
   const requested: ContactRequest[] = []
   const request: RequestContact = async (args, signal) => {

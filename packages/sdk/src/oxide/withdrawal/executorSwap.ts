@@ -1,9 +1,3 @@
-/**
- * A withdrawal as ETH on the deployment's `MultiStepExecutor`: the release pays the protocol fee to
- * the deployment's fee jar, buys USDC with the rest of the DAI through Maker's PSM, swaps it to WETH
- * through Uniswap V3 and unwraps it to the recipient, in one L1 transaction. A swap that cannot pay
- * the burn's ETH floor reverts the release, and the recovery account can then `recover` the DAI.
- */
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -41,16 +35,12 @@ import { stableConversionMinOut } from "./executorBridgeOut.js"
 import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
 import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
 
-/** The executor's adapters the ETH route calls. */
 export const EXECUTOR_SWAP_ADAPTERS = ["makerPsm", "uniswapV3", "weth"] as const
 
-/** The release lands hours after the quote, once the burn's checkpoint is proven. */
 export const ETH_SWAP_BUFFER_BPS = 200n
 
-/** The Uniswap V3 USDC–WETH pool the route swaps through: 0.05%. */
 const USDC_WETH_POOL_FEE = 500
 
-/** The least ETH a swap the quote priced at `expectedOut` commits to. */
 export function executorSwapMinOut(expectedOut: bigint): bigint {
   return bufferedMinOut(expectedOut, ETH_SWAP_BUFFER_BPS)
 }
@@ -59,16 +49,11 @@ export interface ExecutorSwapArgs {
   from: AztecAddress
   amount: bigint
   proverTip: bigint
-  /** The release's tip, in DAI. */
   relayerTip: bigint
-  /** The protocol fee the fee jar takes, in DAI. */
   fee: bigint
   recipient: Address
-  /** The least ETH the recipient gets, wei. */
   minOut: bigint
-  /** Who may take the burn back with `MultiStepExecutor.recover`. */
   recovery: { salt: Fr; account: Address }
-  /** What the salt derives from; the burn's memo carries it. */
   nonce: Hex
 }
 
@@ -77,10 +62,6 @@ export interface ExecutorSwap {
   payload: MultiStepPayload
 }
 
-/**
- * The burn to the executor that pays `recipient` in ETH. Throws `move.routeTooLong` when its
- * recovery data takes more than a sponsored withdrawal's budget.
- */
 export function buildExecutorSwap(
   deployment: ExecutorRouteDeployment,
   args: ExecutorSwapArgs,
@@ -115,21 +96,13 @@ export function buildExecutorSwap(
   return { operation, payload: decodeMultiStepPayload(operation.userPayload) }
 }
 
-/** What a withdrawal of `amount` as ETH pays the relayer and the recipient. */
 export interface ExecutorSwapQuote {
   tip: RelayerTipEstimate & { routeGas: bigint }
-  /** The ETH the route pays at the current prices, wei. Absent when the tip leaves nothing. */
   amountOut?: bigint
 }
 
-/** The release tip the simulation pays: nonzero, so the measured gas counts the tip's transfer. */
 const SIMULATION_TIP = 1n
 
-/**
- * Prices a withdrawal of `amount` as ETH: the release's tip, by simulating the route to `recipient`
- * at the floors the burn will carry, then the ETH the route pays after the fee and that tip. A
- * recipient that refuses ETH fails the simulation.
- */
 export async function quoteExecutorSwap(
   client: QuoteClient,
   eth: EthUsdSource,
@@ -154,7 +127,6 @@ export async function quoteExecutorSwap(
       client,
       { executor: deployment.executor.address as Address },
       { portal: deployment.portal, token: deployment.token },
-      // The payload holds the fee's transfer to the fee jar ahead of the route's.
       {
         ...route,
         transfers: [{ amount: args.fee, recipient: deployment.feeJar }, ...route.transfers],
@@ -166,21 +138,13 @@ export async function quoteExecutorSwap(
   return { tip, amountOut: await ethOut(tip.relayerTip) }
 }
 
-/** What an executor swap's payload names, read back on a device that did not make it. */
 export interface ExecutorSwapRoute {
   recipient: Address
-  /** The least ETH the recipient gets, wei. */
   minOut: bigint
-  /** The protocol fee the route's transfer pays. */
   fee: bigint
-  /** The adapter that unwraps the WETH and pays the recipient. */
   wethAdapter: Address
 }
 
-/**
- * The swap a payload runs: one fee transfer, then the PSM, a Uniswap V3 swap to WETH and the
- * unwrap to the recipient. Anything else reads as no swap.
- */
 export function decodeExecutorSwap(payload: MultiStepPayload): ExecutorSwapRoute | undefined {
   const [buy, swap, unwrap] = payload.steps
   const [transfer, ...extra] = payload.transfers
@@ -243,7 +207,6 @@ function psmOf(deployment: ExecutorRouteDeployment) {
   return { address: getAddress(PSM_MAINNET.litePsm), stable: deployment.token, gem: USDC }
 }
 
-/** The route the remainder runs: the PSM, the Uniswap V3 swap, then the unwrap to `recipient`. */
 function compileExecutorSwap(
   deployment: ExecutorRouteDeployment,
   terms: { recipient: Address; usdcMinOut: bigint; minOut: bigint },

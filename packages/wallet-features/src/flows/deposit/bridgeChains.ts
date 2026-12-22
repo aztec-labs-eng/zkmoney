@@ -44,7 +44,6 @@ import { assetAmount, coinFigure, countsInOwnUnits, usdFigure } from "../../form
 import { bridgeLandsInvested } from "../../deposit/bridgeInView"
 import { groupedCents } from "../../groupedCents"
 
-/** A token a bridge chain carries in: its contract, else the chain's gas token. */
 export interface OriginToken {
   symbol: string
   label?: string
@@ -52,27 +51,22 @@ export interface OriginToken {
   comingSoon?: boolean
 }
 
-/** A chain the profile's bridge carries in from, as the bridge-in reads it. */
 export interface BridgeChain {
   chainId: number
   in: readonly OriginToken[]
-  /** The contracts a quote's calls on this chain may target. */
   contracts?: readonly string[]
 }
 
-/** The profile's bridge, as the bridge-in reads it: the provider's API and the chains it carries from. */
 export interface BridgeProfile {
   apiUrl: string
   multicallHandler?: string
   chains: readonly BridgeChain[]
 }
 
-/** The page's resolved config, as far as the bridge-in reads it: the profile's bridge, where it names one. */
 export interface BridgeConfig {
   features: { across?: BridgeProfile }
 }
 
-/** A chain a wallet can bridge in from, with the tokens it lists there. */
 export interface BridgeRoute<C extends BridgeChain = BridgeChain> {
   chain: C
   tokens: OriginToken[]
@@ -80,7 +74,6 @@ export interface BridgeRoute<C extends BridgeChain = BridgeChain> {
 
 type LabeledToken = { symbol: string; label?: string }
 
-/** What the profile shows `symbol` as on bridge chain `chainId`, bridged `in` or `out`. */
 export function bridgeTokenLabel(
   config: {
     features: {
@@ -101,24 +94,13 @@ export function bridgeTokenLabel(
   return chain?.[direction]?.find((t) => t.symbol === symbol)?.label ?? symbol
 }
 
-/** The token's contract; a chain's gas token is the zero address, as Across takes it. */
 export const tokenAddress = (token: OriginToken): Address =>
   "address" in token ? (token.address as Address) : zeroAddress
 
 export const isNativeToken = (address: Address) => isAddressEqual(address, zeroAddress)
 
-/**
- * What a bridge-in lands as in each investing asset, or the investing assets' read while it is
- * `pending` or `failed`: such a read says nothing about where a chain's own ETH lands.
- */
 export type BridgeInvested = readonly DepositTokenOption[] | "pending" | "failed"
 
-/**
- * The chains a bridge-in can start from, in profile order: a chain lists the tokens that have a
- * landing in `coins` or `invested`, its gas token among them, and needs one it can bridge now. A
- * chain's own ETH is listed while `invested` is unread. `sameToken` keeps the tokens that land as
- * themselves, the only ones that can land an exact amount.
- */
 export function bridgeRoutes<C extends BridgeChain>(
   bridge: { chains: readonly C[] },
   coins: DepositTokenOption[],
@@ -136,10 +118,6 @@ export function bridgeRoutes<C extends BridgeChain>(
     .filter((route) => route.tokens.some((t) => !t.comingSoon))
 }
 
-/**
- * A bridge-in's fee in dollars, decimal: the provider's price, else the quote's own rate into the
- * dollar coin it lands as. Amounts are base units; `outputDecimals` is the landing coin's.
- */
 export function bridgeFeeUsd(
   bridged: { fee: bigint; inputAmount: bigint; outputAmount: bigint; feeUsd?: string },
   outputDecimals: number,
@@ -147,10 +125,6 @@ export function bridgeFeeUsd(
   return bridged.feeUsd ?? bridgeUsdValue(bridged, bridged.fee, outputDecimals)
 }
 
-/**
- * A dollar coin's bridge fee in dollars, decimal: what the wallet is `charged` less what lands, both
- * read 1:1 as dollars, so From less the fee is what lands.
- */
 export function bridgeDollarFee(
   quote: Pick<BridgeInQuote, "outputAmount">,
   charged: bigint,
@@ -163,7 +137,6 @@ export function bridgeDollarFee(
   return formatUnits(lost > 0n ? lost : 0n, 18)
 }
 
-/** `atomic` of a bridge-in's origin coin in dollars, decimal, at the quote's own rate. */
 export function bridgeUsdValue(
   bridged: { fee: bigint; inputAmount: bigint; outputAmount: bigint },
   atomic: bigint,
@@ -173,7 +146,6 @@ export function bridgeUsdValue(
   return landed === undefined ? undefined : formatUnits(landed, outputDecimals)
 }
 
-/** `atomic` of a bridge-in's origin coin in the landing coin's base units, at the quote's own rate. */
 function bridgeLandedValue(
   bridged: { fee: bigint; inputAmount: bigint; outputAmount: bigint },
   atomic: bigint,
@@ -183,10 +155,6 @@ function bridgeLandedValue(
   return (atomic * bridged.outputAmount) / sent
 }
 
-/**
- * A bridge-in's fees in the base units of a landing that counts in its own units, such as ETH: the
- * bridge's cut at the quote's own rate, and the deposit fee the sweep keeps.
- */
 function bridgeCoinFees(
   quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "outputAmount">,
   depositFeeAtomic: bigint,
@@ -195,10 +163,6 @@ function bridgeCoinFees(
   return { bridge, deposit: depositFeeAtomic, whole: bridge + depositFeeAtomic }
 }
 
-/**
- * A bridge-in's origin coin priced at the quote's own rate into the landing coin, so the published
- * limit counts what is sent. Undefined without the landing's price or when the quote sends nothing.
- */
 export function bridgeValuation(
   quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "outputAmount">,
   landing: UsdValuation | undefined,
@@ -217,7 +181,6 @@ export function bridgeValuation(
   }
 }
 
-/** The origin amount whose guaranteed minimum lands `landed` at `quote`'s rate, its fee on top. */
 export function bridgeInputFor(
   quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "outputAmount">,
   landed: bigint,
@@ -227,22 +190,16 @@ export function bridgeInputFor(
   return (landed * sent) / quote.outputAmount + quote.fee
 }
 
-/** What the review shows arriving: the typed To when the minimum covers it, else the minimum. */
 export function bridgeReceived(minimum: bigint, typedTo: bigint | undefined): bigint {
   return typedTo !== undefined && minimum >= typedTo ? typedTo : minimum
 }
 
-/**
- * The deposit fee the sweep keeps from a bridge-in's landing, `depositFee` decimal in the landing
- * coin: what reaches the private funds for what lands, and what must land for `target` to.
- */
 export function bridgeDepositFee(
   landing: { symbol: string; decimals: number },
   depositFee: string,
 ) {
   const fee = parseUnits(depositFee, landing.decimals)
   return {
-    /** The fee in the landing coin's base units. */
     atomic: fee,
     arriving: (landed: bigint) => {
       const atomic = landed > fee ? landed - fee : 0n
@@ -258,36 +215,21 @@ export function bridgeDepositFee(
   }
 }
 
-/** Decimal dollar amounts added, to 18 places. */
 export const addDollars = (a: string, b: string) =>
   formatUnits(parseUnits(a, 18) + parseUnits(b, 18), 18)
 
-/** The tokens Across carries as themselves into Wallet; it swaps any other origin into USDC. */
 const BRIDGE_CARRIED: readonly string[] = ["USDC", "USDT"]
 
-/** The gas tokens that land as themselves in an investing asset of their own, where one takes them. */
 const BRIDGE_INVESTED: readonly string[] = ["ETH"]
 
-/** Whether `token` is a chain's own coin that lands in an investing asset of its own, as ETH does. */
 const investsAsItself = (token: Pick<OriginToken, "symbol" | "address">) =>
   !token.address && BRIDGE_INVESTED.includes(token.symbol)
 
-/**
- * Whether where a bridge-in of `token` lands waits for the investing assets' read: a chain's own
- * ETH, while `invested` is unread.
- */
 export const bridgeLandingWaits = (
   token: Pick<OriginToken, "symbol" | "address"> | undefined,
   invested: BridgeInvested,
 ) => typeof invested === "string" && !!token && investsAsItself(token)
 
-/**
- * The deposit option a bridge-in of `token` lands as. A chain's own ETH lands as the investing
- * asset's landing of the same symbol in `invested`, and has none while `invested` is unread. Any
- * other token, a contract named ETH such as a chain's WETH among them, and a chain's own ETH no
- * investing asset takes, lands as the coin of the same symbol when Across carries it as itself and
- * the table offers it, else as USDC. The SIPA swaps the landing where its row does.
- */
 export const bridgeLanding = (
   coins: readonly DepositTokenOption[],
   token: Pick<OriginToken, "symbol" | "address"> | undefined,
@@ -306,11 +248,6 @@ export const bridgeLanding = (
   )
 }
 
-/**
- * What a bridge-in asks Across to deliver for `landing`, and the L1 token its fill carries. Ether
- * is asked for by the zero address and filled as the row's wrapped token, which the SpokePool
- * unwraps for a recipient with no code. Any other landing is both.
- */
 export function bridgeOutput(landing: Pick<DepositTokenOption, "address" | "settlesIn">): {
   token: Address
   filled: Address
@@ -320,10 +257,6 @@ export function bridgeOutput(landing: Pick<DepositTokenOption, "address" | "sett
     : { token: landing.address as Address, filled: landing.address as Address }
 }
 
-/**
- * What a bridge-in landing as `landing` credits, which the sheet names as its destination: the
- * landing's row token, `approx` where the SIPA swaps into it at the market rate.
- */
 export const bridgeCredit = (
   coins: readonly DepositTokenOption[],
   landing: DepositTokenOption | undefined,
@@ -333,12 +266,6 @@ export const bridgeCredit = (
     approx: !creditsExactly(landing),
   }
 
-/**
- * How the sheet treats `landing`: whether it lands in Investments, one of `investTokens`, whether it
- * counts in its own units, as ETH does, whether the portal credits exactly what lands, which capacity
- * is checked against, and what Across is asked to deliver. `filledAs` is set only where the fill
- * carries another token than the one asked for.
- */
 export function bridgeLandingView(
   landing: DepositTokenOption | undefined,
   investTokens: readonly string[],
@@ -358,7 +285,6 @@ export function bridgeLandingView(
   }
 }
 
-/** An RPC that refused, rate-limited or timed out a read. */
 export const isUnreachable = (e: unknown) =>
   e instanceof BaseError &&
   !!e.walk(
@@ -368,16 +294,6 @@ export const isUnreachable = (e: unknown) =>
       c instanceof LimitExceededRpcError,
   )
 
-/**
- * What a bridge-in quotes for the typed amount. A request fixes what lands. Typed in From, the
- * amount leaves the wallet, fee included; typed in To, it reaches the private balance and the quote
- * asks for what must land for that. MAX sends the whole balance.
- *
- * A route that swaps on the origin chain quotes exact input only: Across delivers an exact output
- * of a swap through a message that pays part of the landing elsewhere. Typed in To, it sends what
- * lands that much at `rate`'s rate; with no rate yet, it quotes one origin coin, no more than a
- * balance it knows, to read one.
- */
 export function bridgeSize({
   amount,
   side,
@@ -395,14 +311,10 @@ export function bridgeSize({
   fixedAmount?: string
   maxed: boolean
   balance?: bigint
-  /** The origin token's decimals; unknown, nothing is quoted. */
   inDecimals?: number
   outDecimals: number
-  /** What must land for `amount` to reach the private balance; unknown until the fee is. */
   needed?: (amount: bigint) => bigint | undefined
-  /** The origin coin is not the coin that lands. */
   originSwap?: boolean
-  /** The quote a To typed on an origin-swap route converts through. */
   rate?: Pick<BridgeInQuote, "fee" | "inputAmount" | "outputAmount">
 }) {
   const toTyped = fixedAmount === undefined && side === "to"
@@ -438,29 +350,16 @@ export function bridgeSize({
   return { toTyped, exactOutput, sendsAll, decimals, typed, output, request }
 }
 
-/**
- * One origin coin, or a smaller known balance. Only its rate is read, so it does not follow the typed
- * amount, which can ask Across for more of the origin coin than it has liquidity for.
- */
 function rateProbe(inDecimals: number, balance?: bigint) {
   const one = 10n ** BigInt(inDecimals)
   return balance !== undefined && balance > 0n && balance < one ? balance : one
 }
 
-/**
- * The most a quote charges the wallet. A request pays its exact amount, so the bridge may pull up
- * to its slippage; a deposit sends its quote's input exactly.
- */
 export const bridgeCharged = (
   quote: Pick<BridgeInQuote, "inputAmount" | "maxInputAmount">,
   request: boolean,
 ) => (request ? quote.maxInputAmount : quote.inputAmount)
 
-/**
- * The least a bridge-in landing as `landing` must bring to the private balance: a dollar of it. A
- * request's exact amount has none, nor has an investing asset, which only the portal limits, as on
- * L1.
- */
 export function bridgeMinimum(
   landing: Pick<DepositTokenOption, "decimals"> | undefined,
   { fixed, investing }: { fixed: boolean; investing: boolean },
@@ -468,11 +367,6 @@ export function bridgeMinimum(
   return fixed || !landing || investing ? 0n : parseUnits("1", landing.decimals)
 }
 
-/**
- * The portal's answer for `quote` landing as `landing`: the cap and capacity on what lands, and the
- * published limit on what is sent at the quote's own rate. An investing asset has no published
- * limit.
- */
 export function bridgeAdmission(
   quote: Pick<
     BridgeInQuote,
@@ -509,11 +403,6 @@ export function bridgeAdmission(
   )
 }
 
-/**
- * A quote's fee and total read in a landing that counts in its own units, as ETH does: the
- * bridge's cut, the deposit fee and their sum in the landing coin, and what the wallet is charged
- * in the origin coin.
- */
 export function bridgeOwnUnitsFigures(
   quote: Pick<BridgeInQuote, "fee" | "inputAmount" | "maxInputAmount" | "outputAmount">,
   o: {
@@ -538,11 +427,6 @@ export function bridgeOwnUnitsFigures(
   }
 }
 
-/**
- * The whole fee an amount Across refuses would pay, as a figure: the typed amount times their ratio
- * plus `depositFee`, in dollars at the landing coin or `rate`'s, or in a `landing` that counts in its
- * own units, else the bridge's share alone in the origin coin.
- */
 export function bridgeRefusedFee({
   refused,
   typed,
@@ -561,17 +445,13 @@ export function bridgeRefusedFee({
   typed: bigint | undefined
   output: bigint | undefined
   exactOutput: boolean
-  /** The origin coin is a dollar coin. */
   dollars: boolean
   inDecimals: number
   outDecimals: number
-  /** The last quote, for its rate into the landing coin. */
   rate?: BridgeInQuote
   symbol: string
   label?: string
-  /** The deposit fee, decimal in the landing coin. */
   depositFee: string
-  /** The landing coin's symbol, where it counts in its own units, such as ETH. */
   landing?: string
 }): string | undefined {
   if (!refused || !typed || refused.amount === 0n) return undefined
@@ -591,18 +471,11 @@ export function bridgeRefusedFee({
   return usd !== undefined ? whole(usd) : coinFigure(share(typed), inDecimals, symbol, label)
 }
 
-/** Where bridging opens: the profile's first chain that is not the L1. */
 export const preferredBridgeChain = <T extends { chainId: number }>(
   chains: readonly T[],
   l1ChainId: number,
 ) => chains.find((chain) => chain.chainId !== l1ChainId)
 
-/**
- * The deposit flow's first network, never a coin. An address deposits on the L1. A flow that sends
- * from the connected wallet opens on the wallet's chain where offered. Otherwise the last network
- * picked here where offered, else the L1; a bridge never starts on the L1, so it falls back to the
- * preferred bridge chain.
- */
 export function firstDepositNetwork({
   intent,
   networks,
@@ -611,11 +484,9 @@ export function firstDepositNetwork({
   walletChainId,
 }: {
   intent?: "wallet" | "address" | "bridge"
-  /** The L1 first, then the bridge chains in profile order. */
   networks: readonly { chainId: number }[]
   l1ChainId: number
   lastNetwork?: number
-  /** The connected wallet's chain, where the flow sends from that wallet. */
   walletChainId?: number
 }): number {
   if (intent === "address") return l1ChainId
@@ -628,11 +499,6 @@ export function firstDepositNetwork({
   return preferredBridgeChain(networks, l1ChainId)?.chainId ?? l1ChainId
 }
 
-/**
- * The profile's bridge-in provider and its deposit lookup: one Across client for both, reading
- * token decimals with `decimals`, or the demo's `fake` provider, which looks up no deposits. Null
- * where the profile names no bridge.
- */
 export function bridgeInSource(
   config: BridgeConfig,
   decimals: TokenDecimals,
@@ -659,14 +525,11 @@ export function bridgeInSource(
   return { provider: across, deposits: across }
 }
 
-/** A token's symbol and decimals on an origin chain. */
 export interface OriginTokenFacts {
   symbol: string
   decimals: number
 }
 
-/** The bridge-in's origin reads and quotes, built once by the page. */
-/** How often a watched origin-chain allowance is read again. */
 export const ALLOWANCE_POLL_MS = 4_000
 
 export function bridgeInQueries(
@@ -675,7 +538,6 @@ export function bridgeInQueries(
     client: (chainId: number) => PublicClient<Transport, Chain>
     origin: Pick<OriginChain, "token">
     provider: Service<BridgeInProvider | null>
-    /** A demo page's reads in place of these. */
     loaders?: {
       originBalance?: (chainId: number, token: Address, account: Address) => Promise<bigint>
       originToken?: (chainId: number, token: Address) => Promise<OriginTokenFacts>
@@ -686,7 +548,6 @@ export function bridgeInQueries(
   const { client, origin, provider, loaders = {} } = deps
   const needs = { provider }
   return {
-    /** A wallet's balance of a token on an origin chain, read again on every read. */
     originBalance: query<[number, Address, Address], bigint>("originBalance", {
       load: (chainId, token, account) =>
         loaders.originBalance
@@ -701,7 +562,6 @@ export function bridgeInQueries(
             }),
       stale: 0,
     }),
-    /** A wallet's allowance of a token for a spender on an origin chain, read again while watched. */
     originAllowance: query<[number, Address, Address, Address], bigint>("originAllowance", {
       load: (chainId, token, owner, spender) =>
         client(chainId).readContract({
@@ -712,7 +572,6 @@ export function bridgeInQueries(
         }),
       poll: ALLOWANCE_POLL_MS,
     }),
-    /** A token on an origin chain, as the chain itself has it: its gas token, else the contract. */
     originToken: query<[number, Address], OriginTokenFacts>("originToken", {
       load: async (chainId, token) => {
         if (loaders.originToken) return loaders.originToken(chainId, token)
@@ -723,7 +582,6 @@ export function bridgeInQueries(
         return origin.token(chainId, token)
       },
     }),
-    /** The provider's quote per request, read again on every read. A refusal is the entry's `error`. */
     bridgeInQuote: query<[BridgeInQuoteRequest], BridgeInQuote, typeof needs>("bridgeInQuote", {
       needs,
       load: async (request, _signal, { provider: bridge }) => {
@@ -736,14 +594,12 @@ export function bridgeInQueries(
   }
 }
 
-/** The amount and fee a `bridge.belowFee` refusal carries, base units of the origin coin. */
 export function bridgeBelowFee(e: unknown): { amount: bigint; fee: bigint } | undefined {
   if (!(e instanceof WalletError) || e.code !== "bridge.belowFee") return undefined
   const { amount, fee } = e.data ?? {}
   return amount && fee ? { amount: BigInt(amount), fee: BigInt(fee) } : undefined
 }
 
-/** The symbol the profile lists for `token` on bridge chain `chainId`. */
 export function listedBridgeSymbol(
   config: BridgeConfig,
   chainId: number,
@@ -753,7 +609,6 @@ export function listedBridgeSymbol(
   return chain?.in.find((t) => isAddressEqual(tokenAddress(t), token))?.symbol
 }
 
-/** Reads `detectors`' fills from funding receipts on `client`'s L1. */
 export function fillReader(
   client: Pick<PublicClient, "getTransactionReceipt">,
   detectors: readonly BridgeFillDetector[],
@@ -764,11 +619,6 @@ export function fillReader(
   }
 }
 
-/**
- * `detectors`' fills on the page's L1. Each receipt is read once a page: a mined one does not
- * change. Undefined with no detector, where the profile names no bridge to read: a fill would read
- * as a plain transfer.
- */
 export function bridgeFills(
   page: Pick<Page, "chain" | "query">,
   detectors: readonly BridgeFillDetector[],

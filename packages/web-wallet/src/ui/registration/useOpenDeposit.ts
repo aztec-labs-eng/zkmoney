@@ -5,37 +5,24 @@ import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { useSession } from "../../session/session"
 import { useDemoMode } from "../../dev/demoFlag"
 
-/**
- * Router state that opens Add money over the page that holds it; the shell draws it. `pushed`
- * when opening it added a history entry, which closing it then leaves.
- */
 export interface AddMoneyState {
   addMoney: "pushed" | "replaced"
 }
 
-/** Whether router `state` asks for Add money over its page. */
 export const asksAddMoney = (state: unknown): boolean =>
   typeof (state as Partial<AddMoneyState> | null)?.addMoney === "string"
 
 const pageState = (state: unknown): Record<string, unknown> =>
   state !== null && typeof state === "object" ? (state as Record<string, unknown>) : {}
 
-/** The page's router `state` with Add money over it, the page's own fields kept. */
 export const withAddMoney = (state: unknown, replace: boolean): AddMoneyState =>
   ({ ...pageState(state), addMoney: replace ? "replaced" : "pushed" } as AddMoneyState)
 
-/** The page's router `state` with Add money closed; null when the page had none of its own. */
 export function withoutAddMoney(state: unknown): Record<string, unknown> | null {
   const { addMoney: _, ...page } = pageState(state)
   return Object.keys(page).length > 0 ? page : null
 }
 
-/**
- * Opens the deposit where `selectDepositRoute` sends it: Home's deposit sheet, the pending step
- * that resolves an owed registration, or Add money over the current page, which keeps the page's
- * router state and hash. A deposit its gate does not let through yet opens `/deposit`, whose gate
- * shows what it waits on.
- */
 export function useOpenDeposit(): (options?: { replace?: boolean }) => void {
   const session = useSession()
   const navigate = useNavigate()
@@ -59,7 +46,6 @@ export function useOpenDeposit(): (options?: { replace?: boolean }) => void {
   )
 }
 
-/** Closes Add money: back past the entry it pushed, else in place with the page's state. */
 export function useCloseAddMoney(): () => void {
   const navigate = useNavigate()
   const location = useLocation()

@@ -4,12 +4,6 @@ type Level = "info" | "warn" | "error" | "debug"
 
 const jsonMode = process.env.XMTP_BOT_JSON === "1"
 
-/**
- * Every line goes through here, which is the only place that covers callers we have not written
- * yet. An RPC endpoint may carry an API key, and viem puts the whole transport URL into an error's
- * message and stack — so a plain `log.error(err.message)` in any catch would print it. Scrubbing at
- * the sink means no call site has to remember.
- */
 function emit(level: Level, msg: string, ctx?: Record<string, unknown>): void {
   msg = scrubUrls(msg)
   if (jsonMode) {

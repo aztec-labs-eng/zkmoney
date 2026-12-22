@@ -1,6 +1,4 @@
 export default {
-  // The note makes no unlinkability claim: during the offer the account service keeps the old
-  // address with the account.
   signNote:
     "You'll sign a message to prove the wallet is yours. It costs no network fee, sends nothing, and we can never move your money.",
   close: "Close",
@@ -13,13 +11,11 @@ export default {
     body: "Please try verifying using a different address.",
     retry: "Try another address",
   },
-  // A screening policy refused the old wallet's address before it signed.
   blocked: {
     title: "This address can't be used",
     body: "We can't verify this wallet. Try a different address.",
     retry: "Try another address",
   },
-  // The old wallet's address is screened before it signs.
   screening: {
     checking: "Checking address…",
     blocked: "This address can't be used here.",
@@ -38,7 +34,6 @@ export default {
   privacy:
     "You can verify with any wallet you deposited from or withdrew to. We keep that address with your zk.money account until the offer ends, so each wallet claims once, and then delete it.",
   lede: "Sign a message with an Ethereum wallet you deposited from or withdrew to on zk.money. You can choose your own tag for free.",
-  // An account with its tag already earns only the paylink.
   ledeRegistered:
     "Sign a message with an Ethereum wallet you deposited from or withdrew to on zk.money to claim your $10.",
   connect: {

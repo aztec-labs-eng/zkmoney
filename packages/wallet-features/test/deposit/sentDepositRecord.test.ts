@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The deposit sheet's own view of a transfer it just broadcast: the figures the wallet charged, kept
- * until the store has something better.
- */
 import { describe, expect, it } from "vitest"
 import type { Address, Hash, Hex } from "viem"
 import type { SipaDeposit } from "@obsidion/front-core/headless"
@@ -17,7 +13,6 @@ const FUNDING_TX = `0x${"e6".repeat(32)}` as Hash
 const SWEEP_TX = `0x${"5e".repeat(32)}` as Hash
 const WALLET = `0x${"a1".repeat(20)}` as Hex
 
-/** The 0.25 relayer sweep fee. */
 const FACTS = {
   fee: "0.25",
   token: `0x${"bb".repeat(20)}` as Address,
@@ -36,7 +31,6 @@ const SENT = {
   walletAddress: WALLET,
 }
 
-/** What discovery writes for a pooled address before anything is sent to it. */
 const placeholder = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
   ({
     sipaAddress: SIPA,
@@ -79,8 +73,6 @@ describe("pendingDepositRecord", () => {
 
 describe("sentDepositRecord", () => {
   it("keeps the charged figures over a freshly resolved address", () => {
-    // Resolution seeds the record before any transfer exists: a zero amount there is "nothing sent
-    // yet", never "this deposit was for nothing".
     const merged = sentDepositRecord(
       SENT,
       placeholder({ phase: "resolved" }),
@@ -109,7 +101,6 @@ describe("sentDepositRecord", () => {
     expect(merged.tokenAddress).toBe(ROW_USDC)
     expect(merged.fee).toBe(FACTS.sweepFeeAtomic.toString())
     expect(merged.phase).toBe("funding")
-    // The placeholder's note fields are known; the stand-in's blanks do not win over them.
     expect(merged.messageSecret).toBe("0x01")
   })
 
@@ -130,12 +121,10 @@ describe("sentDepositRecord", () => {
       fee: "400000000000000000",
       sweepTxHash: SWEEP_TX,
     })
-    // The charged view still owns what only it knows.
     expect(merged.fundingTxHash).toBe(FUNDING_TX)
   })
 
   it("keeps a recovered record's own phase and token, zero amount and all", () => {
-    // A recovery empties the address, so the record reads zero: a settled fact, not a placeholder.
     const recovered = placeholder({
       phase: "recovered",
       amountAtomic: "0",

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The open registration's ask facts: when a lapsed quote drops them, and what reads the schedule. */
 import { describe, expect, it } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -22,7 +21,6 @@ import { pendingRegistration } from "../../__test-helpers__/registrationFixtures
 const DEADLINE = 1_800_000_000
 const SCHEDULE: RegistrationSchedule = { min: 5n * 10n ** 18n, fee: 10n ** 18n }
 
-/** A session's stores over one open registration with `terms`, at a wall clock before its deadline. */
 async function world(terms: RegistrationTerms, readsSchedule = () => false) {
   const page = openDatabase(memoryBackend())
   const db = page.scoped("webwallet.ns.")
@@ -69,7 +67,6 @@ async function world(terms: RegistrationTerms, readsSchedule = () => false) {
     readsSchedule,
     railWatch,
   })
-  // A subscriber, as a deposit surface holds one: the schedule is followed only while subscribed.
   const off = ask.subscribe(() => {})
   await new Promise((resolve) => setTimeout(resolve, 0))
   return { ask, wallClock, scheduleLoads: () => scheduleLoads, watching: () => watching, off }

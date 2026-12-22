@@ -1,8 +1,3 @@
-/**
- * Prices a swap as `quoteMove` prices a move: one relayer tip, in the source's shares, and a floor
- * for each step that returns a token, read down the route from what the tip leaves. The simulated
- * route, held to those floors, is what says the swap runs.
- */
 import { WalletError } from "@obsidion/core/errors"
 import { calculateMultiStepRemainder } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
@@ -28,19 +23,13 @@ import {
 import type { VaultSwapFloors } from "./vaultSwapRoute.js"
 
 export interface VaultSwapQuote extends VaultSwapFloors, RelayerTipEstimate {
-  /** The burn, in the source's shares. */
   amount: bigint
-  /** What the route keeps: the amount less the tip. */
   routed: bigint
-  /** What the destination vault takes in at the current rates, in its asset. */
   assetOut: bigint
-  /** What the destination vault mints at the current rates. */
   expectedOut: bigint
-  /** Gas the simulated route used, within `gasUsed`. */
   routeGas: bigint
 }
 
-/** The floors for `routed` of the source's shares, and what the destination takes and mints now. */
 async function readVaultSwapTerms(
   from: HoldingRoute,
   to: HoldingRoute,
@@ -66,12 +55,6 @@ async function readVaultSwapTerms(
   return { redeemMinOut, baseMinOut: base.minOut, ...(await deposit(asset.out, floor.minOut)) }
 }
 
-/**
- * Quotes a swap of `amount` of `from`'s shares into `to`. Throws `move.routeMismatch` for two
- * vaults no route joins, `move.routeTooLong` when the route cannot fit `recoveryMemo`,
- * `move.tipsExceedAmount` when the tip leaves nothing, and `move.routeUnread` when a read fails or
- * the simulated route reverts.
- */
 export async function quoteVaultSwap(
   client: QuoteClient,
   from: HoldingRoute,
@@ -79,7 +62,6 @@ export async function quoteVaultSwap(
   args: {
     amount: bigint
     eth: EthUsdSource
-    /** The memo the burn will carry, which sizes its recovery data. */
     recoveryMemo: Buffer
   },
 ): Promise<VaultSwapQuote> {
@@ -96,7 +78,6 @@ export async function quoteVaultSwap(
       run,
     )
   try {
-    // The route's gas does not depend on its amount: half of it is an amount the route gets.
     const tip = await routeTip(client, args.eth, await vaultShareTipPrice(client, from), () =>
       simulate(SIZING_FLOORS, { executed: amount / 2n + 1n, relayerTip: 1n }),
     )
@@ -110,7 +91,6 @@ export async function quoteVaultSwap(
       fixed: [],
     })
     const { assetOut, expectedOut, ...floors } = await readVaultSwapTerms(from, to, routed)
-    // The route as the release runs it, held to its floors.
     await simulate(floors, { executed: amount, relayerTip })
     return {
       ...floors,

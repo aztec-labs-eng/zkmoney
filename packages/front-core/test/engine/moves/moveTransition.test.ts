@@ -53,7 +53,6 @@ const EVENTS: Record<Changing, MoveEvent> = {
   dropped: { type: "dropped", at: NOW },
 }
 
-/** The phase an event leaves a record in; `null` where it changes nothing. */
 const CASES: [Changing, MovePhase, MovePhase | null][] = [
   ["burnMined", "burning", "burned"],
   ["burnMined", "burned", null],
@@ -76,7 +75,6 @@ const CASES: [Changing, MovePhase, MovePhase | null][] = [
   ["recovered", "burning", "recovered"],
   ["recovered", "released", null],
   ["recovered", "depositSeen", null],
-  // An old version's refund returns a migrated move's funds; nothing else moves it.
   ["recovered", "migrated", "recovered"],
   ["claimed", "migrated", null],
   ["dropped", "burned", null],
@@ -95,7 +93,6 @@ describe("moveTransition", () => {
     const quote = { ...built.quote, gasUsed: 9n }
     const created = moveTransition(undefined, { type: "built", record: { ...built, quote } })
     expect(created?.quote).toEqual(built.quote)
-    // A move out on the executor also quotes what its whole burn redeems for.
     const out = { ...built.quote, burnOut: 99n }
     const moved = moveTransition(undefined, {
       type: "built",
@@ -186,7 +183,6 @@ describe("moveTransition", () => {
     expect(migrated(quoteless)).not.toHaveProperty("quote")
   })
 
-  /** What a retired rollup's record becomes here: an open move, a settled one, a migrated one. */
   const MIGRATED: [MovePhase, Pick<MoveRecord, "phase" | "endTime">][] = [
     ["burning", { phase: "migrated", endTime: NOW }],
     ["claimed", { phase: "claimed", endTime: undefined }],
@@ -200,7 +196,6 @@ describe("moveTransition", () => {
   })
 })
 
-// An older build closed a move on the first run and deposit L1 showed (ZKM-2143, ZKM-1969).
 describe("moveTransition: a move to rebind", () => {
   const RAN = `0x${"ab".repeat(32)}` as Hash
   const OWN = { ...DEPOSIT, inboxIndex: 7n, amount: 90n }

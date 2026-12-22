@@ -1,8 +1,3 @@
-/**
- * One path for every user transaction: an operation is tab-bound until its flow's record holds the
- * hash, and the flow's ending settles, fails or drops it. What the tab line and the keep-open
- * notice say is read off the same records.
- */
 import { beforeEach, describe, expect, it } from "vitest"
 import { TxInFlightError, WalletError } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
@@ -32,13 +27,11 @@ import {
 
 const hash = `0x${"ab".repeat(32)}`
 const flush = () => new Promise((r) => setTimeout(r, 0))
-/** The web's test, less the passkey: a flow the user stopped throws this. */
 const cancelled = (err: unknown) => err instanceof Error && err.message === "Cancelled"
 
 let backend: MemoryBackend
 let session: ReturnType<typeof openSession>
 
-/** A session's operations over memory, with a page's prover and clock. */
 function openSession() {
   backend = memoryBackend()
   const now = () => Date.now()
@@ -52,11 +45,9 @@ beforeEach(() => {
   session = openSession()
 })
 
-/** The session's record of `operationId`, as committed. */
 const operationRecord = (operationId: string) =>
   session.operations.view.get().records.find((r) => r.operationId === operationId)
 
-/** What the prover's stage marks on the record once the passkey has signed. */
 const proving = (operationId: string) =>
   session.operations.apply(operationId, { type: "proving", at: Date.now() })
 
@@ -356,7 +347,6 @@ describe("currentOperation", () => {
     expect(records.find((r) => r.operationId === "child")?.parent).toBe("parent")
     const current = () => currentOperation(store.running.get(), store.live.get())
     expect(current()?.operationId).toBe("parent")
-    // The child alone binds the tab once its parent stopped running.
     store.release("parent")
     expect(current()?.operationId).toBe("child")
     expect(store.tabBound.get()).toBeDefined()
@@ -513,7 +503,6 @@ describe("selectKeepOpenNotice", () => {
     const bound = record("local")
     const keep = selectKeepOpenNotice(bound, [bound], undefined, 1_000)
     expect(keep.notice).toEqual({ operation: bound, line: "keep" })
-    // What it showed stays the same object while it holds, so a front stores it only on a change.
     expect(selectKeepOpenNotice(bound, [bound], keep.shown, 1_500).shown).toBe(keep.shown)
     const sent = record("sent")
     const safe = selectKeepOpenNotice(undefined, [sent], keep.shown, 2_000)

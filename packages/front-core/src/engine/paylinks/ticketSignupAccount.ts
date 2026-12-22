@@ -2,29 +2,21 @@ import { WalletError } from "../errors"
 import type { Database, Write } from "../store/database"
 import type { ReadonlyStore } from "../store/store"
 
-/** A ticket signup's key: one per relying party and link. */
 export const TICKET_SIGNUP_PREFIX = "obsidion.ticket-signup.account:"
 
-/** The device key that lists the links whose ticket this device saw refused as spent. */
 export const TICKET_SPENT_KEY = "obsidion.ticket-spent"
 
-/** The device keys a payment link's ticket reads, as the front's device store holds them. */
 export interface TicketDeviceKeys {
-  /** The saved ticket signups, by key. */
   ticketSignups: ReadonlyMap<string, string>
-  /** The `TICKET_SPENT_KEY` list as saved; null when absent. */
   ticketSpent: string | null
-  /** Set once the saved keys were read: before then nothing here is known. */
   loaded: boolean
 }
 
-/** The page's device keys and the database they commit through. */
 export interface TicketDevice {
   database: Database
   device: ReadonlyStore<TicketDeviceKeys>
 }
 
-/** Public account binding for a ticket signup interrupted before its registration was saved. */
 export interface TicketSignupAccount {
   credentialId: string
   l2Address: string
@@ -45,7 +37,6 @@ export const isTicketSignupCreating = (
   attempt: TicketSignupAttempt | null,
 ): attempt is TicketSignupCreating => attempt !== null && "phase" in attempt
 
-/** The saved ticket signups; unknown, so a throw, until the device keys load. */
 function signups(device: ReadonlyStore<TicketDeviceKeys>): ReadonlyMap<string, string> {
   const state = device.get()
   if (!state.loaded) throw new WalletError("wallet.notReady")
@@ -90,7 +81,6 @@ export function loadTicketSignupAttempt(
   return parse(signups(own.device).get(keyFor(rpId, paylinkId)))
 }
 
-/** An incomplete attempt must never be mistaken for a fresh signup. */
 export function loadTicketSignupAccount(
   own: Pick<TicketDevice, "device">,
   rpId: string,
@@ -101,7 +91,6 @@ export function loadTicketSignupAccount(
   return attempt
 }
 
-/** Refuse creation unless its intent is saved before the authenticator opens. */
 export async function beginTicketSignupAccount(
   own: TicketDevice,
   rpId: string,
@@ -117,10 +106,6 @@ export async function beginTicketSignupAccount(
   })
 }
 
-/**
- * A late completion cannot replace an attempt the user explicitly restarted. Resolves once the
- * binding is saved: the ticket is spent on this account only after that.
- */
 export async function completeTicketSignupAccount(
   own: TicketDevice,
   rpId: string,
@@ -137,11 +122,6 @@ export async function completeTicketSignupAccount(
   })
 }
 
-/**
- * Only the interrupted attempt the caller saw can be explicitly restarted. One another tab began
- * since may be mid-ceremony there, and a binding saved since is the account to continue with.
- * Resolves once the attempt is gone.
- */
 export async function restartTicketSignupAccount(
   own: TicketDevice,
   rpId: string,
@@ -159,7 +139,6 @@ export async function restartTicketSignupAccount(
   })
 }
 
-/** Retained when the wizard closes: a redemption may already have bound the ticket to this account. */
 export function saveTicketSignupAccount(
   own: TicketDevice,
   rpId: string,
@@ -169,7 +148,6 @@ export function saveTicketSignupAccount(
   return own.database.write(async (w) => stageTicketSignupAccount(w, rpId, paylinkId, account))
 }
 
-/** `saveTicketSignupAccount` inside `w`, a write on the page database. */
 export function stageTicketSignupAccount(
   w: Pick<Write, "put">,
   rpId: string,
@@ -179,7 +157,6 @@ export function stageTicketSignupAccount(
   w.put(keyFor(rpId, paylinkId), JSON.stringify(account))
 }
 
-/** A payment link's signup bound this passkey: only that link's signup continues its account. */
 export function boundToTicketSignup(
   own: Pick<TicketDevice, "device">,
   rpId: string,

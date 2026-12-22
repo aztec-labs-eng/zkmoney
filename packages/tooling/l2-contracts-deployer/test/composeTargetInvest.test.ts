@@ -1,8 +1,3 @@
-/**
- * The contracts publish writes a target's investing assets into the profile once the deployment it
- * pins carries them. Each case composes the committed prod target, with the case's keys added to
- * its resolved copy, against a manifest built from the portals it names.
- */
 import { spawnSync } from "node:child_process"
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -87,7 +82,6 @@ let dir: string
 
 beforeEach(() => {
   dir = scratchDir("compose-target-invest-")
-  // The resolved target is the committed one plus the case's keys.
   stub(
     join(dir, "bin", "node"),
     `"${process.execPath}" "$@" || exit

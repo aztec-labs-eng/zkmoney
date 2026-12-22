@@ -25,7 +25,6 @@ const withPortal: ClaimFpcConfigFields = {
   implementation_address: 0xd1n,
   name_portal_address: 0xe1n,
 }
-/** A pre-portal class: the field is not in its struct at all. */
 const withoutPortal: ClaimFpcConfigFields = {
   factory_address: 0xc2n,
   implementation_address: 0xd2n,
@@ -143,7 +142,6 @@ describe("readClaimFpcIdentityCatalog", () => {
       new RegExp(`${RETIRED} does not answer: no artifact for this class`),
     )
     expect(asked).toEqual([CURRENT, RETIRED])
-    // A serialised read would hang on the pending lookup; fail fast.
   }, 5_000)
 })
 

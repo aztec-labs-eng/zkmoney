@@ -36,20 +36,12 @@ import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n * 10n ** 18n;
 const DEPOSIT_AMOUNT = 10n ** 18n;
-// SUBSIDY_PROFIT equals the store fee, so the profit and fee legs cancel and the subsidy is exactly the priced gas leg.
-// The max cap and budget are generous so neither binds.
 const SUBSIDY_PROFIT = 25n * 10n ** 16n;
 const SUBSIDY_MAX = 100n * 10n ** 18n;
-/**
- * The base fee the sweep is priced at. The L1 lowers the base fee towards zero across this suite's near-empty blocks,
- * and a sweep mined there draws a gas leg too small to read a subsidy figure back out of. One gwei is the regime the
- * subsidy model is written for.
- */
 const SWEEP_BASE_FEE_WEI = 10n ** 9n;
 const SUBSIDY_BUDGET = 100n * 10n ** 18n;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
-// TODO(benesjan): rename this test - it being relayed as l1 operation is no longer relevant as it's the only flow
 describe('e2e_deposit_l1_operation_relayer', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
@@ -103,7 +95,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     });
     token = depositToken(l1Client, l1.token);
 
-    // The production fee clears the relayer's floor at this price, and the subsidy prices its gas leg with it.
     await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
     relayer = await RelayerHarness.start({
       rollupSetup,
@@ -118,7 +109,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         depositSubsidy: l1.depositSubsidy,
         operationExecutor: l1.operationExecutor,
       }),
-      // Real TeeSigner is needed only for withdrawals so we just pass in a mock.
       teeSigner: {} as RegisteredTeeSigner,
       config: {
         readL1RpcUrl,
@@ -126,7 +116,6 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        // The production profit policy: the fee and the subsidy have to cover the relayer's own gas.
         allowUnprofitable: false,
         l1OperationsPollIntervalMs: 2_000,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
@@ -141,13 +130,11 @@ describe('e2e_deposit_l1_operation_relayer', () => {
 
   const prepareSipa = () => prepareSipaFor(l1PublicClient, l1, { recipient, recoveryCommitment });
 
-  /** Fund a SIPA the way a sender does, with the basefee pinned back up to the regime the subsidy is priced in. */
   const fundSipa = async (sipa: Address) => {
     await setNextL1BaseFee(rollupSetup, SWEEP_BASE_FEE_WEI);
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
   };
 
-  /** The receipts of the executor transactions that swept `sipa`. */
   const findSweepReceipt = (sipa: Address) => {
     relayer.assertHealthy();
     return findSweepReceipts(l1Client, l1.token, sipa);
@@ -170,20 +157,15 @@ describe('e2e_deposit_l1_operation_relayer', () => {
 
       const [receipt] = await findSweepReceipt(sipa);
       expect(receipt).toBeDefined();
-      // The relayer sent the executor, and the executor called the deposit subsidy.
       expect(receipt.to?.toLowerCase()).toBe(l1.operationExecutor.toLowerCase());
       expect(receipt.from.toLowerCase()).toBe(relayerAddress.toLowerCase());
       await expectContractCode(l1Client, sipa);
       expect(await token.read.balanceOf([sipa])).toBe(0n);
       expect(await token.read.balanceOf([l1.operationExecutor])).toBe(0n);
 
-      // The tip a sweep pays is the deposit row of the SIPA's forwarding table, and the same number the subsidy quotes
-      // against — read it off the swept SIPA.
       const [, depositFee] = await getContract({ address: sipa, abi: SIPAAbi, client: l1Client }).read.route([
         l1.token,
       ]);
-      // The payout — the fee plus the subsidy — reached the relayer through the executor. The economics suite
-      // `e2e_deposit_subsidy` bounds the subsidy by the gas the sweep used.
       const s1 = (await token.read.balanceOf([relayerAddress])) - depositFee;
       expect(s1).toBeGreaterThan(0n);
       expect(s1).toBeLessThanOrEqual(SUBSIDY_MAX);

@@ -1,7 +1,3 @@
-/**
- * What the `holdings` commands do, over a session. Each reads the engine's Selectors and Queries,
- * and a move changes only through the `Moves` service: a view of the wallet could call the same.
- */
 import { WalletError } from "@obsidion/core/errors"
 import { holdingCatalog, type Holding } from "@obsidion/core/oxide"
 import {
@@ -23,14 +19,12 @@ import { nextOperationId } from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { HoldingsSession } from "./session.js"
 
-/** The deployment's holding `id`, listed or not. */
 export function holdingOf(session: HoldingsSession, id: string): Holding {
   const holding = session.served.holdings.holdings.find((h) => h.id === id)
   if (!holding) throw new WalletError("holding.noRoute", `no holding ${id}`)
   return holding
 }
 
-/** The holdings the account sees, as the wallet lists them. */
 export async function listHoldings(session: HoldingsSession): Promise<HoldingLine[]> {
   const { served, balances, scope } = session
   await balances.ready
@@ -39,13 +33,10 @@ export async function listHoldings(session: HoldingsSession): Promise<HoldingLin
 }
 
 export interface Balances {
-  /** Main's balance, in its token's base units. */
   main: bigint
-  /** Each line's shares, and what they redeem for in the vault asset's base units. */
   holdings: { line: HoldingLine; shares: bigint; value: bigint }[]
 }
 
-/** Main's balance and each holding's, read anew; `holdingId` keeps that holding's line only. */
 export async function readBalances(
   session: HoldingsSession,
   holdingId?: string,
@@ -53,7 +44,6 @@ export async function readBalances(
   const { served, balances, scope } = session
   if (holdingId !== undefined) holdingOf(session, holdingId)
   await session.refreshBalance()
-  // An unlisted holding has a line only while the account holds its shares.
   const lines = (await listHoldings(session)).filter(
     (line) => holdingId === undefined || line.holdingIds.includes(holdingId),
   )
@@ -69,7 +59,6 @@ export async function readBalances(
   }
 }
 
-/** `start`'s move, or the one whose burn it found already sent. */
 async function started(
   session: HoldingsSession,
   start: (operationId: string) => Promise<MoveRecord>,
@@ -85,10 +74,6 @@ async function started(
   }
 }
 
-/**
- * Starts the move; resolves once its burn is mined, or sent with its hash saved: the session's
- * tasks settle that one too. `quote` refuses it if less would now land.
- */
 export function startMove(
   session: HoldingsSession,
   direction: MoveDirection,
@@ -100,7 +85,6 @@ export function startMove(
   return started(session, (operationId) => start(holdingId, amount, operationId, quote))
 }
 
-/** Starts a swap of `amount` of `fromId`'s shares into `intoId`, as `startMove` starts a move. */
 export const startVaultSwap = (
   session: HoldingsSession,
   fromId: string,
@@ -114,7 +98,6 @@ const stateOf = (move: MoveRecord, burns: readonly WithdrawalRecord[], now: numb
   return selectMoveState(move, burn, now)
 }
 
-/** Where the move stands, as the wallet's views read it; undefined while no record holds `id`. */
 export function moveState(session: HoldingsSession, id: string) {
   const { moves, withdrawals, now } = session
   return derived([moves.view, withdrawals.list], ({ records }, burns) => {
@@ -123,7 +106,6 @@ export function moveState(session: HoldingsSession, id: string) {
   })
 }
 
-/** The move once the session's tasks settle it; rejects when the moves' read fails. */
 export function settledMove(session: HoldingsSession, id: string): Promise<MoveRecord> {
   const { view } = session.moves
   let off = () => {}
@@ -139,7 +121,6 @@ export function settledMove(session: HoldingsSession, id: string): Promise<MoveR
   }).finally(() => off())
 }
 
-/** Every saved move, newest first, with where it stands after one settle pass. */
 export async function listMoves(session: HoldingsSession) {
   await session.settle()
   const [moves, burns] = await Promise.all([
@@ -151,6 +132,5 @@ export async function listMoves(session: HoldingsSession) {
     .map((move) => ({ move, state: stateOf(move, burns, session.now()) }))
 }
 
-/** Sends the move's funds back on L1, to `to` or the account's recovery account. */
 export const recoverMove = (session: HoldingsSession, id: string, to?: Address) =>
   session.commands.recover(id, to ?? session.ports.account.recoveryAccount)

@@ -21,7 +21,6 @@ interface Transfer {
   to: Address
   value: bigint
   block: bigint
-  /** Its log index in the block; before its tx's release when absent. */
   index?: number
 }
 
@@ -31,16 +30,11 @@ interface Release {
   flow: number
   executor: Address
   block: bigint
-  /** Its log index in the block; after its tx's transfer when absent. */
   index?: number
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-/**
- * An L1 whose `getLogs` filters transfers and portal releases the way a node filters topics and
- * block range, refusing a range wider than `cap` blocks, and records each range it was asked for.
- */
 function chainWith(
   transfers: Transfer[],
   releases: Release[],
@@ -105,10 +99,8 @@ describe("donationTotal", () => {
     { tx: "0xd", token: TOKEN, from: STABLECOIN, to: OTHER, value: dai(7), block: 40n },
     { tx: "0xe", token: OTHER, from: STABLECOIN, to: SEAL, value: dai(3), block: 50n },
     { tx: "0xf", token: TOKEN, from: STABLECOIN, to: SEAL, value: dai(100), block: 60n },
-    // A refund the portal ran, and an executor transfer with no portal release in its tx.
     { tx: "0x10", token: TOKEN, from: STABLECOIN, to: SEAL, value: dai(400), block: 70n },
     { tx: "0x11", token: TOKEN, from: PLAIN, to: SEAL, value: dai(900), block: 80n },
-    // A withdrawal another portal ran.
     { tx: "0x12", token: TOKEN, from: STABLECOIN, to: SEAL, value: dai(800), block: 90n },
   ]
   const releases: Release[] = [
@@ -162,11 +154,9 @@ describe("donationTotal", () => {
       ],
       [
         { tx: "0x30", portal: PORTAL, flow: 0, executor: PLAIN, block: 30n, index: 1 },
-        // A refund in the same tx claims its own transfer, which then counts nowhere.
         { tx: "0x30", portal: PORTAL, flow: 1, executor: PLAIN, block: 30n, index: 3 },
         { tx: "0x30", portal: PORTAL, flow: 0, executor: PLAIN, block: 30n, index: 5 },
         { tx: "0x30", portal: PORTAL, flow: 0, executor: STABLECOIN, block: 30n, index: 7 },
-        // A withdrawal that paid the recipient nothing claims no one else's transfer.
         { tx: "0x30", portal: PORTAL, flow: 0, executor: STABLECOIN, block: 30n, index: 9 },
       ],
     )
@@ -190,7 +180,6 @@ describe("donationTally", () => {
   }))
   const source = { token: TOKEN, payers: [STABLECOIN, PLAIN], portal: PORTAL, fromBlock: 5n }
 
-  /** A chain whose head and health the test moves, counting its log reads. */
   function movingChain(state: { head: bigint; failing?: boolean; hold?: Promise<void> }) {
     const chain = chainWith(transfers, releases)
     const reads = { logs: 0 }

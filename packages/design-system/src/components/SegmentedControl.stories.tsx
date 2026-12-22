@@ -23,7 +23,6 @@ export const ReceivedSent: Story = {
   },
 }
 
-/** The Appearance setting: icons, and the selected segment on the brand gradient. */
 export const Appearance: Story = {
   args: {
     options: [
@@ -41,7 +40,6 @@ export const Appearance: Story = {
   },
 }
 
-/** New request's "Who from?": spans the column, each segment an equal share. */
 export const WhoFrom: Story = {
   args: {
     options: [
@@ -61,7 +59,6 @@ export const WhoFrom: Story = {
   },
 }
 
-/** The earnings calculator's horizon: each option its own pill. */
 export const Pills: Story = {
   args: {
     options: [

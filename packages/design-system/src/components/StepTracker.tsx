@@ -6,21 +6,16 @@ export interface TrackerStep {
   label: string
   detail?: string
   state: "done" | "current" | "todo"
-  /** Current step's detail: warning for a delay or a closed prompt, error for a wrong pick. */
   tone?: "progress" | "warning" | "error"
-  /** The current step failed, so its ring stops turning. */
   failed?: boolean
 }
 
 export interface StepTrackerProps {
-  /** Caption, e.g. "Adding a backup". */
   label: string
-  /** e.g. "Step 2 of 4". */
   progress: string
   steps: TrackerStep[]
 }
 
-// ProgressSpinner draws its track at 25% of `color`: 0.48 and 0.72 give Figma's 12% and 18% rings.
 function StepMark({ state, failed }: Pick<TrackerStep, "state" | "failed">) {
   return (
     <span className="zkm-step-tracker__mark" aria-hidden>
@@ -53,7 +48,6 @@ function detailTone(step: TrackerStep) {
   return step.state === "current" ? step.tone ?? "progress" : "muted"
 }
 
-/** A flow's steps on a rail: done ones ticked, the current one ringed, the rest grayed. */
 export function StepTracker({ label, progress, steps }: StepTrackerProps) {
   return (
     <div className="zkm-step-tracker">
@@ -92,12 +86,10 @@ export function StepTracker({ label, progress, steps }: StepTrackerProps) {
 }
 
 export interface NextStepsProps {
-  /** e.g. "What happens next?". */
   title: string
   steps: { label: string; detail?: string }[]
 }
 
-/** Numbered preview of a flow's steps, folded under its title until opened. */
 export function NextSteps({ title, steps }: NextStepsProps) {
   const [open, setOpen] = useState(false)
   const list = useId()

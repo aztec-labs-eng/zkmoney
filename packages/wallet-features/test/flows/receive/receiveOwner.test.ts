@@ -1,4 +1,3 @@
-/** Whom Receive's code is for: no one until the registrations load, or while they can't be read. */
 import { expect, it } from "vitest"
 import {
   memoryStore,

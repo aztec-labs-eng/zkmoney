@@ -1,7 +1,3 @@
-/**
- * The bridge list the token-first lookup reads: a list missing another manifest's bridges is not kept, and a token
- * the kept list lacks is looked up in a fresh fetch.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import { createChainFacts, type ChainFactsConfig } from "../../src/oxide/chainFacts"

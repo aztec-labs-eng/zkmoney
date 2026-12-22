@@ -1,10 +1,3 @@
-/**
- * This browser's device keys: the session tuple, the passkey identity map, the local settings and
- * preferences, the ticket signups and spent tickets, the request payments held, the UTC day of the
- * last daily wallet ping, and the e2e build's create request and parked deposits. They sit beside
- * the accounts' namespaces in the rollup's wallet database and keep the keys older builds wrote.
- * Writes commit through the page's `Database`, so a failed write rejects and changes nothing.
- */
 import {
   CONFIG_STORAGE_KEY_PREFIX,
   LOCAL_CONFIG_DEFAULTS,
@@ -32,7 +25,6 @@ import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
 
 const setting = (key: keyof LocalConfig) => WEB_STORAGE_PREFIX + CONFIG_STORAGE_KEY_PREFIX + key
 
-/** This browser's preferences, under the names older builds kept them by in `localStorage`. */
 export const PREF_KEYS = {
   hideBalances: "webwallet.hide-balances",
   passkeyNames: "webwallet.passkey-names",
@@ -66,24 +58,18 @@ export const DEVICE_KEYS = {
 export type DeviceKey = keyof typeof DEVICE_KEYS
 type Pref = keyof typeof PREF_KEYS
 
-/** The names this browser gave the account's passkeys, by public key. */
 export type PasskeyNames = Readonly<Record<string, string>>
 
 type Prefs = {
   hideBalances: boolean
   passkeyNames: PasskeyNames
   passkeyEnv: PasskeyEnvironment | null
-  /** Sign-ups on this computer another manager's answer refused, since one was accepted. */
   localRefusals: number
   hidePaylinkInfo: boolean
   ticketIntroSeen: boolean
-  /** Signature attempts the local passkey hint accompanied. */
   localPasskeyHintShown: number
-  /** The 2026 Wrapped pill was dismissed on this device. */
   wrappedDismissed: boolean
-  /** Investments was opened on this device since ETH arrived there, so its New marks are gone. */
   investNewSeen: boolean
-  /** The ETH in Investments pill was dismissed on this device. */
   ethNoticeDismissed: boolean
 }
 
@@ -125,7 +111,6 @@ const names = (raw: string): PasskeyNames | undefined => {
   )
 }
 
-/** Each preference read from its saved value; undefined for a value it cannot read. */
 const READS: { [P in Pref]: (raw: string) => Prefs[P] | undefined } = {
   hideBalances: flag,
   passkeyNames: names,
@@ -141,19 +126,16 @@ const READS: { [P in Pref]: (raw: string) => Prefs[P] | undefined } = {
 const PREFS = Object.keys(PREF_KEYS) as Pref[]
 const PREF_BY_KEY: ReadonlyMap<string, Pref> = new Map(PREFS.map((p) => [PREF_KEYS[p], p]))
 
-/** Whether a preference's saved value reads. */
 export const readsPref = (key: string, raw: string): boolean => {
   const pref = PREF_BY_KEY.get(key)
   return pref !== undefined && READS[pref](raw) !== undefined
 }
 
-/** Each preference as saved, or its default when absent or unreadable; the bytes stay either way. */
 const prefsOf = (saved: Saved) =>
   Object.fromEntries(
     PREFS.map((p) => [p, (saved[p] === null ? undefined : READS[p](saved[p])) ?? PREF_DEFAULTS[p]]),
   ) as Prefs
 
-/** Stages device keys in `w`; null removes one. */
 export function stageDeviceKeys(w: Write, values: Partial<Record<DeviceKey, string | null>>): void {
   for (const [key, value] of Object.entries(values) as [DeviceKey, string | null][]) {
     if (value === null) w.remove(DEVICE_KEYS[key])
@@ -161,18 +143,12 @@ export function stageDeviceKeys(w: Write, values: Partial<Record<DeviceKey, stri
   }
 }
 
-/** Commits device keys as one transaction. */
 export const writeDeviceKeys = (db: Database, values: Partial<Record<DeviceKey, string | null>>) =>
   db.write(async (w) => stageDeviceKeys(w, values))
 
-/** Saves preferences; one that cannot be saved is logged and lost, never the caller's failure. */
 export const savePrefs = (db: Database, prefs: Partial<Record<Pref, string>>) =>
   void bestEffort("unknown", writeDeviceKeys(db, prefs))
 
-/**
- * Counts one more showing of the local passkey hint while it is below `max`, read and written in
- * one transaction so attempts close together each count. Resolves with the count before.
- */
 export const countHintShowing = (db: Database, max: number): Promise<number> =>
   db.write(async (w) => {
     const shown = count((await w.get(PREF_KEYS.localPasskeyHintShown)) ?? "") ?? 0
@@ -180,10 +156,6 @@ export const countHintShowing = (db: Database, max: number): Promise<number> =>
     return shown
   })
 
-/**
- * Saves `day`, a UTC `YYYY-MM-DD`, as the day of this browser's daily wallet ping, read and written
- * in one transaction. Resolves true only when it was not saved already, so the day's ping goes once.
- */
 export const markWalletOpened = (db: Database, day: string): Promise<boolean> =>
   db.write(async (w) => {
     if ((await w.get(DEVICE_KEYS.walletOpenedOn)) === day) return false
@@ -191,10 +163,6 @@ export const markWalletOpened = (db: Database, day: string): Promise<boolean> =>
     return true
   })
 
-/**
- * Saves the refusal count `update` makes of the saved one, read and written in one transaction so
- * attempts close together each land. A failed save is logged and lost.
- */
 export const updateLocalRefusals = (db: Database, update: (saved: number) => number) =>
   void bestEffort(
     "unknown",
@@ -205,35 +173,28 @@ export const updateLocalRefusals = (db: Database, update: (saved: number) => num
     }),
   )
 
-/** Saves a local setting. */
 export const saveSetting = <K extends keyof LocalConfig>(
   db: Database,
   key: K,
   value: LocalConfig[K],
 ) => writeDeviceKeys(db, { [key]: JSON.stringify(value) })
 
-/** The device keys as saved; null for an absent key. */
 type Saved = Record<DeviceKey, string | null>
 
 const HELD = Object.keys(DEVICE_KEYS) as DeviceKey[]
 const HELD_BY_KEY: ReadonlyMap<string, DeviceKey> = new Map(HELD.map((k) => [DEVICE_KEYS[k], k]))
 const NOTHING_SAVED = Object.fromEntries(HELD.map((k) => [k, null])) as Saved
 
-/** The device keys as saved, with the settings decoded. */
 export type DeviceState = Omit<Saved, keyof LocalConfig | "unresolvedPayments" | Pref> &
   Prefs & {
     analyticsConsent: boolean
-    /** The consent question was answered: a decline saves `false`. */
     consentAsked: boolean
     allowNonContactRequests: boolean
-    /** The saved ticket signups, by key. */
     ticketSignups: ReadonlyMap<string, string>
     unresolvedPayments: UnresolvedPayments
-    /** Set once `load` read the saved keys: before then nothing here is known. */
     loaded: boolean
   }
 
-/** A saved setting, or its default when absent or of another type. */
 function decode<K extends keyof LocalConfig>(key: K, raw: string | null): LocalConfig[K] {
   if (raw === null) return LOCAL_CONFIG_DEFAULTS[key]
   try {
@@ -246,7 +207,6 @@ function decode<K extends keyof LocalConfig>(key: K, raw: string | null): LocalC
   }
 }
 
-/** Saved holds that do not parse hold nothing, as older builds read them. */
 function payments(raw: string | null): UnresolvedPayments {
   try {
     const parsed: unknown = raw === null ? {} : JSON.parse(raw)
@@ -271,16 +231,10 @@ const stateOf = (
   loaded,
 })
 
-/** The page's device keys: read once by `load`, then kept current by each commit's writes. */
 export interface Device extends ReadonlyStore<DeviceState> {
-  /**
-   * Reads the saved keys at its turn among the database's writes, so it sees every earlier commit
-   * and a later one lands over it. The page awaits it once the wallet database opens.
-   */
   load(): Promise<void>
 }
 
-/** `durable`: whether `db` outlives the page; only then does `load` drop what it carried. */
 export function deviceState(db: Database, durable = walletStoreIsPersistent): Device {
   let saved = NOTHING_SAVED
   let signups: ReadonlyMap<string, string> = new Map()
@@ -332,9 +286,7 @@ export function deviceState(db: Database, durable = walletStoreIsPersistent): De
         signups = new Map(await db.range(TICKET_SIGNUP_PREFIX))
         loaded = true
       })
-      // Published once the read, and any carry, committed.
       state.set(stateOf(saved, signups, loaded))
-      // An in-memory database forgets what it carried, so the older key stays for the next load.
       if (carried && durable()) dropOlderPayments(DEVICE_KEYS.unresolvedPayments)
     },
   }

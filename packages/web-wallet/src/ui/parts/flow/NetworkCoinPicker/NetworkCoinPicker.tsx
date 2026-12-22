@@ -10,13 +10,11 @@ import flowStyles from "../flow.module.css"
 import copy from "./NetworkCoinPicker.copy"
 import styles from "./NetworkCoinPicker.module.css"
 
-/** Longer coin lists get a search box on the phone. */
 const PHONE_COIN_SEARCH = 6
 
 export interface PickerNetwork {
   chainId: number
   name: string
-  /** About how long a deposit on it takes, such as "About 7 min"; none where nothing estimates it. */
   eta?: string
 }
 
@@ -26,14 +24,9 @@ export interface Coin {
   name: string
   icon: ReactNode
   comingSoon?: boolean
-  /** The row's right side, such as a balance. */
   trailing?: ReactNode
 }
 
-/**
- * The flow's network and coin step: networks beside the shown network's coins, or on a phone the
- * networks, then the coins of the one tapped. Remount it to start again from `current`.
- */
 export function NetworkCoinPicker({
   title,
   titleAside,
@@ -49,29 +42,19 @@ export function NetworkCoinPicker({
 }: {
   title: string
   titleAside?: ReactNode
-  /** At least one. */
   networks: readonly PickerNetwork[]
   coinsOn: (chainId: number) => Coin[]
-  /** The network it opens on; no coin starts picked. */
   current: { chainId: number }
   onPick: (chainId: number, symbol: string) => void
-  /** Leaves the picker; on a phone the coins go back to the networks first. */
   onBack?: () => void
-  /** Closes the whole flow. */
   onClose: () => void
-  /** The coin that carries the check, on the network it opens on. */
   selected?: string
-  /**
-   * On a phone, open on the coins under the shown network's row, whose Change opens the networks,
-   * in place of opening on the networks.
-   */
   networkRow?: boolean
   testIdPrefix?: string
 }) {
   const phone = usePhoneLayout()
   const [pickChain, setPickChain] = useState<number | null>(null)
   const [phoneCoins, setPhoneCoins] = useState(networkRow)
-  // The phone's networks and coins views swap with a fade; the first one arrives with the picker.
   const [swapped, setSwapped] = useState(false)
 
   const currentNetwork = networks.find((n) => n.chainId === current.chainId) ?? networks[0]!

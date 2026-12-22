@@ -1,9 +1,3 @@
-/**
- * One config literal for suites that boot domain-only services; each suite spreads its own
- * overrides on top, so the next required field is a one-site edit here. No object-level cast:
- * test/** is outside every tsconfig a script runs, so the editor is the only place a missing
- * field surfaces — a cast would silence even that.
- */
 import type { Address, Hex } from "viem"
 
 import type { AccountServiceConfig } from "../../src/config.js"

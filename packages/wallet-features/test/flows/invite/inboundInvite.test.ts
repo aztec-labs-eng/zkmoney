@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** An invite link's code waits in device storage for the signup it brought. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   INBOUND_INVITE_TTL_MS,

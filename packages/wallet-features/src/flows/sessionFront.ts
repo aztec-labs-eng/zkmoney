@@ -1,8 +1,3 @@
-/**
- * A front's part of a session: the Tasks and parts of each domain over the session's core, which
- * `sessionTasks` joins to the shared ones. A front passes its page and what only it has, picks the
- * Task groups it runs, and adds the parts it types itself.
- */
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
@@ -225,7 +220,6 @@ const NO_VAULT_SWAPS: ReadonlyStore<ReadonlyMap<string, readonly string[]>> = me
 
 const NOT_REPLAYED: ReadonlyStore<boolean> = memoryStore(false).readonly
 
-/** Settings → Account history: a visitor has no event. */
 function accountHistory(
   session: SessionCore,
   watcher: PreviousAccountWatcher | null,
@@ -237,7 +231,6 @@ function accountHistory(
   )
 }
 
-/** What the feed, the bell and the contact lists read, and the watchers that write from them. */
 function views(
   session: SessionCore & { page: Page } & SponsorParts,
   pricing: ReadonlyStore<UpgradePricing>,
@@ -248,7 +241,6 @@ function views(
   const reads = activityReads(transfers, paylinks, session.operations)
   const requests = createRequests({
     db,
-    // A request this device paid is paid by its send's operation.
     payments: derived(
       [mergedRows([reads.paying, reads.transfers]), sipaDeposits.view] as const,
       (rows, sipa) => ({
@@ -274,7 +266,6 @@ function views(
     derived([milestones.sync], (sync) => sync.syncing),
     {
       upgrades: session.rollup.upgrades,
-      // A visitor's read would load the page-wide store under no account.
       oldVersionWithdrawals: session.deps.signIn
         ? session.rollup.oldVersionWithdrawals()
         : NO_OLD_VERSION_WITHDRAWALS,
@@ -283,7 +274,6 @@ function views(
     session.page.wallClock,
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open, session.page.now)
-  // Settings and the bell read it.
   const history = accountHistory(session, previousAccount)
   const sources = notificationSources(
     base,
@@ -298,7 +288,6 @@ function views(
     session.contacts ? derived([session.contacts.view], selectContactDirectory) : NO_CONTACTS,
     session.bugReports.list,
   )
-  // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
   return {
     requests,
@@ -314,16 +303,10 @@ function views(
   }
 }
 
-/**
- * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
- * local proving is single-flight, so an attempt never starts under another proof.
- */
 export const broadcastGate = (
   proving: Prover,
   now: () => number,
 ): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
-  // Checked in the same synchronous block that registers the proof, so a user flow raised during
-  // the attempt's reads makes it wait instead of colliding with it.
   runExclusive: async (attempt) => {
     if (provingBusy(proving.state.get())) return broadcastDeferral(now())
     let result!: Awaited<ReturnType<typeof attempt>>
@@ -336,7 +319,6 @@ export const broadcastGate = (
   describe: broadcastOperation,
 })
 
-/** The groups a front picks the Tasks it runs by: each Task belongs to one. */
 export type TaskGroup =
   | "bridgeIn"
   | "sipa"
@@ -365,7 +347,6 @@ type Listed = readonly [TaskGroup, Task]
 const tagged = (group: TaskGroup, tasks: readonly Task[]): Listed[] =>
   tasks.map((task) => [group, task] as const)
 
-/** The device keys a session's Tasks read. */
 interface FrontDevice extends PendingDepositsDevice {
   storageId: string | null
   msk: string | null
@@ -373,7 +354,6 @@ interface FrontDevice extends PendingDepositsDevice {
   passkeyMap: string | null
 }
 
-/** What only a front's page holds, which a session's Tasks read beside front-core's `Page`. */
 export interface FrontPage
   extends Pick<PageReads, "bridgeInProvider" | "bridgeInDeposits" | "spotPrices"> {
   auth: MigrationAuth &
@@ -387,13 +367,11 @@ export interface FrontPage
   claims: Claims
   tokenServices: TokenServices
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
-  /** A demo page's stand-in reads: the real read where one is missing. */
   loaders?: Partial<Pick<PageLoaders, "fasterOffer">>
   config: PageReadsConfig & FillDetectorConfig & { nodeEndpointDigest?: string }
   chain: PageChain
 }
 
-/** What a session's Tasks read of the front's page. */
 export type SessionFrontPage = SessionCore["page"] &
   Page &
   UpgradeLockPage &
@@ -402,7 +380,6 @@ export type SessionFrontPage = SessionCore["page"] &
   PaylinkPage &
   FrontPage
 
-/** The parts the front adds, typed as it declares them: the page's own, and what only it builds. */
 type PageParts =
   | "auth"
   | "device"
@@ -415,10 +392,6 @@ type PageParts =
   | "contractAddresses"
   | "backupPasskeyDeps"
 
-/**
- * The parts `sessionFront` builds whose `SessionParts` entry the hook that reads them declares, typed
- * by their own types so the builder holds them in a program without that hook.
- */
 interface ReadParts extends RegistrationParts {
   railPending: RailQuery
   subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
@@ -429,47 +402,24 @@ interface ReadParts extends RegistrationParts {
   investLine: ReadonlyStore<InvestLine>
 }
 
-/** The Tasks, named Tasks and parts `sessionFront` builds; the front adds its page's parts. */
 export type SharedFrontWork = Omit<FrontWork, "parts"> & {
   parts: Omit<FrontWork["parts"], PageParts> & ReadParts
 }
 
-/** The session a moved account's catch-up runs in: the core over the page, with its auth, device and lock. */
 export type FrontCatchUpSession = SessionCore &
   Pick<SessionCore["deps"], "namespace" | "database"> &
   Pick<SessionFrontPage, "auth" | "device" | "sessionLock"> & { page: SessionFrontPage }
 
-/** What a front passes beside its page: what only it has, and the Task groups it runs. */
 export interface FrontPorts {
-  /**
-   * The catch-up's sign-in, snapshot and reload, which read the front's session holder. The
-   * `catchUp` group needs them.
-   */
   catchUp?: Pick<CatchUpDeps<FrontCatchUpSession>, "signInDeps" | "applySnapshot" | "reload">
-  /** The demo switch: a claim's verdict skips the upgrade lock while it is on; off when missing. */
   demo?: { active(): boolean }
-  /** The groups whose Tasks the session runs; every group when missing. */
   run?: ReadonlySet<TaskGroup>
-  /** The front's own Tasks, listed after the shared ones. */
   tasks?(core: SessionCore): readonly Task[]
-  /**
-   * Marks the day the wallet opened on this device; true the first time that day. The `reports`
-   * group needs it.
-   */
   markWalletOpened?: Parameters<typeof walletOpenedReport>[0]["markWalletOpened"]
-  /** The account's XMTP client, which only a front that can build it runs; no messaging when missing. */
   messaging?: MessagingPort
-  /**
-   * Reads the published list of fixed bug reports on the page's network. The `notifications` group
-   * needs it.
-   */
   fixedBugReports?: FixedBugReports
 }
 
-/**
- * Builds a session's Tasks and parts over its core and `page`: `accountScan` builds the shared
- * scan and sweep, and `shared` holds the shared Tasks it lists and the refuel's owe.
- */
 export function sessionFront(
   page: SessionFrontPage,
   front: FrontPorts,
@@ -494,7 +444,6 @@ export function sessionFront(
       "config.invalid",
       "the notifications group runs without the fixedBugReports port",
     )
-  /** The core with the page's auth, device and lock, and its sponsored flows' checks and refuels. */
   const session = {
     ...core,
     page,
@@ -505,12 +454,10 @@ export function sessionFront(
     oweFpcRefuel: fees.oweFpcRefuel,
   }
   const stops: Array<() => void> = []
-  /** A rotated wallet's previous account, which Settings → Account history checks and moves from. */
   const previousAccount = signIn
     ? new PreviousAccountWatcher({
         session,
         saved: session.savedPreviousAccount,
-        /** Built below, over the account's work. */
         get pipeline() {
           return pipeline
         },
@@ -518,7 +465,6 @@ export function sessionFront(
       })
     : null
   const registrationPayloads: RegistrationPayloads = new Map()
-  /** This page sends the address's broadcast itself: the task leaves it until released. */
   const holdBroadcast = (address: string): (() => void) => {
     const release = broadcasts.hold(address)
     return () => {
@@ -534,9 +480,7 @@ export function sessionFront(
     return built
   }
   const signedIn = signIn ? open() : undefined
-  /** Where the account's inbox stands in its catch-up: "idle" while none runs. */
   const xmtpCatchUp = createXmtpCatchUp()
-  /** The account's XMTP client and its inbox, while the page shows and once the first balance is read. */
   const messaging =
     front.messaging && signedIn && account && contacts && core.xmtpCursors && core.xmtpInbox
       ? openMessaging(front.messaging, {
@@ -562,7 +506,6 @@ export function sessionFront(
       webAccountRecordState({ auth: page.auth, page }, own),
     )
 
-  /** The views' notification sources: undefined until the views open, a visitor's on first read. */
   const sources = liveStore<NotificationSources | undefined>(undefined, {
     whileSubscribed: (set) => {
       let off: (() => void) | undefined
@@ -581,7 +524,6 @@ export function sessionFront(
       }
     },
   })
-  /** They write from the session's own stores, so they run with no wallet. */
   const writers: Listed[] = [
     ...tagged("provingMarks", [operationTasks.provingMarks]),
     ...tagged("reports", [
@@ -627,13 +569,11 @@ export function sessionFront(
       "contacts",
       signedIn && contacts
         ? [
-            // The payer of each paid request becomes a full contact.
             payerApprovals({
               requests: signedIn.requests,
               rows: derived([signedIn.reads.paying], (rows) => rows.records),
               approve: (address) => contacts.approveContact(address),
             }),
-            // One-time backfill for outgoing sends synced on older builds.
             sentRecipientApprovals({
               db,
               contacts,
@@ -646,7 +586,6 @@ export function sessionFront(
         : [],
     ),
   ]
-  /** An account's chain sync, its Savings and the background work over them. */
   const accountWork = (
     signIn: SignInDeps,
     account: AccountService,
@@ -735,8 +674,6 @@ export function sessionFront(
       now: page.now,
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
-    // Move burns stay out: their deposits were paid to the previous account, so nothing here can
-    // claim them. `deployed` is read before each scan.
     let deployed: readonly Holding[] = []
     const previousRescan = rescanWithdrawals({
       ...rescanDeps,
@@ -748,8 +685,6 @@ export function sessionFront(
       ...(await shareRescanTokens(page, account)),
       ...(await investRescanTokens(page, account)),
     ])
-    // A move into a vault the profile does not list binds its rail only once the rescan sights
-    // its burn, so the replay counts only after the rescan.
     const savingsReplayed = derived(
       [rebuild.rescanned, replay.replayed],
       (rescanned, replayed) => rescanned && replayed,
@@ -841,7 +776,6 @@ export function sessionFront(
           : [],
       ),
     ]
-    // The previous account's deposit addresses are read (so burns to them are skipped), or there is none.
     const previousDeposits = memoryStore(false)
     if (previousAccount) {
       tasks.push(
@@ -879,7 +813,6 @@ export function sessionFront(
                 tags: createTagForwardResolver((tag) => resolveTagForCommit(page, tag)),
                 contacts: createContactsByL2(contacts),
                 token: token.metadata,
-                // Its rows land live: the account's own scan holds the activity skeleton.
                 catchUp: createCatchUp(),
               }),
             links: async ({ wallet, account, token, contractService }, address, signal) => {
@@ -940,7 +873,6 @@ export function sessionFront(
     ? openSipaKeys(page, wallet, account, () => page.auth.getSecretKey())
     : null
   const sipaDiscovery = openSipaDiscovery(page, wallet, session.contractService)
-  // The account's sponsored allowance, read over its services once they are up.
   const sponsorOn =
     account &&
     ((signal?: AbortSignal): Promise<Parameters<typeof readAllowanceUsage>[0]> =>
@@ -1012,9 +944,7 @@ export function sessionFront(
       wake,
     })
   const { receiveVisits, receiveCodes } = core
-  /** Whom Receive's code is for. The registrations load after the Session's tasks start. */
   const codeOwner = receiveOwner(session, page.networkId)
-  /** Receive's code, minted for the account's name once it is active. */
   const receive =
     signedIn && receiveVisits && token
       ? receiveCodeWork({
@@ -1041,10 +971,8 @@ export function sessionFront(
           now: page.now,
         })
       : null
-  /** The session these parts belong to, once `openSession` has built it. */
   const member = memoryStore<Session | null>(null)
   const { backupRotations } = core
-  /** The saved backup-passkey rotations the account's Task moves on; a visitor has none. */
   const rotation =
     account && backupRotations
       ? backupRotationWork({
@@ -1129,7 +1057,6 @@ export function sessionFront(
       now: page.now,
     }),
   }
-  /** What the account's other ways to pay and its split bills read; null for a visitor. */
   const requesting = signedIn && {
     ...session,
     network: page.config.network,
@@ -1139,7 +1066,6 @@ export function sessionFront(
   }
   const tasks: Listed[] = [
     ...tagged("bridgeIn", [bridgeIns.tracker, bridgeIns.rebuild]),
-    // They need the page's wallet: demo mode has none, so they never run.
     ...tagged("sipa", [broadcasts.task]),
     ...tagged("fees", [fees.refuels]),
     ...tagged("registration", registration.tasks),
@@ -1214,19 +1140,13 @@ export function sessionFront(
       ...registration.named,
       settleMoves: work?.settle ?? null,
     },
-    /** Called with the built session once its runtime runs these tasks. */
     started(built) {
       member.set(built)
-      // Another account, network or name, or the name turning active, opens Receive's code again.
       if (receive && runs("receive")) stops.push(codeOwner.subscribe(() => void wake(receive.task)))
-      // A record written while the Task waits on its cadence is resumed at once.
       if (rotation && runs("backupRotation"))
         stops.push(rotation.resumeKeys.subscribe(() => void wake(rotation.work.task)))
       if (runs("sipa"))
         stops.push(page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)))
-      // The ticket claim waits on this page's own state as well as the chain's: the signup's registration and burn
-      // records, the upgrade check its verdict reads, and the user's flows and the background proofs it yields to.
-      // It runs as soon as any changes, not on its next pass.
       const claim = runs("ticketClaim") ? work?.claim : undefined
       if (claim) {
         const wakeClaim = () => void wake(claim)
@@ -1246,31 +1166,20 @@ export function sessionFront(
       xmtpClient: messaging?.client ?? null,
       xmtpCatchUp: xmtpCatchUp.readonly,
       ...registration.parts,
-      /** Why the account cannot ride the sponsored rail yet; undefined until the first read. */
       railPending,
-      /** The passkeys installed on the account, read while the Passkeys sheet shows. */
       accountKeys: keys,
-      /** A backup add's one-key account balances, read while Home counts them. */
       oneKeyBalances: oneKeyBalances(
         page.query,
         { wallet, contractService },
         (account, _signal, chain) => readOneKeyAccount(page.chain, chain, account),
       ),
-      /** The backup entry's chain reads, read while the entry can show. */
       backupChainReads: backupChainReads(page.query, session),
-      /** How the account's L1 metadata record names it; null for a visitor. */
       metadataRecordState,
-      /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
-      /** The PXE's SIPA discovery setup, built once something asks for it. */
       sipaDiscovery,
-      /** The account's own deposit addresses; null for a visitor. */
       sipaAddresses,
-      /** The SIPA pipeline's watch and last read, and its passes over a previous account. */
       sipaPipeline: pipeline,
-      /** Receive's code: its visits, Task and writes; null for a visitor. */
       receiveCode: receive,
-      /** Sends `params` from the connected L1 wallet and stamps the transfer on its deposit. */
       fundDeposit(params: FundDepositParams) {
         const { config } = page
         return fundDeposit(params, {
@@ -1287,85 +1196,58 @@ export function sessionFront(
           desktop: page.platform.l1,
         })
       },
-      /** The faster withdrawal's tip. */
       fasterOffer,
-      /** When a backup add's funding is released, by its landing. */
       backupAddRelease,
-      /** The saved rotations' Task, drives and steps; null for a visitor. */
       backupRotation: rotation?.work ?? null,
-      /** A rotated wallet's previous account; null for a visitor. */
       previousAccount,
-      /** The moves' commands; null for a visitor. */
       moveCommands: work?.moves ?? null,
-      /** What a move costs and lands; null for a visitor. */
       moveQuote,
-      /** What a swap between two holdings costs and lands; null for a visitor. */
       vaultSwapQuote,
-      /** What a move costs and lands as the Move funds sheet shows it, priced on those two. */
       movePrice: movePrices(page.query, { moveQuote, vaultSwapQuote }),
-      /** What a withdrawal of an investing asset as ETH costs and pays. */
       investWithdrawQuote: investWithdrawQuotes(page.query, page),
-      /** Whether a late executor withdrawal's release runs, read as its exit sheet opens. */
       executorRelease: executorReleases(page.query, {
         wallet,
         account,
         withdrawals,
         chain: page.chain,
       }),
-      /** Each link's status, read again while a page follows it. */
       linkStatus: linkStatuses(
         page.query,
         { wallet, contractService },
         (fragment, held: LinkStatus | undefined, signal, chain) =>
           readLinkStatus(session, chain, fragment, held, signal),
       ),
-      /** The voucher uses each link's escrow still holds, read afresh for each screen that opens. */
       linkVouchers: linkVouchers(
         page.query,
         { wallet, contractService },
         (fragment, token, chain) => linkVoucherUses(session, chain, fragment, token),
       ),
-      /** Whether a link created now can carry a voucher, read afresh for each screen that opens. */
       voucherAvailable: newLinkVouchers(page.query, () => voucherAvailable({ session })),
-      /** The account's invite code, and whether a referral is credited. */
       invite: sessionInvite(page.query, session),
-      /** The holdings each holding can swap into. */
       vaultSwapTargets: work?.rails.vaultSwaps ?? NO_VAULT_SWAPS,
-      /** The rails whose moves the account can recover itself. */
       recoverableRails: work?.rails.recoverable ?? NO_RAILS,
-      /** The rails whose stalled moves the account can run itself. */
       runnableRails: work?.rails.runnable ?? NO_RAILS,
-      /** The rescan finished and the replay read every rail bound now; never for a visitor. */
       savingsReplayed: work?.savingsReplayed ?? NOT_REPLAYED,
-      /** The Savings line and its figures; a visitor holds none. */
       savingsLine: work?.holding ?? NO_SAVINGS,
-      /** The investing assets and their figures; a visitor holds none. */
       investLine: work?.invest ?? NO_INVEST,
-      /** What values an upgrade run: the tokens it credits and the Savings share price. */
       upgradePricing: runPricing,
-      /** The account's sponsored-transaction allowance; null for a visitor. */
       sponsoredAllowance: allowance,
       subscriptionChecks: session.subscriptionChecks,
       get requests() {
         return open().requests
       },
-      /** Each request's short link and its one announce. */
       get shortLinks() {
         return open().shortLinks
       },
-      /** What every activity feed reads beside its rows. */
       get feedBase() {
         return open().base
       },
-      /** Home's reads beside its window. */
       get reads() {
         return open().reads
       },
-      /** Home's rows. */
       get homeRows() {
         return open().homeRows
       },
-      /** Home's feed: the newest rows. */
       get feed() {
         return open().feed
       },
@@ -1375,7 +1257,6 @@ export function sessionFront(
       get bell() {
         return open().bell
       },
-      /** Settings → Account history. */
       get accountHistory() {
         return open().accountHistory
       },

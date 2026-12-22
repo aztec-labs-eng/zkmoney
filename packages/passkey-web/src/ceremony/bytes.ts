@@ -1,5 +1,3 @@
-/** Byte encodings the ceremony layer speaks: base64url for credential ids, hex for keys. */
-
 import { WalletError } from "@obsidion/core/errors"
 
 export function bytesToBase64Url(bytes: Uint8Array): string {
@@ -17,14 +15,12 @@ export function base64UrlToBytes(value: string): Uint8Array {
   return out
 }
 
-/** Lowercase, no prefix. */
 export function bytesToHex(bytes: Uint8Array): string {
   let out = ""
   for (const b of bytes) out += b.toString(16).padStart(2, "0")
   return out
 }
 
-/** Accepts an optional `0x` prefix and either case; rejects odd lengths and non-hex characters. */
 export function hexToBytes(hex: string): Uint8Array {
   const clean = hex.startsWith("0x") || hex.startsWith("0X") ? hex.slice(2) : hex
   if (clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) {

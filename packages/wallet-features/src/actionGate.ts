@@ -1,14 +1,3 @@
-/**
- * Whether a route or button may start an action for the signed-in account. Outside demo mode,
- * an unread or held upgrade lock, or a running or stopped upgrade, blocks every action.
- * Otherwise Withdraw may refund an old balance to L1. Without a refund, each action checks
- * the name, tag claim and upgrade it needs before the backup passkey and sponsored rail.
- * An owed deposit can open after the name check; Receive handles unread registrations itself.
- * New links and Savings moves also wait for a backup passkey add to switch the account. Before the
- * tag is claimed, the actions that spend the balance and the Requests page open as usual, so the
- * account can see what it offers: the balance is empty until the claim lands, so nothing can be
- * spent.
- */
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { UpgradeState } from "./migration/upgradeState"
 
@@ -22,19 +11,6 @@ export type WalletAction =
   | "savings"
   | "claim"
 
-/**
- * - `name`: the account needs a name first.
- * - `home`: the tag claim is still landing; Home shows how far it is. Never for an action that opens
- *   before activation.
- * - `upgrade`: the account must upgrade first.
- * - `holding`: whether it must upgrade is not known yet.
- * - `moving`: a backup passkey rotation moves the balance, paying with the note the action pays with.
- * - `checking`: whether the sponsored rail carries the account is not known yet.
- * - `registering`: the account's registration has yet to reach the rollup.
- * - `refund`: withdraw refunds an old version's funds to L1.
- * - `backup`: a backup passkey add has yet to switch the account; a link or Savings move made now
- *   stays the old one's.
- */
 export type ActionVerdict =
   | "open"
   | "name"
@@ -48,39 +24,21 @@ export type ActionVerdict =
   | "backup"
 
 export interface ActionState {
-  /** No identity reads as named. */
   named: boolean
   claimPending: boolean
-  /** The registrations can't be read. A signed-in account's tag claim then reads as pending. */
   registrationsUnread: boolean
   depositOwed: boolean
   railPending: boolean | undefined
   upgrade: UpgradeState
-  /**
-   * A backup passkey add has yet to switch the account onto its two-key account; undefined while
-   * the rotations are not read.
-   */
   rerootPending: boolean | undefined
-  /** The account is current on this version: its lock is released, or no lock is held and its L1 record names it here. */
   current: boolean
-  /** The account's upgrade lock is held: an upgrade it started is not done. */
   locked: boolean
-  /** This page has read the account's upgrade runs, so the lock can be trusted. */
   lockChecked: boolean
   demo: boolean
-  /** A frozen old version holds funds that withdraw can refund to L1. */
   oldWithdrawable: boolean
-  /** A backup passkey rotation on this device moves the account's balance. */
   moving: boolean
 }
 
-/**
- * What each action needs besides the upgrade. `sponsor`: the action pays with the subscription note,
- * so it waits while a backup passkey rotation's balance move spends that note. `switched`: what the
- * action makes is bound to the account that made it and lands after a backup passkey add could
- * switch the account, where nothing claims or reclaims it, so it waits for the switch. `preview`: the
- * action opens while the tag claim is landing, with none of the checks after it.
- */
 const NEEDS: Record<
   WalletAction,
   { name?: true; claim?: true; preview?: true; rail?: true; sponsor?: true; switched?: true }
@@ -114,10 +72,6 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   return s.railPending ? "registering" : "open"
 }
 
-/**
- * The code a press shows for an action that waits on a backup passkey: the balance move, or an add
- * that has yet to switch the account. Nothing for any other verdict.
- */
 export function actionWaitCode(
   action: WalletAction,
   verdict: ActionVerdict,
@@ -128,7 +82,6 @@ export function actionWaitCode(
   return undefined
 }
 
-/** A held lock waits for its upgrade; an account current here waits only on one it is known to need. */
 export function upgradeVerdict({
   upgrade,
   current,

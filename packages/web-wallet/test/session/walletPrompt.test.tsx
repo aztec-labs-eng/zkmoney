@@ -1,4 +1,3 @@
-/** The wallet prompt's stall: each wait on a mounted sheet counts its own 30 s on the page's clock. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"

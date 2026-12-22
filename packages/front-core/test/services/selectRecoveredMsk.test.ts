@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from "vitest"
 import type { RecoverPasskeyResult } from "@obsidion/sdk"
 import { selectRecoveredMsk } from "../../src/core/services/selectRecoveredMsk"
 
-// Sentinel "MSK" candidates — selectRecoveredMsk never calls Fr methods; it
-// returns the chosen candidate and hands each to `deriveAddress`.
 const mskFirst = { tag: "first-msk" } as never
 const mskSecond = { tag: "second-msk" } as never
 
@@ -49,7 +47,6 @@ describe("selectRecoveredMsk (R10 verify-before-commit)", () => {
   })
 
   it("webauthn: falls back to the OTHER slot when the preferred address mismatches (GPM lost-slot)", async () => {
-    // preferred "first" mismatches; "second" matches → must fall back.
     const derive = vi.fn(async (m: never) => (m === mskSecond ? "0xacct" : "0xwrong"))
     const chosen = await selectRecoveredMsk(
       result({
@@ -117,9 +114,6 @@ describe("selectRecoveredMsk (R10 verify-before-commit)", () => {
   })
 
   it("security-key no-anchor: commits the preferred-slot candidate WITHOUT an address when no record exists", async () => {
-    // A hardware key has a single deterministic slot, so "open the wallet this
-    // key roots" is safe — no wrong-slot ambiguity. (The orchestrator guards
-    // this against overwriting an existing wallet.)
     const derive = vi.fn()
     const chosen = await selectRecoveredMsk(
       result({

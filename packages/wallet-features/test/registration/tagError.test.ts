@@ -4,7 +4,6 @@ import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
 import { normalizeTag } from "@obsidion/front-core/headless"
 import { tagError as explain } from "../../src/registration/tagError"
 
-/** The reason for `typed`, over `normalizeTag`'s answer as the field's callers pass it. */
 const tagError = (typed: string) => explain(typed, normalizeTag(typed))
 
 describe("tagError", () => {
@@ -26,7 +25,6 @@ describe("tagError", () => {
       "ab--cd",
     ].map(tagError)
     for (const reason of broken) expect(typeof reason).toBe("string")
-    // The empty input and the bare domain break the same rule; leading and trailing hyphens too.
     expect(broken[0]).toBe(broken[1])
     expect(broken[4]).toBe(broken[5])
     const distinct = [broken[0], broken[2], broken[3], broken[4], broken[6], broken[7]]

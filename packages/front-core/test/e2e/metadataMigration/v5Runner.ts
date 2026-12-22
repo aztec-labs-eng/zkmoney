@@ -1,8 +1,3 @@
-/**
- * The Oxide v5 release as a migration source: the pinned source-runner artifact runs its own Aztec 5.2.0 rollup and
- * portals on the sandbox's anvil, and a mock enclave from the same artifact signs its refunds. The sandbox rollup is
- * the destination. Only L1 addresses, chain data and public keys cross from the runner, as in production.
- */
 import { spawn, type ChildProcess } from "node:child_process"
 import { createWriteStream, existsSync } from "node:fs"
 import { copyFile, mkdir, mkdtemp, rename } from "node:fs/promises"
@@ -43,7 +38,6 @@ import {
 import { foundry } from "viem/chains"
 import { mintTestTokens } from "../../../../sdk/test/utils/tee/oxidePortalHarness.js"
 
-/** The pinned Oxide v5 release in migration-lib's source list. */
 const SOURCE_ID = "oxide-v1-aztec-v5"
 const SOURCE_LIST = fileURLToPath(
   new URL("../../../../migration-lib/migration/sources.json", import.meta.url),
@@ -71,7 +65,6 @@ async function pinnedSource(): Promise<PinnedSource> {
 const RELEASE_REPO = "aztec-labs-eng/oxide"
 const RELEASE_TAG = "migration-sources"
 
-/** Downloads `file` from the private Oxide release through the GitHub REST API into `dir`. */
 async function downloadReleaseAsset(file: string, dir: string) {
   const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN
   if (!token)
@@ -106,19 +99,10 @@ async function downloadReleaseAsset(file: string, dir: string) {
   await rename(partial, join(dir, file))
 }
 
-/**
- * Downloads the pinned runner artifact into `dir`, for `MIGRATION_SOURCE_ARTIFACTS` to name: CI fetches it before the
- * suite's isolated container starts, which holds no token.
- */
 export async function downloadPinnedV5Runner(dir: string) {
   await downloadReleaseAsset((await pinnedSource()).artifact.file, dir)
 }
 
-/**
- * The artifact archive. `MIGRATION_SOURCE_ARTIFACTS` names a copy of the release (an http(s) or file URL). Without it,
- * the asset comes from the private Oxide release through the GitHub REST API, with the caller's `GH_TOKEN` or
- * `GITHUB_TOKEN`. `fetchArtifact` checks the archive against the pinned sha256.
- */
 async function artifactArchive(source: PinnedSource, cacheDir: string) {
   let baseUrl = process.env.MIGRATION_SOURCE_ARTIFACTS
   if (!baseUrl) {
@@ -139,10 +123,8 @@ const freePort = () =>
     server.once("error", reject)
   })
 
-/** The artifact's enclave code with fresh keys. It serves only once `bind` names the portal it signs for. */
 async function startEnclave(root: string, homeDir: string) {
   const port = await freePort()
-  // The enclave's own CRS cache, seeded from the artifact's points so it downloads nothing.
   const crs = join(homeDir, "crs")
   await mkdir(crs)
   for (const file of ["bn254_g1_compressed.dat", "bn254_g2.dat"])
@@ -180,7 +162,6 @@ async function startEnclave(root: string, homeDir: string) {
   }
 }
 
-/** One deposit the test makes into the source portal for `owner`, with a salt only the test and the owner know. */
 async function deposit(
   { l1, client }: { l1: WalletClient; client: PublicClient },
   portal: Address,
@@ -220,24 +201,17 @@ async function deposit(
   }
 }
 
-/** The deposits the test makes for the account. The freeze archive holds each one. */
 export const V5_DEPOSITS = [50n * 10n ** 18n, 20n * 10n ** 18n] as const
 
-/**
- * Starts the pinned v5 source on `l1RpcUrl`, with one DAI-like portal on `underlying`. Its enclave holds the keys the
- * runner registers on the portal.
- */
 export async function startV5Source(o: { l1RpcUrl: string; underlying: Address }) {
   const source = await pinnedSource()
   const cacheDir = join(tmpdir(), "oxide-runner-artifacts")
   const artifact = await unpackArtifact(source, await artifactArchive(source, cacheDir), {
     cacheDir,
   })
-  // Native Aztec services put Unix sockets in the runner's temp directory, so its path stays short.
   const homeDir = await mkdtemp("/tmp/oxide-runner-")
   const logFile = join(homeDir, "runner.log")
   console.log(`v5 runner log: ${logFile}`)
-  // The pinned source entry sets the protocol every request speaks.
   const runner = await RunnerClient.spawn(
     runnerSpawnArgs(artifact, { label: source.id, logFile, homeDir }),
     sourceProtocol(source),
@@ -298,12 +272,6 @@ export async function startV5Source(o: { l1RpcUrl: string; underlying: Address }
 
 export type V5Source = Awaited<ReturnType<typeof startV5Source>>
 
-/**
- * Funds `owner`'s v5 address and freezes the source: the test deposits each `V5_DEPOSITS` amount, and a runner
- * scenario of its own carries them into a proven block. Then `destinationRollup` becomes canonical in the source
- * Registry and the runner freezes the portal as a non-owner. With `readFrom: "live-node"` the source node keeps
- * serving the frozen chain. With `"snapshot"` the runner captures the chain, stops the node and serves the snapshot.
- */
 export async function fundAndFreezeV5Source(
   v5: V5Source,
   o: {
@@ -312,9 +280,7 @@ export async function fundAndFreezeV5Source(
     owner: AztecAddress
     destinationRollup: Address
     readFrom: "live-node" | "snapshot"
-    /** The owner's deposits. `V5_DEPOSITS` by default. */
     deposits?: readonly bigint[]
-    /** Settled notes the runner sends to outside owners before the freeze, `amount` split in `notes`. */
     notes?: { owner: AztecAddress; amount: bigint; notes: number }[]
   },
 ) {
@@ -327,8 +293,6 @@ export async function fundAndFreezeV5Source(
     descriptors.push(await deposit(funder, portal, token, o.owner, amount))
   const label = v5.start.portals[0]!.label
   const notes = o.notes ?? []
-  // The runner seeds once, at most 12 scenarios. It proves the block that inserts the carrier
-  // deposit, and every message before it.
   if (notes.length > 11) throw new Error("The pinned v5 runner seeds at most 11 note owners")
   const { scenarios } = await v5.runner.call(
     "seed",
@@ -384,7 +348,6 @@ export async function fundAndFreezeV5Source(
     if (nodeUrl === v5.nodeUrl) throw new Error("The v5 runner returned no snapshot URL")
     const answered = await fetch(v5.nodeUrl, { signal: AbortSignal.timeout(5_000) }).then(
       () => true,
-      // fetch rejects with a TypeError when nothing listens, and a TimeoutError when nothing replies.
       (error: unknown) => {
         if (error instanceof TypeError) return false
         if (error instanceof DOMException && error.name === "TimeoutError") return false
@@ -394,10 +357,8 @@ export async function fundAndFreezeV5Source(
     if (answered) throw new Error("The v5 source node still answers after the snapshot capture")
   }
   return {
-    /** Where a wallet reads the frozen chain. */
     nodeUrl,
     descriptors,
-    /** Who sent the seeded notes: the owners' wallets find them only with these as senders. */
     senders: [...senders],
     total:
       descriptors.reduce((sum, d) => sum + BigInt(d.amount), 0n) +

@@ -41,7 +41,6 @@ async function requestStatus(
   })
 }
 
-// Required outside test mode; captured in the snapshot so resetEnv keeps restoring it.
 process.env.ACCOUNT_RATE_LIMIT_PEPPER = "test-pepper"
 const ENV_SNAPSHOT = { ...process.env }
 function resetEnv(): void {
@@ -51,7 +50,6 @@ function resetEnv(): void {
 beforeEach(resetEnv)
 afterEach(resetEnv)
 
-// The profile side of each scenario; the env side stays whatever the case sets.
 function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): ProfileSuppliedConfig {
   return {
     chainId: 31337n,
@@ -94,9 +92,8 @@ describe("loadConfig — domain signer boot gates", () => {
 
   it("refuses IS_TEST_MODE on an unlisted public chain even with NODE_ENV unset", () => {
     process.env.IS_TEST_MODE = "true"
-    delete process.env.NODE_ENV // a minimal container default — must not read as local/CI
+    delete process.env.NODE_ENV
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
-    // Base Sepolia: public, not in the dev allowlist.
     expect(() => loadConfig(profileFixture({ chainId: 84532n }))).toThrow(/IS_TEST_MODE/)
   })
 

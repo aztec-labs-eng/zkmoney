@@ -1,5 +1,3 @@
-// The bell's upgrade-run entries: live while the run's batches travel, and complete once every
-// batch arrived and the run's dollar value is known, or the pricing settled without one.
 import { describe, expect, it } from "vitest"
 import type { UpgradeBatchItem } from "../../../src/core/migration/upgradeActivity"
 import type { UpgradePricing } from "../../../src/core/migration/upgradeRuns"
@@ -81,7 +79,6 @@ describe("upgrade-run entries", () => {
     const [done] = entries(run("claimed"))
     expect(done?.id).toBe("migration-run:r1:done:1")
     expect(done?.about).toMatchObject({ kind: "upgradeRun", done: true, value: 20n * E18 })
-    // Complete only once no other run is approved and unsent.
     const planned = { ...batch, id: "second", run: "r2", state: "planned", first: false }
     expect(ids(run("claimed", [planned as UpgradeBatchItem]))).not.toContain(
       "migration-run:r1:done:1",

@@ -57,7 +57,6 @@ const live = (atomic: bigint, over: Partial<BalanceView> = {}): BalanceView => (
 })
 
 describe("selectBalanceView", () => {
-  // main: a wallet-token figure above zero
   it.each([
     { readThisSession: false, syncing: false, main: false, known: false },
     { readThisSession: false, syncing: false, main: true, known: true },
@@ -200,7 +199,6 @@ const ACCOUNT = {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("createBalances", () => {
-  /** Seeds through other instances, so the stores under test must read what is stored. */
   async function setup(seed: { account?: boolean; active?: string | null } = {}) {
     const db = openDatabase(memoryBackend())
     if (seed.account ?? true)
@@ -209,7 +207,6 @@ describe("createBalances", () => {
     const accounts = createAccountRecord({ db, now: () => Date.now() })
     const sync = memoryStore<BalanceSync>(SETTLED)
     const active = memoryStore<string | null>(seed.active === undefined ? MAIN : seed.active)
-    // Writes stamp the wall clock, long after this session start.
     const balances = createBalances(
       storage.view,
       { network: "sandbox", account: accounts.view, activeToken: active },

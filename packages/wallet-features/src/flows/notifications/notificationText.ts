@@ -1,4 +1,3 @@
-/** The words of a bell entry, from its `about`. */
 import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -52,22 +51,18 @@ import { arrivalAhead } from "../invest/investAsset"
 import { depositNet } from "../deposit/arrivingNet"
 import { formatTimeLabel } from "../../dateLabels"
 
-/** The chains a bridge-in may come from, which name its origin. */
 export interface BridgeChains {
   chains: readonly { chainId: number; name: string }[]
 }
 
-/** How much of a fixed bug report the bell quotes, so the line after it stays in view. */
 const QUOTE_CHARS = 90
 
 export interface NotificationText {
   title: string
   description: string
-  /** The toast's whole line, where it says less than the title and description together. */
   toast?: string
 }
 
-/** "$250.00" or "$1,234.56", floored to cents: the bell never quotes more than moved. */
 const dollars = (atomic: bigint, decimals: number = DEFAULT_DECIMALS): string =>
   usdAtomicFloor(atomic, decimals)
 
@@ -79,14 +74,12 @@ function dollarsOf(display: string): string {
   }
 }
 
-/** The activity row's tab-close text, by the flow whose row writes one. */
 const ROW_INTERRUPTED: Partial<Record<string, string>> = {
   "send": INTERRUPTED_ERRORS.send,
   "paylink-create": INTERRUPTED_ERRORS.paylinkCreate,
   "paylink-claim": INTERRUPTED_ERRORS.paylinkClaim,
 }
 
-/** What an ended operation's failure repeats of other domains' words. */
 const FAILURE_WORDS: FailureWords = {
   interrupted: (flow) => ROW_INTERRUPTED[flow],
 }
@@ -94,10 +87,6 @@ const FAILURE_WORDS: FailureWords = {
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const HEX = /^0x[0-9a-fA-F]+$/
 
-/**
- * The sender as the activity row names it: a mint is the faucet, a tag its saved name or the @tag,
- * an address is cut.
- */
 function receiveFrom(tx: TokenTransaction, contacts: readonly ContactRow[]): string {
   if (isZeroAddress(tx.from) || isZeroAddress(tx.senderL2Address)) return copy.receive.faucet
   const from = tx.from
@@ -112,10 +101,6 @@ function receiveFrom(tx: TokenTransaction, contacts: readonly ContactRow[]): str
 const paylinkAmount = (tx: PaylinkRecord | undefined) =>
   tx?.token ? fmt(copy.paylink.amount, { amount: dollars(tx.amountAtomic, tx.token.decimals) }) : ""
 
-/**
- * The Savings move a burn funds, on either rail: a Sky burn's record names it, a vault burn's move
- * does. `value` is the dollars a move out burns, where its record holds them.
- */
 const savingsOf = ({
   item,
   move,
@@ -125,17 +110,12 @@ const savingsOf = ({
 }): { direction: MoveDirection; value?: string; intoHoldingId?: string } | undefined =>
   item.kind === "bridge.withdrawal" ? item.record.skyMove ?? move : undefined
 
-/** A swap stays in Savings, so it is not named a move to Main. */
 const savingsLabel = (savings: { direction: MoveDirection; intoHoldingId?: string }) =>
   savings.intoHoldingId === undefined ? savingsMoveLabel(savings.direction) : copy.bridge.switching
 
 const bridgeOutOf = (item: BridgeActivityItem) =>
   item.kind === "bridge.withdrawal" ? item.record.bridgeOut : undefined
 
-/**
- * The figure a bridge entry names: a withdrawal its burn, a deposit what credits the balance (a
- * recovery returns the whole balance), ETH in ETH, a move out of Savings its dollar value.
- */
 function bridgeAmount(
   about: { item: BridgeActivityItem; move?: BurnMove },
   units?: AssetUnits,
@@ -151,7 +131,6 @@ function bridgeAmount(
       ? assetFigure(withdrawalAmounts(item.record).grossAtomic, tokenDecimals, unit)
       : dollarsOf(amount)
   }
-  // A swapped deposit's amounts are in its row token's units, not the funded token's.
   const { record } = item
   const decimals = record.rowToken ? undefined : record.tokenDecimals
   const amounts = depositAmounts(record, decimals)
@@ -169,7 +148,6 @@ function bridgeAmount(
     : dollarsOf(figure)
 }
 
-/** What a bridge-out landed: the fill's amount, else the quote's floor, in its output token. */
 function bridgeOutArrived(item: BridgeActivityItem): string | undefined {
   if (item.kind !== "bridge.withdrawal") return undefined
   const { bridgeOut, swapOutput, swapOutputDecimals } = item.record
@@ -178,30 +156,23 @@ function bridgeOutArrived(item: BridgeActivityItem): string | undefined {
   return `${tokenAmount(formatUnits(atomic, swapOutputDecimals))} ${swapOutput}`
 }
 
-/** The phases a withdrawal spends releasing its burn on Ethereum. */
 const RELEASING_PHASES: ReadonlySet<WithdrawalPhase> = new Set([
   "l2_mined",
   "awaiting_proven",
   "finalizing_l1",
 ])
 
-/** The shared table's releasing line names Ethereum; a bridge-out names its destination. */
 function withdrawalLive(phase: WithdrawalPhase, destination: string | undefined): string {
   return destination !== undefined && RELEASING_PHASES.has(phase)
     ? fmt(copy.bridge.releasingTo, { chain: destination })
     : WITHDRAWAL_PHASE_COPY[phase].live ?? ""
 }
 
-/** The rollup's slot grid and the time now, which time a deposit's arrival. */
 export interface ArrivalClock {
   grid: ArrivalGrid
   now: number
 }
 
-/**
- * A deposit that settles in an investing asset's token says it lands in Investments, and when
- * while that is still ahead.
- */
 function investArrival(
   item: BridgeActivityItem,
   units?: AssetUnits,
@@ -214,7 +185,6 @@ function investArrival(
     : fmt(copy.bridge.arrivesInvestments, { time: formatTimeLabel(arrival.at) })
 }
 
-/** When a deposit lands in Investments, while that is ahead; undefined where it lands elsewhere. */
 function investArrivalAt(
   item: BridgeActivityItem,
   units?: AssetUnits,
@@ -247,8 +217,6 @@ function bridgeLive(
       : copy.bridge.withdrawalLive
     : copy.bridge.depositLive
   if (savings) return { title, description: bridgeAmount(about, units) }
-  // A deposit with no fee stored yet names its token, not an amount, and when it lands only once
-  // that is timed.
   if (!reason && item.kind === "bridge.sipaDeposit" && depositNet(item.record) === "unknown") {
     const receiving = fmt(copy.bridge.receiving, { token: item.record.tokenSymbol })
     const at = investArrivalAt(item, units, clock)?.at
@@ -309,7 +277,6 @@ function bridgeEnded(
   const failure = item.kind === "bridge.withdrawal" ? withdrawalFailureText(item.record) : undefined
   if (!done) return { title, description: failure ?? copy.bridge.tapForDetails }
   const amount = bridgeAmount(about, units)
-  // A move's release is in; the move itself finishes when the destination claims the deposit.
   const description = recovered
     ? fmt(copy.bridge.returned, { amount })
     : savings
@@ -325,10 +292,6 @@ function bridgeEnded(
   return { title, description }
 }
 
-/**
- * Which words tell a bridge-in's fill: on its way to Investments where {@link bridgeInInvested},
- * else to the private balance. Undefined while the investing assets' tokens are unread.
- */
 export function bridgeInFilledWords(
   record: Pick<BridgeInRecord, "outputToken" | "pays">,
   units?: AssetUnits,
@@ -338,10 +301,6 @@ export function bridgeInFilledWords(
   return invested ? "filledInvestmentsDescription" : "filledDescription"
 }
 
-/**
- * Origin amounts in the origin token's decimals. A payment to someone else names its payee. A fill
- * of an investing asset's token says it is on its way to Investments.
- */
 function bridgeInEnded(
   about: Extract<NotificationAbout, { kind: "bridgeInEnded" | "paymentBridgeEnded" }>,
   contacts: readonly ContactRow[],
@@ -375,8 +334,6 @@ function bridgeInEnded(
           ),
         }
   }
-  // What comes back is what Across bridged, which an origin swap or wrap makes another token: the
-  // refund then names both.
   const sent = tokenFigure(
     formatUnits(BigInt(record.inputAmount), record.inputDecimals),
     record.symbol,
@@ -474,14 +431,12 @@ function eventText(
   }
 }
 
-/** What names a payer who says they paid: the account's ways to pay, its splits and contacts. */
 export interface ClaimSources {
   methods: readonly PayMethod[]
   splits: readonly SplitRecord[]
   contacts: readonly ContactRow[]
 }
 
-/** The payer a request asked: a split share's tag or name, or a request's contact; none if open. */
 export function claimPayer(request: PaymentRequest, claims: ClaimSources): string | undefined {
   const { split } = request
   const payer = split
@@ -493,10 +448,6 @@ export function claimPayer(request: PaymentRequest, claims: ClaimSources): strin
   return "tag" in payer ? taggedPayerName(payer.tag, claims.contacts) : payer.name
 }
 
-/**
- * "Ada says they paid $20.00", then the way and what for: "By bank transfer, for Dinner." The toast
- * says only the title.
- */
 function claimedPaidText(request: PaymentRequest, claims?: ClaimSources): NotificationText {
   const words = copy.claimedPaid
   const who = (claims && claimPayer(request, claims)) ?? words.someone
@@ -521,21 +472,14 @@ function claimedPaidText(request: PaymentRequest, claims?: ClaimSources): Notifi
   }
 }
 
-/** The toast's line for a notification: its own, else "Title: description". */
 export const toastLine = (text: NotificationText): string =>
   text.toast ?? fmt(copy.panel.toast, text)
 
-/**
- * `bridge` names a bridge-in's origin chain; `claims` names who says they paid, and how, and its
- * contacts name a tag by the name the account saved for it. `units` names the investing assets,
- * whose deposits read in their own units.
- */
 export function notificationText(
   entry: Pick<NotificationEntry, "about">,
   bridge?: BridgeChains,
   claims?: ClaimSources,
   units?: AssetUnits,
-  /** Times a deposit's arrival. */
   clock?: ArrivalClock,
 ): NotificationText {
   const { about } = entry
@@ -548,7 +492,6 @@ export function notificationText(
     case "upgradeRun": {
       const { run, done, value } = about
       const n = run.legs.length
-      // A run with no value names no figure.
       if (!done)
         return {
           title: copy.bridge.upgrading,

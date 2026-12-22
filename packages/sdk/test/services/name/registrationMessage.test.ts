@@ -1,14 +1,3 @@
-/**
- * The name-ownership message the ClaimFPC's registration gate consumes, from the client side: the
- * content hash both languages have to agree on, and the Inbox scan that recovers the leaf index a
- * `subscribe` needs and reports where the message stands.
- *
- * The recovery is what makes the rail survive a lost device: the witness is public L1 log data plus
- * a public secret, so a fresh PXE can rebuild it with nothing kept locally. The negative cases pin
- * that the match binds the whole message — an Inbox leaf commits sender, recipient, version and
- * content, so a message from another sender, to another FPC, or about another L1 account is simply
- * not this one.
- */
 import { beforeEach, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -33,7 +22,6 @@ const ROLLUP_VERSION = 4138062237
 
 const FPC = AztecAddress.fromFieldUnsafe(new Fr(0xfbc0n))
 const NAME_PORTAL = EthAddress.fromString("0x00000000000000000000000000000000000eeee1")
-/** The registrant the portal attests about, and the name it holds. */
 const OWNER = EthAddress.fromString("0x0ead00000000000000000000000000000000bee0")
 const NAME_HASH = Buffer.from(
   "0da1000000000000000000000000000000000000000000000000000000001e55",
@@ -41,7 +29,6 @@ const NAME_HASH = Buffer.from(
 )
 const OTHER_OWNER = EthAddress.fromString("0x1111111111111111111111111111111111111111")
 
-/** Pinned in `claim_fpc/src/registration.nr::content_hash_matches_the_typescript_mirror`. */
 const PINNED_CONTENT_HASH = "0x00430fd1ec5d12a2bc57833acc01e9d48e7127e07fc06e6eaebfd92b5885eb4b"
 
 async function inboxLeaf(over: {
@@ -59,17 +46,12 @@ async function inboxLeaf(over: {
     await computeSecretHash(REGISTRATION_MESSAGE_SECRET),
     new Fr(over.index),
   )
-  // One leaf per L1 block, at block 1000 + index, so chunk bounds are easy to reason about.
   return {
     l1BlockNumber: 1000n + over.index,
     args: { index: over.index, leaf: message.hash() },
   }
 }
 
-/**
- * An Inbox at `head` whose logs answer range queries by block, recording the ranges asked. With `maxRange`, it refuses
- * a wider query, as a capped RPC does.
- */
 function fakeInbox(
   logs: (InboxMessageSentLog & { l1BlockNumber: bigint })[],
   head = 100_000n,
@@ -97,10 +79,6 @@ function fakeInbox(
   return inbox
 }
 
-/**
- * A node that has synced the message at leaf 42, whose latest block has inserted it when `imported`.
- * It answers no chain id: the target carries it.
- */
 function fakeNode(imported: boolean): RegistrationMessageNode {
   return {
     getChainId: async () => {
@@ -176,7 +154,6 @@ describe("finding the registration message in the inbox", () => {
   })
 
   it("prefers the newest of several messages for the same account", async () => {
-    // `notify` is repeatable, and a migration re-emits; the spent original must not shadow it.
     const inbox = fakeInbox([await inboxLeaf({ index: 42n }), await inboxLeaf({ index: 900n })])
     expect((await findRegistrationMessage(inbox, fakeNode(true), target))?.leafIndex).toBe(900n)
   })

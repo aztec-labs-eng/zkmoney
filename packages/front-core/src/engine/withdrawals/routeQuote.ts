@@ -1,4 +1,3 @@
-/** A withdrawal route's fee and estimate: read off its executor, or simulated for a swap. */
 import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
 import type { QueryState } from "../runtime/query"
@@ -20,51 +19,27 @@ import {
 } from "./executorRail"
 import { withdrawalExecutor, type ExecutorReads } from "./withdrawalFee"
 
-/** The DAI a route takes off the burn, priced live. */
 export interface WithdrawalFee {
-  /**
-   * What the burn's executor keeps from the burn: the plain executor's fee, or the protocol fee a
-   * route on the MultiStepExecutor pays the fee jar.
-   */
   withdrawalFee: bigint
-  /** Who receives `withdrawalFee`. Absent when it names nobody. */
   feeBeneficiary?: Address
-  /**
-   * What the plain withdrawal executor pays whoever finalizes the release on L1. Zero on the
-   * MultiStepExecutor, whose release pays `swapRelayerTip`.
-   */
   withdrawalRelayerTip: bigint
-  /** DAI the MultiStepExecutor release pays whoever runs its swap. Zero on the stablecoin executor. */
   swapRelayerTip: bigint
-  /** What the portal pays the first prover of the burn's checkpoint. */
   proverTip: bigint
-  /** Every component summed: the whole fee, and the atomic floor an amount has to clear. */
   floorAtomic: bigint
 }
 
 export interface SwapEstimate {
-  /** Exact output in the selected asset's smallest unit. */
   amountOut: bigint
-  /** Decimal exponent for formatting `amountOut`. */
   decimals: number
-  /** ETH the gas share pays, wei. Absent without one. */
   gasOut?: bigint
 }
 
-/**
- * `status` tracks the estimate; the fee is priced on its own. The direct route answers both outright.
- * A swap route's `fee` is undefined until its first simulation, so every figure and gate reads `fee`,
- * never `status` alone.
- */
 export interface WithdrawalQuoteState {
   status: "loading" | "ready" | "unavailable"
-  /** The route's fee. Kept while the same route reloads, so the floor never flickers away. */
   fee?: WithdrawalFee
-  /** The output for the exact amount. Absent while only the fee is priced, and for an amount below the floor. */
   estimate?: SwapEstimate
 }
 
-/** One simulation's answer: the fee always, the output only for a real amount above the floor. */
 export interface SwapQuote {
   fee: WithdrawalFee
   estimate?: SwapEstimate
@@ -72,35 +47,26 @@ export interface SwapQuote {
 
 export type SwapArgs = {
   output: SwapEscrowOutput
-  /** Absent prices the route alone, on a reference amount. */
   amountAtomic?: bigint
-  /** Absent prices against a placeholder recipient. */
   recipient?: Address
   proverTip?: bigint
-  /** DAI the stablecoin withdrawal executor swaps to ETH for the recipient before its route. */
   daiForGas?: bigint
 }
-/** The page's reads a route's quote takes: its L1 client's config, and its executor reads. */
 export interface RouteQuoteReads {
   config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl" | "l1ChainId">
   chain: ExecutorReads & MultiStepExecutorReads
 }
 
-/** Priced when there is no amount yet. Gas does not depend on the swap size, so any fillable amount serves. */
 const REFERENCE_AMOUNT = 1_000n * 10n ** 18n
-/** Priced when there is no recipient yet: an address that accepts ETH and holds no code. */
 const REFERENCE_RECIPIENT = "0x000000000000000000000000000000000000dEaD" as Address
 
-/** The direct route's output: the burn amount itself, so it needs no simulation to answer. */
 const echoEstimate = (amountAtomic?: bigint): SwapEstimate | undefined =>
   amountAtomic !== undefined && amountAtomic > 0n
     ? { amountOut: amountAtomic, decimals: DEFAULT_DECIMALS }
     : undefined
 
-/** The executor terms a quote prices: its fee, and who receives it. */
 export type ExecutorTerms = Pick<WithdrawalExecutor, "fee" | "beneficiary">
 
-/** A stablecoin executor route's whole fee at `proverTip`: the executor's fee and the tips. */
 export function routeFee(
   proverTip: bigint,
   { fee: withdrawalFee, beneficiary }: ExecutorTerms,
@@ -115,12 +81,6 @@ export function routeFee(
   }
 }
 
-/**
- * Price the route that pays this withdrawal on `tuple`'s deployment: the stablecoin payout's, or ETH
- * on the executor, which refuses a deployment whose executor lacks the swap's adapters. The fee is
- * always answered: an amount the fee leaves nothing of gets its floor back without an estimate, and
- * no amount at all prices the route on a reference amount.
- */
 export async function simulateSwapForTuple(
   args: SwapArgs,
   tuple: OxideEnvTuple,
@@ -131,10 +91,6 @@ export async function simulateSwapForTuple(
   return quoteEthOnExecutor(args, await requireEthPayoutRail(page.chain, tuple), page)
 }
 
-/**
- * An ETH payout on the deployment's `MultiStepExecutor`: the fee is the protocol fee, the prover's
- * tip and the release's tip, which the route's simulation prices. No plain relayer tip applies.
- */
 async function quoteEthOnExecutor(
   args: SwapArgs,
   { deployment, fee: withdrawalFee }: ExecutorRail,
@@ -173,10 +129,6 @@ async function quoteEthOnExecutor(
   }
 }
 
-/**
- * A swapped payout through the stablecoin withdrawal executor: the fee is its fee and the fixed tips, as on the direct
- * route, and the estimate is what the executor's swaps pay the recipient now.
- */
 async function quoteStablecoinRoute(
   args: SwapArgs & { output: "DAI" | "USDC" | "USDT" },
   tuple: OxideEnvTuple,
@@ -211,10 +163,6 @@ async function quoteStablecoinRoute(
   }
 }
 
-/**
- * The direct route: the typed amount lands, and the fee is the executor's fee plus the fixed tips.
- * Unavailable without an executor or once its read failed.
- */
 export function directQuote(
   executor: QueryState<ExecutorTerms> | null,
   proverTip: bigint,

@@ -1,13 +1,3 @@
-/**
- * ContractService oxide overlay — unit tests.
- *
- * Proves the read-time overlay invariants:
- *   - storage keeps RAW ledger values while reads return overlaid ones
- *     (read-time derivation, nothing persisted)
- *   - getRegistry* pre-overlay accessors expose the comparison anchors
- *   - sandbox (no profile) → no client constructed, reads byte-identical
- */
-
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest"
 import { readFileSync } from "fs"
 import { fileURLToPath } from "url"
@@ -32,8 +22,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const MANIFEST_PATH = resolve(__dirname, "../oxide/fixtures/manifest.v4.json")
 const manifestFixture = JSON.parse(readFileSync(MANIFEST_PATH, "utf-8"))
 
-// A manifest whose oxide-owned values all differ from the raw source values below, so
-// every overlay assertion is a real divergence rather than a coincidence.
 const ROLLED_L2_TOKEN = "0x2222222222222222222222222222222222222222222222222222222222222222"
 const ROLLED_PORTAL = "0x1111111111111111111111111111111111111111"
 const ROLLED_TOKEN = "0x3333333333333333333333333333333333333333"
@@ -111,7 +99,6 @@ async function makeSeededLedgerService(opts: {
   return built
 }
 
-// Fake timers, so a failed manifest fetch's boot retry never fires into a later test.
 beforeEach(() => {
   vi.useFakeTimers()
 })
@@ -196,8 +183,6 @@ describe("ContractService oxide overlay", () => {
     expect(read?.toString()).toBe(RAW_ASSERTED)
   })
 
-  // Mainnet has no state where the token address is legitimately unknowable, so the profile
-  // read fails where the cause is instead of a generic "no address" far downstream.
   it("mainnet profile mode, manifest down, no cache: oxideToken read throws", async () => {
     const { service } = makeService({
       network: Network.MAINNET,
@@ -211,7 +196,6 @@ describe("ContractService oxide overlay", () => {
       .catch((e: unknown) => e)
     expect(rejection).toBeInstanceOf(OxideTupleUnresolvedError)
     expect(String(rejection)).toMatch(/mainnet oxideToken is unresolved/)
-    // Only the token fails closed — other profile reads keep the soft path.
     await expect(service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)).resolves.toBeUndefined()
   })
 

@@ -39,18 +39,12 @@ import {
 import { ACTIVITY_PATH } from "../../shell/navPaths"
 import copy from "@obsidion/wallet-features/deposit/InvestDepositSheet/InvestDepositSheet.copy"
 
-/**
- * An investing asset's deposit: the account's deposit address for `coin`, with the asset's limits
- * and fee in its own units, from the address's creation until the funds sent to it show in
- * Investments.
- */
 export function InvestDepositSheet({
   asset,
   coin,
   onClose,
 }: {
   asset: SpotAsset
-  /** The coin the address asks for: the asset's token, or ether where the address wraps it. */
   coin: DepositTokenOption
   onClose: () => void
 }) {
@@ -89,7 +83,6 @@ export function InvestDepositSheet({
 
   const phase: DepositSheetPhase =
     funded !== undefined ? "spotted" : !address ? "creating" : copied ? "waiting" : "ready"
-  // Without the fee nothing may be sent: the sheet could not say what a deposit credits.
   const ready = !!address && facts !== undefined
   const checked = eligibility.kind === "amount-unknown"
 

@@ -11,7 +11,6 @@ const contract = contractJson
 const migrationsDir = new URL(`${contract.migrations.directory}/`, repoRoot)
 const migration = (file: string) => readFileSync(new URL(file, migrationsDir), "utf8")
 
-/** Statements left after dropping `--` comments. */
 const statements = (sql: string) =>
   sql
     .replace(/--.*$/gm, "")

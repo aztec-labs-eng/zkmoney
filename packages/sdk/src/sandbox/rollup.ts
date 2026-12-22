@@ -6,11 +6,6 @@ import { MockRollupAbi, MockRollupBytecode } from "@oxide/l1-contracts/artifacts
 import { createWalletClient, http, parseAbi, toHex, type Hex } from "viem"
 import { foundry } from "viem/chains"
 
-/**
- * Makes a stand-in rollup canonical in `portal`'s registry on an anvil, so the portal can freeze: it freezes only
- * once its rollup is no longer the canonical one. The registry's governance is impersonated, as Oxide's own e2e
- * does, and the nodes keep running their own rollups. Does nothing when the portal's rollup is already not canonical.
- */
 export async function makeRollupNonCanonical(
   l1Client: ExtendedViemWalletClient,
   portal: OxidePortalContract,

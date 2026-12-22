@@ -7,24 +7,15 @@ import {
   type WithdrawalRecord,
 } from "../../core/services/bridge/types"
 
-/** What a burn's recovery data says it paid: the executor, and that executor's fee. */
 export interface BurnExecutor {
   executor: Hex
   withdrawalFee: bigint
 }
 
-/** The fields a `patch` sets; it names the phase the writer means the record to hold. */
 export type WithdrawalPatch = Partial<WithdrawalRecord> & Pick<WithdrawalRecord, "phase">
 
-/**
- * What changes a withdrawal record. The flows and the tracker write `patch` and `mined`, and the
- * tracker writes `unspent`; the reorg pass writes `demoted`, `revived` and `burnDropped`; boot
- * writes `interrupted`; the rescan writes `executorMigrated`. A `patch` or `unspent` carries the
- * record's `reorgEpoch` as its writer read it.
- */
 export type WithdrawalEvent =
   | { type: "patch"; fields: WithdrawalPatch }
-  /** `rawAmount` and `relayerTip` keep the record's own values when absent. */
   | {
       type: "mined"
       l2TxHash: string
@@ -32,20 +23,13 @@ export type WithdrawalEvent =
       rawAmount?: string
       relayerTip?: string
     }
-  /** L1 read the burn unspent in `finalizing_l1`, so its release came after. */
   | { type: "unspent"; reorgEpoch?: number }
-  /** A reorg: back one phase, or `failed` when the burn dropped. */
   | { type: "demoted"; droppedBurn?: boolean }
-  /** A dropped-burn failure whose burn is on chain after all. */
   | { type: "revived" }
-  /** When the burn first read as dropped; `undefined` clears it. */
   | { type: "burnDropped"; at: number | undefined }
-  /** A pre-mine row the tab closed on before its burn was sent. */
   | { type: "interrupted" }
-  /** Stamps the burn's executor (and its fee, where the record names none) on a version 1 record. */
   | { type: "executorMigrated"; burn?: BurnExecutor }
 
-/** Phases reached only by observing the L1 release; nothing local outranks or unwinds them. */
 const RELEASED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "swapping",
   "bridging",
@@ -54,31 +38,18 @@ const RELEASED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "done",
 ])
 
-/** Phases a release settled for good. A dropped burn's `failed` can still come back. */
 const SETTLED_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>(["done", "recovered"])
 
-/** What a reorg can still undo: a mined burn not yet released. */
 export function isDemotable(phase: WithdrawalPhase): boolean {
   return !RELEASED_PHASES.has(phase) && phase !== "failed" && phase !== "submitting"
 }
 
-/** The first terminal entry's time sticks. */
 function stampTerminal(record: WithdrawalRecord, now: number): WithdrawalRecord {
   return WITHDRAWAL_TERMINAL_PHASES.has(record.phase) && !record.endTime
     ? { ...record, endTime: now }
     : record
 }
 
-/**
- * The one place a withdrawal record changes; `undefined` leaves it as it is.
- * - Once a reorg demoted the record (`reorgEpoch > 0`), a `patch` or `unspent` from another epoch
- *   is ignored.
- * - A `patch` never moves a `done` or `recovered` record to another phase.
- * - `unspent` stamps `unspentAt` once, in `finalizing_l1`; a reorg clears it.
- * - `demoted` refuses a released, failed or pre-mine record; `revived` takes only a dropped-burn
- *   failure; `burnDropped` sets only on a demotable record and never moves a recorded time.
- * - Entering a terminal phase stamps `endTime` once.
- */
 export function withdrawalTransition(
   record: WithdrawalRecord,
   event: WithdrawalEvent,
@@ -91,7 +62,6 @@ export function withdrawalTransition(
       if (SETTLED_PHASES.has(record.phase) && event.fields.phase !== record.phase) return undefined
       return stampTerminal({ ...record, ...event.fields, localId: record.localId }, now)
     case "mined":
-      // A malformed hash would read as "burn not found" in every later lookup.
       if (!isHash(event.l2TxHash))
         throw new WalletError(
           "invariant",
@@ -112,7 +82,6 @@ export function withdrawalTransition(
       return { ...record, unspentAt: now }
     case "demoted":
       if (!isDemotable(record.phase)) return undefined
-      // `finalizeTxHash` and `unspentAt` name a release and a read the reorg invalidated.
       return event.droppedBurn
         ? {
             ...record,
@@ -182,7 +151,6 @@ export function withdrawalTransition(
   }
 }
 
-/** The words a failed withdrawal carried before failures were codes, by the code each one is. */
 const FAILURE_TEXTS: readonly (readonly [RegExp, ErrorCode])[] = [
   [/^This withdrawal was interrupted before it finished\./, "withdrawal.interrupted"],
   [/^Withdrawal transaction dropped in a reorg$/, "withdrawal.reorged"],
@@ -196,7 +164,6 @@ const FAILURE_TEXTS: readonly (readonly [RegExp, ErrorCode])[] = [
   ],
 ]
 
-/** A failure's text as its code: the text stays as debug detail when no code names it. */
 export function withdrawalFailure(text: string): Failure {
   const code = FAILURE_TEXTS.find(([pattern]) => pattern.test(text))?.[1]
   if (code) return { code }

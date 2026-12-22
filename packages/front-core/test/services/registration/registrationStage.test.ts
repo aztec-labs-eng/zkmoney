@@ -21,7 +21,6 @@ type Row = [string, Partial<PendingRegistrationRecord>, RegistrationStageInputs,
 describe("registrationStage", () => {
   it.each<Row>([
     ["nothing seen", {}, {}, "reserved"],
-    // The rail stamps any balance on a watched address; only `funded` says it covers the floor.
     ["a discovered deposit", {}, { deposit: sipaDeposit() }, "reserved"],
     ["a refunded deposit", {}, { deposit: sipaDeposit({ phase: "recovered" }) }, "reserved"],
     [

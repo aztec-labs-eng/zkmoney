@@ -1,8 +1,3 @@
-/**
- * Withdraw while old versions hold the account's funds: one run refunds all of them. Withdraw to
- * Ethereum sends them privately to any address. Withdraw with my own wallet sends each refund from
- * the user's Ethereum wallet, which pays the gas. Funds on this version stay.
- */
 import type { Pace } from "@obsidion/core/cadence"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
@@ -69,7 +64,6 @@ const add = (a: FrozenSourceFunds, b: FrozenSourceFunds) => ({
 
 type SourceRead = { ws: WithdrawableSource; read: FrozenExitRead; symbol: string }
 
-/** Each source's candidates, read once to its tip: every figure on the screen comes from them. */
 async function scanSources(
   page: Parameters<typeof openOldVersionExit>[0],
   sources: readonly WithdrawableSource[],
@@ -85,7 +79,6 @@ async function scanSources(
   const savingsRead = savings.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))
   const sum = (reads: SourceRead[]) => reads.map((r) => frozenExitSummary(r.read)).reduce(add, NONE)
   const total = sum(main)
-  // This version keeps no record of the old version's links, so the refund's count stands.
   const funds: FrozenFunds = { main: total, openLinks: total.links }
   if (savingsRead.length) funds.savings = sum(savingsRead)
   if (savingsRead.length < savings.length) funds.savingsFailed = true
@@ -96,7 +89,6 @@ async function scanSources(
   }
 }
 
-/** The own-wallet route's gas, in USD: every refund it sends, at the withdrawal subsidy's model. */
 async function refundGasUsd({ config, chain }: PageFacts, reads: readonly SourceRead[]) {
   const subsidy = (await chain.oxideTuple.read()).withdrawalSubsidy
   if (!subsidy) return undefined
@@ -105,7 +97,6 @@ async function refundGasUsd({ config, chain }: PageFacts, reads: readonly Source
   return (await estimateFrozenSelfRefundCost(l1PublicClient(config), subsidy as Address, kinds)).usd
 }
 
-/** `pace`: the page's, which the zk.money route's settle wait reads on. */
 export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "foreignMs"> }) {
   const session = useSession()
   const { config } = session.page
@@ -113,15 +104,12 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const sources = useStore(withdrawableSources)
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
-  // An old version's Savings shares are worth the price of the holding on their token, which the
-  // profile may no longer list.
   const savingsToken = sources.find((s) => s.savings)?.source.underlying?.toLowerCase()
   const sharePrice = useStore(session.page.chain.savingsPrices, (s) => {
     const read = s.status === "ready" ? s.value : []
     const price = read.find((r) => r.holding.held.underlying.toLowerCase() === savingsToken)
     return price && !("failed" in price) ? price.sharePrice : undefined
   })
-  // The sources the screen opened with: a scan after the withdrawal must not reset them.
   const opened = useRef(sources)
   const [destination, setDestination] = useState("")
   const [scanned, setScanned] = useState<{ funds: FrozenFunds; savingsSymbol: string }>()
@@ -146,7 +134,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     sharePrice === undefined ? shares : savingsValue(shares, sharePrice)
   const fee = quote && quote.tips.main + shareUsd(quote.tips.savings)
   const moving = quote && quote.moving.main + shareUsd(quote.moving.savings)
-  // Each refund's dollar figure is saved, so Savings waits for a real share price.
   const priced = !quote?.moving.savings || sharePrice !== undefined
   const sourceUsd = (source: WithdrawableSource, amount: bigint) =>
     source.savings ? shareUsd(amount) : amount
@@ -159,7 +146,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     let live = true
     setScanned(undefined)
     setFailed(false)
-    // A quote from before the last run must not price the next one.
     setQuote(undefined)
     setFeeFailed(false)
     setGasUsd(undefined)
@@ -167,7 +153,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       .then(({ reads, ...next }) => {
         if (!live) return
         setScanned(next)
-        // Both routes refund every source, so an unread one leaves neither priced.
         if (next.funds.savingsFailed) return setFeeFailed(true)
         zk.fee(reads)
           .then((q) => live && setQuote(q))
@@ -176,7 +161,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
             setFeeFailed(true)
             session.page.platform.errors.report(e, "withdraw:zk-money-fee")
           })
-        // The estimate is optional: without it the screens name the gas without a figure.
         void bestEffort("withdraw.gasUnestimated", refundGasUsd(session.page, reads)).then(
           (usd) => live && setGasUsd(usd),
         )
@@ -191,7 +175,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       live = false
     }
   }, [session.page, zk, scan])
-  // Withdraw stops offering what no batch refunds, such as a note above the portal's cap.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!funds || done) return
@@ -200,7 +183,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     if (funds.savings && !funds.savings.refundable)
       opened.current.filter((s) => s.savings).forEach((s) => skipUnrefundableSource(s.source))
   }, [funds, done])
-  // Read again once the user leaves: before that, the gate would replace this screen.
   const mounted = useRef(true)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(
@@ -213,8 +195,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   useEffect(() => {
     if (done || zkDone) return noteOldVersionWithdrawn
   }, [done, zkDone])
-  // The desktop helper page picks its account after the refund is proven, so the user names it and
-  // the helper refuses any other payer.
   const typedAddress = (zkRoute ? typed : destination).trim()
   const to =
     zkRoute || bridgeMode
@@ -226,7 +206,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       : l1.account
   const screening = useScreenedAddress(to)
   const refundable = !!funds && funds.main.refundable + (funds.savings?.refundable ?? 0n) > 0n
-  // A run must refund every source, so an unread Savings asks for another scan first.
   const unread = failed || !!funds?.savingsFailed
   const ready = !!to && screening.cleared && refundable && !unread
   const total = funds ? funds.main.refundable + shareUsd(funds.savings?.refundable ?? 0n) : 0n
@@ -295,7 +274,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
                 onStage: setStage,
                 pace,
               })
-          // Main first, then Savings, which pays out its own token.
           const order = [
             ...opened.current.filter((s) => !s.savings),
             ...opened.current.filter((s) => s.savings && funds.savings?.refundable),
@@ -392,8 +370,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     !refundable || moving === undefined || !priced
       ? undefined
       : moving === 0n
-      ? // No refund covers its tip, so the route moves nothing: its fee takes the whole balance.
-        total > WITHDRAW_RELAYER_TIP
+      ? total > WITHDRAW_RELAYER_TIP
         ? total
         : WITHDRAW_RELAYER_TIP
       : fee
@@ -427,7 +404,6 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     />
   )
   const savingsFunds = funds?.savings
-  // Open links this browser recorded that the refund found no escrow notes for.
   const missing =
     funds && funds.openLinks > funds.main.links ? funds.openLinks - funds.main.links : 0n
   const waiting = funds ? funds.main.waiting + shareUsd(savingsFunds?.waiting ?? 0n) : 0n

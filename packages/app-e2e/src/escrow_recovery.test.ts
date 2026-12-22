@@ -41,7 +41,6 @@ const ERC20_RECOVERY_TARGET: Address = '0x22222222222222222222222222222222222222
 const ETH_RECOVERY_TARGET: Address = '0x4444444444444444444444444444444444444444';
 const L1_RECIPIENT: Address = '0x5555555555555555555555555555555555555555';
 
-// Recovery is `EscrowBase` code, so the swap escrow stands in for every escrow.
 describe('escrow recovery', () => {
   let chain: L1Chain;
 
@@ -71,8 +70,6 @@ describe('escrow recovery', () => {
       'mDAI',
       deployer.address,
     ]);
-    // Recovery never swaps, so the route contracts only have to exist: the escrow constructor checks that the feed
-    // has code, and the other addresses are only stored.
     const placeholder = `0x${'ee'.repeat(20)}` as Address;
     swapEscrowFactoryV2 = await deploySwapEscrowFactory(deployerWallet, publicClient, {
       dai,
@@ -130,7 +127,6 @@ describe('escrow recovery', () => {
 
   it('recovers ETH with a passkey signature', async () => {
     const escrow = await deployEscrow('recovery-eth');
-    // The escrow takes ETH only from WETH, so the test sets its balance directly.
     await deployerWallet.request({
       method: 'anvil_setBalance' as never,
       params: [escrow, toHex(ETH_AMOUNT)] as never,

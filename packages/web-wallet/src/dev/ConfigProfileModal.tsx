@@ -25,20 +25,15 @@ const PROFILE_URL = import.meta.env.VITE_CONFIG_PROFILE_URL as string | undefine
 const EXPECTED_PROFILE_ID = import.meta.env.VITE_CONFIG_EXPECTED_PROFILE_ID
 const NETWORK = import.meta.env.VITE_NETWORK ?? "sandbox"
 
-/** What the summary shows of a valid document. */
 interface DocumentSummary {
   identity: [label: string, value: string][]
   rows: [label: string, value: string][]
-  /** Fields the build overrides. */
   overridden: string[]
 }
 
-/** One document the editor drafts: where it lives, how it is checked, and its words. */
 interface DocumentSpec {
   kind: ConfigDocument
-  /** Where the live document is read. */
   url: string | undefined
-  /** Throws what is wrong with `text`; returns its summary. */
   validate(text: string): DocumentSummary
   words: typeof copy.profile | typeof copy.features
 }
@@ -113,7 +108,6 @@ const FEATURES: DocumentSpec = {
   url: PROFILE_URL && featuresUrlOf(PROFILE_URL),
   validate(text) {
     const data: unknown = JSON.parse(text)
-    // The identity the wallet checks, then every rule the publisher enforces.
     parseServedFeatures(data, {
       expected: { profileId: EXPECTED_PROFILE_ID, network: parseNetwork(NETWORK) },
     })
@@ -135,7 +129,6 @@ export function ConfigProfileModal({ onClose }: { onClose: () => void }) {
   return <ConfigDocumentModal spec={PROFILE} onClose={onClose} />
 }
 
-/** The Settings row that opens {@link FeaturesModal}. */
 export const featuresEditorLabel = copy.features.title
 
 export function FeaturesModal({ onClose }: { onClose: () => void }) {

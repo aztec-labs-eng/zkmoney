@@ -39,17 +39,14 @@ interface AcrossFee {
 
 interface AcrossSwapApproval {
   inputAmount: string
-  /** What the bridge call may pull, slippage included. */
   maxInputAmount?: string
   expectedOutputAmount: string
   minOutputAmount?: string
-  /** In the input token. `total` nets the expected swap impact; `totalMax` matches the min output. */
   fees: { total: AcrossFee; totalMax?: AcrossFee }
   expectedFillTime: number
   quoteExpiryTimestamp: number
   approvalTxns?: AcrossTx[]
   swapTx: AcrossTx
-  /** The bridge leg; shown only, never checked. */
   steps?: { bridge?: { inputAmount?: string; tokenIn?: { symbol?: string } } }
 }
 
@@ -85,25 +82,14 @@ function statusOf(body: AcrossDepositStatus): BridgeInStatus {
   }
 }
 
-/** The Across contracts a quote's calls may name, from the trusted profile. */
 export interface AcrossContracts {
-  /**
-   * Per origin chain: the SpokePool and the periphery. A chain with none quotes nothing. Exchanges
-   * are not listed: in `swapAndBridge` the periphery hands the swap amount to its own SwapProxy,
-   * which alone calls the exchange, and the deposit's parties come from `depositData`. So an
-   * exchange never holds the approval and cannot redirect funds; `checkMinSwapOut` bounds its loss.
-   */
   origin: ReadonlyMap<number, readonly Address[]>
-  /** Per origin chain, each listed token by symbol: what an origin swap must bridge to land it. */
   bridged: ReadonlyMap<number, ReadonlyMap<string, Address>>
-  /** The L1 MulticallHandler a deposit with a message pays. Without it no such deposit quotes. */
   multicallHandler?: Address
 }
 
-/** A token's ERC-20 decimals on a chain, read from the profile's RPCs. */
 export type TokenDecimals = (chainId: number, token: Address) => Promise<number>
 
-/** The SpokePool's deposits and the periphery's native deposit and origin swap. */
 const ACROSS_ABI = parseAbi([
   "function deposit(bytes32 depositor, bytes32 recipient, bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, bytes32 exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)",
   "function depositV3(address depositor, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, address exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)",
@@ -114,22 +100,18 @@ const ACROSS_ABI = parseAbi([
   "function swapAndBridge(SwapAndDepositData swapAndDepositData)",
 ])
 
-/** The MulticallHandler's message: the calls it makes with what the fill pays it. */
 const INSTRUCTIONS = parseAbiParameters(
   "((address target, bytes callData, uint256 value)[] calls, address fallbackRecipient)",
 )
-/** The handler's one call a message may make on it, and the output token's one call. */
 const MESSAGE_ABI = parseAbi([
   "function drainLeftoverTokens(address token, address destination)",
   "function transfer(address to, uint256 amount)",
 ])
 
-/** A bridge call read as the deposit it makes; `swap` is set for an origin swap. */
 interface AcrossDeposit {
   spokePool: Address
   depositor: Hex
   recipient: Hex
-  /** The token the call takes; undefined for a native deposit, which takes `wrapped`. */
   inputToken?: Hex
   wrapped?: Address
   outputToken: Hex
@@ -137,7 +119,6 @@ interface AcrossDeposit {
   outputAmount: bigint
   destinationChainId: bigint
   message: Hex
-  /** `minOut` is in `bridged`, the token the swap returns and the deposit bridges. */
   swap?: { minOut: bigint; bridged: Address; submissionFee: bigint }
 }
 
@@ -148,7 +129,6 @@ function refuse(check: string, detail: string, cause?: unknown): never {
   })
 }
 
-/** Decodes untrusted calldata, refusing it under `check` if it does not decode. */
 function decoded<T>(check: string, read: () => T): T {
   try {
     return read()
@@ -158,7 +138,6 @@ function decoded<T>(check: string, read: () => T): T {
   }
 }
 
-/** A 20-byte address or a bytes32 that holds one, compared without case. */
 function names(word: Hex, address: Address): boolean {
   if (size(word) === 32 && BigInt(slice(word, 0, 12)) !== 0n) return false
   return isAddressEqual(size(word) === 32 ? slice(word, 12) : word, address)
@@ -223,12 +202,6 @@ function depositOf(call: AcrossTx): AcrossDeposit {
   }
 }
 
-/**
- * That the deposit lands at least `landing` of the request's output token with the recipient:
- * directly, or through the MulticallHandler and a message that {@link checkMessage} passes. Native
- * ether out is filled as `filledAs`, its wrapped token, and only directly: the SpokePool unwraps
- * it for a recipient with no code, and hands a contract the wrapped token.
- */
 function checkDelivery(
   deposit: AcrossDeposit,
   request: BridgeInQuoteRequest,
@@ -249,12 +222,6 @@ function checkDelivery(
   checkMessage(deposit.message, request, handler)
 }
 
-/**
- * That the handler's calls send the output token to the recipient alone: a drain of it or a
- * transfer of it, each to the recipient, and no other call on the handler or the token. Other
- * calls carry no value, and the handler grants no allowance, so they move nothing it holds. A
- * fallback other than the recipient would take everything should a call fail.
- */
 function checkMessage(message: Hex, request: BridgeInQuoteRequest, handler: Address) {
   const { recipient, outputToken } = request
   const [{ calls, fallbackRecipient }] = decoded("message", () =>
@@ -265,8 +232,6 @@ function checkMessage(message: Hex, request: BridgeInQuoteRequest, handler: Addr
     !isAddressEqual(fallbackRecipient, recipient)
   )
     refuse("message", "falls back to someone else")
-  // The handler's entry point takes any caller, so a fill left in it is anyone's: the message must
-  // drain the landing to the recipient.
   let drained = false
   for (const { target, callData, value } of calls) {
     if (value !== 0n) refuse("message", "sends value")
@@ -289,12 +254,6 @@ function checkMessage(message: Hex, request: BridgeInQuoteRequest, handler: Addr
   if (!drained) refuse("message", "leaves the landing in the handler")
 }
 
-/**
- * That an origin swap bridges the origin chain's listed token of the landing's symbol, and returns
- * no less of it than the deposit lands: its minimum against the deposit's output in the L1 token,
- * each at its own chain's decimals. The periphery reverts below the minimum, so with `outputAmount`
- * checked against the quote, the swap cannot land less than was shown.
- */
 async function checkMinSwapOut(
   swap: NonNullable<AcrossDeposit["swap"]>,
   outputAmount: bigint,
@@ -317,12 +276,6 @@ async function checkMinSwapOut(
     refuse("minSwapOut", "lets its swap return less than lands")
 }
 
-/**
- * Refuses a quote whose calls do anything but bridge the request: approvals of the input token to
- * the bridge call alone, a call to a listed Across contract with the value it takes, and a deposit
- * from the depositor, to the destination, of a quoted amount, that pays the recipient. Returns the
- * deposit.
- */
 async function checkQuote(
   request: BridgeInQuoteRequest,
   body: AcrossSwapApproval,
@@ -375,11 +328,6 @@ async function checkQuote(
   return deposit
 }
 
-/**
- * What a checked deposit bridges, and so what Across refunds, when it is not the request's input:
- * an origin swap's output, at least its minimum, or a native deposit's wrapped token. Named as the
- * profile lists it, else as Across does; undefined when neither names it.
- */
 async function bridgedOf(
   deposit: AcrossDeposit,
   body: AcrossSwapApproval,
@@ -408,13 +356,11 @@ async function bridgedOf(
   return { symbol, amount, decimals: places }
 }
 
-/** Across's error body. Its amounts are only in `message`, which is never parsed. */
 interface AcrossError {
   code?: string
   message?: string
 }
 
-/** Across's Swap API. A quote's `outputAmount` is the least the recipient receives. */
 export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
   constructor(
     private readonly apiUrl: string,
@@ -449,7 +395,6 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     const deposit = await checkQuote(request, body, this.contracts, outputAmount, this.decimals)
     const bridged = await bridgedOf(deposit, body, request, this.contracts, this.decimals)
     const pull = BigInt(body.maxInputAmount ?? body.inputAmount)
-    // Across asks for an unlimited allowance; this grants only what the bridge call may pull.
     const approvals = (body.approvalTxns ?? []).map((approval) => ({
       ...approval,
       data: encodeFunctionData({
@@ -470,7 +415,6 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
       ...(feeUsd !== undefined && { feeUsd }),
       ...(bridged && { bridged }),
       fillSeconds: body.expectedFillTime,
-      // Some routes come back with 0.
       ...(body.quoteExpiryTimestamp > 0 && { expiresAt: body.quoteExpiryTimestamp * 1000 }),
       txs: [...approvals, body.swapTx].map(tx),
     }
@@ -501,7 +445,6 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     return { originTxHash: body.depositTxHash, status: statusOf(body) }
   }
 
-  /** `undefined` on 404, which Across answers for a deposit it has not indexed yet. */
   private async get(path: string, name: string): Promise<unknown> {
     const response = await this.fetchImpl(`${this.apiUrl}${path}`, {
       // eslint-disable-next-line local/timer-in-view -- ZKM-1988

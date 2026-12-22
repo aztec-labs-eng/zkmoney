@@ -20,17 +20,6 @@ import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { scannedRow } from "../../src/engine/transfers/transferEvents"
 import { derived } from "../../src/engine/store/store"
 
-/**
- * Sandbox e2e for the on-chain payment-request join: B requests from A (a contact request and a
- * link request), A pays through the RequestPay rail's service leg — `TokenService.sendToken` with
- * the `requestId` option — and B's rows read paid via the `Transfer.meta` reference entry alone. **No XMTP anywhere in
- * this file**: B's ingest is exactly what the receive pipeline writes after verification
- * (`verifyTransferClaims` → `record`), and `resolveRequests` reads the payment from the row.
- * A plain send of the same amount without a `requestId` leaves a pending row untouched.
- *
- * Needs `aztec start --local-network`; run via `pnpm test:e2e:requests`.
- */
-
 const AMOUNT_HUMAN = "25"
 
 const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs = 15_000) => {
@@ -43,7 +32,6 @@ const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs = 15_
 }
 
 describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", () => {
-  // A = payer (funded), B = requester.
   let alice: BaseAccount
   let bob: BaseAccount
   let tokenService: TokenService
@@ -52,10 +40,8 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
   let tokenDecimals: number
   let rawAmount: bigint
 
-  // B's device state.
   let requests: Requests
   let transactions: Transfers
-  /** B's row as screens read it: paid once a receive carrying its id is stored. */
   const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
 
   beforeAll(async () => {
@@ -75,7 +61,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })
-    // Watched, so the view follows the payments.
     requests.view.subscribe(() => {})
   }, TIMEOUT)
 
@@ -95,7 +80,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     }
   }
 
-  /** A pays: the RequestPay rail's service leg — an ordinary send carrying the id in meta. */
   async function pay(requestId?: string): Promise<{ txHash: TxHash; blockNumber: number }> {
     const transfer = await tokenService.sendToken(bob.getAddress(), AMOUNT_HUMAN, {
       userAccount: alice,
@@ -111,7 +95,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
     }
   }
 
-  /** B's receive pipeline after XMTP-independent discovery: verify on-chain, then ingest the row. */
   async function verifyAndIngest(
     sent: { txHash: TxHash; blockNumber: number },
     fromTag: string,
@@ -173,7 +156,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
       await requests.add(row)
 
       const sent = await pay(row.id)
-      // A link payer is a stranger — attribution is not the contact tag.
       await verifyAndIngest(sent, "stranger")
 
       expect(await waitUntil(async () => findRequest(row.id)?.status === "fulfilled")).toBe(true)
@@ -191,7 +173,6 @@ describe("request fulfilment joins on Transfer.meta (real sandbox, no XMTP)", ()
       const decodedId = await verifyAndIngest(sent, "alice")
       expect(decodedId).toBeUndefined()
 
-      // Give the ingest a beat, then assert the row still reads unpaid.
       expect(await waitUntil(async () => findRequest(row.id)?.status !== "pending", 2_000)).toBe(
         false,
       )

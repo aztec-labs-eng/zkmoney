@@ -1,10 +1,3 @@
-/**
- * What the inbox keeps of the requests other accounts send, one case per rule: a request whose
- * fields break the wire caps is never stored, a sender and the whole account keep their newest
- * requests within their budgets, and a declined request keeps only what dedupes its re-delivery.
- * Requests arrive as wire bytes the codec decodes, through the real driver, receiver and stores over
- * memory. The requests store's own tests cover the budgets' bytes and order.
- */
 import { describe, expect, it } from "vitest"
 import { AztecPaymentRequestCodec } from "@obsidion/sdk"
 import {
@@ -29,7 +22,6 @@ const NOW = 1_700_000_000_000
 const BOB: WalletIdentity = { handle: "bob", address: `0x${"22".repeat(32)}`, claimedAt: 0 }
 const TOKEN = `0x${"33".repeat(32)}`
 const PREFIX = "acct/requests/"
-/** The approved budgets, written out so that a change to them fails here. */
 const PER_SENDER = { count: 20, bytes: 16 * 1024 }
 const ACCOUNT = { count: 500, bytes: 256 * 1024 }
 
@@ -43,7 +35,6 @@ const xmtpAddress = (tag: string) =>
     .padEnd(40, "0")
     .slice(0, 40)}`
 
-/** A request from `tag`, as its wallet sends it. */
 const content = (n: number, tag: string, over: Record<string, unknown> = {}) => ({
   kind: "request",
   requestId: requestId(n),
@@ -55,7 +46,6 @@ const content = (n: number, tag: string, over: Record<string, unknown> = {}) => 
   ...over,
 })
 
-/** A message on the wire, sent `n` ms after NOW. The SDK reads one its codec refuses as no content. */
 function wire(n: number, body: Record<string, unknown>): InboxMessage {
   const bytes = new TextEncoder().encode(JSON.stringify(body))
   return {
@@ -72,10 +62,6 @@ function wire(n: number, body: Record<string, unknown>): InboxMessage {
   }
 }
 
-/**
- * One DM per sender tag; `installationId` changes as a restore or a new installation does. `served`
- * counts the messages its reads returned.
- */
 function fakeClient(dms: Record<string, InboxMessage[]>) {
   const conversations: InboxConversation[] = Object.keys(dms).map((tag) => ({ id: `dm-${tag}` }))
   const tagOf = (c: InboxConversation) => c.id.slice(3)
@@ -106,7 +92,6 @@ function fakeClient(dms: Record<string, InboxMessage[]>) {
 
 const payments = () => memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly
 
-/** The account's requests over `backend`, as a page load opens them. */
 async function openRequests(backend: MemoryBackend) {
   const requests = createRequests({
     milestones: { reached: () => true },
@@ -118,7 +103,6 @@ async function openRequests(backend: MemoryBackend) {
   return requests
 }
 
-/** The inbox over `backend`, run until every message was read. Every sender is registered. */
 async function receive(backend: MemoryBackend, dms: Record<string, InboxMessage[]>) {
   const client = fakeClient(dms)
   const db = openDatabase(backend)
@@ -141,7 +125,6 @@ async function receive(backend: MemoryBackend, dms: Record<string, InboxMessage[
     allowNonContactRequests: () => true,
     now: () => NOW,
   })
-  // Polls until one reads no message: a poll stops each conversation at its request budget.
   const drain = async () => {
     for (let polls = 0; polls < 1_000; polls++) {
       const before = client.served
@@ -154,7 +137,6 @@ async function receive(backend: MemoryBackend, dms: Record<string, InboxMessage[
   return { requests, client, driver, drain }
 }
 
-/** The incoming requests saved under `backend`, as the next load reads them. */
 function saved(backend: MemoryBackend, tag?: string) {
   const rows = [...backend.entries]
     .filter(([key]) => key.startsWith(PREFIX))
@@ -167,13 +149,11 @@ function saved(backend: MemoryBackend, tag?: string) {
   }
 }
 
-/** Writes `rows` straight into storage, as an older build that saved them would have. */
 function preload(backend: MemoryBackend, rows: StoredRequest[]) {
   for (const row of rows) backend.entries.set(`${PREFIX}${row.id}`, encodeRecord(row))
   backend.entries.set("acct/meta/requests", "3")
 }
 
-/** A stored request from `tag`, received before any message in a test. */
 const old = (n: number, tag: string): StoredRequest => ({
   id: requestId(n),
   contactTag: tag,

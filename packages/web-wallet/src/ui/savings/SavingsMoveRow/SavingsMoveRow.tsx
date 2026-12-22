@@ -11,10 +11,6 @@ import { rowTimestamp } from "../../parts/format"
 import copy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import styles from "./SavingsMoveRow.module.css"
 
-/**
- * One move as the account `perspective` sees it, in the words `savingsMoveRow` composes. The time
- * is when the user moved (a rebuilt move's burn time from chain), the same on every device.
- */
 export function SavingsMoveRow({
   move,
   state,
@@ -28,13 +24,9 @@ export function SavingsMoveRow({
   move: MoveRecord
   state: MoveState
   perspective: SavingsAccount
-  /** The move's holding, once priced. */
   price?: HoldingPrice
-  /** A swap's destination, once priced. */
   into?: HoldingPrice
-  /** How long the move still takes, while it is in flight. */
   eta?: SavingsMoveEta
-  /** Which day reads as today. */
   now: number
   onOpen: () => void
 }) {

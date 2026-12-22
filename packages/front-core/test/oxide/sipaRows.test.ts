@@ -38,7 +38,6 @@ const tuple = (token: string, byte: string, feeToken: string): OxideEnvTuple => 
   depositSubsidy: `0x${(Number(byte) + 50).toString().repeat(20)}`,
 })
 
-/** One row per `[token, intents]`, the first token the fee token. */
 function table(rows: [string, SipaIntentName[]][]): OxideDeploymentTable {
   const feeToken = rows[0]![0]
   const tuples = rows.map(([token], i) => tuple(token, (10 + i).toString(), feeToken))
@@ -88,7 +87,6 @@ describe("sipaRows", () => {
         l2Token: rows.rows[1]!.bridge.l2Token,
         token: { address: SECOND, symbol: "SECOND", decimals: 18 },
         swapped: [],
-        // A registration settles on the fee token's row, whatever the second row prices.
         intents: ["deposit"],
       },
     ])

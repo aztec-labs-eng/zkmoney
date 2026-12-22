@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * A split share's paid state has one owner, its request: a confirm writes only the request, and
- * `splitsPublish` publishes the share from it. A cancel closes the split's requests once it lands.
- * A version another device published reaches this device's requests before it publishes again.
- */
 import { afterEach, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
@@ -46,7 +41,6 @@ const SPLIT: Split = {
 const KEY = splitLinkKey(SECRET, 0)
 const { seed } = KEY
 const requestOf = (share: number) => splitShareRequestId(seed, share)
-/** SPLIT as another device left it: share 1 confirmed paid another way. */
 const CONFIRMED_THERE: Split = {
   ...SPLIT,
   shares: [SPLIT.shares[0]!, { ...SPLIT.shares[1]!, state: "paidOutside" }],
@@ -55,7 +49,6 @@ const CONFIRMED_THERE: Split = {
 type Node = { getPrivateLogsByTags(args: { tags: unknown[] }): Promise<unknown[][]> }
 const noSplits: Node = { getPrivateLogsByTags: async ({ tags }) => tags.map(() => []) }
 
-/** A chain holding `split` as version `version` of split `index`, sealed under its real key. */
 function chainWith(split: Split, version: number, index = 0): Node {
   const key = splitLinkKey(SECRET, index)
   const logs = linkRecordPayloads({ version, bytes: encodeSplit(split) }).map((part) => ({
@@ -71,7 +64,6 @@ afterEach(() => {
   for (const end of ends.splice(0)) end()
 })
 
-/** An account session holding split 0 at version 1 and its owed share requests, over `node`. */
 async function seeded(node: Node = noSplits) {
   const db = openDatabase(memoryBackend())
   const payments = memoryStore({ rows: [], deposits: [], loaded: true, failed: false })
@@ -124,11 +116,6 @@ async function seeded(node: Node = noSplits) {
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 50))
 
-/**
- * `vi.waitFor` with a deadline that measures the Tasks, not the host. A run's first `readSplit` loads
- * the hash WASM and derives the link locator's addresses, which outlasts the 1s default when every
- * core runs a test.
- */
 const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 30_000 })
 
 it("confirms a share by its request alone, and the Task publishes it paid another way, never owed", async () => {
@@ -183,7 +170,6 @@ it("keeps a cancelled split's owed requests open until its cancel lands, then ca
   await eventually(async () => expect(await statuses()).toEqual(["cancelled", "cancelled"]))
 })
 
-/** Starts `names` of the session's split Tasks. */
 function run(session: SplitSession, ...names: string[]) {
   const h = sessions(startRuntime)
   h.tasks.push(...splitTasks(session).filter((t) => names.includes(t.name)))
@@ -235,7 +221,6 @@ it("cancels with every confirm kept, this device's unpublished one and another d
   ])
 })
 
-/** The boot after a tab that closed before its publishes were sent: each of them fails. */
 const reload = (operations: Awaited<ReturnType<typeof seeded>>["operations"]) =>
   operations.sweep(0, 0)
 

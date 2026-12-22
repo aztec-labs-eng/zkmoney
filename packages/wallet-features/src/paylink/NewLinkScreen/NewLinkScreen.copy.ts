@@ -1,6 +1,5 @@
 export default {
   title: "Send via paylink",
-  /** The passkey sheet's title. */
   creating: "Creating your paylink…",
   rows: {
     amount: "Amount",

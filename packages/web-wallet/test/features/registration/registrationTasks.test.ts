@@ -1,5 +1,3 @@
-// The registration rail's tasks over fakes of their reads: each one's cadence, the milestones it
-// waits for, its backoff, and the work it leaves undone.
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { MockInstance } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -58,7 +56,6 @@ function harness(after: () => Promise<boolean> = async () => true) {
   return h
 }
 
-/** A task with no needs, run every `every` ms while visible. */
 const visibleSteps = (h: ReturnType<typeof harness>, every: number): Step[] => [
   ["start", h.start, 0, 1],
   ["visible", () => {}, every, 2],
@@ -88,7 +85,6 @@ describe("registrationDetection", () => {
   function detection(records: PendingRegistrationRecord[] = [pendingRecord()]) {
     const h = harness()
     const registrations = view(records)
-    // Each call asks for the reads.
     const start = vi.fn(() => fixed("registrationReads", {} as DetectionDeps))
     const tick = vi.fn(async () => ({ outcome: "pending" as const, nextMs: 0 }))
     h.tasks.push(
@@ -155,7 +151,6 @@ describe("a session's detection", () => {
     await session.registrations.apply(record.sipaAddress, { type: "funded" })
     await flush()
     expect(runs).toBe(2)
-    // Its address's first funds, as a SIPA pass saves them, and not a later rise.
     const fields = { sipaAddress: record.sipaAddress, networkId: "0xnet", amountAtomic: "0" }
     await session.sipaDeposits.adopt({
       ...fields,
@@ -227,7 +222,6 @@ describe("the seeding tasks", () => {
     const identity = memoryStore<IdentityView>({ ...ALICE, failed: false })
     const secret = vi.fn(async (): Promise<Fr | undefined> => Fr.ONE)
     const own = { identity, auth: { getSecretKey: secret }, config: () => ({}) } as never
-    // No candidates for the rederive to seed; the heal's count is unread.
     const work = vi.fn(async () => ({ salts: [], fees: [] } as never))
     h.tasks.push(factory({ wallet: wallet.service }, own, work))
     return { h, ready: () => wallet.ready(WALLET), identity, secret, work }
@@ -273,7 +267,6 @@ describe("the seeding tasks", () => {
 describe("registrationRederive", () => {
   const ALICE = { value: { handle: "alice", address: "0xa1", claimedAt: 1 }, loaded: true }
   const at = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Hex
-  // The derivation's answers, by fee and salt: fixed, never computed from what the task passes.
   const DERIVED: Record<string, Hex> = {
     "0:": at(1),
     "5:": at(2),
@@ -290,7 +283,6 @@ describe("registrationRederive", () => {
       now: () => Date.now(),
     })
     const ENV = { feeToken: "0xf0", l1ChainId: 1, networkId: "0xnet", now: () => Date.now() }
-    // A tracked address keeps its progress.
     const tracked = DERIVED["5:"]
     await makeRegistrationDepositSeeder(
       deposits,
@@ -316,7 +308,6 @@ describe("registrationRederive", () => {
         origin: { protocol: "account" },
       }),
     )
-    // Only what the derivations and the seeder take: any other read has nothing to read with.
     const candidates = {
       deps: {
         masterSecret: Fr.ONE,

@@ -18,10 +18,8 @@ export {
 export type { AcrossBridgeRoute } from "@obsidion/app-client/withdraw_escrows/across_bridge.js"
 export { fetchAcrossDepositStatus } from "@obsidion/app-client/withdraw_escrows/across_api.js"
 
-/** What Across can land on another chain from a withdrawal: the escrow swaps DAI into one of these. */
 export type BridgeOutToken = keyof typeof ACROSS_EVM_DESTINATIONS
 
-/** Oxide's Across route for `token` to `chainId`; undefined where Across has none. */
 export function acrossBridgeRoute(
   token: BridgeOutToken,
   chainId: number,
@@ -31,17 +29,14 @@ export function acrossBridgeRoute(
   return chain ? acrossEvmDestination(token, chain as never) : undefined
 }
 
-/** What an Across escrow commits to beyond its route. */
 export interface AcrossEscrowValues {
   recipient: Address
-  /** Across input-token units the escrow keeps back for Across. */
   acrossFee: bigint
   recoveryCommitment: Hex
   relayerTip: bigint
   nonce: Hex
 }
 
-/** The args of an Across escrow to `token` on `chainId`; undefined where Across has no route. */
 export function acrossBridgeEscrowArgs(
   token: BridgeOutToken,
   chainId: number,
@@ -68,7 +63,6 @@ function routeEscrowArgs(
   }
 }
 
-/** `factory.deploy(args)`: the clone without the run. */
 export function encodeAcrossBridgeEscrowDeployOnly(args: AcrossBridgeEscrowArgs): Hex {
   return encodeFunctionData({
     abi: AcrossBridgeEscrowFactoryAbi,
@@ -77,11 +71,8 @@ export function encodeAcrossBridgeEscrowDeployOnly(args: AcrossBridgeEscrowArgs)
   })
 }
 
-/** A bridge-out's price: what Across keeps and lands, and the release's tip. */
 export interface BridgeOutQuote {
-  /** Across input-token units the route keeps back for Across. */
   acrossFee: bigint
-  /** Output-token units the recipient receives at the swap floor. */
   minReceived: bigint
   tip: RelayerTipEstimate
 }

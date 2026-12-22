@@ -14,14 +14,9 @@ import { FakeL1 } from "../../oxide/pipeline/fakeL1"
 
 const ONE = 10n ** 18n
 const vault = (n: number) => `0x${String(n).padStart(2, "0").repeat(20)}` as Address
-/** The vaults' asset: 6 decimals, as USDC under a Psm holding. */
 const ASSET = vault(99)
 const holdingOn = (address: string) => ({ held: { underlying: address } } as Pick<Holding, "held">)
 
-/**
- * An L1 whose vaults' share price is `now` at the head and `then` before it, which counts the most
- * vaults whose price it is answering at once.
- */
 function vaultL1(vaults: Address[], now: bigint, then = ONE, head = 1_000_000n) {
   const l1 = new FakeL1({ factory: zeroAddress, table: zeroAddress, portals: [] })
   l1.head = head
@@ -55,7 +50,6 @@ function world(l1: FakeL1) {
   }
 }
 
-/** The head, decimals, asset, symbol and price reads `l1` has answered. */
 const readsOf = (l1: FakeL1) => [
   l1.count({ method: "eth_blockNumber" }),
   l1.count({ fn: "decimals" }),
@@ -84,7 +78,6 @@ describe("holdingPrices", () => {
         assetSymbol: "USDC",
       })),
     )
-    // Each vault's share and asset decimals, its asset, and both symbols.
     expect(readsOf(l1)).toEqual([1, 10, 5, 10, 10])
     expect(mostAtOnce()).toBe(3)
 
@@ -126,13 +119,11 @@ describe("holdingPrices", () => {
     const price = await world(l1)
       .prices(holdingOn(vault(1)))
       .read()
-    // Only a read that failed is logged; a vault with no price a window back is a state.
     expect(warn).toHaveBeenCalledTimes(pruned ? 1 : 0)
 
     expect(price).toMatchObject({ sharePrice: now, shareDecimals: 18, readAt: 1_000 })
     if (rate === undefined) expect(price.rate).toBeUndefined()
     else expect(Number(price.rate) / Number(RATE_SCALE)).toBeCloseTo(rate, 12)
-    // The latest price, and the price a window before the head when the chain is that old.
     expect(l1.calls.filter((c) => c.fn === "convertToAssets").map((c) => c.block)).toEqual(
       head > RATE_WINDOW_BLOCKS ? [undefined, head - RATE_WINDOW_BLOCKS] : [undefined],
     )
@@ -156,7 +147,6 @@ describe("holdingPrices", () => {
     l1.failing = (call) => call.method === "eth_blockNumber"
     await spent(vaults.map(() => "rejected"))
     l1.failing = () => false
-    // The head is read again; the decimals, asset and symbol read beside the failed head are not.
     expect(await spent(ALL)).toEqual([1, 0, 0, 0, 8])
     expect(l1.count({ fn: "decimals" })).toBe(8)
 

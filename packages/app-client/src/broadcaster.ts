@@ -8,17 +8,12 @@ import type { L1OperationBroadcaster, L1OperationPairBroadcaster } from './broad
 
 export { broadcastL1Operation, broadcastL1OperationPair } from './broadcaster_calls.js';
 
-// Compile-time check: the generated bindings satisfy the structural types of `broadcaster_calls.ts`.
-// A contract or codegen change that breaks them fails this build.
 type Satisfies<T extends U, U> = T;
 export type _BindingsSatisfyStructuralTypes = Satisfies<
   BroadcasterContract,
   L1OperationBroadcaster & L1OperationPairBroadcaster
 >;
 
-/**
- * Register the Broadcaster with the wallet's PXE and return a handle to it.
- */
 export async function registerBroadcaster(
   node: AztecNode,
   wallet: Wallet,

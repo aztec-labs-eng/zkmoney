@@ -14,5 +14,4 @@ export const Default: Story = {}
 
 export const Small: Story = { args: { size: "sm" } }
 
-/** Dotless, beside a title. */
 export const Inline: Story = { args: { size: "xs" } }

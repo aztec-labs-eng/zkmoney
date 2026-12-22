@@ -7,7 +7,6 @@ import { BugReportRow } from "../../parts/BugReportRow/BugReportRow"
 import { useBack } from "../../parts/hooks"
 import styles from "./BugReportsScreen.module.css"
 
-/** The bug reports this device sent, newest first, each with whether the team fixed it. */
 export function BugReportsScreen() {
   const { bugReports, page } = useSession()
   const back = useBack("/settings")

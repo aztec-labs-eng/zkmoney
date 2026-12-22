@@ -22,7 +22,6 @@ const cases: { args: string[]; says: RegExp }[] = [
     args: ["dev", "wallet-pr-7", "--prod-backed"],
     says: /prod-backed previews are hosted on staging only/,
   },
-  // Past the host check, the empty repository stops at the missing bundle.
   { args: ["dev", "wallet-pr-7"], says: /no packages\/web-wallet\/dist\/index\.html/ },
   { args: ["staging", "wallet-pr-7"], says: /no packages\/web-wallet\/dist\/index\.html/ },
   {
@@ -35,7 +34,6 @@ test("a preview publishes to staging or dev, and a prod-backed one to staging on
   for (const { args, says } of cases) {
     const root = mkdtempSync(join(tmpdir(), "publish-preview-"))
     try {
-      // The script runs from the repository root it sits in, so it gets an empty one.
       mkdirSync(join(root, WEB), { recursive: true })
       cpSync(
         join(REPOSITORY, WEB, "publish_wallet_bundle.sh"),

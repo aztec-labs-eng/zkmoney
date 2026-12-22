@@ -9,14 +9,6 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractBase } from "@aztec-labs/aztec.js/contracts"
 import assert from "assert"
 
-/**
- * Claim service for direct paylinks — no proof needed. Calls
- * `contractInstance.methods.claim!(recipient)` (the payout target; explicit so
- * the claim works from any callstack, including FPC-sponsored) and routes
- * through the shared `preparePaylinkClaimSubmit` helper so the inner
- * `transfer(paylink, recipient, amount, meta, 0)` carries the TEE
- * capsules in the same batched tx.
- */
 export class PaylinkDirectClaimService extends ServiceBase implements ClaimService {
   public contractAddress?: AztecAddress
 
@@ -34,10 +26,6 @@ export class PaylinkDirectClaimService extends ServiceBase implements ClaimServi
     this.emitInit()
     assert(contractInstance, "Contract instance required")
 
-    // This service claims through the recipient's OWN account (msg_sender ==
-    // recipient), so authorize_once takes the self path, which requires
-    // authwit_nonce == 0. A sponsored/foreign claim (FPC callstack) instead
-    // supplies a fresh nonce and the recipient's authwit over the nonce'd call.
     const interaction = contractInstance.methods.claim!(
       recipient.getAddress(),
       new Fr(0),

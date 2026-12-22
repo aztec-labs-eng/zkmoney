@@ -1,4 +1,3 @@
-// The cases every `MovesAccount` implementation passes.
 import { getAddress, isAddressEqual, type Hex } from "viem"
 import { expect, it } from "vitest"
 import type { MoveQuote } from "../../../src/engine/moves/moveTransition"
@@ -18,21 +17,14 @@ export interface MovesAccountSubject<
   Q extends MoveQuote,
 > {
   l1: () => L1 | Promise<L1>
-  /** A port that starts moves of `holding`. */
   routes: (l1: L1) => StartingRoutes<H, R, Q>
-  /** An account holding at least twice `amount` on the holding's base bridge. */
   account: (l1: L1) => MovesAccount | Promise<MovesAccount>
   holding: H
   amount: bigint
-  /** A deposit to `account` on the holding's held bridge that it has not claimed. */
   claimable: (l1: L1, account: MovesAccount) => Promise<DepositClaim & { messageKey: Hex }>
-  /** Keeps a deposit's L1→L2 message off L2; the returned call lands it. */
   withhold: (l1: L1, messageKey: Hex) => Promise<() => Promise<void>>
-  /** Withholds a burn's tx effect from the node; the returned call indexes it. */
   unindex: (l1: L1, txHash: string) => Promise<() => Promise<void>>
-  /** The time, in ms, the harness's L2 stamped a burn's block with. */
   burnedAt: (l1: L1, txHash: string) => Promise<number>
-  /** Keeps a burn's epoch unproven on L1; the returned call proves it. */
   unprove: (l1: L1, txHash: string) => Promise<() => Promise<void>>
 }
 

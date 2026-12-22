@@ -9,13 +9,11 @@ export function suiteHandle(caseId: string): string {
   return `${caseId.slice(0, 3)}${createHash("sha256").update(scope).digest("hex").slice(0, 12)}`
 }
 
-/** Transport retries reuse the request ID; the coordinator never submits a funding request twice. */
 export async function fixtureRequest<T>(operation: string, data: object = {}): Promise<T> {
   const base = process.env.E2E_COORDINATOR_URL
   if (!base || !process.env.E2E_SUITE_ID)
     throw new Error("Shared E2E coordinator and suite ID are required")
   const url = new URL(base)
-  // Loopback, or an in-process E2E world's own coordinator (sandbox-env/scripts/e2e-world).
   if (!(url.hostname === "127.0.0.1" || url.hostname.endsWith(".e2e.invalid")) || url.protocol !== "http:")
     throw new Error("E2E coordinator must be on loopback")
   const body = JSON.stringify({ id: randomUUID(), suite: process.env.E2E_SUITE_ID, ...data })
@@ -38,12 +36,6 @@ export async function fixtureRequest<T>(operation: string, data: object = {}): P
   }
 }
 
-/**
- * Advance the shared chain by `count` blocks beyond wherever it is when the request lands.
- *
- * The coordinator samples the tip itself: reading it here cost a second round trip into a full
- * stack health sweep, and this runs on a two-second poll in every lane.
- */
 export async function sharedProgress(count = 1): Promise<void> {
   await fixtureRequest("progress", { count })
 }

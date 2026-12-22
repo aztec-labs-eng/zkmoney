@@ -1,18 +1,3 @@
-/**
- * Transaction detail modal: counterparty avatar, Type / Amount / Note / Date / tx hash (Aztec Scan
- * link) / Status card, and for creator paylink rows the share section: tap-to-copy claim URL and
- * Share (Web Share API only — hidden when the browser has no share sheet).
- *
- * On a creator paylink row the status is the link's own lifecycle, in the words the feed row uses,
- * read from the stored row (front-core's paylinkStatusFor). Opening the sheet wakes the session's
- * claim sweep, whose flip updates the feed row and this sheet together.
- *
- * A creator paylink row whose escrow is still spendable also carries its recovery: "Cancel link"
- * during the grace window, "Reclaim funds" once the claim window has closed (`creatorLinkActions.ts`).
- * The gate reads the stored status, so a link the sweep shows claimed offers neither, and stays
- * inert while a woken sweep is in flight. What the sheet offers is front-core's `paylinkRowView`, as
- * on the feed row: an unsettled create or a refund in flight offers no recovery.
- */
 import { useState } from "react"
 import { formatUnits } from "viem"
 import { useLocation, useNavigate } from "react-router-dom"
@@ -53,7 +38,6 @@ import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./TxDetailModal.copy"
 
-// Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
 const PAYLINK_BADGE_STYLE: Record<PaylinkRowState, StatusBadgeStyle> = {
   pending: "pending",
   failed: "failed",
@@ -84,9 +68,7 @@ export function TxDetailModal({
   onClose,
 }: {
   row: ActivityRowView
-  /** Memo override — the chat passes the fulfilled request's note when the transfer has none. */
   note?: string
-  /** Full text of the notification that opened this detail. */
   notice?: string
   onClose: () => void
 }) {
@@ -103,13 +85,9 @@ export function TxDetailModal({
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
   const linkStatus = row.paylinkStatus
-  // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
-  // them while the sheet is open, and stays withheld until the tip has been read.
   const chainNow = usePolledChainSeconds(session, !!deps)
   const now = useStore(session.page.wallClock)
   const ops = useStore(session.operations.view).records
-  // Captured at the tap: the sheet follows its row, and a refund scrubs that row's link as it
-  // lands, so the recovery modal must not depend on what the row carries afterwards.
   const [recovering, setRecovering] = useState<{
     action: CreatorLinkAction
     fragment: string
@@ -120,10 +98,7 @@ export function TxDetailModal({
 
   const l2TxUrl = useL2TxUrl(row.networkId)
   const explorerUrl = row.txHash && l2TxUrl ? l2TxUrl(row.txHash) : null
-  // A refund has no row of its own, so the link's own row is where its transaction is readable.
   const refundUrl = row.refundTxHash && l2TxUrl ? l2TxUrl(row.refundTxHash) : null
-  // The feed row's view, re-derived off the link status and the polled chain tip, so the two can
-  // never read differently.
   const linkView = row.paylinkRow
     ? paylinkRowView(row.paylinkRow, {
         status: row.status,
@@ -138,7 +113,6 @@ export function TxDetailModal({
               })
             : null,
         refundStatus: row.refundStatus,
-        // A refund that began here, before the link holds its hash.
         refundStarting: !!withOperation(row.paylinkRow, operationIndex(ops)).refunding,
         retired: isOtherRollupLink(row.paylinkRow, networkId),
         nowSec: chainNow ?? Math.floor(now / 1000),
@@ -167,7 +141,6 @@ export function TxDetailModal({
   const outgoing = row.amount.trim().startsWith("-")
   const pending = row.status === "pending"
   const type = outgoing ? copy.type.send : copy.type.receive
-  // Only a settled transfer reads as done ("Sent" / "Received"); a pending or failed one keeps the action's name.
   const title = row.paylink
     ? row.counterparty
     : row.status === "success"
@@ -176,12 +149,9 @@ export function TxDetailModal({
       : copy.title.received
     : type
   const avatarName = row.contact?.name ?? row.counterparty
-  // The counterparty's chat is where all of that user's transactions live; an unsaved tag opens it
-  // unsaved.
   const contactId = row.contact?.id ?? row.counterpartyTag
   const contactPath =
     contactId && !row.paylink ? `/contacts/${encodeURIComponent(contactId)}` : null
-  // On the chat page itself, closing the sheet is the way there.
   const openContact = contactPath
     ? () => {
         onClose()
@@ -193,7 +163,6 @@ export function TxDetailModal({
     : row.counterparty
 
   const isLink = !!(row.paylink && fragment && linkStatus)
-  // An unsettled create is not a send yet.
   const linkTitle = row.status === "success" ? copy.linkTitle.sent : copy.linkTitle.unsettled
   const nowSec = chainNow ?? Math.floor(now / 1000)
   const amountFace = row.amount.replace(/^[+-]/, "")
@@ -314,7 +283,6 @@ export function TxDetailModal({
                   buttonStyle="secondary"
                   leadingIcon="arrow-square-out"
                   onClick={() => {
-                    // A dismissed share sheet rejects too.
                     void bestEffort(
                       "unknown",
                       navigator.share({

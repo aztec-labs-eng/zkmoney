@@ -1,7 +1,3 @@
-/**
- * The page wallet's boot failures, worded for the persistent error screen and reported once, and the
- * routes whose boot waits for a screen that needs it.
- */
 import {
   L1IdentityUnavailableError,
   PortalIdentityMismatchError,
@@ -28,16 +24,13 @@ export type BootErrorKind =
   | "corrupt"
   | "other"
 
-/** Why the boot stopped, worded for the persistent error screen. */
 export interface BootError {
   kind: BootErrorKind
-  /** The disagreeing field on a mismatch: a node field, or `l1RpcChainId` for a wrong-chain RPC. */
   field?: NodeIdentityField | "l1RpcChainId"
   title: string
   message: string
 }
 
-/** The default L1 RPC carries its provider key in the path; a URL the user typed is theirs to see. */
 function shownL1Rpc(config: WebWalletConfig): string {
   if (!config.endpoints.l1Rpc.isDefault) return config.l1RpcUrl
   try {
@@ -50,11 +43,9 @@ function shownL1Rpc(config: WebWalletConfig): string {
 const isCorrupt = (e: unknown): boolean =>
   e instanceof SqliteCorruptionError || (e instanceof AggregateError && e.errors.some(isCorrupt))
 
-/** A title names the endpoint at fault, when the boot knows it, so the user knows which to change. */
 export function describeBootError(e: unknown, config: WebWalletConfig): BootError {
   if (e instanceof WalletError && e.code === "node.identityMismatch") {
     const { field, expected, got } = e.data ?? {}
-    // The chain id is the network's constant, which L1 need not have answered.
     const said = field === "l1ChainId" ? `this network is chain ${expected}` : `L1 says ${expected}`
     return {
       kind: "mismatch",
@@ -65,7 +56,6 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
   }
   if (e instanceof WalletError && e.code === "config.rollupSkew") {
     const { profile, pinned } = e.data ?? {}
-    // Only a custom node or RPC can make the pinned version the user's doing; the enclave cannot.
     const { node, l1Rpc } = config.endpoints
     const custom = !node.isDefault || !l1Rpc.isDefault
     return {
@@ -130,11 +120,6 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
   }
 }
 
-/**
- * Reports a failed boot to analytics, and to the user through `report` when no screen explains it.
- * `bootStartedAt`, the Page's `now` when the boot began, is unset when the boot failed before it
- * began; `attempts` counts the opens of the PXE store it took.
- */
 export function reportBootFailure(
   analytics: Analytics,
   e: unknown,
@@ -149,9 +134,7 @@ export function reportBootFailure(
     code: kind,
     attempts,
   })
-  // The inline copy names no cause; devtools keeps the transport error.
   if (e instanceof WalletError && e.code === "node.unreachable") console.error(e)
-  // The identity refusals render in place with their exits.
   if (kind === "other")
     report(e, "pxe:boot", {
       title,
@@ -159,14 +142,9 @@ export function reportBootFailure(
     })
 }
 
-/** The pay page, the older request-link entry, and the short request link's apex path. */
 export const isPayPath = (pathname: string): boolean =>
   /^\/(?:pay\/[^/]+|request|r)\/?$/.test(pathname)
 
-/**
- * A signed-out visitor on a pay page shows nothing the PXE serves, so the boot waits until a screen
- * needs it. An identity that cannot be read is not a visitor's.
- */
 export function bootWaitsForStart(identity: IdentityView, pathname = location.pathname): boolean {
   return isPayPath(pathname) && !identity.value && !identity.failed
 }

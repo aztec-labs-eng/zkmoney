@@ -21,8 +21,6 @@ describe("sameAddress / assertHexAddress", () => {
     expect(() => assertHexAddress("not-hex", "slot")).toThrow(DriftError)
     expect(() => assertHexAddress(undefined, "slot")).toThrow(DriftError)
     expect(() => assertHexAddress("0x", "slot")).toThrow(DriftError)
-    // Full-width only — every producer emits 64 nibbles; shorter is malformed
-    // input, not a comparison candidate.
     expect(() => assertHexAddress("0x1", "slot")).toThrow(DriftError)
     expect(assertHexAddress(TOKEN, "slot")).toBe(TOKEN)
   })
@@ -33,10 +31,6 @@ describe("sameAddress / assertHexAddress", () => {
 })
 
 describe("checkVkeyHash (Check D)", () => {
-  // Two arbitrary 32-byte big-endian fields → a 64-byte vk buffer. The real vk
-  // is 115 fields; the hashing logic is length-agnostic, so a 2-field stand-in
-  // exercises the same parse → Poseidon2 → compare path without bundling a
-  // 3680-byte fixture.
   const vkBuffer = Buffer.concat([
     Buffer.from("11".repeat(32), "hex"),
     Buffer.from("22".repeat(32), "hex"),
@@ -55,7 +49,6 @@ describe("checkVkeyHash (Check D)", () => {
   })
 
   it("reports Check D drift when the constant no longer matches the vk", async () => {
-    // A well-formed hash that is not the vk's.
     const drifts = await checkVkeyHash({ vkBuffer, expected: TOKEN })
     expect(drifts).toHaveLength(1)
     expect(drifts[0].check).toBe("D")

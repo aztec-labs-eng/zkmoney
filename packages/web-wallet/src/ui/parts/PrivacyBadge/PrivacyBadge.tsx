@@ -18,12 +18,10 @@ import type { WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
 import copy from "@obsidion/wallet-features/PrivacyBadge.copy"
 import styles from "./PrivacyBadge.module.css"
 
-/** Three arcs clockwise from the top: linked to you, onchain activity, public identity. */
 export function PrivacyRingIcon({ ring, size = 18 }: { ring: PrivacyRingAnswers; size?: number }) {
   return <PrivacyRing tones={[ring.linked, ring.activity, ring.identity]} size={size} />
 }
 
-/** The ring with one segment marked: the question that segment answers. */
 function SegmentGlyph({
   segment,
   size,
@@ -41,7 +39,6 @@ const QUESTIONS = (["used", "transactions", "named"] as const).map(
   (field) => [copy.questions[field].question, copy.questions[field].body, field] as const,
 )
 
-/** A saved wallet's ring and label, inside its row's button. */
 export function PrivacyBadge({ privacy }: { privacy: WalletPrivacy }) {
   return (
     <span className="ww-privacy" data-level={privacy.level}>
@@ -52,10 +49,6 @@ export function PrivacyBadge({ privacy }: { privacy: WalletPrivacy }) {
   )
 }
 
-/**
- * What each segment of a {@link PrivacyBadge} found, shown while the badge is hovered. A sibling of
- * the row's button, since it holds buttons of its own.
- */
 export function PrivacyPopover({
   privacy,
   onRated,
@@ -67,7 +60,6 @@ export function PrivacyPopover({
 }) {
   const { ring, withdrawals } = privacy
   const headline = privacyHeadline(ring)
-  // A saved recipient withdrawn to elsewhere has no count here.
   const counted = withdrawals > 0
   const title =
     headline.line === "withdrew" && counted
@@ -93,7 +85,6 @@ export function PrivacyPopover({
   const tones = [ring.linked, ring.activity, ring.identity]
   return (
     <span className="ww-privacy__pop" role="tooltip">
-      {/* Only a direct link colors the text; the ring and glyphs carry every other tone. */}
       <b data-tone={headline.tone === "direct" ? "direct" : undefined}>
         <PrivacyRingIcon ring={ring} />
         {title}
@@ -123,14 +114,12 @@ export function PrivacyPopover({
 }
 
 const CLEAR: PrivacyRingAnswers = { linked: "clear", activity: "clear", identity: "clear" }
-/** A ring for each level, as the sheet shows it. */
 const LEVEL_RINGS: [PrivacyLevel, PrivacyRingAnswers][] = [
   ["High", CLEAR],
   ["Medium", { ...CLEAR, activity: "weak" }],
   ["Low", { linked: "direct", activity: "weak", identity: "clear" }],
 ]
 
-/** What the ring's segments ask, and how their answers add up to a level. */
 export function PrivacyRatedModal({ note, onClose }: { note?: string; onClose: () => void }) {
   return (
     <Modal

@@ -1,9 +1,3 @@
-/**
- * Who pays for a sponsored L2 claim. A registered account rides its own rail; the link's voucher is
- * for an account with no rail yet, and the only payer of a claim that funds a registration. Only a
- * read that succeeded can say the voucher is spent: a read that failed stops the claim on a
- * retryable error rather than a refusal.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import { registrationPendingError } from "@obsidion/front-core/headless"
@@ -11,7 +5,6 @@ import { claimRail as railOf } from "../../../src/flows/paylink/sponsoredPaylink
 
 const VOUCHER = { fpcAddress: {}, fpcArtifact: {}, railId: 2 }
 const REGISTERED = { fpcAddress: {}, fpcArtifact: {}, railId: 1 }
-/** The escrow's voucher read: how many sponsored transactions the link still holds. */
 const paylinkVoucherUses = vi.fn()
 const claimRail: typeof railOf = (deps, params, fundRegistration) =>
   railOf(deps, params, fundRegistration, paylinkVoucherUses)

@@ -1,4 +1,3 @@
-/** The `holdings` command line, parsed. Amounts stay as typed: the token's decimals scale them. */
 import { parseArgs } from "node:util"
 import { WalletError } from "@obsidion/core/errors"
 import { isAddress, parseUnits, type Address } from "viem"
@@ -45,7 +44,6 @@ export function parseCommand(argv: readonly string[]): Command {
   const { values, positionals } = flags(argv)
   const name = positionals.join(" ")
   const alias = values.account
-  // The alias names files under the state dir.
   if (!/^[\w-]+$/.test(alias)) refuse(`--account ${alias} is not a name`)
   const need = (flag: "holding" | "from" | "into" | "amount" | "id") =>
     values[flag] ?? refuse(`${name} needs --${flag}`)
@@ -53,7 +51,6 @@ export function parseCommand(argv: readonly string[]): Command {
     const typed = need("amount")
     return /^\d+(\.\d+)?$/.test(typed) ? typed : refuse(`--amount ${typed} is not an amount`)
   }
-  // A forwarding-table row key, as a bridge's ID carries it.
   const bridge = () => {
     const row = values.bridge
     return row === undefined || /^[a-z0-9]+$/.test(row) ? row : refuse(`--bridge ${row} is no row`)
@@ -92,7 +89,6 @@ export function parseCommand(argv: readonly string[]): Command {
   }
 }
 
-/** The typed amount in base units; refuses digits the token's decimals cannot hold, and zero. */
 export function baseUnits(typed: string, token: { symbol: string; decimals: number }): bigint {
   const amount = parseUnits(typed, token.decimals)
   const fraction = (typed.split(".")[1] ?? "").replace(/0+$/, "")

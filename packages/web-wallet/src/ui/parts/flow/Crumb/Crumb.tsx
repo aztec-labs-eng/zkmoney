@@ -6,9 +6,6 @@ import flowStyles from "../flow.module.css"
 import copy from "./Crumb.copy"
 import styles from "./Crumb.module.css"
 
-/**
- * The picked network and coin over a step. Unlocked it opens the picker; locked it only names them.
- */
 export function Crumb({
   network,
   coin,

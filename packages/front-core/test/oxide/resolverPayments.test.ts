@@ -13,8 +13,6 @@ import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 
 const mocks = vi.hoisted(() => ({ readAccountResolution: vi.fn() }))
 
-// The derivation runs for real. Only the chain reads are stubbed: the resolver's records and each
-// factory's deposit implementation.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
@@ -111,10 +109,6 @@ const deployment = (asset: "DAI" | "sUSDS"): ResolverDeployment =>
         tokens: [SUSDS_TOKEN],
       }
 
-/**
- * What the oxide gateway hands out at `(day, nonce)`, computed from the resolver's side of the
- * ECDH: its private key against the account's registered public key.
- */
 async function resolverHandsOut(d: ResolverDeployment, day: number, nonce: number) {
   const salt = deriveSharedSecret(STEALTH_PUBLIC, RESOLVER_SCALAR, day, nonce)
   const recipientCommitment = (await computeStealthRecipientHash(salt, RECIPIENT)).toString() as Hex
@@ -139,7 +133,6 @@ async function handedOut(d: ResolverDeployment, day: number, nonces: number[]) {
 
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
 
-/** The account's held record at `address` under `salt`. */
 const held = (address: string, salt: { toString(): string }) =>
   ({
     sipaAddress: address,
@@ -154,12 +147,9 @@ beforeEach(() => {
   mocks.readAccountResolution.mockReset()
 })
 
-// Each case derives thousands of real addresses.
 describe("createResolverWindow", { timeout: 60_000 }, () => {
   const PER_DAY = RESOLVER_MAX_NONCES_PER_DAY
-  /** The window's days, today first. */
   const days = (today: number) => range(0, RESOLVER_LOOKBACK_DAYS).map((i) => today - i)
-  /** Every day and nonce the window reads of one deployment, in its order. */
   const everySlot = (today: number) =>
     days(today).flatMap((day) => range(0, PER_DAY).map((n) => [day, n]))
   const slots = (candidates: ResolverCandidate[]) => candidates.map((c) => [c.day, c.nonce])
@@ -344,7 +334,6 @@ describe("readResolverDeployments", () => {
     mocks.readAccountResolution.mockResolvedValue(resolution(DAI_TABLE))
 
     expect(await read(sources)).toEqual([deployment("DAI")])
-    // One registry, read once.
     expect(mocks.readAccountResolution).toHaveBeenCalledOnce()
   })
 
@@ -372,10 +361,6 @@ describe("readResolverDeployments", () => {
 })
 
 describe("searchResolverNonces", () => {
-  /**
-   * Two resolver deployments, of 76 and 65 days of one key, the second holding the address at daily
-   * nonce `nonce`, and a deployment with no resolver key, which nothing may search.
-   */
   function world(nonce: number | undefined) {
     const asked: { slots: number; from: number; to: number }[] = []
     const span = (slots: number, holds: boolean): ResolverSearchSpan<"record"> => ({

@@ -8,7 +8,6 @@ const refused = (tips: bigint) =>
   new WalletError("move.tipsExceedAmount", undefined, { data: { tips: String(tips) } })
 
 describe("the fee a refused move's tips stand for", () => {
-  // Four shares worth $8, so each share is worth $2.
   const position = { shares: 4n * ONE }
   const worth = 8n * ONE
 

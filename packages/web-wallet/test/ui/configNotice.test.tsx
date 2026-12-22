@@ -1,7 +1,3 @@
-/**
- * The shipped-configuration notice cannot reload over a running proof. The view decides it, so
- * the guard is pinned here.
- */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"

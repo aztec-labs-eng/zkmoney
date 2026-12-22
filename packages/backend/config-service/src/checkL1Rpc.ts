@@ -4,11 +4,6 @@ import { isSupportedVersion, type ConfigProfile } from "@obsidion/config-client"
 import { assertL1RpcSimulates } from "@obsidion/core/oxide"
 import { loadProfileFile } from "./profiles.ts"
 
-/**
- * `pnpm check:l1-rpc <profile.json>`. A wallet built without a baked L1 RPC dials its profile's, so a
- * mainnet profile's must price swaps too. The probe is live, so it runs where a profile is published,
- * not in `validate`.
- */
 export async function assertProfileL1RpcSimulates(
   profile: ConfigProfile,
   fetchImpl?: typeof fetch,

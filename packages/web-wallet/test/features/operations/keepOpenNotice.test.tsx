@@ -1,8 +1,3 @@
-/**
- * The keep-open notice follows the operation that binds the tab: up from its start, through its proof
- * and hand-off, over any open sheet, then sent for a moment once the hash is saved. A failure leaves
- * the report to the bell.
- */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -37,7 +32,6 @@ import { testSession } from "../../support/operations"
 
 let container: HTMLDivElement
 let root: Root
-/** The running flow: its handle, how it ends, and what `runOperation` returns. */
 let flow: { op: OperationHandle; end: (err?: Error) => void; done: Promise<void> } | undefined
 
 beforeEach(async () => {
@@ -62,10 +56,6 @@ afterEach(async () => {
 const notice = () => container.querySelector<HTMLElement>("[data-testid=keep-open-notice]")
 const line = () => notice()?.getAttribute("data-line") ?? null
 
-/**
- * An operation, a send by default, that runs until `flow.end`. Its proof has started, as it does
- * once the passkey signed, unless `proving` is false.
- */
 async function start(
   operationId: string,
   named: Pick<OperationInput, "flow" | "summary"> = { flow: "send", summary: "$25" },
@@ -96,7 +86,6 @@ const apply = (event: OperationEvent) =>
 
 const sent = () => act(async () => flow!.op.sent(`0x${"ab".repeat(32)}`))
 
-/** Every operation that binds the tab, as its caller names it. */
 const TAB_BOUND: ReadonlyArray<[string, OperationFlow, string]> = [
   ["a send", "send", "$24 to @ada"],
   ["a withdrawal", "withdraw", "$25 to Ethereum"],
@@ -134,11 +123,9 @@ const TAB_BOUND: ReadonlyArray<[string, OperationFlow, string]> = [
   ],
 ]
 
-/** The words of a line by their first five letters, so "Upgrading" and "Upgrade" match. */
 const stems = (text: string) =>
   (text.toLowerCase().match(/[a-z]{4,}/g) ?? []).map((w) => w.slice(0, 5))
 
-/** Ends the flow with `err`, which `runOperation` throws on. */
 const fail = (err: Error) =>
   act(async () => {
     flow!.end(err)
@@ -214,7 +201,6 @@ describe("KeepOpenNotice", () => {
     watch.observe(container, { subtree: true, childList: true, attributes: true })
     await fail(new WalletError("unknown", "proof failed"))
     watch.disconnect()
-    // It never leaves between its two lines, so nothing under it moves.
     expect(lines).not.toContain(null)
     expect(line()).toBe("failed")
     const said = notice()!.querySelector("strong")!
@@ -233,8 +219,6 @@ describe("KeepOpenNotice", () => {
     expect(copy.failed[kind]).toBeTruthy()
   })
 
-  // ZKM-2173: the line is the flow's verb, then the operation's summary, so the verb is one word and
-  // the summary names what moves, never the action again ("Upgrading Upgrade").
   it.each(
     TAB_BOUND.flatMap(([name, kind, summary]) =>
       (kind === "migration" ? ["keep"] : ["keep", "safe"]).map((phase) => ({

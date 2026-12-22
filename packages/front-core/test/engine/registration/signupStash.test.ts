@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest"
 import { createSignupStash } from "../../../src/engine/registration/signupStash"
 
-/** A tab's stash over memory: what one tab keeps across its reloads. */
 function tabStash() {
   const entries = new Map<string, string>()
   return {

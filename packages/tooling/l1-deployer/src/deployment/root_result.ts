@@ -13,8 +13,6 @@ import { output, requireValue, root, stringField } from '../lib/commands.js';
 import type { UnitResult } from '../lib/unit_result.js';
 import { readJson } from '../names/common.js';
 
-// The state of the deployment root in its backend: the scope that run_deployment_root gives to Etherplan. An
-// environment without a backend config, such as a local anvil, has no backend.
 function rootBackend(environment: string, chain: Plan['chain']) {
   const backendFile = output('bash', [path.join(root, 'bash/etherplan/etherplan_backend_config.sh'), 'deployment', environment]);
   if (!backendFile) return undefined;
@@ -28,7 +26,6 @@ function rootBackend(environment: string, chain: Plan['chain']) {
   return { backend, scope: deploymentScope(config.scope, chain) };
 }
 
-// Without a backend, Etherplan keeps the state of a workspace beside the root, in .etherplan/<workspace>/state.json.
 export async function readRootState(environment: string, chain: Plan['chain']): Promise<StateFile | null> {
   const found = rootBackend(environment, chain);
   if (!found) {
@@ -39,7 +36,6 @@ export async function readRootState(environment: string, chain: Plan['chain']): 
   return stored ? validateState(stored.value) : null;
 }
 
-// Only a backend keeps a journal, so a run without one has no unfinished plan.
 export async function readRootUnfinishedPlan(environment: string, chain: Plan['chain']): Promise<Plan | null> {
   const found = rootBackend(environment, chain);
   if (!found) return null;
@@ -51,9 +47,6 @@ export async function readRootUnfinishedPlan(environment: string, chain: Plan['c
   );
 }
 
-// Etherplan writes the state only after each action of a plan has settled and all its desired conditions pass
-// together, and it then names that plan. Thus a state that names the applied plan is the completed result of it. An
-// interrupted apply leaves the state of an earlier plan, and no record comes from that.
 export function requireRootResult(plan: Plan, state: StateFile | null): StateFile {
   requireValue(state, 'the deployment root has no completed apply');
   requireValue(
@@ -68,7 +61,6 @@ export function requireRootResult(plan: Plan, state: StateFile | null): StateFil
   return state;
 }
 
-// The part of the root result that one module instance owns. The plan gives the root ID of each resource name.
 export function unitResult(plan: Plan, state: StateFile, module: string, key?: string): UnitResult {
   const name = key === undefined ? module : `${module}[${key}]`;
   const instance = plan.modules?.instances.find(

@@ -1,8 +1,3 @@
-/**
- * The account's other ways to get paid. The chain holds them as the account's pay-details link
- * record, signed by a key only its master secret derives, so a new device reads them back. This
- * Store keeps the newest version this device saved or found.
- */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { findLinkRecord, LinkKind, type ContractClasses } from "@obsidion/sdk"
 import {
@@ -15,30 +10,18 @@ import { persistentStore, type RecordSet } from "../store/persistentStore"
 import type { ReadonlyStore } from "../store/store"
 
 export interface PayDetailsRecord {
-  /** The record's version on chain: each publish counts one up from the newest the device knew. */
   version: number
-  /** The highest method id the account ever gave. */
   lastId: number
   methods: readonly PayMethod[]
-  /** The Operation publishing this version; absent on a version read back from the chain. */
   operationId?: string
-  /**
-   * The ids of the ways this device leaves off its receive link. It stays on the device and is never
-   * published, so another device shows every way.
-   */
   hidden?: readonly number[]
 }
 
 export type PayDetailsEvent =
   | ({ type: "saved"; version: number; operationId: string } & PayDetails)
   | ({ type: "found"; version: number } & PayDetails)
-  /** Shows or hides one way on this device's receive link. */
   | { type: "shown"; id: number; on: boolean }
 
-/**
- * Only a newer version replaces the record, so a late read of the chain never undoes an edit. A new
- * version keeps the ways this device hides.
- */
 export function payDetailsTransition(
   current: PayDetailsRecord | undefined,
   event: PayDetailsEvent,
@@ -58,9 +41,7 @@ export function payDetailsTransition(
 
 export interface PayDetailsStore {
   readonly ready: Promise<void>
-  /** Holds one record once the account has saved or found its details. */
   readonly view: ReadonlyStore<RecordSet<PayDetailsRecord>>
-  /** Resolves true when the event changed the record. */
   apply(event: PayDetailsEvent, w?: Write): Promise<boolean>
 }
 
@@ -85,7 +66,6 @@ export interface FoundPayDetails extends PayDetails {
   version: number
 }
 
-/** The newest complete version of the record under `seed`, or null while none is published. */
 export async function readPayDetails(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
   locator: ContractClasses,

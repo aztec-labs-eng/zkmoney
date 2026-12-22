@@ -18,7 +18,6 @@ export type PastUserProofReply =
 const log = (msg: string, ...rest: unknown[]) => console.log(`[past-user] ${msg}`, ...rest)
 
 async function loadLeaves(url: string): Promise<Uint8Array> {
-  // The list is served with an hour's cache; a dev stack regenerates it on every restart.
   const res = await fetch(url, { cache: import.meta.env.DEV ? "no-cache" : "default" })
   if (!res.ok)
     throw new WalletError(
@@ -53,8 +52,6 @@ async function reply(data: PastUserProofRequest): Promise<PastUserProofReply> {
   const { proof, publicInputs } = await proveNoirCircuit(circuit, inputs, "past-user", {
     wasm: initNoirWasm,
     backend: () => proverBackend(data.ios),
-    // A worker is its own realm with no Page, so its laps read the worker's own clock. For that
-    // reason the lint config exempts this file from local/wall-clock.
     now: () => performance.now(),
   })
   log("proved", { publicInputs })

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { MemoryRateLimiter, createRateLimiter } from './memory_rate_limiter.js';
 
 describe('MemoryRateLimiter', () => {
-  // 3/hour → starts with 3, accrues 1 more every 1200 s.
   const setup = () => {
     let now = 1_000_000;
     const rl = new MemoryRateLimiter(3, () => now);
@@ -24,7 +23,7 @@ describe('MemoryRateLimiter', () => {
       rl.allow('ip', 'name');
     }
     expect(rl.allow('ip', 'name')).toBe(false);
-    advance(2 * 1200 * 1000); // 2 requests accrued back
+    advance(2 * 1200 * 1000);
     expect(rl.allow('ip', 'name')).toBe(true);
     expect(rl.allow('ip', 'name')).toBe(true);
     expect(rl.allow('ip', 'name')).toBe(false);
@@ -33,7 +32,7 @@ describe('MemoryRateLimiter', () => {
   it('never accrues past a full allowance', () => {
     const { rl, advance } = setup();
     rl.allow('ip', 'name');
-    advance(10 * 3600 * 1000); // idle far longer than a full refill
+    advance(10 * 3600 * 1000);
     for (let i = 0; i < 3; i++) {
       expect(rl.allow('ip', 'name')).toBe(true);
     }
@@ -44,7 +43,7 @@ describe('MemoryRateLimiter', () => {
     const { rl, advance } = setup();
     rl.allow('ip', 'a');
     rl.allow('ip', 'b');
-    advance(3600 * 1000); // both refilled: as good as unseen
+    advance(3600 * 1000);
     expect(rl.allow('ip', 'c')).toBe(true);
     expect(rl['buckets'].size).toBe(1);
     for (let i = 0; i < 3; i++) {

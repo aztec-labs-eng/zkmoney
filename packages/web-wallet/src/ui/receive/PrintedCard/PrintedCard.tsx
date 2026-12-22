@@ -8,7 +8,6 @@ import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/receive/PrintedCard/PrintedCard.copy"
 import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 
-/** The printed code's host: it opens the pay page, and wallets resolve it through ENS. */
 export const printedCodeHost = (tag: string) => `${tag}.zk.money`
 
 const blurb = (tag: string) => fmt(copy.blurb, { host: printedCodeHost(tag) })
@@ -45,7 +44,6 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): strin
   return [...lines, line]
 }
 
-/** Draws the card to a PNG. An SVG drawn as an image loads nothing external, so the logo goes inline. */
 async function cardPng(qr: SVGSVGElement, tag: string): Promise<Blob> {
   const logo = await dataUrl(CODE_LOGO)
   const xml = new XMLSerializer()
@@ -81,9 +79,6 @@ async function cardPng(qr: SVGSVGElement, tag: string): Promise<Blob> {
   )
 }
 
-/**
- * The printed card: the tag's own host, so it never expires. Kept off screen; printing shows only it.
- */
 export function PrintedCard({ tag }: { tag: string }) {
   return (
     <div className="ww-print-card ww-print-card--offscreen" aria-hidden>
@@ -102,13 +97,10 @@ export function PrintedCard({ tag }: { tag: string }) {
   )
 }
 
-/** Downloads the printed card for `tag` as a PNG. A card it can't make opens the error sheet. */
 export function useSaveCard(report: PlatformErrors["report"], tag: string) {
   const [saving, setSaving] = useState(false)
-  /** The last saved card: its URL lives until the next save replaces it or the screen goes. */
   const [saved, setSaved] = useState<string>()
   useDomEffect(() => (saved ? () => URL.revokeObjectURL(saved) : undefined), [saved])
-  /** The screen has gone, so a card that finishes rendering after it is revoked at once. */
   const closed = useRef(false)
   useDomEffect(() => {
     closed.current = false

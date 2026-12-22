@@ -1,10 +1,3 @@
-/**
- * The asks in `REGISTRATION_ASK_DEPOSIT_TOTAL` must clear the floors of the schedules the account
- * service signs, read from the secrets manifest's defaults, after the stablecoin swap's worst-case
- * loss. The swap's slippage bound comes from @obsidion/l1-contracts' `ThreePoolLib.sol`, read as
- * text.
- */
-
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -33,7 +26,6 @@ const oxidePolicy = {
   slippageBps: swapSlippageBps(threePoolLibSource),
 }
 
-/** The schedule the account service signs when its secrets are left at the manifest defaults. */
 function manifestSchedules(): Record<RegistrationKind, RegistrationSchedule> {
   const manifest = JSON.parse(
     readFileSync(resolve(__dirname, "../../../../../iac/secrets/manifest.json"), "utf8"),

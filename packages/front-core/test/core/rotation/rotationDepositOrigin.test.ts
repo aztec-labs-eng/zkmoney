@@ -1,7 +1,3 @@
-/**
- * A stranded rotation's funding leaves through the account recovery: the origin a rotation's record
- * yields must pass that recovery's own checks and deploy the add-passkey clone.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { encodeDeploySIPA } from "@obsidion/l1-contracts/sipa_factory.js"
@@ -31,7 +27,6 @@ const DEPLOYMENT = {
 const TOKEN = addr(0xd4)
 const TARGET = addr(0xee)
 
-/** A rotation whose deploy args commit to `committed` with its own salt. */
 function rotationFor(committed: Address, { perType = false } = {}) {
   const salt = Fr.random()
   const { rollupVersion, forwardingTable, ...args } = storedRotation().deployArgs

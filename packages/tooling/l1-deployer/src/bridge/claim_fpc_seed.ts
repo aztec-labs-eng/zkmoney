@@ -8,8 +8,6 @@ import { parseUnitId } from '../lib/unit_id.js';
 
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 
-// The ClaimFPC that a bridge's FPC funder pays Fee Juice to: the inputs of its L2 address, and nothing else. zk.money's
-// L2 deploy places the ClaimFPC there and configures it, so the periphery only derives the address.
 export type BridgeClaimFpc = { classId: string; salt: string; passwordHash: string };
 
 export function parseClaimFpc(value: unknown): BridgeClaimFpc {
@@ -26,8 +24,6 @@ export function parseClaimFpc(value: unknown): BridgeClaimFpc {
   return { classId: classId!, salt: salt!, passwordHash: passwordHash! };
 }
 
-// zk.money's ClaimFPC seed of one bridge. A new salt moves the ClaimFPC, and with it the bridge's FPC funder and the
-// gadgets that pay that funder.
 export function claimFpcSeedFile(environment: string, bridgeId: string): string {
   stringField(environment, 'environment', environmentName);
   return path.join(
@@ -45,7 +41,6 @@ export function readClaimFpcSeed(environment: string, bridgeId: string): BridgeC
   return parseClaimFpc(parseJson(readFileSync(file), 'ClaimFPC seed'));
 }
 
-// A bridge without a ClaimFPC seed deploys no FPC funder.
 export function findClaimFpcSeed(environment: string, bridgeId: string): BridgeClaimFpc | null {
   const file = claimFpcSeedFile(environment, bridgeId);
   return existsSync(file) ? parseClaimFpc(parseJson(readFileSync(file), 'ClaimFPC seed')) : null;

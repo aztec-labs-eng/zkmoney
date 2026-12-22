@@ -1,19 +1,3 @@
-/**
- * `/pay/<tag>[#<fragment>]` and the older `/request#<fragment>` — the payer's entry to a payee.
- * A fragment is a request link; a bare `/pay/<tag>` is a standing any-amount request for the tag.
- *
- * With a local identity the packet validates (legacy links tolerated) and the flow hands off to the
- * existing contact send screen with the request in router state. Without one it renders the
- * invitation landing: the requested amount over a choice of how to pay — signing up, or an external
- * L1 wallet paying the requester's SIPA deposit address.
- *
- * The SIPA resolve runs on mount, outside AccountGate. A signed-out visit boots no PXE until it
- * picks zk.money. An embedded `sipaAddress` is the payee directly; without one the tag CCIP-resolves
- * to one.
- * A payment at the address sends no XMTP signal (no account) — the requester's wallet joins the
- * claimed deposit to the minted row by address instead. A payer who paid one of the requester's own
- * ways says so from a throwaway identity, and the requester confirms it.
- */
 import { useMemo, useState } from "react"
 import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, type PublicClient } from "viem"
@@ -88,15 +72,11 @@ function tagWarningCopy(warning: TagWarning, tag: string): string {
   })
 }
 
-/** A short link's fragment is looked up on chain first and replaced by the request it stands for. */
 export function RequestLandingScreen(props: {
   node: AztecNode
   chainIdentity?: ChainIdentity
-  /** The request the page opens on, with its pay sheet open, in place of the link's. */
   start?: PayStart
-  /** What resolves an accountless request's payee, token and amount; tests replace it. */
   resolveRequest?: typeof resolveAccountlessRequest
-  /** What tells the requester of a payment made another way; tests and dev mocks replace it. */
   reports?: RequestReports
 }) {
   const location = useLocation()
@@ -113,10 +93,8 @@ export function RequestLandingScreen(props: {
 }
 
 function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode }) {
-  // A browser with no account has no contract service; the bundled class still finds the link.
   const { contractService } = useSession()
   const contracts = useStore(contractService, serviceStatus) === "ready"
-  // A ready contract service knows the deployment's link classes too, so the lookup starts over.
   return (
     <ShortRequestLookup key={String(contracts)} seed={seed} node={node} contracts={contracts} />
   )
@@ -181,7 +159,6 @@ function FullRequestLanding({
   const location = useLocation()
   const { tag: pathTag } = useParams()
   const fragment = location.hash.replace(/^#/, "")
-  // A signed-in payer who chose the Ethereum route on the send sheet comes back here for it.
   const forceExternal = (location.state as { external?: boolean } | null)?.external === true
   const session = useSession()
   const entered = enteredIdentity(
@@ -192,7 +169,6 @@ function FullRequestLanding({
   const standing = !fragment && pathTag !== undefined
   const read = useMemo(() => landingPacket(fragment, pathTag), [fragment, pathTag])
   const packet = start?.request ?? read
-  // The loaded identity + MSK breadcrumb. An unreadable identity is not a visitor's.
   const identity = entered ?? undefined
   const hasIdentity = entered !== null
 
@@ -208,7 +184,6 @@ function FullRequestLanding({
       </div>
     )
   }
-  // The payee sees their own page as payers do, with a way to share it.
   const own = !!identity?.handle && normalizeTag(identity.handle) === packet.requesterTag
   return hasIdentity && !forceExternal && !own && !start ? (
     <SignedInRequest
@@ -219,7 +194,6 @@ function FullRequestLanding({
       chainIdentity={chainIdentity}
     />
   ) : (
-    // Another payee starts afresh: no quote or open sheet carries over from the last one.
     <AccountlessRequest
       key={`${packet.requesterTag}#${fragment}`}
       packet={packet}
@@ -235,8 +209,6 @@ function FullRequestLanding({
   )
 }
 
-/** Validate, then hand off to the existing contact send flow with the request in router state.
- *  `standing`: the packet was built here, not read from a link, so only its payee is checked. */
 function SignedInRequest({
   packet,
   standing,
@@ -267,7 +239,6 @@ function SignedInRequest({
   )
   const landing = useStore(flow.state)
 
-  // The boot screen stays up through the hand-off to the send screen.
   if (landing.kind === "checking") return <BootSplash />
   return (
     <InvitationChrome page={page}>
@@ -286,7 +257,6 @@ function SignedInRequest({
   )
 }
 
-/** The payee and amount a pay page opens with. */
 function PaySummary({ packet }: { packet: RequestInlinePacket }) {
   const amountDisplay = requestAmountDisplay(packet)
   return (
@@ -307,10 +277,6 @@ function PaySummary({ packet }: { packet: RequestInlinePacket }) {
   )
 }
 
-/** No-account surface: the requested amount over the two ways to pay it. */
-/** `signedIn`: the payer has an account and picked the Ethereum route on the send sheet, so the
- *  signup option and the log-in foot make no sense; the foot offers the send sheet instead.
- *  `own`: the payee on their own page; the foot shares it. */
 function AccountlessRequest({
   packet,
   standing,
@@ -346,10 +312,8 @@ function AccountlessRequest({
     fmt(copy.shareTitle, { tag: packet.requesterTag }),
   )
   const [signup, setSignup] = useState(false)
-  // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
   const [receiving, setReceiving] = useState(false)
   const [payOpen, setPayOpen] = useState(!!start)
-  // The start holds for the sheet's first showing only.
   const [opening, setOpening] = useState(start)
   const methods = usePayMethods(page, packet.payDetails)
   const { startBoot } = usePxeBoot(page)
@@ -375,8 +339,6 @@ function AccountlessRequest({
   const bucket = requestAmountBucket(packet.amountAtomic, packet.tokenDecimals ?? 6)
   const source = standing ? "pay_page" : "link"
 
-  // The signed-in path reports its open from the contact send screen; this covers the
-  // accountless surface (usually a no-op — a visitor with no account granted no consent).
   useOpened(() => {
     if (!own && !signedIn) analytics.reportLanding(standing ? "pay_page" : "request_link")
     if (!own)
@@ -387,8 +349,6 @@ function AccountlessRequest({
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)
-  // Signup returns here, where the identity branch hands the request to the send flow. From the
-  // paid page it carries the paid query, so the new account opens Home bare.
   const startSignup = (fromPaid = false) => {
     setSignup(true)
     const next = fromPaid ? fromPaidPath(pathname, hash) : here
@@ -537,8 +497,6 @@ function AccountlessRequest({
           </p>
         ) : (
           <>
-            {/* The @tag is the identity on screen but the link supplies the address — an
-                unchecked @tag has to outrank the pay buttons, not sit under them. */}
             {result?.tagWarning && (
               <p className="ww-invite-modal-error" role="alert">
                 {tagWarningCopy(result.tagWarning, packet.requesterTag)}
@@ -556,7 +514,6 @@ function AccountlessRequest({
                   title={copy.payWithZkMoney}
                   subtitle={copy.noFee}
                   onClick={() => {
-                    // Both ways on from here need the PXE.
                     startBoot()
                     setReceiving(true)
                   }}
@@ -599,8 +556,6 @@ function AccountlessRequest({
           </>
         ) : signedIn ? (
           <p className="ww-invite-modal-foot">
-            {/* Dropping the route flag re-enters the identity branch, which hands the request back
-                to the send sheet with its state rebuilt from the packet. */}
             <TextLink onClick={() => navigate({ pathname, hash }, { replace: true })} inline>
               {copy.payWithZkMoneyInstead}
             </TextLink>

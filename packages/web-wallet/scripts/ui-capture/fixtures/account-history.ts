@@ -17,7 +17,6 @@ const STATUSES = {
   moved: { kind: "moved" },
 } as const satisfies Record<string, actual.CheckStatus>
 
-/** `?previousFixture=<state>`: Settings and the bell read the earlier address's move in that state. */
 export const selectAccountHistory: typeof actual.selectAccountHistory = (...args) => {
   const name = captureDemo.active()
     ? new URLSearchParams(location.search).get("previousFixture")

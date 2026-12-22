@@ -1,6 +1,5 @@
 type Json = Record<string, unknown>;
 
-// The fields that describe a publication, not the deployment. They never count as deleted values.
 const ignoredFields = new Set(['gitSha', 'deployedAt', 'updatedAt', 'warnings', 'label', 'legacySource', 'revisions']);
 
 function isObject(value: unknown): value is Json {
@@ -9,7 +8,6 @@ function isObject(value: unknown): value is Json {
 
 const hex = /^0x[0-9a-fA-F]*$/;
 
-// Hex values such as addresses are equal in any case.
 function same(a: unknown, b: unknown): boolean {
   if (typeof a === 'string' && typeof b === 'string' && hex.test(a) && hex.test(b)) {
     return a.toLowerCase() === b.toLowerCase();
@@ -21,7 +19,6 @@ function bridgeId(value: unknown): string | undefined {
   return isObject(value) && typeof value.bridgeId === 'string' ? value.bridgeId : undefined;
 }
 
-// The values of `before` that `after` overwrote or removed, in the shape of `before`. An added value is not listed.
 function deletedFields(before: Json, after: Json): Json {
   const deleted: Json = {};
   for (const [name, value] of Object.entries(before)) {
@@ -40,8 +37,6 @@ function deletedFields(before: Json, after: Json): Json {
   return deleted;
 }
 
-// Bridges are matched by bridge ID, not by position; only a bridge without an ID is matched by position. A changed
-// bridge keeps its ID, and its key when it has one.
 function deletedBridges(before: unknown[], after: unknown[]): unknown[] {
   const byId = new Map(after.flatMap(item => (bridgeId(item) === undefined ? [] : [[bridgeId(item)!, item]])));
   return before.flatMap((item, index) => {
@@ -54,8 +49,6 @@ function deletedBridges(before: unknown[], after: unknown[]): unknown[] {
   });
 }
 
-// The values of a deployment entry that the next entry overwrote or removed, in the shape of the entry. Publication
-// fields are not compared. Returns an empty object when the next entry only adds values.
 export function deletedEntryValues(before: object, after: object): Json {
   const relevant = (value: object) =>
     Object.fromEntries(Object.entries(value).filter(([name]) => !ignoredFields.has(name) && name !== 'bridges'));

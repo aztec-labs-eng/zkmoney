@@ -1,19 +1,11 @@
-/** A chart's line and the area under it, as SVG paths in a `width` by `height` box. */
 export interface ChartPath {
   line: string
   area: string
-  /** Each price's place in the box, in the order of the prices. */
   points: readonly { x: number; y: number }[]
 }
 
-/** How finely a price's place between the lowest and the highest is drawn. */
 const STEPS = 10_000n
 
-/**
- * The path through `prices`, oldest at the left edge and newest at the right, the lowest on the
- * bottom edge and the highest on the top. Fewer than two prices draw nothing, and equal prices
- * draw a level line across the middle.
- */
 export function chartPath(
   prices: readonly bigint[],
   width: number,

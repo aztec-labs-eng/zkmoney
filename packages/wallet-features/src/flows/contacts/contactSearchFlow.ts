@@ -1,8 +1,3 @@
-/**
- * The contact search's save: it adds the contact a typed @tag found, once a fresh manifest still
- * confirms the address the search showed. The view builds it once per mount and hands it to
- * `useInlineContactSearch`, which reads the Registry and the claim server through their Queries.
- */
 import {
   accountContacts,
   memoryStore,
@@ -26,7 +21,6 @@ import {
   type ContactSearchState,
 } from "./contactSearchTransition"
 
-/** The contact a save added, or found already saved. */
 export interface SavedContact {
   tag: string
   address: string
@@ -35,15 +29,11 @@ export interface SavedContact {
 type Book = Pick<Contacts, "all" | "addEntry">
 
 export interface ContactSearchDeps {
-  /** The tag's resolution over a fresh manifest. */
   resolveFresh(tag: string): Promise<RegistryTagResolution>
-  /** The account's contact book. */
   contacts(): Book
-  /** The claim server's answer for a tag and grant. */
   probes: Query<[string, string | undefined], NameProbe>
 }
 
-/** The flow's services from the session it runs in. */
 export function contactSearchFlowDeps(session: {
   page: Page & ProbePage
   contacts: Contacts | null
@@ -55,7 +45,6 @@ export function contactSearchFlowDeps(session: {
   }
 }
 
-/** What the flow reads from the latest render. */
 export interface ContactSearchInputs {
   query: string
 }
@@ -68,23 +57,15 @@ export function openContactSearchFlow(deps: ContactSearchDeps, latest: () => Con
 
   return {
     state: state.readonly,
-    /** The claim server's answer for a tag the Registry doesn't know. */
     probe: (tag: string) => deps.probes(tag, undefined),
     start(signal: AbortSignal) {
       shown = signal
     },
 
-    /** Drops the save on its way: it adds nothing. */
     cancel() {
       dispatch({ type: "dismissed" })
     },
 
-    /**
-     * Saves `tag` at the address `found` showed, one save at a time. It adds nothing if, when the
-     * fresh read lands, the field holds another query, was dismissed or the view has gone. An edit
-     * that types the same query back by then still saves: the contact matches the field. "changed":
-     * the Registry moved on since `found`, so the search reads the tag again.
-     */
     async save(
       tag: string,
       found: InlineResolveResult | null,
@@ -125,9 +106,7 @@ export function openContactSearchFlow(deps: ContactSearchDeps, latest: () => Con
   }
 }
 
-/** The contact `tag` names in the book, else the one the add saves; undefined if the book refuses it. */
 async function saveContact(book: Book, tag: string, address: string) {
-  // Already saved, a row the payment directory hides included: the caller opens it either way.
   const saved = (await book.all()).find((e) => e.tag === tag)
   if (saved) return { tag, address: saved.address }
   const added = await addContact(book, tag, address, undefined, undefined, tag)

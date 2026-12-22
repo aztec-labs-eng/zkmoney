@@ -1,7 +1,3 @@
-/**
- * The past-user paylink store, its import command and GET /domain/eligibility/links, over the
- * throwaway Postgres.
- */
 import { execFile } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -38,7 +34,6 @@ afterAll(async () => {
 describe("PgPastUserLinkStore", () => {
   it("stores each link once and encrypted, so a re-import adds nothing", async () => {
     expect(await store.importLinks([link(1), link(2), link(1)])).toBe(2)
-    // One fragment is one link, whatever host the URL names.
     const moved = link(1).replace("zk.money", "wallet.zk.money")
     expect(await store.importLinks([moved, link(2), link(3)])).toBe(1)
     expect(await store.counts()).toEqual({ remaining: 3, total: 3 })

@@ -1,12 +1,3 @@
-/**
- * account-service configuration.
- *
- * The contract and key vars, plus the generic operational knobs the plan §6 specifies.
- *
- * `ENABLED_SERVICES` gates which sub-services mount; "domain" (the only sub-service today) is the
- * claim server itself.
- */
-
 import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   goldenTicketQuote,
@@ -23,112 +14,48 @@ import type { GoldenTicketConfig } from "./goldenTicket/verifier.js"
 
 export type SubService = "domain"
 
-/** The credentials `/domain/sign` accepts. Bootstrap-key is the only kind today. */
 export type AcceptedCredential = "bootstrap-key"
 
 export interface AccountServiceConfig {
   port: number
   enabledServices: SubService[]
-  /** Skip credential verification + rate limits (local harness / CI). */
   IS_TEST_MODE: boolean
-  /** Emergency kill-switch (plan §4.7): every mutating handler 503s, no restart. */
   freeze: boolean
 
-  /** L1 chain the Registry / OxideAccounts live on (EIP-712 domain chainId). */
   chainId: bigint
-  /** Deployed Registry address (EIP-712 verifyingContract for NameClaim). */
   registry: Address
-  /**
-   * Deployed RegistrationController address (EIP-712 verifyingContract for SignedTerms — its own
-   * contract, not the Registry). Unset disables terms issuance entirely: /domain/sign responses
-   * carry no terms and the contract's immutable schedule applies.
-   */
   registrationController?: Address
-  /**
-   * Deployed OxideAccountFactory. `/domain/account` predicts a bootstrap key's OxideAccount
-   * against it; unset, that route answers 503 and every other route is unaffected.
-   */
   accountFactory?: Address
-  /** The wire domain the resolved manifest pins. Unset where the entry leaves it to the app. */
   ensDomain?: string
-  /** The deployment executor's `FEE()`, which a golden ticket's burn pays. Unset where it was not read. */
   withdrawalFee?: bigint
 
-  /**
-   * domainOwner signer material. Exactly one of privateKey / kmsKeyArn when
-   * "domain" is enabled. Raw key is dev/IS_TEST_MODE only (plan D7/§4.7).
-   */
   domainOwnerPrivateKey?: Hex
   domainOwnerKmsKeyArn?: string
 
-  /** NameClaim validity window (deadline = now + this). Reference default 3600. */
   domainValidityWindowSeconds: number
 
-  /** Reservation lease (plan U5): re-drive allowed once a reserved row's lease lapses. */
   reservationLeaseSeconds: number
-  /** How long a reservation holds a name from its FIRST reserve (campaign spec: 7 days);
-   *  re-signs inside a live hold never extend it. */
   reservationHoldSeconds: number
-  /** Max reserve attempts per (device, name) before giving up (plan U5). */
   maxClaimAttempts: number
 
-  /** Standard schedule SignedTerms quotes (wei bigints). Required when registrationController is set. */
   registrationFee: bigint
   registrationMin: bigint
-  /**
-   * The relayer's cut every registration sweep pays, an immutable on the deployed RegistrationSIPA.
-   * Defaults to the SDK's `REGISTRATION_SWEEP_FEE`; a sandbox deployed with another fee sets it.
-   */
   registrationSweepFee: bigint
-  /**
-   * Reduced schedule for earned tags. The fee cannot sign away entirely: the registration sweep pays
-   * the relayer `registrationSweepFee` out of it and the controller rejects a fee below that, so
-   * the fee defaults to exactly the sweep fee. The minimum has no default: every deployment states
-   * the opening balance it enforces.
-   */
   earnedFee: bigint
   earnedMin: bigint
-  /**
-   * Schedule a redeemed golden ticket buys out of the same cap (env ACCOUNT_GOLDEN_TICKET_FEE /
-   * _MIN): the sweep fee and no minimum by default, the link's bridge remainder being the opening
-   * balance. The fee must be above 0 and at least `registrationSweepFee`.
-   */
   ticketFee: bigint
   ticketMin: bigint
-  /**
-   * Total reduced-schedule grants ever issued, earned tags and golden tickets together
-   * (the campaign's "first Y names free").
-   * 0 (default) quotes every name the standard schedule. Env stays ACCOUNT_FREE_WAIVER_MAX for
-   * deploy compatibility.
-   */
   earnedTagMax: number
 
-  /**
-   * Keys limiter counters so client identifiers are never stored in the clear. Must be the SAME
-   * value on every replica — a per-process secret would make each one count the same client
-   * separately, which is the bug the shared store exists to fix.
-   */
   rateLimitPepper: string
 
-  /**
-   * Shared secret letting a server-side caller name the viewer it is proxying for, so its own
-   * egress address does not become one rate-limit budget for all of that caller's users. Empty
-   * disables the header entirely. Set identically here and on the campaign.
-   */
   trustedProxyToken: string
 
-  /** L1 JSON-RPC endpoint for the domain signer's chain-time clock (DomainService.chainNow). Falls back to wall time when unset. */
   l1RpcUrl?: string
   l1RpcSource?: "env" | "profile"
 
-  /** Credentials the gate accepts. Defaults to bootstrap-key, the only kind today. */
   acceptedCredentials: AcceptedCredential[]
-  /** Paylink golden ticket waiver; unset leaves POST /domain/golden-ticket unmounted. */
   goldenTicket?: GoldenTicketConfig
-  /**
-   * AES-256-GCM key the past-user paylinks are stored under. Unset, GET /domain/eligibility/links
-   * answers 503.
-   */
   pastUserLinkKey?: Buffer
 }
 
@@ -138,7 +65,6 @@ function requireEnv(name: string): string {
   return v
 }
 
-/** Non-negative safe-integer env, base 10 digits only: a count of blocks or of grants. */
 function parseCountEnv(name: string, fallback: number): number {
   const raw = process.env[name]?.trim()
   if (raw === undefined || raw === "") return fallback
@@ -150,7 +76,6 @@ function parseCountEnv(name: string, fallback: number): number {
   return v
 }
 
-/** Non-negative bigint-in-string env. No `fallback` makes it required. */
 function parseBigIntEnv(name: string, fallback?: bigint): bigint {
   const raw = process.env[name]
   if (raw === undefined || raw === "") {
@@ -167,10 +92,6 @@ function parseBigIntEnv(name: string, fallback?: bigint): bigint {
   return v
 }
 
-/**
- * ACCOUNT_PAST_USER_LINK_KEY: 32 bytes as 64 hex characters, as `openssl rand -hex 32` prints.
- * Undefined when unset. The error never echoes the value, which is a secret.
- */
 export function pastUserLinkKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buffer | undefined {
   const raw = env.ACCOUNT_PAST_USER_LINK_KEY?.trim()
   if (!raw) return undefined
@@ -209,11 +130,6 @@ function parseEnabledServices(raw: string | undefined): SubService[] {
   return list.length ? list : ["domain"]
 }
 
-/**
- * Operator keys are root keys (§4.7) — a raw private key in the environment is
- * dev/test-only. Production uses a KMS arn; an explicit ALLOW_RAW_KEYS=true is
- * the only non-test escape hatch (dev/anvil).
- */
 function assertRawKeyAllowed(
   envName: string,
   privateKey: Hex | undefined,
@@ -227,7 +143,6 @@ function assertRawKeyAllowed(
   }
 }
 
-/** Exactly one of a privateKey / kmsKeyArn pair must be set for an enabled signer. */
 function assertExactlyOneKey(
   label: string,
   privateKey: Hex | undefined,
@@ -238,10 +153,6 @@ function assertExactlyOneKey(
   }
 }
 
-/**
- * `names` are the env vars this kind's schedule was read from; every refusal names them, so an
- * operator reading the boot log knows which value to adjust.
- */
 function assertCorrectSchedule(
   kind: RegistrationKind,
   min: bigint,
@@ -274,17 +185,8 @@ function assertCorrectSchedule(
   }
 }
 
-/** Chains on which IS_TEST_MODE may run without an explicit override — local anvil/sandbox only. */
 const DEV_CHAIN_IDS = new Set<bigint>([31337n])
 
-/**
- * IS_TEST_MODE makes the credential gate a pass-through and disables rate limits — a local/CI
- * affordance. On any real deployment that's a full auth bypass on a signing service, so this is
- * fail-closed via an allowlist (not a public-chain denylist, which silently permits unlisted public
- * chains): permit it only on a recognized local dev chain (anvil/sandbox 31337) AND with a
- * non-deployed NODE_ENV (unset/test/development); refuse on every other chain or any deployed tier
- * unless an explicit ALLOW_TEST_MODE=true override is set (mirrors the raw-key escape hatch above).
- */
 function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
   if (!isTestMode) return
   if (process.env.ALLOW_TEST_MODE === "true") return
@@ -301,7 +203,6 @@ function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
   }
 }
 
-/** The chain-bound half of the config: resolved from the config profile + oxide manifest at boot. */
 export interface ProfileSuppliedConfig {
   chainId: bigint
   l1RpcUrl: string
@@ -317,10 +218,6 @@ export interface ProfileSuppliedConfig {
   artifactManifest?: GoldenTicketConfig["artifactManifest"]
 }
 
-/**
- * A ticket fee of 0 or below the sweep fee signs a quote that can never register:
- * RegistrationController reverts with FeeBelowRelayerFee. Checked whenever tickets are accepted.
- */
 function assertTicketScheduleRegistrable(config: AccountServiceConfig): void {
   if (!config.goldenTicket || !config.registrationController) return
   if (config.ticketFee <= 0n || config.ticketFee < config.registrationSweepFee) {
@@ -332,12 +229,6 @@ function assertTicketScheduleRegistrable(config: AccountServiceConfig): void {
   }
 }
 
-/**
- * A ticket must buy something: terms issuance and a reduced cap must be on, the account factory
- * the reduced sign predicts the holder's OxideAccount against must be known, and the threshold
- * must leave the recipient more than the gross burn a ticket registration needs. The prover tip is
- * priced at zero: the wallet adds one only when the note covers it.
- */
 function assertGoldenTicketFundable(config: AccountServiceConfig): void {
   const ticket = config.goldenTicket
   if (!ticket) return
@@ -400,8 +291,6 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
   }
 
   const registrationController = profile.registrationController
-  // With a terms contract configured, a forgotten standard schedule must fail loudly at boot —
-  // defaulting to 0 would silently sign every registration free.
   const standardFallback = registrationController ? undefined : 0n
   const registrationFee = parseBigIntEnv("ACCOUNT_REGISTRATION_FEE", standardFallback)
   const registrationMin = parseBigIntEnv("ACCOUNT_REGISTRATION_MIN", standardFallback)
@@ -425,12 +314,6 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
   const ticketFee = parseBigIntEnv("ACCOUNT_GOLDEN_TICKET_FEE", registrationSweepFee)
   const ticketMin = parseBigIntEnv("ACCOUNT_GOLDEN_TICKET_MIN", 0n)
 
-  // The ONE value the env wins over the profile on, and the exception is load-bearing: a keyed RPC
-  // endpoint is a credential, which is why it is an SSM SecureString. A profile is served publicly,
-  // so it structurally cannot carry one — its `l1RpcUrl` is a public node by necessity. Letting the
-  // document win would silently move a funded operator off its paid provider onto a shared node on
-  // the first boot. A trimmed-blank env value counts as unset and falls back to the profile — a
-  // deploy pipeline that writes every allowlisted key writes "" for the ones nobody set.
   const envL1RpcUrl = process.env.OXIDE_ACCOUNT_L1_RPC_URL?.trim()
   const l1RpcUrl = envL1RpcUrl || profile.l1RpcUrl
 
@@ -462,12 +345,7 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
     ticketFee,
     ticketMin,
     earnedTagMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
-    // No default: a shared constant would be no secret at all, and a per-process random value
-    // would silently un-share the counters. Only needed outside test mode, where the limiters
-    // are pass-throughs and the store is never constructed.
     rateLimitPepper: IS_TEST_MODE ? "" : requireEnv("ACCOUNT_RATE_LIMIT_PEPPER"),
-    // Optional: unset simply means every caller is rate-limited on its own socket peer, which is
-    // right for browsers and wrong only for a server-side proxy fronting many viewers.
     trustedProxyToken: process.env.ACCOUNT_TRUSTED_PROXY_TOKEN ?? "",
     l1RpcUrl,
     l1RpcSource: envL1RpcUrl ? "env" : "profile",
@@ -480,13 +358,6 @@ export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig
   return config
 }
 
-/**
- * ACCOUNT_GOLDEN_TICKET_THRESHOLD turns tickets on. Everything else the proof commits to comes from
- * the deployment the service booted on, the same profile version and oxide entry the wallet reads:
- * the pinned entry's l2Token, and the version's paylink class ids, reviewed artifact manifest and
- * Aztec node.
- * ACCOUNT_GOLDEN_TICKET_PAUSED=1 keeps the config (and its boot guards) but stops issuing tickets.
- */
 function parseGoldenTicket(profile: ProfileSuppliedConfig): GoldenTicketConfig | undefined {
   if (!process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD?.trim()) return undefined
   const field = /^0x[0-9a-fA-F]{64}$/

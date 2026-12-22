@@ -1,31 +1,20 @@
-/** The send-from-wallet sheet's state: the form, the review, the chain switch and the transfer. */
 import type { Hex } from "viem"
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { FundStart } from "../../deposit/depositStart"
 import type { L1TokenBalance } from "@obsidion/front-core/headless"
 import type { DepositStage } from "../../deposit/depositStart"
 
-/** `switching` waits on the wallet's chain switch; `switched` waits for the wallet to report it. */
 export type FundPhase = "form" | "ready" | "switching" | "switched" | "depositing"
 
-/** Why the last send stopped before any transfer. */
-export type FundNote =
-  | { code: ErrorCode }
-  /** The wallet never reported the chain it was asked to switch to. */
-  | { switchFailed: true }
+export type FundNote = { code: ErrorCode } | { switchFailed: true }
 
 export interface FundState {
   phase: FundPhase
   stage?: DepositStage
-  /** The fee the review was entered with, and whether it has moved since. */
   review: { fee?: string; changed: boolean }
-  /** Shown until the amount changes. */
   note?: FundNote
-  /** The balance a rejected transfer reported, and the read it is fresher than. */
   shortfall?: { balance: L1TokenBalance; over?: L1TokenBalance }
-  /** The account a transfer started from, shown until it ends whatever the wallet switches to. */
   sendingFrom?: Hex | null
-  /** The desktop helper's page, while the browser approves the transfer. */
   submitUrl?: string
 }
 
@@ -35,14 +24,11 @@ export type FundEvent =
   | { type: "typed" }
   | { type: "switching" }
   | { type: "switched" }
-  /** The switch ended: back to the review, `stuck` when the wallet never reported the chain. */
   | { type: "switchEnded"; stuck: boolean }
   | { type: "depositing"; from: Hex | null }
   | { type: "stage"; stage: DepositStage }
   | { type: "browser"; url: string }
-  /** The sheet stops waiting on the wallet's prompt. */
   | { type: "cancelled" }
-  /** Stopped before any transfer: the form or the review says why. */
   | {
       type: "failed"
       at: "form" | "ready"

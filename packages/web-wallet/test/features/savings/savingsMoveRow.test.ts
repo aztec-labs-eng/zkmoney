@@ -11,7 +11,6 @@ import { savingsEtaCopy } from "@obsidion/wallet-features/savings/savingsEta"
 import { moveRecord as move } from "../../support/moves"
 
 const ONE = 10n ** 18n
-/** A vault of an 18-decimal asset whose share redeems for 1.07. */
 const PRICE: HoldingPrice = {
   sharePrice: (107n * ONE) / 100n,
   shareDecimals: 18,
@@ -21,7 +20,6 @@ const PRICE: HoldingPrice = {
   readAt: 1,
 }
 const USDC = 10n ** 6n
-/** A vault of a 6-decimal asset whose share redeems for 1.05. */
 const USDC_VAULT: HoldingPrice = { ...PRICE, sharePrice: 1_050_000n, assetDecimals: 6 }
 const quote = (expectedOut: bigint, conversionOut: bigint) =>
   ({ expectedOut, conversionOut } as MoveQuote)
@@ -39,9 +37,7 @@ describe("savingsMoveFigure", () => {
     expect(savingsMoveFigure(landed, "savings", PRICE)).toBe((2335n * ONE) / 100n)
     const dearer = { ...PRICE, sharePrice: 2n * PRICE.sharePrice }
     expect(savingsMoveFigure(landed, "savings", dearer)).toBe((2335n * ONE) / 100n)
-    // Main gave up the move's DAI.
     expect(savingsMoveFigure(landed, "main", PRICE)).toBe(25n * ONE)
-    // Without a quote, a replayed move's landed shares at the price.
     const { quote: _, ...replayed } = landed
     expect(savingsMoveFigure(replayed, "savings", PRICE)).toBe((2461n * ONE) / 100n)
     expect(savingsMoveFigure(replayed, "savings")).toBeUndefined()
@@ -59,7 +55,6 @@ describe("savingsMoveFigure", () => {
   })
 
   it("debits Savings for a move out on the executor with the whole burn, the share tip included", () => {
-    // 10 shares burn; the tip takes 1 in shares, so the route redeems 9 for 9.63 USDS.
     const routed = quote((963n * ONE) / 100n, 9n * ONE)
     const out = move({
       direction: "out",
@@ -84,7 +79,6 @@ describe("savingsMoveFigure", () => {
   })
 
   it("reads a vault's asset in its own decimals, in each direction and from each side", () => {
-    // 25 DAI in: 24.9 USDC reach the vault for 23.7 shares.
     const into = move({
       amount: 25n * ONE,
       quote: quote((237n * ONE) / 10n, (249n * USDC) / 10n),
@@ -96,7 +90,6 @@ describe("savingsMoveFigure", () => {
       (248n * ONE) / 10n,
     )
     expect(savingsMoveFigure(into, "main", USDC_VAULT)).toBe(25n * ONE)
-    // 10 shares out: the vault pays 10.5 USDC, and 10.4 DAI land on Main.
     const out = move({
       direction: "out",
       amount: 10n * ONE,
@@ -125,7 +118,6 @@ describe("savingsMoveFigure", () => {
 
 describe("vaultSwapFigures", () => {
   it("values what left at the source's price, and what landed at the destination's", () => {
-    // 100 shares at 1.07 USDS swap into a USDC vault at 1.05, quoted to take in 106 USDC.
     const vaultSwapped = move({
       direction: "out",
       intoHoldingId: "fea-b",
@@ -137,7 +129,6 @@ describe("vaultSwapFigures", () => {
       fee: (106n * ONE) / 99n,
       net: 106n * ONE,
     })
-    // The route ran: what the vault took in, then the shares it landed.
     const ran = { ...vaultSwapped, assets: 105n * USDC }
     expect(vaultSwapFigures(ran, PRICE, USDC_VAULT).landed).toBe(105n * ONE)
     const landed = { ...ran, deposit: deposit(100n * ONE) }
@@ -178,7 +169,6 @@ describe("savingsMoveStatus", () => {
     const stranded = move({ phase: "migrated" })
     expect(kind(stranded, { kind: "done" })).toBe("stranded")
     expect(isMoveSettled(stranded)).toBe(true)
-    // A move here, and an old move that finished, keep their states.
     expect(kind(move(), PENDING)).toBe("moving")
     expect(kind(move({ phase: "claimed" }), { kind: "done" })).toBeUndefined()
   })

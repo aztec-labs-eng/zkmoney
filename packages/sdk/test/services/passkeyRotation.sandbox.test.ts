@@ -1,12 +1,3 @@
-/**
- * A backup passkey rotation against the sandbox L1: named accounts on a fresh oxide stack with their
- * own deposit subsidy and executor, no PXE. The sweep that installs the key, the direct run that
- * leaves the sweep nothing to do, the consumed nonce that makes a conflict, and the revert that keeps
- * the funds when the record check fails.
- *
- * Run:
- *   pnpm test:sandbox test/services/passkeyRotation.sandbox.test.ts
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
@@ -125,21 +116,11 @@ const TIP = ADD_PASSKEY_SWEEP_FEE
 const MIN_CREDITED = ONE_ETH
 const SUBSIDY_CAP = 10_000n * ONE_ETH
 const SUBSIDY_FUNDS = 10_000n * ONE_ETH
-/** A deployment lists add-passkey at a zero ceiling, so its subsidy pays nothing; this one meters it. */
 const ADD_PASSKEY_SWEEP_GAS_CEILING = 820_000n
-/** A subsidy that pays: a profit the add-passkey fee caps, a cap that never binds, a credit floor. */
 const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED }
-/**
- * The gas price the quotes and the priced sweep run at, so the relayer's gas cost is a real number against the
- * tip. Mainnet's target: the subsidy's profit is capped by the sweep fee, so the gas it leaves the relayer to cover
- * has to fit in that fee, which holds here and not at ten times the price. Passed per call, never set on anvil:
- * other sandbox files run against the same chain at the same time.
- */
 const QUOTE_GAS_PRICE = parseGwei("5")
-/** The subsidy's ETH/USD answer, 8 decimals. */
 const ETH_USD = 3000_00000000n
 const SETUP_TIMEOUT = 900_000
-/** A reverting call mined on purpose; skips gas estimation, which would refuse it. */
 const FORCED_GAS = 3_000_000n
 const ZERO_WORD = `0x${"00".repeat(32)}` as Hex
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n
@@ -216,10 +197,6 @@ interface NamedAccount {
   truth: RotationLocalTruth
 }
 
-/**
- * A named account with one passkey, registered the way oxide's own fixture does: the domain owner
- * acts as the controller for the claim and the record, then hands the controller back.
- */
 async function namedAccount(): Promise<NamedAccount> {
   const rootKey = new SoftwareWebauthnKey()
   const bootstrap = privateKeyToAccount(generatePrivateKey())
@@ -303,14 +280,11 @@ interface Rotation {
   signature: Hex
   persisted: PersistedRotation
   operation: BroadcastL1Operation
-  /** What the SIPA holds once the funding withdrawal settles. */
   held: bigint
   credited: bigint
 }
 
-/** The wallet's envelope layout: version 1, slot `first`, then a nonzero body, 62 bytes in all. */
 const BACKUP_ENVELOPE = `0x0100${"ab".repeat(60)}` as Hex
-/** A credential id at the cap a backup may carry, nonzero throughout: the sweep is metered at its longest. */
 const credentialIdFor = (owner: Address): Hex =>
   concatHex(
     Array.from({ length: MAX_BACKUP_CREDENTIAL_ID_BYTES / 32 }, (_, i) =>
@@ -318,7 +292,6 @@ const credentialIdFor = (owner: Address): Hex =>
     ),
   )
 
-/** Prepare, sign and build the sweep of a backup key for `account`, and size its funding. */
 async function rotationFor(account: NamedAccount): Promise<Rotation> {
   const backup = new SoftwareWebauthnKey()
   const add: BackupPasskeyAdd = {
@@ -374,11 +347,6 @@ const operationCall = (operation: BroadcastL1Operation) => ({
   payoutToken: operation.payoutToken.toString() as Address,
 })
 
-/**
- * The relayer runs the operation through the executor, as it does a broadcast one. The relayer
- * sends the node's estimate as the gas limit; anvil's has come in under a sweep's real use, so the
- * stand-in adds a margin and logs the gap. A revert is replayed at its block and named.
- */
 async function executeSweep(
   operation: BroadcastL1Operation,
   gasPrice?: bigint,
@@ -423,7 +391,6 @@ async function executeSweep(
   return receipt
 }
 
-/** The subsidy's revert for the sweep as it stands, by name. */
 async function sweepRevert(operation: BroadcastL1Operation): Promise<string> {
   const { args } = decodeFunctionData({ abi: DepositSubsidyAbi, data: toHex(operation.calldata) })
   try {
@@ -446,7 +413,6 @@ async function sweepRevert(operation: BroadcastL1Operation): Promise<string> {
   }
 }
 
-/** The sweep sent anyway and mined as a revert. */
 async function forcedSweep(operation: BroadcastL1Operation): Promise<TransactionReceipt> {
   const hash = await relayerWallet.sendTransaction({
     to: depositSubsidy,
@@ -476,7 +442,6 @@ function portalDeposits(receipt: TransactionReceipt) {
     })
 }
 
-/** The chain as the sweep simulation sees it: every block it reads or simulates priced at QUOTE_GAS_PRICE. */
 const sweepClient = () =>
   ({
     ...publicClient,
@@ -513,7 +478,6 @@ const fundability = (rotation: Rotation) =>
 const verify = (rotation: Rotation) =>
   verifyPersistedRotation(publicClient, rotation.persisted, tuple, rotation.account.truth)
 
-/** Mines the settled depth, so an operation just applied reads `applied`. */
 const settle = () => rpc("anvil_mine", [toHex(L1_SETTLED_DEPTH)])
 
 beforeAll(async () => {
@@ -573,7 +537,6 @@ beforeAll(async () => {
         registrationMin: 0n,
         registrationFee: TIP,
       },
-      // No PXE here: the portal binds to an L2 token address nothing publishes.
       publishL2Token: () => AztecAddress.random(),
     },
   )
@@ -627,7 +590,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
         config: { targetRelayerProfit: 0n, maxSubsidyPerOperation: 0n, minCreditedAmount: 0n },
         balance: 0n,
       })
-      // The subsidy stays empty until the test that meters its payment funds it.
       await configureSubsidy(LIVE_SUBSIDY)
       expect(await liveness()).toMatchObject({
         live: true,
@@ -698,7 +660,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
     "sweeps with nothing from the subsidy: the key is installed, the record repointed, the two-key address credited, the relayer paid the tip",
     async () => {
       const { account, prepared, add } = one
-      // As prod runs the add: the subsidy pays no profit, caps at zero, and holds nothing.
       await configureSubsidy({ profit: 0n, max: 0n, minCredited: 0n })
       expect(await tokenBalance(depositSubsidy)).toBe(0n)
       const relayerBefore = await tokenBalance(relayer)
@@ -712,7 +673,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
 
       const keys = await getAuthKeys(publicClient, account.owner)
       expect(keys).toEqual([{ key: r1Key(account.rootKey), metadata: "0x" }, backupKeyEntry(add)])
-      // Prefix, envelope, then the raw credential id.
       expect(hexToBytes(keys[1]!.metadata)).toHaveLength(33 + 62 + MAX_BACKUP_CREDENTIAL_ID_BYTES)
       const after = await readAccountState(publicClient, account.owner, {
         metadataRegistry: l1.accountMetadataRegistry,
@@ -734,7 +694,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
 
       await settle()
       expect(await fundability(one)).toBe("applied")
-      // The snapshot taken before the sweep still reads as it was.
       const pinned = await readAccountState(publicClient, account.owner, {
         metadataRegistry: l1.accountMetadataRegistry,
         at: oneBefore.blockHash,
@@ -753,8 +712,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
       await mintTestTokens(relayerWallet, publicClient, l1.testToken, sipa, rotation.held)
       await mintTestTokens(relayerWallet, publicClient, l1.testToken, depositSubsidy, SUBSIDY_FUNDS)
       const call = operationCall(rotation.operation)
-      // The subsidy pays only a code-free EOA's call to the executor, at the call's gas price. The
-      // executor returns the fee plus the subsidy.
       const payoutAt = async (gasPrice: bigint) =>
         (
           await publicClient.simulateContract({
@@ -789,8 +746,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
           read<readonly [boolean, bigint]>("$sweepGasCeilings", [l1.addPasskeySIPAFactory]),
           read<bigint>("SWEEP_GAS_DEPLOY_ALLOWANCE"),
         ])
-        // The subsidy for `gas`, priced as the sweep's own block priced it. The profit equals the fee,
-        // so it is the gas cost alone.
         const quoteFor = async (gas: bigint) => {
           const { data } = await publicClient.call({
             to: depositSubsidy,
@@ -814,9 +769,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
         )
         expect(receipt.gasUsed).toBeLessThan(ceiling + allowance)
         expect(paid).toBeGreaterThan(0n)
-        // Never more than the transaction cost: the subsidy prices no gas the EVM refunds.
         expect(paid).toBeLessThanOrEqual(await quoteFor(receipt.gasUsed))
-        // Never less than four fifths of it: the subsidy subtracts at most the EVM's refund cap.
         expect(paid).toBeGreaterThanOrEqual(await quoteFor((receipt.gasUsed * 4n) / 5n))
         expect(await getAuthKeys(publicClient, rotation.account.owner)).toHaveLength(2)
       } finally {
@@ -848,7 +801,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
         shaped[32] = flags
         return shaped
       }
-      /** An assertion signed over `bytes` as its client data and `signedAuthData`, its fields at the indexes given. */
       const signedAt = async (
         bytes: Buffer,
         at: { challengeIndex: bigint; typeIndex: bigint },
@@ -870,16 +822,12 @@ describe("backup passkey rotation on the sandbox L1", () => {
           ),
         ])
       }
-      /** `signedAt`, the indexes of the real assertion moved by `shift`. */
       const signedOver = (bytes: Buffer, shift: bigint, signedAuthData = authData) =>
         signedAt(
           bytes,
           { challengeIndex: auth.challengeIndex + shift, typeIndex: auth.typeIndex + shift },
           signedAuthData,
         )
-      // The account reads the type field from the string's memory, where the index wraps into the
-      // length word: client data of a length ending in the field's opening quote, opening with the
-      // rest of the field, passes at the last index.
       const typeAtWrap = (1n << 256n) - 1n
       const throughLengthWord = Buffer.alloc(0x122, 0x20)
       throughLengthWord.write(
@@ -924,7 +872,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
           ...auth,
           clientDataJSON: `\uFEFF${auth.clientDataJSON}`,
         }),
-        // Encoded as bytes, which a string cannot carry: the account takes the raw bytes.
         "a byte after the client data no string holds": concatHex([
           ZERO_WORD,
           encodeAbiParameters(
@@ -939,7 +886,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
             ],
           ),
         ]),
-        // Signed over bytes no string holds: the account accepts them, so the sdk must too.
         "a signed byte-order mark before the client data": await signedOver(
           Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), clientData]),
           3n,
@@ -948,7 +894,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
           Buffer.concat([clientData, Buffer.from([0xff])]),
           0n,
         ),
-        // Signed with the flags as given: only the flag policy can refuse these.
         "signed without user verification": await signedOver(
           clientData,
           0n,
@@ -979,7 +924,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
         "no key index": "0x",
         "undecodable assertion": `0x${"00".repeat(32)}dead`,
       }
-      // The account looks the key up by the signature's index; the sdk takes the key it is given.
       const local = (signature: Hex) => {
         const index =
           hexToBytes(signature).length >= 32 ? Number(BigInt(slice(signature, 0, 32))) : -1
@@ -1050,7 +994,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
       await settle()
       expect(await fundability(two)).toBe("applied")
 
-      // Nothing to sweep yet: the SIPA holds nothing.
       expect(await sweepRevert(two.operation)).toBe("SIPA__EmptyBalance")
 
       await mintTestTokens(
@@ -1065,7 +1008,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
       const sweeps = await readSweepEvents(publicClient, prepared.rotation.sipa, deployBlock)
       expect(sweeps.map((sweep) => sweep.amount)).toEqual([two.credited])
       expect(portalDeposits(receipt).map((deposit) => deposit.amount)).toEqual([two.credited])
-      // No second install, no second nonce.
       expect(await getAuthKeys(publicClient, account.owner)).toHaveLength(2)
       expect(
         (
@@ -1084,7 +1026,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
       const three = await rotationFor(await namedAccount())
       const { account, prepared } = three
 
-      // Another operation of the root key takes the nonce the rotation was built on.
       const op: PackedUserOperation = {
         sender: account.owner,
         nonce: 0n,
@@ -1113,7 +1054,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
       const conflict = await fundability(three).catch((e: unknown) => e)
       expect(conflict).toBeInstanceOf(BackupSetConflictError)
       expect((conflict as Error).message).toMatch(/nonce is 1/)
-      // The record itself is still sound; only the chain moved under it.
       expect((await verify(three)).verdict).toBe("verified")
 
       await mintTestTokens(
@@ -1139,7 +1079,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
       const four = await rotationFor(await namedAccount())
       const { account, prepared } = four
 
-      // The controller rewrites the record between the build and the sweep; the nonce stands.
       const rewritten: UserRecordArg = { ...account.record, resolverOperator: domainOwner.address }
       await updateRegistrationController(
         relayerWallet,

@@ -6,10 +6,8 @@ import type { Service } from "../runtime/service"
 import { task, within, type Task } from "../runtime/runtime"
 import type { ReadonlyStore } from "../store/store"
 
-/** Longest one refund check may take; one that takes longer counts as failed. */
 export const REFUND_CHECK_TIMEOUT_MS = 60_000
 
-/** Checks each sending old-version withdrawal for its refunds every 15 s; `settle` saves them. */
 export function oldVersionWithdrawalTask<W>(deps: {
   wallet: Service<W>
   records: ReadonlyStore<Loaded<OldVersionWithdrawal>>

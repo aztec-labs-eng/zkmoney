@@ -30,7 +30,6 @@ const AMOUNT = 1_000n * 10n ** 18n
 const TO = getAddress(`0x${"0d".repeat(20)}`)
 const RUN = { redeemed: 1_040n, took: 1_040n, deposited: 990n }
 
-/** The executor's rail, with Sky's holding and `VAULT`, then Sky's escrow rail. */
 const skyWorld = (opts: WorldOptions = {}) =>
   moveWorld({
     rail: "both",
@@ -43,7 +42,6 @@ const ENDS: Record<string, { vault: Address; portal: Address }> = {
   [V]: { vault: VAULT, portal: VAULT_PORTAL },
 }
 
-/** What the relayer does for a swap: one tx from its source's release to its portal deposit. */
 async function runVaultSwap(world: MoveWorld, move: MoveRecord) {
   const withdrawalId = await world.withdrawalId(move)
   const [from, to] = [ENDS[move.holdingId], ENDS[move.intoHoldingId ?? ""]]
@@ -134,7 +132,6 @@ describe("a swap between Sky's savings and a vault", () => {
     for (const move of [into, out])
       expect(await world.read(move.id)).toMatchObject({ phase: "claimed" })
 
-    // `VAULT` shares Sky's base bridge, so its route reads the move in's burn too.
     const other = await skyWorld({ l1: world.l1, account: world.account })
     expect(await other.replay()).toMatchObject({ written: 2, skipped: 0 })
     const replayed = new Map((await other.moves.view.get()).records.map((m) => [m.nonce, m]))

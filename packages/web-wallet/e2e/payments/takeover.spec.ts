@@ -10,15 +10,6 @@ import { fundWalletBalance } from "../support/l1"
 import { onboard } from "../support/onboarding"
 import { homeScreen, openCreatePaymentLink } from "../support/wallet"
 
-/**
- * "Use this tab" moves the running wallet between tabs the way closing a tab would: the old tab's
- * proof is abandoned, not awaited, and the tab that takes over settles what the old one left. A
- * link already sent is tracked to its end there; one still proving ends as failed.
- *
- * Both tabs share one browser context, so one origin's storage, which each opens only while it is
- * the active tab. Only the first tab holds the virtual authenticator, so every signing flow runs
- * there; the second opens from the cached key.
- */
 const FUND_AMOUNT = 100n * 10n ** 18n
 const INACTIVE = "zk.money is open in another tab"
 
@@ -32,10 +23,8 @@ type Operation = {
 }
 
 const home = (page: Page) => homeScreen(page)
-/** The app shell on any route: a tab that takes over mounts on the route it was left on. */
 const shell = (page: Page) => page.getByRole("navigation", { name: "Primary navigation" })
 
-/** The operations in `page`'s wallet database, which only the active tab has open. */
 async function operations(page: Page): Promise<Operation[]> {
   await readWalletKey(page, "obsidion.@obsidion/operations")
   return page.evaluate(async () => {
@@ -49,7 +38,6 @@ async function operations(page: Page): Promise<Operation[]> {
   })
 }
 
-/** The link-creation operation not in `before`, once `ready` holds for it. */
 async function newLinkOperation(
   page: Page,
   before: Operation[],
@@ -65,7 +53,6 @@ async function newLinkOperation(
         )
         return !!found
       },
-      // A sent link is mined within moments on the local network, so `sent` is read often.
       { timeout: 300_000, intervals: [50] },
     )
     .toBe(true)
@@ -87,11 +74,8 @@ async function startLink(page: Page) {
   await page.getByTestId("paylink-create").click()
 }
 
-/** `next` takes over from `previous`, which reloads into the inactive screen without a prompt. */
 async function takeOver(next: Page, previous: Page) {
   await expect(next.getByText(INACTIVE)).toBeVisible({ timeout: 60_000 })
-  // The displaced tab reloads once its store closes, or after a short grace; it does not wait for
-  // a proof in flight.
   const reloaded = previous.waitForEvent("load", { timeout: 30_000 })
   await next.getByRole("button", { name: "Use this tab" }).click()
   await reloaded
@@ -122,7 +106,6 @@ test("takeover: a sent link settles in the new tab, a proving one ends as failed
   await second.goto("/")
   await expect(second.getByText(INACTIVE)).toBeVisible({ timeout: 60_000 })
 
-  // A link whose transaction is on its way: the tab that takes over tracks it to its end.
   let before = await operations(page)
   await startLink(page)
   const sent = await newLinkOperation(page, before, (op) => op.state === "sent")
@@ -131,8 +114,6 @@ test("takeover: a sent link settles in the new tab, a proving one ends as failed
     .poll(async () => (await operation(second, sent.operationId))?.state, { timeout: 300_000 })
     .toBe("settled")
 
-  // Back to the first tab, where the passkey is, for a link that is still proving when the second
-  // tab takes over again.
   await takeOver(page, second)
   before = await operations(page)
   await startLink(page)
@@ -142,7 +123,6 @@ test("takeover: a sent link settles in the new tab, a proving one ends as failed
     (op) => op.state === "local" && op.provingStartedAt !== undefined,
   )
   await takeOver(second, page)
-  // The new tab's sweep ends it as interrupted, unless the old tab's aborted proof failed it first.
   await expect
     .poll(async () => (await operation(second, proving.operationId))?.state, { timeout: 60_000 })
     .toBe("failed")

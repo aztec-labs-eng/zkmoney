@@ -12,11 +12,6 @@ const TONE_ICON: Record<FundingCapacityView["tone"], string | undefined> = {
   checking: undefined,
 }
 
-/**
- * Shared deposit capacity next to an amount or address. Healthy capacity, and unknown capacity that does not
- * hold funding, add nothing; any other state is one short line with its actions. The figure, check time and rules
- * are in the About limits sheet. The status stays mounted, so a change is announced.
- */
 export function FundingCapacityPanel({
   view,
   onRetry,
@@ -26,14 +21,10 @@ export function FundingCapacityPanel({
 }: {
   view: FundingCapacityView
   onRetry: () => void
-  /** Editable amounts only; sets the amount to `view.availableAmount` when the user asks. */
   onUseAvailable?: (amount: string) => void
-  /** Opens the About limits sheet on capacity. */
   onAboutLimits?: () => void
-  /** A route's own short line that affects the action, such as the most that fits now. */
   detail?: ReactNode
 }) {
-  // A fit is not a promise: a low fit only says capacity is low.
   const status =
     view.tone === "checking" ? CAPACITY_CHECKING : view.canFund ? view.detailText : view.statusText
   const shown = (view.tone !== "ok" && !!status) || !!detail

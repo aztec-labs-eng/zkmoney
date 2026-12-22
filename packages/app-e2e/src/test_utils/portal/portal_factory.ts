@@ -1,5 +1,3 @@
-// zk.money's half of the portal factory: the periphery of each test portal (its subsidies and executors) and their
-// pricing, on top of oxide's bridge portal (`@oxide/end-to-end`).
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { Logger } from '@aztec-labs/foundation/log';
@@ -27,7 +25,6 @@ export interface SubsidyPricing {
   subsidyPerProverClaim?: bigint;
 }
 
-/** Mirrors `IExecutor.Flow`. */
 const FLOW_WITHDRAWAL = 0;
 const REFUND_FLOWS = [1, 2, 3];
 
@@ -72,7 +69,6 @@ async function configureWithdrawalSubsidy(
   await send(token.write.mint([withdrawalSubsidyAddress.toString(), budget]));
 }
 
-/** The stablecoin withdrawal executor's subsidy pays only withdrawals, so it gets the withdrawal pricing. */
 async function configureStablecoinWithdrawalSubsidy(
   l1Client: ExtendedViemWalletClient,
   subsidyAddress: EthAddress,
@@ -125,7 +121,6 @@ async function configureProverSubsidy(
 
 type BridgePortalOptions = NonNullable<Parameters<BridgePortalFactory['deployPortal']>[0]>;
 
-/** Deploys oxide's bridge portal, then the periphery that zk.money adds to it. */
 export class PortalFactory {
   private readonly bridges: BridgePortalFactory;
   private readonly _portals: Portal[] = [];
@@ -137,16 +132,10 @@ export class PortalFactory {
     this.bridges = new BridgePortalFactory(rollupSetup, defaultPortalOpts);
   }
 
-  /** Every portal `deployPortal` has produced so far, in deployment order. */
   get portals(): readonly Portal[] {
     return this._portals;
   }
 
-  /**
-   * Oxide's `deployPortal`, then the portal's DepositSubsidy, plain and stablecoin withdrawal executors with their
-   * subsidies, and OperationExecutor. With `subsidyPricing`, it prices and funds the withdrawal subsidies and the
-   * prover subsidy.
-   */
   async deployPortal({
     subsidyPricing,
     subsidyBudget = 0n,
@@ -157,30 +146,12 @@ export class PortalFactory {
     version,
     ...bridgeOptions
   }: Omit<BridgePortalOptions, 'version'> & {
-    /** Oxide's `version`: a portal of this factory whose version the new portal joins. */
     version?: Portal;
-    /**
-     * Pricing to write onto both withdrawal subsidies. Omitted, the withdrawal subsidies are deployed but left
-     * unconfigured and unfunded, so they quote no subsidy and a batch has to live off its tips.
-     */
     subsidyPricing?: SubsidyPricing;
-    /** Underlying tokens minted to each withdrawal subsidy so it can pay out. */
     subsidyBudget?: bigint;
-    /**
-     * The SIPA factories that the portal's DepositSubsidy lists, so it sweeps their SIPAs. Defaults to the rollup
-     * setup's deposit and registration factories. A suite that deploys SIPAs through other factories must name them
-     * here, or list them later with `setSweepGasCeiling`.
-     */
     sipaFactories?: Partial<SIPAFactories>;
-    /** ETH/USD feed the portal's subsidies price gas against. Defaults to the rollup setup's feed. */
     priceFeed?: EthAddress;
-    /**
-     * The OperationExecutor whose relays the portal's DepositSubsidy pays. Defaults to none, so the subsidy pays
-     * nothing and a sweep through it lives off its fee. The portal's relayer sends its withdrawals through it, or
-     * through a new OperationExecutor when it is unset.
-     */
     operationExecutor?: EthAddress;
-    /** The fee that the portal's plain withdrawal executor takes from each withdrawal. Defaults to no fee. */
     plainWithdrawalExecutorFee?: { fee: bigint; beneficiary: EthAddress };
   } = {}): Promise<Portal> {
     const bridge = await this.bridges.deployPortal({ ...bridgeOptions, version: version && bridgeOf(version) });

@@ -1,7 +1,3 @@
-/**
- * The portal's deposit capacity and per-transaction cap (`Caps.sol`), read through its public getters. Every value
- * comes from one L1 block, so capacity, ceiling, refill rate and cap always describe the same chain state.
- */
 import {
   BaseError,
   ContractFunctionZeroDataError,
@@ -12,22 +8,15 @@ import {
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 
 export interface PortalCapacitySnapshot {
-  /** The chain the RPC reported, not the one the caller expected. */
   chainId: number
   portal: Address
-  /** The portal's `UNDERLYING`, checked against the token the caller named. */
   token: Address
   decimals: number
   blockNumber: bigint
-  /** Seconds. */
   blockTimestamp: bigint
-  /** `RATE()`: token base units added per second. */
   rateAtomicPerSecond: bigint
-  /** `GLOBAL_LIMIT()`: the most the bucket can hold. */
   globalLimitAtomic: bigint
-  /** `getCurrentAvailable()` at `blockNumber`. */
   availableAtomic: bigint
-  /** `TX_AMOUNT_CAP()`: the most one operation may move, in settlement-token base units. */
   txAmountCapAtomic: bigint
 }
 
@@ -36,7 +25,6 @@ export type PortalCapacityUnsupportedReason =
   | "no-capacity-getters"
   | "chain-mismatch"
 
-/** The portal cannot report capacity for this token on this RPC. Retrying does not help. */
 export class PortalCapacityUnsupportedError extends Error {
   constructor(readonly reason: PortalCapacityUnsupportedReason, message: string) {
     super(message)
@@ -44,7 +32,6 @@ export class PortalCapacityUnsupportedError extends Error {
   }
 }
 
-/** A call that returns no data hits an address without that function; any other failure passes through. */
 const unsupportedOnZeroData =
   (reason: PortalCapacityUnsupportedReason, detail: string) =>
   (err: unknown): never => {
@@ -54,10 +41,6 @@ const unsupportedOnZeroData =
     throw err
   }
 
-/**
- * Read the portal's capacity at the latest block. With `chainId`, an RPC on another chain is refused before any
- * contract read. RPC failures reject with the RPC error.
- */
 export async function readPortalCapacity(
   client: PublicClient,
   target: { portal: Address; token: Address; chainId?: number },

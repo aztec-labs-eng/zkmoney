@@ -29,7 +29,6 @@ const settlement: DepositLanding = {
   txAmountCap: TX_AMOUNT_CAP,
   minimumAtomic: dai("1"),
 }
-/** The Ethereum route: the wallet sends exactly what lands. */
 const sent = (landing: DepositLanding, landed: bigint, valuation?: UsdValuation) =>
   admitDeposit(landing, {
     landedAtomic: landed,
@@ -52,7 +51,6 @@ describe("admitDeposit on the settlement token", () => {
   })
 
   it("checks the net credit against the protocol ceiling, the fee on top", () => {
-    // A valuation under a dollar lifts the published limit above the ceiling.
     const cheap = price(4n, 10n)
     const at = sent(settlement, TX_AMOUNT_CAP + FEE, cheap)
     expect(at.problem).toBeUndefined()
@@ -93,13 +91,11 @@ describe("admitDeposit on a swapped token", () => {
     expect(limits.creditAtomic).toBeUndefined()
     expect(limits.required).toEqual({ status: "unknown" })
     expect(limits.problem).toBeUndefined()
-    // The cap counts settlement units, so only the published limit bounds MAX.
     expect(limits.maxLandedAtomic).toBe(usdc(LIMIT))
   })
 })
 
 describe("admitDeposit on a bridge-in", () => {
-  // 1 USDC on the origin lands as 0.99 DAI on L1; the landing is valued at $1.
   const landed = dai("990")
   const ask = (origin: bigint, lands: bigint) => ({
     landedAtomic: lands,
@@ -108,7 +104,6 @@ describe("admitDeposit on a bridge-in", () => {
 
   it("counts the gross origin amount at the quote's rate against the published limit", () => {
     expect(admitDeposit(settlement, ask(usdc("1000"), landed)).problem).toBeUndefined()
-    // $5,000 at the quote's rate is about 5,050.5 USDC sent.
     expect(admitDeposit(settlement, ask(usdc("5050"), dai("4999.5"))).problem).toBeUndefined()
     expect(admitDeposit(settlement, ask(usdc("5051"), dai("5000.49"))).problem).toBe("public")
   })
@@ -118,7 +113,6 @@ describe("admitDeposit on a bridge-in", () => {
       { ...settlement, txAmountCap: undefined },
       ask(usdc("1000"), landed),
     )
-    // 5,050.50 USDC sent is the limit at $0.99; at 0.99 DAI landed per USDC it lands 4,999.995.
     expect(limits.maxLandedAtomic).toBe(dai("4999.995"))
   })
 
@@ -129,11 +123,9 @@ describe("admitDeposit on a bridge-in", () => {
 })
 
 describe("admitDeposit on an investing asset", () => {
-  /** Staging's ETH row: a 0.3 ETH cap on one credit, 0.00027 ETH kept by the sweep. */
   const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
   const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
   const eth = (display: string) => parseUnits(display, 18)
-  /** The native coin the ETH deposit address asks for, which the sweep wraps into the WETH row. */
   const ether: DepositLanding = {
     token: { address: NATIVE, symbol: "ETH", decimals: 18, settlesIn: WETH, swapped: true },
     depositFeeAtomic: eth("0.00027"),

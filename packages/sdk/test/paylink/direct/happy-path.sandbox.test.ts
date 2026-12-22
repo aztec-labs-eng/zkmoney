@@ -1,22 +1,3 @@
-/**
- * PaylinkDirect deposit flows:
- *   - deposit -> claim (no proof needed)
- *   - deposit -> refund inside the refund window, then claim fails
- *   - deposit -> claim inside the overlap, then refund fails
- *   - refund fails with the refund window closed and the claim window open
- *   - deposit -> refund after expiry
- *
- * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
- *
- * Bootstraps via `setupOxideTokenSandbox` (L1 portal + TEE-signer
- * registration + L1→L2 deposit-claim funding). Aligns the sandbox's
- * relayer/holder indices with `SENDER_ACCOUNT_INDEX = 1` so the depositor
- * starts with funds.
- *
- * The token is passed as a runtime deposit arg via the `token` field of the
- * paylink init params.
- */
-
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
 import {
   RECEIVER_ACCOUNT_INDEX,
@@ -75,10 +56,6 @@ describe("PaylinkDirect: deposit flows", () => {
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
   beforeAll(async () => {
-    // Align the sandbox's relayer/holder indices with `SENDER_ACCOUNT_INDEX`
-    // so the depositor (sender) is funded and the token service has them as
-    // the holder. Without this, the sandbox default (relayer=0, holder=2)
-    // leaves index 1 unfunded.
     const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: SENDER_ACCOUNT_INDEX,
       holderAccountIndex: SENDER_ACCOUNT_INDEX,
@@ -98,7 +75,6 @@ describe("PaylinkDirect: deposit flows", () => {
     senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
     recipientAccount = sandbox.accounts[RECEIVER_ACCOUNT_INDEX]!
 
-    // Load fresh artifact from disk (bypasses vitest's cached static import)
     const artifactJsonPath = resolve(
       __dirname,
       "../../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
@@ -118,7 +94,6 @@ describe("PaylinkDirect: deposit flows", () => {
       sandbox.teeSigner,
     )
 
-    // Set up receiver PXE
     const receiverSetup = await setupAdditionalPXE(wallet)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]!
     receiverWallet = receiverSetup.wallet
@@ -146,10 +121,6 @@ describe("PaylinkDirect: deposit flows", () => {
       writeBenchmarkReport(benchmarkResults, "paylink-direct-benchmark")
     }
   })
-
-  // =============================================
-  // deposit -> claim (no proof)
-  // =============================================
 
   it("deposit -> claim (direct, no proof)", async () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
@@ -183,19 +154,15 @@ describe("PaylinkDirect: deposit flows", () => {
       ...profileStepsFor(paylinkService, profile),
     })
 
-    // Verify not claimed
     const isClaimed = await receiverPaylinkService.isPaylinkClaimed(paylinkParams)
     expect(isClaimed).toBe(false)
 
-    // The claimer reads the memo and the creator's tag off the escrow's funding Transfer event,
-    // whose `from` is the creator. The claimer's PXE moves to the block the deposit landed in.
     await receiverWallet.advance()
     const deposit = await receiverPaylinkService.readDepositMeta(paylinkParams)
     expect(deposit?.memo).toBe(memo)
     expect(deposit?.senderTag).toBe("creator-tag")
     expect(deposit?.from.toLowerCase()).toBe(senderAccount.getAddress().toString().toLowerCase())
 
-    // Claim — no proof needed
     const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
@@ -223,8 +190,6 @@ describe("PaylinkDirect: deposit flows", () => {
     )
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
-    // The claim `Transfer` carries the memo in its meta, so a wallet rebuilt from chain events
-    // alone (the scanner's restore path) still sees it.
     const claimTxHash = (await claimResult.txPromise).txHash.toString()
     const events = await createTransferEventSource({
       wallet: receiverWallet,
@@ -234,19 +199,13 @@ describe("PaylinkDirect: deposit flows", () => {
     const claimEvent = events.find((e) => e.txHash === claimTxHash)
     expect(claimEvent?.memo).toBe(memo)
 
-    // Verify claimed
     const isClaimedAfter = await receiverPaylinkService.isPaylinkClaimed(paylinkParams)
     expect(isClaimedAfter).toBe(true)
   })
 
-  // =============================================
-  // deposit -> refund inside the refund window (claim window open too)
-  // =============================================
-
   it("deposit -> refund in window while claimable, then claim reverts", async () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
 
-    // Refund window spans the whole claim window: both claim() and refund() are valid now.
     const until = BigInt((await getChainTimestamp(node)) + 86400)
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
@@ -274,7 +233,6 @@ describe("PaylinkDirect: deposit flows", () => {
       ...profileStepsFor(paylinkService, profile),
     })
 
-    // The deposit was awaited on the node, so the wallet's PXE may not hold its block yet.
     const { value: balanceBefore } = await wallet.atAnchor(
       () => tokenService.getBalance(senderAccount),
       { fresh: true },
@@ -303,7 +261,6 @@ describe("PaylinkDirect: deposit flows", () => {
     )
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
-    // The refund `Transfer` returns the creator's memo in its meta.
     const refundTxHash = (await refundResult.txPromise).txHash.toString()
     const refundEvents = await createTransferEventSource({
       wallet,
@@ -311,7 +268,6 @@ describe("PaylinkDirect: deposit flows", () => {
       accountAddress: senderAccount.getAddress().toString(),
     }).listIncoming(1, Number(await node.getBlockNumber()) + 1)
     expect(refundEvents.find((e) => e.txHash === refundTxHash)?.memo).toBe(REFUND_MEMO)
-    // The refund spent the escrow's single nullifier; a claim now fails.
     await expectRejects(() =>
       receiverPaylinkService.claimPaylink(
         DEFAULT_CONTRACTS.paylinkDirect,
@@ -321,10 +277,6 @@ describe("PaylinkDirect: deposit flows", () => {
       ),
     )
   })
-
-  // =============================================
-  // deposit -> claim inside the overlap, then the creator's refund fails
-  // =============================================
 
   it("deposit -> claim while refundable, then refund fails", async () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
@@ -353,13 +305,8 @@ describe("PaylinkDirect: deposit flows", () => {
     await claimResult.txHash
     await claimResult.txPromise
 
-    // The claim spent the escrow's single nullifier; the still-open refund window cannot reopen it.
     await expectRejects(() => paylinkService.refundPaylink(paylinkParams, { profile }))
   })
-
-  // =============================================
-  // deposit -> refund window closed, claim window still open: no refund branch is valid
-  // =============================================
 
   it("refund fails once the refund window has closed but the link is still claimable", async () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
@@ -385,14 +332,9 @@ describe("PaylinkDirect: deposit flows", () => {
     await expectRejects(() => paylinkService.refundPaylink(paylinkParams, { profile }))
   })
 
-  // =============================================
-  // deposit -> refund after expiry (now > until_claimable)
-  // =============================================
-
   it("deposit -> refund after the claim window expired", async () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
 
-    // Claim window already in the past; only the expired refund branch is valid.
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
@@ -419,7 +361,6 @@ describe("PaylinkDirect: deposit flows", () => {
       ...profileStepsFor(paylinkService, profile),
     })
 
-    // The deposit was awaited on the node, so the wallet's PXE may not hold its block yet.
     const { value: balanceBefore } = await wallet.atAnchor(
       () => tokenService.getBalance(senderAccount),
       { fresh: true },
@@ -448,7 +389,6 @@ describe("PaylinkDirect: deposit flows", () => {
     )
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
-    // The refund `Transfer` returns the creator's memo in its meta.
     const refundTxHash = (await refundResult.txPromise).txHash.toString()
     const refundEvents = await createTransferEventSource({
       wallet,

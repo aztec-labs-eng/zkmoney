@@ -1,8 +1,3 @@
-/**
- * `ObsidionWallet`'s chain-identity pin. A wallet built with `chainInfo` binds every tx context,
- * authwit hash and link stamp to that pair, whatever the node answers afterwards;
- * a wallet built without it takes the node's answer. Mock PXE / mock node — no sandbox.
- */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AccountFeePaymentMethodOptions } from "@aztec-labs/entrypoints/account"
@@ -37,7 +32,6 @@ function makeWallet(opts?: {
   return { wallet, stubNode }
 }
 
-/** From here on the node reports another rollup. */
 function nodeLies(stubNode: ReturnType<typeof makeWallet>["stubNode"]) {
   stubNode.getNodeInfo.mockImplementation(async () => stubNodeInfo(LIAR))
 }
@@ -48,7 +42,6 @@ const feeOptions: FeeOptions = {
   accountFeePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,
 }
 
-/** One private call: what upstream's `DefaultEntrypoint` accepts for a NO_FROM request. */
 function privateCallPayload() {
   const call = FunctionCall.from({
     name: "f",
@@ -89,7 +82,6 @@ describe("ObsidionWallet chain-info pin", () => {
   it("a NO_FROM request carries the pin after the node changes its answer", async () => {
     const { wallet, stubNode } = makeWallet({ chainInfo: PINNED, nodeInfo: PINNED })
     nodeLies(stubNode)
-    // Protected upstream; reached through a structural view.
     const build = wallet as unknown as {
       createTxExecutionRequestFromPayloadAndFee: (
         payload: ExecutionPayload,

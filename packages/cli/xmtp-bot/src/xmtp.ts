@@ -16,13 +16,8 @@ import {
 } from "@obsidion/sdk"
 import type { Identity } from "./identity.ts"
 
-// Shared codec instances: registered on the client for decode, reused to
-// pre-encode sends (node-sdk 6 dropped `send(content, contentTypeId)`).
 const connectBackCodec = new ConnectBackCodec()
 
-/** `IdentifierKind.Ethereum` / `ConsentState.{Unknown,Allowed}` from
- * `@xmtp/node-bindings` — inlined because they are ambient const enums that
- * cannot cross the `verbatimModuleSyntax` boundary. */
 const IDENTIFIER_KIND_ETHEREUM = 0 as const
 const CONSENT_STATE_UNKNOWN = 0 as const
 const CONSENT_STATE_ALLOWED = 1 as const
@@ -39,11 +34,6 @@ export interface CreateXmtpClientOptions {
   env: XmtpEnv
 }
 
-/**
- * Build an XMTP Node SDK Signer from the identity's secp256k1 material.
- * `signMessage` produces a 65-byte EIP-191 r||s||v Uint8Array, exactly what
- * `@xmtp/node-sdk` expects for an EOA signer.
- */
 export function buildSigner(identity: Identity): Signer {
   return {
     type: "EOA",
@@ -58,17 +48,8 @@ export function buildSigner(identity: Identity): Signer {
   }
 }
 
-/**
- * Create or resume an XMTP client backed by the persisted identity.
- * Registers `ConnectBackCodec` (QR contact-handshake connect-backs) and the
- * payment-request codec so both are encoded/decoded end-to-end without a
- * separate codec wrapper.
- */
 export async function createXmtpClient(opts: CreateXmtpClientOptions) {
   const signer = buildSigner(opts.identity)
-  // The shared codecs are built on content-type-primitives 2.x classes; node-sdk 6
-  // expects the 3.x plain-object shape. Structurally identical — cast at the seam
-  // (same pattern as web's codecs.ts).
   const codecs = [
     connectBackCodec as unknown as ContentCodec,
     new AztecPaymentRequestCodec() as unknown as ContentCodec,
@@ -84,18 +65,10 @@ export async function createXmtpClient(opts: CreateXmtpClientOptions) {
 
 export type { XmtpEnv, DecodedMessage } from "@xmtp/node-sdk"
 
-/**
- * Get or create a 1:1 DM conversation with the recipient XMTP address.
- * `Conversations.createDmWithIdentifier` is idempotent for a given peer identity
- * and returns the existing conversation when one already exists.
- */
 export async function getOrCreateDm(client: Client<unknown>, recipientXmtpAddress: string) {
   return client.conversations.createDmWithIdentifier(xmtpAddressIdentifier(recipientXmtpAddress))
 }
 
-// node-sdk 6 sends take pre-encoded content: `send(codec.encode(content), options)`.
-// The codec's EncodedContent is the primitives-2 shape; structurally identical to
-// the bindings type — cast at the seam.
 async function sendEncoded(
   client: Client<unknown>,
   recipientXmtpAddress: string,
@@ -108,12 +81,6 @@ async function sendEncoded(
   return (convo as any).send(encoded, { shouldPush: codec.shouldPush?.(content as never) ?? true })
 }
 
-/**
- * Send a QR contact-handshake connect-back to the sharer's XMTP address. Mirrors
- * the wallet scanner's connect-back: build the validated
- * payload, open (or reuse) a 1:1 DM, and send it under `ConnectBackContentTypeId`.
- * Returns the XMTP message id.
- */
 export async function sendConnectBack(
   client: Client<unknown>,
   recipientXmtpAddress: string,
@@ -129,7 +96,6 @@ export async function sendConnectBack(
 
 export interface StreamHandlers {
   onText: (msg: { senderInboxId: string; body: string; sentAt: Date }) => void
-  /** QR contact-handshake connect-back. Optional — falls back to `onUnknown`. */
   onConnectBack?: (msg: {
     senderInboxId: string
     content: ConnectBackContent
@@ -139,10 +105,6 @@ export interface StreamHandlers {
   onError?: (err: Error) => void
 }
 
-/**
- * Sync history once, then start a streaming subscription for all incoming
- * messages across all DMs/groups. Returns a disposer that ends the stream.
- */
 export async function streamAllMessages(
   client: Client<unknown>,
   handlers: StreamHandlers,
@@ -151,11 +113,8 @@ export async function streamAllMessages(
   const stream = await client.conversations.streamAllMessages({
     retryAttempts: Number.MAX_SAFE_INTEGER,
     retryDelay: 5_000,
-    // Unknown + Allowed so a fresh DM from an unaccepted peer still delivers —
-    // the default filter silently drops the first message from a new contact.
     consentStates: [CONSENT_STATE_UNKNOWN, CONSENT_STATE_ALLOWED] as never,
     onValue: (msg: DecodedMessage<unknown>) => {
-      // Skip our own messages so listen doesn't echo what we just sent.
       if (msg.senderInboxId === client.inboxId) return
       const ct = msg.contentType as ContentTypeId | undefined
       if (!ct) {
@@ -193,8 +152,6 @@ export async function streamAllMessages(
   return async () => {
     try {
       await stream.end()
-    } catch {
-      // best-effort
-    }
+    } catch {}
   }
 }

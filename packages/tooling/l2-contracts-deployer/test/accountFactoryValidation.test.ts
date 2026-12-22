@@ -12,7 +12,6 @@ const IMPLEMENTATION = "0x1111111111111111111111111111111111111111"
 const OTHER = "0x2222222222222222222222222222222222222222"
 const PROBE = "0x00000000000000000000000000000000000000ff"
 
-/** A healthy reader: factory + implementation carry code, derivation agrees. */
 function healthyClient(overrides: Partial<FactoryChainReader> = {}): FactoryChainReader {
   return {
     getChainId: async () => 1,

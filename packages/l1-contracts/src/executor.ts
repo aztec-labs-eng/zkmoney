@@ -2,17 +2,12 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 const RELAYER_PAYLOAD_BYTES = EthAddress.SIZE_IN_BYTES;
 
-/** Executor the portal hands a verified refund to, plus the payloads it runs. */
 export interface ExecutorCall {
   executor: EthAddress;
   userPayload: Buffer;
   relayerPayload: Buffer;
 }
 
-/**
- * The DAI the portal pays the executor of a withdrawal: the amount less the prover tip. Throws when the prover tip is
- * more than the amount, because the portal rejects such a withdrawal.
- */
 export function withdrawalExecutionAmount(amount: bigint, proverTip: bigint): bigint {
   if (proverTip > amount) {
     throw new Error('Withdrawal prover tip exceeds the withdrawal amount.');
@@ -20,11 +15,6 @@ export function withdrawalExecutionAmount(amount: bigint, proverTip: bigint): bi
   return amount - proverTip;
 }
 
-/**
- * Relayer currently supports only one type of relayer payload that contains only the tip recipient. Supporting
- * different kinds of relayer payloads would require the relayer to be aware of different kinds of executors and that's
- * not desirable and needed at this point.
- */
 export interface ExecutorRelayerPayload {
   tipRecipient: EthAddress;
 }

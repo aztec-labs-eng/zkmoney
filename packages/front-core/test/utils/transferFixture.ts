@@ -7,7 +7,6 @@ import type { PaylinkEvent, PaylinkRecord } from "../../src/engine/paylinks/payl
 import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
 import type { Transaction } from "../../src/types/transactions"
 
-/** An activity store over `db`. */
 export const openActivity = (db: Database) => createTransfers({ db, now: () => Date.now() })
 
 const LINK_EVENTS = new Set<string>([
@@ -20,18 +19,11 @@ const LINK_EVENTS = new Set<string>([
   "migrated",
 ])
 
-/**
- * A real activity store over memory, holding `rows` as saved records. A row without an id is keyed
- * by its hash, as a scanned row is; one without either by its position. A created link's row moves
- * to `paylinks` on open; `get` shows a row with its link, as the views read it, and `apply` takes
- * a link's events to its link. `db` is the database it writes, for writes that join it.
- */
 export function seededActivity(
   rows: readonly Partial<Transaction>[] = [],
   opts: { backend?: MemoryBackend } = {},
 ): Transfers & { db: Database; backend: MemoryBackend; paylinks: Paylinks } {
   const backend = opts.backend ?? memoryBackend()
-  // Saved as the previous version holds them: the open builds their indexes.
   backend.entries.set("acct/meta/activity", "1")
   rows.forEach((row, i) => {
     const id = row.id ?? (row.txHash ? row.txHash.toLowerCase() : `row-${i}`)
@@ -46,7 +38,6 @@ export function seededActivity(
       : []
     return byOperation ?? (row.txHash ? await paylinks.byHash(row.txHash, w) : undefined)
   }
-  /** The row as an older build kept it, its link's fields on it. */
   const linkRow = (link: PaylinkRecord, row: Transaction) =>
     legacyLinkRows([row], [link], operationIndex([]))[0]
   const get = async (id: string, w?: Write) => {

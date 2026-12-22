@@ -47,19 +47,11 @@ import { fmt } from "../../../lib/fmt"
 import { useOpenDeposit } from "../../registration/useOpenDeposit"
 import { useToWallet } from "../../operations/OperationHandOff/useToWallet"
 
-/** Send to / request from a contact as a modal over the page it was opened from: amount →
- *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
- *  incoming request) also works for an unsaved requester tag — the send rail registry-resolves the
- *  tag itself — starts on confirm with the requested amount, and on success fulfills the request
- *  and saves the requester as a contact. A plain send to a tag opened unsaved from search saves
- *  nothing. */
 export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
-  // A new recipient is a new flow: nothing typed or confirmed for the last one may carry over.
   const { idOrTag } = useParams()
   return <ContactPayFlow key={idOrTag} mode={mode} />
 }
 
-/** How deep each phase sits, so a step back swaps the other way. */
 const PHASE_DEPTH: Record<ContactPayPhase, number> = { amount: 0, confirm: 1, working: 2, sent: 3 }
 
 function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
@@ -85,7 +77,6 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const parsed = parseAmount(amount)
   const toWallet = useToWallet()
   const fromChat = routerState?.from === "detail"
-  // The chat pushed this page, so a sent payment steps back to it rather than stacking a copy.
   const toChat = useBack(`/contacts/${encodeURIComponent(idOrTag ?? "")}`)
   const toStatus = () => (fromChat ? toChat() : toWallet(true))
   const flow = useScreenFlow({ amount, note, outcome, navigate, toStatus }, (latest) =>
@@ -103,11 +94,9 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
 
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
-  // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
   const decimals = useStore(session.mainToken)?.decimals ?? DEFAULT_DECIMALS
   const overspent =
     isSend && exceedsBalance(balance, validAmount ? parseUnits(amount, decimals) : undefined)
-  // A request over the limit is one its payer can't send.
   const limitError = validAmount
     ? sendLimitError(parseUnits(amount, decimals), decimals)
     : undefined
@@ -117,7 +106,6 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const ready = isSend ? railReady && allBuilt : tokenBuilt
   const busy = useUserFlowActive(useSession())
   const savesPayee = contactPaySavesPayee(s, flow.route)
-  // Abandoning the flow: pop history so the close returns wherever the user came from.
   const back = useBack(entry ? `/contacts/${idOrTag}` : "/send")
 
   if ((entry === undefined && !request && !lookupFailure) || upgraded === false) return null
@@ -126,7 +114,6 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const checking = contactPayChecking(s, flow.route)
   const blocked = contactPayBlocked(s, flow.route)
   const handle = targetTag ?? (entry ? entry.tag ?? entry.name : "")
-  // Paying a request or a pay page.
   const paying = isSend && !!request
   const title = paying ? copy.title.pay : isSend ? copy.title.send : copy.title.request
   const payee = (entry && l2ContactLabel(entry)) ?? `@${handle}`
@@ -140,7 +127,6 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     title
   )
 
-  // Hosted, so a sheet it replaces on the page's overlay, as the request it pays, slides away.
   return (
     <ModalSteps
       hosted
@@ -178,10 +164,8 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               name={paying ? undefined : handle}
               saved={!savesPayee}
               onClose={back}
-              // A request that names an amount opens on review: there is no amount to go back to.
               onBack={phase === "confirm" && !request?.amount ? flow.toAmount : undefined}
             />
-            {/* A request fails while messaging can't start; surface the state before submit. */}
             {!isSend && <MessagingBanner />}
 
             {notFound && <div className="ww-pay__handle">{copy.notFound}</div>}

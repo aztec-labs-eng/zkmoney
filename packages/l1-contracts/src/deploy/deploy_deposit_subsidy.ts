@@ -7,7 +7,6 @@ import type { Address, PublicClient, WalletClient } from 'viem';
 import { DepositSubsidyAbi, DepositSubsidyBytecode } from '../abis/DepositSubsidy.js';
 import type { SIPAFactories } from './deploy_sipa_factory.js';
 
-/** The sweep gas ceiling of the SIPAs of one factory. A listed factory with a zero ceiling sweeps without a subsidy. */
 export interface SweepGasCeilingArg {
   sipaFactory: Address;
   gas: bigint;
@@ -16,7 +15,6 @@ export interface SweepGasCeilingArg {
 export const DEPOSIT_SWEEP_GAS_CEILING = 278_000n;
 export const REGISTRATION_SWEEP_GAS_CEILING = 855_000n;
 
-/** The default ceiling of each factory of `sipaFactories`. Add-passkey is listed with 0: it sweeps without a subsidy. */
 export function defaultSweepGasCeilings(sipaFactories: Partial<SIPAFactories>): SweepGasCeilingArg[] {
   const ceilings: [Address | undefined, bigint][] = [
     [sipaFactories.depositSIPAFactory, DEPOSIT_SWEEP_GAS_CEILING],
@@ -26,10 +24,6 @@ export function defaultSweepGasCeilings(sipaFactories: Partial<SIPAFactories>): 
   return ceilings.flatMap(([sipaFactory, gas]) => (sipaFactory ? [{ sipaFactory, gas }] : []));
 }
 
-/** `portal` is the version's Portal the deposit subsidy sweeps SIPAs into. `operationExecutor` is the executor that
- *  the relayer sends through: a sweep that a relayer sends from an EOA through it is paid its whole transaction gas,
- *  and any other caller gets no subsidy. The subsidy sweeps only the SIPAs of a listed factory; `initialCeilings`
- *  lists the first factories, and {@link setSweepGasCeiling} lists more. */
 export async function deployDepositSubsidy(
   client: ExtendedViemWalletClient,
   owner: EthAddress,
@@ -48,7 +42,6 @@ export async function deployDepositSubsidy(
   return address;
 }
 
-/** List `sipaFactory` on `depositSubsidy` with a sweep gas ceiling of `gas`. `walletClient` must sign as its owner. */
 export async function setSweepGasCeiling(
   walletClient: WalletClient,
   publicClient: PublicClient,

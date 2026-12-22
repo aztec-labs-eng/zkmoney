@@ -1,15 +1,3 @@
-/**
- * Rebuild the withdrawal records a store lost from the account's own recovery events. Every burn
- * the account made delivered its finalization data to it, which names the executor and the L1
- * address the burn pays, the amount and the relayer tip. A swap's, a Sky move's or an escrow
- * bridge-out's memo also carries the escrow args, and an executor route's memo carries the nonce
- * its recovery derives from, so a fresh device gets its history back — and with it a stuck
- * escrow's exits — from chain alone.
- * Records the store already holds (by burn tx hash) keep their state, and one written before
- * executor stamps gets its burn's executor; the rest are created at `l2_mined` for the tracker to
- * walk forward like any mined burn. Pure over injected collaborators.
- */
-
 import { formatUnits, type Hash, type Hex } from "viem"
 import type { Holding } from "@obsidion/core/oxide"
 import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
@@ -23,11 +11,6 @@ import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdraw
 import type { OnNetwork } from "../../../types/networkStamp"
 import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
-/**
- * Whether a burn funds a Savings move: a Sky burn's memo names it, and a vault burn pays the move
- * executor of one of the deployment's `holdings`, unless the scan read it as a bridge-out, a swap
- * or an unwrap.
- */
 export const isMoveBurn = (
   burn: Pick<
     ScannedWithdrawEvent,
@@ -50,34 +33,23 @@ export interface WithdrawalRescanDeps {
   store: Pick<Withdrawals, "ready" | "byHash" | "adopt" | "migrateExecutors">
   tokenSymbol: string
   tokenDecimals: number
-  /** The network the events were read on. */
   networkId: string
-  /** The events' deployment, stamped on each rebuilt record with its burn's executor. */
   deployment?: Omit<WithdrawalDeployment, "executor">
-  /** First block to scan. Default 1, the lowest PXE accepts. */
   fromBlock?: number
-  /** The burns to rebuild; every one when absent. */
   keep?: (event: ScannedWithdrawEvent) => boolean
-  /** The page's wall time, ms epoch: it stands in for a burn whose block time cannot be read. */
   now: () => number
-  /** The name a bridge-out's destination chain shows under; its chain id where the profile has none. */
   chainName?: (chainId: number) => string | undefined
-  /** Told what the scan found, for the console of a device whose history is being rebuilt. */
   report?: (summary: WithdrawalRescanSummary) => void
 }
 
 export interface WithdrawalRescanSummary {
   tokenSymbol: string
-  /** Withdrawals the account's PXE recovers for the token. */
   events: number
-  /** Events no stored record covers. */
   unknown: number
   created: WithdrawalRecord[]
-  /** Created records that fund a Savings move. */
   savingsMoves: number
 }
 
-/** The records created, oldest burn first. */
 export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<WithdrawalRecord[]> {
   await deps.store.ready
   const head = await deps.source.headBlock()
@@ -93,7 +65,6 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
   const missing = events
     .filter((event, i) => !held[i] && (deps.keep?.(event) ?? true))
     .sort((a, b) => a.blockNumber - b.blockNumber)
-  // Rebuilt rows join an in-progress chain catch-up so they land behind the activity skeleton.
   const end = missing.length && syncCatchUp.status.get() ? syncCatchUp.begin() : undefined
   const created: WithdrawalRecord[] = []
   try {
@@ -101,7 +72,6 @@ export async function rebuildWithdrawals(deps: WithdrawalRescanDeps): Promise<Wi
       const blockTime = await deps.source.blockTimestampMs(event.blockNumber)
       const startTime = blockTime ?? deps.now()
       const rebuilt = rebuiltRecord(event, startTime, deps, blockTime === undefined)
-      // A record the flow saved meanwhile holds the hash and wins.
       const { record, adopted } = await deps.store.adopt(rebuilt)
       if (adopted) created.push(record)
     }

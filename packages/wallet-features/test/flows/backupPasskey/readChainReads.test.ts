@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The entry's chain reads, which need the session's keys. */
 import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { fixed, type KeyedSession } from "@obsidion/front-core/headless"

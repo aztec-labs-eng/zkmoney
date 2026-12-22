@@ -8,8 +8,6 @@ const grid = { l1GenesisTime: 0, slotDuration: 36 }
 
 describe("depositArrivalSeconds", () => {
   it("counts sweep, the next slot, the sync tick, the proof and the mining slot", () => {
-    // sweep lands at 1120, in slot 31 (1116..1151); the message is available at the next slot,
-    // 32 * 36 = 1152; tick 12 + proof 60 + one slot 36 = 1260.
     expect(depositArrivalSeconds({ nowSeconds: 1000, ...grid })).toBe(1260 - 1000)
   })
 
@@ -30,7 +28,6 @@ describe("depositArrivalSeconds", () => {
       syncTickSeconds: 0,
       claimProofSeconds: 0,
     })
-    // slot 27 (972..1007); available at 28 * 36 = 1008; mined by 1044.
     expect(seconds).toBe(1044 - 1000)
   })
 })

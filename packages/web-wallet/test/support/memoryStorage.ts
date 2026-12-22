@@ -1,6 +1,5 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
 
-/** A Map-backed storage adapter for tests: every call resolves at once. */
 export class InMemoryStorageAdapter implements IStorageAdapter {
   private data = new Map<string, string>()
   async getItem(key: string) {

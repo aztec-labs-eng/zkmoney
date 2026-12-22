@@ -1,7 +1,3 @@
-/**
- * The split form's screen flow: the bill and who pays it, then how they can pay, then the split
- * created and its page opened.
- */
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   amountBucket,
@@ -24,10 +20,6 @@ import {
 } from "./splitForm"
 import type { CreatedSplit, NewSplit } from "./splits"
 
-/**
- * The account token's decimals, once its Service is ready. A build or read that fails waits for the
- * Service's next build instead of giving up, so a form opened while the wallet starts fills in.
- */
 export async function tokenDecimals(
   session: Pick<Session, "token">,
   signal: AbortSignal,
@@ -49,11 +41,8 @@ export async function tokenDecimals(
 }
 
 export interface SplitInputs {
-  /** The account's own tag, which can't pay its split. */
   ownTag?: string
-  /** The ids of the account's saved ways to pay. */
   saved: readonly number[]
-  /** Opens the split's page once it is created. */
   opened(created: CreatedSplit): void
 }
 
@@ -63,27 +52,16 @@ export interface SplitFlow {
   setNote(value: string): void
   more(): void
   fewer(): void
-  /**
-   * Adds a typed name or @tag: a tag the registry holds as that tag, any other as a name. False
-   * when it is refused, with the reason in the state. Nothing else is added while a tag is checked.
-   */
   add(typed: string): Promise<boolean>
   remove(place: number): void
-  /** Gives a named or open place a typed name; an empty one opens it to anyone. */
   rename(place: number, name: string): void
-  /** The entry being typed changed, so the last refusal no longer applies. */
   typing(): void
-  /** Custom amounts, each starting at its even share. */
   custom(): void
-  /** Sets every custom amount back to its even share. */
   even(): void
   setAmount(place: number, value: string): void
-  /** The name the requester goes by on the split's list; an empty one lists their tag. */
   setMyName(name: string): void
   setMine(value: string): void
-  /** Gives the place, or the requester's own part, what is left of the bill. */
   fill(place: number | "mine"): void
-  /** On to how they can pay, once the amounts add up. */
   next(): void
   back(): void
   setWay(id: number, on: boolean): void
@@ -94,12 +72,10 @@ export interface SplitFlow {
 const text = (atomic: bigint | undefined, decimals: number) =>
   atomic === undefined ? "" : fixedCents({ atomic, decimals })
 
-/** How many payers a split lists besides its requester, in the ranges `split_created` reports. */
 function sharesRange(count: number): string {
   return count >= 5 ? "5+" : String(count)
 }
 
-/** `split_created`: how many payers the split lists, and the range its total falls in. */
 function reportCreated(
   telemetry: Pick<PlatformTelemetry, "event">,
   split: NewSplit,
@@ -116,12 +92,7 @@ export function openSplitFlow(
   deps: {
     create: (split: NewSplit) => Promise<CreatedSplit>
     decimals: (signal: AbortSignal) => Promise<number>
-    /**
-     * Whether the registry holds a tag. One it can't read lets the tag on, since creating the split
-     * checks every tag again.
-     */
     registered: (tag: string) => Promise<boolean>
-    /** A bill to start from, such as Receive's amount and note. */
     from?: { total?: string; note?: string }
     telemetry: Pick<PlatformTelemetry, "event">
   },

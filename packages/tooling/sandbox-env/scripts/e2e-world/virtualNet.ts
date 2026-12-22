@@ -1,7 +1,3 @@
-// An in-process network for an E2E world. An HTTP server told to listen on a placeholder host
-// (`*.e2e.invalid`) opens no socket: its request listener is routed under `http://<host>` in this process's fetch route
-// table (sdk/test/lightnode/fetchRoutes.ts), which in-process clients reach through `fetch` and a browser through its
-// context's routes. The services keep their own `listen` calls; nothing about them changes.
 import http, { type IncomingMessage, type ServerResponse } from "node:http"
 import inject from "light-my-request"
 import { routeOrigin, type HttpHandler } from "../../../../sdk/test/lightnode/fetchRoutes.js"
@@ -10,7 +6,6 @@ export const VIRTUAL_HOST = /\.e2e\.invalid$/
 
 type Listener = (req: IncomingMessage, res: ServerResponse) => void
 
-/** A Node request listener (an express app, a `createServer` callback) as an in-process {@link HttpHandler}. */
 export function nodeHandler(listener: Listener): HttpHandler {
   return async (request) => {
     const url = new URL(request.url)
@@ -36,7 +31,6 @@ export function nodeHandler(listener: Listener): HttpHandler {
 
 let installed = false
 
-/** Makes `listen` on a placeholder host route the server in-process. Idempotent. */
 export function installVirtualListen(): void {
   if (installed) return
   installed = true
@@ -46,7 +40,6 @@ export function installVirtualListen(): void {
   } as never
 }
 
-/** `listen` for `server`: in-process on a placeholder host, else the real `listen`. */
 function listenOn(
   server: http.Server,
   listen: typeof http.Server.prototype.listen,

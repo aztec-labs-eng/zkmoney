@@ -27,7 +27,6 @@ describe("creation admits only the measured providers", () => {
     })
     expect(ceremony.assertRequests).toHaveLength(0)
     expect(await service.rootCredentialId()).toBeUndefined()
-    // The refusal leaves the service as the driver threw it: marked as written.
     const refused = await service.createPasskey("@alice").catch((e: unknown) => e)
     expect(passkeyWritten(refused)).toBe(true)
   })

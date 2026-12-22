@@ -38,18 +38,15 @@ import { readRootState } from './root_result.js';
 export const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 const featureModules = ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky'];
 
-// The pins of the feature modules and of the name-core module, by module key.
 type RootPins = { features: Record<string, FeaturePins>; nameCores: Record<string, FeaturePins> };
 
 const same = (a: unknown, b: unknown) => String(a ?? null).toLowerCase() === String(b ?? null).toLowerCase();
 
-// The pin group of a module instance of the root.
 function pinGroup(instance: { path: readonly unknown[] }): keyof RootPins | undefined {
   const module = String(instance.path[0]);
   return module === 'nameCore' ? 'nameCores' : featureModules.includes(module) ? 'features' : undefined;
 }
 
-// The pin targets of the root: its feature and name-core contracts with a pinned runtime. Oxide pins the Portals.
 function pinTargets(spec: ParsedSpec, resources: PreparedResource[]) {
   const instances = spec.modules!.instances;
   const pinnedModules = instances.filter(item => item.path.length === 2 && pinGroup(item) !== undefined);
@@ -61,10 +58,6 @@ function pinTargets(spec: ParsedSpec, resources: PreparedResource[]) {
   return { pinnedModules, pinnedIds };
 }
 
-// The pins of a root whose pin targets are all retained. A target is retained when the completed root state has it
-// at the same address, with the same salt and initcode. A pinned parent must also have the same factory and the same
-// children of its constructor. Etherplan proved these code hashes when the apply completed, and its plan compares
-// the live code with them again. If one target is not retained, this gives no pins and the fork measures all.
 export function retainedRootPins(
   spec: ParsedSpec,
   resources: PreparedResource[],
@@ -128,8 +121,6 @@ export function retainedRootPins(
   return pins;
 }
 
-// Execute only the prerequisites of pinned parents, on the throwaway chain. Etherplan supplies
-// resource resolution and execution order. It also verifies existing code before any measured hash becomes a pin.
 export async function measureRootPins(
   spec: ParsedSpec,
   resources: PreparedResource[],
@@ -149,7 +140,6 @@ export async function measureRootPins(
   targets.forEach(include);
   const ordered = executionWaves(resources.map(item => ({ ...item, action: 'verify' as const })));
   requireValue(ordered.deferred.length === 0, 'root pin prerequisites cannot be ordered');
-  // Etherplan and the deployer pin different viem versions; their public RPC methods have the same wire contract.
   const client = createPublicClient({ transport: http(rpc) }) as unknown as Client;
   const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
   cast(['rpc', 'anvil_impersonateAccount', owner]);
@@ -208,8 +198,6 @@ export async function measureRootPins(
   return pins;
 }
 
-// publish_root_l2 SELECTION_JSON OUTPUT_DIR: the Broadcaster of the channel, the one L2 contract that the root needs
-// before it plans. It writes broadcaster.json. Oxide publishes the L2 token of each bridge.
 export async function publishRootL2(args: string[]): Promise<void> {
   const [selectionFile, directory, ...extra] = args;
   requireValue(selectionFile && directory && extra.length === 0, 'usage: publish_root_l2 SELECTION_JSON OUTPUT_DIR');
@@ -223,9 +211,6 @@ export async function publishRootL2(args: string[]): Promise<void> {
   console.log(JSON.stringify({ broadcasterFile: channel == null ? null : path.join(out, 'broadcaster.json') }));
 }
 
-// prepare_root_bindings SELECTION_JSON OUTPUT_DIR RELEASES_BUCKET. Reads Oxide's bridges file once and saves the copy
-// that every later step of the run reads, then measures the feature and name-core pins on an L1 fork, or takes them
-// from the completed root state when every pin target is retained.
 export async function prepareRootBindings(args: string[]): Promise<void> {
   const [selectionFile, directory, bucket, ...extra] = args;
   requireValue(
@@ -267,7 +252,6 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
     bindings.nameCores = measured.nameCores;
     bindings.forwardingTables = moduleContractAddresses(spec, resources, 'forwardingTable', 'forwardingTable');
     bindings.depositSubsidies = moduleContractAddresses(spec, resources, 'nameRow', 'depositSubsidy');
-    // The jar's releaser depends on the setter and the FeePool of the fees.
     bindings.fees = {
       thresholdSetter: moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main!,
       feePool: moduleContractAddresses(spec, resources, 'fees', 'feePool').main!,
@@ -279,8 +263,6 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
   console.log(JSON.stringify({ bindingsFile: path.join(out, 'bindings.json') }));
 }
 
-// prepare_root SELECTION_JSON OUTPUT_DIR RELEASES_BUCKET: prepare_root_bindings, then prepare_root_inputs with the
-// bindings that it wrote. One process does both, so it makes one time each calculation that the two need.
 export async function prepareRoot(args: string[]): Promise<void> {
   const [selectionFile, directory, bucket, ...extra] = args;
   requireValue(

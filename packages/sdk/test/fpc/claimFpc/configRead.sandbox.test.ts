@@ -1,10 +1,3 @@
-/**
- * Parity for the wallet's own `PublicImmutable` reader (internal-docs/conventions/public-immutable-reads.md):
- * a configured ClaimFPC's config read straight from public storage equals what `get_config`
- * simulates. Fails when aztec-nr's storage layout and the reader drift apart.
- *
- * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { ClaimFPCContract } from "@obsidion/contracts"

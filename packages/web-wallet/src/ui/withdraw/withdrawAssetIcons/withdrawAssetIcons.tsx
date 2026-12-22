@@ -17,11 +17,9 @@ const RECEIVE_ASSET_ICONS: Readonly<Record<WithdrawalReceiveAsset, string>> = {
   ETH: ethIcon,
 }
 
-/** The logo of a withdrawal's receive asset. */
 export const receiveAssetIcon = (id: WithdrawalReceiveAsset): string =>
   RECEIVE_ASSET_ICONS[withdrawalReceiveAsset(id).id]
 
-/** Main Account's DAI as a side of the transfer widget. */
 export function mainTransferAsset(): TransferAsset {
   return {
     icon: <CoinIcon token={{ icon: receiveAssetIcon("DAI") }} size={32} badge="brand" />,

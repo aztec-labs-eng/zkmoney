@@ -11,20 +11,16 @@ import styles from "./CreateWalletStep.module.css"
 
 type CreateWalletProps = {
   busy: boolean
-  /** This browser opened an account before: "Log in" leads and "Create Account" moves to the footer. */
   returning?: boolean
-  /** The draw failed; renders under the button. */
   notice?: InviteNotice
   onCreate: () => void
   onLogIn: () => void
 }
 
-/** The landing for a visitor with nothing here yet: the claim server draws their tag. */
 export function CreateWalletStep(props: CreateWalletProps) {
   return <CreateWalletLanding {...props} landingRate={useSession().page.landingRate} />
 }
 
-/** The same landing before any session, over the page's rate. */
 export function CreateWalletLanding({
   busy,
   returning = false,

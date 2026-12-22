@@ -1,4 +1,3 @@
-/** The capture server's index page: a link to every sign-up mock and backup passkey fixture. */
 import { onboardingMockLinks } from "../../../src/app/onboardingMockLinks"
 import { ONBOARDING_MOCK_NAMES } from "../../../src/dev/mockOnboarding"
 import { BACKUP_FIXTURES } from "./backup-passkey"

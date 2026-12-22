@@ -5,7 +5,6 @@ import { ContractFunctionExecutionError, UserRejectedRequestError, erc20Abi, typ
 
 vi.mock("wagmi/actions", () => ({ getAccount: () => ({}), switchChain: vi.fn() }))
 
-// wagmi/actions is mocked: only the config's chains are read.
 const WAGMI = { chains: [mainnet] } as unknown as Config
 
 const { getL1Clients, isWalletRejection, isWrongNetwork } = await import(

@@ -1,8 +1,3 @@
-/**
- * The inbox's Tasks over a driver that counts its runs: the probe every 5 s and the full sweep every
- * 2 min, each paused while the page is hidden, and the message stream, held until it closes, opened
- * again 5 s later, and backed off while it fails to open.
- */
 import { afterEach, expect, it, vi } from "vitest"
 import { startRuntime } from "../../src/engine/runtime/runtime"
 import type { XmtpInboxReceiverDriver } from "../../src/xmtp/inboxDriver"
@@ -18,7 +13,6 @@ afterEach(() => {
 
 type Driver = Pick<XmtpInboxReceiverDriver, "stream" | "probeOnce" | "pollOnce">
 
-/** The inbox's Tasks in a runtime per session; `close` ends the stream held now. */
 function harness() {
   const h = sessions(startRuntime)
   const driver = later<Driver>("xmtpInboxDriver")
@@ -83,7 +77,6 @@ it.each(["probe", "sweep", "stream"] as const)(
   },
 )
 
-/** Checks that the next stream opens exactly `ms` from now, and not a millisecond before. */
 async function opensAfter(runs: { stream: number }, ms: number) {
   const before = runs.stream
   await vi.advanceTimersByTimeAsync(ms - 1)

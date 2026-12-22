@@ -1,18 +1,3 @@
-/**
- * payDetailsCodec — the account's ways to get paid outside zk.money, as the bytes of its pay-details
- * link record. The record is a CBOR array "[format, lastId, [method, …]]", and each method is
- * "[id, kind, …fields]". A method keeps its id (1–255) across edits, so a request or a split names
- * the methods it shows by id. "lastId" is the highest id the account ever gave, so a removed
- * method's id never names a new one in a link sent before.
- *
- *   bank:   [id, 1, country, holder name, format code, …the format's fields, "" for an absent optional]
- *   app:    [id, 2, app code, handle]
- *   crypto: [id, 3, network code, address]
- *   other:  [id, 4, label, details]
- *
- * Decode is fail-closed for what this build knows: a wrong-typed, empty or oversized field rejects
- * the whole record. A method of a kind, bank format or app only a newer build knows is skipped.
- */
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { plainText } from "@obsidion/core/text"
 import { MAX_LINK_RECORD_BYTES } from "@obsidion/sdk"
@@ -34,9 +19,7 @@ export type PayMethod =
   | {
       id: number
       kind: "bank"
-      /** ISO 3166 alpha-2. */
       country: string
-      /** The account holder's name. */
       name: string
       format: BankFormatId
       fields: BankFields
@@ -46,14 +29,11 @@ export type PayMethod =
   | { id: number; kind: "other"; label: string; details: string }
 
 export interface PayDetails {
-  /** The highest id any method of the account was given, removed ones included. */
   lastId: number
   methods: readonly PayMethod[]
 }
 
-/** What a request or a split carries: the record's seed and the ids of the methods it shows. */
 export interface PayDetailsRef {
-  /** 0x-hex, 16 bytes. */
   seed: string
   methods: readonly number[]
 }
@@ -72,7 +52,6 @@ const NETWORK_CODES = { evm: 1, bitcoin: 2, solana: 3 } as const satisfies Recor
   number
 >
 
-/** Longest text each non-bank field takes, in characters. */
 export const PAY_FIELD_MAX = {
   name: 70,
   handle: 64,
@@ -152,7 +131,6 @@ function readText(value: unknown, max: number): string {
   return plainText(value as string)
 }
 
-/** The method an entry holds, or undefined for one only a newer build knows. */
 function decodeMethod(id: number, code: unknown, fields: unknown[]): PayMethod | undefined {
   const size = (n: number) => {
     if (fields.length !== n) invalid(INVALID)
@@ -238,7 +216,6 @@ export function decodePayDetails(bytes: Uint8Array): PayDetails {
   return { lastId: lastId as number, methods }
 }
 
-/** The methods a request shows, in the order it names them; one the record no longer holds is left out. */
 export function methodsFor(details: PayDetails, ids: readonly number[]): PayMethod[] {
   const byId = new Map(details.methods.map((method) => [method.id, method]))
   return ids.flatMap((id) => byId.get(id) ?? [])

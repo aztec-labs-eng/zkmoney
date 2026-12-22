@@ -1,9 +1,3 @@
-/**
- * The page's prover keeps a background SIPA broadcast or upgrade step from colliding with a user's
- * send or with another background proof: background proofs run one at a time and must not start
- * while a user flow runs, a user flow waits out a proof already in flight, and each send waits for
- * the one before it.
- */
 import { beforeEach, describe, expect, it } from "vitest"
 import { ProvingStage } from "@obsidion/core/types"
 import {
@@ -34,7 +28,6 @@ describe("prover", () => {
     expect(flowActive()).toBe(false)
     const gate = deferred()
     const flow = prover.runUserFlow(() => gate.promise)
-    // Synchronous: a background prover checking in the same tick must already see the flag.
     expect(flowActive()).toBe(true)
     gate.resolve()
     await flow
@@ -132,15 +125,12 @@ describe("prover", () => {
     const proof = deferred()
     const tracked = prover.runBackground(() => proof.promise)
     proof.reject(died)
-    // The failure still belongs to the background caller...
     await expect(tracked).rejects.toBe(died)
-    // ...and the user flow sails through.
     await expect(prover.runUserFlow(async () => "ok")).resolves.toBe("ok")
   })
 
   it("gives the sends of two user flows one turn each: the second waits, and neither fails", async () => {
     const first = deferred()
-    /** Each send's start, then its end: send n starts as 10n and ends as 10n + 1. */
     const steps: number[] = []
     const send = (n: number, held?: Promise<void>) =>
       prover.turn(async () => {

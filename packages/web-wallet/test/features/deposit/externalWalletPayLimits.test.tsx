@@ -1,4 +1,3 @@
-/** Guards: no copy, scan or send past limit or capacity; no second payment; the right bucket. */
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -40,9 +39,6 @@ vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
   useRowTxAmountCap: () => 5166n * 10n ** 18n,
 }))
-// The allowance hook is NOT mocked: the request page has no AccountProvider, so the sheet must not
-// reach useSponsoredAllowance here.
-// The sandbox's one-row table.
 vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, singleToken } = await import(
     "../../support/depositTokens"
@@ -96,7 +92,6 @@ const openSession = () =>
 beforeEach(() => void openSession())
 afterEach(closeTestSession)
 
-/** A new read of the active bucket, as the store's poll or Check again would make. */
 const reread = async () => {
   await act(async () => {
     await capacityFake.store(FAKE_ACTIVE_KEY).retry()
@@ -104,7 +99,6 @@ const reread = async () => {
   for (let i = 0; i < 3; i++) await act(async () => {})
 }
 
-/** `embedded`: the link carries the payee's address; otherwise it was resolved from the active deployment. */
 function packet(amount: string, embedded = true): RequestInlinePacket {
   return {
     requestId: `0x${"0a".repeat(32)}`,
@@ -162,13 +156,10 @@ const click = (el: Element) =>
     el.dispatchEvent(new MouseEvent("click", { bubbles: true }))
   })
 const settle = async () => {
-  // The capacity key, then the bucket's first read.
   for (let i = 0; i < 5; i++) await act(async () => {})
 }
 
-/** The flow's first step on (the L1 and the request's token), then the method. */
 const toMethod = () => click(document.querySelector("[data-testid='deposit-select-continue']")!)
-/** The method step's "Payment address": the payee's address. */
 const toAddress = async () => {
   await toMethod()
   await click(buttonNamed("Payment address")!)
@@ -189,7 +180,6 @@ const mount = async (p: RequestInlinePacket, r = result(p), standing = false) =>
   })
   await settle()
 }
-/** `at`: the step the flow is left on. */
 const render = async (
   p: RequestInlinePacket,
   deployment?: LinkDeployment,
@@ -210,7 +200,6 @@ const panel = () => document.querySelector("[data-testid='funding-capacity-panel
 describe("ExternalWalletPayModal for a swapped token", () => {
   it("reads the bucket of the row the request's token swaps into", async () => {
     capacity.mainnet = true
-    // The page has read the accepted tokens before the request opens.
     await openedTestSession()!.page.depositTokens("deposit").read()
     const p = {
       ...packet("0", false),
@@ -256,7 +245,6 @@ describe("ExternalWalletPayModal limits", () => {
     expect(notice).not.toMatch(
       /send (it )?again|separate|another transfer|one transfer|split|more than one/i,
     )
-    // The amount is shown as asked plus the fee, never reduced to fit.
     expect(document.querySelector(".ww-paylink-summary__amount")?.textContent).toBe(
       `$${grouped(LIMIT + 0.25, true)}`,
     )
@@ -280,17 +268,14 @@ describe("ExternalWalletPayModal limits", () => {
   describe("pay with wallet", () => {
     const sendOpen = () => document.querySelector("[data-testid='wallet-send']")
     const unresolved = () => document.querySelector("[data-testid='request-unresolved']")
-    /** Reopens the session over a wallet database that does or does not outlive the page. */
     const reopenStore = async (persistent: boolean) => {
       closeTestSession()
-      // The closed session's queued reads land before the store closes under them.
       await testCore().database.write(async () => {})
       await closeWalletStore()
       await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent })
       openSession()
     }
     beforeEach(() => reopenStore(true))
-    /** Approves a send of `sent` from the wallet sheet the method step opens, then leaves. */
     const approve = async (
       p: RequestInlinePacket,
       sent: string,
@@ -304,12 +289,10 @@ describe("ExternalWalletPayModal limits", () => {
       await act(async () => walletSend.props!.onApproving("browser:1", parseUnits(sent, 18)))
       await act(async () => root.render(<></>))
     }
-    /** The warning's opening for an earlier payment of `amount`, up to its date. */
     const started = (amount: string) => {
       const text = fmt(payCopy.unresolvedSent, { amount, date: "\0", time: "" })
       return text.slice(0, text.indexOf("\0"))
     }
-    /** The page after a reload resolved another address: the first one reads paid. */
     const OTHER = `0x${"bb".repeat(20)}`
     const moved = (p: RequestInlinePacket) => ({ ...result(p, "active"), sipaAddress: OTHER })
 
@@ -325,7 +308,6 @@ describe("ExternalWalletPayModal limits", () => {
     })
 
     it("warns on a reopened link whose address anyone else paid while this payment is on its way", async () => {
-      // A transfer from anyone to the link's address makes every load resolve another one.
       await approve(packet("100"), "100.25", false, moved(packet("100")))
       await mount(packet("100"), { ...moved(packet("100")), sipaAddress: `0x${"cc".repeat(20)}` })
       expect(unresolved()).not.toBeNull()
@@ -347,7 +329,6 @@ describe("ExternalWalletPayModal limits", () => {
     })
 
     it("warns on a reopened link whose bridge payment the page closed on before its hash", async () => {
-      // Saved before the wallet prompt, to the address that load resolved.
       await openedTestSession()!.bridgeIns.start({
         originChainId: 8453,
         depositor: `0x${"ee".repeat(20)}`,
@@ -386,7 +367,6 @@ describe("ExternalWalletPayModal limits", () => {
       await approve(standing(`0x00${"01".repeat(31)}`), "10", true)
       await mount(standing(`0x00${"02".repeat(31)}`), moved(standing("0x02")), true)
       expect(unresolved()?.textContent).toContain(started("10 TEST"))
-      // Another payee's page is not held.
       await act(async () => root.render(<></>))
       await mount({ ...standing("0x03"), requesterTag: "bob" }, moved(standing("0x03")), true)
       expect(unresolved()).toBeNull()
@@ -411,7 +391,6 @@ describe("ExternalWalletPayModal limits", () => {
       )
       await click(wallet)
       expect(walletSend.props).toBeUndefined()
-      // The payment address stays available.
       expect(
         document.querySelector<HTMLButtonElement>("[data-testid='deposit-method-address']")!
           .disabled,
@@ -428,7 +407,6 @@ describe("ExternalWalletPayModal limits", () => {
         fixedAmount: "100",
         fee: "0.25",
       })
-      // The modal saves the hold before the wallet's prompt, then reports the send.
       await act(async () => walletSend.props!.onApproving("browser:1", parseUnits("100.25", 18)))
       await act(async () =>
         walletSend.props!.onSent({
@@ -443,7 +421,6 @@ describe("ExternalWalletPayModal limits", () => {
         "@alice",
       )
       expect(document.querySelector("[data-testid='deposit-select-continue']")).toBeNull()
-      // Reopened before the transfer settles: no second payment until the payer asks for one.
       await act(async () => root.render(<></>))
       await render(packet("100"), undefined, "select")
       expect(document.querySelector("[data-testid='request-unresolved']")).not.toBeNull()
@@ -477,7 +454,6 @@ describe("ExternalWalletPayModal limits", () => {
       expect(section.dataset.state).toBe("unavailable")
       expect(sheet.querySelector("[data-testid='about-limits-capacity-retry']")).toBeNull()
       expect(capacity.keys).toEqual([])
-      // No account context on the request page: the allowance section says so instead of reading one.
       const sponsorship = sheet.querySelector<HTMLElement>(
         "[data-testid='about-limits-sponsorship']",
       )!
@@ -527,7 +503,6 @@ describe("ExternalWalletPayModal limits", () => {
       capacity.readFails = false
       capacity.availableAtomic = 50n * 10n ** 18n
       await reread()
-      // Acknowledging whatever is still open must not copy the held address.
       const ack = document.querySelector("dialog[aria-label='Network capacity']")
       if (ack) await click(gotIt())
       expect(document.querySelector("dialog[aria-label='Network capacity']")).toBeNull()

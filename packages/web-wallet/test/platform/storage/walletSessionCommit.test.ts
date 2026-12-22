@@ -21,7 +21,6 @@ import { testWalletDbs } from "../../support/fakeWalletDb"
 const dbs = testWalletDbs()
 const ADDR = "0xacct"
 
-/** The session the page's device keys hold. */
 const saved = () => {
   const device = committed()
   return {
@@ -85,7 +84,6 @@ async function setup(onSessionSaved?: () => Promise<void>) {
   return { service, input, restorable }
 }
 
-/** Holds the next wallet transaction until the returned gate opens or fails; `entered` marks it reached. */
 function holdNextWrite() {
   const held = gate()
   const reached = gate()

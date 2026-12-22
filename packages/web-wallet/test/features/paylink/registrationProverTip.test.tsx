@@ -1,4 +1,3 @@
-// Guards: Standard when the note cannot cover the tip; no decision on an unread schedule.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -24,9 +23,7 @@ declare global {
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 const TICKET = { fee: dai(0.5), min: 0n }
-/** The source executor's withdrawal fee. */
 const FEE = dai(0.1)
-/** The burn with no tip. */
 const BURN = dai(0.71)
 const TIP = dai(0.4)
 const loaded = (worstSpeedupSeconds: number, proverTip = TIP) => ({
@@ -58,7 +55,6 @@ describe("useRegistrationSpeed", () => {
     })
     return null
   }
-  /** A session whose faster option quotes off `load`. */
   const quoting = (load: () => Promise<FasterWithdrawalQuote>) => {
     void openTestSession({
       wallet: {},

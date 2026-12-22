@@ -13,36 +13,19 @@ import {
 import { onboard } from "../support/onboarding"
 import { depositIntoWallet, navigateTo, homeScreen } from "../support/wallet"
 
-/**
- * Savings moves never make a balance jump. A claimed move's funds show in its destination as it
- * leaves the funds on their way, so neither figure dips. A wallet with history on both accounts,
- * recovered in a browser with no storage, climbs to its balances and stays there: replayed deposits
- * and rebuilt moves may raise a figure while the balance shows as syncing, but neither figure may
- * drop or overshoot where it settles, nor change once the syncing ends. The last move is a move
- * out, so the recovered device holds an unspent deposit that only the replay of its moves finds.
- */
 const DEPOSIT_TOKENS = 40n
 const SAMPLE_MS = 100
-/**
- * How long a figure is watched for a late change: a live stack's polls run on their own intervals, so the watch spans
- * them; in a world every poll runs as soon as the chains change, so a few seconds cover every pass that could still
- * move a figure.
- */
 const watchFor = (worldMs: number, liveMs: number) => (signalledPolls ? worldMs : liveMs)
-/** After recovery: on a live stack a fixed window; in a world, from the balance settling. */
 const RECOVERY_WATCH_MS = Number(
   process.env.E2E_SAVINGS_RECOVERY_WATCH_MS ?? watchFor(5_000, 150_000),
 )
 const CLAIM_WATCH_MS = watchFor(3_000, 15_000)
 const BEFORE_WIPE_WATCH_MS = watchFor(3_000, 20_000)
-/** How often a watch checks whether what it waits for happened. */
 const UNTIL_CHECK_MS = signalledPolls ? 100 : 1_000
 const CLAIM_TIMEOUT_MS = 900_000
-/** Fee rises a move may confirm through; the shared stack's L1 gas moves between review and confirm. */
 const MAX_REQUOTES = 3
 
 type Direction = "in" | "out"
-/** What a figure is doing in a watch: funds landing in it, or leaving it. */
 type Role = "landing" | "leaving"
 
 interface StoredMove {
@@ -55,13 +38,11 @@ interface Sample {
   main: string | null
   savings: string | null
   earned: string | null
-  /** The balance shows as syncing. */
   busy: boolean
 }
 
 type Figure = "main" | "savings" | "earned"
 
-/** Page-clock times: the landing page's first balance figure (Portfolio's total, or Home's Main), whether it showed as syncing, and the settle. */
 type BootOrder = { figure?: { at: number; busy: boolean }; settled?: number }
 
 test("savings: a recovered wallet climbs to its balances without jumping", async ({
@@ -79,9 +60,7 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   const atClaims = [
     ...(await move(page, "in", "10", log)),
     ...(await move(page, "out", "4", log)),
-    // The move out burned the first move's deposited shares, so its deposit is spent on L2.
     ...(await move(page, "in", "5", log)),
-    // Nothing spends this one's deposit: a recovered device must store it again.
     ...(await move(page, "out", "2", log)),
   ]
 
@@ -98,7 +77,6 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   await continueSignIn(page, 180_000)
   await afterOnePrompt(page, homeScreen(page), 180_000)
 
-  // Portfolio lists both accounts' balances.
   await navigateTo(page, "Accounts")
   const samples = await watchFigures(
     page,
@@ -109,7 +87,6 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
           undefined
       : undefined,
   )
-  // Balance first: the figure shows from the first notes read, as syncing, before the balance settles.
   const boot = await page.evaluate(() => (window as { bootOrder?: BootOrder }).bootOrder)
   expect(boot?.figure?.busy, "the first figure did not show as syncing").toBe(true)
   expect(boot?.settled, "the balance never settled").toBeDefined()
@@ -124,15 +101,9 @@ test("savings: a recovered wallet climbs to its balances without jumping", async
   ]
   expect(found).toEqual([])
   expect(last(samples, "main")).toBe(mainBefore)
-  // Savings comes back whole; its shares may only have earned since.
   expect(amount(last(samples, "savings")!)).toBeGreaterThanOrEqual(amount(savingsBefore))
 })
 
-/**
- * Runs a move from the Savings view's sheet and watches both balances from the burn until a while
- * after its deposit is claimed: the source only falls, the funds' destination only climbs, to where
- * it settles. Returns what broke that.
- */
 async function move(
   page: Page,
   direction: Direction,
@@ -152,22 +123,18 @@ async function move(
   await sheet.getByRole("button", { name: "Review" }).click()
   const confirm = sheet.getByRole("button", { name: "Confirm move" })
   await expect(confirm).toBeVisible()
-  // A vault asks for its terms until a move into it is confirmed, then skips the box.
   const terms = sheet.getByLabel("Confirm you have read and accept the terms")
   if (direction === "in" && (await terms.isVisible())) await terms.check()
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
-  // A fee rise after the review sends nothing and shows the new fees to confirm, as a user would.
   const feesRose = page.getByRole("status").filter({ hasText: "Fees went up since your review" })
   const requoted = sheet.locator(feesRose)
   for (let requotes = 0; ; requotes++) {
-    // The click clears the last status, so a status seen after it is a new requote.
     await confirm.click()
     await expect(sheet.filter({ hasNot: feesRose })).toBeHidden({ timeout: 300_000 })
     if (!(await requoted.isVisible())) break
     expect(requotes, "the move's fees kept rising after each confirm").toBeLessThan(MAX_REQUOTES)
   }
 
-  // The relayer releases the burn, which runs the move on the executor; the settle pass claims the deposit.
   await navigateTo(page, "Accounts")
   const mine = pacedMiner()
   const samples = await watchFigures(page, CLAIM_WATCH_MS, async () => {
@@ -188,11 +155,6 @@ async function move(
 
 const moves = (page: Page): Promise<StoredMove[]> => readAccountRecords<StoredMove>(page, "moves")
 
-/**
- * Runs in the page: Portfolio's figures and whether its total shows as syncing, at one instant.
- * Read in separate calls, a figure that settles just as the syncing ends reads as changing after it.
- * Portfolio lists both accounts' figures but not what Savings has earned.
- */
 function readFigures(): Omit<Sample, "at"> {
   const text = (selector: string) =>
     document.querySelector<HTMLElement>(selector)?.innerText ?? null
@@ -204,10 +166,6 @@ function readFigures(): Omit<Sample, "at"> {
   }
 }
 
-/**
- * What Portfolio shows, every {@link SAMPLE_MS}, for `ms`; with `until`, from now until `ms` after it
- * holds, checked about once a second. A figure not on screen reads null.
- */
 async function watchFigures(
   page: Page,
   ms: number,
@@ -230,7 +188,6 @@ async function watchFigures(
   return samples
 }
 
-/** Runs in the page: stamps the first DOM change that shows Main's figure, and the settle log. */
 function recordBootOrder() {
   const order: BootOrder = {}
   ;(window as { bootOrder?: BootOrder }).bootOrder = order
@@ -257,13 +214,8 @@ const last = (samples: Sample[], key: Figure) =>
     .filter((v): v is string => v !== null)
     .at(-1)
 
-/** The figure as a number: its cents and the ticking digits after them are one decimal. */
 const amount = (figure: string) => Number.parseFloat(figure.replace(/[^0-9.-]/g, ""))
 
-/**
- * Where `key` breaks its role: funds `landing` may only climb, to `ceiling` at most (a whole cent
- * above it allows the ticking digits); funds `leaving` may only fall.
- */
 function problems(
   samples: Sample[],
   key: "main" | "savings",
@@ -287,11 +239,6 @@ function problems(
   return out
 }
 
-/**
- * Where a figure changed once the balance stopped showing as syncing, from the first sample with
- * both figures shown; "--" is a figure Home holds back until it is known. Savings is compared in
- * whole cents, past its ticking digits.
- */
 function changedAfterSync(samples: Sample[]): string[] {
   const shown = (value: string | null) => value !== null && value !== "--" && !value.includes("•")
   const from = samples.findIndex((s) => !s.busy && shown(s.main) && shown(s.savings))
@@ -312,7 +259,6 @@ function changedAfterSync(samples: Sample[]): string[] {
   return out
 }
 
-/** Every change of a figure, for the log. */
 function changes(samples: Sample[], key: Figure): string[] {
   const out: string[] = []
   let prev: string | null | undefined
@@ -340,7 +286,6 @@ function consoleLines(page: Page): string[] {
   return lines
 }
 
-/** Prints what the watch saw; returns the problems, each prefixed with the watch's label. */
 function report(
   label: string,
   samples: Sample[],
@@ -351,7 +296,6 @@ function report(
 ): string[] {
   const found = problems(samples, key, role, ceiling)
   console.log(`--- ${label} (held ${ceiling}): ${found.length} problems`)
-  // Ticking digits change every sample; only whole-cent changes are worth printing.
   const cents = (figure: string | null) => figure?.replace(/(\.\d\d)\d+/, "$1") ?? null
   const shown = changes(
     samples.map((s) => ({ ...s, savings: cents(s.savings), earned: cents(s.earned) })),

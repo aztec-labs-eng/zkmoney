@@ -1,16 +1,3 @@
-/**
- * `hashClaimFpcConfig` is what decides whether an already-deployed ClaimFPC gets left alone, so it
- * has two failure modes and both are expensive:
- *
- *   - too sensitive (the hash moves for an unchanged config) redeploys the FPC on every run. That
- *     is not merely wasteful: a user's `SubscriptionNote` is held against one FPC address, so a
- *     gratuitous redeploy strands every existing subscription.
- *   - not sensitive enough leaves a live FPC bound to a retired oxide deployment, which is the
- *     silent failure the fingerprint exists to end.
- *
- * These cover both directions: stability across calls and key order, and one case per
- * deployment-coupled input proving the hash actually moves when that input does.
- */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
@@ -36,7 +23,6 @@ function entries(tokenTarget: Fr = TOKEN) {
   ]
 }
 
-/** Two synthetic rails, differing in policy and allowance — enough for the hash to tell them apart. */
 const STRICT_GATE = new Fr(0xa1n)
 const OPEN_GATE = new Fr(0xa2n)
 
@@ -71,7 +57,6 @@ async function baseConfig(
   } as never
 }
 
-/** The same config with one field of one rail moved. */
 async function withRailChange(railId: number, change: Record<string, unknown>) {
   const configured = await rails()
   configured[railId] = { ...configured[railId]!, ...change } as never
@@ -104,8 +89,6 @@ describe("hashClaimFpcConfig", () => {
   })
 
   it("moves when the name portal moves (the registration gate's accepted sender)", async () => {
-    // A stale sender makes the registration rail unreachable: no message from the live portal can
-    // ever be consumed, and the FPC still looks correct by address.
     expect(hashClaimFpcConfig(await baseConfig({ name_portal_address: new Fr(0x9e62n) }))).not.toBe(
       hashClaimFpcConfig(await baseConfig()),
     )
@@ -137,8 +120,6 @@ describe("hashClaimFpcConfig", () => {
   })
 
   it("moves when any field of any rail moves", async () => {
-    // A rail IS the sponsorship offer: its gate, its policy, its allowance and its refill window.
-    // A live FPC bound to a stale one is the silent failure this fingerprint exists to end.
     const base = hashClaimFpcConfig(await baseConfig())
     for (const [railId, change] of [
       [0, { gate_selector: new Fr(0xa9n) }],
@@ -162,7 +143,6 @@ describe("hashClaimFpcConfig", () => {
     const configured = await rails()
     const [strict, open] = [configured[0]!, configured[1]!]
 
-    // Rail order is the rail_id, so swapping two rails re-points every client declaration.
     expect(
       hashClaimFpcConfig(await baseConfig({ rails: padClaimFpcRails([open, strict]) })),
     ).not.toBe(base)

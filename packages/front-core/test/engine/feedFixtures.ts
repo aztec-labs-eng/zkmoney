@@ -1,4 +1,3 @@
-/** The feed's sources and records, as the feed tests build them. */
 import type { MoveRecord } from "../../src/engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"

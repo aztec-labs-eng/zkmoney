@@ -1,9 +1,3 @@
-/**
- * The web side of the self-sweep exit: the pre-submit funding guard, the deposit intent's create2
- * args the deploy-and-sweep is bound to, and the two submission channels. `buildSipaSweepCall` runs
- * for real, so the target and calldata assertions are byte-exact against the SIPA-intents encoder
- * (the local mirror until it vendors).
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
@@ -53,14 +47,8 @@ const { sweepChannel } = await import("@obsidion/wallet-features/flows/sipa/self
 const { encodeErrorResult, toFunctionSelector } = await import("viem")
 const { STUCK_SWEEP_MS } = await import("@obsidion/front-core")
 
-/** The deposit intent this wallet's stealth `recipientHash` (COMMITMENT) commits to. */
 const depositIntent = buildDepositIntent({ implementation: IMPL, recipientCommitment: COMMITMENT })
 
-/**
- * The sweep calldata the encoder produces for `token` tipped to `relayer`, revealing the deposit
- * intent — byte equality against it pins the selector, the argument order, and the values in one
- * assertion.
- */
 const sweepCalldata = (token: Address, relayer: Address): Hex =>
   encodeSweep({
     token,
@@ -117,7 +105,6 @@ describe("sweepManifestFrom", () => {
     expect(() => sweepManifestFrom(thin)).toThrow(/deposit factory/)
   })
 
-  // The self-sweep claims no deposit subsidy, so a deployment that omits it still sweeps.
   it("builds without the deposit subsidy", () => {
     const { depositSubsidy: _dropped, ...thin } = tuple
     expect(sweepManifestFrom(thin)).toEqual(manifest)
@@ -130,9 +117,6 @@ describe("sweepManifestFrom", () => {
 
 describe("sweepDeployArgs", () => {
   it("reproduces the deposit intent's create2 arguments from the record and the manifest", () => {
-    // Field-for-field against the deposit intent the address was derived under: any drift here
-    // deploys to a different address and the sweep reverts. `intentHash` binds the recipient
-    // commitment, `implementation` the deposit intent type.
     expect(sweepDeployArgs(record(), manifest, IMPL)).toEqual({
       implementation: IMPL,
       intentHash: depositIntent.intentHash,
@@ -172,7 +156,6 @@ describe("selfSweepDeposit", () => {
     sendTransaction: vi.fn(async () => HASH),
     waitForReceipt: vi.fn(async () => true),
   }
-  /** The record the store holds; its writes go through the transition, as the real store's do. */
   let held: SipaDeposit | null = null
   const store = {
     apply: vi.fn(async (_sipa: string, event: SipaDepositEvent) => {
@@ -186,7 +169,6 @@ describe("selfSweepDeposit", () => {
   const deps = (
     over: {
       balance?: bigint
-      /** `10^(feeDecimals - sentDecimals)`, as `readSipaFundingStatus` is given it. */
       scale?: bigint
       fee?: bigint
       deployed?: boolean
@@ -206,7 +188,6 @@ describe("selfSweepDeposit", () => {
         balance,
         scaledBalance,
         fee,
-        // The fee comes off first, and only what is forwarded meets the cap.
         sweepable: scaledBalance > fee && scaledBalance - fee <= TX_AMOUNT_CAP,
       })),
       predict: predict.mockResolvedValue(over.predicted ?? SIPA),
@@ -247,27 +228,21 @@ describe("selfSweepDeposit", () => {
     await expect(floor).rejects.toSatisfy(isSweepRefusal)
     await expect(floor).rejects.toMatchObject({ code: "sweep.belowFee" })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
-    // One unit above the fee is the first balance that moves.
     await expect(selfSweepDeposit(record(), deps({ balance: FEE + 1n }))).resolves.toBe(HASH)
   })
 
   it("names the ceiling, not the fee, on a balance topped up past it, as a refusal", async () => {
-    // Over the ceiling by one unit: the portal credits `balance − fee`, so the window's top is the
-    // fee above the ceiling.
     const over = deps({ balance: TX_AMOUNT_CAP + FEE + 1n })
     const sweep = selfSweepDeposit(record(), over)
     await expect(sweep).rejects.toSatisfy(isSweepRefusal)
     await expect(sweep).rejects.toMatchObject({ code: "sweep.operationCap" })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
-    // Exactly at it still sweeps.
     await expect(selfSweepDeposit(record(), deps({ balance: TX_AMOUNT_CAP + FEE }))).resolves.toBe(
       HASH,
     )
   })
 
   it("names the ceiling on a 6-decimal deposit measured against the 18-decimal fee it swaps into", async () => {
-    // 50,000 USDC. In raw token units the balance reads as dust below the fee floor; in the fee's
-    // own denomination it is far over the cap, which is what the sender has to be told.
     const usdc = deps({
       balance: 50_000_000_000n,
       scale: 10n ** 12n,
@@ -289,7 +264,6 @@ describe("selfSweepDeposit", () => {
     const decoded = decodeFunctionData({ abi: multicall3Abi, data })
     const [calls] = decoded.args as unknown as [{ target: Address; callData: Hex }[]]
     expect(calls.map((c) => c.target.toLowerCase())).toEqual([SIPA_FACTORY, SIPA])
-    // The tip returns to the submitter, not to a relayer.
     expect(calls[1]!.callData).toBe(sweepCalldata(RECORD_TOKEN, WALLET))
   })
 
@@ -310,7 +284,6 @@ describe("selfSweepDeposit", () => {
     await expect(selfSweepDeposit(record(), d)).resolves.toBe(HASH)
     const [to, data] = channel.sendTransaction.mock.calls[0] as unknown as [Address, Hex]
     expect(to).toBe(SIPA)
-    // Falls back to the manifest token for a record predating `tokenAddress` tracking.
     expect(data).toBe(sweepCalldata(TUPLE_TOKEN, WALLET))
     expect(d.predict).not.toHaveBeenCalled()
   })
@@ -324,8 +297,6 @@ describe("selfSweepDeposit", () => {
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
-  // A sweep only reaches the portal; the claim rides the next scan of this tx's Sweep log. Rewinding a
-  // claim that landed while the receipt was awaited would never heal: later scans skip the claimed index.
   it.each([
     ["a record before its sweep", record({ phase: "funded" }), "sweeping"],
     ["a claim that landed meanwhile", record({ phase: "claimed" }), "claimed"],
@@ -363,7 +334,6 @@ describe("selfSweepDeposit", () => {
     const unread = {
       reason: { kind: "unavailable" as const, cause: "capacity-unread" as const },
     }
-    // A no-argument custom error's revert data is its selector.
     const revert = (
       errorName:
         | "Caps__GlobalLimitSurpassed"
@@ -414,7 +384,6 @@ describe("selfSweepDeposit", () => {
       await expect(selfSweepDeposit(record(), deps())).rejects.toBe(batch)
     })
 
-    /** Sweeps `stored` through the production observer against a portal with 100 atomic left. */
     const sweepAgainstObserver = async (stored: SipaDeposit) => {
       const read = vi.fn(async (key: PortalCapacityKey) => ({
         ...key,
@@ -451,7 +420,6 @@ describe("selfSweepDeposit", () => {
         checkCapacity: (live) => observer.refreshForSweep(SIPA, live),
       })
       await expect(sweep).rejects.toSatisfy(isSweepRefusal)
-      // The deposit row of the table the address commits to.
       expect(readTerms).toHaveBeenCalledWith({
         forwardingTable: FORWARDING_TABLE,
         rowKey: 1,
@@ -462,7 +430,6 @@ describe("selfSweepDeposit", () => {
       )
       expect(channel.sendTransaction).not.toHaveBeenCalled()
     }
-    // An account origin names the table the observer reads the deposit's portal from.
     const origin = {
       protocol: "account" as const,
       sipaFactory: SIPA_FACTORY,
@@ -483,7 +450,6 @@ describe("selfSweepDeposit", () => {
     })
 
     it("measures a topped-up deposit at the balance it just read, not the smaller stored amount", async () => {
-      // 100 atomic stored would fit the 100 left; the 1,000 on chain does not.
       await sweepAgainstObserver(
         record({
           amountAtomic: "100",

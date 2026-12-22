@@ -6,7 +6,6 @@ import copy from "../../../src/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import { savingsEtaCopy } from "../../../src/savings/savingsEta"
 
 const ONE = 10n ** 18n
-/** A vault of an 18-decimal asset whose share redeems for 1.07. */
 const PRICE = {
   sharePrice: (107n * ONE) / 100n,
   shareDecimals: 18,
@@ -17,7 +16,6 @@ const PENDING: MoveState = { kind: "pending" }
 const DONE: MoveState = { kind: "done" }
 const DELAYED: MoveState = { kind: "delayed", reason: "relayerDropped", dropped: true }
 
-/** 10 shares moving in, their burn mined; `over` sets any field. */
 const move = (over: Partial<MoveRecord> = {}) =>
   ({ direction: "in", amount: 10n * ONE, phase: "burned", ...over } as MoveRecord)
 const SWAP = { direction: "out", intoHoldingId: "fea-b" } as const

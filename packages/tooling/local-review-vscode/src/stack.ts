@@ -1,10 +1,7 @@
 import * as fs from "fs"
 import * as path from "path"
 
-// The stack files that start-review writes, and the order a stack review walks
-// threads in. Free of the vscode API, so node --test runs it directly.
 
-/** One PR of a stack: its worktree, branch, Linear sub-issue and the ref it diffs against. */
 export interface StackWorktree {
   path: string
   branch: string
@@ -12,7 +9,6 @@ export interface StackWorktree {
   base: string
 }
 
-/** `<git common dir>/local-review/stacks/<UMBRELLA-ID>.json`. `worktrees` is in stack order, bottom PR first. */
 export interface StackFile {
   umbrella: string
   title: string
@@ -20,7 +16,6 @@ export interface StackFile {
   worktrees: StackWorktree[]
 }
 
-/** Parses a stack file. Throws an Error that names the first field it rejects. */
 export function parseStack(text: string): StackFile {
   const data = JSON.parse(text) as unknown
   const obj = (value: unknown, what: string): Record<string, unknown> => {
@@ -57,12 +52,10 @@ export function parseStack(text: string): StackFile {
   }
 }
 
-/** The directory of the stack files, under the git common dir that every worktree shares. */
 export function stacksDir(gitCommonDir: string): string {
   return path.join(gitCommonDir, "local-review", "stacks")
 }
 
-/** Every `*.json` in `dir`, by file name, each parsed or with the reason it could not be. */
 export function readStacks(dir: string): { file: string; stack?: StackFile; error?: string }[] {
   let names: string[]
   try {
@@ -80,15 +73,10 @@ export function readStacks(dir: string): { file: string; stack?: StackFile; erro
   })
 }
 
-/** How a stack names one of its worktrees: "ZKM-2412 · branch-name". */
 export function worktreeTitle(w: StackWorktree): string {
   return `${w.issue} · ${w.branch}`
 }
 
-/**
- * The threads of several worktrees as one queue: worktree by worktree in the
- * given order, and by file then line inside each, as the Comments view lists them.
- */
 export function stackQueue<T extends { filePath: string; startLine: number }>(
   sections: T[][],
 ): { section: number; thread: T }[] {
@@ -99,18 +87,12 @@ export function stackQueue<T extends { filePath: string; startLine: number }>(
   )
 }
 
-/** One row of the Review picker. */
 export type ReviewChoice =
   | { kind: "heading"; label: string }
   | { kind: "stack"; file: string; stack: StackFile; current: boolean }
   | { kind: "worktree"; root: string; branch?: string; issue?: string; window: boolean; current: boolean }
   | { kind: "unreadable"; file: string; error: string }
 
-/**
- * The rows of the Review picker: the window's folder, then each umbrella, most
- * recently reviewed first, as a row for all its PRs and a row per worktree, then
- * the worktrees no stack names. A stack's worktree that no longer exists has no row.
- */
 export function reviewChoices(
   folder: string,
   worktrees: { path: string; branch?: string }[],
@@ -153,7 +135,6 @@ export function reviewChoices(
   ]
 }
 
-/** How the panel header names a stack under review: "ZKM-2411 · 3 PRs". */
 export function stackHeader(stack: StackFile): string {
   const n = stack.worktrees.length
   return `${stack.umbrella} · ${n} PR${n === 1 ? "" : "s"}`

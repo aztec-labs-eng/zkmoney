@@ -26,7 +26,6 @@ import type { TokenTransaction } from "../../../src/types/transactions"
 const TX = "0x" + "ab".repeat(32)
 const TX2 = "0x" + "cd".repeat(32)
 const NET = "net-A"
-/** The pass's settle window for a withdrawal burn that reads dropped. */
 const BURN_SETTLE_MS = 5 * 60_000
 
 const sampleToken = (): TokenInTxService => ({
@@ -40,7 +39,6 @@ const sampleToken = (): TokenInTxService => ({
 
 let transfers: Transfers
 
-/** Scripted node: per-hash receipt or "throw"; records call order. */
 function makeNode() {
   const scripts = new Map<string, ReorgTxReceiptLike | "throw">()
   const calls: string[] = []
@@ -114,7 +112,6 @@ function setup() {
 
 type Deps = ReorgPassDeps & ReorgChain
 
-/** A pass whose calls read `deps`' chain, resuming where the last call stopped. */
 function passOver(deps: Deps) {
   const pass = reorgPass(deps)
   return { runPass: () => pass(deps) }
@@ -122,10 +119,6 @@ function passOver(deps: Deps) {
 
 const runPass = (deps: Deps) => passOver(deps).runPass()
 
-/**
- * What the bell would file at `at` from the reorged rows and `withdrawals`, with the ids in `held`
- * already filed: each event's id and data.
- */
 async function bell(
   at = Date.now(),
   held: readonly string[] = [],
@@ -189,7 +182,6 @@ describe("reorgPass", () => {
     expect(await bell()).toEqual([failedAlert(TX, 1, true)])
   })
 
-  /** One of `TX`'s transfers to this account, as the scan files it. */
   const received = (amountAtomic: bigint) =>
     scannedRow({
       amountAtomic,
@@ -223,7 +215,6 @@ describe("reorgPass", () => {
     ])
     expect(await bell()).toEqual([failedAlert(TX, 1, true)])
 
-    // A transfer a registry outage held back files only now, as a success beside the failed rows.
     await transfers.record(received(3n), { event: 2 })
     chain.script(TX, {
       status: "proposed",
@@ -286,7 +277,6 @@ describe("reorgPass", () => {
     expect(row.blockHash).toBe("0xb50")
     expect(row.tier).toBe("proposed")
     expect(summary.reConfirmed).toBe(1)
-    // The bell reported no failure, so it has nothing to answer.
     expect(await bell()).toEqual([])
   })
 
@@ -485,7 +475,6 @@ describe("reorgPass", () => {
       [LANDED, "failed", old],
       [EXPIRED, "failed", old],
       [LAGGED, "success", old],
-      // Failed long ago, its lifetime ended a moment ago: a landing just before it may not show yet.
       [DEADLINE, "failed", Date.now() - REORG_MARGIN_MS - 1],
     ] as const) {
       await transfers.record({
@@ -501,13 +490,11 @@ describe("reorgPass", () => {
         ...(status === "failed" ? { detailedStatus: QueueStatus.FAILED, endTime: old } : {}),
       })
     }
-    // Landed inside its lifetime while the wallet was closed.
     chain.script(LANDED, {
       status: TxStatus.PROPOSED,
       executionResult: TxExecutionResult.SUCCESS,
     })
     chain.script(EXPIRED, { status: TxStatus.DROPPED })
-    // A replica that has not caught up reads a settled payment as dropped.
     chain.script(LAGGED, { status: TxStatus.DROPPED })
     chain.script(DEADLINE, { status: TxStatus.DROPPED })
 
@@ -549,7 +536,6 @@ describe("reorgPass", () => {
 
     expect((await rowByHash(TX)).tier).toBe("finalized")
 
-    // finalized rows are excluded from later walks — no more receipt reads
     chain.calls.length = 0
     await runPass(deps)
     expect(chain.calls).toEqual([])
@@ -673,7 +659,6 @@ describe("reorgPass", () => {
     expect(await bell(later)).toEqual([])
   })
 
-  // An older build's own row: its send ended with that build's page, so a dropped reading is final.
   it("fails an older build's pending row that reads dropped at once", async () => {
     const { chain, deps } = setup()
     await seedRow(TX)
@@ -702,8 +687,6 @@ describe("reorgPass", () => {
     await reorg.runPass()
 
     expect((await rowByHash(TX)).status).toBe("failed")
-    // the failure stays inside the demote's episode: same epoch, so its alert id
-    // dedupes against any grace-expired alert already filed for this reorg
     expect(await bell()).toEqual([failedAlert(TX, 1)])
   })
 })
@@ -713,7 +696,6 @@ describe("reorgPass withdrawal burns", () => {
     vi.restoreAllMocks()
   })
 
-  /** Below the field modulus, so the tracker can parse it. */
   const BURN = `0x${"11".repeat(32)}` as const
   const DROPPED = { code: "withdrawal.reorged" }
   const INCLUDED: ReorgTxReceiptLike = {
@@ -723,7 +705,6 @@ describe("reorgPass withdrawal burns", () => {
     executionResult: "success",
   }
 
-  /** One mined withdrawal and a pass over it on a hand-driven clock. */
   async function setupWithdrawal(opts: { networkId?: string } = {}) {
     const base = setup()
     const withdrawals = createWithdrawals({
@@ -791,7 +772,6 @@ describe("reorgPass withdrawal burns", () => {
         failure: DROPPED,
       })
       expect(summary?.failed).toBe(1)
-      // The record reports its own failure.
       expect(await alerts()).toEqual([])
     },
   )
@@ -813,7 +793,7 @@ describe("reorgPass withdrawal burns", () => {
 
   it("a receipt read that throws is not a look", async () => {
     const { chain, alerts, reorg, clock, record } = await setupWithdrawal()
-    await reorg.runPass() // nothing scripted: the read throws
+    await reorg.runPass()
 
     chain.script(BURN, { status: "dropped" })
     clock.now += BURN_SETTLE_MS
@@ -832,7 +812,6 @@ describe("reorgPass withdrawal burns", () => {
     clock.now += 30_000
     await reorg.runPass()
 
-    // Past the first window: this dropped answer opens a new one.
     chain.script(BURN, { status: "dropped" })
     clock.now += BURN_SETTLE_MS
     await reorg.runPass()
@@ -887,7 +866,6 @@ describe("reorgPass withdrawal burns", () => {
       expect((await record()).failure).toBeUndefined()
       expect((await record()).droppedBurn).toBeUndefined()
       expect(summary?.reConfirmed).toBe(1)
-      // the corrective carries the failure's epoch, pairing it with the alert it answers
       expect((await record()).revivedFrom).toBe(1)
       expect(await alerts()).toEqual([reconfirmedAlert(BURN, 1, true)])
     },
@@ -1050,7 +1028,7 @@ describe("reorgPass withdrawal burns", () => {
       },
       () => Date.now(),
     )
-    await pass() // while the only record is failed
+    await pass()
 
     await reorg.runPass()
     void pass()

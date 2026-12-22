@@ -10,7 +10,6 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = fillNotFound(fillCopy(readFileSync(join(root, "not-found.html"), "utf-8")))
 const document = new JSDOM(html).window.document as unknown as Document
 
-// The distribution serves this page at any missing path, so it must stand on its own.
 describe("not-found page", () => {
   it("ships the images, icons and font it links to in public/", () => {
     const paths = [

@@ -1,13 +1,7 @@
-/**
- * `resolveDomainOwnerPubKey`'s KMS branch: the pubkey ClaimFPC binds immutably comes straight from
- * the signing key (`GetPublicKey`), so the parse and the fail-fast key-spec check are what stand
- * between a mistyped ARN and an FPC that rejects every NameClaim.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const kmsSend = vi.fn()
 vi.mock("@aws-sdk/client-kms", () => ({
-  // Constructed with `new`: a mock's implementation is called as written, and an arrow function is no constructor.
   KMSClient: vi.fn(function () {
     return { send: kmsSend }
   }),
@@ -21,7 +15,6 @@ import { resolveDomainOwnerPubKey } from "../src/claimFpcConfig.js"
 const KEY_ARN = "arn:aws:kms:eu-west-2:111122223333:key/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 const X = Buffer.alloc(32, 0x11)
 const Y = Buffer.alloc(32, 0x22)
-// DER SubjectPublicKeyInfo: the parser only relies on the last 65 bytes being 0x04 || X || Y.
 const SPKI = Buffer.concat([Buffer.alloc(23, 0x30), Buffer.from([0x04]), X, Y])
 
 function kmsResponds(overrides: Record<string, unknown> = {}) {

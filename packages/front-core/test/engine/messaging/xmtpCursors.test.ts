@@ -1,4 +1,3 @@
-/** The inbox driver's cursors: one record per conversation, an older build's map carried at open. */
 import { describe, expect, it } from "vitest"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -9,7 +8,6 @@ const NS = "obsidion.acct."
 const LEGACY = NS + LEGACY_XMTP_CURSORS_KEY
 const BIG = 2n ** 60n + 1n
 
-/** A cursor store over `entries`, on the account namespace; `applied` lists each commit's keys. */
 function open(entries = new Map<string, string>()) {
   const backend = memoryBackend(entries)
   const applied: string[][] = []

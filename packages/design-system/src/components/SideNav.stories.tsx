@@ -68,7 +68,6 @@ function Menu({ variant }: { variant?: "rail" | "drawer" }) {
   )
 }
 
-/** The earlier grouping: a muted heading over a collapsible section. */
 function GroupedMenu() {
   return (
     <SideNav ariaLabel="Main" brand={brand}>
@@ -98,7 +97,6 @@ type Story = StoryObj<typeof meta>
 
 const args = { ariaLabel: "Main", brand, children: null }
 
-/** The 300px rail of Figma 2841:1344, at the shell's 832px height. */
 export const Rail: Story = {
   args,
   render: () => (
@@ -108,7 +106,6 @@ export const Rail: Story = {
   ),
 }
 
-/** The same entries filling a phone drawer. */
 export const Drawer: Story = {
   args,
   render: () => (
@@ -118,7 +115,6 @@ export const Drawer: Story = {
   ),
 }
 
-/** A group heading and a collapsible section, which the shell no longer uses. */
 export const WithGroupLabel: Story = {
   args,
   render: () => (

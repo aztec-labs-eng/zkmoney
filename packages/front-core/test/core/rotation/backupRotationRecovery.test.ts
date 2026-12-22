@@ -21,7 +21,6 @@ import type { World } from "./rotationFlowHarness"
 
 describe("recovery", () => {
   const RECOVERY = word(0xaa)
-  /** A stranded attempt over a funding the portal released to its deposit address. */
   const stranded = async (over: Partial<World> = {}, record = {}) => {
     const made = harness({ balance: 1400n, ...over })
     made.world.rows.set(fundingLocalId("attempt-1"), {
@@ -123,7 +122,6 @@ describe("recovery", () => {
     expect(record.recovery).toBeUndefined()
   })
 
-  // The install drops the salt later through the same empty-address read, so it waits as well.
   it("installs a change that ran anyway only once the recovery is settled", async () => {
     const { deps, store, world } = await stranded(
       { balance: 0n, recoveryBlock: 120 },
@@ -187,7 +185,6 @@ describe("recovery", () => {
       expect(ended).toMatchObject({ phase: "recovered", recovered: { txHash: LATER } })
     })
 
-    // The chain's latest recovery may predate a saved one still pending.
     it("keeps the saved recovery while the address still holds money", async () => {
       const { deps, store, world } = await stranded(
         { recovery: LATER },
@@ -235,7 +232,6 @@ describe("recovery", () => {
     expect(deps.verify).not.toHaveBeenCalled()
   })
 
-  // A deposit not settled reads 0 at the settled block, and the recovery takes the latest to 0.
   it("holds a stranded attempt at Recovering while its deposit and recovery are above the settled block", async () => {
     const { deps, store, world } = harness({ recoveryBlock: 120 })
     await store.put(
@@ -282,7 +278,6 @@ describe("recovery", () => {
     expect(done.rotation?.sharedSecretSalt).toBeUndefined()
   })
 
-  /** A record parked as corrupt whose funding's tracker row names another L2 transaction. */
   const misfiled = async (over: Partial<World>, outcome: "pending" | "mined") => {
     const made = harness({ recovery: RECOVERY, ...over })
     await made.payOp(funding(), word(30))
@@ -309,7 +304,6 @@ describe("recovery", () => {
       "pending",
     )
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED, true))
-    // The settle Task fails the reverted send's Operation.
     await operations.resolveSent(deps.node)
     const waiting = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(waiting).toMatchObject({
@@ -383,7 +377,6 @@ describe("recovery", () => {
 
   it("parks a recovered attempt again over money that lands later, until that is recovered too", async () => {
     const { deps, store } = harness({ balance: 5n })
-    // As `endRecovered` leaves it: nothing could land, so the salt left too.
     const stripped = finish(
       signedRecord("recovered", {
         recovery: { txHash: RECOVERY },
@@ -407,7 +400,6 @@ describe("recovery", () => {
     const noted = await noteRecovery(deps, parked, again)
     balances(deps, 0n, 0n)
     const ended = (await resumeRotation(deps, noted)).record
-    // The later money's recovery never stands in for the one that ended the attempt.
     expect(ended).toMatchObject({
       phase: "recovered",
       recovery: { txHash: again },

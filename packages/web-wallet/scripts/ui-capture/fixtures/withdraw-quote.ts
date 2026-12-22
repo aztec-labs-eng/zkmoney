@@ -5,7 +5,6 @@ import { fixtureState, pause } from "./control"
 import { investFixture, investMarket, investPrices } from "./invest-seed"
 export * from "./capacity"
 
-/** An investing asset's prices and market figures from the invest fixture, which reads no service. */
 export const defillamaPrices: typeof actual.defillamaPrices = (...args) =>
   investFixture() ? investPrices : actual.defillamaPrices(...args)
 export const coinmarketcapMarket: typeof actual.coinmarketcapMarket = (...args) =>
@@ -21,7 +20,6 @@ const simulate = async ({
     throw new Error(`Unknown quote fixture: ${state}`)
   if (state === "loading") await new Promise<void>(() => {})
   await pause()
-  // `amount-unavailable`: the route prices on the screen, but the simulation for the typed amount fails.
   if (state === "unavailable" || (state === "amount-unavailable" && amountAtomic !== undefined))
     throw new Error("Capture quote unavailable")
   const fee = {

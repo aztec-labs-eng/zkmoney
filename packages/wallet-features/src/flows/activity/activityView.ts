@@ -20,22 +20,13 @@ export type ActivityAccount = "wallet" | "savings" | "investments"
 export type ActivityType = "sent" | "received" | "deposits" | "withdrawals" | "moves"
 export type ActivityStatus = "completed" | "inProgress" | "failed"
 export type ActivityPeriod = "last7" | "last30" | "thisYear"
-/** A calendar day, `YYYY-MM-DD`, in the user's time zone. */
 export type CalendarDay = string
 export type ActivityDate = { period: ActivityPeriod } | { from: CalendarDay; to: CalendarDay }
 
 export interface ActivityFilters {
-  /**
-   * Unset lists the Wallet's feed, which carries every Savings move and investing asset's activity
-   * too. `wallet` leaves out what moves an investing asset, and `investments` keeps only that; an asset
-   * filter wins over either.
-   */
   account?: ActivityAccount
-  /** A holding id; applies under Savings only. */
   vault?: string
-  /** Only the links the user sent that nobody has claimed yet; applies under the Wallet only. */
   paylinks?: true
-  /** An investing asset's id: only what moves it; applies under the Wallet only. */
   asset?: string
   types: readonly ActivityType[]
   statuses: readonly ActivityStatus[]
@@ -44,10 +35,6 @@ export interface ActivityFilters {
 
 export const NO_FILTERS: ActivityFilters = { types: [], statuses: [] }
 
-/**
- * The filters Activity opens with from its link: `?account=wallet`, `?account=savings` or
- * `?account=investments` for an account's "View all", `?asset=` for an investing asset's.
- */
 export function openingFilters(params: Pick<URLSearchParams, "get">): ActivityFilters {
   const account = params.get("account")
   if (account === "wallet" || account === "savings" || account === "investments")
@@ -67,14 +54,9 @@ export const ACTIVITY_STATUSES: readonly ActivityStatus[] = ["completed", "inPro
 export const ACTIVITY_PERIODS: readonly ActivityPeriod[] = ["last7", "last30", "thisYear"]
 
 export type ActivityList =
-  /**
-   * `assets`: the asset, Wallet or Investments filter waits on the investing assets' read, `pending` or
-   * `failed`, and lists nothing. A failed read is read again, so both wait the same way.
-   */
   | { account: "main"; items: readonly FeedItem[]; assets?: "pending" | "failed" }
   | { account: "savings"; items: readonly MoveItem[] }
 
-/** Which Type chip an item files under; an unpaid request files under none. */
 export function activityType(item: FeedItem): ActivityType | undefined {
   switch (item.kind) {
     case "tx":
@@ -124,26 +106,22 @@ function failed(item: FeedItem): boolean {
   }
 }
 
-/** Whether an item finished, still runs, or failed. */
 export function activityStatus(item: FeedItem): ActivityStatus {
   if (failed(item)) return "failed"
   return item.pending ? "inProgress" : "completed"
 }
 
-/** Local midnight of a calendar day. */
 export function dayStart(day: CalendarDay): number {
   const [y, m, d] = day.split("-").map(Number)
   return new Date(y, m - 1, d).getTime()
 }
 
-/** The calendar day a time falls on, in the user's time zone. */
 export function dayOf(ms: number): CalendarDay {
   const date = new Date(ms)
   const pad = (n: number) => String(n).padStart(2, "0")
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-/** The times a date filter keeps, both ends inclusive. A custom range takes whole days. */
 export function dateBounds(date: ActivityDate, now: number): { from: number; to: number } {
   if ("from" in date) {
     const [y, m, d] = date.to.split("-").map(Number)
@@ -159,17 +137,11 @@ export function dateBounds(date: ActivityDate, now: number): { from: number; to:
   }
 }
 
-/**
- * What the Activity page lists under its filters. Main's feed drops requests and paylinks until
- * they settle: the Requests and Paylinks pages hold the open ones. `paged`: Main's items as far
- * as the rows read so far reach.
- */
 export function selectActivity(
   feed: Pick<Feed, "savings">,
   paged: readonly FeedItem[],
   filters: ActivityFilters,
   now: number,
-  /** Every investing asset the wallet knows, which the asset and Wallet filters read. */
   investing: InvestingAssets = NO_INVESTING_ASSETS,
 ): ActivityList {
   const bounds = filters.date && dateBounds(filters.date, now)
@@ -216,11 +188,6 @@ export function selectActivity(
   }
 }
 
-/**
- * What the Wallet page previews of Main's feed: its settled items but what moves an investing
- * asset, which Investments lists. Undefined while the feed or the assets are unread, so an investing
- * asset's row never shows on Wallet and then leaves.
- */
 export function selectWalletPreview(
   feed: Pick<Feed, "items" | "hydrated">,
   investing: InvestingAssets,
@@ -232,7 +199,6 @@ export function selectWalletPreview(
   )
 }
 
-/** Items under the day each falls on, newest day first, in the order given. */
 export function groupByDay<T extends { ts: number }>(
   items: readonly T[],
 ): { day: CalendarDay; items: T[] }[] {
@@ -246,7 +212,6 @@ export function groupByDay<T extends { ts: number }>(
   return groups
 }
 
-/** One applied filter, as its removable chip names it. */
 export type ActiveFilter =
   | { kind: "account"; value: ActivityAccount }
   | { kind: "vault"; value: string }
@@ -256,7 +221,6 @@ export type ActiveFilter =
   | { kind: "status"; value: ActivityStatus }
   | { kind: "date"; value: ActivityDate }
 
-/** The applied filters in the panel's order; their count is the Filters button's. */
 export function activeFilters(filters: ActivityFilters): ActiveFilter[] {
   return [
     ...(filters.account ? [{ kind: "account" as const, value: filters.account }] : []),
@@ -273,12 +237,10 @@ export function activeFilters(filters: ActivityFilters): ActiveFilter[] {
   ]
 }
 
-/** The filters with only the unclaimed links on: the Wallet's feed, other filters kept. */
 export function withPaylinks(filters: ActivityFilters): ActivityFilters {
   return { ...filters, account: undefined, vault: undefined, paylinks: true }
 }
 
-/** The filters without one applied filter. Leaving Savings drops its vault. */
 export function removeFilter(filters: ActivityFilters, active: ActiveFilter): ActivityFilters {
   switch (active.kind) {
     case "account":

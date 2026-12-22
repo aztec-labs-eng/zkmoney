@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's past-user check over a tab stash, a signer and a prover standing in for the front's. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -17,7 +16,6 @@ import type { PastUserLinkStatus } from "../../../src/registration/pastUser"
 
 const LINK = "c2VjcmV0LWxpbms"
 const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
-/** A signed-in account whose keys the session holds. */
 const ACCOUNT = {
   getAddress: () => ({ toString: () => OWNER }),
   getAuthProvider: () => authProvider,
@@ -26,27 +24,23 @@ const OLD = `0x3f${"00".repeat(17)}a91c` as const
 const OWNER = "0xowner"
 const PROOF: PastUserProof = { proof: "0xaa", publicInputs: ["0x01", "0x02", "0x03", "0x04"] }
 
-/** The **Session**'s link reads, each finding the link `status`. */
 const linkStatusOf = (status: string) =>
   (() => ({
     read: async () => ({ link: { status }, missed: false }),
   })) as unknown as PastUserLinkStatus
 const OPEN = linkStatusOf("unclaimed")
-/** Link reads that fail. */
 const UNREAD = (() => ({
   read: async () => {
     throw new Error("node down")
   },
 })) as unknown as PastUserLinkStatus
 
-/** A tab's stash over `saved`. */
 const stashOf = (saved: Map<string, string>): TabStash => ({
   get: (key) => saved.get(key) ?? null,
   set: (key, value) => void saved.set(key, value),
   remove: (key) => void saved.delete(key),
 })
 
-/** The check over the tab's `saved` keys; by default no wallet signs and no proof is made. */
 function pastUserOf(
   saved = new Map<string, string>(),
   {
@@ -64,7 +58,6 @@ function pastUserOf(
     proveForGrant?: PastUserProver["proveForGrant"]
     claims?: ReturnType<typeof createClaims>
     screener?: AddressScreener
-    /** Each onboarding event the check sends. */
     reports?: [string, unknown][]
   } = {},
 ) {
@@ -82,10 +75,6 @@ function pastUserOf(
   )
 }
 
-/**
- * The account service answers a claim with `status` and `body`, and a link request with `link`, or
- * fails it when `link` is null. Returns the URLs it was asked.
- */
 const accountAnswers = (status: number, body: object, link: object | null = {}) => {
   const asked: string[] = []
   vi.stubGlobal("fetch", async (url: string | URL) => {
@@ -282,7 +271,6 @@ describe("past-user check", () => {
       expect(pastUserOf(saved).current(owner)).toEqual({ step: "connect" })
       pastUser.reset(owner)
       expect(pastUser.current(owner)).toMatchObject({ step: "connect" })
-      // The first attempt spent the proof, so the retry's claim is refused as spent.
       accountAnswers(
         409,
         { error: "past_user_claimed" },
@@ -290,7 +278,6 @@ describe("past-user check", () => {
       )
       await pastUser.check(OLD, account, OPEN, registered)
       expect(pastUser.current(owner)).toEqual({ step, account: OLD, ...(owner ? { owner } : {}) })
-      // An account's check stashes the paylink; a visitor's keeps it for signup.
       const offered = owner ? saved.get(CLAIM_STASH_KEY) : pastUser.state.get().verified?.fragment
       expect(offered).toBe(LINK)
     },
@@ -331,7 +318,6 @@ describe("past-user check", () => {
 
     const SIGNED = "sign"
     const SCREENED = "screen"
-    /** The check's signer, provers and account service, each recording whether it ran. */
     const recorded = (screener: AddressScreener) => {
       const ran: string[] = []
       const asked = accountAnswers(

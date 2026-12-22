@@ -11,10 +11,6 @@ type Part = {
   resize?: () => void
 }
 
-/** The uses are tabs that switch the stage between the pay page, the split bill and the request
- *  link. Without JavaScript every use shows its text and the stage shows the pay page. While the
- *  section is on screen the scenes play in turn, each for the length of its bar's fill. That stops
- *  for good once a visitor picks a use, and holds while the pointer or focus is on it. */
 export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
   const list = root.querySelector<HTMLElement>("[data-receive-uses]")
   const uses = Array.from(root.querySelectorAll<HTMLElement>("[data-receive-use]"))
@@ -31,8 +27,6 @@ export function mountReceive(root: HTMLElement, reduceMotion: boolean) {
   }
   const pop = (el: HTMLElement, on: boolean) => el.classList.toggle("is-in", on)
 
-  // On phones the copy sits above the stage, so a taller selected use would push the stage down.
-  // Reserve the tallest use's height once the tabs take over, and leave the no-JS page in flow.
   const copy = root.querySelector<HTMLElement>(".receive__copy")
   const holdCopyHeight = () => {
     if (!copy) return

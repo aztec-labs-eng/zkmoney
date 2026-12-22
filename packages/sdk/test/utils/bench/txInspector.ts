@@ -1,8 +1,3 @@
-/**
- * Transaction inspection utility for benchmarking.
- * Extracts on-chain and off-chain effects from a sent transaction.
- */
-
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
@@ -10,9 +5,7 @@ import type { TxHash } from "@aztec-labs/stdlib/tx"
 export interface TxInspection {
   txHash: string
   transactionFee: bigint
-  /** Metered L2 gas used by the tx (from the proven kernel tail). */
   l2Gas?: number
-  /** Metered DA gas used by the tx. */
   daGas?: number
   nullifierCount: number
   noteHashCount: number
@@ -23,10 +16,6 @@ export interface TxInspection {
   contractClassLogCount: number
 }
 
-/**
- * The mined tx effect carries only the fee, not the L2/DA gas split — pass
- * `gasUsed` when available (e.g. from proven kernel tail public inputs).
- */
 export async function inspectTransaction(
   txHash: TxHash,
   node: Pick<AztecNode, "getTxEffect">,

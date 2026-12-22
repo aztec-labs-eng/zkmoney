@@ -32,15 +32,12 @@ import { AddTracker, retryAction } from "../AddTracker/AddTracker"
 import { minutes } from "@obsidion/wallet-features/flows/backupPasskey/addTracker"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 
-/** Main Account's balance once the session knows it. */
 const mainBalance = ({ known, main }: BalanceView) => (known ? main?.atomic ?? 0n : undefined)
 const lineCount = (savings: SavingsLine) => savings.lines.length
 const savingsValue = (savings: SavingsLine) => savingsTotal(savings)
 
-/** The charges the fee, in cents, is made of, as the funding's Activity sheet names them. */
 function feeRows({ fees }: BackupFundingQuote, fee: bigint) {
   if (typeof fees === "bigint") return [{ label: costCopy.fees, value: usdFromCents(fee) }]
-  // The tip rides in the withdrawal.
   const [withdrawal, accountChange] = feeSplit(fee, fees.accountChange)
   return [
     { label: costCopy.withdrawalFee, value: usdFromCents(withdrawal) },
@@ -48,7 +45,6 @@ function feeRows({ fees }: BackupFundingQuote, fee: bigint) {
   ]
 }
 
-/** How long the first quote may take before the step goes on without it. */
 const QUOTE_ANSWER_WITHIN_MS = 15_000
 
 type MoveFundsProps = BackupScreenProps<"approve"> & {
@@ -56,10 +52,6 @@ type MoveFundsProps = BackupScreenProps<"approve"> & {
   ref: Ref<HTMLDivElement>
 }
 
-/**
- * B8 until the payment's figures are read, while the driver publishes the deposit address; then the
- * priced sheet.
- */
 export function MoveFundsScreen({ pay, ...props }: MoveFundsProps & { pay?: BackupPayFacts }) {
   if (pay) return <PricedMoveFunds {...props} pay={pay} />
   const { screen, actions, cancel, ref } = props
@@ -87,16 +79,6 @@ export function MoveFundsScreen({ pay, ...props }: MoveFundsProps & { pay?: Back
   )
 }
 
-/**
- * B8: step 2 pays the network fee, and the same approval authorizes moving the funds to the new
- * account once the backup is confirmed. The funds are what Main Account keeps after paying, Savings,
- * and the open payment links the move takes back. Its Standard/Faster choice opens on Faster: the
- * tip is small next to the wait it saves, and the funding has to settle before the key is
- * installed. The tip rides inside the funding, so Faster is refused when the one-key account cannot
- * fund both in one transfer; a fit read that fails lets the tip through unchecked. While the
- * funding goes out the figures keep the choice it was priced with, so what they show is what the
- * burn carries.
- */
 function PricedMoveFunds({
   screen,
   actions,
@@ -119,7 +101,6 @@ function PricedMoveFunds({
   })
   const covers = live.offer && pay.fit?.fits ? pay.fit.fits(base + live.offer.proverTip) : undefined
   const liveOutcome = useSpeedOutcome(live, covers, BALANCE_TIP_BLOCKED_COPY)
-  // The choice the send was priced with, shown until the funding is out or the send failed.
   const [sent, setSent] = useState<{ choice: SpeedChoice; outcome: SpeedOutcome }>()
   const { choice, outcome } = busy && sent ? sent : { choice: live, outcome: liveOutcome }
   const { offer } = choice
@@ -140,7 +121,6 @@ function PricedMoveFunds({
     funding,
     pay.refunds,
   )
-  // The whole wait, from paying to the backup installed, at the speed the tip buys.
   const etaSeconds = pay.eta && (proverTip > 0n ? pay.eta.tipped : pay.eta.standard)
   const speed = offer ? (
     <SpeedChoicePill

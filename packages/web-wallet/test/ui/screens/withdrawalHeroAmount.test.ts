@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A withdrawal's hero states what left the balance: its cost once known, else the burn. */
 import { describe, expect, it } from "vitest"
 import { withdrawalHeroAmount } from "../../../src/ui/withdraw/WithdrawalDetailModal"
 

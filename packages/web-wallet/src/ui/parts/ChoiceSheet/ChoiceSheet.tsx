@@ -2,7 +2,6 @@ import type { ReactNode } from "react"
 import { IconCircle, RowChevron, SettingsRow, TopNavIconButton } from "@obsidion/web-ds"
 import styles from "./ChoiceSheet.module.css"
 
-/** One way forward on a choice sheet. */
 export interface Choice {
   icon: string
   label: string
@@ -10,11 +9,6 @@ export interface Choice {
   onClick: () => void
 }
 
-/**
- * A sheet's first step that picks between a few ways forward, as Paper p-Q-5 a2JZI draws Add a way
- * to pay: the title with a close button beside it, over a card of rows with a square glyph and a
- * chevron. It is the sheet's content; the caller's `Modal` holds it.
- */
 export function ChoiceSheet({
   title,
   closeLabel,

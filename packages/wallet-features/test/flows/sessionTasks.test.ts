@@ -1,9 +1,3 @@
-/**
- * The builder joins a front's part of a session to the account's shared scan and link sweep, the
- * shared fee refuel and the operations' Tasks: a visitor's session has no sweep to read, an
- * account's reads the one its front built, the session owes refuels to the Task its front lists,
- * and a part the front builds on its first read stays unbuilt until then.
- */
 import { expect, it } from "vitest"
 import { fixed, memoryStore, task, type SessionCore } from "@obsidion/front-core/headless"
 import {
@@ -49,7 +43,6 @@ const page = {
   seconds: memoryStore(0).readonly,
 } as unknown as SessionPage
 
-/** A session whose front builds the account's scan and sweep when `signedIn`. */
 function open(signedIn: boolean, parts = {} as FrontWork["parts"]) {
   let account: AccountScan | undefined
   let shared: SharedWork | undefined

@@ -14,12 +14,6 @@ import {
   waitForDepositAddress,
 } from "../support/wallet"
 
-/**
- * Manual QA on the two-row sandbox (DAI and sUSDS). The deposit surfaces offer only Main's DAI. A token the table has
- * no row for, sent to one of the wallet's deposit addresses, is recovered from Settings. A deposit of the sUSDS row is
- * swept by hand into its own portal. USDS, under the sUSDS row, has no row of its own. The L1 wallet is an injected
- * provider that forwards to anvil, which signs for its own dev account.
- */
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 const MINT_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const AMOUNT = 5n * 10n ** 18n
@@ -30,7 +24,6 @@ function cast(args: string[]): string {
 const balanceOf = (token: string, holder: string) =>
   BigInt(cast(["call", token, "balanceOf(address)(uint256)", holder]).split(/\s+/)[0]!)
 
-/** The sandbox manifest's newest deployment: the pinned one. */
 async function pinnedDeployment(): Promise<{ bridges: { underlying: string; portal: string }[] }> {
   const manifest = (await (await fetch(MANIFEST_URL)).json()) as {
     deployments: Awaited<ReturnType<typeof pinnedDeployment>>[]
@@ -38,7 +31,6 @@ async function pinnedDeployment(): Promise<{ bridges: { underlying: string; port
   return manifest.deployments.at(-1)!
 }
 
-/** USDS: the asset under the sUSDS row's token, with no row of its own. */
 async function unlistedToken(): Promise<string> {
   const rows = (await pinnedDeployment()).bridges.map((b) => b.underlying.toLowerCase())
   for (const row of rows) {
@@ -75,7 +67,6 @@ test("a token with no row sent to a deposit address is recovered from Settings",
   const sheet = page.getByRole("dialog").filter({ hasText: "USDS" }).last()
   await expect(sheet).toBeVisible({ timeout: 120_000 })
   await connectInjectedWallet(page, sheet)
-  // "Recover", or "Recover to <address>" once the wallet is connected: either sends.
   await sheet
     .getByRole("button", { name: /^Recover( to |$)/ })
     .first()
@@ -85,7 +76,6 @@ test("a token with no row sent to a deposit address is recovered from Settings",
   expect(balanceOf(token, WALLET) - before).toBe(AMOUNT)
 })
 
-/** What the wallet names the row of `portal`: the profile's asset symbol, else the token's ERC-20 symbol. */
 async function rowName(token: string, portal: string): Promise<string> {
   const profile = (await (await fetch(e2eBuildEnv.VITE_CONFIG_PROFILE_URL)).json()) as {
     current: string
@@ -110,7 +100,6 @@ test("the deposit surfaces offer only Main's token, never the Savings row's", as
 
   await onboard(page, suiteHandle("rm"), FLOW_TIMEOUT)
   await navigateTo(page, "Deposit")
-  // The page's flow opens on its coin picker; over Home the coin step has its own.
   const coinStep = await openDepositCoinStep(page)
   const select = coinStep.getByTestId("deposit-coin-select")
   if (await select.isVisible()) await select.click()
@@ -133,10 +122,8 @@ test("the deposit surfaces offer only Main's token, never the Savings row's", as
   await expect(limits).not.toContainText(savings)
 })
 
-/** Anvil dev account 4 buys the sUSDS it sends; no sandbox service sends from it. */
 const FUNDER_KEY = "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a"
 
-/** The row whose token is an ERC-4626 share: sUSDS, a listed row other than the fee token's. */
 async function shareRow(): Promise<{ share: string; asset: string; portal: string }> {
   for (const { underlying, portal } of (await pinnedDeployment()).bridges) {
     try {
@@ -148,7 +135,6 @@ async function shareRow(): Promise<{ share: string; asset: string; portal: strin
   throw new Error("the sandbox lists no share row")
 }
 
-/** Holds the sandbox relayer still, so the deposit waits at its address for a hand sweep. */
 function relayer(signal: "STOP" | "CONT") {
   const pids = execFileSync("pgrep", ["-f", "oxide-relayer/dist/bin/oxide-relayer.js"], {
     encoding: "utf8",
@@ -219,7 +205,6 @@ test("a listed token's deposit is swept by hand on its own row", async ({ contex
     await expect
       .poll(() => balanceOf(share, sipa), { timeout: 240_000, intervals: [2_000] })
       .toBe(0n)
-    // The sweep deposits into the sUSDS row's own portal, less that row's fee.
     const credited = balanceOf(share, portal) - portalBefore
     expect(credited).toBeGreaterThan(0n)
     expect(credited).toBeLessThan(funded)

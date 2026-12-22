@@ -1,5 +1,3 @@
-// This will handle bringing FeeJuice from L1 to L2
-
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
@@ -19,42 +17,19 @@ import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import { waitForSandboxL1ToL2Message } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
-/**
- * Result of bridging fee juice from L1 to L2
- */
 export interface BridgeResult {
-  /** Amount claimed on L2 */
   claimAmount: bigint
-  /** Secret for claiming */
   claimSecret: Fr
-  /** Message hash on L1 */
   messageHash: string
-  /** Message leaf index */
   messageLeafIndex: bigint
 }
 
-/**
- * Options for creating fee payment method with claim
- */
 export interface FeePaymentWithClaimOptions {
-  /** Sender address */
   sender: AztecAddress
-  /** Bridge result containing claim info */
   bridgeResult: BridgeResult
-  /** Custom gas settings */
   gasSettings?: GasSettings
 }
 
-/**
- * Handler for bridging fee juice from L1 to L2
- * Simplifies the process of:
- * 1. Setting up L1 clients
- * 2. Bridging tokens from L1
- * 3. Waiting for L1->L2 messages
- * 4. Claiming on L2
- *
- * This class is intended for backend/admin use only.
- */
 export class FeeJuiceBridgeHandler {
   private portalManager?: L1FeeJuicePortalManager
   private feeJuiceContract?: FeeJuiceContract
@@ -69,24 +44,6 @@ export class FeeJuiceBridgeHandler {
     this.logger = createLogger("FeeJuiceBridgeHandler")
   }
 
-  /**
-   * Create L1 client from mnemonic
-   *
-   * @param mnemonic - BIP39 mnemonic
-   * @param addressIndex - HD wallet address index
-   * @param l1RpcUrl - L1 RPC URL
-   * @param chainId - L1 chain ID
-   * @returns Extended L1 client
-   *
-   * @example
-   * import { ANVIL_TEST_MNEMONIC, L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
-   * const l1Client = FeeJuiceBridgingService.createL1ClientFromMnemonic(
-   *   ANVIL_TEST_MNEMONIC,
-   *   0,
-   *   L1_RPC_URL.LOCAL,
-   *   L1_CHAIN_ID.LOCAL,
-   * )
-   */
   public static createL1ClientFromMnemonic(
     mnemonic: string,
     addressIndex: number,
@@ -101,14 +58,6 @@ export class FeeJuiceBridgeHandler {
     )
   }
 
-  /**
-   * Create L1 client from private key
-   *
-   * @param privateKey - Private key as hex string
-   * @param l1RpcUrl - L1 RPC URL
-   * @param chainId - L1 chain ID
-   * @returns Extended L1 client
-   */
   public static createL1ClientFromPrivateKey(
     privateKey: `0x${string}`,
     l1RpcUrl: string,
@@ -122,9 +71,6 @@ export class FeeJuiceBridgeHandler {
     )
   }
 
-  /**
-   * Initialize the portal manager and fee juice contract
-   */
   private async initialize(): Promise<void> {
     if (!this.portalManager) {
       const {
@@ -152,11 +98,6 @@ export class FeeJuiceBridgeHandler {
     this.feeJuiceContract ??= FeeJuiceContract.withWallet(this.wallet)
   }
 
-  /**
-   * Get L1 fee juice balance for the L1 client's account
-   *
-   * @returns L1 fee juice balance
-   */
   async getL1Balance(): Promise<bigint> {
     await this.initialize()
     return await this.portalManager!.getTokenManager().getL1TokenBalance(
@@ -164,23 +105,11 @@ export class FeeJuiceBridgeHandler {
     )
   }
 
-  /**
-   * Get the mintable amount of fee juice from L1 handler
-   *
-   * @returns Mintable amount
-   */
   async getMintableAmount(): Promise<bigint> {
     await this.initialize()
     return await this.portalManager!.getTokenManager().getMintAmount()
   }
 
-  /**
-   * Mint fee juice on L1 for the L1 client's account
-   * NOTE: The Aztec SDK's bridgeTokensPublic `mint` param is broken (commented out),
-   * so we need to manually mint before bridging
-   *
-   * @returns void
-   */
   async mintOnL1(): Promise<void> {
     await this.initialize()
     this.logger.info(`Minting fee juice on L1 for ${this.l1Client.account.address}`)
@@ -189,13 +118,6 @@ export class FeeJuiceBridgeHandler {
     this.logger.info(`L1 balance after mint: ${balance}`)
   }
 
-  /**
-   * Get L2 fee juice balance for an address
-   *
-   * @param address - L2 address to check
-   * @param from - Address to simulate from (optional)
-   * @returns L2 fee juice balance
-   */
   async getL2Balance(address: AztecAddress, from?: AztecAddress): Promise<bigint> {
     await this.initialize()
     const { result } = await this.feeJuiceContract!.methods.balance_of_public(address).simulate({
@@ -204,32 +126,17 @@ export class FeeJuiceBridgeHandler {
     return BigInt(result.toString())
   }
 
-  /**
-   * Bridge fee juice from L1 to L2 and return claim info
-   * Does NOT automatically claim - use claim() or createFeePaymentMethodWithClaim()
-   *
-   * @param options - Bridge options
-   * @returns Bridge result with claim info
-   */
   async bridge(
-    /** Amount of fee juice to bridge */
     amount: bigint,
-    /** L2 recipient address */
     recipient: AztecAddress,
-    /** Whether to mint on L1 (true for local/testing) */
     mint?: boolean,
-    /** Timeout for waiting for message (default: 120s) */
     timeoutSeconds: number = 120,
-    /** Account to use for bridging (if different from recipient) */
     account?: Account,
   ): Promise<BridgeResult> {
     await this.initialize()
 
     this.logger.info(`Bridging ${amount} fee juice to ${recipient.toString()}`)
 
-    // Mint locally only when the L1 sender is actually short. The aztec.js
-    // bridge helper mints unconditionally when `mint=true`, so after any manual
-    // mint we still deposit with `mint=false`.
     let l1Balance = await this.getL1Balance()
     if (mint) {
       this.logger.info(`Current L1 balance: ${l1Balance}`)
@@ -241,15 +148,11 @@ export class FeeJuiceBridgeHandler {
       }
     }
 
-    // Bridge tokens from L1 to L2
-    // Minting, when needed, has already happened above.
-    // For testnet, L1 account must already hold fee juice tokens
     const shouldMint = false
     this.logger.info(
       `bridgeTokensPublic: recipient=${recipient.toString()}, amount=${amount}, mint=${shouldMint}`,
     )
 
-    // Check L1 balance before bridging
     this.logger.info(`L1 fee juice balance: ${l1Balance}`)
     if (!shouldMint && l1Balance < amount) {
       this.logger.warn(
@@ -262,19 +165,12 @@ export class FeeJuiceBridgeHandler {
     this.logger.info(`Bridged tokens, waiting for L1->L2 message...`)
 
     const messageHash = Fr.fromHexString(result.messageHash)
-    // Local tx-driven sequencers (sandbox, migration harness) mine a block only when a tx arrives,
-    // and a message is consumable only once a block inserts it, so blocks are driven until the
-    // message ripens. Callers must pass `account` only for local sequencers.
-    // Wall-clock sequencers (testnet/mainnet) advance on their own — pass undefined so we poll
-    // readiness instead.
     if (account) {
       await waitForSandboxL1ToL2Message(this.wallet.node, messageHash, { timeoutSeconds })
     } else {
       await waitForL1ToL2MessageReady(this.wallet.node, messageHash, { timeoutSeconds })
     }
 
-    // Also wait for the message to be synced by the archiver
-    // This is important on testnet where the PXE might not have synced the message yet
     this.logger.info(`Waiting for message ${result.messageHash} to be synced by archiver...`)
     const isSynced = async () =>
       (await this.wallet.node.getL1ToL2MessageIndex(Fr.fromHexString(result.messageHash))) !==
@@ -282,8 +178,6 @@ export class FeeJuiceBridgeHandler {
     await retryUntil(isSynced, `L1 to L2 message ${result.messageHash} sync`, timeoutSeconds, 1)
     this.logger.info(`Message ${result.messageHash} synced by archiver`)
 
-    // Wall-clock sequencers (testnet/mainnet, no block-advancer) need 2 more blocks for the
-    // message to become consumable. With a block-advancer the loop above already drove it ready.
     if (!account) {
       const blockAtSync = await this.wallet.node.getBlockNumber()
       const targetBlock = blockAtSync + 2
@@ -292,7 +186,7 @@ export class FeeJuiceBridgeHandler {
         async () => (await this.wallet.node.getBlockNumber()) >= targetBlock,
         `L2 block ${targetBlock}`,
         timeoutSeconds,
-        2, // Check every 2 seconds
+        2,
       )
       this.logger.info(`Reached block ${await this.wallet.node.getBlockNumber()}`)
     }
@@ -305,15 +199,6 @@ export class FeeJuiceBridgeHandler {
     }
   }
 
-  /**
-   * Claim fee juice on L2 using claim info from bridge()
-   *
-   * @param bridgeResult - Result from bridge()
-   * @param recipient - L2 recipient address
-   * @param claimAddress - Account to use for claiming
-   * @param noVerifyBalance - Whether to skip balance verification
-   * @param feePaymentMethod - Optional fee payment method (for testnet, use existing Sponsored FPC)
-   */
   async claim(
     bridgeResult: BridgeResult,
     recipient: AztecAddress,
@@ -325,10 +210,8 @@ export class FeeJuiceBridgeHandler {
 
     this.logger.info(`Claiming ${bridgeResult.claimAmount} fee juice for ${recipient.toString()}`)
 
-    // Build send options
     const sendOptions: SendInteractionOptions = { from: claimAddress }
 
-    // If fee payment method is provided, use it (for testnet with existing Sponsored FPC)
     if (feePaymentMethod) {
       const gasSettings = GasSettings.fallback({
         maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
@@ -346,25 +229,12 @@ export class FeeJuiceBridgeHandler {
 
     this.logger.info(`Claimed fee juice: ${receipt.txHash.toString()}`)
 
-    // Verify balance
     if (!noVerifyBalance) {
       const balance = await this.getL2Balance(recipient, claimAddress)
       this.logger.info(`New balance: ${balance}`)
     }
   }
 
-  /**
-   * Bridge and claim in one step
-   *
-   * @param amount - Amount of fee juice to bridge
-   * @param recipient - L2 recipient address
-   * @param claimAccount - Account address to use for claiming
-   * @param mint - Whether to mint on L1 (true for local/testing)
-   * @param timeoutSeconds - Timeout for waiting for message
-   * @param account - Account to use for bridging and claiming (optional, testing)
-   * @param feePaymentMethod - Optional fee payment method for claim tx (for testnet)
-   * @returns Final L2 balance
-   */
   async bridgeAndClaim(
     amount: bigint,
     recipient: AztecAddress,
@@ -380,13 +250,6 @@ export class FeeJuiceBridgeHandler {
     return await this.getL2Balance(recipient, claimAccount)
   }
 
-  /**
-   * Create a fee payment method that includes the claim
-   * This allows claiming fee juice as part of a deployment transaction
-   *
-   * @param options - Fee payment options with claim
-   * @returns Send interaction options
-   */
   async createFeePaymentMethodWithClaim(
     options: FeePaymentWithClaimOptions,
   ): Promise<SendInteractionOptions> {
@@ -412,11 +275,6 @@ export class FeeJuiceBridgeHandler {
     }
   }
 
-  /**
-   * Get the fee juice contract on L2
-   *
-   * @returns Fee juice contract
-   */
   async getFeeJuiceContractL2(): Promise<FeeJuiceContract> {
     await this.initialize()
     return FeeJuiceContract.withWallet(this.wallet)

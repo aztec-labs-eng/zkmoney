@@ -1,10 +1,3 @@
-/**
- * NameClaim retrieval for consumers that need the signed claim itself (the manual registration
- * sweep's `domainAuth`): the device cache when it holds a live matching entry, else a re-request
- * from the claim server. The ledger replays a live claim for the same (device, name, account) and
- * reissues after expiry, so a lost or expired cache entry never strands a funded deposit.
- */
-
 import type { Hex } from "viem"
 import {
   claimRefusalReason,
@@ -24,10 +17,6 @@ import type { AskRules } from "../../registration/registrationAsk"
 import copy from "../../registration/registrationSweep.copy"
 import { rememberReissuedClaim } from "./receivedClaims"
 
-/**
- * A refusal the wait ran out on. Each names a hold that ends by itself, on a name nobody else can
- * claim, so none of them may read as the name being taken.
- */
 function selfClearingCode(reason: string | undefined): ErrorCode | undefined {
   switch (reason) {
     case "claim_conflict":
@@ -40,16 +29,13 @@ function selfClearingCode(reason: string | undefined): ErrorCode | undefined {
   }
 }
 
-/** The record's claim, from cache or re-requested; a refreshed claim is re-cached for the subscribe leg. */
 export async function requireNameClaim(
   own: {
     nameClaims: Pick<NameClaims, "get" | "put">
     registrations: Pick<RegistrationStore, "apply">
     signup?: Pick<SignupStash, "grantToken">
     page: Pick<Page, "now" | "seconds">
-    /** This build's registration asks, which a re-issued claim's ticket is read against. */
     rules: AskRules
-    /** The account service a claim is re-requested from, as the record's owner. */
     accountService(
       keys: Pick<OnboardingKeys, "secretKey">,
       grantToken?: string,
@@ -62,7 +48,6 @@ export async function requireNameClaim(
   keys: Pick<OnboardingKeys, "secretKey">,
   opts: {
     onNotice?: (message: string) => void
-    /** The controller's immutable fee, which prices a terms-less claim. Undefined when unread. */
     controllerFee?: bigint
   } = {},
 ): Promise<NameClaimRecord> {
@@ -74,8 +59,6 @@ export async function requireNameClaim(
     Number(cached.deadline) * 1000 > own.page.now()
       ? cached
       : undefined
-  // The account service is asked only when no cached claim can sweep the committed fee: a claim
-  // signing that fee prices it, and so does a terms-less one where the controller's own fee is it.
   const pricesRecord =
     usable?.terms?.fee === record.fee ||
     (usable?.terms === undefined &&

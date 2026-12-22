@@ -14,7 +14,6 @@ const terms = (patch: Partial<DepositTerms>): DepositTerms => ({
 })
 
 describe("depositTermsSplit", () => {
-  // A free schedule's fee is the relayer's sweep fee alone.
   const earned = { fee: dai(0.5), sweepFee: dai(0.5), total: dai(5) }
 
   it("prices a free schedule's tag at nothing and gives its sweep fee to network funding", () => {

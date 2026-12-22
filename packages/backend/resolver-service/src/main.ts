@@ -20,7 +20,6 @@ async function start(): Promise<Stoppable> {
   const config = loadConfig();
   const telemetryClient = await initTelemetry({
     serviceName: SERVICE_NAMES[config.mode],
-    // Lets each operator's alarms read only its own series.
     resourceAttributes: config.operatorId ? { 'oxide.resolver.operator_id': config.operatorId } : {},
   });
   stopTelemetry = () => telemetryClient.stop();

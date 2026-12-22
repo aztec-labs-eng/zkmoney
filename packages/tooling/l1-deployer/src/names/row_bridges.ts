@@ -3,11 +3,8 @@ import { requireValue } from '../lib/commands.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { type Requires, type Store, dependency, requireCurrentRevision } from '../lib/unit_record.js';
 
-// A row key names one token of an app, such as dai or susds. The default bridge ID brg-<key>-<tag> must stay a unit
-// ID of at most 32 characters, so a key has at most 12 characters.
 export const rowKeyPattern = /^[a-z][a-z0-9]{0,11}$/;
 
-// The requires role of the bridge of a row.
 export function bridgeRole(key: string): string {
   return `bridge:${key}`;
 }
@@ -22,8 +19,6 @@ export type ResolvedRowBridges = {
   requires: Requires;
 };
 
-// The current revision of the bridge of each row. Every bridge is on one L1 and one L2, and every row has its own
-// token.
 export function resolveRowBridges(store: Store, bridgeRefs: Record<string, CatalogRef>): ResolvedRowBridges {
   requireValue(Object.keys(bridgeRefs).length > 0, 'an app needs at least one bridge');
   const bridges: RowBridges = {};
@@ -53,7 +48,6 @@ export function resolveRowBridges(store: Store, bridgeRefs: Record<string, Catal
   };
 }
 
-// The row key of each bridge role in `requires`.
 export function rowKeys(requires: Requires): string[] {
   return Object.keys(requires)
     .filter(role => role.startsWith('bridge:'))

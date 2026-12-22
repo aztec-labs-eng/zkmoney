@@ -12,7 +12,6 @@ describe("useEthPayoutAvailable", () => {
   const portal = (byte: string) => `0x${byte.repeat(20)}` as const
   const tuple = { ...DEMO_OXIDE_TUPLE, bridgeKey: "dai", feeJar: `0x${"6a".repeat(20)}` }
 
-  /** What the hook answers for the pinned deployment, or for `source`, on an executor with `adapters`. */
   async function answer(adapters: Record<string, string>, source?: typeof tuple) {
     const session = openTestSession({
       config: { network: Network.MAINNET, features: {} } as never,
@@ -36,7 +35,6 @@ describe("useEthPayoutAvailable", () => {
   })
 
   it("offers none where the executor lacks an adapter of the swap", async () => {
-    // Its own portal: the page caches an answer by deployment.
     const other = { ...tuple, portal: portal("0e") }
     expect(await answer({ weth: "0xa3" }, other)).toBe("false")
   })

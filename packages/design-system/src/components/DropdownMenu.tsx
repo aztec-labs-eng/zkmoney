@@ -5,7 +5,6 @@ export interface DropdownMenuItem {
   icon: string
   label: string
   onSelect: () => void
-  /** "danger" draws the item in the destructive color, as "Delete contact". */
   tone?: "default" | "danger"
 }
 
@@ -39,11 +38,9 @@ function MenuItems({
 
 export interface DropdownMenuListProps {
   items: readonly DropdownMenuItem[]
-  /** Runs before the picked item's `onSelect`, as closing the sheet that holds the list. */
   onPick: () => void
 }
 
-/** The menu's items as a plain list, for a bottom sheet that offers the same choices on a phone. */
 export function DropdownMenuList({ items, onPick }: DropdownMenuListProps) {
   return (
     <div className="zkm-dropdown__list">
@@ -53,19 +50,15 @@ export function DropdownMenuList({ items, onPick }: DropdownMenuListProps) {
 }
 
 export interface DropdownMenuProps {
-  /** The control that opens the menu, such as an `AccountPill` with `menu` set. */
   children: ReactNode
   open: boolean
-  /** Escape, a press outside, or picking an item closes the menu. */
   onClose: () => void
   items: readonly DropdownMenuItem[]
   id: string
   ariaLabel: string
-  /** The trigger's edge the menu lines up with: "end" under the desktop pill, "start" under the phone's account button. */
   align?: "start" | "end"
 }
 
-/** A menu that drops below its trigger, aligned to one of its edges, as the account menu. */
 export function DropdownMenu({
   children,
   open,

@@ -23,7 +23,6 @@ export const IconOnly: Story = {
   args: { label: "Export CSV", icon: "download", iconOnly: true, onClick: () => {} },
 }
 
-/** The larger capsule at the end of a page title. */
 export const PageAction: Story = {
   args: { label: "Add contact", trailingIcon: "plus", size: "md", onClick: () => {} },
   render: (args) => (
@@ -33,7 +32,6 @@ export const PageAction: Story = {
   ),
 }
 
-/** The Filters trigger over Activity, counting the filters applied. */
 export const FiltersWithCount: Story = {
   args: {
     label: "Filters",
@@ -47,7 +45,6 @@ export const FiltersWithCount: Story = {
   },
 }
 
-/** The brand tone beside a neutral pill, as a request row's View and Decline. */
 export const Brand: Story = {
   args: { label: "View", size: "md", tone: "brand", onClick: () => {} },
   render: (args) => (

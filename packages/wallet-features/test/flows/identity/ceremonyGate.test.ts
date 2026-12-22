@@ -1,8 +1,3 @@
-/**
- * The ceremony gate runs headless over the passkey policy a front hands it: a phone's sign-in goes
- * straight to the ceremony, a laptop's holds its sheet until the tap, a creation asks the browser first and
- * is refused where no phone is reachable, and a cancel or the screen's end ends a held call as a cancel.
- */
 import { describe, expect, it } from "vitest"
 import { memoryStore, type PasskeyPolicy } from "@obsidion/front-core/headless"
 import {
@@ -48,7 +43,6 @@ const passkey: PasskeyPolicy = {
   supported: () => true,
 }
 
-/** The gate's session on a laptop or a phone, whose browser answers `reach`. */
 const session =
   (onLaptop: boolean, reach = "reachable"): (() => GateSession) =>
   () => ({

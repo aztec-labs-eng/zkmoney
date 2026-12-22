@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import { FocusAmount, FocusSheet, PrimaryGradientButton } from "@obsidion/web-ds"
 
-// Mirrors the wallet's bare modal card, which hosts the sheet.
 const card = {
   boxSizing: "border-box",
   width: 480,
@@ -21,7 +20,6 @@ type Story = StoryObj<typeof meta>
 
 const noop = () => {}
 
-/** Paper b261L: paying a split share the balance can't cover. */
 export const Pay: Story = {
   args: {
     title: "Pay honktheg00se",
@@ -32,7 +30,6 @@ export const Pay: Story = {
   },
 }
 
-/** No description, and two buttons. */
 export const TwoButtons: Story = {
   args: {
     title: "Pay @bo",
@@ -48,7 +45,6 @@ export const TwoButtons: Story = {
   },
 }
 
-/** Figma 2637:49539: a request from someone outside the contacts, the amount on the sheet. */
 export const PlainFocus: Story = {
   args: {
     title: "Payment request",

@@ -7,13 +7,8 @@ import wethLogo from "../../../assets/deposit/weth.svg"
 import wbtcLogo from "../../../assets/deposit/wbtc.svg"
 import styles from "./CoinIcon.module.css"
 
-/** Where a coin is held: a chain, as the config names it, or the brand for the private balance. */
 export type CoinBadge = { id: number; name: string } | "brand"
 
-/**
- * The coin, with the logo of where it is held as its badge; none without `badge`. A deposit token
- * shows its symbol's logo.
- */
 export function CoinIcon({
   token,
   size = 44,
@@ -54,7 +49,6 @@ const ORIGIN_LOGOS: Record<string, string> = {
   WBTC: wbtcLogo,
 }
 
-/** A bridge-in token's icon: a listed coin's own, else its logo, else its initial; never another coin's. */
 export function OriginTokenIcon({
   symbol,
   coins,
@@ -64,7 +58,6 @@ export function OriginTokenIcon({
   symbol: string
   coins: readonly { symbol: string }[]
   size?: number
-  /** The chain the token is on, shown as its badge. */
   chain?: { id: number; name: string }
 }) {
   const coin = coins.find((c) => c.symbol === symbol)

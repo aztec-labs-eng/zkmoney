@@ -1,14 +1,3 @@
-/**
- * Turns a sandbox mock vault's knobs on the running sandbox.
- *
- * Usage: pnpm --filter @obsidion/sandbox-env sandbox:vault [--vault <tag>] <command>
- *   status               liquidity, assets, share price and whether it is paused
- *   liquidity <n|max>    what can leave now; a withdrawal past it reverts with NotEnoughLiquidity()
- *   cap <n|max>          the most assets it holds; a deposit past it reverts with AllCapsReached()
- *   yield <n>            mints Main's token to the vault, which raises the share price
- *   fees <in> <out>      deposit and redeem fees, in basis points, paid to the owner
- *   pause | unpause      a paused vault takes and pays out nothing
- */
 import { readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import {
@@ -31,7 +20,6 @@ import { sandboxPortal } from "./sandboxManifest.js"
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
-/** The deployer, which owns the mock vaults and Main's token. */
 const OWNER_KEY = (process.env.L1_PRIVATE_KEY ||
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") as Hex
 const USAGE =

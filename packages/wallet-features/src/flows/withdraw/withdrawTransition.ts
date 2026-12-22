@@ -11,40 +11,26 @@ import type {
   WithdrawStep,
 } from "./withdrawQuoteView"
 
-/** The withdrawal sent from the review, and its record's id once the gateway answers. */
 export interface WithdrawSent {
   plan: WithdrawPlan
   chain: string
   localId?: string
 }
 
-/**
- * A donation link's withdrawal. Its recipient, network and coin are locked. Only a link zk.money
- * verified carries a title: any other link's title is the link's own claim, never the payee's name.
- */
 export type WithdrawDonation = { verified: true; title: string } | { verified: false }
 
 export interface WithdrawState extends WithdrawQuoteState {
   history: WithdrawStep[]
-  /** The fee the review was entered with, and whether it has moved since. */
   review: { feeAtomic?: bigint; changed: boolean }
   sent?: WithdrawSent
-  /** Set while the gateway runs. */
   stage?: WithdrawStage
-  /** The passkey prompt is up, or about to be. */
   signing: boolean
-  /** A burn of this flow's own runs, rather than a start's status. */
   live: boolean
-  /** The user closed the flow. */
   closed: boolean
   failure?: ErrorCode
   donation?: WithdrawDonation
 }
 
-/**
- * A bridge answer, kept for its ask; `route` keys its floor and `fee`, its whole fee when it
- * priced From itself.
- */
 export interface PricedBridge {
   key: string
   route: string
@@ -55,7 +41,6 @@ export interface PricedBridge {
 
 export type WithdrawEvent =
   | { type: "go"; step: WithdrawStep; gasAtomic?: bigint }
-  /** Back one step, or to `to` (a retry from the status). */
   | { type: "back"; to?: WithdrawStep }
   | { type: "choose"; chosen: Chosen; then?: WithdrawStep }
   | { type: "typed"; text: string; side: "from" | "to" }
@@ -63,7 +48,6 @@ export type WithdrawEvent =
   | { type: "route"; chainId: number; coin: WithdrawalReceiveAsset }
   | { type: "gas"; gasAtomic: bigint }
   | { type: "speed"; speed: WithdrawalSpeed }
-  /** A quote answered: a bridge's, a typed To's solve, and the fee the review checks. */
   | {
       type: "priced"
       bridge?: PricedBridge
@@ -126,7 +110,6 @@ export function withdrawTransition(s: WithdrawState, e: WithdrawEvent): Withdraw
       return { ...s, amount: { ...s.amount, side: "from", maxed: true }, solve: undefined }
     case "route":
       if (s.donation) return s
-      // A typed To stays; From solves again on the new route.
       return {
         ...s,
         route: { chainId: e.chainId, coin: e.coin },
@@ -150,7 +133,6 @@ export function withdrawTransition(s: WithdrawState, e: WithdrawEvent): Withdraw
       if (e.lastFee) next = { ...next, lastFee: e.lastFee }
       if (e.solve) next = { ...next, solve: e.solve }
       const { review } = next
-      // A fee first priced on the review was never shown, so it is no change.
       if (e.fee !== undefined && next.history.at(-1) === "review" && e.fee !== review.feeAtomic)
         next = {
           ...next,

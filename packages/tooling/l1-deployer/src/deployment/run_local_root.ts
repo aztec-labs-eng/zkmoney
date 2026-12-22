@@ -41,9 +41,7 @@ import {
 } from './prepare_root_inputs.js';
 
 const environment = 'local';
-// The CREATE2 factory of every Anvil chain, which deploys the local price feed at one address per chain.
 const create2Factory = '0x4e59b44847b379578588920ca78fbf26c0b4956c';
-// The local ETH/USD feed of the withdrawal executors: $3,000 with 8 decimals.
 const priceFeedAnswer = 3_000n * 10n ** 8n;
 
 type UnitIds = {
@@ -54,8 +52,6 @@ type UnitIds = {
   fees: string;
 };
 
-// The local name core's terms and the NameRegistry's domain owner, which signs the account service's registration terms.
-// Each one left out keeps v6-dev's seed or the first Anvil account.
 export type LocalNameOverrides = { registrationFee?: string; registrationMin?: string; domainOwner?: string };
 
 const usage =
@@ -91,7 +87,6 @@ export function parseLocalRootArgs(args: string[]): {
   return { directory: directory!, bridgesFile: bridgesFile!, overrides };
 }
 
-// The tag of the local bridges on a chain. Overrides change it, so each set of terms gets its own units and workspace.
 export function localTag(bridgesBytes: Uint8Array, genesisHash: string, overrides: LocalNameOverrides): string {
   const hash = createHash('sha256').update(bridgesBytes).update(genesisHash);
   if (Object.keys(overrides).length > 0) {
@@ -108,7 +103,6 @@ type LocalBridge = {
   firstProverProofSubmitter: string;
 };
 
-// A catalog with no records, so every unit of a local run is new. A local run publishes no records.
 function emptyStore(): Store {
   const none = () => {
     throw new Error('a local run has no catalog');
@@ -116,7 +110,6 @@ function emptyStore(): Store {
   return { environment, fetch: none, list: () => [], publish: none, pointer: () => undefined, movePointer: none };
 }
 
-// Deploys a contract of the forge output through the CREATE2 factory, once for each chain and arguments.
 function deployOnce(rpc: string, name: string, args: unknown[]): string {
   const file = path.join(l1Artifacts, `${name}.sol`, `${name}.json`);
   const artifact = record(parseJson(readFileSync(file), file), file);
@@ -137,10 +130,6 @@ function deployOnce(rpc: string, name: string, args: unknown[]): string {
   return at.toLowerCase();
 }
 
-// The local environment of the chain: a profile with its L1 and Registry, and the app seeds of its bridges. The name
-// core lists every bridge on the forwarding table, and the bridge `feeKey` pays name fees. The name-core seed takes
-// v6-dev's terms and sweep gas ceilings, fees for tokens with 18 decimals, and a deposit config of 0 for each row,
-// unless the overrides give its terms, and it takes that bridge's token as its fee token.
 function writeLocalEnvironment(
   directory: string,
   ids: UnitIds,
@@ -194,8 +183,6 @@ function writeLocalEnvironment(
   });
 }
 
-// The local fees: they pool the rollup's fee asset and fund the local ClaimFPC. The stand-in jar factory creates their
-// jar, and the setter reads the local ETH/USD feed. The pool terms are v6-dev's, active until 2100.
 function writeLocalFees(
   directory: string,
   id: string,
@@ -224,15 +211,6 @@ function writeLocalFees(
   });
 }
 
-// run_local_root OUTPUT_DIR LOCAL_BRIDGES_JSON: deploys zk.money's Etherplan root on the L1 of a local Aztec network,
-// for the bridges that Oxide's run_local_bridges deployed there (its local-bridges.json): the gadgets of each bridge,
-// the channel, the accounts, the fees, a forwarding table that lists every bridge, and a name core. The first Anvil account
-// deploys the contracts and owns them, as in Oxide's local run. ETH_RPC_URL and AZTEC_NODE_URL default to the ports of
-// `aztec start --local-network`. It uses no AWS account, no catalog and no Etherplan backend. A run again with the
-// same local-bridges.json on the same chain deploys nothing new. It writes the local environment it derived and
-// root.ethpvars to OUTPUT_DIR, and local-root.json with the address of each contract. --registration-fee and
-// --registration-min set the name core's terms in the fee token's base units, and --domain-owner the NameRegistry's
-// domain owner, which signs registration terms.
 export async function runLocalRoot(args: string[]): Promise<void> {
   const { directory, bridgesFile, overrides } = parseLocalRootArgs(args);
   const out = requireIgnoredOutput(directory, 'local root directory');
@@ -295,8 +273,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
       { ...localBridges[key]!, underlyingCodeHash: liveCodeHash(localBridges[key]!.underlying, rpc) },
     ]),
   );
-  // Each set of local bridges on each chain gets its own unit IDs and Etherplan workspace: a run again with the same
-  // bridges reuses what the last one deployed, and a run with new bridges deploys a new set.
   const tag = localTag(bridgesBytes, chain.genesisHash, overrides);
   const workspace = `local-${tag}`;
   const ids: UnitIds = {
@@ -318,7 +294,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     record(record(pins.claim_fpc, 'ClaimFPC pin').artifacts, 'ClaimFPC artifacts')['claim_fpc-ClaimFPC.json'],
     'ClaimFPC artifact',
   );
-  // A ClaimFPC of the pinned class: the FPC funders pay its address on the L2.
   const claimFpc = {
     classId: stringField(claimFpcPin.classId, 'ClaimFPC class ID', bytes32),
     salt: `0x${'00'.repeat(31)}01`,
@@ -346,9 +321,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   };
   const store = emptyStore();
   const { jar } = feesJar(environment, ids.fees, common);
-  // The transaction cap of Oxide's local bridges: that of the v6-prod bridges, for a token with 18 decimals.
   const txAmountCap = '5166000000000000000000';
-  // The local gadgets take no fee and pay no subsidy.
   const gadgets: BridgeGadgets = {
     withdrawalSubsidyEnabled: false,
     withdrawalPriceFeedAddress: priceFeed,
@@ -367,7 +340,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   for (const key of keys) {
     const fact = bridgeFacts[key]!;
     const id = `brg-${key}-${tag}`;
-    // The bridge as Oxide's bridges file would list it. The local run gives no refund vk hashes.
     const oxide: OxideBridge = {
       key,
       bridgeId: id,
@@ -391,7 +363,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     };
     bridges[key] = await bridgeInputs(environment, id, common, oxide, store, jar, gadgets, claimFpc);
   }
-  // A local run publishes nothing, so it may run from a checkout with changes.
   const head = run('git', ['rev-parse', 'HEAD']).stdout.trim();
   const accounts = await accountsInputsFor(
     store,
@@ -401,7 +372,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     overrides.domainOwner ?? owner,
     head,
   );
-  // The jar's releaser depends on the setter and the FeePool, so the first spec measures them.
   const unmeasuredFees = await feesInputs(environment, ids.fees, common, store, undefined);
   const table = forwardingTableInputs(
     environment,
@@ -434,8 +404,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     fees: { main: fees.variables },
   });
   const vars = path.join(out, 'root.ethpvars');
-  // The SIPA factories pin their runtimes, so a first spec measures them on a fork of the local chain. The rows that
-  // name-core writes on the table name the factories at their pinned addresses.
   const unpinnedNames = await nameCoreInputs(environment, ids.nameCore, 'main', accounts, table, bridges, store, undefined);
   bridges[unpinnedNames.variables.feeTokenBridge]!.variables.fpcInputToken = unpinnedNames.variables.feeTokenAddress;
   writeFileSync(vars, ethpvars(rootVariables(unpinnedNames, unmeasuredFees)), { mode: 0o600 });
@@ -463,7 +431,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   );
   writeFileSync(vars, ethpvars(variables), { mode: 0o600 });
 
-  // The local workspace has no backend; its state stays in etherplan/deployment/.etherplan/<workspace>.
   delete process.env.ETHERPLAN_REQUIRE_BACKEND;
   Object.assign(process.env, {
     ETHERPLAN_DEPLOYERS: owner,

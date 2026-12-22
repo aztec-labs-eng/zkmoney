@@ -3,10 +3,6 @@ import { ChainIcon } from "../../ChainIcon/ChainIcon"
 import { IconStack } from "../../IconStack/IconStack"
 import copy from "./ChainStack.copy"
 
-/**
- * A route's chains as overlapping icons: at most `max`, then how many more. With none left over,
- * `label` follows instead.
- */
 export function ChainStack({
   chains,
   size,
@@ -14,7 +10,6 @@ export function ChainStack({
   label,
 }: {
   chains: readonly { chainId: number; name: string }[]
-  /** The logo's size; its disc is 6px wider at 26, 3px at 13. */
   size: number
   max?: number
   label?: string

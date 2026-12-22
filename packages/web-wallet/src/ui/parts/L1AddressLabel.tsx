@@ -6,11 +6,6 @@ import { shortL1Addr } from "./format"
 import copy from "./L1AddressLabel.copy"
 import { Blockie } from "./L1AddressText"
 
-/**
- * An L1 address: its blockie, then its ENS primary name on the active L1 or `0xAbCdE…12345`.
- * With a `name` or `href` it is a party: the name, then the address, linked to `href`, which wraps
- * under the name when both do not fit on one line.
- */
 export function L1AddressLabel({
   address,
   name,

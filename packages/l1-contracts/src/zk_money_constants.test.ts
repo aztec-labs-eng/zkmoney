@@ -1,5 +1,3 @@
-// The three copies of the constants that only zk.money reads hold the same values: ZkMoneyConstants.sol, the
-// zk_money_constants Noir crate and @obsidion/core/constants.
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import * as typescript from "@obsidion/core/constants"
@@ -31,7 +29,6 @@ const solidity = new Map(
   ].map(([, name, value]) => [name, literal(value!)]),
 )
 
-/** A Noir `sha256_to_field` of a string is the first 31 bytes of its sha256, big-endian. */
 const sha256ToField = (text: string) =>
   BigInt(`0x${createHash("sha256").update(text).digest("hex")}`) >> 8n
 

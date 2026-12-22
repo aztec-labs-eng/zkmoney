@@ -1,5 +1,3 @@
-// The passkey-ready card's ways on: every level goes on to the wallet, and the backup row's Add
-// starts the backup.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

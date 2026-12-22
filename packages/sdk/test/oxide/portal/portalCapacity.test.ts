@@ -25,7 +25,6 @@ function client(overrides: Record<string, unknown> = {}) {
     decimals: 6,
     ...overrides,
   }
-  // The chain answers at its latest block only: the token's `decimals()`, and the portal's getters.
   const readContract = vi.fn(
     async (read: { address: string; functionName: string; blockNumber?: bigint }) => {
       const at = read.functionName === "decimals" ? token : portal

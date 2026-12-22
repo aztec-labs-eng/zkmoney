@@ -28,15 +28,10 @@ import { type BuildTeeOperationSendOpts, dedupeByAddressString } from "./tee/tee
 
 export interface BaseServiceMethodOptions {
   sendOptions?: SendInteractionOptions
-  /** Log gate counts before sending. */
   profile?: boolean
-  /** The operation's id, so the UI row and the wallet's stages share one id. */
   operationId?: string
-  /** The flow kind. The wallet defaults it to `"send"`. */
   kind?: OriginalFlowKind
-  /** Skip this class's status emits. `wallet.sendTx` still reports its stages. */
   silent?: boolean
-  /** Holds `wallet.sendTx` until the user confirms. Rejects on dismiss. */
   confirmGate?: Promise<unknown>
 }
 
@@ -45,9 +40,7 @@ export type MethodOptions<T extends object = object> = BaseServiceMethodOptions 
 export class ServiceBase extends EventEmitter {
   protected wallet: ObsidionWallet
   protected _lastProfileSteps: { method: string; gateCount: number }[] | undefined = undefined
-  /** Fallback source for `lastProfileSteps`. */
   protected _profileDelegate: ServiceBase | undefined = undefined
-  /** Signer for oxide TEE flows. Here, not on ServiceContractBase, because PaylinkService needs it. */
   private _teeSigner?: RegisteredTeeSigner
 
   constructor(wallet: ObsidionWallet, teeSigner?: RegisteredTeeSigner) {
@@ -56,7 +49,6 @@ export class ServiceBase extends EventEmitter {
     this._teeSigner = teeSigner
   }
 
-  /** `undefined` clears the signer, e.g. after a network or account switch. */
   public setTeeSigner(teeSigner?: RegisteredTeeSigner): void {
     this._teeSigner = teeSigner
   }
@@ -138,7 +130,6 @@ export class ServiceBase extends EventEmitter {
     console.log("=".repeat(80) + "\n")
   }
 
-  /** Logs gate counts without sending. */
   protected async profileInteraction(
     interaction: ContractFunctionInteraction | DeployMethod,
     options: SimulateInteractionOptions,
@@ -160,10 +151,6 @@ export class ServiceBase extends EventEmitter {
     return steps
   }
 
-  /**
-   * Sends a tx, waits for it, and emits status events. `wallet.sendTx` emits the Mining stage
-   * start, so this method must not.
-   */
   protected sendAndWait<
     TInit extends {
       interaction: ContractFunctionInteraction | BatchCall
@@ -182,7 +169,6 @@ export class ServiceBase extends EventEmitter {
   ): {
     txPromise: Promise<TResult>
     txHash: Promise<string>
-    /** Carries the offchain output. */
     sentTx: Promise<TInit & { txHash: string } & OffchainOutput>
   } {
     return createAsyncTransaction(
@@ -191,7 +177,6 @@ export class ServiceBase extends EventEmitter {
           if (!options?.silent) this.emitProveAndSend()
           const init = await initFn()
 
-          // ponytail: BatchCall has no `.with()`, so TEE flows skip profiling.
           if (
             options?.profile &&
             options.sendOptions?.from &&
@@ -217,7 +202,6 @@ export class ServiceBase extends EventEmitter {
               ...(options.sendOptions?.additionalScopes ?? []),
               ...(init.sendOpts?.additionalScopes ?? []),
             ]),
-            // ponytail: shallow merge. Safe while `sendOpts.fee` never sets `gasSettings`.
             fee: { ...options.sendOptions?.fee, ...init.sendOpts?.fee },
             operationId: options.operationId,
             kind: options.kind,
@@ -250,8 +234,6 @@ export class ServiceBase extends EventEmitter {
             { ...this.wallet.defaultWaitOpts, timeout: TESTNET_TIMEOUT },
             this.wallet.pace,
           )
-          // The tx's effects are readable once `txPromise` resolves. A failed sync leaves the next
-          // read to catch up: the tx landed either way.
           await bestEffort("unknown", this.wallet.advance())
           if (!options?.silent) this.emitSuccess(init.txHash)
           const { interaction, sendOpts, ...rest } = init
@@ -328,8 +310,6 @@ export abstract class ServiceContractBase extends ServiceBase {
     }
 
     let contract: ContractBase
-    // A service constructed with an explicit address anchors on it even when the caller passes
-    // none — operations must run against the address the service exposes.
     const anchor = address ?? this.contractAddress
     if (anchor) {
       contract = await this.contractService.getContractWithArtifactAndAddress(

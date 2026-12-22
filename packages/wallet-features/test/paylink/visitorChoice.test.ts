@@ -1,4 +1,3 @@
-/** What the visitor page offers from its reads, the one place its ticket and voucher rules live. */
 import { describe, expect, it } from "vitest"
 import type { GoldenTicketOffer, QueryState } from "@obsidion/front-core/headless"
 import { visitorChoice, type VisitorReads } from "../../src/paylink/visitorChoice"

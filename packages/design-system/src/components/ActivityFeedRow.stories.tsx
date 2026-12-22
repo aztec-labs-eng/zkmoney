@@ -79,7 +79,6 @@ export const WithAction: Story = {
   },
 }
 
-/** A deposit that waits on a manual sweep: a small button before the amount. */
 export const SweepNeeded: Story = {
   args: {
     title: "Ethereum",
@@ -93,7 +92,6 @@ export const SweepNeeded: Story = {
   },
 }
 
-/** An unclaimed paylink with two actions: the second in the quiet style. */
 export const TwoActions: Story = {
   args: {
     title: "Paylink",
@@ -107,7 +105,6 @@ export const TwoActions: Story = {
   },
 }
 
-/** An unclaimed paylink on the Paylinks page: its Cancel link and Copy link before the amount. */
 export const PaylinkActions: Story = {
   args: {
     title: "Paylink",
@@ -123,7 +120,6 @@ export const PaylinkActions: Story = {
   },
 }
 
-/** A request link just cancelled on Requests: dimmed, its buttons gone, folding away after 1.5s. */
 export const Leaving: Story = {
   args: {
     ...(PaylinkActions.args as Story["args"]),
@@ -133,12 +129,10 @@ export const Leaving: Story = {
   },
 }
 
-/** A split while its cancel publishes: dimmed until the snackbar says it is sent. */
 export const LeavingHeld: Story = {
   args: { ...(Leaving.args as Story["args"]), leaving: "held" },
 }
 
-/** The same deposit on a phone, with the button under it. */
 export const SweepNeededPhone: Story = {
   args: {
     ...(SweepNeeded.args as Story["args"]),
@@ -147,7 +141,6 @@ export const SweepNeededPhone: Story = {
   },
 }
 
-/** Rows grouped under date labels, as the Activity page lists them. */
 export const Grouped: Story = {
   args: Sent.args as Story["args"],
   render: () => (
@@ -175,7 +168,6 @@ export const Loading: Story = {
   render: () => <ActivityFeedSkeleton rows={4} />,
 }
 
-/** An asset's activity as one card, the dollar worth under each amount. */
 export const OneCard: Story = {
   args: { title: "Deposit", subtitle: "Arriving around 16:35", amount: "+0.50 ETH" },
   render: () => (

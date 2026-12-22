@@ -5,11 +5,9 @@ import type { TransactionStatus } from "../../src/types"
 
 const TOKEN = "0xToken"
 
-/** A link and its funding's status. */
 type Link = PaylinkRecord & { status: TransactionStatus }
 const statusOf = (link: Link) => link.status
 
-/** A link made today: cancellable from creation until its expiry at 2000. */
 const row = (overrides: Partial<Link> = {}): Link =>
   ({
     id: "0xid",
@@ -47,7 +45,6 @@ describe("backupLinkHold", () => {
   it("asks for a cancel while a link's window, which closes before its expiry, is open, then holds until expiry", () => {
     const gap = row({ refundableUntil: 1500 })
     expect(hold(gap, 500)).toEqual({ kind: "cancel" })
-    // Inside the cancel margin a cancel could no longer land.
     expect(hold(gap, 1480)).toEqual({ kind: "expiry", until: 2000 })
     expect(hold(gap, 2000)).toEqual({ kind: "expiry", until: 2000 })
     expect(hold(gap, 2001)).toBeUndefined()
@@ -77,7 +74,6 @@ describe("backupLinks", () => {
     const claimed = mine({ txHash: "0xclaimed", isClaimed: true })
     const rows = [
       claimed,
-      // A self-claim drops the link from its row: nothing is left to take back.
       mine({ isClaimed: true, claimedBy: "self", paylink: undefined }),
       mine({ isClaimed: true, isRefunded: true }),
       mine({ isClaimed: true, tokenAddress: "0xold" }),
@@ -87,7 +83,6 @@ describe("backupLinks", () => {
   })
 
   it("names a create in flight first, then a retired token, then a link to cancel, then the latest expiry", () => {
-    // Its cancel window closes within the cancel margin of now.
     const gap = (until: number) => mine({ refundableUntil: 520, untilClaimable: until })
     expect(backupLinks([gap(2000), gap(3000)], statusOf, opts).hold).toEqual({
       kind: "expiry",

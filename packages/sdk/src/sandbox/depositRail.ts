@@ -16,7 +16,6 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 
-/** Store params for a portal deposit: the recipient's PXE redeems them in a free utility sim. */
 export type SandboxDepositParams = {
   leafIndex: string
   amount: string
@@ -29,11 +28,9 @@ export type DepositThroughPortalOptions = {
   node: AztecNode
   token: Address
   portal: Address
-  /** Already holds `amount` of the token and the ETH to spend it. */
   depositorKey: Hex
   recipient: AztecAddress
   amount: bigint
-  /** Produces at least one L2 block; called between readiness polls. */
   advance: () => Promise<unknown>
   timeoutMs?: number
   log?: (entry: Record<string, string>) => void
@@ -41,11 +38,6 @@ export type DepositThroughPortalOptions = {
 
 const erc20Abi = parseAbi(["function approve(address spender, uint256 amount) returns (bool)"])
 
-/**
- * Sandbox-only. Bridges a token balance the depositor already holds to an L2 recipient over the
- * oxide portal and returns once the L1→L2 message is consumable. How the depositor got the tokens
- * and how L2 blocks get produced are the caller's, because those differ between drivers.
- */
 export async function depositThroughPortal(
   options: DepositThroughPortalOptions,
 ): Promise<SandboxDepositParams> {

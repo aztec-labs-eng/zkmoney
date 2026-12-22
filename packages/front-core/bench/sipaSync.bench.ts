@@ -1,22 +1,4 @@
 // @vitest-environment node
-/**
- * Deposit sync benchmark: one account with a history of deposits, synced through the real
- * scan and claim passes against a local JSON-RPC L1 and a fake L2 node, each answering after a fixed
- * latency. One HTTP request costs one latency however many JSON-RPC calls it batches, as it does
- * against a real RPC. Run it on two checkouts to compare pipelines; the storage a run leaves can seed
- * the other's "previous storage" layout.
- *
- *   pnpm --filter @obsidion/front-core bench:sipa
- *
- * The L1 refuses a request body over SIPA_BENCH_BODY_CAP bytes with a 503, as publicnode, the
- * production L1 RPC, refuses one over 1,000,000. The passes read this L1 through the page's own
- * L1 client, `l1PublicClient`.
- *
- * Env: SIPA_BENCH_LATENCY_MS (200), SIPA_BENCH_DEPOSITS (25), SIPA_BENCH_PRIOR_SETS (earlier SIPA
- * sets in the manifest, 0), SIPA_BENCH_BODY_CAP (1000000), SIPA_BENCH_LABEL, SIPA_BENCH_OUT (JSON
- * results), SIPA_BENCH_STATE_OUT (storage after the fresh-device run), SIPA_BENCH_STATE_IN (storage
- * to run as the previous layout).
- */
 import { createServer, type Server } from "node:http"
 import { readFileSync, writeFileSync } from "node:fs"
 import { afterAll, beforeAll, describe, it, vi } from "vitest"
@@ -55,7 +37,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
   return {
     ...actual,
-    // The PXE's private-event read: one node round trip.
     fetchSipaEvents: async () => {
       l2.calls += 1
       await sleep(Number(process.env.SIPA_BENCH_LATENCY_MS ?? 200))
@@ -106,7 +87,6 @@ const TUPLE = {
   sipaRecoveryProtocol: "account",
   accountFactory: "0x00000000000000000000000000000000000000af",
   l2Token: "0x0000000000000000000000000000000000000000000000000000000000001234",
-  // Earlier SIPA sets, as a manifest lists them after an in-place replacement.
   priorSipaGenerations: Array.from({ length: PRIOR_SETS }, (_, i) => ({
     sipaFactory: `0x${(0xe00 + i).toString(16).padStart(40, "0")}`,
     forwardingTable: `0x${(0xd00 + i).toString(16).padStart(40, "0")}`,
@@ -114,8 +94,6 @@ const TUPLE = {
     registrationSIPAImplementation: `0x${(0xb00 + i).toString(16).padStart(40, "0")}`,
   })),
 } as unknown as OxideEnvTuple
-
-// ── The account's history on L1 ────────────────────────────────────────────────
 
 type RpcLog = {
   address: Address
@@ -133,7 +111,6 @@ const events = parseAbi([
 const logs: RpcLog[] = []
 const receipts = new Map<string, RpcLog[]>()
 const balances = new Map<string, bigint>()
-/** The SIPAs a sweep deployed. */
 const clones = new Set<string>()
 let txCounter = 0
 const nextTx = () => pad(toHex(++txCounter), { size: 32 })
@@ -183,7 +160,6 @@ async function buildHistory() {
     })
     const gross = 100n * 10n ** 18n + BigInt(i) * 10n ** 18n
     if (i < DEPOSITS) {
-      // Funded, swept and claimed long ago, spread over the deployment's blocks.
       clones.add(sipa)
       const funded = DEPLOYED + 1_000n + BigInt(i) * (480_000n / BigInt(Math.max(DEPOSITS, 32)))
       emit(nextTx(), funded, DAI, "Transfer", { from: FUNDER, to: sipa }, uint(gross))
@@ -213,7 +189,6 @@ async function buildHistory() {
         encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [index, credited]),
       )
     } else {
-      // One funded and waiting for its sweep, one below the floor.
       const amount = i === DEPOSITS ? gross : 10n ** 15n
       emit(
         nextTx(),
@@ -228,9 +203,6 @@ async function buildHistory() {
   }
 }
 
-// ── A JSON-RPC L1 with a fixed latency per HTTP request ───────────────────────
-
-// Answers like production's archive RPC: no limit on filter lists or ranges.
 const stats = { http: 0, calls: new Map<string, number>(), largestBody: 0, refused: 0 }
 
 const selectors = {
@@ -253,12 +225,10 @@ function answerCall(to: string, data: Hex): Hex {
   if (selector === selectors.getEthBalance) return uint(0n)
   if (selector === selectors.getCurrentBlockTimestamp) return uint(blockTime(HEAD))
   if (selector === selectors.implementationFor) return word(IMPLEMENTATION)
-  // A deposit clone the factory deployed, or no clone.
   if (selector === selectors.sipaIntentOf)
     return uint(clones.has(`0x${data.slice(34, 74)}`) ? 1n : 0n)
   if (selector === selectors.cloneImplementation)
     return word(clones.has(`0x${data.slice(34, 74)}`) ? IMPLEMENTATION : zeroAddress)
-  // The deposit row: the tip is the whole fee.
   if (selector === selectors.rowFor)
     return encodeAbiParameters(
       [{ type: "address" }, { type: "address" }, { type: "uint256" }, { type: "uint256" }],
@@ -401,7 +371,6 @@ beforeAll(async () => {
       const bytes = Buffer.byteLength(body)
       stats.largestBody = Math.max(stats.largestBody, bytes)
       await sleep(LATENCY_MS)
-      // publicnode refuses a body over its cap this way.
       if (bytes > BODY_CAP) {
         stats.refused += 1
         res.statusCode = 503
@@ -434,10 +403,7 @@ afterAll(() => {
   server?.close()
 })
 
-// ── Runs ──────────────────────────────────────────────────────────────────────
-
 type Saved = { store: SipaDeposits; db: Database }
-/** The scan task's self window, kept across passes as the task keeps it. */
 const window = createResolverWindow(SELF_SLOTS)
 
 async function freshStore(seed?: Record<string, string>) {
@@ -449,7 +415,6 @@ async function freshStore(seed?: Record<string, string>) {
   return { saved: { store, db }, storage: backend.entries }
 }
 
-/** Every deposit was claimed on another device; the one still unswept has nothing to claim. */
 const tokenService = {
   getTokenContract: async () => undefined as never,
   storeSweptDeposit: async () => {
@@ -474,7 +439,6 @@ const node = {
     await sleep(LATENCY_MS)
     return { checkpointNumber: 9 }
   },
-  // Every replayed deposit's nullifier is in the tree: spent on another device.
   findLeavesIndexes: async (_block: unknown, _tree: unknown, leaves: unknown[]) => {
     l2.calls += 1
     await sleep(LATENCY_MS)

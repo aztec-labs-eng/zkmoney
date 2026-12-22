@@ -14,7 +14,6 @@ export default {
       blocked: "This payment can't pay for @{tag}",
       renew: "Refresh your reservation",
       open: "Open your paylink",
-      // A past user whose paylink is not on this tab never saw it, so they verify again.
       verify: "Verify your old zk.money wallet",
     },
     body: {

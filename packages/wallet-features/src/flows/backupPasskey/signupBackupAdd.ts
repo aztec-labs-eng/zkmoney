@@ -19,26 +19,17 @@ import { rerootDeps, type RerootSession } from "./backupFlowDeps"
 import { sealBackup } from "./backupPasskeyAdd"
 import { moveToPasskeySet } from "./rerootToPasskeySet"
 
-/** A backup passkey created and sealed for a master key, which no record names yet. */
 export interface SealedSignupBackup<C extends BackupKeyCreation> {
   creation: C
   backup: Awaited<ReturnType<typeof sealBackup>>
-  /** The L1 account the envelope is sealed for. */
   owner: Address
 }
 
-/**
- * Creates a sign-up's backup passkey and seals `secretKey` to it, as a Settings add does. A passkey
- * whose credential id no backup key can carry ends here, before anything is written: the
- * registration's install would refuse it on every try, with the account already on the set.
- */
 export async function makeSignupBackup<C extends BackupKeyCreation>(input: {
   session: Pick<RerootSession, "page">
   secretKey: OnboardingKeys["secretKey"]
   signal: AbortSignal
-  /** Creates the backup passkey, hands it to `seal` and reports the attempt once `seal` settles. */
   create<T>(seal: (creation: C) => Promise<T>, signal?: AbortSignal): Promise<T>
-  /** The bytes of a backup passkey's base64url credential id. */
   credentialIdBytes(credentialId: string): Uint8Array
 }): Promise<SealedSignupBackup<C>> {
   const { session, secretKey, signal } = input
@@ -56,7 +47,6 @@ export async function makeSignupBackup<C extends BackupKeyCreation>(input: {
       seal: sealMasterKey,
       sealPointer: backupPointerEntry,
     })
-    // The key the registration installs for the backup: an id it can't carry refuses here.
     backupKeyPayload({
       pubkey: pubkeyToR1KeyArg(backup.pubkeyHex),
       credentialId: bytesToHex(input.credentialIdBytes(backup.credentialId)),
@@ -67,15 +57,10 @@ export async function makeSignupBackup<C extends BackupKeyCreation>(input: {
   return { creation, backup, owner }
 }
 
-/**
- * Moves the saved one-key account to the two-key set a made backup completes, before its claim,
- * so the registration installs both passkeys.
- */
 export async function saveSignupBackup(input: {
   session: RerootSession
   keys: OnboardingKeys
   tag: string
-  /** The payment link a ticket signup is bound to; the two-key account's binding commits with it. */
   ticketId?: string
   signal?: AbortSignal
   made: Pick<SealedSignupBackup<BackupKeyCreation>, "backup" | "owner">
@@ -107,7 +92,6 @@ export async function saveSignupBackup(input: {
   return { account, session: page.platform.session.handOff(session, account) }
 }
 
-/** A sign-up's backup passkey for a saved account: made, then the account moves to the set. */
 export async function addSignupBackup<C extends BackupKeyCreation>(input: {
   session: RerootSession
   keys: OnboardingKeys

@@ -1,4 +1,3 @@
-/** Guards: a failed PXE boot reports once while the page wallet reads failed. */
 import { act, StrictMode } from "react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { memoryStore, type ServiceState } from "@obsidion/front-core"

@@ -1,4 +1,3 @@
-// An upgrade run's record as an older build saved it, with words where this build saves codes.
 import { describe, expect, it } from "vitest"
 import {
   newMetadataMigration,

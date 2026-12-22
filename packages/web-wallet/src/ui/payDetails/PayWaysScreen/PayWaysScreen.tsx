@@ -3,7 +3,6 @@ import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEdit
 import { useBack } from "../../parts/hooks"
 import { PayWaysEditor } from "../PayWaysEditor/PayWaysEditor"
 
-/** The account's other ways to pay, routed at /pay-ways: what Receive's Edit opens. */
 export function PayWaysScreen() {
   const back = useBack("/receive")
   return (

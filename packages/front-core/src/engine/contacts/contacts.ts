@@ -12,23 +12,10 @@ import {
 } from "../store/persistentStore"
 import type { ReadonlyStore } from "../store/store"
 
-/**
- * Address format a `Contact.address` is stored in:
- *   - `"aztec-l2"`            — a 32-byte Aztec L2 address (the real recipient).
- *   - `"ethereum-l1"`         — a 20-byte Ethereum L1 wallet address (deposit/recall).
- *   - `"pending-handshake"`   — a 20-byte XMTP/Ethereum-format handle from a QR
- *                               handshake before we know the peer's L2 address.
- *                               This is handshake state, not a payment route.
- */
 export type AddressKind = "aztec-l2" | "ethereum-l1" | "pending-handshake"
 
 export type L1WalletContactProvenance = "deposit-attested" | "saved-recipient"
 
-/**
- * Root-level provenance for an L2 contact — distinct from the L1-only
- * `ContactL1Wallet.provenance`. Records *how* the L2 contact entered the book;
- * `"qr-scan"` marks a contact added via the QR/link handshake.
- */
 export type ContactProvenance = "qr-scan"
 
 export interface ContactAvatar {
@@ -43,28 +30,8 @@ export interface ContactL1Wallet {
   walletName?: string
   imageUrl?: string
   provenance: L1WalletContactProvenance
-  /**
-   * The display name is a user-chosen label. Outranks auto-derived wallet names
-   * in merges regardless of provenance — without it a label survives exactly
-   * one deposit merge (`strongerProvenance` upgrades the row to
-   * `deposit-attested`, after which the next deposit's wallet name wins).
-   */
   userLabeled?: boolean
-  /**
-   * Lowercased prior addresses this row was edited away from. Deposit history
-   * is immutable and independently feeds the withdraw "Recent" list, so
-   * without this an address edit would resurrect the old address as a ghost
-   * row (see `deriveRecentWithdrawWallets`).
-   */
   replacedAddresses?: string[]
-  /**
-   * Set when the user removed this wallet from the withdraw picker. The row is
-   * kept as a tombstone rather than hard-deleted — deposit history is immutable
-   * and independently feeds the withdraw "Recent" list, so a hard delete would
-   * let old deposit records resurrect the row. Consumers hide tombstoned rows
-   * at read time; activity newer than this timestamp (a fresh deposit or a
-   * manual re-save) revives the row (`mergeL1Contacts`).
-   */
   deletedAt?: number
   lastUsedAt?: number
 }
@@ -72,39 +39,17 @@ export interface ContactL1Wallet {
 export interface Contact {
   name: string
   address: string
-  /** Missing means legacy Aztec L2 contact. */
   addressKind?: AddressKind
-  // L2-only / pending-handshake metadata
   tag?: string
   email?: string
   verified?: boolean
-  /** How this L2 contact was added (e.g. `"qr-scan"`). Absent for legacy/manual adds. */
   provenance?: ContactProvenance
-  /**
-   * Added by the wallet, not the user, while a send that pays this person's request is in flight,
-   * or from an incoming transfer on earlier builds. Its requests count as from a non-contact until
-   * the user adds or pays it, or it pays the user.
-   */
   autoAdded?: boolean
-  /** Addresses this L2 contact held on retired rollups; its history there still matches them. */
   retiredAddresses?: string[]
-  // L1-only (present iff addressKind === "ethereum-l1")
   avatar?: ContactAvatar
   l1Wallet?: ContactL1Wallet
 }
 
-/**
- * Identity descriptor for `removeEntry` and `modifyEntry`. The same Ethereum address string can
- * legally exist as both an L2 row and one or more L1 rows under different providers.
- *
- * - Omit `addressKind` (or pass `"aztec-l2"`) to target an L2 row by address.
- * - For an L1 row, pass `addressKind: "ethereum-l1"` plus the `provider` slug
- *   that identifies the wallet (e.g. `"rainbow"`, `"metamask"`).
- *
- * Examples:
- *   removeEntry({ address })                                          // L2 default
- *   removeEntry({ address, addressKind: "ethereum-l1", provider })    // L1 row
- */
 export interface ContactIdentity {
   address: string
   addressKind?: AddressKind
@@ -125,10 +70,8 @@ export interface UpsertL1WalletContactInput {
 }
 
 export interface UpdateL1WalletContactInput {
-  /** Identity of the row being edited. */
   originalAddress: string
   provider: string
-  /** New values. An empty/placeholder name falls back to `UNLABELED_L1_NAME`. */
   name: string
   address: string
 }
@@ -137,44 +80,15 @@ const normalizeName = (name: string): string => name.trim().replace(/\s+/g, "").
 const normalizeAddress = (address: string): string => address.toLowerCase()
 const addressKindOf = (entry: Contact): AddressKind => entry.addressKind ?? "aztec-l2"
 
-/**
- * Provider slugs that don't pin a specific wallet app: the deposit path uses
- * `"unknown"` for unresolved senders and the withdraw-save path uses `"manual"`
- * for user-typed recipients. An L1 contact carrying one of these is treated as
- * "the same wallet" as any other row for the same address, so a user-saved
- * recipient and a later deposit-attested row collapse into
- * one contact instead of forking a duplicate. Two genuinely-different real
- * providers for one address stay distinct.
- */
-/** Unresolved provider. */
 const UNKNOWN_PROVIDER_SLUG = "unknown"
 const GENERIC_L1_PROVIDERS: ReadonlySet<string> = new Set(["", UNKNOWN_PROVIDER_SLUG, "manual"])
 const isGenericProvider = (provider: string | undefined): boolean =>
   !provider || GENERIC_L1_PROVIDERS.has(provider)
 
-/**
- * The name an L1 wallet's record stores when it has no user label or known wallet name. It is a
- * stored value, not a word: every build's records carry it, so it never changes, and read paths
- * compare against it. A view shows its own word in its place (wallet-features' `shownContactName`).
- */
 export const UNLABELED_L1_NAME = "External Wallet"
-/**
- * Whether an L1 wallet name is a real user label — non-empty (after trimming) and
- * not `UNLABELED_L1_NAME`.
- */
 export const isUserLabel = (name: string | null | undefined): boolean =>
   !!name && name.trim().length > 0 && name.trim() !== UNLABELED_L1_NAME
 
-/**
- * Whether two L1 provider slugs identify the same wallet for the same address.
- * A generic/unresolved provider (`unknown`/`manual`/empty) on either side
- * matches anything (a user-saved "manual"/"unknown" row and a deposit-attested
- * real-slug row are the same wallet); two genuinely-different real slugs stay
- * distinct. Shared by `sameL1WalletIdentity` (dedup-on-write) and
- * `matchesIdentity` (delete/modify targeting) so the two never drift — a delete
- * whose target provider came from the source record still hits the collapsed
- * row even after its provider upgraded to a real slug.
- */
 export const l1WalletProvidersMatch = (a: string | undefined, b: string | undefined): boolean =>
   isGenericProvider(a) || isGenericProvider(b) || a === b
 
@@ -184,12 +98,6 @@ const sameL1WalletIdentity = (a: Contact, b: Contact): boolean => {
   return l1WalletProvidersMatch(a.l1Wallet?.provider, b.l1Wallet?.provider)
 }
 
-/**
- * Whether a contact's display name is a user-given label. The explicit
- * `userLabeled` flag is authoritative (it survives provenance upgrades on
- * merge); the saved-recipient-provenance check covers rows written before the
- * flag existed.
- */
 const hasUserLabel = (contact: Contact): boolean => {
   if (!isUserLabel(contact.name)) return false
   return (
@@ -197,15 +105,8 @@ const hasUserLabel = (contact: Contact): boolean => {
   )
 }
 
-/** Tombstoned by a user removal (see `ContactL1Wallet.deletedAt`). */
 const isDeletedL1 = (contact: Contact): boolean => contact.l1Wallet?.deletedAt !== undefined
 
-/**
- * Merge rule for the display name of two same-address L1 contacts. A user-given
- * label outranks an auto-derived deposit/provider name; among the same rank a
- * real label beats `UNLABELED_L1_NAME`; the incoming (newer) side
- * wins ties so a rename takes effect.
- */
 const mergeL1Name = (existing: Contact, incoming: Contact): string => {
   const exUserLabel = hasUserLabel(existing)
   const inUserLabel = hasUserLabel(incoming)
@@ -216,27 +117,12 @@ const mergeL1Name = (existing: Contact, incoming: Contact): string => {
   return incoming.name || existing.name
 }
 
-/**
- * Merge rule for the provider slug of two same-address L1 contacts. A real
- * wallet slug always wins over a generic (`unknown`/`manual`) one so the merged
- * row keeps a stable, real-provider identity (and a stable row id); the incoming
- * side wins when both are real.
- */
 const mergeProvider = (existing: string | undefined, incoming: string | undefined): string => {
   if (!isGenericProvider(incoming)) return incoming as string
   if (!isGenericProvider(existing)) return existing as string
-  // Both generic: canonicalize to `"unknown"` so the derived
-  // row id (`l1:<provider>:<address>`) is stable regardless of
-  // write/load order ("manual" vs "unknown" would otherwise flip the id).
   return UNKNOWN_PROVIDER_SLUG
 }
 
-/**
- * Field-merge two same-address L1 contacts into one. Prefers a user label over
- * an auto name (`mergeL1Name`), a real provider over a generic one
- * (`mergeProvider`), the strongest provenance (`strongerProvenance`), and the
- * most-recent `lastUsedAt`.
- */
 const mergeL1Contacts = <C extends Contact>(existing: C, incoming: Contact): C => {
   const ew = existing.l1Wallet
   const iw = incoming.l1Wallet
@@ -259,18 +145,12 @@ const mergeL1Contacts = <C extends Contact>(existing: C, incoming: Contact): C =
       provenance: strongerProvenance(ew?.provenance, iw?.provenance ?? "saved-recipient"),
       userLabeled: ew?.userLabeled || iw?.userLabeled || undefined,
       replacedAddresses: replacedAddresses.length > 0 ? replacedAddresses : undefined,
-      // Activity newer than the removal revives a tombstone; deletion wins ties.
       deletedAt: deletedAt > 0 && deletedAt >= lastUsedAt ? deletedAt : undefined,
       lastUsedAt,
     },
   }
 }
 
-/**
- * Collapses duplicate L1 rows that `sameL1WalletIdentity` treats as one wallet (e.g. a `"manual"`
- * saved-recipient row and a real-slug deposit-attested row for one address). Order-preserving;
- * merges into the first row. The storage migration runs it once.
- */
 export const reconcileL1Duplicates = <C extends Contact>(entries: readonly C[]): C[] => {
   const result: C[] = []
   for (const entry of entries) {
@@ -305,13 +185,6 @@ const withoutAutoAdded = <C extends Contact>(entry: C): C => {
   return approved
 }
 
-/**
- * Loose collision check for the idempotent `mergeContact` path: two
- * entries "are the same contact" if they match by address-identity OR share a
- * `tag` OR share a normalized display name. Unlike `sameAddressIdentity` (which
- * keys strictly on the address), this also folds tag/name collisions into a
- * no-op so the qr-scan add never trips the throwing duplicate validators.
- */
 const collidesIdentity = (a: Contact, b: Contact): boolean => {
   if (sameAddressIdentity(a, b)) return true
   if (a.tag && b.tag && a.tag === b.tag) return true
@@ -335,13 +208,10 @@ const strongerProvenance = (
   return incoming
 }
 
-/** A contact as the book saves it. `id` sorts in book order: the first match is the first saved. */
 export type StoredContact = Contact & { id: string }
 
-/** The book after a change, and what the change returns. */
 type Changed<T> = [book: StoredContact[], result: T]
 
-/** Ids for new contacts, each after every id in `book`, in the order asked. */
 export function contactIds(book: readonly StoredContact[], now: number): () => string {
   const last = book.at(-1)
   let next = Math.max(now, last ? Number(last.id.slice(0, 16)) + 1 : 0)
@@ -349,29 +219,15 @@ export function contactIds(book: readonly StoredContact[], now: number): () => s
 }
 
 const added = (entry: Contact, id: () => string): StoredContact => ({ ...entry, id: id() })
-/** `entry` in the place of `held`. */
 const replacing = (held: StoredContact, entry: Contact): StoredContact => ({
   ...entry,
   id: held.id,
 })
 
-/**
- * Shape validation only. Address-format value validation runs at write time via
- * `validate.ts > addContactSchema`; this keeps corrupt saved entries out of the book.
- *
- * Rules (aligned with `addContactSchema` shape semantics):
- *   - L1 row (`addressKind === "ethereum-l1"`): require `l1Wallet` shape with
- *     non-empty `provider` and known `provenance`.
- *   - L2 row with stray `l1Wallet`: still validate `l1Wallet` shape (drop on
- *     malformed) — `addContactSchema` validates the field whenever present.
- *   - Legacy L2 row without `l1Wallet`: no L1 validation.
- */
 export function isValidContact(value: unknown): value is Contact {
   if (value === null || typeof value !== "object") return false
   const v = value as Record<string, unknown>
   if (typeof v.name !== "string" || typeof v.address !== "string") return false
-  // Match `validate.ts > addContactSchema` — `name: z.string().min(1)`. An
-  // empty name on disk surfaces as a blank contact row in the UI; drop it.
   if (v.name.length === 0) return false
   if (v.tag !== undefined && typeof v.tag !== "string") return false
   if (v.email !== undefined && typeof v.email !== "string") return false
@@ -402,7 +258,6 @@ export function isValidContact(value: unknown): value is Contact {
   if (l1Wallet !== undefined) {
     if (!isValidL1Wallet(l1Wallet)) return false
   } else if (addressKind === "ethereum-l1") {
-    // L1 rows require l1Wallet metadata; otherwise dedup can't disambiguate.
     return false
   }
 
@@ -439,7 +294,6 @@ function isValidL1Wallet(value: unknown): boolean {
   return true
 }
 
-/** The `autoAdded` row at the address of an entry the user adds, or -1. */
 function autoAddedIndex(book: readonly Contact[], entry: Contact): number {
   if (entry.autoAdded) return -1
   return book.findIndex((e) => e.autoAdded && sameAddressIdentity(e, entry))
@@ -466,11 +320,6 @@ function validateDuplicateName(book: readonly Contact[], name: string, exclude?:
   }
 }
 
-/**
- * Adding a person the wallet added (`autoAdded`) approves the existing row instead. When that row
- * has another tag at the same address (e.g. the tag changed since the wallet added it), the user's
- * entry replaces it.
- */
 export function addEntry(
   book: readonly StoredContact[],
   entry: Contact,
@@ -499,12 +348,6 @@ export function addEntries(
   return [[...book, ...entries.map((entry) => added(entry, id))], undefined]
 }
 
-/**
- * Adds another book's contacts, skipping each one this book already holds by address or tag. A
- * skipped L2 contact's addresses join the held contact's `retiredAddresses`, so its history still
- * shows. An L2 contact whose name another contact holds falls back to its tag; wallet names may
- * repeat. Returns how many were added.
- */
 export function importContacts(
   book: readonly StoredContact[],
   entries: readonly unknown[],
@@ -532,10 +375,6 @@ export function importContacts(
   return [next, count]
 }
 
-/**
- * `held` with `from`'s L2 addresses among its retired ones, when both are L2 rows and the Registry
- * vouched for `from`'s tag.
- */
 function withRetiredAddresses(held: StoredContact, from: Contact): StoredContact {
   if (addressKindOf(held) !== "aztec-l2" || addressKindOf(from) !== "aztec-l2") return held
   if (!tagVouched(from)) return held
@@ -550,21 +389,10 @@ function withRetiredAddresses(held: StoredContact, from: Contact): StoredContact
   return { ...held, retiredAddresses: [...(held.retiredAddresses ?? []), ...fresh] }
 }
 
-/**
- * Whether the Registry vouched for the contact's tag at its address. A scan the Registry didn't
- * confirm took both from the code, which anyone can mint.
- */
 export function tagVouched(contact: Contact): boolean {
   return contact.provenance !== "qr-scan" || contact.verified === true
 }
 
-/**
- * Points the L2 contact with `tag` at `l2Address`, the Registry's, unless another contact holds
- * that address, and marks it verified. The old address joins `retiredAddresses` only when the
- * Registry vouched for the contact. An unvouched one gives up every other address it holds, retired
- * ones included: history at an address a code merely claimed is not the tag owner's. Returns the
- * addresses dropped that way.
- */
 export function updateL2Address(
   book: readonly StoredContact[],
   tag: string,
@@ -600,14 +428,6 @@ export function updateL2Address(
   return [next, []]
 }
 
-/**
- * Auto-attestation upsert. Identity-merges by `(provider, addressLower)`
- * (`sameL1WalletIdentity`). This path **does not** run cross-kind
- * name uniqueness — blocking a deposit-attest because the user happens to
- * have an L2 contact with the same name would silently break the
- * deposit→withdraw recall product principle. User-initiated paths
- * (`addEntry`, `modifyEntry`) still validate names.
- */
 export function upsertL1WalletContact(
   book: readonly StoredContact[],
   input: UpsertL1WalletContactInput,
@@ -629,9 +449,6 @@ export function upsertL1WalletContact(
       lastUsedAt: input.lastUsedAt ?? now,
     },
   }
-  // A generic-provider row (a "manual" saved recipient / "unknown" deposit) collapses into any
-  // same-address row, so a user-saved label and a later deposit attestation for one address merge
-  // into one contact (`mergeL1Contacts` keeps the user label and takes the real provider).
   const next = [...book]
   const existingIndex = next.findIndex((entry) => sameL1WalletIdentity(entry, incoming))
   if (existingIndex === -1) {
@@ -643,10 +460,6 @@ export function upsertL1WalletContact(
   return [next, merged]
 }
 
-/**
- * Batch upsert of L1 wallets found in synced history. Skips any address an L1 row recorded in
- * `replacedAddresses` (live or tombstoned), so editing an address away never resurrects the old one.
- */
 export function upsertL1WalletContacts(
   book: readonly StoredContact[],
   inputs: readonly UpsertL1WalletContactInput[],
@@ -670,7 +483,6 @@ export function upsertL1WalletContacts(
   return [next, applied]
 }
 
-/** Names an L1 contact only if it is still live and unlabeled: one renamed or removed stays so. */
 export function nameUnlabeledL1Contact(
   book: readonly StoredContact[],
   identity: { address: string; provider: string },
@@ -690,16 +502,6 @@ export function nameUnlabeledL1Contact(
   return [next, true]
 }
 
-/**
- * User edit of an L1 wallet row (label and/or address), keyed by L1 identity
- * `(provider, originalAddress)`. Rewrites the row in place; when the address
- * changed, the prior address is recorded in `replacedAddresses` so
- * deposit-history echoes of it stop surfacing. A row backed only by deposit
- * history (no contact) is created as a fresh `saved-recipient` entry. Like
- * `upsertL1WalletContact`, this path skips name uniqueness — L1 rows
- * key on `(provider, address)` only. Throws when the new address collides
- * with a different existing L1 row.
- */
 export function updateL1WalletContact(
   book: readonly StoredContact[],
   input: UpdateL1WalletContactInput,
@@ -716,8 +518,6 @@ export function updateL1WalletContact(
     addressKind: "ethereum-l1",
     provider: input.provider,
   }
-  // Prefer a live row — the picker only offers live rows for editing, so a
-  // tombstone match is a fallback (and an edit revives it, see below).
   const liveIndex = book.findIndex(
     (entry) => matchesIdentity(entry, identity) && !isDeletedL1(entry),
   )
@@ -757,7 +557,6 @@ export function updateL1WalletContact(
     )
     next = kept
     for (const address of absorbed) replaced.add(address)
-    // The new address is live again (A→B→A round-trip) — stop suppressing it.
     replaced.delete(normalizeAddress(input.address))
   }
   const updated: StoredContact = {
@@ -768,7 +567,6 @@ export function updateL1WalletContact(
       ...wallet,
       userLabeled,
       replacedAddresses: replaced.size > 0 ? [...replaced] : undefined,
-      // A user edit is a use — it revives a tombstoned row.
       deletedAt: undefined,
     },
   }
@@ -776,12 +574,6 @@ export function updateL1WalletContact(
   return [next, updated]
 }
 
-/**
- * Collision handling for a rewritten/created L1 row: a LIVE row with the
- * same identity is a real conflict (throws); tombstoned rows are absorbed —
- * their address is live again under the new row, which inherits their
- * `replacedAddresses` (returned for the caller to union in).
- */
 function absorbDeletedL1Collisions(
   book: readonly StoredContact[],
   candidate: Contact,
@@ -799,20 +591,6 @@ function absorbDeletedL1Collisions(
   ]
 }
 
-/**
- * No-op-on-duplicate contact add, for callers (the QR handshake scanner and receiver) that must not
- * throw when the contact already exists. Unlike `addEntry`, which throws on any address, tag or
- * name collision, it returns the existing entry unchanged when a row collides by address, tag or
- * normalized name, and otherwise adds the entry. It returns `entry` itself when it added it.
- *
- * A QR/link handshake hands over an identity the scanner chose to scan. A throw here would fail
- * the scan as `contact.unsaved` with no add, or, on the receiver side, defer the connect-back so
- * the driver presents it again every poll. A collision is a no-op so the handshake loop ends.
- *
- * A pending handshake row upgrades to a real L2 row when a later scan or connect-back brings the
- * address. An entry without `autoAdded` approves an `autoAdded` row with the same address and tag;
- * a row with another tag stays as it is.
- */
 export function mergeContact(
   book: readonly StoredContact[],
   entry: Contact,
@@ -838,7 +616,6 @@ export function mergeContact(
   return [next, entry]
 }
 
-/** Makes the wallet-added L2 row at `l2Address` a full contact. Undefined when there is none. */
 export function approveContact(
   book: readonly StoredContact[],
   l2Address: string,
@@ -854,10 +631,6 @@ export function approveContact(
   return [next, approved]
 }
 
-/**
- * Makes every wallet-added L2 row whose address is in `l2Addresses` a full contact. Resolves to
- * how many rows changed.
- */
 export function approveContacts(
   book: readonly StoredContact[],
   l2Addresses: Iterable<string>,
@@ -904,27 +677,17 @@ export function removeEntry(
   return [book.filter((entry) => !matchesIdentity(entry, target)), undefined]
 }
 
-/** A book change: `now` is the wall time, `id` mints ids for the contacts it adds. */
 type BookChange<T> = (book: readonly StoredContact[], now: number, id: () => string) => Changed<T>
 
-/**
- * The account's contact book. Every change reads the saved book, applies one rule above, and saves
- * the records it changed in one write.
- */
 export interface Contacts {
-  /** Settles once the open's migration is saved. */
   readonly ready: Promise<void>
-  /** The book, in book order. */
   readonly view: ReadonlyStore<RecordSet<StoredContact>>
-  /** The book once read; rejects when the read failed. */
   all(): Promise<readonly StoredContact[]>
   addEntry(entry: Contact): Promise<void>
   addEntries(entries: readonly Contact[]): Promise<void>
   importContacts(entries: readonly unknown[]): Promise<number>
-  /** {@link updateL2Address}; with `w`, inside that write, once `ready` settled. */
   updateL2Address(tag: string, l2Address: string, w?: Write): Promise<string[]>
   upsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<Contact>
-  /** {@link upsertL1WalletContacts}; with `w`, inside that write, once `ready` settled. */
   upsertL1WalletContacts(inputs: readonly UpsertL1WalletContactInput[], w?: Write): Promise<number>
   nameUnlabeledL1Contact(
     identity: { address: string; provider: string },
@@ -933,13 +696,11 @@ export interface Contacts {
   updateL1WalletContact(input: UpdateL1WalletContactInput): Promise<Contact>
   mergeContact(entry: Contact): Promise<Contact>
   approveContact(l2Address: string): Promise<Contact | undefined>
-  /** {@link approveContacts}; with `w`, inside that write, once `ready` settled. */
   approveContacts(l2Addresses: readonly string[], w?: Write): Promise<number>
   modifyEntry(entry: Contact, original: ContactIdentity): Promise<void>
   removeEntry(target: ContactIdentity): Promise<void>
 }
 
-/** The account's contact book, for flows only an account reaches. */
 export function accountContacts(open: { contacts: Contacts | null }): Contacts {
   if (!open.contacts) throw new WalletError("wallet.notReady", "no account session")
   return open.contacts
@@ -947,14 +708,7 @@ export function accountContacts(open: { contacts: Contacts | null }): Contacts {
 
 const PREFIX = "acct/contacts"
 
-export function createContacts({
-  db,
-  now,
-}: {
-  /** The account's database. */
-  db: Database
-  now: () => number
-}): Contacts {
+export function createContacts({ db, now }: { db: Database; now: () => number }): Contacts {
   const store = persistentStore<StoredContact>(db, {
     prefix: PREFIX,
     version: 1,
@@ -1005,10 +759,6 @@ export function createContacts({
   }
 }
 
-/**
- * The contacts a database no contacts store is open on holds, such as a retired rollup's: this
- * store's records in book order once it opened there, else the legacy blob's entries, unchecked.
- */
 export function storedContacts(db: {
   get(key: string): string | null | undefined
   keys(prefix: string): string[]
@@ -1035,22 +785,17 @@ interface ContactRowFields {
   address: string
   provider?: string
   provenance?: "deposit-attested" | "saved-recipient"
-  /** See `Contact.autoAdded`. */
   autoAdded?: boolean
 }
 
-/** A payment directory row: a tagged zk.money contact, or an L1 wallet, which has no tag. */
 export type ContactRow =
   | (ContactRowFields & { addressKind: "aztec-l2"; tag: string })
   | (ContactRowFields & { addressKind: "ethereum-l1"; tag?: undefined })
 
-/** Whether a contact shows in the payment directory: L1 wallets and tagged L2 contacts. */
 export function isPaymentContactEntry(entry: Contact): boolean {
   const addressKind = entry.addressKind ?? "aztec-l2"
   if (!entry.address) return false
-  // A token mint is not a routable wallet: hide a zero-address contact an older build saved.
   if (isZeroAddress(entry.address)) return false
-  // A wallet the user removed stays saved as a tombstone (`ContactL1Wallet.deletedAt`).
   if (entry.l1Wallet?.deletedAt !== undefined) return false
   return addressKind === "ethereum-l1" || (addressKind === "aztec-l2" && !!entry.tag)
 }
@@ -1071,11 +816,9 @@ export function contactRowFromEntry(entry: Contact): ContactRow {
       addressKind: "ethereum-l1",
     }
   }
-  // `isPaymentContactEntry` gates this map, so a non-L1 entry is a tagged L2 contact.
   return { id: entry.tag!, ...fields, tag: entry.tag!, addressKind: "aztec-l2" }
 }
 
-/** The payment directory over the book. `hydrated`: a read landed; `failed`: the last one failed. */
 export interface ContactDirectory {
   contacts: ContactRow[]
   hydrated: boolean

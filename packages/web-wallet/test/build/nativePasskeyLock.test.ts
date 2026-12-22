@@ -1,10 +1,4 @@
 // @vitest-environment node
-/**
- * The lock script's place in the served HTML, through the plugin's hook, a real minimal
- * `vite build` of the wallet's own index.html, and the dev server. The built page's inline text is
- * run in a bare realm: an inline parse error never fails a page load, so this is where the shipped
- * text proves it runs.
- */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -28,8 +22,6 @@ const NAMES = [
 let root: string
 
 beforeEach(() => {
-  // Under the realpath: vite resolves the page's id to /private/var/… on macOS, and a root under
-  // /var/… would make vite:build-html emit the page at a relative path it then refuses.
   root = mkdtempSync(join(realpathSync(tmpdir()), "native-lock-"))
   mkdirSync(join(root, "src"))
   writeFileSync(join(root, "src/boot.tsx"), 'document.body.dataset.booted = "yes"\n')
@@ -56,7 +48,6 @@ async function buildPages(): Promise<Map<string, string>> {
   )
 }
 
-/** The lock's inline script, and what sits before and after it in the head. */
 function placement(html: string) {
   const head = html.slice(html.indexOf("<head>"), html.indexOf("</head>"))
   const scripts = [...head.matchAll(/<script\b[^>]*>/g)].map((m) => ({
@@ -81,7 +72,6 @@ function inlineScript(html: string): string {
   return match![1]!
 }
 
-/** A page-like realm with the browser's own shapes: methods on the prototype, probes as statics. */
 function pageRealm(
   options: { webauthn?: boolean; sealed?: boolean; overridden?: boolean; kept?: boolean } = {},
 ) {
@@ -111,7 +101,6 @@ function pageRealm(
   if (options.overridden) {
     runInContext("navigator.credentials.create = function create(e) { return e }", context)
   }
-  // Proton Pass's get, by the one thing the lock reads from it: its bridge message name.
   if (options.kept) {
     runInContext('navigator.credentials.get = (e) => ({ type: "PASSKEY_GET", e })', context)
   }

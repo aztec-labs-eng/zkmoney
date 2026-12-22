@@ -17,7 +17,6 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
 
-/** One marker per burn whose recipient was saved, so a contact the user removes stays removed. */
 const SYNCED_PREFIX = "acct/l1HistoryContacts/"
 const lower = (value: string) => value.toLowerCase()
 
@@ -29,12 +28,6 @@ export type L1HistorySources = {
 
 export type L1HistoryContact = { key: string; input: UpsertL1WalletContactInput }
 
-/**
- * Rebuilt withdrawal recipients to save as unlabeled Ethereum wallet contacts. Skips bridge-outs,
- * Savings moves, intents, own deposit addresses and verified donation recipients. Never saves
- * deposit funders; unverified donations and unsaved ether.fi addresses are indistinguishable on
- * chain and are saved.
- */
 export function selectL1HistoryContacts({
   withdrawals,
   deposits,
@@ -81,7 +74,6 @@ export type L1HistoryContactsDeps = {
   ready: ReadonlyStore<boolean>
 }
 
-/** Saves each rebuilt burn's recipient as an Ethereum wallet contact once per burn. */
 export function l1HistoryContacts(deps: L1HistoryContactsDeps): Task {
   return task("l1HistoryContacts", {
     needs: {},

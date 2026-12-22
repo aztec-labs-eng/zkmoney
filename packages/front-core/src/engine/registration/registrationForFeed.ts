@@ -5,17 +5,12 @@ import type { RecordSet } from "../store/persistentStore"
 import type { PendingRegistrationRecord } from "./registrationRecord"
 import { currentRegistration } from "./registrations"
 
-/** What the feed's registration reads, as loaded: the session's records, deposits and identity. */
 type FeedReads = {
   registrations: readonly PendingRegistrationRecord[]
   sipaDeposits: RecordSet<SipaDeposit>
   identity: WalletIdentity | null
 }
 
-/**
- * The deposit was recovered and the registration is waiting for payment again, so the feed shows
- * the returned funds and the registration as two rows.
- */
 export function refundedAwaitingPayment(
   sipaDeposits: RecordSet<SipaDeposit>,
   record: PendingRegistrationRecord,
@@ -28,12 +23,6 @@ export function refundedAwaitingPayment(
   )
 }
 
-/**
- * The active wallet's registration the feed should still speak for: the open one, else the latest
- * confirmed one — unless the SIPA rail has taken the deposit over (its record holds the funds; from
- * there the rail's own deposit row and detail show, as for any deposit, instead of a duplicate).
- * A registration whose deposit was recovered speaks again while it waits for payment.
- */
 export function registrationForFeed({
   registrations,
   sipaDeposits,

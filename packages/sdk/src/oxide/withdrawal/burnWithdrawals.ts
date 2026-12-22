@@ -1,9 +1,3 @@
-// Read-side primitives for oxide L2->L1 withdrawals. A burn tx attests the message hash of each withdrawal it makes
-// in its DA, so anyone with the tx hash derives the `withdrawalId` an L1 finalizer (and the client's finalization
-// watcher) key on. The withdrawal's own values are private: its owner recovers them from the tx's recovery events.
-//
-// Narrow subpath imports only — the `@oxide/oxide-client` and `@oxide/oxide-lib` barrels re-export
-// node/backend-only modules that break browser bundles.
 import type { Buffer32 } from "@aztec-labs/foundation/buffer"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -20,16 +14,11 @@ import { OxideTokenContract } from "@obsidion/contracts"
 
 export { computeWithdrawalId }
 
-/** A withdrawal of a burn tx, in the order the tx attests them. */
 export interface BurnWithdrawalId {
   messageHash: Fr
   withdrawalId: Buffer32
 }
 
-/**
- * The withdrawals a burn tx attests, with their ids. Throws while the burn's tx effect is not indexed yet; the watcher
- * treats that as retryable.
- */
 export async function fetchWithdrawalIds(
   node: Pick<AztecNode, "getTxEffect">,
   txHash: TxHash,
@@ -44,10 +33,6 @@ export async function fetchWithdrawalIds(
   }))
 }
 
-/**
- * `owner`'s withdrawals in the burn tx, from the tx's recovery events, each verified against the tx. The token must be
- * registered with its immutables, and the wallet synced past the burn.
- */
 export async function recoverBurnWithdrawals(args: {
   wallet: Pick<Wallet, "getPrivateEvents">
   node: Pick<AztecNode, "getTxEffect">

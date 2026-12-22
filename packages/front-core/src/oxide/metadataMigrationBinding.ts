@@ -8,7 +8,6 @@ import {
 } from "@obsidion/sdk"
 import { deriveBootstrapKey, deriveBootstrapScalar } from "./oxideAccountKeys"
 
-/** Shared web/mobile NameClaim and attestation binding to the destination L2 account. */
 export async function metadataMigrationBinding(
   secretKey: Fr,
   recipient: Hex,
@@ -29,7 +28,6 @@ export async function metadataMigrationBinding(
   }
 }
 
-/** The registration gate's key witnesses for this wallet's bootstrap key and the name it holds. */
 export function registrationKeyProof(
   secretKey: Fr,
   nameHash: Hex,

@@ -11,7 +11,6 @@ import {
   predictSwapEscrowAddressLocally,
 } from './swap_on_withdraw.js';
 
-// The `swapEscrowFactory` of the prod manifest. Its `predictEscrowAddress` returns LEGACY_ESCROW for LEGACY_ARGS.
 const LEGACY_FACTORY = '0x03b21bba8e75a1bd0354c5ecbec078cf59c85343';
 const LEGACY_ARGS: LegacySwapEscrowArgs = {
   route: SwapRoute.USDC,
@@ -21,7 +20,6 @@ const LEGACY_ARGS: LegacySwapEscrowArgs = {
   nonce: `0x${'33'.repeat(32)}`,
 };
 const LEGACY_ESCROW = '0x989bF68BCd5EBF60655AD10e45d7d182f5Afe6b0';
-// The encoding of LEGACY_ARGS before `SwapEscrow.Args` got `daiForGas` and `minEthForGas`.
 const LEGACY_ENCODED_ARGS = ('0x' +
   '0'.repeat(64) +
   '0'.repeat(24) +

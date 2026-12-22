@@ -1,42 +1,16 @@
-/**
- * Idempotent PostHog seeder over the seedSpec dashboards, driven by PostHog's private API (a
- * personal API key — NOT the ingest project key the forwarder uses). Matches server objects by
- * exact name, creates what is missing, PATCHes drift, and reports seeded insights whose name left
- * the spec (--prune soft-deletes those).
- *
- * A spec object's formerNames let a reseed rename a seeded object in place, which keeps its ID,
- * links and placements. The rename happens only when no live object has the current name and
- * exactly one seed-tagged object has a former name. A former-name object next to a current one is
- * reported as a conflict and left alone, even with --prune. Several former-name objects for one
- * spec object stop the run before any write.
- *
- * Drift detection is subset-based: the stored query must contain every key/value the spec sets
- * (the server may add defaults on save without triggering churn), and the insight must carry the
- * seed tag, the spec description, and its dashboard placement. Extra tags and extra dashboard
- * placements added by analysts are preserved on update.
- *
- * --reset soft-deletes a plan from planReset: every dashboard in the project, including ones analysts
- * made, and every insight the seeder owns or would adopt by name. It then seeds from scratch.
- */
 import { DASHBOARDS, SEED_TAG, type DashboardSpec } from "./seedSpec.js"
 
 export interface SeedTarget {
-  /** Private API host (https://us.posthog.com / https://eu.posthog.com), not the ingest host. */
   host: string
   projectId: string
-  /** Personal API key with insight:write + dashboard:write on the project. */
   apiKey: string
   fetchFn?: typeof fetch
 }
 
 export interface SeedOptions {
-  /** Report the plan without writing. */
   dry?: boolean
-  /** Soft-delete seeded insights whose name is no longer in the spec. Ignored with `reset`. */
   prune?: boolean
-  /** Soft-delete exactly these objects, then seed from scratch. */
   reset?: ResetPlan
-  /** Called after each reset delete lands. */
   onDeleted?: (type: "dashboard" | "insight", name: string) => void
   dashboards?: DashboardSpec[]
 }
@@ -55,7 +29,6 @@ export interface SeedAction {
   kind: SeedActionKind
   type: "dashboard" | "insight"
   name: string
-  /** rename and conflict: the former name the object carries on the server. */
   from?: string
 }
 
@@ -114,7 +87,6 @@ function apiRoot(target: SeedTarget): string {
   return `${target.host.replace(/\/$/, "")}/api/projects/${target.projectId}`
 }
 
-/** Walk PostHog's paginated list responses to the end. */
 async function listAll<T>(target: SeedTarget, resource: string): Promise<T[]> {
   const out: T[] = []
   let url: string | null = `${apiRoot(target)}/${resource}/?limit=100`
@@ -126,7 +98,6 @@ async function listAll<T>(target: SeedTarget, resource: string): Promise<T[]> {
   return out
 }
 
-/** True when every key/value `spec` sets exists identically in `stored` (extra stored keys pass). */
 export function isSubset(spec: unknown, stored: unknown): boolean {
   if (Array.isArray(spec)) {
     return (
@@ -155,17 +126,10 @@ const byName = <T extends { name: string | null; deleted?: boolean }>(
 }
 
 interface RenamePlan<T> {
-  /** Spec name → the one seeded row still under a former name. */
   renames: Map<string, { row: T; from: string }>
-  /** Seeded former-name rows left alone because the spec name already exists. */
   conflicts: { row: T; name: string; from: string }[]
 }
 
-/**
- * Pairs spec objects with seeded rows under their former names. Untagged rows are never
- * candidates, so an analyst's object that happens to use an old name is not taken over. Throws
- * when several rows are candidates for one spec object; runSeed calls this before any write.
- */
 function planRenames<T extends { id: number; name: string | null; tags?: string[] }>(
   type: "dashboard" | "insight",
   specs: { name: string; formerNames?: string[] }[],
@@ -193,10 +157,6 @@ function planRenames<T extends { id: number; name: string | null; tags?: string[
   return plan
 }
 
-/**
- * Lists what --reset deletes. Both lists are read before any write, and runSeed deletes only these
- * rows, so the operator confirms the exact set.
- */
 export async function planReset(
   target: SeedTarget,
   spec: DashboardSpec[] = DASHBOARDS,
@@ -229,9 +189,6 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
 
   const specInsightNames = new Set(spec.flatMap((d) => d.insights.map((i) => i.name)))
 
-  // Both lists are read before any write, so a failed read never leaves a half-reset project. Planned
-  // rows are excluded; anything added since planning is matched, not duplicated. Dashboard and
-  // insight IDs are separate sequences, so each list is filtered by its own plan.
   const unplanned = <T extends { id: number }>(rows: T[], plan: { id: number }[] = []) => {
     const ids = new Set(plan.map((r) => r.id))
     return rows.filter((r) => !ids.has(r.id))
@@ -243,7 +200,6 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
   const liveDashboards = unplanned(dashboardRows, options.reset?.dashboards).filter(
     (d) => !d.deleted,
   )
-  // Surviving insights drop placements on dashboards the reset deletes; PostHog rejects deleted IDs.
   const deletedDashboards = new Set(options.reset?.dashboards.map((d) => d.id))
   const liveInsights = unplanned(insightRows, options.reset?.insights)
     .filter((i) => !i.deleted)
@@ -322,7 +278,6 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
             description: insight.description,
             query: insight.query,
             tags: [SEED_TAG],
-            // dashboardId is always set outside --dry: the dashboard was found or just created.
             dashboards: [dashboardId],
           })
         }
@@ -366,16 +321,12 @@ export async function runSeed(target: SeedTarget, options: SeedOptions = {}): Pr
       actions.push({ kind: "conflict", type, name, from })
   }
 
-  // Seeded insights whose name left the spec. Dashboards are never pruned — only reported by
-  // their own orphan action would be ambiguous with analyst-owned ones, so spec removal of a
-  // dashboard leaves it in place for a human to delete.
   const migrated = new Set(
     [...insightPlan.renames.values(), ...insightPlan.conflicts].map(({ row }) => row.id),
   )
   for (const [name, insight] of remoteInsights) {
     if (specInsightNames.has(name) || migrated.has(insight.id)) continue
     if (!(insight.tags ?? []).includes(SEED_TAG)) continue
-    // A reset deletes only its confirmed plan, which already holds every seeded orphan.
     if (options.prune && !options.reset) {
       actions.push({ kind: "prune", type: "insight", name })
       if (!dry) await request(target, "PATCH", `${root}/insights/${insight.id}/`, { deleted: true })

@@ -1,4 +1,3 @@
-/** Guards: the signup card's Continue, the committed card's exits, the reserved step's close. */
 import { testErrors } from "../../support/errors"
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
@@ -18,18 +17,14 @@ vi.setConfig({ testTimeout: 30_000 })
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   enterWithPasskey: vi.fn(),
-  /** The payment link waiting in this browser, if any. */
   fireEvent: vi.fn(),
   saveIdentity: vi.fn(),
   accountServiceTestMode: false,
   reservedNameHashes: vi.fn(),
   boundNameGrantOwner: vi.fn(),
   confirmTag: vi.fn(),
-  /** What the confirm modal stand-in submits; its seed when unset. */
   typedTag: undefined as string | undefined,
-  /** What the auth service reports; `undefined` stands for no service built yet. */
   recordsStale: false as boolean | undefined,
-  /** What the browser says about reaching a phone. */
   reach: "unknown" as "ok" | "no-hybrid" | "below-floor" | "unknown",
   lookup: vi.fn(),
   getOxideTuple: vi.fn(async () => ({})),
@@ -47,7 +42,6 @@ vi.mock("../../../../wallet-features/src/flows/onboarding/tagClaim", async () =>
   const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
     confirmTag: h.confirmTag,
-    // The real matching, without the module that drags the Aztec stack in.
     reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
       hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
   }
@@ -70,7 +64,6 @@ vi.mock(
   }),
 )
 vi.mock("../../../src/session/account", async (importOriginal) => ({
-  // The session's own identity view.
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   saveIdentity: h.saveIdentity,
 }))
@@ -80,7 +73,6 @@ vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => 
 vi.mock("../../../src/ui/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
-// The sign-in cancel sits on this body and is handed the exit as the function itself.
 vi.mock("../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingSpinnerBody: ({
     label,
@@ -99,8 +91,6 @@ vi.mock("../../../src/ui/onboarding/OnboardingCard", () => ({
     </div>
   ),
 }))
-// The card's two roles: the start role's actions and the confirm step's way back are what the
-// screen wires, so the stand-in exposes them; the real card has its own suite.
 vi.mock("../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal", () => ({
   ConfirmTagModal: ({
     initialHandle,
@@ -165,7 +155,6 @@ vi.mock("../../../src/ui/onboarding/steps/ConfirmTagModal/ConfirmTagModal", () =
 vi.mock("../../../src/ui/onboarding/steps/InvitationStep/InvitationStep", () => ({
   InvitationStep: () => null,
 }))
-// The backdrop behind the modals mounts the boot splash, whose fade timer outlives the file.
 vi.mock("../../../src/ui/onboarding/steps/CreateWalletStep/CreateWalletStep", () => ({
   CreateWalletStep: () => null,
 }))
@@ -216,12 +205,7 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 type Entry = { pathname: string; search?: string; state?: unknown }
 
-/**
- * The page as the active tab leaves it: its wallet up, and the anonymous session open. Every
- * session the screen's sign-in opens reads the same wallet.
- */
 async function openPage() {
-  // The page loads its device keys from what storage holds, as a boot does.
   const { walletStorage: saved } = await import("../../../src/platform/storage/walletStorage")
   await saved.flush()
   await (await import("../../support/page")).reloadDevice()
@@ -238,8 +222,6 @@ async function openPage() {
     recoverFromCache: h.recoverFromCache,
     recordsStale: () => h.recordsStale === true,
   }
-  // The session of the account the device names, as boot opens it; its account tasks left out.
-  // A stand-in contract service, built here so the page and the engine share one front-core.
   const page = sessionPage(auth, {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
     contractService: fixed("contractService", {} as never),
@@ -282,18 +264,15 @@ async function render(path: string | Entry = "/enter") {
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 const leaveAssign = vi.fn()
-/** The browser's address for `path`, as the screen and its refusal card read it. */
 const addressed = (path: string) => {
   const url = new URL(path, "https://wallet.test")
   const { origin, host, href, pathname, search, hash } = url
   return { assign: leaveAssign, origin, host, href, pathname, search, hash }
 }
-/** The screen exited to where signing in starts. */
 const leftForSignInStart = () =>
   h.navigate.mock.calls.some((call) => (call as unknown[])[0] === "/claim")
 
 const L2 = `0x${"ac".repeat(32)}`
-/** A recovered account with no registered name. */
 const nameless = (address = L2) => ({
   entered: false,
   reason: "unclaimed",
@@ -362,10 +341,6 @@ describe("EnterAppScreen refusals", () => {
   })
 })
 
-/**
- * A nameless account account-service holds a claim for: the signup continues as the tag the claim
- * names, confirmed on the same step a registered account uses.
- */
 describe("EnterAppScreen reservation", () => {
   const hashOf = (tag: string) => namehash(`${tag}.zk.money`)
   const confirmStep = () => byTestId("confirm-tag")
@@ -377,7 +352,6 @@ describe("EnterAppScreen reservation", () => {
     h.reservedNameHashes.mockRejectedValueOnce(new WalletError("timeout", "/domain/reservation"))
     await click("sign-in-show-passkeys")
     expect(refused()?.dataset.reason).toBe("error")
-    // The account is committed: the way on is the signup it holds, never the screen.
     expect(byTestId("enter-back")).toBeNull()
     expect(byTestId("enter-continue")).not.toBeNull()
     expect(h.fireEvent).not.toHaveBeenCalledWith("action_failed", {
@@ -413,7 +387,6 @@ describe("EnterAppScreen reservation", () => {
   })
 })
 
-/** The confirm step's line when the typed tag can't be matched: the error's own words, or a retry. */
 describe("EnterAppScreen confirm step", () => {
   const confirmResult = () => ({
     entered: false,

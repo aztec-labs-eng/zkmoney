@@ -1,15 +1,3 @@
-/**
- * One pre-broadcast sweeps every row of the sandbox's table (DAI, the fee token, sUSDS and WETH): the running
- * relayer sweeps each token sent to the address with no further broadcast, and the deposit sync claims each sweep on
- * its own row's L2 token, on this device and on a fresh one. A table repoint derives a new address, and the address
- * published under the earlier table still sweeps through it.
- *
- * Requires `pnpm sandbox:up` from this branch (config service, oxide-relayer). Run:
- *   pnpm --dir packages/front-core test:e2e:sipa-rows
- * The two rows' sweeps ride one pair call beside one event. The broadcast also rides a ClaimFPC open rail, as the
- * wallet sends it, within the rail's batch caps and for one subscription use. `SIPA_ROWS_PROFILE=1` proves the one-row
- * and two-row batches on a proving PXE and logs gates, proving time and gas.
- */
 import { deriveMasterNullifierHidingSecretKey } from "@aztec-labs/stdlib/keys"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -100,12 +88,10 @@ import { createSipaDeposits } from "../../src/engine/deposits/sipaDeposits"
 
 const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
-/** Anvil account 0: the sandbox deployer, owner of the factory, the test tokens and the mock sUSDS. */
 const DEPLOYER_KEY =
   (process.env.L1_PRIVATE_KEY as `0x${string}` | undefined) ??
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const SWEEP_WAIT_MS = 5 * 60_000
-/** How long a swept deposit may take to settle L2-side and be claimed by the sync. */
 const CLAIM_WAIT_MS = 5 * 60_000
 const CHAIN_ID = 31337
 const MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -132,14 +118,9 @@ const balanceOf = (token: string, holder: string) =>
     args: [holder as Address],
   })
 
-/**
- * Send `amount` of a row's token to `to`: the test token is minted, sUSDS is a deposit of minted USDS, and WETH is
- * the deployer's ETH, wrapped.
- */
 async function fund(token: string, to: Address, amount: bigint): Promise<void> {
   const usds = await l1
     .readContract({ address: token as Address, abi: erc4626Abi, functionName: "asset" })
-    // The test token has no asset(), so the call reverts or returns no data: the token is not sUSDS.
     .catch((error: unknown) => {
       const notSusds =
         error instanceof BaseError &&
@@ -209,7 +190,6 @@ async function fund(token: string, to: Address, amount: bigint): Promise<void> {
   )
 }
 
-/** Resolves once the relayer emptied `sipa` of every token in `tokens`, with the sweeps it ran. */
 async function swept(sipa: Address, tokens: string[], fromBlock: bigint) {
   const deadline = Date.now() + SWEEP_WAIT_MS
   for (;;) {
@@ -225,19 +205,16 @@ async function swept(sipa: Address, tokens: string[], fromBlock: bigint) {
   }
 }
 
-/** What the device's scan and claim tasks read, for one recipient. */
 type SyncDeps = Omit<SipaScanDeps, "discover" | "store"> &
   Pick<SipaClaimDeps, "node" | "tokenServiceFor" | "wallet"> & {
     store: SipaScanDeps["store"] & SipaClaimDeps["store"]
   }
 
-/** The scan task's pass, then the claim task's. */
 async function syncSipaDeposits(deps: SyncDeps) {
   await scanSipaDeposits({ ...deps, discover: true })
   await claimSipaDeposits(deps)
 }
 
-/** A device's deposit records and its database, in memory. */
 function memoryStore(): Pick<SyncDeps, "store" | "db"> {
   const db = openDatabase(memoryBackend())
   return { db, store: createSipaDeposits({ db, account: true, now: () => Date.now() }) }
@@ -278,7 +255,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       rollupVersion: BigInt(deployment.rollupVersion),
     })
 
-  /** The deployment's Broadcaster and row tokens, registered in `wallet`'s PXE. */
   async function contractsOf(wallet: TestWallet) {
     let known = bound.get(wallet)
     if (!known) {
@@ -311,7 +287,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     return token
   }
 
-  /** The calls the wallet's broadcast carries for `sipa` over `routes`, checked against every row's subsidy. */
   async function broadcastCalls(
     sipa: SelfResolvedSipa,
     routes: SipaSweepRoute[],
@@ -328,7 +303,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       intentData: sipa.intent.intentData,
       sipa: sipa.sipaAddress,
     })
-    // The event rides the pinned bridge's token, as the wallet sends it.
     const token = await notifier(wallet, deployment.bridges[0]!.l2Token)
     const { broadcaster } = await contractsOf(wallet)
     return buildSipaSweepBroadcasts(token, broadcaster, {
@@ -356,7 +330,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     })
   }
 
-  /** One row against two; two rows' sweeps ride one pair call. */
   const shapes = (): [string, SipaSweepRoute[]][] => {
     const two = sipaSweepRoutes(table, CHAIN_ID, "deposit")
     return [
@@ -373,7 +346,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     deployment = pinnedOxideDeployment(manifest, { portal }).deployment
     table = await readDeploymentTable(l1, deployment)
     expect(table.rows.length).toBeGreaterThanOrEqual(2)
-    // As the wallet does: a token's immutables come off its portal, and every token call reads them.
     shareStackTokenImmutables(l1, ...deployment.bridges)
 
     setup = await setupTest()
@@ -401,7 +373,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     const fromBlock = await l1.getBlockNumber()
     await publish(await broadcastCalls(sipa, routes))
 
-    // Funded only after the broadcast mined: nothing but the pre-broadcast tells the relayer about the address.
     for (const route of routes) await fund(route.token, sipa.sipaAddress, 10n ** 18n)
     const sweeps = await swept(
       sipa.sipaAddress,
@@ -416,14 +387,12 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     expect(sweeps).toHaveLength(routes.length)
   })
 
-  /** The wallet's deposit sync over `wallet`, claiming each sweep on its row's L2 token through that wallet. */
   async function syncDeps(
     wallet: TestWallet,
     device: Pick<SyncDeps, "store" | "db">,
     rows: SipaRow[],
     fromBlock: bigint,
   ): Promise<SyncDeps> {
-    // The PXE reads events and stores deposits only on tokens it knows.
     for (const row of rows) await notifier(wallet, row.l2Token)
     return {
       now: () => Date.now(),
@@ -434,7 +403,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
       networkId: wallet.networkId,
       tokenServiceFor: async (l2Token) => {
         const token = await notifier(wallet, l2Token)
-        // As the wallet's token service does: every token function reads the stored immutables.
         await wallet.ensureTokenImmutablesStored(setup.contractService, token.address)
         return {
           getTokenContract: async () => token as never,
@@ -462,7 +430,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     }
   }
 
-  /** Sync until every sweep of `sipa` is claimed, then the record. */
   async function claimAll(deps: SyncDeps, sipa: Address, sweeps: number) {
     const deadline = Date.now() + CLAIM_WAIT_MS
     for (;;) {
@@ -477,7 +444,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
   }
 
   it("claims each row's sweep on its own L2 token, and a fresh device rebuilds both", async () => {
-    // A recipient of its own: the sync claims every SIPA of its recipient, other tests' included.
     recipientKeys = { secret: Fr.random(), salt: Fr.random() }
     const user = await setup.wallet.createSchnorrAccount(recipientKeys.secret, recipientKeys.salt)
     recipient = (await user.getCompleteAddress()).address
@@ -518,7 +484,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     )
     for (const [i, row] of rows.entries()) {
       const sweep = credited[i]!
-      // Each row's own fee came off what was sent to it, in its own token.
       const fee = table.rows[i]!.intents.deposit!
       expect(sweep).toMatchObject({
         l2Token: row.l2Token,
@@ -536,7 +501,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     const after = await balances(setup.wallet)
     after.forEach((balance, i) => expect(balance - before[i]!).toBe(BigInt(credited[i]!.netAmount)))
 
-    // A fresh device: another PXE holding only the account's keys, and no records.
     const fresh = await setupAdditionalPXE(setup)
     try {
       await fresh.wallet.createSchnorrAccount(recipientKeys.secret, recipientKeys.salt)
@@ -560,7 +524,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     const before = await resolve(undefined, recipient, at)
     await publish(await broadcastCalls(before, routes))
 
-    // The repoint: a new table with the same rows, and a deposit factory pinned to it that each row's subsidy lists.
     const repointed = await deployForwardingTable(l1Wallet as never, l1 as never, {
       owner: deployer.address,
       rollupVersion: BigInt(deployment.rollupVersion),
@@ -592,7 +555,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
     const after = await resolve(generation, recipient, at)
     expect(after.sipaAddress.toLowerCase()).not.toBe(before.sipaAddress.toLowerCase())
 
-    // The new address sweeps through the new table's rows, read the way the wallet reads a SIPA's own table.
     const repointedTable = await readDeploymentTable(l1, {
       ...deployment,
       forwardingTable: repointed,
@@ -673,7 +635,6 @@ describe("a SIPA broadcast sweeps every row of its table", () => {
         ).result,
       )
 
-    // The first broadcast subscribes, as a first Receive does.
     const [, two] = shapes()
     const first = await innerCalls(two[1])
     await wallet.sendTx(

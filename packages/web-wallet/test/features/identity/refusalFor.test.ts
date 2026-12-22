@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Which passkey refusals offer a retry. */
 import { describe, expect, it } from "vitest"
 import { refusalFor } from "../../../src/ui/identity/PasskeyRefusal"
 

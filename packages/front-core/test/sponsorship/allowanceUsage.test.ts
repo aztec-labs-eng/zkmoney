@@ -19,7 +19,6 @@ describe("allowanceUsage", () => {
   })
 
   it("counts a batch that spent two uses as two", () => {
-    // A payment link that gifts a voucher: the note between the two spends never reaches the chain.
     expect(allowanceUsage([note("subscribe", 9), note("paylink", 7)], 10, new Set())).toEqual({
       yours: 3,
       depositAddresses: 0,

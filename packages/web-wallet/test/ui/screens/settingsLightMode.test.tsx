@@ -1,4 +1,3 @@
-/** Settings' Appearance control is a view over the page theme, the Store the phone menu's control writes. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"

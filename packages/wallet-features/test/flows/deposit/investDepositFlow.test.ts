@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * What an investing asset's deposit sheet reports: the address it shows, once, and the first funds
- * it sees there. The address source hands out a pool address at once, and the rail's records are a
- * store the case writes.
- */
 import { describe, expect, it, vi } from "vitest"
 import { memoryStore, type SipaDeposit, type SpotAsset } from "@obsidion/front-core/headless"
 import { openInvestDepositFlow } from "../../../src/flows/deposit/investDepositFlow"
@@ -40,7 +35,6 @@ function open() {
     [WETH],
   )
   flow.start(new AbortController().signal)
-  /** The address now holds `wei` of wrapped ether. */
   const hold = (wei: bigint) =>
     records.set({
       records: [{ sipaAddress: ADDRESS, heldBalances: { [WETH]: wei.toString() } }],

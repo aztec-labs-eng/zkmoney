@@ -1,5 +1,3 @@
-// The adapter compiles only inside the pinned v5 checkout, but batchFetch.ts imports nothing, so
-// node's own runner reads it here without a build.
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import {
@@ -12,7 +10,6 @@ import {
 const HOST = "https://v5-node.example"
 const hex = (seed: number) => `0x${seed.toString(16).padStart(64, "0")}`
 
-/** One `getPrivateLogsByTags` call as the v5 tag sync sends it: a chunk of 100 tags. */
 function tagCall(id: number, tag: (i: number) => unknown) {
   return {
     jsonrpc: "2.0",
@@ -29,7 +26,6 @@ function tagCall(id: number, tag: (i: number) => unknown) {
   }
 }
 
-/** A node that answers every call, and the bodies and headers it was sent. */
 function node(fail?: (body: { id: number }[]) => boolean) {
   const posts: { bytes: number; headers: Record<string, string> }[] = []
   const fetch: RpcFetch = async (_host, body, headers = {}) => {

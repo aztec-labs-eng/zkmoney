@@ -45,11 +45,6 @@ import { KeysScreen } from "./screens/KeysScreen/KeysScreen"
 import { PlaceScreen } from "./screens/PlaceScreen/PlaceScreen"
 import "./backupPasskey.css"
 
-/*
- * Today's Passkeys panel, drawn from a screen's props. Each screen renders it until the
- * redesign's sheet for that screen replaces it; a failure raised over A1–A3 shows here under them.
- */
-
 function Named({ line: [before, name, after] }: { line: NamedLine }) {
   return (
     <>
@@ -60,9 +55,7 @@ function Named({ line: [before, name, after] }: { line: NamedLine }) {
   )
 }
 
-/** A failure on the step it stopped; a declined approval names the passkey to use. */
 function stepLine(failure: BackupFailure, approver?: string): React.ReactNode {
-  // A wrong passkey ends the prompt the way a closed one does.
   if (failure.step === "approve" && failure.kind === "declined")
     return <Named line={approveCopy.declined(approver)} />
   return failureLine(failure)
@@ -109,7 +102,6 @@ function FundScreen({
   onCancel: () => void
 }) {
   const { sent, fees, credited } = pay
-  // Dollars, as the funding's Activity row and the balance show them.
   const usd = (atomic: bigint) => usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
   return (
     <div className="ww-backup__fund" data-testid="backup-fund">
@@ -163,7 +155,6 @@ function FundScreen({
   )
 }
 
-/** An address or a hash, linked to its explorer where the L1 has one. */
 function ExplorerValue({ value, url }: { value: string; url?: string }) {
   return url ? (
     <a href={url} target="_blank" rel="noreferrer">
@@ -175,7 +166,6 @@ function ExplorerValue({ value, url }: { value: string; url?: string }) {
   )
 }
 
-/** The card's own action, sized like the Activity row's so the card reads as one object. */
 function CardAction({
   label,
   busy,
@@ -187,8 +177,6 @@ function CardAction({
   onClick: () => void
   testId: string
 }) {
-  // The action bar wrapper gives the button its height: alone in the card's column, its flex basis
-  // of 0 would collapse it.
   return (
     <div className="zkm-activity-row__actions">
       <button
@@ -208,11 +196,6 @@ function CardAction({
 
 const RECOVERY_BADGE = { held: "failed", sent: "pending", recovered: "cancelled" } as const
 
-/**
- * An attempt whose funding has to go back, shown in place of the steps: none of the five steps is
- * true of an attempt that will not add its backup. Once sent there is no main button, so it does not
- * read as "press again"; a link still recovers funding that lands later.
- */
 function RecoveryCard({
   screen,
   onRecover,
@@ -282,8 +265,6 @@ function RecoveryCard({
         </>
       )}
       {state === "sent" && (
-        // The link stays after an empty check: funding that lands later keeps the same recovery, so
-        // the empty note would never clear on its own.
         <p className="ww-backup__recovery-note" aria-live="polite">
           {empty ? (
             <span className="ww-backup__recovery-checked">
@@ -305,7 +286,6 @@ function RecoveryCard({
   )
 }
 
-/** A step's way out, under its primary action. */
 function SecondaryButton({
   label,
   onClick,
@@ -325,7 +305,6 @@ function SecondaryButton({
   )
 }
 
-/** An attempt the user dropped: its passkey stays on the device. */
 function CancelledLine() {
   return (
     <p className="ww-sheet__note" data-testid="backup-cancelled">
@@ -334,7 +313,6 @@ function CancelledLine() {
   )
 }
 
-/** A start screen with the failure raised over it, which has no sheet of its own yet. */
 const withFailure = (screen: React.ReactNode, failure?: BackupFailure) => (
   <>
     {screen}
@@ -346,7 +324,6 @@ const withFailure = (screen: React.ReactNode, failure?: BackupFailure) => (
   </>
 )
 
-/** The step today's five a screen is on, and its line; -1 when a parked state is on none. */
 function stepsOf(screen: RotationScreen): { current: number; detail?: React.ReactNode } {
   switch (screen.id) {
     case "approve":
@@ -381,10 +358,6 @@ function stepsOf(screen: RotationScreen): { current: number; detail?: React.Reac
   }
 }
 
-/**
- * A pending rotation: the step it is on, what the user can do there, and the side states. The
- * session's driver resumes it; the host runs the steps the user taps.
- */
 function RotationStandIn({
   screen,
   actions,
@@ -412,7 +385,6 @@ function RotationStandIn({
       testId="backup-watch-retry"
     />
   )
-  // The error is part of the line where the step itself is the check.
   let errorInline = false
   let body: React.ReactNode
   if (screen.id === "recovery") {
@@ -469,7 +441,6 @@ function RotationStandIn({
       </>
     )
   } else if (screen.id === "adding" && screen.delay === "route") {
-    // A recheck that could not complete says so; the parked verdict is not repeated as current.
     errorInline = true
     body = <p className="ww-sheet__note">{error ? panelCopy.unverifiable : attentionLine.route}</p>
   } else if (screen.id === "finish" && screen.ask === "retry") {
@@ -510,7 +481,6 @@ function RotationStandIn({
   const { current, detail } = stepsOf(screen)
   return (
     <section className="ww-contacts__section ww-backup" data-testid="backup-panel">
-      {/* The recovery sheet's own title names the section. */}
       {screen.id !== "recovery" && (
         <>
           <span className="ww-contacts__label">{panelCopy.title}</span>
@@ -532,7 +502,6 @@ function RotationStandIn({
   )
 }
 
-/** Today's UI for `screen`, with `failure` shown on it when a sheet raised over it stands in. */
 export function BackupStandIn({
   screen,
   actions,
@@ -582,10 +551,8 @@ export function BackupStandIn({
     case "done":
     case "recovery":
       return <RotationStandIn screen={screen} actions={actions} failure={failure} />
-    // Draws its own sheet.
     case "failed":
       return null
-    // Entered from A1's button; empty until their own sheets replace these.
     case "unavailable":
     case "firstPasskey":
     case "blocked":

@@ -1,7 +1,3 @@
-/**
- * What the wallet says about the sponsored-transaction allowance, from the existing ClaimFPC reads. A
- * stored zero that may renew blocks nothing.
- */
 import { describe, expect, it } from "vitest"
 import { deriveAllowanceState, type AllowanceSnapshot } from "@obsidion/front-core/headless"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
@@ -24,7 +20,6 @@ const ready = (over: Partial<ClaimFpcAllowance>): Ready => {
   }
 }
 
-/** A snapshot with `count` uses known to be left. */
 const available = (count: number): Ready => ({
   ...ready({ uses: count }),
   state: { kind: "available", available: count, renews: true },

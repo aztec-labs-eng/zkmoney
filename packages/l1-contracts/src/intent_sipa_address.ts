@@ -4,7 +4,6 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { computeCloneAddress } from './sipa_address.js';
 
-/** The address of an intent-factory SIPA; see `intent_sipa.ts`. */
 export function computeIntentSIPAAddress(inputs: {
   sipaFactory: EthAddress;
   implementation: EthAddress;

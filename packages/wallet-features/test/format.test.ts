@@ -75,7 +75,6 @@ describe("usdFigure", () => {
   })
 })
 
-/** The figure `coinFigure` shows for `amount` of a coin with `decimals`, and the symbol after it. */
 const shown = (amount: string, decimals: number, symbol: string, label?: string) => {
   const [figure, after, ...rest] = coinFigure(
     parseUnits(amount, decimals),

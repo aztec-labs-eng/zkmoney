@@ -3,10 +3,6 @@ import { acrossBridgeRoute, quoteExecutorBridgeOut, stableConversionMinOut } fro
 
 import { belowFloorCost } from "../../../src/flows/withdraw/bridgeOutQuote"
 
-/**
- * Drift test: `belowFloorCost` parses oxide-client's refusal text, so each case raises the refusal
- * through the vendored code, never a copy of its message.
- */
 describe("belowFloorCost", () => {
   const route = acrossBridgeRoute("USDT", 8453)!
   const E18 = 10n ** 18n
@@ -19,7 +15,6 @@ describe("belowFloorCost", () => {
         outputToken: { decimals: route.acrossOutputTokenDecimals },
       }),
     )
-  // Each refusal comes before the route's simulation, so no L1 client is read.
   const refusal = (amount: bigint, response: Response) => {
     vi.stubGlobal(
       "fetch",
@@ -42,8 +37,6 @@ describe("belowFloorCost", () => {
   })
 
   it("reads the release tip oxide-client names, in DAI", () => {
-    // The check the executor's quote makes once its simulation priced the tip: here the tip takes
-    // all the route has.
     const refused = (() => {
       try {
         stableConversionMinOut({ amount: 10n, proverTip: 0n, fee: 0n, relayerTip: 10n })

@@ -1,7 +1,3 @@
-/**
- * A swap from one vault to another in one burn, through the running relayer. Needs
- * `pnpm sandbox:up` with the `svdai` and `svdai2` mock vaults.
- */
 import { expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -66,10 +62,8 @@ import {
 import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
 
 const MOVED = 20n * 10n ** 18n
-/** How long a blocked swap is watched after its epoch is proven: past two relayer retries. */
 const BLOCKED_WATCH_MS = 150_000
 const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
-/** Anvil account 0, which deploys and owns the mock vaults. */
 const OWNER = privateKeyToAccount(
   (process.env.L1_PRIVATE_KEY ??
     "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") as Hex,
@@ -252,7 +246,6 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
         { timeout, interval: 10_000 },
       )
 
-    /** DAI into vault A, through the move-in route the wallet runs today. */
     const moveIn = async (amount: bigint) => {
       const recoveryMemo = encodeWithdrawalMemo({
         vaultMove: { nonce: Fr.random().toString() as Hex },
@@ -284,7 +277,6 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       return deposit.args.amount!
     }
 
-    /** Quotes and builds a swap of `amount` of A's shares into B, ready to burn. */
     const prepareVaultSwap = async (amount: bigint) => {
       const recoveryMemo = encodeWithdrawalMemo({
         vaultMove: { nonce: Fr.random().toString() as Hex },
@@ -328,7 +320,6 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       )
     }
 
-    /** Waits until the burn's epoch is proven, then watches it stay unreleased. */
     const watchBlocked = async (txHash: string, recipientCommitment: Hex, fromBlock: bigint) => {
       const args = await vi.waitFor(
         async () => {
@@ -353,11 +344,9 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       return { args, deposits: deposits.length, spent }
     }
 
-    // 1. DAI into vault A.
     const shares = await moveIn(MOVED)
     expect(await heldA.getBalance()).toBe(shares)
 
-    // 2. All of A's shares into B, in one burn.
     const sw = await prepareVaultSwap(shares)
     console.log(
       `swap quote: amount ${sw.quoted.amount}, tip ${sw.quoted.relayerTip}, ` +
@@ -398,7 +387,6 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
     expect(await l1Balance(routeA.deployment.held.token, executor)).toBe(0n)
     expect(await l1Balance(routeB.deployment.held.token, executor)).toBe(0n)
 
-    // 3. Blocks: more shares of A, half each for B at its cap and A with no free liquidity.
     const more = await moveIn(MOVED)
     const half = more / 2n
 
@@ -416,7 +404,6 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
     )
     expect(cap.deposits).toBe(0)
     expect(cap.spent).toBe(false)
-    // Lifted, the relayer's next retry releases it.
     await knob(routeB.deployment.held.token, "setDepositCap", maxUint256)
     const liftedAt = Date.now()
     const unblocked = await waitDeposit(
@@ -444,7 +431,6 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
     expect(dried.deposits).toBe(0)
     expect(dried.spent).toBe(false)
 
-    // Recovered: the executor pays A's shares, all of the burn, to who the recovery key signs for.
     await anvil.setBalance({ address: recoveryKey.address, value: parseEther("1") })
     const block = await l1.getBlock({ blockTag: "latest" })
     const call = await buildMultiStepRecoverCall({

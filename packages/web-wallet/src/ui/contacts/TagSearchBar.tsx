@@ -38,11 +38,6 @@ import { errorMessage } from "../../errors/catalog"
 import copy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
 import searchCopy from "@obsidion/wallet-features/contacts/RecipientSearch/RecipientSearch.copy"
 
-/**
- * Top-bar @tag search: the Contacts search (local filter + inline registry resolution) in a pill
- * with a dropdown of results. Picking a row opens the person; an unsaved tag opens unsaved, and its
- * page carries Add contact.
- */
 export function TagSearchBar({
   autoFocus = false,
   onDismiss,
@@ -54,7 +49,6 @@ export function TagSearchBar({
   onDismiss?: () => void
   initialQuery?: string
   placeholder?: string
-  /** The design system's search field with no suffix: the side navigation's, and the phone top bar's. */
   field?: boolean
 } = {}) {
   const phone = usePhoneLayout()
@@ -88,13 +82,11 @@ export function TagSearchBar({
     return () => document.removeEventListener("pointerdown", onDown)
   }, [])
 
-  // The scanner's tag, or Contacts' Add button asking for the field, rides on the route.
   const state = location.state as Record<string, unknown> | null
   const seeded =
     location.pathname === "/contacts" &&
     (typeof state?.searchTag === "string" || state?.searchFocus === true)
   const takeSeed = (seed: string | undefined) => {
-    // Contacts' Add button: an empty field, ready to type into.
     if (seed === undefined) {
       setFocused(true)
       input.current?.focus()
@@ -194,8 +186,6 @@ export function TagSearchBar({
           id={resultId}
           role="region"
           aria-label={copy.results}
-          // The field keeps focus through a press on a result. On a phone, losing it would drop the
-          // keyboard mid-tap, and the page that moves under the finger loses the click.
           onMouseDown={(e) => e.preventDefault()}
         >
           {filtered.map((c) => (
@@ -328,7 +318,6 @@ export function TagSearchBar({
   )
 }
 
-/** Takes the search seed the route carries once per location, and drops it from the route. */
 function RouteSeed({ take }: { take: (seed: string | undefined) => void }) {
   const location = useLocation()
   const navigate = useNavigate()

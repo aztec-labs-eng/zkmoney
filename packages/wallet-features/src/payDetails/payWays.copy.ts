@@ -1,11 +1,7 @@
 export default {
-  /** A bank account, by any of its formats. */
   bank: "Bank transfer",
-  /** The same, inside a sentence: "by bank transfer". */
   bankInline: "bank transfer",
-  /** The summary's end, past its third name. */
   andMore: "{names}, and more",
-  /** A bank account on a list, with its country. */
   bankIn: "Bank transfer · {country}",
   apps: {
     pix: "Pix",

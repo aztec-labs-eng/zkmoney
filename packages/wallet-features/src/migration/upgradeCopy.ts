@@ -9,7 +9,6 @@ import type { UpgradeStatus } from "./upgradeState"
 import { codeCopy } from "../errorCatalog"
 import { usdBalance } from "../format"
 
-/** Where a run stands, as the upgrade dialog says it. */
 export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   preparing: "Preparing your upgrade",
   broadcasting: "Sending your upgrade",
@@ -23,7 +22,6 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   needsApproval: "Your upgrade needs your approval",
 }
 
-/** Why a waiting run waits, in the subsidy's words; undefined while it waits for registration. */
 export function upgradeWaitText(record: MetadataMigrationRecord | null): string | undefined {
   if (record?.phase !== "waiting" || !record.waitReason?.length) return undefined
   return record.waitReason
@@ -32,18 +30,15 @@ export function upgradeWaitText(record: MetadataMigrationRecord | null): string 
     .join(" ")
 }
 
-/** Where a run stands: a waiting run says why, when it knows. */
 export function upgradePhaseText(record: MetadataMigrationRecord): string {
   return upgradeWaitText(record) ?? upgradePhaseLabel[record.phase]
 }
 
-/** An upgrade run's name in activity, by the account it pays into. */
 export const upgradeRunTitle: Record<SavingsAccount, string> = {
   main: "Main Account upgrade",
   savings: "Savings upgrade",
 }
 
-/** Why a hard halt stopped a run, and that only a report helps now. */
 const haltStopText: Record<NonNullable<MetadataMigrationRecord["halt"]>, string> = {
   submission:
     "We couldn't confirm whether your transaction went through. Report this issue so we can check it.",
@@ -55,14 +50,9 @@ const haltStopText: Record<NonNullable<MetadataMigrationRecord["halt"]>, string>
     "The address prepared for one of your payments no longer matches, so that payment wasn't sent. Report this issue so the team can look into it.",
 }
 
-/**
- * What stopped a run and what the user can do, in their terms; the cause itself goes to the console.
- * `hard` is front-core's `hardHalt` of the record.
- */
 export function upgradeStopText(record: MetadataMigrationRecord, hard: boolean): string {
   if (record.phase === "needsApproval") return "Your upgrade needs another approval to continue."
   if (record.halt && hard) return haltStopText[record.halt]
-  // An earlier version's halt for changed deployments: a start now prepares the upgrade again.
   if (record.halt === "account" || (record.stale && !published(record)))
     return "Your upgrade plan is out of date. Continue to prepare it again; you may be asked to approve again."
   if (record.stale)
@@ -71,13 +61,11 @@ export function upgradeStopText(record: MetadataMigrationRecord, hard: boolean):
   return "Your upgrade couldn't finish a step. Continue to try again."
 }
 
-/** A stopped run replans before it asks for any remaining approvals. */
 export function continueLabel(record: MetadataMigrationRecord): string {
   if (record.phase === "needsAttention" && record.stale && published(record)) return "Try again"
   return finishCopy.resume
 }
 
-/** A run that waits, recovers or arrives is carried on without the user. */
 const REOPEN_PHASES: ReadonlySet<string> = new Set([
   "preparing",
   "broadcasting",
@@ -85,10 +73,6 @@ const REOPEN_PHASES: ReadonlySet<string> = new Set([
   "needsApproval",
 ])
 
-/**
- * The reopen screen for a stopped run (Figma S1 to S3): S3 for a hard halt, S2 once funds may have
- * moved, S3 for another stop the user may not clear by starting again, S1 otherwise.
- */
 export function reopenScreen(
   record: MetadataMigrationRecord,
   hard: boolean,
@@ -101,7 +85,6 @@ export function reopenScreen(
   return "left"
 }
 
-/** S3's "What happened". */
 export function upgradeStopReason(record: MetadataMigrationRecord): string {
   if (record.halt === "submission")
     return "We couldn't confirm whether your transaction went through"
@@ -111,11 +94,9 @@ export function upgradeStopReason(record: MetadataMigrationRecord): string {
   return "A step could not finish"
 }
 
-/** Something was sent: a stale plan is kept, not prepared again. */
 const published = (record: MetadataMigrationRecord) =>
   !!record.bootstrapTx || !!record.subscriptionTx
 
-/** A recipient still on an old version, who can't be paid or asked until they upgrade. */
 export const recipientNotUpgradedCopy = {
   title: (tag: string) => `@${tag} hasn't upgraded yet`,
   badge: "Not upgraded",
@@ -129,18 +110,15 @@ export const recipientNotUpgradedCopy = {
   payPageHint: "They haven't upgraded yet. You can pay them once they upgrade.",
 }
 
-/** The sheet that offers the upgrade (Figma 12709:36185). */
 export const offerCopy = {
   title: "Upgrade to a faster zk.money",
   lead: "Upgrade to send and receive faster. It takes about 40 minutes, and your balance stays safe.",
 }
 
-/** A migration operation's one line, from a decimal amount. */
 export function migrationSummary(amount: string): string {
   return `${usdBalance(amount)} to the new version`
 }
 
-/** The sheet when an action waits on the upgrade (Figma 12709:37036). */
 export const actionUpgradeTitle: Record<WalletAction, string> = {
   send: "Upgrade to send",
   receive: "Upgrade to receive",
@@ -152,28 +130,22 @@ export const actionUpgradeTitle: Record<WalletAction, string> = {
   claim: "Upgrade to claim",
 }
 
-/** The claim prompt's line for an account that must upgrade before it claims. */
 export const claimUpgradeLead = "Upgrade your account to claim this money"
 
-/** Under an action's title while the wallet checks whether the account must upgrade first. */
 export const checkingLead = "Checking whether your account needs to upgrade first."
 
-/** The dialog for an account whose registration is current here but not active yet. */
 export const finishingCopy = {
   title: "Finish your upgrade",
   lead: "Your account is being set up on the new version. Sending and withdrawing open once it's ready, in a few minutes.",
 }
 
-/** The dialog over a run the wallet follows to the end by itself. */
 export const followingLead = "Your money is on its way. Nothing more is needed from you."
 
-/** Home's banner for where the upgrade stands (Figma 12709:35478); none while there is nothing to say. */
 export function upgradeBannerCopy(
   status: UpgradeStatus,
 ): { title: string; body?: string; cta?: string } | null {
   switch (status.state) {
     case "offered":
-      // actionGate.ts blocks every action while an upgrade is offered.
       return {
         title: "Upgrade to keep using zk.money",
         body: "A better wallet with quicker payments.",
@@ -183,7 +155,6 @@ export function upgradeBannerCopy(
       return { title: finishingCopy.title }
     case "running":
     case "stopped":
-      // One title while it runs; only a stop the user must act on says why.
       return {
         title:
           status.phase === "needsApproval" || status.phase === "needsAttention"

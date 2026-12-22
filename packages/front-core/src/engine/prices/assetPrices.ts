@@ -2,14 +2,11 @@ import { parseUnits } from "viem"
 import { WalletError } from "../errors"
 import type { Query, QueryFactory } from "../runtime/query"
 
-/** A dollar price is a whole number of 1e-8 dollars, as a USD price feed's answer is. */
 export const USD_PRICE_DECIMALS = 8
 
-/** How far back a price chart goes. */
 export const PRICE_TIMEFRAMES = ["1H", "1D", "1W", "1M", "1Y"] as const
 export type PriceTimeframe = (typeof PRICE_TIMEFRAMES)[number]
 
-/** A timeframe as `span` points, each `period` (`seconds` long) after the last. */
 const CHART_POINTS: Readonly<
   Record<PriceTimeframe, { span: number; period: string; seconds: number }>
 > = {
@@ -20,35 +17,26 @@ const CHART_POINTS: Readonly<
   "1Y": { span: 52, period: "1w", seconds: 604_800 },
 }
 
-/** The seconds a change read's time is rounded down to. */
 const DAY_CHANGE_STEP_S = 60
 
-/** No token is worth this many dollars: a figure past it is not a price. */
 const MAX_USD = 1e15
 
-/** How often a shown price is read again. The `/svc/prices` proxy keeps an answer as long. */
 const PRICE_REFRESH_MS = 60_000
 
 export interface AssetPrice {
-  /** The price of one whole token, at {@link USD_PRICE_DECIMALS}. */
   usd: bigint
-  /** When the source priced it, in unix seconds. */
   at: number
 }
 
-/** A coin's dollar price reads. `coin` is DefiLlama's id of a token, `<chain>:<address>`. */
 export interface AssetPriceReads {
   price(coin: string, signal: AbortSignal): Promise<AssetPrice>
-  /** The price's change over the last 24 hours, in hundredths of a percent. */
   dayChange(coin: string, signal: AbortSignal): Promise<number>
-  /** The prices of `timeframe`, oldest first. */
   chart(coin: string, timeframe: PriceTimeframe, signal: AbortSignal): Promise<AssetPrice[]>
 }
 
 const unavailable = (detail: string, cause?: unknown) =>
   new WalletError("price.unavailable", detail, { cause })
 
-/** A JSON number as a dollar price. The source answers in floats, so this is where they end. */
 function usdPrice(price: unknown, at: unknown, coin: string): AssetPrice {
   if (typeof price !== "number" || !Number.isFinite(price) || price <= 0 || price > MAX_USD) {
     throw unavailable(`${coin}: price ${String(price)}`)
@@ -61,7 +49,6 @@ function usdPrice(price: unknown, at: unknown, coin: string): AssetPrice {
   return { usd, at }
 }
 
-/** A coin's answer as its fields: the source may answer anything under a coin's id. */
 function fieldsOf(answer: unknown, coin: string): Record<string, unknown> {
   if (typeof answer !== "object" || answer === null) {
     throw unavailable(`${coin}: answer ${String(answer)}`)
@@ -69,12 +56,6 @@ function fieldsOf(answer: unknown, coin: string): Record<string, unknown> {
   return answer as Record<string, unknown>
 }
 
-/**
- * DefiLlama's coins API at `baseUrl`, which is the wallet's own `/svc/prices` proxy on a deployed
- * page. A coin it does not price, and any answer it cannot read, is `price.unavailable`. The source
- * keeps a change or a chart for an hour by its URL, so each read names the time it is for, from
- * `now` in ms: a change its minute, and a chart the start of its first period.
- */
 export function defillamaPrices(
   baseUrl: string,
   now: () => number,
@@ -121,7 +102,6 @@ export function defillamaPrices(
   }
 }
 
-/** A coin's dollar price, its change over a day and its chart, each read again while shown. */
 export interface AssetPrices {
   price: Query<[coin: string], AssetPrice>
   dayChange: Query<[coin: string], number>

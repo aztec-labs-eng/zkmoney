@@ -1,22 +1,3 @@
-/**
- * Residual-funds probe over the retired oxide deployments (the other entries of `deployments[]`
- * the profile reaches). A historic
- * portal may still hold user value as a private balance on its l2Token, a SIPA deposit still in
- * transit or swept-but-unclaimed, or a paylink escrow that was never claimed/refunded. A paylink
- * still inside its claim window is reported separately: nothing can refund it until the window
- * closes, so the modal only announces it and the pending-migration store waits it out. The
- * migration-detected modal shows iff any historic deployment reports residuals — re-checked every
- * boot until drained. Only a frozen source on another rollup, which nothing new reaches, stops being
- * read once drained (`retiredSourceSettled`). On a frozen portal the
- * balance and the deposits are what is still refundable: a refund pays on L1 and leaves the L2
- * notes in place, and a deposit claimed on L2 after the freeze still refunds. The balance takes in
- * the open payment links, whose escrows refund to L1 too, so their rows start no L2 reclaim: notes
- * a reclaim makes after the freeze are outside the frozen snapshot.
- *
- * Each probe runs on its own through `bestEffort`: one failing deployment or probe must not hide
- * residuals the other probes found. A failed balance read or SIPA scan is reported as
- * `incomplete`, so an unread source never reads as an empty one.
- */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
@@ -34,54 +15,30 @@ import {
 } from "@obsidion/front-core/headless"
 import type { Address, PublicClient } from "viem"
 
-/** In-flight withdrawals. Informational: their burns are already done, migration leaves them alone. */
 export function countPendingWithdrawals(records: readonly WithdrawalRecord[]): number {
   return records.filter((r) => r.phase !== "done" && r.phase !== "failed").length
 }
 
 export interface HistoricResidualSummary {
   tuple: OxideEnvTuple
-  /**
-   * Private balance on the historic l2Token (raw units). On a frozen portal, the refundable notes:
-   * the account's and its open payment links'.
-   */
   balance: bigint
   frozen: boolean
-  /** Swept SIPA deposits still unclaimed on L2, or on a frozen portal still refundable. */
   sweptDeposits: number
-  /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
   inTransitDeposits: number
-  /** What those SIPAs hold (raw units). */
   inTransitAmount: bigint
-  /** Deposits a frozen portal refunds once their L1 block is final. */
   waitingDeposits: number
-  /** What those deposits hold (raw units). */
   waitingAmount: bigint
-  /** Savings moves this device cannot verify. Listed, but not residuals on their own. */
   unverifiedMoves?: number
-  /** Creator paylink escrows on the historic token the creator can refund now. */
   paylinkEscrows: number
-  /** Creator paylinks on the historic token still inside their claim window — not refundable yet. */
   lockedPaylinks: PaylinkTransaction[]
-  /**
-   * Creator paylink rows on a historic token that is frozen, or whose freeze state the probe could
-   * not read: they leave the pending lane. A live portal's next probe records them again.
-   */
   frozenLinks: PaylinkTransaction[]
-  /** Every still-escrowed creator paylink on the historic token, window state aside — the pending lane's input. */
   paylinkCandidates: PaylinkTransaction[]
   incomplete: boolean
   hasResiduals: boolean
-  /** On another Aztec generation's live portal: only a freeze lets this build move it. */
   awaitingFreeze: boolean
-  /**
-   * On a frozen portal whose destination publishes no usable migration feature yet: the upgrade
-   * does not offer it until the manifest lists one. Absent reads as false.
-   */
   awaitingFeature?: boolean
 }
 
-/** A live deployment of another generation: its balance, which moves once its portal freezes. */
 export function awaitingFreezeResidual(
   tuple: OxideEnvTuple,
   balance: bigint,
@@ -113,7 +70,6 @@ export interface HistoricResidualDeps {
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
   rows: readonly Transaction[]
-  /** What a frozen portal can still refund, or `undefined` while it is live. */
   frozenSource?(
     tuple: OxideEnvTuple,
     depositDescriptors: () => Promise<FrozenDepositDescriptor[]>,
@@ -128,25 +84,14 @@ export interface HistoricResidualDeps {
       }
     | undefined
   >
-  /**
-   * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync and the
-   * L2 nullifier check because those need the unlocked wallet/node.
-   */
   sipaDiscovery?: {
     sources(tuple: OxideEnvTuple): Promise<readonly RefundableSipaSource[]>
     scanRange(tuple: OxideEnvTuple): Promise<{ fromBlock: bigint; toBlock: bigint }>
-    /** Which of `deposits` are already spent on L2, in one batch. */
     consumed(tuple: OxideEnvTuple, deposits: readonly RefundableDeposit[]): Promise<boolean[]>
   }
-  /**
-   * Chain-tip seconds for the claim window, or null when the tip was unreadable: paylinks are then
-   * left unclassified (still recorded as candidates) rather than judged by the wall clock.
-   */
   nowSec: number | null
 }
 
-/** Rows attributable to a historic deployment: tokenAddress match, or (legacy rows without one)
- *  created before the current deployment existed. */
 export function isHistoricPaylinkRow(
   row: PaylinkTransaction,
   tuple: OxideEnvTuple,
@@ -166,7 +111,6 @@ export async function probeHistoricResiduals(
     deps.historic.map(async (tuple) => {
       let balance = 0n
       let frozen = false
-      // The frozen read failed, so the portal's state is unknown.
       let frozenUnknown = false
       let incomplete = false
       let sweptDeposits = 0
@@ -175,7 +119,6 @@ export async function probeHistoricResiduals(
       let waitingDeposits = 0
       let waitingAmount = 0n
       let unverifiedMoves = 0
-      // One observation of the deployment's portal over its whole life.
       const target = async () => {
         const range = await deps.sipaDiscovery!.scanRange(tuple)
         return {
@@ -186,7 +129,6 @@ export async function probeHistoricResiduals(
           head: range.toBlock,
         }
       }
-      // A frozen portal refunds a deposit whatever its L2 state, so its scan skips the claim check.
       let swept: ReturnType<typeof scanSweptDeposits> | undefined
       const sweptScan = () =>
         (swept ??= (async () => {
@@ -226,7 +168,6 @@ export async function probeHistoricResiduals(
         const read = await bestEffort(
           "balance.unread",
           (async () => {
-            // Explicit-address pin — a service created without one captures the live registry slot.
             const tokenService = await TokenService.create(
               deps.wallet,
               deps.account,
@@ -266,19 +207,16 @@ export async function probeHistoricResiduals(
       const lockedPaylinks: PaylinkTransaction[] = []
       const paylinkCandidates: PaylinkTransaction[] = []
       const frozenLinks: PaylinkTransaction[] = []
-      // A throw under-reports; next boot retries.
       bestEffortSync(
         "unknown",
         () => {
           for (const row of deps.rows) {
             const p = row as PaylinkTransaction
             if (!isHistoricPaylinkRow(p, tuple, currentTimestampMs)) continue
-            // A portal whose state is unknown may be frozen, so its rows start no reclaim either.
             if (frozen || frozenUnknown) {
               frozenLinks.push(p)
               continue
             }
-            // Still escrowed: every rejection except the window itself means the escrow is gone.
             const atZero = paylinkRefundEligibility(p, 0)
             if (!atZero.eligible && atZero.reason !== "within-window") continue
             paylinkCandidates.push(p)

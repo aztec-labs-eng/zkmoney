@@ -5,7 +5,6 @@ import { memoryStore, type ReadonlyStore } from "./store"
 
 const BIGINT = "$bigint"
 
-/** JSON with every bigint kept exactly, as `{ "$bigint": "<decimal>" }`. */
 export function encodeRecord(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) =>
     typeof v === "bigint" ? { [BIGINT]: v.toString() } : v,
@@ -20,22 +19,14 @@ export function decodeRecord(text: string): unknown {
   })
 }
 
-/** A time as an index value: zero-padded milliseconds, so key order is time order. */
 export const timeKey = (ms: number): string => String(Math.max(0, Math.trunc(ms))).padStart(16, "0")
 
-/** Records a store holds in memory. A failed read is never an empty one. */
 export interface RecordSet<R> {
   readonly records: readonly R[]
-  /** A read landed. */
   readonly loaded: boolean
-  /** The last read failed; `records` are the ones read before it. */
   readonly failed: boolean
 }
 
-/**
- * A query's records once its read lands, for work that reads once rather than watches. Rejects when
- * the read fails.
- */
 export function loadRecords<R>(query: ReadonlyStore<RecordSet<R>>): Promise<readonly R[]> {
   return new Promise((resolve, reject) => {
     let done = false
@@ -47,7 +38,6 @@ export function loadRecords<R>(query: ReadonlyStore<RecordSet<R>>): Promise<read
       else resolve(records)
       return true
     }
-    // A live set that is already in memory settles inside `subscribe`, before `off` exists.
     let off: (() => void) | undefined
     off = query.subscribe(() => {
       if (settled()) off?.()
@@ -56,7 +46,6 @@ export function loadRecords<R>(query: ReadonlyStore<RecordSet<R>>): Promise<read
   })
 }
 
-/** Part of one index, in key order. Keys are `<value>/<id>`; `after` and `before` are exclusive. */
 export interface IndexRange {
   after?: string
   before?: string
@@ -64,69 +53,43 @@ export interface IndexRange {
   reverse?: boolean
 }
 
-/** What a store holds in memory besides its open queries. */
 export type Load<I extends string> =
   | "all"
   | { index: I; window: number; reverse?: boolean }
   | { index: I; key: string }
 
-/**
- * Records at `<prefix>/<id>`, each index entry at `<prefix>.i/<index>/<value>/<id>`, and the
- * version at `<scope>/meta/<name>` for a prefix `<scope>/<name>`.
- */
 export interface PersistentStoreSpec<R, I extends string = never> {
   prefix: string
   version: number
   id(record: R): string
   encode?(record: R): string
-  /** `id` is the key the record is stored under. */
   decode?(raw: string, id: string): R
-  /**
-   * Runs when the saved version is not `version`, in the transaction that starts the index
-   * rebuild. `from` is the saved version, undefined before the store first opened.
-   */
   migrate?(from: number | undefined, w: Write): Promise<void>
-  /** Another store's open that writes this one's records: this open waits for it, and fails with it. */
   after?: Promise<unknown>
-  /** Each record's values per index. Values and ids hold no `/`. */
   indexes?: Record<I, (record: R) => readonly string[]>
   load: Load<I>
 }
 
-/**
- * Saved records, read and written async. `view` and each `where` store hold committed records only,
- * and change once a commit lands. A write without `w` opens its own `db.write`; with one, it joins
- * the caller's transaction.
- */
 export interface PersistentStore<R, I extends string = never> {
-  /** Resolves once the open's migration and index build are saved; rejects if either failed. */
   readonly ready: Promise<void>
-  /** The records `load` declares. */
   readonly view: ReadonlyStore<RecordSet<R>>
   get(id: string, w?: Write): Promise<R | undefined>
   put(record: R, w?: Write): Promise<void>
   remove(id: string, w?: Write): Promise<void>
-  /** Writes what `change` returns; undefined leaves the record as it is. */
   apply(
     id: string,
     change: (current: R | undefined) => R | undefined,
     w?: Write,
   ): Promise<R | undefined>
-  /**
-   * The records under one index value, or in part of an index. Shared while subscribed: it reads on
-   * its first subscribe, follows commits, and is dropped after its last unsubscribe.
-   */
   where(index: I, at: string | IndexRange): ReadonlyStore<RecordSet<R>>
 }
 
-/** Records per index-build transaction. */
 const CHUNK = 200
 
 const UNLOADED: RecordSet<never> = { records: [], loaded: false, failed: false }
 
 type Build = { to: number } & ({ phase: "clear" } | { phase: "build"; after?: string })
 
-/** Where a live set reads: records themselves, or index entries. Bounds are whole keys. */
 interface Source {
   prefix: string
   entries: "records" | "index"
@@ -137,7 +100,6 @@ interface Source {
 }
 
 interface Item<R> {
-  /** The key the set is ordered by. */
   entry: string
   id: string
   raw: string
@@ -175,7 +137,6 @@ export function persistentStore<R, I extends string = never>(
             values(record).map((value) => `${indexRoot}${name}/${segment(value)}/${segment(id)}`),
           ),
     )
-  /** Stages a record's change and moves the index entries whose values changed. */
   const stage = (w: Write, id: string, before: R | undefined, after?: [R, string]) => {
     if (after) w.put(records + id, after[1])
     else w.remove(records + id)
@@ -205,7 +166,6 @@ export function persistentStore<R, I extends string = never>(
       next = await db.write((w) => (at.phase === "clear" ? clearChunk(w) : buildChunk(w, at.after)))
     }
   }
-  /** Each chunk commits with the cursor that follows it; the last commits the version. */
   const finish = (w: Write) => {
     w.remove(buildKey)
     w.put(versionKey, String(spec.version))
@@ -245,7 +205,6 @@ export function persistentStore<R, I extends string = never>(
     },
   )
 
-  /** A write the caller opened: it must sit on this store's database, after the open. */
   const joined = (w: Write) => {
     if (w.prefix !== db.prefix)
       throw new WalletError("invariant", `${spec.prefix}: a write on another database`)
@@ -254,11 +213,9 @@ export function persistentStore<R, I extends string = never>(
     if (!opened.ok) throw opened.error
     return w
   }
-  /** Each write's changes to this store run one at a time, so each reads what the last staged. */
   const lanes = new WeakMap<Write, Promise<unknown>>()
   const inLane = <T>(w: Write, fn: (w: Write) => Promise<T>): Promise<T> => {
     const run = (lanes.get(w) ?? Promise.resolve()).then(() => fn(w))
-    // The next change waits for this one, whatever its outcome; the caller hears the outcome.
     lanes.set(w, Promise.allSettled([run]))
     return run
   }
@@ -343,20 +300,17 @@ export function persistentStore<R, I extends string = never>(
           if (at === -1) continue
           list.splice(at, 1)
           changed = true
-          // Entries past a full set's end were never read.
           refill ||= full
           continue
         }
         if (at !== -1) continue
         const id = idOf(key)
         const raw = source.entries === "records" ? value : written.get(id)
-        // An entry whose record this commit does not carry is read again.
         if (typeof raw !== "string") {
           refill = true
           continue
         }
         const last = list.at(-1)
-        // A set emptied by this commit refills; until then it holds what the commit adds.
         if (full && last && !first(key, last.entry)) continue
         const before = list.findIndex((i) => first(key, i.entry))
         list.splice(before === -1 ? list.length : before, 0, item(key, id, raw))
@@ -428,12 +382,10 @@ export function persistentStore<R, I extends string = never>(
   const view = live(sourceOf(spec.load))
   view.start()
 
-  /** Each subscribed range's one record set, by what it reads; dropped after its last unsubscribe. */
   const ranges = new Map<
     string,
     { records: LiveSet<R>; subscribers: number; store: ReadonlyStore<RecordSet<R>> }
   >()
-  /** A query's store: it reads while subscribed, through its range's one record set. */
   const whereOf = (key: string, source: Source): ReadonlyStore<RecordSet<R>> => {
     const store: ReadonlyStore<RecordSet<R>> = liveStore<RecordSet<R>>(UNLOADED, {
       whileSubscribed(set) {

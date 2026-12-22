@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A deposit address hand-out: a pooled address first, else a fresh derivation within its limit. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -70,16 +69,13 @@ const shown = (address: string) =>
     failures: 0,
   })
 
-/** `page` whose chain answers a one-row forwarding table. */
 const withTable = (page: Page, tuple: OxideEnvTuple): Page => ({
   ...page,
   chain: { ...page.chain, sipaDeploymentTable: oneRowTableRead(tuple) },
 })
 
-/** The account's addresses over `records`; the first L2 read of a derivation fails. */
 async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPLE) {
   const backend = memoryBackend()
-  // Saved by this version: no migration runs over it.
   await backend.apply([
     ...records.map((r): [string, string] => [
       `acct/sipaDeposits/${r.sipaAddress}`,

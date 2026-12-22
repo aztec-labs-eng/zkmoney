@@ -12,19 +12,12 @@ import {
 } from "@obsidion/passkey-web"
 import { localRefusalsOverLimit } from "./localRefusals"
 
-/**
- * The laptop sign-up sheet's options for what the probes said, with this page's own reads taken
- * now. The sheet and the gate's check of an earlier pick both ask here, so they never disagree; the
- * gate checks only a payment link's pick, whose sheet has no phone link.
- */
 export function signUpSheetOptions(input: {
   creation: LaptopCreation
   reach: PhoneReach
   preferred?: SignUpChoice
   reopened?: SheetReopen
-  /** The device's `localRefusals`. */
   refusals: number
-  /** The sheet can hand the sign-up to the phone by a link. */
   phoneLink: boolean
 }): SignUpOptions {
   const extension = passkeyExtensionFor()
@@ -40,5 +33,4 @@ export function signUpSheetOptions(input: {
   })
 }
 
-/** What a sign-in, a phone, or a failed probe says about this laptop creating: it doesn't. */
 export const PHONE_CREATION: LaptopCreation = { local: false, chromeTip: false }

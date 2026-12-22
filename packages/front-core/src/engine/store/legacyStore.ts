@@ -1,27 +1,20 @@
 import { memoryStore, type ReadonlyStore } from "./store"
 
-/** A source that is not a store: a read, and a signal that the next read would differ. */
 export interface StoreSource<T> {
   read(): T | Promise<T>
   subscribe(onChange: () => void): () => void
 }
 
-/** A source's last read; `loaded` once a read landed. */
 export interface Sourced<T> {
   loaded: boolean
   value: T
 }
 
-/** A failed read keeps the last value and still surfaces. */
 const surface = (err: unknown) =>
   queueMicrotask(() => {
     throw err
   })
 
-/**
- * A source as a store. While watched it subscribes, then reads, and reads again on every change; the
- * latest read wins. Each first subscriber reads afresh, so nothing written while unwatched is missed.
- */
 export function legacyStore<T>(source: StoreSource<T>, initial: T): ReadonlyStore<Sourced<T>> {
   const state = memoryStore<Sourced<T>>({ loaded: false, value: initial })
   let watchers = 0

@@ -1,10 +1,8 @@
-/** The bug report and feedback forms offer Settings' usage data switch while sharing is off. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-// Before the feedback endpoint is read.
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
@@ -49,7 +47,6 @@ const open = (banner: number) =>
   act(() => host.querySelectorAll<HTMLButtonElement>(".zkm-feature-card--button")[banner]!.click())
 const close = () =>
   act(() => form()!.querySelector<HTMLButtonElement>(".ww-modal__close button")!.click())
-/** Clicks a usage data switch and waits for the setting it saves. */
 const flip = (control: HTMLButtonElement | null | undefined, to: boolean) =>
   act(async () => {
     control!.click()
@@ -63,7 +60,6 @@ const submit = async (text: string) => {
   })
   await act(async () => {
     form()!.querySelector<HTMLButtonElement>(".zkm-primary-btn")!.click()
-    // The stubbed request answers at once; one macrotask lets the form take the answer.
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
   expect(form()!.querySelector('[role="status"]')).not.toBeNull()
@@ -74,9 +70,7 @@ beforeEach(async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: { body: string }) => {
-      // A saved bug report starts the wallet reading the published list of fixed ids.
       if (!url.endsWith("/feedback")) return Response.json({})
-      // Each bug report goes under a new id; everything else it sends is compared.
       const report = JSON.parse(init.body) as Record<string, unknown>
       delete report.bug_report_id
       bodies.push(JSON.stringify(report))

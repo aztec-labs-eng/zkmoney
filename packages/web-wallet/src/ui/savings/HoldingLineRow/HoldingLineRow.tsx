@@ -12,7 +12,6 @@ import copy from "@obsidion/wallet-features/savings/HoldingLineRow/HoldingLineRo
 
 export const COIN = 40
 
-/** How a line names itself: its coin, title, the line under it, and its rate. */
 export function holdingFace(row: HoldingRowView<HoldingWords>) {
   const rateName = row.words?.rateName
   return {
@@ -23,10 +22,6 @@ export function holdingFace(row: HoldingRowView<HoldingWords>) {
   }
 }
 
-/**
- * What a line shows for its worth, and whether it is still being read. A line with nothing found
- * yet in the sync shows a placeholder, and a line whose price failed shows `unpriced`.
- */
 export function holdingWorth(
   row: HoldingRowView<HoldingWords>,
   hidden: boolean,
@@ -42,7 +37,6 @@ export function holdingWorth(
   }
 }
 
-/** A Savings line as a row: its coin, symbol, yield, worth and rate. */
 export function HoldingLineRow({
   row,
   hidden,

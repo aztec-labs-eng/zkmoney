@@ -4,7 +4,6 @@ import { selectReceivedRequestCount } from "@obsidion/wallet-features/flows/requ
 import { useContactDirectory } from "../../session/contacts"
 import { useSession } from "../../session/session"
 
-/** The count on the navigation's Requests entry. */
 export function useReceivedRequestCount(): number {
   const { requests: store, page } = useSession()
   const { contacts, hydrated, failed } = useContactDirectory()

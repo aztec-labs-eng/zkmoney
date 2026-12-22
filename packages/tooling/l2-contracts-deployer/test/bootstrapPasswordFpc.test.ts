@@ -1,8 +1,3 @@
-/**
- * Chain-free half of the PasswordFPC bootstrap: which transaction a given on-chain state owes, and
- * the durability of the claim record that keeps a crashed bridge recoverable. The chain-bound half
- * lives in the sandbox lane.
- */
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -31,7 +26,6 @@ describe("planBootstrap", () => {
   })
 
   it("still proceeds when a whole instance is below threshold — it can pay, so the deploy runs", () => {
-    // Refilling is an operator action; a deploy must not silently start bridging.
     expect(planBootstrap({ ...whole, balance: 99n }, 100n)).toEqual({ kind: "ready" })
   })
 
@@ -58,8 +52,6 @@ describe("planBootstrap", () => {
   })
 
   it("completes an uninitialised instance before its balance decides anything", () => {
-    // Read as a flat predicate a low balance would look like a funding problem; it isn't, and
-    // acting on it would leave a funded contract nobody can pay through.
     const action = planBootstrap({ ...whole, initialised: false, balance: 0n }, 100n)
     expect(action.kind).toBe("build")
   })
@@ -71,8 +63,6 @@ describe("planBootstrap", () => {
 
 describe("CI state round-trip", () => {
   it("names the claim file in the deploy script that persists it", () => {
-    // The claim secret is only recoverable if CI carries this file between runs; it lives beside
-    // state.json, so adding one and forgetting the other silently strands a bridged deposit.
     const script = readFileSync(
       join(import.meta.dirname, "../../deployctl/bash/contracts/run_contract_deployer.sh"),
       "utf8",
@@ -82,8 +72,6 @@ describe("CI state round-trip", () => {
 })
 
 describe("assertWithinFpcMaxFee", () => {
-  // One da-gas and one l2-gas unit each priced at 1, split across execution and teardown, so the
-  // worst case is exactly 4 and the boundary is unambiguous.
   const settings = (gas: number, teardown: number) =>
     GasSettings.from({
       gasLimits: { daGas: gas, l2Gas: gas },
@@ -101,9 +89,6 @@ describe("assertWithinFpcMaxFee", () => {
   })
 
   it("counts teardown gas, which getFeeLimit() alone would miss", () => {
-    // The contract asserts over gasLimits + teardownGasLimits. A check that ignored teardown would
-    // pass this at a ceiling of 2 and the FPC would then reject the tx in private, killing the
-    // deploy with no in-place remedy.
     expect(() => assertWithinFpcMaxFee(settings(1, 1), 2n)).toThrow(/exceeds max_fee/)
   })
 

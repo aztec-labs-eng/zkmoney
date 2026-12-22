@@ -1,7 +1,3 @@
-/**
- * Whether the page started on an origin with nothing stored: only then may a visitor's first screen
- * show before the wallet database opens.
- */
 import { afterEach, describe, expect, it } from "vitest"
 import { createFreshOrigin } from "../../../src/platform/storage/freshOrigin"
 import { testWalletDbs } from "../../support/fakeWalletDb"

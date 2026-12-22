@@ -6,7 +6,6 @@ import { unsweepableCopy } from "../../src/deposit/unsweepableCopy"
 const E18 = 10n ** 18n
 const FEE = E18 / 10_000n
 const ETH = { unit: "ETH", decimals: 18 }
-/** 4 ETH at an address whose row credits at most 3. */
 const over = {
   messageSecret: "0x1",
   tokenSymbol: "WETH",

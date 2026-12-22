@@ -1,11 +1,4 @@
 // @vitest-environment node
-/**
- * The historic residual probe's derivation, unmocked, over two generations of ONE rollup version —
- * the shape a sandbox portal roll produces and the shape that hid a funded deposit: the two
- * generations share a factory, a rollup version and an event set, and differ only in the deposit
- * implementation they published. Deriving both against a single implementation collapses them onto
- * the same addresses, which is what taking one generation's implementation for the other would do.
- */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -20,7 +13,6 @@ const EVENTS = [
   { messageSecret: new Fr(12).toString(), resweepable: false },
 ]
 
-/** Both generations of the roll: everything a SIPA address commits to is shared but the impl. */
 const generation = (depositSIPAImplementation: string): OxideEnvTuple =>
   ({
     version: "v4",

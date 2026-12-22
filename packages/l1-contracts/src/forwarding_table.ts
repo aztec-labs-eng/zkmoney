@@ -3,8 +3,6 @@ import { type Address, BaseError, ContractFunctionRevertedError, type PublicClie
 import { ForwardingTableAbi } from './artifacts.js';
 import { IntentForwardingTableAbi, type SipaIntent } from './intent_sipa.js';
 
-/** `ForwardingTable.rowFor(token, sipaFactory)`: where a sweep of `token` by a SIPA of `sipaFactory` goes, and what it
- *  pays. */
 export interface ForwardingTableRow {
   portal: Address;
   beneficiary: Address;
@@ -12,11 +10,6 @@ export interface ForwardingTableRow {
   sweepTip: bigint;
 }
 
-/**
- * The row of `token` for the SIPAs of `rowKey` in `forwardingTable`: a SIPA factory, or an intent on a table of the
- * intent factory. Undefined when the table does not list the token or the key: a sweep of that token reverts, and the
- * funds stay in the SIPA for recovery.
- */
 export async function readForwardingTableRow(
   publicClient: PublicClient,
   forwardingTable: Address,

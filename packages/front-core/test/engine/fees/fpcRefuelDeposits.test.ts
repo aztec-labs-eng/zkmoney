@@ -12,14 +12,10 @@ import { FpcRefuelDeposits, SCAN_BLOCKS } from "../../../src/engine/fees/fpcRefu
 const FPC = { address: AztecAddress.fromBigIntUnsafe(0xfcn), artifact: {} as never }
 const SECRET = new Fr(7n)
 const SECRET_HASH = (await computeSecretHash(SECRET)).toString()
-/** The fee-per-gas the FPC's config sponsors at. */
 const FEES = new GasFees(10n ** 15n, 10n ** 15n)
-/** The least a deposit holds to pay for its claim at the FPC's own fee-per-gas. */
 const MIN_AMOUNT = claimFpcRefuelMaxFee(FEES)
-/** The L2 base fee, and the fee an unsponsored tx declares at it. */
 const BASE_FEE = 10n ** 12n
 const MARKET_FEE = BASE_FEE * BigInt(FEE_MULTIPLIER)
-/** The least a deposit holds to pay for its claim at the market fee. */
 const WORTH_AMOUNT = claimFpcRefuelMaxFee(new GasFees(MARKET_FEE, MARKET_FEE))
 const HEAD = 200_000n
 const OLD_BLOCK = HEAD - SCAN_BLOCKS - 1_000n
@@ -177,31 +173,20 @@ describe("FpcRefuelDeposits", () => {
 type Deposit = {
   block: bigint
   index: bigint
-  /** The oldest L2 tip that holds its claim: "finalized" means finalized and latest. */
   consumed?: "finalized" | "latest"
-  /** By default, enough to pay for its claim at the FPC's fee-per-gas. */
   amount?: bigint
-  /** By default, the FPC's claim secret's: a skim deposit. */
   secretHash?: string
 }
 
-/**
- * One L1 and one L2 node over the same deposits, and the FPC's claims. A claim's nullifier is
- * stubbed as its message hash, the deposit's key, so the node finds a claim by that key.
- */
 function chain(deposits: Deposit[]) {
   const state = {
     head: HEAD,
     finalized: HEAD - 64n,
-    /** Messages the L2 has inserted: a deposit is ready once its index is below this. */
     inserted: 1_000n,
-    /** The oldest block the RPC still serves logs for. */
     prunedBelow: 0n,
     deposits,
     portal: `0x${"aa".repeat(20)}`,
-    /** The blocks the log reads covered. */
     read: 0n,
-    /** The L2 base fee; the DA one is zero. */
     baseFee: BASE_FEE,
   }
   const keyOf = (deposit: Deposit) => new Fr(deposit.index + 1n)
@@ -252,7 +237,6 @@ function chain(deposits: Deposit[]) {
   return { state, l1, node, claims }
 }
 
-/** Scans that each start at the cursor the last one returned, as the refuel task's are. */
 function scanner(fixture: ReturnType<typeof chain>, floor: () => Promise<bigint | undefined>) {
   const deposits = new FpcRefuelDeposits(
     fixture.l1 as never,
@@ -272,7 +256,6 @@ async function leafOf(scan: () => Promise<{ leafIndex: bigint } | undefined>) {
   return (await scan())?.leafIndex
 }
 
-/** The first deposit the scans find while they walk from the floor to the head. */
 async function firstDeposit<T>(scan: () => Promise<T | undefined>) {
   for (let walked = 0n; walked <= HEAD; walked += SCAN_BLOCKS) {
     const deposit = await scan()

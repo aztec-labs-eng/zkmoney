@@ -18,7 +18,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** A form page, as Send and New request: one centered column. */
 export const Form: Story = {
   args: {
     title: "Send",
@@ -33,7 +32,6 @@ export const Form: Story = {
   },
 }
 
-/** A page of several actions, as Deposit and Withdraw: the primary pages' column. */
 export const Wide: Story = {
   args: {
     title: "Withdraw",

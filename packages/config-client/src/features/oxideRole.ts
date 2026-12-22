@@ -10,7 +10,6 @@ export type RoleProblemCode =
 
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
-/** The Oxide feature `id` names for `role` in `deployment`, or why it cannot serve it. */
 export function resolveOxideRole(
   deployment: OxideDeployment,
   role: OxideRole,

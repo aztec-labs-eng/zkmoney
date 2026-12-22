@@ -1,7 +1,3 @@
-/**
- * A request link's page flow: a payment its payer says they made another way, confirmed by the
- * requester the way a split's share is.
- */
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore, type Requests } from "@obsidion/front-core/headless"
 import type { SplitFailure } from "./splitForm"
@@ -16,7 +12,6 @@ export interface RequestLinkPageFlow {
   state: ReadonlyStore<RequestLinkPageState>
   openConfirm(): void
   close(): void
-  /** The payment its payer said they made arrived. */
   confirm(): Promise<void>
   start(signal: AbortSignal): void
 }

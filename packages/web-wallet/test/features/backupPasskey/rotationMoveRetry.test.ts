@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A move retried by the user, over the session's Task and the real flow, still reaches done. */
 import { createPace } from "@obsidion/core/cadence"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { BackupRotationRecord } from "@obsidion/front-core"
@@ -25,7 +24,6 @@ const flush = async (rounds = 1) => {
   for (let i = 0; i < rounds; i++) await new Promise((r) => setTimeout(r, 0))
 }
 
-/** Past the re-root, its funding swept, with nothing moved yet. */
 const rerooted = (): BackupRotationRecord =>
   signedRecord({
     phase: "rerooted",
@@ -33,7 +31,6 @@ const rerooted = (): BackupRotationRecord =>
     sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
   })
 
-/** The session's Task over the made store, polling as soon as each run ends. */
 function start(made: Made) {
   const work = rotationWork(made.store, made.deps, {
     address: TWO_KEY,
@@ -43,7 +40,6 @@ function start(made: Made) {
   return work
 }
 
-/** Finalizes every transaction and approves each chunk the Task waits on, until the record is done. */
 async function settleMove(made: Made, work: ReturnType<typeof start>, cap = 40) {
   for (let i = 0; i < cap; i++) {
     if ((await made.store.get(OWNER))?.phase === "done") return
@@ -84,7 +80,6 @@ describe("a retried backup move", () => {
 
   it("keeps watching the move when a retry overtakes the resume its own phase change started", async () => {
     const made = makeFlowDeps()
-    // The retry plans first; the resume plans once the retry's send is out, so its write is refused.
     let retryPlans!: () => void
     let resumePlans!: () => void
     let sends!: () => void

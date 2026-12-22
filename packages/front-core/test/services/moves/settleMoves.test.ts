@@ -25,7 +25,6 @@ const vaultWorld = (opts: WorldOptions = {}) =>
   moveWorld({ rail: "executor", balances: { [DAI_PORTAL]: VAULT_AMOUNT }, ...opts })
 const STRANGER = `0x${"5e".repeat(20)}` as const
 
-/** Mines `n` empty blocks. */
 async function mine(world: Pick<MoveWorld, "l1">, n: number) {
   for (let i = 0; i < n; i++) await world.l1.mine()
 }
@@ -98,11 +97,9 @@ describe("settlePass", () => {
   it("commits a move's release and its cursor together or not at all", async () => {
     const world = await moveWorld()
     const move = await olderSkyMove(world, "in", 100n)
-    // The run lands past the first span, so the pass that sees the release records a cursor.
     const gap = Number(MOVE_SCAN_SPAN + MOVE_SCAN_MARGIN)
     await runRoute(world, move, { assets: 97n, deposit: 90n, gap })
     const { moves } = world.deps
-    // The pass's write stops at the cursor, as a crash between the two writes would.
     const crashing: MoveStore = {
       ...moves,
       apply: (id, event, w) =>
@@ -152,7 +149,6 @@ describe("settlePass", () => {
     "reads and claims nothing more once the pass's signal aborts during $during",
     async ({ during, phase }) => {
       const aborting = new AbortController()
-      /** The reads that answered after the abort. */
       const late: string[] = []
       const watched =
         <A extends unknown[], T>(name: string, read: (...args: A) => Promise<T>) =>
@@ -204,7 +200,6 @@ describe("settlePass", () => {
     for (const key of Object.keys(calls)) delete calls[key]
 
     await world.settle()
-    // Waiting: whether it is released. Run: that, its release, and its run with its deposit.
     expect(calls).toEqual({
       head: 1,
       read: 1,
@@ -217,8 +212,6 @@ describe("settlePass", () => {
   })
 })
 
-// Anyone can fund and run a move's escrow, any number of times, or deposit to its commitment: only
-// its own release's run and the deposit that run makes are the move's (ZKM-2143, ZKM-1969).
 describe("a move's own run and deposit", () => {
   it("claims the run its release paid for, not a stranger's run of its escrow before or after it", async () => {
     const world = await moveWorld()
@@ -241,7 +234,6 @@ describe("a move's own run and deposit", () => {
     expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
   })
 
-  // A reorg can drop the release and mine it again later, past a stranger's run of the escrow.
   it("reads a release again where a reorg moved it, so a run before its new place is not the move's", async () => {
     const world = await moveWorld()
     const move = await olderSkyMove(world, "in", 100n)
@@ -290,8 +282,6 @@ describe("a move's own run and deposit", () => {
     expect(await world.account.balance(VAULT_HOLDING.held)).toBe(900n)
   })
 
-  // The stranger's tx deposits around the release and forges a recovery of it with a portal of its
-  // own. A node behind the chain can leave the deposit out of a pass's read.
   it("claims a vault move's own deposit when a stranger wraps its release in a tx of their own", async () => {
     const amount = 1_000n * 10n ** 18n
     const world = await moveWorld({ rail: "executor", balances: { [DAI_PORTAL]: amount } })
@@ -342,7 +332,6 @@ describe("a deposit's claim", () => {
     const other = await olderSkyMove(world, "in", 100n)
     const { made } = await runRoute(world, early, { assets: 97n, deposit: 90n })
     await runRoute(world, other, { assets: 97n, deposit: 90n })
-    // As an older build's record carries it: the deposit seen, its message key not kept.
     const { messageKey, ...deposit } = made.deposit
     await world.moves.apply(early.id, { type: "depositSeen", txHash: made.txHash, deposit })
     world.l1.inTransit.add(messageKey)
@@ -412,12 +401,10 @@ describe("a move whose burn never went out", () => {
   it("stays burning while its record may still be seeded, then ends dropped", async () => {
     const world = await moveWorld()
     const sent = await olderSkyMove(world, "in", 100n)
-    // Saved, then the tab closed before the burn's record was seeded.
     const { phase, l1, ...built } = sent
     const id = "wdraw_unseeded"
     const record = { ...built, id, withdrawalLocalId: id, quote: sent.quote ?? built.quote! }
     await world.moves.apply(id, { type: "built", record })
-    // A later tab runs the wallet now.
     world.tab.activeSince = record.startTime + 1
 
     world.clock.now += WITHDRAWAL_SUBMIT_TIMEOUT_MS - 1

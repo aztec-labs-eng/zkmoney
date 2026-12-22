@@ -38,7 +38,6 @@ export class LocalReviewTool implements vscode.LanguageModelTool<ToolInput> {
     ): Promise<vscode.LanguageModelToolResult> {
         const { filePath, stage } = options.input;
 
-        // Auto-detect review from current git branch
         const review = await this.resolveReview();
         if (!review) {
             return new vscode.LanguageModelToolResult([
@@ -52,13 +51,11 @@ export class LocalReviewTool implements vscode.LanguageModelTool<ToolInput> {
             ]);
         }
 
-        // Temporarily set as active to read comments
         const previousActive = this.localPrManager.getActiveReview();
         this.localPrManager.setActiveReview(review.id);
 
         const comments = this.storageService.loadComments();
 
-        // Restore previous active if different
         if (previousActive && previousActive.id !== review.id) {
             this.localPrManager.setActiveReview(previousActive.id);
         }
@@ -77,12 +74,10 @@ export class LocalReviewTool implements vscode.LanguageModelTool<ToolInput> {
 
         let threads = comments.threads;
 
-        // Filter by file path if specified
         if (filePath) {
             threads = threads.filter(t => t.filePath.includes(filePath));
         }
 
-        // Filter by stage if specified
         if (stage) {
             threads = threads.filter(t => stageOf(t) === stage);
         }
@@ -117,14 +112,12 @@ export class LocalReviewTool implements vscode.LanguageModelTool<ToolInput> {
     }
 
     private async resolveReview() {
-        // Try auto-detect from current git branch
         const currentBranch = await this.gitService.getCurrentBranch();
         if (currentBranch) {
             const review = this.localPrManager.findReviewByBranch(currentBranch);
             if (review) { return review; }
         }
 
-        // Fall back to active review
         return this.localPrManager.getActiveReview();
     }
 }

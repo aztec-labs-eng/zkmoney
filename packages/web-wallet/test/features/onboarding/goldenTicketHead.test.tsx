@@ -1,4 +1,3 @@
-/** Guards: the ticket intro hands the signup form back, and is saved as seen only after. */
 import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { GoldenTicketIntro } from "../../../src/ui/onboarding/steps/GoldenTicketHead"
@@ -11,7 +10,6 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-/** A phone-width screen whose `(min-width: 960px)` query can be made to match later. */
 function stubPhoneScreen({ reduce = false } = {}) {
   let narrow = true
   const listeners = new Map<string, () => void>()
@@ -89,7 +87,6 @@ describe("GoldenTicketIntro", () => {
     ["is cancelled", (settle: { finish: () => void; cancel: () => void }) => settle.cancel()],
   ])("hands the form back once its leaving animation %s", async (_n, end) => {
     stubPhoneScreen()
-    // The leaving animation runs, as the stylesheet's does on a phone.
     const settle = { finish: () => {}, cancel: () => {} }
     const finished = new Promise<void>((resolve, reject) => {
       settle.finish = resolve
@@ -127,7 +124,6 @@ describe("GoldenTicketIntro", () => {
   })
   it("hands the form back at once under reduced motion, without leaving", async () => {
     stubPhoneScreen({ reduce: true })
-    // A leaving animation that never ends: under reduced motion the intro must not wait for one.
     Object.defineProperty(HTMLElement.prototype, "getAnimations", {
       configurable: true,
       value: () => [{ finished: new Promise<void>(() => {}) }],
@@ -144,7 +140,6 @@ describe("GoldenTicketIntro", () => {
     stubPhoneScreen()
     let finish = () => {}
     const own = new Promise<void>((resolve) => (finish = resolve))
-    // As in the stylesheet: the button's leaving animation ends, and its ticket's shine never does.
     Object.defineProperty(HTMLElement.prototype, "getAnimations", {
       configurable: true,
       value: (options?: { subtree?: boolean }) =>

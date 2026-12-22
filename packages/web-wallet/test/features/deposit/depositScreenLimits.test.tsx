@@ -1,4 +1,3 @@
-/** Guards: copy and scan wait on the fee; the row's own fee, cap and bucket; failed reads show. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -14,17 +13,13 @@ const primed = { tuple: { token: MANIFEST_TOKEN } as never }
 
 const loadDepositDisplayFacts = vi.hoisted(() => vi.fn())
 const demo = vi.hoisted(() => ({
-  /** A two-row table: DAI and USDC each settle on their own row. */
   rows: false,
-  /** A Sky table pinned on its sUSDS row whose Main is offered no row. */
   pinnedSavings: false,
-  /** The accepted tokens are not read yet; `failed` once a read failed. */
   unread: false,
   failed: false,
   retry: vi.fn(),
 }))
 
-// Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({
   availableAtomic: 40_000n * 10n ** 18n,
   readFails: false,
@@ -35,7 +30,6 @@ const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacitySt
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
-// The sandbox's one coin, or a case's own table.
 vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, pinnedSavingsRowTokens, singleToken, twoRowTokens } = await import(
     "../../support/depositTokens"
@@ -94,13 +88,11 @@ describe("DepositScreen limits in the address sheet", () => {
   const aboutLimits = () => document.querySelector(`dialog[aria-label="${copy.SHEET_TITLE}"]`)
   const warningDialog = () =>
     document.querySelector("dialog[aria-label='One-time deposit address']")
-  /** Opens the sheet for the one coin the sandbox lists, or the named one. */
   const openSheet = (symbol = "TEST") => openDepositSheet(symbol)
   const openDrawer = () =>
     act(async () =>
       document.querySelector<HTMLButtonElement>('[data-testid="address-limits"] button')!.click(),
     )
-  /** Opens the limit's details from the drawer and returns them. */
   const openLimit = async () => {
     await act(async () =>
       limits()!.querySelector<HTMLButtonElement>("[data-testid='about-limits-link']")!.click(),
@@ -214,7 +206,6 @@ describe("DepositScreen limits in the address sheet", () => {
       const credit = maxCredit(await openLimit())
       expect(credit).toContain(grouped(LIMIT - 0.1))
       expect(credit).toContain("USDC")
-      // The quote, the cap and the capacity bucket are the USDC row's.
       expect(loadDepositDisplayFacts).toHaveBeenLastCalledWith(
         expect.anything(),
         expect.objectContaining({ settlesIn: ROW_USDC }),
@@ -261,7 +252,6 @@ describe("DepositScreen limits in the address sheet", () => {
     loadDepositFacts()
     await renderInSteps()
     await openSheet()
-    // Home's steps stop at the coin; its Continue opens the address sheet.
     await act(async () => byTestId("deposit-coin-continue")!.click())
     expect(shown()).toEqual([false])
     expect(depositAddressSheet()).not.toBeNull()

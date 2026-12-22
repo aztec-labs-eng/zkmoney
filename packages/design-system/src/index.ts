@@ -166,7 +166,6 @@ export {
 } from "./components/StatusRows"
 export { BREAKPOINTS, atOrBelow, type Breakpoint } from "./tokens"
 
-// ---- Contacts (New UI 3.0) ----
 export {
   PrivacyRing,
   PrivacyRating,
@@ -191,9 +190,7 @@ export {
   type PaymentBubbleProps,
 } from "./components/PaymentBubble"
 export { DateDivider, type DateDividerProps } from "./components/DateDivider"
-// ---- end contacts ----
 
-// ---- Shell navigation (New UI 3.0) ----
 export {
   SideNav,
   SideNavItem,
@@ -220,11 +217,6 @@ export {
 } from "./components/DropdownMenu"
 export type { TopNavIconButtonProps } from "./components/NavBars"
 
-// ---- end shell navigation ----
-
-// (spacer between the navigation and content exports)
-
-// ---- Shell content (New UI 3.0) ----
 export { PageHeader, type PageHeaderProps } from "./components/PageHeader"
 export { BackButton, type BackButtonProps } from "./components/BackButton"
 export { SecondaryPage, type SecondaryPageProps } from "./components/SecondaryPage"
@@ -286,9 +278,6 @@ export {
 export { TileBadge, type TileBadgeProps, type TileBadgeState } from "./components/TileBadge"
 export { RowGroup, type RowGroupProps } from "./components/RowGroup"
 
-// ---- end shell content ----
-
-// ---- Activity date range (MonthCalendar, DateRangeFields) ----
 export {
   addDays,
   addMonths,
@@ -312,7 +301,6 @@ export {
   type DateRangeEnd,
   type DateRangeFieldsProps,
 } from "./components/DateRangeFields"
-// ---- Activity filters ----
 export { Popover, type PopoverProps } from "./components/Popover"
 export type {
   FilterChipsSingleProps,
@@ -326,7 +314,6 @@ export {
   type ActiveFilter,
   type ActiveFiltersProps,
 } from "./components/ActiveFilters"
-// ---- Savings ----
 export { VaultCard, type VaultCardProps } from "./components/VaultCard"
 export {
   StackedBarChart,

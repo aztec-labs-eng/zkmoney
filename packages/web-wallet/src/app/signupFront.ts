@@ -10,13 +10,11 @@ import { grantPastUser } from "@obsidion/wallet-features/flows/registration/past
 import { buildPageDetectionDeps } from "@obsidion/wallet-features/flows/registration/registrationFront"
 import { signupBackup } from "./signupBackup"
 
-/** What this build hands a signup on `page` that no platform member answers. */
 export const signupFront = (page: Session["page"]): SignupFront => ({
   askRules,
   admissionRules,
   signIn: signInDeps,
   detectionDeps: (session, extras) => buildPageDetectionDeps(page, session, extras),
-  // A taken tag is refused before the proof burns.
   grantPastUser: async (verified, tag) => {
     try {
       return await grantPastUser(page, verified, tag)

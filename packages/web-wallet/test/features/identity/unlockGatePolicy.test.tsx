@@ -1,4 +1,3 @@
-/** Guards: only a verified passkey unlock opens the wallet, and a stale one shows nothing. */
 import type { PasskeyRequestScope } from "@obsidion/passkey-web"
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -14,7 +13,6 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 vi.setConfig({ testTimeout: 30_000 })
 
-/** A wallet whose derivation depends on `this` and takes the passkey set, like the real one. */
 class FakeWallet {
   readonly tag = "wallet"
   async deriveAccountAddress(msk: { toString(): string }, passkeys: readonly string[]) {
@@ -83,10 +81,6 @@ let root: Root
 
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
-/**
- * The page's wallet when the test has one, and a stored account that is locked: its unlock fails
- * with `h.unlockError`, and each retry runs `h.retryUnlock` first.
- */
 async function openLockedSession() {
   const { service } = await import("@obsidion/front-core")
   const { openTestSession } = await import("../../support/session")
@@ -133,7 +127,6 @@ async function render(entry: string | { pathname: string; state: unknown } = "/"
   await flush()
 }
 
-/** This browser's record for the active passkey, the way a commit leaves it. */
 async function seedRecord(credentialId = "cred") {
   const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
   const { testPage } = await import("../../support/page")
@@ -156,7 +149,6 @@ const tapUnlock = async () => {
   await flush()
 }
 
-/** The root over the graph each test imports again. */
 let pageRoot: typeof import("../../support/page").pageRoot
 let fireEvent: MockInstance<Analytics["fireEvent"]>
 
@@ -200,7 +192,6 @@ describe("UnlockGate", () => {
     h.wallet = new FakeWallet()
     await render()
     expect(unlockButton()).toBeDefined()
-    // The browser's own prompt decides which device answers, so nothing is probed first.
     expect(h.probePhoneReach).not.toHaveBeenCalled()
     expect(h.unlock).not.toHaveBeenCalled()
 
@@ -208,7 +199,6 @@ describe("UnlockGate", () => {
     expect(h.unlock).toHaveBeenCalledTimes(1)
     const [derive, opts] = h.unlock.mock.calls[0]! as [Derive, { signal: AbortSignal }]
     expect(opts.signal).toBeInstanceOf(AbortSignal)
-    // Called detached from the wallet, the way the service calls it, with the record's key.
     await expect(derive({ toString: () => "msk" }, ["ab"])).resolves.toBe("wallet:msk:ab")
     expect(h.retryUnlock).toHaveBeenCalledTimes(1)
   })
@@ -216,7 +206,6 @@ describe("UnlockGate", () => {
   describe("a wallet with a backup", () => {
     const ROOT = "aa".repeat(64)
     const SPARE = "bb".repeat(64)
-    /** The session's root record with both keys in its set, and, when `spare`, the backup's record. */
     async function seedWallet(spare: boolean, session = "cred") {
       const entries: Record<string, unknown> = {
         cred: {
@@ -255,7 +244,6 @@ describe("UnlockGate", () => {
       h.wallet = new FakeWallet()
       h.unlock.mockRejectedValueOnce(phoneRequired()).mockRejectedValueOnce(phoneRequired())
       await render()
-      // The wallet's keys as cards in place of the unlock button; the session's key was last used.
       expect(unlockButton()).toBeUndefined()
       expect(
         Array.from(container.querySelectorAll('[data-testid="unlock-keys"] button'), (b) =>
@@ -269,7 +257,6 @@ describe("UnlockGate", () => {
       await act(async () => backupCard()!.click())
       await flush()
       expect(h.unlock.mock.calls[0]![1]).toMatchObject({ credentialId: "spare" })
-      // The refusal's retry asks the same key; its alternative is the key that did not fail.
       const alternatives = () =>
         Array.from(
           container.querySelectorAll('[data-testid="unlock-other-key"]'),
@@ -420,7 +407,6 @@ describe("UnlockGate", () => {
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(h.retryUnlock).not.toHaveBeenCalled()
 
-    // "Use a different passkey" signs out and reloads into the chooser.
     await act(async () => byTestId("unlock-choose-passkey")!.click())
     expect(h.clear).toHaveBeenCalledTimes(1)
     expect(committed().credentialId).toBeNull()
@@ -480,8 +466,6 @@ describe("UnlockGate", () => {
     await render()
     await tapUnlock()
     expect(byTestId("unlock-refused")?.dataset.reason).toBe("passkey.storedAddressMismatch")
-    // This copy would answer a retry again; the way on is another device, picked on the sign-in
-    // screen with this credential's row hidden.
     expect(byTestId("unlock-retry")).toBeNull()
     expect(byTestId("unlock-show-passkeys")).not.toBeNull()
     await act(async () => byTestId("unlock-show-passkeys")!.click())
@@ -536,7 +520,6 @@ describe("UnlockGate", () => {
     await render()
     expect(byTestId("unlock-install-failed")).toBeNull()
 
-    // The unlock succeeds and front-core's install fails: the pane stays and says why.
     h.retryUnlock.mockImplementationOnce(async () => {
       h.unlockError = "Historical contract instance is missing"
     })
@@ -544,7 +527,6 @@ describe("UnlockGate", () => {
     expect(unlockButton()).toBeDefined()
     expect(byTestId("unlock-install-failed")?.textContent).toContain(catalogCopy.unknown)
 
-    // The next tap starts clean.
     h.unlock.mockRejectedValueOnce(Object.assign(new Error("closed"), { name: "NotAllowedError" }))
     await tapUnlock()
     expect(byTestId("unlock-install-failed")).toBeNull()
@@ -560,7 +542,6 @@ describe("UnlockGate", () => {
   })
 })
 
-/** An unlock inside an app's built-in browser, where the passkey can't be used at all. */
 describe("UnlockGate in an app's built-in browser", () => {
   const UA = {
     android:
@@ -573,7 +554,6 @@ describe("UnlockGate in an app's built-in browser", () => {
     fireEvent.mock.calls.filter(([event]) => event === "action_failed").map(([, props]) => props)
   let ua: { mockRestore: () => void } | undefined
 
-  /** The signed-in page at `pathname` in a browser with this user agent. */
   const at = (pathname: string, userAgent: string) => {
     ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
     const origin = "https://wallet.test"

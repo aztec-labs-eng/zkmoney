@@ -1,4 +1,3 @@
-/** The bridge-in's origin reads and quotes, one Query each over the page's provider and clients. */
 import { describe, expect, it, vi } from "vitest"
 import { zeroAddress, type Address } from "viem"
 import {

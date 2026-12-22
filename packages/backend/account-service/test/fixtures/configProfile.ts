@@ -34,8 +34,6 @@ export function configProfile(
           manifestUrl: "https://manifest.example/staging.v4.json",
           portal: "0xe9431B5A348CF701f10a707c10F71d3A3b8fDB70",
           expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-          // Matches the oxide manifest fixture's updatedAt: a coherent pair is silent, so the
-          // fetch-time advisory stays out of every unrelated test's stderr.
         },
         contracts: {
           oidcKeyRegistry: { address: L2("a"), classId: L2("b") },

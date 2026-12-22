@@ -19,20 +19,6 @@ import type { ReorgTxReceiptLike } from "../../src/core/services/chain/receiptTy
 import type { TokenInTxService } from "../../src/types/tokens"
 import { PausableSerialTask } from "./PausableSerialTask"
 
-/**
- * Reorg e2e: a real tx on the light node, rolled back as a node rolls back when L1 drops its
- * checkpoint, and the wallet's real front-core stores and reorg pass watching it, with the bell's
- * reorg Selector reading the rows. The light node's `unwindTo` prunes its stores and world state
- * with Aztec's own code and sets the rollup's tips on L1 back, so its receipts regress as a real
- * node's do; its sequencer pause holds the tx's re-inclusion. Four scenarios, one tx each:
- *   recover-before-grace (sender / recipient): rollback, demote, quiet re-confirm.
- *   recover-after-grace (sender / recipient): rollback, demote, let a pass read the held row past
- *   its grace window, then resume and require the corrective re-confirmation.
- *
- * XMTP is deliberately absent: it only delivers the recipient's txHash hint. Rows enter
- * the watch set here exactly as the transfer scanner would insert them.
- */
-
 const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs: number) => {
   const start = Date.now()
   while (!(await pred())) {
@@ -61,12 +47,9 @@ describe("reorg e2e (light node)", () => {
   let rollupAddress: string
 
   const txHashObjs = new Map<string, TxHash>()
-  /** The reorg events the bell holds, as its reports Task files them. */
   const filed = new Map<string, NotificationEvent>()
   const activePasses = new Set<PausableSerialTask>()
-  /** How far ahead of the wall clock the passes read the chain. */
   let skew = 0
-  /** The light node behind the test's node client: its sequencer pause and its unwind. */
   const chain = () => (lightWorld() as World).node
 
   const receiptNode = {
@@ -82,7 +65,6 @@ describe("reorg e2e (light node)", () => {
       }
     },
   }
-  /** Passes every 400 ms, one at a time, against the chain the test drives. */
   const startPasses = (): PausableSerialTask => {
     const pass = reorgPass({ now: () => Date.now() + skew, transactionStorage: storage })
     const passes = new PausableSerialTask(
@@ -95,7 +77,6 @@ describe("reorg e2e (light node)", () => {
     return passes
   }
 
-  /** Files what the bell's reorg Selector names at `at`, as its reports Task does; their ids. */
   const fileAt = async (at: number) => {
     const rows = await loadRecords(storage.where("reorged", REORGED))
     for (const { event, answers } of reorgEvents(rows, [], filed, at))
@@ -111,25 +92,18 @@ describe("reorg e2e (light node)", () => {
     logo: "",
   }
 
-  /**
-   * Submit a fresh Schnorr account deploy, the lightest tx there is. A rollback can leave the PXE anchored on a
-   * pruned block; it re-anchors on its next sync, so retry the simulation a few times.
-   */
   const sendAccountDeploy = async () => {
     const manager = await wallet.createSchnorrAccount(Fr.random(), Fr.random())
     const deployMethod = await manager.getDeployMethod()
     for (let attempt = 1; ; attempt++) {
       try {
         return await deployMethod.send({
-          // NO_FROM locks the deployer to universal.
           from: NO_FROM,
           fee: sendOptions.fee,
           wait: NO_WAIT,
         })
       } catch (err) {
         const msg = String((err as { message?: string })?.message ?? err)
-        // "Block hash … not found when resolving query" is the node refusing a query anchored on
-        // a block the rollback pruned — the PXE re-anchors on its next sync.
         const transient =
           msg.includes("Reference block") ||
           ((msg.includes("Block hash") || msg.includes("Block header")) &&
@@ -140,8 +114,6 @@ describe("reorg e2e (light node)", () => {
     }
   }
 
-  /** One real included L2 tx; the reorg layer only ever sees the receipt, and the row
-   * content is seeded independently. */
   const sendRealTx = async (label: string) => {
     const sent = await sendAccountDeploy()
     const hash = sent.txHash.toString().toLowerCase()
@@ -179,7 +151,6 @@ describe("reorg e2e (light node)", () => {
 
   const seedRow = async (kind: "send" | "receive", hash: string, blockNumber: number) => {
     if (kind === "send") {
-      // A send the chain shows, filed by the scan as another device's.
       await storage.record({
         id: hash,
         networkId: rollupAddress,
@@ -208,12 +179,6 @@ describe("reorg e2e (light node)", () => {
     }
   }
 
-  /**
-   * Send one tx, seed its row, wait for the pass to stamp the block anchor, then roll the chain
-   * back past the tx's block. Its re-inclusion stays held until the wallet observes the unwind;
-   * otherwise the next block could include it again before the next pass, and the wallet would see
-   * no reorg at all.
-   */
   const includeAndReorg = async (kind: "send" | "receive") => {
     filed.clear()
     skew = 0
@@ -228,7 +193,6 @@ describe("reorg e2e (light node)", () => {
 
     await chain().pauseSequencer()
     await chain().unwindTo(tx.blockNumber - 1)
-    // The tx is back in the pool, in no block.
     expect((await receiptNode.getTxReceipt(tx.hash)).status).toBe("pending")
     await waitFor(
       "wallet demoted the row of the removed block while re-inclusion was held",
@@ -244,12 +208,8 @@ describe("reorg e2e (light node)", () => {
     return { passes, tx, anchorHash, demotedAt: demoted.demotedAt! }
   }
 
-  /** The sequencer resumes and includes the restored tx in a block of its own. */
   const reinclude = () => chain().resumeSequencer()
 
-  /**
-   * Waits for the row to re-confirm at the replacement chain's block, filing the bell as it goes.
-   */
   const waitForCanonicalReinclusion = async (tx: Awaited<ReturnType<typeof sendRealTx>>) => {
     await waitFor("re-included transaction checkpointed on the replacement chain", async () => {
       await fileAt(Date.now())
@@ -272,7 +232,6 @@ describe("reorg e2e (light node)", () => {
 
     await reinclude()
     const row = await waitForCanonicalReinclusion(tx)
-    // This leg must recover inside the grace window, or the bell rightly reports it.
     expect(Date.now()).toBeLessThan(demotedAt + REORG_GRACE_MS)
     expect(row.reorgEpoch).toBe(1)
     expect(row.status).toBe("success")
@@ -286,7 +245,6 @@ describe("reorg e2e (light node)", () => {
   const assertAlertsThenRecovers = async (kind: "send" | "receive") => {
     const { passes, tx, anchorHash, demotedAt } = await includeAndReorg(kind)
 
-    // The passes read the row as if its grace window had ended, while re-inclusion is still held.
     skew = demotedAt + REORG_GRACE_MS - Date.now()
     await waitFor("a pass found the held row overdue", async () => {
       return (await rowFor(tx.hash)).overdueAt !== undefined

@@ -70,8 +70,6 @@ function parsed(listed: { portalOwner: string; portal: string }) {
 
 const upper = (value: string) => `0x${value.slice(2).toUpperCase()}`;
 
-// Etherplan hashes constructor inputs as strings, so a root variable from the bridges file takes the form that Oxide's
-// root recorded: the Portal owner from Oxide's lowercase variable, the Portal from Etherplan's EIP-55 CREATE2 address.
 test('the root takes the Portal owner in lowercase and the Portal in EIP-55, whatever case the bridges file lists', () => {
   for (const listed of [
     { portalOwner: ownerChecksummed, portal },
@@ -85,8 +83,6 @@ test('the root takes the Portal owner in lowercase and the Portal in EIP-55, wha
   }
 });
 
-// Oxide's root took the Portal owner from its bridge factory, which recorded the PORTAL_OWNER param as written:
-// lowercase on v6-dev and v6-staging, EIP-55 on v6-prod.
 test("the root takes the Portal owner in the case of PORTAL_OWNER, and only for the bridges file's owner", () => {
   const previous = process.env.PORTAL_OWNER;
   try {

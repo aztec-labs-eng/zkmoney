@@ -3,24 +3,6 @@ import type { PrfSlot } from "@obsidion/core/types"
 import { WalletError } from "../../engine/errors"
 import type { RecoveredCandidates } from "./resolveRecoveredMsk"
 
-/**
- * R10 verify-before-commit selection. Given a dual-slot recovery result and a
- * pure (side-effect-free) address-derivation function, return the MSK to commit,
- * or throw — FAIL CLOSED — if no candidate can be safely committed.
- *
- * - `"test"`: commit the single minted candidate. There is no provider
- *   ambiguity and no synced address to verify against.
- * - `"webauthn"` (all production recovery): derive each candidate's account
- *   address and require an exact match against the stored `expectedAddress`,
- *   trying the preferred slot first. Fail closed when `expectedAddress` is
- *   absent (record not yet synced) or no candidate matches — committing an
- *   unverified MSK could land on an unreachable wallet (the P0 hazard).
- *
- * `deriveAddress` MUST be the pure, side-effect-free derivation
- * (`ObsidionWallet.deriveAccountAddress`, bound to the recovered signing key by the
- * caller) that uses the same inputs as account creation, so the recover-time and
- * create-time addresses are comparable.
- */
 export async function selectRecoveredMsk(
   result: RecoveredCandidates,
   deriveAddress: (msk: Fr) => Promise<string>,
@@ -36,14 +18,6 @@ export async function selectRecoveredMsk(
     throw new WalletError("invariant", "Test recovery returned no MSK candidate")
   }
 
-  // "webauthn" — an address match is mandatory WHENEVER an expected address is
-  // available (both authenticator types). The one exception is a SECURITY-KEY
-  // recover with NO available address: a hardware key has a single deterministic,
-  // cross-device-stable slot (no wrong-slot ambiguity), so it commits the
-  // preferred-slot candidate under the explicit "open the wallet this key roots"
-  // semantic. (The orchestrator guards this path so it only runs when the device
-  // has no current wallet — `commitSecret` overwrites the single MSK slot.) A
-  // PLATFORM recover still fails closed without an address.
   if (!expectedAddress) {
     if (result.authenticatorType === "security-key") {
       for (const slot of order) {

@@ -38,7 +38,6 @@ import {
   type BridgeOutReads,
 } from "./bridgeOutQuote"
 
-/** What a bridge-out pays and lands, chosen and priced before the burn. */
 export interface BridgeOutChoice {
   chain: BridgeOutChainProfile
   token: BridgeOutToken
@@ -55,14 +54,9 @@ type BridgeLegArgs = BridgeOutChoice & {
 
 interface BridgeLeg {
   record: Partial<WithdrawalRecord>
-  /** The sdk options of the burn: the executor route it runs. */
   options: Pick<WithdrawalOptions, "multiStep">
 }
 
-/**
- * The bridge leg of a burn from `tuple`: the executor route the burn runs, what its record keeps,
- * and its sdk options. `recoverer` takes back what Across refunds.
- */
 export async function planBridgeLeg(
   { chain }: { chain: BridgeOutReads },
   tuple: OxideEnvTuple,
@@ -70,7 +64,6 @@ export async function planBridgeLeg(
 ): Promise<BridgeLeg> {
   const rail = await requireBridgeOutRail(chain, tuple)
   const leg = executorBridgeLeg(rail.deployment, args)
-  // The tracker reads a recovery off the executor the record names.
   const deployment = await currentDeployment(tuple, "plain")
   const executor = rail.deployment.executor.address as Hex
   return {
@@ -79,11 +72,6 @@ export async function planBridgeLeg(
   }
 }
 
-/**
- * A bridge leg on the deployment's `MultiStepExecutor`: the release pays the fee jar, converts the
- * DAI and deposits it to Across, refunding to `recoverer`'s account. The conversion's floor and
- * Across's fee are the quote's, so the route lands the recorded `minReceived`.
- */
 function executorBridgeLeg(
   deployment: Parameters<typeof buildExecutorBridgeOut>[0],
   args: BridgeLegArgs,
@@ -138,19 +126,12 @@ function executorBridgeLeg(
   }
 }
 
-/**
- * A withdrawal that lands on another chain: the burn pays the deployment's `MultiStepExecutor`,
- * whose release converts the DAI and deposits it to Across for `recipient`. The recovery salt comes
- * from this wallet's secret, so a restored wallet can recover the burn.
- */
 export function submitBridgeOut(
   deps: WithdrawDeps & { session: { page: { chain: BridgeOutReads } } },
   args: BridgeOutChoice & {
     recipient: Address
     recipientAlias?: string
-    /** Where the recipient came from; an address the user entered when unset. */
     recipientProvenance?: WithdrawalProvenance
-    /** The burn, in DAI base units. */
     amountAtomic: bigint
     proverTip?: bigint
   },

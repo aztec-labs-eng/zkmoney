@@ -4,7 +4,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-/** One entry of the relayer's v4 deployment manifest. Unnamed addresses are zero, as in Oxide's own harness. */
 export interface RelayerDeployment {
   label: string
   portal: string
@@ -19,20 +18,17 @@ export interface RelayerDeployment {
   withdrawalSubsidy?: string
   plainWithdrawalExecutor?: string
   operationExecutor?: string
-  /** The deployment's features by id, such as a migration executor (`deployMigrationExecutorFeature`). */
   features?: Record<string, unknown>
 }
 
 export interface RelayerOptions {
   deployment: RelayerDeployment
-  /** Runs operations that pay no profit, as mainnet's relayer does: the record update pays none. */
   allowUnprofitable?: boolean
 }
 
 const ZERO = `0x${"00".repeat(20)}`
 const WORKER = fileURLToPath(new URL("./relayerWorker.mjs", import.meta.url))
 
-/** Anvil account 9: its own nonce space beside the fixture deployer and the sequencer. */
 const RELAYER_KEY = "0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6"
 const SDN =
   "data:application/xml," +
@@ -57,13 +53,11 @@ const entry = (d: RelayerDeployment) => ({
   rollupVersion: String(d.rollupVersion),
 })
 
-/** An entry as a schema 5 deployment: its one bridge's portal and tokens under `bridges`. */
 const deploymentOf = ({ portal, token, l2Token, ...shared }: ReturnType<typeof entry>) => ({
   ...shared,
   bridges: [{ portal, token, l2Token }],
 })
 
-/** Oxide's relayer in its own process, restartable over the same SQLite state. */
 export class MigrationRelayer {
   private worker?: ChildProcess
 
@@ -100,7 +94,6 @@ export class MigrationRelayer {
     return relayer
   }
 
-  /** Restarts the worker over the same state. */
   async restart(): Promise<void> {
     await this.stop()
     await writeFile(this.statusPath, "{}")

@@ -1,21 +1,6 @@
-/**
- * Durable record of an in-flight PasswordFPC bootstrap bridge, keyed by the FPC's counterfactual
- * address and scoped to one network/registry-slot state directory.
- *
- * An L1→L2 message is claimed by its secret, and the portal manager returns that secret only after
- * the deposit mines. Two record shapes cover the window around that: a `Marker` written before the
- * L1 send (so a retry on the same state refuses instead of bridging again) and a `ClaimRecord`
- * written once the deposit mined (so a crash before the claim resumes it). A marker holds no
- * secret; a deposit that mined behind one is not recoverable from this file.
- *
- * Every record carries the chain incarnation it was made against. Reads validate the whole file
- * and fail closed: a file that cannot be read or does not match this shape is refused, never
- * treated as empty, because "no record" would bridge again and forget the secret this file holds.
- */
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
-/** Identity of the chain a record was made against; every field a string. */
 export interface ChainIdentity {
   l1ChainId: string
   l1GenesisHash: string
@@ -23,13 +8,11 @@ export interface ChainIdentity {
   portal: string
 }
 
-/** Written before the L1 deposit is broadcast; replaced by a `ClaimRecord` once it mines. */
 export interface Marker {
   chain: ChainIdentity
   startedAt: string
 }
 
-/** Written once the deposit mined; everything the L2 claim needs, plus the hash to wait on. */
 export interface ClaimRecord {
   chain: ChainIdentity
   claimAmount: string
@@ -51,7 +34,6 @@ export interface BootstrapClaimStore {
   clear(address: string): Promise<void>
 }
 
-/** Also named in `packages/tooling/deployctl/bash/contracts/run_contract_deployer.sh`, which round-trips it through S3. */
 export const BOOTSTRAP_CLAIM_FILE = "passwordFpcBootstrap.json"
 
 interface StoreFile {
@@ -107,7 +89,6 @@ function validRecord(v: unknown): v is BootstrapRecord {
   return false
 }
 
-/** The shape written by builds before records were keyed by address; migrated by hand. */
 function looksLegacy(data: unknown): boolean {
   if (!isPlainObject(data) || !isPlainObject(data.claims)) return false
   return Object.entries(data.claims).some(
@@ -157,8 +138,6 @@ export function fileBootstrapClaimStore(stateDir: string): BootstrapClaimStore {
     return data as unknown as StoreFile
   }
 
-  // Written to a per-process sibling and renamed: a crash leaves the old file or the new one,
-  // never a truncated one, and two writers cannot clobber each other's temp file.
   const write = (data: StoreFile) => {
     mkdirSync(dirname(path), { recursive: true })
     const tmp = `${path}.${process.pid}.tmp`

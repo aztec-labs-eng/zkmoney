@@ -21,15 +21,9 @@ import {
 export interface ListenOptions {
   tag: string
   config: ResolvedConfig
-  /** Max atomic units auto-paid per incoming request; 0 disables, undefined = 1000 tokens. */
   autoPayMax?: bigint
 }
 
-/**
- * Run the bot as a full counterparty: mount front-core's inbox pipeline
- * (verified transfer receive with spendable notes, payment requests) over the node adapters, auto-pay capped requests, and
- * print every event as a JSON line.
- */
 export async function runListen(opts: ListenOptions): Promise<void> {
   const identity = await loadOrCreateIdentity({
     tag: opts.tag,
@@ -52,7 +46,6 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   const xmtp = new NodeXmtpClient(client, identity.persisted.xmtpAddress)
   const storage = botStorage(opts.config, opts.tag)
   const networkId = `aztec-${opts.config.network}`
-  // Default cap is decimals-aware: 1000 whole tokens of whatever the deployment uses.
   const autoPayMax = opts.autoPayMax ?? 1000n * 10n ** BigInt(wallet.tokenDecimals)
 
   const status = async (event: string) => {
@@ -124,9 +117,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     autoPayMax: autoPayMax.toString(),
   })
 
-  // Catch up before reporting ready; the runtime then holds the stream and runs the probe and sweep.
   await pipeline.driver.pollNow()
-  // Chain-native transfer ingest — the scanner is the only receive path for transfers.
   const scanContext = {
     accountAddress: wallet.l2Address,
     accountTag: identity.persisted.tag,
@@ -145,8 +136,6 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   await runtime.wake(scan)
   await status("ready")
 
-  // Parallel raw stream for terminal chat visibility only — the driver owns all
-  // typed-content processing and state; this logs text and unknown types.
   const dispose = await streamAllMessages(client, {
     onText: (m) =>
       log.raw({

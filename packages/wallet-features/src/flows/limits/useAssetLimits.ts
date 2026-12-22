@@ -4,7 +4,6 @@ import type { AssetLimitFact } from "../../limits/aboutLimitsView"
 import type { AssetWords } from "../token/assetUnits"
 import { selectAssetLimits } from "./assetLimits"
 
-/** Each listed investing asset's maximum per deposit; none for a visitor and until read. */
 export function useAssetLimits({
   moveCommands,
   page,

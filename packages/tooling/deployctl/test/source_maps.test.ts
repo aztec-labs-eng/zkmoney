@@ -21,7 +21,6 @@ const DIST = "packages/web-wallet/dist"
 const SOURCE_MAPS = "packages/web-wallet/dist-source-maps"
 const COMMIT = "139e9160c70743ae562523fc87319318e6234820"
 
-/** A temporary repository root holding `files`: a path alone holds itself as its content. */
 function workspace(files: (string | [path: string, content: string])[]) {
   const root = mkdtempSync(join(tmpdir(), "source-maps-"))
   for (const file of files) {
@@ -39,7 +38,6 @@ interface Call {
   awsSession: string[]
 }
 
-/** Puts `name` on the workspace's PATH. Each call records what it was given, then runs `body`. */
 function standIn(root: string, name: string, body = "") {
   mkdirSync(join(root, "bin"), { recursive: true })
   writeFileSync(
@@ -161,7 +159,6 @@ const uploads: {
   name: string
   token?: string
   project?: string
-  /** null: the build recorded none. */
   release?: string | null
   maps?: boolean
   status: number

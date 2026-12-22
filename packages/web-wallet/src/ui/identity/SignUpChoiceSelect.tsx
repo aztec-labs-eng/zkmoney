@@ -32,10 +32,6 @@ function Card({
   )
 }
 
-/**
- * Where a new passkey lives: the chosen option drawn as a card that opens a listbox of the options.
- * One option is a plain card, since there is nothing to choose.
- */
 export function SignUpChoiceSelect<Id extends string>({
   options,
   selected,
@@ -48,11 +44,9 @@ export function SignUpChoiceSelect<Id extends string>({
   options: readonly SignUpChoiceOption<Id>[]
   selected: Id
   onChange: (id: Id) => void
-  /** The picker label's id. */
   labelledBy: string
   disabled?: boolean
   testId?: string
-  /** Takes the focus as it mounts: the way back from a panel that stood in its place. */
   autoFocus?: boolean
 }) {
   const id = useId()
@@ -68,7 +62,6 @@ export function SignUpChoiceSelect<Id extends string>({
     if (autoFocus) triggerRef.current?.focus()
   }, [autoFocus])
   useDomEffect(() => {
-    // usePickerDismiss scrolls the list into view.
     if (open) listRef.current?.focus({ preventScroll: true })
   }, [open])
 
@@ -116,8 +109,6 @@ export function SignUpChoiceSelect<Id extends string>({
       event.preventDefault()
       choose(active)
     } else if (event.key === "Tab") {
-      // The list is gone before the browser moves focus, so it moves from the trigger: Tab goes
-      // past it, Shift+Tab stays on it, kept from the sheet's own focus wrap.
       close()
       if (event.shiftKey) {
         event.preventDefault()

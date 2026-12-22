@@ -24,10 +24,8 @@ describe("tokensToMove", () => {
   it("judges each vault's shares by their own balance, so none is left behind", () => {
     const tokens = (holdings: PreviousHolding[]) =>
       tokensToMove(TOKENS, holdings).map((token) => token.l2Token)
-    // Sky emptied while the vault still holds shares: the vault's shares take a pass.
     expect(tokens([held(MAIN, 0n), held(SKY, 1n), held(VAULT, 500n)])).toEqual([VAULT])
     expect(tokens([held(MAIN, 50n), held(SKY, 500n), held(VAULT, 0n)])).toEqual([MAIN, SKY])
-    // A token no check has read takes a pass.
     expect(tokens([held(MAIN, 0n), held("0xVAULT", 500n)])).toEqual([SKY, VAULT])
   })
 })

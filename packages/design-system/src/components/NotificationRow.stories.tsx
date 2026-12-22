@@ -26,12 +26,10 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Figma 2685:43577: unread, with the green dot after the time. */
 export const Unread: Story = { args: { status: "unread" } }
 
 export const Read: Story = {}
 
-/** Work still running: a spinner after the time, and no clear button until it settles. */
 export const Pending: Story = {
   args: {
     icon: "arrow-up-right",
@@ -44,7 +42,6 @@ export const Pending: Story = {
   },
 }
 
-/** A long failure reason wraps to three lines. */
 export const LongDescription: Story = {
   args: {
     icon: "alert-triangle",

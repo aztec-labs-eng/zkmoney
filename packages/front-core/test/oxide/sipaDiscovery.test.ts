@@ -10,9 +10,6 @@ const { fetchRecordsMock, historicalRecordsMock, selectResolverMock, FAKE_ARTIFA
   }),
 )
 
-// package; the bundled artifact loader needs no real artifact here. AztecAddress
-// gets a minimal fromString/toString fake. Registration runs through the real
-// `ensureContractRegisteredInPXE`.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1682
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ensureContractRegisteredInPXE: (await importOriginal<typeof import("@obsidion/sdk")>())
@@ -38,7 +35,6 @@ import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { queries } from "../../src/engine/runtime/query"
 import { memoryStore } from "../../src/engine/store/store"
 
-/** Each test's scans start empty. */
 let scans = deploymentScans(
   queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
   () => CLIENT,
@@ -140,8 +136,6 @@ describe("setupSipaDiscovery", () => {
     expect(result.broadcaster.toString()).toBe(TUPLE.l2Broadcaster)
   })
 
-  // The resolver tags SIPA events from address keys, with no handshake, so a PXE that skips this
-  // registration never finds a deposit sent to the user's name.
   it("registers the resolver as an address-derived tagging source", async () => {
     const pxe = makePxe()
 
@@ -246,9 +240,6 @@ describe("setupSipaDiscovery", () => {
     ).rejects.toThrow(/no resolver record/)
   })
 
-  // A SIPA-set replacement moves the operator's record and republishes the manifest one after the
-  // other, in either order. The scan waits on this setup, so it must not stop in between, and the
-  // manifest's operator must still be the only one it takes.
   describe("while the operator's record and the manifest name different tables", () => {
     const NEW_TABLE = "0x7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b"
     const SQUATTER = "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"

@@ -13,11 +13,9 @@ import { transferTransition } from "../engine/transfers/transferTransition"
 import { dropDisplayAmount, floatToAtomic } from "./displayAmounts"
 import { ACCOUNT_STORAGE_KEY, TRANSACTIONS_STORAGE_KEY } from "../core/storages/constants"
 
-/** Where builds before version 5 kept the rows, as the `activity` store at versions 1 to 4. */
 export const ACTIVITY = "acct/activity"
 const ACTIVITY_VERSION = "acct/meta/activity"
 
-/** The texts older builds stored on a row the tab closed on before it was sent. */
 const INTERRUPTED_TEXTS: ReadonlySet<string> = new Set([
   "This payment was interrupted before it was sent. The amount is still in your balance.",
   "The tab closed before it was sent. The amount is still in your balance.",
@@ -32,10 +30,6 @@ type LegacyRow = Omit<Transaction, "id" | "amountAtomic" | "failure"> & {
   amountAtomic?: string
 }
 
-/**
- * The legacy blob's rows: `TRANSACTIONS_STORAGE_KEY` (one JSON array), or, where no build split it
- * out yet, the account blob's `transactions`. A malformed blob holds none.
- */
 export function legacyRows(get: (key: string) => string | null | undefined): object[] {
   const own = get(TRANSACTIONS_STORAGE_KEY)
   const list =
@@ -54,7 +48,6 @@ function parse(raw: string | null | undefined): unknown {
   }
 }
 
-/** One row of a legacy blob, keyed as the store keys it; `index` is its place in the blob. */
 export function legacyRow(row: object, index: number): Transaction {
   return convert(row as LegacyRow, index)
 }
@@ -63,7 +56,6 @@ function convert(legacy: LegacyRow, index: number): Transaction {
   const { queueId, error, amountAtomic, ...row } = legacy
   const operationId = row.operationId ?? queueId
   const txHash = row.txHash ?? ""
-  // A key segment holds no "/".
   const id = (
     operationId ?? (txHash ? txHash.toLowerCase() : `legacy-${row.timestamp}-${index}`)
   ).replaceAll("/", "_")
@@ -91,7 +83,6 @@ function failureOf(error: string): Failure {
     : { code: "tx.failed", detail: error }
 }
 
-/** Paylink rows from before `flavor` existed: an email recipient makes it an email link. */
 function withFlavor(row: Transaction): Transaction {
   const link = row as PaylinkTransaction
   if (typeof link.emailPaymentAction !== "string" || link.flavor !== undefined) return row
@@ -99,18 +90,12 @@ function withFlavor(row: Transaction): Transaction {
   return { ...link, flavor: email ? "email" : "direct" }
 }
 
-/**
- * Moves the rows an `activity` store kept to the transfers store's keys under `prefix`, and drops
- * its index entries and version, in `w`. Returns the version they were migrated to and their ids;
- * none when it never opened.
- */
 async function moveActivity(
   db: Database,
   prefix: string,
   w: Write,
 ): Promise<{ from: number | undefined; ids: string[] }> {
   const [saved, build] = await w.getMany([ACTIVITY_VERSION, `${ACTIVITY_VERSION}.build`])
-  // An index build in progress ran its migration already, to the version it builds.
   const at = build === undefined ? saved : String((JSON.parse(build) as { to: number }).to)
   if (at === undefined) return { from: undefined, ids: [] }
   const rows = await db.range(`${ACTIVITY}/`)
@@ -124,19 +109,11 @@ async function moveActivity(
   return { from: Number(at), ids: rows.map(([key]) => key.slice(ACTIVITY.length + 1)) }
 }
 
-/**
- * Takes over an `activity` store's rows, or imports the legacy blob's on the first open, rows saved
- * under the store winning, and moves every created link out to `paylinks`. The blob is never
- * edited. An own row an older build left pending with no hash was never sent, and fails as
- * interrupted: nothing sends it now.
- */
 export async function migrateTransfers(
   saved: number | undefined,
   w: Write,
   { db, prefix, now }: { db: Database; prefix: string; now: () => number },
 ): Promise<void> {
-  // Versions 6 and 7 add the `unfinalized` and `reorged` indexes, which the open rebuilds, and
-  // version 8 drops the display copy of each amount.
   if (saved === 5 || saved === 6 || saved === 7) {
     for (const [key, raw] of await db.range(`${prefix}/`)) {
       const row = decodeRecord(raw) as Transaction
@@ -187,5 +164,4 @@ export async function migrateTransfers(
   })
 }
 
-/** A row an older build demoted has no `demotedAt`: its grace window starts at the open. */
 const demoteSeen = (at: number) => ({ type: "demoteSeen", at } as const)

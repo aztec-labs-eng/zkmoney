@@ -1,4 +1,3 @@
-/** How fast a withdrawal releases: on its own, or sooner for a prover tip. */
 export type WithdrawalSpeed = "standard" | "faster"
 
 export function etaLabel(seconds: number): string {

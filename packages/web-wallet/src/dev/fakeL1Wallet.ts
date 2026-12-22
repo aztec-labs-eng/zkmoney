@@ -1,4 +1,3 @@
-/** The demo's connected L1 wallet: the page's `L1Wallet` over a memory Store that it writes. */
 import { createWalletClient, custom, type EIP1193Provider, type Hex } from "viem"
 import type { Config } from "wagmi"
 import { WalletError } from "@obsidion/core/errors"
@@ -9,7 +8,6 @@ import type { L1Wallet, L1WalletView } from "@obsidion/front-core"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 
-/** How long the fake wallet takes to connect or switch chain. */
 const ANSWER_MS = 600
 
 export interface FakeL1WalletOptions {
@@ -17,9 +15,7 @@ export interface FakeL1WalletOptions {
   account?: Hex
   walletName?: string
   connected?: boolean
-  /** The demo's injected provider, once installed: `clients()` signs over it. */
   provider?: () => EIP1193Provider | undefined
-  /** The page's clock, which times the wallet's answers; read once the page exists. */
   clock: () => Pick<Page, "now" | "seconds">
 }
 
@@ -60,7 +56,6 @@ export function fakeL1Wallet(
 
   return {
     view: state.readonly,
-    // The demo stands in for the connect picker: it shows while the fake wallet connects.
     async connectAnother(signal) {
       const id = ++attempts
       state.set({ ...disconnected, pickerOpen: true })

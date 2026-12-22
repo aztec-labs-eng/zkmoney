@@ -1,6 +1,3 @@
-// Whether a registration's deposit buys entry to the wallet, as the session's deposits hold it: the
-// view hooks over the admission rules.
-
 import {
   selectSipaDeposit,
   type Page,
@@ -18,7 +15,6 @@ export const useDepositAdmission = (
     admittedIn(page.platform.registrationAsks.admissionRules, view, record),
   )
 
-/** What the record's address showed, as the session's deposits hold it. */
 export const useDepositShown = (
   { sipaDeposits, page }: Pick<Session, "sipaDeposits"> & { page: Pick<Page, "platform"> },
   record: Pick<PendingRegistrationRecord, "sipaAddress"> | null,

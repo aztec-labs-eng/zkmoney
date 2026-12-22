@@ -38,7 +38,6 @@ describe("selectMoveState", () => {
     })
   })
 
-  // The escrow rail's: an executor move is late long before.
   const sky = { rail: "skyEscrow" } as const
 
   it("marks the relayer's drop at its max pending age", () => {
@@ -93,7 +92,6 @@ describe("selectMoveState", () => {
     const at = MINED * 2 + WITHDRAWAL_DELAYED_THRESHOLD_MS
     expect(selectMoveState(move(), proven, at - 1).kind).toBe("pending")
     expect(selectMoveState(move(), proven, at)).toEqual(late)
-    // Unproven, it waits on the proof.
     expect(selectMoveState(move(), burn("l2_mined"), at).kind).toBe("pending")
     const replayed = move({ startTime: MINED, replayedFrom: "0x0b" })
     expect(selectMoveState(replayed, undefined, MINED + WITHDRAWAL_DELAYED_THRESHOLD_MS)).toEqual(

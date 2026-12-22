@@ -1,14 +1,11 @@
-/** A waitlist page's sign-up form and the joined state it turns into. */
 import { emailProblem } from "./email"
 import { InvalidEmailError, type List, type Signup } from "./signup"
 import copy from "./waitlist.copy"
 import { cardPromo } from "../cardPromo"
 
 export interface WaitlistOptions {
-  /** The page's `[data-waitlist]` element, which names its list and holds both states. */
   root: HTMLElement
   submit: (signup: Signup) => Promise<void>
-  /** The page URL. Visible `interest` values start selected; the visitor can change them. */
   href?: string
 }
 
@@ -20,7 +17,6 @@ interface Field {
 
 const LISTS: readonly string[] = ["general", "app", "card", "beta"] satisfies List[]
 
-/** Time for a screen reader to find the joined state before its live text fills in. */
 const ANNOUNCE_MS = 150
 
 export function mountWaitlist({ root, submit, href }: WaitlistOptions) {
@@ -83,7 +79,6 @@ export function mountWaitlist({ root, submit, href }: WaitlistOptions) {
     field.error.textContent = message ?? ""
   }
 
-  // A field that shows an error clears it as soon as its value is fixed.
   for (const field of fields) {
     const recheck = () => {
       if (field.control.hasAttribute("aria-invalid") && !field.problem()) mark(field, undefined)
@@ -114,8 +109,6 @@ export function mountWaitlist({ root, submit, href }: WaitlistOptions) {
     }
   }
   if (interests) {
-    // Native radio grouping gives one answer per question without adding form names that a
-    // no-JavaScript submit would put in the URL.
     for (const item of followUps) {
       for (const radio of item.follow.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
         radio.name = `follow-${item.value}`
@@ -152,8 +145,6 @@ export function mountWaitlist({ root, submit, href }: WaitlistOptions) {
     return picked > 0 ? undefined : copy.errors.interests
   }
 
-  // A wallet link can ask for one or more visible options. The choices stay editable, unknown
-  // values and held promotions are ignored, and no email is ever read from the URL.
   if (interests && href) {
     const requested = new Set(
       (new URL(href).searchParams.get("interest") ?? "")
@@ -171,7 +162,6 @@ export function mountWaitlist({ root, submit, href }: WaitlistOptions) {
     const page = root.ownerDocument.scrollingElement
     if (page) page.scrollTop = 0
     heading.focus({ preventScroll: true })
-    // The body is a live region, so it fills in after it shows and a screen reader reads it out.
     setTimeout(() => {
       find("[data-joined-email]").textContent = address
       if (region) find("[data-joined-region]").textContent = region.selectedOptions[0].text

@@ -25,7 +25,6 @@ import { useSession } from "../../session/session"
 import { useNameClaimPending } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { feedRows } from "@obsidion/wallet-features/flows/feedSources"
 
-/** The feed, from the stores and what the view knows beside them. */
 export function useFeed({
   registration,
   chainTime,
@@ -33,15 +32,10 @@ export function useFeed({
   rows,
   txHash,
 }: {
-  /** The activity rows it lists; Home's newest rows by default. */
   rows?: ReadonlyStore<RecordSet<Transaction>>
-  /** A row a deep link opens, read by its hash wherever it sits. */
   txHash?: string
-  /** The pending registration's own row, while it has one. */
   registration?: { sipaAddress: string; ts: number }
-  /** Reads chain time, which gates a creator paylink's recovery offer. */
   chainTime?: boolean
-  /** The session's account, which alone can take back the links it made. */
   account?: string
 } = {}): {
   feed: Feed
@@ -60,10 +54,8 @@ export function useFeed({
   const lines = useStore(session.savingsLine, (s) => s.lines)
   const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
   const holdingPrices = useHoldingPrices(session)
-  // Pending until the deployment's holdings are read.
   const savingsTokens = useSavingsTokens(session)
   const investTokens = useInvestTokens(session)
-  // A deposit is placed once both are read: an investing asset's must never count as dollars.
   const savingsUnknown = savingsTokens === undefined || investTokens === undefined
   const rotations = rotationView(session)
   const oneKeyAccount = useStore(rotations, (set) => oneKeyToRead(set.records, address))

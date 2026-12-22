@@ -12,7 +12,6 @@ export function l1Rpc(): string {
   return stringField(process.env.ETH_RPC_URL || process.env.L1_RPC_URL, 'ETH_RPC_URL or L1_RPC_URL');
 }
 
-// The rollup the Aztec Registry knows for a version, and its Inbox and Outbox, read from L1.
 export function registryL2(registry: string, rollupVersion: string, rpc = l1Rpc()): RegistryL2 {
   stringField(rollupVersion, 'rollup version', rollupVersionPattern);
   const call = (at: string, signature: string, args: string[] = []) =>
@@ -27,7 +26,6 @@ export function registryL2(registry: string, rollupVersion: string, rpc = l1Rpc(
   };
 }
 
-// The SSM parameter that holds the Aztec node URL for one L2: its own value when one is set, else the environment's.
 export function aztecNodeUrlParameter(environment: string, rollupVersion: string): string {
   const own = parameterPath(environment, undefined, 'L2_AZTEC_NODE_URL', checkRollupVersion(rollupVersion));
   return awsOrMissing(environment, ['ssm', 'get-parameter', '--name', own])
@@ -35,8 +33,6 @@ export function aztecNodeUrlParameter(environment: string, rollupVersion: string
     : parameterPath(environment, undefined, 'AZTEC_NODE_URL');
 }
 
-// The L2 a unit revision serves: its own rollup version (bridge, bridge factory, channel), or that of the bridge or
-// bridge factory it requires.
 export function revisionRollupVersion(bucket: string, environment: string, value: unknown, depth = 0): string {
   const ref = parseCatalogRef(value, environment, 'deployments/');
   const unit = record(fetchCatalogJson(bucket, ref), ref.path);
@@ -47,8 +43,6 @@ export function revisionRollupVersion(bucket: string, environment: string, value
   return revisionRollupVersion(bucket, environment, upstream.ref, depth + 1);
 }
 
-// select_l2 [--github-env] {--rollup-version VERSION | BUCKET REVISION_REF}: exports ROLLUP_VERSION and the Aztec node
-// URL for that L2, after checking that the node serves it on the environment's L1.
 export async function selectL2(args: string[]): Promise<void> {
   const githubEnv = args[0] === '--github-env';
   const rest = githubEnv ? args.slice(1) : args;

@@ -15,7 +15,6 @@ const SAVINGS: RescanToken = { ...MAIN, tuple: { l2Token: "0xsavings" } as Resca
 type TokenRescan = NonNullable<Parameters<typeof rescanWithdrawals>[1]>
 const record = (id: string) => ({ localId: id } as WithdrawalRecord)
 
-/** A scan that answers from `outcomes` in turn, per token, and counts its calls. */
 function scanner(outcomes: Record<string, Array<"ok" | "fail" | "skip">>) {
   const calls: string[] = []
   const scan = vi.fn<TokenRescan>(async (_deps, _wallet, _owner, token, skip) => {
@@ -49,7 +48,6 @@ describe("rescanWithdrawals", () => {
     const { scan, calls } = scanner(outcomes)
     const rescan = rescanWithdrawals(DEPS, scan)
 
-    // The first pass may fail or resolve; either way it leaves no pass behind.
     await Promise.allSettled([rescan(WALLET, OWNER, [first])])
     await rescan(WALLET, OWNER, [MAIN])
     await rescan(WALLET, OWNER, [MAIN])

@@ -12,7 +12,6 @@ const LETTERS: Record<string, string> = {
 }
 
 export interface NumpadProps {
-  /** Current amount string (e.g. "12.5"). */
   value: string
   onChange?: (value: string) => void
   maxDecimals?: number
@@ -20,7 +19,6 @@ export interface NumpadProps {
   className?: string
 }
 
-/** 4x3 amount-entry numpad (digits, decimal, backspace) matching the phone-keypad layout. */
 export function Numpad({ value, onChange, maxDecimals = 2, maxDigits = 10, className }: NumpadProps) {
   const press = (key: string) => {
     if (!onChange) return
@@ -58,7 +56,6 @@ export function Numpad({ value, onChange, maxDecimals = 2, maxDigits = 10, class
   )
 }
 
-/** "0"/"" → "0.00"; preserves a trailing "." while typing; integers render without decimals. */
 export function formatDisplayAmount(raw: string): string {
   const v = raw.replace(",", ".")
   if (v === "" || v === "0") return "0.00"

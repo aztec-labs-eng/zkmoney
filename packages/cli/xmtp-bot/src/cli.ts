@@ -27,7 +27,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(__dirname, "../../../..")
 const shellEnvKeys = new Set(Object.keys(process.env))
 
-/** Mutates process.env, so it runs only on the direct-entry path — importing this module must not. */
 function loadDotenvFiles(): void {
   for (const path of [
     resolve(repoRoot, ".env"),
@@ -70,9 +69,6 @@ export async function buildConfig(
     home: globals.home,
   }
   const config = await resolveConfig(overrides)
-  // The rollupId is only needed by commands that touch Aztec contracts. The QR-handshake
-  // commands don't, so they skip the Aztec-node round-trip: handshake-scan reads only the
-  // Registry on L1.
   if (!config.rollupId && (opts.needsRollupId ?? true)) {
     config.rollupId = await fetchRollupIdFromNode(config.aztecNodeUrl)
   }
@@ -80,11 +76,6 @@ export async function buildConfig(
   return { tag, config }
 }
 
-/**
- * Commander keeps parsed option values on the instance and `parseOptions` does not clear them,
- * so a shared program leaks one caller's flags into the next — which in a test suite means a case
- * can pass off the previous case's argv.
- */
 export function createProgram(): Command {
   const program = new Command()
   program

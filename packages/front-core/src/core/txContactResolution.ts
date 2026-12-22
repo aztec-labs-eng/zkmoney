@@ -1,10 +1,5 @@
 import type { ContactRow } from "../engine/contacts/contacts"
 
-/**
- * Strips the display formatting `@${tag}.zk.money` produces back to a bare tag the contacts
- * directory's `lookup(idOrTag)` indexes on. Returns the original input unchanged when no formatting
- * is detected — handy for counterparty strings that are already bare (e.g. names or addresses).
- */
 function bareTagFromCounterparty(counterparty: string): string {
   let bare = counterparty.trim()
   if (bare.startsWith("@")) bare = bare.slice(1)
@@ -12,20 +7,11 @@ function bareTagFromCounterparty(counterparty: string): string {
   return bare
 }
 
-/**
- * What counterparty resolution reads of the contact directory. The raw `contacts` array lets the
- * resolvers scan L1 and L2 entries by address, so deposit and withdrawal counterparties resolve.
- */
 export interface TxContactDirectory {
   contacts: ContactRow[]
   lookup: (idOrTag: string) => ContactRow | undefined
 }
 
-/**
- * Resolves a single counterparty value (an L1/L2 address, a bare tag like `"alice"`, or a decorated
- * tag like `"@alice.zk.money"`) to a saved contact row — `resolveContactForTx` with the value
- * serving as both display string and address candidate.
- */
 export function resolveContactByCounterparty(
   value: string,
   directory: TxContactDirectory,
@@ -35,15 +21,6 @@ export function resolveContactByCounterparty(
   return resolveContactForTx(trimmed, trimmed, directory)
 }
 
-/**
- * Best-effort lookup for the contact attached to a tx row's counterparty. Tries three resolution
- * strategies in order:
- *   1. address-keyed lookup against the full `contacts` list (includes L1 so deposit/withdrawal
- *      counterparties resolve to the linked-wallet contact)
- *   2. bare-tag lookup (strip `@` and `.zk.money` from the display string, then index by tag)
- *   3. raw counterparty lookup (for already-bare display labels)
- * Returns `undefined` when no match exists — callers keep their unenriched fallback rendering.
- */
 export function resolveContactForTx(
   counterparty: string,
   counterpartyAddress: string | undefined,

@@ -13,26 +13,17 @@ import { RESET_PATH, ResetScreen } from "./ui/shell/ResetScreen"
 import { UnsupportedBrowser } from "./ui/shell/UnsupportedBrowser"
 import copy from "./main.copy"
 
-// A separate chunk, so `/reset` still loads when the wallet's own modules fail. Loading it starts
-// the wallet's boot, once per page.
 const walletBoot = (landing: Landing) =>
   React.lazy(() =>
     importOrReload(() => import("./walletBoot")).then(({ startWalletBoot }) => ({
       default: startWalletBoot(landing),
     })),
   )
-// The launcher's settings page, in its own chunk too. Spelled inline so every other build folds the
-// check to false and drops the chunk.
 const DesktopSettings =
   import.meta.env.VITE_DESKTOP_BUILD === "true"
     ? React.lazy(() => import("./desktopSettings"))
     : null
 
-/**
- * Renders render-time failures (a config error in `createAppServices`, a
- * provider throw) as text instead of a white screen. Pre-DS on purpose — the
- * design system itself may be what failed to load.
- */
 class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, { error?: Error }> {
   state: { error?: Error } = {}
 

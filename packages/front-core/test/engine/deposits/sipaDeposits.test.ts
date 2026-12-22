@@ -20,11 +20,9 @@ const OTHER = `0x${"3b".repeat(32)}`
 const A = "0x00000000000000000000000000000000000000A1" as Address
 const B = "0x00000000000000000000000000000000000000b2" as Address
 const OTHER_SIPA = "0x00000000000000000000000000000000000000c3" as Address
-/** A failure text older builds saved, and a blob that does not parse. */
 const LEGACY_ERROR = "sweep reverted"
 const CORRUPT = "{not json"
 
-/** A record as builds before version 6 saved it: a decimal `amount`, no base units. */
 const legacyFields = (over: Record<string, unknown>) => {
   const { amountAtomic: _, ...kept } = fields()
   return { ...kept, ...over }
@@ -87,7 +85,6 @@ describe("createSipaDeposits migration", () => {
       expect(a).not.toHaveProperty(dead)
     expect(b?.sipaAddress).toBe(B)
     expect((await store.byRecipient(OTHER)).map((r) => r.sipaAddress)).toEqual([B])
-    // The blob stays for a rollback, and nothing writes it again.
     expect(backend.entries.has(KEY_SIPA_DEPOSITS)).toBe(true)
   })
 
@@ -276,12 +273,9 @@ describe("createSipaDeposits broadcast migration", () => {
           ...over,
         }),
       )
-    // Sent under its own Operation, which an older build told the hash only once the node took it.
     saved(1, { state: "sent", txHash: "0x1", operationId: "op1" })
     operation("op1")
-    // A pool fill proving past its hash: it had no Operation.
     saved(2, { kind: "pool", state: "proving", txHash: "0x2" })
-    // Sent under an Operation that already ended: the chain decides it under a new one.
     saved(3, { state: "sent", txHash: "0x3", operationId: "op3" })
     operation("op3", { state: "failed", endedAt: 8 })
     saved(4, { state: "sent" })
@@ -421,8 +415,6 @@ describe("createSipaDeposits slot migration", () => {
       failures: 0,
       ...over,
     })
-    // A was taken from the pool and is the view's address; B the pool still holds; C was taken
-    // and since replaced; D was shown while its broadcast still proved.
     backend.entries.set(
       BROADCASTS_STORAGE_KEY,
       JSON.stringify({
@@ -481,14 +473,12 @@ describe("createSipaDeposits", () => {
       type: "discovered",
       fields: fields({ sipaAddress: OTHER_SIPA }),
     })
-    // A pass saves inside its own write; a check commits its own.
     await expect(
       db.write(async (w) => {
         await store.applyAll([held(B, "5")], w)
         throw new Error("the pass did not save")
       }),
     ).rejects.toThrow()
-    // The write that failed showed nothing: B's next change, still with no funds, says none.
     await store.apply(B, { type: "observed", fields: { observedFrom: "1" } })
     expect(funded).toBe(0)
     await db.write((w) => store.applyAll([held(A, "5")], w))
@@ -507,7 +497,6 @@ describe("createSipaDeposits", () => {
       code: "wallet.notReady",
     })
     expect(await loadRecords(store.view)).toEqual([])
-    // A visitor's own deposits still file.
     expect(await store.apply(A, { type: "discovered", fields: fields() })).toMatchObject({
       sipaAddress: A,
     })

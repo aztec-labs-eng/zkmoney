@@ -82,8 +82,6 @@ describe("link records", () => {
   it("publishes the largest record in the sponsored tx that also subscribes, within its gas caps", () => {
     const parts = linkRecordPayloads({ version: 1, bytes: bytesOf(MAX_LINK_RECORD_BYTES) })
     expect(parts.length).toBeLessThanOrEqual(MAX_SPONSORED_CALLS)
-    // A first publish subscribes in the same tx: the registered rail's gate is the entrypoint's own
-    // call, priced on top of the batched announces.
     const gas = claimFpcBatchGas([
       { name: "registration" },
       ...parts.map(() => ({ name: "announce" })),

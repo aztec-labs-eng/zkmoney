@@ -1,4 +1,3 @@
-// The copy's "In 10 years" and the chart's ten year ticks in index.html match this.
 const YEARS = 10
 
 const usd = (v: number) =>
@@ -6,7 +5,6 @@ const usd = (v: number) =>
 
 const monthlyRate = (rate: bigint) => Math.expm1(Math.log1p(Number(rate) / 1e18) / 12)
 
-/** The balance after `months` of monthly deposits at the current yearly rate, compounded monthly. */
 export function balance(monthly: number, months: number, rate = 0n) {
   if (rate <= 0n) return monthly * months
   const r = monthlyRate(rate)
@@ -14,7 +12,6 @@ export function balance(monthly: number, months: number, rate = 0n) {
   return (monthly * (g - 1)) / r
 }
 
-/** Formats a `RATE_SCALE` yearly rate the way the wallet does: `5.5%`. */
 export function apyPercent(rate: bigint) {
   const tenths = (rate + 10n ** 15n / 2n) / 10n ** 15n
   return `${tenths / 10n}.${tenths % 10n}%`
@@ -22,8 +19,6 @@ export function apyPercent(rate: bigint) {
 
 type RateRead = typeof import("./savingsRate").readSavingsRate
 
-/** The total counts up over 700ms when it first scrolls into view and whenever the amount changes.
- * The bars grow in and follow the same numbers. */
 export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?: RateRead) {
   const field = root.querySelector<HTMLElement>("[data-savings-field]")
   const input = root.querySelector<HTMLInputElement>("[data-savings-monthly]")
@@ -54,7 +49,6 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?
     !result
   )
     return
-  // Without JavaScript the example stays fixed. The mounted control is the live one.
   input.readOnly = false
   const bars = Array.from(chart.children) as HTMLElement[]
   const animate = !reduceMotion && "IntersectionObserver" in window
@@ -72,7 +66,6 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?
     cents.textContent = "." + c
   }
 
-  // A long total shrinks to fit its column instead of overflowing it.
   const fit = () => {
     total.style.removeProperty("--fit")
     const over = total.scrollWidth / total.clientWidth
@@ -168,8 +161,6 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?
   })
   window.addEventListener("resize", fit)
 
-  // No rate until the live read lands: the projection stays a plain sum of deposits and no stale
-  // percentage or earnings is shown. A failed read leaves it that way.
   showWithoutRate()
   const read =
     rateRead ??
@@ -181,7 +172,6 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?
         else showWithoutRate()
       })
       .catch(() => showWithoutRate())
-  // The read loads viem and calls the chain, so it waits until the section is a screen away.
   if ("IntersectionObserver" in window) {
     const near = new IntersectionObserver(
       ([entry]) => {
@@ -201,8 +191,6 @@ export function mountSavings(root: HTMLElement, reduceMotion: boolean, rateRead?
     return
   }
 
-  // First view: the total counts up from zero and the bars grow, each as it scrolls into view.
-  // A chart can enter with most of it below the fold, so start as soon as it is five percent visible.
   const once = (el: Element, run: () => void) => {
     const io = new IntersectionObserver(
       ([entry]) => {

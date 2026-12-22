@@ -5,7 +5,6 @@ import { resolveBlocklistDomain, seedBlocklist } from "../../src/db/seed/blockli
 import { composeWireNameHash } from "../../src/db/seed/wireNameHash.js"
 import { PgNamePolicyStore } from "../../src/stores/PgNamePolicyStore.js"
 
-// Same vector as front-core's RegistryTagResolver.test.ts: the seed must hash exactly as the wallet does.
 const ENS_DOMAIN = "oxidestaging.eth"
 const ALICE_NAME_HASH = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a1334e3bdd706cd"
 
@@ -45,7 +44,6 @@ describe("blocklist seed", () => {
     expect(
       await store.checkAvailability(composeWireNameHash("unseeded-tag-7", ENS_DOMAIN), NOW),
     ).toEqual({ status: "available", blocked: false })
-    // A row under another domain never matches this deployment's claims.
     expect(await store.checkAvailability(composeWireNameHash("admin", "zk.money"), NOW)).toEqual({
       status: "available",
       blocked: false,

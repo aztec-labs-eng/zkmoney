@@ -11,22 +11,14 @@ import { depositTokenRoutes } from "./depositTokenRoutes"
 import { isNativeEth, type SipaFundingToken } from "./sipaFunding"
 import { sipaIntentName, sipaRecordIntent } from "./sipaRoute"
 
-/** A forwarding-table row as the deposit sync reads it: where its sweeps land and what they credit. */
 export interface SipaRow {
   portal: Address
   l2Token: string
-  /** The row's own token: what its sweeps credit on L2, and the units of its fees and cap. */
   token: SipaFundingToken
-  /** Tokens a SIPA swaps into `token` before it sweeps (the mainnet USDC and USDT into DAI). */
   swapped: SipaFundingToken[]
-  /** The intents whose sweeps settle on the row. */
   intents: SipaIntentName[]
 }
 
-/**
- * Every row of `table` a SIPA sweep settles on, in table order, with each token's symbol and decimals. A deposit
- * settles on each row the table prices it on; a registration on the fee token's row.
- */
 export async function sipaRows(
   table: OxideDeploymentTable,
   chainId: number | bigint,
@@ -45,7 +37,6 @@ export async function sipaRows(
   )
   return Promise.all(
     rows.map(async (row): Promise<SipaRow> => {
-      // Every intent's swap inputs: a row that settles registrations alone still takes them.
       const swapped = [
         ...new Set(
           routes.flatMap((r) =>
@@ -74,12 +65,10 @@ export function sipaRowByPortal(rows: readonly SipaRow[], portal: string): SipaR
   return rows.find((row) => sameAddress(row.portal, portal))
 }
 
-/** The row of the bridge whose L2 token is `l2Token`. */
 export function sipaRowByL2Token(rows: readonly SipaRow[], l2Token: string): SipaRow | undefined {
   return rows.find((row) => sameAddress(row.l2Token, l2Token))
 }
 
-/** The row a SIPA funded in `token` settles on: the row of `token`, or of the token it swaps into. */
 export function sipaRowByFunding(
   rows: readonly SipaRow[],
   token: string | undefined,
@@ -92,17 +81,11 @@ export function sipaRowByFunding(
   )
 }
 
-/**
- * The tokens a sweep on `row` may name, in the order a sweep tries them: ether first, since its
- * sweep wraps it and forwards the row's whole balance, any of the row's token beside it included.
- * Then the row's token and its other swap inputs.
- */
 export function sipaRowSweepTokens(row: SipaRow): SipaFundingToken[] {
   const ether = row.swapped.filter((token) => isNativeEth(token.address))
   return [...ether, row.token, ...row.swapped.filter((token) => !isNativeEth(token.address))]
 }
 
-/** The tokens a SIPA of `rows` may be funded with, each row's token then its swap inputs, once each. */
 export function sipaRowFundingTokens(rows: readonly SipaRow[]): SipaFundingToken[] {
   const seen = new Set<string>()
   return rows
@@ -115,16 +98,11 @@ export function sipaRowFundingTokens(rows: readonly SipaRow[]): SipaFundingToken
     })
 }
 
-/** The rows a sweep for the record's intent settles on: a registration's is the fee token's alone. */
 export function sipaIntentRows(rows: readonly SipaRow[], intent: SipaDeposit["intent"]): SipaRow[] {
   const name = sipaIntentName(sipaRecordIntent(intent))
   return rows.filter((row) => row.intents.includes(name))
 }
 
-/**
- * The row a SIPA's record is shown in before any sweep names one: the pinned bridge's for a deposit,
- * else the first row that settles the intent.
- */
 export function sipaDefaultRow(
   tuple: OxideEnvTuple,
   rows: readonly SipaRow[],
@@ -139,7 +117,6 @@ export function sipaDefaultRow(
   )
 }
 
-/** The row a sweep settled on: its portal's, or the record's default row for a sweep saved without one. */
 export function sipaSweepRow(
   tuple: OxideEnvTuple,
   rows: readonly SipaRow[],
@@ -151,7 +128,6 @@ export function sipaSweepRow(
   )
 }
 
-/** What a sweep through `row` credits: the row's portal, L2 token and token. */
 export function sipaRowCredit(
   row: SipaRow,
 ): Pick<SIPASweep, "portal" | "l2Token" | "tokenAddress" | "tokenSymbol" | "tokenDecimals"> {

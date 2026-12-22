@@ -1,17 +1,3 @@
-/**
- * How much a prover tip speeds up a withdrawal. A burn is finalizable on L1 once the proven checkpoint covers it.
- * Without a tip that is the full proof of its epoch N; a tip buys a partial proof of N's prefix up to the burn. The
- * prover proves checkpoints as they land, so a partial proof follows the burn's checkpoint by a latency that does
- * not grow with the prefix. Every proof of N builds on the proven tip, so it cannot land before epoch N−1 is
- * proven:
- *
- *   standard ≈ epochEnd(N) + fullProof
- *   tipped   ≈ max(landedAt + partialProof, provenAt(N−1))
- *
- * Epoch end is the start of the next epoch throughout. Both ETAs count from the burn's landing: the L2 confirmation
- * ahead of it is the device's proving, not the chain's wait.
- */
-
 import { CheckpointNumber, EpochNumber } from "@aztec-labs/foundation/branded-types"
 import { RollupAbi } from "@aztec-foundation/l1-artifacts/RollupAbi"
 import {
@@ -31,25 +17,17 @@ export type SpeedupRollupConstants = Pick<
   "l1GenesisTime" | "slotDuration" | "epochDuration"
 >
 
-/** Proof latencies in seconds. */
 export interface ProofLatency {
-  /** Epoch end → full epoch proof on L1. */
   fullProofSeconds: number
-  /** The burn's checkpoint landing → the partial proof covering it on L1, once the epoch before is proven. */
   partialProofSeconds: number
 }
 
-/** `measured` when both latencies come from recent L1 proofs. */
 export type SpeedupConfidence = "measured" | "fallback"
 
 export interface ProofCalibration extends ProofLatency {
   confidence: SpeedupConfidence
 }
 
-/**
- * The last 1-based checkpoint index in an epoch a tip is offered for. A partial proof proves the epoch's prefix from
- * its first checkpoint, so a later burn is covered by the full epoch proof first and its tip buys nothing.
- */
 export const LAST_TIPPED_CHECKPOINT_INDEX = 25
 
 export const DEFAULT_PROOF_LATENCY: ProofLatency = {
@@ -57,46 +35,30 @@ export const DEFAULT_PROOF_LATENCY: ProofLatency = {
   partialProofSeconds: 180,
 }
 
-/** When the burn's checkpoint lands on L1, in seconds from now. */
 export interface BurnLanding {
   expected: number
   earliest: number
   latest: number
 }
 
-/** A burn that has landed. */
 const LANDED: BurnLanding = { expected: 0, earliest: 0, latest: 0 }
 
 export interface WithdrawalSpeedupInput {
   constants: SpeedupRollupConstants
-  /** Unix seconds. */
   now: number
   landing: BurnLanding
-  /**
-   * Unix seconds the epoch before the expected landing's was proven at (any time ≤ now works);
-   * undefined while unproven.
-   */
   predecessorProvenAt?: number
   calibration: ProofCalibration
 }
 
 export interface WithdrawalSpeedupEstimate {
-  /** The burn's epoch. */
   epoch: EpochNumber
-  /** The burn's 1-based checkpoint index in its epoch: how many checkpoints its partial proof covers, which prices the tip. */
   checkpointIndex: number
-  /** Seconds from the burn's landing until it is finalizable without a tip. */
   standardEtaSeconds: number
-  /** Seconds from the burn's landing until it is finalizable with a tip. */
   tippedEtaSeconds: number
   speedupSeconds: number
-  /**
-   * The smallest speedup anywhere in the landing window. A tip is fixed before proving starts, so
-   * this is what it buys for certain: a window reaching an epoch's end buys nothing.
-   */
   worstSpeedupSeconds: number
   confidence: SpeedupConfidence
-  /** The landing window reaches past {@link LAST_TIPPED_CHECKPOINT_INDEX}: no tip should be offered. */
   pastTipCutoff: boolean
 }
 
@@ -104,7 +66,6 @@ function epochEnd(epoch: number, constants: SpeedupRollupConstants): number {
   return Number(getStartTimestampForEpoch(EpochNumber(epoch + 1), constants))
 }
 
-/** The epoch a checkpoint landing at `landsAt` belongs to, and its 1-based slot index in that epoch. */
 export function burnPosition(
   constants: SpeedupRollupConstants,
   landsAt: number,
@@ -139,8 +100,6 @@ export function estimateWithdrawalSpeedup(
   const latest = now + Math.max(landing.latest, landing.expected, 0)
   const landsAt = now + Math.max(0, landing.expected)
   const { epoch, checkpointIndex, standard, tipped } = estimateAt(input, landsAt)
-  // Within an epoch the speedup only shrinks as the landing moves later, so its minimum over the
-  // window sits at the window's end or just before an epoch boundary inside it.
   const ends = [latest]
   for (let e = burnPosition(constants, earliest).epoch; epochEnd(e, constants) <= latest; e++) {
     ends.push(epochEnd(e, constants) - 1)
@@ -171,14 +130,10 @@ export type WithdrawalSpeedupNode = Pick<
 >
 
 export interface WithdrawalSpeedupEstimatorOptions {
-  /** Latencies used where recent L1 proofs give too few samples. */
   fallback?: ProofLatency
-  /** How many epochs of L1 history calibration reads. */
   calibrationEpochs?: number
-  /** Samples a latency needs before it counts as measured. */
   minSamples?: number
   cacheTtlSeconds?: number
-  /** Unix seconds; paces the calibration cache. */
   now: () => number
 }
 
@@ -190,11 +145,6 @@ function median(values: number[]): number {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
 }
 
-/**
- * Estimates the tip speedup from node RPC and the rollup's `L2ProofVerified` logs. Latencies are calibrated from
- * recent proofs: a proof ending on its epoch's last checkpoint samples the full latency (from epoch end); one ending
- * mid-epoch samples the partial latency (from the later of the checkpoint landing and the predecessor epoch's proof).
- */
 export class WithdrawalSpeedupEstimator {
   private readonly fallback: ProofLatency
   private readonly calibrationEpochs: number
@@ -204,7 +154,6 @@ export class WithdrawalSpeedupEstimator {
   private constants?: Promise<L1RollupConstants>
   private cached?: { at: number; value: ProofCalibration }
   private inflight?: Promise<ProofCalibration>
-  /** By epoch, the chain time a read first found its predecessor proven: the proof is no later. */
   private readonly provenSeen = new Map<number, number>()
 
   constructor(
@@ -218,12 +167,10 @@ export class WithdrawalSpeedupEstimator {
     this.now = options.now
   }
 
-  /** A burn landing within `landing` of now. */
   estimate(landing: BurnLanding): Promise<WithdrawalSpeedupEstimate> {
     return this.estimateWithReads((now) => ({ now, landing }))
   }
 
-  /** A burn that landed at `landedAtSeconds`: both ETAs run from that landing. */
   estimateLanded(landedAtSeconds: number): Promise<WithdrawalSpeedupEstimate> {
     return this.estimateWithReads(() => ({ now: landedAtSeconds, landing: LANDED }))
   }
@@ -231,7 +178,6 @@ export class WithdrawalSpeedupEstimator {
   private async estimateWithReads(
     burn: (now: number) => Pick<WithdrawalSpeedupInput, "now" | "landing">,
   ): Promise<WithdrawalSpeedupEstimate> {
-    // The chain's clock, not the device's: epochs are laid out on L1 time.
     const [constants, head] = await Promise.all([
       this.l1Constants(),
       this.deps.publicClient.getBlock({ blockTag: "latest" }),
@@ -243,7 +189,6 @@ export class WithdrawalSpeedupEstimator {
       this.isProvenBefore(epoch, constants, now),
       this.calibrate(),
     ])
-    // The first sighting, not this read's: a landed burn's release must not move with every read.
     const seen = predecessorProven ? this.provenSeen.get(epoch) ?? now : undefined
     if (seen !== undefined) this.provenSeen.set(epoch, seen)
     return estimateWithdrawalSpeedup({
@@ -255,7 +200,6 @@ export class WithdrawalSpeedupEstimator {
     })
   }
 
-  /** Cached calibration; a failed read yields the fallback and is not cached. */
   calibrate(): Promise<ProofCalibration> {
     if (this.cached && this.now() - this.cached.at < this.cacheTtlSeconds)
       return Promise.resolve(this.cached.value)
@@ -279,7 +223,6 @@ export class WithdrawalSpeedupEstimator {
     return this.constants
   }
 
-  /** Whether every checkpoint before `epoch` is proven. */
   private async isProvenBefore(
     epoch: number,
     constants: L1RollupConstants,
@@ -315,8 +258,6 @@ export class WithdrawalSpeedupEstimator {
       fromBlock,
       toBlock: head,
     })
-    // Only a proof that moves the proven tip counts: provers that lose the race land the same
-    // proof again later, and timing those would stretch every latency.
     const proofs: { checkpoint: number; block: bigint }[] = []
     for (const log of logs) {
       if (log.args.checkpointNumber === undefined || log.blockNumber === null) continue
@@ -334,7 +275,6 @@ export class WithdrawalSpeedupEstimator {
     )
     const first = Math.min(...proofs.map((p) => p.checkpoint))
     const last = Math.max(...proofs.map((p) => p.checkpoint))
-    // One read holds a bounded span; keep the most recent proofs when the window is wider.
     const from = Math.max(first, last + 2 - MAX_RPC_CHECKPOINTS_DATA_LEN)
     const checkpoints = await node.getCheckpointsData({
       from: CheckpointNumber(from),
@@ -359,7 +299,6 @@ export class WithdrawalSpeedupEstimator {
       if (isFull) {
         if (at > end) full.push(at - end)
       } else if (predecessor) {
-        // A partial proof waits on the proof before it, so it is only measured when that one was read.
         const gate = predecessor.epoch < epoch ? predecessor.provenAt : 0
         const latency = at - Math.max(Number(checkpoint.l1.timestamp), gate)
         if (latency > 0) partial.push(latency)

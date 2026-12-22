@@ -1,10 +1,3 @@
-/**
- * SIPA reads and sweep-call builders: the contract-touching primitives of the deposit claim path.
- * The claim inputs (inbox index, credited amount, L1→L2 message key) come from the portal's
- * `Deposit` event, which `sipaChain.ts` reads for every SIPA at once. The one L2 write-shaped call
- * (`store_deposit`) is a TokenService method because the token contract lives there.
- */
-
 import type { Address, Hex, PublicClient } from "viem"
 import { encodeFunctionData, erc20Abi, multicall3Abi, toFunctionSelector, zeroAddress } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -47,26 +40,15 @@ import type { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccou
 
 export type { SipaEvent }
 
-/** The canonical cross-chain Multicall3 deployment. */
 export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
 
-/** Inner calls per Multicall3 `eth_call`: at ~8k gas each a batch stays far under node gas caps. */
 const BALANCE_CALLS_PER_MULTICALL = 1_000
 
-/** What every deposit of one recipient through one token shares in its consumed check. */
 export interface SipaDepositClaimScope {
   l2Token: AztecAddress
-  /** The recipient's key as its PXE holds it. An Obsidion account's comes from its account secret. */
   masterNullifierHidingKey: GrumpkinScalar
 }
 
-/**
- * Which deposits the chain has consumed, in order, by their L1→L2 message hashes: the `key` each
- * portal `Deposit` log carries. Each nullifier is derived from that hash and the recipient's NHK,
- * and they go to the node in batched `findLeavesIndexes` lookups, as many as one request takes,
- * every request at once. Only the spend that consumes a deposit's message emits its nullifier.
- * `store_deposit` emits none, so a stored deposit reads as not consumed.
- */
 export async function readSipaDepositsConsumed(
   node: Pick<AztecNode, "findLeavesIndexes">,
   scope: SipaDepositClaimScope,
@@ -93,7 +75,6 @@ export async function readSipaDepositsConsumed(
   return found.flat().map((leaf) => leaf !== undefined)
 }
 
-/** `account`'s `SipaDepositClaimScope` key, as its PXE holds it. */
 export async function sipaNullifierHidingKey(
   account: Pick<ObsidionAccount, "getAddress" | "makeDepositSpendMetadataResolver">,
 ): Promise<GrumpkinScalar> {
@@ -101,33 +82,25 @@ export async function sipaNullifierHidingKey(
   return (await resolve(account.getAddress())).masterNullifierHidingKey
 }
 
-/** Cap on the backward sweep scan when no explicit `fromBlock` is given. ~7 days of Sepolia blocks. */
 const SWEEP_MAX_LOOKBACK_BLOCKS = 50_000n
 
-/** The sweep and funding readers' window: the caller's range, else the finite look-back. */
 async function sweepScanWindow(
   publicClient: PublicClient,
   fromBlock?: bigint,
   toBlock?: bigint,
 ): Promise<{ from: bigint; to: bigint }> {
-  // `cacheTime: 0` because viem caches `getBlockNumber` for a polling interval by default, which
-  // makes the head lag a block or two. This value is an upper BOUND on the scan, so a lagging one
-  // silently excludes the newest logs — a caller that sweeps and then reads sees nothing at all.
   const to = toBlock ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
   const from = fromBlock ?? (to > SWEEP_MAX_LOOKBACK_BLOCKS ? to - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
   return { from, to }
 }
 
-/** An ERC-20 `Transfer` into a SIPA — the funding-attribution source. */
 export interface SipaFundingTransfer {
-  /** Token-level sender. A contract-mediated transfer attributes the intermediary, not the wallet. */
   from: Address
   amount: bigint
   blockNumber: bigint
   txHash: Hex
 }
 
-/** L1 block time in ms; undefined when the read fails so a wall-clock stamp can stand in. */
 export async function readBlockTimeMs(
   publicClient: PublicClient,
   blockNumber: bigint,
@@ -139,11 +112,6 @@ export async function readBlockTimeMs(
   }
 }
 
-/**
- * Read the token `Transfer(to = sipa)` logs — who funded a SIPA, and with which
- * tx. Client-side replacement for the data the retired ens-gateway's on-chain
- * Transfer scan used to report. Same window semantics as `readSweepEvents`.
- */
 export async function readFundingTransfers(
   publicClient: PublicClient,
   token: Address,
@@ -170,10 +138,6 @@ function toFundingTransfer(log: unknown): SipaFundingTransfer {
   return { from: args.from, amount: args.value, blockNumber, txHash: transactionHash }
 }
 
-/**
- * Every SIPA's balance of each token, plus its ETH under `zeroAddress`, through Multicall3. Keyed by
- * lowercased SIPA, then lowercased token. A failed read is absent, so the caller can retry it alone.
- */
 export async function readSipaBalancesMany(
   publicClient: PublicClient,
   sipas: readonly Address[],
@@ -204,7 +168,6 @@ export async function readSipaBalancesMany(
     contracts: reads,
     multicallAddress: multicall3,
     allowFailure: true,
-    // viem chunks by inner calldata bytes; a balanceOf/getEthBalance call is 36.
     batchSize: BALANCE_CALLS_PER_MULTICALL * 36,
   } as never)
   const answers = results as { status: string; result?: unknown }[]
@@ -216,7 +179,6 @@ export async function readSipaBalancesMany(
   return out
 }
 
-/** `holder`'s balance of `token` at the latest block or at a block number. */
 export function readTokenBalanceAt(
   publicClient: PublicClient,
   token: Address,
@@ -232,11 +194,6 @@ export function readTokenBalanceAt(
   })
 }
 
-/**
- * Which of `sipas` are deployed clones, lowercased, through one Multicall3 call (`eth_getCode` cannot
- * be batched into one). A call to an address without code succeeds with no data; a clone answers
- * `intentHash()` or reverts. A sweep deploys its SIPA, so a deployed one was swept or recovered.
- */
 export async function readSipaDeployedMany(
   publicClient: PublicClient,
   sipas: readonly Address[],
@@ -257,17 +214,11 @@ export async function readSipaDeployedMany(
   )
 }
 
-/** Addresses whose balances one {@link readSipaHoldingsAtHead} call reads, each with its own tokens. */
 export interface SipaHoldingRead {
   sipa: Address
   tokens: readonly Address[]
 }
 
-/**
- * Each SIPA's balance of its own tokens plus its ETH under `zeroAddress`, and the block's timestamp,
- * through Multicall3: one `eth_call` per `BALANCE_CALLS_PER_MULTICALL` inner calls, the timestamp in
- * the first. Keyed like {@link readSipaBalancesMany}. A failed timestamp read throws.
- */
 export async function readSipaHoldingsAtHead(
   publicClient: PublicClient,
   holdings: readonly SipaHoldingRead[],
@@ -313,35 +264,13 @@ export async function readSipaHoldingsAtHead(
   return { timestamp: stamp.result as bigint, balances }
 }
 
-/** Where a SIPA's current funding sits between the deposit fee and the per-transaction cap. */
 export interface SipaFundingStatus {
-  /** The SIPA's current `token` balance, in the sent token's own units. */
   balance: bigint
-  /** `balance` in the fee's denomination: the figure to compare with `fee` and the cap. */
   scaledBalance: bigint
-  /** The route's fee: the floor a sweep pays. */
   fee: bigint
   sweepable: boolean
 }
 
-/**
- * Classify a funded-but-unswept SIPA against the two-sided sweep window:
- * `fee < balance ≤ txAmountCap + fee`. A sweep pays the deposit fee out of the WHOLE balance and
- * deposits the rest into the portal, which credits `balance − fee`; the per-transaction cap
- * measures that credited amount. `recoverERC20` is the only exit outside the window.
- * `balance = 0` after a sweep is normal.
- *
- * `route` is the forwarding-table row the sweep charges. It is read only without `params.fee`,
- * which supplies the floor when the caller already holds it. `txAmountCap` is the portal's
- * `TX_AMOUNT_CAP()`.
- *
- * `params.balanceScale` normalizes the balance into the fee's denomination when the sent token's
- * decimals differ (mainnet: the sweep swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
- * cap are measured in — pass `10^(18 - sentDecimals)`). The returned `balance` stays raw.
- *
- * ETH, named by the zero address or by the route's `NATIVE_ETH` marker, is read as the SIPA's
- * native balance: neither address has an ERC-20 to ask.
- */
 export async function readSipaFundingStatus(
   publicClient: PublicClient,
   params: {
@@ -349,7 +278,6 @@ export async function readSipaFundingStatus(
     token: Address
     txAmountCap: bigint
     balanceScale?: bigint
-    /** The balance when the caller already read it; skips the `balanceOf` read. */
     balance?: bigint
   } & ({ fee: bigint; route?: SipaRoute } | { fee?: undefined; route: SipaRoute }),
 ): Promise<SipaFundingStatus> {
@@ -374,14 +302,6 @@ export async function readSipaFundingStatus(
   }
 }
 
-/**
- * The fee a sweep on `route` pays: the row's sweep tip plus its beneficiary fee. Each intent has
- * its own row, so a registration costs more than a plain deposit. It is the deposit floor. The
- * receive UX pre-checks the send against it: a sweep at or below it hard-reverts, and a third-party
- * sender has no client guard, which is why the recovery affordance exists.
- *
- * Read off the table, never a clone: the quote a payer is shown exists before any SIPA is deployed.
- */
 export async function readDepositFee(
   publicClient: PublicClient,
   route: SipaRoute,
@@ -389,13 +309,11 @@ export async function readDepositFee(
   return (await readSipaRouteFee(publicClient, route)).depositFee
 }
 
-/** The L1 transaction target + calldata for a recipient-self-sweep. */
 export interface SipaSweepCall {
   to: Address
   data: Hex
 }
 
-/** `token` is the ERC-20 to recover, or `zeroAddress` or the route's `NATIVE_ETH` for the SIPA's ETH balance. */
 type RecoveryCall = { sipa: Address; token: Address } & (
   | { protocol: "legacy-eoa"; signature: Hex; target: Address; nonce: Hex }
   | ({ protocol: "account" } & SipaRecoveryArgs)
@@ -403,7 +321,6 @@ type RecoveryCall = { sipa: Address; token: Address } & (
 
 export function encodeRecoverCall(params: RecoveryCall): SipaSweepCall {
   if (isNativeEth(params.token)) {
-    // oxide ships no legacy recoverETH encoder; legacy SIPAs exist only on retired deployments.
     if (params.protocol === "legacy-eoa")
       throw new Error("ETH recovery needs an account-protocol SIPA")
     return { to: params.sipa, data: encodeSipaRecoverETH(params) }
@@ -420,10 +337,8 @@ export function encodeRecoverCall(params: RecoveryCall): SipaSweepCall {
 type RecoveryDeployment =
   | { protocol: "legacy-eoa"; sipaFactory: Address; args: LegacySipaDeployArgs }
   | { protocol: "account"; sipaFactory: Address; args: SipaDeployArgs | IntentSipaDeployArgs }
-  /** Encoded by the generation whose factory it calls. */
   | { protocol: "account"; sipaFactory: Address; deployCall: Hex }
 
-/** One transaction that recovers each of `recoveries`, one token each, from the same SIPA. */
 export function buildSipaRecoverCall(params: {
   deployed: boolean
   deployment?: RecoveryDeployment
@@ -470,28 +385,15 @@ export function buildSipaRecoverCall(params: {
   }
 }
 
-/**
- * Build the permissionless deploy-and-sweep transaction (the recipient-side
- * fallback for when no relayer picks a discovered deposit up). It claims no
- * subsidy: an undeployed SIPA is deployed and swept atomically through
- * Multicall3 `aggregate3` (both sub-calls all-or-nothing); a deployed SIPA is
- * swept directly — a second `deploySIPA` would revert on the CREATE2
- * collision. Pass the recipient's own L1 address as `sweepArgs.relayer` so the
- * deposit fee returns to them. Submission is the caller's channel (external
- * wallet pays gas).
- */
 export type SipaSweepDeployArgs = SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs
 
-/** The `deploySIPA` calldata of the factory that `args` belongs to. */
 function encodeSipaDeploy(args: SipaSweepDeployArgs): Hex {
   if ("recoveryAddress" in args) return encodeLegacySipaDeploy(args)
   return isIntentDeployArgs(args) ? encodeIntentDeploySIPA(args) : encodeDeploySIPA(args)
 }
 
 export function buildSipaSweepCall(params: {
-  /** Whether the SIPA already has code (`getCode` non-empty). */
   deployed: boolean
-  /** The CREATE2 deployer the deploy leg targets. */
   sipaFactory: Address
   sipa: Address
   deployArgs: SipaSweepDeployArgs
@@ -516,33 +418,18 @@ export function buildSipaSweepCall(params: {
   }
 }
 
-/**
- * The registration self-sweep call: the SAME deploy-and-sweep a relayer runs for a RegistrationSIPA
- * (the register-deploy-and-sweep inside `RegistrationSIPA._execute`), submitted by the user as their
- * own relayer. Mirrors {@link buildSipaSweepCall} for a plain deposit, but reveals the registration
- * record as `intentData` and packs the consent/domain/terms as `proofs`. Naming the user's own L1
- * address as `relayer` returns the deposit fee to them; the on-chain registration fee still comes out
- * of the deposit — bypassing the relayer changes who submits, not what is charged.
- */
 export function buildRegistrationSweepCall(params: {
-  /** Whether the SIPA already has code (`getCode` non-empty). */
   deployed: boolean
-  /** The CREATE2 deployer the deploy leg targets. */
   sipaFactory: Address
   sipa: Address
-  /** The registration SIPA's create2 deploy args; its `intentHash` is `keccak256(registrationData)`. */
   deployArgs: SipaSweepDeployArgs
-  /** ABI-encoded registration intent — the sweep's revealed `intentData`. */
   registrationData: Hex
   consentSig: Hex
   bootstrap: Address
   domainAuth: DomainAuthArg
-  /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
-  /** The passkey install the sweep bundles through the EntryPoint. */
   r1Install: R1InstallArg
   token: Address
-  /** Credited the deposit fee — the user's own L1 address for a self-sweep. */
   relayer: Address
   multicall3?: Address
 }): SipaSweepCall {
@@ -561,23 +448,14 @@ export function buildRegistrationSweepCall(params: {
   })
 }
 
-/**
- * The sweep encoder and the two argument shapes `buildSipaSweepCall` takes,
- * re-exported so callers outside this workspace (the web wallet) name the
- * vendored types directly instead of re-deriving them from the builder's
- * signature.
- */
 export { encodeSweep } from "@obsidion/l1-contracts/sipa.js"
 export type { SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
 export type { SweepArgs } from "@obsidion/l1-contracts/sipa.js"
 
-/** The registration sweep's domain-auth struct (oxide `DomainAuthArg`). */
 export type SweepSigStruct = DomainAuthArg
-/** The operator-signed terms struct and its "no terms" marker (the immutable schedule applies). */
 export { EMPTY_SIGNED_TERMS } from "@obsidion/l1-contracts/intent.js"
 export type { SignedTermsArg } from "@obsidion/l1-contracts/intent.js"
 
-/** Read the `SIPA` events sent to `recipient` on `token`. Register the sender with the wallet first. */
 export function fetchSipaEvents(
   wallet: Pick<Wallet, "getPrivateEvents">,
   token: AztecAddress,

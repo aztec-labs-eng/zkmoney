@@ -4,14 +4,11 @@ import { derived, type ReadonlyStore } from "../../engine/store/store"
 import { deriveAllowanceState, type SponsoredAllowanceState } from "./allowanceState"
 import type { AllowanceUsage } from "./allowanceUsage"
 
-/** One allowance read: the ClaimFPC instance and rail the account's batches use, and what it holds. */
 export interface AllowanceRead {
   fpcAddress: string
   railId: number
-  /** The account whose notes hold the allowance: the batches' payer. */
   payer: string
   allowance: ClaimFpcAllowance
-  /** Absent when the split could not be read; the count still stands. */
   usage?: AllowanceUsage
 }
 
@@ -22,29 +19,19 @@ export type AllowanceSnapshot =
       read: AllowanceRead
       state: SponsoredAllowanceState
       refreshing: boolean
-      /** The last re-read failed, so `read` is from an earlier one. */
       error?: unknown
     }
   | { status: "unavailable"; error: unknown }
 
-/** One session's sponsored-transaction allowance, read for the session's account. */
 export interface SponsoredAllowance {
-  /** A first reader reads it again; readers open together share that read. */
   readonly snapshot: ReadonlyStore<AllowanceSnapshot>
-  /** Reads the count and its split again; a count read in flight is shared. */
   refresh(): void
 }
 
-/** How long a failed split waits before it is read again, while something shows it. */
 const USAGE_RETRY = { baseMs: 5_000, maxMs: 60_000 }
 
-/** A split, with the count read it splits. */
 type Split = { of: AllowanceRead; usage: AllowanceUsage | undefined }
 
-/**
- * The count, with the split of that same read: no count read shows whether the allowance renewed
- * since another. The count alone gates the block on a known zero.
- */
 function selectAllowance(
   counted: QueryState<AllowanceRead>,
   split: QueryState<Split>,
@@ -63,11 +50,6 @@ function selectAllowance(
   }
 }
 
-/**
- * The allowance over `read`. `readUsage` splits what spent it, after the count is shown, so a slow
- * split never holds the count. Both read again when a first reader opens, the split on the count's
- * latest read.
- */
 export function sponsoredAllowance(
   query: QueryFactory,
   read: (signal: AbortSignal) => Promise<AllowanceRead>,
@@ -82,7 +64,6 @@ export function sponsoredAllowance(
         const latest = count.get()
         if (signal.aborted || latest.status !== "ready" || latest.value === counted)
           return { of: counted, usage }
-        // A newer count landed during this split, so split it.
         counted = latest.value
       }
     },

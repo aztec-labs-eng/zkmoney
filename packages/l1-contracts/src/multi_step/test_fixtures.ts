@@ -50,12 +50,10 @@ export const ADAPTERS = {
   check: { address: '0x9000000000000000000000000000000000000012' },
 } satisfies AdapterConfigs;
 
-/** The call of a swap: the whole balance, paid to `recipient`. */
 export function stepCall(step: Step, recipient: Address) {
   return { target: step.adapter, data: step.encode({ amount: maxUint256, recipient }) };
 }
 
-/** The call of a step that puts out no token: the whole balance, and nobody to pay. */
 export function noTokenCall(step: Step) {
   return { target: step.adapter, data: step.encode({ amount: maxUint256, recipient: zeroAddress }) };
 }

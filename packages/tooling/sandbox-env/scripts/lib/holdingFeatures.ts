@@ -1,8 +1,3 @@
-/**
- * The manifest features the sandbox writes for the executor rail, in the shapes
- * `@obsidion/core/oxide` reads: the deployment's one `multistep` feature, as oxide's deployer
- * publishes it, and a vault holding's feature over its base's bridge and its own.
- */
 import {
   EXECUTOR_PROJECT,
   VAULT_PROJECT,
@@ -15,10 +10,8 @@ import type { ConversionKind, OxideBridge } from "@obsidion/core/oxide"
 import type { Address } from "viem"
 import type { SandboxFeature } from "../sandboxManifest.js"
 
-/** The feature key of oxide's `multistep` project: the feature is `fea-multistep-<label>`. */
 export const MULTI_STEP_KEY = EXECUTOR_PROJECT
 
-/** The executor and its adapters, under oxide's contract ids; `variables` are its externals. */
 export const multiStepFeature = (
   contracts: Readonly<Record<string, Address>>,
   variables: Readonly<Record<string, string>>,
@@ -29,21 +22,13 @@ export const multiStepFeature = (
   variables: { ...variables },
 })
 
-/**
- * The conversions the sandbox deploys a vault with: `None` for a vault of Main's token, `Psm` for a
- * USDC vault on a mainnet fork.
- */
 export const VAULT_CONVERSIONS = ["None", "Psm"] as const satisfies readonly ConversionKind[]
 export type VaultConversion = (typeof VAULT_CONVERSIONS)[number]
 
-/** The feature key of the vault holding tagged `tag`: the feature is `fea-vault-<tag>-<label>`. */
 export const vaultFeatureKey = (tag: string): string => `vault-${tag}`
 
-/** A vault holding: shares of the `held` bridge's token, moved to and from the `base` bridge. */
 export const vaultFeature = (params: {
-  /** The base bridge's row key. */
   base: string
-  /** The vault share's row key. */
   held: string
   conversion: VaultConversion
 }): SandboxFeature => ({
@@ -53,10 +38,6 @@ export const vaultFeature = (params: {
   variables: { conversion: params.conversion },
 })
 
-/**
- * The feature id and bridges of the vault tagged `tag`: on the deployment `portal` pins, else on
- * the first other one with it, as a portal roll leaves the vaults on the deployment it retires.
- */
 export function vaultBridges(
   manifest: unknown,
   tag: string,

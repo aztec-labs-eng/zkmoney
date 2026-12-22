@@ -49,7 +49,6 @@ describe.each([
 ] as const)("%s", (_, entryOf) => {
   fakeClock()
 
-  // Each screen that opens reads afresh, as each mount did before the read was shared.
   it("reads once for readers at the same time, and again for the next reader", async () => {
     const read = vi.fn(async () => 1 as never)
     const entry = entryOf(read)

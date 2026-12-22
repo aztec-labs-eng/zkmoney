@@ -1,26 +1,3 @@
-/**
- * OidcKeyRegistry — SDK e2e
- *
- * Exercises the registry's JWK + aud lifecycle through the real SDK surface against a
- * sandbox PXE: writes go through the admin `OidcKeyRegistryServer`
- * (setIssuerJwks/addAudToContract/removeAudFromContract) and reads through the
- * client-facing `OidcKeyRegistryService` (isValidJwk/isAudAllowed) — i.e. the same two
- * components the JWK-sync cron and the wallet use in production.
- *
- * Modelled on the old `emailRegistry.test.ts`: the JWKS endpoints are mocked with the shared
- * fetch interceptor (`setupJwtMocking` + the Apple fixture) and the trusted key ids come from
- * `PublicKeyRegistry` — the exact derivation (`deriveJwkId`) the JWK-sync cron feeds into
- * `setIssuerJwks`. Auds use the real `GOOGLE_CLIENT_ID` / `APPLE_AUD` constants.
- * So the ids/auds here match what an actual claim would commit to, rather than opaque stand-ins.
- *
- * The per-key generation-rotation matrix (drop-one-keep-one, count>MAX, pause, role split, etc.)
- * is exhaustively covered by the contract TXE suite
- * (`packages/contracts/contracts/oidc_key_registry/src/test.nr`); this is the SDK-layer
- * complement focused on the add/remove data flow through the server + service.
- *
- * Prerequisites: aztec start (sandbox)
- */
-
 import { beforeAll, afterAll, describe, it, expect } from "vitest"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
@@ -45,8 +22,6 @@ import {
 import { processIssuer, processAud } from "../../src/email/utils.js"
 import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
 
-// pnpm test:sandbox test/oidcKeyRegistry/oidcKeyRegistry.sandbox.test.ts
-
 describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
   let wallet: ObsidionWalletTest
   let node: AztecNode
@@ -57,11 +32,9 @@ describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
   let service: OidcKeyRegistryService
   let restoreFetch: () => void
 
-  // Real provider key ids (Poseidon2 of the RSA pubkey, via PublicKeyRegistry.deriveJwkId).
   let googleJwkId: `0x${string}`
   let appleJwkId: `0x${string}`
 
-  // Issuer hashes computed exactly as the circuit/registry do (packed poseidon2 of the iss bytes).
   const googleHIss = processIssuer(GOOGLE_OIDC_ISSUER)
   const appleHIss = processIssuer(APPLE_OIDC_ISSUER)
 
@@ -75,8 +48,6 @@ describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
     contractService = _cs
     operatorAccount = accounts[0]!
     otherAccount = accounts[1]!
-
-    // Mock JWKS endpoints so PublicKeyRegistry returns deterministic fixture keys.
     ;({ restoreFetch } = setupJwtMocking(createJwtPayload(), undefined, STATIC_APPLE_JWKS))
 
     const pkr = new PublicKeyRegistry()
@@ -94,7 +65,6 @@ describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
 
     const networkId = poseidon2Hash([BigInt(await node.getBlockNumber())]).toString()
 
-    // operator == guardian == deployer for this test (the contract takes both in the constructor).
     server = new OidcKeyRegistryServer(wallet as never, operatorAccount, networkId, contractService)
     const contract = await server.deployOidcKeyRegistry()
 
@@ -109,16 +79,11 @@ describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
     await server.setIssuerJwks(GOOGLE_OIDC_ISSUER, [BigInt(googleJwkId)])
 
     expect(await isJwkValid(googleJwkId, googleHIss)).toBe(true)
-    // the (real) Apple key id was not listed under Google
     expect(await isJwkValid(appleJwkId, googleHIss)).toBe(false)
-    // issuer scoping: the Google key does not validate under the Apple issuer
     expect(await isJwkValid(googleJwkId, appleHIss)).toBe(false)
   })
 
   it("removes the Google JWK by re-listing to empty (generation bump)", async () => {
-    // The contract has no remove-one primitive — removal is "re-list the survivors". With a
-    // single provider key, that's the empty set; the multi-key drop-one-keep-one case is covered
-    // in the contract TXE suite.
     await server.setIssuerJwks(GOOGLE_OIDC_ISSUER, [BigInt(googleJwkId)])
     expect(await isJwkValid(googleJwkId, googleHIss)).toBe(true)
 
@@ -132,7 +97,6 @@ describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
 
     expect(await isJwkValid(googleJwkId, googleHIss)).toBe(true)
     expect(await isJwkValid(appleJwkId, appleHIss)).toBe(true)
-    // each key is only trusted under its own issuer
     expect(await isJwkValid(appleJwkId, googleHIss)).toBe(false)
     expect(await isJwkValid(googleJwkId, appleHIss)).toBe(false)
   })
@@ -145,7 +109,6 @@ describe("OidcKeyRegistry (SDK e2e: JWK + aud add/remove)", () => {
 
     await server.removeAudFromContract(GOOGLE_CLIENT_ID)
     expect(await isAudAllowed(GOOGLE_CLIENT_ID)).toBe(false)
-    // an aud that was never added is not allowed
     expect(await isAudAllowed(APPLE_AUD)).toBe(false)
   })
 

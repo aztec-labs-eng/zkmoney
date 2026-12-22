@@ -51,18 +51,12 @@ import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 const TIMEOUT = 300_000;
 const REFUND_AMOUNT = 1_000n * 10n ** 18n;
 const TOTAL_PORTAL_BALANCE = 3n * REFUND_AMOUNT;
-/** Pays the gas of each refund at the feed price, so the relayer runs it with no subsidy. */
 const REFUND_TIP = 10n ** 18n;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
-// The gas price the relayer quotes and pays: the L1's suggested tip of 1 gwei, capped at the priority fee that
-// the subsidies pay for, on a zero base fee.
 const GAS_PRICE_WEI = MAX_PRIORITY_FEE_WEI;
-// bb's optimized verifier reverts from assembly with the selector of its error and declares no errors in its ABI, so
-// viem cannot name a verifier refusal. A check matches the error name or its selector.
 const VALUE_GE_FIELD_ORDER = /ValueGeFieldOrder|0x20a33589/;
 
 type RefundKind = 'frozen notes' | 'frozen deposit' | 'unprocessed deposit';
-/** The note deposit is spent on L2 before the freeze. */
 type DepositName = 'note deposit' | 'frozen deposit' | 'unprocessed deposit';
 
 interface BroadcastRefund {
@@ -72,13 +66,10 @@ interface BroadcastRefund {
   calldata: Hex;
 }
 
-/** The nullifier plus the BN254 modulus: a different bytes32, but the same field element. */
 function aliasedByTheModulus(nullifier: Hex): Hex {
   return toHex(hexToBigInt(nullifier) + Fr.MODULUS, { size: 32 });
 }
 
-// A relayer runs each refund to an L1 address, and the tip that comes out of the refund is its only payment.
-// `inter_rollup.migration.ts` tests refunds into a new portal.
 describe('e2e_l1_operation_refunds', () => {
   let rollupSetup: LightRollupSetup;
   let portal: Portal;
@@ -114,8 +105,6 @@ describe('e2e_l1_operation_refunds', () => {
     await rollupSetup.waitForReceiptProven(materializeReceipt);
     logger.info('Frozen-note and frozen-deposit state complete');
 
-    // The light node proves each block when it seals it, so an unprocessed deposit is one that no L2 block takes in
-    // before the freeze: the tree of the freeze archive does not hold its message.
     logger.info('Creating a deposit that no L2 block takes in before the freeze');
     const unprocessedDepositSecret = Fr.random();
     const unprocessedDeposit = await portal.deposit(dave, REFUND_AMOUNT, unprocessedDepositSecret);
@@ -123,8 +112,6 @@ describe('e2e_l1_operation_refunds', () => {
 
     await portal.freeze();
     logger.info('Portal freeze complete');
-    // The portal reads its record of an unprocessed deposit at the finalized L1 block. The L1 sim finalizes a block two
-    // epochs of slots after it, so mine until the freeze, and the deposit before it, are final.
     const frozenAt = await l1Client.getBlockNumber();
     const finalized = (await l1Client.getBlock({ blockTag: 'finalized' })).number;
     await rollupSetup.context.cheatCodes.eth.mine(Number(frozenAt - finalized));
@@ -174,7 +161,6 @@ describe('e2e_l1_operation_refunds', () => {
     const carolRefundRecipient = await passkeyRefundRecipient(rollupSetup.fundedAccounts, carol);
     const daveRefundRecipient = await passkeyRefundRecipient(rollupSetup.fundedAccounts, dave);
     const executor = await deployOperationExecutor(l1Client);
-    // The OperationExecutor collects the tip, then pays the relayer that ran the operation.
     const executorCallFor = (recipient: EthAddress) =>
       plainExecutorCall(portal, recipient, {
         relayerTip: REFUND_TIP,
@@ -235,8 +221,6 @@ describe('e2e_l1_operation_refunds', () => {
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
 
-    // On a zero base fee the relayer pays only its tip, the L1's suggestion capped at the subsidies' priority fee:
-    // GAS_PRICE_WEI.
     await setNextL1BaseFee(rollupSetup, 0n, { mine: true });
 
     relayer = await RelayerHarness.start({
@@ -371,10 +355,6 @@ describe('e2e_l1_operation_refunds', () => {
     });
   });
 
-  // The nullifier plus the BN254 modulus is a different bytes32, but the same field element. The circuit cannot tell
-  // the two apart, and the portal keys a spent refund nullifier by its raw bytes32, so the alias gets past the spent
-  // set. The verifier contract refuses a public input at or above the modulus, so the portal accepts only the canonical
-  // nullifier. The unprocessed flow runs the verifier before the enclave signature, so the verifier refuses it first.
   it(
     'refuses an executed unprocessed deposit refund replayed under its nullifier plus the field modulus',
     async () => {

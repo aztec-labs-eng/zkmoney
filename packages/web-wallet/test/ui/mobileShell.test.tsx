@@ -1,8 +1,3 @@
-/**
- * The shell's Log out, in the desktop account menu, refuses while a registration claim is in flight;
- * the phone account button opens Settings; and the tab bar switches tabs through the press guard,
- * even while the upgrade check runs. The view decides these, so they are pinned here.
- */
 import { act, type ReactNode } from "react"
 import { seedDeviceKeys, testPage, testCore, closeTestSession, pageRoot } from "../support/page"
 import type { Root } from "react-dom/client"
@@ -19,21 +14,15 @@ const state = vi.hoisted(() => ({
   phone: true,
   listeners: new Set<() => void>(),
   logout: vi.fn(),
-  /** Actions that must wait for the upgrade, and every action a press asked for. */
   upgrade: new Set<string>(),
   asked: [] as string[],
-  /** Presses go through the real press guard, which reads the session's upgrade check. */
   realGuard: false,
-  /** How many times the upgrade sheet was asked for, as of the last render. */
   sheets: 0,
-  /** The tab bar's change handler from the last render. */
   onTabChange: null as ((name: string, change: { replace: boolean }) => boolean | void) | null,
-  /** The router's path from the last render, and a Back press. */
   path: "",
   back: null as (() => void) | null,
   go: null as ((to: string) => void) | null,
 }))
-/** Presses run unless the action waits for the upgrade, or go through the real guard. */
 async function actionGuardMock(importOriginal: <T>() => Promise<T>) {
   const real = await importOriginal<
     typeof import("../../../wallet-features/src/flows/actionGuard")
@@ -55,7 +44,7 @@ async function actionGuardMock(importOriginal: <T>() => Promise<T>) {
     },
   }
 }
-vi.mock("../../../wallet-features/src/flows/actionGuard", actionGuardMock) // debt-check-ignore: the base mocked useActionGuard in flows/useActionGate.ts, now openActionGuard in flows/actionGuard.ts
+vi.mock("../../../wallet-features/src/flows/actionGuard", actionGuardMock)
 vi.mock(
   "../../../wallet-features/src/flows/registration/useOpenRegistration",
   async (importOriginal) => ({
@@ -100,8 +89,8 @@ function scannerModalMock() {
     ),
   }
 }
-vi.mock("../../src/ui/scan/ScannerModal/ScannerModal", scannerModalMock) // debt-check-ignore: the base mocked the same component at ui/scan/ScannerModal.tsx, now in its folder
-vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: state.logout })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
+vi.mock("../../src/ui/scan/ScannerModal/ScannerModal", scannerModalMock)
+vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: state.logout }))
 vi.mock("../../src/ui/contacts/TagSearchBar", () => ({
   TagSearchBar: ({
     autoFocus,
@@ -147,7 +136,6 @@ import { useMigrationDialogRequest } from "@obsidion/wallet-features/flows/migra
 
 const ADDRESS = "0x123"
 
-/** The session's identity, and the passkey record that entered it while `state.onboarded`. */
 async function seedIdentityState() {
   const identity = { handle: state.handle, address: ADDRESS }
   if (state.onboarded) return seedOnboarded(identity, "localhost")
@@ -169,7 +157,6 @@ const click = (label: string) =>
     button(label).click()
   })
 const menu = () => host.querySelector('[role="menu"]')
-/** The desktop account pill, which opens the account menu. */
 const openAccountMenu = () =>
   act(() => {
     const prefix = shellCopy.accountMenuButton.split("{")[0]
@@ -187,7 +174,6 @@ function Location() {
 }
 const render = () =>
   act(() => {
-    // The session's account: unlocked, or its own, which stays locked.
     openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : undefined })
     root.render(
       <MemoryRouter>
@@ -200,7 +186,6 @@ const render = () =>
     )
   })
 beforeEach(async () => {
-  // The analytics question was answered, so the shell renders without it.
   await saveSetting(deviceDb, "analyticsConsent", false)
   state.upgrade = new Set()
   state.asked = []
@@ -213,12 +198,10 @@ beforeEach(async () => {
   state.launcher = false
   state.listeners.clear()
   state.logout.mockClear()
-  // The bell over this suite's operations, with no records and no notification state.
   const { bell, milestones } = switchSession(
     activeNamespace(testCore().device),
     pageSessionDeps(testPage(fakeAuth())),
   )
-  // Booted to the bell's milestones: its list is complete, so new entries toast.
   milestones.mark("firstBalance")
   milestones.mark("depositsReplayed")
   milestones.mark("historyAtHead")
@@ -231,7 +214,6 @@ beforeEach(async () => {
     addEventListener: (_: string, fn: () => void) => state.listeners.add(fn),
     removeEventListener: (_: string, fn: () => void) => state.listeners.delete(fn),
   }))
-  // Browser checks cover native focus containment, which jsdom does not implement.
   vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList)
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true
@@ -275,14 +257,10 @@ describe("logout gate", () => {
     openAccountMenu()
     click(shellCopy.logOut)
   }
-  /** The menu unmounts once its animations have ended: jsdom runs none, so on the next microtask. */
   const menuClosed = () => act(async () => {})
-  /** A claim for the signed-in account under another tag, opened now: it holds logout. */
   const claimInFlight = () => act(() => seedRegistration(pendingRecord({ l2Address: ADDRESS })))
-  /** The claim confirms, which the shell re-renders on. */
   const claimSettles = () =>
     act(() => seedRegistration(pendingRecord({ l2Address: ADDRESS, phase: "confirmed" })))
-  /** The claim outlives its retries and no longer holds logout, which nothing re-renders on. */
   const claimEscalates = () => vi.setSystemTime(Date.now() + ESCALATION_MAX_AGE_MS + 1)
   afterEach(() => vi.useRealTimers())
 
@@ -349,7 +327,6 @@ describe("logout gate", () => {
 })
 
 describe("tab bar", () => {
-  /** Asks the tab bar's handler for a tab, as a tap does; true when the bar should buzz. */
   const change = (path: string, replace = false) => {
     let changed: boolean | void = undefined
     act(() => {

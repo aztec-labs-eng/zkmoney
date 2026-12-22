@@ -1,6 +1,4 @@
 // @vitest-environment node
-// The link codec's byte checks need one realm, which jsdom splits.
-/** A link reads as refunding from the tap: its refund's operation names it as it begins. */
 import { afterEach, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"

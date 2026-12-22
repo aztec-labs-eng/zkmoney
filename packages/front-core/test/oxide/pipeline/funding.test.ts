@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The funding probe: what an unswept address holds, how it is priced, and where its exit is. */
 import { describe, expect, it } from "vitest"
 import { erc20Abi, getAddress, zeroAddress, type Abi, type Address } from "viem"
 import { CAP, DAI, DAI_ROW, FEE, pipelineWorld, salt, USDC } from "./world"
@@ -16,7 +15,6 @@ describe("funding", () => {
     const [a, b, c] = [await w.announced(1), await w.announced(2), await w.announced(3)]
     w.pay(a.address, FEE / 2n)
     w.pay(b.address, 5n * FEE)
-    // Past the window's top: the credited amount is `balance − fee`.
     w.pay(c.address, CAP + FEE + 1n)
 
     const result = await w.scan()
@@ -103,7 +101,6 @@ describe("funding", () => {
     async (settled) => {
       const w = await pipelineWorld()
       const sipa = await w.announced(1)
-      // The funding transfer's log is not indexed yet on the first pass.
       w.l1.setBalance(sipa.address, USDC, 5_000_000n)
       const { key } = w.l1.sweep({
         sipa: sipa.address,
@@ -172,7 +169,6 @@ describe("funding", () => {
       fundingTokenSymbol: "DAI",
     })
 
-    // A batched tx that moved two accepted tokens out of the SIPA names neither.
     w.l1.head += 200n
     w.pay(sipa.address, ONE, DAI, w.l1.head - 50n)
     w.pay(sipa.address, 1_000_000n, USDC, w.l1.head - 50n)
@@ -219,7 +215,6 @@ describe("pricing", () => {
       fee: REGISTRATION_FEE.toString(),
     })
     expect(await w.get(b.address)).toMatchObject({ phase: "sweeping", fee: FEE.toString() })
-    // One cap read for the window; the fee read reads only the row.
     expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(1)
   })
 
@@ -236,7 +231,6 @@ describe("pricing", () => {
     })
     w.pay(a.address, balance)
 
-    // fee 0.14 + min 0.2 = 0.34: what `RegistrationController._checkPayment` takes.
     await w.scan({
       registrationScheduleFor: () => ({ min: 2n * 10n ** 17n, fee: REGISTRATION_FEE }),
     })
@@ -264,7 +258,6 @@ describe("pricing", () => {
 
     expect(result).toMatchObject({ discovered: 1, failed: 0 })
     const record = (await w.get(sipa.address))!
-    // An unread fee prices the window at zero, under which dust reads as sweepable.
     expect(record).toMatchObject({ phase: "broadcast", amountAtomic: "500000000000000" })
     expect(record.fee).toBeUndefined()
   })
@@ -354,7 +347,6 @@ describe("pricing", () => {
     const [a, b] = [await w.announced(1), await w.announced(2)]
     w.pay(a.address, 5n * FEE)
     w.pay(b.address, 5n * FEE)
-    // The pass's prefetch reads the fee first, and fails; the first event's own read fails too.
     let failures = 2
     w.l1.failing = (c) => c.fn === "rowFor" && failures-- > 0
 
@@ -374,7 +366,6 @@ describe("exits", () => {
 
     await w.scan()
 
-    // Which transaction emptied it is not knowable from here.
     const record = (await w.get(sipa.address))!
     expect(record).toMatchObject({ phase: "recovered" })
     expect(record.recoveryTxHash).toBeUndefined()
@@ -383,7 +374,6 @@ describe("exits", () => {
   it("marks an unswept SIPA holding only ETH recoverable in ETH", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
-    // A token fee priced on an earlier pass must not price the ETH.
     await w.saved(sipa, { phase: "broadcast", startTime: 1, amountAtomic: "0", fee: "140" })
     w.l1.setBalance(sipa.address, zeroAddress, 10n ** 16n)
 
@@ -440,9 +430,7 @@ describe("exits", () => {
   it("leaves an empty SIPA alone unless it was recoverable and nothing was ever claimed off it", async () => {
     const w = await pipelineWorld()
     const [a, b] = [await w.announced(1), await w.announced(2)]
-    // A `sweeping` zero balance is funds that never arrived, not funds pulled back out.
     await w.saved(a, { phase: "sweeping", startTime: 1 })
-    // A claim off this SIPA explains the empty balance without any recovery.
     await w.saved(b, { phase: "recoverable", startTime: 1, claimedInboxIndexes: ["4"] })
 
     await w.scan()

@@ -25,7 +25,6 @@ const keys = {
 
 const config = { accountServiceUrl: "http://127.0.0.1:5060" } as WebWalletConfig
 const wallet = { wallet: true } as never
-// The active executor's withdrawal fee: 0.1 DAI.
 const device = {
   page: {
     chain: { activeWithdrawalExecutor: answered({ fee: 10n ** 17n }) },
@@ -70,11 +69,8 @@ describe("redeemLinkedGoldenTicket", () => {
         covers: (amount: bigint, advertised?: { fee: bigint; min: bigint }) => Promise<boolean>
       }) => {
         const advertised = { fee: DAI / 2n, min: 0n }
-        // 0.5 fee + 0.01 remainder + 0.1 executor fee + 0.1 relayer = 0.71 DAI. No prover tip: gas
-        // never fails a link here.
         expect(await args.covers((71n * DAI) / 100n, advertised)).toBe(false)
         expect(await args.covers((71n * DAI) / 100n + 1n, advertised)).toBe(true)
-        // An unadvertised schedule prices nothing, so nothing is spent on it.
         expect(await args.covers(20n * DAI, undefined)).toBe(false)
         return { status: "created", amount: 20n * DAI }
       },

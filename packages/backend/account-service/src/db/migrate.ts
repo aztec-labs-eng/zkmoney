@@ -1,12 +1,3 @@
-/**
- * Apply SQL migrations from src/db/migrations/ in lexical order. Idempotent —
- * each file uses `IF NOT EXISTS`, and any `already exists` / `does not exist`
- * error is treated as a skip.
- *
- * Runs as a one-off ECS task on the image about to be deployed (packages/tooling/deployctl/bash/backend/run_db_migration.sh), so
- * it resolves DATABASE_URL from SSM exactly as app.ts does rather than expecting it in the task
- * definition.
- */
 import { readFileSync, readdirSync } from "fs"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
@@ -16,7 +7,6 @@ import { resolveBlocklistDomain, seedBlocklist } from "./seed/blocklist.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-/** No-op locally and in tests, where OBSIDION_TIER is unset and DATABASE_URL comes from .env. */
 async function loadTierSecrets(): Promise<void> {
   if (!process.env.OBSIDION_TIER) return
   await loadSecretsIntoEnv({
@@ -33,8 +23,6 @@ async function migrate() {
     .filter((f) => f.endsWith(".sql"))
     .sort()
 
-  // One dedicated client, as in zkmoney-api's runner: deploy-time DDL scans live tables and must
-  // not die at the request pool's statement_timeout; the session-level SET covers every file.
   const client = await pool.connect()
   try {
     await client.query("SET statement_timeout = 0")
@@ -45,8 +33,6 @@ async function migrate() {
         console.log(`Migration ${file} applied successfully`)
       } catch (err: any) {
         if (err.message?.includes("already exists") || err.message?.includes("does not exist")) {
-          // Raw message included: this heuristic cannot tell a re-applied CREATE from a data
-          // migration that silently did nothing because its table was missing.
           console.log(`Migration ${file} already applied, skipping — ${err.message}`)
         } else {
           throw err
@@ -64,11 +50,6 @@ async function migrate() {
   }
 }
 
-/**
- * `name_blocklist` (015) is created empty and only ever filled from `seed/reservedNames.ts`, so the
- * roll seeds it here under the deployment's own wire domain. A deployed task always has a profile;
- * a local database without one is left unseeded, loudly.
- */
 async function seedBlocklistForDeployment(pool: ReturnType<typeof createPool>): Promise<void> {
   const ensDomain = await resolveBlocklistDomain(process.env)
   if (!ensDomain) {

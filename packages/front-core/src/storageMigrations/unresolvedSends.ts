@@ -7,16 +7,12 @@ import { WalletError } from "../engine/errors"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import type { UnresolvedSend } from "../engine/registration/unresolvedSends"
 
-/**
- * The legacy marker an older build saved under the page's root, as the store keeps it under `hold`;
- * undefined for one that does not read as a hold.
- */
 function carried(raw: string, hold: UnresolvedSend["id"]): UnresolvedSend | undefined {
   let parsed: Partial<UnresolvedSend> | null
   try {
     parsed = decodeRecord(raw) as Partial<UnresolvedSend> | null
   } catch {
-    return undefined // the decode boundary: an unreadable marker reads as no hold
+    return undefined
   }
   if (!parsed || typeof parsed.address !== "string" || typeof parsed.at !== "number")
     return undefined
@@ -25,11 +21,6 @@ function carried(raw: string, hold: UnresolvedSend["id"]): UnresolvedSend | unde
   return send
 }
 
-/**
- * Version 1 carries the marker older builds saved under the page's root for this network and
- * account, and removes it in the same write: the chain cannot say that a desktop approval may still
- * send. A marker that does not read as a hold is dropped, so the open never fails on it.
- */
 export async function migrateUnresolvedSends(
   from: number | undefined,
   w: Write,

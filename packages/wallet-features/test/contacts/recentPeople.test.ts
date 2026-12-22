@@ -90,7 +90,6 @@ describe("holdOrder", () => {
   it("shows a held row's new details", () => {
     const renamed = { ...ada, name: "Ada L" }
     expect(holdOrder([ada, bob], [renamed], [], 2)[0]).toBe(renamed)
-    // The row fell out of the ranking, and the contact list has the new name.
     expect(holdOrder([ada, bob], [cleo], [renamed], 2)[0]).toBe(renamed)
   })
 

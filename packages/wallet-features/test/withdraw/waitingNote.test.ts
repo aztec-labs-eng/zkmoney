@@ -1,8 +1,3 @@
-/**
- * The withdrawal detail's waiting note: which wait each phase names, and where it names none. Each
- * record's facts come from front-core's `withdrawalWait`, as the fronts read them, and the
- * assertions pin which note each wait gets through the copy that owns it.
- */
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 import {
@@ -26,7 +21,6 @@ const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 const FACTORY = `0x${"fa".repeat(20)}` as Address
 const NONCE = `0x${"77".repeat(32)}` as Hex
 const COMMITMENT = `0x${"5a".repeat(32)}` as Hex
-/** The legacy escrow the swap record below commits to. */
 const ESCROW = predictSwapEscrow(FACTORY, {
   layout: "legacy",
   args: {
@@ -50,7 +44,6 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   ...patch,
 })
 
-/** Past the delay threshold, so the manual finalize is on offer. */
 const delayed = (patch: Partial<WithdrawalRecord>): WithdrawalRecord =>
   record({ startTime: Date.now() - 5 * HOUR, phaseEnteredAt: Date.now() - 4 * HOUR, ...patch })
 
@@ -67,13 +60,11 @@ describe("waitingNote", () => {
 
   it("says the withdrawal is being released to Ethereum on both phases before Ethereum accepts it", () => {
     const mined = note(record({ phase: "l2_mined", l2TxHash: L2_TX }))
-    // Both wait on the same thing, so they say the same thing.
     expect(note(record({ phase: "awaiting_proven", l2TxHash: L2_TX }))).toBe(mined)
     expect(mined).toBe(fmt(copy.releasing, { chain: chainsCopy.ethereum }))
   })
 
   it("names the relayer's single release transaction once Ethereum accepts the withdrawal", () => {
-    // Nothing to offer yet: the wait is still within normal.
     expect(note(record({ phase: "finalizing_l1", l2TxHash: L2_TX }))).toBe(copy.awaitingRelayer)
   })
 
@@ -94,7 +85,6 @@ describe("waitingNote", () => {
   })
 
   it("names the user's own finalization once one is in flight, delayed or not", () => {
-    // A submitted release is what is waited on; no relayer, and no second send to offer.
     const sent = { phase: "finalizing_l1", l2TxHash: L2_TX, finalizeTxHash: FINALIZE_TX } as const
     expect(note(delayed(sent))).toBe(copy.awaitingOwnFinalization)
     expect(note(record(sent))).toBe(copy.awaitingOwnFinalization)

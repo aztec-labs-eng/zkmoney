@@ -1,8 +1,3 @@
-/**
- * A session's owner of its rotated wallet's previous one-key account: it finds the account from
- * the session's record, registers it, runs the check and the move Settings → Account history asks
- * for, and publishes one state for that sheet.
- */
 import { WalletError } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -50,22 +45,12 @@ import { moveSummary } from "./fundingFigures"
 import { runMoveSend } from "./moveSendOperation"
 import { sponsoredTokenService, walletOutcomeNode, type SponsoredSendPage } from "./sponsoredSends"
 
-/**
- * What the watcher reads of the page beside a sponsored send's: the tokens it moves, its clock, and
- * the prover and the passkey each chunk's Operation runs through.
- */
 type WatcherPage = SponsoredSendPage &
   Pick<Page, "oxideGenerations" | "query" | "now" | "prover" | "platform"> & { chain: MoveReads }
 
-/** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
-  /**
-   * The session these parts are of: its keys sign, its record names the account, and its Operations
-   * hold each chunk.
-   */
   session: SponsorParts & Pick<Session, "contractService" | "operations"> & { page: WatcherPage }
   saved: SavedPreviousAccount
-  /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
     passFor(
       recipient: AztecAddress,
@@ -75,60 +60,40 @@ export interface PreviousAccountParts {
     ): Promise<{ completed: boolean }>
     historyFor(recipient: AztecAddress): Promise<{ completed: boolean }>
   } | null
-  /**
-   * What `shares` of the holding whose share token is `token` redeem for, in dollars; undefined
-   * where the deployment has no such holding.
-   */
   savingsValue(token: string, shares: bigint): Promise<bigint | undefined>
 }
 
 const sameToken = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-/** How a move ended, or the error that ended it. */
 export type PreviousMoveOutcome = PreviousMoveResult | { kind: "failed"; error: unknown }
 
-/** A token the previous account held at the last check. */
 export interface PreviousHolding {
   kind: "main" | "savings"
-  /** The token's l2 address. */
   token: string
-  /** Atomic units of Main's token, or Savings' shares. */
   amount: bigint
-  /** The smallest amount worth a move. */
   dust: bigint
-  /** Savings' shares priced in Main's unit; absent when no price could be read. */
   value?: bigint
 }
 
-/** One balance of a move run. */
 export interface MoveRunRow {
   kind: PreviousHolding["kind"]
-  /** The token's l2 address. */
   token: string
-  /** Transfers of this run that moved funds. */
   moved: number
-  /** `preparing` from a transfer's start, `confirming` once it is out; absent between transfers. */
   phase?: "preparing" | "confirming"
-  /** Its pass ended with nothing left to move. */
   done?: boolean
 }
 
 export interface MoveRun {
-  /** The balances the run moves, in order. */
   rows: readonly MoveRunRow[]
-  /** Transfers the run started, each asking for one approval. */
   approvals: number
-  /** A transfer an earlier run left in flight is being resolved; it belongs to no row. */
   earlier?: boolean
 }
 
 export interface MoveForecast {
   approvals: number
-  /** `approvals` is an upper bound. */
   upper: boolean
 }
 
-/** What a move's send sequence reports as it goes. */
 interface MoveWatch {
   sending(): void
   sent(txHash: string): void
@@ -139,10 +104,6 @@ interface MoveWatch {
 const movedFunds = (outcome: TxOutcome) =>
   outcome.kind === "mined" || (outcome.kind === "included" && outcome.effect === "success")
 
-/**
- * A run at rest: no transfer in flight. A balance it moved from is done once `holdings`, read
- * after the run, show only dust left of it, though its pass stopped before saying so.
- */
 const atRest = ({ rows, approvals }: MoveRun, holdings?: readonly PreviousHolding[]): MoveRun => ({
   rows: rows.map(({ kind, token, moved, done }) => {
     const left = holdings?.find((holding) => sameToken(holding.token, token))
@@ -152,7 +113,6 @@ const atRest = ({ rows, approvals }: MoveRun, holdings?: readonly PreviousHoldin
   approvals,
 })
 
-/** The tokens a move takes a pass over: each but those the last check found only dust in. */
 export function tokensToMove<T extends Pick<HeldToken, "l2Token">>(
   tokens: readonly T[],
   held: readonly PreviousHolding[] | undefined,
@@ -164,39 +124,27 @@ export function tokensToMove<T extends Pick<HeldToken, "l2Token">>(
 }
 
 export interface PreviousAccountState {
-  /** The previous account; absent while none is found. */
   address?: string
-  /** What the last complete read found, Main first; absent before one. */
   holdings?: readonly PreviousHolding[]
-  /** The last check's claims pass fell short, so deposits may still wait there unclaimed. */
   claimsIncomplete?: boolean
   checking: boolean
-  /** The last check threw before it finished. */
   checkFailed?: boolean
-  /** The session signs for it: the session's key is its root key. */
   signs: boolean
   moving: boolean
-  /** The move running, or the last one that ended early; a check or a finished move clears it. */
   run?: MoveRun
-  /** The approvals moving the holdings takes, where it could be planned. */
   forecast?: MoveForecast
-  /** The last move ended with everything moved; the next check clears it. */
   moved?: boolean
   lastResult?: PreviousMoveOutcome
-  /** Spend refusals in a row, and the chunk cap the next move takes after one. */
   refusals: number
   cap?: bigint
 }
 
 const NONE: PreviousAccountState = { signs: false, moving: false, checking: false, refusals: 0 }
 
-/** How long a move that ended waits for its holdings read before it shows as over. */
 const REFRESH_WAIT_MS = 15_000
 
-/** How often the chunk in flight is read again while a move waits on it. */
 const PREVIOUS_MOVE_POLL_MS = 15_000
 
-/** The smallest amount `usdAtomicFloor`, Home's balance figure, shows as more than nothing. */
 export function dustFloor(decimals: number): bigint {
   const zero = usdAtomicFloor(0n, decimals)
   let unit = 1n
@@ -204,11 +152,9 @@ export function dustFloor(decimals: number): bigint {
   return unit
 }
 
-/** The previous account as a session found it. */
 interface Previous {
   wallet: ObsidionWallet
   session: PreviousAccountParts["session"]
-  /** The session signer it was found under. */
   signer: AlphaAuthProvider
   record: RecoveryMetadata
   root: string
@@ -217,20 +163,14 @@ interface Previous {
   registered?: Promise<ObsidionAccount>
   tokens?: Promise<HeldToken[]>
   dust: Map<string, Promise<bigint>>
-  /** Where each chunk sent from it stands, by hash and expiry. */
   outcomes: Query<[string, number], TxOutcome>
 }
 
-/**
- * A token a rotated wallet's previous account can hold: Main's, and Savings' shares, which a
- * payment to one of its old Savings deposit addresses lands as.
- */
 interface HeldToken {
   kind: PreviousHolding["kind"]
   l2Token: string
 }
 
-/** One session signer on a wallet, and the previous account it found. */
 interface Life {
   wallet: ObsidionWallet
   signer?: AlphaAuthProvider
@@ -239,11 +179,8 @@ interface Life {
 
 type Streak = Pick<PreviousAccountState, "refusals" | "cap">
 
-/** The front-core reads the watcher makes, which its tests replace. */
 export interface PreviousAccountReads {
-  /** Whether the L1 user record of the MSK's bootstrap owner names an account. */
   resolveOxideIdentity: typeof resolveOxideIdentity
-  /** A token's Oxide contract, which a spend shape is read over. */
   getOxideToken: typeof getOxideToken
 }
 
@@ -256,18 +193,13 @@ export class PreviousAccountWatcher {
   ) {}
 
   private readonly store = memoryStore(NONE)
-  /** What Settings → Account history shows. */
   readonly state = this.store.readonly
   private life?: Life
-  /** The check running, joined by a second call; dropped when the session ends. */
   private checkRun?: Promise<void>
-  /** The move run, held until all its work settled, across a new signer. */
   private running?: Promise<PreviousMoveOutcome>
-  /** The running move once its signer changed: waited out, never joined or shown. */
   private stale?: Promise<PreviousMoveOutcome>
   private abortRun?: AbortController
 
-  /** Ends with the session: a running move stops before its next prompt. */
   stop(): void {
     this.life = undefined
     this.checkRun = undefined
@@ -275,15 +207,10 @@ export class PreviousAccountWatcher {
     this.store.set(NONE)
   }
 
-  /** The previous account of the session signed in on `wallet`, saved for the feed and the bell. */
   async locate(wallet: ObsidionWallet): Promise<string | undefined> {
     return (await (await this.current(wallet)).found)?.address.toString()
   }
 
-  /**
-   * The previous account once registered under the session's key, so the PXE reads its events.
-   * Throws when a new session takes over meanwhile: its answer comes soon, not at the next cadence.
-   */
   async registeredAddress(wallet: ObsidionWallet): Promise<string | undefined> {
     const life = await this.current(wallet)
     const previous = await life.found
@@ -293,10 +220,6 @@ export class PreviousAccountWatcher {
     return previous.address.toString()
   }
 
-  /**
-   * The deposits the account was paid, recorded for Activity with nothing claimed or published;
-   * answers whether the scan read all. A wallet with no previous account has nothing to read.
-   */
   async readHistory(wallet: ObsidionWallet): Promise<boolean> {
     const life = await this.current(wallet)
     const previous = await life.found
@@ -306,10 +229,6 @@ export class PreviousAccountWatcher {
     return !!history?.completed
   }
 
-  /**
-   * The claims pass for the account's deposit addresses, then what it holds, published with how the
-   * check went. A check already running is joined.
-   */
   check(wallet: ObsidionWallet): Promise<void> {
     if (this.checkRun) return this.checkRun
     const run: Promise<void> = bestEffort("balance.unread", this.claimAndRead(wallet)).then(
@@ -326,12 +245,6 @@ export class PreviousAccountWatcher {
     return run
   }
 
-  /**
-   * Moves what the previous account holds to the session's account, Main's token first. A move
-   * already running is joined, so a second call never starts another; one an earlier signer
-   * started is waited out, then this one starts. `signal` stops it before its next prompt. After a
-   * spend refusal each chunk stays under the state's `cap`.
-   */
   move(opts: { signal?: AbortSignal } = {}): Promise<PreviousMoveOutcome> {
     if (this.running) {
       if (this.running !== this.stale) return this.running
@@ -345,8 +258,6 @@ export class PreviousAccountWatcher {
     const run: Promise<PreviousMoveOutcome> = this.runMove(this.life, cap, controller.signal)
       .catch((error: unknown) => ({ kind: "failed" as const, error }))
       .then(async (outcome) => {
-        // The holdings are read before the move shows as over, so the sheet never offers the
-        // moved funds again. A finished move whose read fell short drops the amounts it moved.
         const read = await this.refreshed()
         const done = outcome.kind === "done"
         const stale = this.stale === run
@@ -371,7 +282,6 @@ export class PreviousAccountWatcher {
           ...(done && !read ? { holdings: undefined } : {}),
           ...streak(state, outcome),
         })
-        // After the cap is stored: the next move's count is planned under it.
         if (!done) this.startForecast()
         return outcome
       })
@@ -382,7 +292,6 @@ export class PreviousAccountWatcher {
     return run
   }
 
-  /** The check's claims pass, then its read. A wallet with no previous account has nothing to read. */
   private async claimAndRead(wallet: ObsidionWallet): Promise<true> {
     const life = await this.current(wallet)
     const previous = await life.found
@@ -396,7 +305,6 @@ export class PreviousAccountWatcher {
     return true
   }
 
-  /** The life of the session signed in on `wallet`; a new signer or wallet starts a new one. */
   private async current(wallet: ObsidionWallet): Promise<Life> {
     const signer = (await this.parts.session.auth.sessionKeys())?.authProvider
     const life = this.life
@@ -404,12 +312,10 @@ export class PreviousAccountWatcher {
     if (life) this.endRun()
     const next: Life = { wallet, signer, found: Promise.resolve(undefined) }
     this.life = next
-    // An earlier lifetime's run and count are not this one's, even at the same address.
     this.forecasts++
     if (this.state.get().run || this.state.get().forecast)
       this.patch({ run: undefined, forecast: undefined })
     next.found = this.find(next)
-    // A failed search is the caller's error; the next call searches again.
     next.found.catch(() => {
       if (this.life === next) this.life = undefined
     })
@@ -421,13 +327,11 @@ export class PreviousAccountWatcher {
     this.abortRun?.abort()
   }
 
-  /** Clears the state and the saved address: the session's record names no previous account. */
   private async forget(life: Life): Promise<void> {
     await this.parts.saved.save(undefined)
     if (life === this.life && this.state.get() !== NONE) this.store.set(NONE)
   }
 
-  /** The previous account of the session's record. */
   private async find(life: Life): Promise<Previous | undefined> {
     const { session } = this.parts
     const keys = await unlockedSessionKeys(session, life.wallet)
@@ -468,7 +372,6 @@ export class PreviousAccountWatcher {
     return previous
   }
 
-  /** The previous account registered under the session's key. */
   private registered(previous: Previous): Promise<ObsidionAccount> {
     previous.registered ??= this.register(previous).catch((err: unknown) => {
       previous.registered = undefined
@@ -491,7 +394,6 @@ export class PreviousAccountWatcher {
     )
   }
 
-  /** What the account holds of each token, which syncs its notes. */
   private async read(life: Life, previous: Previous, account: ObsidionAccount): Promise<void> {
     const holdings = await Promise.all(
       (
@@ -518,14 +420,12 @@ export class PreviousAccountWatcher {
     if (life === this.life) this.patch({ holdings })
   }
 
-  /** Reads the holdings again once a move ends. */
   private async refresh(): Promise<void> {
     const life = this.life
     const previous = await life?.found
     if (life && previous) await this.read(life, previous, await this.registered(previous))
   }
 
-  /** Whether the holdings were read again within {@link REFRESH_WAIT_MS}. */
   private async refreshed(): Promise<boolean> {
     const read = this.refresh().then(() => true)
     const bounded = within(read, "previous account refresh", { ms: REFRESH_WAIT_MS })
@@ -539,7 +439,6 @@ export class PreviousAccountWatcher {
   ): Promise<PreviousMoveResult> {
     if (!life) throw new WalletError("account.locked", "no unlocked life to move from")
     const previous = await life.found
-    // The sheet offers the move only once a check found funds there, on the first passkey.
     if (!previous) throw new WalletError("invariant", "no previous account to move from")
     if (!previous.signs) throw new WalletError("invariant", "a backup session cannot move it")
     const account = await this.registered(previous)
@@ -553,7 +452,6 @@ export class PreviousAccountWatcher {
       if (life === this.life) this.patch({ run })
     }
     publish(run)
-    /** The hashes this run sent, and the ones whose end it has counted. */
     const ours = new Set<string>()
     const counted = new Set<string>()
     for (const token of tokens) {
@@ -575,8 +473,6 @@ export class PreviousAccountWatcher {
             publish({ ...run, rows: rows((row) => ({ ...row, phase: "confirming" })) })
           }
         },
-        // Counted once per hash, from what the chain says of it: a reverted or expired transfer
-        // ends the wait and moves nothing.
         settled: (txHash, outcome) => {
           if (counted.has(txHash)) return
           counted.add(txHash)
@@ -599,13 +495,8 @@ export class PreviousAccountWatcher {
     return { kind: "done" }
   }
 
-  /** Counts the forecasts started, so one a check or a move overtook is dropped. */
   private forecasts = 0
 
-  /**
-   * Plans the approvals a move takes, apart from every check and move: neither waits for it, and
-   * one that fails or stalls leaves no count.
-   */
   private startForecast(): void {
     const started = ++this.forecasts
     const life = this.life
@@ -614,10 +505,8 @@ export class PreviousAccountWatcher {
     })
   }
 
-  /** The move's plan over the balances worth moving, under the cap the move takes. */
   private async planned(life: Life | undefined): Promise<MoveForecast | undefined> {
     const previous = await life?.found
-    // The shape is read only while no spend of the account is in flight.
     if (!life || !previous || !previous.signs || this.running) return undefined
     if (await this.parts.saved.move(previous.address.toString())) return undefined
     const { holdings, cap } = this.state.get()
@@ -638,7 +527,6 @@ export class PreviousAccountWatcher {
           dustOf(previous, account, token),
         ])
         const plan = planMove(shape, most, unreadDeposits(shape))
-        // The move stops once what is left is dust, so a last chunk of dust asks for nothing.
         let left = shape.balance
         let sends = 0
         for (const chunk of plan.chunks) {
@@ -660,7 +548,6 @@ export class PreviousAccountWatcher {
   }
 }
 
-/** The refusal streak after a move: a spend refusal halves the next cap, a finished move resets it. */
 function streak(state: PreviousAccountState, outcome: PreviousMoveOutcome): Streak {
   if (outcome.kind === "done") return { refusals: 0, cap: undefined }
   if (outcome.kind === "refused" && outcome.reason === "spend") {
@@ -669,7 +556,6 @@ function streak(state: PreviousAccountState, outcome: PreviousMoveOutcome): Stre
   return { refusals: state.refusals, cap: state.cap }
 }
 
-/** The tokens a backup add moves, Main's first: the ones the previous account can hold. */
 function tokensOf(previous: Previous): Promise<HeldToken[]> {
   previous.tokens ??= backupMoveTokens(previous.session.page.chain).then(
     (tokens) => tokens.map((l2Token, i) => ({ kind: i === 0 ? "main" : "savings", l2Token })),
@@ -681,7 +567,6 @@ function tokensOf(previous: Previous): Promise<HeldToken[]> {
   return previous.tokens
 }
 
-/** `token`'s dust floor, read once per account. */
 function dustOf(previous: Previous, account: ObsidionAccount, token: HeldToken): Promise<bigint> {
   const key = token.l2Token.toLowerCase()
   let dust = previous.dust.get(key)
@@ -695,7 +580,6 @@ function dustOf(previous: Previous, account: ObsidionAccount, token: HeldToken):
   return dust
 }
 
-/** `shares` of the vault whose share token is `token`, at its price; undefined where unread. */
 async function savingsValue(
   parts: Pick<PreviousAccountParts, "savingsValue">,
   token: string,
@@ -705,11 +589,6 @@ async function savingsValue(
   return bestEffort("balance.unread", parts.savingsValue(token, shares))
 }
 
-/**
- * The forward's dependencies for one token: the rotation's send sequence with the previous account
- * acting, to the live session account, which must derive from its record's set, differ from the
- * source, and be the account the L1 user record names.
- */
 async function moveDeps(
   reads: PreviousAccountReads,
   parts: Pick<PreviousAccountParts, "saved" | "session" | "savingsValue">,
@@ -744,7 +623,6 @@ async function moveDeps(
       ),
     cap: cap ?? (await moveCap(session.page.chain, token.l2Token)),
     dust: await dustOf(previous, account, token),
-    // Only the user's Move tap runs the move, so each chunk is the user's Operation.
     send: async (amount, operationId, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
         sponsoredTokenService(session.page, account, token.l2Token),
@@ -782,7 +660,6 @@ async function moveDeps(
       )
       session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     },
-    // Asked only of a transfer already out, this run's or one an earlier run left in flight.
     settled: async (txHash, expiresAtMs, signal) => {
       watch.asked(txHash)
       const outcome = await settledOutcome(previous.outcomes(txHash, expiresAtMs), signal)
@@ -801,7 +678,6 @@ async function moveDeps(
   }
 }
 
-/** Where each chunk sent from the account stands, read again while a move waits on it. */
 function chunkOutcomes(
   page: WatcherPage,
   wallet: ObsidionWallet,
@@ -814,10 +690,6 @@ function chunkOutcomes(
   })
 }
 
-/**
- * The chunk's outcome once it settled, polled while waited on. A stop reads it once more, so a
- * transfer that settled as the move stopped still counts; undefined when it still hasn't.
- */
 function settledOutcome(
   entry: QueryEntry<TxOutcome>,
   signal: AbortSignal,
@@ -845,7 +717,6 @@ function settledOutcome(
   })
 }
 
-/** Whether the L1 user record of the MSK's bootstrap owner names `l2Address` on this rollup. */
 async function namedOnL1(
   reads: PreviousAccountReads,
   { wallet, session }: Previous,

@@ -4,23 +4,11 @@ import type { AuthKeyEntry } from './account.js';
 import type { UserRecordArg } from './account_metadata_registry.js';
 import type { DomainAuthArg } from './name_registry.js';
 
-/**
- * The intent codec a SIPA sweep reveals. Each SIPA commits to `intentHash = keccak256(intentData)`; the data plus any
- * `proofs` are fed to `SIPA.sweep(token, relayer, intentData, proofs)` inside the L1 operation a broadcaster
- * publishes (`buildSipaSweepOperation`), so a relayer never inspects them. Only the per-intent encoders below
- * understand a specific record.
- */
 
-/** The deposit intent's `intentData`: `abi.encode(bytes32 recipientCommitment)`. Proofs are empty. */
 export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
   return encodeAbiParameters([{ type: 'bytes32' }], [recipientCommitment]);
 }
 
-/** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)` — the
- *  slice the SIPA decodes to claim the name and write the record, and the record half of the owner's consent
- *  digest, `keccak256(recordData, chainId, accountMetadataRegistry, sipa)`. `sipa` is the registration SIPA the
- *  payer funds: the digest authorizes one settling address, because a permissionless factory puts an unbounded
- *  family of clones behind a single intent hash. */
 const REGISTRATION_RECORD_ABI = [
   { name: 'owner', type: 'address' },
   { name: 'nameHash', type: 'bytes32' },
@@ -52,17 +40,10 @@ export function decodeRegistrationRecord(recordData: Hex): { owner: Address; nam
   return { owner, nameHash, record: record as UserRecordArg };
 }
 
-/** The full registration intent a registration SIPA commits to: the registration record plus the payment the SIPA
- *  base performs. `fee` is the exact fee the payer was quoted, which the SIPA pays to the forwarding table's
- *  beneficiary; `recipientCommitment` is the L2 recipient the deposit remainder bridges to; `namePortalRecipient` is
- *  the L2 address the name portal notifies of the claimed name — zero for none. All of it is committed in the SIPA
- *  address, the base pays exactly those values, and the controller only checks them against its schedule, so a
- *  swapped controller can refuse the sweep but cannot re-price it or redirect the remainder. */
 export interface RegistrationIntent {
   owner: Address;
   nameHash: Hex;
   record: UserRecordArg;
-  /** The fee the sweep pays, in the pool's deposit token. Must equal the controller's schedule (or the signed terms' fee). */
   fee: bigint;
   recipientCommitment: Hex;
   namePortalRecipient: Hex;
@@ -75,8 +56,6 @@ const REGISTRATION_INTENT_ABI = [
   { type: 'bytes32' },
 ] as const;
 
-/** The registration intent's `intentData`: `abi.encode(bytes recordData, uint256 fee, bytes32 recipientCommitment,
- *  bytes32 namePortalRecipient)`. */
 export function encodeRegistrationIntentData(intent: RegistrationIntent): Hex {
   return encodeAbiParameters(REGISTRATION_INTENT_ABI, [
     encodeRegistrationRecord(intent.owner, intent.nameHash, intent.record),
@@ -94,8 +73,6 @@ export function decodeRegistrationIntentData(intentData: Hex): RegistrationInten
   return { ...decodeRegistrationRecord(recordData), fee, recipientCommitment, namePortalRecipient };
 }
 
-/** Mirrors `IRegistrationController.SignedTerms`: operator-signed values that DEFINE the registration
- *  fee and minimum deposit for one name. */
 export interface SignedTermsArg {
   fee: bigint;
   minDeposit: bigint;
@@ -104,14 +81,11 @@ export interface SignedTermsArg {
   signature: Hex;
 }
 
-/** Mirrors `R1Install` in `RegistrationSIPATypes.sol`: the P-256 keys the sweep installs on the owner's account, and
- *  the bootstrap-key signature over the install UserOp (see `buildR1InstallUserOp`). */
 export interface R1InstallArg {
   keys: readonly AuthKeyEntry[];
   signature: Hex;
 }
 
-/** The single-key r1 install of the registration controllers that predate the registration SIPA's install. */
 export interface LegacyR1InstallArg {
   qx: Hex;
   qy: Hex;
@@ -119,22 +93,14 @@ export interface LegacyR1InstallArg {
   signature: Hex;
 }
 
-/** The registration intent's `proofs`: the authorizations the controller and registries verify but the intent hash does not commit. */
 export interface RegistrationProofs {
-  /** The owner account's ERC-1271 signature over the consent digest, wrapped as an ERC-7739 PersonalSign
-   *  (see `accountPersonalSignHash`). The bootstrap key signs while the account holds no r1 key; an r1 key signs after. */
   consentSig: Hex;
-  /** The bootstrap key of the account contract. */
   bootstrap: Address;
-  /** The NameClaim the domain owner signed. */
   domainAuth: DomainAuthArg;
-  /** Operator-signed terms; an empty `signature` reads as "no terms" and the immutable schedule applies. */
   signedTerms: SignedTermsArg;
-  /** The r1 key install the sweep bundles through the EntryPoint; skipped when the account already holds a key. */
   r1Install: R1InstallArg;
 }
 
-/** The empty `SignedTerms` the terms contract reads as "no signed terms". */
 export const EMPTY_SIGNED_TERMS: SignedTermsArg = {
   fee: 0n,
   minDeposit: 0n,

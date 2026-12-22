@@ -1,12 +1,10 @@
 // @vitest-environment node
-/** The executor's fee note: who receives the fee, and nothing when there is none. */
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { ProtocolFeeNote } from "../../../src/ui/withdraw/withdrawQuote"
 
-/** The source executor's withdrawal fee. */
 const FEE = 10n ** 17n
 
 describe("ProtocolFeeNote", () => {

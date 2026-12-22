@@ -1,14 +1,5 @@
 import { Modal } from "../parts/Modal"
 import { SheetHeader } from "../parts/SheetHeader/SheetHeader"
-/**
- * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): cancel an
- * unclaimed link inside its refund window, or reclaim one whose claim window has closed. Nothing to choose — the
- * row fixed the amount and the destination is the creator's own balance — so this is copy, three
- * facts, and a button.
- *
- * A claim that lands first spends the escrow's nullifier and makes the submit revert, which the send
- * fails as `paylink.alreadySpent`, a code with words of its own. Everything else stays reportable.
- */
 import { useRef, useState } from "react"
 import { WalletError } from "@obsidion/core/errors"
 import { TxInFlightError } from "@obsidion/front-core"
@@ -49,10 +40,8 @@ export function LinkRecoverModal({
   onClose,
 }: {
   action: CreatorLinkAction
-  /** Undefined until the wallet finishes loading; submitting then refuses before anything moves. */
   deps: SponsoredPaylinkDeps | undefined
   fragment: string
-  /** Display amount in dollars, e.g. "$30". */
   amount: string
   createdMs: number
   untilClaimableSec?: number
@@ -86,7 +75,6 @@ export function LinkRecoverModal({
         setPhase("form")
         return
       }
-      // At the node already: back to the form is an invitation to send it twice.
       if (e instanceof TxInFlightError) return
       actionFailed(analytics.fireEvent, ACTION_TAG[action], e)
       if (left.current) return

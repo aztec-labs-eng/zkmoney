@@ -4,15 +4,8 @@ import { liveStore, memoryStore, type Task } from "@obsidion/front-core"
 import { openTestSession } from "./session"
 import { patchSipaDeposit, seedSipaDeposit, testSipaDeposits } from "./sipaDeposits"
 
-/** The check task's pace while a screen shows an address. */
 const CHECK_MS = 4_000
 
-/**
- * Stands in for the session's check task: each pass writes what `held` answers, in fee-token
- * units, onto the record of each address `addresses` names. A pass that sees nothing new writes
- * nothing, as the task's does. A subscriber to `observedAt` runs a pass at once, then on the check
- * pace. Call it once the test session is open.
- */
 export function provideFakeDepositRail(opts: {
   addresses: () => readonly (string | undefined)[]
   held: (address: Address) => bigint | Promise<bigint>

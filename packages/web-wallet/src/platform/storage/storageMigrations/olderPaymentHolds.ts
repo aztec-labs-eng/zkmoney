@@ -4,15 +4,10 @@
  */
 import { bestEffortSync } from "@obsidion/core/errors"
 
-/** The holds older builds kept in `localStorage` under `key`. */
 export function olderPayments(key: string): string | null {
   return bestEffortSync("storage.unavailable", () => localStorage.getItem(key), null)
 }
 
-/**
- * The saved holds with older builds' added, those saved winning; undefined when the saved ones do
- * not parse, so neither copy is touched. Older holds that do not parse add nothing.
- */
 export function withOlder(saved: string | null, older: string): string | null | undefined {
   let into: Record<string, unknown>
   try {

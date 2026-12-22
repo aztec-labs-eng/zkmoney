@@ -1,4 +1,3 @@
-/** A token's immutables are stored from the artifact of the rollup its wallet runs on. */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractService } from "@obsidion/contracts"
@@ -7,7 +6,6 @@ import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 
 describe("ObsidionWallet.ensureTokenImmutablesStored", () => {
   it("resolves the token's artifact on the wallet's rollup, not the service's", async () => {
-    // A retired rollup's wallet: its token exists only on that wallet's node.
     const wallet = new ObsidionWallet({} as never, {} as never, "0xrollup", {
       tokenImmutables: async () => ({} as OxideTokenImmutables),
     })

@@ -120,7 +120,6 @@ const META = {
   feeJar: L1("f"),
 }
 
-/** The bridge of a deployment as the wallet reads it: the deployment's fields beside its own. Default: the last. */
 const entryOf = (deployment: SandboxDeployment, i = -1): Record<string, unknown> =>
   oxideManifestEntries(sandboxManifest([deployment])).at(i)!
 

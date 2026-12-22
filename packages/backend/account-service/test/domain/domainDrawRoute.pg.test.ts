@@ -1,8 +1,3 @@
-/**
- * /domain/draw as the wire sees it, then the drawn name through the real /domain/sign gate: the
- * grant the draw minted prices the name reduced with the earned cap closed, and an expired draw
- * prices it standard and stays unspent.
- */
 import { createHash } from "node:crypto"
 import express, { type Express } from "express"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -36,7 +31,6 @@ const pool = createPool()
 const hasher = new IdentityHasher("test-pepper")
 const policy = new PgNamePolicyStore(pool)
 
-/** Terms signing on, with the reduced cap closed: only a drawn name can price reduced here. */
 const CONFIG: DomainConfig = {
   registry: `0x${"11".repeat(20)}` as Address,
   chainId: 31337n,
@@ -55,7 +49,6 @@ const CONFIG: DomainConfig = {
   earnedTagMax: 0,
 }
 
-/** No chain clock, tickets or terms reader; a registry that holds no name. */
 const FREE = [undefined, undefined, undefined, async () => false] as const
 
 function buildApp(

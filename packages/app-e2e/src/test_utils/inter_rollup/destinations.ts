@@ -1,6 +1,3 @@
-// The destination deployment: one portal for each L1 underlying, all in one portal-factory version, and the deposit
-// route into each portal. The migration flow reads only the `DestinationDeployment` data, so it does not depend on the
-// token or on how the portals were deployed.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
@@ -28,34 +25,21 @@ import type { Portal } from '../portal/portal.js';
 import { PortalFactory } from '../portal/portal_factory.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 
-/**
- * What every destination portal shares: one portal-factory version with its TeeRegistry and TEE key, the deposit SIPA
- * factory, and one L2 Broadcaster.
- */
 export interface DestinationDeployment {
   depositSIPAFactory: Address;
-  /** The relayer workers of every destination portal read the operations broadcast here. */
   broadcaster: BroadcasterContract;
-  /** The portal that started the version. Each later portal deploys into its version and links its TEE key. */
   version: Portal;
   portals: readonly DestinationPortal[];
 }
 
-/** The destination portal for one L1 underlying, and the contracts that a deposit into it goes through. */
 export interface DestinationPortal {
   underlying: Address;
   portal: Portal;
   depositSubsidy: Address;
-  /** The table that the destination SIPA factories pin. It routes each underlying to its portal. */
   forwardingTable: Address;
-  /** The implementations of the destination SIPA factories. */
   implementations: SIPAImplementations;
 }
 
-/**
- * The recipient commitment of one deposit into a destination portal, and the secret with which its user claims it on
- * L2. A direct migration deposits under it. A deposit SIPA sweeps under it.
- */
 export interface DestinationCommitment {
   destination: DestinationPortal;
   recipient: AztecAddress;
@@ -63,10 +47,6 @@ export interface DestinationCommitment {
   recipientCommitment: Hex;
 }
 
-/**
- * A deposit SIPA that the destination wallet derives for one user. A recovery pays into it, and the relayer sweeps it
- * into the destination portal for the user's recipient commitment.
- */
 export interface DestinationDeposit extends DestinationCommitment {
   sipa: Address;
   sweep: BroadcastL1Operation;
@@ -78,10 +58,6 @@ export class Destinations {
     readonly deployment: DestinationDeployment,
   ) {}
 
-  /**
-   * Deploys one destination portal for each underlying, all in one portal-factory version bound to `registry`, and
-   * lists each underlying at its portal in the forwarding table of the destination SIPA factories.
-   */
   static async deploy(
     dest: RollupSetup,
     publicClient: PublicClient,
@@ -107,8 +83,6 @@ export class Destinations {
     if (!version) {
       throw new Error('The destination needs at least one underlying');
     }
-    // Each SIPA type has one factory, and the factories pin one table, so every portal shares one table and one
-    // implementation set.
     const forwardingTable = dest.forwardingTable.toString() as Address;
     await addTestForwardingTableRows(l1Client, publicClient, forwardingTable, {
       rows: deployed.map(({ underlying, portal }) => ({
@@ -139,7 +113,6 @@ export class Destinations {
     });
   }
 
-  /** The destination for an underlying. Migration never converts one asset into another. */
   forUnderlying(underlying: Address): DestinationPortal {
     const destination = this.deployment.portals.find(d => d.underlying === getAddress(underlying));
     if (!destination) {
@@ -148,10 +121,6 @@ export class Destinations {
     return destination;
   }
 
-  /**
-   * Derives a fresh deposit SIPA for `recipient` and the relayer operation that deploys and sweeps it once it holds the
-   * underlying. The relayer's executor collects the sweep fee.
-   */
   async prepareDeposit(
     destination: DestinationPortal,
     recipient: AztecAddress,
@@ -181,14 +150,12 @@ export class Destinations {
     return { destination, recipient, sharedSecretSalt, recipientCommitment, sipa, sweep };
   }
 
-  /** Derives a fresh recipient commitment for `recipient` on `destination`, as the destination wallet does. */
   async prepareCommitment(destination: DestinationPortal, recipient: AztecAddress): Promise<DestinationCommitment> {
     const sharedSecretSalt = Fr.random();
     const recipientCommitment = bytesToHex((await computeRecipientCommitment(sharedSecretSalt, recipient)).toBuffer());
     return { destination, recipient, sharedSecretSalt, recipientCommitment };
   }
 
-  /** The amount that a SIPA of `sipaFactory` keeps from a sweep on `destination`: the tip and the beneficiary fee. */
   async sweepFee(sipaFactory: Address, destination: DestinationPortal): Promise<bigint> {
     const row = await readForwardingTableRow(
       this.publicClient,
@@ -202,16 +169,12 @@ export class Destinations {
     return row.sweepTip + row.beneficiaryFee;
   }
 
-  /** The deploy arguments of a SIPA, and the address at which the destination SIPA factory deploys it. */
   private async predictSipa(implementation: Address, intentHash: Hex, recoveryCommitment: Hex) {
     const deployArgs = { implementation, intentHash, recoveryCommitment, resweepable: false };
     const sipa = await predictSIPA(this.publicClient, this.deployment.depositSIPAFactory, deployArgs);
     return { deployArgs, sipa };
   }
 
-  /**
-   * The deposit that the destination portal made for `deposit`'s recipient commitment. It throws unless there is one.
-   */
   async findDeposit(
     deposit: Pick<DestinationCommitment, 'destination' | 'recipientCommitment'>,
   ): Promise<{ amount: bigint; key: Fr; index: bigint }> {
@@ -230,7 +193,6 @@ export class Destinations {
     return { amount: amount!, key: Fr.fromHexString(key!), index: index! };
   }
 
-  /** The underlying that each transfer into `to` carried, summed. */
   async receivedBy(underlying: Address, to: Address): Promise<bigint> {
     const transfers = await getContract({
       address: underlying,

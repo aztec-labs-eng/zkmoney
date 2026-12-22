@@ -10,5 +10,4 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Before "Requests from non-contacts", on a desktop and a phone alike (Figma 586:37217, 2637:51110). */
 export const Default: Story = {}

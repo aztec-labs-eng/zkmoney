@@ -1,4 +1,3 @@
-/** The pieces every activity detail modal repeats: a timestamp label and a hash linked to its explorer. */
 import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import type { Page } from "@obsidion/front-core"
@@ -15,11 +14,6 @@ import { useCopy } from "./hooks"
 export const whenLabel = (ms: number, now: number) =>
   `${formatDateLabel(ms, now)}, ${formatTimeLabel(ms)}`
 
-/**
- * The L1's explorer links, undefined on an L1 with no public explorer: the row then shows the bare
- * hash or address. Demo mode runs on the local chain, which has no explorer, so it borrows one: the
- * links are there to show the UI, not to resolve.
- */
 export function l1Links({
   config: { l1ChainId },
   demo,
@@ -34,28 +28,20 @@ export function l1Links({
   }
 }
 
-/** The session L1's {@link l1Links}. */
 export const useL1Links = () => l1Links(useSession().page)
 
-/**
- * A row for a fact the record is expected to carry but has not read yet. It holds its place so the
- * sheet keeps the same shape once the sync fills the value in.
- */
 export function DetectingRow({ label }: { label: string }) {
   return <ConfirmationSheetDetailRow label={label} value="Detecting…" />
 }
 
-/** An L1 address linked to its Etherscan page. */
 export function AddressRow({ label, address }: { label: string; address: string }) {
   return <HashRow label={label} hash={address} url={useL1Links().l1AddressUrl(address)} />
 }
 
-/** A detail-row value that copies its full text on tap, with a brief "Copied" swap. */
 export function CopyableValue({
   clock,
   text,
 }: {
-  /** The page's clock, which ends the "Copied" swap. */
   clock: Pick<Page, "now" | "seconds">
   text: string
 }) {

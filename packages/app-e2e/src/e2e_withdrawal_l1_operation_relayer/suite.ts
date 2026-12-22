@@ -21,21 +21,14 @@ import {
 const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n * 10n ** 18n;
-// Both tips are nonzero, so a tip dropped or applied at the wrong stage shows in the balance assertions. The
-// processor tip is the relayer's payout and clears the gas-priced `minPayout` at the stubbed 2000 USD/ETH feed.
 const PROCESSOR_TIP = 100n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
-/** An ETH/USD price at which the gas of a finalization costs more than {@link PROCESSOR_TIP}. */
 const GAS_ABOVE_TIP_ETH_USD = 5_000_000n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 type DeploymentMode = 'current' | 'historical';
 
-/**
- * Registers the suite for the deployment modes in `modes`. Each shard file calls this with one mode, so CI runs the
- * shards in parallel. Each shard creates its own rollup.
- */
 export function describeWithdrawalL1OperationRelayer(name: string, modes: readonly DeploymentMode[]): void {
   describe(name, () => {
     let rollupSetup: LightRollupSetup;
@@ -49,7 +42,6 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
 
     afterAll(() => rollupSetup.teardown());
 
-    /** A portal and broadcaster to withdraw from, and the deployment the relayer is pinned to in `mode`. */
     const deploy = async (mode: DeploymentMode) => {
       const { accounts, wallet } = rollupSetup.context;
       const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
@@ -97,8 +89,6 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           await waitForOperation(operationId, row => row.status === 'executed');
 
           await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
-          // The portal paid Bob the net, the executor swept the processor tip to the relayer key, and the prover
-          // tip stayed behind for the prover claim.
           expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(
             DEPOSIT_AMOUNT - PROCESSOR_TIP - PROVER_TIP,
           );
@@ -120,7 +110,6 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
         const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster, pinned);
         try {
           await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
-          // The light node proves the initiation when it seals it, so the relayer quotes the withdrawal at once.
           logger.info('The ETH price rises, so the relayer defers the withdrawal');
           await setEthUsdPrice(rollupSetup, feedAnswer(GAS_ABOVE_TIP_ETH_USD));
           const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {

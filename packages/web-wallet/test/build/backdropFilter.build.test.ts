@@ -1,10 +1,4 @@
 // @vitest-environment node
-/**
- * Every rule that declares `backdrop-filter` keeps both it and `-webkit-backdrop-filter` through a
- * real, minimal `vite build`. Vite's production CSS minifier (lightningcss) treats the two as one
- * property where the later declaration wins, so an unprefixed line followed by the prefixed one
- * ships as the prefixed line alone, which Chromium and Firefox ignore. Write the prefixed line first.
- */
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative } from "node:path"
@@ -23,7 +17,6 @@ function cssFiles(dir: string): string[] {
   })
 }
 
-/** The innermost rule bodies that declare `backdrop-filter`, each named by file and line. */
 function backdropRules() {
   return ROOTS.flatMap(cssFiles).flatMap((file) => {
     const source = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, (c) =>

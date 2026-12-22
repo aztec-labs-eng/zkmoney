@@ -6,7 +6,6 @@ import {
 } from "@obsidion/sdk"
 import type { EscrowKind, SwapLeg } from "./escrowLeg"
 
-/** A swap-on-withdraw's escrow, in its factory's `Args` layout. */
 export const swapEscrow: EscrowKind<SwapLeg> = {
   leg(record) {
     const { swapOutput, swapEscrow: escrow, swapEscrowFactory: factory } = record

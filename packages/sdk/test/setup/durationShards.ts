@@ -2,10 +2,6 @@ import { readFileSync } from "node:fs"
 import { relative } from "node:path"
 import { BaseSequencer, type WorkspaceSpec } from "vitest/node"
 
-/**
- * Splits files into `count` shards by measured seconds, longest first onto the lightest shard. A
- * file with no measurement weighs the median, so a new file still lands in exactly one shard.
- */
 export function durationShards(
   files: string[],
   seconds: Record<string, number>,
@@ -23,7 +19,6 @@ export function durationShards(
   return shards.map((shard) => shard.files)
 }
 
-/** `--shard=i/n` by measured duration instead of vitest's file-count split. */
 export default class DurationShardSequencer extends BaseSequencer {
   async shard(files: WorkspaceSpec[]): Promise<WorkspaceSpec[]> {
     const { root, shard } = this.ctx.config

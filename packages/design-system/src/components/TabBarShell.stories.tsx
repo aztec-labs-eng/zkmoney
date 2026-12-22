@@ -18,7 +18,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Uncontrolled host so tapping tabs slides the glass indicator; args.activeTab seeds it. */
 const InteractiveShell = (props: TabBarProps) => {
   const [active, setActive] = useState(props.activeTab)
   return <TabBarShell {...props} activeTab={active} onTabChange={setActive} />

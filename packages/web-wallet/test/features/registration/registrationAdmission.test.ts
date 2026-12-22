@@ -8,10 +8,8 @@ import {
 import { admissionRules } from "../../../src/app/askRules"
 import { pendingRecord, SIPA } from "../../support/registrationFixtures"
 
-// A drawn tag: the registration is at the earned price.
 const record = pendingRecord({ route: "random" })
 const deposit = (over: Partial<SipaDeposit>) => ({ sipaAddress: SIPA, ...over } as SipaDeposit)
-/** A claimed sweep of `usdc` six-decimal units onto the 18-decimal row the floor is priced on. */
 const usdcSweep = (usdc: bigint) =>
   [
     { grossAmount: usdc.toString(), fundingTokenDecimals: 6, tokenDecimals: 18, netAmount: "0" },
@@ -20,7 +18,6 @@ const toUsdc = (rowUnits: bigint) => rowUnits / 10n ** 12n
 
 describe("a registration's deposit admits", () => {
   it.each([
-    // The sweep emptied the address before the registry read: what it took still admits.
     [
       "a USDC sweep that took the floor",
       (f: bigint) => deposit({ heldBalance: "0", sweeps: usdcSweep(toUsdc(f)) }),

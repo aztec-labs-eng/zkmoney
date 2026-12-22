@@ -1,8 +1,3 @@
-/**
- * Funding deposits the e2e helper parks are redeemed before a link is made. One that doesn't redeem
- * stays parked for the next create, and the create stops; one an earlier create already redeemed
- * is done with.
- */
 import { WalletError } from "@obsidion/core/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { redeemPendingDeposits } from "../../../src/flows/paylink/sponsoredPaylink"

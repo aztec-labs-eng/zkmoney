@@ -12,14 +12,12 @@ import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
-// Any funded anvil key: registration is permissionless.
 const DEFAULT_RELAYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
 }
 
-/** Register the live mock enclave on the TeeRegistry of the pinned deployment's portal. */
 export async function registerSandboxEnclaveFromManifest(
   manifestPath?: string,
   portalPin?: string,

@@ -10,14 +10,8 @@ import {
 } from "../../src/index.js"
 import type { Failure } from "../../src/engine/errors"
 
-/* -------------------------------------------------------------------------- */
-/*  Fixtures (canonical, valid)                                               */
-/* -------------------------------------------------------------------------- */
-
-// EIP-55 mixed-case checksummed EVM addresses (canonical casing must survive).
 const XMTP = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
 const STEALTH = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
-// Valid Aztec L2 address (< Fr modulus), mixed hex.
 const L2 = "0x0c1d2e3f405162738495a6b7c8d9eafb0c1d2e3f405162738495a6b7c8d9eafb"
 const UUID = "01234567-89ab-4def-8123-456789abcdef"
 
@@ -59,7 +53,6 @@ describe("handshakeInlineCodec", () => {
       const minimal = minimalPacket()
       const minEncoded = encodeInline(minimal)
       expect(decodeInline(minEncoded)).toEqual(minimal)
-      // Omitting optionals (stealth + l2 + time) must shrink the payload.
       expect(minEncoded.length).toBeLessThan(encodeInline(fullPacket()).length)
     })
 
@@ -87,15 +80,12 @@ describe("handshakeInlineCodec", () => {
   describe("canonical address casing", () => {
     it("normalizes a lowercase EVM input to canonical checksum on decode", () => {
       const lower = { ...minimalPacket(), xmtpHandle: XMTP.toLowerCase() }
-      // encode accepts lowercase; decode returns canonical checksum.
       expect(decodeInline(encodeInline(lower)).xmtpHandle).toBe(XMTP)
     })
   })
 
   describe("fail-closed decode", () => {
     it("rejects an unknown chain int", () => {
-      // Re-encode a packet then tamper is hard; instead assert encode rejects an
-      // unknown chain and decode rejects a hand-built unknown-int packet.
       expect(() => encodeInline({ ...minimalPacket(), version: "1.0:l2-mainnet" })).toThrow(
         invariant("Unknown chain: l2-mainnet"),
       )
@@ -124,23 +114,16 @@ describe("handshakeInlineCodec", () => {
       expect(() => decodeInline("!!!not base64url!!!")).toThrow(rejected)
       expect(() => decodeInline("")).toThrow(rejected)
       const good = encodeInline(fullPacket())
-      // Truncate mid-CBOR.
       expect(() => decodeInline(good.slice(0, Math.floor(good.length / 2)))).toThrow(rejected)
     })
 
     it("rejects a non-map top-level CBOR value", async () => {
-      // base64url(CBOR of the integer 42) → not a map.
       const { encode } = await importCbor()
       const b64 = toB64Url(encode(42))
       expect(() => decodeInline(b64)).toThrow(rejected)
     })
   })
 })
-
-/* -------------------------------------------------------------------------- */
-/*  Tamper helpers — build raw CBOR maps the public encoder won't emit, to    */
-/*  prove decode is the single fail-closed enforcement point.                 */
-/* -------------------------------------------------------------------------- */
 
 async function importCbor() {
   return await import("cbor-x")
@@ -159,9 +142,6 @@ describe("tag field", () => {
   })
 
   it("rejects a tag outside the registry charset on ENCODE (a bad mint fails loudly)", () => {
-    // Uppercase, leading/trailing hyphen, empty, oversized, the two shapes ENSIP-15 fences
-    // (inner underscore, 3rd/4th-position `--`), and the homograph/RTL/whitespace shapes a host
-    // label could never have carried.
     for (const tag of [
       "Alice",
       "-alice",
@@ -182,8 +162,6 @@ describe("tag field", () => {
 })
 
 describe("handshakeInlineCodec — tampered tag rejects", () => {
-  // A tampered packet is the real threat: `verifyTag` folds an invalid tag into "unregistered",
-  // which would SKIP the registry cross-check. The codec must reject before it gets there.
   it("rejects an out-of-charset tag on DECODE", async () => {
     const { encode } = await importCbor()
     for (const tag of [
@@ -231,7 +209,7 @@ describe("handshakeInlineCodec — tampered wire maps reject", () => {
   it("rejects an unknown kind int at the codec (not just the scan hook)", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
-    m.set(3, 7) // kind 7 unknown
+    m.set(3, 7)
     expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
@@ -245,21 +223,21 @@ describe("handshakeInlineCodec — tampered wire maps reject", () => {
   it("rejects an unknown map key", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
-    m.set(42, 1) // reserved/unknown key
+    m.set(42, 1)
     expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects a missing required field", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
-    m.delete(5) // drop uuid
+    m.delete(5)
     expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects a wrong-length xmtp byte string", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
-    m.set(4, new Uint8Array(19)) // 19 != 20
+    m.set(4, new Uint8Array(19))
     expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
@@ -280,14 +258,14 @@ describe("handshakeInlineCodec — tampered wire maps reject", () => {
   it("rejects an all-zero xmtp address (passes length, fails sentinel check)", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
-    m.set(4, new Uint8Array(20)) // all zero
+    m.set(4, new Uint8Array(20))
     expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects an all-zero l2 address", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
-    m.set(7, new Uint8Array(32)) // all zero
+    m.set(7, new Uint8Array(32))
     expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
@@ -305,14 +283,13 @@ describe("handshakeInlineCodec — tampered wire maps reject", () => {
   })
 })
 
-/** A minimal VALID wire map (keys 1..5) that decodes; tests then mutate it. */
 function baseMap(): Map<number, unknown> {
   const m = new Map<number, unknown>()
-  m.set(1, 1) // format 1.0
-  m.set(2, 1) // chain testnet
-  m.set(3, 0) // kind handshake
-  m.set(4, hexBytes(XMTP)) // xmtp 20B
-  m.set(5, hexBytes(`0x${UUID.replaceAll("-", "")}`)) // uuid 16B
+  m.set(1, 1)
+  m.set(2, 1)
+  m.set(3, 0)
+  m.set(4, hexBytes(XMTP))
+  m.set(5, hexBytes(`0x${UUID.replaceAll("-", "")}`))
   return m
 }
 

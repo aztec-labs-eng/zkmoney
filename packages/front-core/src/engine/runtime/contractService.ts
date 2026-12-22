@@ -20,7 +20,6 @@ export interface ContractServiceDeps {
   options: ContractServiceOptions
 }
 
-/** Builds a wallet's contract service; a snapshot for another network fails it. */
 export function contractServiceFactory({
   network,
   storage,
@@ -49,7 +48,6 @@ export interface OpenContractServiceDeps {
   options: Pick<ContractServiceOptions, "onL1AddressesLoaded">
 }
 
-/** The page's contract service: the wallet's, built once the wallet is. The wallet owns it. */
 export function openContractService(deps: OpenContractServiceDeps): Service<ContractService> {
   return service("contractService", { from: [deps.wallet], retry: RETRY }, async ([wallet]) => {
     const contracts = wallet.contractService
@@ -63,11 +61,6 @@ export function openContractService(deps: OpenContractServiceDeps): Service<Cont
   })
 }
 
-/**
- * Fails once the pinned policy refuses a mainnet manifest (wrong schema or missing field), so the
- * wallet never runs on empty registry rows. A failed fetch is not fatal: the tuple's next reader
- * reads it again.
- */
 export function manifestGate(
   network: Network,
   tuple: { read(): Promise<OxideEnvTuple> },

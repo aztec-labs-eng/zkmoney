@@ -6,7 +6,6 @@ import {
   type PasskeyEnvironmentStore,
 } from "../../src/browser/passkeyEnvironment.js"
 
-/** A store over one slot, as a consumer keeps the record. */
 function memoryStore(): PasskeyEnvironmentStore & { record: PasskeyEnvironment | null } {
   const store = {
     record: null as PasskeyEnvironment | null,
@@ -31,7 +30,6 @@ describe("passkey environment", () => {
       attachment: "platform",
       transports: ["hybrid"],
     })
-    // A later creation replaces them.
     await recordPasskeyEnvironment({ created: {}, posture: "laptop" }, store)
     expect(store.record?.attachment).toBe("unknown")
     expect(store.record?.transports).toBeUndefined()

@@ -1,14 +1,3 @@
-/**
- * PendingPaylinkMigrationService — the upgrade's deferred lane for paylinks it cannot move. A
- * creator paylink inside its claim window has no refund path (the contract asserts
- * chain time is past `until_claimable`), so the residual probe hands every still-escrowed historic
- * paylink to `recordPending` and `reconcile` re-derives each record from its row and chain time on
- * every boot. A `claimable` record gets one "reclaim" notice (fire-once by id, so a missed one is
- * recorded next boot);
- * the reclaim itself is the ordinary post-expiry refund, after which the returned balance is a
- * plain residual for the migration.
- */
-
 import {
   isPaylinkTransaction,
   type PaylinkTransaction,
@@ -31,24 +20,12 @@ export function paylinkReclaimableNotificationId(txHash: string): string {
 export interface PendingPaylinkMigrationServiceDeps {
   store: PendingPaylinkMigrationStore
   notifications: Pick<Notifications, "has" | "record" | "retract">
-  /** Active account's `transactions[]` — the rows the records re-derive from. */
   accountTransactions: () => Promise<readonly Transaction[] | null>
-  /**
-   * On-chain nullifier read, consulted once before a reclaim notice: a claim that landed in the
-   * window but has not reached the row yet must not be announced as reclaimable. Until it is
-   * available no notice is recorded; records still advance.
-   */
   checkSpent?: CheckSpent
-  /**
-   * False once the stores write under another account than the one this service is for. Its queued
-   * and running work then stops before its next write; that account's next session redoes it.
-   */
   ownsStorage?: () => boolean
-  /** The page's wall time, ms epoch. */
   now: () => number
 }
 
-/** Work in flight on each store. Every service over one store runs its changes one at a time. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const storeWork = new WeakMap<PendingPaylinkMigrationStore, Promise<unknown>>()
 
@@ -65,7 +42,6 @@ export class PendingPaylinkMigrationService {
     this.now = deps.now
   }
 
-  /** Still-escrowed rows the residual probe attributed to a retired deployment, whatever their window state. */
   recordPending(rows: PaylinkTransaction[], networkId: string): Promise<void> {
     return this.exclusive(() => this.record(rows, networkId), undefined)
   }
@@ -76,8 +52,6 @@ export class PendingPaylinkMigrationService {
     const nowMs = this.now()
     for (const row of rows) {
       if (!row.txHash || row.untilClaimable == null) continue
-      // A live record is never pulled back by a stale probe. A resolved one is re-opened: a claim
-      // demotion can put the escrow back in play.
       const existing = store.get(row.txHash)
       if (existing && existing.status !== "resolved") continue
       this.assertOwner()
@@ -94,11 +68,6 @@ export class PendingPaylinkMigrationService {
     }
   }
 
-  /**
-   * Drops the records and reclaim notices of the links funded by `txHashes`, whose portals froze. A
-   * frozen migration refunds those escrows to L1, and an L2 reclaim after the freeze makes notes
-   * outside the frozen snapshot.
-   */
   retire(txHashes: readonly string[]): Promise<void> {
     return this.exclusive(async () => {
       const { store, notifications } = this.deps
@@ -112,15 +81,10 @@ export class PendingPaylinkMigrationService {
     }, undefined)
   }
 
-  /**
-   * Re-derive every unresolved record from its row and `nowSec` (chain-tip seconds, never the wall
-   * clock — the contract gates on block time) on `networkId`. Returns the full list for the caller's UI.
-   */
   reconcile(nowSec: number, networkId: string): Promise<PendingPaylinkMigrationRecord[]> {
     return this.exclusive(() => this.rederive(nowSec, networkId), [])
   }
 
-  /** Runs `work` in the store's turn; work whose account changed ends with `dropped`. */
   private exclusive<T>(work: () => Promise<T>, dropped: T): Promise<T> {
     return exclusive(this.deps.store, async () => {
       try {
@@ -151,7 +115,6 @@ export class PendingPaylinkMigrationService {
 
     for (const record of store.list()) {
       if (record.status === "resolved") continue
-      // Another network's escrow: this chain's clock and nullifier tree say nothing about it.
       if (!notElsewhere(record, networkId)) continue
       const row = rowsByHash.get(record.txHash.toLowerCase())
       const next = row ? this.derive(record, row, nowSec) : this.resolved(record, "unavailable")
@@ -159,7 +122,6 @@ export class PendingPaylinkMigrationService {
         this.assertOwner()
         await store.set(next)
       }
-      // Recorded from state, not from the transition, so a notice that was cut off is recorded later.
       if (next.status === "claimable" && row) await this.notify(next, row)
     }
     return store.list()
@@ -172,18 +134,14 @@ export class PendingPaylinkMigrationService {
     const { store, notifications, checkSpent } = this.deps
     const id = paylinkReclaimableNotificationId(row.txHash)
     if (await notifications.has(id)) return
-    // No check, no notice: the entry is fire-once, so it must never precede the nullifier read.
     if (!checkSpent) return
     const spent = (await bestEffort("paylink.statusUnread", checkSpent([row])))?.get(row.txHash)
-    // Unknown: no notice this run; the next reconcile asks again.
     if (spent === undefined) return
-    // Every spend path consumes the same nullifier; with no local refund signal it was a claim.
     this.assertOwner()
     if (spent) {
       await store.set(this.resolved(record, "claimed"))
       return
     }
-    // A notice that fails to save is recorded on the next reconcile; the other links still run.
     await bestEffort(
       "unknown",
       notifications.record({

@@ -1,8 +1,3 @@
-/**
- * A deposit a bridge funded outside this device's bridge-in sheet has no bridge-in record. The
- * rebuild reads its funding transaction for a bridge fill, rebuilds the bridge-in from the fill,
- * stamps what it found on the deposit, and asks the bridge for the fill's origin call.
- */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
@@ -65,7 +60,6 @@ const FILL: BridgeFill = {
   value: 20n * E18,
 }
 
-/** The bridge-in the fill alone rebuilds. */
 const REBUILT: BridgeInRecord = {
   id: "bridge-in:r1",
   originChainId: 8453,
@@ -110,7 +104,6 @@ function harness(deposits: SipaDeposit[] = [funded()], bridge = true) {
       if (!current || !next) return undefined
       const show = () =>
         store.update((s) => ({ ...s, records: s.records.map((d) => (d === current ? next : d)) }))
-      // Inside a write, the change shows once the write commits; the put makes it one that does.
       if (!w) show()
       else {
         w.put(`deposit/${address}`, "staged")
@@ -319,7 +312,6 @@ describe("bridgeInRebuild task", () => {
     })
     runtimes.push(runtime)
     return async () => {
-      // The task runs once the bridge-ins load.
       await h.deps.bridgeIns.all()
       await runtime.wake(task)
     }

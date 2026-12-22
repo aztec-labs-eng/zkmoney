@@ -9,11 +9,6 @@ import {
   loadProfilesDir,
 } from "./profiles.ts"
 
-/**
- * `pnpm validate [paths…]`; no args validates the package profiles/ directory. CI and the publish
- * path both run through this — one implementation of the rules.
- */
-
 const describeProfile = ({ profile, path }: LoadedProfile): string =>
   `${path} (${profile.profileId}, versions=${Object.keys(profile.versions).join(",")})`
 

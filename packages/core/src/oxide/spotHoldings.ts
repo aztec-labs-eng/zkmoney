@@ -1,8 +1,3 @@
-// A spot holding is an asset a person holds for its price: a private balance on its own bridge,
-// deposited from L1 and withdrawn to it. No manifest feature names one. The profile's invest
-// portals say which exist, each read from the pinned deployment's bridges, and its `invest` says
-// which the wallet shows.
-
 import { bridgeByPortal, featureBridge } from "./deployment.js"
 import type { OxideBridge, OxideDeployment } from "./deployment.js"
 import { SKY_PROJECT, SKY_ROLES, VAULT_PROJECT, VAULT_ROLES } from "./holdings.js"
@@ -10,11 +5,6 @@ import type { RejectedHolding, SavingsPortal } from "./holdings.js"
 
 type Problem = Omit<RejectedHolding, "id">
 
-/**
- * Where a spot holding's dollar price is read. `defillama`: DefiLlama's price of `coin`, its id
- * of an Ethereum token as `ethereum:<address>`. The profile names the coin, so a test chain's
- * asset is priced as the mainnet token it stands for.
- */
 export interface PriceSource {
   kind: "defillama"
   coin: string
@@ -22,34 +12,22 @@ export interface PriceSource {
 
 const DEFILLAMA_COIN = /^ethereum:0x[0-9a-fA-F]{40}$/
 
-/**
- * Where an asset's market figures are read: its market cap, volume and supply. `coinmarketcap`:
- * CoinMarketCap's numeric `id` of the asset, so a wrapped token can name the coin it stands for.
- */
 export interface MarketSource {
   kind: "coinmarketcap"
   id: number
 }
 
-/** An investing asset the profile names: `portal`'s token, priced in dollars by `price`. */
 export interface InvestPortal {
-  /** The asset's id: what the profile's `invest` lists. */
   id: string
   portal: string
-  /** A {@link PriceSource}; an unknown kind or a malformed coin rejects the holding alone. */
   price: { kind: string; coin?: unknown }
-  /** A {@link MarketSource}; an unknown kind or a malformed id drops the market figures alone. */
   market?: { kind: string; id?: unknown }
 }
 
 export interface SpotHolding {
-  /** The profile's id for the asset. */
   id: string
-  /** `spot`: its value is the asset's dollar price times the balance. */
   kind: "spot"
-  /** The held bridge's L2 token: the token the holding's balance is in. */
   l2Token: string
-  /** The asset's bridge: deposits arrive through it and withdrawals leave through it. */
   held: OxideBridge
   price: PriceSource
   market?: MarketSource
@@ -72,12 +50,10 @@ function marketSource(market: InvestPortal["market"]): MarketSource | undefined 
 }
 
 export interface DeploymentSpotHoldings {
-  /** Profile order. */
   holdings: readonly SpotHolding[]
   rejected: readonly RejectedHolding[]
 }
 
-/** The L2 token of each Sky or vault feature and each savings portal, usable or not. */
 function savingsTokens(
   deployment: OxideDeployment,
   savings: readonly SavingsPortal[],
@@ -94,13 +70,6 @@ function savingsTokens(
   return new Set([...featured, ...named].flatMap((held) => held?.l2Token.toLowerCase() ?? []))
 }
 
-/**
- * Every spot holding `deployment` carries: one per asset of `invest`, the profile's invest
- * portals. An entry whose portal the deployment lacks adds none. An entry is rejected when the
- * wallet reads no price of its kind or its coin is malformed, when its id is a feature's, one of
- * `savings`' or an earlier entry's, or when its token is a Savings holding's or an earlier spot
- * holding's. A rejected entry never hides one of another id.
- */
 export function deploymentSpotHoldings(
   deployment: OxideDeployment,
   invest: readonly InvestPortal[] = [],

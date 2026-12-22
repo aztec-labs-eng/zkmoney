@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The domain info read: an open GET of the service's domain and ticket terms. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AccountServiceClient, type DomainInfoResponse } from "../../src/oxide/accountServiceClient"
 

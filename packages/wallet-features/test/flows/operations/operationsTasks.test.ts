@@ -1,8 +1,3 @@
-/**
- * The session's operation tasks. The settle pass keeps a 10 s pace while visible; the sweep runs
- * once per session and ends only what started by the time the tab became the active tab: anything
- * later is this tab's own. Both wait for the wallet; the proving marks run from the start.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProvingStage } from "@obsidion/core/types"
 import {
@@ -31,7 +26,6 @@ import {
 const db = openDatabase(memoryBackend())
 const ends: (() => void)[] = []
 
-/** A session's operations and withdrawals over memory. */
 function openStores() {
   const db = openDatabase(memoryBackend())
   const now = () => Date.now()
@@ -49,7 +43,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** Sessions over one task and a wallet the test makes ready. */
 function harness() {
   const wallet = later<{ node: never }>("wallet")
   const h = sessions(startRuntime)
@@ -143,7 +136,6 @@ describe("recoverInterrupted", () => {
     payDetails: null,
   })
 
-  /** A withdrawal that started before this tab became active, sent when it holds `l2TxHash`. */
   const seedWithdrawal = (localId: string, l2TxHash?: string) =>
     stores.withdrawals.create({
       localId,
@@ -186,7 +178,6 @@ describe("recoverInterrupted", () => {
     expect(operationRecord("new")?.state).toBe("local")
   })
 
-  /** A backup move's Operation that settled at `now`, past retention 31 days later. */
   const settledMove = async (operationId: string) => {
     const ops = testOperations()
     await ops.begin({ operationId, flow: "backup-move", summary: "" }, activeSince + 1)
@@ -220,7 +211,6 @@ describe("recoverInterrupted", () => {
     expect(operationRecord("free")).toBeUndefined()
   })
 
-  /** A link publish's Operation, handed off, that ended `state` at `now`. */
   const endedPublish = async (operationId: string, state: "failed" | "settled") => {
     const ops = testOperations()
     await ops.begin({ operationId, flow: "split", summary: "" }, activeSince + 1)

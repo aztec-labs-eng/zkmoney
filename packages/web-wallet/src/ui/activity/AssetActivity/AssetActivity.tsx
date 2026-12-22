@@ -16,12 +16,10 @@ import { ACTIVITY_PATH } from "../../shell/navPaths"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { useRowBehavior } from "../ActivityRow/ActivityRow"
 
-/** The rows the preview shows before View all. */
 const PREVIEW_ROWS = 3
 
 const ICON = { deposit: "arrow-down", withdraw: "arrow-up-right" } as const
 
-/** One row of the asset's activity: its detail opens on a press. */
 export function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: number }) {
   const { open } = useRowBehavior(row.item)
   const { kind, status, arriving } = row
@@ -57,10 +55,6 @@ export function AssetActivityEntry({ row, now }: { row: AssetActivityRow; now: n
   )
 }
 
-/**
- * An investing asset's newest activity as one card, what still runs first, with View all opening
- * Activity filtered to it. Shows nothing once the feed is read and holds no row of the asset.
- */
 export function AssetActivity({ line }: { line: InvestLineFigures }) {
   const navigate = useNavigate()
   const { page } = useSession()
@@ -72,7 +66,6 @@ export function AssetActivity({ line }: { line: InvestLineFigures }) {
     status: "ready",
     assets: [asset],
   }).items
-  // The slot grid times a deposit on its way: read only while one is.
   const coming = items.some((item) => item.kind === "deposit" && item.pending)
   const grid = useStore(coming ? page.slotGrid : UNREAD)
   const rows = selectAssetActivity({

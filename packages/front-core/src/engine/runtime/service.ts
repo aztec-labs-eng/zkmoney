@@ -3,12 +3,6 @@ import { bestEffort, WalletError } from "../errors"
 import { queryKey } from "./query"
 import { memoryStore, type ReadonlyStore } from "../store/store"
 
-/**
- * An object with a lifetime, such as a PXE or a token service. It is built once every input is
- * ready and `when` holds. An input that changes or leaves ready aborts the build in flight and
- * disposes the value it replaces, and `close()` disposes it too.
- */
-
 export interface Backoff {
   baseMs: number
   maxMs: number
@@ -19,19 +13,15 @@ export type ServiceState<T> =
   | { status: "ready"; value: T }
   | { status: "failed"; error: unknown }
 
-/** What a view may read of a service: whether it is built, never its value. */
 export type ServiceStatus = "loading" | "ready" | "failed"
 
-/** A view's selector over a service's state. */
 export const serviceStatus = (state: ServiceState<unknown>): ServiceStatus =>
   state.status === "pending" ? "loading" : state.status
 
-/** The state of a service a session does not have, such as a visitor's account: never built. */
 export const NO_SERVICE: ReadonlyStore<ServiceState<never>> = memoryStore<ServiceState<never>>({
   status: "pending",
 }).readonly
 
-/** What a task builds from: a service, or any store of its state. */
 export type Input<V> = ReadonlyStore<ServiceState<V>>
 
 export type Values<From> = { [K in keyof From]: From[K] extends Input<infer V> ? V : never }
@@ -43,21 +33,15 @@ export function valueOf<T>(state: ReadonlyStore<ServiceState<T>>): T | undefined
 
 export interface Service<T> extends ReadonlyStore<ServiceState<T>> {
   readonly name: string
-  /** The value once built. Rejects when a build fails, the service closes, or `signal` aborts. */
   ready(signal?: AbortSignal): Promise<T>
-  /** Builds again now, ahead of any backoff; the only retry of a "manual" service. */
   retry(): void
-  /** Aborts the build in flight and disposes the value. */
   close(): void
 }
 
 export interface ServiceSpec<From, T> {
   from: From
-  /** Builds only while true; false aborts the build in flight and disposes the value. */
   when?: ReadonlyStore<boolean>
-  /** Releases a value the service no longer holds. A failure is logged. */
   dispose?: (value: T) => void | Promise<void>
-  /** A failed build retries after `baseMs`, doubling to `maxMs`; "manual" waits for `retry()`. */
   retry: Backoff | "manual"
 }
 
@@ -68,11 +52,9 @@ export function service<const From extends readonly Service<unknown>[], T>(
 ): Service<T> {
   const state = memoryStore<ServiceState<T>>({ status: "pending" })
   let closed = false
-  /** The input values of the build in flight or of the value in place. */
   let built: unknown[] | undefined
   let run: AbortController | undefined
   let failures = 0
-  /** Counts builds begun, so one that a subscriber superseded while it began stops. */
   let begun = 0
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -100,8 +82,6 @@ export function service<const From extends readonly Service<unknown>[], T>(
 
   const buildFrom = (values: unknown[]) => {
     const mine = ++begun
-    // The pending state runs subscribers now, and one may close the service, turn `when` off or
-    // begin a newer build.
     release({ status: "pending" })
     if (closed || mine !== begun || !inputs()) return
     const current = (run = new AbortController())
@@ -125,7 +105,6 @@ export function service<const From extends readonly Service<unknown>[], T>(
     )
   }
 
-  /** Builds once every input is ready and `when` holds, unless the value in place was built from the same ones. */
   const follow = (force = false) => {
     if (closed) return
     const values = inputs()
@@ -153,14 +132,12 @@ export function service<const From extends readonly Service<unknown>[], T>(
   }
 }
 
-/** A service ready from the start: a page's fixed input. */
 export function fixed<T>(name: string, value: T): Service<T> {
   const state = memoryStore<ServiceState<T>>({ status: "ready", value })
   const ready = (signal?: AbortSignal) => readyOf(state.readonly, name, signal)
   return { ...state.readonly, name, ready, retry() {}, close() {} }
 }
 
-/** `state`'s value once ready. Rejects when it fails or `signal` aborts. */
 export function readyOf<T>(
   state: ReadonlyStore<ServiceState<T>>,
   name: string,
@@ -190,23 +167,15 @@ export function readyOf<T>(
 
 export interface KeyedServiceSpec<A extends unknown[], From, T>
   extends Omit<ServiceSpec<From, T>, "from"> {
-  /** None by default. */
   from?: From
-  /** The parts of the arguments that tell two services apart, keyed as a query's are. All by default. */
   key?: (...args: A) => readonly unknown[]
 }
 
 export interface KeyedService<A extends unknown[], T> {
   (...args: A): Service<T>
-  /** Closes every service it built. */
   close(): void
 }
 
-/**
- * One service per key, built on the first call for that key from the key's arguments and `from`.
- * With no arguments it is one service that exists once something asks for it. A "manual" one that
- * failed builds again on its next call.
- */
 export function keyedService<
   A extends unknown[],
   T,

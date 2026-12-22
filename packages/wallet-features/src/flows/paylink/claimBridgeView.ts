@@ -1,4 +1,3 @@
-/** What the claim's bridge route pays and lands, from the route's last quote. */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { QueryState } from "@obsidion/front-core/headless"
 import type { BridgeOutToken } from "@obsidion/sdk"
@@ -14,17 +13,12 @@ import { claimBridgeKey, type ClaimRouteState } from "./claimRouteTransition"
 export interface ClaimBridge {
   route: BridgeOutChain
   token: BridgeOutToken
-  /** The decimals of what lands. */
   decimals: number
-  /** The last quote for this chain, token and amount, whatever tip it was priced on. */
   quote?: BridgeOutPriced
-  /** No quote: the read failed, or the amount is under the bridge's floor. */
   failed: boolean
-  /** The amount less what lands, in DAI units. */
   feeAtomic?: bigint
 }
 
-/** The bridge route chosen in `state`; undefined on Ethereum or before its chain is offered. */
 export function selectClaimBridge(
   state: ClaimRouteState,
   routes: readonly BridgeOutChain[],
@@ -54,7 +48,6 @@ export function selectClaimBridge(
   }
 }
 
-/** Whether the amount covers the withdrawal with `tip` on top; undefined until priced. */
 export const claimBridgeCovers = (
   bridge: ClaimBridge,
   amount: bigint | undefined,
@@ -64,7 +57,6 @@ export const claimBridgeCovers = (
     ? amount > bridge.quote.withdrawalFee + bridge.quote.withdrawalRelayerTip + tip
     : undefined
 
-/** The bridge leg the claim burns with `proverTip`; undefined until a quote at that tip. */
 export function claimBridgeChoice(
   bridge: ClaimBridge,
   proverTip: bigint,

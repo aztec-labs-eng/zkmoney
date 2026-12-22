@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's manifest reads: one fetch serves the tuple and the table, each kept as long as it holds. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import { pinnedOxideDeployment } from "@obsidion/core/oxide"
@@ -46,7 +45,6 @@ const config: ChainFactsConfig = {
 
 const facts = (primed?: PrimedReads) => createChainFacts(config, chainDeps(L1_RPC_URL), primed)
 
-/** What the host serves now: a test republishes by replacing it. */
 let hosted: typeof manifest = manifest
 const served = () => new Response(JSON.stringify(hosted))
 const fetchMock = vi.fn<(...args: unknown[]) => Promise<Response>>(async () => served())
@@ -57,7 +55,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** The L1 node: it holds every request until `release`, then reverts calls and reports no logs. */
 function heldL1() {
   let release!: () => void
   const held = new Promise<void>((resolve) => (release = resolve))
@@ -111,7 +108,6 @@ describe("createChainFacts", () => {
     expect(deployments.map(({ label }) => label)).toEqual(["v6"])
     expect(fetchMock).toHaveBeenCalledTimes(1)
     vi.setSystemTime(Date.now() + MANIFEST_REUSE_MS + 1)
-    // A portal this manifest does not list, so its read is a new one.
     await expect(reads.portalTuple(address("b2")).read()).rejects.toThrow()
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
@@ -143,7 +139,6 @@ describe("createChainFacts", () => {
     await vi.waitFor(() => expect(node.requests).toBe(1))
     vi.setSystemTime(Date.now() + DEPLOYMENT_TABLE_TTL_MS + 1)
     const second = reads.deploymentTable.read()
-    // A second read would reach the node by now.
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(node.requests).toBe(1)
     node.release()
@@ -192,11 +187,9 @@ describe("createChainFacts", () => {
 })
 
 describe("outOfDate", () => {
-  /** The manifest republished with `changes` to its one deployment. */
   const republish = (changes: Record<string, unknown>) => {
     hosted = { ...manifest, deployments: [{ ...manifest.deployments[0]!, ...changes }] }
   }
-  /** The page's facts, booted on the hosted manifest, with the live profile pinning `portal`. */
   const booted = async (portal: () => Promise<string> = async () => PORTAL) => {
     const reads = createChainFacts(config, { ...chainDeps(L1_RPC_URL), liveProfilePortal: portal })
     await reads.oxideTuple.read()

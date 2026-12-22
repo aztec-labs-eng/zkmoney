@@ -1,11 +1,3 @@
-/**
- * ClaimFPC e2e: how a rail's configuration binds, each case on an FPC of its own: an exhausted
- * allowance and its refill, a gate selector that is not a gate, a declared fee above the per-batch
- * budget, and a per-call policy. The subscription nullifier is siloed per instance, so the user needs
- * no subscription elsewhere.
- *
- * One of the ClaimFPC files that run side by side against one sandbox; see ./suite.ts.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
@@ -75,11 +67,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "sponsor: an exhausted allowance refuses, then refills after the refill period",
     async () => {
-      // Tiny second FPC: allowance 2 (subscribe consumes 1), short refill window.
-      // The SAME user re-subscribes here -- the subscription nullifier is siloed
-      // per FPC instance -- with the same open policy so the transfer stays sponsorable.
-      // The window must outlast the three sends before the refusal: files running beside this
-      // one mine blocks too, and each block moves the chain clock one 72s slot.
       const REFILL_SECONDS = 1800
       const fpc2 = await setupClaimFPC(
         wallet,
@@ -95,7 +82,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         from: NO_FROM,
         sendMessagesAs: user.getAddress(),
         additionalScopes: [user.getAddress()],
-        // Every send below — the subscribe included — carries [authorize_intents, transfer].
         fee: claimFpcSponsoredFee(fpc2Rail.policy, [
           { name: "authorize_intents" },
           { name: "transfer" },
@@ -123,7 +109,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         })
       }
 
-      // Subscribe (first use: allowance 2 -> 1).
       {
         const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
         const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
@@ -148,9 +133,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         await wallet.sendTx(payload, sendOpts)
       }
 
-      // Second use exhausts the allowance (uses 1 -> 0)...
       await wallet.sendTx(await sponsorOnce(31), sendOpts)
-      // ...so the next sponsor refuses.
       await expect(wallet.sendTx(await sponsorOnce(32), sendOpts)).rejects.toThrow(
         /allowance exhausted/i,
       )
@@ -159,7 +142,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
       await warpSandboxTimeTo(wallet.node, start + REFILL_SECONDS)
       expect(await getChainTimestamp(wallet.node)).toBeGreaterThanOrEqual(start + REFILL_SECONDS)
 
-      // The refill grants a fresh allowance (2 -> this use leaves 1).
       await wallet.sendTx(await sponsorOnce(33), sendOpts)
       const uses = await fpc2Contract.methods
         .get_subscription_uses(user.getAddress(), fpc2Rail.railId)
@@ -172,8 +154,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "refuses a rail whose gate selector is not one of the contract's gates",
     async () => {
-      // A rail is only as good as its configured selector: `subscribe` dispatches whatever the
-      // config names, and anything that is not a gate cannot produce a receipt.
       const notAGate = await makeTestClaimFpcConfig([openRailSpec({ maxTx: 2 })])
       notAGate.config.rails[0]!.gate_selector = new Fr(0xdeadbeefn)
       const brokenFpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, notAGate)
@@ -205,8 +185,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "rejects a declared fee above the ByAny entry's per-batch budget",
     async () => {
-      // A near-zero `ByAny` budget: the flat declaration (the caps at the wallet's priced
-      // fee-per-gas) cannot fit inside it, so the private fee assert refuses before proving.
       const tinyFpc = await setupClaimFPC(
         wallet,
         admin,
@@ -249,11 +227,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
   it(
     "sponsors a per-call policy's committed calls and refuses anything else",
     async () => {
-      // The whitelist shape, end to end, on its own FPC (the subscription nullifier is siloed per
-      // instance, so the same user can subscribe again). Entries are budgeted the way the deploy
-      // budgets them — the sdk's inventory gas at the config's fee-per-gas — so this pins the
-      // client's inventory declaration against the circuit's summed ceiling; the flat caps that an
-      // open policy would use never enter.
       const pricedInventory = (name: string) => {
         const gas = claimFpcCallGas({ name })
         return (BigInt(gas.daGas) + BigInt(gas.l2Gas)) * TEST_MAX_FEE_PER_GAS
@@ -317,8 +290,6 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         .simulate({ from: user.getAddress() })
       expect(Number(uses.result)).toBe(railMaxTx(perCallFpc, perCallRail) - 1)
 
-      // Nothing else dispatches: the call has no committed entry, so the builder refuses before
-      // simulation — the circuit refuses the same call with `call not whitelisted`.
       await expect(
         buildClaimSponsorPayload({
           fpcAddress: perCallFpc.fpcAddress,

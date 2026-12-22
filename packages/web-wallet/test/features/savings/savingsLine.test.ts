@@ -1,5 +1,4 @@
 // @vitest-environment node
-// Savings prices each line at its own holding, on any rail, so every line's shares count.
 import { describe, expect, it } from "vitest"
 import {
   pinnedHoldings,
@@ -122,7 +121,6 @@ describe("selectSavingsLine", () => {
     expect(line.lines[0]?.position?.rate).toBeUndefined()
   })
 
-  /** Shares of the listed vault and of one the profile no longer lists. */
   const both: RecordSet<BalanceEntry> = {
     ...balances,
     records: [
@@ -168,14 +166,12 @@ describe("selectSavingsLine", () => {
   })
 
   describe("what the lines earned", () => {
-    // The unlisted vault's ten shares went in for 9: at 1.1 a share they have earned 2.
     const put = moveRecord({
       holdingId: HELD.id,
       phase: "claimed",
       assets: 9n * WAD,
       deposit: { amount: 10n * WAD } as MoveRecord["deposit"],
     })
-    // The listed line's five shares went in for 8: at 2 a share they have earned 2.
     const listedPut = moveRecord({
       id: "m2",
       holdingId: LISTED.id,
@@ -218,7 +214,6 @@ describe("selectSavingsLine", () => {
       const only = lines([put], { ...balances, records: [...balances.records, empty] })
       expect(only.lines.map((l) => l.line.id)).toEqual([LISTED.id, HELD.id])
       expect(selectSavingsEarned(only)).toBe(2n * WAD)
-      // Nothing held and nothing moved: there is no Earned to show.
       expect(selectSavingsEarned(lines([], { ...balances, records: [empty] }))).toBeUndefined()
     })
   })
@@ -230,7 +225,6 @@ describe("selectSavingsLine", () => {
       { line: { id: HELD.id }, shares: 10n * WAD, position: null },
     ])
     expect(savingsTotal(savings)).toBeUndefined()
-    // Its shares cannot be sized without a price: a move out takes the line that has one.
     expect(moveOutSource(savings)).toMatchObject({ line: { id: LISTED.id } })
   })
 })
@@ -250,7 +244,6 @@ describe("a vault's line beside Sky's", () => {
   }
   const holdings: DeploymentHoldings = { holdings: [LISTED, VAULT], rejected: [] }
   const rate = (percent: bigint) => (percent * RATE_SCALE) / 100n
-  /** A vault share is worth 1.05 USDC: six decimals, against Sky's eighteen. */
   const vaultPrice = (over: Partial<SavingsPrice> = {}): SavingsPrice => ({
     ...price(VAULT, (105n * USDC) / 100n),
     assetDecimals: 6,
@@ -274,7 +267,6 @@ describe("a vault's line beside Sky's", () => {
   ) => selectSavingsLine(listed, ready(holdings), ready(prices), shares, SCOPE, moves, [])
 
   it("counts the vault's shares in the total, in dollars whatever its asset's decimals", () => {
-    // 5 Sky shares at 2 and 100 vault shares at 1.05 USDC.
     const savings = select(held(5n * WAD, 100n * WAD))
     expect(savings.lines.map((l) => l.line.rail)).toEqual(["skyEscrow", "executor"])
     expect(savings.lines[1]?.position).toMatchObject({ value: 105n * USDC, assetDecimals: 6 })
@@ -300,7 +292,6 @@ describe("a vault's line beside Sky's", () => {
   })
 
   it("sends a move in with nothing picked to the listed line with the highest rate", () => {
-    // Sky at 4% is listed first and is all the account holds; the vault at 8% is listed second.
     expect(moveLine(select(held(5n * WAD, 0n)), "in")?.line.id).toBe(VAULT.id)
     const { rate: _, ...unrated } = vaultPrice()
     const { rate: __, ...skyUnrated } = skyPrice
@@ -376,7 +367,6 @@ describe("a vault's line beside Sky's", () => {
     const unread = select(held(5n * WAD, undefined))
     expect(savingsTotal(unread)).toBeUndefined()
     expect(unread.hydrated).toBe(false)
-    // An empty line is worth nothing at any price.
     expect(savingsTotal(select(held(5n * WAD, 0n), failed))).toBe(10n * WAD)
   })
 
@@ -408,10 +398,8 @@ describe("a vault's line beside Sky's", () => {
 
   describe("the rate Savings shows", () => {
     it("weighs each funded line's rate by its value", () => {
-      // 10 at 4% and 105 at 8%.
       const both = selectSavingsRate(select(held(5n * WAD, 100n * WAD)))
       expect(both).toBe((10n * rate(4n) + 105n * rate(8n)) / 115n)
-      // An unfunded line has no weight.
       expect(selectSavingsRate(select(held(0n, 100n * WAD)))).toBe(rate(8n))
       expect(selectSavingsRate(select(held(5n * WAD, 0n)))).toBe(rate(4n))
     })
@@ -423,7 +411,6 @@ describe("a vault's line beside Sky's", () => {
       )
       const failed: SavingsPriceRead[] = [skyPrice, { holding: VAULT, failed: true }]
       expect(selectSavingsRate(select(held(5n * WAD, 100n * WAD), failed))).toBe(rate(4n))
-      // Funds held only where no rate is read: the first line's rate is not theirs.
       expect(selectSavingsRate(select(held(0n, 100n * WAD), [skyPrice, unrated]))).toBeUndefined()
     })
 
@@ -433,7 +420,6 @@ describe("a vault's line beside Sky's", () => {
     })
 
     it("weighs funds arriving into a vault before its shares are read", () => {
-      // 10 held at 4%, 100 on its way into the vault at 8%.
       const arriving = new Map([[VAULT.id, 100n * WAD]])
       const expected = (10n * rate(4n) + 100n * rate(8n)) / 110n
       expect(selectSavingsRate(select(held(5n * WAD, 0n)), arriving)).toBe(expected)
@@ -444,13 +430,11 @@ describe("a vault's line beside Sky's", () => {
     it("is the funded line's own rate, to the unit, wherever one line is all there is", () => {
       const one = (shares: bigint | undefined, read: SavingsPriceRead = skyPrice) =>
         select(held(shares, undefined), [read], [LISTED.id])
-      // A rate no division by a value returns whole.
       const odd = { ...skyPrice, rate: rate(4n) + 7n }
       const { rate: _, ...unrated } = skyPrice
       const cases = [
         one(3n * WAD + 1n, odd),
         one(1n, odd),
-        // Shares worth nothing.
         one(1n, { ...odd, sharePrice: WAD / 2n }),
         one(5n * WAD, unrated),
         one(5n * WAD, { holding: LISTED, failed: true }),
@@ -465,7 +449,6 @@ describe("a vault's line beside Sky's", () => {
 
   describe("the rate Savings advertises", () => {
     it("is the highest rate a listed line earns, not the rate of what the account holds", () => {
-      // Sky at 4% is all the account holds, and the vault at 8% is listed.
       expect(selectOfferedRate(select(held(5n * WAD, 0n)))).toBe(rate(8n))
       const higher = { ...skyPrice, rate: rate(9n) }
       expect(selectOfferedRate(select(held(5n * WAD, 0n), [higher, vaultPrice()]))).toBe(rate(9n))
@@ -483,7 +466,6 @@ describe("a vault's line beside Sky's", () => {
   })
 })
 
-/** What the feed counts in each holding, on profiles where no one holding can stand for Savings. */
 describe("what the feed counts in each holding", () => {
   const vault = (id: string, byte: string): ExecutorHolding => ({
     id,
@@ -503,7 +485,6 @@ describe("what the feed counts in each holding", () => {
     readAt,
     ...(anchor === undefined ? {} : { anchor }),
   })
-  /** Savings as Home shows it: the lines' worth and what is still arriving, in dollars. */
   const shown = (
     profile: Holding[],
     moves: MoveRecord[],
@@ -525,7 +506,6 @@ describe("what the feed counts in each holding", () => {
     })
     return total === undefined ? undefined : total + arriving.savings
   }
-  /** 10 shares into `holding`, claimed at 500. */
   const claimed = (holding: Holding) =>
     moveRecord({
       holdingId: holding.id,
@@ -537,7 +517,6 @@ describe("what the feed counts in each holding", () => {
   it("counts a claimed move into the only holding listed, a vault on the executor, once", () => {
     const only = vault("fea-vault-a", "c1")
     const moves = [claimed(only)]
-    // A read from before the claim holds none of its shares; one after holds them all.
     expect(shown([only], moves, [entry(only, 0n, 499)])).toBe(10n * WAD)
     expect(shown([only], moves, [entry(only, 10n * WAD, 500)])).toBe(10n * WAD)
     expect(shown([only], moves, [entry(only, 10n * WAD, 900)])).toBe(10n * WAD)
@@ -547,7 +526,6 @@ describe("what the feed counts in each holding", () => {
     const [kept, left] = [vault("fea-vault-a", "c1"), vault("fea-vault-b", "c2")]
     const holdings = ready<DeploymentHoldings>({ holdings: [kept, left], rejected: [] })
     const prices = ready([price(kept, WAD), price(left, WAD)])
-    // The shares the claim brought have since moved out: the last read holds none.
     const stored = { ...balances, records: [entry(kept, 5n * WAD, 900), entry(left, 0n, 900)] }
     const savings = selectSavingsLine([kept.id], holdings, prices, stored, SCOPE, [], [])
     expect(savings.lines.map(({ line }) => line.id)).toEqual([kept.id])
@@ -646,7 +624,6 @@ describe("what the feed counts in each holding", () => {
       const moves = [claimed(second)]
       const before = [entry(first, 5n * WAD, 900), entry(second, 0n, 499)]
       const after = [entry(first, 5n * WAD, 900), entry(second, 10n * WAD, 500)]
-      // The first holding's later read says nothing of the second's shares.
       expect(shown([first, second], moves, before)).toBe(25n * WAD)
       expect(shown([first, second], moves, after)).toBe(25n * WAD)
     })
@@ -670,7 +647,6 @@ describe("what the feed counts in each holding", () => {
         },
       } as unknown as BackupRotationRecord
       const prices = ready([price(first, WAD), price(second, 2n * WAD)])
-      // Both lines read at block 7: the second's read holds its chunk from block 6.
       const stored = {
         ...balances,
         records: [entry(first, 0n, 1, 7), entry(second, WAD, 1, 7)],

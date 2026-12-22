@@ -5,7 +5,6 @@ import { OxideManifestValidationError } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { manifestGate } from "../../../src/engine/runtime/contractService"
 
-/** The page's tuple Query, failing its read with `error`, or answering. */
 const tuple = (error?: Error) => ({
   read: () => (error ? Promise.reject(error) : Promise.resolve({} as OxideEnvTuple)),
 })

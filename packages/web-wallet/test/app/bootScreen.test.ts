@@ -1,8 +1,6 @@
-/** The boot screen's splash clears when its fade in index.html ends, and a new hold keeps it. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createBootScreen } from "../../src/app/bootScreen"
 
-/** A promise the test settles, standing in for the fade's `finished`. */
 function deferred() {
   let resolve!: () => void
   const promise = new Promise<void>((res) => {
@@ -14,11 +12,8 @@ function deferred() {
 const COPY = { inShell: false, covers: false }
 const { body } = document
 let splash: HTMLDivElement
-/** The next animation frame, after the splash has looked for the page's text. */
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
-/** Runs every pending promise callback, the splash's clear among them. */
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
-/** The splash's fade, the one finite animation running in the page. */
 const fading = (finished: Promise<void>) => {
   body.getAnimations = () => [
     {

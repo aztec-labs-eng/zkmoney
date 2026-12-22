@@ -10,13 +10,11 @@ import copy from "@obsidion/wallet-features/backupPasskey/screens/PlaceScreen/Pl
 
 const picker = BACKUP_ADD_SHEET_COPY
 
-/** A3: where the backup lives, another device first, and the button that creates it there. */
 export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
   const { place, device, busy } = screen
   const manager = place.signUpManager
   const { telemetry } = useSession().page.platform
   const option = place.options.find((o) => o.id === place.selected)
-  // Windows Hello on Windows 10 gives no key, so this computer can't hold the backup there.
   const windows10 = option?.id === "computer" && device && windowsHelloBackupWarning(device)
   const advice = [...(option?.advice ?? []), ...(windows10 ? [windows10] : [])]
   return (
@@ -47,7 +45,6 @@ export function PlaceScreen({ screen, actions }: BackupScreenProps<"place">) {
       />
       {(advice.length > 0 || option?.keyWarning) && (
         <div className="ww-phone-steps__advice">
-          {/* The key warning sits outside, so opening its tip is not read as new advice. */}
           <div
             className="ww-phone-steps__advice"
             aria-live="polite"

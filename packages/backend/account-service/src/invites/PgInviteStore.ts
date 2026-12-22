@@ -4,12 +4,10 @@ import type { Pool, PoolClient } from "pg"
 import { HttpError } from "../httpError.js"
 import type { IdentityHasher } from "../stores/identityHash.js"
 
-/** The campaign's code format, so codes copied from it stay valid. */
 const ALPHABET = "bcdfghjkmnpqrstvwxz23456789"
 const LENGTH = 7
 export const INVITE_CODE = new RegExp(`^[${ALPHABET}]{${LENGTH}}$`)
 
-// 243 is the largest multiple of 27 below 256; rejecting bytes above it keeps the draw uniform.
 const UNIFORM_BELOW = 243
 const MAX_DRAWS = 8
 
@@ -34,8 +32,6 @@ export class PgInviteStore {
     return this.hasher.hash("referrals:invited-subject", Buffer.from(subject)).toString("hex")
   }
 
-  /** The subject's code, created on first call. An empty result is a collision or a concurrent
-   * create; the next statement sees either. */
   async codeFor(subject: string): Promise<string> {
     for (let i = 0; i < MAX_DRAWS; i++) {
       const { rows } = await this.pool.query<{ code: string }>(
@@ -71,8 +67,6 @@ export class PgInviteStore {
     })
   }
 
-  /** Serializes one invitee's attribution and credit: the credit rekeys the row to its digest, and
-   * an attribution reading the old key meanwhile would insert a second row. */
   private async underInviteeLock<T>(
     digest: string,
     run: (client: PoolClient) => Promise<T>,
@@ -111,8 +105,6 @@ export class PgInviteStore {
     return rows.map((r) => r.invited_subject)
   }
 
-  /** Marks the referral credited, keeps only a digest of the invitee, and grants the inviter's
-   * entitlement, in one transaction. False when the referral was already credited or deleted. */
   async credit(invitee: string): Promise<boolean> {
     const digest = this.digest(invitee)
     return this.underInviteeLock(digest, async (client) => {

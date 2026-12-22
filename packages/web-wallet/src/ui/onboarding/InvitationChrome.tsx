@@ -11,11 +11,6 @@ import landingGradient from "../../assets/onboarding/landing-gradient.svg"
 
 type ChromePage = BootPage & Pick<Session["page"], "endpointHolds">
 
-/**
- * Full-bleed invitation frame (ULT-667): the designed gradient canvas, top bar with
- * the wordmark and, off phones, the early-access pill, centered content. The modal steps of
- * the signup flow render over it.
- */
 export function InvitationChrome({
   actions,
   bare = false,
@@ -25,15 +20,10 @@ export function InvitationChrome({
   page,
   children,
 }: {
-  /** Controls at the bar's end, after the pill. */
   actions?: ReactNode
-  /** Drops the wordmark and the early-access pill, for content that carries its own. */
   bare?: boolean
-  /** The fresh-start landing's darker canvas. */
   landing?: boolean
-  /** The early-access pill; off for pages that are not an invitation (the 404). */
   pill?: boolean
-  /** Starts the content under the top bar instead of centering it, as a page that grows does. */
   top?: boolean
   page: ChromePage
   children: ReactNode
@@ -64,10 +54,6 @@ export function InvitationChrome({
   )
 }
 
-/**
- * The way to the endpoint editor before sign-in, where Settings is out of reach. Saving reloads the
- * page, so it is disabled while the PXE boots or a screen holds it.
- */
 function EndpointsPill({ page }: { page: ChromePage }) {
   const { config } = page
   const [open, setOpen] = useState(false)

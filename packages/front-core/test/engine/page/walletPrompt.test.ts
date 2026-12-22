@@ -1,4 +1,3 @@
-/** How the page's one wallet request refuses a second while the wallet holds the first. */
 import { beforeEach, describe, expect, it } from "vitest"
 import { createWalletPrompt, type WalletPrompt } from "../../../src/engine/page/walletPrompt"
 

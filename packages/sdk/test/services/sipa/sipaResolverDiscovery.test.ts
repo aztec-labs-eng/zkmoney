@@ -1,10 +1,3 @@
-/**
- * SIPA resolver-operator discovery — unit tests. Pure L1-read composition, so the
- * PublicClient is a stub dispatching on functionName (plus the
- * `ResolverOperatorUpdated` log scan the candidate set comes from); no network,
- * no PXE.
- */
-
 import { afterEach, describe, expect, it } from "vitest"
 import type { PublicClient } from "viem"
 import {
@@ -28,16 +21,13 @@ const TABLE_STALE = "0xe49aBA0d10B72b11bd39a2E204f4d3aA9C466f78"
 const ZERO = "0x0000000000000000000000000000000000000000"
 const RESOLVER_KEY = { x: 1n, y: 2n }
 
-/** resolverOperators(owner) tuple as the AccountMetadataRegistry ABI returns it (positional). */
 const RECORDS: Record<string, [unknown, string, string, string]> = {
   [OWNER_LIVE]: [{ x: 1n, y: 2n }, L2_LIVE, "https://gw.live/{sender}/{data}.json", TABLE_LIVE],
   [OWNER_STALE]: [{ x: 3n, y: 4n }, L2_STALE, "https://gw.stale/{sender}/{data}.json", TABLE_STALE],
 }
 
-/** What a rate-limited RPC enforces: a numeric window, capped, with no earliest/latest strings. */
 const RPC_MAX_RANGE = 50_000n
 
-/** A caller's window. The reader has no default: every caller states the range it wants served. */
 const RANGE = { fromBlock: 11_650_012n, toBlock: 11_670_012n }
 
 function assertServedRange(args: { fromBlock?: unknown; toBlock?: unknown }): void {
@@ -55,7 +45,6 @@ type Entry = {
   oxidePortal: string
 }
 
-/** A `ResolverOperatorUpdated` log, as viem decodes it. */
 const written = (owner: string, entry: Entry, blockNumber = 11_660_000n, logIndex = 0) => ({
   args: { resolverOperator: owner, entry },
   blockNumber,
@@ -67,7 +56,6 @@ const entryOf = (owner: string): Entry => {
   return { publicKey: publicKey as Entry["publicKey"], l2Address, url, oxidePortal }
 }
 
-/** A registry whose operator writes are `logs`. A per-operator read throws: records come from the logs. */
 function stubClient(logs: ReturnType<typeof written>[]): PublicClient {
   return {
     getContractEvents: async (args: {
@@ -106,7 +94,6 @@ describe("readSipaResolverOperatorEvents and sipaResolverOperatorsOf", () => {
       l2Address: L2_LIVE,
       url: "https://gw.live/{sender}/{data}.json",
       forwardingTable: TABLE_LIVE,
-      // The self-resolve ECDH counterparty; the FPC pins these limbs in its config.
       resolverPublicKey: { x: 1n, y: 2n },
     })
     expect(records[1]!.owner).toBe(OWNER_STALE)
@@ -155,7 +142,6 @@ const recordOf = (
 describe("selectManifestResolverOperator", () => {
   const live = recordOf(OWNER_LIVE, TABLE_LIVE, URL_NEW, L2_LIVE)
   const stale = recordOf(OWNER_STALE, TABLE_STALE, URL_OLD, L2_STALE)
-  // Copies every field of the live record but its owner, and registered first.
   const squatter = { ...live, owner: SQUATTER as SipaResolverOperatorRecord["owner"] }
 
   it.each([
@@ -217,8 +203,6 @@ describe("fetchHistoricalSipaResolverOperators", () => {
     url,
     oxidePortal,
   })
-  // The operator serves another table, then this one, then rotates its sender as it moves its
-  // gateway. A squatter copies its table and each URL.
   const operator = [
     written(OWNER_LIVE, entry(TABLE_STALE, URL_OLD, L2_STALE), 1n),
     written(OWNER_LIVE, entry(TABLE_LIVE, URL_OLD, L2_LIVE), 2n),

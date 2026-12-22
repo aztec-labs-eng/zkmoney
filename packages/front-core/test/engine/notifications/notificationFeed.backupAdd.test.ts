@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A backup add's bell entry: live on the tracker's step, then how the add ended. */
 import { describe, expect, it } from "vitest"
 import {
   createBackupRotations,
@@ -106,7 +105,6 @@ describe("a backup add's bell entry", () => {
     })
     expect(held({ updatedAt: 99 }).id).toBe("backup-add:attempt-1:attention:15")
     expect(held({ heldAt: 50 }).id).toBe("backup-add:attempt-1:attention:50")
-    // A record held before holds were stamped keeps its attempt's time.
     expect(held({ heldAt: undefined }).id).toBe("backup-add:attempt-1:attention:10")
   })
 
@@ -157,7 +155,6 @@ describe("what a running add waits on", () => {
 })
 
 describe("a pay saved while it was in flight, once the version 2 step carried it", () => {
-  /** An add whose pay version 1 saved as `outcome`, opened as a session opens it. */
   async function carried(phase: BackupRotationRecord["phase"], outcome: "pending" | "reverted") {
     const pay = {
       attemptId: "attempt-1",

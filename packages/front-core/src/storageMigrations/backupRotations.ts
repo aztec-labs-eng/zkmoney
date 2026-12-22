@@ -19,13 +19,6 @@ type Saved = Record<string, unknown>
 
 const isObj = (v: unknown): v is Saved => typeof v === "object" && v !== null && !Array.isArray(v)
 
-/**
- * Version 2, from version 1's rows or from the blob before them. Each row takes its new shape and,
- * in the same write, an Operation for each send still in flight. A blob that does not parse, or one
- * record that fails `toRecord`, fails the open with nothing written: a rotation holds funds in
- * flight, and the blob stays for one release. A version 1 row that `reads` refuses once carried
- * stays as saved and takes no Operation, so its read fails as it did.
- */
 export async function migrateBackupRotations<R>(
   from: number | undefined,
   w: Write,
@@ -61,7 +54,6 @@ export async function migrateBackupRotations<R>(
   }
 }
 
-/** A version 1 rotation in version 2's shape, with the Operations its sends in flight take. */
 async function carried(w: Write, value: unknown): Promise<[unknown, OperationRecord[]]> {
   if (!isObj(value)) return [value, []]
   const ops: OperationRecord[] = []
@@ -80,7 +72,6 @@ async function carried(w: Write, value: unknown): Promise<[unknown, OperationRec
   return [next, ops]
 }
 
-/** The publish without the hashes the deposit address's broadcast keeps itself. */
 function publishOf({ txHash: _txHash, history, ...kept }: Saved): Saved {
   if (!Array.isArray(history)) return { ...kept, history }
   return {
@@ -93,11 +84,6 @@ function publishOf({ txHash: _txHash, history, ...kept }: Saved): Saved {
   }
 }
 
-/**
- * A move send by its saved state: `planned`, or `claimed` with no page behind the claim, plans
- * again; `submitted` and `included` name a `sent` Operation with the hash, which the settle Task
- * settles; `mined` is checkpointed and reads no hash again; a refund `skipped` stays skipped.
- */
 function sendOf(send: unknown, ops: OperationRecord[]): unknown {
   if (!isObj(send)) return send
   const { state, claim: _claim, txHash, ...kept } = send
@@ -121,13 +107,6 @@ function sendOf(send: unknown, ops: OperationRecord[]): unknown {
   }
 }
 
-/**
- * A funding by its saved outcome, naming the withdraw Operation its withdrawal row names, else one
- * after its hash. A `pending`, `reverted` or `dead` send with a hash and no such Operation takes
- * one: `sent`, or `failed` with the hash, `dropped` for a dead one. A `mined`, `swept`,
- * `reverted` or `dead` one keeps its outcome, which only a final read of the chain saved, and a
- * `never-sent` one loses the life and the expiry that would read it pending.
- */
 async function fundingOf(w: Write, funding: unknown, ops: OperationRecord[]): Promise<unknown> {
   if (!isObj(funding) || typeof funding.localId !== "string") return funding
   const { txHash, sentAt, outcome, ...kept } = funding
@@ -168,7 +147,6 @@ async function fundingOf(w: Write, funding: unknown, ops: OperationRecord[]): Pr
   }
 }
 
-/** An Operation no page of this build runs, so it goes in the background. */
 const operation = (operationId: string, flow: string, txHash: string, startedAt: number) => ({
   operationId,
   flow,
@@ -178,6 +156,5 @@ const operation = (operationId: string, flow: string, txHash: string, startedAt:
   txHash,
 })
 
-/** A send's start as far as its expiry tells, since the expiry is capped at its lifetime. */
 const startOf = ({ expiresAtMs }: Saved) =>
   typeof expiresAtMs === "number" ? expiresAtMs - MAX_TX_LIFETIME_MS : 0

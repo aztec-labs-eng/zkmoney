@@ -37,16 +37,13 @@ import { moveRoutesContract, NONCE } from "./moveRoutesContract"
 
 const WAD = 10n ** 18n
 const AMOUNT = 100n * WAD
-/** The tip an older build's escrow pays its run. */
 const ESCROW_TIP = 3n * 10n ** 16n
 const OTHER = `0x${"0f".repeat(20)}` as Address
-/** DAI a release leaves at an escrow. */
 const FUNDED = 97n * WAD
 
 const NONCE_BYTES = new Uint8Array(32).fill(7)
 const routesOver = (l1: FakeL1) => skyEscrowRoutes({ l1: l1.client, nonce: () => NONCE_BYTES })
 
-/** The escrow burn an older build built for `args`, at the address its args derive. */
 const olderBurn = (_l1: FakeL1, route: SkyEscrowRoute, args: MoveArgs): BuiltBurn<"skyEscrow"> => {
   const { salt, account } = args.recovery
   const address = skyEscrow.predict(route.factory, {
@@ -82,10 +79,8 @@ const argsFor = async (routes: ReturnType<typeof routesOver>, direction: MoveDir
   recovery: { salt: RECOVERY_KEYS.salt, account: RECOVERY_KEYS.account },
 })
 
-/** Sky's recovery takes its escrow's DAI and releases no withdrawal. */
 const noRelease = () => Promise.reject(new Error("a Sky recovery releases nothing"))
 
-/** An unstake an older build built on `route`, and the move a store keeps of it. */
 const unstake = async (routes: ReturnType<typeof routesOver>, route: SkyEscrowRoute) => {
   const args = await argsFor(routes, "out")
   const built = olderBurn(fakeL1(), route, args)
@@ -268,7 +263,6 @@ describe("skyEscrowMoveBurns", () => {
     relayerTip: 7n,
     nonce: NONCE,
   })
-  // The source keeps a memo only when its args derive `l1Recipient`, so the escrow is stubbed.
   const burn = (n: number, memo?: ReturnType<typeof sky>): ScannedWithdrawEvent => ({
     txHash: `0x${n.toString(16).padStart(64, "0")}`,
     blockNumber: n,
@@ -287,7 +281,6 @@ describe("skyEscrowMoveBurns", () => {
   })
   const range = { factories: [SKY_FACTORY], fromBlock: 0, toBlockExclusive: 10 }
 
-  // A swap's or a bridge-out's burn pays an escrow too, here one of a factory at the same address.
   const { route: _, recipientCommitment: __, ...escrow } = sky(SKY_FACTORY)
   const swap: ScannedWithdrawEvent["swap"] = {
     ...escrow,

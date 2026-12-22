@@ -3,39 +3,21 @@ import { Spinner } from "./Effects"
 import { Icon } from "./Icon"
 
 export interface NotificationRowProps {
-  /** The glyph on the accent disc. */
   icon: string
-  /** In the disc's place, such as the avatar of the person the notification is about. */
   avatar?: ReactNode
-  /** A button of its own after the row, such as "Pay" on a share still owed. */
   action?: ReactNode
   title: string
-  /** The line under the title, as "$20.00 is back in your wallet". Wraps to three lines. */
   description?: ReactNode
-  /** Anything under the description, such as a running send's tab line. */
   detail?: ReactNode
-  /** When it happened, as "13 November, 09:00". */
   time?: string
-  /** "unread" shows the green dot after the time, "pending" a spinner. */
   status?: "unread" | "pending"
-  /** What the status says to a screen reader, as "Unread". */
   statusLabel?: string
-  /** Opens what the notification is about; without it the row is a status line. */
   onOpen?: () => void
-  /** Ends an openable row with a chevron, for one that opens a page, such as where money landed. */
   chevron?: boolean
-  /** Clears the notification; the button shows over the status dot or chevron while the pointer is on it. */
   onDismiss?: () => void
-  /** The clear button's accessible name; required with `onDismiss`. */
   dismissLabel?: string
 }
 
-/**
- * One notification in the bell's panel (Figma 2685:43538): a 36px accent disc, the title over its
- * description, and the time with its status dot or spinner at the trailing edge. An openable row
- * takes the pointer's hover fill and presses in; the clear button takes the dot's place while the
- * pointer is on it.
- */
 export function NotificationRow({
   icon,
   avatar,

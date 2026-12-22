@@ -1,7 +1,3 @@
-/**
- * The deposit flow's network change from an open sheet: it opens a wallet's send only on a network
- * where the wallet can send, and otherwise leaves the method step, which says why.
- */
 import { act, useState } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -29,7 +25,6 @@ const routes = [
   { chain: { chainId: BASE, name: "Base", etaMinutes: 2, in: [onBase] }, tokens: [onBase] },
 ] as unknown as BridgeRoute<AcrossChain>[]
 
-/** The flow over an address sheet that closes when the network changes, as the pay sheet's does. */
 function Flow({ bridgeReady }: { bridgeReady: boolean }) {
   const [address, setAddress] = useState(true)
   const [wallet, setWallet] = useState<string>()

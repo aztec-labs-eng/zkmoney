@@ -50,7 +50,6 @@ test('a feature seed names its project, its L2, the bridges it binds and its oth
   ] as [Json, RegExp][]) {
     assert.throws(() => parseFeatureSeed({ ...base, ...change }), message);
   }
-  // A seed that does not bind the DAI bridge sets the DAI Portal of another environment itself.
   const external = parseFeatureSeed(featureSeed({ sUsds: 'brg-susds-v1' }, { daiPortal: hex('1', 40) }));
   assert.equal(external.variables.daiPortal, hex('1', 40));
 });
@@ -161,7 +160,6 @@ test('every checked-in feature seed parses and sets only variables its module or
     if (!existsSync(directory)) continue;
     for (const file of readdirSync(directory)) {
       const value = JSON.parse(readFileSync(path.join(directory, file), 'utf8'));
-      // An example seed is a template with values to fill in, so only its variable names are checked.
       const seed = file.endsWith('example.json') ? value : parseFeatureSeedFile(value);
       const project = featureModuleDirectory(seed.project);
       const declared = new Set([
@@ -181,7 +179,6 @@ test('a feature seed file binds bridge keys, and the run gives the bridge of eac
   assert.deepEqual(withFeatureBridges(file, keys).bridges, { dai: 'brg-dai-v6', sUsds: 'brg-susds-v6' });
   assert.deepEqual(withFeatureBridges(file, keys).variables, file.variables);
   assert.throws(() => withFeatureBridges(file, { dai: 'brg-dai-v6' }), /binds bridge key susds as sUsds/);
-  // A key that names an Object property is an ordinary key.
   const inherited = { ...file, bridges: { dai: 'constructor' } };
   assert.deepEqual(withFeatureBridges(inherited, { constructor: 'brg-dai-v6' }).bridges, { dai: 'brg-dai-v6' });
   assert.throws(
@@ -196,7 +193,6 @@ test('a feature ID stays on its project, its L2 and the bridges it binds', () =>
   const bridges = { sUsds: { id: 'brg-susds-v1', ref: susds.ref } };
   addFeature(store, 'fea-sky-v1', bridges);
   const current = readCurrent(store, featureUnit, 'fea-sky-v1')!;
-  // New contracts publish a new revision of the same ID.
   const redeployed = featureCandidate(store, 'fea-sky-v1', bridges, {
     contracts: {
       skyWithdrawalExecutor: {
@@ -213,13 +209,11 @@ test('a feature ID stays on its project, its L2 and the bridges it binds', () =>
     },
   });
   assert.ok(planRevision(store, featureUnit, 'fea-sky-v1', redeployed as never).value);
-  // Another L2 or another bridge needs a new feature ID.
   const moved = featureCandidate(store, 'fea-sky-v1', bridges, { rollup: hex('8', 40) });
   assert.throws(() => requireAnchor(featureUnit, current, moved as never, (moved as Json).requires as never), /rollup/);
   const other = addBridge(store, 'brg-susds-v2');
   const rebound = featureCandidate(store, 'fea-sky-v1', { sUsds: { id: 'brg-susds-v2', ref: other.ref } });
   assert.throws(() => planRevision(store, featureUnit, 'fea-sky-v1', rebound as never), /fixed for fea-sky-v1/);
-  // A record binds exactly the bridges its seed names.
   assert.throws(
     () => store.addRecord(featureUnit, 'fea-sky-v2', featureCandidate(store, 'fea-sky-v2', bridges, { requires: {} })),
     /exactly the bridges its seed binds/,

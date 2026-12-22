@@ -1,7 +1,3 @@
-/**
- * Builds a registration's broadcast for the ledger, and for the ticket claim that sends it: the
- * session's own payload while its claim is live, else a rebuild once the wallet is unlocked.
- */
 import {
   BROADCAST_WAIT_MS,
   broadcastDeferral,
@@ -32,17 +28,14 @@ import type { DetectionDeps, DetectionStores } from "../registration/registratio
 import { buildPageDetectionDeps } from "../registration/registrationFront"
 import type { AskRules } from "../../registration/registrationAsk"
 
-/** When the sweep stops accepting the payload: its claim's deadline, or its signed terms' if sooner. */
 export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number {
   const claim = payload.domainAuth.deadline
   const terms = payload.signedTerms.deadline
   return Number(terms > 0n && terms < claim ? terms : claim) * 1000
 }
 
-/** Payloads a session just signed, by lowercase address, so the first attempt needs no re-sign. */
 export type RegistrationPayloads = Map<string, RegistrationBroadcastPayload>
 
-/** What a session's registration broadcasts read: the payloads it signed, and its stores. */
 export type RegistrationBroadcastStores = DetectionStores &
   SponsorParts &
   KeyedSession & {
@@ -52,13 +45,11 @@ export type RegistrationBroadcastStores = DetectionStores &
     device: ReadonlyStore<{ passkeyMap: string | null }>
   }
 
-/** What a rebuild reads from the front: this build's registration asks, and its detection deps. */
 export interface RegistrationRebuildFront {
   askRules: AskRules
   detectionDeps(): Promise<DetectionDeps>
 }
 
-/** This build's rebuild front: the page's registration asks, and its detection deps. */
 export const registrationRebuildFront = (
   page: Pick<Page, "config" | "platform">,
   session: DetectionStores & { device: ReadonlyStore<{ credentialId?: string | null }> },
@@ -67,10 +58,6 @@ export const registrationRebuildFront = (
   detectionDeps: () => buildPageDetectionDeps(page, session),
 })
 
-/**
- * Owe a registration's broadcast. `payload` is the session's own, so the first attempt reuses it;
- * `now` drops a backoff, for the user's own retry.
- */
 export async function oweRegistrationBroadcast(
   session: Pick<RegistrationBroadcastStores, "registrationPayloads" | "sipaDeposits">,
   wakeBroadcasts: () => void,
@@ -87,7 +74,6 @@ export async function oweRegistrationBroadcast(
   wakeBroadcasts()
 }
 
-/** The broadcast for a record whose session payload is gone: re-derived and re-signed. */
 async function rebuild(
   front: RegistrationRebuildFront,
   networkId: string,
@@ -101,7 +87,6 @@ async function rebuild(
   const result = await rebuildRegistrationBroadcast(deps, record, {
     ...signDeps,
     accountService: {
-      // A re-issued claim carries a new hold, and the stored terms follow it.
       signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
         const claim = await accountService.signDomain(...args)
         rememberReissuedClaim(front.askRules, session.registrations, record, claim)
@@ -114,12 +99,6 @@ async function rebuild(
   throw new WalletError("deposit.addressRetired", result.kind)
 }
 
-/**
- * What publishes a registration's address, and the unlocked account that sends it: the session's
- * own payload while its claim and terms hold, else one rebuilt and re-signed. A deferral while the
- * wallet is locked or the rebuild must wait; throws `deposit.addressRetired` when nothing is left
- * to publish.
- */
 export async function registrationBroadcastPayload(
   wallet: ObsidionWallet,
   front: RegistrationRebuildFront,
@@ -136,7 +115,6 @@ export async function registrationBroadcastPayload(
   const owned =
     keys?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
   if (!keys || !owned) return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "unlock")
-  // A cached payload whose claim or signed terms have lapsed would be refused at the sweep.
   const cached = session.registrationPayloads.get(record.sipaAddress.toLowerCase())
   const fresh =
     cached && payloadDeadlineMs(cached) > session.page.now() + BROADCAST_WAIT_MS
@@ -169,8 +147,6 @@ export function registrationExecutor(
     },
     send: async (job, attempt) => {
       const record = recordOf(job)
-      // An address the registration moved off (a refund at the earned price) closed as replaced:
-      // it is recovered, not swept.
       if (!record) throw new WalletError("deposit.addressRetired", "registration ended")
       const built = await registrationBroadcastPayload(wallet, front, record, session)
       if ("deferred" in built) return built
@@ -188,7 +164,6 @@ export function registrationExecutor(
       await session.registrations.broadcastSent(job.address)
       return txHash
     },
-    // A broadcast found on chain, e.g. one an earlier page sent before it could stamp the record.
     onLanded: async (job) => {
       session.registrationPayloads.delete(job.address)
       if (recordOf(job)?.broadcast === false) await session.registrations.broadcastSent(job.address)

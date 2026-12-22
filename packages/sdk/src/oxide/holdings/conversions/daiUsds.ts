@@ -6,7 +6,6 @@ import { atPar } from "../conversion.js"
 import type { ConversionAdapter } from "../conversion.js"
 import { executorAdapter } from "../holdingDeployment.js"
 
-/** A USDS vault from a DAI base, through Sky's converter, which swaps them 1:1 without a fee. */
 export const daiUsdsConversion: ConversionAdapter = {
   kind: "DaiUsds",
   async bind(client, deployment, executor) {

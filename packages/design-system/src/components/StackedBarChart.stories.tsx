@@ -28,13 +28,11 @@ type Story = StoryObj<typeof meta>
 
 export const Desktop: Story = {}
 
-/** A phone's: shorter, with no value axis. */
 export const Phone: Story = {
   args: { size: "sm", formatTick: undefined },
   decorators: [(Story) => <div style={{ width: 336 }}>{Story()}</div>],
 }
 
-/** Twelve months, the one-year horizon. */
 export const Months: Story = {
   args: {
     bars: ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov"].map(

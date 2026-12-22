@@ -7,7 +7,6 @@ import type { BackupScreenProps } from "@obsidion/wallet-features/flows/backupPa
 import { doneKeys } from "@obsidion/wallet-features/flows/backupPasskey/addSheets"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/DoneScreen/DoneScreen.copy"
 
-/** A7: the backup is added. Done reads the keys again and ends the attempt. */
 export function DoneScreen({ screen, actions }: BackupScreenProps<"done">) {
   const { paid, failure, relanding } = screen
   return (

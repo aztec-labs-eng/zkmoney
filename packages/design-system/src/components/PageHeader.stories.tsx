@@ -13,7 +13,6 @@ type Story = StoryObj<typeof meta>
 
 export const TitleOnly: Story = { args: { title: "Payments" } }
 
-/** Portfolio: the currency and the eye that hides every amount. */
 export const WithBalanceToggle: Story = {
   args: { title: "Portfolio" },
   render: () => {
@@ -40,7 +39,6 @@ export const Hidden: Story = {
   },
 }
 
-/** A page reached from another, as New request: a back button before the title. */
 export const WithBack: Story = {
   args: { title: "New request", back: { label: "Back", onClick: () => {} } },
 }

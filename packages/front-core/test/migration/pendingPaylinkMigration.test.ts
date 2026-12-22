@@ -45,8 +45,6 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
 
 const unspent: CheckSpent = async (rows) => new Map(rows.map((r) => [r.txHash, false]))
 
-/** The reclaim notices the bell holds. */
-/** A bell store whose loaded facts are watched, as the session's are. */
 function watchedNotifications(): Notifications {
   const notifications = createNotifications({
     db: openDatabase(memoryBackend()),
@@ -58,7 +56,6 @@ function watchedNotifications(): Notifications {
 
 const notices = (notifications: Notifications) => [...notifications.events.get().values()]
 
-/** `checkSpent: null` builds a service that has no nullifier read yet. */
 function build(rows: Transaction[], checkSpent: CheckSpent | null = unspent) {
   const store = new PendingPaylinkMigrationStore(new InMemoryStorageAdapter())
   const notifications = watchedNotifications()
@@ -90,7 +87,6 @@ describe("PendingPaylinkMigrationService", () => {
   })
 
   it("retires the given links' records and reclaim notices, and keeps the others", async () => {
-    // A legacy row carries no token address; the caller attributes it.
     const legacy = row({ txHash: "0xLegacy", tokenAddress: undefined })
     const other = row({ txHash: "0xOther", tokenAddress: "0xlive" })
     const { store, notifications, service } = build([row(), legacy, other])
@@ -148,7 +144,6 @@ describe("PendingPaylinkMigrationService", () => {
   })
 
   it("drops its queued and running work once its account no longer owns the stores", async () => {
-    // Keys under the active account, as the web adapter scopes them; a session commit moves it.
     let account = "a"
     const written: string[] = []
     const data = new InMemoryStorageAdapter()
@@ -324,7 +319,6 @@ describe("PendingPaylinkMigrationService", () => {
     expect(notices(notifications)).toHaveLength(0)
     await service.reconcile(UNTIL + 3, NET)
     expect(notices(notifications)).toHaveLength(1)
-    // The read happens once per notice: an existing entry short-circuits it.
     await service.reconcile(UNTIL + 4, NET)
     expect(checkSpent).toHaveBeenCalledTimes(3)
   })

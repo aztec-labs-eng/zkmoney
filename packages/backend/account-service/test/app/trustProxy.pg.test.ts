@@ -13,15 +13,12 @@ const NAME = ("0x" + "11".repeat(32)) as Hex
 const ADDR = ("0x" + "22".repeat(20)) as Address
 const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
-// One edge server fronting two viewers — the header shape the ALB passes through.
 const EDGE = "198.51.100.7"
 const VIEWER_A = "203.0.113.10"
 const VIEWER_B = "203.0.113.11"
 
-// Imported, never copied: a local constant silently desyncs the next time a budget moves.
 const BUDGET = ONBOARDING_GATED_MAX
 
-// Counters are shared storage; without a reset this suite inherits earlier counts.
 const pool = createPool()
 
 beforeEach(async () => {
@@ -32,14 +29,10 @@ afterAll(async () => {
   await pool.end()
 })
 
-// Live limiters (IS_TEST_MODE false) with the anvil signing key — the two ways this suite
-// deliberately departs from the shared literal.
 const config = () => domainOnlyConfig({ IS_TEST_MODE: false, domainOwnerPrivateKey: KEY as Hex })
 
-/** A distinct name per request: the budget is charged per name, so a repeat would ride free. */
 const nameNo = (i: number): Hex => `0x${i.toString(16).padStart(64, "0")}`
 
-/** Credential-less /domain/sign — passes schema validation, so the limiter runs before the gate 401s. */
 function sign(base: string, forwardedFor?: string, nameHash: Hex = NAME): Promise<Response> {
   return fetch(`${base}/domain/sign`, {
     method: "POST",
@@ -60,7 +53,6 @@ describe("client IP resolution behind CloudFront → ALB", () => {
           expect((await sign(base, `${VIEWER_A}, ${EDGE}`, nameNo(i))).status).toBe(401)
         }
         expect((await sign(base, `${VIEWER_A}, ${EDGE}`, nameNo(BUDGET))).status).toBe(429)
-        // Same edge, different viewer: spending A's budget must not touch B's.
         expect((await sign(base, `${VIEWER_B}, ${EDGE}`, nameNo(0))).status).toBe(401)
       })
     } finally {
@@ -69,7 +61,6 @@ describe("client IP resolution behind CloudFront → ALB", () => {
   })
 })
 
-// A browser refuses to send a header the preflight omits, so the credential never reaches the gate.
 describe("CORS preflight", () => {
   it("allows the bootstrap-key signature header", async () => {
     const { app, shutdown } = await createApp(config())

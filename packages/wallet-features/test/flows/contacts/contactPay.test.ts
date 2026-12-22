@@ -1,8 +1,3 @@
-/**
- * A request to a contact over in-memory fakes: the account's services are ready from the start, the
- * contact lookup answers when the test says, the client keeps every peer it sends to, and the
- * requests Store is the real one over memory.
- */
 import { describe, expect, it } from "vitest"
 import {
   createRequests,
@@ -19,7 +14,6 @@ const TOKEN = `0x${"33".repeat(32)}`
 
 const asked = { tag: "alice", requesterTag: "bob", amountDisplay: "12.5", note: "Dinner" }
 
-/** A signed-in session whose contact lookup waits until `found`. */
 function world() {
   let lookingUp!: () => void
   const lookup = new Promise<void>((resolve) => (lookingUp = resolve))

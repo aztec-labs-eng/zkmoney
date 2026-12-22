@@ -6,33 +6,14 @@ import { priceFeedForChainId } from '@obsidion/app-client/eth_usd_price_feed.js'
 import { MockV3AggregatorAbi, MockV3AggregatorBytecode } from '@obsidion/l1-contracts/abis/MockV3Aggregator.js';
 import { type Address, type Hex, numberToHex } from 'viem';
 
-/** What the relayer assumes every ETH/USD feed answers with; the stub must match. */
 export const FEED_DECIMALS = 8;
 
-/** The feed answer for a price of `ethUsd` whole dollars per ETH, scaled by `10**FEED_DECIMALS`. */
 export const feedAnswer = (ethUsd: bigint): bigint => ethUsd * 10n ** BigInt(FEED_DECIMALS);
 
-/**
- * The one ETH/USD answer every suite runs against. Suites that assert on gas-priced amounts import it instead of
- * declaring their own, so the number the chain answers with and the number the assertion computes with cannot drift
- * apart.
- */
 export const FEED_ANSWER = feedAnswer(2_000n);
 
-/** The MockV3Aggregator slots its constructor writes: `feedDecimals` and `answer`. */
 const CONSTRUCTOR_SLOTS = [0n, 1n];
 
-/**
- * Put a working ETH/USD feed at the address the relayer prices this chain with, so a relayer run against the
- * suite's anvil finds one where it looks. A MockV3Aggregator is deployed normally and its runtime relocated,
- * since `anvil_setCode` installs code alone; the slots the constructor wrote are copied across with it. The
- * third slot (`updatedAtOverride`) stays zero, so the feed answers with `block.timestamp` and never reads as
- * stale.
- *
- * With `keepExisting`, a feed that is already at the address stays, and nothing is installed.
- *
- * Returns the feed address, for contracts that must be bound to the same feed as the relayer.
- */
 export async function installPriceFeedStub(
   l1Client: ExtendedViemWalletClient,
   { keepExisting = false }: { keepExisting?: boolean } = {},

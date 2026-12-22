@@ -18,7 +18,6 @@ import { seedDeviceKeys, closeTestSession } from "../../../support/page"
 
 const mocks = { signDomain: vi.fn() }
 
-/** The open session's claim stores, asking an account service that answers with `mocks.signDomain`. */
 function claimant() {
   const { nameClaims, registrations, signup, page } = openTestSession()
   return {
@@ -100,7 +99,6 @@ describe("requireNameClaim", () => {
   })
 })
 
-/** A terms-less claim: the controller's own fee is the only thing that can price one. */
 describe("requireNameClaim against a terms-less cache", () => {
   const OFFLINE = new Error("connection refused")
   const withTerms = (fee: string) => ({ terms: earnedTerms({ fee }) })
@@ -162,7 +160,6 @@ describe("requireNameClaim against a terms-less cache", () => {
   })
 })
 
-/** The three 409s the service classes wait-and-retry, against everything else it can refuse with. */
 describe("requireNameClaim refusal handling", () => {
   const refusal = (status: number, reason: string) =>
     new WalletError("accountService.refused", "refused", {

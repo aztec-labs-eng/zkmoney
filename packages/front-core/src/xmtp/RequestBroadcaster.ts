@@ -1,20 +1,3 @@
-/**
- * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, and signal back to the requester a decline, or a split share's payer's other way
- * to pay. (Fulfillment rides the on-chain `Transfer.meta`, not XMTP.)
- *
- * Four entry points — `announce`, `signalDeclined`, `signalPaidAnotherWay`,
- * `signalDepositAddress`. Each
- * follows one pipeline: resolve `canMessage`, build the
- * codec content, ship it through the injected `IXmtpSender`, and return a
- * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
- * a status so callers pick their own UI policy. No retry, no persistence.
- *
- * Depends only on `@obsidion/sdk`'s pure builders + the injected `IXmtpSender`
- * adapter — no XMTP SDK, no PXE imports. The platform supplies the real
- * adapter; tests use a hand-rolled fake.
- */
-
 import { toFailure } from "@obsidion/core/errors"
 import {
   buildPaymentRequest,
@@ -25,45 +8,32 @@ import {
 
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 
-/** Inputs to `announce` — mirrors the shape needed to build a `request`. */
 export interface AnnounceRequestInput {
-  /** Requester's resolved XMTP address (from the ens-gateway tag lookup). */
   recipientXmtpAddress: string | null | undefined
-  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfillment. */
   requestId: string
-  /** Requester's normalized Aztec tag — the payee. */
   requesterTag: string
-  /** Amount in the token's smallest units. `0` = "any amount". */
   amountAtomic: string | bigint
-  /** The token's on-chain address (hex) and UI metadata. */
   token: {
     address: string
     symbol?: string
     decimals: number
   }
-  /** Aztec network the request targets. */
   networkId: string
-  /** Optional short note, ≤500 chars per the content-type schema. */
   note?: string
-  /** Optional soft expiry (epoch ms). */
   expiresAt?: number
-  /** The payer's share of a split bill. */
   splitShare?: boolean
 }
 
-/** Inputs to `signalDeclined` — sent by the payer back to the requester. */
 export interface SignalDeclinedInput {
   recipientXmtpAddress: string | null | undefined
   requestId: string
   networkId: string
 }
 
-/** A split share's payer, back to the requester: the pay method they say they used. */
 export interface SignalPaidAnotherWayInput extends SignalDeclinedInput {
   method: number
 }
 
-/** A split share's payer, back to the requester: the deposit address they were shown. */
 export interface SignalDepositAddressInput extends SignalDeclinedInput {
   sipaAddress: string
 }
@@ -71,7 +41,6 @@ export interface SignalDepositAddressInput extends SignalDeclinedInput {
 export class RequestBroadcaster {
   constructor(private readonly xmtp: IXmtpSender) {}
 
-  /** Sends nothing once `signal` has fired: the request then fails `aborted`. */
   async announce(input: AnnounceRequestInput, signal?: AbortSignal): Promise<BroadcastStatus> {
     return this.send(
       input.recipientXmtpAddress,
@@ -119,12 +88,6 @@ export class RequestBroadcaster {
     )
   }
 
-  /**
-   * Shared pipeline: reachability check → build (may throw on malformed input)
-   * → send. The `build` thunk is deferred so a builder throw surfaces as
-   * `failed`, not an escaping exception. A `signal` that fired before the send
-   * stops it, as `aborted`, whatever the reachability check answered.
-   */
   private async send(
     recipientXmtpAddress: string | null | undefined,
     build: () => Parameters<IXmtpSender["sendRequest"]>[1],

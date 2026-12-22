@@ -70,7 +70,6 @@ test('with the withdrawal subsidy off, both withdrawal subsidies pay nothing', (
 
 test("a bridge without a ClaimFPC has no FPC funder, and its withdrawal executors pay the fees' jar", async t => {
   const gadgets = readBridgeGadgets('v6-prod', 'brg-dai-v6');
-  // A fake `cast` answers the decimals of the underlying token.
   const directory = mkdtempSync(path.join(os.tmpdir(), 'zkmoney-bridge-inputs-'));
   const environment = { PATH: process.env.PATH, ETH_RPC_URL: process.env.ETH_RPC_URL };
   t.after(() => {
@@ -110,16 +109,12 @@ test("a bridge without a ClaimFPC has no FPC funder, and its withdrawal executor
   assert.equal(unfunded.variables.fpcBeneficiary, null);
   assert.equal(unfunded.evidence.claimFpc, null);
   assert.equal(unfunded.evidence.fpcFunder, null);
-  // The bridge's token and its code hash are the ones that the bridges file lists, in its case.
   assert.equal(funded.variables.underlyingAddress, oxide.underlying);
   assert.equal(funded.variables.underlyingCodeHash, oxide.underlyingCodeHash);
   assert.equal(funded.variables.plainWithdrawalExecutorFee, gadgets.withdrawalFee);
-  // The executors pay the jar either way, so they keep the runtimes of the bridge with a funder.
   assert.equal(unfunded.evidence.withdrawalFeeBeneficiary, jar);
   assert.deepEqual(unfunded.evidence.pins, funded.evidence.pins);
-  // Only the ClaimFPC address differs between the two bridges' module inputs.
   assert.deepEqual({ ...unfunded.variables, fpcBeneficiary: funded.variables.fpcBeneficiary }, funded.variables);
-  // A new forwarding table's first beneficiary is the funder of its beneficiary row's bridge.
   assert.equal(forwardingTableBeneficiary(funded), funded.fpcFunder!.toLowerCase());
   assert.throws(() => forwardingTableBeneficiary(unfunded), /bridge brg-dai-v6 has no FPC funder/);
 });
@@ -147,8 +142,6 @@ test('a bridge record has an FPC funder, its ClaimFPC and its creation proof, or
     );
 });
 
-// The current revisions of two bridges, as dev and prod hold them: their fixed values and anchors include the seed of
-// Oxide that their first revision republished.
 const receipts = [
   ['v6-dev', 'brg-dai-globals', 'efee1c08b1205e078c9ad71f9a5efb72f9e825195f3dd21801a9a504ada6eb6d'],
   ['v6-prod', 'brg-dai-v6', 'a971934751dd7b025277e35f01e1830a8cfd722307761615ba3d8537fe8d4760'],
@@ -164,7 +157,6 @@ test('a bridge whose receipt holds a republished seed keeps it, so a run needs n
     const current = readBridge(store, ref);
     assert.ok(current.seed, `${id} has a seed`);
     const { anchorSha256: anchor, seed } = current;
-    // A run's facts: the same bridge and gadgets, with no seed.
     const body = Object.fromEntries(
       Object.entries(current).filter(
         ([key]) =>
@@ -172,16 +164,13 @@ test('a bridge whose receipt holds a republished seed keeps it, so a run needs n
       ),
     ) as unknown as BridgeBody;
     assert.notEqual(anchorSha256(bridgeUnit, body, {}), anchor, 'without the seed, the anchor would change');
-    // The run verifies the same facts again, so it publishes nothing.
     assert.deepEqual(unchangedBridge(store, id, body), ref);
-    // A run that deploys another withdrawal executor publishes a revision with the same seed and anchor.
     const moved = { ...body, plainWithdrawalExecutor: hex('d', 40) };
     const next = readBridge(store, publishBridgeFacts(store, id, moved));
     assert.deepEqual(next.previous, ref);
     assert.deepEqual(next.seed, seed);
     assert.equal(next.anchorSha256, anchor);
     assert.equal(next.plainWithdrawalExecutor, hex('d', 40));
-    // A bridge first recorded now has no seed.
     const fresh = readBridge(store, publishBridgeFacts(store, `${id}-new`, body));
     assert.equal(fresh.seed, undefined);
     assert.equal(fresh.anchorSha256, anchorSha256(bridgeUnit, body, {}));

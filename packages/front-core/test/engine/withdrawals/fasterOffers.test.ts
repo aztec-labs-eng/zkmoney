@@ -1,11 +1,4 @@
 // @vitest-environment node
-/**
- * The faster option is offered whenever a nonzero tip can be quoted, whatever it saves. It offers
- * nothing when a quote fails or outruns its wait, at a zero tip, or past the tip cutoff, and it
- * re-quotes while a view offers it. A view shows only an offer younger than two refreshes, takes it
- * as settled only once no quote is out, and stops loading once a quote gives up or its own wait
- * ends.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalSpeedupEstimate } from "../../../src/core/services/bridge/withdrawalSpeedup"
 import type { ProverTipQuote } from "@obsidion/sdk"
@@ -53,7 +46,6 @@ const quotes =
   })
 
 const flush = () => vi.advanceTimersByTimeAsync(0)
-/** A view offering the option. */
 const offer = async (load: (signal: AbortSignal) => Promise<FasterWithdrawalQuote>) => {
   const entry = fasterOffers(testQuery(), {}, load, () => Date.now())
   entry.subscribe(() => {})

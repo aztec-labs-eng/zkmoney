@@ -5,7 +5,6 @@ import { fmtNodes } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/savings/SavingsTerms/SavingsTerms.copy"
 import { TermsAccept } from "../../parts/TermsAccept/TermsAccept"
 
-/** Where zk.money's own terms live. */
 const ZK_MONEY_TERMS = "https://docs.zk.money/terms"
 
 const link = (href: string, text: string) => (
@@ -14,7 +13,6 @@ const link = (href: string, text: string) => (
   </TextLink>
 )
 
-/** "A", "A and B", "A, B and C". */
 const linkList = (terms: HoldingWords["terms"]) =>
   terms.map(({ label, url }, i) => (
     <Fragment key={url}>
@@ -23,11 +21,6 @@ const linkList = (terms: HoldingWords["terms"]) =>
     </Fragment>
   ))
 
-/**
- * The acceptance a move into Savings needs before it can be confirmed: our terms and those of the
- * vault's provider, from the profile's words for it, and one box. The box hides once the account
- * `remembered` accepting them; the terms still show.
- */
 export function SavingsTermsAccept({
   words,
   remembered,

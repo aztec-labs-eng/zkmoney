@@ -1,14 +1,9 @@
 // @vitest-environment node
-/**
- * The commit stamp `vite.config.ts` bakes into the bundle: what each source yields, and what a
- * build with no source at all reports.
- */
 import { describe, expect, it, vi } from "vitest"
 import { BUILD_COMMIT_UNKNOWN, resolveBuildCommit } from "../../buildCommit"
 
 const SHA = "8f1c0d3a9b2e4d5f60718293a4b5c6d7e8f90123"
 
-/** A git double: `args` joined by a space maps to stdout. */
 function git(output: Record<string, string>) {
   return vi.fn((args: string[]) => {
     const key = args.join(" ")

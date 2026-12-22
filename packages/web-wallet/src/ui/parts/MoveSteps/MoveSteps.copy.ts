@@ -1,4 +1,3 @@
-// Proposed copy, pending review.
 export default {
   preparing: "Approve when asked. Preparing to move your money…",
   confirming: "Sent. Confirming on Ethereum…",

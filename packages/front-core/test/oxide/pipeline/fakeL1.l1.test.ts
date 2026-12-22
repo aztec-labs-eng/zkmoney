@@ -1,12 +1,4 @@
 // @vitest-environment node
-/**
- * The fake L1 the pipeline suites run on, held to a real EVM: each read the pipeline makes, sent
- * through the sdk to an L1 sim (@obsidion/l1-sim) with the real per-type SIPA contracts and to the
- * fake built from the same inputs, answers the same. The intent factory has no bytecode to deploy,
- * so the fake's intent-factory shape has no contract test here. The portal's `Deposit` log and
- * `TX_AMOUNT_CAP` need the rollup stack, which the sim does not run; the SIPA rows e2e reads them
- * on the light node.
- */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployMulticall3 } from "@aztec-labs/ethereum/contracts"
@@ -85,10 +77,8 @@ let factories: SIPAFactories
 let generation: SipaGeneration
 let table: Address
 let portal: Address
-/** A deposit SIPA with code. */
 let clone: Address
 let vault: Address
-/** The vault's blocks before and after its share price rose. */
 let priced: [bigint, bigint]
 const transfers: `0x${string}`[] = []
 
@@ -100,7 +90,6 @@ const send = async (hash: `0x${string}`) => {
 beforeAll(async () => {
   const l1 = await startL1Sim({ hardfork: "osaka" })
   stop = l1.stop
-  // Uncached: each test reads the head its transfers were mined under.
   chain = createPublicClient({ chain: foundry, transport: http(l1.rpcUrl), cacheTime: 0 })
   wallet = createWalletClient({ account: deployer, chain: foundry, transport: http(l1.rpcUrl) })
   await deployMulticall3(
@@ -120,8 +109,6 @@ beforeAll(async () => {
     beneficiary: deployer.address,
     rows: [],
   })
-  // The registration and add-passkey implementations only refuse zero addresses; the deployer
-  // stands in for the two targets this chain has no contract for.
   const targets = {
     accountFactory: deployer.address,
     nameRegistry,
@@ -152,7 +139,6 @@ beforeAll(async () => {
       args: [cloneArgs.intentHash, cloneArgs.recoveryCommitment, cloneArgs.resweepable],
     }),
   )
-  // The funder's money moves: into the SIPA twice, and once elsewhere; ETH reaches the SIPA.
   const write = async (functionName: "mint" | "transfer", to: Address, amount: bigint) =>
     send(
       await wallet.writeContract({
@@ -197,7 +183,6 @@ beforeAll(async () => {
   )
   priced = [before, await chain.getBlockNumber()]
 
-  // The fake, built from the same inputs. Each factory's implementation is the one it deployed.
   fake = new FakeL1({ portals: [portal] })
   fake.head = await chain.getBlockNumber()
   fake.token(token, "DAI", 18)
@@ -232,12 +217,10 @@ afterAll(async () => {
   await stop?.()
 })
 
-/** The same read on both chains. */
 async function both<T>(read: (client: PublicClient) => Promise<T>): Promise<[T, T]> {
   return [await read(chain), await read(fake.client)]
 }
 
-/** A log read without where it sits, which differs between the chains. */
 const placeless = <T extends { blockNumber: bigint; txHash: string; logIndex: number }>(
   logs: T[],
 ) => logs.map((log) => ({ ...log, blockNumber: undefined, txHash: undefined, logIndex: undefined }))

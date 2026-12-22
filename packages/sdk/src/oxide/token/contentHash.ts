@@ -12,7 +12,6 @@ function aztecAddressFrom(value: AztecAddress | `0x${string}`): AztecAddress {
   return typeof value === "string" ? AztecAddress.fromStringUnsafe(value) : value
 }
 
-/** The deposit message's recipient commitment: blinds the recipient behind the shared-secret salt. */
 export async function computeStealthRecipientHash(
   sharedSecret: bigint,
   recipient: AztecAddress | `0x${string}`,

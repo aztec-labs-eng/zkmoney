@@ -9,7 +9,6 @@ import { usePickerDismiss } from "../parts/usePickerDismiss"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 
-/** The Speed row while the first Faster quote is worked out. */
 export function WithdrawalSpeedChecking() {
   return (
     <div className="ww-deposit__fact" aria-busy="true">
@@ -21,7 +20,6 @@ export function WithdrawalSpeedChecking() {
   )
 }
 
-/** The checking pill alone, as a fact's value where the row is drawn around it. */
 export function SpeedCheckingPill() {
   return (
     <span
@@ -37,17 +35,12 @@ interface SpeedChoiceProps {
   value: WithdrawalSpeed
   onChange: (speed: WithdrawalSpeed) => void
   faster: FasterWithdrawal
-  /** No tip would help: Faster shows as chosen and the choice is closed. */
   settled?: boolean
-  /** Why Faster cannot be chosen now; it is listed but disabled. */
   fasterBlocked?: string
-  /** The choice is frozen, as while the burn it priced goes out. */
   disabled?: boolean
-  /** Seconds the trip takes after the release, such as a bridge's leg; both ETAs add them. */
   afterSeconds?: number
 }
 
-/** Standard (no tip) or Faster (a prover tip), each with its ETA. */
 export function WithdrawalSpeedPicker(props: SpeedChoiceProps) {
   const labelId = useId()
   return (
@@ -61,7 +54,6 @@ export function WithdrawalSpeedPicker(props: SpeedChoiceProps) {
   )
 }
 
-/** The choice's pill and the list it opens, named by the row's `labelId` or by `label` alone. */
 export function SpeedChoicePill({
   value,
   onChange,
@@ -78,7 +70,6 @@ export function SpeedChoicePill({
   const anchorRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const tip = `${tokenAmount(formatUnits(faster.proverTip, DEFAULT_DECIMALS))} DAI`
-  // Both ETAs run from the burn's landing: the confirmation ahead of it is this device's proving.
   const options: { id: WithdrawalSpeed; name: string; detail: string; disabled?: boolean }[] = [
     {
       id: "standard",

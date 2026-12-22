@@ -20,7 +20,6 @@ const DIRECT_CLASS_ID = `0x${"11".repeat(32)}`
 const EMAIL_CLASS_ID = `0x${"22".repeat(32)}`
 const PROFILE_L2_TOKEN = `0x${"ab".repeat(32)}`
 const PROFILE_NODE_URL = "https://node.profile.example"
-// Values an older deployment left in SSM; the loader still puts them in the env.
 const STALE_TICKET_ENV = {
   ACCOUNT_GOLDEN_TICKET_TOKEN: `0x${"cd".repeat(32)}`,
   ACCOUNT_AZTEC_NODE_URL: "http://stale-node.example:8080",
@@ -28,8 +27,6 @@ const STALE_TICKET_ENV = {
 
 const ORIGINAL_ENV = { ...process.env }
 
-// Keys loadConfig reads — cleared before each scenario so a dev's shell env can't
-// leak into the assertions, and restored afterEach.
 function clearAccountEnv() {
   for (const k of Object.keys(process.env)) {
     if (
@@ -59,12 +56,6 @@ function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): Profile
 
 const withController = () =>
   profileFixture({ registrationController: ADDR.controller as ProfileSuppliedConfig["registry"] })
-/**
- * What a ticket needs of the profile beyond the token and node every profile carries: terms
- * issuance, the factory the reduced sign predicts against, and the paylink classes the proof
- * commits to.
- */
-/** The executor fee the deployment charges each ticket burn: devnext's figure. */
 const WITHDRAWAL_FEE = 10n ** 17n
 
 const withTicketProfile = (overrides: Partial<ProfileSuppliedConfig> = {}) =>
@@ -77,8 +68,6 @@ const withTicketProfile = (overrides: Partial<ProfileSuppliedConfig> = {}) =>
     ...overrides,
   })
 
-// The env half of a live-dev (Sepolia) tier — the production-shaped happy path: no raw keys, not
-// IS_TEST_MODE. The chain-bound half comes from profileFixture().
 function setDevLiveEnv() {
   clearAccountEnv()
   Object.assign(process.env, {
@@ -315,8 +304,6 @@ describe("loadConfig — the ticket schedule must register", () => {
 })
 
 describe("loadConfig — golden ticket", () => {
-  // Boot prices the burn with no prover tip; with no minimum that is the fee, the bridge remainder,
-  // the executor's fee and the relayer tip.
   const SLICE = goldenTicketQuote(
     { fee: REGISTRATION_SWEEP_FEE, min: 0n },
     {
@@ -358,7 +345,6 @@ describe("loadConfig — golden ticket", () => {
       if (value === undefined) delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
       else process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD = value
       process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
-      // Off means no ticket boot guard runs either: no class ids, factory or controller needed.
       expect(loadConfig(profileFixture()).goldenTicket).toBeUndefined()
     },
   )
@@ -399,7 +385,6 @@ describe("loadConfig — golden ticket", () => {
   ])("refuses tickets when the profile version has %s", (_label, overrides, pattern) => {
     setTicketEnv(SLICE + 1n)
     expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
-    // Pausing keeps the boot guards.
     process.env.ACCOUNT_GOLDEN_TICKET_PAUSED = "1"
     expect(() => loadConfig(withTicketProfile(overrides))).toThrow(pattern)
   })
@@ -435,7 +420,6 @@ describe("loadConfig — golden ticket", () => {
           `\\(ticket fee ${REGISTRATION_SWEEP_FEE}, ticket min 0`,
       ),
     )
-    // Half a token is below the 0.71 the ticket schedule burns.
     setTicketEnv(5n * 10n ** 17n)
     expect(() => loadConfig(withTicketProfile())).toThrow(/must exceed the registration burn/)
   })
@@ -464,7 +448,6 @@ describe("loadConfig — golden ticket", () => {
       /golden tickets need an accountFactory/,
     )
     expect(loadConfig(withTicketProfile()).accountFactory).toBe(ADDR.factory)
-    // Without tickets the factory stays optional, as it is for every other route.
     delete process.env.ACCOUNT_GOLDEN_TICKET_THRESHOLD
     expect(loadConfig(withController()).goldenTicket).toBeUndefined()
   })
@@ -516,8 +499,6 @@ describe("loadConfig — domain signer", () => {
     expect(loadConfig(profileFixture()).l1RpcUrl).toBe("https://profile.example/rpc")
     expect(loadConfig(profileFixture()).l1RpcSource).toBe("profile")
 
-    // A deploy pipeline that writes every allowlisted key writes "" for unset ones; whitespace is
-    // the same non-value.
     process.env.OXIDE_ACCOUNT_L1_RPC_URL = "   "
     expect(loadConfig(profileFixture()).l1RpcUrl).toBe("https://profile.example/rpc")
 

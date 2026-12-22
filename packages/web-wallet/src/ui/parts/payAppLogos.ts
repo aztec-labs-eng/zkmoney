@@ -15,7 +15,6 @@ import vipps from "../../assets/apps/pay/vipps.svg"
 import wise from "../../assets/apps/pay/wise.svg"
 import zelle from "../../assets/apps/pay/zelle.svg"
 
-/** Each pay app's logo, from the app's own website. PayNow and TWINT publish none we can use. */
 const LOGOS: Partial<Record<PayApp, string>> = {
   bizum,
   blik,
@@ -34,10 +33,8 @@ const LOGOS: Partial<Record<PayApp, string>> = {
   zelle,
 }
 
-/** An app's logo, when it has one. */
 export const payAppLogo = (app: PayApp): string | undefined => LOGOS[app]
 
-/** The logo of a way to pay, when it is an app that has one. */
 export function payWayLogo(method: PayMethod): string | undefined {
   return method.kind === "app" ? payAppLogo(method.app) : undefined
 }

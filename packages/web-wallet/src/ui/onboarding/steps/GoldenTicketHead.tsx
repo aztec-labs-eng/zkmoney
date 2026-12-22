@@ -17,7 +17,6 @@ import { useScreenFlow } from "../../parts/useScreenFlow"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import copy from "@obsidion/wallet-features/onboarding/steps/GoldenTicketHead.copy"
 
-/** `Claim @river and 25.00 DAI`; undefined until the amount is read. */
 export function ticketClaimLabel(
   tag: string,
   amount: bigint | undefined,
@@ -28,7 +27,6 @@ export function ticketClaimLabel(
   return fmt(copy.claim, { tag, amount: ticketAmountFigure(amount, decimals), symbol })
 }
 
-/** What the link pays the new account. */
 export function TicketPaymentCard({
   amount,
   tokenDecimals,
@@ -53,7 +51,6 @@ export function TicketPaymentCard({
   )
 }
 
-/** The top of the golden ticket signup (mockup frame 6). */
 export function GoldenTicketHead({
   amount,
   tokenDecimals,
@@ -61,13 +58,10 @@ export function GoldenTicketHead({
   senderTag,
   variant = "golden",
 }: {
-  /** The link's amount; the payment card waits for it. */
   amount?: bigint
   tokenDecimals: number
   tokenSymbol: string
-  /** The link creator's verified tag. */
   senderTag?: string
-  /** Which ticket this is. `paid` has none: the payment pays the name's own price. */
   variant?: TicketVariant
 }) {
   return (
@@ -87,7 +81,6 @@ export function GoldenTicketHead({
   )
 }
 
-/** The ticket itself, beside the form on a wide screen: what the link pays and the tag it names. */
 export function GoldenTicketArt(props: GoldenTicketProps) {
   return (
     <div className={`ww-ticket-step__art${tone(props.variant ?? "golden")}`} aria-hidden>
@@ -98,14 +91,8 @@ export function GoldenTicketArt(props: GoldenTicketProps) {
 
 const matches = (query: string) => typeof matchMedia === "function" && matchMedia(query).matches
 
-/**
- * A narrow screen has no room for the art, so the ticket opens the step once per browser and leaves
- * on its own or on a tap.
- */
-/** Whether the intro opens over the form: on a phone, once per device. */
 export const ticketIntroShows = (seen: boolean) => matches("(max-width: 959px)") && !seen
 
-/** Covers the form until opened; `onGone` hands focus back to it. */
 export function GoldenTicketIntro({
   onGone,
   ...props
@@ -114,7 +101,6 @@ export function GoldenTicketIntro({
   const flow = useScreenFlow(
     {
       reducedMotion: () => matches("(prefers-reduced-motion: reduce)"),
-      // Seen once it hands the form back: a reload while it covers the form shows it again.
       handBack: () => {
         savePrefs(database, { ticketIntroSeen: "true" })
         onGone()
@@ -128,8 +114,6 @@ export function GoldenTicketIntro({
   )
   const state = useStore(flow.state)
   const button = useRef<HTMLButtonElement>(null)
-  // Leaving hands the form back once the intro's animations finish or are cancelled; at once when
-  // its stylesheet runs none.
   useDomLayoutEffect(() => {
     if (state !== "leaving") return
     let shown = true
@@ -141,7 +125,6 @@ export function GoldenTicketIntro({
       shown = false
     }
   }, [state, flow])
-  // Past the art breakpoint the intro is hidden and nothing it waits for happens: hand back now.
   useDomEffect(() => {
     if (typeof matchMedia !== "function") return
     const wide = matchMedia("(min-width: 960px)")
@@ -151,9 +134,6 @@ export function GoldenTicketIntro({
     wide.addEventListener("change", widened)
     return () => wide.removeEventListener("change", widened)
   }, [flow])
-  // Inside the sheet, a fixed intro takes the sheet's box until its slide-in ends, then jumps to the
-  // screen's: it renders in the dialog itself, which never moves, so it covers the screen from its
-  // first frame. Outside a dialog it stays where it is.
   const anchor = useRef<HTMLSpanElement>(null)
   const [host, setHost] = useState<HTMLElement | null>()
   useDomLayoutEffect(() => setHost(anchor.current?.closest("dialog") ?? null), [])
@@ -167,7 +147,6 @@ export function GoldenTicketIntro({
       className={`zkm-btn-reset ww-ticket-intro${tone(variant)}`}
       data-leaving={state === "leaving" || undefined}
       aria-label={copy[variant].introLabel}
-      // The dialog's first focus lands here while the form behind is inert.
       data-autofocus
       onClick={flow.open}
     >

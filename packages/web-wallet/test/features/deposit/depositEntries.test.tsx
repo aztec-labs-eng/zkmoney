@@ -1,7 +1,3 @@
-/**
- * Every way into the deposit, over an unfunded registration that needs no check, lands on Home with
- * its deposit sheet asked for: none of them opens the deposit page.
- */
 import { act, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -46,7 +42,6 @@ let session: ReturnType<typeof openTestSession>
 let root: Root
 let container: HTMLDivElement
 beforeEach(async () => {
-  // An account's session: a visitor's files no registration and holds no contacts.
   await writeDeviceKeys(testPage().database, { storageId: "a1" })
   session = openTestSession({ contacts: testContacts() })
   await session.registrations.ready
@@ -74,7 +69,6 @@ const byId = (id: string) => container.querySelector(`[data-testid='${id}']`)
 const button = (text: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === text)
 
-/** `element` at `path`, with Home, the deposit page and the pending step a route away. */
 const render = (path: string, pattern: string, element: ReactNode) =>
   act(async () => {
     root.render(
@@ -89,7 +83,6 @@ const render = (path: string, pattern: string, element: ReactNode) =>
     )
   })
 
-/** Presses the entry's deposit control, then expects Home with its deposit sheet asked for. */
 async function opensHomeSheet(press: () => HTMLElement | null | undefined) {
   await vi.waitFor(() => expect(press()).toBeTruthy())
   await act(async () => press()!.click())
@@ -103,7 +96,6 @@ describe("the ways into the deposit, over an unfunded registration", () => {
     await render(
       "/receive",
       "/receive",
-      // Receive reads the shell's Scan entry point; the shell itself is mobileShell's.
       <ShellActionsContext.Provider
         value={{
           openReceive: () => {},
@@ -125,7 +117,6 @@ describe("the ways into the deposit, over an unfunded registration", () => {
       addressKind: "ethereum-l1",
     })
     await render(`/contacts/${L1_CONTACT}`, "/contacts/:idOrTag", <ContactDetailScreen />)
-    // The secondary button is a glass panel with the button role.
     await opensHomeSheet(() =>
       [...container.querySelectorAll<HTMLElement>("[role='button'], button")].find(
         (b) => b.textContent === contactCopy.actions.deposit,

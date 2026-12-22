@@ -80,7 +80,6 @@ describe("chain upgrade batches", () => {
         record("0xMAIN0", { startTime: 1_000 }),
         record("0xSAVINGS0", { startTime: 1_500, direct: savings, tokenAddress: SAVINGS }),
         record("0xMAIN1", { startTime: 2_000 }),
-        // The portal its deposit landed in outranks the one its announcement named.
         record("0xSAVINGS1", {
           startTime: 2_500,
           sweeps: [
@@ -97,7 +96,6 @@ describe("chain upgrade batches", () => {
       [RUN, "remaining-1", "0xMAIN1"],
       [chainUpgradeRun(SAVINGS_PORTAL), "remaining-1", "0xSAVINGS1"],
     ])
-    // A saved run's key names its destination portal second; so does an inferred one's.
     expect(RUN.split("/")[1]).toBe(MAIN_PORTAL.toLowerCase())
     const runs = upgradeRunsOf(
       batches.map((batch) => ({

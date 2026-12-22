@@ -1,8 +1,3 @@
-/**
- * Requires `pnpm sandbox:up`. The newest sandbox deployment routes every bridge through one forwarding table, which
- * this reads on L1 for each bridge's token.
- * Run: pnpm --dir packages/sdk test:paylink-relayer test/sandbox/forwardingTable.relayer.test.ts
- */
 import { expect, it } from "vitest"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
@@ -52,7 +47,6 @@ it("lists one row for each bridge of the newest deployment, in one table", async
   expect(beneficiary).not.toMatch(ZERO)
   expect(rows.some((row) => row!.beneficiaryFee > 0n)).toBe(true)
 
-  // Names register in the fee token alone.
   const feeBridge = feeTokenBridge(deployment)
   expect(feeBridge).toBeDefined()
   expect(await rowOf(feeBridge!, SipaIntent.Registration)).toBeDefined()
@@ -60,7 +54,6 @@ it("lists one row for each bridge of the newest deployment, in one table", async
     expect(await rowOf(bridge, SipaIntent.Registration)).toBeUndefined()
   }
 
-  // A feature binds bridges of its own deployment.
   for (const feature of deployment.features ?? []) {
     for (const role of Object.keys(feature.bridges)) {
       expect(featureBridge(deployment, feature, role)).toBeDefined()

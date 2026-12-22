@@ -34,7 +34,6 @@ const NAME_CLAIM_TYPES = {
 } as const;
 export type NameClaimTypedData = TypedDataDefinition<typeof NAME_CLAIM_TYPES, 'NameClaim'>;
 
-/// The domain owner signs this to authorize `userAddress` to claim `nameHash`.
 export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaimTypedData {
   return {
     domain: {
@@ -54,7 +53,6 @@ export function buildNameClaimTypedData(args: NameClaimTypedDataArgs): NameClaim
   };
 }
 
-/// The domain owner's authorization for `userAddress` to claim `nameHash`, in the form `claimName` takes.
 export async function signDomainAuth(
   domainOwner: Pick<LocalAccount, 'signTypedData'>,
   args: NameClaimTypedDataArgs,
@@ -91,12 +89,10 @@ async function write(
   }
 }
 
-/** `nameHash → account address`. Zero when the name is unregistered. */
 export function readUserAddress(publicClient: PublicClient, nameRegistry: Address, nameHash: Hex): Promise<Address> {
   return read<Address>(publicClient, nameRegistry, 'ownerOf', [nameHash]);
 }
 
-/** `account address → nameHash`. Zero when the account holds no name. */
 export function readNameOf(publicClient: PublicClient, nameRegistry: Address, owner: Address): Promise<Hex> {
   return read<Hex>(publicClient, nameRegistry, 'nameOf', [owner]);
 }
@@ -105,7 +101,6 @@ export function readDomainOwner(publicClient: PublicClient, nameRegistry: Addres
   return read<Address>(publicClient, nameRegistry, 'domainOwner', []);
 }
 
-/// The resolution module the registry points at. Each deploy of a new module moves it.
 export function readResolver(publicClient: PublicClient, nameRegistry: Address): Promise<Address> {
   return read<Address>(publicClient, nameRegistry, 'resolver', []);
 }
@@ -118,7 +113,6 @@ export function readRegistrationController(publicClient: PublicClient, nameRegis
   return read<Address>(publicClient, nameRegistry, 'registrationController', []);
 }
 
-// Owner-gated pointer and role updates; `walletClient` must sign as the registry's `Ownable` owner.
 export function updateDomainOwner(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -155,8 +149,6 @@ export function updateRegistrationController(
   return write(walletClient, publicClient, nameRegistry, 'updateRegistrationController', [controller]);
 }
 
-// Controller-gated name writes. Production claims are driven by the RegistrationController on a funded registration
-// SIPA; these direct calls only work when `walletClient` signs as the blessed controller (e.g. a test stand-in).
 export function claimName(
   walletClient: WalletClient,
   publicClient: PublicClient,

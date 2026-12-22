@@ -13,7 +13,6 @@ import { testPage } from "../../support/page"
 
 const deviceDb = testPage().database
 
-/** The namespace moves once the pointer is saved. */
 const bind = async (storageId: string | null) => {
   if (storageId) await writeDeviceKeys(deviceDb, { storageId })
   else await writeSessionTuple(deviceDb, NO_SESSION)
@@ -23,7 +22,6 @@ const bind = async (storageId: string | null) => {
 describe("WebStorageAdapter", () => {
   const adapter = new WebStorageAdapter()
 
-  // Tests run as an entered account; the global-key and no-account cases bind their own session.
   beforeEach(async () => {
     localStorage.clear()
     await bind("t")

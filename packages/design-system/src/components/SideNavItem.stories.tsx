@@ -18,12 +18,10 @@ export const Selected: Story = {
   args: { icon: "house", label: "Accounts", selected: true },
 }
 
-/** Under a non-collapsible SideNavExpandable: 36px, indented to the header's label. */
 export const Sub: Story = {
   args: { icon: "receipt", label: "Payments", sub: true },
 }
 
-/** A count of open received requests; at zero the pill is gone. */
 export const SubWithCount: Story = {
   args: {
     icon: "arrows-down-up",

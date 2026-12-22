@@ -1,7 +1,3 @@
-// A world is one light node and its L1, in this process, and on request a second light node on the L1's other
-// rollup (`otherRollup`). Code in this process reaches them through routed
-// URLs (fetchRoutes.ts, no port); a browser reaches the same handlers through its context's routes (`dispatch`).
-// A snapshot restores into the same world, behind the same URLs.
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { jsonStringify } from "@aztec-labs/foundation/json-rpc"
@@ -16,32 +12,18 @@ import { spanMethods } from "./spans.js"
 
 export interface World extends LightWorld {
   l1: LightL1
-  /** The node every caller holds; a restore swaps the light node behind it. */
   node: LightAztecNode
-  /** In-process URLs for the node and L1 (this process only). */
   nodeUrl: string
   l1Url: string
   timings: Record<string, number>
-  /** Also routes the node and L1 at these fixed origins (an E2E world's placeholders); returns the unroute. */
   routeAt(origins: { node: string; l1: string }): () => void
-  /**
-   * A light node on the L1 fixture's second rollup, started on first call and kept until the world stops: another
-   * Aztec deployment on the same L1, with its own registry, for a migration between rollups. A restore stops it,
-   * as its rollup's L1 state goes back with the snapshot, and the next call starts a fresh one. `funded` applies to the
-   * call that starts it: the accounts its genesis funds, as {@link startWorld}'s.
-   */
   otherRollup(opts?: {
     funded?: AztecAddress[]
   }): Promise<{ node: LightAztecNode; nodeUrl: string }>
-  /** Called once state may have changed: after an L1 block or an L2 block, a burst coalesced into one call. */
   onChange(listener: () => void): () => void
   stop(): Promise<void>
 }
 
-/**
- * `inclusionDelayMs`: how long each node this world runs leaves an accepted tx pending (LightAztecNode). `funded`: the
- * accounts its node's genesis funds besides the initial test accounts, for a test that sends from accounts of its own.
- */
 export async function startWorld(
   opts: { inclusionDelayMs?: number; funded?: AztecAddress[] } = {},
 ): Promise<World> {
@@ -107,8 +89,6 @@ export async function startWorld(
       light = configured(await createLightNode(l1, { dir: join(dir, "node"), state }, opts.funded))
       await previous.stop()
       await stopOther()
-      // A snapshot's chains stop at its last blocks, and a tx anchors to the latest one: resumed with a block at the
-      // wall clock on each, as chains that kept running would be, a restored world works however old the snapshot is.
       await light.node.warpL2TimeAtLeastTo(Math.floor(Date.now() / 1000))
     },
     routeAt(origins) {
@@ -149,7 +129,6 @@ export async function startWorld(
   }
 }
 
-/** A node's JSON-RPC handlers, without the HTTP app around them: nothing listens. */
 function answerer(node: LightAztecNode) {
   const rpc = createNamespacedSafeJsonRpcServer(
     {

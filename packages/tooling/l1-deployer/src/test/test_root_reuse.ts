@@ -10,8 +10,6 @@ import { oxideRoot, root } from '../lib/commands.js';
 type Json = Record<string, unknown>;
 type RootIds = { ids: string[]; contracts: Record<string, { salt?: unknown; saltDerivation?: unknown; args?: unknown }> };
 
-// Synthetic inputs for every variable of the roots, and Oxide's root at c6806ecc (before oxide#1678 split it) loaded
-// with them: the logical ID of each resource, and the salt and constructor arguments of each contract.
 const fixtures = path.join(root, 'src/test/fixtures');
 const inputs = JSON.parse(readFileSync(path.join(fixtures, 'root-inputs.json'), 'utf8')) as Json;
 const oxide = JSON.parse(readFileSync(path.join(fixtures, 'oxide-c6806ecc-root.json'), 'utf8')) as {
@@ -19,21 +17,16 @@ const oxide = JSON.parse(readFileSync(path.join(fixtures, 'oxide-c6806ecc-root.j
   contracts: RootIds['contracts'];
 };
 const bridgeKeys = Object.keys(inputs.bridges as Json).sort();
-// The modules that deploy and list the SIPA factory of each SIPA type, which oxide's earlier root did not have. The
-// comparisons leave them out.
 const factoryModules = ['nameCore', 'nameRow', 'forwardingRow'];
-// The fees are newer than oxide's earlier root, so the comparisons leave them out too.
 const addedModules = ['fees'];
 const redesigned = (id: string) =>
   [...factoryModules, ...addedModules].some(module =>
     new RegExp(`(^|:)module[0-9]+_${module.length}_${module}_`).test(id),
   );
 
-// The logical ID that Etherplan gives a resource of a keyed module instance.
 const resourceId = (module: string, key: string, name: string) =>
   `module2_${module.length}_${module}_k${key.length}_${key}_${name}`;
 
-// Loads a root with the inputs that it declares, after `changed`.
 async function loadRoot(main: string, changed: Json = {}) {
   const declared = new Set(
     [...readFileSync(path.join(path.dirname(main), 'variables.ethp'), 'utf8').matchAll(/^variable "([A-Za-z0-9_]+)"/gm)].map(
@@ -71,8 +64,6 @@ async function rootIds(main: string): Promise<RootIds> {
   return { ids, contracts };
 }
 
-// Oxide's root took each Portal from its portal module. zk.money's root takes the Portal that the bridges file lists,
-// as a value or through the bridge module's external Portal, which is at that address.
 const portalRef = /^(?:contracts\.module2_6_portal|externals\.module2_6_bridge)_k[0-9]+_(.+)_portal\.address$/;
 function withListedPortals(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withListedPortals);
@@ -85,14 +76,12 @@ test("zk.money's root and oxide's slim root hold every resource of oxide's earli
   const zk = new Set((await rootIds(path.join(root, 'etherplan/deployment/main.ethp'))).ids);
   const slim = new Set((await rootIds(path.join(oxideRoot, 'etherplan/deployment/main.ethp'))).ids);
   const earlier = new Set(oxide.ids.map(item => item.id).filter(id => !redesigned(id)));
-  // The only new resources are the Portals, which zk.money's root reads as externals.
   assert.deepEqual(
     [...zk].filter(id => !earlier.has(id)).sort(),
     bridgeKeys.map(key => `external:${resourceId('bridge', key, 'portal')}`).sort(),
   );
   assert.deepEqual([...slim].filter(id => !earlier.has(id)), []);
   assert.deepEqual([...earlier].filter(id => !zk.has(id) && !slim.has(id)), []);
-  // Both roots read each bridge's underlying token; every other resource is in exactly one root.
   assert.deepEqual(
     [...zk].filter(id => slim.has(id)).sort(),
     bridgeKeys.map(key => `external:${resourceId('bridge', key, 'underlying')}`).sort(),
@@ -102,8 +91,6 @@ test("zk.money's root and oxide's slim root hold every resource of oxide's earli
 test("every contract of zk.money's root keeps the salt and the constructor arguments of oxide's earlier root", async () => {
   const zk = await rootIds(path.join(root, 'etherplan/deployment/main.ethp'));
   assert.ok(Object.keys(zk.contracts).length > 0);
-  // The withdrawal executors pay the jar of the fees, which oxide's earlier root did not have, so only their
-  // beneficiary, the third argument, differs.
   const executors = new Set(
     bridgeKeys.flatMap(key =>
       ['plainWithdrawalExecutor', 'stablecoinWithdrawalExecutor'].map(name => resourceId('bridge', key, name)),
@@ -153,16 +140,13 @@ test('the forwarding table pays the jar of the fees, which pays the FeePool', as
     feePool,
     fees.feeJarTargetUsd,
   ]);
-  // The setter writes its quote to the jar's releaser, unless the quote leaves nothing to write.
   const update = spec.calls.find(item => item.id === id('updateFeeJar'));
   assert.deepEqual(update?.args, [fees.feeJarReleaser]);
   assert.deepEqual(update?.after, [`call:${id('deployFeeJar')}`]);
   assert.deepEqual(update?.check, { function: 'canUpdate', args: [fees.feeJarReleaser], equals: false });
-  // While the deployer measures the root's addresses, the releaser is unknown and the update waits.
   const measuring = await loadRoot(main, { fees: { main: { ...fees, feeJarReleaser: null } } });
   assert.ok(!measuring.calls.some(item => item.id === id('updateFeeJar')));
   assert.ok(measuring.calls.some(item => item.id === id('deployFeeJar')));
-  // The table names the jar once the factory has created it, and each row's checks wait for the table to name it.
   const tableId = (name: string) => resourceId('forwardingTable', 'main', name);
   const setBeneficiary = spec.calls.find(item => item.id === tableId('setBeneficiary'));
   assert.deepEqual(setBeneficiary?.args, [fees.feeJar]);
@@ -183,7 +167,6 @@ test('a bridge without a ClaimFPC deploys no FPC funder, and its withdrawal exec
   });
   const contracts = new Set(spec.contracts.map(contract => contract.id));
   assert.ok(contracts.has(resourceId('bridge', 'dai', 'fpcFunder')));
-  // Nothing in the root names the funder: its contract, its checks and its output are gone.
   assert.ok(!JSON.stringify(spec).includes(resourceId('bridge', 'susds', 'fpcFunder')));
   for (const name of ['plainWithdrawalExecutor', 'stablecoinWithdrawalExecutor'])
     assert.equal(spec.contracts.find(item => item.id === resourceId('bridge', 'susds', name))?.args?.[2], fees.feeJar);

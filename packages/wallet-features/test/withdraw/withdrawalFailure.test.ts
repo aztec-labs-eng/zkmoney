@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** What a failed withdrawal says about its failure, by the code its row saved. */
 import { describe, expect, it } from "vitest"
 import { withdrawalFailureText } from "../../src/withdraw/withdrawalFailure"
 

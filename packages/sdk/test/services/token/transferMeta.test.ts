@@ -13,7 +13,6 @@ import {
 
 const CAPACITY = TRANSFER_META_LEN * 31
 
-/** Test-local mirror of the codec's flatten: 31 bytes per field, big-endian in the low bytes. */
 const packRaw = (bytes: Uint8Array): Fr[] => {
   const meta: Fr[] = []
   for (let i = 0; i < TRANSFER_META_LEN; i++) {
@@ -23,7 +22,6 @@ const packRaw = (bytes: Uint8Array): Fr[] => {
   return meta
 }
 
-/** [version, ...entries, terminator] laid into a zeroed 217-byte stream. */
 const stream = (...entries: number[][]): Fr[] => {
   const buf = new Uint8Array(CAPACITY)
   buf[0] = 0x01
@@ -83,12 +81,10 @@ describe("transferMeta", () => {
   it("clamps the memo to 113 bytes at a codepoint boundary regardless of other entries", () => {
     const max = "m".repeat(TRANSFER_MEMO_MAX_BYTES)
     expect(decodeTransferMeta(buildTransferMeta({ memo: max + "overflow" })).memo).toBe(max)
-    // A 3-byte codepoint straddling the cut is dropped whole.
     const straddle = "a".repeat(TRANSFER_MEMO_MAX_BYTES - 1) + "✓"
     expect(decodeTransferMeta(buildTransferMeta({ memo: straddle })).memo).toBe(
       "a".repeat(TRANSFER_MEMO_MAX_BYTES - 1),
     )
-    // Two max tags + reference + max memo fills the buffer with the terminator intact.
     const packed = buildTransferMeta({
       requestId: Fr.random().toString(),
       senderTag: "t".repeat(MAX_TAG_LENGTH),
@@ -138,18 +134,14 @@ describe("transferMeta", () => {
 
   it("drops zero-length and malformed values", () => {
     expect(decodeTransferMeta(stream([0x01, 0]))).toEqual({})
-    // A reference with len !== 32 is skipped, never zero-padded into a joinable id.
     expect(decodeTransferMeta(stream([0x02, 31, ...new Array(31).fill(7)]))).toEqual({})
-    // Invalid UTF-8 memo decodes to absent.
     expect(decodeTransferMeta(stream([0x01, 2, 0xff, 0xfe]))).toEqual({})
-    // A tag failing the charset regex decodes to absent.
     expect(decodeTransferMeta(stream([0x03, 3, ...ascii("Bad")]))).toEqual({})
   })
 
   it("decodes a short or malformed field array to {}", () => {
     expect(decodeTransferMeta(new Array(TRANSFER_META_LEN - 1).fill(0n))).toEqual({})
     expect(decodeTransferMeta([])).toEqual({})
-    // An out-of-range element fails toFr coercion; the whole decode returns {} rather than throwing.
     expect(decodeTransferMeta([2n ** 255n, ...new Array(TRANSFER_META_LEN - 1).fill(0n)])).toEqual(
       {},
     )
@@ -218,7 +210,6 @@ describe("transferMeta", () => {
   })
 
   it("fuzz: any version-0x01 stream decodes without throwing, to shape-valid fields", () => {
-    // mulberry32 — deterministic seed so a failure reproduces.
     let s = 0x9e3779b9
     const rand = () => {
       s |= 0

@@ -3,7 +3,6 @@ import { Modal } from "../Modal"
 import copy from "./CancelRequestSheet.copy"
 import styles from "./CancelRequestSheet.module.css"
 
-/** The one sheet that confirms cancelling a request: a link, a split's or a single payer's, or one sent to a tag. */
 export function CancelRequestSheet({
   busy,
   failure,
@@ -13,11 +12,8 @@ export function CancelRequestSheet({
   onClose,
 }: {
   busy: boolean
-  /** Why the last cancel failed, in words. */
   failure?: string
-  /** The request was paid or cancelled while the sheet was open, so there is nothing to cancel. */
   gone?: boolean
-  /** The sheet's step inside a `ModalSteps`. */
   step?: string
   onCancel: () => void
   onClose: () => void

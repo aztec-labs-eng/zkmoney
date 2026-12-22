@@ -1,13 +1,7 @@
-/**
- * Dev demo: the deposit screen's address without the derivation behind it. A demo session has no
- * wallet to prove with and no broadcaster to publish to, so a fixture stands in for a pooled
- * address and the Show / Copy / Deposit affordances become reviewable.
- */
 import type { Address } from "viem"
 import { DEMO_HANDLE } from "./demoFixtures"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
-/** SIPA-shaped, and deliberately none of the seeded deposits' addresses. */
 const DEMO_DEPOSIT_SIPA = "0x51a0de905170000000000000000000000000d0e5" as Address
 
 export function demoDepositAddress(tag = DEMO_HANDLE): DepositAddress {

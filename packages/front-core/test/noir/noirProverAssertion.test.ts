@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A circuit's failed assert reaches the caller as the circuit's own message, over the real wasm. */
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { beforeAll, describe, expect, it } from "vitest"
@@ -12,7 +11,6 @@ const require = createRequire(import.meta.url)
 const wasm = (path: string) => ({ module_or_path: readFileSync(require.resolve(path)) })
 
 const ZERO = "0x0"
-/** A ticket whose escrow class is in neither slot of its pair. */
 const outsideThePair = {
   root: ZERO,
   threshold: ZERO,

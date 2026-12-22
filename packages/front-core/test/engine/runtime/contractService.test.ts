@@ -21,7 +21,6 @@ const profileOptions = (network: Network) =>
 const walletOver = (contractService: ContractServiceFactory) =>
   new ObsidionWallet({ id: "a" } as never, { id: "b" } as never, "0xrollup", { contractService })
 
-/** A built service's reads: its L1 addresses. */
 function fakeService() {
   return {
     getNetwork: () => Network.TESTNET,

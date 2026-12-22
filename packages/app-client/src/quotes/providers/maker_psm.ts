@@ -40,7 +40,6 @@ export function makerPsm(config: MakerPsmProviderConfig) {
         ],
         allowFailure: false,
       });
-      // As `MakerPsmAdapter.psmBuyGem` computes it.
       const expectedOut = (request.amount * WAD) / (to18ConversionFactor * (WAD + tout));
       return { psm: psm as Psm<From, To>, expectedOut };
     },

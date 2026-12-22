@@ -1,4 +1,3 @@
-/** The withdraw flow's state changes: steps, the amount, the kept quotes, the review and the burn. */
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { withdrawInitial } from "../../../src/flows/withdraw/withdrawScreenFlow"
@@ -114,7 +113,6 @@ describe("withdrawTransition", () => {
     expect(run(reviewing, { type: "priced", fee: dai("0.1") }).review.changed).toBe(false)
     const moved = run(reviewing, { type: "priced", fee: dai("0.2") })
     expect(moved.review).toEqual({ feeAtomic: dai("0.2"), changed: true })
-    // Back to the old fee is still a change the user has not seen confirmed.
     expect(run(moved, { type: "priced", fee: dai("0.1") }).review.changed).toBe(true)
     const back = run(moved, { type: "back" })
     expect(back.review.changed).toBe(false)

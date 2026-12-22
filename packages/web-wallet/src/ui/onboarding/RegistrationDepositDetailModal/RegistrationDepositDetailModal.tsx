@@ -67,7 +67,6 @@ import { fmt } from "../../../lib/fmt"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { WalletError, type WalletPromptToken } from "@obsidion/front-core"
 
-/** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(
   tag: string,
   stage: RegistrationStage,
@@ -82,19 +81,12 @@ export function registrationDepositStatus(
   return { label: copy.status.received, badge: "pending" }
 }
 
-/** The sweep that emptied the SIPA: the record's, else the one the rail saw. */
 function useSweepTx(record: PendingRegistrationRecord) {
   const session = useSession()
   const rail = useSipaRecord(session, record.sipaAddress)
   return record.sweepTxHash ?? rail?.sweepTxHash
 }
 
-/**
- * Registration-deposit detail, the registration counterpart of DepositDetailModal: the amount and
- * where the registration stands, over the same facts a deposit shows (funder, funding and sweep
- * transactions with explorer links, the address) plus the terms the claim carried. The deposit
- * screen's sheet asks for a deposit the address still needs.
- */
 export function RegistrationDepositDetailModal({
   record,
   terms,
@@ -128,13 +120,11 @@ export function RegistrationDepositDetailModal({
   const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
   const now = useStore(session.page.wallClock)
-  // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
   const sweepAttempt = useRef<PasskeyAttempt<BrowserPasskey> | undefined>(undefined)
   const close = () => {
     sweepAttempt.current?.userCancelled()
     onClose()
   }
-  // Unknown while the withdrawals load; the row that opens this waits for them too.
   if (!stage || !status) return null
   const holdEnds = isTerminalRegistrationPhase(record.phase) ? undefined : reservedUntil(terms, now)
   return (
@@ -205,15 +195,12 @@ export function RegistrationDepositDetailModal({
       <ConfirmationSheetDetailRow
         label={copy.rows.address}
         value={
-          // Only the deposit screen offers the address, once its broadcast lets it.
           <span title={record.sipaAddress} data-testid="registration-detail-address">
             {truncateMiddle(record.sipaAddress, 12)}
           </span>
         }
       />
       {publishing && <BroadcastStatusRow address={record.sipaAddress} />}
-      {/* Where the funds came from identifies the deposit, so both rows hold their place
-          until the Transfer log read lands. */}
       {funding ? (
         <AddressRow label={copy.rows.funder} address={funding.from} />
       ) : (
@@ -259,19 +246,13 @@ const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
   "confirming": copy.sweepStage.confirming,
 }
 
-/**
- * The small escape hatch: submit the registration sweep yourself instead of waiting for a relayer.
- * One passkey assertion recovers the keys; manual skips the relayer, never the fee.
- */
 export function ManualSweepAction({
   record,
   attempt,
   showReason = true,
 }: {
   record: PendingRegistrationRecord
-  /** This action's passkey attempt, held where the modal's close can mark it. */
   attempt: MutableRefObject<PasskeyAttempt<BrowserPasskey> | undefined>
-  /** Whether to say why the sweep is held; false where the surface already states the reason. */
   showReason?: boolean
 }) {
   const analytics = useAnalytics()
@@ -283,9 +264,6 @@ export function ManualSweepAction({
   const ceremony = useScreenFlow(session, (latest) => openCeremonyGate(latest))
   const { gate, cancel: cancelGate } = ceremony
   const gateState = useStore(ceremony.state)
-  // Closing the modal is the user's cancel: a sign-in still short of its keys must not go on to
-  // sweep, whether it is at a prompt or adopting the key this tab already holds. The close has
-  // already marked that cancel; any other removal is only an unmount.
   const op = useScreenFlow({ attempt, cancel: cancelGate }, (latest) => openScreenAttempt(latest))
   const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
   const [destination, setDestination] = useState("")
@@ -297,12 +275,10 @@ export function ManualSweepAction({
   const busy = stage !== "idle" && stage !== "destination"
   const prompt = useWalletPrompt()
   const stalled = useWalletPromptStall(stage === "signing")
-  // Back to idle; the sweep the wallet still holds is handled when it answers.
   const cancelPrompt = () => {
     prompt.cancel()
     setStage("idle")
   }
-  // Capacity gates the sweep live; recovery never waits on it.
   const { state: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepBlocked = !sipaSweepAllowed(processing)
 
@@ -314,7 +290,6 @@ export function ManualSweepAction({
       setStage("destination")
       return
     }
-    // Ask for the wallet before the passkey, not after it.
     if (!isDesktopL1SubmitActive() && !l1.account) {
       setNudged(true)
       void l1.connect()
@@ -329,7 +304,6 @@ export function ManualSweepAction({
       return
     }
     let request: WalletPromptToken | undefined
-    // Confirming means the wallet answered; the slot frees before the receipt lands.
     const onStage = (next: L1ExitStage) => {
       setStage(next)
       if (next === "confirming") prompt.settle(request)
@@ -357,8 +331,6 @@ export function ManualSweepAction({
       )
       if (reloadIfSessionSwitched(session, record.l2Address)) return
       const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
-      // The paid address (typed destination or the connected account) is only known once the
-      // channel resolves, so it is screened at submit rather than in the form.
       await manualRegistrationSweep(session, record, {
         rules: askRules,
         keys,

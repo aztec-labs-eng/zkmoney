@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A creation sheet's own probes, over the real auth service with its laptop read standing in. */
 import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
 import type { LaptopCreation } from "@obsidion/passkey-web"

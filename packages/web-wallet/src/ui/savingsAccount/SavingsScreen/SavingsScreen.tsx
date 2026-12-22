@@ -63,15 +63,12 @@ import copy from "./SavingsScreen.copy"
 import styles from "./SavingsScreen.module.css"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 
-/** Rows the activity section shows before its "View all". */
 const PREVIEW_ROWS = 3
 
-/** Digits that tick past the cents: four small decimals in all, as the frame draws them. */
 const TICKING_DIGITS = 2
 
 type Sheet = MoveDirection | { vault: string } | { move: MoveDirection; holdingId: string }
 
-/** The Savings account: its worth, its actions, each vault, its moves, and the calculator. */
 export function SavingsScreen() {
   return (
     <ActivityDetailHost>
@@ -80,10 +77,6 @@ export function SavingsScreen() {
   )
 }
 
-/**
- * The hero, carried to now at the lines' rates with its small digits ticking; the tick re-renders
- * only this. A held upgrade shows what it will land, still.
- */
 function SavingsHero({
   savings,
   arriving,
@@ -98,7 +91,6 @@ function SavingsHero({
   arriving: bigint
   held: boolean
   heldValue: bigint | undefined
-  /** How far the figure can be trusted, as Savings' total says. */
   state: FigureState
   hidden: boolean
   actions: HomeQuickAction[]
@@ -132,7 +124,6 @@ function SavingsHero({
   )
 }
 
-/** A vault's card: its worth, and what it has earned or that it holds nothing. */
 function SavingsVaultCard({
   row,
   hidden,
@@ -197,8 +188,6 @@ function Savings() {
     selectVaultSwappable(savings, targets),
   )
   const rows = selectHoldingRows(savings, page.config.holdingCopy, feed.arriving.vaultSwapping)
-  // A move in needs a vault the profile still lists; with none, only a move out can go. Neither goes
-  // through a vault the executor cannot move.
   const canAdd = savingsOffered && (savings.lines.length === 0 || moveInLine(savings) !== undefined)
   const canMoveOut = savings.lines.length === 0 || moveLine(savings, "out") !== undefined
   const [sheet, setSheet] = useState<Sheet | null>(null)
@@ -206,7 +195,6 @@ function Savings() {
   const openMove = (direction: MoveDirection) => guard("savings", () => setSheet(direction))
   const openVaultMove = (move: MoveDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
-  // A vault's details and the move it opens are steps of one sheet.
   const vaultSheet = sheet !== null && typeof sheet === "object" ? sheet : null
   const vaultDir = useStepDir(
     vaultSheet ? ("vault" in vaultSheet ? "vault" : "move") : "",
@@ -223,8 +211,6 @@ function Savings() {
           },
         ]
       : []),
-    // Shown and enabled with nothing held too, as Wallet's Withdraw at a zero balance: its sheet
-    // opens with nothing available, and Review stays off.
     ...(canMoveOut
       ? [
           {

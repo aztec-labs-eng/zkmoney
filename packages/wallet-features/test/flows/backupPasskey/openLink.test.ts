@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The backup entry's open-paylink fact: a fresh device stores its links only once the rescan
- * rebuilds them from chain, so the fact waits for a complete pass and follows the rows after it.
- */
 import { describe, expect, it } from "vitest"
 import type { OperationRecord, PaylinkRecord, RecordSet } from "@obsidion/front-core/headless"
 import { selectBackupLinks } from "../../../src/flows/backupPasskey/backupPasskeyFacts"
@@ -11,7 +7,6 @@ const ACCOUNT = `0x${"11".repeat(32)}`
 const TOKEN = "0xtoken"
 const NOW = 1_800_000_000
 
-/** A link the account made on another device, as the rescan rebuilds it. */
 const rebuilt = {
   id: "link",
   amountAtomic: 1n,

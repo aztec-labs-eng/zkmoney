@@ -165,7 +165,6 @@ describe("previous-generation profiles", () => {
     expect(boot.sourceRollups[0]?.contracts.contracts.claimFpc?.address).toBe(
       v6.versions[v6.current].contracts.claimFpc.address,
     )
-    // The generation's bundle reads retired classes, a payment link's among them, from this manifest.
     expect(boot.sourceRollups[1]?.artifacts).toEqual({
       profileUrl: V5_URL,
       profileId: "staging-v5",
@@ -275,12 +274,7 @@ describe("previous-generation profiles", () => {
   })
 })
 
-/**
- * The snapshot a build bakes in answers exactly one failure — the server never answered — and
- * runs every check a served document runs.
- */
 describe("a baked snapshot", () => {
-  /** The same document pinned one version back, so a test can tell which copy booted. */
   function bakedDoc() {
     const doc = stagingDoc()
     doc.current = "0.0.1"

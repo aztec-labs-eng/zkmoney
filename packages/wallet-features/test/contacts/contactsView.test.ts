@@ -1,4 +1,3 @@
-/** The contacts Selectors: what the search panel knows of a tag, the failure its field shows, and whether a contact has upgraded. */
 import { describe, expect, it } from "vitest"
 import type {
   Lookup,

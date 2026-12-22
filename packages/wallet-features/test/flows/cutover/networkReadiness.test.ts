@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The network's readiness polls only while subscribed, and stops for good once proven. */
 import { describe, expect, it } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import { fixed, memoryStore, queries } from "@obsidion/front-core/headless"

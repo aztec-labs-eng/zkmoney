@@ -1,4 +1,3 @@
-/** An in-memory fake of `OriginChain`; `fakeOriginChain.l1.test.ts` holds it to the real reader. */
 import { vi } from "vitest"
 import type { Address, Hex } from "viem"
 import type { OriginChain } from "../../src/engine/deposits/bridgeInTracker"
@@ -17,10 +16,6 @@ export interface ChainTx {
   status: "success" | "reverted"
 }
 
-/**
- * The origin chain's RPC: blocks of mined transactions, and what its mempool holds. `time` is the
- * head's timestamp in ms; `fail` makes every read throw.
- */
 export function fakeChain(token = { symbol: "USDC", decimals: 6 }) {
   const blocks: ChainTx[][] = [[]]
   const mempool = new Map<string, number>()
@@ -53,11 +48,9 @@ export function fakeChain(token = { symbol: "USDC", decimals: 6 }) {
   return {
     origin,
     state,
-    /** Broadcasts `hash` with `nonce`; the RPC sees it unless `unseen`. */
     send(hash: Hex, nonce: number, unseen = false) {
       if (!unseen) mempool.set(hash, nonce)
     },
-    /** Mines `txs` in a new block, after `empty` empty blocks. */
     mine(txs: Partial<ChainTx>[], empty = 0) {
       for (let i = 0; i < empty; i++) blocks.push([])
       blocks.push(
@@ -73,7 +66,6 @@ export function fakeChain(token = { symbol: "USDC", decimals: 6 }) {
       )
       for (const tx of txs) if (tx.hash) mempool.delete(tx.hash)
     },
-    /** `from`'s earlier transactions, each in its own block. */
     history(count: number, from = DEPOSITOR) {
       for (let nonce = 0; nonce < count; nonce++)
         this.mine([{ hash: `0x${nonce.toString(16).padStart(64, "0")}` as Hex, from, nonce }])

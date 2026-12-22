@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Settings → Account history as the session's previous-account state reads: whether there is an
- * event, where its check stands, and what a find offers.
- */
 import { describe, expect, it } from "vitest"
 import type { BackupRotationPhase, BackupRotationRecord } from "@obsidion/front-core/headless"
 import {
@@ -130,7 +126,6 @@ describe("selectAccountHistory", () => {
     expect(left({ run: run(1, "preparing") })).toEqual({ count: 2, upper: false })
     expect(left({ run: run(1, "confirming") })).toEqual({ count: 1, upper: false })
     expect(left({ run: run(2, "confirming") })).toBeUndefined()
-    // More approvals than planned: no count, never a negative one.
     expect(left({ run: run(3, "preparing") })).toBeUndefined()
     expect(left({ run: run(0), forecast: undefined })).toBeUndefined()
     expect(left({ run: run(0), forecast: { approvals: 3, upper: true } })).toEqual({
@@ -141,7 +136,6 @@ describe("selectAccountHistory", () => {
 
   it("says a transfer from an earlier visit is being finished first", () => {
     const run = { rows: [row("main")], approvals: 0, earlier: true }
-    // It belongs to no balance, so none works meanwhile.
     expect(status({ moving: true, run })).toEqual({
       kind: "moving",
       rows: [{ kind: "main", state: "none" }],
@@ -189,7 +183,6 @@ describe("selectAccountHistory", () => {
   it("says the funds moved once a move left nothing, and offers what a move left behind", () => {
     expect(status({ holdings: [main(0n)], moved: true })).toEqual({ kind: "moved" })
     expect(status({ moved: true })).toMatchObject({ kind: "found", action: "move" })
-    // A move whose closing read fell short has no holdings to list.
     expect(status({ holdings: undefined, moved: true })).toEqual({ kind: "moved" })
     expect(status({ holdings: [main(0n)], moved: true, claimsIncomplete: true })).toEqual({
       kind: "incomplete",

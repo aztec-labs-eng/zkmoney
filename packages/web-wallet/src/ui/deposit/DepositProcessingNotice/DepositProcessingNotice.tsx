@@ -1,7 +1,3 @@
-/**
- * Why a funded deposit is still waiting, beside its status in the deposit sheets. The row and the notification say the
- * same headline. "Check again" re-reads the deposit's own portal; it never sweeps or recovers anything.
- */
 import { useState, type ReactNode } from "react"
 import type { SipaProcessingState } from "@obsidion/front-core"
 import { whenLabel } from "../../parts/detailRows"
@@ -22,10 +18,7 @@ export function DepositProcessingNotice({
 }: {
   sipaAddress: string
   state: SipaProcessingState
-  /** The settlement token capacity is counted in. */
   symbol: string
-  /** The info button beside the headline, given the explanation to show in its details. Without one, the
-   *  explanation is shown here. */
   help?: (detail: ReactNode) => ReactNode
 }) {
   const [checking, setChecking] = useState(false)
@@ -57,7 +50,6 @@ export function DepositProcessingNotice({
       {!help && (
         <>
           {detail}
-          {/* The details show their own read time. */}
           {notice.checkedAt !== undefined && (
             <small>{fmt(copy.lastChecked, { when: whenLabel(notice.checkedAt, today) })}</small>
           )}

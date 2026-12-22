@@ -10,8 +10,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-// A card shorter than its content, as a dialog is on a short window: the body scrolls under the
-// pinned action, and its last line scrolls into view above it.
 const card: CSSProperties = {
   boxSizing: "border-box",
   display: "flex",

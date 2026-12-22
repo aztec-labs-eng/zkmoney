@@ -17,11 +17,6 @@ function sentence(passkey: SignupPasskey, level: ReturnType<typeof protectionLev
   return protectionSentence({ level, passkeys: 1, manager, securityKey: passkey.securityKey })
 }
 
-/**
- * A3s: the passkey the signup just made and how well it protects the account, as one list: the
- * protection, the sign-up passkey, then the backup slot the registration can still fill for free.
- * Every level goes on to the wallet; a poor one opens its protection to say why a backup matters.
- */
 export function PasskeyReadyStep({
   passkey,
   busy,
@@ -36,17 +31,12 @@ export function PasskeyReadyStep({
 }: {
   passkey: SignupPasskey
   busy: boolean
-  /** The main path's label: funding the account, or a ticket's claim. */
   continueLabel: string
   onAdd: () => void
-  /** A restarted signup's way back to the backup its first run added. */
   onUseExisting?: () => void
-  /** The backup the account already has is being picked. */
   existingBusy?: boolean
-  /** Why the backup the account already has couldn't be used. */
   error?: string
   onContinue: () => void
-  /** Gives the passkey up for another. */
   onBack?: () => void
   onClose?: () => void
 }) {

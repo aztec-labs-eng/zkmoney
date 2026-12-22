@@ -9,11 +9,6 @@ import { carryRecordBlob } from "./recordBlob"
 
 export const WITHDRAW_FUNNEL_KEY = "analytics.withdrawFunnel"
 
-/**
- * Version 1 carries every reported phase, so no phase is reported twice. Older builds read a blob
- * that does not parse as nothing reported, and so does the carry; an entry that names no phase is
- * dropped. The blob stays for one release.
- */
 export async function migrateWithdrawFunnel(
   from: number | undefined,
   w: Write,

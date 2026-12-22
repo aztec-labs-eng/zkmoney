@@ -1,4 +1,3 @@
-/** The editor's model of the account's other ways to pay: adding, changing and removing a method. */
 import { expect, it } from "vitest"
 import { MAX_PAY_METHODS, type PayDetails, type PayMethod } from "@obsidion/front-core/headless"
 import { fmt } from "../../../src/fmt"

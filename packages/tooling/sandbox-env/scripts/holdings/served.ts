@@ -1,7 +1,3 @@
-/**
- * What the sandbox's config service serves a wallet: its profile's current version, the deployment
- * that version pins, and the holdings the two list.
- */
 import {
   fetchConfigProfile,
   resolveVersion,
@@ -22,19 +18,14 @@ import type { ContractServiceConfig, OxideEnvProfile } from "@obsidion/core/type
 export interface Served {
   nodeUrl: string
   l1RpcUrl: string
-  /** The Obsidion contracts the profile names, as a contract service takes them. */
   contracts: ContractServiceConfig
-  /** Where the profile points for the deployment. */
   oxide: OxideEnvProfile
   deployment: OxideDeployment
-  /** Main's bridge: the one the profile pins. */
   main: OxideBridge
   holdings: DeploymentHoldings
-  /** The holding ids the profile lists, in its order; undefined where it carries no list. */
   listed: readonly string[] | undefined
 }
 
-/** The sandbox's profile, unless `CONFIG_PROFILE_URL` names another. */
 export const servedProfileUrl = (env: NodeJS.ProcessEnv = process.env) =>
   env.CONFIG_PROFILE_URL ?? "http://localhost:8083/profiles/sandbox.json"
 

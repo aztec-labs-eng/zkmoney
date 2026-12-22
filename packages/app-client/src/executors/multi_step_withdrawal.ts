@@ -13,18 +13,13 @@ import { type FinalizationRequestBroadcastParams, finalizationRequestCallFor } f
 
 export type MultiStepWithdrawalArgs = {
   from: AztecAddress;
-  /** The deployment's `MultiStepExecutor`. */
   executor: EthAddress;
   amount: bigint;
   proverTip: bigint;
-  /** Paid to the relayer that finalizes on L1. 0 for self-relay. */
   relayerTip: bigint;
-  /** Paid to the fee pool after `relayerTip` and before the route's transfers. With a zero amount, the build ignores `beneficiary`. */
   feePoolCut: FeePoolCut;
   compiledRoute: CompiledRoute;
-  /** Signs `recover`: ERC-1271 if it has code, else `personal_sign`. */
   recoveryAccount: EthAddress;
-  /** Hides `recoveryAccount` in the payload. Fresh randomness if omitted. Do not use one salt for two withdrawals. */
   recoverySalt?: Fr;
   finalizationRequestBroadcastParams?: FinalizationRequestBroadcastParams;
   recoveryMemo?: Buffer;
@@ -38,11 +33,9 @@ export type FeePoolCut = {
 
 export type MultiStepWithdrawal = {
   operation: WithdrawOperation;
-  /** Recovery needs it, and nothing on chain reveals it. */
   recoverySalt: Fr;
 };
 
-/** The amount less the prover tip, `relayerTip`, `feePoolCut` and the fixed lanes. Throws at zero, since steps need funds. */
 export function calculateMultiStepRemainder(p: MultiStepSpend) {
   const { netAmount, fixedSpend } = sumSpend(p);
   if (fixedSpend >= netAmount) {
@@ -53,7 +46,6 @@ export function calculateMultiStepRemainder(p: MultiStepSpend) {
   return netAmount - fixedSpend;
 }
 
-/** A withdrawal through the `MultiStepExecutor`. */
 export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiStepWithdrawal {
   if (args.recoveryAccount.isZero()) {
     throw new Error('A zero recoveryAccount cannot sign recover, so stuck funds would be lost');
@@ -68,7 +60,6 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
   if (args.compiledRoute.remainderRecipient === undefined) {
     assertNothingRemains(spend);
   } else {
-    // Run only for its throw: the remainder lane must get something.
     calculateMultiStepRemainder(spend);
   }
   const recoverySalt = args.recoverySalt ?? Fr.random();
@@ -102,7 +93,6 @@ type MultiStepSpend = {
   fixed: readonly bigint[];
 };
 
-/** A route with no remainder lane must spend everything, since the executor reverts if something remains. */
 function assertNothingRemains(p: MultiStepSpend) {
   const { netAmount, fixedSpend } = sumSpend(p);
   if (fixedSpend !== netAmount) {

@@ -15,7 +15,6 @@ type Story = StoryObj<typeof meta>
 
 const noop = () => {}
 
-/** Each keeps its own shape and size; the brand fill is one class, `zkm-gradient-button`. */
 export const OneFill: Story = {
   render: () => (
     <div style={{ display: "flex", flexDirection: "column", gap: 24, width: 560 }}>

@@ -58,7 +58,6 @@ describe("handleIncomingRequest auto-pay", () => {
     await handleIncomingRequest(opts, request("1000"))
     expect(transferToTag).toHaveBeenCalledOnce()
     expect(transferToTag.mock.calls[0]?.[0]).toMatchObject({ requestId: "req-1" })
-    // Nothing rides XMTP on fulfilment — the on-chain meta is the join.
     expect(sendRequest).not.toHaveBeenCalled()
   })
 

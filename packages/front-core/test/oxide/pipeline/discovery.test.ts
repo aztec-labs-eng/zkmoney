@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Discovery: what the account's `SIPA` events and its own records tell the pass to observe. */
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -20,7 +19,6 @@ const ELSEWHERE = "0x00000000000000000000000000000000000000b2" as Address
 const OTHER_RECIPIENT = `0x${"09".repeat(32)}`
 const REGISTRATION_HASH = `0x${"77".repeat(32)}` as Hex
 
-/** Which intents the pass priced a fee for, in order. */
 const pricedIntents = (w: Awaited<ReturnType<typeof pipelineWorld>>) => {
   const intents: number[] = []
   w.l1.reverts = (_target, fn, args) => {
@@ -207,7 +205,6 @@ describe("self-initiated records", () => {
     expect(await w.records()).toHaveLength(1)
   })
 
-  // Another device of the wallet seeded the fee; this one lists the tag price all the same.
   it("takes an unseeded registration's fee from what its first sweep took", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1, {
@@ -324,7 +321,6 @@ describe("self-initiated records", () => {
 
     expect(claimed).toMatchObject({ claimed: 1, failed: 0 })
     expect(await w.get(c.address)).toMatchObject({ phase: "claimed" })
-    // One observation: one window's reads, whatever the address count.
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(3)
   })
 })

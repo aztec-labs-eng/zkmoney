@@ -6,7 +6,6 @@ import { deploymentScope } from "./deploymentScope.js"
 
 const PACKAGE_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..")
 const REPO_ROOT = resolvePath(PACKAGE_ROOT, "../../..")
-/** In the checkout, or at the same place under SANDBOX_STATE_ROOT (sandbox-env's sandboxPaths.ts) when it is set. */
 const stateRoot = (path: string) =>
   process.env.SANDBOX_STATE_ROOT
     ? resolvePath(process.env.SANDBOX_STATE_ROOT, relative(REPO_ROOT, path))
@@ -16,15 +15,8 @@ export const LEGACY_DEPLOY_STATE_ROOTS = [
   stateRoot(resolvePath(REPO_ROOT, "packages/backend/.deploy-state")),
   stateRoot(resolvePath(REPO_ROOT, "packages/backend/address-registry/.deploy-state")),
 ]
-/** The off-chain halves of a bridge claim: the graph's funding and the PasswordFPC bootstrap. */
 export const RESUME_STATE_FILES = ["state.json", BOOTSTRAP_CLAIM_FILE]
 
-/**
- * The per-network state dir, with a one-time file-level migration from the legacy homes. A bridge
- * claim lives off-chain between "bridged on L1" and "claimed on L2" — a machine holding legacy
- * state must carry it over, and finding one file in two homes is ambiguous (never guess which
- * claim record is live). The root overrides exist for tests.
- */
 export function resolveDeployStateDir(
   network: string,
   stateRoot: string = DEPLOY_STATE_ROOT,

@@ -11,7 +11,6 @@ import { pageSessionDeps } from "../../../src/app/sessionDeps"
 
 const address = `0x${"ab".repeat(32)}`
 let open: Session
-/** A session for `id` this page has not made current: one a sign-in started under. */
 const startedUnder = (id: string) =>
   openSession(pageSessionDeps(testPage(fakeAuth())).open(namespaceOf(id)))
 
@@ -58,7 +57,6 @@ describe("reloadIfSessionSwitched", () => {
     expect(h.reload).not.toHaveBeenCalled()
   })
 
-  // Last: from here on this page has served "acct-a".
   it("reloads a passkey reuse that committed another account than the page serves", async () => {
     open = switchSession({ id: "acct-a", prefix: "a." }, pageSessionDeps(testPage(fakeAuth())))
     await seedDeviceKeys({ storageId: "acct-b" })
@@ -70,7 +68,6 @@ describe("reloadIfSessionSwitched", () => {
 
   it("reloads a sign-in after a dropped key when the page served another account", async () => {
     switchSession({ id: "acct-a", prefix: "a." }, pageSessionDeps(testPage(fakeAuth())))
-    // The dropped key: the page falls back to the anonymous namespace.
     closeTestSession()
     open = switchSession({ id: null, prefix: "" }, pageSessionDeps(testPage(fakeAuth())))
     await seedDeviceKeys({ storageId: "acct-b" })

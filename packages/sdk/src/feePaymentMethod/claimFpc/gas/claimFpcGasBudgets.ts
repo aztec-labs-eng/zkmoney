@@ -1,22 +1,3 @@
-/**
- * The ClaimFPC gas budgets: what each sponsorable call may cost, checked against the measured table
- * (CLAIM_FPC_GAS_TABLE) before anything uses the numbers.
- *
- * Three consumers, one derivation. A per-call deploy prices these into its entries' `max_fee`
- * (backend claimFpcConfig.ts adds the fee-per-gas); a wallet under such a policy declares them as
- * a sponsored tx's gas limits (`claimFpcBatchGas`); and the flat caps the shipped open policy uses
- * are sized against them. The circuit compares declared limits times fee-per-gas with the batch's
- * budget, so the deploy and the client must use the same numbers: a batch that declares more gas
- * than its budget cannot be proven at any price.
- *
- * The base — the entrypoint's own overhead — is the contract's `CLAIM_FPC_OVERHEAD_GAS`, charged
- * once per batch. Each entry budgets the worst case of its call from the side-effect model
- * (claimFpcGasModel.ts). The table is the check on the model: fixed shapes must match it to the gas,
- * worst-case batches must cover it, and the publish_da chunking must reproduce the measured direct
- * claim. A
- * missing row or a failed check throws wherever the numbers are used; the fix is to re-measure
- * (CLAIMFPC_GAS_REPORT=1, the sdk fpc suites) and correct the model, never to guess.
- */
 import {
   authorizeIntentsEffects,
   firstDepositTxGas,
@@ -46,7 +27,6 @@ import {
 import { meterClaimFpcOverheadGas } from "./claimFpcOverhead.js"
 import { CLAIM_FPC_GAS_TABLE, type ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
 
-/** The 2k L1-operation broadcast: a SIPA sweep, and the release every wallet burn carries. */
 const RELEASE = "broadcaster.broadcast_l1_operation_2k"
 
 function measuredTx(key: string): ClaimFpcMeasuredTx {
@@ -76,7 +56,6 @@ function gasSub(a: ClaimFpcMeasuredTx, b: ClaimFpcMeasuredTx, what: string): Cla
   }
   return { daGas, l2Gas }
 }
-/** A fixed shape's model must equal its measurement to the gas. */
 function assertModelExact(what: string, model: ClaimFpcMeasuredTx, measured: ClaimFpcMeasuredTx) {
   if (model.daGas !== measured.daGas || model.l2Gas !== measured.l2Gas) {
     throw new Error(
@@ -88,7 +67,6 @@ function assertModelExact(what: string, model: ClaimFpcMeasuredTx, measured: Cla
   }
 }
 
-/** A worst-case budget must cover every measured shape of its call, in both gas dimensions. */
 function assertBudgetCovers(what: string, model: ClaimFpcMeasuredTx, measured: ClaimFpcMeasuredTx) {
   if (model.daGas < measured.daGas || model.l2Gas < measured.l2Gas) {
     throw new Error(
@@ -99,16 +77,6 @@ function assertBudgetCovers(what: string, model: ClaimFpcMeasuredTx, measured: C
   }
 }
 
-/**
- * The overhead the circuit charges per batch, checked against the same value computed from the
- * kernel's metering constants: a mismatch means Noir and TS drifted, usually after an aztec bump the
- * contract's literal did not follow. The measured table ties it down right after this:
- * `sponsor[authorize_intents]` has to be exactly the base plus the authorize_intents marginal.
- *
- * `declared` is the contract's `CLAIM_FPC_OVERHEAD_GAS` when the caller has the compiled artifact
- * (the deploy does, via `claimFpcOverheadGas()`) and the constants-derived value otherwise, since a
- * wallet must not load a megabyte of contract JSON to price a batch.
- */
 function verifiedOverheadGas(declared: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx {
   const base = declared
   const metered = meterClaimFpcOverheadGas()
@@ -123,25 +91,17 @@ function verifiedOverheadGas(declared: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx {
   return base
 }
 
-/**
- * Every budget a per-call policy is built from: the checked base and one worst-case entry per
- * sponsorable call. A per-call deploy prices these into its entries' `max_fee`; a client under it
- * declares their sum as a batch's gas limits.
- */
 export function deriveClaimFpcGasBudgets(
   overheadGas: ClaimFpcMeasuredTx = meterClaimFpcOverheadGas(),
 ) {
   const base = verifiedOverheadGas(overheadGas)
-  /** What a batch of these entries declares: the base plus each entry. */
   const batch = (...entries: ClaimFpcMeasuredTx[]) => entries.reduce(gasAdd, base)
 
-  // Fixed shapes: the side-effect model must equal the measurement at the rates it ran at.
   assertModelExact(
     "authorize_intents",
     privateSideEffectGas(authorizeIntentsEffects()),
     gasSub(measuredTx("sponsor[authorize_intents]"), base, "authorize_intents"),
   )
-  // The gate is read off a registration-gated subscribe that carries only `authorize_intents`.
   assertModelExact(
     "registration gate",
     privateSideEffectGas(mergeEffects(authorizeIntentsEffects(), registrationGateEffects())),
@@ -157,23 +117,18 @@ export function deriveClaimFpcGasBudgets(
     privateSideEffectGas(linkAnnounceEffects()),
     gasSub(measuredTx("sponsor[link_locator.announce]"), base, "link_locator.announce"),
   )
-  // Measured at the contract's MAX_POSTS, the most posts one call takes, behind the registration
-  // gate, which costs nothing.
   const postRow = "subscribe[registration,noticeboard.post]"
   assertModelExact(
     "noticeboard.post",
     privateSideEffectGas(mergeEffects(noticeboardPostEffects(8), registrationGateEffects())),
     gasSub(measuredTx(postRow), base, "noticeboard.post"),
   )
-  // The broadcast's execution gas, read off the lone broadcast, has to reproduce the first
-  // deposit, which is the check that the public-call pricing is right.
   const bareOperation = measuredTx(`sponsor[${RELEASE}]`)
   assertModelExact(
     "registration + notify_sipa_recipient + broadcast_l1_operation_2k",
     firstDepositTxGas(operationAvmExecutionGas(bareOperation, 1), registrationGateEffects()),
     measuredTx(`subscribe[registration,oxide_token.notify_sipa_recipient,${RELEASE}]`),
   )
-  // A direct claim is a fixed private shape, publish_da's chunking included.
   const claimRow = "sponsor[authorize_intents,paylink_direct.claim,oxide_token.publish_da]"
   assertModelExact("paylink_direct.claim tx", paylinkClaimTxGas(base), measuredTx(claimRow))
 
@@ -181,10 +136,7 @@ export function deriveClaimFpcGasBudgets(
   const mGift = worstGiftVoucherMarginal()
   const mSipaNotify = publicSideEffectGas(sipaNotifyEffects())
   const mLinkAnnounce = publicSideEffectGas(linkAnnounceEffects())
-  // A post emits only logs, which cost the same in a tx with public calls, so the measured full
-  // post holds in any batch.
   const mNoticeboardPost = gasSub(measuredTx(postRow), base, "noticeboard.post")
-  // What an L1 operation adds to a batch that already broadcasts one: the pair less the lone one.
   const pairOperation = measuredTx("sponsor[broadcaster.broadcast_l1_operation_pair_2k]")
   const operationDa = gasSub(pairOperation, bareOperation, "a second L1 operation").daGas
   const mL1Operation = operationBroadcastMarginal(bareOperation, 1, base, operationDa)
@@ -206,7 +158,6 @@ export function deriveClaimFpcGasBudgets(
   const mPaylinkEmailClaim = worstPaylinkEmailClaimMarginal(measuredTx(emailClaimRow), base)
   const mPaylinkEmailClaimToL1 = worstPaylinkEmailClaimToL1Marginal(measuredTx(emailClaimRow), base)
 
-  // Each worst-case batch must cover the measured tx of the same shape.
   const covers = (row: string, ...entries: ClaimFpcMeasuredTx[]) =>
     assertBudgetCovers(row, batch(...entries), measuredTx(row))
   covers(`sponsor[oxide_token.notify_sipa_recipient,${RELEASE}]`, mSipaNotify, mL1Operation)

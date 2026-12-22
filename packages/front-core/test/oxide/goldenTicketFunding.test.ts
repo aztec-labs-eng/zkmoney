@@ -3,7 +3,6 @@ import { goldenTicketBurn, goldenTicketCoverage } from "../../src/oxide/goldenTi
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 const TICKET = { fee: dai(0.5), min: 0n }
-/** An executor that takes no fee, so the figures below are the schedule's and the tips' alone. */
 const NO_FEE = 0n
 
 describe("goldenTicketBurn", () => {

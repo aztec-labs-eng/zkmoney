@@ -20,14 +20,11 @@ import {
 } from '../lib/unit_record.js';
 import { type TableRow } from '../names/table_rows.js';
 
-// Shared test fixtures: a catalog in memory or behind a fake `aws`, and unit records to fill it with.
 
 type Json = Record<string, unknown>;
-// A candidate as tests build it: any body, with a stage and dependencies.
 export type TestCandidate = Json & { stage: string; requires: Requires };
 
 export const chain = environmentChain('v6-staging');
-// The L2 test bridges and channels serve: a rollup version the dev Registry knows.
 export const l2 = { rollupVersion: '1821665230', rollup: '0xD73A91bdcF6891C7642F3e460036e1ef2CC23178' };
 export const onChain = {
   l1ChainId: chain.chainId,
@@ -41,15 +38,10 @@ const etag = (bytes: Buffer) => `"${sha256(bytes).slice(0, 12)}"`;
 const json = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 
 export type TestCatalog = Store & {
-  // Stores a JSON object under `directory`, named by its SHA-256, without checking it.
   add(directory: string, value: unknown): CatalogRef;
-  // Stores bytes as `directory/<sha256>.json`, or as `directory/<sha256>/<file>` as artifacts are named.
   addBytes(directory: string, bytes: Buffer, file?: string): CatalogRef;
-  // Replaces the bytes at `key`, as a tampered object would.
   overwrite(key: string, bytes: Buffer): void;
-  // Points `directory/current.json` at `ref`.
   setCurrent(directory: string, ref: CatalogRef): void;
-  // Stores the record a candidate becomes, as the unit's current revision unless `current` is false.
   addRecord<B>(
     spec: UnitSpec<B>,
     id: string,
@@ -128,7 +120,6 @@ export function memoryStore(environment = 'v6-staging'): TestCatalog {
   );
 }
 
-// An S3 bucket held in one JSON file of base64 objects, with the ETag preconditions that pointer writes use.
 const fakeAwsScript = `#!/usr/bin/env node
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -172,7 +163,6 @@ if (args[1] === 'list-objects-v2') {
 } else process.exit(2);
 `;
 
-// A catalog that CLI commands reach through a fake `aws` on PATH. `env` puts it there.
 export function fakeAws(directory: string, environment = 'v6-staging'): TestCatalog & { env: Record<string, string> } {
   const bin = path.join(directory, 'bin');
   mkdirSync(bin, { recursive: true });
@@ -221,7 +211,6 @@ export const proof = (digit: string) => ({
 export const portal = hex('1', 40);
 export const token = hex('2', 64);
 
-// The L2 token immutables of `bridgeCandidate`: its Portal, its bridge factory's TeeRegistry and its seed's cap.
 export const tokenImmutables = {
   portal,
   teeRegistry: hex('7', 40),
@@ -231,8 +220,6 @@ export const tokenImmutables = {
   maxNoteAmount: '100',
 };
 
-// zk.money's record of a bridge, on a seed already in the catalog: the bridge as Oxide's bridges file lists it and the
-// gadgets that zk.money's root deployed for its Portal.
 export function bridgeCandidate(_id: string, seedRef: CatalogRef, overrides: Json = {}): TestCandidate {
   const value = {
     stage: 'verified',
@@ -280,8 +267,6 @@ export function bridgeCandidate(_id: string, seedRef: CatalogRef, overrides: Jso
   return value;
 }
 
-// Publishes a seed and a first bridge revision of `id`, current unless told otherwise. The bridge requires the bridge
-// factory `bfc-v1` unless `overrides` names other dependencies.
 export function addBridge(catalog: TestCatalog, id: string, overrides: Json = {}, current = true, seedValue: Json = seed) {
   const seedRef = catalog.add(`deployments/seeds/bridges/${id}`, seedValue);
   const candidate = bridgeCandidate(id, seedRef, overrides);
@@ -312,24 +297,20 @@ export function addChannel(catalog: TestCatalog, id: string, overrides: Json = {
   return catalog.addRecord(channelUnit, id, channelCandidate(overrides));
 }
 
-// A dependency on the record at `ref` in `catalog`.
 export function dependsOn(catalog: TestCatalog, pin: 'exact' | 'identity', ref: CatalogRef) {
   return dependency(pin, ref, catalog.read(ref.path) as unknown as UnitIdentity);
 }
 
-// The address at which a withdrawal executor's constructor creates its subsidy: its first CREATE.
 export function createdWithdrawalSubsidy(executor: string): string {
   return getContractAddress({ opcode: 'CREATE', from: executor as `0x${string}`, nonce: 1n });
 }
 
-// The SIPA factories of a name-core revision in the fixtures, by SIPA type.
 export const sipaFactories = {
   deposit: hex('0', 38) + 'f1',
   registration: hex('0', 38) + 'f2',
   add_passkey: hex('0', 38) + 'f3',
 };
 
-// The SIPA factories and implementations of a name-core revision in the fixtures.
 export const sipaContracts = {
   depositSIPAFactory: sipaFactories.deposit,
   registrationSIPAFactory: sipaFactories.registration,
@@ -339,7 +320,6 @@ export const sipaContracts = {
   addPasskeySIPA: hex('0', 38) + '1e',
 };
 
-// A forwarding-table revision whose beneficiary row is `key`, with the bridge `ref` of that row.
 export function forwardingTableCandidate(
   catalog: TestCatalog,
   beneficiary: { key: string; ref: CatalogRef },
@@ -359,8 +339,6 @@ export function forwardingTableCandidate(
   };
 }
 
-// The rows that a name-core revision of the fixtures wrote on its table, one for each of `bridges`, keyed by row. Each
-// lists the deposit and registration factories of the fixtures.
 export function tableRowsOf(
   bridges: Record<string, { id: string; portal?: string; token?: string }>,
 ): Record<string, TableRow> {
@@ -376,7 +354,6 @@ export function tableRowsOf(
   );
 }
 
-// The seed of a Sky feature that binds the bridges of `bridges` by role.
 export function featureSeed(bridges: Record<string, string>, variables: Json = {}): Json {
   return {
     project: 'sky',
@@ -390,7 +367,6 @@ export function featureSeed(bridges: Record<string, string>, variables: Json = {
   };
 }
 
-// A first revision of a feature that binds the bridges of `bridges` by role, and deployed one contract.
 export function featureCandidate(
   catalog: TestCatalog,
   id: string,
@@ -428,7 +404,6 @@ export function addFeature(
   return catalog.addRecord(featureUnit, id, featureCandidate(catalog, id, bridges, overrides));
 }
 
-// A fees seed, and a fees record.
 export const feesSeed = {
   rollupVersion: onChain.rollupVersion,
   claimFpc: { classId: hex('a', 64), salt: hex('b', 64), passwordHash: hex('c', 64) },

@@ -1,5 +1,3 @@
-/** The contacts list's state: the tags among its L2 contacts still on a retired rollup. */
-
 export interface ContactListState {
   notUpgraded: ReadonlySet<string>
 }

@@ -7,7 +7,6 @@ import envelope from "../../assets/paylink/paylink-envelope.webp"
 import { StableCopy } from "../parts/StableCopy"
 import copy from "@obsidion/wallet-features/paylink/PaylinkInfoModal/PaylinkInfoModal.copy"
 
-/** Which variant to show: none while the sponsorship read is in flight. */
 export function shownVariant(voucher: boolean | undefined): number | undefined {
   return voucher === undefined ? undefined : Number(voucher)
 }
@@ -19,11 +18,6 @@ const steps = (voucher: boolean | undefined) =>
     [copy.reclaimTitle, copy.reclaimBody],
   ] as const
 
-/**
- * Explains paylinks. `offerHide` adds "Don't show this again", saved on "Got it!" only. Without
- * `voucher` (a sponsored cash-out to Ethereum), the claimer needs a zk.money account. Lines that depend on
- * `voucher` keep the height of their tallest wording and stay blank until it is known.
- */
 export function PaylinkInfoModal({
   offerHide,
   voucher,

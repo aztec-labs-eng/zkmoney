@@ -7,21 +7,15 @@ import type {
 import { localVerdict, withdrawalsTo, type AddressFacts, type DepositFunders } from "./addressFacts"
 import { privacyLevel, privacyRing, type PrivacyLevel, type PrivacyRing } from "./privacyRing"
 
-/** One wallet's ring, its level, and the public name behind its identity segment. */
 export interface WalletPrivacy {
   ring: PrivacyRing
   level: PrivacyLevel
-  /** ether.fi Cash: the app names it. */
   etherfi: boolean
-  /** Its ENS name. */
   ensName?: string
-  /** How many times this wallet withdrew to it. */
   withdrawals: number
-  /** Its ETH on L1; undefined when the read did not answer. */
   balance?: bigint
 }
 
-/** Rates one address from its facts; an ether.fi address is named by the app. */
 export function ratePrivacy(facts: AddressFacts, etherfi: boolean): WalletPrivacy {
   const { local, nonce, balance, withdrawals } = facts
   const activity =
@@ -31,23 +25,17 @@ export function ratePrivacy(facts: AddressFacts, etherfi: boolean): WalletPrivac
   return { ring, level: privacyLevel(ring), etherfi, ensName, withdrawals, balance }
 }
 
-/** What a saved wallet's rating reads: its L1 activity and, but for an ether.fi address, its ENS name. */
 export interface WalletReads {
   activity: QueryState<L1AddressActivity>
   name: QueryState<string | null>
 }
 
-/** A saved wallet to rate, and whether it is the ether.fi Cash address. */
 export interface RatedWallet {
   address: string
   entry: Contact
   etherfi: boolean
 }
 
-/**
- * Rates each wallet from its `reads`, by index, keyed by its lowercase address. A rating shows once
- * both reads answer and the deposits load; nothing shows before the deposits load.
- */
 export function rateWallets(
   wallets: readonly RatedWallet[],
   reads: readonly (WalletReads | undefined)[],

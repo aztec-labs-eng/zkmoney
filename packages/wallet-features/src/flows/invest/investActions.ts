@@ -2,12 +2,6 @@ import type { DepositTokens, InvestLineFigures } from "@obsidion/front-core/head
 import type { ActionState } from "../../actionGate"
 import { investDepositCoin } from "../deposit/investDeposit"
 
-/**
- * What an investing asset's Deposit and Withdraw do. `deposit`: `sheet` opens the asset's deposit
- * sheet, `page` the deposit page, which carries the step an account still claiming its name or
- * owing its registration takes first; absent while the asset takes no deposit, as a delisted one
- * or one no deposit coin lands in. `withdraw`: whether the asset has units to withdraw.
- */
 export interface InvestActions {
   deposit?: "sheet" | "page"
   withdraw: boolean

@@ -34,7 +34,6 @@ function fakeIdb(names: string[], behavior: (name: string) => DeleteBehavior = (
   return { idb: idb as unknown as IDBFactory, requests, deleted }
 }
 
-/** Names starting with "." are directories, the rest plain files. */
 function fakeRoot(names: string[], remove: (name: string) => Promise<void> = async () => {}) {
   const removed: string[] = []
   const root = {
@@ -72,7 +71,6 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-/** Runs the wipe to completion, advancing retry and deadline timers. */
 async function run(d: ClearSiteDataDeps) {
   const result = clearSiteData(d)
   await vi.runAllTimersAsync()
@@ -242,7 +240,6 @@ describe("clearSiteData", () => {
     )
     const left = await run(deps({ opfsRoot: async () => root }))
     expect(left).toEqual([{ kind: "files", item: "*", reason: "busy" }])
-    // The in-flight removal finishes on its own; the entry after it is never touched.
     await vi.runAllTimersAsync()
     expect(removed).toEqual(["slow"])
   })

@@ -34,9 +34,6 @@ function accountValues(arn: string): { secret: string; salt: string } {
   };
 }
 
-// read_resolver_operator_account FOUNDATION_OUTPUT_JSON: prints the address of the operator's L2 account. The
-// operator entry names it, because the AccountMetadataRegistry requires a nonzero L2 address. Nothing sends from the
-// account, so it does not have to be deployed or funded.
 export async function readResolverOperatorAccount(args: string[]): Promise<void> {
   const [foundationFile, ...extra] = args;
   requireValue(foundationFile && extra.length === 0, 'usage: read_resolver_operator_account FOUNDATION_OUTPUT_JSON');

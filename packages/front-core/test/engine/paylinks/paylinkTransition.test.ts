@@ -40,7 +40,6 @@ const EVENTS: Record<string, PaylinkEvent> = {
   migrated: { type: "migrated" },
 }
 
-/** funding hash, URL, claimant, refund hash, flags, epoch. */
 const summary = (l: PaylinkRecord) =>
   [
     l.txHash ?? "-",
@@ -54,7 +53,6 @@ const summary = (l: PaylinkRecord) =>
     .filter(Boolean)
     .join(" ")
 
-// The link after each event, from each state; a cell equal to its state's own is no change.
 const TABLE: Record<string, Record<string, string>> = {
   prepared: {
     sent: "0xa u0 - - e0",

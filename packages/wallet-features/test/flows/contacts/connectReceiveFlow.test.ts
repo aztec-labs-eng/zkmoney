@@ -1,4 +1,3 @@
-/** The connect landing: the stash it takes once, the preview it shows, and the add it confirms. */
 import { describe, expect, it, vi } from "vitest"
 import { toFailure, type ErrorCode } from "@obsidion/core/errors"
 import {
@@ -29,10 +28,8 @@ const ALICE: Contact = { name: "alice", tag: "alice", address: "0x22", addressKi
 const PREVIEW = { contact: ALICE } as ConnectPreview
 const DOWN = new Error("down")
 
-/** The fake platform's words for a code. */
 const wordsFor = (code: ErrorCode) => `words for ${code}`
 
-/** A promise the test settles. */
 function later<T>() {
   let resolve!: (value: T) => void
   let reject!: (error: unknown) => void
@@ -71,7 +68,6 @@ function world(stash: ConnectStash | null = STASH) {
   return { flow, previewing, confirming, reported, went }
 }
 
-/** Settles `promise`'s handlers. */
 const settled = async (promise: Promise<unknown>) => {
   await Promise.allSettled([promise])
   await new Promise((resolve) => setImmediate(resolve))
@@ -141,7 +137,6 @@ describe("the connect landing", () => {
 })
 
 describe("a failed Registry read", () => {
-  /** A landing whose previews answer `results` in turn. */
   function retrying(results: ConnectPreviewResult[]) {
     const previewed: ConnectStash[] = []
     const reported: { code: unknown; detail?: string; retry?: { run: () => void } }[] = []

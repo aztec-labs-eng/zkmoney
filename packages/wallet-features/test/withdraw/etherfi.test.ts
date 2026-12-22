@@ -1,7 +1,3 @@
-/**
- * The ether.fi verdict the withdraw flow shows for the address in the field, from the lookup that
- * reads it.
- */
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
 import type { EtherfiAddressVerdict, Lookup } from "@obsidion/front-core/headless"

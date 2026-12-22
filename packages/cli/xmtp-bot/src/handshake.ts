@@ -1,20 +1,3 @@
-/**
- * QR / link contact-handshake leaf helpers for the CLI (serverless v2).
- *
- * These MIRROR the canonical implementations:
- *   - link plumbing  → `packages/front-core/src/core/handshake/connectLink.ts`
- *     (`buildHandshakeLink` / `parseConnectLink`)
- *   - the inline codec → `packages/front-core/src/core/handshake/handshakeInlineCodec.ts`
- *     (`encodeInline` / `decodeInline`)
- *
- * They are duplicated here — not imported — because the front-core package root
- * pulls a React stack the Node CLI must not import, and front-core exposes no
- * `exports` map to cherry-pick the codec. A committed golden vector
- * (`packages/front-core/test/handshake/fixtures/inline-golden-vector.json`,
- * read by BOTH this package's test and front-core's) guards the two copies
- * against drift — keep them byte-for-byte identical if the wire format changes.
- */
-
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { bytesToHex, getAddress, hexToBytes } from "viem"
@@ -22,12 +5,7 @@ import { normalize } from "viem/ens"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
 
-/** The connect format version this build mints. Coupled with the chain segment. */
 export const CONNECT_FORMAT_VERSION = "1.0"
-
-/* -------------------------------------------------------------------------- */
-/*  Packet type                                                               */
-/* -------------------------------------------------------------------------- */
 
 export type HandshakeKind = "handshake"
 
@@ -41,10 +19,6 @@ export interface HandshakeInlinePacket {
   time?: number
   tag?: string
 }
-
-/* -------------------------------------------------------------------------- */
-/*  Pinned maps (mirror handshakeInlineCodec.ts)                              */
-/* -------------------------------------------------------------------------- */
 
 const FORMAT_TO_CBOR: Readonly<Record<string, number>> = { "1.0": 1 }
 const CHAIN_TO_CBOR: Readonly<Record<string, number>> = { sandbox: 0, testnet: 1, mainnet: 2 }
@@ -93,10 +67,6 @@ export class HandshakeEncodeError extends Error {
     this.name = "HandshakeEncodeError"
   }
 }
-
-/* -------------------------------------------------------------------------- */
-/*  Encode / decode (mirror handshakeInlineCodec.ts)                          */
-/* -------------------------------------------------------------------------- */
 
 export function encodeInline(packet: HandshakeInlinePacket): string {
   const { format, chain } = splitVersion(packet.version)
@@ -182,8 +152,6 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
   return packet
 }
 
-/** Mirror of front-core `normalizeTag`. A tag is an ENS label, and the charset can spell ones
- * ENSIP-15 rejects ("bob_smith", "xn--foo"), so the same normalizer decides here too. */
 const TAG_CHARSET = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
 
 function normalizeTag(input: string): string | null {
@@ -198,37 +166,19 @@ function normalizeTag(input: string): string | null {
   }
 }
 
-/**
- * The tag's only validator, so it rejects rather than sanitizes: the scan reads an invalid tag as
- * unregistered, which skips the Registry cross-check.
- */
 function asTag(value: unknown, Err: new (message: string) => Error): string {
   if (typeof value !== "string" || normalizeTag(value) !== value) throw new Err("Invalid tag")
   return value
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Link plumbing (mirror connectLink.ts)                                     */
-/* -------------------------------------------------------------------------- */
-
 const CONNECT_TOKEN = /^[A-Za-z0-9_-]+$/
 
-/** The wallet origin handshake links are minted on — mirrors front-core `walletBaseUrl`. */
 export const HANDSHAKE_LINK_BASE_URL = "https://wallet.staging.zk.money"
 
-/**
- * Build the inline handshake link: `<baseUrl>/connect#<packet>`. The whole base64url-CBOR packet
- * rides in the `#` fragment; the host carries no identity.
- */
 export function buildHandshakeLink(baseUrl: string, packet: string): string {
   return `${baseUrl.replace(/\/$/, "")}/connect#${packet}`
 }
 
-/**
- * Parse an inline handshake link into its packet token, or `null` for anything that is not a
- * well-formed `/connect#<packet>` link under `zk.money`. Any subdomain is accepted but none is
- * read — identity lives in the packet.
- */
 export function parseConnectLink(payload: string): string | null {
   if (!payload) return null
   const cleaned = payload.trim().replace(/^@/, "")
@@ -237,18 +187,10 @@ export function parseConnectLink(payload: string): string | null {
   return CONNECT_TOKEN.test(match[1]) ? match[1] : null
 }
 
-/**
- * The connect `version` is `{format}:{chain}` (e.g. `"1.0:testnet"`). Accept only
- * when the FORMAT part matches the format this build mints.
- */
 export function isSupportedConnectVersion(version: string): boolean {
   if (typeof version !== "string" || version.length === 0) return false
   return version.split(":")[0] === CONNECT_FORMAT_VERSION
 }
-
-/* -------------------------------------------------------------------------- */
-/*  Internals (mirror handshakeInlineCodec.ts)                                */
-/* -------------------------------------------------------------------------- */
 
 type ErrCtor = new (message: string) => Error
 

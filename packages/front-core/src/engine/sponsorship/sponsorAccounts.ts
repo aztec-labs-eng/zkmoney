@@ -1,10 +1,3 @@
-/**
- * Which account's subscription note pays for the session's sponsored batches on one ClaimFPC
- * instance: the fee-payer rule over this device's record of the account, the session's
- * signer and the PXE. A rotated wallet keeps paying through its previous account where that account
- * subscribed, on a device that opened it with the backup passkey too; a wallet that never rotated
- * pays with its own note and sees no change.
- */
 import { WalletError } from "@obsidion/core/errors"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -22,15 +15,12 @@ import { discoverFeePayer, feePayerEntry, type FeePayerEntry } from "../../core/
 import { createKeyedTurn, type KeyedTurn } from "../store/turns"
 import { claimSponsorContext, claimSponsorRail } from "./claimSponsorship"
 
-/** Who pays a sponsored batch, and the account it acts for. */
 export interface SponsorAccounts {
   payer: ObsidionAccount
   acting: ObsidionAccount
 }
 
-/** What the rule reads and writes on this device. */
 export interface SponsorSession {
-  /** The record this device opens `l2Address` with: its root credential's, else a backup's. */
   accountRecord(l2Address: string): Promise<RecoveryMetadata | undefined>
   sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
   providerFor(passkey: {
@@ -45,19 +35,11 @@ export interface SponsorAccountsDeps {
   wallet: ObsidionWallet
   session: SponsorSession
   registering: KeyedTurn
-  /** Whether `account` holds the rail's note on the instance. */
   holdsSubscription(account: ObsidionAccount): Promise<boolean>
 }
 
 const sameKey = (a: string, b: string) => normalizePubkeyHex(a) === normalizePubkeyHex(b)
 
-/**
- * The payer for `acting`'s batches on `sponsor`'s instance. The account record's entry for the
- * instance names it; a two-key record with no entry discovers it among the single-key accounts of
- * its set, and writes what it finds. An account the step needs that the wallet does not hold is
- * registered by its exact address: with the session's own signer when the session signs with its
- * key, else with one that never signs. The acting account pays itself in every other case.
- */
 export async function sponsorAccounts(
   deps: SponsorAccountsDeps,
   acting: ObsidionAccount,
@@ -88,7 +70,6 @@ export async function sponsorAccounts(
 
 const sameAddress = (a: string, b: AztecAddress) => a.toLowerCase() === b.toString().toLowerCase()
 
-/** The account an entry names, refused when its key no longer derives that address. */
 async function payerAccount(
   deps: SponsorAccountsDeps,
   record: RecoveryMetadata,
@@ -101,13 +82,6 @@ async function payerAccount(
   return account
 }
 
-/**
- * The single-key account of `passkey`, registered one at a time per address. `held` takes the
- * account the wallet holds, else registers it with `providerOver`'s signer; `sign` registers it
- * with the session's own signer every time, so a refusing one an earlier session left is replaced.
- * A registration whose session signer changed on the way throws `account.sessionChanged`, so it
- * never lands after a newer session's.
- */
 export async function singleKeyAccount(
   deps: Pick<SponsorAccountsDeps, "wallet" | "session" | "registering">,
   record: RecoveryMetadata,
@@ -148,7 +122,6 @@ async function heldAccount(
   }
 }
 
-/** Whether the session signs for `passkey`'s account: the record's key and its own are that key. */
 async function signsFor(
   sessionProvider: AlphaAuthProvider,
   record: RecoveryMetadata,
@@ -157,11 +130,6 @@ async function signsFor(
   return sameKey(record.pubkey, passkey) && sameKey(await pubkeyHexOf(sessionProvider), passkey)
 }
 
-/**
- * The signer of the single-key account of `passkey`: the session's own passkey when the session
- * signs with that key, else one that refuses to sign, since the account can only read and nullify
- * with the master key.
- */
 function providerOver(
   session: SponsorSession,
   record: RecoveryMetadata,
@@ -187,25 +155,18 @@ function providerOver(
   )
 }
 
-/** What a batch asks the page's sponsors with: its account, its session's auth, its note read. */
 export interface SponsorQuery extends Pick<SponsorAccountsDeps, "wallet" | "holdsSubscription"> {
   account: ObsidionAccount
   session: { auth: SponsorSession }
 }
 
-/** The page's sponsor accounts: who pays a batch, and the registrations behind the answer. */
 export interface PageSponsors {
   accounts(query: SponsorQuery, sponsor: ClaimSponsorContext): Promise<SponsorAccounts>
-  /** One registration at a time per address. Not the registration turn: a registration session
-   *  resolves its payer from inside that turn. */
   registering: KeyedTurn
-  /** The ClaimFPC context a batch rides on a rail: its payer, and the subscribe leg it owes. */
   context: typeof claimSponsorContext
-  /** One rail's ClaimFPC, registered, with no subscribe leg: a batch whose user is no account. */
   rail: typeof claimSponsorRail
 }
 
-/** The page's sponsors, over the auth service of the session each batch runs in. */
 export function pageSponsors(): PageSponsors {
   const registering = createKeyedTurn()
   return {

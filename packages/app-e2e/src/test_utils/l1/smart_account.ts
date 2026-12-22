@@ -23,20 +23,13 @@ import { privateR1KeyToPublicKey, webAuthnSign } from '../../utils.js';
 import type { L1Chain } from './chain.js';
 import { deployCanonicalEntryPoint } from './entry_point.js';
 
-/** Anvil account #0. It deploys the contracts and bundles the UserOps. */
 export const DEPLOYER_PRIVATE_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-/** Anvil account #4. Its secp256k1 key bootstraps a new Oxide account. */
 export const BOOTSTRAP_PRIVATE_KEY = '0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a';
 
-/** A UserOp signature for key index 0: a WebAuthn assertion of `challenge` by the P256 key `r1Scalar`. */
 export function passkeySignature(r1Scalar: bigint, challenge: Hex): Hex {
   return encodeR1UserOpSignature(0n, webAuthnSign(r1Scalar, challenge));
 }
 
-/**
- * Deploys the canonical EntryPoint and an Oxide account that `bootstrap` controls, gives the account 1 ETH, and
- * installs the P256 key `r1Scalar` as its key index 0. The account pays for its own install UserOp.
- */
 export async function deployPasskeyAccount(
   chain: L1Chain,
   { deployer, bootstrap, r1Scalar }: { deployer: PrivateKeyAccount; bootstrap: PrivateKeyAccount; r1Scalar: bigint },

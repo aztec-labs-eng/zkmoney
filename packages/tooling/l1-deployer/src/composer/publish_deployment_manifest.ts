@@ -10,19 +10,11 @@ import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { type DeploymentType, type Entry, entryUnit, hasChannel, isApp, upgradeEntry } from './compose_deployment.js';
 import { deletedEntryValues } from './entry_diff.js';
 
-// Every public file of zk.money's app manifest is written here, and nothing else writes one. Category files label new
-// deployments by version and backfilled history by deployment ID. The environment file lists every deployment that
-// has a channel by its deployment ID, for relayers. Nothing writes the environment's `current.json`. Oxide writes the
-// bridges files. Schema 5 lists each deployment's
-// bridges; a schema 4 file is rewritten in the schema 5 shape, one bridge for each deployment. A republished
-// deployment keeps, in `revisions`, the values that each republication overwrote or removed.
 export type PublicRelease = Omit<Entry, 'warnings'> & {
   label: string;
   legacySource?: { url: string; sha256: string };
   revisions?: PublicRevision[];
 };
-// The values that one republication overwrote or removed, in the shape of the entry, with the `updatedAt` and
-// `gitSha` of the replaced release. Each changed bridge keeps its `bridgeId`. Added values are not listed.
 export type PublicRevision = { updatedAt: string; gitSha: string } & Record<string, unknown>;
 export type PublicReleases = { schemaVersion: '5'; deployments: PublicRelease[] };
 export type ReleaseBump = 'minor' | 'patch';
@@ -35,7 +27,6 @@ const categoryByType: Record<DeploymentType, string> = {
   'oxide-app': 'apps',
 };
 
-// The environment's public path for a major version; the category files live one level below it.
 export function publicEnvironmentPrefix(majorVersion: string, environment: string): string {
   requireValue(majorVersionPattern.test(majorVersion), 'major version must be a positive integer');
   return `manifest/v${majorVersion}/${environment}`;
@@ -55,15 +46,11 @@ function byDeploymentId(a: PublicRelease, b: PublicRelease): number {
   return a.deploymentId.localeCompare(b.deploymentId, undefined, { numeric: true });
 }
 
-// Warnings describe the catalog entry's checks, not the public deployment configuration. Also remove them from
-// stored releases written by older publishers when a release list is updated.
 function withoutWarnings<T extends object>(value: T): Omit<T, 'warnings'> {
   const { warnings: _warnings, ...publicValue } = value as T & { warnings?: unknown };
   return publicValue;
 }
 
-// The release that replaces `stored`: it keeps the stored revisions, and adds one when the entry overwrites or
-// removes a value of the stored release.
 function nextRelease(stored: PublicRelease | undefined, entry: Entry, label: string): PublicRelease {
   const release = { ...withoutWarnings(entry), label };
   const revisions = [...(stored?.revisions ?? [])];
@@ -85,9 +72,6 @@ function storedSchema(document: Record<string, unknown>, what: string): void {
   );
 }
 
-// The environment file lists each deployment with its Portals, labelled by deployment ID. A bridge that stays in a
-// later deployment is listed under both. A deployment that drops a Portal it listed has moved, and is rejected.
-// Republishing a deployment replaces its entry and keeps its revisions.
 export function upsertEnvironmentRelease(
   value: unknown,
   entry: Entry,
@@ -128,7 +112,6 @@ export function upsertRelease(
 ): { releases: PublicReleases; release: PublicRelease } {
   requireValue(majorVersionPattern.test(majorVersion), 'major version must be a positive integer');
   requireValue(bump === 'minor' || bump === 'patch', 'release bump must be minor or patch');
-  // Accept older arrays, unversioned objects and schema 4, then write the schema 5 envelope.
   const document: Record<string, unknown> = Array.isArray(value)
     ? { deployments: value }
     : record(value, 'public releases');
@@ -143,9 +126,7 @@ export function upsertRelease(
     const id = parseUnitId('entry', stored.deploymentId);
     requireValue(!seenIds.has(id), `public releases has duplicate deployment ${id}`);
     seenIds.add(id);
-    // Historical entries use their ID and do not advance the release version. This also upgrades older backfills.
     if (stored.legacySource !== undefined) return { ...withoutWarnings(stored), label: id };
-    // The original vX label represents the first vX.0.0 release during migration.
     const label = stored.label === `v${majorVersion}` ? `v${majorVersion}.0.0` : stored.label;
     const parts = typeof label === 'string' ? releaseLabelPattern.exec(label) : null;
     requireValue(parts && parts[1] === majorVersion, `public releases.deployments[${index}] has invalid label`);
@@ -158,7 +139,6 @@ export function upsertRelease(
     return { ...withoutWarnings(stored), label };
   });
   const index = releases.findIndex(release => release.deploymentId === entry.deploymentId);
-  // A backfilled release lists an earlier pipeline's Portals; a deployment with its ID would replace them.
   requireValue(
     index === -1 || releases[index]!.legacySource === undefined,
     `${entry.deploymentId} is a backfilled earlier release; give the deployment another ID`,
@@ -202,7 +182,6 @@ export function readPublic(bucket: string, key: string, region: string, file: st
   return { value: parseJson(readFileSync(file), key), etag: stringField(response.ETag, `${key} ETag`) };
 }
 
-// Puts `file` at `key` only if nobody changed the object since `previous` was read, or only if there is none.
 function putPublic(bucket: string, key: string, region: string, file: string, previous: PublicObject | undefined): void {
   const checksum = createHash('sha256').update(readFileSync(file)).digest('base64');
   run('aws', [
@@ -239,9 +218,6 @@ export function writePublic(
   putPublic(bucket, key, region, file, previous);
 }
 
-// publish_deployment_manifest DEPLOYMENT_ID MAJOR_VERSION RECORDS_BUCKET MANIFEST_BUCKET ENVIRONMENT [--bump minor|patch]:
-// publishes the composed entry of an app deployment from the records bucket to the environment's app manifest in the
-// manifest bucket. An environment with no manifest gets a new one, with this deployment as its first release.
 export function publishDeploymentManifest(args: string[]): void {
   const [deploymentId, majorVersion, recordsBucket, bucket, environment, ...extra] = args;
   requireValue(
@@ -268,9 +244,6 @@ export function publishDeploymentManifest(args: string[]): void {
   const prefix = publicReleasePrefix(majorVersion, environment, entry.deploymentType);
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'zkmoney-public-release-'));
   try {
-    // Every file is read and its next value computed before anything is written, so a rejected entry changes no
-    // file. Each write then succeeds only if nobody changed that file since (ETag) and is read back. S3 replaces
-    // each object atomically, but the files are not one transaction.
     const files: { key: string; name: string; before: PublicObject | undefined; value: unknown }[] = [];
     const plan = (key: string, name: string, next: (before: unknown) => unknown) => {
       const before = readPublic(bucket, key, site.region, path.join(temporary, `${name}-before`));
@@ -278,7 +251,6 @@ export function publishDeploymentManifest(args: string[]): void {
     };
     const environmentKey = `${publicEnvironmentPrefix(majorVersion, environment)}/releases.json`;
     const empty: PublicReleases = { schemaVersion: '5', deployments: [] };
-    // The category files: the release list its clients choose from, and the current selection marker.
     let release: PublicRelease | undefined;
     plan(`${prefix}/releases.json`, 'releases', before => {
       const result = upsertRelease(before ?? empty, entry, majorVersion, bump);
@@ -286,10 +258,7 @@ export function publishDeploymentManifest(args: string[]): void {
       return result.releases;
     });
     plan(`${prefix}/current.json`, 'current', () => release);
-    // The environment file: every deployment with a channel, for relayers. It has no current marker.
     plan(environmentKey, 'environment releases', before => upsertEnvironmentRelease(before ?? empty, entry).releases);
-    // A new manifest starts both release lists. If only one is missing, starting it again would lose the deployments
-    // it listed.
     const [releases, , environmentReleases] = files;
     requireValue(
       (releases!.before === undefined) === (environmentReleases!.before === undefined),

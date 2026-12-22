@@ -1,22 +1,3 @@
-/**
- * TEE-attested oxide-token operations under ClaimFPC sponsorship — the
- * composition of `buildTeeOperation` (single-sim staged execution, TEE
- * signing, capsule assembly, `publish_da`) with `buildClaimSponsorPayload`
- * (NO_FROM entrypoint batches).
- *
- * Shape parity with the account-entrypoint variant, with two differences the
- * sponsored batch imposes:
- *   - calls are `FunctionCall` structs dispatched by the FPC, matched against
- *     its policy (the shipped single `ByAny` entry matches them all; class
- *     witnesses are still supplied so a per-call ByClass policy also matches),
- *     not an account `BatchCall`;
- *   - capsules ride the ExecutionPayload tx-globally (`extraCapsules`) —
- *     they are keyed by (contract, slot), so per-call attachment was never
- *     load-bearing.
- *
- * Batch layout (MAX_SPONSORED_CALLS = 5): [account auth?, ...ops, ...teeUnsignedInteractions,
- * ...finalization requests, publish_da].
- */
 import type { Contract, ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import type { Capsule, ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -61,7 +42,6 @@ import { readTimingBenchFlag } from "../../obsidion/proving-progress-helpers.js"
 
 const log = createLogger("wallet-sdk:sponsored-tee-operation")
 
-/** Extract the call struct + any capsules an interaction accumulated via `.with()`. */
 async function toCallAndCapsules(
   interaction: ContractFunctionInteraction,
 ): Promise<{ call: FunctionCall; capsules: Capsule[] }> {
@@ -72,67 +52,42 @@ async function toCallAndCapsules(
 export interface SponsoredTeeOperationArgs {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
-  /** The rail this batch rides and the policy that bounds it (`railByName`). */
   railId: number
   policy: ClaimFpcPolicy
   user: AztecAddress
-  /** Owner of the intent capsule when the account authorizing the ops is not the paying `user`. */
   intentsAccount?: AztecAddress
   tokenContract: Contract
   signer: RegisteredTeeSigner
   operations: Operation[]
   buildOperationCall: OperationCallBuilder
   resolveSpendMetadata?: SpendMetadataResolver
-  /** Metadata (address preimage + nullifier hiding key) for deposits the batch spends. */
   resolveDepositSpendMetadata?: DepositSpendMetadataResolver
   additionalScopes?: AztecAddress[]
-  /** Class witnesses aligned with `operations` (undefined for ByAddress targets). */
   operationClassWitnesses: (ClassWitnessInput | undefined)[]
-  /** Account authorization riding the batch (authorize_intents); absent when the ops consume
-   * intents an earlier batch authorized. */
   accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
-  /**
-   * Non-token calls riding the batch that the TEE does not sign — oxide `submit`'s seam of the
-   * same name (e.g. a SIPA's L1-operation broadcast). They sit between the ops and
-   * `publish_da` in BOTH the sim and finalized shapes; `collectTokenEffects` filters by token
-   * address, so they never reach the attestation. Matched by address or `ByAny` — no class witness.
-   */
   teeUnsignedInteractions?: ContractFunctionInteraction[]
-  /**
-   * Abort before the enclave signs unless the batch burns exactly this much. Guards a
-   * caller-planned L1 leg (a payout quoted off a paylink's advertised amount) against a note
-   * that holds less than the link claims.
-   */
   expectedWithdrawalAmount?: bigint
-  /** The deployment's plain withdrawal executor. Required when the batch withdraws. */
   plainWithdrawal?: PlainWithdrawalContext
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
-  /** First-tx subscribe on this rail: ride `subscribe` instead of `sponsor`, with the witnesses
-   * the rail's gate consumes. */
   gate?: ClaimFpcGateWitness
 }
 
 export interface SponsoredTeeOperationResult {
-  /** Simulation-shape sponsored payload; send with `{ from: NO_FROM, ...sendOpts }`. */
   payload: ExecutionPayload
   sendOpts: {
     additionalScopes: AztecAddress[]
     finalize: PayloadFinalizer
-    /** What the policy budgets this batch at, declared as the tx's limits — see
-     * `claimFpcSponsoredFee`. */
     fee: ReturnType<typeof claimFpcSponsoredFee>
   }
 }
 
-/** The FPC payload builders and fee rule the batch is handed to. Tests read the assembled batch here. */
 const SPONSOR_DEPS = { buildClaimSponsorPayload, buildClaimSubscribePayload, claimFpcSponsoredFee }
 
 export async function buildSponsoredTeeOperation(
   ctx: {
     wallet: ObsidionWallet
     node: AztecNode
-    /** Benchmark correlation id; when set (and the flag is on) the finalizer contributes the TEE leg. */
     operationId?: string
     benchmarkFlow?: BenchmarkFlow
   },
@@ -140,7 +95,6 @@ export async function buildSponsoredTeeOperation(
   deps: typeof SPONSOR_DEPS = SPONSOR_DEPS,
 ): Promise<SponsoredTeeOperationResult> {
   const { node } = ctx
-  // Same gate as `buildTeeOperation`: flag on AND a caller-threaded operationId.
   const timingBench = readTimingBenchFlag() && ctx.operationId !== undefined
   const { fpcAddress, fpcArtifact, user, tokenContract, operations, operationClassWitnesses } = args
   if (operations.length === 0) {
@@ -222,8 +176,6 @@ export async function buildSponsoredTeeOperation(
     return { payload, innerCalls }
   }
 
-  // Simulation shape: [auth?, ...ops, ...tail] with only the seed capsule — the wallet's single
-  // internal sim is both the gas source and the effects feed the TEE attests over.
   const seedCapsule = buildSeedCapsule(tokenContract.address)
   const { payload, innerCalls } = await assembleSponsored(
     [seedCapsule],
@@ -255,7 +207,6 @@ export async function buildSponsoredTeeOperation(
       gasDelta: { daGas: signed.gasDelta.daGas, l2Gas: signed.gasDelta.l2Gas },
     })
 
-    // At the END of the finalizer, so a throw above leaves no partial in the registry.
     if (timingBench && ctx.operationId) {
       benchmarkRegistry.contributeTee(ctx.operationId, {
         flow: ctx.benchmarkFlow ?? "send",
@@ -272,8 +223,6 @@ export async function buildSponsoredTeeOperation(
     }
   }
 
-  // Priced as sent: each burn declares the recovery chunks it emits, and the finalized batch
-  // appends `publish_da`.
   const firstOp = args.accountCall ? 1 : 0
   const priced = innerCalls.map((call, i) => {
     const op = operations[i - firstOp]
@@ -284,7 +233,6 @@ export async function buildSponsoredTeeOperation(
   return { payload, sendOpts: { additionalScopes, finalize, fee } }
 }
 
-/** Capsules are keyed by (contract, slot); a duplicate key would shadow — keep the LAST writer. */
 function dedupeCapsules(capsules: Capsule[]): Capsule[] {
   const byKey = new Map<string, Capsule>()
   for (const c of capsules) {

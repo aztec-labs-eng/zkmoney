@@ -12,16 +12,9 @@ import { makeResolveTag } from "../pipeline/mount.ts"
 export interface HandshakeScanOptions {
   tag: string
   config: ResolvedConfig
-  /** The `…zk.money/connect#<packet>` link shown by the app. */
   link: string
 }
 
-/**
- * Act as the *scanner* in the QR contact handshake: decode a handshake link (locally — no
- * server), check its tag in the Registry, save the sharer, then send the connect-back over XMTP to
- * the sharer's handle, as the wallet's scanner does. The wallet mints no handshake links, so the
- * sharer is another bot's `handshake-generate`.
- */
 export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void> {
   const identity = await loadExistingIdentity({
     tag: opts.tag,
@@ -29,8 +22,6 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
     home: opts.config.home,
   })
 
-  // Check and save the sharer before the connect-back: a link the Registry refuses throws here and
-  // gets no connect-back.
   const storage = botStorage(opts.config, opts.tag)
   const payload = await saveScannedContact({
     link: opts.link,

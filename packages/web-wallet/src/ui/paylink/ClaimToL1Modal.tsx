@@ -79,17 +79,8 @@ import {
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 
-/** How deep each phase sits, so a step back swaps the other way. */
 const PHASE_DEPTH = { recipient: 0, confirm: 1, working: 2 } as const
 
-/**
- * Claim a paylink straight to an external Ethereum wallet: the address form (connected wallet,
- * saved, or pasted) with the output asset and the fee breakdown, a review sheet, then the burn. The
- * amount is the whole escrow, so there is no amount step; the fee comes out of it, and a link over
- * the per-withdrawal limit is refused rather than split. The passkey ceremony is the last beat
- * needing the user: past it `OperationHandOff` hands the burn to the bell. A visitor signs no
- * passkey, so theirs hands off once the proof starts.
- */
 export function ClaimToL1Modal({
   link,
   ready,
@@ -102,23 +93,13 @@ export function ClaimToL1Modal({
   bearer = false,
 }: {
   link: PaymentLink
-  /** The wallet can sign — the confirm CTA waits on it. */
   ready: boolean
   onClose: () => void
-  /** Back from the address form, to the sheet that opened this one. */
   onBack?: () => void
-  /**
-   * The burn went to the bell: the caller leaves this surface (transfers navigate away; the Home
-   * prompt closes).
-   */
   onHandOff: () => void
-  /** Run the burn; the caller owns the promise so it outlives this modal. Resolves once mined. */
   onConfirm: (choice: ClaimToL1Choice, onStage: (stage: WithdrawStage) => void) => Promise<unknown>
-  /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
-  /** Prices the faster option; without it the review offers no speed choice. */
   offersSpeed?: boolean
-  /** A bearer cash-out: the visitor has no account, so recovery opens to the destination. */
   bearer?: boolean
 }) {
   const analytics = useAnalytics()
@@ -135,21 +116,17 @@ export function ClaimToL1Modal({
   const routeFlow = useScreenFlow({}, () => openClaimRouteFlow({ quotes: page.bridgeOutQuote }))
   const routeState = useStore(routeFlow.state)
   const { route } = routeState
-  // The bridge burns DAI to its escrow, so the Ethereum route's asset plays no part there.
   const receiveAsset: WithdrawalReceiveAsset = route.kind === "ethereum" ? route.asset : "DAI"
   const [phase, setPhase] = useState<keyof typeof PHASE_DEPTH>("recipient")
-  /** The confirm's fresh bridge quote came back worse: the review shows it. */
   const [repriced, setRepriced] = useState(false)
   const left = useRef(false)
   const submitting = useRef(false)
-  // Another chain: the leg is planned at the burn.
   const routesRead = useLookup(link.tokenAddress || undefined, page.bridgeOutRoutes, {
     delayMs: 0,
   })
   const routes = routesRead.status === "answered" ? routesRead.value : NO_ROUTES
   const [choosingChain, setChoosingChain] = useState(false)
   const valid = isAddress(recipient)
-  // A bridge's recipient is screened on the chain it lands on.
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
     valid ? getAddress(recipient) : null,
     { chainId: route.kind === "bridge" ? route.chainId : undefined, debounceMs: 300 },
@@ -157,9 +134,7 @@ export function ClaimToL1Modal({
 
   const outcome = useProvingOutcome("paylink-claim-l1")
 
-  // No amount until the escrow note is read; the burn cannot be priced before then.
   const amountAtomic = link.amount ? parseUnits(link.amount, DEFAULT_DECIMALS) : undefined
-  // The burn spends the whole escrow, so that is the withdrawal the limit counts.
   const limitProblem =
     amountAtomic !== undefined ? withdrawalLimitProblem(amountAtomic, txAmountCap) : undefined
   const overLimit = limitProblem !== undefined
@@ -200,13 +175,11 @@ export function ClaimToL1Modal({
     executor: link.tokenAddress ? chain.paylinkExecutor(link.tokenAddress) : null,
     proverTip: speedChoice.pricedTip,
   })
-  // What the link's own deployment can pay out, which the claim burns on.
   const sourceRead = useOptionalStore(
     link.tokenAddress ? chain.paylinkTuple(link.tokenAddress) : undefined,
     undefined,
   )
   const sourceTuple = sourceRead?.status === "ready" ? sourceRead.value : null
-  // Judged only on a priced fee: an unread one blocks Confirm on its own.
   const speedOutcome = useSpeedOutcome(
     speedChoice,
     bridge
@@ -292,12 +265,10 @@ export function ClaimToL1Modal({
         (s) => outcome.updateStage(s),
       )
       outcome.finish()
-      // A confirm that ran no operation (the claim was already running) has nothing to hand off.
       if (!left.current) onClose()
     } catch (e) {
       const userCancelled = isPasskeyCancelled(e)
       if (!userCancelled) actionFailed(analytics.fireEvent, "paylink:claim-l1", e)
-      // Past the hand-off the caller's own surface reports the failure.
       if (left.current) return
       if (userCancelled) {
         outcome.cancel()
@@ -311,7 +282,6 @@ export function ClaimToL1Modal({
       submitting.current = false
     }
   }
-  // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
   const dismiss = () => {
     if (phase !== "working") onClose()
   }
@@ -338,16 +308,13 @@ export function ClaimToL1Modal({
     : ""
 
   const directFeeAtomic = receiveOption.direct && !bridge ? quote.fee?.floorAtomic : undefined
-  // The direct route cannot be confirmed before its fee is priced.
   const directFeeUnknown = !bridge && receiveOption.direct && directFeeAtomic === undefined
-  // The direct route's counterpart of `belowSwapFloor`.
   const belowDirectFloor =
     !bridge &&
     receiveOption.direct &&
     amountAtomic !== undefined &&
     directFeeAtomic !== undefined &&
     amountAtomic <= directFeeAtomic
-  // What the direct route pays out.
   const received =
     amountAtomic !== undefined && directFeeAtomic !== undefined && amountAtomic > directFeeAtomic
       ? amountAtomic - directFeeAtomic
@@ -357,7 +324,6 @@ export function ClaimToL1Modal({
       ? formatUnits(bridge.feeAtomic, DEFAULT_DECIMALS)
       : undefined
     : withdrawalFeeDisplay(quote)
-  // A bridge's fee names Across's cut, as the withdrawal's review does.
   const fb = withdrawCopy.review.feeBreakdown
   const feeRows =
     bridge?.quote && bridge.feeAtomic !== undefined
@@ -375,7 +341,6 @@ export function ClaimToL1Modal({
         )
       : undefined
   let confirmTitle: string = claimCopy.confirm.claim
-  // The direct route waits on its fee; a read that failed for good says so through the fee copy instead of waiting.
   const directFeePending = directFeeUnknown && quote.status !== "unavailable"
   if (!ready || !amountAtomic || directFeePending) confirmTitle = claimCopy.confirm.connecting
   if (busy) confirmTitle = busyLabel
@@ -493,7 +458,6 @@ export function ClaimToL1Modal({
         <SpeedRow
           choice={speedChoice}
           outcome={speedOutcome}
-          // A bridge's ETA is the whole trip: the release, then the bridge's leg.
           afterSeconds={offered ? offered.chain.etaMinutes * 60 : undefined}
         />
       )}

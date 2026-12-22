@@ -1,4 +1,3 @@
-/** "Other ways to pay": the rows the page offers first, then each of the requester's own ways. */
 import type { ReactNode } from "react"
 import type { PayMethod } from "@obsidion/front-core"
 import { Icon, type IconName, LogoTile, PayOptionRow } from "@obsidion/web-ds"
@@ -31,7 +30,6 @@ export function OtherWays({
   onOpen,
 }: {
   lead?: Way
-  /** Rows of the page's own, under the heading and before the requester's ways. */
   first?: ReactNode
   methods: readonly PayMethod[]
   onOpen: (method: number) => void

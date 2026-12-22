@@ -31,10 +31,6 @@ import {
 import { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../../src/fpc/FeeJuiceBridgeHandler.js"
 
-/**
- * The L1 key these suites bridge and mint with. Not anvil #0: the sandbox sequencer publishes from
- * it, and the sdk FPC files run beside these suites.
- */
 export const FPC_TEST_L1_ACCOUNT_INDEX = 3
 
 export interface FeesTestHarnessOptions {
@@ -60,7 +56,6 @@ export async function setupFeesTestHarness(
   options: FeesTestHarnessOptions = {},
 ): Promise<FeesTestHarness> {
   const node = createAztecNodeClient(AZTEC_NODE_URL)
-  // Its own store: files run side by side, each against its own chain.
   const wallet = await ObsidionWalletTest.create(
     node,
     { dataDirectory: `pxe-fpc-${process.pid}-${Math.random().toString(16).slice(2, 10)}` },
@@ -101,8 +96,6 @@ export async function setupFeesTestHarness(
 
   const fpcDeployer = new FPCDeployer(wallet as unknown as ObsidionWalletBackend)
 
-  // The test wallet pays every send that names no fee payer through Aztec's SponsoredFPC, which
-  // it finds only once the PXE knows it: the bridge's claim is one such send.
   await fpcDeployer.registerAndGetExistingSponsoredFPC(
     options.sponsoredFpcAddress ?? process.env.SPONSORED_FPC_ADDRESS,
   )
@@ -120,7 +113,6 @@ export async function setupFeesTestHarness(
   return harness
 }
 
-/** v5 `GasSettings.fallback` requires network `gasLimits` (reads `daGas` from it). */
 export async function getSandboxGasSettings(
   node: AztecNode,
   maxFeesMultiplier = 1.5,
@@ -132,7 +124,6 @@ export async function getSandboxGasSettings(
   })
 }
 
-/** Small, cheap contract deploy for fee tests. */
 export async function deployDepositContract(
   wallet: ObsidionWalletTest,
   from: AztecAddress,
@@ -189,17 +180,13 @@ export async function profileInteraction(
   logProfileResult(result.executionSteps, executionNames)
 }
 
-// ── Transaction inspection ──
-
 export interface TxInspection {
   txHash: string
   transactionFee: bigint
-  // On-chain effects
   nullifierCount: number
   noteHashCount: number
   l2ToL1MsgCount: number
   publicDataWriteCount: number
-  // Off-chain effects
   privateLogCount: number
   publicLogCount: number
   contractClassLogCount: number
@@ -270,8 +257,6 @@ function logTxInspection(inspection: TxInspection): void {
   console.log("└" + "─".repeat(colWidths.label) + "┴" + "─".repeat(colWidths.value) + "┘")
 }
 
-// ── Execution profiling ──
-
 function logProfileResult(
   executionSteps: { functionName: string; gateCount?: number }[],
   label: string | string[],
@@ -288,17 +273,14 @@ function logProfileResult(
     totalGateCount += step.gateCount ?? 0
   }
 
-  // Create table header
   console.log("\n" + "=".repeat(80))
   console.log("EXECUTION PROFILE: ", label)
   console.log("=".repeat(80))
 
-  // Table header
   console.log("┌─────┬──────────────────────────────────────┬─────────────┐")
   console.log("│ ID  │ Method                               │ Gate Count  │")
   console.log("├─────┼──────────────────────────────────────┼─────────────┤")
 
-  // Table rows
   for (const step of steps) {
     const id = step.id.toString().padStart(3)
     const method = step.method.padEnd(36)
@@ -306,7 +288,6 @@ function logProfileResult(
     console.log(`│ ${id} │ ${method} │ ${gateCount} │`)
   }
 
-  // Table footer with total
   console.log("├─────┼──────────────────────────────────────┼─────────────┤")
   const totalStr = totalGateCount.toString().padStart(11)
   console.log(`│     │ TOTAL                                │ ${totalStr} │`)

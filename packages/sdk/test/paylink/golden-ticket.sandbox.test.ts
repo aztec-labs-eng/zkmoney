@@ -42,7 +42,6 @@ const CIRCUIT_PATH = resolve(
   __dirname,
   "../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json",
 )
-// The account-service fixture's bootstrap subject (private key 0x42…42); the ticket binds to it.
 const OWNER = EthAddress.fromString("0x17c5185167401eD00cF5F5b2fc97D9BBfDb7D025")
 const AMOUNT = 10n ** 18n
 const HOLDER_DIR = `pxe-ticket-${Date.now()}`
@@ -50,7 +49,6 @@ const HOLDER_DIR = `pxe-ticket-${Date.now()}`
 type AbiField = string | { inner: string }
 const field = (v: AbiField) => Fr.fromString(typeof v === "string" ? v : v.inner)
 
-/** The circuit's hash chain from the ABI inputs alone: note hash, siloed, then unique. */
 async function uniqueNoteHashFromInputs(
   inputs: Record<string, unknown>,
   escrow: AztecAddress,
@@ -80,10 +78,6 @@ async function uniqueNoteHashFromInputs(
   )
 }
 
-/**
- * A link holder with no account proves, from a fresh PXE, that the link's note sits under the latest
- * root with at least the threshold, and bb.js verifies it against the circuit's public inputs.
- */
 describe("golden ticket: prove a paylink note ≥ threshold under a recent root (e2e)", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
   let paylinkService: PaylinkService
@@ -119,7 +113,6 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
     return instance.address
   }
 
-  /** A funded direct link from the sender; `refundable` opens a day-long refund window. */
   const createLink = async (refundable: boolean) => {
     const until = BigInt((await getChainTimestamp(sandbox.node)) + 86400)
     const created = await paylinkService.createPaylinkContract(
@@ -179,7 +172,6 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
       const ticket = await build(holder, { threshold: AMOUNT / 2n })
       expect(ticket.publicInputs.token.equals(sandbox.tokenContract.address)).toBe(true)
 
-      // The leaf the builder proves is the one the circuit recomputes from the note preimage.
       const escrow = await escrowAddress()
       const unique = await uniqueNoteHashFromInputs(ticket.inputs, escrow)
       expect(ticket.uniqueNoteHash.equals(unique)).toBe(true)
@@ -204,7 +196,6 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
           ),
         )
         expect(await backend.verifyProof(proof)).toBe(true)
-        // Opt-in dump for the account-service verifier test: GOLDEN_TICKET_FIXTURE_OUT=<path>.
         const out = process.env.GOLDEN_TICKET_FIXTURE_OUT
         if (out) {
           mkdirSync(dirname(out), { recursive: true })
@@ -227,7 +218,6 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
             ),
           )
         }
-        // The pinned key is what the account-service verifies with; it must match this circuit.
         const pinned = new UltraHonkVerifierBackend(api)
         expect(
           await pinned.verifyProof({
@@ -236,7 +226,6 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
           }),
         ).toBe(true)
 
-        // A different owner is a different statement: the same proof must not verify for it.
         const forged = [...proof.publicInputs]
         forged[5] = EthAddress.fromString("0x2222222222222222222222222222222222222222")
           .toField()
@@ -246,7 +235,6 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
         await api.destroy()
       }
 
-      // Below the note's amount the witness executes; above it the circuit refuses.
       const tooHigh = await build(holder, { threshold: AMOUNT + 1n })
       await expect(new Noir(circuit).execute(tooHigh.inputs as never)).rejects.toThrow(
         /below threshold/,
@@ -293,7 +281,6 @@ describe("golden ticket: prove a paylink note ≥ threshold under a recent root 
     TIMEOUT * 2,
   )
 
-  // The escrow never nullifies its note, so the holder's PXE still lists it after a spend.
   it.each(["refund", "claim"] as const)(
     "refuses a link a %s spent after the witness was read, from every guard",
     async (spend) => {

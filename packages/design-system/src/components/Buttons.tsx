@@ -4,34 +4,21 @@ import { Icon } from "./Icon"
 
 export interface PrimaryGradientButtonProps {
   title: string
-  /**
-   * "gradient" = brand purple→cyan primary; "secondary" = flat `--surface-strong` capsule with no
-   * border, for the action beside or under the primary; "danger" = pink capsule; "plain" = flat
-   * gray capsule for a sheet whose only action is to close it.
-   */
   buttonStyle?: "gradient" | "secondary" | "danger" | "plain"
-  /** Leading icon name (e.g. "arrow-square-out", "copy"). */
   leadingIcon?: string
-  /** The leading icon's size in px, where it is a glyph rather than an arrow, as Share's 20. */
   leadingIconSize?: number
-  /** Trailing icon name (e.g. "arrow-right"). */
   trailingIcon?: string
   isLoading?: boolean
   isDisabled?: boolean
-  /** Looks disabled but still takes the tap, so the form can point at what is missing. */
   isDimmed?: boolean
   onClick?: () => void
-  /** A page to open in a new tab: the button is a link to it, and `onClick` runs as it opens. */
   href?: string
   className?: string
   style?: CSSProperties
-  /** Stable hook for the e2e. Set it on CTAs that drive a flow, so a copy change is not a red suite. */
   testId?: string
-  /** The button's name where an icon stands for a word of the title, as Share on X's logo. */
   ariaLabel?: string
 }
 
-/** Tint and optics of the "secondary" capsule's glass: flat, no bend, no rim. */
 const GLASS_STYLES = {
   secondary: {
     tint: "var(--glass-secondary-tint)",
@@ -47,7 +34,6 @@ const GLASS_STYLES = {
   },
 } satisfies Record<string, { tint: string; optics: Partial<GlassOptics> }>
 
-/** Full-width 48px capsule CTA in one of the `buttonStyle`s. */
 export function PrimaryGradientButton({
   title,
   buttonStyle = "gradient",
@@ -91,7 +77,6 @@ export function PrimaryGradientButton({
         ]
           .filter(Boolean)
           .join(" ")}
-        // Glass pins display:inline-block inline; restore the class's flex centering via the style prop.
         style={{ display: "flex", backgroundColor: glass.tint, ...style }}
         optics={glass.optics}
         onClick={disabled ? undefined : onClick}
@@ -147,18 +132,12 @@ export function PrimaryGradientButton({
 
 export interface DestructiveActionButtonProps {
   title: string
-  /** Trailing icon. Default "trash". */
   icon?: string
-  /**
-   * "leading" puts the icon in a pink disc before the label on a 60px outlined row, as Settings'
-   * "Log out". Default "trailing".
-   */
   iconPosition?: "trailing" | "leading"
   onClick?: () => void
   className?: string
 }
 
-/** Full-width destructive action row — pink label + icon on translucent pink surface. */
 export function DestructiveActionButton({
   title,
   icon = "trash",
@@ -194,11 +173,9 @@ export interface GradientToggleProps {
   isOn: boolean
   onChange?: (on: boolean) => void
   className?: string
-  /** Names the switch when no visible label is tied to it, as the label of the row it ends. */
   ariaLabel?: string
 }
 
-/** Pill on/off toggle — brand-gradient track when on. 64x28 track, 39x24 knob. */
 export function GradientToggle({ isOn, onChange, className, ariaLabel }: GradientToggleProps) {
   return (
     <button
@@ -218,21 +195,17 @@ export function GradientToggle({ isOn, onChange, className, ariaLabel }: Gradien
 
 export interface HomeQuickAction {
   title: string
-  /** Icon name (canonical or SF Symbol alias). */
   icon: string
-  /** Grayed out and inert — for actions not yet available. */
   disabled?: boolean
   onClick?: () => void
 }
 
 export interface HomeQuickActionsRowProps {
   actions: HomeQuickAction[]
-  /** "md" (default) shares the row's width; "lg" is a fixed 64px tile in a 70px column. */
   size?: "md" | "lg"
   className?: string
 }
 
-/** Home-screen quick-action tiles: icon tile + caption below, equal widths. */
 export function HomeQuickActionsRow({ actions, size = "md", className }: HomeQuickActionsRowProps) {
   return (
     <div
@@ -272,19 +245,14 @@ export function HomeQuickActionsRow({ actions, size = "md", className }: HomeQui
 }
 
 export interface AmountChipRowProps {
-  /** Quick-fill dollar values, e.g. [10, 25, 50, 100]. */
   values: number[]
-  /** Liquid-glass capsule (default) vs flat fill for non-aurora surfaces. */
   glass?: boolean
-  /** Highlighted chip (controlled; brand-gradient fill). */
   selectedValue?: number
-  /** Chips shown but not selectable, e.g. amounts under a live minimum. */
   disabledValues?: number[]
   onSelect?: (value: number) => void
   className?: string
 }
 
-/** Row of quick-fill amount chips ("$10" "$25" …) on the send-amount screen. */
 export function AmountChipRow({
   values,
   glass = true,

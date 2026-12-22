@@ -5,7 +5,6 @@ export interface ArrivalGrid {
   slotDuration: number
 }
 
-/** The rollup's slot grid. The read starts inside the chain, so a node that throws on call rejects. */
 export async function loadArrivalGrid(
   node: Pick<AztecNode, "getL1Constants">,
 ): Promise<ArrivalGrid> {

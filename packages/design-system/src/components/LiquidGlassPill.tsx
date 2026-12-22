@@ -3,19 +3,12 @@ import { Icon } from "./Icon"
 
 export interface LiquidGlassPillProps {
   label: string
-  /** Icon name (canonical or SF Symbol alias). */
   icon?: string
-  /** Custom icon node; takes precedence over `icon`. */
   customIcon?: ReactNode
-  /** Icon before the label instead of after. Default false. */
   iconLeading?: boolean
-  /** Text/icon color. Default white. */
   foreground?: string
-  /** Tint overlay color (e.g. gold for request chips). */
   tint?: string
-  /** Tint overlay opacity. Default 0 (off). */
   tintOpacity?: number
-  /** Fallback capsule fill. Default rgba(255,255,255,0.03). */
   fallbackFill?: string
   labelFontSize?: number
   labelTracking?: number
@@ -27,10 +20,6 @@ export interface LiquidGlassPillProps {
   style?: CSSProperties
 }
 
-/**
- * Base liquid-glass capsule `[icon] [label]` primitive — transaction kind
- * chips, role chips on amount cards, chat-bubble tags.
- */
 export function LiquidGlassPill({
   label,
   icon,

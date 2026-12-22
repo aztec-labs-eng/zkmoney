@@ -47,7 +47,6 @@ export function assertPlainWithdrawalTip(
   }
 }
 
-/** The tokens left after the withdrawal fee. Throws if none are left, because the executor then reverts. */
 export function plainWithdrawalNetAmount(amount: bigint, proverTip: bigint, withdrawalFee: bigint): bigint {
   const executorAmount = withdrawalExecutionAmount(amount, proverTip);
   if (executorAmount <= withdrawalFee) {
@@ -64,10 +63,6 @@ function assertPlainWithdrawalRecipient(recipient: EthAddress): void {
   }
 }
 
-/**
- * Build the executor call that routes a refund through the canonical plain withdrawal executor: the
- * executor pays `relayerTip` to the relayer-named `tipRecipient` and the remainder to `recipient`.
- */
 export function buildPlainExecutorCall(args: {
   executor: EthAddress;
   recipient: EthAddress;

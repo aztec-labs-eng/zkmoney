@@ -1,6 +1,4 @@
 // @vitest-environment node
-// Each holding's price is read on its own, on any rail: a vault that does not answer costs only
-// its own.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
 import { Network } from "@obsidion/core/constants"
@@ -77,7 +75,6 @@ type Call = { id: number; method: string; params: [{ to: string; data: string },
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } })
 
-/** The vaults whose reads the L1 node reverts. */
 let down: Set<string>
 
 function answer({ id, method, params }: Call) {
@@ -102,7 +99,6 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-/** The sandbox profile's reads: it lists no Savings portals and no holdings. */
 const sandboxReads = () => {
   const config = {
     network: Network.SANDBOX,

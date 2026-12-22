@@ -1,12 +1,3 @@
-/**
- * Chain-native source of the account's `Transfer` events, both received and sent (the token
- * delivers each transfer to both parties): reads the account-scoped private events of the oxide
- * token and decodes their `meta`. Consumed by front-core's
- * `transferEvents`. A payout lane is kept only when its keys derive the event's `from` under
- * the given contract service, so a lane reaching a consumer is a verified paylink claim; without a
- * contract service every payout lane is dropped.
- */
-
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
@@ -25,21 +16,17 @@ import {
   paylinkTypeOf,
 } from "../paylink/escrow/paylinkEscrow.js"
 
-/** One decoded `Transfer` event addressed to the scanned account. */
 export interface ScannedTransferEvent {
   txHash: string
   from: string
   to: string
-  /** Raw base-unit amount. */
   amount: string
   blockNumber: number
   requestId?: string
   senderTag?: string
   recipientTag?: string
   memo?: string
-  /** On an escrow's funding transfer: the link it escrows (see `PaylinkService.recoverPaylinkFromTransfer`). */
   paylinkCreated?: PaylinkCreatedMeta
-  /** On a claim's payout, once the source verified it: the escrow `from` is. */
   paylinkPayout?: PaylinkPayoutMeta
 }
 
@@ -47,13 +34,8 @@ type EscrowVerifier =
   | Pick<ContractService, "getArtifactForContract" | "getKnownClassIds">
   | undefined
 
-/** Private balances by token address, read at one PXE anchor. */
 export type WalletBalances = Record<string, bigint>
 
-/**
- * `readAt` is when each token's read resolved. PXE runs jobs in order, so a read that resolved
- * before a PXE write resolved does not hold it, and one that resolved after it does.
- */
 export interface WalletBalanceRead {
   balances: WalletBalances
   readAt?: Record<string, number>
@@ -65,27 +47,18 @@ export interface WalletSyncSnapshot extends WalletBalanceRead {
 }
 
 export interface WalletSyncSource extends TransferEventSource {
-  /** Events and balances at one anchor. `fresh` advances the anchor to the chain head first. */
   readSnapshot(
     fromBlock: number,
     toBlockExclusive: number,
     opts?: { fresh?: boolean },
   ): Promise<WalletSyncSnapshot>
-  /** The balances alone, at a fresh anchor. */
   readBalanceSnapshot(): Promise<WalletBalanceRead & { anchorBlock: number }>
 }
 
 export interface TransferEventSource {
   headBlock(): Promise<number>
-  /** Events in `[fromBlock, toBlockExclusive)` scoped to the account. */
   listIncoming(fromBlock: number, toBlockExclusive: number): Promise<ScannedTransferEvent[]>
-  /** Block timestamp (ms); `undefined` when the node cannot serve the block, and the scanner retries. */
   blockTimestampMs(blockNumber: number): Promise<number | undefined>
-  /**
-   * PXE's synced block — the highest block whose events `listIncoming` can actually see. The
-   * scanner never persists its cursor past this. 0 before the first sync; rejects on an
-   * operational fault so the tick fails and backs off. Absent means head is authoritative.
-   */
   anchorBlock?(): Promise<number>
 }
 
@@ -93,7 +66,6 @@ export function createTransferEventSource(deps: {
   wallet: ObsidionWallet
   tokenAddress: string
   accountAddress: string
-  /** Verifies payout lanes; absent, they are dropped. */
   contractService?: EscrowVerifier
 }): TransferEventSource {
   const contractAddress = AztecAddress.fromStringUnsafe(deps.tokenAddress)
@@ -117,8 +89,6 @@ export function createTransferEventSource(deps: {
         const header = await deps.wallet.pxe.getSyncedBlockHeader()
         return Number(header.globalVariables.blockNumber.toString())
       } catch (err) {
-        // PXE throws this shape only before the first sync ("not-yet-synchronized PXE"); anything
-        // else is a real store/backend fault and must fail the tick, not masquerade as anchor 0.
         if (err instanceof Error && err.message.includes("not-yet-synchronized")) return 0
         throw err
       }
@@ -135,17 +105,12 @@ export function createTransferEventSource(deps: {
   }
 }
 
-/**
- * Events and balances verified against the same PXE header, without changing event-only callers.
- * `readBalances` picks the tokens; it runs at the anchor the events were read at.
- */
 export function createWalletSyncSource(deps: {
   wallet: ObsidionWallet
   tokenAddress: string
   accountAddress: string
   contractService?: EscrowVerifier
   readBalances: () => Promise<WalletBalanceRead>
-  /** Stores the token's immutables in this PXE. Reading its events runs its sync, which needs them. */
   prepareToken: () => Promise<void>
 }): WalletSyncSource {
   return {
@@ -184,7 +149,6 @@ async function decodeEvents(
   return Promise.all(events.map(decodeEvent).map((e) => verifyPayout(e, contractService)))
 }
 
-/** Keeps the payout lane only when its keys derive the event's `from`, under any known class. */
 async function verifyPayout(
   event: ScannedTransferEvent,
   contractService: EscrowVerifier,
@@ -206,8 +170,6 @@ async function verifyPayout(
   }
   const payer = AztecAddress.fromStringUnsafe(event.from)
   if (current.address.equals(payer)) return event
-  // Only an earlier class needs the catalog. Failing to read it fails the tick: dropping the lane
-  // would store a plain receive the cursor then moves past.
   const escrows = await escrowInstancesForKnownClasses(
     contractService,
     paylinkTypeOf(lane.flavor),

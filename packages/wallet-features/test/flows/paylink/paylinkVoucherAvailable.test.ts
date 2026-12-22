@@ -1,16 +1,7 @@
-/**
- * Whether a link being created can carry a cash-out voucher.
- *
- * The gift is a second use of the creator's own allowance, so promising one the allowance cannot
- * cover would fail the whole create — the link would never exist. A creator who is not subscribed
- * yet counts as able (the create subscribes). A stored 0 stays conservative: the read cannot say
- * whether the create renews it.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fixed } from "@obsidion/front-core/headless"
 import { voucherAvailable as availableFor } from "../../../src/flows/paylink/sponsoredPaylink"
 
-/** The creator's ClaimFPC allowance on its registered rail. */
 const readClaimFpcAllowance = vi.fn()
 const voucherAvailable = (deps: Parameters<typeof availableFor>[0]) =>
   availableFor(deps, readClaimFpcAllowance)
@@ -20,7 +11,6 @@ const claimSponsorRail = async (_deps: unknown, rail: string) => ({
   rail: {},
 })
 
-/** The session's services, each ready, and its page's sponsor reads. */
 const deps = {
   session: {
     page: { sponsors: { rail: claimSponsorRail } },

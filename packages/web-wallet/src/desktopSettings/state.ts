@@ -1,7 +1,3 @@
-/**
- * What the desktop launcher tells its settings page, injected as `window.__ZKMONEY_DESKTOP_SETTINGS__`
- * on that path only. The token authorizes the page's saves; nothing here is an endpoint.
- */
 export type ConfigKey = "configProfileUrl" | "bootFromBakedProfile"
 
 export interface ConfigValues {
@@ -18,9 +14,7 @@ export interface BakedStamp {
 export interface DesktopSettingsState {
   token: string
   values: ConfigValues
-  /** "env" when an environment variable sets the value, which then outranks a save. */
   sources: Partial<Record<ConfigKey, string | null>>
-  /** Values ignored at startup; `key` is null for an unreadable settings file. */
   problems: { key: ConfigKey | null; source: string; message: string }[]
   builtAt?: string
   profile: { url: string | null; overridden: boolean; baked: BakedStamp | null }
@@ -100,7 +94,6 @@ function readProbe(raw: unknown): DesktopSettingsState["profileProbe"] {
   }
 }
 
-/** The launcher's state, field by field; null without a token, which is what saves need. */
 export function readDesktopSettingsState(): DesktopSettingsState | null {
   const raw = (globalThis as { __ZKMONEY_DESKTOP_SETTINGS__?: unknown })
     .__ZKMONEY_DESKTOP_SETTINGS__

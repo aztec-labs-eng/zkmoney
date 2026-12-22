@@ -1,8 +1,5 @@
 import { expect, test } from "../support/test"
 
-// The desktop launcher's settings page from the built bundle, with the wallet's own code blocked:
-// it has to open and save when the wallet cannot start. No launcher runs here, so the test injects
-// the state the launcher would and answers its two POSTs.
 test("the desktop settings page renders and saves without the wallet's code", async ({ page }) => {
   await page.addInitScript(() => {
     ;(window as unknown as { __ZKMONEY_DESKTOP_SETTINGS__: unknown }).__ZKMONEY_DESKTOP_SETTINGS__ =
@@ -39,7 +36,6 @@ test("the desktop settings page renders and saves without the wallet's code", as
     page.getByRole("heading", { name: "zk.money Desktop: endpoint settings" }),
   ).toBeVisible({ timeout: 60_000 })
   await page.getByLabel("Aztec node URL").fill("https://node.example")
-  // A sandbox build: a flat profile URL passes.
   await page.getByLabel("Configuration URL").fill("http://localhost:8083/profiles/sandbox.json")
   await page.getByRole("button", { name: "Save and relaunch" }).click()
 

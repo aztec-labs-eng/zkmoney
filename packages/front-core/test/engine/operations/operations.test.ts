@@ -151,7 +151,6 @@ describe("the operations store", () => {
     const backend = memoryBackend()
     let loaded!: () => void
     const held = new Promise<void>((resolve) => (loaded = resolve))
-    // The view's load of the records stalls until the test lets it through.
     const range: typeof backend.range = async (prefix, opts) => {
       if (prefix.endsWith("acct/operations/")) await held
       return backend.range(prefix, opts)

@@ -1,4 +1,3 @@
-/* Receive money from anyone (Paper 9H-0, phone b3H4). The scene strings are the illustration's. */
 export const receive = {
   titleA: "Receive money",
   titleB: "from anyone",

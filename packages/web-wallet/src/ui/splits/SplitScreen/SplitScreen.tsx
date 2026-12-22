@@ -42,10 +42,6 @@ import { CancelRequestSheet } from "../../parts/CancelRequestSheet/CancelRequest
 import { ConfirmShareModal } from "../ConfirmShareModal/ConfirmShareModal"
 import styles from "./SplitScreen.module.css"
 
-/**
- * A split's page, routed at /splits/:index: who has paid and who still owes, the one link every
- * payer opens, and the payments made another way to confirm.
- */
 export function SplitScreen() {
   const index = Number(useParams().index)
   const navigate = useNavigate()

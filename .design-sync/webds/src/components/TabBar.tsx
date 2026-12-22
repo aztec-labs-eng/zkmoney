@@ -3,7 +3,6 @@ import { Icon } from "./Icon"
 export interface TabConfig {
   name: string
   label: string
-  /** Icon name — the app uses "home", "send", "history-clock", "payments-arrows", "person", "receive". */
   icon: string
 }
 
@@ -14,10 +13,6 @@ export interface TabBarProps {
   className?: string
 }
 
-/**
- * Bottom pill tab bar with a sliding liquid-glass indicator. 63px capsule
- * chrome; the indicator animates to the active tab.
- */
 export function TabBar({ tabs, activeTab, onTabChange, className }: TabBarProps) {
   const n = tabs.length
   const activeIndex = Math.max(
@@ -54,7 +49,6 @@ export function TabBar({ tabs, activeTab, onTabChange, className }: TabBarProps)
   )
 }
 
-/** Positions a TabBar at the bottom of a screen with the dark halo glow behind it. */
 export function TabBarShell({ tabs, activeTab, onTabChange, className }: TabBarProps) {
   return (
     <div className={["zkm-tab-shell", className].filter(Boolean).join(" ")}>

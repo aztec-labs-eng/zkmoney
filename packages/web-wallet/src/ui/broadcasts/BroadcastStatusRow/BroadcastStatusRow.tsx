@@ -1,7 +1,3 @@
-/**
- * The line under an address whose broadcast has not landed: where it stands. Funds sent meanwhile
- * wait at the address.
- */
 import type { ReactNode } from "react"
 import { ProvingStage } from "@obsidion/core/types"
 import { selectSipaDeposit } from "@obsidion/front-core"
@@ -18,7 +14,6 @@ const STAGE: Record<ProvingStage, string> = {
   [ProvingStage.Mining]: copy.stage.mining,
 }
 
-/** `fallback` reads while no broadcast is owed for the address yet, e.g. before a tick owes it. */
 export function BroadcastStatusRow({
   address,
   fallback = copy.waiting,

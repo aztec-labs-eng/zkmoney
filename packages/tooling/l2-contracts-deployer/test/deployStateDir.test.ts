@@ -1,8 +1,3 @@
-/**
- * The state-dir migration guards bridge-claim resume records: each resume file is the only witness
- * of a claim between "bridged on L1" and "claimed on L2", so a legacy file must carry over exactly
- * once and an ambiguous double-home must refuse rather than guess.
- */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"

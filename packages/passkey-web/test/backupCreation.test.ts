@@ -1,4 +1,3 @@
-/** The backup passkey creation sequence, over the fake ceremony. */
 import {
   APPLE_ICLOUD_AAGUID,
   GPM_AAGUID,
@@ -267,7 +266,6 @@ describe("runBackupPasskeyCreation", () => {
         context: "mac_key",
       },
     }
-    /** An answer each pick admits: a key for the key, a phone over QR for the phone, else local. */
     const answering = (choice: BackupAddChoice, over: FakeCeremonyOptions = {}) =>
       choice === "key"
         ? key(over)
@@ -473,7 +471,6 @@ describe("runBackupPasskeyCreation", () => {
   })
 
   it("forgets only the passkey each creation saved but the wallet could not read", async () => {
-    // One error object for every failure, as an extension that caches its error would throw.
     const unreadable = markPasskeyWritten(new Error("not ES256"))
     const ceremony = new FakePasskeyCeremony({ route: "local", aaguid: APPLE_ICLOUD_AAGUID })
     for (const id of ["cred-a", "cred-b"]) {

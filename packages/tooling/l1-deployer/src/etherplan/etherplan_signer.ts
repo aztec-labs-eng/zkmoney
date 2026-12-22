@@ -2,7 +2,6 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 type Account = ReturnType<typeof privateKeyToAccount>;
 
-// The message does not include the value, because the value is a private key.
 function keyAccount(key: unknown, message: string): Account {
   if (typeof key !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error(message);
   return privateKeyToAccount(key as `0x${string}`);
@@ -17,14 +16,11 @@ const accounts = new Map<string, Account>(
 const ownerKey = process.env.OWNER_PRIVATE_KEY;
 if (ownerKey) accounts.set('owner', keyAccount(ownerKey, 'ETHERPLAN owner private key is invalid.'));
 
-// The named roles of a project, such as portalOwner and nameOwner of the deployment root. Etherplan asks the provider
-// for a named role by its name, and it reads the same variable when it signs without a signer module.
 const invalidNamedKeys = 'NAMED_SIGNER_PRIVATE_KEYS must be a JSON object that maps each role to a private key.';
 let namedKeys: unknown;
 try {
   namedKeys = JSON.parse(process.env.NAMED_SIGNER_PRIVATE_KEYS ?? '{}');
 } catch {
-  // The error of the parser quotes the text, and the text has private keys.
   throw new Error(invalidNamedKeys);
 }
 if (!namedKeys || typeof namedKeys !== 'object' || Array.isArray(namedKeys)) throw new Error(invalidNamedKeys);

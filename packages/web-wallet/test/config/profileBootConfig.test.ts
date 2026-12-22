@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The boot path: `VITE_CONFIG_PROFILE_URL` names the profile that supplies the endpoints and the
- * contract snapshot.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   endpointDigest,
@@ -25,7 +21,6 @@ function mainnetProfile() {
   profile.profileId = "mainnet"
   profile.network = "mainnet"
   delete profile.expiresAt
-  // Mainnet refuses a pointer with no same-sha pin, so the fixture has to carry one.
   profile.versions["0.0.1"].oxide = {
     ...profile.versions["0.0.1"].oxide,
     expectedGitSha: "a".repeat(40),
@@ -43,7 +38,6 @@ function mainnetProfile() {
   return profile
 }
 
-/** Mainnet refuses to build without screening; the oxide pointer comes from the document alone. */
 const MAINNET_ENV = {
   VITE_NETWORK: "mainnet",
   VITE_PASSKEY_ENVIRONMENT: "production",
@@ -52,7 +46,6 @@ const MAINNET_ENV = {
   VITE_PREDICATE_CHAIN: "ethereum",
 }
 
-/** Answers the profile URL with `document`, and its features URL with `features`, else none. */
 function serve(document: unknown, status = 200, features?: unknown) {
   return vi.fn(async (input: RequestInfo | URL) => {
     if (!String(input).includes("/features/"))
@@ -70,7 +63,6 @@ function boot(env: Record<string, string | undefined>, fetchImpl: typeof fetch) 
   return resolveBootConfig({ env, fetchImpl })
 }
 
-/** A desktop build served by the launcher: the only place the host's settings count. */
 const DESKTOP_ENV = { ...PROFILE_ENV, VITE_DESKTOP_BUILD: "true" }
 const underLauncher = () =>
   vi.stubGlobal("__ZKMONEY_DESKTOP_BRIDGE__", { l1SubmitPath: "/desktop/l1-submit" })
@@ -144,7 +136,6 @@ describe("profile mode", () => {
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining(`migration source unavailable at ${historicalUrl} (NOT_FOUND:`),
     )
-    // The upgrade check reads the unread generation as unknown, not as one with no history.
     expect(result.config.sourceRollupIssues).toEqual([
       expect.objectContaining({ profileUrl: historicalUrl, code: "NOT_FOUND" }),
     ])
@@ -233,7 +224,6 @@ describe("profile mode", () => {
   it("leaves the analytics endpoint alone", async () => {
     const result = await boot(PROFILE_ENV, serve(sandboxProfile()))
 
-    // Read from `import.meta.env` at module scope, so the profile has no way to reach it.
     expect(analyticsUrl).toBeUndefined()
     expect(result.config).not.toHaveProperty("zkmoneyApiUrl")
   })
@@ -349,10 +339,6 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
   })
 })
 
-/**
- * Builds can contain explicit empty strings for endpoint overrides. This verifies they fall back
- * to the endpoints from the profile.
- */
 describe("a deployed bundle's empty-string env", () => {
   const DEPLOYED = {
     ...PROFILE_ENV,
@@ -378,10 +364,6 @@ describe("a deployed bundle's empty-string env", () => {
   })
 })
 
-/**
- * A host (the desktop launcher's settings page) may point the wallet at a different profile URL.
- * The document still has to be this build's profile, and the wallet reports what it ran on.
- */
 describe("a host-supplied profile URL", () => {
   const ELSEWHERE = "https://elsewhere.example/profile.json"
   const SHAPED = "https://cdn.example/profiles/v5/current.json"
@@ -590,10 +572,6 @@ describe("a host-supplied profile URL", () => {
   })
 })
 
-/**
- * The document baked into the bundle answers exactly one failure: the config service never
- * answered. Everything the server says — a 404 above all — stays fatal.
- */
 describe("the baked profile", () => {
   const unreachable = vi.fn(async () => {
     throw new TypeError("fetch failed")
@@ -715,7 +693,6 @@ describe("degradations", () => {
     const profile = sandboxProfile() as Record<string, any>
     profile.network = "testnet"
     profile.shared.l1ChainId = 11155111
-    // Every network but sandbox demands https, and this document must still parse.
     profile.versions["0.0.1"] = {
       ...profile.versions["0.0.1"],
       nodeUrl: "https://node.example",
@@ -733,12 +710,6 @@ describe("degradations", () => {
   })
 })
 
-/**
- * Settings-stored overrides, read through the injected reader; one case stubs localStorage to show
- * the default reader is wired.
- * The sandbox profile's defaults: node http://profile-node.test, L1 http://profile-l1.test, and
- * the same-origin `/svc/enclave` proxy for the enclave.
- */
 describe("endpoint overrides", () => {
   const KEYED_ENV = { ...PROFILE_ENV, VITE_NODE_API_KEY: "gateway-key" }
   const DEFAULT = { source: "default", isDefault: true }
@@ -968,7 +939,6 @@ describe("endpoint overrides", () => {
 })
 
 describe("the v5 archive node", () => {
-  /** The live version plus a retired one on another node: the rollup a cutover left. */
   function withRetiredRollup() {
     const profile = sandboxProfile()
     profile.versions["0.0.2"] = { ...profile.versions["0.0.1"] }

@@ -71,18 +71,10 @@ import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.copy"
 
-/** A direct link, which Home claims without a tap; an email link's sign-in needs one. */
-
-/** What the hero says while Home's own claim of the link waits to start. */
 function holdBody(countdown: string | undefined): string {
   return countdown === undefined ? copy.hold.preparing : fmt(copy.hold.countdown, { countdown })
 }
 
-/**
- * Where the open registration's deposit is on the rail, as the bell's live row words it, or null
- * before the funds are seen and once they are credited. A deposit waiting for its sweep says why,
- * by the shared `sipaReasonShown` rule.
- */
 function railLabel({ deposit, shown }: RailStage): string | null {
   if (!deposit) return null
   return shown
@@ -92,12 +84,10 @@ function railLabel({ deposit, shown }: RailStage): string | null {
 
 const NO_STATES = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
 
-/** The registration's deposit as the activity feed shows it, kept current while open. */
 function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: () => void }) {
   const session = useSession()
   const { sipaDeposits, registrations, page } = session
   const deposit = useStore(sipaDeposits.view, (set) => selectSipaDeposit(set, props.sipaAddress))
-  // Records that cannot be read offer no exit: which sweep the address takes is unknown.
   const unread = useStore(registrations.view, (view) => view.failed)
   const { state: processing } = useSipaProcessing(session, props.sipaAddress)
   const now = useStore(page.wallClock)
@@ -141,7 +131,6 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
   )
 }
 
-/** A banner at work leads with its spinner, where the eye starts reading. */
 function BannerLoader({ testId }: { testId?: string }) {
   return (
     <span className={styles.loader} data-testid={testId}>
@@ -150,14 +139,6 @@ function BannerLoader({ testId }: { testId?: string }) {
   )
 }
 
-/**
- * The standing reminder for a name entered before its deposit (free names enter at once, and a
- * waived reload may enter early): that a deposit is owed and how long the reservation holds. The
- * caller's `ask` renders the plain deposit ask with its hold and
- * waiver note. Paused registrations are a banner that opens the deposit sheet, which shows them
- * paused; an unpublished address is a banner that leads to the pending step. A ticket-funded name reads as claiming while Home claims its link, which
- * also publishes its address. Once funds are in it reads as claiming until the name registers.
- */
 export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode }) {
   const navigate = useNavigate()
   const session = useSession()
@@ -182,7 +163,6 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const seen = useDepositShown(session, record)
   const refunded = useRegistrationRefunded(session, record)
   const publishStalled = useRegistrationPublishStalled(session, record)
-  // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash(tabStash)
   const stashedLink = stashed === null ? null : linkOf(session.page, stashed)
   const claims = useStore(session.claims.state)
@@ -204,13 +184,8 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const [detailOpen, setDetailOpen] = useState(false)
   const burns = useStore(session.withdrawals.list)
 
-  // Unknown while the withdrawals load: the card waits rather than ask for a funded deposit.
   if (!open || !record || open.stage === undefined || !burns.hydrated) return null
   const { stage } = open
-  // A paylink-funded registration is never asked for an L1 deposit: its link's claim funds and
-  // publishes the SIPA. What it needs is decided before any price: progress while this page claims
-  // or the burn is on its way; the claim while the bound link is on this tab; else the way back to
-  // the link or the renewal.
   const ticket = ticketActivation(session, record, terms, burns.records, nowMs)
   if (ticket) {
     const holdEnds = reservedUntil(terms, nowMs)
@@ -218,9 +193,6 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       holdEnds === undefined
         ? ""
         : fmt(copy.ticket.heldFor, { date: formatDateLabel(holdEnds, nowMs) })
-    // The burn's record is written before its batch signs, so `submitted` alone would read as sent
-    // too early: the page's own claim covers proving and the send. Home claims a ready direct link
-    // by itself, so the tap is asked for only once that try is over without a claim.
     const auto =
       ticket.state === "ready"
         ? ticketClaimView(
@@ -239,10 +211,8 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       (claimRunning && ticket.state === "submitted") ||
       auto?.kind === "claiming" ||
       auto?.kind === "hold"
-    // Home's own claim has not started: what it waits for, since the bell has nothing yet.
     const held = auto?.kind === "hold" ? auto.hold : undefined
     const submitted = claimingLink || ticket.state === "submitted"
-    // The past-user check's link was never seen: checking the old wallet again hands it back.
     const verify = ticket.state === "missing_link" && terms?.paylinkPastUser === true
     const tag = record.tag
     const title = held
@@ -308,9 +278,6 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     { depositAdmitted, refunded, seen },
     sweepFee || undefined,
   )
-  // A past refund holds this hero only while the restart it calls for is still owed: a registration
-  // resumed under the corrected quote wants its deposit again. A funded one is the sweep's to finish
-  // unless its committed quote must be recovered first.
   if (needsRefund || (record.phase === "awaiting_deposit" && depositAdmitted)) {
     return (
       <button
@@ -342,8 +309,6 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       </button>
     )
   }
-  // Funds are in: the hero holds and spins until the name is registered. A deposit still waiting
-  // for its sweep after the background driver gave up says so and stays the way back in.
   if (fundsIn(stage) || stage === "funding") {
     const stuck = escalated && (stage === "received" || stage === "sweeping")
     return (
@@ -391,8 +356,6 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       </>
     )
   }
-  // A stashed link that may pay the deposit: no deposit is asked for while Home checks it, and
-  // once it pays, the way back to its review stands in for the ask.
   if (depositOwed(stage) && linkFunding && linkFunding.fragment === stashed) {
     const checking = linkFunding.state === "checking"
     const amount =
@@ -442,13 +405,9 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     )
   }
   if (!depositOwed(stage)) return null
-  // An unpriced quote cannot waive a fee it never priced.
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
   const paused = unsignedFallback && chainAmounts === null
-  // An unpublished address is not asked for: the pending step's retry publishes it first.
   const stalled = !paused && publishStalled
-  // The hold is the headline. The amount it holds is the sheet's to name. A lapsed quote holds
-  // nothing: the sheet signs it again before it asks.
   const held = reservedUntil(terms, nowMs)
   const heldLine =
     held === undefined
@@ -485,11 +444,6 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   )
 }
 
-/**
- * The standing prompt for a nameless account: the wallet works, but receiving by tag, sponsored
- * fees, and messaging all wait on a registered name. Leads to the name step; the ceremony there
- * asserts the existing passkey instead of minting one. A name already on its way asks nothing.
- */
 export function RegisterNameCard() {
   const navigate = useNavigate()
   const session = useSession()

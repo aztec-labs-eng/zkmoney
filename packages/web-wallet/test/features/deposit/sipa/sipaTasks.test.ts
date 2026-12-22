@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The pipeline's tasks under the runtime. No config boots here, so every pass fails at its first
- * read, and the backoff each task saves counts the runs it made.
- */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -70,7 +66,6 @@ function start() {
     () => runtime.stop(),
     () => milestones.stop(),
   )
-  /** The task's failed runs in a row, as its saved backoff holds them. */
   const failures = (name: string) =>
     Number(backend.entries.get(`runtime/backoff/${name}`)?.split(" ")[0] ?? 0)
   return { pipeline, milestones, custody, failures }
@@ -116,7 +111,6 @@ describe("sipaPipeline tasks", () => {
     const h = start()
     const release = h.pipeline.observedAt.subscribe(() => {})
     await advance(0)
-    // Backoffs of 12, 24 and then 30 s: uncapped, the next would be 96 s.
     for (const ms of [12_000, 24_000, 30_000]) await advance(ms)
     expect(h.failures("sipaCheck")).toBe(4)
     release()

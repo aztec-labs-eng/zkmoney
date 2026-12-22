@@ -1,4 +1,3 @@
-/** One config and one set of reads per page: every session reads what ContractService was built from. */
 import { expect, it, vi } from "vitest"
 import { valueOf, type BridgeInProvider } from "@obsidion/front-core"
 import { createPace } from "@obsidion/core/cadence"

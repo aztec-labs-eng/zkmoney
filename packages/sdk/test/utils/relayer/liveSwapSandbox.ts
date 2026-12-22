@@ -1,4 +1,3 @@
-/** Read-only L1 assertions shared by the SDK and browser relayer tests. */
 import { createPublicClient, http, erc20Abi, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { extractPinnedOxideEnvTuple, oxideManifestEntries } from "@obsidion/core/oxide"

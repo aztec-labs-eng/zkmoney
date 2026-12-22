@@ -1,4 +1,3 @@
-/** What Home's claim sheet offers of one stashed link, off its flow's state and the page's claims. */
 import { describe, expect, it } from "vitest"
 import type { ClaimsState } from "@obsidion/front-core/headless"
 import { selectClaimOffer, type ClaimOffer } from "../../src/paylink/claimOffer"
@@ -35,7 +34,6 @@ const offer = (patch: Partial<Inputs>) =>
     refused: false,
     ...patch,
   })
-/** The outputs a case pins, the link by the fields it names. */
 type Pinned = Omit<Partial<ClaimOffer>, "link"> & { link?: Partial<PaymentLink> | null }
 const read = (state: Partial<Inputs["state"]>, link: Partial<PaymentLink> = {}) => ({
   state: { ...READ, ...state, link: { ...LINK, ...link } },

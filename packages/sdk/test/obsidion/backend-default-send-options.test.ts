@@ -1,11 +1,3 @@
-/**
- * Unit test for `ObsidionWalletBackend.getDefaultSendOptions`.
- *
- * The backend wallet pays through its own SponsorFPC once
- * setOwnSponsorFPCAddress is called; with no SponsorFPC it fails loud.
- *
- * Mock PXE / node in the style of `get-default-send-options.test.ts`.
- */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { describe, expect, it } from "vitest"
 

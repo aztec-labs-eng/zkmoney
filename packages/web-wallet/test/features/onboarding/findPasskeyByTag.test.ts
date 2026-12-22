@@ -1,10 +1,4 @@
 // @vitest-environment node
-/**
- * The pinned sign-in behind "find my passkey by tag": `enterWithPasskey` under a credential hint,
- * over the real auth service and the fake authenticator. One assertion pinned to the hinted
- * credential, the same anchors as an open sign-in, a cancel that stops every write wherever it
- * lands, and an `unknown` the glue can tell apart. Plus the lookup glue over the L1 reader.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
 import { credentialListEntries } from "@obsidion/sdk"
@@ -35,18 +29,16 @@ const h = vi.hoisted(() => ({
   getCode: vi.fn(),
   resolveSignInTagForCommit: vi.fn(),
   storageIdFromSecret: vi.fn(),
-  /** The registered L2 address of the account the identity read resolves. */
   readUserRecord: vi.fn(async () => ({ l2Address: ADDR, rollupVersion: 1n })),
   reportBackupPasskeySignIn: vi.fn(),
 }))
 
-/** The sign-in event as the sign-in reports it: a node suite has no window for the events path. */
 async function telemetryMock(
   importOriginal: () => Promise<typeof import("../../../src/lib/backupPasskeyTelemetry")>,
 ) {
   return { ...(await importOriginal()), reportBackupPasskeySignIn: h.reportBackupPasskeySignIn }
 }
-vi.mock("../../../src/lib/backupPasskeyTelemetry", telemetryMock) // debt-check-ignore: unmigrated sign-in
+vi.mock("../../../src/lib/backupPasskeyTelemetry", telemetryMock)
 const FACTORY = `0x${"11".repeat(20)}` as const
 const identityReader = {
   readNameOf: (...args: unknown[]) => h.readNameOf(...(args as [])),
@@ -96,7 +88,6 @@ const {
   readInstalledPasskeyKey,
   sealMasterKey,
 } = await import("@obsidion/front-core")
-/** The page's L1 reads: an account's installed keys, and the installed-key read over them. */
 const l1Reads = {
   readAuthKeys: (account: string) => h.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
   readInstalledPasskeyKey: (
@@ -111,7 +102,6 @@ const l1Reads = {
       },
     }),
 }
-/** A page whose Registry answers with the suite's sign-in resolution. */
 const registryPage = {
   config: {},
   chain: { resolveTag: (tag: string) => h.resolveSignInTagForCommit(tag) },
@@ -148,28 +138,23 @@ const registry: AnchorTier[] = [{ name: "registry", probes: [anchoring] }]
 const nameOf = (tag: string) => composeWireNameHash(tag, "zkmoney.eth")
 
 type Created = Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>
-/** The L1 account the identity read predicts for a master key under the catalog's factory. */
 const accountOf = (secret: Fr) =>
   predictAccountAddressLocally(FACTORY, deriveBootstrapKey(secret).address)
-/** The chain's entry for a sign-up key: its raw credential id as metadata. */
 const rootKey = (created: Created) => {
   const metadata = credentialIdToMetadata(created.credentialId)
   return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
 }
-/** The chain's entry for a backup key: oxide's prefix over the id's hash, the envelope, then the raw id. */
 const backupKey = (created: Created, envelope: Uint8Array) => {
   const metadata = `0x01${credentialIdHash(created.credentialId).slice(2)}${Buffer.from(
     envelope,
   ).toString("hex")}${credentialIdToMetadata(created.credentialId).slice(2)}` as const
   return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
 }
-/** What a tag read hands the sign-in: the account `created`'s master key opens, and its keys. */
 const hint = (created: Created, keys = [rootKey(created)]) => ({
   account: accountOf(created.secretKey),
   l2Address: ADDR,
   keys,
 })
-/** `created`'s master key sealed for `holder`, under the PRF the fake returns for it. */
 const sealFor = (ceremony: FakePasskeyCeremony, holder: Created, created: Created) =>
   sealMasterKey({
     masterKey: new Uint8Array(created.secretKey.toBuffer()),
@@ -179,7 +164,6 @@ const sealFor = (ceremony: FakePasskeyCeremony, holder: Created, created: Create
     credentialId: holder.credentialId,
   })
 
-/** A wallet whose address derivation recognises exactly `secret`. */
 function walletFor(secret: Fr, over: Record<string, unknown> = {}) {
   return {
     deriveAccountAddress: async (msk: Fr) => ({
@@ -190,7 +174,6 @@ function walletFor(secret: Fr, over: Record<string, unknown> = {}) {
   } as never
 }
 
-/** A phone answering with its own passkey; the service under test is the session's. */
 function phone() {
   const ceremony = new FakePasskeyCeremony({ route: "local" })
   const storage = testPage().database
@@ -206,10 +189,6 @@ function phone() {
   return { service, ceremony, storage, map }
 }
 
-/**
- * A laptop whose own copy answers a this-device request and another device answers the rest;
- * `divergent` makes the local copy return a key the account never used.
- */
 function laptop(over: { divergent?: boolean; assertAttachment?: "cross-platform" } = {}) {
   const ceremony = new FakePasskeyCeremony({
     route: "cross-device",
@@ -239,13 +218,11 @@ async function record(service: WebAlphaAuthService, created: Created, l2Address:
   })
 }
 
-/** A session entered with `created`: its record, the committed key, the pointers and the cache. */
 async function committed(service: WebAlphaAuthService, created: Created) {
   await record(service, created, ADDR)
   await service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
 }
 
-/** The tag this browser remembers for a credential, as `usertagFor` reads it from local storage. */
 function remember(created: Created, usertag: string) {
   return walletStorage.commitItem(
     "obsidion.obsidion_web_passkey_identity_map",
@@ -266,7 +243,6 @@ function remember(created: Created, usertag: string) {
   )
 }
 
-/** A gate that starts one attempt, as the real hook does on a phone. */
 function gateFor() {
   const controller = new AbortController()
   const gate = vi.fn(async () => ({ signal: controller.signal, reach: "unknown" as const }))
@@ -294,7 +270,6 @@ const nothingAdopted = (wallet: { createObsidionAccount: ReturnType<typeof vi.fn
 }
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
-/** What a sign-in reads beside its request: the account records and the session it starts in. */
 const signInDeps: WebSignIn = {
   accounts,
   get session() {
@@ -320,12 +295,10 @@ beforeEach(() => {
     removeItem: (k: string) => void tab.delete(k),
   })
   h.readNameOf.mockResolvedValue(nameOf("alice"))
-  // No L1 account for an unhinted sign-in's installed-key read.
   h.getCode.mockResolvedValue(undefined)
 })
 afterEach(() => {
   vi.unstubAllGlobals()
-  // A test that wraps a prototype method calls the one it found there: a spy left from an earlier test would call itself.
   vi.restoreAllMocks()
 })
 afterEach(closeTestSession)
@@ -426,7 +399,6 @@ describe("enterWithPasskey under a credential hint", () => {
       hints: hint(a, keys),
     })
     expect(result).toMatchObject({ entered: true, handle: "alice", address: ADDR })
-    // The sheet is held to the root's raw id and the backup's appended id.
     expect(ceremony.asserts).toEqual([[a.credentialId, b.credentialId]])
     expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
     expect(testCore().device.get().credentialId).toBe(b.credentialId)
@@ -450,7 +422,6 @@ describe("enterWithPasskey under a credential hint", () => {
     const { service, ceremony } = phone()
     const a = await service.createPasskey("@alice")
     const b = await service.createPasskey("@alice")
-    // Sealed under the root's PRF, not the backup's.
     const envelope = await sealFor(ceremony, a, a)
     ceremony.opts.assertOverride = () => b.credentialId
     const wallet = walletFor(a.secretKey)
@@ -491,8 +462,6 @@ describe("enterWithPasskey under a credential hint", () => {
   it("an unhinted sign-in whose key alone does not open the named account is sent to the tag field", async () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
-    // The account holds a second key: under its whole set the address is the registry's, under
-    // this key alone another, which is all an unhinted sign-in can derive.
     const wallet = walletFor(Fr.random(), {
       deriveAccountAddress: async (msk: Fr) => ({
         toString: () => (msk.equals(a.secretKey) ? OTHER : ELSEWHERE),
@@ -513,7 +482,6 @@ describe("enterWithPasskey under a credential hint", () => {
       }),
     ).rejects.toMatchObject({ code: "passkey.setUnread" })
     nothingAdopted(wallet)
-    // Pinned to the account's keys, the key is settled by the read: the mismatch stays the identity's.
     await expect(
       enterWithPasskey(wallet, page, "alice", {
         signIn: signInDeps,
@@ -529,7 +497,6 @@ describe("enterWithPasskey under a credential hint", () => {
   it("a hint that names a key other than this browser's record for the credential is the same refusal", async () => {
     const { service, storage } = phone()
     const a = await service.createPasskey("@alice")
-    // The record holds a different key than the one the passkey signs with.
     await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).upsert({
       credentialId: a.credentialId,
       l2Address: ADDR,
@@ -633,8 +600,6 @@ describe("enterWithPasskey under a credential hint", () => {
       tiers: registry,
       hints: hint(a),
     })
-    // A phone's own passkey answers as `platform` too; only a laptop's own copy is the certain
-    // wrong key, so a phone stays the weaker not-reproduced.
     expect(result).toMatchObject({
       entered: false,
       reason: "unknown",
@@ -653,7 +618,6 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const b = await service.createPasskey("@alice")
     const envelope = await sealFor(ceremony, b, a)
-    // The session this browser holds: the one-key record and its address.
     await record(service, a, ELSEWHERE)
     await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
     const wallet = walletFor(a.secretKey, {
@@ -695,14 +659,12 @@ describe("enterWithPasskey under a credential hint", () => {
       .fn()
       .mockImplementationOnce(() => building.promise)
       .mockImplementation(async () => account)
-    // Either key opens an account the registry names.
     const wallet = {
       deriveAccountAddress: async (msk: Fr) => ({
         toString: () => (msk.equals(a.secretKey) || msk.equals(b.secretKey) ? ADDR : OTHER),
       }),
       createObsidionAccount,
     } as never
-    // Nothing cancels the first entry: only the second's commit ends it.
     const enteringA = enterWithPasskey(wallet, page, "alice", {
       signIn: signInDeps,
       contractService: {} as never,
@@ -756,8 +718,6 @@ describe("enterWithPasskey under a credential hint", () => {
       hints: hint(a),
     })
     await until(() => createObsidionAccount.mock.calls.length === 1)
-    // The second session's pointers are saved, and the first build lands before the second's commit
-    // has moved the generation.
     let released = false
     const apply = opfsBackend.apply.bind(opfsBackend)
     const saving = vi.spyOn(opfsBackend, "apply").mockImplementation((ops) =>
@@ -822,8 +782,6 @@ describe("enterWithPasskey under a credential hint", () => {
       },
     ]
     ceremony.opts.assertOverride = () => a.credentialId
-    // The one-key list, while the registry still names the one-key address: the session lands
-    // there and its build waits.
     h.readUserRecord.mockResolvedValueOnce({ l2Address: ELSEWHERE, rollupVersion: 1n })
     const first = enterWithPasskey(wallet, page, "alice", {
       signIn: signInDeps,
@@ -833,7 +791,6 @@ describe("enterWithPasskey under a credential hint", () => {
       hints: { ...hint(a), l2Address: ELSEWHERE },
     })
     await until(() => createObsidionAccount.mock.calls.length === 1)
-    // The same key and credential under the chain's two-key list: a newer session, same storage id.
     const second = await enterWithPasskey(wallet, page, "alice", {
       signIn: signInDeps,
       contractService: {} as never,
@@ -880,7 +837,6 @@ describe("enterWithPasskey under a credential hint", () => {
       this: WebPasskeyIdentityMap,
       ...args
     ) {
-      // Held ahead of the rewrite, on the database the commit wrote through.
       holding ??= storage.write(() => held.promise)
       queued.resolve()
       return upsert.apply(this, args)
@@ -893,7 +849,6 @@ describe("enterWithPasskey under a credential hint", () => {
       tiers: registry,
       hints: hint(a, [rootKey(a), backupKey(b, envelope)]),
     })
-    // The commit stood; the record's rewrite is queued behind the held write when the session ends.
     await queued.promise
     service.lockOut()
     held.resolve()
@@ -910,7 +865,6 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const b = await service.createPasskey("@alice")
     const envelope = await sealFor(ceremony, b, a)
-    // The live session: the root key's one-key record and address.
     await record(service, a, ELSEWHERE)
     await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
     const building = deferred<typeof account>()
@@ -933,7 +887,6 @@ describe("enterWithPasskey under a credential hint", () => {
       signal: cancel.signal,
     })
     await until(() => createObsidionAccount.mock.calls.length === 1)
-    // The same key, so the storage id stayed; only the address moved.
     expect(service.recordsStale()).toBe(true)
     cancel.abort()
     building.resolve(account)
@@ -1000,9 +953,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const b = await service.createPasskey("@alice")
     const envelope = await sealFor(ceremony, b, a)
-    // The root's one-key record, from before the backup was added.
     await record(service, a, ELSEWHERE)
-    // The live session: the backup, recorded under the two-key set at the two-key address.
     const passkeys = [a.pubkey, b.pubkey]
     await service.recordRecoveryMetadata({
       credentialId: b.credentialId,
@@ -1039,7 +990,6 @@ describe("enterWithPasskey under a credential hint", () => {
     })
     expect(result).toMatchObject({ entered: true, address: ADDR })
     expect(await map.get(a.credentialId)).toMatchObject({ l2Address: ADDR, passkeySet: passkeys })
-    // The page's stores were loaded for the address the session already had.
     expect(service.recordsStale()).toBe(false)
   })
 
@@ -1071,7 +1021,6 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     const b = await service.createPasskey("@alice")
     const envelope = await sealFor(ceremony, b, a)
-    // An address neither set derives from either candidate.
     const nowhere = `0x${"dd".repeat(32)}`
     await record(service, a, nowhere)
     const wallet = walletFor(a.secretKey, {
@@ -1108,8 +1057,6 @@ describe("enterWithPasskey under a credential hint", () => {
     const a = await service.createPasskey("@alice")
     await record(service, a, ADDR)
     const wallet = walletFor(a.secretKey)
-    // A laptop sign-in admits the local copy, so the browser answers with a `platform` attachment;
-    // a bound-slot mismatch from it is the certain wrong key.
     const result = await enterWithPasskey(wallet, page, "alice", {
       signIn: signInDeps,
       contractService: {} as never,
@@ -1145,26 +1092,20 @@ describe("enterWithPasskey under a credential hint", () => {
     })
     if (result.entered || result.reason !== "unknown") throw new Error("unreachable")
     expect(result.storedAddressMismatch).toBe(false)
-    // Both slots were evaluated and neither derived the account.
     expect(result.addresses).toHaveLength(2)
     expect(result.addresses).not.toContain(ADDR)
     const pinned = { laptop: true, moreKeys: false }
     expect(diagnoseUnknown(result, ADDR, pinned)).toBe("LOCAL_COPY_WRONG_KEY")
-    // Another key on the account could be its root, so the same miss stays the plain mismatch.
     expect(diagnoseUnknown(result, ADDR, { laptop: true, moreKeys: true })).toBe(
       "PASSKEY_KEY_MISMATCH",
     )
-    // A phone's own passkey answers as `platform` too; the wrong-key verdict is a laptop's alone.
     expect(diagnoseUnknown(result, ADDR, { laptop: false, moreKeys: false })).toBe(
       "PASSKEY_KEY_MISMATCH",
     )
-    // Without the evidence, as the plain path calls it, nothing changes.
     expect(diagnoseUnknown(result, ADDR)).toBe("PASSKEY_KEY_MISMATCH")
-    // A one-slot answer proves nothing about the other slot.
     expect(diagnoseUnknown({ ...result, addresses: [result.addresses![0]!] }, ADDR, pinned)).toBe(
       "PASSKEY_KEY_MISMATCH",
     )
-    // Another device's answer is that device's, not this computer's copy.
     expect(
       diagnoseUnknown(
         { ...result, observed: { credentialId: a.credentialId, attachment: "cross-platform" } },
@@ -1172,8 +1113,6 @@ describe("enterWithPasskey under a credential hint", () => {
         pinned,
       ),
     ).toBe("PASSKEY_KEY_MISMATCH")
-    // A phone-steered answer whose label can't be believed names no class, so it is never this
-    // computer's certain wrong key.
     expect(
       diagnoseUnknown({ ...result, observed: { credentialId: a.credentialId } }, ADDR, pinned),
     ).toBe("PASSKEY_KEY_MISMATCH")
@@ -1193,13 +1132,10 @@ describe("enterWithPasskey under a credential hint", () => {
           contractService: {} as never,
           gate: gateFor().gate,
           tiers: registry,
-          // A tag pins an account the registry names; a remembered credential enters an unnamed
-          // account's signup too.
           hints: named ? hint(a) : { credentialId: a.credentialId },
           signal: cancel.signal,
         }),
       ).rejects.toSatisfy(isGateCancelled)
-      // The commit stood; the result that would have entered or resumed a signup did not.
       expect(service.isUnlocked()).toBe(true)
     }
   })
@@ -1263,14 +1199,12 @@ describe("enterWithPasskey under a credential hint", () => {
     const saving = vi.spyOn(opfsBackend, "apply").mockImplementation((ops) =>
       apply(ops).then(async () => {
         if (!bobsCommit && saves(ops, a.credentialId)) {
-          // Alice's pointers are saved: Bob's commit queues behind her turn before it ends.
           bobsCommit = service.commitSecret(
             { secretKey: b.secretKey, authProvider: b.authProvider },
             () => bobOwns,
           )
           for (let i = 0; i < 3; i++) await tick()
         } else if (saves(ops, b.credentialId)) {
-          // Bob's pointers are saved and his attempt is cancelled: his turn puts Alice's back.
           bobOwns = false
         }
       }),
@@ -1358,7 +1292,6 @@ describe("enterWithPasskey under a credential hint", () => {
   it("a plain enter's unknown carries the answering credential and its evidence, no verdict", async () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
-    // The name the passkey carries reads no account.
     h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const result = await enterWithPasskey(walletFor(a.secretKey), page, undefined, {
@@ -1375,7 +1308,6 @@ describe("enterWithPasskey under a credential hint", () => {
       pubkey: a.pubkey,
     })
     if (result.entered || result.reason !== "unknown") throw new Error("unreachable")
-    // No record was mismatched, so there is no verdict — the tag path diagnoses it instead.
     expect(result.verdict).toBeUndefined()
     expect(result.observed).toBeDefined()
     expect(h.getCode).toHaveBeenCalled()
@@ -1390,7 +1322,6 @@ describe("strictTag on the session's own key", () => {
     const a = await service.createPasskey("@alice")
     await committed(service, a)
     h.readNameOf.mockResolvedValue(nameOf("bob"))
-    // Through the map's own writes, which the commit's are queued with.
     await rememberUsertag(storage, "localhost", a.credentialId, "bob")
     const wallet = walletFor(a.secretKey)
     const strict = await enterWithPasskey(wallet, page, "alice", {
@@ -1417,7 +1348,6 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     const { service, ceremony } = phone()
     const a = await service.createPasskey("@alice")
     const wallet = walletFor(a.secretKey)
-    // A credential hint consults the cache first; a cancel during that read reaches no gate.
     const cache = deferred<undefined>()
     vi.spyOn(service, "recoverFromCache").mockReturnValueOnce(cache.promise)
     const cancel = new AbortController()
@@ -1436,7 +1366,6 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     await expect(entering).rejects.toSatisfy(isGateCancelled)
     expect(gate).not.toHaveBeenCalled()
     expect(ceremony.asserts).toEqual([])
-    // A tag consults no cache: a sign-in already cancelled goes straight to the refusal.
     const ended = new AbortController()
     ended.abort()
     await expect(
@@ -1531,8 +1460,6 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
     cancel.abort()
     building.resolve(account)
     await expect(entering).rejects.toSatisfy(isGateCancelled)
-    // The account is built after the commit, so the session already names it; a reload needs the
-    // stored account to keep it.
     expect(await service.rootCredentialId()).toBe(a.credentialId)
     expect(service.isUnlocked()).toBe(true)
     expect(h.addWebauthnAccount).toHaveBeenCalledWith({
@@ -1639,7 +1566,6 @@ describe("a cancel ends the hinted sign-in wherever it lands", () => {
 })
 
 describe("the backup sign-in event, once the envelope opened", () => {
-  /** A backup of `a`'s account answering the tag's sheet. */
   async function backupAnswers() {
     const { service, ceremony } = phone()
     const a = await service.createPasskey("@alice")
@@ -1670,7 +1596,6 @@ describe("the backup sign-in event, once the envelope opened", () => {
 
   it("a tag whose account the registry no longer names is refused", async () => {
     const { a, hints } = await backupAnswers()
-    // The envelope is sealed to the tag's account, so a backup cannot open another one.
     h.readNameOf.mockResolvedValue(`0x${"0".repeat(64)}`)
     const result = await enter(walletFor(a.secretKey), hints)
     expect(result).toMatchObject({ entered: false, reason: "unknown" })
@@ -1862,14 +1787,12 @@ describe("diagnoseMiss", () => {
 
   it("an entry naming our credential but carrying another key is no match", async () => {
     resolve()
-    // metadata is our credential id, but the key differs — id alone is not a match.
     h.readAuthKeysCounted.mockResolvedValue({ entries: [entry(0x20, 1)], authKeyCount: 1 })
     expect(await miss(evidence(), "alice")).toBe("DIFFERENT_PASSKEY")
   })
 
   it("a credential absent from an incomplete set is inconclusive, not a different passkey", async () => {
     resolve()
-    // Eight read, nine installed: ours could be the ninth.
     const eight = Array.from({ length: 8 }, (_, i) => entry(0x30 + i, 20 + i))
     h.readAuthKeysCounted.mockResolvedValue({ entries: eight, authKeyCount: 9 })
     expect(await miss(evidence(), "alice")).toBe("INCONCLUSIVE")

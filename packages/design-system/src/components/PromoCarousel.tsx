@@ -2,23 +2,15 @@ import { Children, useRef, type PointerEvent, type ReactNode } from "react"
 import { Icon, type IconName } from "./Icon"
 
 export interface PromoCarouselProps {
-  /** `PromoCard`s. */
   children: ReactNode
   ariaLabel: string
 }
 
-/** A pointer that travels this far is dragging the row, not pressing the card under it. */
 const DRAG_SLOP = 6
 
-/**
- * A row of `PromoCard`s that scrolls sideways: by touch or trackpad, by dragging with a mouse, and
- * by keyboard as focus moves from card to card. Three cards fit side by side where each has room
- * for its title; a narrower row shows one and a half, so the cut card says there is more.
- */
 export function PromoCarousel({ children, ariaLabel }: PromoCarouselProps) {
   const drag = useRef<{ id: number; x: number; left: number; moved: boolean } | null>(null)
 
-  // Touch and trackpads scroll the track natively; a mouse drags it here.
   const onPointerDown = (event: PointerEvent<HTMLUListElement>) => {
     if (event.pointerType !== "mouse" || event.button !== 0) return
     drag.current = {
@@ -47,14 +39,12 @@ export function PromoCarousel({ children, ariaLabel }: PromoCarouselProps) {
     drag.current = null
     if (!state.moved) return
     const track = event.currentTarget
-    // The click that ends a drag would press the card under the pointer.
     const swallow = (click: MouseEvent) => {
       click.stopPropagation()
       click.preventDefault()
     }
     track.addEventListener("click", swallow, { capture: true, once: true })
     setTimeout(() => track.removeEventListener("click", swallow, { capture: true }))
-    // Snapping stays off until the glide to the nearest card ends, so it cannot jump there first.
     track.scrollTo({ left: nearestCardLeft(track), behavior: "smooth" })
     const settle = () => delete track.dataset.dragging
     track.addEventListener("scrollend", settle, { once: true })
@@ -79,7 +69,6 @@ export function PromoCarousel({ children, ariaLabel }: PromoCarouselProps) {
   )
 }
 
-/** The scroll position that puts the card nearest the track's start at its start. */
 function nearestCardLeft(track: HTMLElement) {
   const max = track.scrollWidth - track.clientWidth
   let best = 0
@@ -93,13 +82,11 @@ function nearestCardLeft(track: HTMLElement) {
 export interface PromoCardProps {
   title: string
   body?: string
-  /** The glyph in a disc on the card's right. */
   icon?: IconName
   onClick?: () => void
   ariaLabel?: string
 }
 
-/** An 88px promotion on the card surface: a title, a line under it and a glyph on its right. */
 export function PromoCard({ title, body, icon, onClick, ariaLabel }: PromoCardProps) {
   const content = (
     <>

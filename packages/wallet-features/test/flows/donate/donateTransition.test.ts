@@ -1,4 +1,3 @@
-/** Every donate event against every state: one table pins each guard. */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import {
@@ -38,7 +37,6 @@ const EVENTS: Record<string, DonateEvent> = {
 
 const EDITS = { preset: { choice: PRESET }, other: { choice: OTHER }, accept: { accepted: true } }
 
-/** What each event changes in each state; absent means it leaves the state as it is. */
 const CHANGES: Record<string, Partial<Record<string, Partial<DonateState>>>> = {
   idle: { ...EDITS, confirm: { confirming: true } },
   noAmount: EDITS,

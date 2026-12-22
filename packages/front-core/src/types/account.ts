@@ -4,12 +4,6 @@ export type WebAuthnData = {
   credentialId: string
   pubkey: string
   secretKey?: string
-  /**
-   * Which authenticator created the credential. Local mirror of the synced map's
-   * field so the restart sign path (`getAuthProvider` → `createSignFn`) can
-   * dispatch `getSecurityKey` vs `getPlatformKey` without a map round-trip.
-   * Absent on accounts created before it existed (treated as `"platform"`).
-   */
   authenticatorType?: "platform" | "security-key"
 }
 
@@ -21,7 +15,6 @@ export type SignKeyConfig = {
 export type AccountState = {
   completeAddress: string
   signKeyConfig: SignKeyConfig
-  /** When the wallet was first entered on this device, ms epoch; 0 for an older build's mark. */
   enteredAt?: number
 }
 

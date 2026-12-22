@@ -1,7 +1,3 @@
-/**
- * The release check of a late withdrawal on the `MultiStepExecutor`: what its exit sheet reads of
- * each state, and which services a check waits on.
- */
 import { createPace } from "@obsidion/core/cadence"
 import {
   memoryStore,
@@ -35,7 +31,6 @@ describe("executorReleaseState", () => {
     ["runs", { status: "ready", value: true, refreshing: false }, "runs"],
     ["reverts", { status: "ready", value: false, refreshing: false }, "reverts"],
     ["failed", { status: "failed", error: new Error("rpc"), refreshing: false }, "unknown"],
-    // A sheet that opens again reads afresh, and never shows the last sheet's answer.
     ["read again", { status: "ready", value: false, refreshing: true }, "checking"],
     [
       "read again and failed",
@@ -56,7 +51,6 @@ describe("executorReleaseState", () => {
 })
 
 describe("executorReleases", () => {
-  // A locked account fails its service; the wallet stays built.
   const locked = new Error("locked")
   const releases = executorReleases(
     queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
@@ -70,7 +64,6 @@ describe("executorReleases", () => {
 
   it("checks a record that kept its finalization request without the account", async () => {
     const kept = record({ finalizationRequest: `0x${"fe".repeat(32)}` as Hex })
-    // The load ran: it found no stored record, past the account it needs none of.
     const refused = await releases(kept)
       .read()
       .catch((e: unknown) => e)

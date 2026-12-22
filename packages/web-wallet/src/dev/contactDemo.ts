@@ -5,7 +5,6 @@ import type { DemoMode } from "./demoFlag"
 import { delay } from "./delay"
 import { demoContacts } from "./demoFixtures"
 
-/** A tag at the length limit, still on a retired rollup. */
 export const LONG_STALE_TAG = "mslongtag".padEnd(MAX_TAG_LENGTH, "x")
 
 export function longDemoContacts(): Contact[] {
@@ -34,10 +33,6 @@ export function longDemoContacts(): Contact[] {
   ]
 }
 
-/**
- * Local registry responses, after a latency on `clock`; persistence and fresh-verification
- * decisions remain real.
- */
 export async function demoContactResolution(
   demo: Pick<DemoMode, "firstTime">,
   tag: string,

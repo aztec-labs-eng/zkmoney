@@ -34,7 +34,6 @@ function endpoint(value: string | undefined, label: string): string | undefined 
   return value.replace(/\/$/, "")
 }
 
-// Shell readers take fields with `jq -r .field`, which prints "null" for a missing one.
 const REQUIRED_TARGET_FIELDS = [
   "target",
   "awsAccountId",
@@ -106,7 +105,6 @@ export function resolveTarget(
     throw new Error("Invalid Oxide Portal")
   const region = env.PLYG_AWS_REGION || "eu-west-2"
   if (!/^[a-z]{2}-[a-z]+-\d$/.test(region)) throw new Error("Invalid playground AWS region")
-  // Two adjacent ALB priorities per deployment. AWS reports a collision for the operator to resolve.
   const listenerPriority =
     1000 + (createHash("sha256").update(deployment).digest().readUInt32BE(0) % 24000) * 2
   return {

@@ -1,14 +1,3 @@
-/**
- * Node-side Aztec sandbox wallet bootstrap.
- *
- *   - in-process PXE via `ObsidionWalletBackend.create(node)` (`@aztec-labs/pxe/server`)
- *   - deterministic Schnorr admin account derived from the CLI's Aztec secret
- *
- * The wallet must be pre-funded via the L1-deposit flow before
- * `transferToTag` will succeed — see `commands/sendPayment.ts` for the
- * known-regression note.
- */
-
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -44,22 +33,13 @@ import { updatePersistedIdentity } from "./identity.ts"
 import { log } from "./log.ts"
 
 export interface AztecWallet {
-  /** L2 address of the CLI account on the sandbox. */
   l2Address: string
   defaultTokenAddress: string
   tokenSymbol: string
   tokenDecimals: number
-  /** Exposed for the front-core pipeline adapters (verifier, NodeLike, tag resolver). */
   tokenService: TokenService
   backend: ObsidionWalletBackend
   account: Awaited<ReturnType<ObsidionWalletBackend["createAdminAccount"]>>["account"]
-  /**
-   * Tag-to-tag private transfer via TokenService. Amount is human-readable
-   * (e.g. "10" for 10 DAI). Returns the L2 tx hash and the parsed atomic
-   * amount. Under codec 2.0 the recipient discovers the on-chain
-   * `TransferEvent` via PXE sync — no offchain envelope is shipped on the
-   * XMTP wire.
-   */
   transferToTag(args: {
     recipientL2Address: string
     amount: string
@@ -70,15 +50,7 @@ export interface AztecWallet {
     txHash: string
     amountAtomic: bigint
   }>
-  /** Private balance in atomic units. */
   getBalance(): Promise<bigint>
-  /**
-   * Drive `TokenService.verifyTransferClaims` against the recipient's PXE
-   * and return whether the on-chain `TransferEvent` matches the claimed
-   * sender / recipient / amount. Used by the `listen` command to
-   * exercise the full receive path — the bot doesn't otherwise need this
-   * in production.
-   */
   verifyTransferByClaims(args: {
     senderL2Address: string
     amountAtomic: string | bigint
@@ -96,14 +68,6 @@ export interface GetOrCreateWalletOptions {
   l1RpcUrl: string
 }
 
-/**
- * Resolve the fee payment method for sandbox txs.
- *
- * Priority (matches deploy.ts setupFeePaymentMethod):
- *   1. Our deployed `sponsorFPC` from the profile snapshot, wrapped in
- *      `ObsidionFeeJuicePaymentMethod` (the FPC the wallet uses in production).
- *   2. Aztec Labs' default `SponsoredFPC` registered manually on the PXE.
- */
 async function resolveFeePaymentMethod(
   backend: ObsidionWalletBackend,
   contractService: ContractService,
@@ -150,21 +114,15 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   log.info("connecting to Aztec node", { nodeUrl })
   const aztecNode = createNode(nodeUrl, AZTEC_NODE_API_KEY)
 
-  // Prover off on sandbox (fast iteration), on for testnet/mainnet where the
-  // network rejects unproven txs.
   const proverEnabled = network !== Network.SANDBOX
   const networkType: NetworkType = network as NetworkType
   const csStorage = new NodeContractServiceStorage(networkType)
-  // The token's metadata comes from its portal's immutables, so the manifest's deployment is wired
-  // before the first read.
   const tuple = await loadOxideManifestTuple({
     manifestUrl: opts.oxidePointer.manifestUrl,
     portal: opts.oxidePointer.portal,
     expectedGitSha: opts.oxidePointer.expectedGitSha,
     network: network as Network,
   })
-  // Read-only viem surface; the mnemonic is anvil's public dev one (sandbox) and
-  // is only used to satisfy the extended-client account slot, never to sign.
   const l1Client = createExtendedL1Client(
     [opts.l1RpcUrl],
     "test test test test test test test test test test test junk",
@@ -188,8 +146,6 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
 
   const sponsoredFeePaymentMethod = await resolveFeePaymentMethod(backend, contractService)
 
-  // Deterministic salt = Fr.ONE matches the relayer; same secret → same L2
-  // address across runs.
   const salt = Fr.ONE
   const { account } = await backend.createAdminAccount(
     identity.secretFr,
@@ -204,15 +160,9 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     updatePersistedIdentity(identity, { l2Address })
   }
 
-  // TokenService owns contract registration, artifact lookup, decimal
-  // handling, AND the L1<->L2 bridge surface. The
-  // wallet uses the same service, so the bot stays in lock-step with the
-  // deployed token's actual ABI.
   const tokenService = await TokenService.create(backend, account)
   const tokenInfo = await tokenService.fetchTokenInformation()
 
-  // Sends dispatch through the oxide TEE co-signer. Fail-soft: receive/verify flows don't need it,
-  // and the sdk throws a clear error if a send runs without one.
   try {
     const teeSigner = await loadTeeSigner(tuple.enclaveUrl, tuple.portal as `0x${string}`, l1Client)
     tokenService.setTeeSigner(teeSigner)
@@ -223,9 +173,6 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     })
   }
 
-  // TEE-dispatch sends require spend metadata for every nullified note. The bot's
-  // Schnorr admin account binds it directly from its own key material (the
-  // "Schnorr fixtures" path named by TokenService.sendToken's contract).
   const resolveSpendMetadata: SpendMetadataResolver = async (nullified) => {
     if (nullified.owner.toString() !== account.getAddress().toString()) {
       throw new Error(`spend metadata requested for foreign owner ${nullified.owner}`)
@@ -238,8 +185,6 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       creationTxHash: nullified.creationTxHash,
     })
   }
-  // Lazily spent deposits need the recipient's address preimage + nullifier hiding key
-  // (ObsidionAccounts derive these themselves; Schnorr accounts bind them manually).
   const resolveDepositSpendMetadata = async (recipient: AztecAddress) => {
     if (recipient.toString() !== account.getAddress().toString()) {
       throw new Error(`deposit-spend metadata requested for foreign recipient ${recipient}`)
@@ -288,7 +233,6 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
         amountAtomic: amountAtomic.toString(),
       })
 
-      // Fire-and-forget
       void result.txPromise
         .then((settled) => {
           log.info("transfer landed", {
@@ -306,7 +250,6 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       }
     },
     async getBalance() {
-      // At the chain head: the bot has no transfer scan to move its PXE anchor.
       const { value } = await backend.atAnchor(() => tokenService.getBalance(), { fresh: true })
       return value
     },
@@ -316,12 +259,6 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   }
 }
 
-/**
- * Register the sender with PXE, then verify the transfer claims. Registration
- * must come first: without it PXE never decrypts the on-chain TransferEvent
- * into the recipient's scope and the notes stay invisible/unspendable (mirrors
- * web's createTransferVerifier adapter).
- */
 export async function registerSenderThenVerify(
   deps: {
     pxe: unknown
@@ -358,9 +295,6 @@ export async function registerSenderThenVerify(
     blockNumber: args.blockNumber,
     txHash: TxHash.fromString(args.txHash),
     recipientAccount: deps.account as never,
-    // Bubble amount is already atomic (`m.content.amount` is a stringified
-    // atomic bigint per the codec schema), so skip TokenService's
-    // human-readable parse.
     useRawAmount: true,
   })
   return result.ok

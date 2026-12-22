@@ -15,7 +15,6 @@ const RELEASE_ASSETS = [
   "zkmoney-desktop-windows-setup.exe",
 ]
 
-/** A page's links: markdown links and autolinks. */
 function markdownLinks(markdown: string): string[] {
   return [
     ...[...markdown.matchAll(/\]\(([^)\s]+)\)/g)].map((match) => match[1]),

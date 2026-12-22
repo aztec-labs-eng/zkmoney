@@ -3,19 +3,15 @@ import { Icon } from "./Icon"
 export interface FilterChipOption<T extends string> {
   value: T
   label: string
-  /** After the label, such as "edit-line" on a chosen custom date range. */
   trailingIcon?: string
 }
 
 interface FilterChipsBase<T extends string> {
   options: readonly FilterChipOption<T>[]
-  /** Names the row. Omit it inside a `FilterSection`, whose label names the group. */
   ariaLabel?: string
-  /** "fill" is the row over a list; "outline" the outlined chips of a filter panel. Default "fill". */
   variant?: "fill" | "outline"
 }
 
-/** One chip selected at a time. */
 export interface FilterChipsSingleProps<T extends string> extends FilterChipsBase<T> {
   value: T
   onChange: (value: T) => void
@@ -24,7 +20,6 @@ export interface FilterChipsSingleProps<T extends string> extends FilterChipsBas
   onToggle?: never
 }
 
-/** At most one chip selected; pressing the selected chip clears it. */
 export interface FilterChipsDeselectProps<T extends string> extends FilterChipsBase<T> {
   value: T | undefined
   onChange: (value: T | undefined) => void
@@ -33,7 +28,6 @@ export interface FilterChipsDeselectProps<T extends string> extends FilterChipsB
   onToggle?: never
 }
 
-/** Any number of chips selected, each pressed on and off. */
 export interface FilterChipsMultiProps<T extends string> extends FilterChipsBase<T> {
   values: readonly T[]
   onToggle: (value: T) => void
@@ -47,7 +41,6 @@ export type FilterChipsProps<T extends string> =
   | FilterChipsDeselectProps<T>
   | FilterChipsMultiProps<T>
 
-/** A row of capsules that filter a list, each a toggle button. */
 export function FilterChips<T extends string>(props: FilterChipsProps<T>) {
   const { options, ariaLabel, variant = "fill" } = props
   const pressed = (value: T) =>

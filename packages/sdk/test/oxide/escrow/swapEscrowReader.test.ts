@@ -1,8 +1,3 @@
-/**
- * The escrow reader's `deployAndExecute` simulation decides whether a funded escrow is fillable or
- * parked for recovery, so what it sends matters: it pays its caller the tip, and a zero-address caller
- * makes every simulation revert on the ERC20 transfer.
- */
 import { describe, expect, it, vi } from "vitest"
 import {
   type Abi,
@@ -52,7 +47,6 @@ const client = (
 ) =>
   ({
     call: vi.fn(call),
-    // DAI's balance of the escrow; nothing else holds any.
     readContract: vi.fn(async ({ address, args }: { address: string; args: readonly string[] }) =>
       address === DAI && args[0] === ESCROW ? 7n : 0n,
     ),
@@ -65,7 +59,6 @@ describe("L1SwapEscrowReader.deploySimulates", () => {
   const RUN = encodeSwapEscrowExecute(V2)
 
   it("simulates the factory's run of the calldata as the given payee", async () => {
-    // The run succeeds only when the payee sends it to the factory, since it pays its sender the tip.
     const node = async ({ to, data, account }: { to: string; data: string; account?: string }) => {
       if (to !== FACTORY || data !== RUN || account !== ARGS.recipient) {
         throw new CallExecutionError(new ExecutionRevertedError(), {})
@@ -108,7 +101,6 @@ describe("L1SwapEscrowReader.deploySimulates", () => {
   })
 })
 
-/** Logs a factory or escrow emitted, answered the way `getContractEvents` filters them. */
 interface ChainLog {
   address: string
   eventName: string
@@ -172,13 +164,7 @@ describe("L1SwapEscrowReader.executedLog", () => {
     })
     const c = client(
       async () => ({}),
-      chain([
-        run("0x05", 90n, 0),
-        // A stranger's run in the release's block, earlier in its order.
-        run("0x06", 95n, 3),
-        run("0x08", 97n, 1),
-        run("0x07", 95n, 9),
-      ]),
+      chain([run("0x05", 90n, 0), run("0x06", 95n, 3), run("0x08", 97n, 1), run("0x07", 95n, 9)]),
     )
     const reader = new L1SwapEscrowReader(c, { dai: DAI })
     await expect(
@@ -195,7 +181,6 @@ describe("L1SwapEscrowReader.executedLog", () => {
       transactionHash,
       blockNumber,
     })
-    // The head is 100 and the window 20 blocks: the release at 10 and its run at 12 are older.
     const c = client(async () => ({}), chain([run("0x0c", 12n), run("0x5f", 95n)]))
     const reader = new L1SwapEscrowReader(c, {
       dai: DAI,
@@ -205,7 +190,6 @@ describe("L1SwapEscrowReader.executedLog", () => {
     await expect(
       reader.executedLog(FACTORY, ESCROW, { blockNumber: 10n, logIndex: 4 }),
     ).resolves.toMatchObject({ txHash: "0x0c" })
-    // Nothing within a window after the release: the window before the head still counts.
     const late = client(async () => ({}), chain([run("0x5f", 95n)]))
     await expect(
       new L1SwapEscrowReader(late, {
@@ -244,7 +228,6 @@ describe("L1SwapEscrowReader.executedLog", () => {
             ? [{ transactionHash: "0x03", blockNumber: 101n, logIndex: 0 }]
             : [],
       ) as object),
-      // viem answers from its cache unless told not to; the execution landed in block 101.
       getBlockNumber: vi.fn(async (args?: { cacheTime?: number }) =>
         args?.cacheTime === 0 ? 101n : 100n,
       ),
@@ -335,7 +318,6 @@ describe("L1SwapEscrowReader.logsIn", () => {
     topics: [selector(SwapEscrowAbi, "EscrowRecovered"), pad(DAI), pad(ARGS.recipient)],
     data: encodeAbiParameters([{ type: "uint256" }], [1n]),
   })
-  /** A client whose receipt for `TX` holds `logs`, in that order, in block 120. */
   const receiptOf = (logs: { address: string; topics: Hex[]; data: Hex }[]) =>
     ({
       ...(client(async () => ({})) as object),
@@ -393,8 +375,6 @@ describe("L1SwapEscrowReader reads", () => {
   })
 })
 
-// oxide exports the pre-`EscrowBase` names without a test of its own; the prod v6 factory and escrow
-// emit exactly these topics (their bytecode carries them).
 describe("the legacy swap-escrow events", () => {
   it.each([
     [

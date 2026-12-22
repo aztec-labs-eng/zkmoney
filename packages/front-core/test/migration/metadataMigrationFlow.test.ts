@@ -28,8 +28,6 @@ function fixture() {
     prepare: vi.fn(async () => "signed-plan"),
     ready: vi.fn(async () => {}),
     observe: vi.fn(async () => ({ ...observed })),
-    // The service's answer: with the allowance spent and no sponsorship, only the record update a
-    // landed bootstrap carries can still finish the setup.
     observeSubmitted: vi.fn(async () => ({
       kind:
         observed.bootstrapSpent && !observed.recurringSponsorship
@@ -60,7 +58,7 @@ describe("shared metadata migration", () => {
     const { drive, steps, observed, stored } = fixture()
     await drive()
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
-    await drive() // Restart while the submission result is unknown.
+    await drive()
     expect(steps.broadcast).toHaveBeenCalledTimes(1)
     observed.bootstrapStatus = "included"
     observed.bootstrapSpent = true
@@ -71,7 +69,7 @@ describe("shared metadata migration", () => {
     observed.messagesReady = true
     await drive()
     expect(steps.subscribe).toHaveBeenCalledTimes(1)
-    await drive() // Restart after sending the subscription, before its receipt.
+    await drive()
     expect(steps.subscribe).toHaveBeenCalledTimes(1)
     observed.subscriptionStatus = "included"
     observed.recurringSponsorship = true
@@ -356,7 +354,6 @@ describe("shared metadata migration", () => {
     Object.assign(observed, { subscriptionStatus: "included", recurringSponsorship: true })
     observed.sent = true
     await drive({ start: true })
-    // The block that held the subscription was dropped, and its note with it.
     Object.assign(observed, { subscriptionStatus: "dropped", recurringSponsorship: false }, seen)
     steps.subscribe = vi.fn(async (_plan, onTxHash) => onTxHash("subscription-again"))
 
@@ -370,7 +367,6 @@ describe("shared metadata migration", () => {
     Object.assign(steps, { waitsForRegistration: true })
     await drive({ start: true })
     expect(stored()).toMatchObject({ phase: "waiting", plan: "signed-plan" })
-    // The registration run spent the bootstrap allowance; its subscription is not there yet.
     observed.bootstrapSpent = true
     await drive({ promptless: true })
     expect(stored().phase).toBe("waiting")
@@ -402,7 +398,6 @@ describe("shared metadata migration", () => {
     await drive()
     expect(stored()).toMatchObject({ phase: "waiting", waitReason: ["migration.priceStale"] })
     expect(stored().error).toBeUndefined()
-    // Each pass keeps the reason: the run does not read as sending between them.
     persist.mockClear()
     await drive({ promptless: true })
     expect(persist.mock.calls.map(([record]) => record.phase)).not.toContain("recovering")
@@ -572,12 +567,12 @@ describe("shared metadata migration", () => {
     observed.bootstrapSpent = true
     await follow()
     expect(stored().phase).toBe("awaitingMessages")
-    await follow() // A reload while the record update is on its way.
+    await follow()
     expect(stored().phase).toBe("awaitingMessages")
     observed.metadataSettled = true
     observed.messagesReady = true
     await follow()
-    await follow() // A reload after the subscription was submitted, before its receipt.
+    await follow()
     expect(steps.subscribe).toHaveBeenCalledTimes(1)
     observed.subscriptionStatus = "included"
     observed.recurringSponsorship = true
@@ -588,7 +583,6 @@ describe("shared metadata migration", () => {
     expect(steps.prepare).not.toHaveBeenCalled()
     expect(steps.ready).not.toHaveBeenCalled()
     expect(steps.broadcast).not.toHaveBeenCalled()
-    // The subscription; a registration run's recovery sends nothing.
     expect(exclusive).toHaveBeenCalledTimes(1)
   })
 
@@ -596,7 +590,6 @@ describe("shared metadata migration", () => {
     const { drive, steps, observed, stored } = fixture()
     const held: string[] = []
     const sent = async (txHash: string) => {
-      // The record holds the hash first; the step waits for the operation's save.
       expect([stored()?.bootstrapTx, stored()?.subscriptionTx]).toContain(txHash)
       await Promise.resolve()
       held.push(txHash)
@@ -771,7 +764,6 @@ describe("shared metadata migration", () => {
     await drive()
     observed.bootstrapStatus = "dropped"
     await drive()
-    // The first bootstrap lands, so its resend is dropped.
     observed.bootstrapSpent = true
     await drive()
     expect(steps.broadcast).toHaveBeenCalledTimes(2)
@@ -807,7 +799,6 @@ describe("shared metadata migration", () => {
     observed.bootstrapStatus = "dropped"
     vi.mocked(steps.broadcast).mockRejectedValueOnce(new StalePlanError("changed"))
     await drive()
-    // The first bootstrap lands while the replacement is prepared, so its allowance refuses it.
     vi.mocked(steps.prepare).mockImplementationOnce(async () => {
       observed.bootstrapSpent = true
       observed.bootstrapStatus = "included"
@@ -828,7 +819,6 @@ describe("shared metadata migration", () => {
   it("waits for the user's start, sending nothing, when the deployments changed", async () => {
     const { steps, persist, stored } = fixture()
     steps.binding = vi.fn(async () => "redeployed")
-    // An earlier version halted such a run.
     const halted = {
       ...newMetadataMigration("migration", "bound-deployments"),
       phase: "needsAttention" as const,
@@ -867,7 +857,6 @@ describe("shared metadata migration", () => {
     )
   })
 
-  // The allowance is spent, so a new run could never send its own bootstrap.
   it.each([
     ["waits for its landed bootstrap", "included", { phase: "waiting" }],
     [
@@ -913,13 +902,11 @@ describe("shared metadata migration", () => {
     }
   })
 
-  // The source keeps each batch it sent, so funds on their way do not stop the run.
   it("prepares a run again that moved funds when the deployments changed", async () => {
     const { drive, steps, observed, persist, stored } = fixture()
     observed.metadataSettled = true
     observed.recurringSponsorship = true
     steps.binding = vi.fn(async () => "redeployed")
-    // An earlier version halted such a run.
     await persist({
       ...newMetadataMigration("migration", "bound-deployments"),
       phase: "needsAttention",
@@ -955,7 +942,7 @@ describe("shared metadata migration", () => {
     await drive()
     observed.bootstrapStatus = "included"
     observed.bootstrapSpent = true
-    observed.complete = true // No source units left is insufficient evidence of completion.
+    observed.complete = true
     await drive()
     expect(stored().phase).toBe("awaitingMessages")
   })

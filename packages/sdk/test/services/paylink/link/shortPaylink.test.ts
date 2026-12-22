@@ -52,10 +52,6 @@ async function shortLink(): Promise<{ params: PaylinkParams; key: LinkKey }> {
   return { params, key: keys.link! }
 }
 
-/**
- * A node holding `logs` under the link's tag, each in a tx with `nullifiers` and signed by `signer`,
- * the link's own key unless given.
- */
 async function nodeWith(
   key: LinkKey,
   logs: { payload: Uint8Array; nullifiers: Fr[]; signer?: LinkKey }[],

@@ -1,8 +1,3 @@
-/**
- * A requester's way to be paid outside zk.money, as the payer opens it: who is paid and how much over
- * the way's details, each with its copy button, then the app's own page where it has one, and
- * "I’ve sent it" where the requester hears of it.
- */
 import type { ReactNode } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import { DetailRows, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -24,17 +19,11 @@ export function PayMethodView({
   onBack,
   report,
 }: {
-  /** The avatar or badge over the title. */
   mark: ReactNode
-  /** What the payer pays, shown; none for any amount. */
   amount?: string
   shown: MethodPage
   tag: string
   onBack: () => void
-  /**
-   * Telling the requester it was sent: whether it is sending, why the last try failed, the send, and
-   * whether the requester confirms it, as on a split share, rather than it reading paid at once.
-   */
   report?: { sending: boolean; failed?: { error: unknown }; send: () => void; confirms?: boolean }
 }) {
   const open = shown.open
@@ -87,7 +76,6 @@ export function PayMethodView({
   )
 }
 
-/** Each detail, with its copy button where it has something to copy. */
 function Details({ details }: { details: readonly MethodDetail[] }) {
   const { page } = useSession()
   const copying = useScreenFlow(page, () => openCopyFlow({ clock: page, write: writeClipboard }))

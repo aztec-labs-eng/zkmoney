@@ -1,4 +1,3 @@
-/** A split's page: each share's status from its request, and how a paid one was paid. */
 import { expect, it } from "vitest"
 import type {
   OperationRecord,

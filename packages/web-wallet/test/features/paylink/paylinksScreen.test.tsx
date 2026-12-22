@@ -1,4 +1,3 @@
-// A Paylinks row offers its creator's recovery beside Copy link and hands each to the host.
 import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
@@ -14,7 +13,6 @@ declare global {
 const PAYLINK = "https://wallet.example/link#frag"
 const NOW = Date.UTC(2026, 7, 27, 12)
 
-/** An unclaimed link this account made, with the creator action the engine offers for it. */
 const link = (creatorAction?: "cancel" | "reclaim") =>
   ({
     kind: "link",
@@ -36,7 +34,6 @@ const link = (creatorAction?: "cancel" | "reclaim") =>
     },
   } as unknown as RowItem)
 
-/** The host's calls, recorded. */
 function fakeHost() {
   const calls = { recovered: [] as RowItem[], copied: [] as [string, string][] }
   return {

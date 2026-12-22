@@ -1,4 +1,3 @@
-/** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
   createOxideTeeSignerSource,
   ensAddresses,
@@ -163,127 +162,76 @@ import { signInDeps } from "./signInDeps"
 import { signupFront } from "./signupFront"
 import type { L1Wallet } from "@obsidion/front-core"
 
-/** What the page entry builds once, after the config resolves: every session it opens shares it. */
 export interface Page extends EnginePage, PageSessions, PageReads {
-  /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
   auth: WebAlphaAuthService
-  /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
   device: Device
   sessionLock: SessionLock
-  /** The page's one current session. */
   current: CurrentSession
-  /** This tab's signup before its passkey. */
   signup: SignupStash
-  /** Home's deposit sheet is asked for: the page's overlay waits on it until the sheet mounts. */
   depositSheet: Store<boolean>
-  /** Later was chosen on the Reload prompt: no screen shows it again until the page reloads. */
   reloadLater: Store<boolean>
-  /** What a sign-in takes of the session it starts in. */
   signInDeps: typeof signInDeps
-  /** What this build hands a signup on a page that no platform member answers. */
   signupFront: typeof signupFront
   pastUser: PastUser
   claims: Claims
-  /** A tag's registry binding over a fresh manifest. */
   verifyTag: (tag: string) => ReturnType<typeof verifyTag>
   teeSignerSource: TeeSignerSource
   wagmi: Config
-  /** The connected L1 wallet. */
   l1Wallet: L1Wallet
   capacity: PortalCapacityRegistry
   activeTab: ActiveTabHold
-  /** Whether this page runs the wallet: the gate activates it, a takeover revokes it. */
   tabState: Store<TabState>
-  /** Whether this origin held no wallet database when the page started. */
   freshOrigin: FreshOrigin
-  /** The wallet entry's demo switch, which a refused seed turns off. */
   demo: DemoMode
-  /** The wallet entry's: every view before the Page reads the same one. */
   analytics: Analytics
-  /** The wallet entry's: the page's passkey ceremonies report the tab's request to it. */
   dialogs: DialogLayers
-  /** The pre-sign-in screens' holds on the endpoints pill, which a reload would cut short. */
   endpointHolds: Store<number>
-  /** The cache the L1 wallet's React hooks read through. */
   queryClient: QueryClient
   tokenServices: TokenServices
-  /** The chain seconds the page's views gate on. */
   chainClock: ChainClock
-  /** The newest block an L1 checkpoint holds, which a spend or a move send is final at. */
   checkpointedTip: CheckpointedTip
-  /** The rollup's slot grid. */
   slotGrid: QueryEntry<ArrivalGrid>
-  /** A split by the seed its link carries (0x-hex); a visitor with no account reads it too. */
   splitOf: SplitReads
-  /** The same split, read every few seconds until it first lands: a link opened before its publish. */
   splitArrivalOf: SplitReads
-  /** A requester's pay-details record by the seed a link carries (0x-hex). */
   payDetailsOf: PayDetailsReads
-  /** What a SIPA of the pinned table accepts for each intent. */
   depositTokens: (intent: SipaIntentName) => QueryEntry<DepositTokens>
-  /** This browser's claims, probed when a view first reads them. */
   userAgent: ReadonlyStore<UserAgentInfo | undefined>
-  /** Whether this laptop can reach a phone for a passkey. */
   phoneReach: QueryEntry<PhoneReach>
-  /** Whether a node's network has proven a checkpoint. */
   networkReady: NetworkReady
-  /** The fee reads Home warns on. */
   highFees: HighFees
-  /** The connected L1 wallet's balances the deposit form reads. */
   l1Balance: L1Balances
-  /** Screening verdicts per L1 address. */
   screening: Screenings
-  /** Whether the notifications panel is open. */
   notificationsOpen: Store<boolean>
-  /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
   savingsMoveTiming: SavingsMoveTimings
-  /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
   fpcRefuel: Service<FpcRefuel>
-  /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
-  /** A dev build's onboarding preview, read when the signup screen opens. */
   onboardingMock?: () => OnboardingMock<BrowserPasskey> | null
-  /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
-  /** A demo page's screens, each opening where its start says on its first showing. */
   screens?: PageScreens
-  /** Every session of the page reads these. */
   rollup: RollupMigrationStores
-  /** The one request a connected wallet holds for the page, whichever sheet asked. */
   walletPrompt: WalletPrompt
-  /** Sky's live rate the landing advertises; the boot starts it. */
   landingRate: LandingRate
-  /** The taps the pre-boot screen took before the wallet's router was up. */
   preBoot: PreBoot
-  /** The witness wasm every proof on the page waits for: started once, a failed start again. */
   noirWasm: NoirWasm
-  /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
   preparedTicket: PreparedTicket
   ticketOffer: PageTicketOffer
   theme: PageTheme
   platform: BrowserPlatform
 }
 
-/** Where each screen of a demo page opens. */
 export interface PageScreens {
   deposit?: DepositStart
   withdraw?: WithdrawStart
   pay?: PayStart
-  /** What stands in for the pay page's report of a payment made another way. */
   payReports?: RequestReports
-  /**
-   * A split's link: its seed (0x-hex), whether the demo account opens it as a payer rather than a
-   * visitor, and what stands in for the payer's reports and rollup.
-   */
   split?: { seed: Hex; account?: true; reports: ShareReports; chainIdentity: ChainIdentity }
 }
 
-/** The boot's result: the resolved config and the page built over it. */
 export type PageBoot = WebBootConfig & { page: Page }
 
 export function openPage(
@@ -306,31 +254,18 @@ export function openPage(
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
-    /** The boot's, so the configuration read and the page's polls wait on one pace. */
     pace?: Pace
-    /** The boot's: whether the tab is shown, which the page's polls pause on. */
     visible?: ReadonlyStore<boolean>
-    /** The wallet entry's, which the boot started checking before this page existed. */
     freshOrigin?: FreshOrigin
-    /** The wallet entry's, which the views before this page already read. */
     demo?: DemoMode
-    /** The wallet entry's, which the views before this page already send through. */
     analytics?: Analytics
-    /** The wallet entry's, which the sheets before this page already follow. */
     dialogs?: DialogLayers
-    /** The wallet entry's, which the views before this page already report through. */
     errors: ErrorModal
-    /** A demo page's bridge in place of the profile's. */
     bridgeInProvider?: BridgeInProvider
-    /** A demo page's reads in place of the remote ones. */
     loaders?: Partial<PageLoaders>
-    /** A demo page's fake wallet, built over the page's pace and wagmi config. */
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
-    /** A demo page's TEE signer source in place of the enclave's. */
     teeSignerSource?: TeeSignerSource
-    /** A demo test's clock in place of this browser's. */
     now?: () => number
-    /** A demo page's chain time in place of the node's, which a demo page has none of. */
     chainClock?: ChainClock
   },
 ): Page {
@@ -346,7 +281,6 @@ export function openPage(
       l1: browserL1Exits(config, wagmi, pace, () => engine),
     }),
     ...(demoNow && { now: demoNow }),
-    // A demo keeps its database in memory and moves no money, so its holds count as kept.
     ...(demo.active() && { databaseBackend: { ...opfsBackend, durable: () => true } }),
   }
   const engine = openEnginePage(
@@ -381,7 +315,6 @@ export function openPage(
     { query, now },
     loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
   )
-  // The Main token's co-signer; it shares every token's fleet signers.
   const teeSignerSource =
     devTeeSigner ??
     createOxideTeeSignerSource({
@@ -395,7 +328,6 @@ export function openPage(
   const tabState = memoryStore<TabState>("pending")
   const { wallet } = engine
   const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
-  // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
   const pageNode = () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))
   const claims = createClaims()
@@ -541,7 +473,6 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
       teeSignerSource: page.teeSignerSource,
       sinceLoad,
       storagePrefixes: { root: WEB_STORAGE_PREFIX, sipaSlots: SIPA_SLOTS_PREFIX },
-      /** The account's address as this browser's passkey map records it. */
       openedAddress: () => {
         const { storageId, passkeyMap, credentialId } = page.device.get()
         if (namespace.id === null || storageId !== namespace.id || !credentialId) return undefined
@@ -574,7 +505,6 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
 declare module "@obsidion/front-core" {
   interface SessionParts {
     page: Page
-    /** The page's, as are `device` and `sessionLock`. */
     auth: WebAlphaAuthService
     device: ReadonlyStore<DeviceState>
     sessionLock: SessionLock

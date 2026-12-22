@@ -1,8 +1,3 @@
-/**
- * Golden ticket witness: everything the `golden_ticket` circuit needs to prove that a paylink note of
- * at least `threshold` sits under a recent note-tree root, siloed to a paylink escrow, bound to one
- * L1 owner. The wallet proves it; the account-service verifies it and grants the reduced schedule.
- */
 import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
@@ -23,10 +18,6 @@ import { registerEscrow } from "./claim/paylinkVoucher.js"
 
 export { PAYLINK_NOTE_STORAGE_SLOT }
 
-/**
- * The chain, as this PXE sees it, does not hold the link's note where the witness needs it: not
- * synced yet, pruned, or reorged. Nothing was redeemed; the wallet retries after the next block.
- */
 export class GoldenTicketWitnessError extends Error {
   readonly retryable = true
   constructor(message: string) {
@@ -35,12 +26,6 @@ export class GoldenTicketWitnessError extends Error {
   }
 }
 
-/**
- * Throws `registration.ticketLinkSpent` once a claim or refund spent the escrow, so its note no
- * longer backs a ticket. The note stays under every later root, where a proof still verifies, so
- * only the escrow's spend marker shows this. Nothing was redeemed, and a retry finds the same
- * spend.
- */
 async function assertEscrowUnspent(deps: GoldenTicketDeps, escrow: AztecAddress): Promise<void> {
   const spentAt = await escrowSpentAt(deps.wallet.node, escrow)
   if (spentAt !== undefined)
@@ -52,37 +37,25 @@ export interface GoldenTicketDeps {
   contractService: ContractService
 }
 
-/** The circuit's public inputs, in ABI order; `nullifier` is its return value. */
 export interface GoldenTicketPublicInputs {
   root: Fr
   blockNumber: number
   threshold: bigint
   token: AztecAddress
-  /** Direct then email paylink class ids. */
   classIds: [Fr, Fr]
   owner: EthAddress
 }
 
 export interface GoldenTicketWitness {
-  /** ABI input map for `noir_js` / `abiEncode`. */
   inputs: Record<string, unknown>
   publicInputs: GoldenTicketPublicInputs
-  /** The note's leaf in the note-hash tree; the nullifier derives from it. */
   uniqueNoteHash: Fr
   nullifier: Fr
-  /** What the note holds; below `threshold` the proof can only fail. */
   amount: bigint
 }
 
 const hex = (f: { toString(): string }) => f.toString()
 
-/**
- * The class pair a ticket proves against, direct then email: the link's own class in its flavor's
- * slot and the other flavor's current class in the other, so a link under an older reviewed class
- * still proves and a link under the current classes sends the current pair. `escrow` is the link's
- * escrow as `registerEscrow` resolves it. Its class must be one its own flavor has had here:
- * `registerEscrow` finds a reviewed class by id alone, whatever flavor the manifest lists it under.
- */
 export async function paylinkClassIds(
   contractService: Pick<ContractService, "getArtifactForContract" | "getKnownClassIds">,
   paylinkType: string,
@@ -106,7 +79,6 @@ export function goldenTicketNullifier(uniqueNoteHash: Fr): Promise<Fr> {
   return poseidon2HashWithSeparator([uniqueNoteHash], DOM_SEP__GOLDEN_TICKET)
 }
 
-/** The proof's public-input vector as bb.js emits it: the public params in order, then the return. */
 export function goldenTicketPublicInputVector(p: GoldenTicketPublicInputs, nullifier: Fr): Fr[] {
   return [
     p.root,
@@ -119,16 +91,6 @@ export function goldenTicketPublicInputVector(p: GoldenTicketPublicInputs, nulli
   ]
 }
 
-/**
- * The escrow's settled paylink note as the PXE stores it, read through `PXE.debug.getNotes`, the one
- * note-preimage read `@aztec-labs/pxe` 5.2.0 exposes. Upstream marks it debug-only because a note layout
- * is a contract's implementation detail; here the escrow contract and its note layout are
- * wallet-owned, the read runs inside the PXE job queue behind its block sync and the escrow's own
- * `sync_state`, and the `NotesFilter` / `NoteDao` types make a rename at the next repin a build
- * error. An escrow utility returning the same preimage replaces this at the next escrow redeploy,
- * since a new utility changes the class id. The escrow never nullifies this note, so the read
- * still finds it after a claim or refund: `assertEscrowUnspent` is the spent check.
- */
 async function readSettledPaylinkNote(
   wallet: Pick<ObsidionWallet, "getNotes">,
   escrow: AztecAddress,
@@ -143,13 +105,7 @@ async function readSettledPaylinkNote(
   return notes[0]
 }
 
-/**
- * The witness with everything but the owner and the threshold: the escrow rebuilt in this PXE, its
- * settled note, and the note's membership path under one block's note-tree root. Nothing here needs
- * the redeemer's key, so it can be read before the passkey exists.
- */
 export interface PreparedGoldenTicketWitness {
-  /** ABI inputs without `owner` and `threshold`. */
   inputs: Record<string, unknown>
   root: Fr
   blockNumber: number
@@ -160,12 +116,6 @@ export interface PreparedGoldenTicketWitness {
   amount: bigint
 }
 
-/**
- * Rebuild the escrow in this PXE, read its settled paylink note, and fetch the note's membership
- * path under the block's note-tree root. `blockNumber` defaults to the node's latest block. Throws
- * `GoldenTicketWitnessError` while the chain disagrees with the PXE, and
- * `registration.ticketLinkSpent` once a claim or refund spent the escrow.
- */
 export async function prepareGoldenTicketWitness(
   deps: GoldenTicketDeps,
   params: PaylinkParams,
@@ -240,13 +190,6 @@ export async function prepareGoldenTicketWitness(
   }
 }
 
-/**
- * Throws unless the prepared note is still the escrow's settled note and the escrow is unspent:
- * `GoldenTicketWitnessError` when this wallet no longer sees the note,
- * `registration.ticketLinkSpent` once a claim or refund spent the escrow. A link claimed or
- * cancelled since keeps its note under the prepared root, where a proof still verifies, so a
- * redeem checks this before it spends the ticket.
- */
 export async function assertGoldenTicketNoteSettled(
   deps: GoldenTicketDeps,
   params: PaylinkParams,
@@ -265,11 +208,6 @@ export async function assertGoldenTicketNoteSettled(
   await assertEscrowUnspent(deps, instance.address)
 }
 
-/**
- * Throws `registration.ticketLinkSpent` once a claim or refund spent the link's escrow. A redeem
- * runs it after the proof, the last read before its POST, so a spend that lands while the proof
- * runs stops the POST too.
- */
 export async function assertGoldenTicketLinkUnspent(
   deps: GoldenTicketDeps,
   params: PaylinkParams,
@@ -278,7 +216,6 @@ export async function assertGoldenTicketLinkUnspent(
   await assertEscrowUnspent(deps, instance.address)
 }
 
-/** Binds a prepared witness to the redeemer and the threshold the service asks for. */
 export function finishGoldenTicketWitness(
   prepared: PreparedGoldenTicketWitness,
   opts: { threshold: bigint; owner: EthAddress },
@@ -304,7 +241,6 @@ export function finishGoldenTicketWitness(
   }
 }
 
-/** {@link prepareGoldenTicketWitness} then {@link finishGoldenTicketWitness}, in one call. */
 export async function buildGoldenTicketWitness(
   deps: GoldenTicketDeps,
   params: PaylinkParams,
@@ -313,7 +249,6 @@ export async function buildGoldenTicketWitness(
   return finishGoldenTicketWitness(await prepareGoldenTicketWitness(deps, params, opts), opts)
 }
 
-/** Packed `PaylinkNote` items in declaration order. */
 function paylinkNoteInput(dao: NoteDao) {
   const items = dao.note.items
   if (items.length !== 7) throw new Error(`paylink note packs 7 fields, got ${items.length}`)

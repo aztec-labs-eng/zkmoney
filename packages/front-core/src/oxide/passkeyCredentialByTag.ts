@@ -1,12 +1,3 @@
-/**
- * The passkeys a tag's account installed, read back from L1 so a browser that cannot enumerate the
- * passkey can ask for it by credential id, and so a sign-in derives the address with the account's
- * full key set. Registration writes the sign-up key with the credential id's raw bytes as
- * `metadata` (`credentialIdToMetadata`); a backup key carries oxide's prefixed layout
- * (`passkeyEnvelope.ts`). Nothing here is trusted: the caller pins the credential and the anchors
- * still decide which account the passkey opens.
- */
-
 import type { Address, Hex } from "viem"
 import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 
@@ -16,12 +7,9 @@ import type { BoundedAuthKeys } from "./oxideRegistration"
 import { metadataToCredentialId } from "./oxideWebAuthn"
 import { matchKind, parseKeyMetadata, type ParsedKeyMetadata } from "./passkeyEnvelope"
 
-/** Output cap, and the bound the caller's key read should honour. */
 export const MAX_PASSKEY_CANDIDATES = 8
 
-/** One installed key with its metadata as read and as classified. */
 export interface InstalledPasskey {
-  /** Raw 64-byte `x‖y` as lowercase hex without `0x`. */
   pubkeyHex: string
   metadata: Hex
   parsed: ParsedKeyMetadata
@@ -32,46 +20,31 @@ export type PasskeyCredentialsByTag =
       kind: "resolved"
       account: Address
       l2Address: string
-      /** Every 64-byte key read, in on-chain order, at most {@link MAX_PASSKEY_CANDIDATES}. */
       keys: InstalledPasskey[]
-      /** Whether the read covered every installed key: false when the account has more than were read. */
       complete: boolean
-      /** The account's total installed key count, eligible or not. */
       authKeyCount: number
     }
-  /** Unregistered or invalid tag. */
   | { kind: "notFound" }
-  /** Registered on an earlier rollup version. */
   | { kind: "staleRollup" }
-  /** The account holds no auth key. */
   | { kind: "noKeyInstalled"; account: Address }
-  /** Keys exist, none read is a 64-byte key with a known metadata kind; `complete` says whether more went unread. */
   | { kind: "unreadable"; account: Address; complete: boolean }
 
 export interface PasskeyCredentialsByTagDeps {
   resolveTag: (tag: string) => Promise<RegistryTagResolution>
-  /** The counted key read, expected to return at most {@link MAX_PASSKEY_CANDIDATES} entries. */
   readAuthKeys: (account: Address) => Promise<BoundedAuthKeys>
 }
 
-/** The entry's key as raw 64-byte `x‖y` lowercase hex without `0x`, or undefined when it is not 64 bytes. */
 export function authKeyPubkeyHex(entry: AuthKeyEntry): string | undefined {
   const pubkeyHex = `${entry.key.qx.slice(2)}${entry.key.qy.slice(2)}`.toLowerCase()
   return pubkeyHex.length === 128 ? pubkeyHex : undefined
 }
 
-/** An L1 key entry as a sign-in reads it, or undefined when its key is not 64 bytes. */
 export function installedPasskeyOf(entry: AuthKeyEntry): InstalledPasskey | undefined {
   const pubkeyHex = authKeyPubkeyHex(entry)
   if (!pubkeyHex) return undefined
   return { pubkeyHex, metadata: entry.metadata, parsed: parseKeyMetadata(entry.metadata) }
 }
 
-/**
- * The entry the assertion's credential answers for, and how it names it: `raw` when the metadata
- * is the id's own bytes (a root key), `hash` when oxide's prefix carries its hash (a backup key).
- * Every entry is tried for a raw match before any for a hash match.
- */
 export function answeringKey(
   keys: readonly InstalledPasskey[],
   credentialId: string,
@@ -83,20 +56,12 @@ export function answeringKey(
   return undefined
 }
 
-/**
- * The credential ids a sign-in prompt is held to, one per key: a root key's raw id, a backup key's
- * appended id. A prefixed-looking entry with no appended id is a root whose raw id begins with
- * `0x01`, named by its whole metadata: every backup the wallet installs carries its id. `unknown`
- * entries cannot answer and are skipped.
- */
 export function candidateCredentialIds(keys: readonly InstalledPasskey[]): string[] {
   return installedCredentials(keys).map((c) => c.credentialId)
 }
 
-/** An installed key's credential id, and whether it is a backup: an id behind an envelope. */
 export type InstalledCredential = { credentialId: string; backup: boolean; key: InstalledPasskey }
 
-/** {@link candidateCredentialIds} with each key. */
 export function installedCredentials(keys: readonly InstalledPasskey[]): InstalledCredential[] {
   const out: InstalledCredential[] = []
   for (const key of keys) {
@@ -116,11 +81,6 @@ export function installedCredentials(keys: readonly InstalledPasskey[]): Install
   return out
 }
 
-/**
- * Tag → the account's installed keys. An invalid tag (`name.invalid`) is `notFound`; transport
- * failures from either read propagate. Lists the first {@link MAX_PASSKEY_CANDIDATES} entries that carry a
- * 64-byte key; `unreadable` when none of them has a metadata kind a sign-in can answer for.
- */
 export async function readPasskeyCredentialsByTag(
   tag: string,
   deps: PasskeyCredentialsByTagDeps,
@@ -138,7 +98,6 @@ export async function readPasskeyCredentialsByTag(
   const account = resolution.account as Address
   const { entries, authKeyCount } = await deps.readAuthKeys(account)
   if (authKeyCount === 0) return { kind: "noKeyInstalled", account }
-  // The read covered every key only when the account holds no more than are listed below.
   const complete = authKeyCount <= Math.min(entries.length, MAX_PASSKEY_CANDIDATES)
 
   const keys = entries
@@ -153,7 +112,6 @@ export async function readPasskeyCredentialsByTag(
     account,
     l2Address: resolution.l2Address,
     keys,
-    // A key that is not 64 bytes cannot be a set member, so the set read is not whole.
     complete: complete && keys.length === Math.min(entries.length, MAX_PASSKEY_CANDIDATES),
     authKeyCount,
   }

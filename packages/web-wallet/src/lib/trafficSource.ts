@@ -4,11 +4,6 @@ import { currentIsInAppBrowser, currentIsXInAppBrowser } from "@obsidion/passkey
 import { PAST_USER_PARAM } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 
-/**
- * The link a visitor arrived on. `ticket` is a payment link that pays for the account; `site` is
- * a link on zk.money's own website (marketing-web); `welcome_back` is a link that opens the
- * past-user check.
- */
 export const CHANNELS = [
   "paylink",
   "ticket",
@@ -22,7 +17,6 @@ export const CHANNELS = [
 ] as const
 export type Channel = (typeof CHANNELS)[number]
 
-/** Where the visit came from: a known utm_source, else the referrer's site. */
 export const TRAFFIC_SOURCES = [
   "email",
   "x-post",
@@ -49,7 +43,6 @@ const REFERRER_SOURCES: readonly [TrafficSource, RegExp][] = [
   ["discord", /(^|\.)(discord\.com|discordapp\.com|discord\.gg)$/],
   ["reddit", /(^|\.)reddit\.com$/],
 ]
-/** zk.money's own hosts hand a visit on; they are not where it came from. */
 const OWN_HOST = /(^|\.)zk\.money$|^localhost$/
 
 function isTagged(value: string | null): value is Exclude<TrafficSource, "direct"> {
@@ -89,7 +82,6 @@ function cleanUtm(value: string | null): string | undefined {
 
 function channelOf(url: URL): Channel {
   const via = url.searchParams.get("via")
-  // The wallet's own hand-off names a welcome-back visit, whatever link it carries.
   if (via === "welcome_back") return via
   const path = url.pathname.replace(/\/+$/, "")
   if (path === "/link" || path === "/p") return "paylink"
@@ -102,12 +94,6 @@ function channelOf(url: URL): Channel {
   return "none"
 }
 
-/**
- * The link from the path, the source from a known utm_source, else the referrer. An unknown
- * utm_source is still a tagged visit, so it counts as `other`. `ref` is the referrer's host as a
- * hop that became the referrer saw it (marketing-web). `inX`: X's own browser, which can send no
- * referrer. Only the resolved values leave this function.
- */
 export function attribution(href: string, referrer: string, inX = false): Attribution {
   return readVisit(href, referrer, inX).current
 }
@@ -138,7 +124,6 @@ function readVisit(href: string, referrer: string, inX: boolean) {
 }
 
 const STORAGE_KEY = "webwallet.attribution"
-/** A visit within this long of the last tagged one keeps its channel and source. */
 export const ATTRIBUTION_TTL_MS = 60 * 60 * 1000
 
 function readStored(now: number): (Attribution & { at: number }) | undefined {
@@ -156,7 +141,6 @@ function readStored(now: number): (Attribution & { at: number }) | undefined {
 }
 
 function store(value: Attribution, now: number): void {
-  // Unstored attribution lasts the page.
   bestEffortSync(
     "storage.unavailable",
     () => deviceStorage.setItem(STORAGE_KEY, JSON.stringify({ ...value, at: now })),
@@ -164,26 +148,13 @@ function store(value: Attribution, now: number): void {
   )
 }
 
-/** The visit's landing, captured once per page before routing. The wallet's entry holds it. */
 export interface Landing {
   attribution(): Attribution
-  /**
-   * `url` with the landing's source, approved UTM labels and website or welcome-back channel.
-   * An app's browser keeps its storage and referrer to itself, so the phone's browser sees
-   * only what the link carries.
-   */
   withSource(url: string): string
-  /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
   stamp(): void
-  /** A payment link turned out to pay for the account. A welcome-back visit keeps its channel. */
   markTicket(now: number): void
 }
 
-/**
- * Runs before routing can drop the landing query. Reloads and internal hops keep the last
- * landing's details; a new tagged or external visit replaces them together. A welcome-back visit
- * keeps its channel through the paylink, website link or ticket its signup passes through.
- */
 export function captureLanding(now: number): Landing {
   const { current, taggedUrl, externalReferrer } = readVisit(
     window.location.href,
@@ -205,7 +176,6 @@ export function captureLanding(now: number): Landing {
     channel: channel === "none" || stored.channel === "welcome_back" ? stored.channel : channel,
     source: source !== "direct" ? source : stored.source,
   }
-  // Only a tagged visit restarts the hour; untagged visits read it without extending it.
   if (channel !== "none" || source !== "direct") store(landing, now)
   else if (!keepDetails && (previous || Object.keys(details).length)) store(landing, at)
   const withSource = (url: string): string => {
@@ -229,7 +199,6 @@ export function captureLanding(now: number): Landing {
     }
     if (landing.source !== "direct" && !params.has("utm_source"))
       params.set("utm_source", landing.source)
-    // A website link's `via=site` gives way to the welcome-back visit it started.
     if (via && (!params.has("via") || landing.channel === "welcome_back"))
       params.set("via", landing.channel)
     const href = parsed.toString()

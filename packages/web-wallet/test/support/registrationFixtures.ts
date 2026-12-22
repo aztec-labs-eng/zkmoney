@@ -1,4 +1,3 @@
-/** One registration as the stores, the claim server and the tab's stash hold it. */
 import { openedTestSession } from "./page"
 import { isAddress, type Address, type Hex } from "viem"
 import type { NameClaimResponse, SignedTermsResponse } from "@obsidion/core/types"
@@ -19,9 +18,7 @@ import { openTestSession } from "./session"
 import { seedSipaDeposit } from "./sipaDeposits"
 
 export const DAI = 10n ** 18n
-/** DAI to the cent, in base units. */
 export const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
-/** 2100-01-01, unix seconds: a deadline no test outlives. */
 export const FAR_DEADLINE = "4102444800"
 
 export const ACCOUNT = "0x00000000000000000000000000000000000000f1"
@@ -29,7 +26,6 @@ export const L2_ADDRESS: Hex = `0x${"22".repeat(32)}`
 const NAME_HASH: Hex = `0x${"11".repeat(32)}`
 export const SIPA = "0x00000000000000000000000000000000000000c3"
 const TOKEN: Hex = "0x00000000000000000000000000000000000000d4"
-/** The fragment a ticket-funded registration is bound to. */
 const PAYLINK_FRAGMENT = "paylink-frag"
 
 export const pendingRecord = (
@@ -53,7 +49,6 @@ export const pendingRecord = (
   ...over,
 })
 
-/** The earned schedule: the tag price waived, the relayer's 0.5 fee over a 4.5 minimum. */
 export const earnedTerms = (over: Partial<SignedTermsResponse> = {}): SignedTermsResponse => ({
   fee: String(RANDOM.fee),
   minDeposit: String(RANDOM.min),
@@ -65,19 +60,16 @@ export const earnedTerms = (over: Partial<SignedTermsResponse> = {}): SignedTerm
   ...over,
 })
 
-/** A NameClaim whose hold ends with it. */
 export function nameClaim(over: Partial<NameClaimResponse> = {}): NameClaimResponse {
   const deadline = over.deadline ?? FAR_DEADLINE
   return { signature: "0x", nonce: "1", deadline, hold: { deadline }, ...over }
 }
 
-/** Stored terms for one registration, live for two more hours. */
 export const registrationTerms = (over: Partial<RegistrationTerms> = {}): RegistrationTerms => ({
   deadline: Math.floor(Date.now() / 1000) + 7200,
   ...over,
 })
 
-/** Stored terms a paylink's golden ticket bought, bound to `PAYLINK_FRAGMENT`. */
 export const ticketBoundTerms = (over: Partial<RegistrationTerms> = {}): RegistrationTerms =>
   registrationTerms({
     fee: String(dai(0.5)),
@@ -88,7 +80,6 @@ export const ticketBoundTerms = (over: Partial<RegistrationTerms> = {}): Registr
     ...over,
   })
 
-/** The marker a ticket signup stashes on its tab. */
 export const ticketSignupStash = (over: Partial<TicketSignupStash> = {}): TicketSignupStash => ({
   fragment: PAYLINK_FRAGMENT,
   threshold: String(2n * DAI),
@@ -96,7 +87,6 @@ export const ticketSignupStash = (over: Partial<TicketSignupStash> = {}): Ticket
   ...over,
 })
 
-/** Seeds the rail record the registration's deposit address keeps. */
 export async function seedRegistrationRail(
   record: PendingRegistrationRecord,
   patch: Partial<SipaDeposit> & Pick<SipaDeposit, "phase">,
@@ -123,13 +113,8 @@ export async function seedRegistrationRail(
   })
 }
 
-/** The open session; opens the namespace's session when none is. */
 const sessionNow = () => openedTestSession() ?? openTestSession()
 
-/**
- * Saves `record` as is, past every fence the transition keeps: a fixture's state, not an event a
- * writer sends. Resolves once the session's view holds it.
- */
 export async function seedRegistration(record: PendingRegistrationRecord): Promise<void> {
   const { db, registrations } = sessionNow()
   await registrations.ready
@@ -138,15 +123,10 @@ export async function seedRegistration(record: PendingRegistrationRecord): Promi
   )
 }
 
-/** The session's record at `sipa`, once its records load. */
 export async function storedRegistration(sipa: string = SIPA) {
   return registrationAt(await loadRecords(sessionNow().registrations.view), sipa)
 }
 
-/**
- * One account's record as suites written against an account-keyed store seed it: `upsert` lays a
- * patch over the account's newest record. A new address replaces the old one, which stays closed.
- */
 export const accountRecords = {
   current(): PendingRegistrationRecord | null {
     return currentRegistration(sessionNow().registrations.view.get().records)

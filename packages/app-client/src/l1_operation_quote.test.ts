@@ -43,7 +43,6 @@ function fakeClient(call: Record<string, unknown>, priorityFee = PRIORITY_FEE) {
   return { client, simulateBlocks, getBlock };
 }
 
-/** ETH at 3,000 USD, and the payout token at 2 USD with 6 decimals. */
 function fakePriceOracle() {
   const getTokenPrice = vi.fn((_token: unknown) => Promise.resolve({ usdPerToken: 2n * USD, decimals: 6 }));
   const priceOracle: PriceOracle = { getEthPrice: () => Promise.resolve(3_000n * USD), getTokenPrice };
@@ -206,7 +205,6 @@ describe('quoteL1Operation', () => {
     const [request] = simulateBlocks.mock.calls[0] as [Record<string, any>];
     expect(request.blocks[0].calls[0].args[3]).toBe(9n);
     expect(String(getTokenPrice.mock.calls[0]![0]).toLowerCase()).toBe(OPERATION.payoutToken);
-    // 120,768 gas to cover at 1.6 gwei and 3,000 USD/ETH; the 3.1 gwei fee ceiling does not price it.
     expect(quote).toEqual({
       maxFeePerGas: 3_100_000_000n,
       maxPriorityFeePerGas: PRIORITY_FEE,
@@ -224,7 +222,6 @@ describe('quoteL1Operation', () => {
     const [request] = simulateBlocks.mock.calls[0] as [Record<string, any>];
     expect(request.blocks[0].calls[0].abi).toBe(LEGACY_OPERATION_EXECUTOR_ABI);
     expect(request.blocks[0].calls[0].args).toEqual([OPERATION.target, OPERATION.calldata, OPERATION.payoutToken, 9n]);
-    // 120,768 gas to cover at the 3.1 gwei fee ceiling and 3,000 USD/ETH.
     expect(quote.minPayout).toBe(561_572n);
   });
 

@@ -1,14 +1,3 @@
-/**
- * The L2→L1 withdrawal rail, composing the shared machinery
- * (`TokenService.exitToL1PrivateSponsored`, the session's withdrawal store and
- * tracker, `resolveWithdrawalWiring`) over the front's collaborators. The burn is
- * ClaimFPC-sponsored — the wallet has no fee service, so the FPC batch is the only fee
- * rail — and finalization is oxide's headless relayer: once the burn is mined
- * this module only wakes the session's withdrawal tracker.
- *
- * The tracker reads the L1 through sdk readers over the tuple's portal
- * (`withdrawalRails` of the page's chain); front-core originates no contract call.
- */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffortSync, isPasskeyRefusal, toFailure, type Failure } from "@obsidion/core/errors"
@@ -90,26 +79,15 @@ import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
-/** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
 
-/**
- * What a swap route commits to at confirm: the relayer tip its run pays, and the estimate the
- * record keeps.
- */
 export interface SwapCommit {
   relayerTip: bigint
-  /** What the recipient receives, in the output asset's smallest unit. */
   amountOut: bigint
-  /** Decimal exponent of `amountOut`. */
   decimals: number
   gasOut?: bigint
 }
 
-/**
- * What a burn pays before its payout. A routed leg names its own fee and relayer tip, and an
- * executor route pays no withdrawal relayer. Any other burn pays `executorFee` and the relayer.
- */
 export function burnCharges(
   leg: { record: Partial<WithdrawalRecord> } | undefined,
   executorFee: bigint,
@@ -121,7 +99,6 @@ export function burnCharges(
   }
 }
 
-/** The live deployment's withdrawal coordinates and the executor a `payout` burn pays, stamped on its new record. */
 export async function currentDeployment(
   tuple: OxideEnvTuple,
   payout: WithdrawalPayout,
@@ -135,59 +112,35 @@ export async function currentDeployment(
   return { portal: wiring.portal, l2Token: wiring.l2Token, executor }
 }
 
-/**
- * A burn takes the plain executor's terms when it runs an executor route, and the stablecoin
- * executor's when it pays its recipient.
- */
 export function burnPayout(legs: { multiStep?: unknown }): WithdrawalPayout {
   return legs.multiStep ? "plain" : "stablecoin"
 }
 
-/** A token whose recovery events the rescan rebuilds burns from. */
 export interface RescanToken {
   tokenService: Pick<TokenService, "fetchTokenInformation" | "getTokenContract">
-  /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
-  /** Reads the terms of an executor the token's burns name; as a plain executor's when absent. */
   readExecutor?: (executor: Address) => Promise<WithdrawalExecutor>
-  /** What the console calls this scan; the token's own symbol when absent. */
   label?: string
-  /** The scan may not read every executor: the pass runs, then fails, so a later call scans again. */
   partial?: boolean
 }
 
-/** What a session's rescans read and write beside the wallet and account each call names. */
 export interface RescanDeps
   extends Pick<WithdrawalRescanDeps, "keep" | "chainName" | "now">,
     Pick<Parameters<typeof createWithdrawEventSource>[0], "onSighted"> {
   store: Withdrawals
-  /** Main's deployment, for a token that names none. */
   deployment(): Promise<OxideEnvTuple>
-  /** An L1 token's ERC-20 symbol. */
   l1Symbol(token: Address): Promise<string>
-  /** Runs the tracker over the records a rescan rebuilt. */
   wake(): void
-  /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
   strict?: boolean
   readExecutor: ExecutorReads["withdrawalExecutorAt"]
-  /** The `MultiStepExecutor` whose bridge-outs and unwraps a token's burns may pay. */
   multiStepExecutor: MultiStepExecutorReads["multiStepExecutor"]
   chain: WithdrawChain
 }
 
-/**
- * Once per session and token: rebuild the records this browser lost from an account's own
- * recovery events on every token it holds, Savings' included, and wake the tracker for them.
- * Reading the events syncs PXE first, so a fresh device gets its whole history. Tokens run one at a
- * time; a token missing from an earlier call is scanned when a later call names it. A failed pass,
- * or one that skipped a burn whose executor it could not read, is dropped so a later call tries
- * again. Resolves to the records created.
- */
 export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
   const passes = new Map<string, Promise<WithdrawalRecord[]>>()
   return async (
     wallet: ObsidionWallet,
-    /** The account whose burns are read. */
     owner: string,
     tokens: RescanToken[],
   ): Promise<WithdrawalRecord[]> => {
@@ -224,15 +177,9 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
 
 export interface WithdrawalRescan {
   task: Task
-  /** A pass read the burns of Main and of each token `shares` named. */
   rescanned: ReadonlyStore<boolean>
 }
 
-/**
- * Rebuilds the withdrawals of Main and of each token `shares` names, once per session. A fresh
- * device gets a move out's burn from its share token, which the move's finalize by hand needs. A
- * failed pass retries, scanning only the tokens that failed.
- */
 export function withdrawalRescan(
   needs: {
     wallet: Service<ObsidionWallet>
@@ -276,17 +223,14 @@ async function rescanToken(
   if (!wiring) return []
   const [executor, tokenSymbol] = await Promise.all([
     deps.multiStepExecutor(deployment),
-    // The L1 token the burned amounts count, not the L2 token's own symbol.
     deps.l1Symbol(bridgeUnderlying(deployment) as Address),
   ])
-  // Reading the token's events runs its sync, which needs its immutables stored in this PXE.
   await tokenService.getTokenContract()
   const rebuilt = await rebuildWithdrawals({
     source: createWithdrawEventSource({
       wallet,
       portal: await portalDomainOfToken(deps.chain, deployment.l2Token),
       accountAddress: owner,
-      // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
         readExecutor(address).catch((err: unknown) => {
           forget()
@@ -313,28 +257,21 @@ async function rescanToken(
         } rebuilt (${savingsMoves} Savings moves)`,
       ),
   })
-  // Most rebuilt burns settled long ago; until a pass reads that, their rows show in progress.
   if (rebuilt.length > 0) deps.wake()
   return rebuilt
 }
 
-/** The chain reads a withdrawal takes: the page's chain core, and its executor and co-signer reads. */
 export type WithdrawChain = Page["chain"] &
   ExecutorReads &
   MultiStepExecutorReads & {
-    /** The co-signer of `token`'s deployment. */
     teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
   }
 
-/** The unlocked passkey a withdrawal's escrow recovery derives from and signs with. */
 export interface WithdrawAuth {
-  /** Undefined while the wallet is locked. */
   getSecretKey(): Promise<Fr | undefined>
-  /** The secret and the passkey provider that signs with it; undefined while the wallet is locked. */
   sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
 }
 
-/** The session a withdrawal runs in: its sponsorship parts, its page's prover and chain reads, and its passkey. */
 export type WithdrawSession = Session &
   SponsorParts & {
     page: Pick<Page, "platform" | "prover" | "config"> & { chain: WithdrawChain }
@@ -348,22 +285,15 @@ export interface WithdrawDeps {
 }
 type WithdrawKit = WithdrawDeps & AccountKit
 
-/**
- * Run a sponsored withdrawal end to end: refuse an amount over the per-withdrawal limit, screen the
- * recipient, then {@link runBurn} through the ClaimFPC batch. The record is the source of truth
- * from there: oxide's relayer finalizes on L1 and the tracker walks the phases to `done`.
- */
 export function submitSponsoredWithdrawal(
   deps: WithdrawDeps,
   recipient: Address,
-  /** The burn, in DAI base units. */
   amountAtomic: bigint,
   onStage: (stage: WithdrawStage) => void,
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   swap?: SwapCommit,
   proverTip = 0n,
-  /** Where the recipient came from; an address the user entered when unset. */
   recipientProvenance?: WithdrawalProvenance,
 ): Promise<WithdrawalRecord> {
   const amount = usdBalance(formatUnits(amountAtomic, DEFAULT_DECIMALS))
@@ -388,13 +318,11 @@ export function submitSponsoredWithdrawal(
   )
 }
 
-/** A mined burn: what `markMined` stores. */
 export interface BurnResult {
   txHash: string
   blockNumber: number
 }
 
-/** What a burn writes in the session it runs in. */
 export type BurnSession = Pick<
   WithdrawSession,
   "withdrawals" | "operations" | "db" | "wake" | "withdrawalTracker" | "wallet" | "page"
@@ -403,43 +331,22 @@ export type BurnSession = Pick<
 export interface BurnInput<R extends BurnResult> {
   op: OperationHandle
   session: BurnSession
-  /** The record seeded before the burn is sent, so a reload mid-prove finds it. */
   record: Omit<WithdrawalRecord, "localId" | "operationId">
-  /** The row key a caller chose ahead of the seed, one no row holds yet; a fresh one otherwise. */
   localId?: string
-  /** Runs once the record is seeded, before the burn: records of the caller's own ride the seed. */
   onSeeded?: (record: WithdrawalRecord) => Promise<void>
-  /**
-   * Signs, proves and sends the burn off the persisted record; resolves on the L2 receipt. Hands
-   * `onTxHash` to the sdk, which awaits it before the node takes the burn.
-   */
   burn: (
     record: WithdrawalRecord,
     onTxHash: (txHash: string, tx?: BurnTx) => Promise<void>,
   ) => Promise<R>
-  /** The mined amount and tip; the seeded record's figures stand in when absent or rejected. */
   minedFigures?: (result: R) => Promise<{ amount: string; relayerTip: string } | undefined>
 }
 
-/**
- * What a withdrawal that never went out keeps. A passkey refusal keeps `withdrawal.failed`, with
- * its own code as the detail: a stored failure has no data, so it couldn't pick the refusal's words.
- */
 export function withdrawalFailure(err: unknown): Failure {
   return err instanceof WalletError && isPasskeyRefusal(err.code)
     ? { code: "withdrawal.failed", detail: err.code }
     : toFailure(err, "withdrawal.failed")
 }
 
-/**
- * The one burn sequence behind every L2→L1 exit. Seeds the withdrawal record and runs the burn,
- * which saves its hash on the record before the node takes it. A burn that may still land is
- * returned unmined, left to the chain and the tracker (`result` absent). One a node refused because
- * a burn it holds spends the same notes drops its seed and puts that earlier withdrawal back to
- * pending. One that never went out drops its seed on a cancel and is marked `failed` otherwise,
- * then rethrows. A mined burn is marked mined and wakes the tracker; nothing after the mine
- * fails the record, so callers keep their own bookkeeping off it too.
- */
 export async function runBurn<R extends BurnResult>(
   input: BurnInput<R>,
 ): Promise<{ record: WithdrawalRecord; result?: R }> {
@@ -469,8 +376,6 @@ export async function runBurn<R extends BurnResult>(
     await input.onSeeded?.(record)
     result = await input.burn(record, submission.stamp)
   } catch (err) {
-    // The node refused this burn because one it holds spends the same notes, so this one never
-    // went out. When that one is an earlier withdrawal, it is pending again, whatever it read.
     const conflict = conflictingPendingTx(err)
     if (conflict) {
       await bestEffort("unknown", store.remove(localId))
@@ -489,7 +394,6 @@ export async function runBurn<R extends BurnResult>(
       void session.wake(session.withdrawalTracker)
       return { record: pending }
     }
-    // A cancel thrown from a stage callback lands before the burn: drop the seed, not fail it.
     if (flowCancelled(session.page.platform)(err)) {
       await bestEffort("unknown", store.remove(localId))
     } else {
@@ -516,7 +420,6 @@ export async function runBurn<R extends BurnResult>(
     })(),
   )
   if (!mined) {
-    // Mined but not recorded as such: the tracker picks it up from the stamped hash.
     op.leaveToChain(result.txHash)
     return { record: (await store.get(localId)) ?? record }
   }
@@ -524,21 +427,15 @@ export async function runBurn<R extends BurnResult>(
   return { record: mined, result }
 }
 
-/**
- * Who may recover a swap the route cannot deliver, from its escrow or the executor, and the secret
- * its recovery salt derives from.
- */
 export interface SwapRecoverer {
   account: Address
   secret: FieldLike
 }
 
-/** How a burn from `tuple` settles over the page chain's `l1` client: the deployment it burns on. */
 export function withdrawalOptions(l1: PublicClient, tuple: OxideEnvTuple): WithdrawalOptions {
   return { tuple, l1 }
 }
 
-/** How a burn to its recipient settles: through the stablecoin withdrawal executor, in DAI or swapped. */
 export function payoutOptions(
   l1: PublicClient,
   tuple: OxideEnvTuple,
@@ -547,25 +444,17 @@ export function payoutOptions(
   return { ...withdrawalOptions(l1, tuple), stablecoin: stablecoin?.payout ?? { route: "DAI" } }
 }
 
-/** A swapped payout's terms, fixed before the burn signs: the record takes them as planned. */
 export interface StablecoinLeg {
   payout: SwappedStablecoinPayout
-  /** What the confirmed quote expected the recipient to get, in the output's units. */
   estimatedOut: bigint
-  /** The ETH the confirmed quote expected for gas, wei. */
   estimatedGasOut?: bigint
 }
 
-/**
- * Plan a swapped payout off the quote the user confirmed: a USDC or USDT one's `minOut` sits a buffer under the quote's
- * output, and its recovery opens to `recoverer`'s account under a salt from a fresh nonce the burn's memo carries.
- */
 export async function planStablecoinLeg(
   recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
   output: "DAI" | "USDC" | "USDT",
   commit: SwapCommit | undefined,
   tuple: OxideEnvTuple,
-  /** DAI the executor swaps to ETH for the recipient first. */
   daiForGas = 0n,
 ): Promise<StablecoinLeg> {
   if (!commit) throw new WalletError("withdraw.swapFeeUnavailable", output)
@@ -584,21 +473,11 @@ export async function planStablecoinLeg(
   }
 }
 
-/**
- * An ETH payout on the deployment's `MultiStepExecutor`, fixed before the burn signs: the route the
- * burn runs, and what its record keeps.
- */
 export interface ExecutorSwapLeg {
   multiStep: NonNullable<WithdrawalOptions["multiStep"]>
   record: Partial<WithdrawalRecord>
 }
 
-/**
- * Plan an ETH payout on the executor off the quote the user confirmed: the release pays the fee
- * jar, swaps the rest to ETH for `recipient` at least {@link executorSwapMinOut} under the quote,
- * and opens recovery to `recoverer`'s account under a salt from a fresh nonce the burn's memo
- * carries.
- */
 export function planExecutorSwapLeg(
   { deployment, fee }: ExecutorRail,
   recoverer: SwapRecoverer,
@@ -611,7 +490,6 @@ export function planExecutorSwapLeg(
   const minOut = executorSwapMinOut(commit.amountOut)
   const wethAdapter = deployment.executor.adapters.weth as Address
   const { operation } = buildExecutorSwap(deployment, {
-    // The sdk sends only the operation's payload and memo, never the operation itself.
     from: AztecAddress.ZERO,
     amount,
     proverTip,
@@ -644,15 +522,8 @@ export function planExecutorSwapLeg(
   }
 }
 
-/** A burn's leg, planned before the record exists: an executor route's, or a swapped payout's. */
 export type PlannedLeg = ExecutorSwapLeg | StablecoinLeg
 
-/**
- * Plan a burn's leg: ETH on the deployment's executor, which refuses a deployment whose executor
- * lacks the swap's adapters; a swapped payout through the stablecoin withdrawal executor for USDC,
- * USDT or a gas share; and nothing for DAI. Call it before the record exists, so a bad manifest
- * aborts with nothing persisted.
- */
 export async function planPayoutLeg(
   reads: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt" | "multiStepExecutor">,
   recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
@@ -673,7 +544,6 @@ export async function planPayoutLeg(
       currentDeployment(tuple, "plain"),
     ])
     const leg = planExecutorSwapLeg(rail, account, recipient, amount, commit, proverTip)
-    // The tracker reads a recovery off the executor the record names.
     const executor = rail.deployment.executor.address as Hex
     return {
       ...leg,
@@ -690,10 +560,6 @@ export async function planPayoutLeg(
   )
 }
 
-/**
- * A planned leg as the burn takes it: a swapped payout's settlement, or an executor route's sdk
- * options and record fields.
- */
 export function splitLeg(leg: PlannedLeg | undefined): {
   stablecoin?: StablecoinLeg
   options?: Pick<WithdrawalOptions, "multiStep">
@@ -704,7 +570,6 @@ export function splitLeg(leg: PlannedLeg | undefined): {
   return { stablecoin: leg }
 }
 
-/** What a stablecoin leg writes on the record before its burn is sent. */
 export function stablecoinRecordFields(leg: StablecoinLeg | undefined): Partial<WithdrawalRecord> {
   if (!leg) return {}
   const { route, minOut, daiForGas, nonce } = leg.payout
@@ -728,16 +593,9 @@ async function submitSponsoredWithdrawalFlow(
   recipient: Address,
   amount: bigint,
   onStage: (stage: WithdrawStage) => void,
-  /** User label for the recipient; shown by the sheet and the activity row. */
   recipientAlias?: string,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
-  /**
-   * The simulation the user confirmed: the route commits to its tip, and the record keeps its estimate
-   * for the detail sheet. Required for a swap route — without a simulated tip there is nothing to offer
-   * the relayer.
-   */
   swapCommit?: SwapCommit,
-  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip = 0n,
   recipientProvenance?: WithdrawalProvenance,
 ): Promise<WithdrawalRecord> {
@@ -766,13 +624,6 @@ async function submitSponsoredWithdrawalFlow(
   return (await runSponsoredBurn(op, kit, ctx, burn, onStage)).record
 }
 
-/**
- * Screens `recipient` at the commit point, before any record or burn exists: oxide's relayer
- * enforces the same policy at batching time, where a blocked recipient means a burned-but-never-
- * finalized withdrawal. A screener throw (verdict unknown) also aborts: fail closed. For a swap
- * or an unwrap the burn pays an executor, so this screen on the address the funds end at
- * is the only meaningful one.
- */
 export async function assertRecipientAllowed(
   screener: AddressScreener,
   recipient: Address,
@@ -786,10 +637,6 @@ export async function assertRecipientAllowed(
     : new WalletError("withdraw.addressBlocked")
 }
 
-/**
- * What a sponsored burn to `recipient` settles against, read before any record exists. A
- * bridge-out names `chainId`, the chain its recipient is screened on.
- */
 export async function burnContext(deps: WithdrawKit, recipient: Address, chainId?: number) {
   await assertRecipientAllowed(deps.screener, recipient, chainId)
 
@@ -807,20 +654,14 @@ export type BurnContext = Awaited<ReturnType<typeof burnContext>>
 export interface SponsoredBurnInput {
   recipient: Address
   recipientAlias?: string
-  /** Where the recipient came from; an address the user entered when unset. */
   recipientProvenance?: WithdrawalProvenance
-  /** Atomic units of the wallet asset the burn removes. */
   amount: bigint
-  /** A USDC or USDT payout through the stablecoin withdrawal executor. */
   stablecoin?: StablecoinLeg
-  /** Laid over the record and the sdk options every sponsored burn shares. */
   record?: Partial<WithdrawalRecord>
   options?: Partial<WithdrawalOptions>
-  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip?: bigint
 }
 
-/** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
 async function sponsoredExit(l1: PublicClient, tuple: OxideEnvTuple, input: SponsoredBurnInput) {
   const { recipient, amount } = input
   const seed = { recipient, ...input.record }
@@ -835,10 +676,6 @@ async function sponsoredExit(l1: PublicClient, tuple: OxideEnvTuple, input: Spon
   }
 }
 
-/**
- * One sponsored burn through {@link runBurn}, then the sponsor bookkeeping once mined. `mined` is
- * false for a burn left to the chain.
- */
 export async function runSponsoredBurn(
   op: OperationHandle,
   deps: WithdrawKit,
@@ -896,7 +733,6 @@ export async function runSponsoredBurn(
   return { record, mined: true }
 }
 
-/** A sponsored burn mined: the subscription and the FPC's fuel are noted; nothing after the mine fails the burn. */
 export function noteSponsoredMine(
   deps: Parameters<typeof noteSubscribed>[0] &
     Pick<AccountKit, "wallet" | "contractService"> & {
@@ -914,7 +750,6 @@ export function noteSponsoredMine(
   )
 }
 
-/** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
 export async function sessionSwapRecoverer(
   session: {
     auth: Pick<WithdrawAuth, "getSecretKey">

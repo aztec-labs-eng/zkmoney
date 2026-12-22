@@ -1,9 +1,4 @@
 // @vitest-environment node
-// The link codec's byte checks need one realm, which jsdom splits.
-/**
- * The link page's flow: the hand-off of a signed-in browser, the link-opened report, and the status
- * reads it starts once the network is known, again on Retry.
- */
 import { beforeEach, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
@@ -31,7 +26,6 @@ const links = {
   requestOrigin: () => "https://request.test",
 }
 
-/** A real Service that builds once `up` runs, and builds again on `rebuild`. */
 function service<T>(value: T) {
   const when = memoryStore(false)
   let next = value
@@ -69,7 +63,6 @@ function world() {
     networkId,
     noirWasm: () => Promise.resolve(),
   }
-  /** Each read of the link's escrow, with the contracts it read through. */
   const reads: { contractService: unknown; answer: (link: PaymentLink) => void }[] = []
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })
   const services = { wallet: service({}), contractService: service({}) }
@@ -109,7 +102,6 @@ function world() {
     session.contractService.up()
     await vi.advanceTimersByTimeAsync(0)
   }
-  /** The last read answers. */
   const answer = async (link: PaymentLink) => {
     reads.at(-1)!.answer(link)
     await vi.advanceTimersByTimeAsync(0)

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { paylinkRowView as view } from "../../src/core/services/paylink/paylinkRowView"
 import type { PaylinkTransaction } from "../../src/types/transactions"
 
-/** The view of a row as an older build kept it: its status and action are the funding's. */
 const paylinkRowView = (
   row: PaylinkTransaction,
   opts: Omit<Parameters<typeof view>[1], "status" | "create">,
@@ -142,7 +141,6 @@ describe("paylinkRowView", () => {
       recovery: null,
       recovering: "cancel",
     })
-    // A retry over an earlier failed refund is in flight too.
     expect(
       paylinkRowView(create({ refundTxHash: REFUND_HASH }), {
         refundStatus: "failed",
@@ -188,7 +186,6 @@ describe("paylinkRowView", () => {
     const landed = (over: Partial<PaylinkTransaction>) =>
       paylinkRowView(
         create({ refundTxHash: REFUND_HASH, isRefunded: true, paylink: undefined, ...over }),
-        // Past expiry: a cancelled link still reads Cancelled.
         { nowSec: NOW_SEC + 2 * 86_400 },
       )
     expect(landed({ refundKind: "cancel" })).toMatchObject({
@@ -197,7 +194,6 @@ describe("paylinkRowView", () => {
       refunded: true,
     })
     expect(landed({ refundKind: "reclaim" })).toMatchObject({ state: "reclaimed" })
-    // A row refunded before the recovery was recorded.
     expect(landed({})).toMatchObject({ state: "refunded", refunded: true })
   })
 

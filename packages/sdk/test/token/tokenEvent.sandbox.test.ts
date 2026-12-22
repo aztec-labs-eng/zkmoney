@@ -15,12 +15,10 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
   let wallet: ObsidionWalletTest
   let alice: BaseAccount
   let bob: BaseAccount
-  /** The sandbox's token service, whose decimals match the published token. */
   let tokenService: TokenService
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
 
-  /** Human amount string sent each transfer (`parseAmount` uses deployed token decimals). */
   const transferHuman = "25"
 
   beforeAll(async () => {
@@ -75,16 +73,11 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
       const result = await verifyClaims({ txHash, blockNumber })
       expect(result.ok).toBe(true)
       if (!result.ok) throw new Error("unreachable")
-      // Decoded on-chain values - not echoed from claims.
       expect(result.event.from.toString()).toBe(alice.getAddress().toString())
       expect(result.event.to.toString()).toBe(bob.getAddress().toString())
       expect(result.event.amount).toBe(transferRaw)
       expect(result.event.blockNumber).toBe(blockNumber)
 
-      // Also confirm directly via getPrivateEvents that exactly one matching
-      // event landed in Bob's scope. This is the property that
-      // verifyTransferClaims wraps, and asserting it independently guards
-      // against the verifier returning `true` for the wrong reason.
       const events = await wallet.getPrivateEvents<TransferEvent>(
         OxideTokenContract.events.Transfer,
         {
@@ -115,12 +108,6 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
       expect(senderMismatch).toEqual({ ok: false, reason: "mismatch" })
 
       const recipientMismatch = await verifyClaims(base, { recipient: alice.getAddress() })
-      // Mismatched recipient causes the scoped query to return empty (no event
-      // for that recipient scope), which is "not-yet-available" rather than
-      // "mismatch" - the verifier cannot tell the difference between "wrong
-      // recipient" and "we just haven't seen the event yet". Either outcome
-      // is a safe non-ok result; the receiver pipeline treats both as
-      // non-acceptance.
       expect(recipientMismatch.ok).toBe(false)
 
       const amountMismatch = await verifyClaims(base, { amount: "10" })

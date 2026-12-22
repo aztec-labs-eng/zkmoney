@@ -1,11 +1,3 @@
-/**
- * The contract class a live oxide deployment runs for one manifest field.
- *
- * The instance address comes from the manifest rather than a pin: oxide moves every instance on
- * each deploy while the class only moves when their contract source does, so resolving the address
- * leaves the sentinels asserting the one thing that must not drift. `OXIDE_MANIFEST_URL` names
- * the v4 document and `OXIDE_PORTAL` the entry, the same pair every deploy pins.
- */
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   AZTEC_API_KEY_HEADER,

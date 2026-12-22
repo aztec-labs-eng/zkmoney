@@ -1,7 +1,3 @@
-/**
- * A contact's payments chat: the feed's items between the user and this contact, plus the requests
- * exchanged with them, oldest first. It reads the feed, so its rows follow the feed's rules.
- */
 import { DEFAULT_DECIMALS, QueueStatus } from "@obsidion/core/constants"
 import { plainText } from "@obsidion/core/text"
 import { parseUnits } from "viem"
@@ -30,11 +26,9 @@ export type ChatRole =
 
 interface ChatContactFields {
   address?: string
-  /** See `Contact.retiredAddresses`. */
   retiredAddresses?: readonly string[]
 }
 
-/** Who a chat is with: a zk.money contact by its tag, or an L1 wallet by its address. */
 export type ChatContact =
   | (ChatContactFields & { addressKind: "aztec-l2"; tag: string })
   | (ChatContactFields & { addressKind: "ethereum-l1" })
@@ -43,18 +37,14 @@ export interface ChatItem {
   id: string
   ts: number
   role: ChatRole
-  /** `detecting`: a deposit whose L1 amount is not read yet. */
   amount: { money: Money; sign: "+" | "-" | "" } | "detecting"
-  /** What the bubble's time slot says instead of the time. */
   status?: "proving" | "pending" | "failed" | "cancelled" | "needsRecovery" | "recovered"
   memo?: string
-  /** The feed item or request the bubble opens. */
   source: FeedItem | { kind: "chatRequest"; request: PaymentRequest }
 }
 
 const lower = (value: string | undefined) => value?.toLowerCase()
 
-/** A decimal display string as base units at its own precision. */
 function displayMoney(display: string): Money {
   try {
     const decimals = decimalPlaces(display)
@@ -67,7 +57,6 @@ function displayMoney(display: string): Money {
 function transferStatus(tx: Transaction): TransferStatus {
   if (tx.detailedStatus === QueueStatus.CANCELLED) return "cancelled"
   if (tx.status === "failed" || tx.detailedStatus === QueueStatus.FAILED) return "failed"
-  // The hash is minted just before submission: without one the tx is not in a mempool yet.
   if (tx.status === "pending" || tx.detailedStatus === QueueStatus.PENDING)
     return tx.txHash ? "pending" : "proving"
   return "confirmed"
@@ -80,7 +69,6 @@ function withdrawalStatus(phase: WithdrawalRecord["phase"]): {
   status?: ChatItem["status"]
 } {
   if (phase === "failed") return { role: "failed", status: "failed" }
-  // Recovered: the swap never ran and the DAI went to an L1 address of the user's choosing.
   if (phase === "recovered") return { role: "cancelled", status: "recovered" }
   if (phase === "recoverable") return { role: "pending", status: "needsRecovery" }
   return phase === "done" ? { role: "confirmed" } : { role: "pending", status: "pending" }
@@ -95,19 +83,15 @@ function depositBubble(record: SipaDeposit): Pick<ChatItem, "role" | "status" | 
       : record.phase === "recovered"
       ? "cancelled"
       : "pending"
-  // A recoverable deposit is stuck for the sweep path: "Pending" would promise progress.
   const status: ChatItem["status"] =
     record.phase === "recoverable"
       ? "needsRecovery"
       : record.phase === "recovered"
       ? "recovered"
       : shown(role)
-  // A record that swaps into its row token holds that token's amounts; a past payment split out by
-  // `sipaCredits` holds its own token's.
   const decimals = record.rowToken ? DEFAULT_DECIMALS : record.tokenDecimals ?? DEFAULT_DECIMALS
   const amounts = depositAmounts(record, decimals)
   const gross = { atomic: amounts.grossAtomic, decimals }
-  // The "+" marks a credit: only a net on its way into the L2 balance gets one.
   const amount: ChatItem["amount"] = neverCreditsL2(record.phase)
     ? { money: gross, sign: "" }
     : (amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n
@@ -122,7 +106,6 @@ function l1Items(feed: Feed, address: string): ChatItem[] {
   return feed.items.flatMap((item): ChatItem[] => {
     if (item.kind === "deposit") {
       const { record } = item
-      // A minted address nothing has funded yet.
       if (lower(record.walletAddress) !== address || record.phase === "resolved") return []
       return [{ id: item.id, ts: record.startTime, source: item, ...depositBubble(record) }]
     }
@@ -159,12 +142,10 @@ function l1Items(feed: Feed, address: string): ChatItem[] {
   })
 }
 
-/** Rows naming one of `addresses`, or the contact's `tag`: a retired rollup's row may carry only the tag. */
 function l2Items(feed: Feed, addresses: ReadonlySet<string | undefined>, tag: string): ChatItem[] {
   return feed.items.flatMap((item): ChatItem[] => {
     if (item.kind !== "tx") return []
     const { tx } = item
-    // A cancel aborted during proving never reached the chain.
     if (tx.detailedStatus === QueueStatus.CANCELLED && !tx.txHash) return []
     const send = tx.action === "send"
     const { to, toTag, from, senderL2Address } = tx as {
@@ -193,11 +174,6 @@ function l2Items(feed: Feed, addresses: ReadonlySet<string | undefined>, tag: st
   })
 }
 
-/**
- * Requests exchanged with the contact: open ones until they expire, a paid incoming one as paid, a
- * declined outgoing one as declined. A paid outgoing one stands in for its receive only where the
- * chat does not show that receive.
- */
 function requestItems(
   requests: readonly PaymentRequest[],
   tag: string,
@@ -260,7 +236,6 @@ export function selectContactChat(
   )
 }
 
-/** The records a bubble shows: a bubble over the same records says the same thing. */
 function recordsOf(source: ChatItem["source"]): readonly unknown[] {
   switch (source.kind) {
     case "chatRequest":
@@ -284,7 +259,6 @@ const sameAmount = (a: ChatItem["amount"], b: ChatItem["amount"]) =>
       a.money.atomic === b.money.atomic &&
       a.money.decimals === b.money.decimals
 
-/** The contact a bubble's detail names, so a rename reaches it. */
 const contactOf = (source: ChatItem["source"]) =>
   source.kind === "tx" ? source.contact : undefined
 
@@ -304,7 +278,6 @@ const sameItem = (a: ChatItem, b: ChatItem) => {
   )
 }
 
-/** Whether two chats show the same bubbles over the same records, so the older one can be kept. */
 export function sameChat(a: readonly ChatItem[], b: readonly ChatItem[]): boolean {
   return a.length === b.length && a.every((item, i) => sameItem(item, b[i]))
 }

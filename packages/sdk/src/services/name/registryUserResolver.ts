@@ -1,16 +1,3 @@
-/**
- * Registry user-record read — the forward-resolution primitive behind
- * send-to-tag. Names and metadata sit in separate registries, so this composes
- * `readUserAddress` on the NameRegistry (nameHash → account address) with
- * `getUserRecord` on the AccountMetadataRegistry (account address → UserRecord),
- * returning the recipient's on-chain record or `null` when the name resolves to
- * nothing.
- *
- * Lives in sdk because these are contract reads; front-core never originates a
- * contract call — it composes this primitive with the wire-nameHash builder in
- * `RegistryTagResolver`.
- */
-
 import { BaseError, ContractFunctionZeroDataError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { AccountMetadataRegistryAbi, NameRegistryAbi } from "@obsidion/l1-contracts/artifacts.js"
@@ -26,38 +13,13 @@ import { chunkedContractEvents } from "../helpers/l1Logs.js"
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
 export interface RegistryUserRecord {
-  /** The recipient's L1 OxideAccount address (resolved from `nameHash`). */
   account: Address
-  /**
-   * The account's bootstrap EOA (`OxideAccount.bootstrapOwner()`). The wallet associates this
-   * address with its XMTP inbox, so it is the recipient's messaging address.
-   */
   bootstrapOwner: Address
-  /** The recipient's Aztec L2 account address (32-byte field element as hex). */
   l2Address: Hex
-  /**
-   * The recipient's secp256k1 SIPA deposit key (`K1Point`, x‖y serialization)
-   * used to derive stealth deposit addresses. This is NOT the legacy Aztec
-   * `masterTaggingPublicKey` — different key, different curve (secp256k1 vs
-   * Grumpkin), different serialization. The old field name must never be reused
-   * for this value.
-   */
   sipaStealthPublicKey: K1PointArg
-  /** Rollup the record is scoped to; a mismatch means the recipient is stale. */
   rollupVersion: bigint
 }
 
-/**
- * Read the user record `nameHash` resolves to. Returns `null` ONLY for a
- * permanent absence — the name owns no account, or that account carries no
- * record in the AccountMetadataRegistry; any RPC / transport failure propagates
- * as a throw. The forward-resolution contract treats null as absence and a
- * throw as a retryable transport error, so the two must never be conflated.
- *
- * The `hasUserRecord` probe is load-bearing: `getUserRecord` REVERTS for an
- * account with no record, and at the call site a revert is indistinguishable
- * from a transport failure.
- */
 export async function readUserByNameHash(
   publicClient: PublicClient,
   nameRegistry: Address,
@@ -80,7 +42,6 @@ export async function readUserByNameHash(
   }
 }
 
-/** Whether `account`'s record names `l2Address` on `rollupVersion`, names another, or is missing. */
 export type AccountRecordState = "current" | "other" | "none"
 
 export async function accountRecordState(
@@ -98,12 +59,6 @@ export async function accountRecordState(
     : "other"
 }
 
-/**
- * The L2 address `nameHash`'s account recorded on `rollupVersion` as of L1 block `blockNumber`. The
- * record names only the rollup the account last moved to, so an older rollup's address needs an
- * older block, and the RPC must serve archive state. Null when the name owned no account then, or
- * the account's record named another rollup; a transport failure throws.
- */
 export async function readUserL2AddressAt(
   publicClient: PublicClient,
   nameRegistry: Address,
@@ -142,13 +97,6 @@ export async function readUserL2AddressAt(
   return record.rollupVersion === rollupVersion ? record.l2Address : null
 }
 
-/**
- * Every L2 address `account`'s record named in `range`: the record in effect at `range.fromBlock`,
- * then each one written in the range, oldest first. A registry can outlive the deployment whose
- * window the caller passes, so the first read covers a record written before it, and one deployed
- * inside the window has no record at its start. That read needs archive state; a transport failure
- * throws.
- */
 export async function readUserL2AddressHistory(
   publicClient: PublicClient,
   accountMetadataRegistry: Address,
@@ -164,7 +112,6 @@ export async function readUserL2AddressHistory(
     publicClient
       .readContract({ ...registry, functionName: "hasUserRecord", args: [account] })
       .catch((err: unknown) => {
-        // No code at `fromBlock` returns no data: the registry was deployed later.
         if (err instanceof BaseError && err.walk((e) => e instanceof ContractFunctionZeroDataError))
           return false
         throw err

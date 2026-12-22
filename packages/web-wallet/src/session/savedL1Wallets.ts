@@ -6,7 +6,6 @@ import type { Contact, RecordSet, SavedL1Wallet } from "@obsidion/front-core"
 import { contactBook } from "./contacts"
 import { useSession } from "./session"
 
-/** A saved wallet's display name: its label, else the connector name a deposit recorded. */
 const savedName = (entry: Contact): string | undefined =>
   isUserLabel(entry.name)
     ? entry.name.trim()
@@ -20,7 +19,6 @@ export interface SavedL1WalletList {
   failed: boolean
 }
 
-/** The `limit` most recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
 function savedL1Wallets(
   { records, loaded, failed }: RecordSet<Contact>,
   limit: number,
@@ -37,10 +35,8 @@ function savedL1Wallets(
   return { wallets, loaded, failed }
 }
 
-/** Most-recent L1 wallet contacts (saved recipients + deposit funders), tombstones hidden. */
 export const useSavedL1Wallets = (limit = 3): SavedL1Wallet[] => useSavedL1WalletList(limit).wallets
 
-/** `useSavedL1Wallets`, whether the contacts were read, and whether that read failed. */
 export function useSavedL1WalletList(limit = 3): SavedL1WalletList {
   const select = useCallback((book: RecordSet<Contact>) => savedL1Wallets(book, limit), [limit])
   return useStore(contactBook(useSession()), select)

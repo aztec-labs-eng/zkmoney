@@ -28,7 +28,6 @@ import type { AppRollupRoot } from './rollup/rollup_setup.js';
 
 export const WITHDRAWAL_RELAYER_POLL_INTERVAL_MS = 5_000;
 
-/** `IExecutor.Flow`: the money leaving a portal that the withdrawal subsidy prices. */
 export const EXIT_FLOW = {
   withdrawal: 0,
   frozenNotesRefund: 1,
@@ -38,27 +37,15 @@ export const EXIT_FLOW = {
 
 export type ExitFlow = (typeof EXIT_FLOW)[keyof typeof EXIT_FLOW];
 
-/**
- * A running production relayer that finalizes the withdrawals of one portal. Every read goes to the state of that
- * portal, also when the relayer is pinned to another deployment.
- */
 export interface WithdrawalRelayer {
-  /** The state of `portal`, the deployment under test. */
   store: SqliteStateStore;
-  /** The relayer key's address, which receives the payouts. */
   relayer: EthAddress;
   executor: EthAddress;
-  /** {@link RelayerHarness.waitForOperation} on {@link WithdrawalRelayer.store}. */
   waitForOperation(operationId: Hex, predicate?: (row: PendingL1Operation) => boolean): Promise<PendingL1Operation>;
-  /** {@link RelayerHarness.waitForDecision} on {@link WithdrawalRelayer.store}. */
   waitForDecision(operationId: Hex, options?: { after?: number }): Promise<RelayerDecision>;
   stop(): Promise<void>;
 }
 
-/**
- * Starts a relayer that finalizes withdrawals from `portal` at the production profit floor. With `pinned`, the relayer
- * is pinned to that other deployment and finds `portal` as a historical manifest entry.
- */
 export async function startWithdrawalRelayer(
   rollupSetup: AppRollupRoot,
   portal: Portal,
@@ -66,8 +53,6 @@ export async function startWithdrawalRelayer(
   pinned?: { portal: Portal; broadcaster: BroadcasterContract },
 ): Promise<WithdrawalRelayer> {
   const relayerPrivateKey = getL1PrivateKey(9);
-  // The relayer rebuilds the payloads itself, so it finalizes only withdrawals through the executor it knows: the
-  // executor of each deployment.
   const deploymentOf = (deploymentPortal: Portal, deploymentBroadcaster: BroadcasterContract, label: string) =>
     relayerDeploymentFor(deploymentPortal, rollupSetup, {
       label,
@@ -80,7 +65,6 @@ export async function startWithdrawalRelayer(
     relayerPrivateKey,
     deployment: deploymentOf(pinned?.portal ?? portal, pinned?.broadcaster ?? broadcaster, 'local'),
     historical: pinned ? [deploymentOf(portal, broadcaster, 'historical')] : [],
-    // Only the portal under test submits a withdrawal; the other worker stays idle.
     teeSigner: portal.signer,
     config: {
       readL1RpcUrl: getL1RpcUrl(rollupSetup),
@@ -88,7 +72,6 @@ export async function startWithdrawalRelayer(
       modes: ['l1-operations'],
       signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_RELAYER_PRIVATE_KEY' },
       disableSubmission: false,
-      // The production profit policy: the processor tip has to cover the relayer's own gas.
       allowUnprofitable: false,
       l1OperationsPollIntervalMs: WITHDRAWAL_RELAYER_POLL_INTERVAL_MS,
       l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
@@ -105,11 +88,6 @@ export async function startWithdrawalRelayer(
   };
 }
 
-/**
- * Expects the relayer to defer `operationId` because its payout does not cover the gas: two consecutive quotes leave
- * it pending, short of the floor, with no attempt charged. So the relayer keeps the operation for a later, cheaper
- * block.
- */
 export async function expectDeferred(relayer: WithdrawalRelayer, operationId: Hex): Promise<void> {
   expect(await relayer.waitForDecision(operationId)).toBe('unprofitable');
   expect(await relayer.store.getPendingL1Operation(operationId)).toMatchObject({
@@ -119,12 +97,6 @@ export async function expectDeferred(relayer: WithdrawalRelayer, operationId: He
   });
 }
 
-/**
- * Expects the withdrawal subsidy of `portal` to have paid for no more gas than `relayerTx` used. The subsidy prices its
- * gas at the gas price of `relayerTx` capped at the base fee plus its priority allowance, less the start price of
- * `flow`. The forge tests of `PlainWithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of
- * `relayerTx`.
- */
 export async function expectWithdrawalSubsidyWithinGas(
   l1Client: ExtendedViemWalletClient,
   portal: Portal,
@@ -150,18 +122,8 @@ export async function expectWithdrawalSubsidyWithinGas(
   );
 }
 
-/**
- * How much less gas than a relayer transaction used the stablecoin withdrawal subsidy may pay for: its forge
- * calibration's tolerance.
- */
 const EXIT_PRICING_TOLERANCE_GAS = 2_000n;
 
-/**
- * Expects the subsidy of the stablecoin withdrawal executor of `portal` to have paid for no more gas than `relayerTx`
- * used, and for no less than that gas less {@link EXIT_PRICING_TOLERANCE_GAS}. The subsidy prices its gas at the gas
- * price of `relayerTx` capped at the base fee plus its priority allowance, less its start price. The forge tests of
- * `StablecoinWithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of `relayerTx`.
- */
 export async function expectStablecoinWithdrawalSubsidyMetersGas(
   l1Client: ExtendedViemWalletClient,
   portal: Portal,
@@ -186,14 +148,10 @@ export async function expectStablecoinWithdrawalSubsidyMetersGas(
   expect(relayerTx.subsidyPaid).toBeGreaterThanOrEqual(priceGas(gasUsed - EXIT_PRICING_TOLERANCE_GAS));
 }
 
-/**
- * The first account deposits `amount` into `portal` and stores the note on L2.
- */
 export async function depositToAlice(rollupSetup: AppRollupRoot, portal: Portal, amount: bigint): Promise<void> {
   await depositAndStoreFor(rollupSetup, portal, rollupSetup.context.accounts[0], amount);
 }
 
-/** {@link depositToAlice} for the funded account `owner`. */
 export async function depositAndStoreFor(
   rollupSetup: AppRollupRoot,
   portal: Portal,
@@ -207,13 +165,6 @@ export async function depositAndStoreFor(
   await portal.storeDeposit(owner, amount, sharedSecretSalt, messageLeafIndex);
 }
 
-/**
- * The first account, or `withdrawal.from`, initiates a withdrawal of `amount` to `l1Recipient` and broadcasts the
- * finalization request as one L2 tx. The wallet builds the request after the TEE signs, and the relayer turns it into
- * `withdraw` calldata once the initiation's message is consumable. A plain withdrawal's request targets the portal. A
- * stablecoin withdrawal's request targets the stablecoin withdrawal executor's subsidy, which forwards the withdrawal
- * to the portal and pays the relayer's gas.
- */
 export async function withdrawWithBroadcast(
   rollupSetup: AppRollupRoot,
   portal: Portal,

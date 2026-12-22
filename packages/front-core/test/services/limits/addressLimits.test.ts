@@ -1,8 +1,3 @@
-/**
- * Each address route states its own send and credit. The published limit counts what is sent, fees
- * included; the protocol ceiling counts what the portal credits. Registration takes the schedule
- * fee, not the plain deposit fee.
- */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import {
@@ -22,14 +17,12 @@ import {
 
 const dai = (v: string) => parseUnits(v, 18)
 const usdc = (v: string) => parseUnits(v, 6)
-/** Four tokens to the dollar, so the published limit in tokens sits above the ceiling. */
 const QUARTER_USD: UsdValuation = {
   source: "test",
   usdPerToken: { numerator: 1n, denominator: 4n },
 }
 const FEE = dai("0.35")
 const LIMIT = String(PUBLIC_TX_LIMIT_USD)
-/** The portal's `TX_AMOUNT_CAP()`, as a route carries it once read. */
 const TX_AMOUNT_CAP = dai("5166")
 const cap = { txAmountCap: TX_AMOUNT_CAP } as const
 
@@ -272,7 +265,6 @@ describe("address share decision", () => {
   it("allows an open amount when capacity is known and above zero", () => {
     const some = e({ kind: "amount-unknown", low: true, zero: false, ...observed })
     expect(addressShareDecision(some, false)).toBe("allow")
-    // A fixed amount whose credit is unknown cannot be matched to it.
     expect(addressShareDecision(some, true)).toBe("warn-unknown")
   })
 

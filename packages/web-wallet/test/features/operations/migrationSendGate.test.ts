@@ -1,9 +1,3 @@
-/**
- * An upgrade shares the single-flight prover with the user's own transactions through the REAL
- * proving gate and operations. Only the prepare pass is a user flow. Each funds send, and each
- * re-send of the observe pass, is its own background operation. So a funds-only run that waits for
- * the registration run's sponsorship never holds the user flow that the sponsorship step waits for.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   MetadataMigrationController,
@@ -25,7 +19,6 @@ const POLL_MS = 5
 const page = () => ({ pace: createPace(), now: Date.now, seconds: createClock(1, Date.now) })
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** Resolves once `check` holds; fails the test if it never does. */
 async function until(check: () => boolean, label: string): Promise<void> {
   for (let i = 0; i < 400; i++) {
     if (check()) return
@@ -40,7 +33,6 @@ function deferred() {
   return { promise, resolve }
 }
 
-/** A durable controller on memory, with `record` saved under its key. */
 function controllerOf(steps: MetadataMigrationSteps, record?: MetadataMigrationRecord) {
   const memory = new Map<string, string>()
   if (record) memory.set(record.id, JSON.stringify(record))
@@ -56,7 +48,6 @@ function controllerOf(steps: MetadataMigrationSteps, record?: MetadataMigrationR
   return controller
 }
 
-/** Steps where every action fails the test unless the case replaces it. */
 function steps(
   observe: () => MetadataMigrationObservation,
   patch: Partial<MetadataMigrationSteps>,
@@ -104,7 +95,6 @@ describe("an upgrade on the real proving gate", () => {
     let fundsSent = false
     const events: string[] = []
 
-    // The funds-only run: it waits until the destination has recurring sponsorship.
     let fundsPhase: string | undefined
     const funds = controllerOf(
       steps(
@@ -122,10 +112,8 @@ describe("an upgrade on the real proving gate", () => {
             return "funds-plan"
           },
           recoverRemaining: async (_plan, _signal, gate) => {
-            // Every batch is sent: a later pass has nothing to send.
             if (fundsSent) return
             await gate!(async (operationId) => {
-              // A background step: no user flow runs, and the step has its own operation.
               expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
               expect(operationRecord(operationId!)?.background).toBe(true)
               events.push("funds sent")
@@ -137,8 +125,6 @@ describe("an upgrade on the real proving gate", () => {
     )
     funds.subscribe(() => (fundsPhase = funds.getSnapshot()?.phase))
 
-    // The registration run: its bootstrap is included and its messages are ready, so its promptless
-    // follower sends the subscription.
     const registration = controllerOf(
       steps(() => observation({ messagesReady: !sponsored, recurringSponsorship: sponsored }), {
         observeSubmitted: async () => ({ kind: sponsored ? "complete" : "subscribe" }),
@@ -177,7 +163,6 @@ describe("an upgrade on the real proving gate", () => {
         onArriving: () => events.push("funds arriving"),
       },
     )
-    // The send pass waits for the registration; it holds no user flow while it waits.
     await until(() => fundsPhase === "waiting", "the funds run waits")
     expect(userFlowActive(testSession().page.prover.state.get())).toBe(false)
     expect(operationRecord(operationId)).toMatchObject({ state: "local" })
@@ -202,7 +187,6 @@ describe("an upgrade on the real proving gate", () => {
       "funds sent",
       "funds arriving",
     ])
-    // The bell row covered the whole upgrade, and ended with it.
     expect(operationRecord(operationId)?.state).toBe("settled")
   })
 

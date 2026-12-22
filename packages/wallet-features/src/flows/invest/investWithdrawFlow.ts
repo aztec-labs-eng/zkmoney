@@ -52,7 +52,6 @@ import {
 
 type InvestChain = WithdrawSession["page"]["chain"] & Pick<ChainReads, "spotAssets">
 
-/** The session an investing asset's withdrawal runs in. */
 export type InvestWithdrawSession = WithdrawSession & {
   page: WithdrawSession["page"] & { chain: InvestChain; tokenServices: TokenServices }
 }
@@ -61,11 +60,9 @@ export type InvestWithdrawQuotes = (
   request: InvestWithdrawRequest,
 ) => QueryEntry<InvestWithdrawQuote>
 
-/** The asset the profile's `id` names, where its burn's route runs, and its protocol fee. */
 async function unwrapRail(chain: InvestChain, id: string, signal?: AbortSignal) {
   const asset = (await chain.spotAssets.read(signal)).find((held) => held.id === id)
   if (!asset) throw new WalletError("invariant", `no investing asset ${id}`)
-  // The adapter unwraps wrapped ether alone: another token sent through it would stay in it.
   if (asset.held.tuple.bridgeKey !== EXECUTOR_UNWRAP_BRIDGE) {
     throw new WalletError("config.invalid", `${id} is not wrapped ether`)
   }
@@ -74,11 +71,6 @@ async function unwrapRail(chain: InvestChain, id: string, signal?: AbortSignal) 
   return { asset, ...rail }
 }
 
-/**
- * What a withdrawal of an investing asset as ETH costs and pays, priced by simulating its release
- * to the recipient. Each read prices it again. Throws `move.tipsExceedAmount` when the fees leave
- * nothing.
- */
 export function investWithdrawQuotes(
   query: QueryFactory,
   page: { chain: InvestChain; config: { l1ChainId: number } },
@@ -105,12 +97,6 @@ export function investWithdrawQuotes(
   })
 }
 
-/**
- * Burns `quote.amount` of an investing asset for `recipient`: the release unwraps it and pays ETH
- * in one L1 transaction, and the relayer's tip and the protocol fee come out of the burn. Fees the
- * reviewed quote no longer covers refuse with `move.quoteChanged` before anything is signed.
- * Resolves once the burn is sent, mined or not.
- */
 export function submitInvestWithdrawal(
   deps: {
     session: InvestWithdrawSession
@@ -137,8 +123,6 @@ export function submitInvestWithdrawal(
       await assertRecipientAllowed(screener, recipient)
       const { asset, deployment } = await unwrapRail(chain, request.asset)
       op.describe(fmt(copy.summaryAmount, { amount: assetFigure(amount, asset.decimals, symbol) }))
-      // The burn pays the reviewed fees, so only a relayer that now takes more than the reviewed
-      // tip, or a changed protocol fee, sends the person back to review.
       const fresh = await deps.quotes({ ...request, amount }).read()
       if (fresh.relayerFloor > quote.networkFee || fresh.protocolFee !== quote.protocolFee) {
         throw new WalletError("move.quoteChanged", request.asset)
@@ -206,7 +190,6 @@ export function submitInvestWithdrawal(
             },
           ),
       })
-      // A burn sent but not yet mined is left to the chain, and the tracker follows its record.
       if (result) noteSponsoredMine(kit, sponsor)
       return record
     },
@@ -218,21 +201,14 @@ export interface InvestWithdrawFlow {
   start(signal: AbortSignal): void
   review(): void
   back(): void
-  /** Sends the reviewed withdrawal. Resolves to whether its burn went out. */
   confirm(request: InvestWithdrawRequest, quote: InvestWithdrawQuote): Promise<boolean>
 }
 
-/**
- * An Invest withdraw sheet's steps and its burn. A burn that does not go out returns to the review:
- * a passkey the person closed says nothing, a fee that rose shows the new quote, and anything else
- * is reported. The confirm and a burn that went out send the withdraw funnel's steps.
- */
 export function openInvestWithdrawFlow(
   session: InvestWithdrawSession & { investWithdrawQuote: InvestWithdrawQuotes },
   latest: () => {
     screener: AddressScreener
     symbol: string
-    /** Prices the sheet's withdrawal again, so the review shows what it costs now. */
     requote(): void
     cancelled(error: unknown): boolean
     failed(error: unknown): void
@@ -261,7 +237,6 @@ export function openInvestWithdrawFlow(
           quote,
           symbol,
         )
-        // `submitting`: sent, receipt pending. Only a mined burn's duration spans confirm to mine.
         const mined = record.phase !== "submitting"
         telemetry.event("withdraw_submitted", {
           asset: request.asset,
@@ -279,10 +254,6 @@ export function openInvestWithdrawFlow(
   }
 }
 
-/**
- * Each investing asset's token, for the withdrawal rescan: a fresh device rebuilds the asset's
- * withdrawals from it, stamped with the asset's deployment.
- */
 export async function investRescanTokens(
   page: { chain: Pick<ChainReads, "spotHoldings">; tokenServices: TokenServices },
   account: ObsidionAccount,

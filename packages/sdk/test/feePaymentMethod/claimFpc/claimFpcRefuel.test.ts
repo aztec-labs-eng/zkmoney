@@ -8,7 +8,6 @@ import {
 
 describe("claimFpcRefuelMaxFee", () => {
   it("is the fee ClaimFPC's refuel bounds a claim by: DA and L2 gas, teardown included, at the FPC's max fees", () => {
-    // ClaimFPC's _assert_fee_within_max: (gas_limits + teardown_gas_limits) x max_fees_per_gas.
     const fees = new GasFees(3n, 10n ** 15n)
     const { gasLimits, teardownGasLimits, maxFeesPerGas } = claimFpcRefuelFee(fees).gasSettings
     const daGas = BigInt(gasLimits.daGas + teardownGasLimits.daGas)
@@ -21,10 +20,8 @@ describe("claimFpcRefuelMaxFee", () => {
 
 describe("claimFpcRefuelFees", () => {
   const uniform = (fee: bigint) => new GasFees(fee, fee)
-  /** What a refuel pays at one wei per gas in both dimensions: its declared gas. */
   const GAS = claimFpcRefuelMaxFee(uniform(1n))
   const FPC = uniform(10n ** 15n)
-  /** An L2 base fee of 1e12, so an unsponsored tx declares 2e12. */
   const BASE = new GasFees(0n, 10n ** 12n)
 
   it.each([

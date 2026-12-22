@@ -1,5 +1,4 @@
 // @vitest-environment node
-// An open registration's facts: where it stands, and whether its tag settles.
 import { describe, expect, it } from "vitest"
 import {
   REGISTRATION_ASK_DEPOSIT_TOTAL,
@@ -30,7 +29,6 @@ const ticketBoundTerms = (over: Partial<RegistrationTerms> = {}): RegistrationTe
   ...over,
 })
 
-/** A reserved address at a live quote that nothing funds or refunds: its tag settles. */
 function facts(over: Partial<PendingEntryFacts> = {}): PendingEntryFacts {
   return {
     record,
@@ -55,7 +53,6 @@ function facts(over: Partial<PendingEntryFacts> = {}): PendingEntryFacts {
 
 describe("where the open record stands", () => {
   it.each<[RegistrationStage | undefined, boolean, boolean, boolean]>([
-    // stage, open, custody, awaiting
     [undefined, false, false, false],
     ["reserved", true, false, true],
     ["funding", true, false, true],

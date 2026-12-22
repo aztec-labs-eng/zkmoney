@@ -50,15 +50,12 @@ describe("assertClaimFpcConfigMatches — factory divergence", () => {
   })
 
   it("sees a rail whose allowance or policy drifted, not just the top-level fields", () => {
-    // A live FPC bound to a rail nobody intended still answers every entrypoint — the drift check
-    // is the only thing between that and a silently wrong sponsorship offer.
     const intended = config(MANIFEST_FACTORY)
     for (const onchainRails of [
       rails(7n),
       [rails()[0]!, { ...rails()[1]!, policy_root: 0xb9n }],
       [rails()[0]!, { ...rails()[1]!, refill_period: 0n }],
       [rails()[0]!, { ...rails()[1]!, gate_selector: 0xa9n }],
-      // Rail order IS the rail_id every client resolves against.
       [rails()[1]!, rails()[0]!],
       [rails()[0]!],
     ]) {
@@ -69,7 +66,6 @@ describe("assertClaimFpcConfigMatches — factory divergence", () => {
   })
 
   it("no-ops when every rail matches, whatever the leaf types", () => {
-    // `get_config` decodes u32/u64 as numbers where the intended config holds bigints.
     const onchain = {
       ...config(MANIFEST_FACTORY),
       rails: rails().map((rail) => ({ ...rail, max_tx: Number(rail.max_tx) })),

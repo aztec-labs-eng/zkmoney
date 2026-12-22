@@ -5,9 +5,6 @@ import copy from "./ResetScreen.copy"
 
 export const RESET_PATH = "/reset"
 
-// Self-styled: the design-system CSS loads with the wallet chunk, after the wallet's own styles.
-// The page and ink colors follow the theme that index.html applies. Light takes its boot canvas;
-// dark keeps this page's own #0b0b10.
 const themeCss =
   ".ww-reset{--reset-bg:#0b0b10;--reset-ink:255,255,255}" +
   ':root[data-theme="light"] .ww-reset{--reset-bg:var(--boot-bg);--reset-ink:27,25,48}'
@@ -80,11 +77,6 @@ function Button({
 
 const leave = () => location.replace("/")
 
-/**
- * The last-resort reset: deletes this browser's wallet data, then reloads. It renders before the
- * wallet boots so none of the wallet's files are open in this tab, and so it works when the wallet
- * itself won't start. Opening the link alone never deletes anything.
- */
 export function ResetScreen({ clear = clearSiteData }: { clear?: () => Promise<Leftover[]> }) {
   const [clearing, setClearing] = useState(false)
   const [left, setLeft] = useState<Leftover[]>()

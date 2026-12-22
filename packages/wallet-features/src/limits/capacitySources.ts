@@ -1,20 +1,9 @@
-/**
- * Maps the capacity bucket a surface already knows onto an About limits source. The address surfaces
- * name it with `useTargetCapacity`; a recorded deposit's sheets take it from the processing observer.
- * Neither mapping derives a key or falls back to the active deployment.
- */
 import type {
   PortalCapacityKey,
   SipaCapacityKey,
   TargetCapacity,
 } from "@obsidion/front-core/headless"
 
-/**
- * Which capacity bucket the sheet shows. `active`: the bucket new deposits of `token`'s row fund. `key`: the bucket a
- * recorded deposit was made to. `pending`: that bucket is still being named. `unresolved`: it is not
- * known; `retry` re-reads it through the context that owns the record, and is omitted when no read
- * can name it.
- */
 export type CapacitySource =
   | { kind: "active"; token?: string }
   | { kind: "key"; key: PortalCapacityKey }
@@ -36,7 +25,6 @@ export function sourceFromTarget(
   }
 }
 
-/** `key` is undefined before the observer exists (boot, plain demo); that is not a known bucket. */
 export function sourceFromSipaKey(
   key: SipaCapacityKey | undefined,
   retry: () => void,

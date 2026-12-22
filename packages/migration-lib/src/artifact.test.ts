@@ -88,7 +88,6 @@ describe('source artifacts', () => {
       LANG: 'C.UTF-8',
       FORGE_BIN: join(artifact.root, 'toolchain/forge'),
     });
-    // A second run uses the cache and checks the digest again.
     await expect(fetchArtifact(source, { baseUrl: 'file:///nonexistent', cacheDir })).resolves.toBe(archive);
   });
 

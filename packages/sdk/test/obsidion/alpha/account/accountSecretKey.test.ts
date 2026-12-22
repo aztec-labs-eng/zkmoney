@@ -1,4 +1,3 @@
-/** The account secret derivation, pinned so a change to it (which moves every account) is loud. No sandbox. */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { deriveAccountSecretKey } from "../../../../src/obsidion/alpha/account/accountSecretKey.js"

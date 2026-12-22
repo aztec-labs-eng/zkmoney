@@ -1,29 +1,3 @@
-/**
- * ClaimFPC subscription-gated SIPA self-broadcast e2e, against a live sandbox + Anvil:
- *
- *  1. The user self-resolves a SIPA (SipaSelfResolver: own stealth key × resolver pubkey ECDH).
- *  2. A SIPA publish is two whitelisted batched calls: the token's `notify_sipa_recipient` and the
- *     Broadcaster's deploy-and-sweep `broadcast_l1_operation_2k`. A FIRST-EVER publish rides
- *     `subscribe` on the open rail: ONE tx consumes the NamePortal's L1->L2 message (the shipped
- *     open rail's gate), mints the rail's subscription and publishes the deposit address. The batch
- *     carries no account call and no user signature. Later ones ride `sponsor`, spending one use.
- *  2b. The STRICT rail, on its own FPC, sponsors the registration publish and nothing else: its
- *     policy commits the two publish calls and nothing else, and its one use never refills.
- *     Its entries are priced from the per-call budgets, which the open rail's rows here and in
- *     claimFpc/*.sandbox.test.ts feed (scripts/record-claimfpc-gas.sh records them first).
- *  3. Either way there is no user signature over the publish itself — eligibility is the
- *     dispatching entrypoint's SubscriptionNote — and the `SIPA` event is self-tagged
- *     (sendMessagesAs = user), so it is discoverable.
- *  4. The L1 leg: predict the SIPA via the SIPAFactory (the deposit intent's CREATE2 preimage),
- *     fund it with the portal's underlying token, then act as the relayer (deploy clone + sweep →
- *     portal → inbox) and record the deposit with store_deposit — balance reflects the swept
- *     amount.
- *  6. Every send is METERED (CLAIMFPC_GAS_REPORT=1): a broadcast enqueues a public call, so
- *     its rows are what the gas inventory prices the strict rail and the wallet's declared limits
- *     from.
- *  5. Re-publishing a resolution is allowed (nothing keeps a nullifier); discovery dedups the
- *     identical events downstream.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -88,10 +62,6 @@ const NONCE = 4242
 const DEPOSIT_AMOUNT = 50n * 10n ** 18n
 const BOOTSTRAP_PK = "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("sipa-broadcast")))
-/**
- * Setup needs its own budget, well above the shared per-test `TIMEOUT`: the sandbox accounts and
- * the L1 SIPA periphery all land in one hook.
- */
 const SETUP_TIMEOUT = 900_000
 
 describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
@@ -104,17 +74,12 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   let sponsoredRail: ClaimFpcRailPolicy
   let resolver: SipaSelfResolver
   let day: number
-  /** The first self-resolved deposit address: what the `subscribe`-carried broadcast publishes. */
   let resolved: SelfResolvedSipa
   let sipaFactory: Address
   let fpcContract: Contract
-  // What the FIRST tx bundles alongside the broadcast: the NamePortal message's witness.
   let messageLeafIndex: bigint
   let registrant: TestRegistrant
-  /** A second one, so a `sponsor`-carried broadcast has a fresh (single-use) address. */
 
-  /** Self-resolve `(day, nonce)` into the deposit intent and its SIPAFactory prediction — the shape
-   * a broadcast publishes and the relayer sweeps. */
   function resolveSipa(nonce: number): Promise<SelfResolvedSipa> {
     return resolver.resolveAddress({
       user: user.getAddress(),
@@ -127,8 +92,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     })
   }
 
-  /** The publish as batched calls, for whichever entrypoint carries them — matched by the open
-   * rail's `ByAny` entry or the strict rail's `BY_ADDRESS` leaves. */
   async function publishCalls(sipa: SelfResolvedSipa) {
     const interactions = buildSipaBroadcast(
       sandbox.tokenContract,
@@ -163,7 +126,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     )
   }
 
-  /** A `sponsor` batch carrying just the publish — no account call, no authwit, no signature. */
   async function sponsoredBroadcast(
     sipa = resolved,
     rail = sponsoredRail,
@@ -187,8 +149,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     gasFlavor = LONE_PUBLISH,
     rail = sponsoredRail,
   ) {
-    // The flavor names the batch shape, so it both keys the measurement and (under a per-call
-    // policy) sizes the declared limits; every send here without one carries the lone publish.
     const opts = {
       from: NO_FROM,
       sendMessagesAs: user.getAddress(),
@@ -204,7 +164,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       .then((r) => Number((r as { result: bigint }).result))
   }
 
-  /** The allowance the deployed config gives a rail. */
   function railMaxTx(rail: ClaimFpcRailPolicy, fixture = fpc): number {
     return fixture.config.rails[rail.railId]!.max_tx
   }
@@ -218,7 +177,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
     user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
 
-    // L2: fresh Broadcaster.
     const broadcasterArtifact = await getBroadcasterArtifact()
     const deployed = await BroadcasterContract.deploy(wallet, broadcasterArtifact).send({
       from: admin.getAddress(),
@@ -228,8 +186,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     const broadcasterInstance = await node.getContract(broadcaster.address)
     await wallet.registerContract(broadcasterInstance!, broadcasterArtifact)
 
-    // L1: the SIPA periphery around the already-deployed portal + token. Resolutions predict
-    // against the stack's deposit factory.
     const { l1Deployment } = sandbox.oxideStack
     sipaFactory = l1Deployment.depositSIPAFactory
 
@@ -240,8 +196,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     day = epochDay(await getChainTimestamp(node))
     resolved = await resolveSipa(NONCE)
 
-    // The open rail, as the shipped deployment has it: it sponsors the product's flows, the
-    // registration broadcast among them.
     fpc = await setupClaimFPC(
       wallet,
       admin,
@@ -251,9 +205,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     sponsoredRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     fpcContract = Contract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
 
-    // The portal's attestation for this user's L1 account, standing in for oxide's NamePortal: the
-    // anvil EOA the fixture config pins as the sender puts it in the Inbox, and the rollup imports
-    // it.
     const nodeInfo = await node.getNodeInfo()
     registrant = makeTestRegistrant()
     const message = await sendRegistrationMessage(
@@ -270,8 +221,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   it(
     "subscribes and broadcasts a self-resolved SIPA in ONE tx",
     async () => {
-      // What the browser's first-ever Receive sends: the broadcast alone, matched by the `ByAny`
-      // entry with no witness. The user signs nothing — the gate is the portal's message.
       await sendBroadcast(
         await buildClaimSubscribePayload({
           fpcAddress: fpc.fpcAddress,
@@ -295,8 +244,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       expect(events.map((e) => e.sharedSecretSalt.toString())).toContain(
         resolved.resolution.messageSecret.toString(),
       )
-      // The subscribe minted the rail's allowance less its own tx, and the publish riding that same
-      // tx consumed nothing further — one tx, one use, not two.
       expect(await subscriptionUses()).toBe(railMaxTx(sponsoredRail) - 1)
     },
     TIMEOUT,
@@ -350,8 +297,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     it(
       "sponsors a registration broadcast and nothing else",
       async () => {
-        // What the strict rail exists for: one tx, the deposit-address publish. A third address
-        // keeps it independent of the open-rail publishes above.
         const strictSipa = await resolveSipa(NONCE + 2)
         const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
 
@@ -369,9 +314,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
           strictRail,
         )
 
-        // An account call has no leaf on this rail, so a batch carrying one cannot even be
-        // assembled — the client's mirror of the circuit's `call not whitelisted` (config.nr pins
-        // the circuit's own refusal).
         const accountArtifact = await getHardcodedArtifact(
           DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
         )
@@ -391,7 +333,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
           }),
         ).rejects.toThrow(/policy has no entry/i)
 
-        // Single-shot: the subscribe spent the rail's only use and it never refills.
         expect(await subscriptionUses(strictRail, strictContract)).toBe(0)
         await expect(
           sendBroadcast(
@@ -408,10 +349,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   it(
     "allows re-broadcasting the same resolution; discovery dedups the identical events",
     async () => {
-      // Nothing keeps a nullifier, so a re-publish of an already-published address succeeds (this
-      // is what un-wedges a client whose publish landed but whose cache stamp didn't). The cost is
-      // the sender's own subscription use; downstream, the scan dedups events by shared
-      // secret and the deposit store is keyed by address.
       await sendBroadcast(await sponsoredBroadcast())
 
       const events = await fetchSipaEvents(
@@ -435,10 +372,8 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       const { publicClient, relayerWallet, l1Deployment } = sandbox.oxideStack
       const relayerAddress = relayerWallet.account!.address
 
-      // The address the broadcast published: the deposit intent's CREATE2 preimage at the factory.
       const sipa = resolved.sipaAddress
 
-      // The "sender" funds the counterfactual address with the portal's underlying token.
       await mintTestTokens(
         relayerWallet,
         publicClient,
@@ -447,10 +382,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         DEPOSIT_AMOUNT,
       )
 
-      // The "relayer" deploys the clone and sweeps — the same two calls its multicall batches.
-      // Both receipts are asserted: `waitForTransactionReceipt` resolves on a REVERTED tx too, and
-      // a sweep sent to an address that never got its clone is a no-op call that also succeeds — so
-      // without these, every L1-side failure lands as an unexplained "no Sweep events".
       const { sipaArgs } = resolved
       if ("recoveryAddress" in sipaArgs) throw new Error("Resolved a legacy-protocol SIPA")
       const deployHash = await relayerWallet.sendTransaction({
@@ -461,7 +392,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       })
       const deployReceipt = await publicClient.waitForTransactionReceipt({ hash: deployHash })
       expect(deployReceipt.status).toBe("success")
-      // The clone has to land at the address the sender funded, or the deposit is stranded.
       expect(await publicClient.getCode({ address: sipa })).toBeTruthy()
 
       const sweepHash = await relayerWallet.sendTransaction({
@@ -478,13 +408,9 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       const sweepReceipt = await publicClient.waitForTransactionReceipt({ hash: sweepHash })
       expect(sweepReceipt.status).toBe("success")
 
-      // Read with no explicit bounds, deliberately: this is the shape every caller uses, and it is
-      // what caught `readSweepEvents` bounding its scan by a CACHED head — one block behind the
-      // sweep just mined, so the range excluded it and the deposit was invisible.
       const sweeps = await readSweepEvents(publicClient, sipa)
       expect(sweeps).toHaveLength(1)
       expect(sweeps[0]!.blockNumber).toBe(sweepReceipt.blockNumber)
-      // The sweep forwards amount minus the table's deposit fee (paid to the relayer).
       const fee = await readDepositFee(publicClient, {
         forwardingTable: l1Deployment.forwardingTable,
         token: l1Deployment.testToken,
@@ -518,8 +444,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       const balanceAfter = await sandbox.tokenService.getBalance(user)
       expect(balanceAfter - balanceBefore).toBe(sweeps[0]!.amount)
 
-      // Spend it: the user has no real notes, so this transfer claims the deposit on-chain
-      // (consumes the L1→L2 message) as it goes — lazy claiming, no explicit claim tx.
       const transferHuman = "10"
       const transferAmount = parseUnits(transferHuman, sandbox.tokenDecimals)
       const adminBalanceBefore = await sandbox.tokenService.getBalance(admin)

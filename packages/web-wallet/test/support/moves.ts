@@ -1,6 +1,5 @@
 import type { MoveRecord } from "@obsidion/front-core"
 
-/** A move into Savings on the deployment's executor, its burn mined; `over` sets any field. */
 export const moveRecord = (over: Partial<MoveRecord> = {}): MoveRecord =>
   ({
     id: "m1",
@@ -18,7 +17,6 @@ export const moveRecord = (over: Partial<MoveRecord> = {}): MoveRecord =>
     ...over,
   } as MoveRecord)
 
-/** A Sky escrow move into Savings, made before the executor ran them; `over` sets any field. */
 export const escrowMoveRecord = (over: Partial<MoveRecord> = {}): MoveRecord => {
   const { destination: _, ...move } = moveRecord() as MoveRecord & { destination?: string }
   return {

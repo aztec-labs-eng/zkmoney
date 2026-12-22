@@ -1,10 +1,6 @@
 import type { ReactNode } from "react"
 import copy from "./notFound.copy"
 
-/**
- * The 404 that the marketing site and the wallet share. Each passes its own way home as `action`,
- * and loads `notFound.css` beside this file.
- */
 export function NotFound({ action }: { action: ReactNode }) {
   return (
     <div className="zkm-not-found">

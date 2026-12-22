@@ -106,8 +106,6 @@ describe("document rules", () => {
   })
 
   it("requires https on every network but sandbox, for every URL a version carries", () => {
-    // Data-driven over the whole set: the rule enumerates its fields by hand, so a field added to
-    // the schema and forgotten there would otherwise ship a plaintext endpoint silently.
     const urlFields = ["nodeUrl", "l1RpcUrl", "accountServiceUrl", "zkmoneyApiUrl", "paylinkDomain"]
     for (const field of urlFields) {
       const doc = stagingDoc()
@@ -182,9 +180,6 @@ describe("versions", () => {
   })
 
   it("requires the oxide gitSha pin on every version of a mainnet document", () => {
-    // Mainnet consumers enforce same-sha against the live manifest; a document omitting the pin
-    // would degrade that gate to schema-only. The fixture's 0.0.1 carries no pin — fine on
-    // testnet, the broken version on mainnet.
     const missing = stagingDoc()
     missing.network = "mainnet"
     missing.shared.l1ChainId = 1
@@ -196,8 +191,6 @@ describe("versions", () => {
     pinned.versions["0.0.1"].oxide.expectedGitSha = "c".repeat(40)
     expect(() => parseConfigProfile(pinned)).not.toThrow()
 
-    // Presence is what the document owes: the 40-zero sha is the not-yet-recorded sentinel and
-    // validates, leaving the fail-closed step to the manifest gate.
     const sentinel = stagingDoc()
     sentinel.network = "mainnet"
     sentinel.shared.l1ChainId = 1
@@ -378,7 +371,6 @@ describe("versions", () => {
         withCopy(["fea-sky-v6", "fea-vault-a-v6"], { "fea-sky-v6": sky, "fea-vault-a-v6": vault }),
       ).versions["0.0.2"],
     ).toMatchObject({ holdingCopy: { "fea-sky-v6": sky, "fea-vault-a-v6": vault } })
-    // No list: the default holding's words are keyed by its id, which the document cannot check.
     expect(() => parseConfigProfile(withCopy(undefined, { "fea-sky-v6": sky }))).not.toThrow()
     expect(() =>
       parseConfigProfile(withCopy(["fea-sky-v6", "fea-vault-a-v6"], { "fea-sky-v6": sky })),
@@ -429,8 +421,6 @@ describe("contracts map", () => {
   })
 
   it("tolerates versions with and without an accountFactory entry", () => {
-    // The factory is oxide's and lives in their manifest; a legacy document that still carries
-    // the entry parses identically — the field is ignored, not rejected.
     const without = stagingDoc()
     delete without.versions["0.0.2"].contracts.accountFactory
     expect(() => parseConfigProfile(without)).not.toThrow()
@@ -466,12 +456,6 @@ describe("contracts map", () => {
   })
 })
 
-/**
- * The network vocabulary restates values @obsidion/core also carries, on purpose: these literals
- * govern what an already-published document may contain, so they move by a deliberate schema
- * change rather than by following an app constant. Silent divergence is the hazard —
- * it would leave the validator and the wallet disagreeing about the same network.
- */
 describe("network vocabulary is pinned to @obsidion/core", () => {
   it("accepts exactly the networks core defines", () => {
     expect([...PROFILE_NETWORKS].sort()).toEqual(Object.values(Network).sort())
@@ -506,8 +490,6 @@ describe("per-entry schemaVersion", () => {
   })
 
   it("tolerates an entry of a schema this build does not speak, opaquely", () => {
-    // Nothing about a shape this build cannot read is checkable, so no shape rule fires on it —
-    // not the https rule, not the contracts rules — and its body passes through untouched.
     const doc = stagingDoc()
     doc.versions["0.0.3"] = {
       schemaVersion: "2",

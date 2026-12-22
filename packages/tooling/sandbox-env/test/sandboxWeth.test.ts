@@ -39,7 +39,6 @@ const bridge = (key: string, n: string, token: string = A(`${n}d`)) => ({
   proverSubsidy: A(`${n}4`),
   plainWithdrawalExecutor: A(`${n}5`),
 })
-/** A deployment as the sandbox deploys it on the roots: Sky's sUSDS bridge, the WETH bridge and DAI's. */
 const outputs: OxideSandboxOutputs = {
   bridgeKey: "dai",
   token: L1("2"),

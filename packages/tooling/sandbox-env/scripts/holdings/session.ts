@@ -1,7 +1,3 @@
-/**
- * The session a `holdings` command runs in: the account's stores on its database, the moves ports,
- * and the engine's tasks under a runtime. Every move goes through the engine.
- */
 import type { Pace } from "@obsidion/core/cadence"
 import {
   holdingCatalog,
@@ -46,7 +42,6 @@ import { fileBackend } from "./fileBackend.js"
 import { nodeAccount } from "./nodeAccount.js"
 import type { Served } from "./served.js"
 
-/** An L1 token's symbol and decimals. */
 export interface TokenFacts {
   symbol: string
   decimals: number
@@ -56,20 +51,15 @@ export interface SessionParts {
   now: () => number
   pace: Pace
   db: Database
-  /** The store the account's burns seed their records in. */
   withdrawals: Withdrawals
   ports: MovePorts
-  /** The tasks beside the moves' own: the burn tracker, where a node mines the burns. */
   tasks: readonly Task[]
   served: Pick<Served, "main" | "holdings" | "listed">
-  /** The account's key in the balance store. */
   scope: string
-  /** The L1 the holdings' prices are read on. */
   l1: HoldingsL1
   token: (address: Address) => Promise<TokenFacts>
 }
 
-/** Builds the session's stores and Queries over `parts` and starts its tasks. */
 export async function startSession(parts: SessionParts) {
   const { now, pace, db, withdrawals, served, scope } = parts
   const { account } = parts.ports
@@ -77,7 +67,6 @@ export async function startSession(parts: SessionParts) {
   const balances = createBalanceStore({ db, now })
   const ports = fixed<MovePorts>("movePorts", parts.ports)
 
-  /** Reads Main's balance and each holding's shares into the balance store. */
   const refreshBalance = async () => {
     const bridges = [served.main, ...served.holdings.holdings.map((h) => h.held)]
     const tokens = new Map(bridges.map((b) => [b.l2Token.toLowerCase(), b]))
@@ -87,10 +76,8 @@ export async function startSession(parts: SessionParts) {
   }
 
   const clock = { now, pace, visible: memoryStore(true).readonly }
-  // The process's own age: the times the engine's log prints.
   const sinceLoad = () => performance.now()
   const milestones = createMilestones({ catchUp: createCatchUp(), sinceLoad })
-  // The process is the wallet's one tab: it started no move before it began.
   const startedAt = now()
   const deps = { db, moves, withdrawals, now, activeSince: () => startedAt }
   const settle = settleMoves({ ...deps, refreshBalance, ports })
@@ -108,8 +95,6 @@ export async function startSession(parts: SessionParts) {
     milestones.stop()
   }
   let closed: Promise<void> | undefined
-  // A run in flight reads the account's store and writes the database: one more pass of each
-  // task, the replay first as it wakes the settle, ends them before their owners close.
   const close = () =>
     (closed ??= runtime
       .wake(replay)
@@ -118,7 +103,6 @@ export async function startSession(parts: SessionParts) {
   try {
     await refreshBalance()
     milestones.mark("firstBalance")
-    // The account takes no SIPA deposits, so none are replayed.
     milestones.mark("depositsReplayed")
     return {
       ...parts,
@@ -129,7 +113,6 @@ export async function startSession(parts: SessionParts) {
       price: holdingPrices(query, () => parts.l1, now),
       token: (address: Address) => token(address).read(),
       refreshBalance,
-      /** One settle pass now, through the runtime. */
       settle: () => runtime.wake(settle),
       close,
     }
@@ -145,13 +128,11 @@ type ReaderClient = ConstructorParameters<typeof L1WithdrawalFinalizationReader>
 
 const isSky = (holding: Holding): holding is SkyEscrowHolding => holding.rail === "skyEscrow"
 
-/** The vaults, and Sky's savings where the executor can move them. */
 export const onExecutor = (holdings: readonly Holding[]): ExecutorHolding[] => [
   ...holdings.filter((h): h is ExecutorHolding => h.rail === "executor"),
   ...holdings.filter(isSky).flatMap((holding) => holding.executorView ?? []),
 ]
 
-/** The rails a session binds: the executor's, and Sky's escrow rail for its own moves. */
 export function holdingRails(
   holdings: readonly Holding[],
   listed: ReadonlySet<string>,
@@ -163,7 +144,6 @@ export function holdingRails(
   ]
 }
 
-/** The saved account's session on the sandbox: its file database, node account and rails. */
 export async function openSession(
   env: AccountEnv,
   alias: string,

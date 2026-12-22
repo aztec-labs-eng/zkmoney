@@ -1,7 +1,3 @@
-/**
- * The page's connected L1 wallet over wagmi: a live Store of its accounts and chain, the commands
- * that change it, and a viem walletClient for the transfers it signs.
- */
 import {
   BaseError,
   ChainMismatchError,
@@ -41,11 +37,9 @@ import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 
-// Some wallets behind WalletConnect reject with a generic code and only say so in the message.
 const REJECTION_MESSAGE =
   /^(the )?user (has )?(rejected|denied|cancell?ed)\b|\b(rejected|denied|cancell?ed) by (the )?user\b/i
 
-/** True when the user dismissed the wallet's prompt, however deeply viem wrapped it. */
 export function isWalletRejection(err: unknown): boolean {
   if (err instanceof BaseError) {
     return (
@@ -79,11 +73,6 @@ export function isWrongNetwork(err: unknown): boolean {
   return err instanceof BaseError && err.walk((e) => e instanceof ChainMismatchError) !== null
 }
 
-/**
- * viem retries a failed eth_sendTransaction as wallet_sendTransaction. WalletConnect forwards that to
- * its public RPC, whose error then replaces the wallet's own, a rejection included. Refusing it here
- * makes viem rethrow the original.
- */
 function withoutWalletNamespace(provider: Eip1193): Eip1193 {
   return {
     request: (args) =>
@@ -93,16 +82,11 @@ function withoutWalletNamespace(provider: Eip1193): Eip1193 {
   }
 }
 
-/**
- * The connected wallet, but only if it can actually be called: wagmi will hand back a
- * method-less stub rehydrated from storage, which reads as connected and answers nothing.
- */
 function liveConnector(wagmi: Config) {
   const { connector } = getAccount(wagmi)
   return typeof connector?.getProvider === "function" ? connector : undefined
 }
 
-/** The wagmi-connected wallet's provider, else the injected one (demo mode installs a fake). */
 async function connectorProvider(wagmi: Config): Promise<Eip1193> {
   const connector = liveConnector(wagmi)
   if (connector) return (await connector.getProvider()) as Eip1193
@@ -122,7 +106,6 @@ async function ensureChain(wagmi: Config, provider: Eip1193, chainId: number): P
   }
 }
 
-/** Re-open the wallet's account permission picker (EIP-2255) and return the permitted set. */
 async function requestAccountPermissions(wagmi: Config): Promise<Hex[]> {
   const provider = await connectorProvider(wagmi)
   await provider.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] })
@@ -133,13 +116,6 @@ async function requestAccountPermissions(wagmi: Config): Promise<Hex[]> {
 
 export type { L1Clients }
 
-/**
- * A signing client over the connected wallet, switching to `chainId` first. Reads belong on the
- * app's own RPC (`l1PublicClient`): connected over a scanned QR the wallet is a phone behind a
- * WalletConnect relay, and plenty of mobile wallets answer no reads at all.
- * `from` pins the sending account to the app's selection — a `from` the wallet no longer permits
- * is refused rather than substituted: on the recovery and sweep exits that address is who gets paid.
- */
 export async function getL1Clients(wagmi: Config, chainId: number, from?: Hex): Promise<L1Clients> {
   const provider = await connectorProvider(wagmi)
   await ensureChain(wagmi, provider, chainId)
@@ -148,7 +124,6 @@ export async function getL1Clients(wagmi: Config, chainId: number, from?: Hex): 
     chain,
     transport: custom(withoutWalletNamespace(provider)),
   })
-  // A wagmi connector already holds permission; the bare injected fallback must still prompt.
   const addresses = liveConnector(wagmi)
     ? await walletClient.getAddresses()
     : await walletClient.requestAddresses()
@@ -166,25 +141,17 @@ export async function getL1Clients(wagmi: Config, chainId: number, from?: Hex): 
   return { walletClient, account, chain }
 }
 
-/** wagmi's connected account, the first one the wallet lists, as the page's L1 wallet follows it. */
 export const l1Account = (wallet: L1Wallet): ReadonlyStore<Hex | undefined> =>
   derived([wallet.view], (view) => view.accounts[0])
 
-/** True when the wallet is connected on another chain than `expectedChainId`. */
 export const wrongChain = (view: L1WalletView, expectedChainId: number | undefined): boolean =>
   expectedChainId != null && view.chainId != null && view.chainId !== expectedChainId
 
-/** The app's pick, and the wallet's first account when it was made. */
 interface Pin {
   account: Hex
-  /** Unset for a grant wagmi has not listed yet. */
   first?: string
 }
 
-/**
- * The pick once wagmi lists `accounts`. A wallet switch drops it. A grant learns the wallet's first
- * account once wagmi lists it, maybe after other changes.
- */
 function followedPin(pin: Pin | null, accounts: readonly Hex[]): Pin | null {
   if (!pin) return null
   const first = accounts[0]?.toLowerCase()
@@ -197,7 +164,6 @@ function followedPin(pin: Pin | null, accounts: readonly Hex[]): Pin | null {
 function pickedAccount(pin: Pin | null, accounts: readonly Hex[]): Hex | null {
   const kept = followedPin(pin, accounts)
   const listed = kept ? permittedAccount(accounts, kept.account) : undefined
-  // A grant shows before wagmi lists it.
   const granting = kept && !kept.first && accounts.length > 0 ? kept.account : undefined
   return listed ?? granting ?? accounts[0] ?? null
 }
@@ -236,14 +202,10 @@ const sameView = (a: L1WalletView, b: L1WalletView) =>
   a.accounts.length === b.accounts.length &&
   a.accounts.every((x, i) => x === b.accounts[i])
 
-/** The app's own state of the L1 wallet, beside wagmi's. */
 export interface L1WalletOwn {
   pin: Pin | null
-  /** The outstanding `connectAnother`, and whether the connect picker has shown for it. */
   ask?: { id: number; seen: boolean }
-  /** RainbowKit's connect picker shows. */
   shown: boolean
-  /** Network or account switches out. */
   switching: number
 }
 
@@ -257,7 +219,6 @@ export type L1WalletEvent =
   | { type: "switching" }
   | { type: "switched" }
 
-/** Every change to the app's own state of the L1 wallet. */
 export function l1WalletTransition(s: L1WalletOwn, e: L1WalletEvent): L1WalletOwn {
   switch (e.type) {
     case "listed": {
@@ -269,7 +230,6 @@ export function l1WalletTransition(s: L1WalletOwn, e: L1WalletEvent): L1WalletOw
     case "dropped":
       return s.pin ? { ...s, pin: null } : s
     case "asked":
-      // A picker that already shows serves the ask.
       return { ...s, ask: { id: e.id, seen: s.shown } }
     case "seen": {
       const ask = e.open && s.ask && !s.ask.seen ? { ...s.ask, seen: true } : s.ask
@@ -284,16 +244,11 @@ export function l1WalletTransition(s: L1WalletOwn, e: L1WalletEvent): L1WalletOw
   }
 }
 
-/**
- * The page's connected L1 wallet over its wagmi config. `view` follows wagmi's account while
- * something subscribes.
- */
 export function openL1Wallet({
   wagmi,
   report,
 }: {
   wagmi: Config
-  /** How a failed network or account switch reaches the person. */
   report: PlatformErrors["report"]
 }): L1Wallet {
   const own = memoryStore<L1WalletOwn>({ pin: null, shown: false, switching: 0 })
@@ -341,9 +296,6 @@ export function openL1Wallet({
 
   const disconnect = () => {
     dispatch({ type: "dropped" })
-    // Tear the wallet's session down best-effort, then drop ours regardless. wagmi clears its
-    // state only after the wallet answers, and a phone that dropped the session answers a
-    // disconnect no sooner than it answers anything else: the button has to work anyway.
     const connector = liveConnector(wagmi)
     if (connector) void bestEffort("unknown", wagmiDisconnect(wagmi, { connector }))
     wagmi.setState({
@@ -366,7 +318,6 @@ export function openL1Wallet({
           if (s.ask?.id !== id) return null
           const account = s.accounts[0]
           if (account) return { account, chainId: s.chainId, walletName: s.walletName }
-          // The picker closed with no wallet, and no connect it started is still out.
           return s.ask.seen && !s.shown && !s.connecting ? null : undefined
         },
         signal,
@@ -394,7 +345,6 @@ export function openL1Wallet({
       switching(async () => {
         try {
           const permitted = await requestAccountPermissions(wagmi)
-          // Without `prefer`, the active account, which the wallet lists first.
           const account = (prefer && permittedAccount(permitted, prefer)) || permitted[0]
           dispatch({ type: "pinned", pin: { account } })
           return true
@@ -407,10 +357,6 @@ export function openL1Wallet({
   }
 }
 
-/**
- * Send from `address`: pinned at once when the wallet permits it, else the wallet's account picker
- * opens and it is pinned once granted. True when pinned at once.
- */
 export function pickAccount(
   l1: {
     accounts: readonly Hex[]
@@ -428,10 +374,6 @@ export function pickAccount(
   return false
 }
 
-/**
- * Whether a saved wallet is an account of the connected wallet app. A deposit names its funder
- * after the wallet it came from; a contact without that name counts as the connected wallet's.
- */
 export function savedInWallet(entry: Contact, walletName: string | null): boolean {
   const saved = entry.l1Wallet
   const from = saved?.provenance === "deposit-attested" && !saved.userLabeled && saved.walletName

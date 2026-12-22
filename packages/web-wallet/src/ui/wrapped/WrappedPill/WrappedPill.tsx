@@ -8,12 +8,6 @@ import { useSession } from "../../../session/session"
 import { Opened } from "../../parts/useScreenFlow"
 import styles from "./WrappedPill.module.css"
 
-/**
- * The 2026 Wrapped pill on Accounts (Paper Pi5, iL93 and iLE9): the video's 2026 strip, the title,
- * Watch video and Dismiss. A press anywhere but Dismiss opens the player. Short of room, Watch video
- * keeps only its Play glyph. `shimmer` sweeps one light across it as it appears. It reports its
- * first showing in a page load once usage data is shared, so a yes given while it shows still counts.
- */
 export function WrappedPill({
   campaign,
   phone,

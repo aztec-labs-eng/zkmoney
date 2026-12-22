@@ -2,15 +2,11 @@ import { useId } from "react"
 import { Icon, type IconName } from "./Icon"
 
 export interface IconLoaderProps {
-  /** The icon the ring turns around, such as `key` while a passkey is asked for. */
   icon: IconName
-  /** Outer size in pixels; the disc and icon scale with it. */
   size?: number
-  /** Seconds per turn. */
   period?: number
 }
 
-/** A brand-gradient arc turning on a faint track around an icon in a disc: a stage that waits. */
 export function IconLoader({ icon, size = 72, period = 1.4 }: IconLoaderProps) {
   const gradId = `zkm-icon-loader-grad-${useId().replace(/:/g, "")}`
   const stroke = size / 18

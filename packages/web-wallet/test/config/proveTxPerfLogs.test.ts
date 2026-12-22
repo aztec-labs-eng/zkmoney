@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The `[Perf][ProveTx]` console line: off unless VITE_PROVE_TX_PERF_LOGS is "true". */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 afterEach(() => vi.unstubAllEnvs())

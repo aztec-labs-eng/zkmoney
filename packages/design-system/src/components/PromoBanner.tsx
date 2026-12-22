@@ -1,20 +1,14 @@
 import { Icon } from "./Icon"
 
 export interface PromoBannerProps {
-  /** Leading icon name. Default "gift". */
   icon?: string
   title: string
-  /** CTA row label (e.g. "Invite friends"). */
   ctaLabel: string
   onCta?: () => void
   onDismiss?: () => void
   className?: string
 }
 
-/**
- * Brand-gradient promo banner (e.g. "Invite friends and earn up to $50."):
- * icon + title with a dismiss ✕, darker CTA footer row with a chevron.
- */
 export function PromoBanner({
   icon = "gift",
   title,

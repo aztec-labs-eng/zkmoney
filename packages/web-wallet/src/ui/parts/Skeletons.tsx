@@ -1,6 +1,5 @@
 import { Shimmer, SkeletonBlock } from "@obsidion/web-ds"
 
-/** Placeholder mirroring an ActivityListRow while the feed hydrates. */
 function ActivityRowSkeleton() {
   return (
     <Shimmer>
@@ -30,10 +29,6 @@ export function ActivityListSkeleton({ rows = 3 }: { rows?: number }) {
   )
 }
 
-/**
- * Placeholder for a hero figure, by default the home balance (zkm-type-hero is 50px/1.15). The
- * margins make up the figure's line height, so the figure lands without a jump.
- */
 export function BalanceSkeleton({ width = 190, height = 46 }: { width?: number; height?: number }) {
   return (
     <Shimmer style={{ width: "fit-content", margin: "6px 0" }}>
@@ -42,7 +37,6 @@ export function BalanceSkeleton({ width = 190, height = 46 }: { width?: number; 
   )
 }
 
-/** Placeholder for a one-line text value, e.g. a detail row's value. */
 export function TextSkeleton({ width = 120 }: { width?: number }) {
   return (
     <Shimmer style={{ width: "fit-content" }}>

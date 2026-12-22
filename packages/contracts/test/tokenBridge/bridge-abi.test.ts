@@ -1,19 +1,3 @@
-/**
- * OxideTokenContract — ABI shape parity tests.
- *
- * Asserts the vendored L2 bridge artifact exposes the oxide surface:
- *
- *   - no constructor: the address commits to the immutables' hash, stored by
- *     store_immutables(immutables: OxideTokenImmutables)
- *   - store_deposit(...) — records an L1->L2 deposit for lazy spending (there is no explicit `claim`)
- *   - withdraw(from: AztecAddress, executor: EthAddress, user_payload_hash: Field, amount: u128,
- *              prover_tip: u128, authwit_nonce: Field); its recovery chunks come in capsules
- *   - transfer(from: AztecAddress, to: AztecAddress, amount: u128, meta, authwit_nonce: Field)
- *   - balance_of(owner: AztecAddress) -> u128
- *
- * Storage layout:
- *   - balances is the only storage field, at slot 1
- */
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, resolve } from "node:path"
@@ -62,15 +46,12 @@ const loadArtifact = (): ContractArtifact =>
   JSON.parse(readFileSync(ARTIFACT_PATH, "utf-8")) as ContractArtifact
 
 const userVisibleParams = (fn: ContractFunction): AbiParam[] =>
-  // Aztec macros prepend an implicit `inputs` struct to externally-callable functions.
-  // Strip it so this test reads the user-facing parameter list.
   (fn.abi?.parameters ?? []).filter((p) => p.name !== "inputs")
 
 const findFn = (a: ContractArtifact, name: string): ContractFunction | undefined =>
   a.functions.find((f) => f.name === name)
 
 const getBridgeStorage = (a: ContractArtifact): StorageSlotEntry[] => {
-  // Each storage global is `{ name: "STORAGE_LAYOUT_<Contract>", value: { fields: [...] } }`.
   const allContracts = a.outputs?.globals?.storage ?? []
   const bridge = allContracts.find((entry) => {
     const cn = entry.value?.fields?.find((f) => f.name === "contract_name")?.value?.value
@@ -106,8 +87,6 @@ describe("OxideToken artifact — oxide surface", () => {
 
     it("lazy deposit spending: store_deposit present", () => {
       const a = loadArtifact()
-      // An L1->L2 deposit is absorbed when the recipient next transacts, recorded via
-      // `store_deposit` and surfaced through `next_deposits` (`balance_of` sums unspent deposits).
       expect(findFn(a, "store_deposit"), "store_deposit missing").toBeDefined()
     })
 

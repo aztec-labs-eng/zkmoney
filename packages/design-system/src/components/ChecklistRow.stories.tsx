@@ -31,7 +31,6 @@ export const DoneAndMuted: Story = {
   args: { done: true, muted: true, label: "Account registered", detail: "Done" },
 }
 
-/** B4 lists the two passkeys the same way, unmuted. */
 export const SignedInNow: Story = {
   args: { done: true, label: "Backup passkey", detail: "Your phone · signed in now" },
 }

@@ -7,16 +7,11 @@ import type { ConversionAdapter } from "../conversion.js"
 import { executorAdapter } from "../holdingDeployment.js"
 import { bufferedMinOut } from "../moveQuote.js"
 
-/**
- * The mainnet contracts the `Psm` conversion runs through that no feature publishes: Maker's
- * DAI–USDC LitePSM, and the fee of the Uniswap V3 USDC–DAI pool the exit swaps through (0.01%).
- */
 export const PSM_MAINNET = {
   litePsm: "0xf6e72Db5454dd049d0788e411b06CfAF16853042",
   exitPoolFee: 100,
 } as const satisfies { litePsm: Address; exitPoolFee: number }
 
-/** The swap back runs after the proof lands, hours after its quote. */
 export const EXIT_BUFFER_BPS = 50n
 
 const psmAbi = parseAbi([
@@ -25,10 +20,6 @@ const psmAbi = parseAbi([
   "function to18ConversionFactor() view returns (uint256)",
 ])
 
-/**
- * A vault of the PSM's gem from a DAI base. In: the PSM sells the gem for DAI at its `tout`. Out:
- * the gem swaps back to DAI through Uniswap V3. Each leg is quoted by simulating its step.
- */
 export const psmConversion: ConversionAdapter = {
   kind: "Psm",
   async bind(client, deployment, executor) {
@@ -60,7 +51,6 @@ export const psmConversion: ConversionAdapter = {
       out: (minOut: bigint) => [uniswapV3.exactIn({ path, minOut })],
     }
     const quotes = {
-      // The PSM sells exactly what the simulation bought, so the floor is the quote.
       async in(amount: bigint) {
         const out = await quoteStep(client, makerPsm.buyGem({ psm, minOut: 0n }), amount)
         return { out, fee: amount - out * scale, minOut: out }

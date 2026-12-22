@@ -1,4 +1,3 @@
-// Guard: the contacts surfaces say so once the inbox has stopped receiving requests.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -23,7 +22,6 @@ afterEach(async () => {
   closeTestSession()
 })
 
-/** Renders the banner over a session whose inbox reads `state`. */
 async function shown(state: InboxState) {
   const session = openTestSession()
   Object.defineProperty(session, "xmtpCatchUp", {

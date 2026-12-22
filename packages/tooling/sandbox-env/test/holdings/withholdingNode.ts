@@ -1,10 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 
-/**
- * A node client that answers as the node would before it indexed a tx or took in an L1→L2 message:
- * what a case withholds reads as absent until the case lets it through.
- */
 export function withholdingNode(node: AztecNode) {
   const effects = new Set<string>()
   const messages = new Set<string>()

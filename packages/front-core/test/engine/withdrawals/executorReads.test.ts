@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's executor reads: immutables, read once per address. */
 import { describe, expect, it, vi } from "vitest"
 import type { Address, PublicClient } from "viem"
 import { withdrawalReads } from "../../../src/engine/withdrawals/executorReads"

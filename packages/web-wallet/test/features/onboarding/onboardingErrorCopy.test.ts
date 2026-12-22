@@ -13,7 +13,6 @@ const { claimErrorMessage, passkeyErrorMessage } = onboardingErrors({
 })
 
 const SERVER_MESSAGE = "a still-live NameClaim binds this device/name to another address"
-/** An account-service refusal as the client throws it: the body's `error` is its detail. */
 const refusal = (status: number, body: { error?: string; reason?: string }, detail = body.error) =>
   new WalletError("accountService.refused", detail, { data: { status: String(status), ...body } })
 
@@ -65,7 +64,6 @@ describe("claimErrorMessage", () => {
     expect(reserved).toContain("another account's signup")
     expect(blocked).toContain("can't be used")
     expect(new Set([registered, reserved, blocked]).size).toBe(3)
-    // A reservation carries no deadline, and retrying the same tag reaches the same refusal.
     for (const message of [registered, reserved, blocked]) {
       expect(message).not.toContain("It clears")
       expect(message).not.toMatch(/Try again/)
@@ -137,7 +135,6 @@ describe("claimErrorMessage", () => {
     expect(claimErrorMessage(unproven("paylink amount below threshold"))).toMatch(
       /^Couldn't finish signup with this payment\. It's below the amount/,
     )
-    // Not a sync delay: retrying proves the same leaf.
     const notUnderRoot = claimErrorMessage(unproven("paylink note is not under the root"))
     expect(notUnderRoot).toBe(
       "Couldn't finish signup with this payment. Its link can't be proven to waive the tag price.",

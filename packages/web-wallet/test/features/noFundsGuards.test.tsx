@@ -1,9 +1,3 @@
-/**
- * The "no funds" guards: paylink / contact-send for more than the balance can't be
- * started, and none takes an amount until a read from this session confirms the balance: a cached
- * one can be stale. The unpaid-deposit-address guard the feed applies is `isUnfundedSipaDeposit`,
- * covered in front-core alongside the store it reads.
- */
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -43,12 +37,10 @@ vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOrigina
   ...(await importOriginal<typeof import("../../../wallet-features/src/flows/useActionGate")>()),
   useActionVerdict: () => "open",
 }))
-// An offline L1 client, whose portal cap is above every amount here.
 vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({ readContract: async () => 10n ** 30n }),
 }))
-// The DS drags in liquid-glass optics jsdom can't render; this test is about the CTA gate.
 vi.mock("../../src/ui/allowance/SponsoredActionNotice", () => ({
   useSponsoredActionBlock: () => undefined,
   SponsoredActionNotice: () => null,
@@ -103,13 +95,11 @@ vi.mock("@obsidion/web-ds", () => ({
 const { NewLinkScreen } = await import("../../src/ui/paylink/NewLinkScreen/NewLinkScreen")
 const { ContactPayScreen } = await import("../../src/ui/contacts/ContactPayScreen/ContactPayScreen")
 
-/** React's value tracker swallows a plain `input.value = x`; go through the native setter. */
 function typeInto(input: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
   input.dispatchEvent(new Event("input", { bubbles: true }))
 }
 
-/** Each amount step ends on its CTA, whose label changes while the balance is checked. */
 const lastButton = (c: HTMLDivElement) => Array.from(c.querySelectorAll("button")).at(-1)!
 const max = (c: HTMLDivElement) =>
   c.querySelector<HTMLButtonElement>(".ww-pay__max, .ww-withdraw__paste")!
@@ -129,7 +119,6 @@ describe.each([
         <NewLinkScreen />
       </MemoryRouter>
     ),
-    // Paylink has a single amount field.
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
     prep: async (_c: HTMLDivElement) => {},
     upTo: "10",
@@ -144,7 +133,6 @@ describe.each([
       </MemoryRouter>
     ),
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    // The contact book's read resolves on the next microtask before the amount field mounts.
     prep: async (c: HTMLDivElement) => {
       await act(async () => {
         await Promise.resolve()

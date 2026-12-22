@@ -1,9 +1,3 @@
-/**
- * The web registry-resolution binder's manifest freshness contract: debounced type-ahead
- * resolutions share ONE manifest fetch via the process tuple cache, while the commit path
- * (add-contact confirm, a connect's or a request's tag check) refetches — a manifest rotated between resolution and
- * commit surfaces as staleRollup instead of persisting the stale record.
- */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
@@ -14,12 +8,10 @@ const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}`
 const MANIFEST_URL = "http://oxide-manifest.test/sandbox.json"
 
-// Mutable stubs the mocked viem client and fetch read on every call.
 const state = vi.hoisted(() => ({
   account: "0x00000000000000000000000000000000000000aa",
   recordRollupVersion: 4n,
   manifestRollupVersion: "4",
-  /** A retired sibling deployment's rollup version, listed beside the pinned one when set. */
   retiredRollupVersion: undefined as string | undefined,
   manifestDown: false,
   manifestFetches: 0,
@@ -37,7 +29,6 @@ vi.mock("viem", async (importOriginal) => {
           return {
             l2Address: L2_ADDRESS,
             rollupVersion: state.recordRollupVersion,
-            // Registry field name; the resolver re-exposes it as `sipaStealthPublicKey`.
             publicKey: { x: 1n, y: 2n },
             resolverOperator: state.account,
           }
@@ -98,7 +89,6 @@ vi.stubGlobal("fetch", async (url: string) => {
   }
 })
 
-/** The sandbox profile whose version supplies the binder's oxide pointer. */
 function bootProfile() {
   return {
     profileId: "sandbox",
@@ -134,7 +124,6 @@ const serveProfile = () =>
     json: async () => bootProfile(),
   })) as unknown as typeof fetch
 
-/** A fresh module graph and fresh page reads for each test. */
 async function loadBinder() {
   vi.resetModules()
   const { resolveBootConfig } = await import("../../../src/config/env")
@@ -158,8 +147,6 @@ async function loadBinder() {
   }
 }
 
-// The binder's module graph is transformed once, here, not inside the first test's own time; each test still
-// evaluates a fresh graph (loadBinder).
 beforeAll(async () => {
   await import("../../../src/config/env")
   await import("@obsidion/wallet-features/flows/contacts/registryResolution")
@@ -189,13 +176,11 @@ describe("web registry resolution binder", () => {
     expect((await binder.resolveTagViaRegistry("alice")).status).toBe("resolved")
     expect(state.manifestFetches).toBe(1)
 
-    // Deployment rotates under the user between type-ahead and confirm.
     state.manifestRollupVersion = "5"
 
     expect((await binder.resolveTagForCommit("alice")).status).toBe("staleRollup")
     expect(state.manifestFetches).toBe(2)
 
-    // Type-ahead keeps reading its cached tuple (no new fetch).
     expect((await binder.resolveTagViaRegistry("alice")).status).toBe("resolved")
     expect(state.manifestFetches).toBe(2)
   }, 30_000)
@@ -247,7 +232,6 @@ describe("web registry resolution binder", () => {
     state.manifestDown = true
     expect((await binder.resolveSignInTag("alice")).status).toBe("resolved")
 
-    // A minute on, the manifest the tuple came from is no longer reused, so the list reads it again.
     vi.useFakeTimers({ toFake: ["Date"] })
     try {
       vi.setSystemTime(Date.now() + 60_000)

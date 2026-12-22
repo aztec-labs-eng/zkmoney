@@ -17,7 +17,6 @@ import {
 import { lifi } from './lifi.js';
 import { INPUT_SETTLER_ABI, fetchLifiQuote } from './lifi_api.js';
 
-// As the recorded quote names them.
 const USDC: Address = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
 const USDT: Address = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
 const BASE_USDC: Address = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
@@ -27,7 +26,6 @@ const AMOUNT = 1_000_000_000n;
 const INPUT_SETTLER: Address = '0x00fC00edbe7C003b006f870068c548940000223e';
 const INPUT_ORACLE: Address = '0x008C3800F3Ad9b3B662d002E90Cc00000000eE17';
 const OUTPUT_SETTLER = '0x00000000000000000000000075220b7600c300005038432a0000f308e0000068';
-// A same-chain order proves its fill on the output settler.
 const SAME_CHAIN_ORACLE: Address = '0x75220b7600c300005038432a0000f308e0000068';
 const QUOTED_AT = 1_793_207_711;
 const FILL_DEADLINE = 1_793_208_518;
@@ -37,7 +35,6 @@ const CONTEXT = '0xe0000000000000000000000000fc03bb2f5b429a7d1d0ae57e316ba2d34f1
 const EXPECTED_OUT = 999_901_311n;
 const MIN_OUT = 996_901_607n;
 
-// `POST /api/v1/integrator/quote/request` for 1000 USDC to Base USDC.
 const QUOTE = {
   order: {
     type: 'oif-user-open-v0',
@@ -78,7 +75,6 @@ const config = {
   api: { baseUrl: 'https://lifi.test' },
 };
 const intents = lifi(config);
-// The order of `QUOTE`, as the adapter opens it.
 const ORDER = {
   token: USDC,
   destinationChainId: 8_453n,
@@ -251,12 +247,10 @@ describe('lifi', () => {
   });
 });
 
-/** `QUOTE` with its output on Ethereum. */
 function sameChainQuote(token: Address, amount: bigint) {
   return quoteWithOutput({ chainId: 1n, token: pad(token, { size: 32 }), amount }, SAME_CHAIN_ORACLE);
 }
 
-/** `QUOTE` with its output in USDC on Solana. */
 function solanaQuote() {
   const output = { chainId: 1_151_111_081_099_710n, token: SOLANA_USDC_BYTES, amount: EXPECTED_OUT } as const;
   return quoteWithOutput(output, INPUT_ORACLE);

@@ -23,12 +23,6 @@ function makeStore(adapter: InMemoryStorageAdapter | DeferredSetItemAdapter): Re
   })
 }
 
-/**
- * Drain all pending microtasks by yielding to the macrotask queue. Used in the
- * persistChain tests to advance the chain past `await load()` yields, the
- * `.catch().then()` microtasks, and the async `doPersist` entry. One `setTimeout(0)`
- * drain is robust to any number of microtask-level yields in the chain.
- */
 async function flushMicrotasks(): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, 0))
 }
@@ -96,7 +90,6 @@ describe("RecordStorage", () => {
         expect.objectContaining({ code: "storage.unavailable", detail: LABEL, cause: "Error" }),
       )
 
-      // Subsequent load is a no-op (already marked loaded).
       await store.load()
       expect(listener).toHaveBeenCalledTimes(1)
     })
@@ -300,12 +293,10 @@ describe("RecordStorage", () => {
       expect(store.getByKey("old")).toBeNull()
       expect(store.getByKey("new")).toEqual(moved)
 
-      // Persisted blob should only contain the new key.
       const raw = await adapter.getItem(STORAGE_KEY)
       const persisted = JSON.parse(raw as string)
       expect(Object.keys(persisted)).toEqual(["new"])
 
-      // A fresh instance pointing at the same adapter should see only the new key.
       const fresh = makeStore(adapter)
       await fresh.load()
       expect(fresh.getByKey("old")).toBeNull()
@@ -390,7 +381,6 @@ describe("RecordStorage", () => {
 
       expect(store.list()).toEqual([{ id: "c", value: 3 }])
 
-      // A fresh instance should see only 'c', not the pre-clear records.
       const fresh = makeStore(adapter)
       await fresh.load()
       expect(fresh.list()).toEqual([{ id: "c", value: 3 }])
@@ -422,31 +412,25 @@ describe("RecordStorage", () => {
       const store = makeStore(adapter)
       await store.load()
 
-      // Issue three concurrent setRecord calls. Don't await.
       void store.setRecord("a", { id: "a", value: 1 })
       void store.setRecord("b", { id: "b", value: 2 })
       void store.setRecord("c", { id: "c", value: 3 })
 
-      // Drain microtasks so the first doPersist fires.
       await flushMicrotasks()
       expect(adapter.pendingSetItems.map((p) => p.key)).toEqual([STORAGE_KEY])
 
-      // Flush the first; second should queue.
       adapter.flushOne()
       await flushMicrotasks()
       expect(adapter.pendingSetItems.map((p) => p.key)).toEqual([STORAGE_KEY])
 
-      // Flush the second; third should queue.
       adapter.flushOne()
       await flushMicrotasks()
       expect(adapter.pendingSetItems.map((p) => p.key)).toEqual([STORAGE_KEY])
 
-      // Flush the third; queue empties.
       adapter.flushOne()
       await flushMicrotasks()
       expect(adapter.pendingSetItems).toHaveLength(0)
 
-      // Final persisted blob should contain all three records.
       const raw = await adapter.getItem(STORAGE_KEY)
       const persisted = JSON.parse(raw as string)
       expect(Object.keys(persisted).sort()).toEqual(["a", "b", "c"])
@@ -462,11 +446,9 @@ describe("RecordStorage", () => {
       await flushMicrotasks()
       expect(adapter.pendingSetItems).toHaveLength(1)
 
-      // Fail the first write.
       adapter.failOne(new Error("disk full"))
       await flushMicrotasks()
 
-      // Chain must not be poisoned — a second setRecord should still produce a pending write.
       void store.setRecord("b", { id: "b", value: 2 })
       await flushMicrotasks()
       expect(adapter.pendingSetItems.map((p) => p.key)).toEqual([STORAGE_KEY])
@@ -559,7 +541,6 @@ describe("RecordStorage", () => {
   })
 })
 
-/** Fails the next `failNext` writes, then behaves. */
 class FlakyAdapter extends InMemoryStorageAdapter {
   failNext = 0
   override async setItem(key: string, value: string): Promise<void> {
@@ -621,7 +602,6 @@ describe("RecordStorage strict rollback", () => {
     })
     const first = store.setRecord("a", { id: "a", value: 1 })
     await flushMicrotasks()
-    // A second write lands in memory while the first one's setItem is still in flight.
     const second = store.setRecord("a", { id: "a", value: 2 })
     await flushMicrotasks()
     expect(adapter.pendingSetItems).toHaveLength(1)
@@ -631,7 +611,6 @@ describe("RecordStorage strict rollback", () => {
     expect(adapter.pendingSetItems).toHaveLength(1)
     adapter.failOne(new Error("QuotaExceededError"))
     await expect(second).rejects.toThrow("QuotaExceededError")
-    // Storage holds value 1; memory must say the same, never the value 2 that never landed.
     expect(store.getByKey("a")).toEqual({ id: "a", value: 1 })
     expect(JSON.parse((await adapter.getItem(STORAGE_KEY))!).a).toEqual({ id: "a", value: 1 })
   })

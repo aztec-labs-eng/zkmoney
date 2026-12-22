@@ -1,9 +1,3 @@
-/**
- * The wallet's analytics against zkmoney-api's contract. Every declared event must be exported,
- * every property a call site sends must have an export rule and literal values must fit it, and the
- * paylink bodies the emitters build must pass the ingest route — a mismatch otherwise surfaces only
- * as data that never arrives.
- */
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import ts from "typescript"
@@ -21,7 +15,6 @@ import { PAYLINK_AMOUNT_BUCKETS } from "../../../backend/zkmoney-api/src/routes/
 import { paylinkEventsServer } from "../../../backend/zkmoney-api/test/support/paylinkEventsServer"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
-// jsdom splits the realm the codec's byte checks need, so the fragment decode is stubbed.
 const decodePaylinkInline = vi.fn()
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -67,16 +60,13 @@ function declaredEvents(union = "AnalyticsEvent"): string[] {
 
 interface Sent {
   where: string
-  /** Sent through `fireOnboardingEvent`, whose props zkmoney-api projects per event. */
   onboarding: boolean
   event: string
   key: string
-  /** The literal strings the value can take, or null when it is computed. */
   strings: string[] | null
   literalKind: "string" | "boolean" | "number" | null
 }
 
-/** Every property a literal fire call sends, and every name a `useAsyncAction` run or an `actionFailed` call sends. */
 function callSites(): { props: Sent[]; actions: { where: string; name: string }[] } {
   const props: Sent[] = []
   const actions: { where: string; name: string }[] = []
@@ -153,7 +143,6 @@ function callSites(): { props: Sent[]; actions: { where: string; name: string }[
       if ((runners.has(callee) || callee === "actionFailed") && node.arguments[1]) {
         for (const name of strings(node.arguments[1]) ?? []) actions.push({ where, name })
       }
-      // A send is a call of the page analytics' member, through whichever path reaches it.
       const fire = ts.isPropertyAccessExpression(node.expression)
         ? node.expression.name.text
         : callee
@@ -200,9 +189,7 @@ describe("wallet analytics against the export allowlists", () => {
     expect(props.length).toBeGreaterThan(50)
     const problems: string[] = []
     for (const sent of props) {
-      // Passkey results carry their own vocabulary, projected by the passkey export.
       if (sent.event === "passkey_ceremony") continue
-      // Kept in Postgres only, by design.
       if (!sent.onboarding && STORED_ONLY_PROPS.get(sent.event)?.has(sent.key)) continue
       const spec = (sent.onboarding ? ONBOARDING_EVENT_PROPS.get(sent.event) : FORWARDED_PROPS)?.[
         sent.key
@@ -290,7 +277,6 @@ describe("paylink bodies through the ingest route", () => {
       whole === undefined ? undefined : whole * 10n ** BigInt(decimals),
     )
     const buckets = new Set(amounts.map((a) => paylinkAmountBucket(a, decimals)))
-    // The route's closed set is exactly what the wallet can emit.
     expect([...buckets].sort()).toEqual([...PAYLINK_AMOUNT_BUCKETS].sort())
     for (const stage of ["created", "link_opened", "claimed", "refunded"] as const) {
       for (const amount_bucket of buckets) {

@@ -20,7 +20,6 @@ const items = [
   { icon: "logout", label: "Log out", onSelect: () => {} },
 ]
 
-/** The account menu under the desktop account pill. */
 export const AccountMenu: Story = {
   args: {
     open: true,
@@ -47,7 +46,6 @@ export const AccountMenu: Story = {
   },
 }
 
-/** The account menu under the phone's account button, at the start of the top bar. */
 export const PhoneAccountMenu: Story = {
   args: { ...AccountMenu.args, align: "start" },
   decorators: [(Story) => <div style={{ display: "flex", minHeight: 180 }}>{Story()}</div>],

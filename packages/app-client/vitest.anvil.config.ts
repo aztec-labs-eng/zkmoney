@@ -1,6 +1,5 @@
 import { defineConfig } from "vitest/config"
 
-// The suites that start anvil, which needs Foundry on the PATH.
 export default defineConfig({
   resolve: { conditions: ["source"] },
   ssr: { resolve: { conditions: ["source"] } },

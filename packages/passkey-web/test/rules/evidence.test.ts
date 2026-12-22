@@ -123,7 +123,6 @@ describe("candidatesFrom", () => {
         prfFirst: first,
       }),
     ).toThrow(expect.objectContaining({ code: "passkey.deviceBound" }))
-    // Unreadable flags stay a refusal whatever answered.
     expect(() =>
       candidatesFrom({ authenticatorAttachment: "cross-platform", prfFirst: first }),
     ).toThrow(expect.objectContaining({ code: "passkey.deviceBound" }))

@@ -7,10 +7,6 @@ import type {
 import { type ConfigProfile, type ProfileNetwork, isL2ContractEntry } from "./schema.js"
 import { resolveVersion } from "./client.js"
 
-/**
- * Profile → ContractService config. The two vocabularies now spell every contract the same way, so
- * this is a filter rather than a translation; it stays the one place a divergence would land.
- */
 
 const NETWORKS: Record<ProfileNetwork, Network> = {
   sandbox: Network.SANDBOX,
@@ -18,10 +14,6 @@ const NETWORKS: Record<ProfileNetwork, Network> = {
   mainnet: Network.MAINNET,
 }
 
-/**
- * Profile contract keys that name a ContractName. Anything else — `adminAccount`, or a key a later
- * schema adds — is dropped, and stays reachable on the raw profile for whoever wants it.
- */
 const KNOWN: ReadonlySet<string> = new Set<string>([
   "oidcKeyRegistry",
   "sponsorFPC",

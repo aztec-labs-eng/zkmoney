@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's chain reads: a failed SIPA terms read retries only while shown; L1 activity. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import type { QueryEntry } from "../../src/engine/runtime/query"
@@ -31,7 +30,6 @@ const config = {
   network: Network.TESTNET,
 }
 
-/** The manifest, and an L1 node that reverts every call. */
 const revertingL1 = vi.fn(async (url: string, init?: RequestInit) => {
   if (!url.startsWith(L1_RPC_URL)) return new Response(JSON.stringify(manifest))
   const answer = ({ id }: { id: number }) => ({
@@ -54,7 +52,6 @@ const reads = () => {
   return createChainReads(config, deps, chainCore(config, deps))
 }
 
-/** When each failed load of `entry` lands, while the returned stop is not called. */
 const failures = (entry: QueryEntry<unknown>) => {
   const at: number[] = []
   const off = entry.subscribe(() => {

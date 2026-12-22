@@ -1,4 +1,3 @@
-/** A backup passkey add's records, and the passkey port the screen reads, for node tests. */
 import {
   fundingLocalId,
   type BackupRotationRecord,
@@ -16,13 +15,10 @@ export const word = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as He
 export const SIPA = addr(20)
 export const TWO_KEY = word(0x2b)
 
-/** A passkey manager's AAGUID, and the name the port gives it. */
 export const BITWARDEN = { aaguid: "d548826e-79b4-db40-a3d8-11116f7e8349", name: "Bitwarden" }
 
-/** A passkey prompt the user closed, as the port tells it apart. */
 export class ClosedPrompt extends Error {}
 
-/** The browser's passkey rules as the screen reads them: a closed prompt, and one manager's name. */
 export const BACKUP_PASSKEY: BackupScreenPasskey = {
   isCancelled: (error) => error instanceof ClosedPrompt,
   written: () => false,
@@ -38,7 +34,6 @@ export const PLAN = {
   moves: 2,
 }
 
-/** A signed change as the store keeps it. */
 export const storedRotation = (over: Partial<BackupRotationStored> = {}): BackupRotationStored => ({
   owner: OWNER,
   intent: {
@@ -102,7 +97,6 @@ export const createdRecord = (over: Partial<BackupRotationRecord> = {}): BackupR
 export const signedRecord = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord =>
   createdRecord({ phase: "signed", plan: PLAN, rotation: storedRotation(), fromBlock: 50, ...over })
 
-/** A record whose funding went out; its withdraw Operation holds its hash. */
 export const sent = (
   over: Partial<BackupRotationRecord["fundings"][number]> = {},
 ): Pick<BackupRotationRecord, "fundings"> => ({

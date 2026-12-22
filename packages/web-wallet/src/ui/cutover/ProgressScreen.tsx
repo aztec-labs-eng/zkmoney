@@ -1,8 +1,3 @@
-/**
- * The page a run shows while it works: the ring, a banner, the stepper and a footer. Upgrading
- * (Figma 389:31309, 409:34464) and S2 Finish your upgrade (401:2054) are this page with different
- * words.
- */
 import type { ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
@@ -46,26 +41,18 @@ export function ProgressScreen({
   testId,
 }: {
   account?: CutoverAccount
-  /** The ring; absent for a stopped run, which shows a warning badge instead. */
   percent?: number
   caption?: string
-  /** What the wait usually takes, behind the ring's info mark. */
   tip?: string
-  /** The ring turns as a spinner. */
   spin?: boolean
   title: string
   body: string
   banner?: ProgressBanner
-  /** What the run moves; absent when it moves no funds. */
   header?: DetailRow
   steps: Step[]
-  /** The footer line. */
   footer?: string
-  /** The primary action under the steps (S2's Resume). */
   action?: { label: string; onClick: () => void; testId?: string }
-  /** Offers "Notify me when ready": a button on phones, a quiet line on desktop. */
   notify?: boolean
-  /** A sheet over the page. */
   overlay?: ReactNode
   testId?: string
 }) {

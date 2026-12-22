@@ -1,8 +1,3 @@
-/**
- * The saved-funding Task: a transfer an earlier build saved is cleared once the chain shows it never
- * lands, or once it landed and the rail sees funds at the address, and kept until then, so Home's
- * sheet holds new funding meanwhile. Nothing saved, no L1.
- */
 import { afterEach, expect, it } from "vitest"
 import { TransactionReceiptNotFoundError, type Hex } from "viem"
 import {
@@ -41,20 +36,16 @@ const record = {
 } as PendingRegistrationRecord
 const saved = { txHash: TX, at: NOW, from: record.account as Hex, nonce: 3 }
 
-/** What the node answers for the saved transfer: its receipt, if mined, and its sender's nonce. */
 interface Chain {
   receipt?: "success" | "reverted"
   confirmed: number
-  /** What the rail last saw the address hold, raw units; unset while it holds no record of it. */
   held?: string
-  /** What the address holds of its deposit token on L1 now; none when unset. */
   onL1?: bigint
 }
 
 const ended: Runtime[] = []
 afterEach(() => ended.splice(0).forEach((r) => r.stop()))
 
-/** The Task over one registration, its record laid over with over, on a node answering chain. */
 async function savedFunding(over: Partial<PendingRegistrationRecord>, chain: Chain) {
   const root = openDatabase(memoryBackend())
   const db = root.scoped("webwallet.ns.")

@@ -1,8 +1,3 @@
-/**
- * The session's saved backup-passkey rotations, moved on for as long as the session lives: the Task
- * that resumes each record the account owns, the steps the user's taps run in the record's turn,
- * and the flow's dependencies that both build over.
- */
 import { WalletError } from "@obsidion/core/errors"
 import {
   createKeyedTurn,
@@ -45,27 +40,14 @@ import type { BackupFlowDeps } from "./backupFlowDeps"
 
 export interface BackupRotationWork {
   task: Task
-  /** Each owned record with what this page knows of it, by lowercased owner. */
   drives: ReadonlyStore<ReadonlyMap<string, RotationDrive>>
-  /** The rotation flow's dependencies for an owner: one build serves the Task and the sheet. */
   deps: KeyedService<[owner: string], BackupFlowDeps>
-  /** The account's unlock, which the dependencies build over; the sheet retries a failed one. */
   account: Service<unknown>
-  /**
-   * Runs the record's next step, which may prompt for the passkey a chunk's send needs, in the
-   * record's turn. `signal` aborts when the tapping screen closes, so no prompt arrives after it.
-   */
   approve(owner: string, signal: AbortSignal): Promise<FlowResult>
-  /** Runs the move again after a declined prompt or a pause, in the record's turn; it may prompt. */
   retry(owner: string, signal: AbortSignal): Promise<FlowResult>
-  /** The user's recheck: the record is resumed again, and shows it until that resume answers. */
   check(owner: string): void
 }
 
-/**
- * How the sheet reads the flow's dependencies for a record: an account that failed to unlock is
- * their failure, and Try again retries the account; otherwise their own build's status.
- */
 export const rotationDepsRead = (
   account: ServiceStatus,
   deps: ServiceStatus,
@@ -74,11 +56,6 @@ export const rotationDepsRead = (
     ? { status: "failed", retries: "account" }
     : { status: deps, retries: "deps" }
 
-/**
- * The work over the account's records. A resume never asks for a passkey; `approve` and `retry`, which
- * do, run only from the user's tap. Each record has one turn, which its resumes and the user's steps
- * take in order.
- */
 export function backupRotationWork({
   rotations,
   operations,
@@ -91,15 +68,11 @@ export function backupRotationWork({
   now,
 }: {
   rotations: BackupRotations
-  /** The session's Operations, which hold the state of each funding the records name. */
   operations: Pick<Operations, "view">
-  /** The account's identity: its records are the ones driven. */
   identity: ReadonlyStore<{ value: { address: string } | null }>
   wallet: Service<unknown>
   contractService: Service<unknown>
-  /** The account's: unlocked while ready. */
   account: Service<unknown>
-  /** The session the flow's dependencies build over, once `openSession` has built it. */
   session: ReadonlyStore<Session | null>
   wake(task: Task): Promise<void>
   now(): number
@@ -119,13 +92,10 @@ export function backupRotationWork({
     },
     ([owner]: [string]) => {
       const opened = session.get()
-      // `when` builds only once the session is open.
       if (!opened) throw new WalletError("invariant", "backup flow deps before the session opened")
-      // In the record's casing, which the flow keeps.
       return opened.backupPasskeyDeps.flow({ session: opened, owner: owner as Address })
     },
   )
-  /** The answer the resume of `drive` gives, for the record as the resume found it. */
   const answer = (owner: string, drive: RotationDrive, rechecked: boolean, resume?: ResumeAnswer) =>
     runs.apply(owner, {
       type: "answered",
@@ -136,7 +106,6 @@ export function backupRotationWork({
       ...(resume && { resume }),
     })
 
-  /** Resumes the record as it reads at the start of its turn; one that failed is reported and thrown. */
   const resume = (owner: string, signal: AbortSignal) => {
     const resumed = turn(owner, async () => {
       if (signal.aborted) throw new WalletError("aborted", "backup rotation resume aborted")
@@ -170,8 +139,6 @@ export function backupRotationWork({
     whenHidden: RESUME_POLL_SOON_MS,
     backoff: { baseMs: RESUME_POLL_MS, maxMs: RESUME_POLL_MS },
     async run({ signal, woken }) {
-      // A woken run resumes the records with no answer for their key or a recheck waiting; one on
-      // the cadence resumes the records whose answer polls too.
       let failed: unknown
       for (const [owner, drive] of drives.get()) {
         if (!resumeDue(drive) && (woken || !rotationPolls(drive))) continue
@@ -182,13 +149,11 @@ export function backupRotationWork({
           failed ??= err
         }
       }
-      // The Runtime's backoff runs a failed resume again.
       if (failed !== undefined) throw failed
       return { nextMs: rotationPollMs(drives.get()) }
     },
   })
 
-  /** Runs `step` over the record in its turn; a failed one leaves the Task to resume what it left. */
   const userStep = (
     owner: string,
     signal: AbortSignal,
@@ -231,7 +196,6 @@ export function backupRotationWork({
         void wake(rotationTask)
       },
     },
-    /** Every owned record's resume key, its fundings joined to the Operations: a change wakes the Task. */
     resumeKeys: derived([owned, ops], (records, index) =>
       records
         .map((record) => `${record.owner.toLowerCase()}:${resumeKey(record, index)}`)
@@ -242,7 +206,6 @@ export function backupRotationWork({
 
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
-    /** The session's saved rotations, moved on by its Task; a visitor has none. */
     backupRotation: BackupRotationWork | null
   }
 }

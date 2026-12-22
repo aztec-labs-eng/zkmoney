@@ -1,4 +1,3 @@
-// The secure-name notice's read of the open registration's deposit on the rail.
 import { describe, expect, it } from "vitest"
 import {
   STUCK_SWEEP_MS,

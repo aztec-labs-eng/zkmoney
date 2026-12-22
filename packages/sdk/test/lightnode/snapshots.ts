@@ -1,6 +1,3 @@
-// One test setup built per run and restored by every file that asks for the same setup. The first file to ask
-// builds it live and snapshots the world (L1, the light node's stores, its PXE's store) with a recipe of what the
-// setup returned; the others wait for that snapshot and restore it instead of rebuilding.
 import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
 import { cp, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
@@ -10,7 +7,6 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Buffer32 } from "@aztec-labs/foundation/buffer"
 
-/** The world a light-node file runs against, as test/lightnode/setup.ts holds it. */
 export interface LightWorld {
   snapshot(dir: string): Promise<void>
   restore(dir: string): Promise<void>
@@ -18,11 +14,8 @@ export interface LightWorld {
 
 export const lightWorld = () => (globalThis as { __lightWorld?: LightWorld }).__lightWorld
 
-/** The run's directory from snapshot-dir.ts, or the caller's LN_SNAPSHOT_DIR to keep snapshots across runs. */
 const root = () =>
   process.env.LN_SNAPSHOT_DIR ?? join(tmpdir(), `obsidion-lightnode-${process.ppid}`)
-
-// ---- recipes: JSON that keeps the field, address and buffer types setups return ----
 
 const revivers: Record<string, (v: string) => unknown> = {
   bigint: (v) => BigInt(v),
@@ -62,15 +55,8 @@ export function decode<T>(json: string): T {
 export const snapshotKey = (value: unknown) =>
   createHash("sha256").update(encode(value)).digest("hex").slice(0, 16)
 
-// ---- the memo ----
-
 const STALE_LOCK_MS = 10 * 60 * 1000
 
-/**
- * `build`'s result for this file, after snapshotting the world it leaves under `key`; or, when another file already
- * did, that snapshot restored and `restore` run over its recipe. `pxeDirectory` is where this file's PXE keeps its
- * store, which the snapshot carries.
- */
 export async function memoSetup<R, Recipe>(args: {
   key: string
   pxeDirectory: () => Promise<string>
@@ -95,7 +81,6 @@ export async function memoSetup<R, Recipe>(args: {
       await mkdir(lock)
     } catch {
       const held = await stat(lock).catch((err: NodeJS.ErrnoException) => {
-        // Released between the mkdir and the stat.
         if (err.code === "ENOENT") return undefined
         throw err
       })

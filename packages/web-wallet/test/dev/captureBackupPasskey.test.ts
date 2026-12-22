@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Each backup passkey capture opens its plan's screen, and every screen has a plan. */
 import { describe, expect, it } from "vitest"
 import {
   selectBackupScreen,
@@ -38,7 +37,6 @@ const plans = import.meta.glob<{ path: string; steps: { path?: string }[] }>(
   { eager: true, import: "default" },
 )
 
-/** The key list as the sheet reads it from the fixture's keys. */
 function keysRead(keys: FixtureKeys): KeysRead {
   if (keys === "loading") return undefined
   if (typeof keys === "string") return keys
@@ -53,7 +51,6 @@ function keysRead(keys: FixtureKeys): KeysRead {
   }
 }
 
-/** What the host passes in a capture: no saved record, its deps building, no new add allowed. */
 const HOST: Omit<BackupScreenInput, "keys"> = {
   saved: null,
   operations: { records: [], loaded: true, failed: false },

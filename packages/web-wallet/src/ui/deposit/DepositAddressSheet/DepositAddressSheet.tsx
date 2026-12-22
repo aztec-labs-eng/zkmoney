@@ -29,13 +29,10 @@ import pausedCopy from "@obsidion/wallet-features/registration/registrationPause
 import styles from "./DepositAddressSheet.module.css"
 import type { DepositTokenOption } from "@obsidion/front-core"
 
-/** Creating: no address to show yet. Waiting: copied, watching the address. Spotted: funds seen. */
 export type DepositSheetPhase = "creating" | "ready" | "waiting" | "spotted"
 
-/** Why a spotted amount is not simply credited: over the per-transaction limit, or over what capacity takes now. */
 export type DepositSpottedProblem = "limit" | "capacity"
 
-/** One label and value line of the limits drawer. */
 export function LimitsRow({
   label,
   value,
@@ -63,22 +60,16 @@ export function LimitsRow({
   )
 }
 
-/** What the spotted blocks read. */
 export interface SpottedView {
-  /** The amount seen at the address. */
   amount: string
-  /** What it credits after the fee; absent for a swapped coin or an unknown fee. */
   arriving?: string
   swapInto?: string
   problem?: DepositSpottedProblem
   minutes?: number
-  /** The per-transaction limit, named when the amount is over it. */
   limit?: string
-  /** What the private funds received, once the deposit is in them. */
   arrived?: string
 }
 
-/** The ring phase and block spotted funds show, and every block the stage stacks. */
 export function spottedStage(
   view: SpottedView,
   { onClose, onOpenActivity }: { onClose: () => void; onOpenActivity?: () => void },
@@ -102,7 +93,6 @@ export function spottedStage(
     }
   const arrival = minutes === undefined ? copy.arrivalFew : fmt(copy.arrivalMinutes, { minutes })
   const arrived = view.arrived !== undefined
-  // Linked only while shown; a hidden block only reserves space.
   const activity = fmtNodes(sendCopy.arrived.note, {
     activity: arrived ? (
       <Link to="/activity" onClick={onClose}>
@@ -156,11 +146,6 @@ export function spottedStage(
   }
 }
 
-/**
- * The address for one coin, from its creation until the funds are in the private funds. The screen
- * owns the address, the balance reads and the phase; the sheet only shows them and asks for copies
- * and reads.
- */
 export function DepositAddressSheet({
   token,
   tokenUnits = false,
@@ -199,73 +184,48 @@ export function DepositAddressSheet({
   onClose,
 }: {
   token: DepositTokenOption
-  /** The coin is no dollar coin: the address's balance reads in the coin's own units. */
   tokenUnits?: boolean
   chainId: number
   chainName: string
   phase: DepositSheetPhase
-  /** The address's broadcast has not landed. Shown only once funds wait on it. */
   publishing?: boolean
-  /**
-   * The address waits on its broadcast: its status shows in place of the address, the code, the
-   * copy and the wallet funding, until it lands.
-   */
   withheld?: boolean
-  /** Registrations are paused: the sheet says so and shows nothing to copy, scan or fund. */
   paused?: boolean
-  /** Why the address is not here yet, when it is not just slow. */
   creatingNote?: string
   address?: string
-  /** The EIP-681 transfer URI the QR encodes; absent while nothing may be scanned. */
   paymentUri?: string
   canCopy: boolean
   copied: boolean
   onCopy: () => void
-  /** The last balance read at the address. */
   balance: bigint
   lastReadAt?: number
-  /** A balance read is out. */
   checking: boolean
   onCheck: () => void
   funded?: bigint
-  /** What the spotted amount credits after the fee, as a `$` figure; absent for a swapped coin. */
   arriving?: string
-  /** The settlement token a spotted amount is swapped into, when the coin is not it. */
   swapInto?: Pick<DepositTokenOption, "symbol">
-  /** The `$` figure that fits right now, on the limits row; undefined while the limits are unread. */
   limitNow: string | undefined
-  /** The limits drawer's rows; no drawer without them. */
   limits?: ReactNode
-  /** Why capacity holds a deposit sent now: zero, short, or unreadable. */
   capacityNote?: string
-  /** Minutes from spotted to credited; unknown until the chain's timing is read. */
   arrivalMinutes?: number
-  /** The connected-wallet path: the sheet closes and the funding flow takes over. */
   onPayWithWallet?: () => void
   walletLabel?: string
-  /** The last balance read failed. */
   readError?: boolean
   problem?: DepositSpottedProblem
-  /** The per-transaction limit as a `$` figure, named when the spotted amount is over it. */
   limitLabel?: string
-  /** What the private funds received, once the spotted deposit is in them. */
   arrived?: string
   onOpenActivity?: () => void
-  /** How much to send, when the address asks for a set amount. */
   ask?: ReactNode
-  /** The step before the address; offered while the address is ready or waiting. */
   onBack?: () => void
   onClose: () => void
 }) {
   const { l1Chain } = useSession().page.config
   const phone = usePhoneLayout()
-  // The bell's colors: gold while this page runs work that closing would lose, green when closing is safe.
   const tabBound = !!useTabBoundOperation(useOpenSession())
   const [limitsOpen, setLimitsOpen] = useState(false)
   const { symbol, decimals } = token
   const copiedNow = copied && phase === "ready"
 
-  // A withheld address reads as one still being made, its broadcast's status in its place.
   const head = withheld && phase !== "spotted" ? "creating" : phase
   const title = paused
     ? pausedCopy.title
@@ -298,13 +258,6 @@ export function DepositAddressSheet({
     ) : (
       <span className={styles.hint}>{copy.waitingForAddress}</span>
     )
-  /**
-   * The address card; while waiting it also carries the live status, one card for one address. A
-   * phone has no code, so its card is the sheets' fact card: Chain, the address on one row
-   * shortened in the middle, and the broadcast as a Status row. Desktop keeps the compact card with
-   * the code and the full address under it.
-   */
-  // Funding from a wallet stays open while the copied address waits.
   const payWithWallet = onPayWithWallet && (
     <button
       type="button"
@@ -432,7 +385,6 @@ export function DepositAddressSheet({
             credited={swapInto && <CoinIcon token={swapInto} size={RING_TOKEN_SIZE} />}
             blocks={stage.blocks}
           />
-          {/* Funds wait at the address until its broadcast lands. */}
           {publishing && !problem && address && <BroadcastStatusRow address={address} />}
         </div>
       ) : paused ? null : (

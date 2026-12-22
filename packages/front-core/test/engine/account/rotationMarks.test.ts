@@ -10,7 +10,6 @@ const OLD = `0x${"aa".repeat(32)}`
 const NEW = `0x${"BB".repeat(32)}`
 const identity = (address: string) => ({ address, handle: "alice", claimedAt: 1 })
 
-/** The namespace's marks as a session opened on `backend` reads them. */
 async function reopened(backend: ReturnType<typeof memoryBackend>) {
   return loadRecords(createRotationMarks({ db: openDatabase(backend).scoped(NS) }).view)
 }

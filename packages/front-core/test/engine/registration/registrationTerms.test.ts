@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A registration's terms: what a claim states, the stored quote, and the writes that change it. */
 import { describe, expect, it } from "vitest"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { createSipaDeposits } from "../../../src/engine/deposits/sipaDeposits"
@@ -48,7 +47,6 @@ const pendingRecord = (
   ...over,
 })
 
-/** An account's registrations over memory, and a seed that writes a record as a past build left it. */
 async function open() {
   const backend = memoryBackend()
   const page = openDatabase(backend)
@@ -130,7 +128,6 @@ describe("registrationDepositCredit", () => {
   const base = { floor: 11n, feeOwed: 1n }
 
   it("calls a deposit short of the floor short, and names no credit for it", () => {
-    // A settled verdict, not a read in flight: the row shows what was deposited.
     expect(registrationDepositCredit({ ...base, gross: 10n })).toEqual({ short: true })
   })
 
@@ -145,8 +142,6 @@ describe("registrationDepositCredit", () => {
 
   it.each([
     ["no fee", { ...base, gross: 15n, feeOwed: 0n }, 15n],
-    // 14.7 sent against a 14.5 floor: the chain takes it, so the row projects a credit rather
-    // than reporting the whole gross as still-short.
     [
       "a deposit over the floor but under the asked total",
       { gross: dai(14.7), floor: dai(14.5), feeOwed: dai(5) },

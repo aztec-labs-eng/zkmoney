@@ -24,7 +24,6 @@ type PairMethod = L1OperationPairBroadcaster['methods']['broadcast_l1_operation_
 
 const INTERACTION = {} as ContractFunctionInteraction;
 
-/** A hand-written Broadcaster slice with one mock per size tier. */
 function fakeBroadcaster() {
   const methods = Object.fromEntries(
     L1_OPERATION_BROADCAST_TIERS.map(tier => [tier.method, vi.fn<TierMethod>(() => INTERACTION)]),
@@ -33,7 +32,6 @@ function fakeBroadcaster() {
   return { broadcaster, methods };
 }
 
-/** A hand-written Broadcaster slice with the paired 2k method. */
 function fakePairBroadcaster() {
   const build = vi.fn<PairMethod>(() => INTERACTION);
   const broadcaster: L1OperationPairBroadcaster = { methods: { ['broadcast_l1_operation_pair_2k']: build } };
@@ -44,7 +42,6 @@ function operation(calldata: Buffer, condition = L1OperationCondition.immediate(
   return { target: EthAddress.random(), payoutToken: EthAddress.random(), calldata, condition };
 }
 
-/** The field of a 31-byte big-endian chunk: one zero byte, then the chunk, then zero padding. */
 function chunkField(chunk: Buffer): Fr {
   const buf = Buffer.alloc(32);
   chunk.copy(buf, 1);

@@ -14,7 +14,6 @@ import type { Database } from "../../src/engine/store/database"
 
 const hash = `0x${"11".repeat(32)}` as const
 const prover = createProver({ now: () => Date.now() })
-/** The wallet's send reaching Mining with its hash, in its own turn. */
 const mining = (operationId: string, txHash: string) =>
   prover.turn(async (progress) => progress.stage(ProvingStage.Mining, operationId, txHash))
 let db: Database

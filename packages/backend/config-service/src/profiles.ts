@@ -57,7 +57,6 @@ export function loadProfileFile(path: string, options: LoadProfileOptions = {}):
   return { profile, path: abs, raw }
 }
 
-/** Throws on the first invalid document — fail loudly, never serve a partial set. */
 export function loadProfilesDir(
   dir: string,
   options: LoadProfileOptions = {},

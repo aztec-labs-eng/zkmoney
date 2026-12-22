@@ -1,7 +1,3 @@
-/**
- * The claimed event of a claim to Ethereum: saved when the burn starts, sent once its withdrawal
- * record shows the burn mined, at most once from this browser, and only with consent.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { paylinkPh } from "../../../src/engine/paylinks/paylinkAnalytics"
@@ -73,14 +69,12 @@ describe("paylink claim report", () => {
       amount_bucket: "<50",
       paylink_ph: await paylinkPh({ rollupAddress: ROLLUP, secret: SECRET }),
     })
-    // Nothing that names the recipient, the exact amount or the transaction.
     const wire = JSON.stringify(a.firePaylinkEvent.mock.calls)
     expect(wire).not.toContain("dd".repeat(20))
     expect(wire).not.toContain("25000000000000000000")
     expect(wire).not.toContain("0a".repeat(32))
     expect(wire).not.toContain(LINK.slice(2))
 
-    // Later phases and reloads find nothing left to send.
     await reportPaylinkClaims(page, [record("finalizing_l1")], storage)
     await reportPaylinkClaims(
       page,

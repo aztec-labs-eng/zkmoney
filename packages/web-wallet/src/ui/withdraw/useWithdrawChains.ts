@@ -7,10 +7,6 @@ import { useOxideTuple } from "@obsidion/wallet-features/flows/withdraw/useOxide
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
 
-/**
- * The bridge-out routes and what reads them: the chains a withdrawal reaches (Ethereum, then each
- * route's chain) and whether the routes are known yet.
- */
 export function useBridgeOutRoutes() {
   const session = useSession()
   const { page } = session
@@ -28,7 +24,6 @@ export function useBridgeOutRoutes() {
   }
 }
 
-/** The chains a withdrawal reaches: Ethereum, then each bridge-out route's chain. */
 export function useWithdrawChains() {
   return useBridgeOutRoutes().withdrawChains
 }

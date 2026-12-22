@@ -1,23 +1,16 @@
 import type { ReactNode } from "react"
 import { Icon, type IconName } from "./Icon"
 
-/** The design system's font sizes a text link may take, from --font-size-12 to --font-size-16. */
 export type TextLinkSize = 12 | 13 | 14 | 16
 
 export interface TextLinkProps {
   children: ReactNode
-  /** Opens in a new tab. Without it the link is a button. */
   href?: string
   onClick?: () => void
-  /** Before the label, as a back link's chevron. */
   leadingIcon?: IconName
-  /** After the label, as Scan QR code's scan mark. */
   trailingIcon?: IconName
-  /** One of the standard font sizes; 14 by default. */
   size?: TextLinkSize
-  /** Inside a sentence: the sentence's own size and line height, and no padding. */
   inline?: boolean
-  /** In the link gradient, as Split this amount with friends: `zkm-gradient-link`. */
   gradient?: boolean
   disabled?: boolean
   ariaLabel?: string
@@ -26,7 +19,6 @@ export interface TextLinkProps {
   className?: string
 }
 
-/** A text link, as "View all contacts": medium weight in the primary text color, its icons beside it. */
 export function TextLink({
   children,
   href,

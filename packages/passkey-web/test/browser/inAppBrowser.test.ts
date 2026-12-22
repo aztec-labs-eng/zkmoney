@@ -18,11 +18,9 @@ import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import { recordRequestHeld } from "../../src/ceremony/passkeyCeremony.js"
 
 const FLOOR = Number(ANDROID_CHROME_WEBVIEW_FLOOR)
-/** A phone's Chrome at `major`, as Chrome's own user agent reports it. */
 const androidChromeAt = (major: number) =>
   `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Mobile Safari/537.36`
 
-/** Shapes of published user agents, not device captures. */
 const UA = {
   iosSafari:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
@@ -34,7 +32,6 @@ const UA = {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) EdgiOS/126.0.2592.56 Version/18.0 Mobile/15E148 Safari/604.1",
   iosDuckDuckGo:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 DuckDuckGo/7 Safari/605.1.15",
-  /** An app's WKWebView on an iPad, which asks for the desktop site: a Mac's string, no Safari. */
   ipadDesktopWebView:
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
   iosWebView:
@@ -46,7 +43,6 @@ const UA = {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/480.0.0.0;FBBV/0;FBDV/iPhone15,2;FBMD/iPhone;FBSN/iOS;FBSV/18.5;FBSS/3;FBCR/;FBID/phone;FBLC/en_US;FBOP/5]",
   iosGoogleApp:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) GSA/380.0.0 Mobile/15E148 Safari/604.1",
-  // Telegram-iOS's in-app browser builds Safari's user agent, with the device's build number.
   iosTelegram:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/22F76 Safari/604.1",
   ipadWebView:
@@ -54,16 +50,13 @@ const UA = {
   androidChrome:
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36",
   androidChromeAtFloor: androidChromeAt(FLOOR),
-  // An app's web view on the System WebView, with `wv` stripped: only its Chrome major tells.
   androidChromeStale: androidChromeAt(FLOOR - 3),
   androidWebView:
     "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36",
-  // Tablets send no `Mobile` token and run the laptop ceremony.
   androidTablet:
     "Mozilla/5.0 (Linux; Android 14; SM-X910) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
   androidTabletWebView:
     "Mozilla/5.0 (Linux; Android 14; SM-X910 Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/138.0.0.0 Safari/537.36",
-  // Chromium forks on Android read as Chrome at their Chromium major; Samsung and Firefox name themselves.
   androidEdge:
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36 EdgA/154.0.0.0",
   androidEdgeStale:
@@ -83,7 +76,6 @@ const UA = {
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
 }
 
-/** Client Hints brands as Chromium's WebView and as Chrome report them. */
 const WEBVIEW_BRANDS = [
   { brand: "Android WebView", version: "154" },
   { brand: "Chromium", version: "154" },
@@ -99,7 +91,6 @@ const BRAVE_BRANDS = [
   { brand: "Chromium", version: "138" },
   { brand: "Not A Brand", version: "99" },
 ]
-/** A list with nothing in it but the placeholder every Chromium sends. */
 const PLACEHOLDER_BRANDS = [{ brand: "Not A Brand", version: "99" }]
 
 const inApp = (userAgent: string) => isIosInAppBrowser(parseUserAgent({ userAgent }))
@@ -121,7 +112,6 @@ describe("isIosInAppBrowser", () => {
     ["Instagram", UA.iosInstagram],
     ["Facebook", UA.iosFacebook],
     ["an iPad web view", UA.ipadWebView],
-    // The rule's answer, not a verified fact about the Google app.
     ["the Google app", UA.iosGoogleApp],
   ])("flags an iOS browser that names no family: %s", (_name, userAgent) => {
     expect(inApp(userAgent)).toBe(true)
@@ -149,7 +139,6 @@ describe("openInBrowserHref", () => {
       "x-safari-https://launch.zk.money/?invite=bcd2345",
       intent("launch.zk.money/?invite=bcd2345"),
     ],
-    // The fragment is dropped, so the intent's trailer is the only one.
     ["https://h/p?q=1#h=abc.def", "x-safari-https://h/p?q=1", intent("h/p?q=1")],
     [
       "https://h:8443/a;component=foo/%23x?y=%25",
@@ -243,12 +232,9 @@ describe("the live browser", () => {
 
   it("reads a phone's Chrome far behind stable as an app's web view", () => {
     vi.stubGlobal("navigator", { userAgent: UA.androidChromeStale })
-    // Without brands the page cannot tell a web view from a real Chrome, so it says both.
     expect(currentInAppUpFront()).toBe("leave-or-update")
     vi.stubGlobal("navigator", { userAgent: UA.androidChromeAtFloor })
     expect(currentInAppUpFront()).toBeUndefined()
-    // Client Hints decide the posture when present: a tablet by hints is left alone, a phone by
-    // hints is carded even when its user agent carries no Mobile token.
     vi.stubGlobal("navigator", {
       userAgent: UA.androidChromeStale,
       userAgentData: { mobile: false },
@@ -292,7 +278,6 @@ describe("the live browser", () => {
       stale(userAgentData)
       expect(currentInAppUpFront(), name).toBe(mode)
     }
-    // The marker wins over the brands, on a phone and on a tablet.
     vi.stubGlobal("navigator", {
       userAgent: `${UA.androidWebView} TwitterAndroid`,
       userAgentData: { brands: CHROME_BRANDS },
@@ -303,8 +288,6 @@ describe("the live browser", () => {
       userAgentData: { brands: CHROME_BRANDS },
     })
     expect(currentInAppUpFront()).toBe("leave")
-    // Brands that card a stale phone card nothing above the floor, on a tablet, or in a browser
-    // that names itself.
     vi.stubGlobal("navigator", {
       userAgent: UA.androidChromeAtFloor,
       userAgentData: { brands: BRAVE_BRANDS },
@@ -331,7 +314,6 @@ describe("the live browser", () => {
       vi.stubGlobal("navigator", { userAgent })
       expect(currentIsInAppBrowser()).toBe(false)
     }
-    // Forks that only carry Chrome's token read as Chrome: far behind stable, they get the card too.
     for (const userAgent of [
       UA.androidEdgeStale,
       UA.androidOperaStale,
@@ -350,7 +332,6 @@ describe("the live browser", () => {
     vi.stubGlobal("TelegramWebviewProxy", {})
     expect(currentIsIosInAppBrowser()).toBe(true)
     expect(currentInAppUpFront()).toBe("leave")
-    // Telegram hands an x-safari link to iOS, so the link is offered.
     expect(currentAppDropsOpenLink()).toBe(false)
     expect(currentOpenInBrowserHref(page)).toBe("x-safari-https://launch.zk.money/")
     expect(inAppBrowserRefusal({ name: "NotAllowedError", message: "" })).toEqual({
@@ -418,7 +399,6 @@ describe("the Android web-view tells", () => {
     ]) {
       expect(brandEvidence(nothing)).toBe("none")
     }
-    // An entry whose brand cannot be read is skipped, and the rest still count.
     const throwing = {
       get brand(): string {
         throw new Error("bad brand")
@@ -461,7 +441,6 @@ describe("inAppBrowserRefusal", () => {
     const atOnce = () => closedAfter(200)
     vi.stubGlobal("navigator", { userAgent: UA.iosSafari })
     expect(inAppBrowserRefusal(atOnce(), "no")).toEqual({ name: "NoPlatformAuthenticator" })
-    // A prompt that opened, or a check that said yes or never answered, keeps the closed sheet's way.
     expect(inAppBrowserRefusal(closedAfter(4_000), "no")).toBeUndefined()
     for (const answer of ["yes", "unknown", undefined] as const)
       expect(inAppBrowserRefusal(atOnce(), answer)).toBeUndefined()

@@ -5,7 +5,6 @@ import { useSession } from "../../../session/session"
 import copy from "./NotFoundScreen.copy"
 import "../../../../../design-system/src/notFound/notFound.css"
 
-/** Catch-all for unknown routes. Mounted outside AccountGate so it never waits on PXE boot. */
 export function NotFoundScreen() {
   const navigate = useNavigate()
   return (

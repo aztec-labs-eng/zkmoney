@@ -1,8 +1,3 @@
-/**
- * Dev `/dev/mock/home/<name>`: Home over a pending registration for the demo account, waiting for
- * its activation deposit or in one of the states whose banner holds a loader. The records are saved as they are, past the Transition,
- * as a fixture's state; the page's fakes keep the rest off the network.
- */
 import { parseUnits, type Address, type Hex } from "viem"
 import {
   encodeRecord,
@@ -25,11 +20,9 @@ const DAI = (n: string) => parseUnits(n, 18).toString()
 
 interface MockDef {
   record: Partial<PendingRegistrationRecord>
-  /** The deposit the address shows, in DAI. */
   deposit?: string
 }
 
-/** Terms a paylink's golden ticket bought, live for a day. */
 const ticketTerms = (now: number): RegistrationTerms => ({
   deadline: Math.floor(now / 1000) + 86_400,
   fee: DAI("0.5"),
@@ -48,7 +41,6 @@ export const HOME_MOCKS: Record<HomeMockName, (now: number) => MockDef> = {
   "claiming": (now) => ({ record: { route: "random", tagConfirmed: true, fundedAt: now } }),
 }
 
-/** The mock named `name`; undefined for no such mock. */
 export function homeMock(name: string, config: WebWalletConfig): DemoMock | undefined {
   const def = HOME_MOCKS[name as HomeMockName]
   if (!def) return undefined
@@ -74,7 +66,6 @@ export function homeMock(name: string, config: WebWalletConfig): DemoMock | unde
         startTime: now,
         ...over,
       }
-      // The demo account signs in without its passkey: naming it shows the account's passkeys.
       await writeDeviceKeys(session.page.database, { credentialId: DEMO_CREDENTIAL_ID })
       await session.page.device.load()
       await session.registrations.ready

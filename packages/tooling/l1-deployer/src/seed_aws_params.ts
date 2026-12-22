@@ -1,5 +1,3 @@
-// Seed manifest-owned SSM parameters and unit secrets. Terraform first creates the unit secret containers.
-// Existing values are retained unless --rotate is explicit. Generated identity pairs are one JSON version.
 import {
   getSchnorrAccountContractAddress,
   getSchnorrInitializerlessAccountContractAddress,
@@ -43,7 +41,6 @@ export async function seedAwsParams(args: string[]): Promise<void> {
   let kindArg: string | undefined;
   let section: Section | undefined;
   const rotated = new Set<Entry>();
-  // With --only, the seeder visits only the named inputs, so a caller that writes some values creates no others.
   let only: Set<Entry> | undefined;
   while (args.length) {
     if (args[0] === '--vars-only' || args[0] === '--secrets-only') {

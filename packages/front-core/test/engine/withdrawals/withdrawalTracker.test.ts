@@ -1,11 +1,3 @@
-/**
- * The withdrawal tracker — the chain-watching lifecycle. The relayer is
- * headless (no status endpoint), so the tracker only OBSERVES: lazily derive
- * `withdrawalId`, poll the L2 receipt to proven-or-later, then poll the injected
- * finalization reader's authoritative `isSpent` to `done`.
- * The burn's withdrawal ids come from an injected fake of `fetchWithdrawalIds`.
- */
-
 import { createProver } from "../../../src/engine/runtime/prover"
 import { createPace } from "@obsidion/core/cadence"
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
@@ -63,14 +55,11 @@ const L1TX = ("0x" + "ef".repeat(32)) as Hex
 
 const DEPLOYMENT: WithdrawalDeployment = {
   portal: ("0x" + "aa".repeat(20)) as Hex,
-  // Parsed as an AztecAddress, so it must sit below the field modulus.
   l2Token: "0x" + "0b".repeat(32),
 }
 
-/** No flow in the page runs an operation. */
 const NO_FLOWS = memoryStore<ReadonlySet<string>>(new Set()).readonly
 
-/** The tracker's pass over `store`, on the live deployment unless given; each `syncOnce` runs one. */
 function stepper({
   store,
   now = () => Date.now(),
@@ -81,12 +70,10 @@ function stepper({
   return { syncOnce: withdrawalStepper(store, full, now) }
 }
 
-/** Withdrawal-id per burn tx so the two-identical-withdrawals test can disambiguate. */
 function widForTx(l2TxHash: string): Hex {
   return l2TxHash.toLowerCase() === L2TX_1 ? WID_1 : WID_2
 }
 
-/** fetchWithdrawalIds stub: derives the mapped id from the passed TxHash. */
 function stubDerivation() {
   mockFetch.mockImplementation(async (_node: unknown, txHash: { toString(): string }) => [
     { withdrawalId: { toString: () => widForTx(txHash.toString()) } },
@@ -104,7 +91,6 @@ function makeReader(
 }
 
 const FACTORY = `0x${"fa".repeat(20)}` as Address
-/** What the swap record below commits its escrow to: a legacy layout, as it names none. */
 const SWAP_COMMITMENT = {
   layout: "legacy",
   args: {
@@ -117,10 +103,8 @@ const SWAP_COMMITMENT = {
 } as const
 const ESCROW = predictSwapEscrow(FACTORY, SWAP_COMMITMENT)
 const EXEC_TX = ("0x" + "5e".repeat(32)) as Hex
-/** A log of `txHash` at the window's first position. */
 const logged = (txHash: Hex) => ({ txHash, blockNumber: 1n, logIndex: 0 })
 
-/** A funded escrow whose swap fills: the state right after the release. */
 function makeEscrowReader(overrides: Partial<SwapEscrowReader> = {}): SwapEscrowReader {
   return {
     daiBalance: vi.fn(async () => 95n * 10n ** 18n),
@@ -398,7 +382,6 @@ describe("withdrawal tracker (chain-watching)", () => {
         node: makeNode(TxStatus.PROVEN),
         finalizationReader: reader,
       })
-      // A failed read retries rather than settling with the gas share unknown.
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
       await tracker.syncOnce()
@@ -518,14 +501,12 @@ describe("withdrawal tracker (chain-watching)", () => {
       const node = makeNode(TxStatus.PROVEN)
       const tracker = stepper({ store, node, finalizationReader: reader })
 
-      // Tick 1: derivation throws (burn effect not yet indexed) → deferred, not failed.
       mockFetch.mockRejectedValueOnce(new Error("Tx effect not found for hash 0x…"))
       await tracker.syncOnce()
       expect((await store.get("w1"))?.phase).toBe("l2_mined")
       expect((await store.get("w1"))?.withdrawalId).toBeUndefined()
       expect(node.getTxReceipt as ReturnType<typeof vi.fn>).not.toHaveBeenCalled()
 
-      // Tick 2: derivation succeeds, and the proven, spent burn reaches done.
       await tracker.syncOnce()
       expect((await store.get("w1"))?.withdrawalId).toBe(WID_1)
       expect((await store.get("w1"))?.phase).toBe("done")
@@ -569,7 +550,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         type: "patch",
         fields: { phase: "awaiting_proven", withdrawalId: WID_1 },
       })
-      await store.apply("w1", { type: "demoted" }) // → l2_mined, epoch 1
+      await store.apply("w1", { type: "demoted" })
 
       const node = makeNode(TxStatus.FINALIZED)
       const isSpent = vi.fn(async () => true).mockResolvedValueOnce(false)
@@ -687,15 +668,10 @@ describe("withdrawal tracker (chain-watching)", () => {
       }
       expect(canSelfFinalizeWithdrawal(stuck, now)).toBe(true)
 
-      // Still finalizing normally: the relayer's window has not run out.
       expect(canSelfFinalizeWithdrawal({ ...stuck, phaseEnteredAt: now - 60_000 }, now)).toBe(false)
-      // The L2 leg is not done, so there is nothing on L1 to push through yet.
       expect(canSelfFinalizeWithdrawal({ ...stuck, phase: "awaiting_proven" }, now)).toBe(false)
-      // Everything the call re-derives comes from the burn tx hash.
       expect(canSelfFinalizeWithdrawal({ ...stuck, l2TxHash: undefined }, now)).toBe(false)
-      // One is already in flight.
       expect(canSelfFinalizeWithdrawal({ ...stuck, finalizeTxHash: L1TX }, now)).toBe(false)
-      // A link escrow's recovery events are not this wallet's to read; only its kept request is.
       const link = { ...stuck, source: "paylink" as const }
       expect(canSelfFinalizeWithdrawal(link, now)).toBe(false)
       expect(
@@ -742,7 +718,6 @@ describe("withdrawal tracker (chain-watching)", () => {
   })
 
   describe("pre-mine records", () => {
-    // A burn whose tab closed after submit has only its stored hash; the tracker settles it.
     it("fails a submitted wallet withdrawal whose receipt says dropped", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))
@@ -896,7 +871,6 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
       await tracker.syncOnce()
 
-      // Tick 1: both derive + advance to finalizing_l1. Tick 2: only w1 is spent.
       await tracker.syncOnce()
       await tracker.syncOnce()
 
@@ -912,7 +886,6 @@ describe("withdrawal tracker (chain-watching)", () => {
   describe("a pass", () => {
     it("drives non-terminal records forward, and never regresses a done record", async () => {
       const store = await seedStore()
-      // A terminal done, a non-terminal finalizing_l1, and a pre-mine submitting.
       await store.create(submittingRecord("done1"))
       await store.apply("done1", {
         type: "mined",
@@ -1124,7 +1097,6 @@ describe("withdrawal tracker (chain-watching)", () => {
     })
   })
   describe("swap leg", () => {
-    /** A swap record released to its escrow, tracked with `reader`; returns the tracker. */
     async function releasedSwap(
       store: Withdrawals,
       reader: SwapEscrowReader,
@@ -1143,8 +1115,8 @@ describe("withdrawal tracker (chain-watching)", () => {
         finalizationReader: makeReader({ isSpent: vi.fn(async () => true) }),
         swapEscrowReader: reader,
       })
-      await tracker.syncOnce() // derive + proven → finalizing_l1
-      await tracker.syncOnce() // released
+      await tracker.syncOnce()
+      await tracker.syncOnce()
       return tracker
     }
 
@@ -1201,7 +1173,6 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
 
       const burn = (await store.get("w1"))!
-      // The record rebuilds its escrow, so only its phase keeps the swap exit from it.
       expect(escrowLeg(burn)).toMatchObject({ kind: "sky", escrow })
       expect(burn.phase).toBe("done")
       expect(withdrawalExit(burn, Date.now() + 10 * SWAP_STUCK_THRESHOLD_MS)).toBeUndefined()
@@ -1376,7 +1347,6 @@ describe("withdrawal tracker (chain-watching)", () => {
   })
 })
 
-// The stamp is the burn's `onTxHash`, which the wallet awaits before the node takes the burn.
 describe("trackWithdrawalSubmission's hash stamp", () => {
   it("resolves once the hash persisted", async () => {
     const backend = memoryBackend()
@@ -1399,7 +1369,6 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
     }
   })
 
-  // Nothing reached the node, so the burn is not in flight.
   it("rejects a hash that did not persist, and leaves nothing to recover", async () => {
     const backend = memoryBackend()
     const store = createWithdrawals({ db: openDatabase(backend), now: () => Date.now() })
@@ -1457,7 +1426,6 @@ describe("trackWithdrawalSubmission's hash stamp", () => {
   })
 })
 
-// A node that refuses a burn names the one it holds; that withdrawal is pending, whatever it read.
 describe("revivePendingWithdrawal", () => {
   it("puts a failed withdrawal back to submitting, and leaves a live one as it is", async () => {
     const store = await seedStore()

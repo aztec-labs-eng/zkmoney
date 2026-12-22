@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Who is told that this computer's copy of the passkey may answer, and for how many showings. */
 import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
 import { localPasskeyHintApplies } from "../../src/ui/identity/LocalPasskeyHint/LocalPasskeyHint"

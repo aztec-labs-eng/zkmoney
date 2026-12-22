@@ -35,7 +35,6 @@ export const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
   "key": "key",
 }
 
-/** Under Continue: the help page's list of the passkeys that work. */
 function DocsLink() {
   const { label, anchor } = PHONE_STEPS_COPY.local.docs
   return (
@@ -53,7 +52,6 @@ function DocsLink() {
   )
 }
 
-/** One sentence the user acts on in the browser's prompt, shown only where it applies. */
 export function StepsNote({ testId, children }: { testId?: string; children: ReactNode }) {
   return (
     <p className="ww-phone-steps__note" data-testid={testId}>
@@ -63,7 +61,6 @@ export function StepsNote({ testId, children }: { testId?: string; children: Rea
   )
 }
 
-/** The device the steps ask for, drawn so the sheet reads at a glance for people who skip the words. */
 function DeviceGlyph({ glyph }: { glyph: StepsHero["glyph"] }) {
   return (
     <svg viewBox="0 0 56 64" role="img" aria-hidden focusable="false">
@@ -107,7 +104,6 @@ function DeviceGlyph({ glyph }: { glyph: StepsHero["glyph"] }) {
   )
 }
 
-/** The mark on the line above the steps: the sheet that follows cannot be finished without the device. */
 function WarningMark() {
   return (
     <svg viewBox="0 0 24 24" role="img" aria-hidden focusable="false">
@@ -118,10 +114,6 @@ function WarningMark() {
   )
 }
 
-/**
- * What a passkey that keeps the only copy means for the wallet, a key's or Windows Hello's, behind
- * a line like the advice above it.
- */
 export function KeyWarningLine({
   warning,
   testId = "phone-steps-key-warning",
@@ -143,7 +135,6 @@ export function KeyWarningLine({
   )
 }
 
-/** Over the picker: why the sheet re-opened or opened where it did, or how to add 1Password. */
 function SheetLine({ line }: { line: SignUpSheetLine }) {
   if (line.kind === "unfinished" || line.kind === "blocked") {
     return (
@@ -159,7 +150,6 @@ function SheetLine({ line }: { line: SignUpSheetLine }) {
   return <StepsNote testId={`phone-steps-${line.kind}`}>{line.text}</StepsNote>
 }
 
-/** The legal line and the cancel pill the sheet ends with. */
 function SheetFoot({ onCancel, cancelLabel }: { onCancel?: () => void; cancelLabel: string }) {
   return (
     <>
@@ -184,7 +174,6 @@ function SheetFoot({ onCancel, cancelLabel }: { onCancel?: () => void; cancelLab
   )
 }
 
-/** The red line over a running creation: a script zk.money cannot use answers the page. */
 export function ExtensionWarning({ text }: { text: string }) {
   return (
     <p className="ww-phone-steps__warning" role="alert" data-testid="phone-steps-extension-warning">
@@ -193,14 +182,6 @@ export function ExtensionWarning({ text }: { text: string }) {
   )
 }
 
-/**
- * The laptop sign-up sheet: where the new passkey will live, picked from what `signUpOptionsFor`
- * offers, the picked option's advice, and one Continue that opens the browser's prompt. The options
- * are read once the browser has answered and kept for the mount, so nothing moves under a user
- * looking at them: not an extension that appears later, nor a refusal counted meanwhile. `reach` is
- * required so a new call site cannot silently offer a browser the phone it just said it lacks. Where
- * the phone option is a link (`phoneLink`), Continue shows it in place of the options.
- */
 export function PhoneSteps({
   onChoose,
   onCancel,
@@ -218,34 +199,20 @@ export function PhoneSteps({
   tag,
   title = SIGN_UP_SHEET_COPY.title,
 }: {
-  /** The option picked, the managers behind it, and the warning the running sheet then shows. */
   onChoose: (choice: SignUpChoice, supported: readonly string[], warning?: string) => void
   onCancel?: () => void
   cancelLabel?: string
   reach: PhoneReach
   creation?: LaptopCreation
-  /** The option to open on, where the probes still offer it. */
   openOn?: SignUpChoice
-  /** Why the sheet re-opens after a creation made nothing. */
   reopened?: SheetReopen
-  /**
-   * Where this computer reaches no phone, the phone option opens this address on the phone
-   * (`phoneLinkFor`). A sheet that can't hand its sign-up over passes none.
-   */
   phoneLink?: PhoneLinkTarget
-  /** What the signup commits to, above the picker: a payment's split. */
   details?: ReactNode
-  /** Nothing can start: what it would commit to is not priced yet, or cannot be afforded. */
   disabled?: boolean
-  /** The browser has not yet said what it allows: the heading and a waiting button only. */
   loading?: boolean
-  /** The chosen option is running: the loading layout under this label. */
   busy?: string
-  /** Over the running button, while the creation runs with an extension zk.money cannot use. */
   warning?: string
-  /** Bare tag the passkey is for, shown under the heading. */
   tag?: string
-  /** The heading, where the work under it is no longer the passkey. */
   title?: string
 }) {
   const pickerLabel = useId()
@@ -263,7 +230,6 @@ export function PhoneSteps({
     })
   }
   const [picked, setPicked] = useState<SignUpChoice>()
-  /** The phone's link stands in place of the options, then gives the focus back to them. */
   const [link, setLink] = useState<"shown" | "closed">()
   const tagPill = tag && (
     <span className="ww-tag-pill ww-tag-pill--sm">
@@ -301,7 +267,6 @@ export function PhoneSteps({
     )
   }
 
-  // The tag stays out: the phone's sign-up picks its own.
   if (link === "shown" && phoneLink) {
     return (
       <div className={classes} data-testid="phone-steps" data-choice="phone">
@@ -317,7 +282,6 @@ export function PhoneSteps({
   return (
     <div className={classes} data-testid="phone-steps" data-choice={option.id}>
       {top}
-      {/* Both lines speak to a Windows or Linux user outside Chrome, so they sit together. */}
       {creation.chromeTip && (
         <StepsNote testId="phone-steps-chrome-tip">
           <span>
@@ -346,7 +310,6 @@ export function PhoneSteps({
         autoFocus={link === "closed"}
       />
       <div className="ww-phone-steps__advice">
-        {/* The key warning sits outside, so opening its tip is not read as new advice. */}
         <div className="ww-phone-steps__advice" aria-live="polite" data-testid="phone-steps-advice">
           {option.advice.map((text) => (
             <StepsNote key={text}>{text}</StepsNote>
@@ -376,11 +339,6 @@ export function PhoneSteps({
   )
 }
 
-/**
- * The laptop sign-in sheet: one "Continue" that opens the browser's account chooser. The chooser
- * lists whatever holds the passkey — this computer's synced copy, a phone over QR, a security key —
- * and honours no routing hint, so the sheet names the action rather than promising a device.
- */
 export function SignInSheet({
   onContinue,
   onCancel,
@@ -389,7 +347,6 @@ export function SignInSheet({
 }: {
   onContinue: () => void
   onCancel?: () => void
-  /** A ceremony is running: no second tap may start a competing prompt. */
   busy?: boolean
   cancelLabel?: string
 }) {
@@ -417,11 +374,6 @@ export function SignInSheet({
   )
 }
 
-/**
- * The one tap before a sign-in's second passkey prompt, on every device. The prompt would
- * otherwise open seconds after the last tap, which a browser may refuse; the sheet also says why
- * the passkey is asked twice.
- */
 export function ApproveAgainStep({
   onContinue,
   onCancel,
@@ -460,11 +412,6 @@ export function ApproveAgainStep({
   )
 }
 
-/**
- * What a screen shows while its gate holds: the "Sign in" sheet, the creation phone steps, or the
- * one tap before a sign-in's second prompt. The gate's prompt decides, so a sign-in hold hosted by a
- * creation screen still shows the "Sign in" sheet.
- */
 export function GateStep({
   state,
   onCancel,
@@ -477,13 +424,9 @@ export function GateStep({
   state: Extract<GateState<BrowserPasskey>, { kind: "awaiting-action" }>
   onCancel?: () => void
   cancelLabel?: string
-  /** A creation's payment split, shown on its sheet. */
   details?: ReactNode
-  /** See `PhoneSteps`. */
   phoneLink?: PhoneLinkTarget
-  /** Bare tag the passkey is for. */
   tag?: string
-  /** The sheet's warning for the run that follows, handed over in the same click as the pick. */
   onPick?: (warning: string | undefined) => void
 }) {
   if (state.prompt === "approve-again") {

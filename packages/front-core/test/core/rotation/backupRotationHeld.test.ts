@@ -114,7 +114,6 @@ describe("the watch", () => {
     await watchRotation(deps, (await store.get(OWNER))!)
     expect(deps.republish).toHaveBeenCalledTimes(1)
 
-    // Never landed: the first publication is still the ledger's to make.
     await store.put(funded({ count: 1, lastAt: 1, history: [] }))
     await watchRotation(deps, (await store.get(OWNER))!)
     expect(deps.republish).toHaveBeenCalledTimes(1)
@@ -146,7 +145,6 @@ describe("the watch", () => {
       startTime: 5,
       recipient: "0x9999",
     })
-    // The resume's own reconciliation sees no row; the watch it runs next does.
     ;(deps.tracker.row as ReturnType<typeof vi.fn>).mockResolvedValueOnce(undefined)
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("applied")
     await store.put(strandedRecord())
@@ -246,7 +244,6 @@ describe("the watch", () => {
     const rerooted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({ phase: "attention", suspended: "done", unswept: true })
-    // The settle Task fails the send, and the chain passes its expiry without it.
     await operations.resolveSent(deps.node)
     world.clock.t = 5001
     world.finalizedAt = 5001
@@ -325,7 +322,6 @@ describe("the watch", () => {
       expiresAtMs: 100,
     })
     await payOp(late, word(31))
-    // The settle Task fails the send, and the chain passes its expiry without it.
     await operations.resolveSent(deps.node)
     world.finalizedAt = 101
     await store.put(

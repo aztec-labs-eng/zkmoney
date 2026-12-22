@@ -50,7 +50,6 @@ describe("deriveDeterministicPaylinkKeys", () => {
     ).rejects.toThrow(/unsupported paylink flavor/)
   })
 
-  // A shared separator would hand the migration factor to anyone holding the link.
   it("separates the secret from the fallback secret", async () => {
     const { secretKey, fallbackSecret } = await deriveDeterministicPaylinkKeys(MSK, DAY, N, DIRECT)
     expect(secretKey.toString()).not.toBe(fallbackSecret!.toString())

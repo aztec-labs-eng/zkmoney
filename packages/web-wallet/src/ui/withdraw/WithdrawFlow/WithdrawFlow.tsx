@@ -163,13 +163,11 @@ import { isEtherfiContact, type SavedL1Wallet } from "@obsidion/front-core"
 import { AcrossTerms } from "../../parts/AcrossTerms/AcrossTerms"
 import { useAcrossTerms } from "@obsidion/wallet-features/flows/useAcrossTerms"
 
-/** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (atomic: bigint, decimals: number, symbol: string) => {
   const places = displayDecimals(symbol)
   return tokenAmount(floorTo(atomic, decimals, places), places)
 }
 
-/** How long the address reads and the screening may run before they count as unanswered. */
 const READ_WAIT_MS = 5_000
 
 const dollars = (atomic?: bigint) =>
@@ -177,7 +175,6 @@ const dollars = (atomic?: bigint) =>
 
 const SEGMENTS = ["activity", "linked", "identity"] as const
 
-/** One phrase per segment that answered, as a sentence. */
 function privacySummary(ring: PrivacyRing): string | undefined {
   const [first, second, third] = SEGMENTS.filter((s) => ring[s] !== "unknown").map((s, i) => {
     const pair = i === 0 ? copy.privacy.lead[s] : copy.privacy[s]
@@ -197,7 +194,6 @@ const ETHERFI_TONE: Record<
 const UNRATED: PrivacyRing = { linked: "unknown", activity: "unknown", identity: "unknown" }
 const CLEAR: PrivacyRing = { linked: "clear", activity: "clear", identity: "clear" }
 
-/** An address with its first and last four hex characters picked out. */
 function AddressParts({ address }: { address: Address }) {
   return (
     <span className={styles.address}>
@@ -208,7 +204,6 @@ function AddressParts({ address }: { address: Address }) {
   )
 }
 
-/** The status step's phases: the burn (passkey, then proof), the release, then the outcome. */
 type WithdrawView = "burning" | "releasing" | "done" | "failed"
 
 const RING_PHASE: Record<WithdrawView, RingPhase> = {
@@ -221,12 +216,6 @@ const RING_PHASE: Record<WithdrawView, RingPhase> = {
 const same = (a?: string | null, b?: string | null) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase()
 
-/**
- * One modal for every withdrawal: the address, or the ether.fi Cash address when `entry.start`
- * asks for it, the amount with its network and coin, gas for an Ethereum address that needs it,
- * the review, then the withdrawal's status until it lands. An ether.fi Cash address takes only what
- * Cash credits.
- */
 export function WithdrawFlow({
   entry,
   routes,
@@ -235,11 +224,9 @@ export function WithdrawFlow({
   start,
 }: {
   entry: WithdrawFlowEntry
-  /** The bridge chains, in profile order. */
   routes: readonly BridgeOutChain[]
   l1ChainId: number
   onClose: () => void
-  /** Where it opens, in place of its first step. */
   start?: WithdrawStart
 }) {
   const analytics = useAnalytics()
@@ -271,12 +258,10 @@ export function WithdrawFlow({
   const toWallet = useToWallet()
   const handOff = useRef<OperationHandOffHandle>(null)
 
-  // Filled in below, once this render has read its quotes.
   let inputs: WithdrawInputs | undefined
   const flow = useScreenFlow(
     () => inputs!,
     (latest) => {
-      // Ethereum, or the network last picked here while a route still reaches it.
       const last = lastWithdrawNetwork(session.device.get().lastWithdrawNetwork)
       const remembered =
         last === l1ChainId || routes.some((r) => r.chain.chainId === last) ? last : undefined
@@ -295,13 +280,10 @@ export function WithdrawFlow({
   const [picking, setPicking] = useState(!!start?.picker || (opensAtAmount && !!entry.pick))
   const [walletPicking, setWalletPicking] = useState(false)
   const [networkPicked, setNetworkPicked] = useState(!!start?.chainId)
-  // The overlay last opened, still shown while it slides out.
   const [overlay, setOverlay] = useState<"network" | "wallet">("network")
-  // Each opening remounts the picker, which starts it again from the current pick.
   const [opened, setOpened] = useState(0)
   const [query, setQuery] = useState<string>(start?.query ?? entry.recipient ?? "")
   const [typedName, setTypedName] = useState(start?.name ?? entry.name ?? "")
-  // The address an ether.fi verdict named the empty field for; a cleared field stays cleared.
   const [namedFor, setNamedFor] = useState<Address | null>(null)
 
   const first: WithdrawStep = entry.start ?? "address"
@@ -310,7 +292,6 @@ export function WithdrawFlow({
   const choosingAddress = step === "address" || onEtherfi
 
   const savedEtherfi = useSavedEtherfiAddress(session)
-  // Typing a new ether.fi address over the saved one.
   const [replacing, setReplacing] = useState(false)
   const [keep, setKeep] = useState(true)
   const usingSaved = onEtherfi && !!savedEtherfi && !replacing
@@ -318,7 +299,6 @@ export function WithdrawFlow({
     () => onEtherfi && analytics.fireEvent("withdraw_opened", { method: "etherfi", asset: "main" }),
   )
 
-  // The address and ether.fi steps read the field; later steps read the chosen address.
   const search = query.trim()
   const ens = useEnsAddress(search, page.ensAddress)
   const raw = usingSaved ? savedEtherfi : onEtherfi ? search : ens.name ? ens.address ?? "" : search
@@ -333,7 +313,6 @@ export function WithdrawFlow({
   const typed = asksName(search, target, !!match)
   const fieldName = addressName(typed, typedName, match?.name, ens.name)
 
-  // A bridge-out's recipient is screened on the chain it lands on.
   const screened = useScreenedAddress(recipient, {
     chainId: s.route.chainId === l1ChainId ? undefined : s.route.chainId,
     debounceMs: 300,
@@ -348,8 +327,6 @@ export function WithdrawFlow({
       : read.kind === "timeout"
       ? "unknown"
       : read.kind
-  // The ether.fi step asks ether.fi even about a saved Cash address. A donation stays DAI on
-  // Ethereum, so it asks nothing.
   const etherfiCheck = useEtherfiAddressVerdict(
     session,
     s.donation || (etherfiContact && !onEtherfi) ? null : recipient,
@@ -371,12 +348,9 @@ export function WithdrawFlow({
   const contract = freshRead === "contract"
   const screenAnswer = screened.verdict?.status ?? "screening"
   const screenStatus = screenAnswer === "screening" && screened.late ? "timeout" : screenAnswer
-  // A timed-out read stops counting as in flight.
   const reading =
     read.kind === "checking" || etherfiRead === "checking" || screenStatus === "screening"
   const screenFailed = screenStatus === "error" || screenStatus === "timeout"
-  // An unanswered read leaves the rating unknown; only screening blocks Continue. ether.fi
-  // unanswered reads as not ether.fi and says nothing.
   const readFailed =
     read.kind === "timeout" ||
     (!!facts &&
@@ -390,7 +364,6 @@ export function WithdrawFlow({
   const connected = l1.account
   const faster = useFasterWithdrawal(session, { active: !choosingAddress })
 
-  // Cash credits only its own assets, from its top-up chains.
   const ethCoins: readonly WithdrawalReceiveAsset[] = etherfiCash
     ? ETHERFI_RECEIVE_ASSETS
     : WITHDRAWAL_RECEIVE_ASSETS.map((a) => a.id).filter((id) =>
@@ -401,7 +374,6 @@ export function WithdrawFlow({
     l1Name: chainsCopy.ethereum,
     routes: etherfiCash ? etherfiRoutes(routes) : routes,
     ethCoins,
-    // The subsidy pays no gas share to an address with code, so a failed code read offers none.
     gasOffered: gasReady && !etherfiCash && facts?.code === false && !s.donation,
     contract,
     hasEth: (privacy?.balance ?? 0n) > 0n,
@@ -437,7 +409,6 @@ export function WithdrawFlow({
     [provider, l2Token, askChain, askToken, askAmount, askTip],
   )
   const bridgeLookup = useLookup(heldAsk, flow.bridgeQuote, { delayMs: 400 })
-  // The review keeps its bridge quote current.
   useStore(step === "review" && heldAsk ? flow.bridgeReview(heldAsk) : UNREAD)
   const quotes = { ...ctx, swap: quote, gasless: gaslessSimulated, bridge: bridgeLookup }
   const v = selectWithdrawQuote(s, quotes, balance)
@@ -455,7 +426,6 @@ export function WithdrawFlow({
       label: bridgeTokenLabel(page.config, "out", id, symbol),
       name: tokenName(symbol),
       icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={40} />,
-      // Only the connected wallet's balances: a typed or saved address is not read.
       trailing: recipient && same(recipient, connected) && (
         <RecipientCoinBalance
           recipient={recipient}
@@ -487,7 +457,6 @@ export function WithdrawFlow({
     offer: faster.offer,
     eta: faster.eta,
     loading: faster.loading,
-    // A blocked Faster falls back to Standard.
     speed: v.blocked ? "standard" : v.speed,
     setSpeed: flow.speed,
     settled: v.settled,
@@ -511,7 +480,6 @@ export function WithdrawFlow({
   const name = chosen?.name
   const short4 = recipient ? shortL1Addr(recipient) : ""
   const who = name ? fmt(copy.amount.who, { name, address: short4 }) : short4
-  // A saved wallet or the connected one: its pill names it and Change wallet can replace it.
   const pillName = walletPillName(recipient, {
     saved: !!match,
     savedName: fieldName,
@@ -548,14 +516,12 @@ export function WithdrawFlow({
     setOverlay("wallet")
     setWalletPicking(true)
   }
-  /** The connected wallet as the recipient opens on the wallet's network, until one is picked here. */
   const toWalletNetwork = (next: string) => {
     const chain = l1.chainId
     if (networkPicked || !connected || !same(next, connected) || chain == null) return
     if (chain !== l1ChainId && !ctx.routes.some((r) => r.chain.chainId === chain)) return
     flow.route(chain, s.route.coin)
   }
-  /** A saved wallet is only an address to pay: it becomes the recipient at once, as on the landing. */
   const pickSaved = (picked: SavedL1Wallet) => {
     flow.pickSaved(picked, isEtherfiContact(picked.entry))
     toWalletNetwork(picked.address)
@@ -593,7 +559,6 @@ export function WithdrawFlow({
       setTypedName(connectedWallet.walletName ?? "")
     })
 
-  // On the gas and review steps the no-gas quote is read apart, and either can fail.
   const quoteFailed =
     onL1 && (quote.status === "unavailable" || gaslessQuote.status === "unavailable")
   const blockers = (
@@ -622,19 +587,16 @@ export function WithdrawFlow({
           }
         />
       )}
-      {/* A saved contract is one the user already knows: its card opens on tap. */}
       {v.ethOnContract && (
         <Warning title={copy.amount.contract.title} expanded={!match}>
           {copy.amount.contract.body}
         </Warning>
       )}
-      {/* ether.fi Cash takes funds at its address on its top-up chains; ETH's own card explains. */}
       {v.onContract && !v.ethOnContract && !etherfiCash && (
         <Warning title={copy.amount.contractRisk.title} expanded={!match}>
           {fmt(copy.amount.contractRisk.body, { token: coinLabel, network: network.name })}
         </Warning>
       )}
-      {/* Past the amount step a typed From cannot move; a typed To re-solves From instead. */}
       {v.belowFee && s.amount.side === "from" && step !== "amount" && (
         <Warning title={copy.amount.feeMoved} />
       )}
@@ -658,10 +620,8 @@ export function WithdrawFlow({
     const blocked = screenStatus === "blocked"
     const failed = screenFailed || readFailed
     const answered = !!target && !reading && !blocked && !failed
-    // A known destination is named in place of the rating.
     const known = answered ? knownDestination({ etherfi: etherfiCash }) : undefined
     const knownCopy = known && copy.address.known[known]
-    // Only a high rating or a known destination tints the field.
     const high = answered && (!!known || privacy?.level === "High")
     const result = answered && !known && privacy
     return card(
@@ -1048,8 +1008,6 @@ export function WithdrawFlow({
               ? floorTo(receivedAtomic, toDecimals, displayDecimals(coin))
               : "",
           onChange: (next) => flow.typed(next, "to"),
-          // Below a bridge's floor the floor is the fee; a quote that failed says so; a re-price
-          // shows the last fee faded, never an endless shimmer.
           fee: !hasAmount
             ? "none"
             : !onL1 && v.bridgeBelow && v.bridgeFloorAtomic !== undefined
@@ -1095,7 +1053,6 @@ export function WithdrawFlow({
     const noEth = privacy?.balance === 0n
     const { hasEth } = ctx
     const body = hasEth ? copy.gas.hasEthBody : noEth ? copy.gas.noEthBody : copy.gas.other
-    // A gas share through the stablecoin withdrawal executor adds no fee.
     const extraFee =
       v.gasTopUp === undefined ? (
         quoteFailed ? undefined : (
@@ -1192,7 +1149,6 @@ export function WithdrawFlow({
     } else if (!onL1 && v.bridgeQuote && whole !== undefined) {
       const acrossFee =
         v.bridgeQuote.acrossFee * 10n ** BigInt(DEFAULT_DECIMALS - ACROSS_INPUT_DECIMALS)
-      // Only Across's cut is the bridge's own; the escrow tip and swap floor stay in the rest.
       feeRows = breakdown(
         fb.withdrawal,
         whole,
@@ -1205,7 +1161,6 @@ export function WithdrawFlow({
     }
     const speedName = v.fast ? copy.review.fast : copy.review.standard
     const eta = v.etaMinutes
-    // Only a verified link's title names the payee; any other donation names its address.
     const reviewTitle = s.donation
       ? fmt(copy.review.donateTitle, { title: s.donation.verified ? s.donation.title : short4 })
       : copy.title
@@ -1261,7 +1216,6 @@ export function WithdrawFlow({
           feeLabel={onL1 ? copy.review.fee : copy.review.bridgeFee}
           fee={wholeFigure ?? copy.unpriced}
           feeInfo={
-            // One row would only repeat the fee line.
             feeRows &&
             feeRows.length > 1 &&
             wholeFigure !== undefined && (
@@ -1316,7 +1270,6 @@ export function WithdrawFlow({
         switchable={!!connected && same(recipient, connected)}
         onPicked={(changed) => {
           if (changed) flow.walletPicked()
-          // The connected wallet's own row: it becomes the recipient.
           else if (connected && !same(connected, recipient)) {
             flow.choose(connectedRecipient(connected, saved, l1.walletName))
             toWalletNetwork(connected)
@@ -1348,7 +1301,6 @@ export function WithdrawFlow({
     const bridge = p.route.kind === "bridge"
     const to = p.name ?? shortL1Addr(p.recipient)
     const { donation } = s
-    // A verified link's title names the payee; any other donation names its address, marked unverified.
     const payee = donation?.verified ? donation.title : to
     const donationLine =
       donation &&
@@ -1357,7 +1309,6 @@ export function WithdrawFlow({
         : copy.done.donationUnverified)
     const record = sent.localId ? records.find((r) => r.localId === sent.localId) : undefined
     const phase = record?.phase
-    // From the burn's start until the prompt is answered: the build is brief and the prompt follows.
     const prompted = (stage === "building" || stage === "proving") && s.signing
     const view: WithdrawView =
       phase === "done"
@@ -1368,7 +1319,6 @@ export function WithdrawFlow({
         ? "burning"
         : "releasing"
     const failed = phase === "failed"
-    // Released, a bridge-out's leg is what is left; its pill counts that leg alone.
     const bridging = phase === "bridging"
     const legMinutes =
       p.route.kind === "bridge" && bridging ? p.route.choice.chain.etaMinutes : p.etaMinutes
@@ -1385,7 +1335,6 @@ export function WithdrawFlow({
     )
     const landed = (atomic: bigint, decimals: number) =>
       fmt(copy.done.coin, { received: shownAmount(atomic, decimals, p.coin), coin: sentLabel })
-    // Exact on a plain withdrawal or a filled bridge; else the quote's estimate.
     const filled = record?.bridgeOut?.filledAmount
     const quoted = landed(p.receivedAtomic, p.receivedDecimals)
     const exact =
@@ -1402,7 +1351,6 @@ export function WithdrawFlow({
     const gasFigure =
       p.gasAtomic > 0n ? usdFigure(formatUnits(p.gasAtomic, DEFAULT_DECIMALS)) : undefined
     const delivered = record?.stablecoinPayout?.gasDelivered
-    // A skipped gas share arrived on the route, so the quote undercounts it.
     const arrived =
       delivered === "0" && record?.receivedAmount !== undefined
         ? landed(BigInt(record.receivedAmount), p.receivedDecimals)
@@ -1452,7 +1400,6 @@ export function WithdrawFlow({
           ? fmt(copy.done.donated, { amount: dollars(p.receivedAtomic), title: payee })
           : fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
         line: donationLine ?? doneLine(arrived ?? exact ?? estimate),
-        // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:
             view === "done" ? (
@@ -1489,12 +1436,10 @@ export function WithdrawFlow({
       copy.status.label,
       <>
         {stage && s.live && (
-          // Stays on the status view through the proof; the bell takes over only on close.
           <OperationHandOff
             ref={handOff}
             onLeave={() => {}}
             until="prepared"
-            // The flow draws the status itself.
             renderWorking={() => null}
             onBeat={flow.beat}
           />
@@ -1502,7 +1447,6 @@ export function WithdrawFlow({
         <RingStage
           active={view}
           ring={RING_PHASE[view]}
-          // The flip lands on the network, the landing icon.
           front={<ChainIcon chainId={p.chainId} name={chain} size={RING_TOKEN_SIZE} />}
           back={<CoinIcon token={{ icon: receiveAssetIcon(p.coin) }} size={RING_TOKEN_SIZE} />}
           landing={<ChainIcon chainId={p.chainId} name={chain} size={RING_TOKEN_SIZE} />}

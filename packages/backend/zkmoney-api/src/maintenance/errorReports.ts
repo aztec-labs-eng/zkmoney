@@ -1,14 +1,8 @@
 import type { Pool, PoolClient } from "pg"
 import { ERROR_REPORT_RETENTION_DAYS } from "../errorReportPolicy.js"
 
-/**
- * Age in days after which a manual purge deletes a report. The read view hides older reports whether
- * or not a purge runs, and backups keep deleted rows for their own period. Must not be shorter than
- * ERROR_REPORT_RETENTION_DAYS, or a purge would delete reports the view still shows.
- */
 export const PURGE_AFTER_DAYS = ERROR_REPORT_RETENTION_DAYS
 
-/** Session advisory lock keys; one run of each kind per database at a time. */
 export const MAINTENANCE_LOCKS = { retention: 92292701, classification: 92292702 } as const
 
 const expiredPredicate = "created_at < statement_timestamp() - ($1 * interval '1 day')"
@@ -50,7 +44,6 @@ function budgets(batchSize = 500, maxBatches = 10) {
   return { batchSize, maxBatches }
 }
 
-/** Runs short batches under a session advisory lock until a batch is empty or a budget runs out. */
 async function boundedRun(
   pool: Pool,
   lock: number,
@@ -131,7 +124,6 @@ async function boundedRun(
   }
 }
 
-/** Counts every report, classified or not, that a purge would delete now. */
 export async function previewErrorReportPurge(pool: Pool) {
   const result = await pool.query(
     `SELECT count(*)::text AS expired FROM error_reports WHERE ${expiredPredicate}`,
@@ -242,7 +234,6 @@ export async function previewReportClassification(pool: Pool, scope: Classificat
   return result.rows[0] as { eligible: string; firstId: string | null; lastId: string | null }
 }
 
-/** Assigns the verified environment to legacy NULL rows inside the evidenced scope only. */
 export async function classifyErrorReports(
   pool: Pool,
   scope: ClassificationScope,

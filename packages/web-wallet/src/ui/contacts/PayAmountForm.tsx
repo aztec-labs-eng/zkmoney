@@ -29,9 +29,7 @@ export function PayAmountForm({
   amount: string
   note: string
   isSend: boolean
-  /** Two-decimal display balance. */
   walletBalance: string
-  /** Balance floored to cents, for MAX. */
   maxAmount?: string
   overspent: boolean
   balanceUnconfirmed: boolean
@@ -41,7 +39,6 @@ export function PayAmountForm({
   onNote: (value: string) => void
   onContinue: () => void
   submitLabel?: string
-  /** The form is the send's last step: its button asks for the passkey, once the rail is up. */
   sends?: { ready: boolean; busy: boolean }
 }) {
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))

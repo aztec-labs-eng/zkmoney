@@ -38,7 +38,6 @@ declare global {
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 const TIP = dai(0.5)
-/** An amount the tip is exactly 10% of. */
 const AMOUNT = dai(5)
 const OFFER = {
   proverTip: TIP,

@@ -5,7 +5,6 @@ import { type AdapterConfig, adapterSteps } from './step.js';
 
 export type Psm<Stable extends Address = Address, Gem extends Address = Address> = {
   address: Address;
-  // DAI or USDS, by PSM
   stable: Stable;
   gem: Gem;
 };
@@ -14,7 +13,6 @@ export function makerPsmSteps(c: AdapterConfig) {
   const define = adapterSteps(c.address, MakerPsmAdapterAbi);
   return {
     ...c,
-    /** Sells `stable` for `gem`. */
     buyGem<Stable extends Address, Gem extends Address>(p: { psm: Psm<Stable, Gem>; minOut: bigint }) {
       return define.step({
         fn: 'psmBuyGem',

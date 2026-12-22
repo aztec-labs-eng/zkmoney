@@ -27,7 +27,6 @@ const route = {
   operationExecutor: OPERATION_EXECUTOR,
 }
 
-/** What the `MigrationExecutor` reports about itself. */
 const executorView = (over: Record<string, string> = {}) =>
   ({ SUBSIDY: SUBSIDY, SOURCE_PORTAL: SOURCE, DESTINATION_PORTAL: DEST, ...over } as Record<
     string,

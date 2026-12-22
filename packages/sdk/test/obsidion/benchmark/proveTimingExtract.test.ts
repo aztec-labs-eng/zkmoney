@@ -1,10 +1,3 @@
-/**
- * U2 — prove-side timing extractor.
- *
- * Pins the perFunction kernel/user split, sync/proving/total/unaccounted
- * passthrough, the incomplete (null) signal when stats/proving are absent, and
- * the privacy guarantee (output is exactly the six numeric fields — no oracles).
- */
 import { describe, it, expect } from "vitest"
 import type { ProvingTimings } from "@aztec-labs/stdlib/tx"
 import {
@@ -32,8 +25,8 @@ describe("extractProveTimings", () => {
   it("splits perFunction into user vs kernel witgen and passes scalars through", () => {
     const out = extractProveTimings(timings())
     expect(out).not.toBeNull()
-    expect(out!.userWitgen).toBe(10) // MyToken:transfer
-    expect(out!.kernelWitgen).toBe(42) // 20 + 15 + 7 (private_kernel_* + hiding_kernel)
+    expect(out!.userWitgen).toBe(10)
+    expect(out!.kernelWitgen).toBe(42)
     expect(out!.sync).toBe(5)
     expect(out!.proving).toBe(100)
     expect(out!.total).toBe(160)

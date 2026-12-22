@@ -4,28 +4,17 @@ import { SheetHead } from "./SheetHead"
 
 export interface FocusSheetProps {
   title: ReactNode
-  /** A line under the title, such as a request's note. */
   description?: ReactNode
-  /** The thing the sheet is about, such as an amount, in a filled box. */
   focus: ReactNode
-  /** The focus sits on the sheet, with no box. */
   plainFocus?: boolean
-  /** Lines between the box and the buttons, such as a notice or an error. */
   children?: ReactNode
-  /** The sheet's buttons, stacked. */
   actions: ReactNode
-  /** The buttons side by side, sharing the width. */
   actionsRow?: boolean
-  /** A quiet centered line under the buttons, such as what the main action also does. */
   footer?: ReactNode
   onClose?: () => void
   onBack?: () => void
 }
 
-/**
- * Body of a sheet built around one thing: the controls' row, a title with an optional line under
- * it, the focus box and the buttons. Transparent: the host dialog draws the card.
- */
 export function FocusSheet({
   title,
   description,
@@ -82,13 +71,10 @@ export function FocusSheet({
 
 export interface FocusAmountProps {
   amount: ReactNode
-  /** A line under the amount, such as the balance. */
   caption?: ReactNode
-  /** Marks the caption as loading. */
   captionBusy?: boolean
 }
 
-/** A focus box's amount, with a quiet line under it. */
 export function FocusAmount({ amount, caption, captionBusy }: FocusAmountProps) {
   return (
     <>

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A bridge-out's run deposits to the bridge: the record bridges until the fill or refund lands. */
 import { describe, expect, it, vi } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Address, Hex } from "viem"
@@ -50,16 +49,13 @@ const ACROSS_ARGS = acrossBridgeEscrowArgs("USDC", 8453, {
 })!
 const ESCROW = predictAcrossBridgeEscrowAddressLocally(FACTORY, ACROSS_ARGS)
 const EXEC_TX = ("0x" + "5e".repeat(32)) as Hex
-/** A log of `txHash` at the window's first position. */
 const logged = (txHash: Hex) => ({ txHash, blockNumber: 1n, logIndex: 0 })
 
 const DEPLOYMENT: WithdrawalDeployment = {
   portal: ("0x" + "aa".repeat(20)) as Hex,
-  // Parsed as an AztecAddress, so it must sit below the field modulus.
   l2Token: "0x" + "0b".repeat(32),
 }
 
-/** The tracker's pass over `store` on the live deployment; each `syncOnce` runs one. */
 function stepper({ store, ...wiring }: Partial<TrackerWiring> & { store: Withdrawals }) {
   const full = {
     deployment: DEPLOYMENT,
@@ -82,7 +78,6 @@ function makeReader(
   }
 }
 
-/** A funded escrow whose swap fills: the state right after the release. */
 function makeEscrowReader(): SwapEscrowReader {
   return {
     daiBalance: vi.fn(async () => 95n * 10n ** 18n),
@@ -123,7 +118,6 @@ describe("withdrawal tracker bridge-out", () => {
   const FILL_TX = `0x${"f1".repeat(32)}` as Hex
   const bridgeOut = BRIDGE_OUT
 
-  /** A bridge-out released to its escrow, tracked with `reader` and the bridge's `status`. */
   async function releasedBridge(
     reader: SwapEscrowReader,
     status: () => Promise<BridgeInStatus | undefined> = async () => ({ status: "pending" }),
@@ -160,7 +154,6 @@ describe("withdrawal tracker bridge-out", () => {
     return { store, tracker, provider }
   }
 
-  /** A bridge-out released to its escrow, whose run then empties it. */
   async function ranBridge(
     status: () => Promise<BridgeInStatus | undefined>,
     fill?: (chainId: number, fillTxHash: Hex, recipient: Address) => Promise<bigint | undefined>,
@@ -214,7 +207,6 @@ describe("withdrawal tracker bridge-out", () => {
     expect(parked.phase).toBe("recoverable")
     expect(canRecoverSwap(parked)).toBe(true)
 
-    // The refund sits at the escrow in the bridge's input token; the record stays parked.
     await tracker.syncOnce()
     expect(await store.get("w1")).toMatchObject({
       phase: "recoverable",
@@ -253,10 +245,6 @@ describe("withdrawal tracker executor bridge-out", () => {
   const REFUND_TO = `0x${"5a".repeat(20)}` as Address
   const RELEASE_TX = `0x${"7e".repeat(32)}` as Hex
 
-  /**
-   * A bridge-out the executor released in `release`, null when the reader finds no release, whose
-   * Across deposit reports `status`.
-   */
   async function released(status: BridgeInStatus, release: Hex | null = RELEASE_TX) {
     const store = await seedStore()
     const { recoveryCommitment: _, ...bridgeOut } = BRIDGE_OUT

@@ -1,34 +1,3 @@
-/**
- * handshakeInlineCodec — the serverless QR / link contact handshake's wire codec.
- *
- * v2 of the handshake removes the server entirely: instead of uploading an
- * encrypted blob and handing out a link that carries a decryption key, the
- * *whole* handshake packet rides inline in the QR / link as plaintext CBOR. This
- * module is the single, symmetric encode/decode pair for that packet.
- *
- *   encodeInline(packet) → base64url(CBOR)   — built offline by the sharer
- *   decodeInline(b64url) → packet            — read locally by the scanner (no fetch)
- *
- * The packet is a compact CBOR map with **integer keys** (most of the byte
- * saving) and **raw byte strings** for the address / UUID fields; absent
- * optionals are omitted. `version` is split into a format int + chain int via
- * the pinned maps below (independent of the `Network` enum's declaration order),
- * and `kind` selects the flow (only `"handshake"` today; payment-request /
- * privacy are reserved for their own future units).
- *
- * Decode is **fail-closed**: malformed base64url / CBOR, an unknown
- * format/chain/kind int, an unknown map key, a wrong-length byte string, a
- * missing required field, or an address that doesn't round-trip to a canonical
- * non-zero value all collapse to a single opaque `connect.invalid` `WalletError` — no
- * partial packet ever escapes. The codec is the single enforcement point so the
- * scan hook, the bot, and any future consumer get the same guarantee.
- *
- * Lives in `@obsidion/front-core` (it is a pure transform, no contract calls) —
- * NOT in `@obsidion/sdk`. It replaced the old sdk `HandshakeConnectPayload` /
- * `CreatedConnect` types (which lived in the now-removed
- * `HandshakeConnectService`).
- */
-
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { bytesToHex, getAddress, hexToBytes } from "viem"
@@ -36,74 +5,30 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { normalizeTag } from "../../utils/normalizeTag"
 import { WalletError, type ErrorCode } from "../../engine/errors"
 
-/* -------------------------------------------------------------------------- */
-/*  Packet type                                                               */
-/* -------------------------------------------------------------------------- */
-
-/**
- * The handshake "kind" carried inside the packet so one route + one fragment
- * shape serves every flavor. Only `"handshake"` is live; `"payment-request"`
- * and `"privacy"` are reserved for their own units (they are NOT yet assigned
- * a CBOR int, so a packet claiming them fails closed on decode until then).
- */
 export type HandshakeKind = "handshake"
 
-/**
- * The inline handshake packet. Self-contained identity: a scanner learns
- * everything it needs to add the sharer + connect back, with no server fetch.
- *
- * The sharer's `tag` is a packet field: the link host carries no identity, so the scanner reads
- * the tag from here and cross-checks it against the registry.
- *
- * `version` couples the format version with the chain it targets (e.g.
- * `"1.0:testnet"`) so an unknown / foreign version rejects. The address fields
- * are optional to support the non-discoverable / web-fallback flavors.
- */
 export interface HandshakeInlinePacket {
-  /** `{format}:{chain}`, e.g. "1.0:testnet". Unknown format/chain → reject. */
   version: string
-  /** Flow selector. Only `"handshake"` today. */
   kind: HandshakeKind
-  /** The sharer's XMTP handle (Ethereum-format address) — the connect-back target. */
   xmtpHandle: string
-  /** Per-share UUID v4 the connect-back echoes back for local matching. */
   uuid: string
-  /** Optional L1 stealth address (web-fallback deposit target). */
   stealthAddress?: string
-  /** Optional L2 (Aztec) address for direct display / payment. */
   l2Address?: string
-  /** Optional mint time (epoch ms) for staleness display — advisory only. */
   time?: number
-  /** The sharer's registry tag, bare and lowercase. Absent for a non-discoverable sharer. */
   tag?: string
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Pinned format / chain / kind maps                                         */
-/* -------------------------------------------------------------------------- */
-//
-// Pinned as local consts so the wire ints are STABLE regardless of the
-// `Network` enum's declaration order. A golden-vector test guards them; adding
-// a value (a new format, a new kind) is an explicit, reviewed change here.
-
-/** Format string → wire int. */
 export const FORMAT_TO_CBOR: Readonly<Record<string, number>> = { "1.0": 1 }
-/** Chain string → wire int. Matches `Network` *values*, pinned independently. */
 export const CHAIN_TO_CBOR: Readonly<Record<string, number>> = {
   sandbox: 0,
   testnet: 1,
   mainnet: 2,
 }
-/** Kind → wire int. Only `"handshake"` today; later kinds add their own slot. */
 export const KIND_TO_CBOR: Readonly<Record<HandshakeKind, number>> = { handshake: 0 }
 
 const CBOR_TO_FORMAT = invert(FORMAT_TO_CBOR)
 const CBOR_TO_CHAIN = invert(CHAIN_TO_CBOR)
 const CBOR_TO_KIND = invert(KIND_TO_CBOR) as Readonly<Record<number, HandshakeKind>>
-
-/* -------------------------------------------------------------------------- */
-/*  CBOR map keys + byte sizes                                                */
-/* -------------------------------------------------------------------------- */
 
 const KEY_FORMAT = 1
 const KEY_CHAIN = 2
@@ -115,7 +40,6 @@ const KEY_L2 = 7
 const KEY_TIME = 8
 const KEY_TAG = 9
 
-/** Every key the current wire format knows. An unknown key fails closed. */
 const KNOWN_KEYS: ReadonlySet<number> = new Set([
   KEY_FORMAT,
   KEY_CHAIN,
@@ -128,24 +52,13 @@ const KNOWN_KEYS: ReadonlySet<number> = new Set([
   KEY_TAG,
 ])
 
-const EVM_SIZE = 20 // bytes — Ethereum / XMTP-format address
-const UUID_SIZE = 16 // bytes — per-share uuid
-const AZTEC_SIZE = 32 // bytes — Aztec L2 address (field element)
+const EVM_SIZE = 20
+const UUID_SIZE = 16
+const AZTEC_SIZE = 32
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-/** The detail of every decode reject. No field detail escapes (fail-closed). */
 const INVALID_PACKET = "Invalid handshake packet"
 
-/* -------------------------------------------------------------------------- */
-/*  Encode                                                                    */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Encode a packet to a base64url(CBOR) string. Throws an `invariant` `WalletError`
- * if the packet can't be represented (unknown format/chain/kind, malformed or
- * zero address, malformed UUID) — the mint path is the only caller and a bad
- * mint should fail loudly, not ship a broken QR.
- */
 export function encodeInline(packet: HandshakeInlinePacket): string {
   const { format, chain } = splitVersion(packet.version)
   const formatUint = FORMAT_TO_CBOR[format]
@@ -176,23 +89,11 @@ export function encodeInline(packet: HandshakeInlinePacket): string {
   return toBase64Url(cborEncode(map))
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Decode                                                                    */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Decode a base64url(CBOR) string to a packet, or throw `connect.invalid`.
- * Fail-closed: ANY problem (bad base64url/CBOR, unknown format/chain/kind int,
- * unknown map key, wrong byte length, missing required field, malformed/zero
- * address) yields the SAME opaque reject with no partial packet.
- */
 export function decodeInline(b64url: string): HandshakeInlinePacket {
   try {
     return decodeStrict(b64url)
   } catch (err) {
     if (err instanceof WalletError && err.code === "connect.invalid") throw err
-    // Any other throw (cbor-x, viem, AztecAddress) collapses to the same opaque
-    // reject, so no field-level detail reaches its message.
     throw new WalletError("connect.invalid", INVALID_PACKET, { cause: err })
   }
 }
@@ -247,14 +148,6 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
   return packet
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Field reading (tolerant of Map or plain-object CBOR decode)               */
-/* -------------------------------------------------------------------------- */
-//
-// cbor-x may decode a CBOR map to a Map or to a plain object depending on its
-// options; integer keys become string object keys under the plain-object path.
-// These helpers read either shape so the codec is independent of that default.
-
 function allKeys(decoded: unknown): number[] {
   if (decoded instanceof Map) {
     return [...decoded.keys()].map(toKeyNumber)
@@ -291,10 +184,6 @@ function readOptional(decoded: unknown, key: number): unknown {
   return value === null ? undefined : value
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Byte <-> string conversions (canonical, zero-rejecting)                   */
-/* -------------------------------------------------------------------------- */
-
 function evmToBytes(addr: string, code: ErrorCode): Uint8Array {
   let checked: `0x${string}`
   try {
@@ -311,7 +200,6 @@ function evmToBytes(addr: string, code: ErrorCode): Uint8Array {
 function bytesToEvm(value: unknown): string {
   const bytes = asBytes(value, EVM_SIZE)
   if (isAllZero(bytes)) throw new WalletError("connect.invalid", INVALID_PACKET)
-  // bytesToHex → lowercase; getAddress → canonical EIP-55 checksum.
   return getAddress(bytesToHex(bytes))
 }
 
@@ -338,11 +226,6 @@ function bytesToAztec(value: unknown): string {
   return a.toString()
 }
 
-/**
- * The tag's only validator, so it must reject rather than sanitize. `verifyTag` folds an invalid
- * tag into "unregistered" (`registryResolution.ts`), which would skip the registry cross-check
- * entirely and store a payment route under a homograph.
- */
 function asTag(value: unknown, code: ErrorCode, detail: string): string {
   if (typeof value !== "string" || normalizeTag(value) !== value) {
     throw new WalletError(code, detail)
@@ -367,12 +250,7 @@ function bytesToUuid(value: unknown): string {
   return uuid
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Primitives                                                                */
-/* -------------------------------------------------------------------------- */
-
 function asBytes(value: unknown, expectedLen: number): Uint8Array {
-  // Buffer is a Uint8Array subclass, so this also accepts cbor-x's Node output.
   if (!(value instanceof Uint8Array)) throw new WalletError("connect.invalid", INVALID_PACKET)
   if (value.length !== expectedLen) throw new WalletError("connect.invalid", INVALID_PACKET)
   return value
@@ -407,10 +285,6 @@ function invert(map: Readonly<Record<string, number>>): Readonly<Record<number, 
   return out
 }
 
-/* -------------------------------------------------------------------------- */
-/*  base64url (some Buffer polyfills lack the "base64url" encoding)           */
-/* -------------------------------------------------------------------------- */
-
 function toBase64Url(bytes: Uint8Array): string {
   return Buffer.from(bytes)
     .toString("base64")
@@ -422,8 +296,6 @@ function toBase64Url(bytes: Uint8Array): string {
 function fromBase64Url(b64url: string): Uint8Array {
   if (typeof b64url !== "string" || b64url.length === 0)
     throw new WalletError("connect.invalid", INVALID_PACKET)
-  // Reject anything outside the base64url alphabet up front — `Buffer.from(…,
-  // "base64")` is lenient and would silently drop stray characters.
   if (!/^[A-Za-z0-9_-]+$/.test(b64url)) throw new WalletError("connect.invalid", INVALID_PACKET)
   let b64 = b64url.replace(/-/g, "+").replace(/_/g, "/")
   while (b64.length % 4) b64 += "="

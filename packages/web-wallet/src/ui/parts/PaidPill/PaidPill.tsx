@@ -1,7 +1,6 @@
 import { Icon, LiquidGlassPill } from "@obsidion/web-ds"
 import styles from "./PaidPill.module.css"
 
-/** The pill over a paid page: a tick, and what was paid. */
 export function PaidPill({ label, mine }: { label: string; mine: boolean }) {
   return (
     <LiquidGlassPill

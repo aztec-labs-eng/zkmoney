@@ -7,7 +7,6 @@ export default {
   viewAll: "View all",
   requests: {
     title: "Requests",
-    // Proposed copy, pending review.
     body: "Ask for money and see what's owed.",
   },
   paylinks: {

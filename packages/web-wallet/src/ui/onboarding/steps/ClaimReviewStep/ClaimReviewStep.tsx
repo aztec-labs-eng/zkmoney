@@ -13,13 +13,6 @@ import styles from "./ClaimReviewStep.module.css"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
 import copy from "@obsidion/wallet-features/onboarding/steps/ClaimReviewStep.copy"
 
-/**
- * Step three of a paylink-funded signup (Figma 11118:54014): the payment, its memo and the exact
- * split the claim commits to — what the tag costs, what the network and prover take, what opens the
- * wallet — before the one batch that claims the link and funds the registration SIPA. Closing keeps
- * the payment unclaimed and the reservation held; Home offers the claim again. Closing while the
- * claim runs hands it to the bell, as its own hand-off would, and it runs on.
- */
 export function ClaimReviewStep({
   quote,
   amount,
@@ -39,31 +32,20 @@ export function ClaimReviewStep({
   onClose,
   speed,
 }: {
-  /** Absent while the figures that price the split are unread: no claim until they land. */
   quote?: PaylinkSignupQuote
-  /** The payment, base units, as stored: the head names it while the split is unpriced. */
   amount?: bigint
-  /** The settled status's second line. */
   statusDetail?: string
-  /** The speed choice the split commits. */
   speed?: ReactNode
   tokenSymbol: string
   tokenDecimals: number
   memo?: string
-  /** The link creator's verified tag. */
   senderTag?: string
-  /** The claim runs: its working beat, until it is sent. */
   busy: boolean
   status?: string
   onHandOff?: () => void
   error?: string
   notices?: ReactNode
-  /** False while the claim is refused for a reason `error` gives; Close is the only way out. */
   claimable?: boolean
-  /**
-   * The claim is at work or went out: `status` says what follows, and nothing is left to claim or
-   * choose.
-   */
   settled?: boolean
   onClaim: () => void
   onClose: () => void
@@ -100,7 +82,6 @@ export function ClaimReviewStep({
           </p>
         )}
       </div>
-      {/* While the claim runs here, its hand-off below is the one loader. */}
       {busy ? null : settled ? (
         <div className={`ww-invite-spinner ${styles.working}`} role="status">
           <GradientSpinner />

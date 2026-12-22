@@ -77,7 +77,6 @@ describe("InMemoryPendingTxStore", () => {
     await store.create(sample({ txHash: "0xtx-1" }))
     await store.remove("0xtx-1")
     expect(await store.get("0xtx-1")).toBeUndefined()
-    // create + remove → 2 events
     expect(seen).toEqual(["0xtx-1", "0xtx-1"])
   })
 
@@ -108,7 +107,6 @@ describe("InMemoryPendingTxStore", () => {
     store.onUpdated(() => {
       secondCalled = true
     })
-    // Suppress the warning during the test
     const origWarn = console.warn
     console.warn = () => {}
     try {
@@ -126,9 +124,7 @@ describe("InMemoryPendingTxStore", () => {
     const record = sample({ txHash: "0xtx-1", expiresAtMs: Date.now() - HOUR_MS })
     await store.create(record)
     await store.removeExpired("0xtx-1")
-    // Listener fires for create + removeExpired
     expect(seen).toEqual(["0xtx-1", "0xtx-1"])
-    // Both list and listExpired return empty afterward
     expect(await store.list()).toEqual([])
     expect(await store.listExpired()).toEqual([])
   })

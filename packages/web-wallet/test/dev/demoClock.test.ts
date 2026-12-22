@@ -1,8 +1,3 @@
-/**
- * The demo tooling takes its time from the page's clock: a fake latency ends on the clock's first
- * whole second past it, and a stamp reads the clock the tooling is given, whatever the system's
- * reads.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { createClock, memoryStore } from "@obsidion/front-core"
@@ -17,7 +12,6 @@ const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
 
 describe("a demo latency", () => {
-  /** The page's clock over fake timers that start half a second past a whole second. */
   const clock = { now: () => Date.now(), seconds: createClock(1_000, () => Date.now()) }
   beforeEach(() => vi.useFakeTimers({ now: 1_700_000_000_500 }))
   afterEach(() => vi.useRealTimers())
@@ -54,7 +48,6 @@ describe("a demo latency", () => {
 })
 
 describe("a demo stamp", () => {
-  /** A page clock a thousand days after the epoch, far from the system's. */
   const PAGE_AT = 1_000 * DAY_MS
 
   it("of the fake L1 ages its transactions, its head and its blocks on the page's clock", async () => {

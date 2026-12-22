@@ -14,7 +14,6 @@ import { PreviewDraftRecovery } from "./dev/PreviewDraftRecovery"
 import { CurrentSessionContext } from "./session/currentSession"
 import copy from "./BootGate.copy"
 
-/** The page's configuration, read once the gate subscribes. */
 export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
   const state = useStore(read)
   const boot = state.status === "ready" ? state.value : undefined

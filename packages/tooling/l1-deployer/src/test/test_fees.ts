@@ -72,7 +72,6 @@ test('fees keep their jar, funded FPC, converter and spender terms; a revision c
   assert.throws(() => anchor({ jar: hex('a', 40) }), /fixed/);
   assert.throws(() => anchor({ seed: { ...seed, converter: { ...seed.converter, targetUsd: '1' } } }), /fixed/);
   assert.throws(() => anchor({ fpcBeneficiary: hex('e', 64) }), /fixed/);
-  // Fees require no other unit.
   const bridge = addBridge(store, 'brg-tst-v1');
   assert.throws(
     () =>

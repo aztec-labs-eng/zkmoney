@@ -13,10 +13,6 @@ export class SuggestChangePanel {
     private panel: vscode.WebviewPanel;
     private resolved = false;
 
-    /**
-     * Open the suggestion composer. Returns the formatted diff comment body,
-     * or undefined if the user cancelled.
-     */
     static async show(
         extensionUri: vscode.Uri,
         originalCode: string,
@@ -82,10 +78,9 @@ export class SuggestChangePanel {
 
     private getHtml(webview: vscode.Webview): string {
         const nonce = getNonce();
-        // Safely embed the original code as a JSON string to avoid escaping issues
         const originalJson = JSON.stringify(this.originalCode).replace(/</g, '\\u003c');
 
-        return /* html */ `<!DOCTYPE html>
+        return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">

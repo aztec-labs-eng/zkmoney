@@ -1,5 +1,3 @@
-// Test for FeeJuiceBridgeHandler - demonstrates bridging fee juice from L1 to L2
-
 import { beforeAll, it, describe, expect } from "vitest"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { FPCDeployer } from "../../src/fpc/FPCDeployer.js"
@@ -10,7 +8,7 @@ import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import dotenv from "dotenv"
 dotenv.config()
 
-const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice
+const FEE_JUICE_AMOUNT = 1000000000000000000000n
 
 describe("FeeJuiceBridgeHandler", () => {
   let deployerAccount: BaseAccount
@@ -40,9 +38,9 @@ describe("FeeJuiceBridgeHandler", () => {
         FEE_JUICE_AMOUNT,
         deployerAccount.getAddress(),
         deployerAccount.getAddress(),
-        true, // for local testing
+        true,
         undefined,
-        deployerAccount, // this is needed for testing
+        deployerAccount,
       )
 
       console.log("Deployer L2 balance after:", finalBalance.toString())
@@ -59,7 +57,6 @@ describe("FeeJuiceBridgeHandler", () => {
       const balance1Before = await bridgeHandler.getL2Balance(recipient1, recipient1)
       const balance2Before = await bridgeHandler.getL2Balance(recipient2, recipient2)
 
-      // Bridge to recipient 1 - must mint full FEE_JUICE_AMOUNT
       await bridgeHandler.bridgeAndClaim(
         FEE_JUICE_AMOUNT,
         recipient1,
@@ -69,7 +66,6 @@ describe("FeeJuiceBridgeHandler", () => {
         deployerAccount,
       )
 
-      // Bridge to recipient 2 - must mint full FEE_JUICE_AMOUNT
       await bridgeHandler.bridgeAndClaim(
         FEE_JUICE_AMOUNT,
         recipient2,

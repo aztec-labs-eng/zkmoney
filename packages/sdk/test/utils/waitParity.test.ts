@@ -1,10 +1,3 @@
-/**
- * The sdk's copies of aztec.js's receipt and message waits (internal-docs/conventions/dependency-patches.md)
- * against the installed aztec.js: each case runs both over the same scripted node and fake clock,
- * and each must read at the same times and end the same way. A failure here means the pinned
- * aztec.js changed its waits: port the change into the copy, or drop the copy. The last suite covers
- * what the copies add: a wait that a world's wake ends.
- */
 import { DefaultWaitOpts, type WaitOpts } from "@aztec-labs/aztec.js/contracts"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { waitForL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
@@ -26,7 +19,6 @@ import { waitForTx } from "../../src/utils/waitForTx"
 const HASH = TxHash.zero()
 const pending = () => new PendingTxReceipt(HASH, undefined)
 const dropped = () => new DroppedTxReceipt(HASH, "evicted")
-/** A mined receipt: the waits read only its status and its execution result. */
 const mined = (status: TxStatus, result = TxExecutionResult.SUCCESS): TxReceipt =>
   new MinedTxReceipt(
     HASH,
@@ -41,10 +33,8 @@ const mined = (status: TxStatus, result = TxExecutionResult.SUCCESS): TxReceipt 
     undefined,
   )
 
-/** What a wait did: when it read, and how it ended. */
 type Trace = { reads: number[]; end: string }
 
-/** Runs `wait` to its end on the fake clock, reading `next` on each call. */
 async function trace<R>(next: () => R, wait: (read: () => R) => Promise<unknown>): Promise<Trace> {
   const t0 = Date.now()
   const reads: number[] = []
@@ -57,7 +47,6 @@ async function trace<R>(next: () => R, wait: (read: () => R) => Promise<unknown>
   return { reads, end: end ?? "never ended" }
 }
 
-/** A node whose receipts follow `script`, holding its last one. */
 const scripted = (script: (() => TxReceipt)[]) => {
   let i = 0
   return () => script[Math.min(i++, script.length - 1)]()
@@ -179,7 +168,6 @@ describe("the sdk's waits in a world that wakes them", () => {
     ],
   ])("%s reads again after a wake that came while it read", async (_, wait) => {
     const pace = createPace({ signalled: true })
-    // The chain moves and the world wakes its polls while the first read is in flight.
     let state: "before" | "moved" = "before"
     const moved = () => {
       const answer = state === "moved"

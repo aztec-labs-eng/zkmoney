@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The approvals-left header of a move's step list. */
 import { describe, expect, it } from "vitest"
 import { fmt } from "../../src/lib/fmt"
 import { approvalsLeft } from "../../src/ui/parts/MoveSteps/MoveSteps"

@@ -1,7 +1,3 @@
-/**
- * A shown address's bucket: the record a recorded target names, the key its reads answer, and why
- * capacity is unknown while no store is named.
- */
 import { describe, expect, it } from "vitest"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import { portalCapacityKey } from "../../../src/oxide/portalCapacityStore"

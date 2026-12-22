@@ -28,18 +28,11 @@ export type OidcKeyRegistryInfo = {
 export const GOOGLE_OIDC_ISSUER = "https://accounts.google.com"
 export const APPLE_OIDC_ISSUER = "https://appleid.apple.com"
 
-/** Issuers whose JWKS we fetch/sync. Add here to support another OIDC provider. */
 export const SUPPORTED_OIDC_ISSUERS = [GOOGLE_OIDC_ISSUER, APPLE_OIDC_ISSUER] as const
 
 export class PublicKeyRegistry {
-  /**
-   * Compute correct Barrett reduction parameter for 2048-bit RSA (35 limbs of 120 bits)
-   * Matches the updated noir_rsa v0.10.0 implementation
-   * Barrett parameter is 2*NUM_BITS + OVERFLOW_BITS long
-   */
   private computeBarrettRedcLimbs(modulus: bigint): string[] {
     const NUM_BITS = 2048
-    // Compute Barrett reduction parameter
     const barrettParam = computeBarrettReductionParameter(modulus, NUM_BITS)
     const limbs = splitInto120BitLimbs(barrettParam, NUM_BITS)
     return limbs.map((limb) => "0x" + limb.toString(16))
@@ -73,7 +66,6 @@ export class PublicKeyRegistry {
     }
   }
 
-  // used in deployOidcKeyRegistry.ts
   public async deriveJwkId(n: Uint8Array, e: Uint8Array): Promise<`0x${string}`> {
     const publicKey = Bytes.toBigInt(n)
     const eBigInt = Bytes.toBigInt(e)
@@ -82,7 +74,6 @@ export class PublicKeyRegistry {
       public_key_redc_limbs: this.computeBarrettRedcLimbs(publicKey),
     }
 
-    // Convert all limbs to bigints and concatenate with e
     const allLimbs: bigint[] = [
       ...limbs.public_key_limbs.map((x) => BigInt(x)),
       ...limbs.public_key_redc_limbs.map((x) => BigInt(x)),
@@ -100,7 +91,6 @@ export class PublicKeyRegistry {
     return keySets.flat()
   }
 
-  /** OIDC discovery: resolve the issuer's `.well-known/openid-configuration` to its current `jwks_uri`. */
   public async getPublicKeysByIssuer(issuer: string): Promise<PublicKey[]> {
     const response = await fetch(`${issuer.replace(/\/$/, "")}/.well-known/openid-configuration`)
     const { jwks_uri } = z.object({ jwks_uri: z.string().url() }).parse(await response.json())

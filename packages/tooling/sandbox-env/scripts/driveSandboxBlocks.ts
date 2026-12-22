@@ -1,16 +1,3 @@
-/**
- * Sandbox L2 block ticker. `aztec start --local-network` mines a block only when
- * a tx lands — it has no continuous sequencer — so L1→L2 messages (SIPA sweeps,
- * bridge deposits, withdrawal finalizations) never ripen on their own and a
- * deposit can sit "swept but not credited" indefinitely. This keeps the chain
- * moving by submitting one empty tx per tick, the same trick `fundSipaSandbox.ts`
- * uses after a funding, so the browser/UI deposit flows work without a CLI.
- *
- * Usage: pnpm sandbox:drive-blocks   (Ctrl-C to stop)
- *   DRIVE_INTERVAL_MS (default 10000), AZTEC_NODE_URL (default http://localhost:8080)
- *   DRIVE_BLOCKS_COUNT=N: one-shot — drive N blocks and exit (e2e specs advance the
- *   chain clock deterministically under --no-ticker sandboxes).
- */
 import { sendEmptyTxs } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 

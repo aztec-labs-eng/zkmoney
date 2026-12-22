@@ -1,7 +1,3 @@
-/**
- * The chain identity the wallet boots on: L1 names it, and the node must agree. The boot and the pay
- * page both read it.
- */
 import {
   L1IdentityUnavailableError,
   PortalIdentityMismatchError,
@@ -22,11 +18,6 @@ import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
 import { nodeUnreachable } from "../platform/wallet"
 
-/**
- * Refuses a pinned identity the profile disagrees with, and reports the skew. The wallet database is
- * named after the profile's version and the PXE store after the pinned identity, so booting would
- * split wallet state.
- */
 function assertProfileAgrees(
   analytics: Analytics,
   config: WebWalletConfig,
@@ -54,14 +45,8 @@ function identityFromNode(info: NodeIdentityInfo): ChainIdentity {
   }
 }
 
-// The node client has no request timeout, so a node that accepts the connection and never answers
-// would hold the boot forever; the L1 reads carry their own.
 const NODE_READ_TIMEOUT_MS = 30_000
 
-/**
- * The L1 and node reads `verifiedIdentity` judges. They fire no events, so a boot can start them
- * before consent is bound.
- */
 export function identityReads(config: WebWalletConfig, l1: PublicClient, node: AztecNode) {
   return Promise.allSettled([
     readPortalChainIdentity(l1, config.oxideProfile.portal as Hex, config.l1ChainId),
@@ -69,19 +54,12 @@ export function identityReads(config: WebWalletConfig, l1: PublicClient, node: A
   ])
 }
 
-/**
- * The identity the wallet boots on. L1 is the source and the node must agree with it. Only the
- * default node may boot on its own answers, and only when L1 yields no identity at all and the
- * node names this network's chain: a wrong-chain RPC or a disagreeing node refuses whichever node
- * it is, and a custom node refuses on anything but agreement.
- */
 export async function verifiedIdentity(
   analytics: Analytics,
   config: WebWalletConfig,
   reads: ReturnType<typeof identityReads>,
 ): Promise<ChainIdentity> {
   const [l1, info] = await reads
-  // A wrong-chain RPC is the more specific finding, whatever the node did.
   if (l1.status === "rejected" && l1.reason instanceof PortalIdentityMismatchError) throw l1.reason
   if (info.status === "rejected") throw nodeUnreachable(info.reason)
   if (l1.status === "fulfilled") {
@@ -92,7 +70,6 @@ export async function verifiedIdentity(
   if (!(failure instanceof L1IdentityUnavailableError) || !config.endpoints.node.isDefault) {
     throw failure
   }
-  // The chain id needs no L1 read, so a default node on another chain is refused even now.
   if (info.value.l1ChainId !== config.l1ChainId) {
     throw nodeIdentityMismatch("l1ChainId", config.l1ChainId, info.value.l1ChainId)
   }
@@ -101,10 +78,6 @@ export async function verifiedIdentity(
   return assertProfileAgrees(analytics, config, identityFromNode(info.value))
 }
 
-/**
- * The rollup the active tab verified before the app mounted. Without one (demo mode) it reads the
- * identity the boot would: L1's, with the default node standing in when L1 gives no answer.
- */
 export async function rollupAddressOf(
   analytics: Analytics,
   { config, chain }: { config: WebWalletConfig; chain: { l1Client(): PublicClient } },
@@ -116,7 +89,6 @@ export async function rollupAddressOf(
   return (await verifiedIdentity(analytics, config, reads)).rollupAddress
 }
 
-/** The profile's RPC is checked when the profile is published; a custom RPC must pass at boot. */
 export async function assertCustomL1RpcSimulates(config: WebWalletConfig): Promise<void> {
   if (config.endpoints.l1Rpc.isDefault || !networkHasSwapStack(config.network)) return
   await assertL1RpcSimulates(config.l1RpcUrl)

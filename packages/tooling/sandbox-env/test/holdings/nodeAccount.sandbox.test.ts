@@ -1,4 +1,3 @@
-// The CLI's account keeps the `MovesAccount` contract on the running sandbox.
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -41,17 +40,10 @@ const erc20Abi = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
 ])
 
-/**
- * The contract's cases no account on a real wallet meets. Reported on LABS-145, not worked around:
- * no executor-rail salt derivation exists, so `salts` refuses that rail as the browser's account
- * does; and the wallet sends one tx at a time, holding its turn through `onTxHash`, so a second
- * burn cannot reach its handler while the first's is held.
- */
 const UNMET = new Set([
   "derives the same salts for a nonce, and others for another nonce or rail",
   "gives two burns in flight at once their own hash and withdrawal id",
 ])
-/** Needs the burn unreleased once its epoch is proven; the stack's relayer releases it first. */
 const RACES_RELAYER =
   "gives a burn's release arguments once its epoch is proven, and refuses them before"
 
@@ -71,7 +63,6 @@ const account = () => {
   return opened
 }
 
-// The account contract hands its L1 to the subject only; this one's chain is the sandbox's.
 const unused = (): never => {
   throw new Error("the account contract makes no L1 move through its harness")
 }
@@ -86,14 +77,12 @@ const sandboxL1: MoveL1 = {
   withdrawalFee: 0n,
 }
 
-/** Makes `key`'s account `shares` of the held token: a vault deposit of minted USDS. */
 async function mintShares(key: Hex, vault: Address, shares: bigint) {
   const { l1, l1RpcUrl } = account()
   const owner = privateKeyToAccount(key)
   const sender = createWalletClient({ account: owner, chain: foundry, transport: http(l1RpcUrl) })
   const read = { address: vault, abi: erc4626Abi } as const
   const usds = await l1.readContract({ ...read, functionName: "asset" })
-  // Headroom over the quote: the share price rises by the block the mint lands in.
   const quoted = await l1.readContract({ ...read, functionName: "previewMint", args: [shares] })
   const assets = quoted + quoted / 1000n + 1n
   const token = { address: usds, abi: erc20Abi } as const
@@ -130,7 +119,6 @@ describe("nodeAccount keeps the MovesAccount contract", () => {
   movesAccountContract({
     l1: () => sandboxL1,
     routes,
-    // Each case's burns save under the contract's own ids, so each gets its own records.
     account: () =>
       nodeAccount({
         opened: account(),
@@ -145,7 +133,6 @@ describe("nodeAccount keeps the MovesAccount contract", () => {
     claimable: async (_, { address }) => {
       const { l1, l1RpcUrl, wallet, advance } = account()
       const port = routes()
-      // Uncached: the client keeps a head it read for a few seconds.
       const head = () => l1.getBlockNumber({ cacheTime: 0 })
       const from = await head()
       const depositorKey = await fundedDepositorKey(l1RpcUrl)
@@ -177,7 +164,6 @@ describe("nodeAccount keeps the MovesAccount contract", () => {
     },
     withhold: async (_, messageKey) => {
       const land = withheld.withholdMessage(messageKey)
-      // A message lands in a block: the PXE keeps what it read of the block before.
       return async () => {
         land()
         await account().advance()

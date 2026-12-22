@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * What a pass reads and asks for, and how often: the overdue republish, the held balance, the
- * L1-only pass, the in-flight count the cadence follows, and the request budget.
- */
 import { describe, expect, it } from "vitest"
 import {
   isUnfundedSipaDeposit,
@@ -120,7 +116,6 @@ describe("the overdue republish", () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
     const sipa = await observed(w, 1, { phase: "sweeping", startTime: Date.now() - 60_000 })
-    // No funding log to date it: the record's own clock stands.
     w.l1.setBalance(sipa.address, DAI, ONE)
 
     await w.scan()
@@ -133,7 +128,6 @@ describe("the overdue republish", () => {
 
 describe("a token the landed broadcast does not route", () => {
   const OTHER_TABLE = "0x00000000000000000000000000000000000000d2" as Address
-  /** The origin a pass files for address 1, which every world derives alike. */
   async function scannedOrigin(): Promise<NonNullable<SipaDeposit["origin"]>> {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
@@ -154,20 +148,16 @@ describe("a token the landed broadcast does not route", () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
     const sipa = await observed(w, 1, { phase: "sweeping", startTime: Date.now() - 60_000, origin })
-    // Its broadcast landed, naming `tokens`. An older build's send named none.
     const owed = { kind: "deposit", source: { type: "slot" } } as const
     await w.store.apply(sipa.address, { type: "broadcastOwed", address: sipa.address, owed, at: 1 })
     await w.store.apply(sipa.address, { type: "broadcastProving", operationId: "op" })
     if (tokens) await w.store.apply(sipa.address, { type: "broadcastSent", tokens })
     await w.store.apply(sipa.address, { type: "broadcastLanded" })
-    // No funding log to date it: the record's own clock stands, inside the hour.
     for (const t of held) w.l1.setBalance(sipa.address, t, t === USDC ? USDC_ONE : ONE)
 
     expect(await w.scan()).toMatchObject({ republished: republished ? 1 : 0 })
     expect(await w.get(sipa.address)).toMatchObject({
       origin: { forwardingTable: table },
-      // A republish lands only after the head it was owed at, so the broadcast that landed there
-      // never counts for it.
       broadcast: republished
         ? { state: "queued", republishSince: w.l2.block + 1 }
         : { state: "landed" },
@@ -229,7 +219,6 @@ describe("an L1-only pass", () => {
     const record = (await w.get(sipa.address))!
     expect(record).toMatchObject({ heldBalance: ONE.toString(), tokenAddress: DAI })
     expect(isUnfundedSipaDeposit(record)).toBe(false)
-    // Its clock starts at the funds, not at the hand-out.
     expect(record.startTime).toBeGreaterThan(1)
   })
 
@@ -320,7 +309,6 @@ describe("the request budget", () => {
 
     expect(w.l1.count({ method: "eth_blockNumber" })).toBe(1)
     expect(w.l1.count({ fn: "rowFor" })).toBe(1)
-    // One for the window; the fee read reads only the row.
     expect(w.l1.count({ fn: "TX_AMOUNT_CAP" })).toBe(1)
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(3)
     expect(w.l1.count({ fn: "aggregate3" })).toBe(1)

@@ -24,10 +24,8 @@ import {
 import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 import copy from "./EarningsCalculatorScreen.copy"
 
-/** The calculator's page, under Savings. */
 export const SAVINGS_CALCULATOR_PATH = `${SAVINGS_PATH}/calculator`
 
-/** What Savings could grow to, as its own page reached from Savings. */
 export function EarningsCalculatorScreen() {
   return (
     <ActivityDetailHost>
@@ -48,13 +46,11 @@ function Calculator() {
     openActionGuard,
   ).press
   const phone = usePhoneLayout()
-  // At the compact width the form and the chart no longer fit side by side, so they stack as on a phone.
   const stacked = useMediaQuery(atOrBelow("compact"))
   const { balances } = session
   const balance = useStore(balances.view)
   const savings = useSavings(session)
   const { feed } = useActivityHost()
-  // The account's own rate across what it holds; with nothing held, the rate Savings offers.
   const own = selectSavingsRate(savings, feed.arriving.savingsInto)
   const apy = own ?? selectOfferedRate(savings)
   const [adding, setAdding] = useState<string>()

@@ -13,7 +13,6 @@ const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const ZERO = "0x0000000000000000000000000000000000000000"
-/** The native coin the ETH deposit address asks for; the sweep wraps it into WETH. */
 const ether = {
   address: NATIVE,
   symbol: "ETH",
@@ -29,7 +28,6 @@ const usdc: DepositTokenOption = {
   swapped: false,
 }
 const FEE = 270_000_000_000_000n
-/** Base ETH to L1 as Across quoted 0.1 ETH. */
 const quote = {
   inputAmount: 100_000_000_000_000_000n,
   maxInputAmount: 100_000_000_000_000_000n,
@@ -105,7 +103,6 @@ describe("a bridge-in of ETH to Investments", () => {
     expect(bridgeMinimum({ decimals: 18 }, o)).toBe(minimum)
   })
 
-  /** ETH at $100,000: the 0.1 ETH sent is worth $10,000, over the published limit. */
   const pricey: UsdValuation = {
     source: "test",
     usdPerToken: { numerator: 100_000n, denominator: 1n },

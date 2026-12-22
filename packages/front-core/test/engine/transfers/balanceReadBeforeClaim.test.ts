@@ -1,7 +1,3 @@
-/**
- * Home counts a stored Savings claim as arriving until its destination's balance was read after the
- * claim's `storedAt`. A read that resolved before the claim must not look like one that holds it.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { transferEvents } from "../../../src/engine/transfers/transferEvents"
 import { createBalanceStore, selectEntry } from "../../../src/engine/balances/balances"
@@ -26,7 +22,6 @@ describe("a balance read in flight across a claim", () => {
     vi.setSystemTime(1_000)
     let shares = 6n * E18
     const read = deferred()
-    // Holds the balance read open until the claim is stored.
     const release = deferred()
     const storage = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
     const transfers = seededActivity()
@@ -55,7 +50,6 @@ describe("a balance read in flight across a claim", () => {
 
     const pass = scanner.pass({ accountAddress: "0xme", accountTag: "me", networkId: "net" })
     await read.promise
-    // The settle pass stores the move in's 5-share claim, then stamps it.
     vi.setSystemTime(2_000)
     shares += 5n * E18
     const storedAt = Date.now()
@@ -65,7 +59,6 @@ describe("a balance read in flight across a claim", () => {
 
     const entry = selectEntry(storage.view.get(), "net:me", SHARES)!
     expect(entry.atomic).toBe(6n * E18)
-    // What the balances and the Savings holding report as the read time.
     expect(entry.readAt).toBeLessThan(storedAt)
   })
 })

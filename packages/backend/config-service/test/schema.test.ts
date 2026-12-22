@@ -3,12 +3,6 @@ import { DEFAULT_PROFILES_DIR, loadProfilesDir, ProfileLoadError } from "../src/
 import { parseManifestEnvelope } from "../src/manifestSliceSchema.ts"
 import { STAGING_PROFILE_ID, stagingDoc, writeProfilesDir } from "./helpers.ts"
 
-/**
- * The documents this package ships, the file layer that loads them, and the deploy envelope this
- * host accepts. Profile-schema *rules* are the contract's own concern and are tested in
- * @obsidion/config-client.
- */
-
 describe("shipped profiles", () => {
   it("every committed profile document validates strictly", () => {
     const profiles = loadProfilesDir(DEFAULT_PROFILES_DIR)
@@ -62,7 +56,6 @@ describe("deploy envelope: claimFpc rails", () => {
   })
 
   it("refuses a single-policy manifest that names no rails", () => {
-    // The version-1 shape: one root for the whole FPC, so nothing can declare a rail.
     expect(() =>
       parseManifestEnvelope(envelope({ version: 1, depth: 6, root: L2("7"), entries: [] })),
     ).toThrow(/policyManifest/)

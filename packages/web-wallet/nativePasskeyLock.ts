@@ -4,11 +4,6 @@ import type { Plugin } from "vite"
 const HEAD_OPEN = /<head\b[^>]*>/i
 const CHARSET_META = /<meta\b[^>]*\bcharset\s*=[^>]*>/i
 
-/**
- * Puts the passkey lock at the top of every page as a classic inline script, right after the
- * charset meta (so the charset stays inside the browser's prescan window) or first in head. It
- * runs before any module and before an extension's deferred page script.
- */
 export function nativePasskeyLock(): Plugin {
   return {
     name: "native-passkey-lock",

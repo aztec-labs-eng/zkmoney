@@ -1,4 +1,3 @@
-// The accounts the sign-in lists: this browser's rows, earlier rollups', and the keys a tap chooses.
 import { afterEach, describe, expect, it } from "vitest"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
@@ -27,7 +26,6 @@ const tags = (flow: Awaited<ReturnType<typeof openSignIn>>["flow"]) =>
 
 const SPARE = "cred-spare"
 const SPARE_KEY = "cd".repeat(64)
-/** @alice's sign-up key and the backup oxide's prefix names. */
 const TWO_KEYS = [
   ...KEYS,
   {
@@ -41,7 +39,6 @@ const TWO_KEYS = [
     },
   },
 ]
-/** @alice's root record with both keys in its set and, when `spare`, the backup's record too. */
 function rememberWallet(spare: boolean, root: object = {}, backup: Record<string, unknown> = {}) {
   const set = [KEYS[0]!.pubkeyHex, SPARE_KEY]
   const entries: Record<string, object> = {
@@ -213,7 +210,6 @@ describe("the key choice", () => {
       [SPARE, false],
     ])
     expect(io.lookup).not.toHaveBeenCalled()
-    // A second tap closes the list.
     flow.chooseAccount(row!)
     expect(flow.state.get().row).toBeUndefined()
     flow.chooseAccount(row!)
@@ -290,7 +286,6 @@ describe("the key choice", () => {
   })
 
   it("?pick opens the wallet's shown row when the list keeps another record", async () => {
-    // A third key: the sign-up key's record names two, a later backup's names all three.
     const third = "ef".repeat(64)
     await rememberWallet(
       true,
@@ -308,7 +303,6 @@ describe("the key choice", () => {
     flow.start(new AbortController().signal)
     await flush()
     expect(flow.remembered().candidates).toHaveLength(1)
-    // The kept row is open; its unrecorded key is being read from the chain.
     expect(flow.state.get().row?.reading).toBe(true)
     expect(io.lookup).toHaveBeenCalledWith("alice", expect.anything())
   })

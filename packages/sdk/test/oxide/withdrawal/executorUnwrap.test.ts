@@ -105,11 +105,8 @@ describe("quoteExecutorUnwrap", () => {
   const NOW = 1_800_000_000n
   const BALANCE_SLOT = 3n
 
-  /** An ETH/USD feed and an executor whose simulated `execute` runs unless it `reverts`. */
   function fakeChain({ reverts = false } = {}) {
-    /** The transfers each simulated payload carried. */
     const simulated: { amount: bigint; recipient: string }[][] = []
-    /** The amount each simulated release ran on. */
     const executed: bigint[] = []
     const readContract = async ({
       address: target,

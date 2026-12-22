@@ -37,7 +37,6 @@ const tuple = (token: string, byte: string, feeToken: string): OxideEnvTuple => 
   feeToken,
 })
 
-/** One row per `[token, intents]`, the first token the fee token. */
 function table(rows: [string, SipaIntentName[]][]): OxideDeploymentTable {
   const feeToken = rows[0]![0]
   const tuples = rows.map(([token], i) => tuple(token, (10 + i).toString(), feeToken))

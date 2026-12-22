@@ -1,5 +1,3 @@
-// The light node reads L1's Inbox when it builds a block. A block that fails after that read must leave the
-// messages for the next block, or they never reach the L1-to-L2 message tree.
 import { InboxContract } from "@aztec-labs/ethereum/contracts"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Tx } from "@aztec-labs/stdlib/tx"
@@ -38,7 +36,6 @@ describe.skipIf(!lightWorld())("light node inbox scan", () => {
     )
     const leaf = sent!.args.leaf
 
-    // A tx the public processor rejects fails its block after the Inbox read.
     const build = (world.node as unknown as { build(tx: Tx): Promise<void> }).build
     await expect(build(Tx.random())).rejects.toThrow()
 

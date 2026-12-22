@@ -2,10 +2,6 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { L2AddressOn } from "../../oxide/oxideIdentityGeneration"
 import type { RegistrationPage } from "../registration/registrationFacts"
 
-/**
- * A candidate's address on each retired rollup sign-in admits. A rollup of another Aztec generation
- * derives another address from the same keys, so that generation's bundle derives it.
- */
 export function generationAddresses(page: RegistrationPage, publicKeyHex: string) {
   const { config, chain, platform } = page
   return (msk: Fr, l2Address: string): L2AddressOn =>
@@ -24,7 +20,6 @@ export function generationAddresses(page: RegistrationPage, publicKeyHex: string
     }
 }
 
-/** The configured node of a retired rollup, by rollup version. */
 async function retiredNodeOf(
   { config, chain }: Pick<RegistrationPage, "config" | "chain">,
   rollupVersion: string,

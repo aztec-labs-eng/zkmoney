@@ -41,7 +41,6 @@ const tabStash = {
   remove: (key: string) => void tab.delete(key),
 }
 
-/** One open registration, and this tab's marker for the link that pays it. */
 async function world() {
   const root = openDatabase(memoryBackend())
   const db = root.scoped("webwallet.ns.")

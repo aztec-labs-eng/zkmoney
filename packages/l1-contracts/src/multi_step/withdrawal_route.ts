@@ -4,32 +4,26 @@ import { type BuildLane, type LaneSpec, buildFromEmptyLane, compileCalls, compil
 import type { MultiStepCall, MultiStepTransfer } from './payload.js';
 import { NO_TOKEN } from './steps/step.js';
 
-/** The payload fields the route decides. */
 export type CompiledRoute = {
   transfers: MultiStepTransfer[];
-  /** Undefined when the route has no remainder lane. The tips and any fixed lanes then spend everything. */
   remainderRecipient: Address | undefined;
   steps: MultiStepCall[];
 };
 
-/** Fixed lanes and call lanes run in the order declared, the remainder lane last. */
 export function withdrawalRoute<Token extends Address>(p: { token: Token }) {
   return new WithdrawalRouteBuilder(p.token);
 }
 
 export class WithdrawalRouteBuilder<Token extends Address = Address> {
-  /** Fixed lanes and call lanes, in the order declared. */
   private readonly lanes: RouteLane[] = [];
 
   constructor(private readonly token: Token) {}
 
-  /** A lane that starts with no token, for a call. The executor pays it nothing. */
   call(build: BuildLane<NO_TOKEN>) {
     this.lanes.push({ kind: 'call', ...buildFromEmptyLane(build) });
     return this;
   }
 
-  /** A lane that gets `amount`. */
   fixed(amount: bigint, build: BuildLane<Token>) {
     if (amount <= 0n) {
       throw new Error(`A fixed lane must have an amount above 0, got ${amount}`);
@@ -38,15 +32,10 @@ export class WithdrawalRouteBuilder<Token extends Address = Address> {
     return this;
   }
 
-  /** The lane that gets the rest. Throws on a route the executor or an adapter would reject, or that leaves funds unprotected. */
   remainder(build: BuildLane<Token>) {
     return this.compile([...this.lanes, { kind: 'remainder', ...buildFromEmptyLane(build) }]);
   }
 
-  /**
-   * Closes a route whose tips and any fixed lanes spend everything. The executor reverts if something remains.
-   * Throws on a route that does nothing.
-   */
   noRemainder() {
     if (this.lanes.length === 0) {
       throw new Error('A route with no remainder lane needs a fixed lane or a call lane');
@@ -80,7 +69,6 @@ export class WithdrawalRouteBuilder<Token extends Address = Address> {
   }
 }
 
-/** Fixed lanes and call lanes in the order declared, then the remainder lane. */
 type RouteLane = FixedLane | RemainderLane | CallLane;
 
 type FixedLane = LaneSpec & { kind: 'fixed'; amount: bigint };
@@ -89,16 +77,11 @@ type RemainderLane = LaneSpec & { kind: 'remainder' };
 
 type CallLane = LaneSpec & { kind: 'call' };
 
-/** The executor pays a fixed lane and the remainder lane at `paidAt`, and a call lane nothing. */
 type CompiledRouteLane =
   | { kind: 'fixed'; amount: bigint; paidAt: Address; calls: MultiStepCall[] }
   | { kind: 'remainder'; paidAt: Address; calls: MultiStepCall[] }
   | { kind: 'call'; calls: MultiStepCall[] };
 
-/**
- * The executor pays each lane before any step runs, so two lanes paid at one adapter are one balance there, and the
- * first step spends both.
- */
 function assertDistinctPaidAt(paidAt: readonly (Address | undefined)[]) {
   for (let i = 0; i < paidAt.length; i++) {
     const at = paidAt[i];
@@ -113,10 +96,6 @@ function assertDistinctPaidAt(paidAt: readonly (Address | undefined)[]) {
   }
 }
 
-/**
- * The executor pays each lane before any lane runs, so no earlier lane may make or pay the token where a later lane is
- * paid.
- */
 function assertNoEarlierLanePaysIntoALaterLane(
   token: Address,
   specs: readonly LaneSpec[],

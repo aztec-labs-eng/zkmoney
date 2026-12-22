@@ -1,9 +1,3 @@
-/**
- * A sponsored send whose fee note belongs to another account of the same wallet: the payer holds
- * the ClaimFPC subscription, the acting account holds the tokens and signs the intent. The batch
- * spends the payer's note, the payer signs nothing, and the acting account stays unsubscribed. A
- * request's short link publishes on the payer's note the same way.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
@@ -78,7 +72,6 @@ describe("sponsored send paid by another account's note", () => {
   const signer = () =>
     new EcdsaK256AlphaAuthProvider(new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer())
 
-  /** The payer's key as another device holds it: the set it signs for, and no way to sign. */
   const neverSigns = (over: AlphaAuthProvider): AlphaAuthProvider => ({
     getPubkeys: () => over.getPubkeys(),
     getPasskeySet: () => over.getPasskeySet(),
@@ -156,7 +149,6 @@ describe("sponsored send paid by another account's note", () => {
       policy: rail.policy,
     }
 
-    // The payer subscribes with a send of its own: the first-send shape, subscribe folded in.
     const { wallet: w, node, tokenContract, teeSigner } = sandbox
     const from = payer.getAddress()
     const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
@@ -274,8 +266,6 @@ describe("sponsored send paid by another account's note", () => {
   it(
     "sends from a fresh PXE that holds the payer's key without its signer",
     async () => {
-      // The device opened with the backup key: the payer's note is read and nullified with the
-      // master key, and only the acting account signs.
       const storage = new NodeContractServiceStorage(Network.SANDBOX)
       await storage.setContractAddress(DEFAULT_CONTRACTS.oxideToken, sandbox.tokenContract.address)
       const fresh = await ObsidionWalletTest.create(
@@ -341,7 +331,6 @@ describe("sponsored send paid by another account's note", () => {
       )
       const paid = { ...sponsor, payer: payer.getAddress() }
       const before = { acting: await balanceOf(acting), uses: await payerUses() }
-      // The link opens far ahead, so only the sender's refund can spend it.
       const now = BigInt(await getChainTimestamp(sandbox.node))
       const params = await paylinks.createSponsoredPaylink(
         {
@@ -370,7 +359,6 @@ describe("sponsored send paid by another account's note", () => {
   it(
     "publishes a request's short link on the payer's note",
     async () => {
-      // The announce as the wallet's announceLink sends it: one sponsored call that no passkey signs.
       const key = randomLinkKey()
       const packet = "a request from a wallet with a backup passkey"
       const innerCalls = (
@@ -407,7 +395,6 @@ describe("sponsored send paid by another account's note", () => {
           await findLinkPayloads(sandbox.node, sandbox.contractService, LinkKind.Request, key.seed)
         ).map((found) => new TextDecoder().decode(found.bytes))
 
-      // Named as its own payer, the acting account has no note to spend.
       await expect(announce(sponsoredAccounts(sponsor, acting.getAddress()))).rejects.toThrow(
         /No active subscription/,
       )

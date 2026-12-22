@@ -62,7 +62,6 @@ export const Glyphs: Story = {
   ),
 }
 
-/** Remix line glyphs the shell navigation and its pages use. */
 const SHELL_NAMES = [
   "house",
   "wallet",

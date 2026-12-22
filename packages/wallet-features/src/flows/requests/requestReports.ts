@@ -1,20 +1,13 @@
-/**
- * What a payer with no account tells a request's requester, over a messaging client under a fresh
- * key nobody keeps. A payment made another way waits for the requester to confirm it, on a plain
- * request as on a split share. Only a claimed deposit pays a request at its address.
- */
 import { WalletError } from "@obsidion/core/errors"
 import { RequestBroadcaster, type BroadcastStatus, type Page } from "@obsidion/front-core/headless"
 import { resolveXmtpAddress } from "../contacts/requestActions"
 
-/** Which request a report is about, and the wire network id the requester's wallet compares. */
 export interface RequestReport {
   requestId: string
   requesterTag: string
   networkId: string
 }
 
-/** Sends one report to `requesterTag`'s wallet; throws when it can't reach it. */
 export async function sendReport(
   page: Page,
   requesterTag: string,
@@ -35,7 +28,6 @@ export async function sendReport(
   }
 }
 
-/** Tells the requester the payer paid `report.requestId` with their pay method `method`. */
 export function reportPaidAnotherWay(
   page: Page,
   { requestId, requesterTag, networkId }: RequestReport,
@@ -51,8 +43,6 @@ export function reportPaidAnotherWay(
   )
 }
 
-/** How long a payer waits after saying they paid before they can say it again. */
 export const REMIND_AFTER_MS = 60 * 60_000
 
-/** Whether a payer who last said they paid at `at` can remind the requester at `now`. */
 export const remindable = (at: number, now: number): boolean => now - at >= REMIND_AFTER_MS

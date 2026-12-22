@@ -20,7 +20,6 @@ describe("createNode", () => {
       }),
     )
 
-    // Backoff waits are timers; fake them so the retry does not sleep for real.
     vi.useFakeTimers({ toFake: ["setTimeout"] })
     const block = createNode("http://node.test", apiKey).getBlockNumber()
     await vi.advanceTimersByTimeAsync(10_000)

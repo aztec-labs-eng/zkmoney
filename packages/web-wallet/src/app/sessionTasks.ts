@@ -1,8 +1,3 @@
-/**
- * The web's part of a session: wallet-features' `sessionFront` over the page, with what only the
- * web has and the parts it types itself. `openSession` takes it through its deps, so `session/`
- * imports no feature.
- */
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { MessagingPort } from "@obsidion/wallet-features/flows/contacts/inbox"
@@ -20,7 +15,6 @@ import { buildBackupAddDeps, buildBackupFlowDeps } from "./backupPasskeyRuntime"
 import type { Page } from "./sessionDeps"
 import { signInDeps } from "./signInDeps"
 
-/** What only the web has, which the shared front reads: the web runs every Task group. */
 export const webPorts = (demo: Pick<DemoMode, "active">, network: Network): FrontPorts => ({
   catchUp: {
     signInDeps,
@@ -32,10 +26,6 @@ export const webPorts = (demo: Pick<DemoMode, "active">, network: Network): Fron
   fixedBugReports: fixedBugReports(demo, network),
 })
 
-/**
- * The account's XMTP client over the page's keys, network and settings. Demo mode has no network
- * identity to register, so it runs no messaging and its views show the seeded stores as they are.
- */
 function webMessaging({
   auth,
   config,
@@ -60,13 +50,11 @@ function webMessaging({
         signal,
       })
     },
-    // No history server on `local`.
     deviceSync: config.xmtpEnv !== "local",
     allowNonContactRequests: () => device.get().allowNonContactRequests,
   }
 }
 
-/** Builds the web's part of each session over `page`, with `ports`, and adds the parts the web types. */
 export function webFront(
   page: Page,
   ports: FrontPorts = webPorts(page.demo, page.config.network),
@@ -77,7 +65,6 @@ export function webFront(
     const { wallet, contractService } = core.deps
     return {
       ...work,
-      // Assigned, not spread: a spread would read every part the shared front builds on its first read.
       parts: Object.assign(work.parts, {
         auth: page.auth,
         device: page.device,
@@ -87,9 +74,7 @@ export function webFront(
         claims: page.claims,
         onboardingMock: page.onboardingMock,
         demoDepositAddress: page.demoDepositAddress,
-        /** The backup passkey's add and rotation deps, over the web's passkey and links. */
         backupPasskeyDeps: { add: buildBackupAddDeps, flow: buildBackupFlowDeps },
-        /** The contracts the settings list, read while a view subscribes. */
         contractAddresses: contractAddresses(page.query, { contractService, wallet }),
       }),
     }

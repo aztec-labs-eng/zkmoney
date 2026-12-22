@@ -76,7 +76,6 @@ describe('classifyL1Operation', () => {
     expect(classifyL1Operation(operation(calldata))).toBe('refund');
   });
 
-  // A frozen portal from before batched refunds takes one nullifier, so its refund has another selector.
   test('classifies a single-deposit refundFrozenDeposit of an older portal as a refund', () => {
     const calldata = encodeFunctionData({
       abi: LegacyFrozenDepositRefundAbi,

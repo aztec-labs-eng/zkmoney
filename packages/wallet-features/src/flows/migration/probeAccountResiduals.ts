@@ -1,9 +1,3 @@
-/**
- * Session wiring for historic residual detection: read the manifest's retired entries the profile
- * reaches, bind the unlocked wallet's stealth key / PXE / L1 client, and run `probeHistoricResiduals`.
- * Returns null when there is no history or the wallet is locked. Every still-escrowed historic
- * paylink it finds is recorded for `reconcilePendingPaylinks`.
- */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -47,7 +41,6 @@ import { importHistoricActivityOnce } from "./historicActivityImport"
 import { readSourceHistory } from "./sourceHistoryReplay"
 import { sourceSipaSources, type SipaDerivation } from "./sourceSipaSources"
 
-/** A frozen source's links its refunds paid out on L1: escrow note reads, after the history import. */
 const REFUNDED_AFTER: After = {
   firstBalance: true,
   depositsReplayed: true,
@@ -69,11 +62,8 @@ import {
   type HistoricResidualSummary,
 } from "./historicResiduals"
 
-/** The front-core parts a probe runs; a test passes fakes in their place. */
 export interface ProbeSteps {
-  /** The derivations the probe's SIPA scans run. */
   derivation: SipaDerivation
-  /** The account's pending paylink records, kept in `storage`. */
   pendingPaylinks(
     storage: AccountStorage,
     deps: Omit<ConstructorParameters<typeof PendingPaylinkMigrationService>[0], "store">,
@@ -122,7 +112,6 @@ export async function reconcilePendingPaylinks(
     )
 }
 
-/** Whether `destination`'s deployment publishes a usable migration route for `source`. */
 function hasMigrationRoute(
   deployment: Parameters<typeof migrationRouteFor>[0],
   source: OxideEnvTuple,
@@ -147,16 +136,11 @@ function hasMigrationRoute(
   )
 }
 
-/** A frozen source that waits for its destination's migration feature, and that destination. */
 export interface FeatureWait {
   source: OxideEnvTuple
   destination: OxideEnvTuple
 }
 
-/**
- * Whether one of `waiting` has a usable migration route now. It drops the cached manifest and reads
- * it again, and reads nothing else. A failed read throws.
- */
 export async function migrationFeatureListed(
   reads: Pick<Page["chain"], "invalidateDeployment" | "oxideDeployment">,
   waiting: readonly FeatureWait[],
@@ -168,27 +152,18 @@ export async function migrationFeatureListed(
   )
 }
 
-/** Where a historic deployment's funds move: the pinned deployment, or a product of its asset. */
 export interface ResidualDestination {
   tuple: OxideEnvTuple
-  /** No route is published for this source, even if its balance has already left. */
   awaitingFeature?: boolean
-  /** The destination product's symbol; absent for the pinned deployment. */
   symbol?: string
 }
 
-/**
- * The session a probe reads for: its page's retired rollups, manifest and holdings, and the keys it
- * opens a retired rollup under.
- */
 export type ProbeSession = LinkSession & {
-  /** The source chains' keys, and the session's secret key for the probe's own derivations. */
   auth: SourceChainKeys & Pick<AlphaAuthService, "getSecretKey">
   rotationMarks: UpgradeLockSession["rotationMarks"]
   page: Page &
     UpgradeLockPage & {
       config: {
-        /** The previous generations whose profile the boot could not read. */
         sourceRollupIssues?: readonly { profileUrl: string; code: string }[]
         sourceRollupNodes?: ReadonlyMap<string, string>
       }
@@ -200,23 +175,17 @@ export async function probeAccountResiduals(
   session: ProbeSession,
   wallet: ObsidionWallet,
   account: ObsidionAccount,
-  /** The account's name: its registration addresses are found from it. */
   handle: string | undefined,
   steps: ProbeSteps = FRONT_CORE_STEPS,
 ): Promise<{
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
-  /** Each historic deployment's destination by lowercase portal. */
   destinations: ReadonlyMap<string, ResidualDestination>
   residuals: HistoricResidualSummary[]
-  /** Non-terminal withdrawals, surfaced so the user knows they are untouched. */
   pendingWithdrawals: number
-  /** The chain tip was unreadable, so no paylink was judged against its claim window. */
   chainTimeUnknown: boolean
 } | null> {
   const { config, chain: pageChain, platform } = session.page
-  // A previous generation whose profile boot could not read is missing from the config, so its
-  // sources would read as no history too. Only a reload reads its profile again.
   const unread = config.sourceRollupIssues ?? []
   if (unread.length)
     throw new WalletError(
@@ -225,11 +194,8 @@ export async function probeAccountResiduals(
         .map(({ profileUrl, code }) => `${profileUrl} (${code})`)
         .join(", ")}`,
     )
-  // Folds the contract reads of the scan, and of the migration subsidy, into Multicall3 calls.
   const publicClient = pageChain.l1MulticallClient()
   const storageId = session.namespace.id
-  // Unread, its sources or Savings shares would read as no history: the probe fails as a manifest
-  // that cannot be read.
   const [otherSources, holdings] = await Promise.all([
     pageChain.otherManifestSources.read(),
     pageChain.holdings.read(),
@@ -258,7 +224,6 @@ export async function probeAccountResiduals(
   )
   const accountId = account.getAddress().toString()
   const offRollup = (tuple: OxideEnvTuple) => tuple.rollupVersion !== current.rollupVersion
-  // A settled source on another rollup is not read, so its rollup's node, PXE and bundle stay unloaded.
   await loadRecords(session.rotationMarks.view)
   const settled = listed.filter(
     (tuple) => offRollup(tuple) && retiredSourceSettled(session, accountId, tuple.portal),
@@ -286,7 +251,6 @@ export async function probeAccountResiduals(
     console.info("[migration] wallet locked — probe skipped")
     return null
   }
-  // The key and the link rows must be the account the probe started for.
   if (!platform.session.stillCommitted(session)) {
     console.info("[migration] account changed — probe skipped")
     return null
@@ -296,7 +260,6 @@ export async function probeAccountResiduals(
     await account.makeDepositSpendMetadataResolver()
   )(recipient as never)
   const scanHead = await publicClient.getBlockNumber({ cacheTime: 0 })
-  // A retired deployment on another rollup is read through that rollup's node and PXE.
   const openSourceChain = platform.sourceChainOpener(session.page, session.auth)
   const chainFor = (tuple: OxideEnvTuple) => openSourceChain({ wallet, account }, current, tuple)
   const found = await probeHistoricResiduals({
@@ -372,7 +335,6 @@ export async function probeAccountResiduals(
         }),
       consumed: async (tuple, deposits) => {
         const chain = await chainFor(tuple)
-        // Another generation's deployment is read only once frozen, and a frozen scan skips this.
         if (chain.kind !== "pxe")
           throw new WalletError("invariant", "A live source of another generation is not read")
         return readSipaDepositsConsumed(
@@ -386,10 +348,6 @@ export async function probeAccountResiduals(
       },
     },
   })
-  // The account's history on a frozen wallet-token source of another generation: that generation's
-  // own sync rebuilds it, and it is imported as a retired database. A Savings source holds none.
-  // Once that and this browser's retired rows are in, the links the upgrade refunded are marked.
-  // Each pass answers whether the source's history is in and its links were checked.
   const passes = new Map<string, Promise<boolean>>()
   for (const tuple of historic) {
     if (destinations.get(tuple.portal.toLowerCase())?.symbol) continue
@@ -399,8 +357,6 @@ export async function probeAccountResiduals(
         .then(async (chain) => {
           if (chain.kind !== "generation") return true
           const { session: migration } = chain
-          // `/tags`: a source read before counterparty tags were checked is read once more for
-          // them.
           const key = `${HISTORIC_ACTIVITY_IMPORTED_KEY}/${
             migration.rollupAddress
           }/${tuple.l2Token.toLowerCase()}/tags`
@@ -418,7 +374,6 @@ export async function probeAccountResiduals(
                   scanHead,
                   handle,
                   derivation: steps.derivation,
-                  // A settled source still names the portal of a Savings move made through it.
                   deployments: [...historic, ...settled].filter(
                     (t) => t.rollupVersion === tuple.rollupVersion,
                   ),
@@ -428,11 +383,9 @@ export async function probeAccountResiduals(
             }),
           )
           if (!(await session.milestones.after(REFUNDED_AFTER))) return false
-          // Its boot stage reports a failed import of this browser's databases.
           await Promise.allSettled([replay, importHistoricActivityOnce(session, storageId)])
           await markRefundedSourceLinks({ session: migration, tuple, current, own: session })
           if (!platform.session.stillCommitted(session)) return false
-          // A link row either import brings in later would miss its refund check.
           const imported = await Promise.all(
             [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => platform.storage.account.getItem(k)),
           )
@@ -465,9 +418,6 @@ export async function probeAccountResiduals(
         )) ?? awaitingFreezeResidual(tuple, 0n, true),
     ),
   )
-  // A frozen source moves only through its destination's migration feature. Until the manifest
-  // lists a usable one, the upgrade waits for it. Read only when a frozen source is found, so no
-  // other probe pays for it. A failed read fails the probe, so the last scan stays.
   let pinned: Promise<Parameters<typeof hasMigrationRoute>[0]> | undefined
   const pinnedDeployment = () =>
     (pinned ??= Promise.resolve()
@@ -488,7 +438,6 @@ export async function probeAccountResiduals(
       return { ...r, awaitingFeature: true }
     }),
   )
-  // A scan that outlived its account writes nothing; the next account's probe reads its own.
   if (!platform.session.stillCommitted(session)) {
     console.info("[migration] account changed — probe results dropped")
     return null
@@ -497,18 +446,15 @@ export async function probeAccountResiduals(
   await withdrawals.ready
   const pending = found.flatMap((r) => r.paylinkCandidates)
   await pendingPaylinks.recordPending(pending, wallet.networkId)
-  // A legacy row without a token matches every retired deployment: a live one's claim keeps it.
   const claimed = new Set(pending.map((row) => row.txHash))
   await pendingPaylinks.retire(
     found.flatMap((r) =>
       r.frozenLinks.flatMap((row) => (row.txHash && !claimed.has(row.txHash) ? [row.txHash] : [])),
     ),
   )
-  // A frozen source holds nothing new once read empty, so it settles once such a read is final.
   let finalized: Promise<bigint> | undefined
   const finalizedBlock = () =>
     (finalized ??= publicClient.getBlock({ blockTag: "finalized" }).then((block) => block.number))
-  /** Whether `prior` is final and still the chain's block at its height. */
   const onFinalChain = async (prior: L1Tip | undefined) => {
     if (!prior || (await finalizedBlock()) < prior.number) return false
     return (await publicClient.getBlock({ blockNumber: prior.number })).hash === prior.hash
@@ -524,7 +470,6 @@ export async function probeAccountResiduals(
       (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
         .then(async (done) => {
           if (!done || !platform.session.stillCommitted(session)) return
-          // Read once the source's reads are done, so it is past every refund they saw.
           const tip = await publicClient.getBlock({ blockTag: "latest" })
           recordRetiredSourceRead(session, accountId, r.tuple.portal, {
             empty: true,
@@ -543,7 +488,6 @@ export async function probeAccountResiduals(
     current,
     historic,
     destinations,
-    // An incomplete scan stays visible, so an empty result never reads as drained.
     residuals: [...withFeatures, ...awaitingFreeze].filter(
       (r) => r.hasResiduals || r.incomplete || !!r.unverifiedMoves,
     ),

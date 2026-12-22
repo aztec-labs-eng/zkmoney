@@ -18,7 +18,6 @@ type Saved =
   | { saved: readonly SavedL1Wallet[]; onSaved: (wallet: SavedL1Wallet) => void }
   | { saved?: undefined; onSaved?: undefined }
 
-/** A saved wallet row's trailing view when it is the connected account. */
 export function ConnectedTrailing() {
   return (
     <span className="ww-move-landing__trailing">
@@ -31,10 +30,6 @@ export function ConnectedTrailing() {
   )
 }
 
-/**
- * A flow's wallet picker: another account in the same wallet, another wallet, or a saved
- * wallet. The sheet under it follows the account the wallet then sends from.
- */
 export function ChangeWalletPicker({
   l1,
   saved = [],
@@ -43,9 +38,7 @@ export function ChangeWalletPicker({
   switchable = true,
 }: {
   l1: Pick<L1Wallet, "account" | "walletName" | "switchAccount">
-  /** Offers another account of the connected wallet. */
   switchable?: boolean
-  /** `changed` when the wallet was asked for another account or another wallet. */
   onPicked: (changed?: boolean) => void
 } & Saved) {
   const wallet = l1.walletName ?? copy.walletFallback
@@ -53,7 +46,6 @@ export function ChangeWalletPicker({
   const flow = useScreenFlow({ l1, onPicked }, (latest) =>
     openChangeWalletFlow({ l1Wallet }, latest),
   )
-  // Open while the wallet's account dialog is up; a refusal stays here.
   const { waiting } = useStore(flow.state)
   const action = (
     testId: string,
@@ -84,7 +76,6 @@ export function ChangeWalletPicker({
   const isConnected = (address: string) => address.toLowerCase() === l1.account?.toLowerCase()
   return (
     <div className={styles.wallets}>
-      {/* Another account needs a connected wallet to ask. */}
       {switchable && l1.account && (
         <div className={styles.accountRow}>
           {action(

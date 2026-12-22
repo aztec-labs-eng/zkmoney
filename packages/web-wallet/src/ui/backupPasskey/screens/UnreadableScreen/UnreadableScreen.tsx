@@ -13,10 +13,6 @@ const RETRY_IDS: Record<BackupRead, string> = {
   entry: "backup-entry-retry",
 }
 
-/**
- * B3, a read that failed: what did not load, that nothing changed, and a retry. Only the add's own
- * read offers Close, which leaves the sheet.
- */
 export function UnreadableScreen({ screen, actions }: BackupScreenProps<"unreadable">) {
   const { read } = screen
   const device = read === "records"

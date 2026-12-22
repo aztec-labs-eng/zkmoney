@@ -1,9 +1,3 @@
-/**
- * The web wallet's own rules for a resolved profile, kept pure and Node-safe: the boot path applies
- * them, and the build plugin applies the same ones before baking a snapshot, so a document the
- * wallet would refuse at boot cannot be baked. Nothing here may import browser or sdk code.
- */
-
 import { assertProfileUrlShape, type ResolvedWalletProfile } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
@@ -15,7 +9,6 @@ const NETWORKS: Record<string, Network> = {
   mainnet: Network.MAINNET,
 }
 
-/** Fail fast on unknown values — a typo'd network must never fall through to a default. */
 export function parseNetwork(raw: string | undefined): Network {
   const key = raw ?? "sandbox"
   const network = NETWORKS[key]
@@ -28,10 +21,6 @@ export function parseNetwork(raw: string | undefined): Network {
   return network
 }
 
-/**
- * A profile URL set outside the build (the desktop launcher's setting) must have the shape artifact
- * addresses derive from. Sandbox profiles are flat files and skip the rule.
- */
 export function assertHostProfileUrl(url: string, network: Network): void {
   if (network === Network.SANDBOX) return
   try {
@@ -49,14 +38,8 @@ type PolicyInput = Pick<ResolvedWalletProfile, "profile" | "versionId" | "snapsh
 
 const EPHEMERAL_MANIFEST = /\/(dev|sandbox)(\.v\d+)?\.json([?#]|$)/
 
-/**
- * The version's oxide pointer, held to the release-guard invariants: present,
- * no dev/sandbox manifest on a durable network, a pinned mainnet cut. Returns a copy of the
- * pointer so callers seed one object.
- */
 export function assertProfilePolicy(boot: PolicyInput, network: Network): OxideEnvProfile {
   const { profileId } = boot.profile
-  // No pointer means no token, portal or tag resolution — refuse rather than boot without one.
   const oxide = boot.snapshot.oxide
   if (!oxide) {
     throw new WalletError(

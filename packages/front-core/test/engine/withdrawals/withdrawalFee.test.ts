@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A deployment's withdrawal executor: read once per session, checked against the portal. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { encodeAbiParameters, getAddress, toFunctionSelector, type Address, type Hex } from "viem"
@@ -22,7 +21,6 @@ const executorAddress = (): Address => getAddress(`0x${(next++).toString(16).pad
 const word = (type: "address" | "uint256", value: Address | bigint) =>
   encodeAbiParameters([{ type }], [value as never])
 
-/** An L1 node whose executors serve `portal`; `failures` reads reject first. */
 function node(portal: Address, failures = 0) {
   const answers: Record<Hex, Hex> = {
     [toFunctionSelector("PORTAL()")]: word("address", portal),
@@ -52,7 +50,6 @@ const tuple = (executor: Address, portal = PORTAL, stablecoin = executorAddress(
     stablecoinWithdrawalExecutor: stablecoin,
     portal,
   } as unknown as OxideEnvTuple)
-/** The page's executor reads, over an L1 client that reaches the stubbed node. */
 const pageReads = () =>
   withdrawalReads(
     () => l1PublicClient({ l1Chain: mainnet, l1RpcUrl: "http://l1.test" }),

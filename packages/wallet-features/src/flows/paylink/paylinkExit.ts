@@ -1,16 +1,3 @@
-/**
- * The bearer cash-out: burn a vouchered link's escrow straight to an Ethereum address, for a holder
- * with no zk.money account.
- *
- * Nothing here touches an account. The escrow's keys come from the link, the fee comes from the
- * voucher its creator gifted it, and the enclave co-signs the burn as it does every token
- * operation. What the link cannot supply is the destination, so the address is screened at the
- * commit point exactly as the wallet's own withdraw screens it. The burn spends the whole escrow,
- * so a link over the per-withdrawal limit cannot be cashed out.
- *
- * The burn lands in the shared withdrawal store, so oxide's relayer finalizes it and the tracker
- * walks it to `done` like any other. Its provenance says nobody here owns the destination.
- */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { formatUnits, type Address } from "viem"
 import {
@@ -63,16 +50,13 @@ import {
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
 
-/** What a bearer exit needs beside the session's wallet and contracts: no account. */
 export interface PaylinkExitDeps {
-  /** Active network's rollup address, a `paylinkPh` input; without it the claim is not reported. */
   rollupAddress?: string
   session: ChainSession &
     BurnSession &
     Pick<Session, "owedClaims"> & { page: PaylinkSourcePage & { chain: BridgeOutReads } }
 }
 
-/** The voucher rail's sponsor context plus the link's escrow, registered in this PXE. */
 async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string) {
   const chain = await chainOf(session)
   const source = await readPaylinkSource(chain, fragment, session.page)
@@ -80,13 +64,6 @@ async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string
   return { ...chain, sponsor, ...source }
 }
 
-/**
- * Sponsored transactions this link's escrow still holds — how many cash-outs it can pay for. Zero
- * for a link created without a voucher, and for one whose voucher has been spent. Registering the
- * escrow in this PXE is part of the read, so it is slower than a plain simulation, and its caller
- * bounds the wait. `tokenAddress`: the note's token as a read already found it, so the note is not
- * read again for it.
- */
 export async function linkVoucherUses(
   session: { page: PaylinkSourcePage & Pick<Page, "sponsors"> },
   chain: Chain,
@@ -101,12 +78,10 @@ export async function linkVoucherUses(
   return paylinkVoucherUses({ ...chain, sponsor }, params)
 }
 
-/** Stable recovery identity of a link's withdrawal record. */
 export function linkWithdrawalIdentity(fragment: string) {
   return { id: linkIdentity(fragment) }
 }
 
-/** What the recipient is left with after the burn's fee and relayer tip. */
 export function cashOutNet(
   amountAtomic: bigint,
   withdrawalFee: bigint,
@@ -116,24 +91,15 @@ export function cashOutNet(
   return net > 0n ? net : 0n
 }
 
-/** A cash-out as an operation's one line, after its verb ("Withdrawing"). */
 export const cashOutSummary = (chain = "Ethereum") => `Paylink to ${chain}`
 
-/**
- * Burn the link's escrow to `recipient`, or to the executor whose route pays them. Returns the
- * persisted record, already mined on L2 and armed with the chain watcher; the L1 release is oxide's
- * relayer, as for every withdrawal.
- * The link has one burn operation, so a cash-out while one runs or after one was sent is refused.
- */
 export function cashOutLink(
   deps: PaylinkExitDeps & { screener: AddressScreener },
   fragment: string,
   recipient: Address,
   onStage?: (stage: WithdrawStage) => void,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
-  /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
-  /** Land on another chain: the burn's route bridges over Across instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   return runLinkBurn(
@@ -145,11 +111,6 @@ export function cashOutLink(
   )
 }
 
-/**
- * The leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
- * A bearer has no wallet: the leg's recovery commits to the destination, salted from the link's
- * secret, so the destination can take back a swap the route cannot deliver.
- */
 async function planCashOutSwap(
   session: ChainSession & {
     page: PaylinkSourcePage & {
@@ -182,9 +143,6 @@ async function cashOutLinkFlow(
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
 
-  // Re-screen at the commit point, before the burn: oxide's relayer enforces the same policy when
-  // it batches, where a blocked recipient means a burned-but-never-finalized withdrawal. A screener
-  // throw (verdict unknown) aborts too — fail closed. A bridge screens on its destination chain.
   const verdict = await deps.screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
     const reason = verdict.reason?.message
@@ -207,14 +165,10 @@ async function cashOutLinkFlow(
     historicTeeSigner(deps.session.page.chain, tuple),
     deps.session.page.chain.tokenImmutablesOf(tuple.l2Token).read(),
   ])
-  // The route is sized off the note; the burn refuses to sign if the note holds anything else.
-  // A bearer has no passkey secret; its destination wallet owns the route's recovery.
-  // A bridge leg's refund is the destination's to recover too, salted from the link's secret.
   const bridgeLeg =
     bridge &&
     (await planBridgeLeg(deps.session.page, tuple, {
       ...bridge,
-      // The builder's own withdraw operation is never sent; only its payload and run are used.
       from: AztecAddress.ZERO,
       amount,
       recipient,
@@ -229,7 +183,6 @@ async function cashOutLinkFlow(
       ? undefined
       : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote),
   )
-  // A route the burn runs on L1: a bridge-out, or ETH on the executor.
   const routed = bridgeLeg ?? (options && { options, record: legRecord ?? {} })
   const payout = burnPayout({ ...routed?.options })
   const { withdrawalFee, relayerTip } = burnCharges(
@@ -260,7 +213,6 @@ async function cashOutLinkFlow(
     session: deps.session,
     record: {
       recipient,
-      // Whoever held the link typed this address; no contact in this browser stands behind it.
       recipientProvenance: "saved-recipient",
       source: "paylink",
       paylinkId,
@@ -282,21 +234,18 @@ async function cashOutLinkFlow(
         params,
         tokenAddress,
         signer,
-        // Off the persisted record, so what the burn pays can never drift from what was written.
         l1Recipient: EthAddress.fromString(withdrawalRecipients(seeded).release),
         withdrawal,
         operationId: op.operationId,
         onTxHash,
       })
     },
-    // The burn's own figures, not the link packet's: the escrow note is what was spent.
     minedFigures: async (exit) => ({
       amount: exit.amount.toString(),
       relayerTip: relayerTip.toString(),
     }),
   })
   if (result) onStage?.("submitting")
-  // A burn left to the chain reports once the tracker marks its record mined.
   void bestEffort(
     "unknown",
     deps.session.withdrawals

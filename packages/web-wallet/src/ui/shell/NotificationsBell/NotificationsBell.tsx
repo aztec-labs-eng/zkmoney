@@ -67,17 +67,11 @@ interface NotificationsBellProps {
   scope?: NotificationScope
 }
 
-/**
- * The bell over the current Session. A page stays mounted through a switch of Session, the
- * visitor's to the account's or a replacement in the same namespace, so each switch builds the
- * bell again over the new one.
- */
 export function NotificationsBell(props: NotificationsBellProps) {
   const sessionKey = useSessionKey()
   return <SessionBell key={sessionKey} {...props} />
 }
 
-/** The bell over the Session it mounts in, which its flow keeps. */
 function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps) {
   const byRoute = useRouteOpener()
   const session = useSession()
@@ -89,10 +83,8 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
     },
     openActionGuard,
   ).press
-  /** The contact's request whose pay sheet is open over the page. */
   const [share, setShare] = useState<string>()
   const addMoneyFor = useAddMoneyFor<string>(setShare)
-  // A contact's request opens its pay sheet here, through the send's guard while it is owed.
   const opener: EntryOpener = (entry) => {
     const { about } = entry
     if (about.kind !== "incomingRequest") return (openEntry ?? byRoute)(entry)
@@ -106,18 +98,14 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
   const anchorRef = useRef<HTMLDivElement>(null)
   const { entries, unreadCount } = useNotificationList(scope)
   const { sheetOpen, noticeShown } = useAttention()
-  // One thing asks at a time: an open sheet, then the keep-open notice, then the toasts.
   const held = sheetOpen || noticeShown
   const flow = useScreenFlow({ scope, held }, (latest) =>
     openBellFlow({ session, open: session.page.notificationsOpen, clock: session.page }, latest),
   )
   const inScope = (op: { operationId: string } | undefined) =>
     !!op && (!scope || scope.operation(op.operationId))
-  // Every unfinished operation, including a sent one this page no longer runs.
   const running = useOperationsInProgress(useOpenSession()).some(inScope)
   const tabBound = inScope(useTabBoundOperation(useOpenSession()))
-  // A live notification (a registration sweeping, a deposit in flight) labels the bell too, the same
-  // way a running operation does. The bell shows nothing else for them: only its unread dot.
   const hasPending = entries.some((e) => e.pending)
   const spinning = running || hasPending
   const close = useCallback(() => setOpen(false), [setOpen])
@@ -132,8 +120,6 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
     opener(toast)?.()
   }
 
-  // The popover hangs from the bell's right edge but keeps between the page's content edge and the top
-  // bar's last control, so it never runs under the side rail: narrowed to fit, then shifted right.
   useDomLayoutEffect(() => {
     const anchor = anchorRef.current
     if (!anchor || !(open || toast)) return

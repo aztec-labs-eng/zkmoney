@@ -3,7 +3,6 @@ import { GlassCircleButton } from "./GlassCircle"
 import { Icon } from "./Icon"
 
 export interface TopNavBarProps {
-  /** Plain title, or use `titleNode` for a custom center (e.g. TopNavBarStackedTitle). */
   title?: string
   titleNode?: ReactNode
   leading?: ReactNode
@@ -11,7 +10,6 @@ export interface TopNavBarProps {
   className?: string
 }
 
-/** Centered-title top nav for tab screens; title stays true-center regardless of slot widths. */
 export function TopNavBar({ title, titleNode, leading, trailing, className }: TopNavBarProps) {
   return (
     <div className={["zkm-top-nav", className].filter(Boolean).join(" ")}>
@@ -24,7 +22,6 @@ export function TopNavBar({ title, titleNode, leading, trailing, className }: To
   )
 }
 
-/** Two-line center title: name over muted @handle. */
 export function TopNavBarStackedTitle({ name, handle }: { name: string; handle: string }) {
   return (
     <span className="zkm-top-nav__stacked">
@@ -34,7 +31,6 @@ export function TopNavBarStackedTitle({ name, handle }: { name: string; handle: 
   )
 }
 
-/** Glass-circle icon button sized for nav bars. */
 export function TopNavIconButton({
   icon,
   onClick,
@@ -54,16 +50,13 @@ export function TopNavIconButton({
 export interface ScreenNavBarProps {
   title: string
   subtitle?: string
-  /** Leading glass button glyph. Default "back". */
   leadingIcon?: "back" | "close"
-  /** Omit to hide the leading button (title position is preserved). */
   onLeading?: () => void
   titleAlignment?: "center" | "leading"
   trailing?: ReactNode
   className?: string
 }
 
-/** Standard nav bar for full-screen/modal screens: glass back/close button + title (+subtitle) + trailing slot. */
 export function ScreenNavBar({
   title,
   subtitle,

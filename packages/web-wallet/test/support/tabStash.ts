@@ -1,6 +1,5 @@
 import type { tabStash } from "../../src/platform/storage/tabStash"
 
-/** A tab stash over a map, for a test that keeps no browser storage. */
 export function fakeTabStash(): typeof tabStash {
   const map = new Map<string, string>()
   return {

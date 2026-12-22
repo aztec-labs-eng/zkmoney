@@ -1,8 +1,3 @@
-/**
- * The parsed list becomes the OidcKeyRegistry's aud allowlist, so both failure directions cost
- * real money: dropping an id locks out every claim from that surface, and admitting a blank one
- * allowlists the hash of the empty string — an aud any forged token could carry.
- */
 import { describe, expect, it } from "vitest"
 import { parseGoogleClientIds } from "../src/googleClientIds.js"
 

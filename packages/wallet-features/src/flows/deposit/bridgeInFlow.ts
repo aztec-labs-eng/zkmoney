@@ -1,7 +1,3 @@
-/**
- * The bridge-in sheet's flow: quotes for what is typed, the review, and the send that signs the
- * provider's approvals and then its bridge call on the origin chain.
- */
 import {
   decodeFunctionData,
   erc20Abi,
@@ -41,32 +37,24 @@ import {
   type BridgeInStep,
 } from "./bridgeInTransition"
 
-/** How far the send's fresh quote may be worse than the review before the review shows it. */
 export const REPRICE_PERCENT = 1n
 
-/** The origin chain's reads a send waits on. */
 export type OriginReader = Pick<PublicClient, "waitForTransactionReceipt" | "getTransactionCount">
 
 export interface BridgeInDeps {
   l1Wallet: Pick<L1Wallet, "view" | "clients">
-  /** Where the sheet reports, and how the wallet's refusals read. */
   platform: Pick<WalletPlatform, "errors" | "l1Wallet">
-  /** The page's quote per request. */
   quote: (request: BridgeInQuoteRequest) => QueryEntry<BridgeInQuote>
   reader: (chainId: number) => OriginReader
-  /** `owner`'s allowance of `token` for `spender` on an origin chain, read again while watched. */
   allowance: (
     chainId: number,
     token: Address,
     owner: Address,
     spender: Address,
   ) => QueryEntry<bigint>
-  /** The deposit fee of the row for `token`, read now, decimal in its token. */
   depositFee: (token: string) => Promise<string>
-  /** Its `list` shows the hash the tracker finds by nonce when the wallet never returns one. */
   bridgeIns: Pick<BridgeIns, "start" | "markSent" | "apply" | "list">
   contacts?: SavedWallets | null
-  /** Wakes the tracker that follows the sent bridge-in. */
   track: () => void
   now: () => number
   initial: BridgeInState
@@ -74,46 +62,30 @@ export interface BridgeInDeps {
 }
 
 export interface BridgeInInputs {
-  /** The bridge call's hash, once the wallet returns it or the tracker finds it by nonce. */
   onSent: (originTxHash: Hex) => void
 }
 
-/** What the review asks: its request, and the balance the quote must fit. */
 export interface BridgeInReview {
   request: BridgeInQuoteRequest
-  /** Typed in To: the review shows a quote taken now for exactly that amount. */
   fresh: boolean
   balance?: bigint
-  /** A request pays its exact amount, so the bridge may pull up to its slippage. */
   fixed: boolean
 }
 
-/** What one Bridge in sends, as the review has it. */
 export interface BridgeInSend {
-  /** The depositor passed screening on the origin chain: nothing is sent before. */
   cleared: boolean
-  /** The key of the request the review shows. */
   key: string
   reviewed: BridgeInQuote
-  /** The request the review was quoted for; the send asks it again for the real recipient. */
   request: BridgeInQuoteRequest
-  /** A request lands exactly what it asks; a deposit sends exactly the review's From. */
   fixed: boolean
   balance?: bigint
-  /** A fresh deposit address for this bridge-in. */
   recipient: () => Promise<Address | undefined>
-  /** The record's units. */
   units: { symbol: string; inputDecimals: number; outputSymbol: string; outputDecimals: number }
-  /** The bridge's fee in dollars, decimal, where it can be priced. */
   feeUsd: (quote: BridgeInQuote) => string | undefined
-  /** Set when the bridge pays someone else's deposit address. */
   pays?: BridgeInPays
   walletName?: string
-  /** The portal's answer for a quote: a refused one sends nothing. */
   admit: (quote: BridgeInQuote) => DepositAdmission
-  /** The landing row's capacity bucket, once its key is known. */
   capacity?: PortalCapacityStore
-  /** The deposit fee the review showed, decimal, and the row token it is read for. */
   depositFee: { shown: string; row: string }
 }
 
@@ -124,16 +96,13 @@ export interface BridgeInFlow {
   type(side: "from" | "to", text: string, maxed?: boolean): void
   pickChain(chain: number, token?: string): void
   pickToken(token: string): void
-  /** The page's quote for `request`; each answer the lookup reads is the one shown for it. */
   quote(request: BridgeInQuoteRequest): QueryEntry<BridgeInQuote>
   review(review: BridgeInReview): Promise<void>
   send(send: BridgeInSend): Promise<void>
 }
 
-/** What ends the wait for the bridge call: the wallet's hash, the chain's, or a dropped record. */
 type SendAnswer = { from: "wallet" | "chain"; hash: Hex } | { from: "dropped" }
 
-/** The spender and amount an ERC-20 `approve` call grants; undefined for any other call. */
 function grantOf(data: Hex): { spender: Address; amount: bigint } | undefined {
   try {
     const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data })
@@ -152,18 +121,9 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
   const state = memoryStore<BridgeInState>(deps.initial)
   const dispatch = (event: BridgeInEvent) => state.set(bridgeInTransition(state.get(), event))
   let ended = new AbortController().signal
-  /**
-   * The bridge call's hash, once the wallet returns it or the tracker finds it: the sheet never
-   * sends again.
-   */
   let bridged: Hex | undefined
-  /** The newest review asked for; only its answer is kept. */
   let asked = 0
 
-  /**
-   * Saves the sent bridge-in's hash and its sending wallet and, with the sheet open, shows its
-   * status. Never throws.
-   */
   const track = async (id: string, depositor: Address, hash: Hex, send: BridgeInSend) => {
     if (!send.pays)
       saveSendingWallet(deps.contacts, { address: depositor, walletName: send.walletName }, now)
@@ -243,7 +203,6 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
       let started: string | undefined
       let failure: BridgeInFailure | undefined
       try {
-        // A new capacity read and fee before an address is taken or the wallet is asked.
         await runFundingPreflight({
           store: send.capacity,
           required: admission.required,
@@ -255,7 +214,6 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         const to = await send.recipient()
         if (!to) return
         const charged = bridgeCharged(reviewed, fixed)
-        // A deposit sends exactly the review's From, a request lands exactly its amount.
         const sendRequest: BridgeInQuoteRequest = {
           originChainId: request.originChainId,
           inputToken: request.inputToken,
@@ -270,7 +228,6 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             : { inputAmount: reviewed.inputAmount }),
         }
         const quoteSend = () => deps.quote(sendRequest).read(ended)
-        // A fresh quote the portal refuses goes back to the review, which says why.
         const worse = (q: BridgeInQuote) =>
           !!send.admit(q).problem ||
           q.maxInputAmount * 100n > charged * (100n + REPRICE_PERCENT) ||
@@ -286,8 +243,6 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         let call = fresh.txs.at(-1)
         if (!call) return
         const approvals = fresh.txs.slice(0, -1)
-        // Approvals move nothing: each one lands before the next. A wallet that broadcasts one and
-        // never answers is passed by the allowance it granted showing on the origin chain.
         for (const tx of approvals) {
           const signed = walletClient.sendTransaction({
             account,
@@ -306,8 +261,6 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           const answered = new AbortController()
           let granted: Promise<true | undefined> = Promise.resolve(undefined)
           if (grant) {
-            // Only a read that succeeded after the wallet was asked counts: a cached allowance may
-            // be one an earlier bridge call already spent, and a failed read keeps it.
             const entry = deps.allowance(chainId, tx.to, account, grant.spender)
             const before = entry.get()
             granted = until(
@@ -329,8 +282,6 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           ]).finally(() => answered.abort())
           if (first === "chain") void bestEffort("unknown", landed)
         }
-        // The bridge call reverts about a minute after its quote: the approvals' time is not spent
-        // from it. Its own approvals are ignored, as the ones just granted cover it.
         if (approvals.length > 0) {
           const approved = fresh
           fresh = await quoteSend()
@@ -343,14 +294,11 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           )
             return reprice(fresh)
         }
-        // Lets the tracker find the call by its nonce should its hash never come back.
         const nonceHint = await reader.getTransactionCount({
           address: account,
           blockTag: "pending",
         })
         const feeUsd = send.feeUsd(fresh)
-        // The fee the review showed, which the preflight just confirmed, where the fill lands on
-        // its own row: its address keeps that row's fee, so the net it credits is known now.
         const filled = sendRequest.filledAs ?? sendRequest.outputToken
         const sweepFee = isAddressEqual(filled as Address, send.depositFee.row as Address)
           ? parseUnits(send.depositFee.shown, send.units.outputDecimals).toString()
@@ -361,7 +309,6 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
             depositor: account,
             recipient: to,
             ...send.units,
-            // Native ether out lands as the wrapped token the fill carries.
             outputToken: filled,
             quote: fresh,
             ...(feeUsd !== undefined && { feeUsd }),
@@ -378,9 +325,6 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
           data: call.data,
           value: call.value,
         })
-        // Some wallets broadcast and never answer. The tracker then finds the call by its nonce and
-        // saves its hash on the record, or drops the record once the nonce went to another call.
-        // The first answer, the wallet's or the record's, ends the wait.
         const id = started
         const answered = new AbortController()
         const wallet = signed.then((hash): SendAnswer => ({ from: "wallet", hash }))
@@ -401,7 +345,6 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
         bridged = answer.hash
         await track(started, account, answer.hash, send)
       } catch (e) {
-        // Nothing left the wallet: the record ends here rather than at its quote's expiry.
         if (started && !bridged && platform.l1Wallet.isRejection(e))
           void bestEffort("unknown", bridgeIns.apply(started, [{ type: "dropped", at: now() }]))
         if (isFundingRefusal(e))

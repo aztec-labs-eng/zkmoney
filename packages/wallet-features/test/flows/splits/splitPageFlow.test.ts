@@ -1,4 +1,3 @@
-/** The split page's screen state: its sheets, a command in flight, and the shares sent again. */
 import { expect, it } from "vitest"
 import {
   openSplitPageFlow,

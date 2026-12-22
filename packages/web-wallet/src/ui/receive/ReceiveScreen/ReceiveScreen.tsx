@@ -57,19 +57,12 @@ import { reloadPage } from "../../../platform/storage/pageExit"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import styles from "./ReceiveScreen.module.css"
 
-/** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
 const demoCode = (tag: string, codes: ReceiveCodes, now: () => number) =>
   import("../../../dev/demoReceiveCode").then(({ demoCodeDeps, demoPayment }) => ({
     deps: demoCodeDeps(tag, codes, now),
     payment: demoPayment(location.search),
   }))
 
-/**
- * New request, routed at /receive: the amount and note, then who from. A contact gets it in their
- * Received list; anyone else scans the code or opens the link. Full screen shows the live code and
- * saves or prints the permanent one.
- */
-/** What a navigation to the receive page can ask for. */
 export type ReceiveRouteState = { fullScreen?: boolean }
 
 export function ReceiveScreen() {
@@ -80,9 +73,7 @@ export function ReceiveScreen() {
   const openDeposit = useOpenDeposit()
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
-  // The scanner runs only where the shell allows it: a phone with an entered, named account.
   const { openScanner, scannerAvailable } = useShellActions()
-  // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed(session)
   const registrationsUnread = useStore(session.registrations.view, (view) => view.failed)
   const contacts = useContactDirectory()
@@ -109,7 +100,6 @@ export function ReceiveScreen() {
   )
   const form = useStore(flow.state)
   const { code } = form
-  // Approval can land after the receipt shows, so `added` follows the contacts.
   const payment = useMemo(
     () => shownPayment(form.payment, contacts.contacts),
     [form.payment, contacts.contacts],
@@ -129,8 +119,6 @@ export function ReceiveScreen() {
   const [full, setFull] = useState(false)
   useWakeLock(!!code && !payment)
 
-  // A link request counts once handed out: copied, shared or shown full screen. Codes re-mint
-  // unseen, so minting is no measure.
   const counted = useRef<string | undefined>(undefined)
   const handOut = useCallback(() => {
     if (!code || counted.current === code.requestId) return
@@ -152,18 +140,15 @@ export function ReceiveScreen() {
     setFull(false)
     if (document.fullscreenElement) void bestEffort("unknown", document.exitFullscreen())
   }
-  // A payment closes full screen onto the paid state; the next code shows only after Show code.
   useDomEffect(() => {
     if (payment) exitFull()
   }, [payment])
-  // The scanner's "Show my QR code" lands here asking for full screen, shown once the code is ready.
   const askedFull = (location.state as ReceiveRouteState | null)?.fullScreen === true
   useDomEffect(() => {
     if (!askedFull || !code) return
     navigate(location.pathname, { replace: true, state: null })
     enterFull()
   }, [askedFull, code, enterFull, location.pathname, navigate])
-  // Leaving browser full screen leaves ours too, and Escape closes ours where there is none.
   useDomEffect(() => {
     if (!full) return
     const onChange = () => !document.fullscreenElement && setFull(false)

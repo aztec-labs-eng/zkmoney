@@ -1,24 +1,3 @@
-/**
- * Contract deployment on top of the declarative framework at `@aztec-labs/aztec/deploy`.
- *
- * This module owns what the framework does not: network defaults and secrets, the step graph
- * (contracts, fee-juice funding, seeding actions), and — when the pipeline hands it a path — the
- * deployment manifest's contracts envelope, the profile publisher's input. Idempotency, dependency ordering, funding, and crash resume live in the framework:
- * every address is deterministic in (class id, deployer, salt, initializer args), so an artifact or
- * config change moves the address and the inventory redeploys it on its own. There is no force flag
- * and no contract scoping — a run always walks the whole graph and no-ops whatever is already live.
- *
- * The deploy salt derives from the registry slot (`version`), so a new slot gets a fresh address
- * space while re-runs of an existing slot are no-ops. Two deliberate exceptions: the admin account
- * (salt 0 — one admin identity per environment across slots) and ClaimFPC (its pinned salt +
- * universal deploy — oxide's skim pool deposits to the pinned address before our config exists).
- *
- * The admin is an initializerless Schnorr account: its address derives from the signing key and it
- * needs no deploy tx. Anything else that must act as this admin derives it the same way
- * — secret from ADMIN_SECRET_KEY, signing key `deriveMasterMessageSigningSecretKey(secret)`,
- * salt 0.
- */
-
 import { loadDeploymentJwks } from "./deployOidc.js"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -98,7 +77,6 @@ import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPa
 import dotenv from "dotenv"
 dotenv.config()
 
-// Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
 const NETWORK_DEFAULTS = {
   sandbox: {
     nodeUrl: AZTEC_NODE_URL,
@@ -117,24 +95,17 @@ const NETWORK_DEFAULTS = {
   },
 } as const
 
-// Generous per-tx fee ceiling for the FPCs' immutable max_fee constructor arg: it must clear the
-// inflated gas limits of the wallet's fee-estimation pass, so it is a sanity ceiling rather than a
-// tight drain bound. Drain protection rests on each FPC's own gate.
-const FPC_MAX_FEE = 1000000000000000000000n // 1e21
+const FPC_MAX_FEE = 1000000000000000000000n
 
-// PasswordFPC and sponsorFPC fee juice, bridged into each when its balance drops below the
-// threshold. ClaimFPC's is `CLAIM_FPC_FUNDING`.
 const FPC_FEE_JUICE_AMOUNT = 1000n * 10n ** 18n
 const FPC_MIN_BALANCE = 100n * 10n ** 18n
 
 const MAX_KEYS_PER_ISSUER = 10
 
-/** Deterministic contract salt for a slot within the selected deployment. */
 export function slotSalt(version: string): Fr {
   return sha256ToField([Buffer.from(deploymentSlotSeed(version))])
 }
 
-/** Adapts a codegen'd contract class (whose `.at` takes the artifact) to the framework's shape. */
 function generated<T extends ContractBase>(
   artifact: ContractArtifact,
   at: (address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) => T,
@@ -186,7 +157,6 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
   }
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
 
-  // ADMIN_SECRET_KEY must come from env; we won't auto-generate (leaks to logs).
   if (!options.adminSecretKey && !process.env.ADMIN_SECRET_KEY) {
     throw new Error(
       "ADMIN_SECRET_KEY is required. Generate one out-of-band (e.g. `openssl rand -hex 32`) " +
@@ -195,8 +165,6 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
   }
   const adminSecretKey = options.adminSecretKey ?? Fr.fromString(process.env.ADMIN_SECRET_KEY!)
 
-  // Off sandbox every bridge (admin fee juice + FPC floats) signs with this key; on sandbox the
-  // framework defaults to anvil's dev key and the fee-asset faucet.
   let l1FunderKey: Hex | undefined
   if (network !== Network.SANDBOX) {
     const raw = process.env.L1_PRIVATE_KEY
@@ -206,8 +174,6 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
     l1FunderKey = (raw.startsWith("0x") ? raw : `0x${raw}`) as Hex
   }
 
-  // Network-specific Google client env vars. Three-way so a mainnet deploy doesn't register
-  // against the testnet Google client; the generic (unsuffixed) var remains the final fallback.
   const googleClientIdEnv =
     options.googleClientId ??
     (network === Network.SANDBOX
@@ -232,41 +198,30 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
   }
 }
 
-// The graph contracts the envelope records.
 const CATALOG = [
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.oidcKeyRegistry,
   DEFAULT_CONTRACTS.claimFpc,
 ] as const
 
-/** A run's inputs, all read before anything is sent. */
 interface ResolvedDeployment {
   spec: Omit<DeploymentSpec<Steps>, "fees" | "output">
-  /** Set when the graph pays through a PasswordFPC, which has to be live before fees resolve. */
   passwordFpc?: DeployBootstrapOptions
   claimFpcCounterfactual: AztecAddress
-  /** Writes the contracts envelope; absent without a manifest handoff. */
   writeEnvelope?: (addresses: Record<string, string>) => Promise<void>
 }
 
 async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeployment> {
   const manifestHandoff = resolveManifestHandoff(options)
-  // The previous generation's envelope, parsed and shape-checked before any chain call.
   const seedEnvelope = manifestHandoff ? readSeedEnvelope(manifestHandoff.slicePath) : undefined
 
   const { network, version } = options
   const env = resolveEnv(options)
   const isSandbox = network === Network.SANDBOX
-  // Sandbox opts in rather than defaulting on: its canonical SponsoredFPC is free, so bootstrapping
-  // there would add exactly the deploy-time cost this removes. CI sets the flag, so the path has
-  // coverage that is not a production deploy.
   const usePasswordFpc = !isSandbox || process.env.PASSWORD_FPC_ON_SANDBOX === "true"
 
   console.log(`\n🚀 ${network} (slot ${version}, node ${env.nodeUrl})`)
 
-  // Always the locally compiled artifacts. Every binding below is by contract name, so the step
-  // graph and the slice's class ids cannot come to disagree about which artifact belongs to which
-  // contract.
   const catalogContracts = [
     DEFAULT_CONTRACTS.sponsorFPC,
     DEFAULT_CONTRACTS.passwordFPC,
@@ -293,10 +248,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
   const paylinkEmailArtifact = artifactByContract[DEFAULT_CONTRACTS.paylinkEmail]
   const alphaAccountArtifact = artifactByContract[DEFAULT_CONTRACTS.obsidionAccountAlpha]
 
-  // ─── Pre-spec computation: everything the steps need that is not chain state ───
-
-  // ClaimFPC: eligibility constants bound to the live oxide deployment, immutable once configured.
-  // The password gates `configure`; sandbox carries no SSM secrets, so a fixed password is fine there.
   const claimFpcPassword =
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
@@ -314,23 +265,17 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     }
   }
   const { registry: oxideRegistry, namePortal: oxideNamePortal } = oxideTuple
-  // Oxide owns the account factory on every network and their manifest is the only source.
-  // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
-  // so mainnet deploys refuse here until they do. ClaimFPC binds the value immutably.
   if (!oxideRegistry) {
     throw new Error(
       "oxide manifest lacks registry — ClaimFPC cannot bind its eligibility constants without it",
     )
   }
-  // Without the portal the registration rail has no sender to accept, so it would sponsor nobody.
   if (!oxideNamePortal) {
     throw new Error(
       "oxide manifest lacks namePortal — ClaimFPC's registration rail would admit no one",
     )
   }
   const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
-  // What a per-call rail's policy names on this network — the product surface it commits entries
-  // for (claimFpcConfig.ts). Every deployment resolves it, since the shape is a deploy-time choice.
   const claimFpcSurface = {
     ...resolveClaimFpcPerCallPins(oxideTuple),
     artifacts: {
@@ -341,8 +286,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       broadcaster: await getBroadcasterArtifact(),
     },
   }
-  // ClaimFPC bakes the factory in immutably at configure; a bad manifest value cannot be fixed in
-  // place, so it is validated on-chain before it can reach the config.
   const l1Client = createPublicClient({ transport: http(env.l1RpcUrl) })
   await validateFactoryOnChain(l1Client, accountFactory as Hex, env.l1ChainId)
   const domainOwnerPubKey = await resolveDomainOwnerPubKey({
@@ -369,9 +312,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)
 
-  // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying anywhere
-  // else would fund nothing. Rederiving from the salt and comparing catches an artifact or password
-  // that drifted from what oxide seeded.
   const claimFpcPin = requireClaimFpcPin(network, oxideTuple)
   const claimFpcSalt = Fr.fromHexString(claimFpcPin.salt)
   const claimFpcCounterfactual = await getClaimFpcInstance(
@@ -380,23 +320,16 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     claimFpcSalt,
   )
   assertClaimFpcPin(network, claimFpcPin, claimFpcCounterfactual.address.toString())
-  // The deployment lands at the counterfactual (asserted below), so the carry is known before the
-  // password-FPC bootstrap and the deployment touch the chain.
   const retiredClaimFpc = carryRetiredClaimFpc(
     seedEnvelope,
     claimFpcCounterfactual.address.toString(),
   )
 
-  // OIDC seeding data: current JWKs per issuer, fetched from the issuers themselves. The E2E world
-  // skips it on sandbox: no E2E test signs in with a real Google or Apple token, and the fetch made
-  // its build depend on reaching appleid.apple.com. Other networks always fetch.
   const skipIssuerJwks = isSandbox && process.env.SKIP_OIDC_JWKS_ON_SANDBOX === "true"
   const issuerJwks: Record<string, bigint[]> = skipIssuerJwks
     ? {}
     : await loadDeploymentJwks(new PublicKeyRegistry(), SUPPORTED_OIDC_ISSUERS)
   const auds = [...env.googleClientIds, env.appleAud]
-
-  // ─── The step graph ───
 
   const l1 = {
     l1FunderKey: env.l1FunderKey,
@@ -421,8 +354,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       deployer: (r) => r.account("admin"),
       initializerArgs: (r) => [r.account("admin"), r.account("admin")],
     },
-    // Universal deploy at a fixed salt: the address must be deterministic across slots and
-    // environments (see the counterfactual pin check above). The admin sends and pays.
     "claimFpc": {
       kind: "contract",
       mode: "publish",
@@ -465,8 +396,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       from: (r) => r.account("admin"),
       ...l1,
     },
-    // Seeding is add-only: re-runs skip auds/JWKs that are already allowed, and nothing here
-    // rotates or removes them.
     ...Object.fromEntries(
       auds.map((aud): [string, StepSpec] => [
         `oidc:aud:${aud}`,
@@ -515,8 +444,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
           },
         ]),
     ),
-    // Mainnet deliberately runs the drainable sponsorFPC dry — its deploys and app flows pay from
-    // real fee juice, so no float is bridged into it there.
     ...(network !== Network.MAINNET
       ? {
           "fund:sponsorFPC": {
@@ -529,15 +456,10 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
           } satisfies StepSpec,
         }
       : {}),
-    // PasswordFPC is not in the graph: it pays for this deploy, so it has to exist before the
-    // framework resolves fees. `deployContracts` bootstraps it first; refilling a live one is an
-    // operator action, not something this run does.
   }
 
   return {
     spec: {
-      // Sandbox passes the URL so the framework can reach the debug API for time-warping while
-      // bridges settle; testnet+ passes a connected client so the node API key applies.
       node: isSandbox ? env.nodeUrl : createNode(env.nodeUrl, AZTEC_NODE_API_KEY),
       local: isSandbox,
       label: `${network}/${version}`,
@@ -546,8 +468,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       accounts: { admin: { secret: env.adminSecretKey, salt: Fr.ZERO } },
       steps,
     },
-    // The admin is a governance key and must never hold fee juice, so the graph pays through a
-    // PasswordFPC that funded its own deployment.
     passwordFpc: usePasswordFpc
       ? {
           nodeUrl: env.nodeUrl,
@@ -567,7 +487,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
         }
       : undefined,
     claimFpcCounterfactual: claimFpcCounterfactual.address,
-    // The profile records only what this run deployed, and pins the oxide entry it read.
     writeEnvelope: manifestHandoff
       ? async (addresses) => {
           writeManifestEnvelope(manifestHandoff.slicePath, {
@@ -602,8 +521,6 @@ function envelopeAddresses(
   return addresses
 }
 
-// Oxide's skim pool deposits to the pinned counterfactual, so a divergent derivation is never
-// recorded.
 function assertClaimFpcAt(resolved: AztecAddress, counterfactual: AztecAddress): void {
   if (!resolved.equals(counterfactual)) {
     throw new Error(
@@ -613,14 +530,8 @@ function assertClaimFpcAt(resolved: AztecAddress, counterfactual: AztecAddress):
   }
 }
 
-/**
- * Deploy the Obsidion contracts for one network + registry slot. Idempotent and resumable; safe to
- * re-run at any time.
- */
 export async function deployContracts(options: DeployOptions): Promise<void> {
   const run = await resolveDeployment(options)
-  // Live before `fees` is built, not merely before `runDeployment`: the framework resolves the
-  // whole fee session up front.
   const passwordFpc = run.passwordFpc
     ? await bootstrapPasswordFpcForDeploy(run.passwordFpc)
     : undefined
@@ -640,13 +551,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   })
 }
 
-/**
- * Resolve the addresses a deploy of the same inputs lands on, funding and sending nothing, and
- * write the contracts envelope from them.
- */
 export async function planContracts(options: DeployOptions): Promise<Record<string, string>> {
   const run = await resolveDeployment(options)
-  // The plan uses fees only to label each account's funding.
   const plan = await planDeployment({ ...run.spec, fees: { kind: "sponsored" } })
   const admin = plan.accounts.find((account) => account.alias === "admin")?.address
   if (!admin) throw new Error("the plan resolved no admin account")

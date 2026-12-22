@@ -12,14 +12,11 @@ import {
 import { captureDemo, captureSession } from "./control"
 import { ROLLUP, SIPA, SIPA_NEXT } from "./data"
 
-// The desktop launcher's approved send that never reports a hash. `unresolved-funded` also lands the late transfer.
 const STATES = ["unresolved", "unresolved-funded"] as const
 type DesktopState = (typeof STATES)[number]
 const KEY = "ui-capture.desktop-state"
-/** After the hold starts, long enough to capture it before the late transfer lands. */
 const LATE_TRANSFER_MS = 5000
 
-/** `?desktopFixture=`, latched for the tab like `flowFixture`; `off` clears it. */
 export function desktopState(): DesktopState | null {
   if (!captureDemo.active()) return null
   const requested = new URLSearchParams(location.search).get("desktopFixture")
@@ -34,7 +31,6 @@ export function desktopState(): DesktopState | null {
   return value as DesktopState
 }
 
-/** The launcher's injected bridge and no injected wallet: what `isDesktopL1SubmitActive` checks. */
 export function installDesktopBridge(): void {
   ;(globalThis as { __ZKMONEY_DESKTOP_BRIDGE__?: unknown }).__ZKMONEY_DESKTOP_BRIDGE__ = {
     l1SubmitPath: "/__capture/l1-submit",
@@ -43,7 +39,6 @@ export function installDesktopBridge(): void {
   delete (window as { ethereum?: unknown }).ethereum
 }
 
-/** Discovery's record of a published address before anything was sent to it. */
 export async function seedPublishedAddress(session: Session, sipaAddress: Address): Promise<void> {
   const messageSecret = Fr.random()
   const record: SipaDeposit = {
@@ -62,14 +57,12 @@ export async function seedPublishedAddress(session: Session, sipaAddress: Addres
   await session.sipaDeposits.adopt({ ...record, networkId: ROLLUP })
 }
 
-/** Addresses whose send ended without a hash; the pool never hands them out again. */
 const unresolved = new Set<string>()
 
 export function nextPooledAddress(): Address {
   return unresolved.has(SIPA.toLowerCase()) ? SIPA_NEXT : SIPA
 }
 
-/** Record the unresolved send and, for `unresolved-funded`, land its transfer later as discovery would. */
 export function sendUnresolved(target: Address): void {
   unresolved.add(target.toLowerCase())
   if (desktopState() !== "unresolved-funded") return

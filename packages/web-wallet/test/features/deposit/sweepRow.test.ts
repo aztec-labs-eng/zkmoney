@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A manual sweep reads the row of the token it sweeps, and scales a swap input into that row's token units. */
 import { describe, expect, it } from "vitest"
 import {
   MAINNET_DAI,

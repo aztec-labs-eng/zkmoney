@@ -1,6 +1,5 @@
 import type { CSSProperties } from "react"
 
-/** White shield-with-eye glyph standing in for the app's "privacy-shield-eye" raster asset. */
 function ShieldEyeGlyph({ size }: { size: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -23,10 +22,6 @@ export interface OnchainPrivacyBannerProps {
   style?: CSSProperties
 }
 
-/**
- * "Private by default" gradient info banner shown on receive-via-link screens:
- * shield-with-eye glyph beside a title + one-line explainer on the brand gradient.
- */
 export function OnchainPrivacyBanner({
   title = "Private by default",
   body = "This is a one-time unique address. It can't be linked to your zk.money @tag.",

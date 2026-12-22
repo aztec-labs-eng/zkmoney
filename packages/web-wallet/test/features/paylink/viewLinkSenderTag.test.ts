@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * A link read shows the creator's tag only when the name registry puts that tag on the funding
- * transfer's sender, shows the note's amount only in a token the active or a historic deployment
- * lists, and a note read that never answers or fails leaves the link unclaimed without its note.
- */
 import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
@@ -17,7 +12,6 @@ const TAG = "river"
 const CHAIN = sandboxProfile().shared.l1ChainId
 const ROLLUP_VERSION = Number(sandboxProfile().shared.rollupVersion)
 const ACTIVE = { portal: "0x" + "11".repeat(20), l2Token: "0x" + "07".repeat(32) }
-/** A token no deployment lists. */
 const LOOK_ALIKE = "0x" + "0d".repeat(32)
 
 const resolved = vi.hoisted(() => ({
@@ -26,7 +20,6 @@ const resolved = vi.hoisted(() => ({
   failure: undefined as Error | undefined,
   token: "",
 }))
-/** Whether the page's token check can't answer. */
 const deployments = { unread: false }
 const resolveTagViaRegistry = vi.fn()
 
@@ -65,7 +58,6 @@ const page = {
   platform: browserHost(currentSession(), testAnalytics(), testErrors().report),
   chain: fakeReads({
     resolveTag: (tag: string) => resolveTagViaRegistry(tag),
-    // The page's token check: the active deployment's token passes, any other is refused.
     paylinkTuple: async (token: string) => {
       if (deployments.unread) throw new Error("l1 down")
       if (token !== ACTIVE.l2Token) throw new WalletError("paylink.deploymentUnavailable")
@@ -197,7 +189,6 @@ describe("viewLink's note read", () => {
 
   it("lets go of a status read's note read at once when that read is aborted", async () => {
     const aborted = new AbortController()
-    // This suite has no sessionStorage, so the tab keeps nothing.
     const tabStash = { get: () => null, set: () => {}, remove: () => {} }
     const session = { page: { ...page, platform: { ...page.platform, storage: { tabStash } } } }
     const chain = { wallet: {}, contractService: {} }

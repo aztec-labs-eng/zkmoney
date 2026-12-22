@@ -1,12 +1,3 @@
-/**
- * Witness recovery from the NameRegistry's `NameClaimed` log — unit tests against a stub client. Two
- * things are ours and load-bearing: the selection (the event also fires on name CHANGES, so an
- * account can carry several logs and handing a superseded one to `subscribe_with_name_claim` would
- * present a signature over a name the account no longer owns), and the result contract — `null`
- * means exactly "the live binding is zero"; every other shortfall throws, because callers treat
- * null as "never claimed, pay your own fees" and a scan failure must not buy that downgrade.
- */
-
 import { describe, expect, it } from "vitest"
 import type { Address, Hex, PublicClient } from "viem"
 import {
@@ -28,7 +19,6 @@ function stubClient(opts: {
   nameHash: Hex
   logs: ReturnType<typeof log>[]
   head?: bigint
-  /** Serve logs only when the requested range covers this block (simulates an old claim). */
   logsAtBlock?: bigint
 }): {
   client: PublicClient
@@ -65,7 +55,6 @@ describe("readNameClaimLog", () => {
       deadline: "1893456000",
       signature: "0xabcd",
     })
-    // Scoped to both indexed topics — the account alone would also match superseded names.
     expect(calls[0]?.args).toEqual({ owner: ACCOUNT, nameHash: LIVE_NAME })
   })
 
@@ -87,7 +76,6 @@ describe("readNameClaimLog", () => {
   })
 
   it("scans backward in range-capped chunks and finds an old claim past the first chunk", async () => {
-    // Claim at block 100 with head at 25_000: three chunks before the hit.
     const { client, calls } = stubClient({
       nameHash: LIVE_NAME,
       logs: [log(LIVE_NAME, 3n, "0x3333")],
@@ -111,7 +99,6 @@ describe("readNameClaimLog", () => {
   })
 
   it("throws NameClaimScanExhaustedError when the chunk budget runs out before genesis", async () => {
-    // Head deep enough that 200 chunks of 9k blocks cannot reach block 0.
     const { client } = stubClient({ nameHash: LIVE_NAME, logs: [], head: 9_000n * 250n })
     await expect(readNameClaimLog(client, NAME_REGISTRY, ACCOUNT)).rejects.toThrow(
       NameClaimScanExhaustedError,

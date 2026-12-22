@@ -1,14 +1,3 @@
-/**
- * Pins `buildSignedTermsTypedData` against `RegistrationController.sol`'s actual verification — the
- * digest it signs must byte-for-byte match what the contract's terms consumption recovers against,
- * or every terms grant this service issues is unverifiable on-chain.
- *
- * The check is independent of `buildSignedTermsTypedData`'s own use of viem's `hashTypedData`: it
- * reconstructs the EIP-712 digest by hand from the literal Solidity strings
- * (`SIGNED_TERMS_TYPEHASH` and the `EIP712("Oxide RegistrationController", "1")` domain), so a mistake
- * in the `types` field order/names would show up as a mismatch here even though `hashTypedData`
- * itself would happily hash the WRONG struct.
- */
 import { describe, expect, it } from "vitest"
 import {
   concat,
@@ -31,13 +20,11 @@ const MIN_DEPOSIT = 10_000_000_000_000_000_000n
 const NONCE = 42n
 const DEADLINE = 1_900_000_000n
 
-// Copied verbatim from RegistrationController.sol's SIGNED_TERMS_TYPEHASH constant.
 const CONTRACT_TYPE_STRING =
   "SignedTerms(bytes32 nameHash,address owner,uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline)"
 const EIP712_DOMAIN_TYPE_STRING =
   "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
 
-/** Hand-rolled EIP-712 digest, independent of viem's `hashTypedData` / our own `types` object. */
 function expectedDigest(): Hex {
   const domainSeparator = keccak256(
     encodeAbiParameters(parseAbiParameters("bytes32, bytes32, bytes32, uint256, address"), [

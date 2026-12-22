@@ -18,7 +18,6 @@ const NO_BALANCES = memoryStore<RecordSet<BalanceEntry>>({
   failed: false,
 }).readonly
 
-/** What the signed-in account holds on old versions, and whether Home waits for it. */
 export function useOldVersionHoldings(
   session: Pick<Session, "balanceStore" | "identity"> &
     UpgradeLockSession & {
@@ -61,7 +60,6 @@ export function useOldVersionHoldings(
         sources,
         demo,
       }),
-    // `changed` re-reads the marks.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
     [page, records, loaded, failed, account, free, changed, lock, record, sources, demo],
   )

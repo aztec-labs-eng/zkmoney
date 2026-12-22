@@ -49,7 +49,6 @@ const PSM = getAddress(PSM_MAINNET.litePsm)
 const ASSET: Record<string, Address> = { None: DAI, DaiUsds: USDS, Psm: USDC }
 const COMMITMENT = `0x${"01".repeat(32)}` as Hex
 const NONCE = `0x${"02".repeat(32)}` as Hex
-/** The memo every vault move's burn carries. */
 const MEMO = encodeWithdrawalMemo({ vaultMove: { nonce: NONCE } })
 
 const holding = (kind: ConversionKind, vault: Address, portal: Address): ExecutorHolding => {
@@ -57,7 +56,6 @@ const holding = (kind: ConversionKind, vault: Address, portal: Address): Executo
   return { ...base, held: { ...base.held, underlying: vault, token: vault, portal } }
 }
 
-/** A chain with both vaults, Sky's converter and the PSM. */
 const chain = (a: ConversionKind, b: ConversionKind) => ({
   getChainId: async () => 1,
   simulateBlocks: async () => {
@@ -166,10 +164,8 @@ describe("buildVaultSwap", () => {
 })
 
 const interaction = (name: string) => ({ request: async () => ({ calls: [{ name }] }) } as never)
-/** Names each broadcast by its size tier, as the real Broadcaster does. */
 const tiered = { methods: new Proxy({}, { get: (_, method) => () => interaction(String(method)) }) }
 
-/** The calls of the sponsored batch that carries `operation`, the account call and publish_da. */
 async function batchCalls(
   operation: unknown,
 ): Promise<{ name: string; recoveryChunks?: number }[]> {

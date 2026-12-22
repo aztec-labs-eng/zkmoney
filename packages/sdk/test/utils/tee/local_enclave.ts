@@ -1,9 +1,3 @@
-// ─────────────────────────────────────────────────────────────────────────────
-// VENDORED from oxide@804921b9 `yarn-project/end-to-end/src/test_utils/tee/local_enclave.ts`.
-//
-// `@oxide/end-to-end` is test-internal and not in this workspace, so obsidion cannot import
-// `LocalEnclave` from it. Re-sync this file on the next oxide bump.
-// ─────────────────────────────────────────────────────────────────────────────
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 
 import type {
@@ -26,7 +20,6 @@ import type {
 } from "@oxide/oxide-lib/types.js"
 import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 
-/** An in-process enclave registered on a `TeeRegistry`: the test counterpart of `PinnedEnclave`. */
 export class LocalEnclave implements RegisteredTeeSigner, EnclaveIdentity {
   constructor(readonly signer: LocalTeeSigner, readonly registrationLeafIndex: bigint) {}
 

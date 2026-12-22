@@ -8,10 +8,6 @@ import {
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 
-/**
- * Registers the deployment's L2 token in this PXE and returns its artifact. The token sends a
- * SIPA's `SIPA` event, and a PXE reads those events only once it holds the token.
- */
 export async function registerOxideToken(
   wallet: Pick<ObsidionWallet, "pxe" | "node">,
   contractService: Pick<ContractService, "getArtifactForContract">,
@@ -26,7 +22,6 @@ export async function registerOxideToken(
   return artifact
 }
 
-/** The deployment's L2 token, registered in this PXE. */
 export async function getOxideToken(
   wallet: ObsidionWallet,
   contractService: Pick<ContractService, "getArtifactForContract">,

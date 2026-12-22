@@ -85,13 +85,7 @@ import { useInvestNew } from "../../invest/useInvestNew"
 import { useEthNotice } from "../../invest/useEthNotice"
 import { EthNoticePill } from "../../invest/EthNoticePill/EthNoticePill"
 
-/**
- * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
- * `notice` is a persistent strip every route shares (inside the design-system root, so it is
- * styled like the rest of the wallet).
- */
 export function AppShell({ notice }: { notice?: ReactNode }) {
-  // Every route reads the session, which boot opens before the first render.
   const open = useOpenSession() !== null
   return (
     <ShellRoot>
@@ -101,10 +95,6 @@ export function AppShell({ notice }: { notice?: ReactNode }) {
   )
 }
 
-/**
- * The routes, off screen from a sign-out's commit to the reload: none may react to it. A shutdown
- * that gave up shows its own retry, which stays once its report is dismissed.
- */
 function LeaveHold() {
   const { leaving } = useSession()
   const state = useStore(leaving)
@@ -145,16 +135,9 @@ const NAV = {
   contacts: { label: copy.nav.contacts, icon: "address-book", path: CONTACTS_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
 } satisfies Record<string, NavItem>
-/** Phone tab bar (Figma 3263:2289). The Payments page itself is in the desktop side nav only. */
 const NAV_TABS: NavItem[] = [NAV.portfolio, NAV.wallet, NAV.savings, NAV.invest, NAV.activity]
-/** Wallet's own pages, under it in the navigation. */
 const WALLET_PAGES: readonly string[] = [WALLET_PATH, PAYMENTS_PATH, REQUESTS_PATH]
-/** How far the page slides under the phone header before its glass is whole. */
 const GLASS_RAMP = 24
-/**
- * Nav items that start an action. A press on one never waits in the upgrade sheet: its route, or each
- * way out of the Send picker, waits for the check.
- */
 const NAV_ACTIONS: Record<string, WalletAction> = { [REQUESTS_PATH]: "requests" }
 
 type ShellAction = (event?: { currentTarget: HTMLElement }) => void
@@ -162,21 +145,16 @@ export type ShellActions = {
   openReceive: ShellAction
   openScanner: ShellAction
   scannerAvailable: boolean
-  /** Asks to log out, or says why a registration in flight holds it. */
   logOut: () => void
 }
-/** The shell's Receive, Scan and Log out entry points; a screen rendered alone takes them from a test's fake. */
 export const ShellActionsContext = createContext<ShellActions | null>(null)
 
-/** Pages use the same Receive, Scan and Log out entry points as the shell. */
 export function useShellActions(): ShellActions {
   const actions = useContext(ShellActionsContext)
   if (!actions) throw new WalletError("invariant", "Shell actions require SidebarLayout")
   return actions
 }
 
-/** Wallet navigation and the responsive header around guarded routes. */
-/** What names a control to a person: its label, else its text. */
 const controlName = (control: Element) =>
   control.getAttribute("aria-label") ?? control.textContent?.trim() ?? null
 
@@ -206,7 +184,6 @@ export function SidebarLayout({
     },
     openActionGuard,
   ).press
-  // An unpicked drawn tag is never shown: no account button and no share.
   const unpicked = useTagUnpicked(session)
   const active = activePath(location.pathname)
   const phone = usePhoneLayout()
@@ -225,8 +202,6 @@ export function SidebarLayout({
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
   const handoff = useScanNavigation()
-  // Same unlock condition as UnlockGate: the bell must not surface stored notifications
-  // above the locked pane.
   const unlocked =
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || demoMode.active()
   const pageHeader =
@@ -306,7 +281,6 @@ export function SidebarLayout({
     (state?: ReceiveRouteState) => {
       setNotificationsOpen(false)
       if (awaitingActivation) openDeposit()
-      // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
       else if (!unlocked) navigate("/receive", { state })
       else guard("receive", () => navigate("/receive", { state }))
     },
@@ -334,22 +308,15 @@ export function SidebarLayout({
     [openReceive, openScanner, scannerAvailable, logOut],
   )
 
-  // A new route or a layout change closes the account menu.
   const shellKey = `${location.key}:${phone}`
   const [menuKey, setMenuKey] = useState(shellKey)
   if (menuKey !== shellKey) {
     setMenuKey(shellKey)
     setAccountMenuOpen(false)
   }
-  // A new page opens at its top; a change within the page, such as a filter or tab, keeps its place.
   useDomLayoutEffect(() => {
     if (main.current) main.current.scrollTop = 0
   }, [location.pathname])
-  // The pinned header's glass shows as much as the page has slid under it, so a page that scrolls a
-  // few pixels past the screen never flashes it. The page starts one content gap below the header.
-  // While the phone's notifications sheet is open, the header has no glass. The scroller carries the
-  // amount, so a desktop's scrollbar strip beside the bar takes it too; data-glass draws the glass
-  // layer only while there is any.
   useDomLayoutEffect(() => {
     const scroller = main.current
     const bar = header.current
@@ -372,7 +339,6 @@ export function SidebarLayout({
       bar.removeAttribute("data-glass")
     }
   }, [phone, pageHeader, notificationsOpen, location.pathname])
-  // Focus lost to a layout switch moves to the same control in the new layout, else to the page.
   const lastFocused = useRef<string | null>(null)
   const laidOut = useRef(phone)
   useDomEffect(() => {
@@ -393,7 +359,6 @@ export function SidebarLayout({
     ;(match ?? main.current)?.focus({ preventScroll: true })
   }, [phone])
 
-  /** False when the tab stays as it is, so the tab bar does not buzz. */
   const go = (path: string, { replace = false } = {}) => {
     const action = NAV_ACTIONS[path]
     if (!action || !unlocked) {
@@ -482,8 +447,6 @@ export function SidebarLayout({
     </SideNav>
   )
 
-  // On a desktop the plain pill opens the account menu: Settings and Log out. On a phone the account
-  // button at the start of the top bar opens Settings, which ends with Log out.
   const account =
     !unpicked &&
     identity &&

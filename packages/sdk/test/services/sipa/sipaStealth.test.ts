@@ -1,11 +1,4 @@
 // @vitest-environment node
-/**
- * SIPA stealth crypto — pinned to the `valid()` fixture in oxide's
- * `resolver_circuit/src/main.nr` (the same vector oxide's resolver-lib pins
- * against), so this pure-JS mirror can never drift from the circuit without
- * a test failure. The eth-address vectors come from the circuit's
- * `eth_address_of_{2,3}g` tests.
- */
 
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
@@ -24,7 +17,6 @@ import { selfSipaNonce } from "../../../src/services/sipa/sipaSelfResolve.js"
 
 const CURVE_ORDER = secp256k1.CURVE.n
 
-/** Copy of the circuit's `valid()` fixture. */
 const fixture = {
   day: 20000,
   nonce: 42,
@@ -146,7 +138,6 @@ describe("deriveSelfSipaSecret", () => {
 
 describe("recovery key pair", () => {
   it("a zero shared secret leaves the user's own address (mirrors resolver-lib)", () => {
-    // Doubles as the pin for point→address: the circuit's eth_address_of_{2,3}g vectors.
     expect(deriveRecoveryAddress(pointOf(2n), new Fr(0n)).toString()).toBe(
       "0x2b5ad5c4795c026514f8317c7a215e218dccd6cf",
     )

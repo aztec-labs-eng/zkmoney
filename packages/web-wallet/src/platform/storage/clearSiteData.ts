@@ -2,11 +2,6 @@ import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { within } from "@obsidion/front-core"
 import { noEventWait } from "../noEventWait"
 
-/**
- * Something the wipe could not clear: held by another tab or page, queued behind another tab's open
- * connection (a delete can't be cancelled, so it lands when that tab closes), or refused by the
- * browser. `item` is the entry's name, or `*` when the whole kind could not be reached.
- */
 export type Leftover = {
   kind: "files" | "databases" | "localStorage" | "sessionStorage"
   item: string
@@ -36,9 +31,6 @@ const browserDeps: ClearSiteDataDeps = {
   sessionStorage: () => sessionStorage,
 }
 
-// A page that just closed releases its OPFS handles and pool lock a moment later. The pool lock
-// is a Web Lock a wipe could wait on, but kv-store keeps its name private and the repository may
-// not copy it, and nothing marks a handle's release at all.
 const TRANSIENT: ReadonlySet<string> = new Set([
   "SqlitePoolBusyError",
   "NoModificationAllowedError",
@@ -67,10 +59,6 @@ async function withRetry(remove: () => Promise<void>, stop: AbortSignal): Promis
   }
 }
 
-/**
- * The deadline runs from the request: a delete queued behind an open connection may never fire an
- * event.
- */
 async function deleteDatabase(idb: IDBFactory, name: string): Promise<Outcome> {
   let request: IDBOpenDBRequest | undefined
   const deleted = new Promise<Outcome>((resolve) => {
@@ -98,8 +86,6 @@ async function clearOpfs(
   for await (const [name, handle] of root.entries()) entries.push([name, handle.kind])
   for (const [name, kind] of entries) {
     if (stop.aborted) return
-    // Aztec pools go through their lock. Without that module a directory may be a live pool, and
-    // some browsers let a raw removal through under a live handle, so only plain files go.
     if (!pools && kind === "directory") {
       left.push({ kind: "files", item: name, reason: "unavailable" })
       continue
@@ -124,14 +110,8 @@ async function clearIndexedDb(deps: ClearSiteDataDeps, left: Leftover[]): Promis
   }
 }
 
-/**
- * Deletes everything the wallet keeps in this browser for this origin. Best effort: each kind of
- * storage is cleared on its own, and whatever could not be cleared (or checked) comes back.
- */
 export async function clearSiteData(deps: ClearSiteDataDeps = browserDeps): Promise<Leftover[]> {
   const left: Leftover[] = []
-  // Bounded so a hung import or removal can't hold the spinner forever. Past the deadline the pass
-  // starts no more removals, so it can't delete files a retry or another tab writes afterwards.
   const files: Leftover[] = []
   const stop = new AbortController()
   try {

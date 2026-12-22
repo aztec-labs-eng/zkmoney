@@ -10,48 +10,34 @@ import copy, {
 } from "./errorCatalog.copy"
 import type { FailureCode } from "./failureCode"
 
-/** Words that `data[by]` picks: its case, else `else`. */
 export interface Choice {
   readonly by: string
   readonly cases: Readonly<Record<string, string>>
   readonly else: string
 }
 
-/** A code's words: one sentence, or pieces joined by single spaces. */
 export type Words = string | readonly (string | Choice)[]
 
-/** A backup refusal's words, which its screen lays out apart. */
 export type BackupWords = {
   readonly title: string
   readonly fix: string
   readonly cleanup?: string
 }
 
-/** What the wallet does with one error code. */
 export interface ErrorEntry {
-  /** What the person reads, `{slot}`s filled from the error's data. None: the generic words. */
   readonly words?: Words
-  /** Parts of the words a screen lays out apart, each read with `codeCopy(e, part)`. */
   readonly parts?: Readonly<Record<string, Words>>
-  /** The modal's title, where the code has its own. Such a code shows its title and words over the call site's. */
   readonly title?: string
-  /** notice: a known refusal, shown in its words with nothing to send. failure: shown with Copy and Report. */
   readonly severity: "notice" | "failure"
-  /** step: the call site's way to try the failed step again, when it has one. reload: Reload page. none: no button. */
   readonly retry: "step" | "reload" | "none"
-  /** The label of a link to the front's docs page on sponsored-fee limits. */
   readonly link?: string
-  /** The label `action_failed` counts it under. null: the person stopped or chose, so nothing failed. */
   readonly report: FailureCode | null
 }
 
-/** Shown with Copy and Report, and the call site's Try again when it has one. */
 const failure = { severity: "failure", retry: "step", report: "unknown" } as const
 
-/** A known refusal: its words alone, with no button. */
 const notice = { severity: "notice", retry: "none", report: "unknown" } as const
 
-/** One part of every backup refusal's words, picked by `data.variant`; `end` closes each. */
 const backup = (part: keyof BackupWords, end = ""): Choice => ({
   by: "variant",
   cases: Object.fromEntries(
@@ -62,7 +48,6 @@ const backup = (part: keyof BackupWords, end = ""): Choice => ({
   else: part === "cleanup" ? "" : backupRefusalDefault[part] + end,
 })
 
-/** One entry per code, so a code without an entry, or an entry naming no code, fails the typecheck. */
 export const errorCatalog = {
   "tx.interrupted": failure,
   "tx.failed": failure,
@@ -659,10 +644,6 @@ type Data = Readonly<Record<string, string>>
 const orList = (names: readonly string[]): string =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
 
-/**
- * Slots whose data is not shown as it is: manager ids, a provider that may be unnamed, and a count
- * of searched addresses.
- */
 const SLOTS: Readonly<Record<string, (value: string | undefined) => string | undefined>> = {
   managers: (ids) => ids && orList(ids.split(",").map((id) => managerNames[id] ?? id)),
   provider: (name) => name ?? unnamedProvider,
@@ -676,7 +657,6 @@ const pick = (piece: string | Choice, data: Data): string => {
   return value !== undefined && Object.hasOwn(piece.cases, value) ? piece.cases[value]! : piece.else
 }
 
-/** A code's words, or one part of them, its data filled in; undefined where it has none. */
 export function codeCopy(
   { code, data = {} }: { code: ErrorCode; data?: Data },
   part?: string,
@@ -698,7 +678,6 @@ export function codeCopy(
     : undefined
 }
 
-/** A `WalletError`'s words, or one part, its data filled in; undefined for any other error and a code with none. */
 export function errorCopy(e: unknown, part?: string): string | undefined {
   return e instanceof WalletError ? codeCopy(e, part) : undefined
 }

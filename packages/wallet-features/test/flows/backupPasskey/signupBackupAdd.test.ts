@@ -38,11 +38,6 @@ const base64Url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url"
 
 const recordKey = (credentialId: string) => `records/${credentialId}`
 
-/**
- * A sign-up session over an in-memory database: the auth service stages each record under its
- * credential, and the saved account under the session's namespace. The wallet stubs the two-key
- * address and account at the boundary.
- */
 function harness(
   opts: { credentialIdBytes?: number; signOutDuringWrite?: boolean; backupEligible?: boolean } = {},
 ) {

@@ -14,18 +14,15 @@ const CIRCUIT_PATH = resolve(
 )
 const TREE_DEPTH = 19
 const PAST_USER = 1n
-// The campaign's nullifier for this key's signature; it must survive the move.
 const CAMPAIGN_NULLIFIER =
   18446540441679897329889196622992952050830878484121347127091100538641101703449n
 const signer = privateKeyToAccount(`0x${"11".repeat(32)}`)
-// The account-service fixture's bootstrap subject (private key 0x42…42).
 const OWNER = "0x17c5185167401ed00cf5f5b2fc97d9bbfdb7d025"
 
 const field = (v: bigint | string) => toHex(BigInt(v), { size: 32 })
 const bytes = (hex: string) => Array.from(hexToBytes(hex as `0x${string}`))
 const hash2 = async (l: bigint, r: bigint) => (await poseidon2Hash([l, r])).toBigInt()
 
-/** A tree holding one leaf at index 0, so the path is the empty-subtree hashes. */
 async function oneLeafTree(leaf: bigint) {
   const path = [0n]
   for (let i = 1; i < TREE_DEPTH; i++) path.push(await hash2(path[i - 1]!, path[i - 1]!))

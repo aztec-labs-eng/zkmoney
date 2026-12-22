@@ -1,19 +1,3 @@
-/**
- * Accountless request payment: build the EIP-681 URI a visitor pays from any L1 wallet. An
- * embedded `sipaAddress` is the payee directly; otherwise the requester's tag CCIP-resolves to
- * one (slow — the resolver proves per resolution). Pure async with injected deps; the screen
- * owns single-flight and retry. No wallet, no PXE.
- *
- * An embedded SIPA rides in an unsigned fragment, so a tag pin that cannot be checked is reported
- * as `tagWarning` rather than thrown — the payee is the address, and the screen must say so. A tag
- * that now names another L2 account than the link pins refuses: the address pays the old account,
- * and a payment sent on to the new one would not match the request. An address takes one payment,
- * so an embedded one that has already been paid or swept gives way to a resolved one.
- *
- * Fee model: a SIPA deposit costs the quoted deposit fee, so fulfilling a request
- * of X means sending X + fee. Amounts at or below it leave nothing to credit — the
- * screen must surface the floor for any-amount links.
- */
 import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -45,28 +29,17 @@ import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../..
 
 export interface AccountlessResolveResult {
   sipaAddress: string
-  /** The manifest token the URI asks for, and its decimals as the token contract reports them. */
   token: Address
   decimals: number
   feeAtomic: bigint
-  /** amountAtomic + fee for a fixed-amount request; 0n for an any-amount link. */
   grossAtomic: bigint
   paymentUri: string
   tagWarning?: TagWarning
   deployment: LinkDeployment
 }
 
-/**
- * Why the tag pin could not be checked, so the link's address is still the payee: the tag lookup
- * failed, the tag is gone, or it is on a retired rollup.
- */
 export type TagWarning = "unchecked" | "unregistered" | "notUpgraded"
 
-/**
- * `active`: the address is the active deployment's, re-predicted from the link's preimage, matched by
- * a code's deployment tag, or resolved just now. `expired`: the link's deployment is gone.
- * `unproven`: a link minted without a preimage.
- */
 export type LinkDeployment = "active" | "expired" | "unproven"
 
 export async function linkDeployment(
@@ -81,7 +54,6 @@ export async function linkDeployment(
   return predicted.toLowerCase() === packet.sipaAddress.toLowerCase() ? "active" : "expired"
 }
 
-/** The self-broadcast deposit SIPA `preimage` names under the active deployment. */
 function predictActiveSipa(
   publicClient: PublicClient,
   tuple: OxideEnvTuple,
@@ -95,7 +67,6 @@ function predictActiveSipa(
     resweepable: SELF_BROADCAST_RESWEEPABLE,
   }
   const rollupVersion = BigInt(requireTupleField(tuple, "rollupVersion"))
-  // A 20-byte recovery is a legacy-eoa address; 32 bytes an account commitment.
   if (preimage.recovery.length === 42) {
     return predictSipaCandidate(publicClient, {
       protocol: "legacy-eoa",
@@ -125,23 +96,17 @@ export async function resolveAccountlessRequest(
     publicClient: PublicClient
     resolveRequester(tag: string): Promise<RegistryTagResolution>
     chainId: number
-    /** Every token a SIPA of the table accepts, so a payment in any of them marks its address used. */
     acceptedTokens: readonly Address[]
     timeoutMs?: number
   },
 ): Promise<AccountlessResolveResult> {
   const token = requireTupleField(deps.tuple, "token") as Address
-  // The payee is a deposit SIPA either way — embedded or CCIP-resolved — so the amount this URI
-  // asks for is priced off what its sweep costs: the deployment's deposit row fee.
   const [implementation, feeAtomic, decimals] = await Promise.all([
     readDepositSIPAImplementation(deps.publicClient, deps.tuple),
     readDepositFee(deps.publicClient, deploymentSipaRoute(deps.tuple)),
     deps.publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
   const fixed = packet.amountAtomic > 0n
-  // The URI asks for the link's amount in this token's base units, so a link that scales it
-  // differently would ask for a different amount than it shows. A link without decimals is read
-  // as 6, as the codec defines. An any-amount URI carries no amount to scale.
   const declared = packet.tokenDecimals ?? 6
   if (fixed && declared !== decimals)
     throw new WalletError(
@@ -151,7 +116,6 @@ export async function resolveAccountlessRequest(
 
   const tagWarning = await pinRequester(packet, deps)
   let sipaAddress = packet.sipaAddress as Address | undefined
-  // A failed check leaves the address as unproven as a link without a preimage.
   const activeTag = sipaDeploymentTag({
     sipaFactory: sipaFactoryOf(deps.tuple, OxideSipaIntent.Deposit),
     implementation,
@@ -168,7 +132,6 @@ export async function resolveAccountlessRequest(
         activeTag,
       ),
     )) ?? "unproven"
-  // An expired link is shown as expired, never replaced.
   if (
     sipaAddress &&
     deployment !== "expired" &&
@@ -180,8 +143,6 @@ export async function resolveAccountlessRequest(
   )
     sipaAddress = undefined
   if (!sipaAddress) {
-    // A CCIP address is derived from the live tag, so an unresolvable tag has no payee at all.
-    // The requester's tag is still on a retired rollup, so nothing can deposit to it yet.
     if (tagWarning === "notUpgraded")
       throw new WalletError("contact.notUpgraded", undefined, {
         data: { tag: packet.requesterTag },
@@ -217,7 +178,6 @@ export async function resolveAccountlessRequest(
   }
 }
 
-/** No balance in any accepted token and no code: a sweep deploys the SIPA, so a swept address has code. */
 async function isUnpaid(
   publicClient: PublicClient,
   tokens: Address[],
@@ -267,7 +227,6 @@ async function resolveSipaViaCcip(
   }
 }
 
-/** Throws `contact.requestMismatch` when the tag names another L2 account than the link or code pins. */
 async function pinRequester(
   packet: RequestInlinePacket,
   deps: {
@@ -293,18 +252,12 @@ async function pinRequester(
   return undefined
 }
 
-/** A full link pins the whole L2 address; a code pins its first bytes. */
 function pins(pin: string, l2Address: string): boolean {
   return l2Address.toLowerCase().startsWith(pin.toLowerCase())
 }
 
-/** How long a refusal waits to say why, so the payer soon reads not to pay. */
 export const MISMATCH_REASON_TIMEOUT_MS = 8_000
 
-/**
- * Whether `account`'s record named the pinned address at any point in the active deployment's life.
- * A failed or slow read still refuses: the mismatch is known, only its cause is not.
- */
 async function mismatchReason(
   deps: { tuple: OxideEnvTuple; publicClient: PublicClient },
   account: Address,

@@ -1,7 +1,3 @@
-/**
- * Guards: the backup entry waits for its reads, fails closed, counts Savings and refunds, and reads
- * the chain again as Main Account's balance changes.
- */
 import { act } from "react"
 import { testPage, testCore, closeTestSession, pageRoot } from "../../support/page"
 import { assignReads } from "../../support/fakeReads"
@@ -25,11 +21,8 @@ const ONE_KEY = `0x${"11".repeat(32)}`
 const NOW = 1_800_000_000
 
 const DAI = 10n ** 18n
-/** What the add moves, as each test sets it: Main Account's token, and Savings' shares. */
 let moving = [{ token: "0xmain", cap: 5n * DAI }]
-/** What each balance the add moves holds on chain. */
 let held = 3n * DAI
-/** The balances' read waits for this, and fails while `readFails` is set. */
 let reading: Promise<void> = Promise.resolve()
 let readFails = false
 vi.mock(
@@ -70,7 +63,6 @@ const { activeNamespace, switchSession, useSession } = await import("../../../sr
 const { openTestSession } = await import("../../support/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
-/** A link the account made on another device, as the rescan rebuilds it. */
 const rebuilt: PaylinkTransaction = {
   action: "Pay To Email",
   emailPaymentAction: "Pay To Email",
@@ -89,7 +81,6 @@ const rebuilt: PaylinkTransaction = {
 
 let entry: ReturnType<typeof useBackupEntryFacts> | undefined
 let facts: ReturnType<typeof useBackupEntryFacts>["facts"] | undefined
-/** Whether a tap of Add has the entry read, and the facts each render showed. */
 let active = true
 const renders: (typeof facts)[] = []
 function Probe() {
@@ -104,13 +95,10 @@ function Probe() {
 
 let container: HTMLDivElement
 let root: Root
-/** The session's paylink sweep: its latest pass's outcome, and the wakes the entry asked for. */
 const rescanned = memoryStore<boolean | undefined>(undefined)
 const wake = vi.fn()
 const markPaylinksRescanned = (complete: boolean) => rescanned.set(complete)
-/** Whether the session has read every Savings move the account made. */
 const savingsReplayed = memoryStore(true)
-/** Main Account's balance as the session shows it. */
 const MAIN: BalanceView = {
   main: { atomic: 3n * DAI },
   readThisSession: true,
@@ -154,7 +142,6 @@ beforeEach(async () => {
       recheck: wake,
     },
   })
-  // The session is unlocked: its wallet builds the one-key account.
   vi.spyOn(open.auth, "sessionKeys").mockResolvedValue({
     secretKey: {},
     authProvider: { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] },
@@ -166,7 +153,6 @@ beforeEach(async () => {
       records: memoryStore({ hydrated: true, entries: [] }).readonly,
     },
   })
-  // The session's own read sees its own services, not the ones given here.
   Object.defineProperty(open, "backupChainReads", {
     configurable: true,
     value: backupChainReads(open.page.query, open),
@@ -314,7 +300,6 @@ describe("the backup entry's chain read", () => {
     await sync()
     await act(async () => markPaylinksRescanned(true))
     await settle()
-    // Each balance reads 3 DAI: one send under Main's cap, two under Savings'.
     expect(typeof facts === "object" && facts.moves).toBe(3)
   })
 
@@ -327,13 +312,10 @@ describe("the backup entry's chain read", () => {
       markPaylinksRescanned(true)
     })
     await settle()
-    // The 2 DAI funding leaves 1 of the 3 DAI held, and with 3 DAI refunded, 4 DAI moves in one
-    // send under a 5 DAI cap.
     expect(facts).toMatchObject({ links: 1, moves: 1 })
     expect(typeof facts === "object" && facts.linkHold).toBeUndefined()
 
     await act(async () => {
-      // A create in flight: its link is filed, its operation not yet sent.
       const { operations, paylinks } = openTestSession()
       await operations.begin({ operationId: "create-1", flow: "paylink-create", summary: "$1" })
       const draft = recordOf({ ...rebuilt, payToEmailSecret: `0x${"66".repeat(32)}` })
@@ -349,7 +331,6 @@ describe("the backup entry's chain read", () => {
   })
 })
 
-/** A move into a vault, rebuilt from its burn and waiting for its deposit. */
 const vaultMove: ReplayedMove = {
   id: "replayed-0xb1",
   holdingId: "fea-vault-svdai",
@@ -383,7 +364,6 @@ describe("the backup entry on a fresh device with a Savings move in flight", () 
   })
 
   it("checks until the rail-change replay rebuilds the move, then waits for it to land", async () => {
-    // The first pass ran with no vault rail: it marks the milestone with no move to show.
     savingsReplayed.set(false)
     await sync()
     await settle()

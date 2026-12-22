@@ -1,4 +1,3 @@
-/** A paylink row's name, by which link it shows, and its status pill, by where the link stands. */
 export default {
   kind: {
     link: "Paylink",

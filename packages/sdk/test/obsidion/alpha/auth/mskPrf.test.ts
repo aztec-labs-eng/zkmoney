@@ -30,8 +30,6 @@ describe("normalizeAaguid", () => {
 })
 
 describe("pickPrfSlot", () => {
-  // The most important test: fail-closed on anything unverified — including the
-  // Apple-managed AAGUID, which is deliberately NOT trusted.
   it("FAILS CLOSED (throws) on unrecognized providers and the unverified Apple-managed AAGUID", () => {
     expect(() => pickPrfSlot("dd4ec289-e01d-41c9-bb89-70fa845d4bf2")).toThrow(
       /unrecognized passkey provider/i,
@@ -39,15 +37,13 @@ describe("pickPrfSlot", () => {
     expect(() => pickPrfSlot("ffffffff-ffff-ffff-ffff-ffffffffffff")).toThrow(
       /unrecognized passkey provider/i,
     )
-    // Bitwarden / Dashlane / etc. — any unmeasured provider must throw.
     expect(() => pickPrfSlot("01020304-0506-0708-090a-0b0c0d0e0f10")).toThrow()
-    // Every Yubico, Ledger and Trezor key is admitted (core's SECURITY_KEY_AAGUIDS); a key from anyone else is not.
-    expect(pickPrfSlot("f8a011f3-8c0a-4d15-8006-17111f9edc7d")).toBe("first") // Security Key by Yubico
+    expect(pickPrfSlot("f8a011f3-8c0a-4d15-8006-17111f9edc7d")).toBe("first")
   })
 
   it("normalizes case/hyphens before deciding", () => {
     expect(pickPrfSlot("EA9B8D664D011D213CE4B6B48CB575D4")).toBe("second")
-    expect(pickPrfSlot("BADA5566A7AA401FBD9645619A55120D")).toBe("first") // 1Password
+    expect(pickPrfSlot("BADA5566A7AA401FBD9645619A55120D")).toBe("first")
   })
 })
 
@@ -101,7 +97,6 @@ describe("deriveMskFromPrfOutput", () => {
   })
 })
 
-// Core owns the salt constants; this fixture pins the contextualization and provider-slot behavior.
 describe("golden-fixture parity", () => {
   const fixture = JSON.parse(
     readFileSync(resolve(__dirname, "../../../../../../test/fixtures/mskPrfParity.json"), "utf8"),
@@ -124,7 +119,6 @@ describe("golden-fixture parity", () => {
     for (const aaguid of fixture.failClosedAaguids) {
       expect(() => pickPrfSlot(aaguid), aaguid).toThrow()
     }
-    // Completeness: every accepted AAGUID in code appears in the fixture.
     const accepted = [
       "00000000-0000-0000-0000-000000000000",
       "fbfc3007-154e-4ecc-8c0b-6e020557d7bd",

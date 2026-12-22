@@ -1,4 +1,3 @@
-/** Tiny semaphore for capping concurrent async work, such as per-record RPC reads. */
 export function makeLimiter(maxConcurrent: number) {
   let active = 0
   const queue: Array<() => void> = []

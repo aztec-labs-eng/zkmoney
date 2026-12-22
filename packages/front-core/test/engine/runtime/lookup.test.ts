@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A lookup reads a typed key's query entry once the key holds, and drops what a newer key replaces. */
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it, vi } from "vitest"
 import { debounced, lookup, type LookupState } from "../../../src/engine/runtime/lookup"
@@ -10,7 +9,6 @@ import { fakeClock, flush } from "../taskTable"
 const DELAY = 300
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
-/** A query whose loads the test settles, and a lookup over a key the test types. */
 function typed(stale?: number, lateMs?: number) {
   const reads: { key: string; answer(v: string): void; fail(): void }[] = []
   const query = queries({

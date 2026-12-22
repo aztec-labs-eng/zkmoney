@@ -28,7 +28,6 @@ const withdrawal = {
 }
 
 describe("the rollup migration's page-wide stores", () => {
-  // Runs first: the page-wide store loads once per module.
   it("load an account's old-version withdrawals when the page was built before the wallet store opened", async () => {
     await closeWalletStore()
     const page = testPage()

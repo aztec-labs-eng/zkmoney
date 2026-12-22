@@ -1,16 +1,7 @@
 import { execFileSync } from "node:child_process"
 
-/**
- * The source revision a bundle was built from, baked by `vite.config.ts` as `__BUILD_COMMIT__` and
- * logged once at boot. The deployed bundle is a static artifact with no git to ask, so the value is
- * resolved while the config loads: CI's `VITE_APP_VERSION` (the sha `bakedConfigProfile.ts` also
- * stamps into `build-target.json`), else the working tree's HEAD, else a placeholder — a build with
- * neither still ships.
- */
-
 export const BUILD_COMMIT_UNKNOWN = "unknown"
 
-/** Runs git and returns its stdout; throws when git or the repository is absent. */
 export type GitRunner = (args: string[]) => string
 
 const runGit: GitRunner = (args) =>

@@ -1,14 +1,8 @@
-// Zone tracking is what makes the waterfall a causal tree rather than a flat list, so it gets its
-// own file: importing zone.js patches Promise process-wide, and every other suite must keep seeing
-// an unpatched one. Assertions chain `.then()` instead of awaiting, because vitest compiles this
-// file to native async/await — exactly the fast-await path a profiling BUILD downlevels away
-// (vite.config.ts), and which no test can undo from the inside.
 import "zone.js"
 import { describe, expect, it } from "vitest"
 import { Profiler } from "../../src/profiling"
 import { zoneAvailable } from "../../src/profiling/context"
 
-/** The suite's profiler, as the panel builds one for its page. */
 const profiler = new Profiler()
 
 const later = <T>(value: T, ms = 5) => new Promise<T>((r) => setTimeout(() => r(value), ms))
@@ -41,7 +35,6 @@ describe("zone-tracked parent attribution", () => {
     const run = (name: string, ms: number) =>
       profiler.span(name, "node", () => later(name, ms)) as Promise<string>
 
-    // `slow` fully encloses `fast` in time — a containment heuristic would nest them.
     return Promise.all([run("slow", 30), run("fast", 5)]).then(() => {
       const { records } = profiler.stop()
       expect(parentOf(records, "slow")).toBe(null)
@@ -60,7 +53,6 @@ describe("staged finalizer attribution", () => {
     profiler.instrumentWallet(wallet)
     profiler.start("staged")
 
-    // The finalizer's own shape: gathering reads, then the enclave call.
     return (
       wallet.sendTx({
         finalize: () =>
@@ -71,7 +63,6 @@ describe("staged finalizer attribution", () => {
       }) as Promise<unknown>
     ).then(() => {
       const { records } = profiler.stop()
-      // The gathering is what `finalize` costs beyond the enclave leg, so both have to hang off it.
       expect(parentOf(records, "finalize")).toBe("sendTx")
       expect(parentOf(records, "signTokenOperation")).toBe("finalize")
       expect(records.filter((r) => r.name === "getWitness").length).toBe(2)

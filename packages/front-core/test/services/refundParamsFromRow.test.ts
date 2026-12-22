@@ -9,12 +9,6 @@ import {
 } from "../../src/core/services/paylink/refundParamsFromRow"
 import type { PaylinkTransaction } from "../../src/types"
 
-// `refundParamsFromRow` delegates the link decode to
-// `PaylinkService.parsePaylinkUrl`; the codec itself is covered by the SDK's
-// own round-trip tests. Here we stub the decode to focus on the helper's
-// contract: gate on the row's material, pass decoded fields through, fail-soft
-// to `null`. (The SDK's cbor-x byte serialization doesn't round-trip cleanly in
-// this jsdom env, so a real link round-trip would test the wrong layer.)
 const decodedParams = (overrides: Partial<PaylinkParams> = {}): PaylinkParams => ({
   secret: Fr.random(),
   paylinkType: "paylinkDirect",
@@ -79,9 +73,7 @@ describe("creatorLinksFromRows", () => {
     const [first, second] = [Fr.random(), Fr.random()]
     const rows = [
       baseRow({ paylink: "https://x/#a", fallbackSecret: first.toString(), tokenAddress: "0x1" }),
-      // Written before rows carried a token address.
       baseRow({ paylink: "https://x/#b", fallbackSecret: second.toString() }),
-      // A claimer's row holds no creator secret, and a plain send no link.
       baseRow({ paylink: "https://x/#c", tokenAddress: "0x1" }),
       { action: "send", timestamp: 0, status: "success", txHash: "0xsend" } as never,
     ]

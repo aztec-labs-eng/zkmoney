@@ -3,7 +3,6 @@ import { ContactAvatar } from "@obsidion/web-ds"
 import etherfiLogo from "../../../assets/apps/etherfi.webp"
 import { contactKindOf } from "../contactKinds"
 
-/** A contact's avatar by its kind: an app shows its logo, a person not saved shows on grey. */
 export function ContactKindAvatar({
   contact,
   name,

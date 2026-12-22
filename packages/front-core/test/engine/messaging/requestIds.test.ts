@@ -40,14 +40,12 @@ const packet = (requestId: string): AztecPaymentRequestContent => ({
   networkId: "net",
 })
 
-/** The packet as the payer's codec reads it off the wire. */
 function decoded(requestId: string): AztecPaymentRequestContent {
   const codec = new AztecPaymentRequestCodec()
   const bytes = new TextEncoder().encode(JSON.stringify(packet(requestId)))
   return codec.decode({ type: codec.contentType, parameters: {}, content: bytes })
 }
 
-/** One installation of the payer's wallet that received `content`, and its request's status. */
 async function installation(content: AztecPaymentRequestContent) {
   const payments = memoryStore<RequestPayments & { loaded: boolean; failed: boolean }>({
     rows: [],
@@ -69,7 +67,6 @@ async function installation(content: AztecPaymentRequestContent) {
   }
 }
 
-/** The paying installation's own send: its operation, filed with the stored request's id. */
 const sent = (requestId: string): Transaction =>
   operationRow({
     operationId: "op",
@@ -90,11 +87,9 @@ const sent = (requestId: string): Transaction =>
     },
   } as TransferOperation)
 
-/** The id a send built for `requestId` carries in its `Transfer.meta`, as the scan reads it. */
 const carried = (requestId: string) =>
   decodeTransferMeta(buildTransferMetaForSend({ requestId })).requestId
 
-/** The rows the history scan rebuilds from `scanned`. */
 async function scan(scanned: ScannedTransferEvent): Promise<readonly Transaction[]> {
   const h = harness({ events: [scanned], head: 20 })
   await h.pass()
@@ -102,7 +97,6 @@ async function scan(scanned: ScannedTransferEvent): Promise<readonly Transaction
   return h.transfers.view.get().records as readonly Transaction[]
 }
 
-/** The payer's send of `requestId` as an installation that rebuilt its sends reads it. */
 const rebuiltSend = (requestId: string) =>
   scan({
     txHash: TX,

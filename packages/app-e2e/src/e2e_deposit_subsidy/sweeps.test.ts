@@ -68,20 +68,11 @@ import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const TOKEN = 10n ** 18n;
-/**
- * What a plain deposit funds its SIPA with. What it credits after the sweep tip and the beneficiary fee must reach the
- * subsidy's minimum.
- */
 const DEPOSIT_AMOUNT = 2n * TOKEN;
 
-/** The deposit config of the DAI row in the v6-prod name-core seed. */
 const PRODUCTION_POLICY: Record<'targetRelayerProfit' | 'maxSubsidyPerOperation' | 'minCreditedAmount', string> =
   readRootJson('packages/tooling/l1-deployer/environments/deployments/seeds/v6-prod/name-cores/nc-v6.json').deployment
     .depositConfigs.dai;
-/**
- * The deposit subsidy config of v6-prod, read from its seed, so a rung shows whether production is live there. The pot
- * is about 100 times what the suite can draw, so it never binds.
- */
 const SUBSIDY = {
   targetRelayerProfit: BigInt(PRODUCTION_POLICY.targetRelayerProfit),
   maxSubsidyPerOperation: BigInt(PRODUCTION_POLICY.maxSubsidyPerOperation),
@@ -90,7 +81,6 @@ const SUBSIDY = {
 const SUBSIDY_POT = 10_000n * TOKEN;
 
 type SeedFactoryFees = Record<'sweepTip' | 'beneficiaryFee', string>;
-/** The DAI fees of each SIPA type that the suite sweeps, from the v6-prod name-core seed. */
 const PRODUCTION_SWEEP_FEES: Record<'deposit' | 'registration', { dai: SeedFactoryFees }> = readRootJson(
   'packages/tooling/l1-deployer/environments/deployments/seeds/v6-prod/name-cores/nc-v6.json',
 ).deployment.sweepFees;
@@ -103,84 +93,49 @@ const productionFees = (sipaFactory: Address, fees: SeedFactoryFees): Forwarding
   sweepTip: BigInt(fees.sweepTip),
   beneficiaryFee: BigInt(fees.beneficiaryFee),
 });
-/** The fees of the suite's forwarding table: those of the production DAI row, for the suite's factories. */
 const tableFees = (factories: { depositSIPAFactory: Address; registrationSIPAFactory: Address }) => [
   productionFees(factories.depositSIPAFactory, PRODUCTION_DAI_ROW.deposit),
   productionFees(factories.registrationSIPAFactory, PRODUCTION_DAI_ROW.registration),
 ];
 const sweepTipOf = (kind: 'deposit' | 'registration'): bigint => BigInt(PRODUCTION_DAI_ROW[kind].sweepTip);
 
-/** A rung at 2 gwei, at `LADDER_ETH_USD`, below the corner. */
 const TWO_GWEI_RUNG: GasRung = { name: '2 gwei', baseFeeWei: parseGwei('2') };
-/** The v6-prod sweep gas ceilings, from its seed, so that the suite's subsidy prices a sweep as production does. */
 const SEED_CEILINGS: Record<'deposit' | 'registration' | 'add_passkey', string> = readRootJson(
   'packages/tooling/l1-deployer/environments/deployments/seeds/v6-prod/name-cores/nc-v6.json',
 ).deployment.sweepGasCeilings;
-/** The production ceiling of each SIPA type of `factories`, for the factory of that type. */
 const productionCeilings = (factories: [keyof typeof SEED_CEILINGS, Address][]) =>
   factories.map(([kind, sipaFactory]) => ({ sipaFactory, gas: BigInt(SEED_CEILINGS[kind]) }));
-/**
- * The registration terms of every deployment env: of the 5-token fee, the registration SIPA's sweep fee of 0.5 goes to
- * the relayer and the rest to the forwarding table's beneficiary.
- */
 const REGISTRATION_TERMS = {
   min: 95n * 10n ** 17n,
   fee: 5n * TOKEN,
 };
-/** A registration deposit: the controller's minimum and fee, and a credit that reaches the subsidy's minimum. */
 const REGISTRATION_DEPOSIT = REGISTRATION_TERMS.min + REGISTRATION_TERMS.fee + TOKEN;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
-/** The kinds of sweep that the deposit subsidy pays for on mainnet. */
 type SweepFlow = 'deposit, first sweep' | 'deposit, resweep' | 'registration';
-/** What the user pays the relayer in a sweep of each flow: the sweep tip of its intent. */
 const SHARES: Record<SweepFlow, bigint> = {
   'deposit, first sweep': sweepTipOf('deposit'),
   'deposit, resweep': sweepTipOf('deposit'),
   registration: sweepTipOf('registration'),
 };
-/** The profit that the subsidy adds to the priced gas in a sweep of `flow`: its target profit, at most the fee. */
 function profitOf(flow: SweepFlow): bigint {
   return SUBSIDY.targetRelayerProfit < SHARES[flow] ? SUBSIDY.targetRelayerProfit : SHARES[flow];
 }
-/**
- * The one rung of each flow, and the gas row that it checks: the highest rung at which the gas row is live with the
- * v6-prod config. The deposit sweeps run at {@link CORNER_RUNG}. The registration is not live at 5 gwei (OX-2405), so
- * it runs at {@link TWO_GWEI_RUNG}. A rung below the corner shows that the sweep is within its gas row
- * and live there, not that the gas row is live at the target.
- */
 const CASES: { flow: SweepFlow; row: string; rung: GasRung }[] = [
   { flow: 'deposit, first sweep', row: 'daiDepositFirstSweep', rung: CORNER_RUNG },
   { flow: 'deposit, resweep', row: 'daiDepositResweep', rung: CORNER_RUNG },
   { flow: 'registration', row: 'daiRegistrationFirstSweep', rung: TWO_GWEI_RUNG },
 ];
-/** What the case of each flow funds its SIPAs with. A resweep funds its seed's first sweep too. */
 const FUNDING: Record<SweepFlow, bigint> = {
   'deposit, first sweep': DEPOSIT_AMOUNT,
   'deposit, resweep': 2n * DEPOSIT_AMOUNT,
   registration: REGISTRATION_DEPOSIT,
 };
 
-/**
- * The deposit subsidy on chain: with the production deposit subsidy config and forwarding table fees, and a funded pot,
- * a relayer at the production floor executes one sweep of each mainnet flow at the rung of {@link CASES}. The sweep
- * pays its fixed fee, and the subsidy tops the fee up to the gas it prices plus its margin.
- *
- * The subsidy check tests each mainnet flow at its target corner, at the gas bounds that a fork test pins, and its
- * quote property tests sample lower gas and ETH prices. It also settles each flow on a mainnet fork through the
- * relayer's cover rule. Each case here checks the premises of the gas rows on a real chain (see `expectWithinGasRow`),
- * for three of the rows.
- * `e2e_relayer_floor` tests the relayer's floor decisions on withdrawals with no subsidy. Two decisions rest on the
- * subsidy, and this suite tests them: each case executes only because the relayer's quote counts the subsidy, and the
- * funding recovery case defers a sweep on an empty pot and executes it once the pot is funded.
- *
- * The chain is pipelined, so the sequencer keeps producing L1 blocks through every case.
- */
 describe('e2e_deposit_subsidy/sweeps', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
   const relayerAddress = EthAddress.fromString(privateKeyToAccount(relayerPrivateKey).address);
-  // `RollupSetup` makes the direct-write account the deployer, so it is the NameRegistry's domain owner.
   const domainOwner = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
   const domainNonces = new DomainNonces();
 
@@ -196,23 +151,19 @@ describe('e2e_deposit_subsidy/sweeps', () => {
   let token: ReturnType<typeof depositToken>;
   let relayer: RelayerHarness;
   let ladderRelayer: LadderRelayer;
-  /** A deposit SIPA that a first sweep already settled, for the resweep. */
   let sweptSipa: { sipa: Address; intentData: Hex };
   let registrations = 0;
 
-  /** What every case and the funding recovery case fund their SIPAs with. */
   const mintAmount = CASES.reduce((sum, { flow }) => sum + FUNDING[flow], 0n) + FUNDING['deposit, first sweep'];
 
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
-  /** A new deposit SIPA for `recipient`, and the arguments that deploy it. */
   const newDepositSipa = async () => {
     const { sipa, intentHash, intentData } = await prepareSipa(l1PublicClient, l1, { recipient, recoveryCommitment });
     const deployArgs = { intentHash, recoveryCommitment: recoveryCommitment.toString() as Hex, resweepable: true };
     return { sipa, intentData, deployArgs };
   };
 
-  /** A sweep of `sipa` through the deposit subsidy, paying `relayer`. */
   const sweepArgsFor = (intentData: Hex, relayerArg: Address) => ({
     token: l1.token,
     relayer: relayerArg,
@@ -220,10 +171,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     proofs: '0x' as Hex,
   });
 
-  /**
-   * A deposit SIPA that a first sweep already settled. The first sweep is a direct, permissionless call that pays this
-   * suite's account the fee. It is not a relayer transaction, so it draws nothing from the pot.
-   */
   const seedSweptSipa = async () => {
     const { sipa, intentData, deployArgs } = await newDepositSipa();
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
@@ -245,7 +192,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     return { sipa, intentData };
   };
 
-  /** Funds a new SIPA of `flow` the way a payer does, and builds the sweep that the relayer executes. */
   const prepareSweep = async (flow: SweepFlow): Promise<{ sipa: Address; operation: BroadcastL1Operation }> => {
     const subsidyAndPayout = {
       depositSubsidy: l1.depositSubsidy,
@@ -297,10 +243,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     }
   };
 
-  /**
-   * A sweep of `flow`, broadcast on L2 and stored by the relayer. Its relayer transaction is the relayer's sweep of its
-   * SIPA.
-   */
   const sweepFlow = (flow: SweepFlow): LadderFlow => ({
     name: flow,
     token: l1.token,
@@ -311,7 +253,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
       const { sipa, operation } = await prepareSweep(flow);
       const operationId = computeL1OperationId(operation);
       await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
-      // The gate defers the sweep once the relayer stores it.
       await relayer.waitForOperation(operationId);
       return {
         operationId,
@@ -324,9 +265,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
         },
       };
     },
-    // The subsidy is the priced gas plus the profit, less the fee, and it pays nothing when that is not positive. The
-    // profit is at most the fee. The subsidy prices no more gas than the relayer transaction used, at no more than the
-    // gas price it paid, so the bound holds against the receipt's cost.
     expectSubsidyBound: (relayerTx, ethUsdAnswer) => {
       const share = SHARES[flow];
       const cost = gasCostOf(relayerTx, ethUsdAnswer) + profitOf(flow);
@@ -334,18 +272,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     },
   });
 
-  /**
-   * Expects `relayerTx`, the sweep of a case, to hold the premises of the subsidy check's gas rows on this chain:
-   *
-   * - The transaction ran at the rung: the base fee of its block is the rung's, and it paid at most
-   *   `MAX_PRIORITY_FEE_WEI` on top. Each block's base fee is pinned once the block before it is mined, so the check
-   *   reads the receipt.
-   * - The `gasToCover` that the relayer sent is at most the `coverGas` of the flow's gas row.
-   * - The payout is at least what the executor requires plus 1 token-wei, the margin of the corner check.
-   * - The gas that the subsidy did not price is at most the `unpricedGas` of the gas row. At a whole-dollar ETH price the
-   *   subsidy's gas cost is the priced gas times the gas price times that price, with no rounding, so the subsidy gives
-   *   the priced gas back exactly.
-   */
   const expectWithinGasRow = ({ flow, row: rowName, rung }: (typeof CASES)[number], relayerTx: RelayerTransaction) => {
     const row = GAS_ROWS[rowName];
     const { baseFeePerGas, gasToCover, tokenWeiPerEth, payout, subsidyPaid } = relayerTx;
@@ -359,7 +285,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     expect(gasToCover).toBeLessThanOrEqual(BigInt(row.coverGas));
     expect(payout).toBeGreaterThanOrEqual(gasCostInToken(gasToCover, txGasPrice, tokenWeiPerEth) + 1n);
 
-    // The cap and the pot do not bind, so the subsidy is the gas cost plus the profit, less the fee.
     expect(subsidyPaid).toBeGreaterThan(0n);
     expect(subsidyPaid).toBeLessThan(SUBSIDY.maxSubsidyPerOperation);
     const subsidyGasPrice =
@@ -405,11 +330,8 @@ describe('e2e_deposit_subsidy/sweeps', () => {
       forwardingTableFees: tableFees,
     });
     token = depositToken(l1Client, l1.token);
-    // A live portal holds other users' funds, so a sweep does not write a new portal balance. The sweep gas ceilings do
-    // not cover that write.
     await waitForL1(l1Client, await token.write.mint([l1.portal, DEPOSIT_AMOUNT]));
     const identity = await deployIdentityL1(l1Client, l1PublicClient, l1, { terms: REGISTRATION_TERMS });
-    // The subsidy lists every factory with its production ceiling.
     for (const ceiling of productionCeilings([
       ['deposit', l1.depositSIPAFactory],
       ['registration', l1.registrationSIPAFactory],
@@ -424,10 +346,8 @@ describe('e2e_deposit_subsidy/sweeps', () => {
       accountFactory: identity.accountFactory,
     };
 
-    // Before the relayer starts and the gate closes: a resweep needs a SIPA that a first sweep settled.
     sweptSipa = await seedSweptSipa();
     await updateRegistrationController(l1Client, l1PublicClient, l1.nameRegistry, identity.registrationController);
-    // The seed drew nothing from the pot, so it still holds a rung's bound for every case and the funding recovery case.
     expect(await token.read.balanceOf([l1.depositSubsidy])).toBeGreaterThan(
       BigInt(CASES.length + 1) * RUNG_SUBSIDY_BOUND,
     );
@@ -446,7 +366,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
         depositSubsidy: l1.depositSubsidy,
         operationExecutor: l1.operationExecutor,
       }),
-      // Sweeps need no TEE signature.
       teeSigner: {} as RegisteredTeeSigner,
       config: {
         readL1RpcUrl,
@@ -454,7 +373,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        // The production profit policy: the fee and the subsidy have to cover the relayer's own gas.
         allowUnprofitable: false,
         l1OperationsPollIntervalMs: 2_000,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
@@ -473,12 +391,8 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     await rollupSetup?.teardown();
   });
 
-  // The gate defers every operation between cases. A failed case's sweep stays pending, and a later case can execute it
-  // too, so each case finds its relayer transaction by its own SIPA.
   afterEach(() => closeGate(rollupSetup));
 
-  // The fee alone is below the relayer's floor at each rung, so the relayer executes the sweep only if the payout it
-  // quotes counts the subsidy.
   it.each(CASES)(
     '$flow at $rung.name: a profitable relayer executes the sweep on the subsidy, within its gas row',
     async testCase => {
@@ -489,7 +403,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     TIMEOUT,
   );
 
-  // It empties the pot, so it runs after the cases.
   it(
     `deposit, first sweep at ${FIVE_GWEI_RUNG.name}: the relayer defers on an empty pot and executes once the pot is funded`,
     async () => {

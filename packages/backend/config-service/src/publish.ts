@@ -15,23 +15,9 @@ import {
   parseConfigProfile,
 } from "@obsidion/config-client"
 
-/**
- * Explode one profile document into the store's layout: every version as its own document at
- * profiles/<generation>/<x.y.z>.json (a complete profile whose only entry is that version), and current.json beside
- * them as a byte copy of the one `current` names. Bucket, distribution and generation arrive as flags or env;
- * deliberately no environment-name switch anywhere, so one invocation shape serves every tier.
- *
- *   pnpm publish:profile -- --profile profiles/staging-v5.json --generation v5 --bucket <b> --distribution <id> [--dry-run] [--no-stamp]
- *
- * A version object already in the store is left alone when its bytes match ours and refused when they differ:
- * versions are immutable, so a changed one is a new key. Feeding a legacy multi-version document through here with
- * --no-stamp is the store migration, and that rule is what makes re-running it safe.
- */
-
 export interface PublishOptions {
   profilePath: string
   bucket: string
-  /** The rollup generation the document publishes under — the deploy's MANIFEST_AZTEC_VERSION, e.g. `v5`. */
   generation: string
   distributionId?: string
   stamp?: boolean
@@ -45,7 +31,6 @@ export interface PublishObject {
   key: string
   body: string
   cacheControl: string
-  /** Create-only: an existing object must hold these exact bytes, else the publish is refused. */
   immutable: boolean
   sha256: string
   metadata?: Record<string, string>
@@ -63,15 +48,10 @@ export interface PublishPlan {
   distributionId?: string
   invalidationPaths: string[]
   invalidationCallerReference: string
-  /** Manifest references carried forward without a local blob; checked for existence before any write. */
   requiredArtifactObjects: RequiredArtifactObject[]
 }
 
-// Short but shared TTL: a moved `current` must reach consumers within a minute; must-revalidate
-// stops stale-if-error extensions from resurrecting a torn-down profile.
 export const CURRENT_CACHE_CONTROL = "public, max-age=60, must-revalidate"
-// A deploy retry may correct the version allocated to that same commit before rolling services.
-// Keep version responses revalidating so a downstream cache cannot retain the pre-correction body.
 const VERSION_CACHE_CONTROL = "public, max-age=60, must-revalidate"
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 export const GENERATION = /^[a-z0-9][a-z0-9-]*$/
@@ -103,7 +83,6 @@ export function resolveGitSha(explicit?: string): string {
   return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim()
 }
 
-/** The document the store holds for one version: the same envelope, that entry alone, naming itself. */
 export function versionDocument(profile: ConfigProfile, versionId: string): ConfigProfile {
   if (!Object.hasOwn(profile.versions, versionId)) {
     throw new Error(`version "${versionId}" is not in profile "${profile.profileId}"`)
@@ -162,7 +141,6 @@ export function planPublish(options: PublishOptions): PublishPlan {
     manifestsByVersion.set(manifest.versionId, loaded)
     for (const item of Object.values(manifest.classes)) {
       const { sha256, url } = item.artifact
-      // Clients derive every blob URL from the profile URL; a manifest is published with checksums only.
       if (url !== undefined) {
         throw new Error(
           `artifact ${sha256} names a URL; publish checksums only, clients derive the URL`,
@@ -252,8 +230,6 @@ export function planPublish(options: PublishOptions): PublishPlan {
     distributionId: options.distributionId,
     invalidationPaths,
     requiredArtifactObjects,
-    // publishedAt keeps retries idempotent; the path digest separates the per-version layout from
-    // an earlier publication of the same unstamped profile at its legacy flat path.
     invalidationCallerReference: `config-service-${stamped.profileId}-${stamped.publishedAt}-${invalidationScope}`,
   }
 }
@@ -267,7 +243,6 @@ const isPreconditionFailed = (e: unknown) =>
   (e as { name?: string; $metadata?: { httpStatusCode?: number } }).name === "PreconditionFailed" ||
   (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 412
 
-/** Writes any plan of store objects; a features publish shares it with the profile publish. */
 export async function executePublish(
   plan: Omit<PublishPlan, "profile">,
   clients: PublishClients,
@@ -347,7 +322,7 @@ function parseArgs(argv: string[]): CliArgs {
   let artifactsOnly = false
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
-    if (arg === "--") continue // pnpm forwards the script-arg separator verbatim
+    if (arg === "--") continue
     if (arg === "--profile") profilePath = argv[++i]
     else if (arg === "--bucket") bucket = argv[++i]
     else if (arg === "--generation") generation = argv[++i]

@@ -17,7 +17,6 @@ import {
 } from "../../../src/flows/invest/investView"
 import { formatDateLabel, formatTimeLabel } from "../../../src/dateLabels"
 
-/** $1,729.25 at 8 decimals. */
 const PRICE: AssetPrice = { usd: 172_925_000_000n, at: 100 }
 
 const ready = <T>(value: T): QueryState<T> => ({ status: "ready", value, refreshing: false })
@@ -61,7 +60,6 @@ describe("selectMarketView", () => {
 
 describe("dayMove", () => {
   it.each([
-    // $1,804.68 a day ago, down 4.18%.
     [-418, { direction: "down", usd: "$75.43", percent: "4.18" }],
     [250, { direction: "up", usd: "$42.17", percent: "2.50" }],
     [7, { direction: "up", usd: "$1.20", percent: "0.07" }],
@@ -75,7 +73,6 @@ describe("unitsUsd", () => {
   const E13 = 10n ** 13n
 
   it.each([
-    // The 0.00007 ETH protocol fee at $1,729.25.
     [7n * E13, "$0.12"],
     [50_000n * E13, "$864.62"],
   ])("prices %s wei at the asset's price", (units, usd) => {
@@ -124,7 +121,6 @@ describe("selectChartView", () => {
       direction: "flat",
     } as const
     const today = new Date(2026, 11, 14, 12).getTime()
-    // Priced at 09:04:50, shown at the nearest 5 minutes.
     const shown = new Date(2026, 11, 12, 9, 5).getTime()
     const hourly = chartPointView(chart, 0, "1D", today)
     expect(hourly?.price).toBe(priceUsd(chart.prices[0]))
@@ -143,7 +139,6 @@ describe("selectChartView", () => {
 })
 
 describe("day moves of what is held", () => {
-  /** $1,712.40 at 18 decimals. */
   const WORTH = 1_712_400_000_000_000_000_000n
 
   it("moves a holding's worth by its asset's change", () => {

@@ -177,8 +177,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
 })
 
 describe("escrow class assertion", () => {
-  // The artifact this binary would bundle, and the class derived from it — the value the assert
-  // compares against in either mode. Read rather than hardcoded, so a recompile moves both sides.
   let artifact: ContractArtifact
   let artifactClassId: string
 
@@ -197,7 +195,6 @@ describe("escrow class assertion", () => {
     artifactClassId = (await getContractClassFromArtifact(artifact)).id.toString()
   })
 
-  /** A contract service that serves one artifact and whatever class id the config states. */
   const fakeContractService = (configuredClassId?: string | Error) =>
     ({
       getArtifactForContract: async () => artifact,

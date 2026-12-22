@@ -186,7 +186,6 @@ const timing: CeremonyTiming = {
   requestTimeoutMs: 50,
 }
 
-/** The errors the browser ceremony itself throws, taken from a real run. */
 async function ceremonyErrors() {
   const get = vi.fn()
   const create = vi.fn()
@@ -241,11 +240,6 @@ const none: PasskeyErrorContext = { issued: false, answered: false }
 const issued: PasskeyErrorContext = { issued: true, answered: false }
 const answered: PasskeyErrorContext = { issued: true, answered: true }
 
-/**
- * Every refusal code the policy raises, so a new one without a reason fails to compile. A backup
- * passkey's refusal, new or picked, is reported by the backup events, never through this
- * classifier, and a claim's mismatch is the front's own.
- */
 const POLICY_REASONS: Record<
   Exclude<
     PasskeyRefusalCode,
@@ -267,7 +261,6 @@ const POLICY_REASONS: Record<
   "passkey.credentialRotated": "rotated_credential",
   "passkey.ambiguous": "ambiguous_passkey",
   "passkey.relatedOrigin": "related_origin",
-  // Built with no kind here; its own kinds are checked below.
   "passkey.laptopRefused": "provider_unnamed",
 }
 
@@ -296,7 +289,6 @@ describe("classifyPasskeyError", () => {
       const error = laptopRefused(kind as keyof typeof reasons, ["gpm"])
       expect(classifyPasskeyError(error, answered)).toEqual({ outcome: "refused", reason })
     }
-    // A kind the vocabulary does not know still counts as a refusal.
     const odd = new WalletError("passkey.laptopRefused", undefined, {
       data: { kind: "something-new" },
     })

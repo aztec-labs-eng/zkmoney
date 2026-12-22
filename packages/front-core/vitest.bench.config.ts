@@ -1,7 +1,5 @@
 import { defineConfig } from "vitest/config"
 
-// The deposit sync benchmark: a local JSON-RPC L1 and a fake L2 with a fixed latency. Not a test;
-// the canonical suite never collects bench/.
 export default defineConfig({
   resolve: { conditions: ["source"] },
   test: {

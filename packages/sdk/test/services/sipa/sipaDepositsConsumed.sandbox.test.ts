@@ -1,10 +1,3 @@
-/**
- * The consumed-deposit lookup against the real token contract: a deposit an Obsidion account spent
- * reads as consumed under the hiding key the wallet passes, and an unspent one does not.
- *
- * Run:
- *   pnpm test:sandbox test/services/sipa/sipaDepositsConsumed.sandbox.test.ts
- */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FrozenDepositDescriptor } from "@obsidion/core/types"
@@ -25,7 +18,6 @@ let sandbox: OxideTokenSandbox
 let user: ObsidionAccount
 let deposit: FrozenDepositDescriptor
 
-/** The lookup as the wallet's SIPA rail runs it, under the key the rail takes. */
 const consumed = async () =>
   readSipaDepositsConsumed(
     sandbox.node,

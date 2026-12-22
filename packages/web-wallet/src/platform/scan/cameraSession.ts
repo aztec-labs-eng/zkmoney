@@ -2,7 +2,6 @@ import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { createQrDecoder, type QrDecoder } from "./qrDecoder"
 import { MAX_QR_FRAME_SIDE } from "./qrFrame"
 
-/** The frame time between two decodes, in ms. */
 const DECODE_EVERY_MS = 200
 
 type FrameReader = (video: HTMLVideoElement) => ImageData | null
@@ -43,7 +42,6 @@ function frameReader() {
   }
 }
 
-/** One capture lifetime. A stopped instance never adopts a late stream or emits another result. */
 export class CameraSession {
   private stopped = false
   private started = false
@@ -100,7 +98,6 @@ export class CameraSession {
         deviceId: selected,
       }
       onState(this.active)
-      // Device enumeration must not delay capture, and labels are useful only after permission.
       void bestEffort(
         "unknown",
         mediaDevices.enumerateDevices().then((devices) => {
@@ -167,10 +164,6 @@ export class CameraSession {
     })
   }
 
-  /**
-   * Waits for the camera's next frame and decodes it once its presentation time is
-   * `DECODE_EVERY_MS` past `decodedAt`, the last decoded frame's.
-   */
   private nextFrame(readFrame: FrameReader, decodedAt: number): void {
     if (this.stopped) return
     this.frame = this.options.video.requestVideoFrameCallback((_, { presentationTime }) => {

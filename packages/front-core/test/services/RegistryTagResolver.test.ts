@@ -1,10 +1,3 @@
-/**
- * Forward tag resolution against the Registry — unit tests over a stub viem
- * client (the sdk primitives' contract reads are exercised through it, so this
- * pins the full normalize → compose → read → shape path plus the rollup guard,
- * the throw-vs-null contract, and the bootstrap-owner read that is the messaging address).
- */
-
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex, PublicClient } from "viem"
 import { RegistryTagResolver } from "../../src/core/services/RegistryTagResolver"
@@ -19,14 +12,12 @@ const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}` as Hex
 const STEALTH = { x: 0x1234n, y: 0x5678n }
 
-// `cast namehash "alice.oxidestaging.eth"` — the byte-exact wire node.
 const ALICE_NAME_HASH = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a1334e3bdd706cd"
 
 function userRecord(overrides: { rollupVersion?: bigint } = {}) {
   return {
     l2Address: L2_ADDRESS,
     rollupVersion: overrides.rollupVersion ?? 4n,
-    // Registry field name; the resolver re-exposes it as `sipaStealthPublicKey`.
     publicKey: STEALTH,
     resolverOperator: "0x00000000000000000000000000000000000000cc",
   }

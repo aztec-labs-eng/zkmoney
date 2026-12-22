@@ -1,8 +1,3 @@
-/**
- * A P-256 WebAuthn signer with no authenticator: produces the exact witness the production
- * `ObsidionAccountAlpha` reconstructs (`alpha_account/src/webauthn.nr`), so sandbox tests can prove
- * against the production artifact.
- */
 import { createHash, randomBytes } from "node:crypto"
 import { p256 } from "@noble/curves/p256"
 import {
@@ -20,7 +15,6 @@ const sha256 = (data: Uint8Array): Uint8Array =>
 const base64url = (bytes: Uint8Array): string =>
   Buffer.from(bytes).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 
-/** The fixed 37-byte header: rpIdHash ‖ flags (UP|UV) ‖ counter. */
 function authenticatorData(): Uint8Array {
   const out = new Uint8Array(37)
   out.set(sha256(new TextEncoder().encode(RP_ID)), 0)
@@ -40,12 +34,10 @@ export class SoftwareWebauthnKey {
     this.pubkeyY = Buffer.from(uncompressed.subarray(33, 65))
   }
 
-  /** The 64-byte x‖y key as hex, the shape the SDK derives addresses from. */
   get pubkeyHex(): string {
     return Buffer.concat([this.pubkeyX, this.pubkeyY]).toString("hex")
   }
 
-  /** Signs like an authenticator: over SHA-256(authenticatorData ‖ SHA-256(clientDataJSON)). */
   async sign(challenge: Buffer): Promise<WebAuthnSignResult> {
     return this.signClientData(
       new TextEncoder().encode(
@@ -56,7 +48,6 @@ export class SoftwareWebauthnKey {
     )
   }
 
-  /** Signs over the client data and authenticator bytes as given; a test shapes them. */
   async signClientData(
     clientDataJSON: Uint8Array,
     authData: Uint8Array = authenticatorData(),
@@ -68,17 +59,11 @@ export class SoftwareWebauthnKey {
     return { signature, authenticatorData: authData, clientDataJSON }
   }
 
-  /** A provider for this key over `passkeys` (default: this key alone). */
   provider(passkeys?: readonly string[]): WebAuthnAlphaAuthProvider {
     return new WebAuthnAlphaAuthProvider(this.pubkeyX, this.pubkeyY, (c) => this.sign(c), passkeys)
   }
 }
 
-/**
- * Signs with a key outside an account's set while carrying the account's real slots, so only the
- * contract's membership check can refuse the witness. Test-only: a real provider's
- * `getPasskeySet()` refuses a set its key is not in.
- */
 export class ForeignKeyAlphaAuthProvider extends WebAuthnAlphaAuthProvider {
   constructor(key: SoftwareWebauthnKey, private readonly accountSet: AlphaPasskeySet) {
     super(key.pubkeyX, key.pubkeyY, (c) => key.sign(c))

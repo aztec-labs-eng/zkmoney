@@ -10,11 +10,8 @@ import {
   walletBaseUrl,
 } from "../../src/index.js"
 
-// A base64url(CBOR) packet fragment as produced by the inline codec: one
-// dot-free, `#`-free token drawn from the base64url alphabet.
 const PACKET = "owEBAgEDAEQ1quYFT3vqdQ-Quux42AAA-_BBB"
 
-// The origin the mint path actually uses — `walletBaseUrl(Network.TESTNET)`.
 const PAYLINK = "https://wallet.staging.zk.money"
 
 describe("buildHandshakeLink", () => {
@@ -69,7 +66,6 @@ describe("parseConnectLink", () => {
 
   it("returns null for a foreign host", () => {
     expect(parseConnectLink(`https://evil.com/connect#${PACKET}`)).toBeNull()
-    // A lookalike that merely ENDS in the anchor's characters is not the anchor.
     expect(parseConnectLink(`https://notzk.money/connect#${PACKET}`)).toBeNull()
   })
 
@@ -128,8 +124,6 @@ describe("dispatch ordering safety (connect vs. legacy bare-tag parser)", () => 
 
     expect(parseConnectLink(link)).toBe(PACKET)
 
-    // Unknown path payloads are not bare user tags, so the fallback parser
-    // will not reinterpret a handshake URL after the connect parser handles it.
     expect(parseUserTagFromQRPayload(link)).toBeNull()
   })
 

@@ -12,8 +12,6 @@ import { generateWitness } from './resolver_circuit/witness.js';
 export { ResolverCircuit } from './resolver_circuit/artifact.js';
 export type { ResolutionProof, ResolutionProofInput, ResolutionProofOptions } from './resolver_circuit/types.js';
 
-// bb.js's `verifierTarget: 'evm'` settings. Must match the pinned ZK Honk verifier
-// (l1-contracts/src/pinned/PinnedResolverVerifier.sol).
 const EVM_PROOF_SETTINGS = {
   ipaAccumulation: false,
   oracleHashType: 'keccak',
@@ -30,8 +28,6 @@ export async function generateResolutionProof(
   const inputMap = buildResolutionNoirInput(input) as InputMap;
   const witness = await generateWitness(inputMap, options.noirExecuteBinaryPath);
 
-  // Supplying the prebuilt vk skips bb's per-prove vk recomputation.
-  // Require the native backend so initialization errors cannot silently select WASM.
   const api = await Barretenberg.initSingleton({
     logger: options.logger,
     threads: options.threads,

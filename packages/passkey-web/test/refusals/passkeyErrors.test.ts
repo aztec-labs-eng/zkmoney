@@ -37,7 +37,6 @@ const android = parseUserAgent({
 })
 
 const managers = ["gpm", "1password"] as const
-/** What a refusal on the laptop's own route carries for `managers`. */
 const local = { tail: "local", managers: "gpm,1password" }
 
 describe("the laptop's own route refusals", () => {

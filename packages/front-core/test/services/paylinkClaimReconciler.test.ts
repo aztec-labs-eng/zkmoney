@@ -31,7 +31,6 @@ const row = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
     ...overrides,
   } as PaylinkTransaction)
 
-/** The ids each store was seeded with, in order. */
 const seeded = new WeakMap<Transfers, string[]>()
 const makeStorage = (rows: Transaction[]) => {
   const storage = seededActivity(rows)
@@ -44,7 +43,6 @@ const makeStorage = (rows: Transaction[]) => {
 const at = async (storage: Transfers, i: number) =>
   (await storage.get(seeded.get(storage)![i])) as PaylinkTransaction
 
-// Resolves spent=true for any row whose txHash is in `spent`.
 const spentCheck = (spent: string[]) =>
   vi.fn(
     async (rows: PaylinkTransaction[]) =>
@@ -144,7 +142,6 @@ describe("PaylinkClaimReconciler", () => {
     expect((await at(storage, 0)).isClaimed).toBeUndefined()
   })
 
-  // A migrated row is never a claim candidate and never flips, even with a spent nullifier.
   it("a migrated row is not a candidate and never flips to claimed", async () => {
     const storage = makeStorage([row({ isMigrated: true })])
     const checkSpent = spentCheck(["0xrow"])
@@ -156,7 +153,6 @@ describe("PaylinkClaimReconciler", () => {
   it("the claim write-predicate aborts on a row migrated mid-sweep", async () => {
     const storage = makeStorage([row()])
     const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
-      // Migration flips the row between the candidate read and the write loop.
       await markPaylinkMigrated("0xrow", storage.paylinks)
       return new Map(rows.map((r) => [r.txHash, true]))
     })
@@ -185,7 +181,6 @@ describe("markPaylinkMigrated", () => {
   })
 })
 
-// A reorg demote, as `sweepLinks` applies it.
 const unclaim = async (storage: ReturnType<typeof makeStorage>) => {
   const link = (await storage.paylinks.byHash("0xrow"))!
   await storage.paylinks.apply(link.id, { type: "unclaimed", epoch: link.reorgEpoch })
@@ -195,7 +190,6 @@ describe("a reorg demote", () => {
   it("a stale sweep (rows read pre-demote) cannot re-flip a demoted claim", async () => {
     const storage = makeStorage([row()])
     const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
-      // Reorg demote lands between the candidate read and the write loop.
       await storage.apply("0xrow", {
         type: "claimed",
         at: 1,
@@ -256,9 +250,8 @@ describe("reverse leg — reconcile rechecks claimed rows", () => {
   })
 
   it("a stale UNSPENT observation cannot demote a row re-claimed at a newer epoch", async () => {
-    const storage = makeStorage([row({ isClaimed: true })]) // epoch 0 at read
+    const storage = makeStorage([row({ isClaimed: true })])
     const checkSpent = vi.fn(async (rows: PaylinkTransaction[]) => {
-      // A reorg undoes the claim mid-read and a later pass claims it again, at the next epoch.
       await unclaim(storage)
       const link = (await storage.paylinks.byHash("0xrow"))!
       await storage.paylinks.apply(link.id, {
@@ -275,7 +268,6 @@ describe("reverse leg — reconcile rechecks claimed rows", () => {
   })
 })
 
-// A refund whose tab closed after submit leaves only its hash on the creator row.
 describe("PaylinkClaimReconciler — refund submitted before a reload", () => {
   const refundRow = (status: Transaction["status"]) =>
     ({ timestamp: Date.now(), status, txHash: "0xrefund" } as Transaction)

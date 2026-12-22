@@ -1,13 +1,3 @@
-/**
- * The fake L2 the pipeline suites run on, held to a real sandbox: each node read the pipeline makes,
- * sent to the sandbox node and to the fake given the same history, answers the same. The `SIPA`
- * event read needs a sponsored broadcast, so the SIPA rows e2e covers it on the sandbox. The fake
- * answers the spent lookup per message hash, and the sdk's `sipaDepositsConsumed.sandbox.test.ts`
- * holds the real lookup to the token contract.
- *
- * Requires a running sandbox (`pnpm sandbox:up`). Run:
- *   pnpm --dir packages/front-core test:e2e:fake-l2
- */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
@@ -23,7 +13,6 @@ let sandbox: OxideTokenSandbox
 let deposit: FrozenDepositDescriptor
 const fake = new FakeL2()
 
-/** Both nodes, the sandbox's first. */
 const nodes = () => [sandbox.node, fake.node]
 
 const ready = (messageKey: string) =>

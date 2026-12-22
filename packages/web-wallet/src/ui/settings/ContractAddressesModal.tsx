@@ -40,7 +40,6 @@ function AddressRow({ row }: { row: Row }) {
   )
 }
 
-/** Deployment contracts the wallet points at: profile L2 set, oxide manifest tuple, Aztec protocol. */
 export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
   const session = useSession()
   const contracts = useStore(session.contractService, serviceStatus) === "ready"

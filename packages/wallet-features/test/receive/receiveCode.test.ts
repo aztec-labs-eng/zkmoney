@@ -50,7 +50,6 @@ describe("receive code", () => {
     )
     const old = await currentCode(deps, NOW)
     expect(await openCode(deps, NOW)).toEqual(old)
-    // A backup passkey moves the account to a new L2 address.
     deps.requester = `0x${"0b".repeat(32)}`
     const fresh = await openCode(deps, NOW)
     expect(fresh.address).toBe(addr(10))

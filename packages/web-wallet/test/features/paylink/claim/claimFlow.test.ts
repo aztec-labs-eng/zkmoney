@@ -1,9 +1,4 @@
 // @vitest-environment node
-// The link codec's byte checks need one realm, which jsdom splits.
-/**
- * Home's claim sheet for one stashed link: the review's split, and the flow over the session's
- * records with the link's reads and the claim standing in.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { closeTestSession } from "../../../support/page"
 import {
@@ -93,7 +88,6 @@ vi.stubGlobal("sessionStorage", {
   removeItem: (key: string) => void tab.delete(key),
 })
 
-/** This tab read the link before: its seed's status stands only until a read here answers. */
 const readEarlier = () =>
   tab.set(`obsidion.link-read:${linkIdentity(PAYLINK_FRAGMENT)}`, JSON.stringify(fresh()))
 
@@ -107,7 +101,6 @@ const ticket = (over: Partial<RegistrationTerms> = {}): RegistrationTerms => ({
 })
 
 const ends: AbortController[] = []
-/** The session the sheets open in, whose **Page** clocks run on the timers current when it opens. */
 const openSession = () => {
   const account = { getAddress: () => ({ toString: () => L2_ADDRESS }) }
   const wallet = { networkId: "0xroll", node: {} }
@@ -125,7 +118,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** The claim's burn to the signup's address, in `phase`. */
 const burn = (phase: "submitting" | "done" | "failed") =>
   openTestSession().withdrawals.create({
     networkId: "0xnet",
@@ -141,27 +133,22 @@ const burn = (phase: "submitting" | "done" | "failed") =>
 
 const noTick = () => {}
 
-/** Lets what a settled read starts run, on whichever timers the test runs. */
 const flush = () =>
   vi.isFakeTimers()
     ? vi.advanceTimersByTimeAsync(0)
     : new Promise<void>((resolve) => setTimeout(resolve, 0))
 
-/** The flow over the test session, with the reads and the claim held by the test. */
 async function sheet(over: Partial<ClaimInputs> = {}, registration?: RegistrationTerms) {
   stashClaimLink(tabStash, PAYLINK_FRAGMENT)
   if (registration) await seedRegistration(pendingRecord({ terms: registration }))
   await openTestSession().withdrawals.ready
   await loadRecords(openTestSession().registrations.view)
-  /** Each read of the link the session's `linkStatus` started, held by the test. */
   const pending: { resolve: (s: LinkStatus) => void; reject: (e: unknown) => void }[] = []
   const reads = {
-    /** The last read finds `link`; `missed`: without its note, so the reads go on. */
     answer: async (link: PaymentLink, missed = false) => {
       pending.at(-1)!.resolve({ link, missed })
       await flush()
     },
-    /** The last read fails with `error`. */
     fail: async (error: unknown) => {
       pending.at(-1)!.reject(error)
       await flush()
@@ -229,7 +216,6 @@ describe("Home's claim sheet", () => {
     const h = await sheet()
     expect(h.flow.state.get().seedOnly).toBe(true)
     expect(h.flow.claim(false, Promise.resolve())).toBe(false)
-    // The first read and the 12 more the budget allows all miss the note.
     for (let read = 0; read < 13; read++) {
       await h.reads.answer(fresh(), true)
       await vi.advanceTimersByTimeAsync(5_000)
@@ -463,7 +449,6 @@ describe("Home's claim sheet", () => {
     vi.useFakeTimers()
     const deciding = await sheet({ detecting: true })
     const decided = await sheet({ detecting: false })
-    // A 4x-throttled phone decided 16.2 s after the sheet opened (ZKM-2201).
     await vi.advanceTimersByTimeAsync(16_200)
     expect(deciding.flow.state.get().detectExpired).toBe(false)
     await vi.advanceTimersByTimeAsync(DETECT_BUDGET_MS - 16_200)

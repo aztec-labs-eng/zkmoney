@@ -29,12 +29,6 @@ import {
 import { fmtNodes } from "../../lib/fmt"
 import copy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 
-/**
- * Live pricing for one receive asset: the route's fee and, for an amount, its output estimate. The
- * direct route's fee is the executor's fee and the fixed tips, so it reads only the executor's fee.
- * A swap route, and DAI with a gas share, reads the page's simulation of the inputs the user has held
- * for {@link SWAP_DEBOUNCE_MS}, re-run every `SWAP_QUOTE_REFRESH_MS` while shown.
- */
 export function useSwapSimulation({
   receiveAsset,
   amountAtomic,
@@ -47,19 +41,13 @@ export function useSwapSimulation({
   quotes,
 }: {
   receiveAsset: WithdrawalReceiveAsset
-  /** The burn amount. Absent (or non-positive) prices the route alone. */
   amountAtomic?: bigint
   recipient?: Address
   network: Network
-  /** The deployment a swap prices on, null while it is unread: a fee never carries to another. */
   sourceKey?: string | null
-  /** The source executor's fee and beneficiary: the active one's when absent, none when null. */
   executor?: ReadonlyStore<QueryState<ExecutorTerms>> | null
-  /** Offered on the burn; every route's fee includes it. */
   proverTip?: bigint
-  /** DAI the executor swaps to ETH for the recipient; even DAI is then a swapped payout. */
   daiForGas?: bigint
-  /** Where a swap key's quote is read: the page's when absent. */
   quotes?: (key: SwapKey) => ReadonlyStore<QueryState<SwapQuote>>
 }): WithdrawalQuoteState {
   const { page } = useSession()
@@ -77,12 +65,10 @@ export function useSwapSimulation({
     [sourceKey, receiveAsset, amount, recipient, proverTip, daiForGas],
   )
   const { key, before } = useDebouncedKey(typed, SWAP_DEBOUNCE_MS)
-  // Testnet has no swap stack; sandbox and mainnet both deploy one.
   const swappable = network === Network.MAINNET || network === Network.SANDBOX
   const quoted = (k: RouteKey | undefined) =>
     swappable && k && priced(k) && swapsTo(k) ? (quotes ?? page.swapQuote)(k) : UNREAD
   const read = useStore(quoted(key))
-  // The key held before carries its fee, read only until the held key has one of its own.
   const carry = before && sameRoute(before, typed) && !feeOf(read) ? before : undefined
   const earlier = useStore(quoted(carry))
 
@@ -91,7 +77,6 @@ export function useSwapSimulation({
   return shownQuote(typed, { key, state: read }, carry && { key: carry, state: earlier })
 }
 
-/** The executor's protocol fee inside a quoted fee, and who receives it; nothing when it takes none. */
 export function ProtocolFeeNote({ fee, beneficiary }: { fee?: bigint; beneficiary?: Address }) {
   if (!fee) return null
   const shown = usdFigure(formatUnits(fee, DEFAULT_DECIMALS))

@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The saved ether.fi Cash address: the most recently used live row is the default, a replacement
- * rewrites that row, and a rewrite the store refuses saves afresh.
- */
 import { describe, expect, it } from "vitest"
 import { getAddress } from "viem"
 import { savedEtherfiAddress, type Contact, type RecordSet } from "@obsidion/front-core"
@@ -76,7 +72,6 @@ describe("saveEtherfiAddress", () => {
 
   it("saves afresh when the store refuses the rewrite", async () => {
     const book = await bookOf([etherfiRow(SAVED, 2), etherfiRow(NEXT, 1)])
-    // The rewrite collides with the live NEXT row.
     await expect(
       book.updateL1WalletContact({
         originalAddress: SAVED,

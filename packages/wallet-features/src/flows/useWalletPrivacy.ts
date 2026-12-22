@@ -13,10 +13,6 @@ import { useDepositFunders, type AddressReadsPage } from "./useAddressFacts"
 import { useWithdrawals } from "./withdraw/useWithdrawals"
 import { rateWallets, type WalletPrivacy, type WalletReads } from "../walletPrivacy"
 
-/**
- * Rates each saved wallet from its L1 activity and, but for an ether.fi address, its ENS name. Each
- * rating shows once both read and the deposits load; a new mount reads the activity again.
- */
 export function useWalletPrivacy(
   session: Pick<
     Session,
@@ -64,7 +60,6 @@ export function useWalletPrivacy(
   )
 }
 
-/** An ether.fi address reads no name: the app names it. Built per mount. */
 const noEtherfiName = () =>
   memoryStore<QueryState<string | null>>({ status: "ready", value: null, refreshing: false })
     .readonly

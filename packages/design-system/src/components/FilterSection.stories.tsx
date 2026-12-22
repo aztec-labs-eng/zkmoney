@@ -11,7 +11,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Account with Vault nested under it, as when Savings is chosen. */
 export const Nested: Story = {
   args: { label: "Account", children: null },
   render: (args) => {

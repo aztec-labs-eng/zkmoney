@@ -6,7 +6,6 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import { createPool } from "../../src/db/pool.js"
 import { IdentityHasher } from "../../src/stores/identityHash.js"
 
-// migrate.ts re-applies every file on every deploy, so 008's DELETE runs against live claims each time.
 const pool = createPool()
 const hasher = new IdentityHasher("test-pepper")
 
@@ -21,8 +20,6 @@ const sql = readFileSync(
   "utf-8",
 )
 
-// sponsorship_quota is dropped by 011 after globalSetup's run. A missing table fails the whole
-// batch, so run each statement alone and tolerate "does not exist", as migrate.ts does per file.
 async function runMigration008() {
   const statements = sql
     .split("\n")

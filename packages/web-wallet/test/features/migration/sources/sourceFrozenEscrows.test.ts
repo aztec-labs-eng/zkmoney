@@ -1,8 +1,3 @@
-/**
- * sourceFrozenEscrows — which of this browser's link rows become discovery hints for a frozen source:
- * the rows the residual probe attributes to it, in this rollup's database and earlier ones, and only
- * links on the source's chain and rollup, read for one account.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -24,7 +19,6 @@ const h = vi.hoisted(() => ({
 }))
 
 const linkRows = {
-  // A database stands for its own rows here, links folded in.
   storedTransfers: (rows: unknown[]) => rows,
   linkedActivity: (transfers: { all(): Promise<unknown[]> }) => transfers.all(),
   markPaylinkMigrated: (txHash: string) => {
@@ -54,7 +48,6 @@ const row = (name: string, over: Record<string, unknown> = {}) => ({
   ...over,
 })
 const names = (rows: Array<{ link: { name: string } }>) => rows.map((r) => r.link.name)
-/** The session the rows are read for, account "acct-a"; `h.storageId` is the committed account. */
 const own = {
   page: {
     config: { l1ChainId: 31337 },

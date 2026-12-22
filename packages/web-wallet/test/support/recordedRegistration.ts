@@ -1,13 +1,8 @@
-/**
- * A registration SIPA as the wallet records it when the address is derived: its origin names the
- * forwarding table, whose registration row names the portal capacity is read from.
- */
 import type { Address, Hex } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import { seedSipaDeposit } from "./sipaDeposits"
 
 export const ORIGINAL_TABLE = "0x7777777777777777777777777777777777777777" as Address
-/** Not the active bucket's portal (`FAKE_ACTIVE_KEY`): capacity must come from this one. */
 export const ORIGINAL_PORTAL = "0x9999999999999999999999999999999999999999" as Address
 
 export function originalTerms(token: string): SipaPortalTerms {
@@ -24,11 +19,8 @@ export async function seedRecordedRegistration(input: {
   token: string
   registrationFee: bigint
   l1ChainId: number
-  /** Leave the origin out, as a record from before origins were stored. */
   withoutOrigin?: boolean
-  /** A table row's terms are read once per page, so a test that counts reads uses its own table. */
   forwardingTable?: Address
-  /** The deposit was recovered off the address (a refunded registration). */
   recovered?: boolean
 }): Promise<void> {
   await seedSipaDeposit({

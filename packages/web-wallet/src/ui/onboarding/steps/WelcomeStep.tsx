@@ -3,14 +3,6 @@ import { Icon } from "@obsidion/web-ds"
 import { OnboardingCard } from "../OnboardingCard"
 import { SignupStepper } from "./SignupStepper"
 
-/**
- * Step two of a paylink-funded signup (Figma 11118:53767): the welcome for the reserved tag, the
- * payment's split (the account is paid for out of it, so the person sees what they keep before
- * creating it), then the ceremony. `actions` is the CTA or whatever the ceremony is showing
- * in its place (spinner, device gate, refusal); `notices` sits above it. A `gated` hold shows the
- * gate's own sheet alone: it carries the split itself. While
- * the ceremony runs (`busy`) the welcome steps aside; the split stays with the spinner.
- */
 export function WelcomeStep({
   tag,
   resuming = false,
@@ -25,7 +17,6 @@ export function WelcomeStep({
   resuming?: boolean
   gated?: boolean
   busy?: boolean
-  /** The payment's split rows. */
   split?: ReactNode
   notices?: ReactNode
   actions: ReactNode

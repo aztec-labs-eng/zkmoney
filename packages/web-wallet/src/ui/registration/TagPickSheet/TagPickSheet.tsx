@@ -15,11 +15,6 @@ import copy from "@obsidion/wallet-features/registration/TagPickSheet/TagPickShe
 import styles from "./TagPickSheet.module.css"
 
 type Flow = ReturnType<typeof openTagPickFlow>
-/**
- * `errorNote`: the pick's error, for a host that shows it with its actions. `dimmed`: the typed
- * tag cannot be taken, so the host's button looks disabled and its tap calls `explain`, which
- * says why under the field.
- */
 type View = ReturnType<Flow["view"]["get"]> & {
   pick: Flow["pick"]
   errorNote: ReactNode
@@ -27,18 +22,14 @@ type View = ReturnType<Flow["view"]["get"]> & {
   explain: () => void
 }
 
-/** A tag pick over `tagPickFlow`; each host brings its words, its pick and its actions. */
 export function TagPickSheet(props: {
   flow: Omit<TagPickDeps, "fire" | "page">
   className: string
   label: string
-  /** Above the title, inside the sheet. */
   art?: ReactNode
   title: ReactNode
   input: { label: string; placeholder: string }
-  /** A visible label over the field, which then also holds the pick's error. */
   fieldLabel?: string
-  /** In the field after the input and its availability icon. */
   adornment?: (view: View) => ReactNode
   onClose: () => void
   children: (view: View) => ReactNode

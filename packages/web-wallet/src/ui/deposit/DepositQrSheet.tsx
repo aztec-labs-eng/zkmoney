@@ -5,7 +5,6 @@ import { CornerButton } from "../parts/flow/CornerButton/CornerButton"
 import { shortL1Addr } from "../parts/format"
 import { GradientQrCard } from "../parts/GradientQrCard"
 
-/** White-on-gradient QR of an EIP-681 ERC-20 transfer URI — wallets scan it and pre-fill send. */
 export function DepositQrSheet({
   address,
   paymentUri,
@@ -18,9 +17,7 @@ export function DepositQrSheet({
   address: string
   paymentUri: string
   copied: boolean
-  /** Names the address for the flow showing it — a request payer is not depositing. */
   title?: string
-  /** The payment's limit, shown right under the code. */
   limits?: ReactNode
   onCopy: () => void
   onClose: () => void

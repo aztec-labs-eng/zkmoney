@@ -1,9 +1,3 @@
-/**
- * U10 — web inbox adapters + chain-native ingest. Pure-module tests: the scanner and receivers run
- * against fakes for the event source / registry, and against the real web store adapters over
- * in-memory storage.
- */
-
 import { describe, expect, it } from "vitest"
 import { AztecPaymentRequestCodec, type AztecPaymentRequestContent } from "@obsidion/sdk"
 import {
@@ -66,10 +60,8 @@ function memStorage(): IStorageAdapter {
   }
 }
 
-/** Each test store's database, which its scan cursor shares. */
 const dbOf = new WeakMap<Transfers, Database>()
 
-/** A fresh activity store over memory. */
 async function freshTxStorage(_storage: IStorageAdapter): Promise<Transfers> {
   const db = openDatabase(memoryBackend())
   const transfers = createTransfers({ db, now: () => Date.now() })
@@ -150,7 +142,6 @@ describe("web chain-native transfer ingest", () => {
     const row = (await txStorage.byHash(TX_HASH)) as TokenTransaction | undefined
     expect(row).toBeDefined()
     expect(row!.to).toBe("bob")
-    // Unknown sender attributes by the registry-verified meta tag and is saved as a contact.
     expect(row!.from).toBe("alice")
     expect(row!.senderL2Address).toBe(SENDER_L2)
     expect(contacts.writes).toEqual([
@@ -256,7 +247,6 @@ describe("createRequestStoreWrites", () => {
       note: "lunch",
     }
     expect((await receiver.process({ content: announce })).status).toBe("accepted")
-    // Duplicate delivery is a no-op.
     expect((await receiver.process({ content: announce })).status).toBe("duplicate")
 
     const rows = requests.view.get()
@@ -371,10 +361,6 @@ describe("requests from someone who paid the user", () => {
   }
   const packet = { content: announce, senderXmtpAddresses: ["0xpeer"] }
 
-  /**
-   * Contact book, request store and receiver over one storage, after alice sent 0.01 unasked, or
-   * with alice as a row the wallet added (`autoAdded`), as an earlier build saved a sender.
-   */
   async function afterTransfer(allowNonContacts: boolean, autoAdded = false) {
     const storage = memStorage()
     const contacts = testContacts()
@@ -400,7 +386,6 @@ describe("requests from someone who paid the user", () => {
       await scannerOver(txStorage, createContactsByL2(contacts), events).pass(scanContext)
       expect((await contacts.all()).find((c) => c.tag === "alice")).not.toHaveProperty("autoAdded")
     }
-    /** Whether Activity and the inbox read the stored request as from a non-contact. */
     const listedAsNonContact = async () => {
       const rows = (await contacts.all()).filter(isPaymentContactEntry)
       const request = (await requests.get(announce.requestId))!
@@ -422,7 +407,6 @@ describe("requests from someone who paid the user", () => {
       reason: "sender-not-admitted",
     })
 
-    // The save contactPay makes when the user pays a request from this sender.
     await contacts.addEntry({ name: "alice", address: SENDER_L2, verified: true, tag: "alice" })
     expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
     expect(await listedAsNonContact()).toBe(false)
@@ -447,7 +431,6 @@ describe("requests from someone who paid the user", () => {
       recipientTag: undefined,
       blockNumber: 6,
     })
-    // A failing resolver proves promoting an already-vouched autoAdded contact never hits the registry.
     const scanner = scannerOver(txStorage, createContactsByL2(contacts), [sendToAlice], async () =>
       Promise.reject(new Error("registry down")),
     )

@@ -1,4 +1,3 @@
-/** A token service reports the name, symbol and decimals its token's immutables commit to. */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"

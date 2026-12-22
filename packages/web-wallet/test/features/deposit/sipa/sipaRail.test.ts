@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The rail keys the scan with the account's own deposit nullifier hiding key. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { describe, expect, it } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -24,7 +23,6 @@ const TUPLE = {
 
 describe("openSipaKeys", () => {
   it("hands the scan the account's nullifier hiding key", async () => {
-    // Only registration uses the contract service and the PXE. The test never registers.
     const contractService = new ContractService(
       undefined,
       undefined,

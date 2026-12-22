@@ -15,7 +15,6 @@ const deposit = (id: string, amount: bigint) => ({
   leafIndex: `${id}-leaf`,
 })
 
-/** A source whose destination publishes no migration route, which a withdrawal never needs. */
 function fixture(candidates: ReturnType<typeof deposit>[], call = vi.fn(async () => ({}))) {
   const build = vi.fn(async ({ ids }: { ids: string[] }) => ({
     amount: ids.reduce((sum, id) => sum + BigInt(candidates.find((c) => c.id === id)!.amount), 0n),

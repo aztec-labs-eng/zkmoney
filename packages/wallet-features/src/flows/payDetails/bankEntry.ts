@@ -1,9 +1,3 @@
-/**
- * How a bank field is typed: the characters it keeps, and for a number banks print in groups, the
- * groups and their separator. The field adds each separator as a group fills, so "11" reads "11-",
- * and its placeholder shows the pattern, a "#" for each character. What it stores is unchanged:
- * each format's own normalizing drops the separators.
- */
 import {
   BANK_FORMATS,
   ibanLength,
@@ -12,7 +6,6 @@ import {
 } from "@obsidion/front-core/headless"
 
 export interface BankEntry {
-  /** Digits only, or letters and digits in capitals. */
   chars: "digits" | "code"
   max: number
   groups?: readonly number[]
@@ -20,7 +13,6 @@ export interface BankEntry {
   placeholder?: string
 }
 
-/** Fields of one fixed length that banks print without separators. */
 const FIXED: ReadonlySet<string> = new Set([
   "gb.account",
   "us.routing",
@@ -49,10 +41,6 @@ const grouped = (groups: readonly number[], separator: string): BankEntry => ({
   placeholder: pattern(groups, separator),
 })
 
-/**
- * How `key` is typed in `format` for a bank in `country`; none for free text, a bank's name or a
- * Czech or Slovak account, whose optional prefix makes any dash a guess.
- */
 export function bankEntry(
   key: BankFieldKey,
   format: BankFormatId,
@@ -63,7 +51,6 @@ export function bankEntry(
   if (key === "account" && format === "czLocal") return undefined
   if (key === "sortCode") return grouped([2, 2, 2], "-")
   if (key === "bsb") return grouped([3, 3], "-")
-  // Bank, branch, account and a suffix of two or three digits; the pattern shows two.
   if (key === "account" && format === "nz")
     return { ...grouped([2, 4, 7, 3], "-"), placeholder: pattern([2, 4, 7, 2], "-") }
   if (key === "iban") {
@@ -92,7 +79,6 @@ const kept = (entry: BankEntry, text: string) =>
     ? text.replace(/\D/g, "")
     : text.replace(/[^A-Za-z0-9]/g, "").toUpperCase()
 
-/** `chars` in the entry's groups, a separator after each full group that has one after it. */
 function laidOut(entry: BankEntry, chars: string): string {
   const { groups, separator = "" } = entry
   if (!groups) return chars
@@ -108,14 +94,9 @@ function laidOut(entry: BankEntry, chars: string): string {
   return out
 }
 
-/** A saved value as the field shows it, and as the row prints it. */
 export const bankFieldText = (entry: BankEntry | undefined, value: string): string =>
   entry ? laidOut(entry, kept(entry, value).slice(0, entry.max)) : value
 
-/**
- * The field's text after an edit turned `was` into `typed` with the caret at `caret`, and where the
- * caret goes. Deleting a separator deletes the character before it, as the separator is the field's.
- */
 export function typeBankField(
   entry: BankEntry,
   was: string,

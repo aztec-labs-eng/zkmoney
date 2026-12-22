@@ -4,10 +4,6 @@ import { protectionSentence } from "@obsidion/wallet-features/identity/protectio
 import { useProtection } from "../useProtection"
 import copy from "@obsidion/wallet-features/backupPasskey/AccountProtection/AccountProtection.copy"
 
-/**
- * The Passkeys sheet's Account protection card, open: `passkeys` is the count the sheet read off
- * the chain.
- */
 export function AccountProtection({ passkeys }: { passkeys?: number }) {
   const protection = useProtection(passkeys)
   if (!protection) return null

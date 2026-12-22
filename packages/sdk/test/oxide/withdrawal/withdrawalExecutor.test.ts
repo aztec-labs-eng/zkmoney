@@ -67,7 +67,6 @@ describe("executor kinds", () => {
   const functions = (abi: Abi) =>
     abi.flatMap((item) => (item.type === "function" ? [item.name] : []))
 
-  // The model gives a Sky executor no fee. Any change to its interface fails here, so a fee under any name is caught.
   it("pin the Sky executor's whole interface", () => {
     expect(functions(SkyWithdrawalExecutorAbi).sort()).toEqual([
       "ASSET",

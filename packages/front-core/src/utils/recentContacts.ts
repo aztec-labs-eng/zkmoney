@@ -7,7 +7,6 @@ import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { normalizeTag } from "./normalizeTag"
 
 export interface ContactActivitySources {
-  /** Every source below is read. Until then, a person may be missing or ranked too low. */
   hydrated?: boolean
   transactions?: readonly Transaction[]
   requests?: readonly PaymentRequest[]
@@ -15,7 +14,6 @@ export interface ContactActivitySources {
   withdrawals?: readonly WithdrawalRecord[]
 }
 
-/** Latest initiated interaction, using the same persisted clocks as contact history. */
 export function recentContacts(
   contacts: readonly ContactRow[],
   sources: ContactActivitySources,

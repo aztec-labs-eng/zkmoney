@@ -8,21 +8,11 @@ import { type ExecutorCall, assertPayloadLength, encodeExecutorRelayerPayload } 
 const USER_PAYLOAD_PARAMETERS = [{ type: 'bytes32' }, { type: 'uint256' }] as const;
 const USER_PAYLOAD_BYTES = 64;
 
-/**
- * The user payload of `MigrationExecutor`. The executor deposits the amount less `relayerTip` into the new portal under
- * `recipientCommitment`, and pays `relayerTip` to the tip recipient.
- */
 export interface MigrationPayload {
-  /** The deposit commitment on the new portal; see `computeRecipientCommitment`. */
   recipientCommitment: Fr;
-  /**
-   * The tip in the migrated asset, paid to the tip recipient. The executor accepts a nonzero tip only when the asset is
-   * the payout token of its subsidy; for any other asset the tip must be 0.
-   */
   relayerTip: bigint;
 }
 
-/** A recipient commitment as a field or a 32-byte hex string. */
 export type RecipientCommitmentInput = Fr | Hex;
 
 export function encodeMigrationPayload(payload: {
@@ -48,10 +38,6 @@ export function decodeMigrationPayload(payload: Buffer): MigrationPayload {
   return { recipientCommitment: toRecipientCommitment(recipientCommitment), relayerTip };
 }
 
-/**
- * The amount that the executor deposits into the new portal: the executor amount less the tip. Throws when the
- * executor rejects the migration: the tip is more than the executor amount, or nothing stays to migrate.
- */
 export function migratedAmount(executorAmount: bigint, relayerTip: bigint): bigint {
   if (relayerTip > executorAmount) {
     throw new Error(`Migration relayer tip ${relayerTip} exceeds the executor amount ${executorAmount}.`);
@@ -62,14 +48,6 @@ export function migratedAmount(executorAmount: bigint, relayerTip: bigint): bigi
   return executorAmount - relayerTip;
 }
 
-/**
- * Build the executor call that routes a refund or a withdrawal of an old portal through `MigrationExecutor`. The
- * executor deposits the amount less `relayerTip` into the new portal under `recipientCommitment`.
- *
- * `relayerTip` defaults to 0 and `tipRecipient` defaults to the zero address. The executor accepts a nonzero tip only
- * when the asset is the payout token of its subsidy, and then it rejects a zero `tipRecipient`. The `MigrationSubsidy`
- * pays the relayer whatever the tip and the tip recipient are.
- */
 export function buildMigrationExecutorCall(args: {
   executor: EthAddress;
   recipientCommitment: RecipientCommitmentInput;
@@ -82,10 +60,6 @@ export function buildMigrationExecutorCall(args: {
   return { executor: args.executor, userPayload, relayerPayload };
 }
 
-/**
- * The commitment as a field. Throws when it is zero, which the executor rejects, or when it is not a field element,
- * which the Inbox of the new portal rejects.
- */
 function toRecipientCommitment(input: RecipientCommitmentInput): Fr {
   let commitment: Fr;
   if (input instanceof Fr) {

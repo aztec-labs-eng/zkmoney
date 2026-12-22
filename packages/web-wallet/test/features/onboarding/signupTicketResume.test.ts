@@ -1,6 +1,4 @@
 // @vitest-environment node
-// A ticket signup an earlier visit bound to its account, completed on this one.
-// The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, expect, it, vi } from "vitest"
 import { saveTicketSignupAccount, stashTicketSignup } from "@obsidion/front-core"
 import { createPasskeyTelemetry } from "@obsidion/passkey-web"

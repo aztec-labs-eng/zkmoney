@@ -23,7 +23,6 @@ const h = vi.hoisted(() => ({
     publicInputs: [] as string[],
   })),
   warm: vi.fn(async () => {}),
-  /** What the link's fragment decodes to. */
   params: { paylinkType: "ticket", secret: "secret" },
 }))
 
@@ -42,7 +41,6 @@ const prepared = ticket.createPreparedTicket({ prove: h.prove, warm: h.warm })
 const DAI = 10n ** 18n
 const refused = (status: number, error: string) =>
   new WalletError("accountService.refused", error, { data: { status: String(status), error } })
-/** The passkey's master secret, and the bootstrap owner it derives. */
 const secretKey = new Fr(7n)
 const owner = deriveBootstrapKey(secretKey).address.toLowerCase()
 const offer = {
@@ -54,7 +52,6 @@ const service = (info: object) =>
     redeemGoldenTicket: h.redeem,
   } as unknown as AccountServiceClient)
 
-/** A wallet whose node is at `head`; each test gets its own, so nothing prepared leaks between them. */
 const walletAt = (head: { block: number }) =>
   ({ node: { getBlockNumber: async () => head.block } } as never)
 
@@ -69,7 +66,6 @@ const preparedAt = (blockNumber: number) => ({
   nullifier: new Fr(2n),
 })
 
-/** The device's saved keys, where a ticket refused as spent is remembered. */
 let backend: MemoryBackend
 let device: TicketDevice
 const knownSpent = () =>
@@ -231,7 +227,6 @@ describe("redeemGoldenTicketForLink", () => {
       )
       expect(h.redeem).not.toHaveBeenCalled()
 
-      // The retry reads the note afresh, which finds the link spent.
       h.prepare.mockRejectedValue(spent)
       await expect(redeem(wallet)).rejects.toBe(spent)
       expect(h.settled).toHaveBeenCalledOnce()

@@ -1,8 +1,3 @@
-/**
- * CLI for the PostHog dashboard seeder:
- * `pnpm posthog:seed --env staging|production [--dry] [--prune] [--reset]`.
- * Operator tooling — runs from a shell with a personal API key, never from the service.
- */
 import "dotenv/config"
 
 import { createInterface } from "node:readline/promises"
@@ -11,7 +6,6 @@ import { parseSeedArgs, seedDestination } from "./environment.js"
 
 import { planReset, runSeed, type ResetPlan, type SeedAction } from "./seed.js"
 
-/** Prints the reset plan and asks the operator to type the environment name. */
 async function confirmReset(plan: ResetPlan, environment: string, dry: boolean): Promise<boolean> {
   for (const d of plan.dashboards) console.log(`delete: dashboard "${d.name}"`)
   for (const i of plan.insights) console.log(`delete: insight "${i.name}"`)
@@ -66,7 +60,6 @@ async function main(): Promise<void> {
   for (const action of summary.actions) {
     const key = `${action.kind} ${action.type}`
     counts.set(key, (counts.get(key) ?? 0) + 1)
-    // Deletes were printed as the plan and as each landed.
     if (action.kind !== "unchanged" && action.kind !== "delete")
       console.log(`${action.kind}: ${describe(action)}`)
   }

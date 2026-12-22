@@ -1,4 +1,3 @@
-/** The transactions sheet over the wallet's activity feed. */
 import { useMemo } from "react"
 import { transferPages, mergedRows, type TransferPages, type FeedItem } from "@obsidion/front-core"
 import { formatDateLabel, localDay } from "@obsidion/wallet-features/dateLabels"
@@ -9,7 +8,6 @@ import { PageEnd, pagedItems } from "../../parts/pagedRows/pagedRows"
 import { ActivityRow } from "../ActivityRow/ActivityRow"
 import { TransactionsSheet, type TransactionGroup } from "../../cutover/TransactionsSheet"
 
-/** Newest-first items under their day label. */
 export function groupByDay(items: readonly FeedItem[], now: number): TransactionGroup[] {
   const groups = new Map<string, FeedItem[]>()
   for (const item of items) {
@@ -25,7 +23,6 @@ export function groupByDay(items: readonly FeedItem[], now: number): Transaction
 export function ChooseTransactions({ onClose }: { onClose: () => void }) {
   const { transfers, reads } = useSession()
   const pages = useMemo(() => transferPages(transfers), [transfers])
-  // A paid link's row dates it, wherever the row sits.
   const rows = useMemo(
     () => mergedRows([pages.rows, reads.paying, reads.transfers]),
     [pages, reads],

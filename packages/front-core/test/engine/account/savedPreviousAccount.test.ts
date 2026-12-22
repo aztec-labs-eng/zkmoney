@@ -17,14 +17,12 @@ const move = (operationId: string) => ({
 })
 const KEY = "acct/previousAccount/previous"
 
-/** The store over `db`, opened after its session's Operations as the session opens it. */
 const open = (db: Database) => {
   const operations = createOperations({ db, now: () => 0 })
   return { operations, saved: createSavedPreviousAccount({ db, operations }) }
 }
 const opened = (backend: ReturnType<typeof memoryBackend>) => open(openDatabase(backend)).saved
 
-/** The address a session opened on `backend` reads once its load lands. */
 async function reopened(backend: ReturnType<typeof memoryBackend>) {
   const { address } = opened(backend)
   const off = address.subscribe(() => {})
@@ -69,7 +67,6 @@ describe("createSavedPreviousAccount", () => {
   it("fails every read and write while a saved chunk does not read, and keeps its bytes", async () => {
     const backend = memoryBackend()
     await opened(backend).saveMove(PREVIOUS, move("send-1"))
-    // A chunk as version 1 saved it, by its hash: version 2 reads only its Operation.
     const { operationId: _operationId, ...kept } = move("send-1")
     const raw = encodeRecord({
       id: "previous",
@@ -85,7 +82,6 @@ describe("createSavedPreviousAccount", () => {
 })
 
 describe("the previous account's version 1", () => {
-  /** A version 1 store holding `saved`. */
   const v1 = (saved: object) =>
     memoryBackend(
       new Map([

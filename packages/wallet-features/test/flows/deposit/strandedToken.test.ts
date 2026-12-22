@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The Settings recovery's read of ETH at a deposit address: an account's address recovers it, a legacy one cannot. */
 import { describe, expect, it, vi } from "vitest"
 import { zeroAddress, type Address } from "viem"
 import { NATIVE_ETH, type SipaDeposit } from "@obsidion/front-core/headless"
@@ -9,7 +8,6 @@ const SIPA = `0x${"5a".repeat(20)}` as Address
 const ETH_MARKER = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
 const ACCOUNT = { protocol: "factory" } as SipaDeposit["origin"]
 
-/** A session that keeps one record for `SIPA`, with no identity to seed registrations from. */
 function session(record: Partial<SipaDeposit>, ethBalance: bigint) {
   const getBalance = vi.fn(async () => ethBalance)
   const readContract = vi.fn(async () => {

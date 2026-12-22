@@ -1,4 +1,3 @@
-/** Raised by `ObsidionWallet.getDefaultSendOptions`: the wallet has no default fee payer. */
 export class FeeUnavailableError extends Error {
   constructor(options?: { cause?: unknown; message?: string }) {
     super(
@@ -8,7 +7,6 @@ export class FeeUnavailableError extends Error {
     )
     this.name = "FeeUnavailableError"
 
-    // Preserve prototype chain for `instanceof` after transpilation.
     Object.setPrototypeOf(this, FeeUnavailableError.prototype)
   }
 }

@@ -21,11 +21,8 @@ import { readNameCore, readNameCoreSeed } from '../names/name_core.js';
 import { rowKeyPattern } from '../names/row_bridges.js';
 import { type SweepFees, type TypeFees, rowTypeFees, sweepFeeRows } from '../names/table_rows.js';
 
-// The nightly deployment of a target: the features of its app, from oxidePeriphery.nightly in targets/<target>.json. The target sets sharedSeeds, so an ID <seed>-<label> reads <seed>.json.
 export type NightlyConfig = { features: string[] };
 
-// Oxide's current deployment, as its bridges/current.json and bridges file give it. Each bridge has its ID, its
-// underlying token and its Portal.
 export type OxideSide = {
   deploymentId: string;
   rollupVersion: string;
@@ -33,7 +30,6 @@ export type OxideSide = {
   bridges: Record<string, { id: string; token: string; portal: string }>;
 };
 
-// Everything one night fixes its units to.
 export type NightlyInputs = {
   chain: { chainId: number; genesisHash: string };
   oxide: OxideSide;
@@ -41,18 +37,13 @@ export type NightlyInputs = {
   domainOwner: string;
   operator: string;
   accountsSeedSha256: string | null;
-  // By feature key. A role names a row key.
   features: Record<string, { project: string; bridges: Record<string, string> }>;
   beneficiaryRow: string;
   sweepFees: SweepFees;
   fees: FeesSeed;
-  // The initcode digests of the OperationExecutor and the ForwardingTable, and the Broadcaster's class ID.
   code: { operationExecutor: string; forwardingTable: string; broadcasterClassId: string };
 };
 
-// The app deployment that the target's app manifest names now: its accounts, its bridges by row key, its features,
-// its name-core, its forwarding table, and the rows that the name-core wrote on the table by token (null when its
-// record lists none). The table's `codeMatches` says whether this build's initcode gives the table's address.
 export type CurrentDeployment = {
   id: string;
   accounts: string;
@@ -73,8 +64,6 @@ export type NightlyPlan = {
   featureIds: Record<string, string>;
   forwardingTableId: string;
   deploymentId: string;
-  // The Portal that the wallet pins: that of the first bridge key of the app, in sorted order. Oxide's deployment may
-  // list bridges that the app does not serve.
   portal: string;
 };
 
@@ -91,7 +80,6 @@ export function parseNightlyConfig(value: unknown, what: string): NightlyConfig 
   return { features: [...(features as string[])].sort() };
 }
 
-// <seed>-<the first 8 hex characters of the SHA-256 of the unit's fixed inputs>.
 function hashedId(seed: string, inputs: unknown): string {
   const id = `${seed}-${canonicalSha256(inputs).slice(0, 8)}`;
   requireValue(unitIdPattern.test(id) && id.length <= maxUnitIdLength, `${id} is not a valid unit ID`);
@@ -100,8 +88,6 @@ function hashedId(seed: string, inputs: unknown): string {
 
 type PlannedRow = { bridge: string; token: string; portal: string; fees: TypeFees };
 
-// The table is append-only: a token it lists keeps its Portal, and a SIPA factory it lists keeps its fees. The
-// factories stay the same only while name-core keeps its ID.
 function appendsTo(
   listed: CurrentDeployment['tableRows'],
   rows: Record<string, PlannedRow>,
@@ -120,22 +106,6 @@ function appendsTo(
   });
 }
 
-// Chooses the unit IDs of one night. Oxide's deployment and bridges are given; the bridges of the run are the rows of
-// the name-core seed. Each zk.money unit's ID is its seed name and a digest of its fixed inputs:
-// - chn: the L1, the L2, the OperationExecutor's initcode and the Broadcaster's class ID.
-// - fea-<key>: the L1, the L2, the project and the bridge of each role.
-// - acc: the L1, the name owner, the domain owner and the accounts seed when it adopts contracts.
-// - nc: its accounts and its initial beneficiary, the name owner.
-// - rop: its accounts and the operator.
-// - fee: the L1, the L2, the Portal owner, the ClaimFPC that it funds, the fee asset, the converter and the pool terms
-//   other than the minimum.
-// Two units can stay:
-// - ftb: the current table stays while it has this night's owner, L2 and beneficiary row, this build's initcode gives
-//   its address, and the night only appends to it (appendsTo). Otherwise its digest covers the name owner, the L2, the
-//   beneficiary row, its initcode, the rows, and the table that it replaces.
-// - dep: the current deployment stays while its accounts stay and it only gains bridges and features (planEntry).
-//   Otherwise its digest covers its accounts, bridges and features, and the deployment that it replaces.
-// A replacement's digest covers the ID it replaces, so a later night never returns to an earlier ID.
 export function planNightlyIds(
   config: NightlyConfig,
   inputs: NightlyInputs,
@@ -241,15 +211,12 @@ function initcode(file: string, args: unknown[] = []): Hex {
 const executorArtifact = 'OperationExecutor.sol/OperationExecutor.json';
 const tableArtifact = 'ForwardingTable.sol/ForwardingTable.json';
 
-// The address of a forwarding table under its ID, from this build's initcode: the label of the module's salt is
-// forwarding-table, and Etherplan deploys through its CREATE2 factory.
 function tableAddress(environment: string, id: string, owner: string, rollupVersion: string, beneficiary: string) {
   const salt = keccak256(stringToHex(`${etherplanMixer(environment, 'forwardingTable', id)}:forwarding-table`));
   const code = initcode(tableArtifact, [{ owner, rollupVersion: BigInt(rollupVersion), beneficiary, rows: [] }]);
   return getContractAddress({ opcode: 'CREATE2', from: create2Factory, salt, bytecode: code }).toLowerCase();
 }
 
-// The class ID of the Broadcaster that @obsidion/contracts pins.
 async function broadcasterClassId(): Promise<string> {
   const [{ loadContractArtifact }, { getContractClassFromArtifact }] = await Promise.all([
     import('@aztec-labs/aztec.js/abi'),
@@ -259,7 +226,6 @@ async function broadcasterClassId(): Promise<string> {
   return (await getContractClassFromArtifact(artifact)).id.toString();
 }
 
-// Oxide's current deployment: the one that its bridges/current.json names, read from its bridges file.
 function readOxideSide(site: string): OxideSide {
   const currentUrl = new URL('bridges/current.json', site).href;
   const named = record(
@@ -281,7 +247,6 @@ function readOxideSide(site: string): OxideSide {
   };
 }
 
-// The app deployment that the app manifest's apps/current.json in `bucket` names, or null when it has none.
 function readCurrentDeployment(store: Store, bucket: string, majorVersion: string): CurrentDeployment | null {
   const site = deployEnvironment();
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'zkmoney-nightly-'));
@@ -339,11 +304,6 @@ function pairs(values: Record<string, string>): string {
     .join(',');
 }
 
-// plan_nightly_ids OUTPUT_FILE: chooses the unit IDs of the target's nightly deployment (planNightlyIds) and writes
-// them, with the inputs of deploy-oxide-periphery.yml and the Portal that the wallet pins,
-// to OUTPUT_FILE and to GITHUB_OUTPUT when it is set. It reads TARGET_ENVIRONMENT, RELEASE_BUCKET (the unit records),
-// MANIFEST_BUCKET (the app manifest) and MAJOR_VERSION, the environment's AWS settings, Oxide's bridges files and the
-// build's contract artifacts.
 export async function planNightlyIdsCommand(args: string[]): Promise<void> {
   const [outputFile, ...extra] = args;
   requireValue(outputFile && extra.length === 0, 'usage: plan_nightly_ids OUTPUT_FILE');
@@ -356,7 +316,6 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
     record(targetDocument(environment)?.oxidePeriphery, `${environment} oxidePeriphery`).nightly,
     `${environment} nightly`,
   );
-  // With sharedSeeds, any label reads the seed of its seed name.
   const seed = (name: string) => `${name}-plan`;
   const oxide = readOxideSide(site.oxide.site);
   const inputs: NightlyInputs = {

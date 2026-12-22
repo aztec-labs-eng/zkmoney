@@ -37,7 +37,6 @@ vi.mock("@xmtp/browser-sdk", async () => (await import("../../support/fakeXmtpSd
 
 import { XMTP_BUILD_RETRY_MS, type WebXmtpClient } from "../../../src/platform/xmtp/WebXmtpClient"
 
-/** Where an older build kept the inbox's revoke stamp; the inbox store carries it. */
 const REVOKED_AT_KEY = `xmtp.v2.revokedAt.${INBOX_ID}`
 
 useFakeSdk()
@@ -119,7 +118,6 @@ describe("WebXmtpClient warm-start registration guard", () => {
       const pending = createWith(storage)
       await vi.advanceTimersByTimeAsync(0)
       expect(build).toHaveBeenCalledTimes(1)
-      // The 1 s wait ends on the page clock's first whole second past it.
       await vi.advanceTimersByTimeAsync(1_499)
       expect(build).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(1)
@@ -388,7 +386,6 @@ describe("WebXmtpClient installation cap preflight", () => {
       const pending = createWith(memoryInbox())
       await vi.advanceTimersByTimeAsync(0)
       expect(createBackend).toHaveBeenCalledTimes(1)
-      // The 500 ms backoff ends on the clock's next whole second.
       await vi.advanceTimersByTimeAsync(999)
       expect(createBackend).toHaveBeenCalledTimes(1)
       expect(create).not.toHaveBeenCalled()

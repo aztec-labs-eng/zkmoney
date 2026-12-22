@@ -16,7 +16,6 @@ beforeAll(() => {
   if (!disposable || process.env.DATABASE_URL !== disposable) {
     throw new Error("Only the disposable globalSetup Docker database is allowed")
   }
-  // A session zone off the hour: truncating in the session zone instead of UTC lands on :30.
   pool = new pg.Pool({
     connectionString: process.env.DATABASE_URL,
     options: "-c TimeZone=Asia/Kolkata",
@@ -85,10 +84,8 @@ describe("passkey_ceremony hour precision", () => {
       expect((await post(campaign)).status).toBe(204)
       const wallet = { session_id: sid, platform: "web", app_version: "dev", props: campaign.props }
       expect((await post(wallet)).status).toBe(204)
-      // A slow request that read its hour before the boundary lands after a current-hour row.
       clock = new Date("2026-09-16T10:59:59.950Z")
       expect((await post({ ...campaign, platform: undefined })).status).toBe(204)
-      // A wallet signup in the same hour: it waits for the hour alongside the campaign's rows.
       expect(
         (await post({ platform: "web-signup", app_version: sha, props: campaign.props })).status,
       ).toBe(204)
@@ -110,7 +107,6 @@ describe("passkey_ceremony hour precision", () => {
     const hourOf = (id: string) =>
       (rows.find((row) => row.id === id)!.created_at as Date).toISOString()
 
-    // Only the wallet row is captured inline.
     await forwarder.flush()
     expect(sent().map((event) => event.distinct_id)).toEqual([sid])
     fetchFn.mockClear()
@@ -132,13 +128,11 @@ describe("passkey_ceremony hour precision", () => {
     const runAt = (iso: string) =>
       forwardPasskeyEvents(pool, forwarder, { now: () => new Date(iso) })
 
-    // The 10:00 hour closed less than five minutes ago.
     expect(await runAt("2026-09-16T11:04:00Z")).toBe(0)
     expect(fetchFn).not.toHaveBeenCalled()
     const { uuid_key: key } = await state()
     expect(key).toMatch(/^[0-9a-f]{64}$/)
 
-    // PostHog answers 200 without acknowledging: the hour stays unsent, the key and counts stay.
     reply = '{"status":0}'
     expect(await runAt("2026-09-16T11:05:00Z")).toBe(0)
     expect(await state()).toEqual({
@@ -151,7 +145,6 @@ describe("passkey_ceremony hour precision", () => {
     const unacknowledged = sent()
     fetchFn.mockClear()
 
-    // The 10:00 hour holds rows 1, 4 and 5, whatever row 2's id says.
     reply = '{"status":1}'
     expect(await runAt("2026-09-16T11:05:00Z")).toBe(3)
     expect(await state()).toEqual({
@@ -175,7 +168,6 @@ describe("passkey_ceremony hour precision", () => {
     expect(hourOf("4")).toBe(hourOf("1"))
     expect(hourOf("5")).toBe(hourOf("1"))
     const uuids = (events: SentEvent[]) => events.map((event) => event.uuid).sort()
-    // The resend is the same hour under the same logical identity, not a second set of events.
     expect(uuids(tenOClock)).toEqual(uuids(unacknowledged))
     expect(new Set(uuids(tenOClock)).size).toBe(3)
     expect(tenOClock.filter((event) => event.properties.platform === "web-signup")).toHaveLength(1)
@@ -273,7 +265,6 @@ describe("hand-off diagnostics", () => {
           headers: { "content-type": "application/json", "user-agent": "Mozilla/5.0" },
           body: JSON.stringify(body),
         })
-      // A wallet envelope with a session id still lands as an anonymous signup-channel row.
       await post({
         event: "handoff_received",
         platform: "web",
@@ -291,7 +282,6 @@ describe("hand-off diagnostics", () => {
         platform: "web-signup",
         props: { ceremony: "create", outcome: "succeeded" },
       })
-      // The mobile app's daily wallet ping rides the same hour under its own platform.
       await post({ event: "wallet_opened", platform: "ios", app_version: "0.0.1+202611271002" })
       const { rows } = await pool.query(
         `SELECT event, session_id, platform, user_agent,

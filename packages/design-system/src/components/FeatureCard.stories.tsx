@@ -29,7 +29,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Payments' two lead cards. */
 export const Payments: Story = {
   args: { title: "" },
   render: () => (
@@ -54,7 +53,6 @@ export const Phone: Story = {
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
 }
 
-/** Settings' two lead cards: a brand tile, a gradient title and a chevron, in one row. */
 export const WithIcon: Story = {
   args: { title: "" },
   render: () => (

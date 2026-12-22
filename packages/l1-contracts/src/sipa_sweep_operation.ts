@@ -25,23 +25,18 @@ import { type LegacySipaDeployArgs, encodeLegacySipaDeploy } from './legacy_sipa
 import { type SweepArgs, encodeDeployAndSweepForSubsidy, encodeSweep, encodeSweepForSubsidy } from './sipa.js';
 import { type SipaCloneArgs, encodeDeploySIPA } from './sipa_factory.js';
 
-/** Canonical Multicall3 deployment; batches the deploy+sweep into one atomic L1 call. */
 export const MULTICALL3_ADDRESS = MULTI_CALL_3_ADDRESS as Address;
 
-/** One sub-call in an `aggregate3` batch. */
 export interface Aggregate3Call {
   target: Address;
-  /** When false, a reverting sub-call reverts the whole batch (the deploy+sweep is all-or-nothing). */
   allowFailure: boolean;
   callData: Hex;
 }
 
-/** Encode the `aggregate3(calls)` calldata for a Multicall3 batch. */
 export function encodeAggregate3(calls: Aggregate3Call[]): Hex {
   return encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [calls] });
 }
 
-/** Whether an address has contract code on chain, i.e. the SIPA has already been deployed. */
 export async function isContractDeployed(publicClient: PublicClient, address: Address): Promise<boolean> {
   const code = await publicClient.getCode({ address });
   return code !== undefined && code !== '0x';
@@ -49,30 +44,20 @@ export async function isContractDeployed(publicClient: PublicClient, address: Ad
 
 export interface BuildSipaSweepOperationParams {
   sipa: Address;
-  /** `relayer` MUST be the operation executor: it is the address the sweep pays, and the executor forwards the payout. */
   sweepArgs: SweepArgs;
-  /**
-   * The deposit subsidy that drives the sweep through `sweepForSubsidy`. When a code-free EOA sends the operation
-   * through the bound executor, the subsidy pays on top of the fee. Without one the SIPA is swept directly and the
-   * operation earns the fee alone.
-   */
   depositSubsidy?: Address;
-  /** The token the sweep pays the fee and the subsidy in; see `depositPayoutTokenFor`. */
   payoutToken: Address;
   condition: L1OperationCondition;
 }
 
 export interface BuildSipaDeployAndSweepOperationParams extends BuildSipaSweepOperationParams {
-  /** The factory that deploys the SIPA. */
   sipaFactory: Address;
   deployArgs: SipaCloneArgs | LegacySipaDeployArgs | IntentSipaDeploy;
   multicall3?: Address;
 }
 
-/** An intent-factory SIPA: its intent is what that factory's subsidy deploys it by. */
 export type IntentSipaDeploy = IntentSipaDeployArgs & { intent: SipaIntent };
 
-/** The sweep sub-call: through the deposit subsidy when there is one, straight at the SIPA otherwise. */
 function sweepCall(params: BuildSipaSweepOperationParams): Aggregate3Call {
   if (!params.depositSubsidy) {
     return { target: params.sipa, allowFailure: false, callData: encodeSweep(params.sweepArgs) };
@@ -81,7 +66,6 @@ function sweepCall(params: BuildSipaSweepOperationParams): Aggregate3Call {
   return { target: params.depositSubsidy, allowFailure: false, callData };
 }
 
-/** Sweeps a SIPA that already has code, in one call. */
 export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): BroadcastL1Operation {
   const sweep = sweepCall(params);
   return {
@@ -92,10 +76,6 @@ export function buildSipaSweepOperation(params: BuildSipaSweepOperationParams): 
   };
 }
 
-/**
- * Deploys a SIPA and sweeps it in one L1 call: `deployAndSweepForSubsidy` with a deposit subsidy and non-legacy
- * `deployArgs`, otherwise a Multicall3 batch. Use `buildSipaSweepOperation` for a SIPA that already has code.
- */
 export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweepOperationParams): BroadcastL1Operation {
   const { deployArgs } = params;
   if (params.depositSubsidy && !('recoveryAddress' in deployArgs)) {
@@ -119,7 +99,6 @@ export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweep
   }
   const deploy: Aggregate3Call = {
     target: params.sipaFactory,
-    // We allow failure to prevent relayer grief attack where just deploying could prevent relayers from sweeping.
     allowFailure: true,
     callData:
       'recoveryAddress' in deployArgs
@@ -136,24 +115,17 @@ export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweep
   };
 }
 
-/** The `deploySIPA` call of a deploy-and-sweep batch: the factory it targets and the args that fix the SIPA address. */
 export interface SipaDeployCall {
   factory: Address;
   args: SipaCloneArgs;
 }
 
-/** The SIPA and the token a broadcast sweep operation drains, for any of the three sweep shapes. */
 export interface SipaSweepTarget {
   sipa: Address;
   token: Address;
-  /** Present for a deploy-and-sweep batch, so a reader can predict the SIPA before it has code. */
   deploy?: SipaDeployCall;
 }
 
-/**
- * Decode the SIPA and the token of a sweep operation: `sweep(...)` on the SIPA, `sweepForSubsidy(...)` on the deposit
- * subsidy, or a Multicall3 `aggregate3` batch that holds one of the two. Undefined for any other operation.
- */
 export function decodeSipaSweepOperation(operation: BroadcastL1Operation): SipaSweepTarget | undefined {
   const target = getAddress(operation.target.toString());
   const data: Hex = `0x${operation.calldata.toString('hex')}`;
@@ -170,10 +142,8 @@ export function decodeSipaSweepOperation(operation: BroadcastL1Operation): SipaS
   return sweep === undefined || deploy === undefined ? sweep : { ...sweep, deploy };
 }
 
-/** A `deployAndSweepForSubsidy` operation. The call carries no SIPA address, so a reader derives it on chain. */
 export interface SubsidizedDeployAndSweep {
   depositSubsidy: Address;
-  /** The factory that the subsidy deploys the SIPA through. */
   sipaFactory: Address;
   token: Address;
   intentHash: Hex;
@@ -181,7 +151,6 @@ export interface SubsidizedDeployAndSweep {
   resweepable: boolean;
 }
 
-/** Decode a `deployAndSweepForSubsidy` operation. Undefined for any other operation. */
 export function decodeSubsidizedDeployAndSweep(operation: BroadcastL1Operation): SubsidizedDeployAndSweep | undefined {
   const data: Hex = `0x${operation.calldata.toString('hex')}`;
   const depositSubsidy = getAddress(operation.target.toString());
@@ -199,7 +168,6 @@ export function decodeSubsidizedDeployAndSweep(operation: BroadcastL1Operation):
       };
     }
   } catch {
-    /* not a subsidized deploy-and-sweep */
   }
   return undefined;
 }
@@ -212,7 +180,6 @@ function decodeDeployCall(factory: Address, data: Hex): SipaDeployCall | undefin
       return { factory, args: { intentHash, recoveryCommitment, resweepable } };
     }
   } catch {
-    /* not a deploy call */
   }
   return undefined;
 }
@@ -233,7 +200,6 @@ function decodeSweepCall(target: Address, data: Hex): SipaSweepTarget | undefine
       return { sipa: getAddress(subsidy.args[0]), token: getAddress(subsidy.args[1]) };
     }
   } catch {
-    /* not a subsidy call */
   }
   try {
     const sweep = decodeFunctionData({ abi: SIPAAbi, data });
@@ -241,7 +207,6 @@ function decodeSweepCall(target: Address, data: Hex): SipaSweepTarget | undefine
       return { sipa: target, token: getAddress(sweep.args[0]) };
     }
   } catch {
-    /* not a sweep call */
   }
   return undefined;
 }

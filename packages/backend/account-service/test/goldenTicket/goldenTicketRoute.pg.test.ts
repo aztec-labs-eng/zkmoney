@@ -1,7 +1,3 @@
-/**
- * POST /domain/golden-ticket as the wire sees it: a real bootstrap-key gate, the real bb.js verifier
- * over a proof the sdk sandbox test produced, a stubbed node, and the real ticket and policy stores.
- */
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -38,7 +34,6 @@ const fixture = JSON.parse(
   readFileSync(resolve(__dirname, "../fixtures/golden-ticket.json"), "utf-8"),
 ) as Fixture
 
-// The fixture's `owner` is this key's address; the sdk test binds the proof to it.
 const bootstrap = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
 const stranger = privateKeyToAccount(`0x${"43".repeat(32)}` as Hex)
 const pool = createPool()
@@ -53,7 +48,6 @@ const config: GoldenTicketConfig = {
   paused: false,
 }
 
-/** Only what /info reads; the ticket route itself never touches the service. */
 const service = {
   registry: `0x${"11".repeat(20)}`,
   chainId: 31337n,
@@ -154,13 +148,11 @@ describe("POST /domain/golden-ticket", () => {
 
   it("refuses a ticket bound to someone else, and a spent ticket from a second key", async () => {
     await withServer(buildApp(), async (base) => {
-      // The signer is not the proof's owner.
       const mismatch = await redeem(base, stranger)
       expect(mismatch.status).toBe(403)
       expect(mismatch.json.error).toBe("ticket_owner_mismatch")
 
       await redeem(base, bootstrap)
-      // Same nullifier, a proof re-bound by lying about the owner: the proof no longer verifies.
       const forged = await redeem(base, stranger, { owner: stranger.address })
       expect(forged.status).toBe(400)
       expect(forged.json.error).toBe("ticket_invalid")

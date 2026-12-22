@@ -120,7 +120,6 @@ describe("sentRecipientApprovals", () => {
       [EVE, "eve", true],
     ])
 
-    // Marker prevents re-approving a contact deleted and later auto-added again.
     await contacts.removeEntry({ address: ALICE })
     await contacts.addEntry({
       name: "alice",

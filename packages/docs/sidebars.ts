@@ -8,7 +8,6 @@ const CONTENT_DIR = fileURLToPath(new URL("./content", import.meta.url))
 
 const pages = docPages({ faq: faqVisible(CONTENT_DIR, { showDrafts: showDrafts(process.env) }) })
 
-/** One sidebar, one category per group of the page table in src/docs.ts. */
 const sidebars: SidebarsConfig = {
   docs: docNav(pages).map(({ group, items }) => ({
     type: "category" as const,

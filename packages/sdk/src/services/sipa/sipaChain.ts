@@ -1,37 +1,23 @@
-/**
- * The L1 logs every tracked SIPA shares, read for any number of SIPAs per request. Each filter names
- * its SIPAs in an indexed topic: the portal's deposits by commitment, token transfers by sender or
- * recipient.
- */
-
 import type { Address, Hex, PublicClient } from "viem"
 import { erc20Abi, parseEventLogs } from "viem"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { chunkedContractEvents } from "../helpers/l1Logs.js"
 
-/** Topic values per filter. */
 export const SIPA_TOPICS_PER_FILTER = 500
 
-/** A portal `Deposit`: one sweep of a SIPA whose intent routes to `recipientCommitment`. */
 export interface PortalDeposit {
-  /** The portal that emitted it: it names the forwarding-table row the sweep settled on. */
   portal: Address
   recipientCommitment: Hex
-  /** The amount credited on L2: the claim's `amount`. */
   amount: bigint
-  /** The L1→L2 message hash. */
   key: Hex
-  /** The inbox leaf index: the claim's `inbox_index`. */
   index: bigint
   blockNumber: bigint
-  /** The block the log was read in; a reorg that moves the sweep changes it. */
   blockHash: Hex
   txHash: Hex
   logIndex: number
 }
 
-/** An ERC-20 `Transfer`. */
 export interface TokenTransfer {
   token: Address
   from: Address
@@ -65,7 +51,6 @@ type RawLog = {
   logIndex: number
 }
 
-/** Every `Deposit` of `portals` to one of `commitments` in `[fromBlock, toBlock]`, in chain order. */
 export async function readPortalDeposits(
   publicClient: Pick<PublicClient, "getContractEvents">,
   portals: readonly Address[],
@@ -104,10 +89,6 @@ export async function readPortalDeposits(
     .sort(byPosition)
 }
 
-/**
- * Every `Transfer` of `tokens` whose `side` is one of `sipas` in `[fromBlock, toBlock]`, in chain
- * order: `"from"` reads what left the SIPAs (sweeps and recoveries), `"to"` what funded them.
- */
 export async function readTokenTransfers(
   publicClient: PublicClient,
   tokens: readonly Address[],
@@ -141,11 +122,6 @@ export async function readTokenTransfers(
     .sort(byPosition)
 }
 
-/**
- * Every contract that emitted a `Sweep` log for the portal deposit at `index` in `txHash`, in log
- * order. The SIPA whose sweep made the deposit is among them, and so is any contract that chose to
- * emit the same log: the caller keeps the one it can vouch for.
- */
 export async function readSweepEmitters(
   publicClient: PublicClient,
   txHash: Hex,

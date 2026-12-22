@@ -1,4 +1,3 @@
-// Proposed: every string on the filters panel and its custom range step.
 export default {
   title: "Filters",
   reset: "Reset",

@@ -1,4 +1,3 @@
-/** Fixtures shared by the accounting CSV tests. */
 import { expect } from "vitest"
 import { parseUnits } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
@@ -68,7 +67,6 @@ export function withdrawal(extra: Partial<WithdrawalRecord> = {}): ActivityItem 
   }
 }
 
-/** A claimed sweep that took `gross` DAI off the address and credited `net`; no gross when never read. */
 export function sweep(
   inboxIndex: string,
   gross: string | undefined,

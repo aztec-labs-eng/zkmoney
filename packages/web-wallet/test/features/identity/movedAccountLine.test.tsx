@@ -1,4 +1,3 @@
-/** Home's one-time line after a reload into the account a backup add elsewhere moved the wallet to. */
 import { testErrors } from "../../support/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"

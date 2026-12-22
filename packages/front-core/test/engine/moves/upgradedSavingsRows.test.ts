@@ -1,5 +1,4 @@
 // @vitest-environment node
-// An upgraded device's retired Savings rows show the figures the base build showed for the same store.
 import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFigures"
 import { createMoveStore } from "../../../src/engine/moves/moves"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -12,7 +11,6 @@ import base from "../../fixtures/savingsStore.base.json"
 import { savingsMoveFigure } from "../../../src/engine/moves/savingsMove"
 
 const SKY = { id: "fea-sky-v6", factory: base.addresses.factory as Address }
-/** The moves the base build's historic import carried from a retired rollup. */
 const RETIRED = new Set(["case-retired-open", "case-retired-claimed"])
 
 describe("an upgraded device's retired Savings rows", () => {

@@ -1,9 +1,3 @@
-// Builds the web wallet E2E world once: the sandbox's own deploys (oxide stack, Obsidion contracts) run against
-// a light node and L1 in this process instead of anvil and an Aztec local network, and the result is snapshotted for
-// every E2E test to restore. Service URLs are written as placeholder origins (`*.e2e.invalid`); a restored world
-// points them at its own services.
-//
-//   pnpm --dir packages/tooling/sandbox-env exec tsx scripts/e2e-world/generate.ts <out-dir>
 import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -22,7 +16,6 @@ import { dispatch } from "../../../../sdk/test/lightnode/fetchRoutes.js"
 import { PLACEHOLDERS } from "./placeholders.js"
 import { routeMockEnclave } from "./services.js"
 
-/** Anvil's first dev key: registration is permissionless, and the sandbox registers with it. */
 const ANVIL_KEY_0 = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -50,10 +43,6 @@ function run(
   })
 }
 
-/**
- * The deploys are their own CLIs, run as child processes, which only a real socket reaches: a loopback bridge to
- * `origin`'s in-process route, for this one-time build alone. A test's world opens none.
- */
 async function bridge(origin: string): Promise<{ url: string; close(): Promise<void> }> {
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = []
@@ -88,20 +77,14 @@ const env = {
   L1_RPC_URL: http.l1Url,
   AZTEC_NODE_URL: http.nodeUrl,
   CI: "true",
-  // The world deploys no vault holding. Its L1 holds mainnet's contracts, so it deploys the executor alone.
   OXIDE_SANDBOX_VAULTS: "0",
-  // The world's L1 is the in-process L1 sim, which the roots' CLIs cannot deploy on yet: Oxide's run_local_bridges
-  // forks the L1 with anvil to measure its pins, and `cast codehash` reads eth_getProof. The world keeps the old path.
   OXIDE_SANDBOX_OLD_PATH: "1",
   OXIDE_SANDBOX_RESOLVER_GATEWAY_URL: `${PLACEHOLDERS.resolver}/{sender}/{data}.json`,
   OXIDE_SANDBOX_ENCLAVE_URL: `${PLACEHOLDERS.enclave}/rpc`,
   OXIDE_SANDBOX_ACCOUNT_SERVICE_URL: PLACEHOLDERS.account,
-  // The operator's admin key, which sandbox-up keeps in packages/tooling/sandbox-env/.env; the world keeps its own.
   ADMIN_SECRET_KEY: (await import("@aztec-labs/foundation/curves/bn254")).Fr.random().toString(),
 }
 mkdirSync(out, { recursive: true })
-// The deploys write the sandbox's generated files (its .env.sandbox files, manifest and deployer state): under their
-// own root, never over a developer's sandbox, and fresh, as the deployer resumes from any state it finds.
 const stateRoot = process.env.SANDBOX_STATE_ROOT
 if (!stateRoot || existsSync(dirname(SANDBOX_DEPLOY_STATE_PATH)))
   throw new Error(
@@ -109,13 +92,10 @@ if (!stateRoot || existsSync(dirname(SANDBOX_DEPLOY_STATE_PATH)))
   )
 const manifestPath = join(out, "oxide-sandbox.json")
 try {
-  // Mainnet's DAI, Sky, PSM, Uniswap and WETH, as the forge fork suites recorded them: the deploy then binds them as
-  // on a mainnet fork, and the executor's Sky moves and ETH payouts run with no RPC.
   const { etchMainnetAllocs, pinSUsdsAtPar } = await import("../lib/sandboxFork.js")
   const { createPublicClient, http: viemHttp } = await import("viem")
   const sim = createPublicClient({ transport: viemHttp(http.l1Url) })
   const etched = await etchMainnetAllocs(sim)
-  // At par, a Savings figure lands on whole cents, so a move's figures can only climb or fall as it runs.
   await pinSUsdsAtPar(sim)
   console.log(`[e2e-world] etched ${etched} mainnet accounts, sUSDS at par`)
   await run(
@@ -127,8 +107,6 @@ try {
   const version =
     process.env.CONTRACT_VERSION ??
     (await import("@obsidion/core/constants")).CONTRACT_SERVICE_VERSION
-  // Not `pnpm deploy:contracts`, which first rebuilds service-runtime's dist in place: CI3's unit tests run beside
-  // this build and import that dist, absent while it is rebuilt. bootstrap.sh's web-deps built it.
   await run(
     "deploy:contracts",
     "pnpm",
@@ -145,11 +123,9 @@ try {
       ...env,
       OXIDE_MANIFEST_URL: manifestPath,
       MANIFEST_SLICE_PATH: join(out, "obsidion-envelope.json"),
-      // No E2E test uses the live Google/Apple keys, so the world build does not fetch them.
       SKIP_OIDC_JWKS_ON_SANDBOX: "true",
     },
   )
-  // The mock enclave, with the seeded keys every world's enclave boots with, registered on the portal's TeeRegistry.
   const unrouteEnclave = await routeMockEnclave(MOCK_TEE_ENV_PATH)
   try {
     const started = performance.now()
@@ -176,8 +152,6 @@ try {
   } finally {
     unrouteEnclave()
   }
-  // The profile the wallet build bakes as its fallback: every endpoint a placeholder, so one build serves every world.
-  // The world and the build are cached by content hash, so the profile never expires.
   const { buildSandboxProfile, SANDBOX_HOLDING_COPY_PATH } = await import(
     "../../../../backend/config-service/src/generateSandboxProfile.js"
   )
@@ -202,7 +176,6 @@ try {
   writeFileSync(join(out, "profile-placeholder.json"), JSON.stringify(placeholderProfile, null, 2))
   rmSync(join(out, "world"), { recursive: true, force: true })
   await world.snapshot(join(out, "world"))
-  // The env files the oxide deploy writes beside each service: what a restored world starts them from.
   mkdirSync(join(out, "env"), { recursive: true })
   writeFileSync(join(out, "env", "operator.env"), `ADMIN_SECRET_KEY=${env.ADMIN_SECRET_KEY}\n`)
   for (const [name, from] of Object.entries({
@@ -221,6 +194,5 @@ try {
   await l1Bridge.close()
   unrouteChain()
   await world.stop()
-  // The mock enclave's request workers keep the process alive.
   process.exit(process.exitCode ?? 0)
 }

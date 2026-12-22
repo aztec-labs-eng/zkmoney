@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * Which ClaimFPC pays for an account the session does not own: a rotated wallet's previous account
- * moving its funds. It cannot mint, so it rides a note it already holds, on the current instance or
- * on one the profile has since retired.
- */
 import { describe, expect, it, vi } from "vitest"
 
 const { loadClaimFpcPolicy, loadClaimFpcPolicyAt, registerSponsorFpc, hasClaimFpcSubscription } =
@@ -22,7 +17,7 @@ async function sdkMock(importOriginal: () => Promise<typeof import("@obsidion/sd
     hasClaimFpcSubscription,
   }
 }
-vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: claimSponsorship takes no ClaimFPC seam; as claimSponsorContext.test.ts
+vi.mock("@obsidion/sdk", sdkMock)
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -37,9 +32,7 @@ const RETIRED = `0x${"00".repeat(31)}a2`
 const OLDER = `0x${"00".repeat(31)}a3`
 const ACTING = "0xacting"
 
-/** A rail that pays for any call. */
 const OPEN = { witnesses: [{ entry: { kind: KIND_BY_ANY } }] }
-/** A rail that pays for no call on this deployment. */
 const CLOSED = { witnesses: [] }
 const rail = (policy: unknown) => ({
   railId: 1,
@@ -49,20 +42,16 @@ const rail = (policy: unknown) => ({
 })
 
 const address = (s: string) => ({ toString: () => s })
-/** Where the identity path starts once the session's keys are in hand. */
 const IDENTITY_PATH = new Error("identity path")
 const sessionProvider = { getPubkeys: async () => Promise.reject(IDENTITY_PATH) }
 const otherProvider = {}
 
 interface Case {
-  /** The accounts holding the rail's note, per instance. */
   notes: Record<string, string[]>
   retired?: { address: string; policy?: unknown }[]
-  /** Whether the session's keys sign for the acting account. */
   owned?: boolean
 }
 
-/** One session per case: a held answer is memoized per (account, instance, rail). */
 function setup({ notes, retired = [], owned = false }: Case) {
   vi.clearAllMocks()
   const policies = new Map<string, unknown>([
@@ -116,7 +105,6 @@ function setup({ notes, retired = [], owned = false }: Case) {
 
 const lower = (value: unknown) => String(value).toLowerCase()
 
-/** The instances asked whether an account holds the note, in order. */
 const asked = () => hasClaimFpcSubscription.mock.calls.map(([, fpc]) => lower(fpc))
 
 describe("an account the session does not own", () => {
@@ -129,7 +117,6 @@ describe("an account the session does not own", () => {
     expect(sponsor.subscribe).toBeUndefined()
     expect(sponsor.payer).toBeUndefined()
     expect(asked()).toEqual([CURRENT, RETIRED])
-    // The batch's entrypoint needs the instance it rides in the PXE.
     expect(registerSponsorFpc.mock.calls.map(([, { fpcAddress }]) => lower(fpcAddress))).toContain(
       RETIRED,
     )

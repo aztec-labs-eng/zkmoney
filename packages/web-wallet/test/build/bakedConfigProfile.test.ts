@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The build-time bake: what `vite build` fetches, checks and writes into the bundle, and what it
- * refuses. Every scenario runs the plugin's own functions against a fetch double — no build.
- */
 import { createHash } from "node:crypto"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -20,7 +16,6 @@ import { sandboxProfile, serve, testnetProfile } from "../fixtures/sandboxProfil
 const URL = "http://localhost:8083/profiles/sandbox.json"
 const ENV = { VITE_CONFIG_PROFILE_URL: URL, VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox" }
 
-/** Evaluates the rendered module the way the bundle would, returning its default export. */
 function evaluateModule(source: string): unknown {
   return new Function(source.replace(/^export default /, "return "))()
 }
@@ -130,7 +125,6 @@ describe("bakeConfigProfile", () => {
     await expect(bakeConfigProfile(ENV, serve(expired))).rejects.toThrow(/expired/)
   })
 
-  // The schema already demands a pointer on every version, so that branch is unreachable here.
   describe("applies the wallet's profile policy", () => {
     it("a dev manifest on a durable network", async () => {
       const doc = testnetProfile()

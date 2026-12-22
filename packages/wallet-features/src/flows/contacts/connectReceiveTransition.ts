@@ -1,4 +1,3 @@
-/** The connect landing's state: the sheet over the contacts directory, and whether an add runs. */
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { Contact } from "@obsidion/front-core/headless"
 import type { ConnectPreview, ConnectPreviewResult } from "./connectReceive"
@@ -19,7 +18,6 @@ export type ConnectReceiveEvent =
   | { type: "previewed"; result: ConnectPreviewResult }
   | { type: "adding" }
   | { type: "added" }
-  /** Nothing was added: `existing`, a stored row under another tag, matched the scan. */
   | { type: "conflict"; existing: Contact }
   | { type: "failed"; code: ErrorCode }
 

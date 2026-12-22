@@ -1,11 +1,3 @@
-/**
- * AWS SSM Parameter Store loader for backend services.
- *
- * Path: /obsidion/<env>/<service>/<KEY>.
- * Each parameter is a SecureString whose value is the env-var verbatim (NOT JSON).
- * Local dev: set OBSIDION_SECRETS_SOURCE=env (or unset) to skip Parameter Store.
- */
-
 import { SSMClient, GetParametersByPathCommand } from "@aws-sdk/client-ssm"
 
 export type SecretsEnvironment = "dev" | "staging" | "prod" | "playground"
@@ -13,9 +5,7 @@ export type SecretsEnvironment = "dev" | "staging" | "prod" | "playground"
 export interface LoadSecretsOptions {
   environment: SecretsEnvironment
   service: string
-  /** AWS region. Defaults to AWS_REGION env or "us-east-1". */
   region?: string
-  /** Override existing process.env values. Default false (env wins so local overrides work). */
   override?: boolean
   namespace?: string
 }
@@ -73,8 +63,6 @@ export async function loadSecretsIntoEnv(opts: LoadSecretsOptions): Promise<void
     region: opts.region ?? process.env.AWS_REGION ?? "us-east-1",
   })
 
-  // Load only the workload's namespace. Values shared by multiple consumers are mirrored into
-  // each consumer path so IAM can be narrowed after every service is running this loader.
   const path = pathPrefix({
     ...opts,
     namespace: opts.namespace ?? process.env.OBSIDION_SECRETS_PREFIX,

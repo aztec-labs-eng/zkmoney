@@ -1,12 +1,6 @@
 import { featuresUrlOf } from "@obsidion/config-client/features-url"
 import { bestEffort } from "@obsidion/core/errors"
 
-/**
- * Requests the config profile and its features document as the page starts instead of once the
- * wallet chunk has loaded and run: the first screen waits on both. Not on a desktop build, whose
- * launcher may point the boot at another profile. Returns the `fetch` whose first request for each
- * takes its prefetched response, and its abort.
- */
 export function prefetchProfile(
   env: Record<string, string | undefined> = import.meta.env,
 ): typeof fetch | undefined {
@@ -16,7 +10,6 @@ export function prefetchProfile(
   for (const target of [url, featuresUrlOf(url)]) {
     if (!target) continue
     const controller = new AbortController()
-    // As the config client asks for it.
     const response = fetch(target, {
       headers: { accept: "application/json" },
       signal: controller.signal,

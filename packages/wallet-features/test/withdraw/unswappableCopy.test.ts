@@ -1,7 +1,3 @@
-/**
- * What a stuck escrow's exit says it moved: the amount the escrow's recovery logged, in the token
- * it held and at the decimals front-core reads off the record.
- */
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core/headless"

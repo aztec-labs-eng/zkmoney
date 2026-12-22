@@ -1,4 +1,3 @@
-/** The routes of the shell's navigation entries. Portfolio is the wallet's front door. */
 export const PORTFOLIO_PATH = "/"
 export const WALLET_PATH = "/wallet"
 export const PAYMENTS_PATH = "/payments"

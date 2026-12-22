@@ -1,4 +1,3 @@
-/** The factory, the table and the subsidy as the wallet reads them for a sweep route. */
 import { describe, expect, it, vi } from "vitest"
 import { ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
@@ -183,7 +182,6 @@ describe("readBlessedImplementations", () => {
     expect(fake.getContractEvents).not.toHaveBeenCalled()
   })
 
-  // Through a real client: what viem builds from the RPC error decides the verdict.
   describe("on a factory from before the add-passkey intent", () => {
     const over = (failure: unknown) =>
       createPublicClient({

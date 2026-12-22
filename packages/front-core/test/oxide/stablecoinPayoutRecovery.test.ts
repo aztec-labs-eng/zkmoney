@@ -1,5 +1,3 @@
-// A USDC or USDT payout's recovery, and a multi-step executor withdrawal's: refused before any prompt when this wallet's
-// account does not open the payout's commitment, and recorded as recovered once its transaction lands.
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"

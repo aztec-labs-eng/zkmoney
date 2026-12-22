@@ -1,10 +1,3 @@
-/**
- * The golden ticket end to end on one sandbox stack: a paylink recipient with no account proves the
- * link to a real account-service, gets the reduced schedule, claims on the link's voucher while the
- * same batch burns the sweep-fee floor to their registration SIPA, the withdrawal is finalized on L1,
- * the SIPA is swept, and the name lands in the registry. Nothing is mocked: the service runs
- * in-process over Postgres, the proof is real, the L1 contracts are the harness's registration stack.
- */
 import { execSync } from "node:child_process"
 import { readFileSync, readdirSync, rmSync } from "node:fs"
 import { resolve } from "node:path"
@@ -96,7 +89,6 @@ import type { AccountServiceConfig } from "../../../backend/account-service/src/
 import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweeps.js"
 
 const PAYLINK_AMOUNT = 10n * 10n ** 18n
-/** A tip the review committed to, so the burn and the SIPA target are checked with one. */
 const PROVER_TIP = 10n ** 18n
 const CREATOR_BOOTSTRAP_PK =
   "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318" as Hex
@@ -105,9 +97,7 @@ const CIRCUIT_PATH = resolve(
   "../../../contracts/src/artifacts/target/golden_ticket/golden_ticket.json",
 )
 const MIGRATIONS = resolve(__dirname, "../../../backend/account-service/src/db/migrations")
-/** One container per run, so two runs on one Docker daemon never remove each other's database. */
 const DB_CONTAINER = `golden-ticket-e2e-db-${process.pid}-${randomBytes(4).toString("hex")}`
-/** Unset, Docker picks a free host port; set, the run binds this one. */
 const DB_PORT = process.env.GOLDEN_TICKET_E2E_DB_PORT
 const E2E_TIMEOUT = 20 * 60_000
 
@@ -118,11 +108,6 @@ const preimageHash = (preimage: string) =>
 
 let dbStarted = false
 
-/**
- * This run's database: brought up, waited for, then migrated once. The migrations are not
- * idempotent, so they run only against a server that answered, and one that fails reports itself
- * instead of being replayed from the top until the wait gives up.
- */
 async function startPostgres(): Promise<void> {
   const publish = DB_PORT ? `-p ${Number(DB_PORT)}:5432` : "-p 127.0.0.1::5432"
   execSync(
@@ -146,7 +131,6 @@ async function startPostgres(): Promise<void> {
   }
 }
 
-/** The host port Docker mapped this run's container to. */
 function hostPort(): number {
   const out = execSync(`docker port ${DB_CONTAINER} 5432/tcp`, { stdio: "pipe" }).toString()
   const port = out
@@ -177,7 +161,6 @@ async function waitForPostgres(port: number): Promise<void> {
   )
 }
 
-/** Removes the container this run created, and only that one. */
 function stopPostgres(): void {
   if (!dbStarted) return
   dbStarted = false
@@ -205,7 +188,6 @@ describe.skipIf(!dockerAvailable())(
     let tokenAddress: AztecAddress
     let sweepFee: bigint
     let service: { base: string; shutdown: () => Promise<void> }
-    /** The recipient's PXE and its store on disk, both this suite's to stop and remove. */
     let recipient: ObsidionWalletTest | undefined
     let recipientDir: string | undefined
 
@@ -238,7 +220,6 @@ describe.skipIf(!dockerAvailable())(
         rowKey: l1.registrationSIPAFactory,
       })
 
-      // The creator: a registered account with an allowance on the registered rail, as in production.
       const provider = new EcdsaK256AlphaAuthProvider(
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
@@ -293,14 +274,11 @@ describe.skipIf(!dockerAvailable())(
         teeSigner,
       )
 
-      // The account-service, for real: bootstrap-key gate, terms signed by the registry's domain
-      // owner, the golden ticket configured for this stack's token and paylink classes.
       await startPostgres()
       const registrationController = await readRegistrationController(
         sandbox.oxideStack.publicClient,
         l1.nameRegistry,
       )
-      // The current pair: the link below is made under the current direct class.
       const classOf = async (name: ContractName) =>
         (await getContractClassFromArtifact(await contractService.getArtifactForContract(name))).id
       const direct = await classOf(DEFAULT_CONTRACTS.paylinkDirect)
@@ -323,8 +301,6 @@ describe.skipIf(!dockerAvailable())(
         registrationMin: 5n * 10n ** 18n,
         registrationSweepFee: sweepFee,
         entitlementsToken: "",
-        // The earned schedule stays what the campaign quotes; the ticket buys its own, with no
-        // minimum, out of the same cap.
         earnedFee: sweepFee,
         earnedMin: 44n * 10n ** 17n,
         earnedTagMax: 100,
@@ -378,7 +354,6 @@ describe.skipIf(!dockerAvailable())(
         const publicClient = sandbox.oxideStack.publicClient
         const l1 = sandbox.oxideStack.l1Deployment
 
-        // 1. The creator mints a link with a voucher, above the ticket threshold.
         const created = await creatorPaylinks.createSponsoredPaylink(
           {
             amount: PAYLINK_AMOUNT,
@@ -396,7 +371,6 @@ describe.skipIf(!dockerAvailable())(
         await waitForPaylinkDepositMined(node, created)
         const params = decodePaylinkInline(encodePaylinkInline(created))
 
-        // 2. The recipient: a fresh PXE, a fresh bootstrap key, an account nothing on chain knows yet.
         recipientDir = `pxe-gt-e2e-${Date.now()}`
         const holder = await additionalWallet({ node, contractService }, recipientDir)
         recipient = holder
@@ -418,7 +392,6 @@ describe.skipIf(!dockerAvailable())(
         )
         const l2Address = fresh.getAddress()
 
-        // 3. The ticket: prove the link, redeem it, then claim the name and read reduced terms back.
         const ticket = await buildGoldenTicketWitness({ wallet: holder, contractService }, params, {
           threshold: PAYLINK_AMOUNT / 2n,
           owner: EthAddress.fromString(bootstrap.address),
@@ -481,7 +454,6 @@ describe.skipIf(!dockerAvailable())(
         expect(BigInt(claim.terms.fee)).toBe(sweepFee)
         expect(BigInt(claim.terms.minDeposit)).toBe(0n)
 
-        // 4. Derive the registration SIPA from the reduced terms, exactly as the wallet does.
         const stealthScalar =
           BigInt(`0x${Buffer.from(Fr.random().toBuffer()).toString("hex")}`) % secp256k1.CURVE.n
         const resolver = new SipaSelfResolver({ stealthScalar, selfSipaKey: Fr.random() })
@@ -520,7 +492,6 @@ describe.skipIf(!dockerAvailable())(
           ),
         })
 
-        // 5. One voucher batch: set up the account, claim, burn the floor plus tip to the SIPA.
         const svc = new PaylinkService(
           holder,
           fresh,
@@ -529,9 +500,6 @@ describe.skipIf(!dockerAvailable())(
           teeSigner,
         )
 
-        // The burn funds the whole round trip: the withdrawal's tips, then the SIPA target the
-        // sweep needs, which is the fee and the remainder that bridges back. Priced exactly as the
-        // wallet prices it.
         const quote = goldenTicketQuote(
           { fee: BigInt(claim.terms.fee), min: BigInt(claim.terms.minDeposit) },
           {
@@ -560,8 +528,6 @@ describe.skipIf(!dockerAvailable())(
 
         expect(await svc["tokenService"].getBalance()).toBe(PAYLINK_AMOUNT - quote.burn)
 
-        // 6. The relayer finalizes the withdrawal: the tips come off, the SIPA holds exactly its
-        //    target.
         await finalizePaylinkWithdrawal(
           sandbox,
           burnTx as Hex,
@@ -571,7 +537,6 @@ describe.skipIf(!dockerAvailable())(
           holder,
         )
 
-        // 7. The relayer deploys and sweeps the SIPA with the reduced terms; the name registers.
         const relayerWallet = sandbox.oxideStack.relayerWallet
         const relayerAddress = relayerWallet.account!.address
         const send = async (to: Address, data: Hex) => {
@@ -623,7 +588,6 @@ describe.skipIf(!dockerAvailable())(
         expect((await readUserAddress(publicClient, l1.nameRegistry, nameHash)).toLowerCase()).toBe(
           owner.toLowerCase(),
         )
-        // The sweep fee went to the relayer and the remainder bridged back; the tag itself cost nothing.
         const sipaLeft = (await publicClient.readContract({
           address: l1.testToken,
           abi: MintableTokenAbi,
@@ -632,9 +596,6 @@ describe.skipIf(!dockerAvailable())(
         })) as bigint
         expect(sipaLeft).toBe(0n)
 
-        // 8. What the sweep sent back is the target less the fee, and it is a
-        //    claimable L2 deposit for the recipient: the eventual balance is the note less the burn
-        //    plus that return.
         const sweeps = await readSweepEvents(publicClient, sipaAddress)
         expect(sweeps).toHaveLength(1)
         expect(sweeps[0]!.amount).toBe(quote.returned)

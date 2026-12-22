@@ -11,52 +11,30 @@ import type {
   SipaSweepRow,
 } from "./sipaDeposits"
 
-/** The record schema the transition writes: version 2 stamps each sweep with the row it settled on. */
 export const SIPA_DEPOSIT_RECORD_VERSION = 2
 
-/** A record's id: its lowercase address. */
 export const sipaDepositId = (address: string) => address.toLowerCase()
 
-/** A new record, whole: `phase` is the one it starts in. */
 export type SipaDepositFields = OnNetwork<SipaDeposit>
 
-/** What an observation may set: everything but the claim ledger, which only `claimed` writes. */
 export type SipaObservation = Partial<
   Omit<SipaDeposit, "sipaAddress" | "claimedInboxIndexes" | "sweeps" | "broadcast">
 >
 
-/**
- * What changes a SIPA deposit record. Creation events make a record only when none exists; on one
- * that does they fill empty fields.
- */
 export type SipaDepositEvent =
-  /** This wallet derived the address: a hand-out, a pool fill or a request link. */
   | { type: "derived"; fields: SipaDepositFields }
-  /** A registration's claim inputs, with its fee. */
   | { type: "seeded"; fields: SipaDepositFields }
-  /** A backup passkey rotation's funding address. */
   | { type: "rotationSeeded"; fields: SipaDepositFields }
-  /** An event, a stray sweep or a resolver payment named an address with no record here. */
   | { type: "discovered"; fields: SipaDepositFields }
-  /** An upgrade batch's direct deposit; `expected` fills in on an existing record once. */
   | { type: "directBatch"; fields: SipaDepositFields }
-  /** Read off another database's records. */
   | { type: "imported"; fields: SipaDepositFields }
-  /** What a pass read on chain. `ledger` is a claimed sweep's entry, filed in inbox order. */
   | { type: "observed"; fields: SipaObservation; ledger?: SIPASweep }
-  /** A replayed registration record that turned out to be a user operation's: it goes. */
   | { type: "misfiled" }
-  /** The pass asked for the funded, overdue address to be published again. */
   | { type: "republishDue"; at: number }
-  /** Version 1 sweeps all settled on the one bridge `pinned` names. */
   | { type: "sweepRowsStamped"; networkId: string; pinned: SipaSweepRow }
-  /** A sweep's claim landed in the PXE; the record reads `claimed` once the balance holds it. */
   | { type: "claimLanded"; inboxIndex: string; at: number }
-  /** A sweep's claim settled; `endTime` dates a replayed deposit at its sweep. */
   | { type: "claimed"; sweep: SIPASweep; endTime?: number }
-  /** The address was handed out now: an unfunded record's clock restarts. */
   | { type: "shown"; at: number }
-  /** This device's funding transfer confirmed. */
   | {
       type: "fundingSent"
       fields: Pick<
@@ -64,20 +42,10 @@ export type SipaDepositEvent =
         "fundingTxHash" | "walletName" | "walletAddress" | "tokenSymbol" | "funding"
       >
     }
-  /**
-   * What funded the address: a plain transfer or a bridge's fill. Set once. `lookupUntil` is set
-   * where the bridge may still name the origin call of the fill.
-   */
   | { type: "fundingRead"; funding: "plain" }
   | { type: "fundingRead"; funding: "bridge"; lookupUntil?: number }
-  /** The bridge named the fill's origin call, disagreed with the fill, or never answered. */
   | { type: "fundingLookupEnded" }
-  /** A sweep this wallet sent, or one the registration's detection saw. */
   | { type: "sweepSent"; txHash: Hash }
-  /**
-   * A recovery's hash, saved before its receipt and again once `confirmed`, with the token it moved
-   * when known. `ifUnsettled` leaves a record a sync settled meanwhile as it is.
-   */
   | {
       type: "recoverySent"
       txHash: Hash
@@ -85,36 +53,19 @@ export type SipaDepositEvent =
       token?: { tokenAddress: Address; tokenSymbol?: string; tokenDecimals?: number }
       ifUnsettled?: boolean
     }
-  /** The recovery `txHash` reverted. */
   | { type: "recoveryReverted"; txHash: Hash }
-  /** A refunded registration address takes a new deposit. */
   | { type: "reentered" }
-  /** The address's broadcast is owed. One already owed keeps its progress; shown and funded move on. */
   | { type: "broadcastOwed"; address: string; owed: OwedBroadcast; at: number }
-  /** The user asked for another try: clears a queued broadcast's backoff and failure count. */
   | { type: "broadcastRetry" }
   | { type: "broadcastProving"; operationId: string }
-  /**
-   * The attempt's Operation holds the proven tx's hash, saved before the node takes the tx.
-   * `tokens` are the ones its routes sweep.
-   */
   | { type: "broadcastSent"; tokens: Address[] }
   | { type: "broadcastLanded" }
-  /** The attempt failed: back to the queue after a backoff. */
   | { type: "broadcastFailed"; failure: Failure; at: number }
-  /** Not possible yet: tried again at `until`. */
   | { type: "broadcastDeferred"; until: number; wait?: SipaBroadcastWait }
-  /** A page stopped mid-attempt, before its hash was saved: owed again. */
   | { type: "broadcastInterrupted" }
-  /** Nothing is left to publish: the broadcast leaves the record. */
   | { type: "broadcastAbandoned" }
-  /** Paid again or overdue: the broadcast is owed again, landing only at or after `sinceBlock`. */
   | { type: "broadcastRepublish"; sinceBlock: number; at: number }
 
-/**
- * Phases with nothing left to observe: the deposit is credited (`claimed`), abandoned (`failed`), or
- * pulled back out on L1 (`recovered`).
- */
 const SETTLED_PHASES: ReadonlySet<SIPADepositPhase> = new Set(["claimed", "failed", "recovered"])
 
 export function isSettledSipaPhase(phase: SIPADepositPhase): boolean {
@@ -137,27 +88,22 @@ const CREATIONS: ReadonlySet<SipaDepositEvent["type"]> = new Set([
   "imported",
 ])
 
-/** Whether `event` makes a record where none exists. */
 function createsSipaDeposit(event: SipaDepositEvent): boolean {
   return CREATIONS.has(event.type)
 }
 
-/** The ledger with `entry` in place of any earlier entry for its sweep, in inbox order. */
 export function withSweep(sweeps: readonly SIPASweep[] | undefined, entry: SIPASweep): SIPASweep[] {
   return [...(sweeps ?? []).filter((s) => s.inboxIndex !== entry.inboxIndex), entry].sort((a, b) =>
     BigInt(a.inboxIndex) < BigInt(b.inboxIndex) ? -1 : 1,
   )
 }
 
-/** The first terminal entry's time sticks. */
 function stampTerminal(record: SipaDeposit, now: number): SipaDeposit {
   return SETTLED_PHASES.has(record.phase) && !record.endTime ? { ...record, endTime: now } : record
 }
 
-/** The fields an existing record lacks, from a creation event. */
 function backfill(record: SipaDeposit, event: SipaDepositEvent & { fields: SipaDepositFields }) {
   const { fields } = event
-  // A record that only held a broadcast becomes the one created, keeping the broadcast and slot.
   if (isBroadcastStub(record))
     return {
       version: SIPA_DEPOSIT_RECORD_VERSION,
@@ -181,23 +127,17 @@ function backfill(record: SipaDeposit, event: SipaDepositEvent & { fields: SipaD
   return Object.keys(filled).length > 0 ? { ...record, ...filled } : undefined
 }
 
-/** Evidence of funds new to a settled record: a balance, or a sweep it has not claimed. */
 function newFunds(record: SipaDeposit, fields: SipaObservation): boolean {
   if (fields.amountAtomic !== undefined && BigInt(fields.amountAtomic) > 0n) return true
   return fields.inboxIndex !== undefined && !record.claimedInboxIndexes?.includes(fields.inboxIndex)
 }
 
-/** `pending` without the sweeps the record has claimed. */
 function unclaimed(record: SipaDeposit, pending: SipaDeposit["pendingSweeps"]) {
   const claimed = new Set(record.claimedInboxIndexes ?? [])
   const left = pending?.filter((s) => !claimed.has(s.inboxIndex))
   return left?.length ? left : undefined
 }
 
-/**
- * The record fields that read as `sweep`, in the units of the token it credited. A funding token
- * the sweep does not name leaves the record's.
- */
 export function sipaSweepFields(sweep: SIPASweep): SipaObservation {
   return {
     inboxIndex: sweep.inboxIndex,
@@ -213,12 +153,7 @@ export function sipaSweepFields(sweep: SIPASweep): SipaObservation {
   }
 }
 
-/**
- * A pass dropped the record's last pending sweep as reorged away: nothing is left to claim, so it
- * reads as what the SIPA holds now.
- */
 function sweepReorged(record: SipaDeposit): SipaDeposit {
-  // The record reads as its latest sweep: the last one the ledger holds.
   const last = record.sweeps?.at(-1)
   const kept: SipaDeposit = last ? { ...record, ...sipaSweepFields(last) } : record
   if (/[1-9]/.test(record.heldBalance ?? "")) return { ...kept, phase: "sweeping" }
@@ -241,7 +176,6 @@ function withSweepRows(record: SipaDeposit, pinned: SipaSweepRow): SipaDeposit {
     tokenSymbol: pinned.token.symbol,
     tokenDecimals: pinned.token.decimals,
   }
-  // The record's fee is its latest sweep's; no older sweep's fee is known.
   const feeOf = (sweep: SIPASweep) =>
     record.fee !== undefined && sweep.inboxIndex === record.inboxIndex ? { fee: record.fee } : {}
   return {
@@ -255,23 +189,17 @@ function withSweepRows(record: SipaDeposit, pinned: SipaSweepRow): SipaDeposit {
 
 const RETRY_BACKOFF_MS = [30_000, 60_000, 2 * 60_000, 5 * 60_000]
 
-/** Wait before the next attempt after `failures` failed ones. A broadcast never stops retrying. */
 function retryDelay(failures: number): number {
   return RETRY_BACKOFF_MS[Math.min(failures, RETRY_BACKOFF_MS.length) - 1] ?? 0
 }
 
 type BroadcastEvent = Extract<SipaDepositEvent, { type: `broadcast${string}` }>
 
-/** Funds are waiting on it: a broadcast backing off runs at once. */
 function markFunded(job: SipaBroadcast, at: number): SipaBroadcast {
   if (job.state === "landed" || job.fundedAt !== undefined) return job
   return { ...job, fundedAt: at, retryAt: job.state === "queued" ? undefined : job.retryAt }
 }
 
-/**
- * The user saw the address: a pool broadcast, landed or not, becomes theirs and leaves the pool,
- * with none of the pool's failures.
- */
 function markShown(job: SipaBroadcast, at: number): SipaBroadcast {
   if (job.kind === "pool")
     return { ...job, shownAt: job.shownAt ?? at, kind: "deposit", failures: 0, retryAt: undefined }
@@ -285,12 +213,6 @@ function owe(job: SipaBroadcast | undefined, owed: OwedBroadcast, at: number): S
   return owed.fundedAt === undefined ? seen : markFunded(seen, owed.fundedAt)
 }
 
-/**
- * The relayer sweeps an address once per publish, so its broadcast is owed again: a landed one
- * reopens, an owed one moves to the front. A resweepable address with none owes one its record
- * rebuilds, which the executor drops if the record no longer deploys there; any other publishes
- * only from the inputs its own device signed.
- */
 function republish(
   record: SipaDeposit,
   { sinceBlock, at }: Extract<BroadcastEvent, { type: "broadcastRepublish" }>,
@@ -319,10 +241,6 @@ function republish(
     : markFunded(job, at)
 }
 
-/**
- * A broadcast's next state: `null` when it leaves the record, `undefined` when it stays as it is.
- * A landed broadcast is final but for a republish; only a proving one is sent.
- */
 function broadcastTransition(
   record: SipaDeposit,
   event: BroadcastEvent,
@@ -369,10 +287,6 @@ function broadcastTransition(
   }
 }
 
-/**
- * A record that holds only `job`: the broadcast of an address with no deposit record yet. Nothing
- * observes it until a creation event fills it in.
- */
 export function broadcastStub(address: string, job: SipaBroadcast): SipaDeposit {
   return {
     sipaAddress: address.toLowerCase() as Address,
@@ -389,12 +303,10 @@ export function broadcastStub(address: string, job: SipaBroadcast): SipaDeposit 
   }
 }
 
-/** A record holding only its broadcast: `broadcastStub`'s chain id is no chain's. */
 function isBroadcastStub(record: SipaDeposit): boolean {
   return record.l1ChainId === 0 && !record.recipientL2Address && !record.messageSecret
 }
 
-/** `record` with `job` as its broadcast. */
 function withBroadcast(
   record: SipaDeposit,
   job: SipaBroadcast | null | undefined,
@@ -403,12 +315,6 @@ function withBroadcast(
   return { ...record, broadcast: job ?? undefined }
 }
 
-/**
- * The one place a SIPA deposit record changes: the next record, `undefined` to leave it as it is,
- * or `null` to remove it.
- * - Creation events make a record only when none exists, stamped with its lowercase network.
- * - Leaving `claimed`, `failed` or `recovered` takes new funds; entering one stamps `endTime` once.
- */
 export function sipaDepositTransition(
   record: SipaDeposit | undefined,
   event: SipaDepositEvent,
@@ -456,7 +362,6 @@ export function sipaDepositTransition(
         if (next.phase === "pendingClaim" && !next.pendingSweeps && record.pendingSweeps?.length)
           next = sweepReorged(next)
       }
-      // A sender paid an address whose broadcast is still owed: it moves to the front.
       if (next.broadcast?.source.type === "slot" && BigInt(next.amountAtomic) > 0n)
         next.broadcast = markFunded(next.broadcast, now)
       return stampTerminal(next, now)
@@ -482,8 +387,6 @@ export function sipaDepositTransition(
         claimedInboxIndexes,
         sweeps: withSweep(record.sweeps, event.sweep),
       }
-      // The record reads as its latest sweep: a newer one still pending keeps it pending, and one
-      // already claimed keeps its fields.
       const newerPending = record.pendingSweeps?.some((s) => BigInt(s.inboxIndex) > BigInt(index))
       const newerClaimed = record.claimedInboxIndexes?.some((i) => BigInt(i) > BigInt(index))
       const next: SipaDeposit = newerPending
@@ -512,7 +415,6 @@ export function sipaDepositTransition(
     case "fundingRead": {
       if (record.funding) return undefined
       if (event.funding === "plain") return { ...record, funding: "plain" }
-      // The scan backfilled the wallet from the transfer's sender, which was the bridge's relayer.
       const { walletAddress, ...rest } = record
       const stamped =
         walletAddress && walletAddress.toLowerCase() !== record.fundingFromAddress?.toLowerCase()
@@ -560,11 +462,6 @@ export function sipaDepositTransition(
   }
 }
 
-/**
- * A replayed registration record never swept as one: a user operation's event reads as a registration
- * until its clone is swept. A registration's own sweep settles the question; stray funds sent to the
- * address do not.
- */
 export function maybeMisfiled(record: SipaDeposit | null | undefined): record is SipaDeposit {
   return (
     !!record &&
@@ -576,13 +473,6 @@ export function maybeMisfiled(record: SipaDeposit | null | undefined): record is
   )
 }
 
-/**
- * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
- * whether or not the visitor goes on to send anything, and discovery records it at
- * `amountAtomic: "0"`. Publishing an address is not an incoming payment, so it must neither sit in
- * the feed as "Pending" nor spin under the bell. Any evidence that funds arrived (a nonzero amount,
- * a sweep, an advanced phase) shows the row.
- */
 export function isUnfundedSipaDeposit(record: SipaDeposit): boolean {
   return (
     (record.phase === "broadcast" || record.phase === "resolved") &&
@@ -592,7 +482,6 @@ export function isUnfundedSipaDeposit(record: SipaDeposit): boolean {
   )
 }
 
-/** The phase a deposit shows: an address nobody has sent to yet awaits funds, whatever its phase. */
 export function shownSipaPhase(record: SipaDeposit): SIPADepositPhase {
   return isUnfundedSipaDeposit(record) ? "resolved" : record.phase
 }

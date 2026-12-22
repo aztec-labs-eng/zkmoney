@@ -1,8 +1,3 @@
-/**
- * The wallet's real passkey tracker over requests the test answers, for screen suites that mock the
- * operations above the ceremony. A mock asks through `request`, so its attempt counts a native
- * request the way the real ceremony would have; without one, a success is not reported at all.
- */
 import type {
   PasskeyAnswerEvidence,
   PasskeyAssertRequest,
@@ -20,18 +15,13 @@ import { testAnalytics } from "./analytics"
 
 type Kind = PasskeyRequestSignal["kind"]
 
-/** One native request waiting on the test. */
 export type HeldRequest = {
   kind: Kind
-  /** The browser answers: the tracker hears `answered`, then the call resolves. */
   answer: (evidence?: PasskeyAnswerEvidence) => void
-  /** The browser rejects without an answer. */
   reject: (error: unknown) => void
-  /** The wrapped call, as the code that asked awaits it. */
   settled: Promise<unknown>
 }
 
-/** A passkey on this device, as its answer describes it. */
 export const LOCAL_ANSWER: PasskeyAnswerEvidence = {
   authenticatorAttachment: "platform",
   backupEligible: true,
@@ -50,10 +40,6 @@ const ASSERTED: PasskeyAssertResult = {
   clientDataJSON: new Uint8Array(0),
 }
 
-/**
- * Requests that wait for the test, reported the way the browser ceremony reports them. A request
- * carrying a signal rejects with `AbortError` when it aborts, as the browser's does.
- */
 class HeldCeremony implements PasskeyCeremony {
   readonly requests: Omit<HeldRequest, "settled">[] = []
 
@@ -90,7 +76,6 @@ class HeldCeremony implements PasskeyCeremony {
   }
 }
 
-/** Built over the suite page's tracker, which its screens share, or over the tracker a flow was handed. */
 export async function passkeyTelemetryHarness(
   tracker?: Pick<PasskeyTelemetry, "requestHook" | "wrap">,
 ) {
@@ -98,10 +83,6 @@ export async function passkeyTelemetryHarness(
   const held = new HeldCeremony((signal) => passkeyTelemetry.requestHook(signal))
   const ceremony = passkeyTelemetry.wrap(held)
 
-  /**
-   * Issues one request through the tracker, left for the test to answer or reject. `own` is the
-   * scope the operation was handed, so the request belongs to that attempt.
-   */
   const request = (
     kind: Kind = "assert",
     signal?: AbortSignal,
@@ -121,14 +102,12 @@ export async function passkeyTelemetryHarness(
             challenge: new Uint8Array(32),
             ...(signal ? { signal } : {}),
           })
-    // A rejection the test causes and nobody awaits is not an unhandled one.
     settled.catch(() => {})
     return { ...held.requests.at(-1)!, settled }
   }
 
   return {
     request,
-    /** One request, answered at once. */
     answered: (kind: Kind = "assert", own?: PasskeyRequestScope) => {
       const held = request(kind, undefined, own)
       held.answer()
@@ -137,7 +116,6 @@ export async function passkeyTelemetryHarness(
   }
 }
 
-/** The props of every `passkey_ceremony` a mocked `fireEvent` was given, in order. */
 export const passkeyEvents = (fireEvent: { mock: { calls: unknown[][] } }) =>
   fireEvent.mock.calls
     .filter(([name]) => name === "passkey_ceremony")

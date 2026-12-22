@@ -1,7 +1,3 @@
-/**
- * The open session's Operations as the views read them: each hook reads the stores through
- * `useStore` and narrows them with wallet-features' Selectors.
- */
 import { useState } from "react"
 import {
   memoryStore,
@@ -28,7 +24,6 @@ import {
 
 type OperationReads = Pick<Operations, "view" | "live" | "running" | "tabBound">
 
-/** The open session, whose operations the hooks read; null before boot opens one. */
 export type OpenSession = { operations: OperationReads } | null
 
 const NONE: Readonly<OperationReads> = {
@@ -39,7 +34,6 @@ const NONE: Readonly<OperationReads> = {
   tabBound: memoryStore<OperationRecord | undefined>(undefined).readonly,
 }
 
-/** The open session's operations; none before boot opens one. */
 const operationsOf = (session: OpenSession) => session?.operations ?? NONE
 
 export function useOperationsInProgress(session: OpenSession): readonly OperationRecord[] {
@@ -50,7 +44,6 @@ export function useTabBoundOperation(session: OpenSession): OperationRecord | un
   return useStore(operationsOf(session).tabBound)
 }
 
-/** Whether a user flow runs: transaction buttons disable instead of letting `sendTx` throw. */
 export const useUserFlowActive = (session: { page: Pick<Page, "prover"> }): boolean =>
   useStore(session.page.prover.state, userFlowActive)
 
@@ -58,10 +51,6 @@ export function useLeavingLosesTransaction(session: OpenSession): boolean {
   return !!useTabBoundOperation(session)
 }
 
-/**
- * Whether the Reload prompt shows: the page is out of date, Later was not chosen, and a reload
- * would end no transaction. `later` hides it on every screen for the rest of the page.
- */
 export function useReloadAsked(
   page: { chain: { outOfDate: ReadonlyStore<QueryState<boolean>> }; reloadLater: Store<boolean> },
   session: OpenSession,
@@ -77,7 +66,6 @@ export function useReloadAsked(
 
 const NO_CLOCK = memoryStore(0).readonly
 
-/** {@link selectKeepOpenNotice} over the session, with the time and what it last showed. */
 export function useKeepOpenNotice(
   session: Pick<Session, "operations"> & { page: Pick<Page, "seconds" | "now" | "prover"> },
 ): KeepOpenNotice | undefined {
@@ -92,7 +80,6 @@ export function useKeepOpenNotice(
     useStore(page.prover.progress, (p) => p.signing),
   )
   const bound = useStore(operations.tabBound)
-  // While the user's part runs again, such as a second passkey prompt, the notice steps aside.
   const next =
     bound && !over
       ? { notice: undefined, shown: undefined }

@@ -9,10 +9,6 @@ const CLASS_ID = /^0x[0-9a-fA-F]{64}$/
 const LOWER_CLASS_ID = /^0x[0-9a-f]{64}$/
 const SHA256 = /^[0-9a-f]{64}$/
 
-/**
- * A blob is addressed by checksum; the client derives its URL from the profile URL. Manifests
- * published before 0.14.0 also name a `url`, accepted only when it equals that derivation.
- */
 const artifactPinSchema = z.strictObject({
   url: z
     .url({ protocol: /^https$/ })
@@ -60,7 +56,6 @@ export const artifactManifestSchema = z.strictObject({
 export type ArtifactManifest = z.infer<typeof artifactManifestSchema>
 export type ArtifactManifestEntry = z.infer<typeof artifactEntrySchema>
 export type ArtifactPin = z.infer<typeof artifactPinSchema>
-/** A pin with its URL settled: what the class-artifact resolver fetches. */
 export interface ResolvedArtifactPin {
   url: string
   sha256: string
@@ -86,7 +81,6 @@ export function parseArtifactManifest(data: unknown): ArtifactManifest {
   return parsed.data
 }
 
-/** The store URL every artifact address derives from: `/profiles/<generation>/<current|x.y.z>.json`. */
 function parseProfileUrl(profileUrl: string): {
   url: URL
   generation: string
@@ -116,12 +110,10 @@ function parseProfileUrl(profileUrl: string): {
   return { url, generation: generation!, fileVersion: fileVersion! }
 }
 
-/** Throws unless artifact addresses can derive from this profile URL. */
 export function assertProfileUrlShape(profileUrl: string): void {
   parseProfileUrl(profileUrl)
 }
 
-/** Map a fetched profile document to the immutable artifact manifest for its selected version. */
 export function artifactManifestUrl(profileUrl: string, versionId: string): string {
   if (!VERSION_ID.test(versionId)) {
     throw new ArtifactManifestError(`artifact manifest version "${versionId}" must be x.y.z`)
@@ -136,7 +128,6 @@ export function artifactManifestUrl(profileUrl: string, versionId: string): stri
   return url.toString()
 }
 
-/** The blob for one class checksum, beside the profile: `/artifacts/<generation>/<sha256>.json`. */
 export function artifactBlobUrl(profileUrl: string, sha256: string): string {
   if (!SHA256.test(sha256)) {
     throw new ArtifactManifestError(`artifact blob checksum "${sha256}" must be lowercase SHA-256`)
@@ -229,11 +220,6 @@ export interface ArtifactPinResolverInput {
   timeoutMs?: number
 }
 
-/**
- * One manifest, fetched lazily and shared: its class pins, and the classes it holds under an
- * artifact name. A failed fetch remains retryable. Without a manifest pin there are no reviewed
- * classes, so `classIds` is empty and `resolvePin` refuses.
- */
 export function createArtifactCatalog(input: ArtifactPinResolverInput) {
   let manifestPromise: Promise<ArtifactManifest> | undefined
   const manifest = (expectedSha256: string) => {
@@ -274,7 +260,6 @@ export function createArtifactCatalog(input: ArtifactPinResolverInput) {
   }
 }
 
-/** Lazily fetch one manifest and resolve its class pins; a failed fetch remains retryable. */
 export function createArtifactPinResolver(input: ArtifactPinResolverInput) {
   return createArtifactCatalog(input).resolvePin
 }

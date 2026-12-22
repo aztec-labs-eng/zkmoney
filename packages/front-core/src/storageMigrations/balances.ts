@@ -12,7 +12,6 @@ export const BALANCE_RECORDS_KEY = "@obsidion/balances/records"
 
 const optional = (value: unknown) => (typeof value === "number" ? value : undefined)
 
-/** A saved read whose amount parses; older builds' readers skipped any other. */
 function entryOf(value: unknown): BalanceEntry | undefined {
   if (!value || typeof value !== "object") return undefined
   const r = value as Record<string, unknown>
@@ -21,7 +20,7 @@ function entryOf(value: unknown): BalanceEntry | undefined {
   try {
     atomic = BigInt(r.balance as string)
   } catch {
-    return undefined // the decode boundary: an amount that does not parse is skipped
+    return undefined
   }
   const updatedAt = optional(r.updatedAt)
   return {
@@ -34,10 +33,6 @@ function entryOf(value: unknown): BalanceEntry | undefined {
   }
 }
 
-/**
- * Version 1 carries the blob's reads. The chain gives the live balance back, but not the old-version
- * figures the rollup migration recorded once and marks read. The blob stays for one release.
- */
 export async function migrateBalances(
   from: number | undefined,
   w: Write,

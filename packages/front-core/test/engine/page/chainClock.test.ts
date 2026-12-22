@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's chain clock: a subscriber gets a value once a read lands, and polls stop with it. */
 import { describe, expect, it } from "vitest"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createPace } from "@obsidion/core/cadence"
@@ -10,7 +9,6 @@ import { memoryStore } from "../../../src/engine/store/store"
 
 const TIP = { block: 31, seconds: 1_794_004_842 }
 
-/** A node at `tip` whose reads wait for `release` while `held`, and fail while `down`. */
 function fakeNode() {
   const node = {
     tip: TIP,
@@ -37,7 +35,6 @@ function fakeNode() {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** Signalled, as in a test world: a poll reads only on a wake. */
 function clockOf(node: ReturnType<typeof fakeNode>, now = () => Date.now()) {
   const pace = createPace({ signalled: true })
   const query = queries({ pace, visible: memoryStore(true).readonly, now })
@@ -53,8 +50,6 @@ describe("chainClock", () => {
 
     const offFirst = clock.subscribe(() => {})
     await settle()
-    // The view that read the value leaves as it lands, and the next one opens: the clock goes
-    // unsubscribed and is subscribed again before the read in flight has returned.
     let offNext = () => {}
     const swap = clock.subscribe(() => {
       if (clock.get() === undefined) return
@@ -108,7 +103,6 @@ describe("chainClock", () => {
     const offAgain = clock.subscribe(() => {})
     await settle()
     expect(clock.get()).toBeUndefined()
-    // The next read succeeds: the one held, or the poll after the failure.
     Object.assign(node, { down: false })
     node.release()
     pace.wake()
@@ -176,7 +170,6 @@ describe("chainClock", () => {
     expect(clock.get()).toEqual({ seconds: next.seconds, lead: 2 })
     off()
 
-    // The first block a later subscription reads may have landed a slot ago.
     node.tip = { block: next.block + 1, seconds: next.seconds + 36 }
     now += 600_000
     const offAgain = clock.subscribe(() => {})

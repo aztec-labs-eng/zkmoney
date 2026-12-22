@@ -47,14 +47,11 @@ test("a target sampled from the tip means count blocks beyond it, shared across 
   )
   chain.activate("a", "ordinary")
   chain.activate("b", "ordinary")
-  // What the coordinator does for a request that carries no `after`: read the tip, then target
-  // tip + count. Two lanes sampling the same tip must cost one block, not two.
   const target = async (id: string, count: number) => chain.progress(id, await chain.block(), count)
   const [first, second] = await Promise.all([target("a", 1), target("b", 1)])
   assert.equal(mines, 1)
   assert.deepEqual(first, { block: 11 })
   assert.deepEqual(second, { block: 11 })
-  // And a later request samples the new tip, so it still advances the chain.
   assert.deepEqual(await target("a", 1), { block: 12 })
   assert.equal(mines, 2)
 })
@@ -221,7 +218,6 @@ test("run modes partition the complete shared suite without changing the canary"
   assert.ok(canary.length > 0 && canary.length < shared.length)
   assert.ok(canary.every((id) => shared.includes(id)))
   assert.ok(canary.every((id) => findSuite(id)!.canary))
-  // Canary is a probe of the shared stack, so it must not book the ordered expiry phase.
   assert.ok(!expectedSuites("canary").some((suite) => suite.phase === "expiry"))
   assert.equal(expiry.length, manifest.filter((suite) => suite.phase === "expiry").length)
 })

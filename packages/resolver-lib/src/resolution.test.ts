@@ -11,8 +11,6 @@ import { secp256k1 } from './libsecp256k1.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from './resolution.js';
 import { SECP256K1_ORDER, Secp256k1Point } from './secp256k1_point.js';
 
-// Copy of the `valid()` fixture in resolver_circuit/src/main.nr, pinning this implementation
-// to the circuit.
 const fixture = {
   day: 20000,
   nonce: 42,
@@ -120,7 +118,6 @@ describe('Secp256k1Point', () => {
     expect(roundTripped).toEqual(fixture.userPublicKey);
   });
 
-  // Vectors from the eth_address_of_{2,3}g tests in resolver_circuit/src/helpers.nr.
   test('toEthAddress matches the address of 2*G', () => {
     expect(basePointMul(2n).toEthAddress().toString()).toBe('0x2b5ad5c4795c026514f8317c7a215e218dccd6cf');
   });

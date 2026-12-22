@@ -50,7 +50,6 @@ const resolved: RegistryTagResolution = {
 function reader(opts: {
   resolve?: RegistryTagResolution | Error
   keys?: readonly AuthKeyEntry[] | Error
-  /** The account's total key count, when the read is truncated (defaults to the entries' length). */
   authKeyCount?: number
 }) {
   const resolveTag = vi.fn(async () => {
@@ -167,12 +166,10 @@ describe("readPasskeyCredentialsByTag", () => {
   })
 
   it("a read the account's count outruns is marked incomplete", async () => {
-    // Eight ineligible entries read, but nine keys installed: the ninth went unread.
     const eight = Array.from({ length: 8 }, () => key("0x"))
     const out = await readPasskeyCredentialsByTag("alice", reader({ keys: eight, authKeyCount: 9 }))
     expect(out).toEqual({ kind: "unreadable", account: ACCOUNT, complete: false })
 
-    // One eligible key read but more installed than fit: resolved, but not the full set.
     const resolvedOut = await readPasskeyCredentialsByTag(
       "alice",
       reader({ keys: [eligible(1)], authKeyCount: 9 }),
@@ -227,13 +224,10 @@ describe("readPasskeyCredentialsByTag", () => {
   describe("every key with its kind", () => {
     const ROOT_ID = toBase64Url(bytesOf(16, 1))
     const BACKUP_ID = toBase64Url(bytesOf(20, 2))
-    /** A well-formed envelope header (version 1, slot `first`) over an opaque body. */
     const ENVELOPE = `0x0100${"ee".repeat(60)}` as Hex
     const BQX = `0x${"5a".repeat(32)}` as Hex
     const root = key(credentialIdToMetadata(ROOT_ID))
-    /** An envelope entry with no appended id: the prefix and the envelope alone. */
     const backup = key(passkeyMetadata(credentialIdToMetadata(BACKUP_ID), ENVELOPE), { qx: BQX })
-    /** A backup entry as the wallet writes it: the raw id behind the envelope. */
     const backupNamed = key(
       passkeyMetadata(
         credentialIdToMetadata(BACKUP_ID),
@@ -334,7 +328,6 @@ describe("readPasskeyCredentialsByTag", () => {
         expect(listed.map(({ credentialId, backup }) => ({ credentialId, backup }))).toEqual([
           { credentialId: BACKUP_ID, backup: true },
           { credentialId: ROOT_ID, backup: false },
-          // An envelope entry with no appended id is a root whose raw id begins with 0x01.
           { credentialId: whole, backup: false },
         ])
         expect(listed[0]!.key).toEqual(installed(backupNamed))

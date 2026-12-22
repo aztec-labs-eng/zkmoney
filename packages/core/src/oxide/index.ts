@@ -1,16 +1,3 @@
-// Dependency-free validation, extraction and acquisition for oxide's hosted deployment-env
-// manifest (schema v4 and v5, read as one self-contained entry per portal, or as the pinned deployment's bridges in
-// `./deployment.ts`). Lives in the leaf
-// package so every consumer shares one canonical path with zero `@aztec/*` runtime weight:
-//   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
-//   - front-core's compatibility export (wallet-side fetch seam)
-//   - account-service's loader (backend-side; cannot take front-core's weight)
-//
-// The pinned entry carries the ATOMIC attestation triple `enclaveUrl` ↔ `portal` ↔ `pcr0`
-// (the enclave is verified against the on-chain portal binding), so consumers never mix that
-// triple across entries. Migration sources are selected by supported profile history; the caller
-// checks their underlying asset and uses each source's own enclave.
-
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
 import { WalletError } from "../errors/index.js"
 import type {
@@ -66,7 +53,6 @@ function requireHttpUrl(value: unknown, field: string): string {
   return value
 }
 
-/** The `jar` of a deployment's `fees`, which every deployment of the l1-deployer has. */
 function feeJar(fees: unknown): string | undefined {
   if (!isRecord(fees) || fees.jar === undefined) return undefined
   return requireNonZeroL1Address(fees.jar, "fees.jar")
@@ -76,7 +62,6 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
-/** An ISO-8601 instant, kept verbatim alongside its epoch ms. Both callers bound something by it. */
 function requireIsoTimestamp(value: unknown, field: string): { iso: string; ms: number } {
   const iso = requirePattern(value, /^\d{4}-\d{2}-\d{2}T/, field)
   const ms = Date.parse(iso)
@@ -88,32 +73,16 @@ function requireIsoTimestamp(value: unknown, field: string): { iso: string; ms: 
   return { iso, ms }
 }
 
-/** A non-negative integer as a decimal string; anything else reads as absent. */
 function optionalDecimal(value: unknown): string | undefined {
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return String(value)
   return typeof value === "string" && /^\d+$/.test(value) ? value : undefined
 }
 
 export interface ExtractOxideEnvTupleOptions {
-  /**
-   * Enforce the strict mainnet (`prod.v4.json`) schema: the a1/SIPA/fee address
-   * surface present as well-formed NON-ZERO addresses and a numeric
-   * `rollupVersion`. `accountFactory`/`entryPoint`/`ensDomain` are NOT required
-   * here — the app pins entryPoint and defaults ensDomain, and the factory (oxide's on
-   * every network) is demanded non-zero by its consumers, not by the parser.
-   * Off for testnet/staging/dev/sandbox, which tolerate the leaner tuple.
-   */
   requireProdSchema?: boolean
-  /**
-   * Explicit SHA expectations reject mismatches. The network policy leaves this unset;
-   * OxideEnvRegistryClient reports SHA drift as a non-blocking warning.
-   */
   expectedGitSha?: string
 }
 
-/**
- * Mainnet requires the full prod schema; other networks use a bare extract. Git SHA drift is advisory.
- */
 export function pinnedEntryPolicy(pin: {
   network: Network
   expectedGitSha?: string
@@ -121,11 +90,6 @@ export function pinnedEntryPolicy(pin: {
   return pin.network === Network.MAINNET ? { requireProdSchema: true } : undefined
 }
 
-/**
- * Apply the strict mainnet gate to an already-extracted tuple. Split out from
- * extractPinnedOxideEnvTuple so a caller holding a tuple it did not parse itself runs
- * the exact same checks, and no unvetted tuple can go live on mainnet.
- */
 export function assertProdOxideTuple(
   tuple: OxideEnvTuple,
   opts: ExtractOxideEnvTupleOptions,
@@ -137,28 +101,16 @@ export function assertProdOxideTuple(
           `(got ${JSON.stringify(tuple.rollupVersion)})`,
       )
     }
-    // a1 / tag resolution reads registry; SIPA wiring reads resolverGatewayUrl / l2Broadcaster;
-    // withdrawals settle into plainWithdrawalExecutor; token/portal/l2Token are the base tuple. All
-    // must be well-formed and non-zero on mainnet.
-    //
-    // The deposit fee is NOT gated here. It is an immutable on the intent implementation the
-    // `sipaFactory` serves, and the live mainnet document publishes no `sipaFactory` — gating it
-    // would reject prod.json rather than describe it. A mainnet manifest without one has no
-    // priceable SIPA rail at all, which the deposit reads report where they run.
     requireNonZeroL1Address(tuple.registry, "registry")
     requireNonZeroL1Address(tuple.plainWithdrawalExecutor, "plainWithdrawalExecutor")
     requireNonZeroL2Address(tuple.l2Broadcaster, "l2Broadcaster")
     requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
-    // A deployment that serves a forwarding table names the operator whose record serves it.
     if (tuple.forwardingTable !== undefined) {
       requireNonZeroL1Address(tuple.resolverOperator, "resolverOperator")
     }
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
     requireNonZeroL2Address(tuple.l2Token, "l2Token")
-    // Optional — a manifest without the swap stack simply offers no swap routes. A PUBLISHED
-    // placeholder is the dangerous case: the burn pays a CREATE2 escrow derived from this factory,
-    // and nothing can ever deploy at an address derived from zero.
     if (tuple.swapEscrowFactoryV2 !== undefined) {
       requireNonZeroL1Address(tuple.swapEscrowFactoryV2, "swapEscrowFactoryV2")
     }
@@ -180,18 +132,10 @@ export function assertProdOxideTuple(
   }
 }
 
-/**
- * The manifest's entries, one per portal, in document order. Schema v4 entries are already per portal. A schema v5
- * deployment lists its bridges, and each bridge reads as the deployment's fields plus its own.
- */
 export function oxideManifestEntries(manifest: unknown): Record<string, unknown>[] {
   return oxideManifestGroups(manifest).flat()
 }
 
-/**
- * The manifest's deployments, each as its bridges' per-portal entries, in document order. A schema v4 entry is a
- * deployment of one bridge.
- */
 export function oxideManifestGroups(manifest: unknown): Record<string, unknown>[][] {
   if (!isRecord(manifest)) {
     throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
@@ -258,7 +202,6 @@ function samePortal(entry: Record<string, unknown>, portal: string): boolean {
   return typeof entry.portal === "string" && entry.portal.toLowerCase() === portal.toLowerCase()
 }
 
-/** The entry pinned by portal. Absent ⇒ throws naming the pin and every available portal. */
 export function selectDeployment(
   manifest: unknown,
   pin: { portal: string },
@@ -280,10 +223,6 @@ function missingPin(
   )
 }
 
-/**
- * One per-portal entry → OxideEnvTuple, field for field. `timestamp` is the entry's `updatedAt` and moves
- * on every republish; `deployedAt` is when the deployment came into existence and does not.
- */
 export function parseDeployment(entry: Record<string, unknown>): {
   tuple: OxideEnvTuple
   timestampMs: number
@@ -338,7 +277,6 @@ export function parseDeployment(entry: Record<string, unknown>): {
     stablecoinWithdrawalSubsidy: optionalString(entry.stablecoinWithdrawalSubsidy),
     l2Broadcaster: optionalString(entry.l2Broadcaster),
     frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
-    // Oxide manifests name it `frozenDeposits…` from the batched circuit on.
     frozenDepositRefundVerifier: optionalString(
       entry.frozenDepositsRefundVerifier ?? entry.frozenDepositRefundVerifier,
     ),
@@ -431,7 +369,6 @@ type FeatureVariable = string | number | boolean
 const isFeatureVariable = (value: unknown): value is FeatureVariable =>
   typeof value === "string" || typeof value === "number" || typeof value === "boolean"
 
-/** A feature's `variables`: absent on older manifests, so read as none. A value of another type is left out. */
 function featureVariables(value: unknown): Readonly<Record<string, FeatureVariable>> | undefined {
   if (value === undefined) return Object.freeze({})
   if (!isRecord(value)) return undefined
@@ -442,10 +379,6 @@ function featureVariables(value: unknown): Readonly<Record<string, FeatureVariab
   )
 }
 
-/**
- * The deployment's `features`, by ID. A feature serves only its own bridges, so a malformed one is left out rather
- * than failing the deployment; its contracts and roles are checked where they are used.
- */
 function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
   if (!isRecord(value)) return undefined
   return Object.freeze(
@@ -470,11 +403,6 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
   )
 }
 
-/**
- * The escrow factory `contract` of the deployment's `project` feature that binds this bridge. A deployment without
- * features names the factory on the bridge itself. Two such features for one bridge fail the entry: the escrow address
- * derives from the factory, so a guess could send a withdrawal to an escrow that no factory deploys.
- */
 function featureFactory(
   features: unknown,
   bridgeId: unknown,
@@ -500,18 +428,10 @@ function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
   throw new Error("Unknown SIPA recovery protocol")
 }
 
-/**
- * Whether an entry speaks the withdraw-and-execute protocol this wallet builds against. Entries published before it
- * carry no `plainWithdrawalExecutor`; the wallet cannot burn on their tokens.
- */
 function isCurrentProtocol(entry: Record<string, unknown>): boolean {
   return entry.plainWithdrawalExecutor !== undefined
 }
 
-/**
- * Current-protocol sources explicitly selected by supported profile history. The caller compares underlying assets.
- * An unselected deployment is not migration history and is never parsed.
- */
 export function migrationSources(
   manifest: unknown,
   pinned: OxideEnvTuple,
@@ -528,14 +448,6 @@ export function migrationSources(
     .map((entry) => parseDeployment(entry).tuple)
 }
 
-/**
- * Every other rollup's entry sharing the pinned deployment's L1 chain and name registry — an
- * earlier rollup generation of the same identity lineage (what a rollup cutover leaves behind),
- * not an unrelated deployment that merely differs in rollupVersion. The lineage is matched on raw
- * fields before parsing, so an entry outside it never has to be schema-valid. Skips an entry whose
- * `accountFactory`/`namePortal` aren't well-formed, non-zero addresses, rather than returning an
- * incomplete entry as if it were a complete deployment.
- */
 export function retiredRollupSources(manifest: unknown, pinned: OxideEnvTuple): OxideEnvTuple[] {
   return oxideManifestEntries(manifest)
     .filter((entry) => sameLineage(entry, pinned))
@@ -543,7 +455,6 @@ export function retiredRollupSources(manifest: unknown, pinned: OxideEnvTuple): 
     .filter((tuple) => isRetiredRollupSource(tuple, pinned))
 }
 
-/** Whether `tuple`, from this or another generation's manifest, is a retired rollup of the pinned lineage. */
 export function isRetiredRollupSource(tuple: OxideEnvTuple, pinned: OxideEnvTuple): boolean {
   return (
     sameLineage({ chainId: tuple.chainId, nameRegistry: tuple.registry }, pinned) &&
@@ -562,7 +473,6 @@ function sameLineage(entry: Record<string, unknown>, pinned: OxideEnvTuple): boo
   )
 }
 
-/** The pinned entry as a tuple. With `opts`, the mainnet gate holds its whole deployment, every bridge and the table. */
 export function extractPinnedOxideEnvTuple(
   manifest: unknown,
   profile: Pick<OxideEnvProfile, "portal">,
@@ -573,17 +483,12 @@ export function extractPinnedOxideEnvTuple(
   return { tuple: pinned.tuple, timestampMs }
 }
 
-/** The pinned deployment, its pinned bridge, and the pinned entry's `updatedAt`. */
 export interface PinnedOxideDeployment {
   deployment: OxideDeployment
   pinned: OxideBridge
   timestampMs: number
 }
 
-/**
- * The deployment that lists the pinned portal, every bridge parsed. With `opts`, each bridge passes the mainnet gate
- * and the deployment passes {@link assertProdOxideDeployment}.
- */
 export function pinnedOxideDeployment(
   manifest: unknown,
   profile: Pick<OxideEnvProfile, "portal">,
@@ -603,11 +508,6 @@ export function pinnedOxideDeployment(
   return { deployment, pinned: deployment.bridges[index]!, timestampMs: parsed[index]!.timestampMs }
 }
 
-/**
- * The table checks a deployment needs before its rows go live on mainnet: one bridge per token, a non-zero table and
- * fee token where published, and a bridge for the fee token. Each bridge's own fields are
- * {@link assertProdOxideTuple}'s.
- */
 export function assertProdOxideDeployment(
   deployment: OxideDeployment,
   opts: ExtractOxideEnvTupleOptions,
@@ -636,11 +536,6 @@ export function assertProdOxideDeployment(
   }
 }
 
-/**
- * Every deployment of the manifest, each bridge parsed, in document order. With `opts`, each must pass the mainnet
- * gate as {@link pinnedOxideDeployment} applies it. A deployment with a malformed bridge or one failing the gate is
- * skipped; a manifest {@link oxideManifestGroups} rejects throws, as it does for the pinned read.
- */
 export function oxideManifestDeployments(
   manifest: unknown,
   opts?: ExtractOxideEnvTupleOptions,
@@ -664,27 +559,20 @@ export function oxideManifestDeployments(
 }
 
 export interface LoadOxideManifestOpts extends OxideManifestPin, FetchOxideManifestOpts {
-  /** The pinned manifest URL to fetch. */
   manifestUrl: string
 }
 
-/** The pinned entry a manifest read selects, and the network whose gate it passes. */
 export interface OxideManifestPin {
   portal: string
-  /** MAINNET applies the prod-schema gate + entryPoint/ensDomain overlay; other networks bare-extract. */
   network: Network
-  /** Deployment provenance; a different manifest gitSha does not block a read. */
   expectedGitSha?: string
 }
 
 export interface FetchOxideManifestOpts {
-  /** Injectable fetch implementation; defaults to global fetch. */
   fetchImpl?: FetchFunction
-  /** `no-cache` makes a deployment read revalidate with the host, so a host `max-age` cannot delay a change. */
   cache?: "no-cache"
 }
 
-/** Fetch a manifest document, for the reads below to share. */
 export async function fetchOxideManifest(
   manifestUrl: string,
   opts: FetchOxideManifestOpts = {},
@@ -700,10 +588,6 @@ export async function fetchOxideManifest(
   return response.json()
 }
 
-/**
- * The mainnet overlay: the canonical entryPoint, and the entry's own ensDomain, or zk.money's when the
- * entry leaves it empty. Staging runs on mainnet under its own domain, so the domain is not pinned.
- */
 function overlayMainnet(tuple: OxideEnvTuple): OxideEnvTuple {
   return Object.freeze({
     ...tuple,
@@ -712,14 +596,12 @@ function overlayMainnet(tuple: OxideEnvTuple): OxideEnvTuple {
   })
 }
 
-/** A manifest's pinned tuple, validated, with the mainnet overlay: the tuple every direct consumer shares. */
 export function manifestTuple(manifest: unknown, pin: OxideManifestPin): OxideEnvTuple {
   const { tuple } = extractPinnedOxideEnvTuple(manifest, pin, pinnedEntryPolicy(pin))
   if (pin.network !== Network.MAINNET) return tuple
   return overlayMainnet(tuple)
 }
 
-/** A manifest's pinned deployment, validated, with the same overlay and gate as {@link manifestTuple}. */
 export function manifestDeployment(
   manifest: unknown,
   pin: OxideManifestPin,
@@ -735,7 +617,6 @@ export function manifestDeployment(
   return { ...pinned, deployment, pinned: deployment.bridges[index]! }
 }
 
-/** A manifest's retired-rollup siblings of the pinned entry. */
 export function manifestRetiredRollupSources(
   manifest: unknown,
   pin: OxideManifestPin,
@@ -744,7 +625,6 @@ export function manifestRetiredRollupSources(
   return retiredRollupSources(manifest, pinned)
 }
 
-/** Every bridge a manifest lists. A malformed entry is skipped. */
 export function manifestBridges(manifest: unknown): OxideEnvTuple[] {
   return oxideManifestEntries(manifest).flatMap((entry) => {
     try {
@@ -755,12 +635,10 @@ export function manifestBridges(manifest: unknown): OxideEnvTuple[] {
   })
 }
 
-/** Fetch and validate a pinned Oxide manifest into the tuple every direct consumer shares. */
 export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promise<OxideEnvTuple> {
   return manifestTuple(await fetchOxideManifest(opts.manifestUrl, opts), opts)
 }
 
-/** Fetch and validate a pinned Oxide manifest into the pinned deployment, with the same overlay and gate. */
 export async function loadOxideDeployment(
   opts: LoadOxideManifestOpts,
 ): Promise<PinnedOxideDeployment> {

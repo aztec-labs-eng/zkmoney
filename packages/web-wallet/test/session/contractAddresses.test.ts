@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A failed address read fails the load, so the next read asks again instead of keeping a gap. */
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"
 import { fixed, memoryStore, queries } from "@obsidion/front-core"
@@ -8,7 +7,6 @@ import { contractAddresses } from "../../src/session/contractAddresses"
 
 const ADDRESS = "0x2a"
 
-/** Fails `getContractAddress` or `getNodeInfo` once, as `failing` names, then answers. */
 function world(failing: "l2" | "node") {
   let fail = true
   const answer = async () => {

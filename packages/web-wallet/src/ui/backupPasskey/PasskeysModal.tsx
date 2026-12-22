@@ -31,16 +31,13 @@ const backupKey = (row: Row, name?: string): BackupKey => ({
   ...(row.provider && { provider: row.provider }),
 })
 
-/** The passkeys installed on the account, read from L1, with the one signing this session marked. */
 export function PasskeysModal({
   from,
   onClose,
   onAction,
 }: {
-  /** What opened it, which the backup's first screen is reported with. */
   from?: SheetFrom
   onClose: () => void
-  /** Where an entry condition sends the user. */
   onAction?: (action: EntryAction) => void
 }) {
   const session = useSession()
@@ -48,14 +45,12 @@ export function PasskeysModal({
   const entry = useAccountKeys(session)
   const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
-  // The state a read the user asked for waits to see replaced.
   const [asked, setAsked] = useState<KeysState>()
   const readAgain = () => {
     if (!entry) return
     entry.refresh()
     setAsked(entry.get())
   }
-  // Keys whose last read failed stay hidden while a read is out.
   const settled =
     !(state.refreshing && (state.status === "failed" || state.error !== undefined)) &&
     state !== asked
@@ -68,7 +63,6 @@ export function PasskeysModal({
     : state.value
   const refreshing = settled && state.status === "ready" && state.refreshing
 
-  // The record the host reads.
   const saved = useBackupRotation(session, typeof keys === "object" ? keys.owner : undefined)
   const read: KeysRead =
     typeof keys === "object"
@@ -82,9 +76,7 @@ export function PasskeysModal({
   const closing = selectSheetClose(record, useStore(session.operations.view), drive)
   const [leaving, setLeaving] = useState(false)
   if (leaving && closing !== "asks") setLeaving(false)
-  // The backup's Done, which closing over a finished add runs first.
   const finish = useRef<() => void>(undefined)
-  // The close button's way out, which the backup's own Close takes too.
   const close =
     closing === "asks"
       ? () => setLeaving(true)
@@ -104,7 +96,6 @@ export function PasskeysModal({
         closeOnBackdrop={closing === "closes" || closing === "finishes"}
         className="ww-feedback"
       >
-        {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
         <div className="ww-passkeys__host">
           <BackupPasskeyHost
             keys={read}
@@ -118,7 +109,6 @@ export function PasskeysModal({
           />
         </div>
       </Modal>
-      {/* A sibling: nested, it would be copied open into this sheet's closing animation. */}
       {leaving && (
         <LeaveSheet
           kind="leave"

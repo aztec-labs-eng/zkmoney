@@ -48,7 +48,6 @@ const route = {
 }
 const OPERATION_EXECUTOR_CODE = "0x6080604052"
 
-/** What the `MigrationExecutor` reports about itself. */
 const EXECUTOR_VIEW: Record<string, string> = {
   SUBSIDY,
   SOURCE_PORTAL: PORTAL,

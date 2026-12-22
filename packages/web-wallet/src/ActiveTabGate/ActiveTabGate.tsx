@@ -1,7 +1,3 @@
-/**
- * Only the active tab mounts the wallet: the one holding the active-tab lock and its databases
- * (`activeTabLifecycle.ts`). Any other tab says so and can take over.
- */
 import { reloadPage } from "../platform/storage/pageExit"
 import { useState, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -52,21 +48,17 @@ interface OpenedWallet {
   close(): Promise<void>
 }
 
-/** Another tab holds a database. */
 const isBusy = (e: unknown): boolean =>
   e instanceof Error && (isWalletOpenElsewhere(e) || isBusy(e.cause))
 
-/** Seconds between attempts at a PXE store open that failed for a reason other than a held store. */
 const PXE_OPEN_BACKOFF_S = [1, 1, 2]
 
-/** The page's claim of the tab; `bootStartedAt` is when it first tried to open its databases. */
 export interface ActiveTabHold {
   lifecycle?: ActiveTabLifecycle<OpenedWallet>
   bootStartedAt?: number
   attempts: number
 }
 
-/** Under the rollup L1 names, and a custom node's under its own digest, so no two nodes share one. */
 async function openPxeStore(
   identity: ChainIdentity,
   nodeDigest: string | undefined,
@@ -91,7 +83,6 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   let reads: ReturnType<typeof identityReads> | undefined
   let identity: Promise<ChainIdentity> | undefined
   let l1RpcSimulates: Promise<void> | undefined
-  // The genesis block and hashing WASM the PXE starts with.
   const warmPxe = () => {
     void node.getBlock(BlockNumber.ZERO)
     void warmSyncBackend()
@@ -99,26 +90,16 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   return {
     locks: (navigator as Navigator & { locks?: LockManager }).locks,
     clock: page,
-    // The wallet database first: the PXE store is only worth opening for a wallet this tab holds.
     open: async () => {
       const startedAt = (page.activeTab.bootStartedAt ??= page.now())
-      // None of these needs a store, so they load while the stores open: the chain reads the
-      // identity check judges, and the PXE's warmup. Whether a pay page's boot waits reads the
-      // session's identity, so its warmup waits for `prepare`.
       reads ??= identityReads(config, page.chain.l1Client(), node)
       if (!isPayPath(location.pathname)) warmPxe()
-      // The fresh-origin check must not see this page's own database.
       await page.freshOrigin.check()
       await openWalletStore(config.profileRollupVersion, { persistent: await opfsAvailable() })
       try {
-        // A retired database's preferences first: the device load carries older builds'
-        // `localStorage` copies only into keys still absent.
         await carryRetiredConfig(page.database)
         await page.device.load()
-        // A boot failure reports under the saved consent, which the wallet database holds.
         bindSavedConsent(page.analytics, page.device)
-        // Checked once per page, after consent is bound so the check's events are sent. The wallet
-        // database is named after the profile's rollup, which the check holds to L1's.
         identity ??= verifiedIdentity(page.analytics, config, reads)
         l1RpcSimulates ??= assertCustomL1RpcSimulates(config)
         const [verified] = await Promise.all([identity, l1RpcSimulates])
@@ -146,8 +127,6 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       }
     },
     isBusy,
-    // After both opens, so an older-build tab still holding the PXE store keeps its state meanwhile.
-    // Nothing reads those keys, so a failed removal is left to the next activation or logout.
     prepare: async (opened) => {
       bestEffortSync("storage.unavailable", removeOldWalletKeys, undefined)
       await discardIncompatiblePasskeyState(
@@ -172,8 +151,6 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       )
       bindWalletAuth(page.auth, page.wallet, () => accountsOfSession(page.current))
       const session = page.switchTo(activeNamespace(page.device))
-      // The tag's pending state derives from these stores, and the first render reads them. A
-      // failed open is the store's `failed` view.
       await sessionLoaded(session)
       const path = location.pathname
       if (isPayPath(path) && !bootWaitsForStart(session.identity.get(), path)) warmPxe()
@@ -185,7 +162,6 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   }
 }
 
-/** Builds the page's tab lifecycle, which takes the active-tab lock. The boot calls it once. */
 export function claimActiveTab(page: Page): void {
   const lifecycle = new ActiveTabLifecycle(walletDeps(page))
   page.activeTab.lifecycle = lifecycle
@@ -193,8 +169,6 @@ export function claimActiveTab(page: Page): void {
 }
 
 export function ActiveTabGate({ boot }: { boot: PageBoot }) {
-  // Retain an inbound name grant and take the bearer token out of the URL, even in a tab that
-  // waits on the other-tab screen. A link to the past-user check opens it, and its query goes too.
   const demoMode = useDemoMode()
   useState(() => {
     const href = new URL(window.location.href)
@@ -205,10 +179,6 @@ export function ActiveTabGate({ boot }: { boot: PageBoot }) {
   return demoMode.active() ? <DemoWallet boot={boot} /> : <ActiveTabWallet boot={boot} />
 }
 
-/**
- * Demo mode boots no PXE and takes no lock: its wallet database is in memory and belongs to this
- * page alone. The tab counts as active from page load.
- */
 function DemoWallet({ boot }: { boot: PageBoot }) {
   const [activeTab] = useState<ActiveTabBoot>(() => {
     const { config } = boot.page
@@ -258,7 +228,6 @@ function ActiveTabWallet({ boot }: { boot: PageBoot }) {
         />
       )
     case "displaced":
-      // Only while this page closes its databases, before it reloads.
       return (
         <TabNotice title={copy.otherTab}>
           <Spinner size={28} />
@@ -311,7 +280,6 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
   const { config, activeTab, analytics, now, platform } = page
   return (
     <>
-      {/* A failed boot ends this page's run as the active tab for good, so a retry is a new page. */}
       <BootErrorScreen
         stopped={describeBootError(error, config)}
         onRetry={() => void reloadPage()}

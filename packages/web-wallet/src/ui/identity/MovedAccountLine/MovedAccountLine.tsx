@@ -9,11 +9,6 @@ import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccou
 import { TextLink } from "@obsidion/web-ds"
 import styles from "./MovedAccountLine.module.css"
 
-/**
- * Home's one-time line after the page reloaded into the account a backup add on another device
- * moved the wallet to. The mark is read and cleared as the line mounts, so it shows on this load
- * alone.
- */
 export function MovedAccountLine() {
   const session = useSession()
   const [mark] = useState(() => {

@@ -6,12 +6,6 @@ import { useDomEffect } from "../../parts/useDomEffect"
 import { Opened } from "../../parts/useScreenFlow"
 import type { L1Wallet } from "@obsidion/front-core"
 
-/**
- * RainbowKit's modals over the page's sheets. RainbowKit portals to body, outside the native dialog
- * top layer used by our sheets. It keeps its connect picker in React and offers to open it only
- * once a render has seen the wallet disconnected, so the picker a `connectAnother` asks for opens
- * here, and every change of the picker reaches the L1 wallet.
- */
 export function RainbowKitModalLayer({
   l1Wallet,
   children,
@@ -26,8 +20,6 @@ export function RainbowKitModalLayer({
   const open = connectModalOpen || accountModalOpen || chainModalOpen
   useDomEffect(() => {
     if (!open) return
-    // RainbowKit handles Escape itself. Prevent its default action from cancelling the native
-    // sheet restored by that same key event, without stopping RainbowKit's keydown listener.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") event.preventDefault()
     }

@@ -1,7 +1,3 @@
-/**
- * A session's owner of its rotated wallet's previous one-key account: what it finds and registers per
- * signer, what its check reads, and how it runs the move with one signature per chunk.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads } from "../../support/fakeReads"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -30,7 +26,6 @@ import { fmt } from "../../../src/lib/fmt"
 const h = vi.hoisted(() => {
   return {
     now: 0,
-    /** The page's clock, apart from `Date.now`; the page's own while unset. */
     pageNow: undefined as number | undefined,
     auth: {} as Record<string, unknown>,
     providerFor: vi.fn(),
@@ -49,7 +44,6 @@ const h = vi.hoisted(() => {
     savingsTuple: undefined as Record<string, string> | undefined,
     savingsBalance: 0n,
     savingsService: {} as Record<string, ReturnType<typeof vi.fn>>,
-    /** What the session prices Savings' shares at; unpriced when unset. */
     savingsValue: undefined as ((shares: bigint) => Promise<bigint | undefined>) | undefined,
     caps: {} as Record<string, bigint>,
     wallet: undefined as unknown,
@@ -57,7 +51,6 @@ const h = vi.hoisted(() => {
 })
 
 const fakeAuth = () => h.auth
-/** The identity check answers as each test sets it; a token's contract is its l2 address. */
 const READS: PreviousAccountReads = {
   resolveOxideIdentity: h.identity,
   getOxideToken: async (_wallet, _contracts, l2Token) => ({ l2Token } as never),
@@ -121,16 +114,11 @@ const backupRecord = () =>
     backup: { envelopeHex: "01".repeat(62) },
   })
 
-/** The session as the auth service hands it out: one signer object per session. */
 function signIn(key: string, record: unknown = key === ROOT ? rootRecord() : backupRecord()) {
   h.record = record
   h.unlocked = { authProvider: keyProvider(key) }
 }
 
-/**
- * The PXE side: the session's account for its own signer, and one previous account per address,
- * signed for by the newest registration's provider.
- */
 function fakeWallet() {
   const previousAccount: ObsidionAccount = Object.assign(Object.create(ObsidionAccount.prototype), {
     getAddress: () => PREVIOUS,
@@ -176,7 +164,6 @@ function fakeWallet() {
     previousAccount,
     created,
     signer: () => signer,
-    /** An earlier session left the account registered under `provider`. */
     leftWith: (provider: AlphaAuthProvider) => {
       signer = provider
       held = true
@@ -188,9 +175,7 @@ let saved: SavedPreviousAccount
 let operations: ReturnType<typeof openTestSession>["operations"]
 let watcher: InstanceType<typeof PreviousAccountWatcher>
 let offSaved: () => void
-/** Savings' shares priced as `h.savingsValue` stands when the watcher reads them. */
 const savingsValue = async (_token: string, shares: bigint) => h.savingsValue?.(shares)
-/** Waits for the session's saved copy of the previous account to read `address`. */
 const savedReads = (address: string | undefined) =>
   vi.waitFor(() => expect(saved.address.get()).toBe(address))
 
@@ -200,7 +185,6 @@ function deferred<T = void>() {
   return { promise, resolve }
 }
 
-/** A chunk an earlier run left in flight, its Operation sent with `txHash`. */
 async function leftInFlight(txHash: string) {
   const operationId = `send-${txHash}`
   await operations.begin({ operationId, flow: "backup-move", summary: "" })
@@ -325,7 +309,6 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  // Work a test left running ends on its own fakes, not the next test's.
   await idle()
   offSaved()
   watcher.stop()
@@ -815,7 +798,6 @@ describe("moving", () => {
   })
 
   describe("the run's rows", () => {
-    /** Sends that stay unsettled until the test says so, each under its own hash. */
     const unsettledSends = () => {
       let sends = 0
       h.tokenService.sendTokenSponsored!.mockImplementation(
@@ -865,7 +847,6 @@ describe("moving", () => {
         h.signGate = undefined
         second.resolve()
         expect(await moving).toEqual({ kind: "done" })
-        // No frame shows the move over with the moved funds still listed.
         expect(watcher.state.get()).toMatchObject({
           moving: false,
           moved: true,
@@ -1262,7 +1243,6 @@ describe("moving", () => {
     const run = watcher.move({ signal: leave.signal })
     await vi.waitFor(() => expect(h.sponsor).toHaveBeenCalled())
     leave.abort()
-    // A sheet reopened before the stop settles shows the move, not a second Move funds.
     expect(watcher.state.get().moving).toBe(true)
     sponsor.resolve({ fpcAddress: "fpc", fpcArtifact: {} })
 

@@ -6,10 +6,6 @@ import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requ
 import { useSession } from "../../session/session"
 import copy from "@obsidion/wallet-features/requests/CancelRequestLinkModal/CancelRequestLinkModal.copy"
 
-/**
- * Cancel an unpaid request link. Nothing on chain is revoked: a minted link stays payable until it
- * expires, and a payment to it still lands as a deposit. Only the local row goes.
- */
 export function CancelRequestLinkModal({
   requestId,
   onClose,
@@ -20,7 +16,6 @@ export function CancelRequestLinkModal({
   const analytics = useAnalytics()
   const session = useSession()
   const [busy, setBusy] = useState(false)
-  // The row settled or left the list while this sat open, so there is nothing to cancel.
   const [gone, setGone] = useState(false)
   const [failed, setFailed] = useState(false)
 

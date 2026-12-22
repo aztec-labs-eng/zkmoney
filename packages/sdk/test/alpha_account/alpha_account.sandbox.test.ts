@@ -1,17 +1,3 @@
-/**
- * Alpha account benchmark tests.
- *
- * Tests both entrypoint patterns with gate profiling:
- * 2. entrypoint - a plain tx (the account's first one included: there is no initializer)
- * 4. entrypoint_with_intent - a tx with authwit support
- *
- * Also pins the replay guard: a signed app payload cannot execute twice.
- *
- * Uses ObsidionAccountAlphaTest (K256) for Node.js-compatible benchmarking.
- *
- * Run:
- *   PROFILE=true pnpm test:sandbox test/alpha_account/alpha_account.sandbox.test.ts
- */
 import { beforeAll, it, describe, expect } from "vitest"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -69,8 +55,6 @@ let fundPrivateBalance: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["fund
 let tee: ReturnType<typeof createAlphaTeeHelpers>
 
 beforeAll(async () => {
-  // These suites exercise the real bridge token, so bring up the full sandbox
-  // TEE-portal stack (portal + registered signer).
   const sandbox = await setupOxideTokenSandbox()
 
   obsidionWallet = sandbox.wallet
@@ -82,18 +66,10 @@ beforeAll(async () => {
   tee = createAlphaTeeHelpers(teeContextFromSandbox(sandbox))
 }, TIMEOUT)
 
-/**
- * Helper: extract tx status from rc.4 send result ({ receipt: { status } }).
- */
 function getTxStatus(result: { receipt?: { status?: string }; status?: string }) {
   return result?.receipt?.status ?? result?.status
 }
 
-/**
- * Helper: create an alpha account with K256 auth provider.
- * ObsidionWalletTest overrides getAccountArtifact()/getAccountContractName()
- * to automatically use the test artifact (ObsidionAccountAlphaTest).
- */
 async function createAlphaTestAccount(): Promise<{
   account: ObsidionAccount
   authProvider: EcdsaK256AlphaAuthProvider
@@ -108,10 +84,6 @@ async function createAlphaTestAccount(): Promise<{
   return { account, authProvider, secretKey }
 }
 
-/**
- * Helper: fund an account's private balance on the shared OxideToken via an
- * L1 deposit stored as a lazy-claim deposit (consumed on the account's first spend).
- */
 async function deployAndFundToken(
   targetAddress: AztecAddress,
   amount: bigint = BigInt(10e18),
@@ -120,9 +92,6 @@ async function deployAndFundToken(
   return oxideToken
 }
 
-// ============================================================================
-// 2. entrypoint benchmark
-// ============================================================================
 describe("Alpha Account: entrypoint", () => {
   let alphaAccount: ObsidionAccount
 
@@ -155,18 +124,12 @@ describe("Alpha Account: entrypoint", () => {
   )
 })
 
-// ============================================================================
-// Replay guard
-// ============================================================================
 describe("Alpha Account: tx nonce replay", () => {
-  // A second request with the same tx_nonce and calls carries the same signature but a fresh salt,
-  // so only the account's tx-nonce nullifier stops it.
   it(
     "a signed app payload cannot execute twice",
     async () => {
       const { account } = await createAlphaTestAccount()
 
-      // The sponsor call emits no nullifier, so the entrypoint is the only possible source.
       const payload = await sponsoredFeePaymentMethod.getExecutionPayload()
       const options = {
         txNonce: Fr.random(),
@@ -194,9 +157,6 @@ describe("Alpha Account: tx nonce replay", () => {
   )
 })
 
-// ============================================================================
-// 4. entrypoint_with_intent benchmark
-// ============================================================================
 describe("Alpha Account: entrypoint_with_intent", () => {
   let alphaAccount: ObsidionAccount
   let authProvider: EcdsaK256AlphaAuthProvider
@@ -263,48 +223,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
   )
 })
 
-// ============================================================================
-// 5. entrypoint_with_intent -- auto-discovered authwit (proving end-to-end)
-// ============================================================================
-//
-// Validates gj's simulate-before-send mechanism end-to-end: the caller does
-// NOT pre-populate `authWitnesses` on `.send()`. `ObsidionWallet.sendTx` is
-// expected to (a) sim with empty authwits, (b) capture
-// `CallAuthorizationRequest` offchain effects emitted by
-// `assert_current_call_valid_authwit` in `aztec-nr`, (c) sign each one via
-// the alpha account's `authProvider`, (d) populate
-// `executionPayload.authWitnesses` before the prove pass.
-//
-// Proving must run end-to-end (`proverEnabled: true`) -- otherwise the test
-// only exercises sim, and we already know sim works (other tests in this
-// file). Real proving uses the production `ObsidionAccountAlphaTest`
-// (not the stub), so its `verify_private_authwit` reads the BoolNote that
-// `entrypoint_with_intent.execute_calls` writes. That read is the path the
-// stub (`alpha_account_simulated/src/main.nr`) sidesteps in
-// stub-sim; here we confirm it's healthy under real proving.
-// TODO(2026-05-27): unskip once the proving-wallet sim path is wired up
-// to actually capture offchain effects. With the scaffolding below
-// (proverEnabled wallet + its own ContractService + SponsoredFPC
-// re-register + schnorr/alpha re-registration on the proving PXE), sim
-// completes cleanly for all setup txs but `collectOffchainEffects`
-// returns `[]` for every sendTx call -- including the test's
-// `deposit_private` which SHOULD emit a `CallAuthorizationRequest` from
-// `assert_current_call_valid_authwit` inside the token's
-// `_validate_from_private`. The execution tree shows the depth-1 call
-// where deposit_private should land has a zero `contractAddress` and an
-// unfamiliar `0x16ec12aa` selector, with `nested:0` -- so the deposit
-// → transfer → verify chain isn't propagating through the stub-overridden
-// PXE for this proving-PXE setup. Same code path on the module-level
-// non-proving wallet works (existing "Alpha Account: entrypoint_with_intent"
-// test passes). Likely an interaction between `simulateViaStubEntrypoint`'s
-// override install + the new wallet's `getDefaultSendOptions` + something
-// PXE does differently when `proverEnabled: true` is on.
-//
-// Investigation paused after ~1h of tree-walking + override-mapping
-// inspection. Unskipping is a follow-up.
 describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, proving)", () => {
-  // Proving is ~10-30s/tx vs <1s without -- raise the slack so initial
-  // account/contract setup doesn't time out.
   const PROVING_TIMEOUT = TIMEOUT * 4
 
   let provingWallet: ObsidionWalletTest
@@ -315,9 +234,6 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
   let depositContract: DepositContract
 
   beforeAll(async () => {
-    // Separate PXE so other test blocks keep their fast `proverEnabled: false`
-    // baseline. Distinct `dataDirectory` avoids colliding with the module-level
-    // wallet's PXE store.
     const node = createAztecNodeClient(SANDBOX_URL)
     const provingStorage = new NodeContractServiceStorage(Network.SANDBOX)
     provingWallet = await ObsidionWalletTest.create(
@@ -325,7 +241,6 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
       { proverEnabled: true, dataDirectory: `pxe-proving-${Date.now()}` },
       undefined,
       {
-        // The test owns its address store and writes the addresses it needs.
         contractService: (node, pxe) =>
           new ContractService(provingStorage, node, pxe, Network.SANDBOX, {
             source: "local-ledger",
@@ -334,17 +249,10 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
       },
     )
 
-    // Register SponsoredFPC contract on the proving wallet's PXE so the
-    // fee payment method resolves (`getDefaultSendOptions` falls back to it
-    // for deploys + first-tx flows). Mirrors `setupTest` (helper.ts:121-127)
-    // but applied to this proving-only PXE, since each PXE instance keeps
-    // its own contract registry.
     const sponsoredFPCInstance = await getSponsoredFPCInstance()
     await provingWallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
     await provingWallet.pxe.registerContract(sponsoredFPCInstance)
 
-    // Re-register sandbox's fixture accounts on the proving wallet so we have
-    // a deployer with funded fees + a known address.
     const accountsData = await getInitialTestAccountsData()
     const accounts = await Promise.all(
       accountsData.map(async (accountData) => {
@@ -361,12 +269,10 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     await provingWallet.setAccounts(accounts)
     provingDeployer = accounts[0]!
 
-    // Fresh alpha account on the proving wallet.
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
     alphaAccount = await provingWallet.createObsidionAccount(Fr.random(), authProvider)
 
-    // Token + initial fund.
     const tokenResult = await deployTestToken(
       provingWallet,
       provingDeployer.getAddress(),
@@ -376,8 +282,6 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     )
     tokenContract = tokenResult.contract as TestTokenContract
 
-    // Self-transfer primes the account's token notes before the deposit tx.
-    // sender == from here, so no authwit needed.
     await tokenContract.methods
       .transfer(
         alphaAccount.getAddress(),
@@ -402,22 +306,6 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
         tokenContract.address,
       )
 
-      // KEY: no `authWitnesses` in opts. `ObsidionWallet.sendTx`'s pre-sim path
-      // (packages/sdk/src/obsidion/ObsidionWallet.ts lines 949-977) must:
-      //   1. Simulate with empty authwits.
-      //   2. Collect `CallAuthorizationRequest` offchain effects emitted by
-      //      `assert_current_call_valid_authwit` inside the token's
-      //      `_validate_from_private`.
-      //   3. Call `wallet.createAuthWit(onBehalfOf, {consumer, innerHash})`,
-      //      which routes to `authProvider.createAuthWit(requestHash)` --
-      //      EcdsaK256 signs synchronously since the key is in-process.
-      //   4. Append the discovered authwit to `executionPayload.authWitnesses`.
-      //   5. Re-build the txRequest with `hasIntents=true`, push the alpha
-      //      account's intent capsule, and prove.
-      //
-      // If any of those steps drop the wire, `verify_private_authwit` will
-      // fail with "Failed to get a note" or "Message not authorized by
-      // account" during the prove circuit's witness gen.
       const tx = await depositCall.send({ from: alphaAccount.getAddress() })
       expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(getTxStatus(tx))
     },

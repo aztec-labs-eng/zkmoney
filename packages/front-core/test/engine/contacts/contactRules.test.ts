@@ -27,7 +27,6 @@ const LABEL = "Savings"
 const stored = (...contacts: Contact[]): StoredContact[] =>
   contacts.map((c, i) => ({ ...c, id: timeKey(i) }))
 const ids = (book: readonly StoredContact[]) => contactIds(book, 100)
-/** Each contact's fields that `after` names; a field it gives as undefined must be absent. */
 const fields = (book: readonly StoredContact[], after: readonly Partial<StoredContact>[]) =>
   book.map((c, i) =>
     Object.fromEntries(Object.keys(after[i] ?? {}).map((k) => [k, c[k as keyof StoredContact]])),

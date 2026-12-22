@@ -1,8 +1,3 @@
-/**
- * Web Locks for one origin, shared by the "tabs" a test simulates: exclusive locks with
- * `ifAvailable`, `steal` and `signal`, granted in request order. A steal rejects the holder's
- * request with `AbortError` and leaves its callback running, as browsers do.
- */
 type Callback = (lock: Lock | null) => unknown
 
 interface Request {

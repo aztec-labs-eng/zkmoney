@@ -3,16 +3,13 @@ import { type Address, isAddressEqual, maxUint256, zeroAddress } from 'viem';
 import type { MultiStepCall } from './payload.js';
 import { NO_TOKEN, type Step, UNBOUNDED } from './steps/step.js';
 
-/** The steps of a lane, and the recipient of what the last step pays. */
 export type LaneSpec = {
   steps: Step[];
-  /** Undefined when the lane ends with `end`. */
   recipient: Address | undefined;
 };
 
 export type BuildLane<Token extends Address = Address> = (lane: LaneBuilder<Token>) => LaneSpec;
 
-/** Ends at an address with `to`, or with `end` at a step that puts out `NO_TOKEN`. */
 export class LaneBuilder<Token extends Address = Address> {
   constructor(private readonly steps: Step[]) {}
 
@@ -35,10 +32,6 @@ export function buildFromEmptyLane<Token extends Address>(build: BuildLane<Token
   return build(new LaneBuilder<Token>([]));
 }
 
-/**
- * Checks a lane that is paid `token` before its steps run, and encodes its calls. The lane is paid at its first
- * adapter, or at the recipient when there is no step. A recipient must not be one of `adapters`.
- */
 export function compilePaidLane(token: Address, lane: LaneSpec, adapters: readonly Address[]) {
   const calls = encodeCheckedLane(token, lane, adapters);
   const paidAt = lane.steps[0]?.adapter ?? lane.recipient;
@@ -48,7 +41,6 @@ export function compilePaidLane(token: Address, lane: LaneSpec, adapters: readon
   return { paidAt, calls };
 }
 
-/** Checks a call lane and encodes its calls. The executor pays it nothing. */
 export function compileCalls(lane: LaneSpec, adapters: readonly Address[]): MultiStepCall[] {
   if (lane.steps.length === 0) {
     throw new Error('A call lane needs a step');
@@ -56,14 +48,12 @@ export function compileCalls(lane: LaneSpec, adapters: readonly Address[]): Mult
   return encodeCheckedLane(NO_TOKEN, lane, adapters);
 }
 
-/** True unless both are literals and differ. On a mismatch the parameter falls back to `Token`, so the error names both. */
 type Takes<Token extends Address, In extends Address> = [Token] extends [In]
   ? true
   : [In] extends [Token]
     ? true
     : false;
 
-/** `never` on a lane of `NO_TOKEN`, which has nothing to pay, so it ends with `end`. */
 type Recipient<Token extends Address> = [Token] extends [NO_TOKEN] ? never : Address;
 
 function encodeCheckedLane(token: Address, lane: LaneSpec, adapters: readonly Address[]) {
@@ -81,7 +71,6 @@ function encodeCheckedLane(token: Address, lane: LaneSpec, adapters: readonly Ad
   return encodeLane(lane);
 }
 
-/** The last bounded step protects the output, so it must not be `UNBOUNDED`. */
 function assertOutputIsBounded(lane: LaneSpec) {
   const bounded = lane.steps.filter(step => step.minOut !== undefined);
   const last = bounded[bounded.length - 1];
@@ -102,7 +91,6 @@ function assertNothingHeld(token: Address) {
   }
 }
 
-/** Anyone can sweep an adapter, so a recipient is never one. */
 function assertValidRecipient(recipient: Address, adapters: readonly Address[]) {
   if (isAddressEqual(recipient, zeroAddress)) {
     throw new Error('The recipient of a lane must not be zero');
@@ -112,10 +100,8 @@ function assertValidRecipient(recipient: Address, adapters: readonly Address[]) 
   }
 }
 
-/** Adapters read it as their whole balance. */
 const ALL_BALANCE = maxUint256;
 
-/** Whom step `i` pays: the next adapter, or the recipient. Zero after `end`, where nothing is paid. */
 function payTo(lane: LaneSpec, i: number) {
   return lane.steps[i + 1]?.adapter ?? lane.recipient ?? zeroAddress;
 }

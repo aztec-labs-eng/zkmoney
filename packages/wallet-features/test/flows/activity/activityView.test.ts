@@ -19,7 +19,6 @@ import { selectInvestPreview } from "../../../src/flows/invest/assetActivity"
 const at = (month: number, day: number, hour = 12, minute = 0, ms = 0) =>
   new Date(2026, month - 1, day, hour, minute, 0, ms).getTime()
 
-// 13 November 2026, 15:00 local.
 const now = at(11, 13, 15)
 
 const item = (id: string, ts: number, fields: Record<string, unknown>) =>
@@ -79,7 +78,6 @@ const savingsMove = (
 
 const usds = savingsMove("usds", "usds", at(11, 10))
 const susde = savingsMove("susde", "susde", at(11, 1), "pending")
-/** A switch out of sUSDe into USDS: it shows under either vault. */
 const toUsds = savingsMove("toUsds", "susde", at(10, 10), "done", "usds")
 const feed: Pick<Feed, "savings"> = {
   savings: { items: [usds, susde, toUsds], hydrated: true },

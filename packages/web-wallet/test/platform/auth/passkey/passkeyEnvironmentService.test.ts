@@ -12,7 +12,6 @@ function stubBrowser(navigatorExtras: Record<string, unknown> = {}) {
   vi.stubGlobal("navigator", { userAgent: MAC_SAFARI, ...navigatorExtras })
 }
 
-/** Lets the record's Client Hints read settle, then waits for its write to commit. */
 const flush = async () => {
   await new Promise((resolve) => setTimeout(resolve, 0))
   await testCore().database.write(async () => {})
@@ -51,7 +50,6 @@ describe("passkey environment collection in the auth service", () => {
     expect(created.prfSlot).toBe("first")
     expect(last()?.attachment).toBe("platform")
     expect(last()?.transports).toEqual(["hybrid", "internal"])
-    // A sign-in that follows keeps what the creation reported.
     await service.recoverPasskey({ credentialId: created.credentialId })
     await flush()
     expect(last()?.attachment).toBe("platform")

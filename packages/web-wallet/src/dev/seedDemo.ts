@@ -1,12 +1,3 @@
-/**
- * zkmoney-demo-mode-seed — writes a scenario's fixtures into the real stores, unlocks a synthetic
- * session, and stands up the two collaborators an offline browser lacks (an injected L1 wallet and
- * the L1 RPC behind it). Runs to completion before the app mounts over its page, so every hook's
- * first read already sees a populated wallet.
- *
- * Runtime gates skip external services for the demo session. Contact lookup and Share inject
- * deterministic inputs at their service boundaries; persistence and payload encoding remain real.
- */
 import SCENARIO_HELP from "./demoScenarios.json"
 import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -89,11 +80,6 @@ import type { DialogLayers } from "../app/dialogLayers"
 import type { ErrorModal } from "../errors/errorModal"
 import { liveStore, type ChainClock, type ChainTime } from "@obsidion/front-core"
 
-/**
- * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
- * contacts and interleave two accounts' history. Scoped to the keys the wallet itself writes.
- */
-/** The chain's time on a demo page, which reads no node: the page's clock when a view subscribes. */
 function demoChainClock(page: () => Pick<Page, "now">): ChainClock {
   return liveStore<ChainTime | undefined>(undefined, {
     whileSubscribed(set) {
@@ -104,19 +90,11 @@ function demoChainClock(page: () => Pick<Page, "now">): ChainClock {
 }
 
 async function resetWalletStorage(): Promise<void> {
-  // Both prefixes: front-core's stores go through the adapter, while the identity record and the
-  // session are written directly.
   // eslint-disable-next-line local/legacy-store -- ZKM-1625
   await walletStorage.commitRemoveUnder(WEB_STORAGE_PREFIX)
   await walletStorage.commitRemoveUnder("webwallet.")
 }
 
-/**
- * An unlocked session without a passkey: `commitSecret` installs the master key and a signing
- * provider in memory, which is exactly what a completed passkey ceremony leaves behind — so
- * `getSecretKey()` (and the stealth-key derivation the recovery flow runs on it) answers normally.
- * The breadcrumb + identity record are what the wallet route gate reads.
- */
 async function seedIdentity(page: Page, rpId: string): Promise<Session> {
   const unlocked = {
     secretKey: Fr.fromHexString(DEMO_MSK_HEX),
@@ -144,9 +122,7 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
   return committed.session
 }
 
-/** The scoped balance record, named, that the balances store reads the home figure from. */
 async function seedBalance(session: Session, networkType: string, balance: bigint): Promise<void> {
-  // The fixture has no sync: a balance written once the session's balances start is its read.
   void session.balances
   const { balanceStore } = session
   if (!balanceStore) throw new WalletError("wallet.notReady", "the demo seeds an account session")
@@ -162,8 +138,6 @@ async function seedDeposits(
   const store = session.sipaDeposits
   for (const record of records) {
     await store.adopt({ ...record, networkId: DEMO_NETWORK_ID })
-    // Teach the fake Registry this fixture's CREATE2 answer — the self-sweep refuses to deploy
-    // unless `predictSIPA` reproduces the record's own address.
     registerDemoSipaPrediction(predictions, record.recipientHash, record.sipaAddress)
   }
 }
@@ -177,17 +151,12 @@ async function seedBridgeIns(session: Session, now: number): Promise<void> {
   const bridgeChains = acrossBridge(session.page.config)?.chains ?? []
   const chains = bridgeChains.map((c) => c.chainId)
   if (!chains.length) return
-  // The trackers read each origin transaction's receipt on its own chain.
   for (const chain of bridgeChains)
     installL1RpcStub(chain.rpcUrl, createL1RpcHandler(chain.chainId, session.page.now))
   const { bridgeIns } = session
   for (const record of demoBridgeIns(now, chains)) await bridgeIns.rebuild(record)
 }
 
-/**
- * Past-dated history, written as the rows themselves so every fixture keeps its own time; a created
- * link's row files its link and keeps its funding transfer.
- */
 async function seedTransactions(session: Session, rows: Transaction[]): Promise<void> {
   const { transfers, paylinks, operations } = session
   for (const tx of rows) {
@@ -197,7 +166,6 @@ async function seedTransactions(session: Session, rows: Transaction[]): Promise<
       await paylinks.put(recordOf({ ...link, payToEmailSecret: link.payToEmailSecret }))
       await transfers.record(fundingOf(row))
     } else if (row.status === "pending" && row.action === "send") {
-      // This device's own send is its operation.
       const { token, to = "", toTag } = row as TokenTransaction
       const operationId = row.operationId ?? `demo-${row.txHash}`
       const payload = { networkId: DEMO_NETWORK_ID, token, amountAtomic: String(row.amountAtomic) }
@@ -227,12 +195,6 @@ async function seedContactsAndRequests(
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
 
-/**
- * What this origin already holds, named for the refusal message — or null when it holds nothing
- * but the demo's own prior seed. Both halves of the app's onboarded definition count: the claimed
- * handle AND the breadcrumb of a passkey that opens it. An onboarding that died between the two
- * leaves only the breadcrumb, and the passkey behind it is still a real account key.
- */
 async function foreignWalletState(page: Page, rpId: string): Promise<string | null> {
   await page.device.load()
   const identity = await readIdentity(page.database.scoped(activeNamespace(page.device).prefix))
@@ -244,7 +206,6 @@ async function foreignWalletState(page: Page, rpId: string): Promise<string | nu
   return null
 }
 
-/** Every URL query demo mode understands, keyed off the scenario list so the two cannot drift. */
 function demoHelp(): string {
   const rows: [string, string][] = [
     ...DEMO_SCENARIOS.map((name): [string, string] => [
@@ -263,10 +224,6 @@ function demoHelp(): string {
   ].join("\n")
 }
 
-/**
- * The `/dev/mock/<area>/<name>` page this URL opens over the page `page` returns once it exists;
- * undefined anywhere else.
- */
 function urlMock(config: WebWalletConfig, page: () => Page): DemoMock | undefined {
   const route = devMockRoute(window.location.pathname, window.location.search)
   if (!route) return undefined
@@ -278,19 +235,12 @@ function urlMock(config: WebWalletConfig, page: () => Page): DemoMock | undefine
   return payMock(name, query, config, now)
 }
 
-/** The demo tuple names no enclave, so its signer never connects: a load waits until aborted. */
 const demoTeeSigner: TeeSignerSource = {
   label: "demo",
   load: (signal) =>
     new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
 }
 
-/**
- * Seeds the scenario on a page it builds over the boot's `pace` and `visible`, its reads `primed`,
- * the entry's `analytics`, `dialogs` and `errors`, a test's clock `now` in place of the browser's,
- * and a `/dev/mock/` URL's mock over it; null when this origin holds a real wallet and was left
- * untouched.
- */
 export async function seedDemo(
   scenario: DemoScenario,
   boot: WebBootConfig,
@@ -314,7 +264,6 @@ export async function seedDemo(
 ): Promise<Page | null> {
   const { config } = boot
   const mock = urlMock(config, () => page)
-  // Filled once the mock's records are seeded: a start names the records it opens on.
   const screens: PageScreens = {}
   const page = openPage(boot, {
     onboardingMock,
@@ -334,7 +283,6 @@ export async function seedDemo(
     loaders: {
       bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask, page),
       resolveTag: (tag, { fresh }) => demoContactResolution(demo, tag, fresh, page),
-      // The demo has no node to read the rollup's slots from; one-second slots, as the mocks use.
       slotGrid: async () => ({ l1GenesisTime: 0, slotDuration: 1 }),
       ...mock?.loaders,
     },
@@ -346,8 +294,6 @@ export async function seedDemo(
         clock: () => page,
       }),
   })
-  // Never replace a real wallet. Only an origin with no wallet state — or one holding the demo's
-  // own from a prior seed — may be seeded; anything else refuses and boots the real app.
   const foreign = await foreignWalletState(page, config.rpId)
   if (foreign) {
     console.error(
@@ -359,7 +305,6 @@ export async function seedDemo(
     return null
   }
 
-  // Demo mode runs no active-tab lifecycle, so the seed marks this page as the active tab.
   activateTab(page.tabState)
   const now = page.now()
   console.info(`[demo] seeding scenario "${scenario}" — this origin's wallet state is replaced`)
@@ -367,17 +312,11 @@ export async function seedDemo(
 
   await resetWalletStorage()
   await page.device.load()
-  // A hidden-balance pref the load carried in would blank the seeded figure.
   await writeDeviceKeys(page.database, { hideBalances: "false" })
   const opened = page.switchTo(activeNamespace(page.device))
   await sessionLoaded(opened)
-  // Onboarding uses mockOnboarding's local transitions and starts without an identity or provider.
-  // Its token lists still read the table.
   if (scenario === "onboarding") {
     installL1RpcStub(config.l1RpcUrl, createL1RpcHandler(config.l1ChainId, page.now))
-    // `?mock=draft`: Home holds a drawn tag, as after the landing's draw.
-    // `draft-verified` also holds a past user's checked-out wallet; every other mock clears one a
-    // previous seed left.
     const query = new URLSearchParams(location.search)
     const name = query.get("mock")
     if (name?.startsWith("draft")) opened.signup.setDrawnOffer(query.get("handle") ?? "demo")

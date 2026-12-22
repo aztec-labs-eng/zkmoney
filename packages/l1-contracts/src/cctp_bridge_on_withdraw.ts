@@ -1,4 +1,3 @@
-// Disposable CCTP bridge-on-withdraw feature. Purge this file with its gen_abis, artifacts and index lines.
 import {
   type Address,
   type Hex,
@@ -13,7 +12,6 @@ import { CCTPBridgeEscrowFactoryAbi, CCTPBridgeEscrowFactoryBytecode } from './a
 import { deployContract } from './deploy/deploy_contract.js';
 import { assertRecoveryCommitment, predictEscrowAddressLocally } from './escrow.js';
 
-// Re-exported here, not from index.ts, so the purge stays one index line.
 export {
   CCTPBridgeEscrowAbi,
   CCTPBridgeEscrowBytecode,
@@ -24,35 +22,27 @@ export { MockTokenMessengerV2Abi, MockTokenMessengerV2Bytecode } from './artifac
 
 export enum CctpBridgeRoute {
   Direct = 0,
-  /** Mints to the HyperEVM `CctpForwarder`, which credits `recipient` on HyperCore spot. */
   HyperCoreSpot = 1,
 }
 
 export const CCTP_HYPEREVM_DOMAIN = 19;
 
-/** CCTP `minFinalityThreshold` values. */
 export enum CctpFinality {
   Fast = 1000,
   Standard = 2000,
 }
 
-/** Mirror of `CCTPBridgeEscrow.Args`: the values a bridge escrow's CREATE2 address commits to, in struct order. */
 export interface CctpBridgeEscrowArgs {
   route: CctpBridgeRoute;
   destinationDomain: number;
-  /** For `HyperCoreSpot`, the HyperCore account. */
   recipient: Address;
   minFinalityThreshold: number;
-  /** USDC (6 decimals) that Circle takes in full, including the forwarding and HyperCore deposit fees. */
   maxFee: bigint;
-  /** `deriveRecoveryCommitment(recoverySalt, account)`. The account signs the escrow's recovery. */
   recoveryCommitment: Hex;
   relayerTip: bigint;
-  /** Wallet randomness for per-withdrawal uniqueness/privacy. */
   nonce: Hex;
 }
 
-/** Must match `abi.encode(_args)` in `CCTPBridgeEscrowFactory` exactly: it is the CREATE2 commitment. */
 export function encodeCctpBridgeEscrowArgs(args: CctpBridgeEscrowArgs): Hex {
   assertCctpBridgeEscrowArgs(args);
   return encodeAbiParameters(getAbiItem({ abi: CCTPBridgeEscrowFactoryAbi, name: 'predictEscrowAddress' }).inputs, [
@@ -102,7 +92,6 @@ export async function deployCctpBridgeEscrowFactory(
   ]);
 }
 
-/** Rejects args that strand the funds at the escrow: a zero recovery commitment, or a burn that reverts. */
 function assertCctpBridgeEscrowArgs(args: CctpBridgeEscrowArgs): void {
   assertRecoveryCommitment(args.recoveryCommitment);
   if (BigInt(args.recipient) === 0n) {

@@ -2,23 +2,11 @@ import { z } from "zod"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { assetSymbol, fullGitSha, httpUrl, isoInstant, l1Address, profileId } from "./fields.js"
 
-/**
- * The store serves one document per published version at `profiles/<generation>/<x.y.z>.json` — this
- * shape, carrying that entry alone — and `current.json` beside them, a copy of the live one. The id
- * names the tier + rollup generation, `network` the chain; a new rollup is a NEW generation prefix,
- * never a new version.
- */
-
-/**
- * Shape marker per `versions` entry: an unknown marker parses opaquely and fails typed at
- * resolution ("app update required"), so a pinned consumer keeps booting.
- */
 export const VERSION_ENTRY_SCHEMA_VERSION = "1"
 
 export const PROFILE_NETWORKS = ["sandbox", "testnet", "mainnet"] as const
 export type ProfileNetwork = (typeof PROFILE_NETWORKS)[number]
 
-/** l1ChainId is derived state: pinning it to the network keeps the enum authoritative. */
 export const NETWORK_L1_CHAIN_IDS: Record<ProfileNetwork, number> = {
   sandbox: 31337,
   testnet: 11155111,
@@ -32,10 +20,6 @@ const versionProfileUrl = httpUrl.refine(
   "profile reference must not name mutable current.json",
 )
 
-/**
- * Our deployment id, spelled like the `CONTRACT_SERVICE_VERSION` it succeeds; only uniqueness
- * matters — `current`, not ordering, picks the live one.
- */
 const versionId = z
   .string()
   .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "version id: x.y.z (no leading zeros)")
@@ -50,68 +34,42 @@ const contractName = z
 
 const featureId = z.string().min(1)
 
-/** A line of text a wallet shows as it is: bounded, so a document cannot break a layout. */
 const words = z.string().min(1).max(80)
 
-/** A paragraph a wallet shows as it is: longer than `words`, still bounded for a layout. */
 const prose = z.string().min(1).max(600)
 
-/** A page a user opens from the wallet: https on every network. */
 const termsLink = z.strictObject({
   label: words,
   url: httpUrl.refine((url) => url.startsWith("https://"), "must be https"),
 })
 
-/** What the wallet calls a holding. */
 const holdingWords = z.strictObject({
-  /** Names the yield, under the holding's asset. */
   rateName: words,
-  /** Tags the holding as new. */
   new: z.boolean().optional(),
-  /** Where the yield comes from. */
   yieldFrom: words,
-  /** When funds can move back to Main; the wallet adds how long a move takes. */
   moveBack: words,
-  /** How risky the holding is, in a few words. */
   risk: words,
-  /** Who runs the holding, named in its terms. */
   provider: words,
-  /** The provider's terms a move in accepts. */
   terms: z.array(termsLink).min(1).max(4),
 })
 
 export type HoldingWords = z.infer<typeof holdingWords>
 
-/** What the wallet calls an investing asset. */
 const assetWords = z.strictObject({
   name: words,
-  /** What the wallet calls the token, which may differ from the token's own symbol. */
   symbol: assetSymbol,
   about: words,
-  /** What the asset is, in one paragraph; a build that reads it shows it in place of `about`. */
   description: prose.optional(),
-  /** Where the dollar price comes from. */
   priceFrom: words,
   risk: words,
-  /** Who issues the token, named in its terms. */
   provider: words.optional(),
   terms: z.array(termsLink).min(1).max(4).optional(),
 })
 
 export type AssetWords = z.infer<typeof assetWords>
 
-/** One pool of a swap path: its fee tier and the token it pays. */
 const swapHop = z.strictObject({ fee: z.int().min(1).max(999_999), token: l1Address })
 
-/**
- * An investing asset: `portal`'s token, priced in dollars by `price`. With `base` and
- * `conversion`, it is bought from `base`'s token; without them, it is only deposited and
- * withdrawn. `market` names where its market cap, volume and supply are read; without it, the
- * wallet shows none. `conversion`, `price.kind` and `market.kind` are open, so a kind a later
- * build adds does not fail this parse. The bounds on `path`, `pairs` and `maxSlippageBps` hold
- * for every kind: a kind that needs others carries them under a new key. `pool` is the one pool
- * a conversion that exchanges on a single pool, such as `Curve`, trades it on.
- */
 const investPortal = z.strictObject({
   id: featureId,
   portal: l1Address,
@@ -121,18 +79,12 @@ const investPortal = z.strictObject({
   market: z.looseObject({ kind: z.string().min(1) }).optional(),
   path: z.array(swapHop).min(1).max(4).optional(),
   maxSlippageBps: z.int().min(1).max(1000).optional(),
-  /** Direct pools from the held token to another token, each one hop. */
   pairs: z.array(swapHop).max(4).optional(),
   pool: l1Address.optional(),
 })
 
 export type ConfigInvestPortal = z.infer<typeof investPortal>
 
-/**
- * L2 requires `classId` (`address` optional — a class can exist with no instance); L1 is
- * `{address}` alone, a separate shape so an L2 entry cannot omit its class and validate.
- * `meta` is per-contract config, validated fail-closed by its consumer.
- */
 const l1ContractEntry = z.strictObject({
   address: l1Address,
 })
@@ -145,7 +97,6 @@ const l2ContractEntry = z.strictObject({
 
 const contractEntry = z.union([l1ContractEntry, l2ContractEntry])
 
-/** Derived from the class (per link, per user, or once) — the document check rejects an address row. */
 export const PER_INSTANCE_CONTRACTS = [
   "paylinkDirect",
   "paylinkEmail",
@@ -159,54 +110,31 @@ export type ConfigContractEntry = z.infer<typeof contractEntry>
 export type ConfigL1ContractEntry = z.infer<typeof l1ContractEntry>
 export type ConfigL2ContractEntry = z.infer<typeof l2ContractEntry>
 
-/** Presence of `classId` separates the two: an L1 entry has no class to verify against. */
 export function isL2ContractEntry(entry: ConfigContractEntry): entry is ConfigL2ContractEntry {
   return "classId" in entry
 }
 
-// Strict objects everywhere; the one loose shape is an unknown-schema version entry.
 const sharedSchema = z.strictObject({
   l1ChainId: z.int().positive(),
   xmtpEnv: z.enum(["local", "dev", "production"]),
-  /** The rollup every version here runs on. A different rollup is a different document. */
   rollupVersion: z.string().regex(/^\d+$/, "on-chain rollupVersion as a decimal string"),
-  /** The final profile of the generation this one replaced. */
   previousGenerationProfile: versionProfileUrl.nullable().optional(),
 })
 
-/**
- * A self-contained snapshot of one deployment; `shared` holds what no deployment can change. The
- * name is the wallet's own version stream, unrelated to oxide's deployment labels.
- */
 const versionSchema = z.strictObject({
-  /** The shape of this entry — see VERSION_ENTRY_SCHEMA_VERSION. */
   schemaVersion: z.literal(VERSION_ENTRY_SCHEMA_VERSION),
-  /** The obsidion commit this deployment was cut from — ours, distinct from `oxide.expectedGitSha`. */
   gitSha: fullGitSha.optional(),
-  /** A reference point (ordering, incident timelines), not an audit record. */
   deployedAt: isoInstant,
   nodeUrl: httpUrl,
   l1RpcUrl: httpUrl,
-  /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
   accountServiceUrl: httpUrl,
   zkmoneyApiUrl: httpUrl.optional(),
-  /** The tier's wallet origin, e.g. `https://wallet.staging.zk.money`. Required, but nothing reads it at runtime: the wallet mints links on its own origin. */
   paylinkDomain: httpUrl,
-  // Oxide by pointer, never copied. `expectedGitSha` is optional here but required on mainnet by
-  // the document check — a missing pin would degrade the same-sha gate to schema-only.
   oxide: z.strictObject({
     manifestUrl: httpUrl,
-    /** The pinned deployment's portal in `<env>.v4.json`. */
     portal: l1Address,
     expectedGitSha: fullGitSha.optional(),
   }),
-  /**
-   * Display metadata for the wallet's assets: a symbol and a place in the list for the deployment found by portal in
-   * `oxide`'s manifest. The deposit tokens come from the pinned forwarding table's rows; an asset only names and
-   * orders a row, and adds or removes none. Withdrawals and savings find an asset's deployment by its portal. The
-   * wallet token (DAI) is `oxide`'s own deployment, where names and registration live, and no other asset is;
-   * `oxide` stays for clients that predate this field.
-   */
   assets: z
     .array(
       z.strictObject({
@@ -216,24 +144,7 @@ const versionSchema = z.strictObject({
       }),
     )
     .optional(),
-  /**
-   * The holdings the wallet shows, in order: each names a holding feature of `oxide`'s pinned
-   * deployment, or a savings portal of `portals`. One the deployment lacks does not show. Absent:
-   * the deployment's Sky savings on the pinned bridge show, unless `portals.savings` leaves them
-   * out. An empty list shows none. Never an Invest id: a client that predates `invest` prunes
-   * `portals.invest` and would refuse the whole document.
-   */
   holdings: z.array(featureId).optional(),
-  /**
-   * What each portal of `oxide`'s pinned deployment is to the wallet. `main`: the portals whose
-   * tokens the deposit surfaces offer, `oxide.portal` among them. `savings`: each holds `portal`'s
-   * token over `base`'s, under an `id` that `holdings` lists it by. A manifest feature of that id
-   * supplies its contracts. `invest`: the investing assets, each bought from a Main portal's
-   * token when it names one as its `base`. A portal in none shows nowhere, but for the fee
-   * token's. Absent: the manifest's features split the rows, and the deposit surfaces offer only
-   * the Main rows that `assets` names.
-   * `conversion` is open, so a kind a later build adds does not fail this one's parse.
-   */
   portals: z
     .strictObject({
       main: z.array(l1Address).min(1),
@@ -248,30 +159,11 @@ const versionSchema = z.strictObject({
       invest: z.array(investPortal).optional(),
     })
     .optional(),
-  /** The investing assets the wallet shows, in order, by their `portals.invest` id. */
   invest: z.array(featureId).optional(),
-  /**
-   * What the wallet calls each holding, by its id: a feature's, or a `portals.savings` entry's. A
-   * holding without an entry shows its chain figures alone. Present, it names every listed holding.
-   */
   holdingCopy: z.record(featureId, holdingWords).optional(),
-  /** What the wallet calls each investing asset, by its id. Present, it names every listed one. */
   investCopy: z.record(featureId, assetWords).optional(),
-  /**
-   * Exact bytes at `artifacts/<generation>/<version>.json`; absent on profiles predating catalogs.
-   * Pre-field clients prune this as an additive version key in their served-profile wire parser;
-   * they keep booting with their old artifact behavior but do not gain manifest resolution.
-   */
   artifactManifestSha256: sha256.optional(),
-  /**
-   * Both layers, one map. Key sets differ per version by design — a version predating a
-   * contract omits it. The OxideAccountFactory is oxide's and lives in their manifest, not here.
-   */
   contracts: z.record(contractName, contractEntry),
-  /**
-   * The zkJWT vkey hash the email paylink claim compared. Nothing writes or reads it now; versions
-   * published before still carry it, so the strict version schema still accepts it.
-   */
   vkeys: z
     .strictObject({
       zkJwtVkeyHash: field32,
@@ -281,29 +173,19 @@ const versionSchema = z.strictObject({
 
 export type ConfigVersion = z.infer<typeof versionSchema>
 
-/** Tolerated at parse; RESOLVING one is the typed failure — "app update required", not "corrupt". */
 export type UnknownConfigVersion = { schemaVersion: string } & Record<string, unknown>
 export type ConfigVersionEntry = ConfigVersion | UnknownConfigVersion
 
 const ENTRY_SCHEMA_MARKER = /^[1-9]\d*$/
 
-/** Marker grammar alone: a well-formed unknown marker is "app update required", else invalid. */
 export function isVersionSchemaMarker(value: unknown): value is string {
   return typeof value === "string" && ENTRY_SCHEMA_MARKER.test(value)
 }
 
-/**
- * Full validation, not a marker comparison; takes `unknown` so hand-built junk cannot crash the
- * guard that exists for it.
- */
 export function isSupportedVersion(entry: unknown): entry is ConfigVersion {
   return versionSchema.safeParse(entry).success
 }
 
-/**
- * Dispatch on the entry's own marker: a supported entry's issues are re-raised with precise paths
- * (kept prunable for the wire path); an unknown marker leaves the entry opaque.
- */
 const versionEntrySchema = z
   .looseObject({
     schemaVersion: z
@@ -314,10 +196,8 @@ const versionEntrySchema = z
     if (ctx.value.schemaVersion !== VERSION_ENTRY_SCHEMA_VERSION) return
     const parsed = versionSchema.safeParse(ctx.value)
     if (parsed.success) return
-    // A finalized issue is a valid raw issue at runtime; the types differ only in optionality.
     for (const issue of parsed.error.issues) ctx.issues.push(issue as z.core.$ZodRawIssue)
   })
-  // Sound: supported entries validated against versionSchema; unknown ones are the loose envelope.
   .transform((entry) => entry as ConfigVersionEntry)
 
 const baseSchema = z.strictObject({
@@ -325,14 +205,8 @@ const baseSchema = z.strictObject({
   network: z.enum(PROFILE_NETWORKS),
   publishedAt: isoInstant,
   expiresAt: isoInstant.optional(),
-  /** Commit the DOCUMENT was published from (the publish CLI stamps it); versions carry their own. */
   gitSha: fullGitSha.optional(),
   shared: sharedSchema,
-  /**
-   * The live version — named, not inferred, so rollback and prepublication stay expressible.
-   * Append-only is operator POLICY, not enforcement. Must name a key of
-   * `versions` (checked below).
-   */
   current: versionId,
   versions: z.record(versionId, versionEntrySchema),
 })
@@ -348,7 +222,6 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       path: ["versions"],
     })
   }
-  // Object.hasOwn, not `in`: a `current` of "constructor" must not resolve through the prototype.
   if (!Object.hasOwn(p.versions, p.current)) {
     ctx.issues.push({
       code: "custom",
@@ -378,7 +251,6 @@ export const configProfileSchema = baseSchema.check((ctx) => {
   }
 
   for (const [id, version] of Object.entries(p.versions)) {
-    // Shape rules apply to shapes this build knows; an unknown-schema entry is opaque here.
     if (!isSupportedVersion(version)) continue
     if (Object.keys(version.contracts).length === 0) {
       ctx.issues.push({
@@ -388,7 +260,6 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         path: ["versions", id, "contracts"],
       })
     }
-    // Either union branch can smuggle an address in — read the parsed entry, not the branch.
     for (const name of PER_INSTANCE_CONTRACTS) {
       const entry = version.contracts[name]
       if (entry && "address" in entry && entry.address !== undefined) {
@@ -402,8 +273,6 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         })
       }
     }
-    // Omitting the pin would degrade the mainnet same-sha gate to schema-only; the 40-zero sha
-    // stays the sentinel and fails closed at the manifest gate, not here.
     if (p.network === "mainnet" && !version.oxide.expectedGitSha) {
       ctx.issues.push({
         code: "custom",
@@ -557,8 +426,6 @@ export const configProfileSchema = baseSchema.check((ctx) => {
     })
   }
 
-  // Every network but sandbox serves real users, so every endpoint must be https — keyed on
-  // `network` so a document cannot opt itself out via a self-declared tier.
   if (p.network !== "sandbox") {
     const urls: [string, string][] = []
     if (p.shared.previousGenerationProfile) {

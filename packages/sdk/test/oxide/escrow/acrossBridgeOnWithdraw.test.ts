@@ -1,7 +1,3 @@
-/**
- * A bridge-out's memo is what a rescan rebuilds an Across escrow from, so the args the wallet
- * derives from it must be the ones oxide's builder committed the escrow to.
- */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -15,7 +11,6 @@ type Broadcaster = Parameters<typeof buildAcrossBridgeOnWithdraw>[0]["broadcaste
 
 const address = (byte: string) => getAddress(`0x${byte.repeat(20)}`)
 const eth = (byte: string) => EthAddress.fromString(address(byte))
-/** Builds every broadcast call as an empty interaction. */
 const broadcaster = { methods: new Proxy({}, { get: () => () => ({}) }) } as Broadcaster
 
 describe("an Across escrow's memo", () => {

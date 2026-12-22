@@ -15,10 +15,8 @@ const DEAD_KEYS = [
   "acct/meta/zkJwtProofs.build",
 ]
 
-/** The sealed zkJWT proofs' records and index entries. */
 const DEAD_PREFIXES = ["acct/zkJwtProofs/", "acct/zkJwtProofs.i/"]
 
-/** Stages the removal of every dead key in `db`; one already gone changes nothing. */
 export async function removeDeadKeys(db: Database, w: Write): Promise<void> {
   for (const key of DEAD_KEYS) w.remove(key)
   for (const prefix of DEAD_PREFIXES) for (const [key] of await db.range(prefix)) w.remove(key)

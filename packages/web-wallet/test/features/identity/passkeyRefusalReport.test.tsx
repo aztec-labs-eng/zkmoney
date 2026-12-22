@@ -1,7 +1,3 @@
-/**
- * Guards: a passkey refusal's Report this issue opens the error modal with the passkey snapshot of
- * the attempt the refusal ended, before any account exists.
- */
 import { backupRefused, noPrf } from "@obsidion/passkey-web"
 import { classifyEntryFailure } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
 import { act } from "react"
@@ -36,7 +32,6 @@ afterEach(() => {
   while (testErrors().shown.get().length) testErrors().dismiss()
 })
 
-/** A refusal before the account exists: the browser closed the prompt on a first creation. */
 const refusal = () => {
   const cause = new DOMException(
     "The operation either timed out or was not allowed.",

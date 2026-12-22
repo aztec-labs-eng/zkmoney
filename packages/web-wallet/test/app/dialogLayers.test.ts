@@ -1,12 +1,7 @@
 // @vitest-environment node
-/**
- * Open sheets drop to non-modal while a prompt inside the page answers the tab's passkey request,
- * and return to modal once it ends.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createDialogLayers } from "../../src/app/dialogLayers"
 
-/** An extension that answers WebAuthn inside the page has swapped `get` for its own script. */
 const withExtension = () =>
   vi.stubGlobal("navigator", { credentials: { get: async () => null, create: async () => null } })
 

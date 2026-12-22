@@ -22,7 +22,6 @@ function gate() {
   const opened = new Promise<void>((resolve) => (open = resolve))
   return { opened, open }
 }
-/** A run that lasts until it is aborted. */
 const untilAborted = ({ signal }: { signal: AbortSignal }) =>
   new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()))
 type Spec = TaskSpec<Record<string, never>>
@@ -146,7 +145,6 @@ describe("task runtime", () => {
     await vi.advanceTimersByTimeAsync(1_000)
     expect(run).toHaveBeenCalledTimes(2)
     rt.stop()
-    // The second failure waits 2 s; a restart 500 ms in waits out the rest.
     await vi.advanceTimersByTimeAsync(500)
     start([task], { db })
     await vi.advanceTimersByTimeAsync(1_499)
@@ -185,7 +183,6 @@ describe("task runtime", () => {
     const rt = start([task], { db })
     await flush()
     expect(run).toHaveBeenCalledTimes(1)
-    // A replacement runtime starts while the failure's backoff is still being saved.
     rt.stop()
     start([task], { db })
     await flush()
@@ -251,14 +248,12 @@ describe("task runtime", () => {
     start([t({ every: 4_000, whenHidden: 12_000, run })], { visible: visible.readonly })
     await flush()
     visible.set(false)
-    // The shown run's 4 s ends hidden; that run asks 60 s, longer than the hidden 12 s.
     await vi.advanceTimersByTimeAsync(4_000)
     expect(run).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(59_999)
     expect(run).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(run).toHaveBeenCalledTimes(3)
-    // It asks 4 s; hidden, it waits 12 s.
     await vi.advanceTimersByTimeAsync(11_999)
     expect(run).toHaveBeenCalledTimes(3)
     await vi.advanceTimersByTimeAsync(1)
@@ -278,7 +273,6 @@ describe("task runtime", () => {
     interval.set(4_000)
     await flush()
     expect(run).toHaveBeenCalledTimes(3)
-    // Not yet passed: the wait in place ends 4 s after the last run.
     await vi.advanceTimersByTimeAsync(1_000)
     interval.set(3_000)
     await vi.advanceTimersByTimeAsync(1_999)
@@ -346,7 +340,6 @@ describe("task runtime", () => {
     start([t({ every: interval.readonly, whenHidden: 30_000, run })], { visible: visible.readonly })
     await flush()
     visible.set(false)
-    // The wait begun while shown keeps its 4 s; the next one is the hidden 30 s.
     await vi.advanceTimersByTimeAsync(1_000)
     interval.set(1_000)
     await vi.advanceTimersByTimeAsync(2_999)
@@ -642,7 +635,6 @@ describe("task runtime", () => {
     await expect(within(work, "read", { signal: aborted.signal })).rejects.toMatchObject({
       code: "aborted",
     })
-    // Unobserved, this rejection would fail the run as unhandled.
     fail(new Error("late"))
     await flush()
     const live = new AbortController()
@@ -692,7 +684,6 @@ describe("task runtime", () => {
       pace.wake()
       await flush()
       expect(run).toHaveBeenCalledTimes(4)
-      // The failed run backs off 10 s, whatever the pace says.
       pace.wake()
       await vi.advanceTimersByTimeAsync(9_999)
       expect(run).toHaveBeenCalledTimes(4)
@@ -761,7 +752,6 @@ describe("task runtime", () => {
       pace.wake()
       await flush()
       expect(run).toHaveBeenCalledTimes(3)
-      // A restart keeps the saved backoff: a wake does not cut it short.
       fails = false
       start([task], { pace, db, visible: visible.readonly })
       pace.wake()

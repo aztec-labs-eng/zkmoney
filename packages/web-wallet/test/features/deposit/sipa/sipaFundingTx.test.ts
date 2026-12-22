@@ -5,11 +5,6 @@ import { depositWindowError } from "@obsidion/wallet-features/flows/deposit/fund
 
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 
-/**
- * The gate every funding path runs through, including the desktop bridge. The bridge has no form of
- * its own, so this gate is all that stands between a browser-approved transfer and a stranded
- * deposit.
- */
 describe("depositWindowError", () => {
   const CAP = formatUnits(TX_AMOUNT_CAP, DEFAULT_DECIMALS)
   const dai = (display: string) => parseUnits(display, 18)

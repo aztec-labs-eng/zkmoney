@@ -14,7 +14,6 @@ import {
   type UsdValuation,
 } from "../../../src/core/services/limits/amountLimits"
 
-/** Test prices only: no production valuation source is implied. */
 const price = (numerator: bigint, denominator = 1n): UsdValuation => ({
   source: "test",
   usdPerToken: { numerator, denominator },
@@ -22,7 +21,6 @@ const price = (numerator: bigint, denominator = 1n): UsdValuation => ({
 const PAR = price(1n)
 const dai = (display: string) => parseUnits(display, 18)
 const usdc = (display: string) => parseUnits(display, 6)
-/** The portal's `TX_AMOUNT_CAP()`, as the caller reads it. */
 const TX_AMOUNT_CAP = dai("5166")
 const LIMIT = String(PUBLIC_TX_LIMIT_USD)
 const CENT = "0.01"

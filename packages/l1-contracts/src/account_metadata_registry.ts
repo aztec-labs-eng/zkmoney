@@ -16,14 +16,12 @@ export type UserRecordArg = {
   l2Address: Hex;
   rollupVersion: bigint;
   publicKey: K1PointArg;
-  /** Which gateway operator serves this user (keys the ResolverOperator entry). */
   resolverOperator: Address;
 };
 export type ResolverOperatorArg = {
   publicKey: K1PointArg;
   l2Address: Hex;
   url: string;
-  /** The operator's forwarding table. The resolver reads the table of its deposit factory, not this one. */
   oxidePortal: Address;
 };
 
@@ -46,18 +44,14 @@ export const RECORD_ABI = [
   },
 ] as const;
 
-/** Encode only the current UserRecord schema. A future controller supplies its own codec. */
 export function encodeUserRecordMetadata(record: UserRecordArg): Hex {
   return encodeAbiParameters(RECORD_ABI, [record]);
 }
 
-/** The current schema's expected-state commitment. An absent record uses zero. */
 export function userRecordStateHash(record?: UserRecordArg): Hex {
   return record === undefined ? zeroHash : keccak256(encodeUserRecordMetadata(record));
 }
 
-// Calldata builders for the user-or-controller-gated record functions. A user calls them from their 4337 account, so
-// these are meant to be wrapped in an account `execute` / UserOp.
 export function encodeSetUserRecord(user: Address, record: UserRecordArg): Hex {
   return encodeFunctionData({
     abi: AccountMetadataRegistryAbi as any,
@@ -90,7 +84,6 @@ export function encodeUpdateUserResolverOperator(user: Address, resolverOperator
   });
 }
 
-/** The user's record; reverts when the user has none in this registry (check `hasUserRecord` first). */
 export async function getUserRecord(
   publicClient: PublicClient,
   registry: Address,
@@ -127,7 +120,6 @@ export async function readResolverOperator(
   return { publicKey, l2Address, url, oxidePortal };
 }
 
-/// Write `user`'s record; `walletClient` must sign as `user` or as the blessed registration controller.
 export async function setUserRecord(
   walletClient: WalletClient,
   publicClient: PublicClient,
@@ -144,8 +136,6 @@ export async function setUserRecord(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-/// Create or replace the caller's resolver-operator entry — an upsert keyed by msg.sender. Discovery is via
-/// `ResolverOperatorUpdated` events; the registry keeps no operator enumeration.
 export async function setResolverOperator(
   walletClient: WalletClient,
   publicClient: PublicClient,

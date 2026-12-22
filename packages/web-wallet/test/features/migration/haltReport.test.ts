@@ -1,10 +1,8 @@
-/** Guards: a halted upgrade's bug report names where it stopped and never carries a hash. */
 import type { MetadataMigrationRecord } from "@obsidion/front-core"
 import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-// Before the report's endpoint is read.
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
 import { haltId, sendHaltReport, useHaltReport } from "../../../src/ui/migration/haltReport"

@@ -23,22 +23,17 @@ import { useDomLayoutEffect } from "../../parts/useDomEffect"
 import { countryOptions } from "./countryOptions"
 import styles from "./PayWayForm.module.css"
 
-/** How a field asks the keyboard and the browser to help: by default, not at all. */
 interface Typing {
   inputMode?: "numeric"
   autoComplete?: "name"
   autoCapitalize?: "words" | "characters"
-  /** A bank number's characters, groups and pattern. */
   entry?: BankEntry
   placeholder?: string
-  /** Several lines, as free-form payment details. */
   multiline?: boolean
 }
 
-/** The account holder is the user, whose name the browser may fill. */
 const OWN_NAME: Typing = { autoComplete: "name", autoCapitalize: "words" }
 
-/** Codes in capitals; numbers on the number pad, but a Czech or Slovak account, which takes a dash. */
 function bankTyping(key: BankFieldKey, format: BankFormatId, country: string): Typing {
   const entry = bankEntry(key, format, country)
   if (key === "iban" || key === "bic" || key === "ifsc")
@@ -48,8 +43,6 @@ function bankTyping(key: BankFieldKey, format: BankFormatId, country: string): T
   return { inputMode: "numeric", entry }
 }
 
-/** The fields of one way to pay: a bank account in its country's format, an app's handle, or a
- * way the user names, with its details. */
 export function PayWayForm({
   draft,
   problems,
@@ -61,14 +54,11 @@ export function PayWayForm({
   draft: PayWayDraft
   problems: PayMethodProblems
   onChange: (draft: PayWayDraft) => void
-  /** A field still empty that Save points at: it shakes and takes focus. */
   shake?: PayMethodField
   onShaken?: () => void
-  /** A saved way: its app or country is in the page title and doesn't change, so the form hides it. */
   saved?: boolean
 }) {
   const focus = (el: HTMLElement | null) => el?.focus()
-  // Where the caret goes once a bank number's new layout renders.
   const caret = useRef<{ input: HTMLInputElement; at: number } | undefined>(undefined)
   useDomLayoutEffect(() => {
     const placed = caret.current

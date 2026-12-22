@@ -1,10 +1,3 @@
-/**
- * L1 reads over a swap-on-withdraw escrow, for the client that has to notice when nobody runs the
- * swap. Oxide's relayer drops an operation whose `deployAndExecute` keeps reverting and exposes no
- * status, so the wallet watches the escrow itself: its DAI balance says whether it is still funded,
- * its code says whether a `deployAndExecute` (or deploy-only `deploy`) ever ran, and a
- * `deployAndExecute` simulation says whether the route can deliver at all.
- */
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -25,39 +18,19 @@ import {
 import { loggedBefore, type L1LogPosition } from "./l1LogPosition.js"
 
 export interface SwapEscrowReader {
-  /** DAI held at the escrow. Zero once the swap ran or the DAI was recovered. */
   daiBalance(escrow: Address): Promise<bigint>
-  /** `token` held at the escrow: what a bridge refunded once its run deposited. */
   tokenBalance(token: Address, escrow: Address): Promise<bigint>
-  /** Whether the escrow has code. A clone only appears through `deployAndExecute` or `deploy`. */
   isDeployed(escrow: Address): Promise<boolean>
-  /**
-   * Whether the escrow's `factory.deployAndExecute(args)` call `data`, sent by `sender`, would succeed now.
-   * False only on a contract revert (a min-out miss, an ETH recipient that rejects ETH); an RPC failure
-   * throws so the caller retries. `deployAndExecute` pays its sender the tip, and an ERC20 refuses the
-   * zero address, so `sender` is a real payee.
-   */
   deploySimulates(factory: Address, data: Hex, sender: Address): Promise<boolean>
-  /**
-   * The factory's first execution log for `escrow` logged after `after`. Anyone can fund and run an
-   * escrow, so given the withdrawal's release log, a run logged before it moved someone else's DAI.
-   * Undefined when none is in the lookback window; an RPC failure throws so the caller retries
-   * rather than reading it as "no swap".
-   */
   executedLog(
     factory: Address,
     escrow: Address,
     after?: L1LogPosition,
   ): Promise<EscrowLog | undefined>
-  /**
-   * The escrow's first recovery log after `after`, of `token` when given: which tx moved what out,
-   * and where. Undefined when none is in the lookback window; an RPC failure throws.
-   */
   recoveredLog(
     escrow: Address,
     filter?: { after?: L1LogPosition; token?: Address },
   ): Promise<SwapEscrowRecovery | undefined>
-  /** The factory's run of `escrow` and the escrow's recovery that tx `txHash` logged. */
   logsIn(
     txHash: Hex,
     factory: Address,
@@ -65,24 +38,19 @@ export interface SwapEscrowReader {
   ): Promise<{ executed?: EscrowLog; recovered?: SwapEscrowRecovery }>
 }
 
-/** An escrow's log: its tx, and where it sits in chain order. */
 export interface EscrowLog extends L1LogPosition {
   txHash: Hex
 }
 
 export interface SwapEscrowRecovery extends EscrowLog {
   target: Address
-  /** What the recovery moved: `amount` base units of `token`. */
   token: Address
   amount: bigint
 }
 
 export interface SwapEscrowReaderConfig {
-  /** The withdrawn token (`tuple.token`). */
   dai: Address
-  /** Cap on the backward log scan. Default 50_000. */
   maxLookbackBlocks?: bigint
-  /** Per-`getLogs` chunk size, keeping ranges bounded (PAYG RPC). Default 10_000. */
   logRangeBlocks?: bigint
 }
 
@@ -122,8 +90,6 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
     return await callSimulates(this.client, { to: factory, data, account: sender })
   }
 
-  // Factories and escrows deployed before oxide's `EscrowBase` emit the legacy event names, and a
-  // persisted withdrawal keeps the factory it was built against, so both names are read.
   async executedLog(
     factory: Address,
     escrow: Address,
@@ -210,20 +176,12 @@ export class L1SwapEscrowReader implements SwapEscrowReader {
     }
   }
 
-  /**
-   * The first mined log `fetch` yields after `after`, scanning the lookback window, from `after`'s
-   * block when that is later, in bounded chunks.
-   */
   private async findLog<T extends MinedLog>(
     fetch: (fromBlock: bigint, toBlock: bigint) => Promise<T[]>,
     after?: L1LogPosition,
   ): Promise<T | undefined> {
-    // Uncached: viem caches the head for a polling interval, and a lagging head misses the log of the
-    // execution whose emptied balance the caller just read.
     const head = await this.client.getBlockNumber({ cacheTime: 0 })
     const window = head > this.maxLookbackBlocks ? head - this.maxLookbackBlocks : 0n
-    // An anchor older than the window is read for a window's length after it first, since its first
-    // log most likely follows it closely, then the window before the head.
     const spans: [bigint, bigint][] =
       after && after.blockNumber < window
         ? [
@@ -265,7 +223,6 @@ const recovery = (
   amount: log.args.amount,
 })
 
-/** Whether `call` runs on L1 now: false when it reverts, a throw when the read itself fails. */
 export async function callSimulates(
   client: Pick<PublicClient, "call">,
   call: { to: Address; data: Hex; account?: Address },
@@ -285,7 +242,6 @@ export async function callSimulates(
     ) {
       return false
     }
-    // A revert without decodable data still surfaces as an execution error carrying "reverted".
     if (err instanceof BaseError && /revert/i.test(err.shortMessage)) return false
     throw err
   }

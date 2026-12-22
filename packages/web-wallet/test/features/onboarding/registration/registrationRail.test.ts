@@ -58,12 +58,10 @@ const HISTORIC_TUPLE = {
   accountFactory: "0x7777777777777777777777777777777777777777",
   namePortal: "0x8888888888888888888888888888888888888888",
 }
-/** What the portal attests about: the wallet's OxideAccount and the name the registry holds for it. */
 const OXIDE_ACCOUNT = "0x5555555555555555555555555555555555555555"
 const NAME_HASH = `0x${"ab".repeat(32)}`
 const FPC = AztecAddress.fromNumberUnsafe(7)
 const L1_CLIENT = { getBlockNumber: async () => 9_000n }
-/** The manifest's deployments on the pinned rollup: the earliest starts at block 7,000. */
 const DEPLOYMENTS = [
   {
     bridges: [
@@ -74,7 +72,6 @@ const DEPLOYMENTS = [
 const INBOX_SOURCE = { kind: "inbox-source" }
 const MESSAGE_HASH = new Fr(0x5151n)
 
-/** Answers other values than the pinned identity, so a read off the node would show. */
 const node = {
   getNodeInfo: async () => ({
     l1ChainId: 31337,
@@ -89,7 +86,6 @@ const wallet = {
   getNodeIdentity: async () => ({ l1ChainId: L1_CHAIN_ID, rollupVersion: ROLLUP_VERSION }),
 }
 
-/** What the caller resolved before it chose a generation: the account and the name it holds. */
 const IDENTITY = { account: OXIDE_ACCOUNT, nameHash: NAME_HASH, generations: [] }
 const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_TUPLE) =>
   ({
@@ -102,7 +98,6 @@ const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_
     generation: { fpcAddress: FPC.toString(), namePortal: tuple.namePortal },
   } as never)
 
-/** The unlocked wallet's key material; `buildOxideAccountBinding` runs for real over it. */
 const keys = (user: AztecAddress) =>
   ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) } as never)
 
@@ -124,7 +119,6 @@ describe("the registration message a sponsored subscribe rides on", () => {
   })
 
   it("waits while no published generation holds a name for this wallet's key", async () => {
-    // Nothing to attest yet, so there is no message to look for.
     const found = await registrationGateWitness(
       witnessDeps(undefined),
       keys(AztecAddress.fromNumberUnsafe(10)),
@@ -164,7 +158,6 @@ describe("the registration message a sponsored subscribe rides on", () => {
     const found = await witnessFor(user)
     if (!("gate" in found)) throw new Error(`expected a witness, got ${JSON.stringify(found)}`)
 
-    // The key witness re-derives from the master secret; only the key's holder can produce it.
     const proof = bootstrapKeyProof(deriveBootstrapScalar(new Fr(0xb00751n)))
     expect(found.gate).toEqual({
       kind: "registration",
@@ -180,7 +173,6 @@ describe("the registration message a sponsored subscribe rides on", () => {
     )
     expect(target.namePortal.toString()).toBe(NAME_PORTAL)
     expect(target.nameHash.toString("hex")).toBe(NAME_HASH.slice(2))
-    // The wallet's pinned identity, not the node's answer.
     expect(target.rollupVersion).toBe(ROLLUP_VERSION)
     expect(target.l1ChainId).toBe(L1_CHAIN_ID)
   })
@@ -198,12 +190,10 @@ describe("the registration message a sponsored subscribe rides on", () => {
     expect(registrationInbox.mock.calls[0][0]).toBe(L1_CLIENT)
     expect(registrationInbox.mock.calls[0][1].toString()).toBe(INBOX)
     expect(findRegistrationMessage.mock.calls[0][0]).toBe(INBOX_SOURCE)
-    // From the rollup's first deployment, not a walk back from the head.
     expect(findRegistrationMessage.mock.calls[0][3]).toEqual({ fromBlock: 7_000n })
   })
 
   it("sponsors on a held subscription note without looking for a message at all", async () => {
-    // The note is what keeps sponsoring a subscribed account, so nothing scans L1 for it.
     findRegistrationMessage.mockResolvedValue({
       leafIndex: 9n,
       messageHash: MESSAGE_HASH,

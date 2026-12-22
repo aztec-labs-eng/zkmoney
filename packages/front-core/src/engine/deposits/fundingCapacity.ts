@@ -1,7 +1,3 @@
-/**
- * What shared deposit capacity establishes about new funding, from a store state's eligibility. Pure, so the funding
- * forms, the address surfaces and the last check before a transfer read the same state the same way.
- */
 import {
   evaluateCapacityEligibility,
   type CapacityEligibility,
@@ -9,18 +5,8 @@ import {
 } from "../../oxide/portalCapacityEligibility"
 import { WalletError } from "../errors"
 
-/**
- * What capacity establishes about new funding. `unknown`: no current read, a portal without capacity getters, or a
- * credit the route cannot compute. `short`: known capacity cannot take the deposit, now or ever; an empty bucket takes
- * no positive deposit. `unsupported`: the chain, portal, token or decimals do not match the bucket, including a node
- * that follows another chain.
- */
 export type CapacityFinding = "fits" | "unknown" | "short" | "unsupported"
 
-/**
- * How new funding treats an `unknown` finding. `hold`: it waits, and the capacity line says why. `proceed`: it goes
- * ahead and nothing is said.
- */
 export type UnknownCapacityPolicy = "hold" | "proceed"
 
 export function capacityFinding(eligibility: CapacityEligibility): CapacityFinding {
@@ -47,7 +33,6 @@ export function capacityFinding(eligibility: CapacityEligibility): CapacityFindi
   }
 }
 
-/** Capacity alone allows new funding. The form and the last check before a transfer both ask this. */
 export function capacityAllowsFunding(
   eligibility: CapacityEligibility,
   unknownCapacity: UnknownCapacityPolicy,
@@ -56,10 +41,6 @@ export function capacityAllowsFunding(
   return finding === "fits" || (finding === "unknown" && unknownCapacity === "proceed")
 }
 
-/**
- * Eligibility for new funding. Under `proceed`, a failed read does not hide a shortfall or mismatch that the last
- * fresh snapshot shows while that snapshot is still current.
- */
 export function fundingEligibility(
   input: CapacityEligibilityInput & { unknownCapacity?: UnknownCapacityPolicy },
 ): CapacityEligibility {

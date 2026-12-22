@@ -1,4 +1,3 @@
-/** Where a deposit address's broadcast stands, as the status line under the address reads it. */
 import { expect, it } from "vitest"
 import type { SipaBroadcast } from "@obsidion/front-core/headless"
 import { broadcastStatus } from "../../src/broadcasts/broadcastStatus"

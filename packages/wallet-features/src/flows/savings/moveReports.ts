@@ -1,4 +1,3 @@
-/** Analytics a session owes from its Savings moves: one event per landed move of this device. */
 import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   task,
@@ -9,21 +8,11 @@ import {
   type Task,
 } from "@obsidion/front-core/headless"
 
-/**
- * Sent once per move into or out of Savings that landed. It ties the move to a device and a
- * platform, and carries no amount: the chain already gives the counts and the volume.
- */
 export const SAVINGS_MOVE_COMPLETED = "savings_move_completed"
 
-/** Sky's savings under one name, since its feature id differs per deployment; a vault by its id. */
 const vaultOf = (move: Pick<MoveRecord, "holdingId">, sky: ReadonlySet<string>) =>
   sky.has(move.holdingId) ? "sky" : move.holdingId
 
-/**
- * The moves in `records` that this device built, holding their quote, and that landed at or after
- * `since`. A move rebuilt from its burn on chain has no quote, and a swap between vaults is left
- * out.
- */
 const landedMoves = (records: readonly MoveRecord[], since: number) =>
   records.filter(
     (move) =>
@@ -34,11 +23,6 @@ const landedMoves = (records: readonly MoveRecord[], since: number) =>
       move.endTime >= since,
   )
 
-/**
- * Reports each move that lands while the session runs, once. A move claimed before the session
- * began is never reported, whether or not an earlier session reported it, and neither is one
- * claimed while consent is off.
- */
 export function moveReports({
   moves,
   holdings,

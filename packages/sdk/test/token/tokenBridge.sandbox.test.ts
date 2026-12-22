@@ -7,9 +7,6 @@ import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { TokenService } from "../../src/index.js"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 
-// A non-zero L1 recipient. The OxideToken `withdraw` circuit rejects a zero
-// recipient; these tests only assert the recipient round-trips through the SDK
-// and never claim it on L1, so a fixed placeholder suffices.
 const L1_RECIPIENT = EthAddress.fromString(`0x${"11".repeat(20)}`)
 
 describe("TokenService — exitToL1Private", () => {
@@ -29,8 +26,6 @@ describe("TokenService — exitToL1Private", () => {
   })
 
   it("should exit tokens to L1 and reduce private balance", async () => {
-    // 1 token at 18 decimals. Must stay above WITHDRAW_RELAYER_TIP — the circuit
-    // asserts `processor_tip + prover_tip <= amount`.
     const exitRawAmount = 1_000_000_000_000_000_000n
 
     const balanceBefore = await tokenService.getBalance(deployerAccount)
@@ -45,12 +40,8 @@ describe("TokenService — exitToL1Private", () => {
     })
     const settled = await result.txPromise
 
-    // The settled result must surface the L2 blockNumber so callers can
-    // hand it to whatever finalizes the exit on L1.
     expect(settled.blockNumber).toBeGreaterThan(0)
 
-    // Callers depend on `amount` / `humanReadableAmount` / `l1Recipient` on
-    // the settled result.
     expect(settled.amount).toBe(exitRawAmount)
     expect(settled.humanReadableAmount.length).toBeGreaterThan(0)
     expect(settled.l1Recipient.toLowerCase()).toBe(L1_RECIPIENT.toString().toLowerCase())
@@ -78,7 +69,6 @@ describe("TokenService — exitToL1Private", () => {
   })
 
   it("should fail when exiting more than available balance", async () => {
-    // Balance is 0 after previous test — any amount should fail
     const result = await tokenService.exitToL1Private(L1_RECIPIENT, "1", {
       withdrawal,
       userAccount: deployerAccount,

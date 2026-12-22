@@ -1,8 +1,3 @@
-/**
- * The page's capacity registry: one store per bucket for every consumer, reads bound to the page's L1 client and
- * the key's chain, bounded by the Aztec node's synced L1 time (the pre-boot node, then the booted one), and the
- * active deployment's key taken from the manifest tuple.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import {
@@ -22,7 +17,6 @@ const TOKEN = "0x2222222222222222222222222222222222222222"
 const ROW_TOKEN = "0x3333333333333333333333333333333333333333"
 
 const nowSeconds = () => BigInt(Math.floor(Date.now() / 1000))
-/** An Aztec node as the reference sees it; `synced` is read on every call. */
 const makeNode = (chainId = CHAIN) => {
   const node = {
     synced: undefined as bigint | undefined | "now",
@@ -80,10 +74,8 @@ const chain = {
     }),
   },
 } as never
-/** The page wallet: pending until a test boots it. */
 const wallet = memoryStore<ServiceState<{ node: unknown }>>({ status: "pending" })
 
-/** A page over a new registry; `sandbox`: the page runs on the sandbox L1. */
 const page = (sandbox = false): { capacity: PortalCapacityRegistry } => ({
   capacity: depositCapacityRegistry(
     {
@@ -126,7 +118,6 @@ describe("depositCapacityStore", () => {
   })
 
   it("fails closed for a key on another chain, before any contract read", async () => {
-    // The node reference follows another L1 chain than the key, so the read never starts.
     const state = await depositCapacityStore(page(), key(PORTAL, 1)).refreshForSubmit()
     expect(state.status).toBe("unavailable")
     expect(state.status === "unavailable" && state.error).toMatchObject({
@@ -135,7 +126,6 @@ describe("depositCapacityStore", () => {
     })
     expect(reads).toEqual([])
 
-    // Without a reference (sandbox), the reader itself refuses the other chain.
     const sandbox = await depositCapacityStore(page(true), key(PORTAL, 1)).refreshForSubmit()
     expect(sandbox).toMatchObject({ status: "unsupported", reason: "chain-mismatch" })
     expect(reads).toEqual([])
@@ -147,7 +137,6 @@ describe("depositCapacityStore", () => {
   })
 
   it("bounds reads with the pre-boot node, then with the node the wallet booted", async () => {
-    // The pre-boot node follows another L1 chain than the key, the booted one the key's.
     preBoot = makeNode(1)
     const store = depositCapacityStore(page(), key(PORTAL))
     expect((await store.retry()).status).toBe("unavailable")

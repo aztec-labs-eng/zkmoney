@@ -16,19 +16,10 @@ import { v4 as uuidv4 } from "uuid"
 export interface HandshakeGenerateOptions {
   tag: string
   config: ResolvedConfig
-  /** Wait for the scanner's connect-back (default true). `--no-wait` mints + exits. */
   wait: boolean
-  /** Render the QR in the terminal (default true). `--no-qr` prints the link only. */
   qr: boolean
 }
 
-/**
- * Act as the *sharer* in the QR contact handshake: build a fresh
- * inline packet, print its `…zk.money/connect#<packet>` link, render a scannable
- * QR in the terminal, and (unless `--no-wait`) listen for the scanner's XMTP
- * connect-back. This lets you test the wallet's *scanner* path (scan → add contact →
- * connect back) with no second device.
- */
 export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Promise<void> {
   const identity = await loadExistingIdentity({
     tag: opts.tag,
@@ -36,9 +27,6 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
     home: opts.config.home,
   })
 
-  // Create the XMTP client BEFORE minting so the bot's inbox exists and is
-  // messageable on this env — the scanner checks reachability before sending the
-  // connect-back, and we need a live stream to catch it.
   log.info("creating XMTP client", { env: opts.config.xmtpEnv, dbPath: identity.dbPath })
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
 
@@ -71,8 +59,6 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
     inboxId: client.inboxId,
   })
 
-  // Print the link + QR to stdout directly so they're readable regardless of
-  // the structured-logging mode.
   process.stdout.write(`\nHandshake link (scan with the app's QR scanner):\n  ${link}\n\n`)
   if (opts.qr) {
     const art = await renderQrToTerminal(link)
@@ -120,7 +106,6 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
           version: m.content.version,
           sentAt: m.sentAt.toISOString(),
         })
-        // Serverless: nothing to revoke — the mutual-add is complete. Shut down.
         log.info("connect-back received — handshake complete", { uuid })
         void finish("connect-back-received")
       },

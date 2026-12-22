@@ -1,8 +1,3 @@
-/**
- * The properties that only hold once limiters share storage: the budget is shared across routes
- * mounting the same namespace, and a store outage passes requests through rather than refusing
- * them.
- */
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import express, { type RequestHandler } from "express"
 
@@ -62,7 +57,6 @@ describe("onboarding budget", () => {
         expect((await post(base, { nameHash: name(i) })).status).toBe(200)
       }
       expect((await post(base, { nameHash: name(ONBOARDING_GATED_MAX) })).status).toBe(429)
-      // The client re-issuing its own claim must not be locked out of the name it paid for.
       expect((await post(base, { nameHash: name(0) })).status).toBe(200)
     })
   })
@@ -90,9 +84,6 @@ describe("onboarding budget", () => {
 })
 
 describe("onboarding request ceiling", () => {
-  // Names ride free once charged, so without a ceiling in front a single charged name could be
-  // retried without limit — and every retry still costs credential recovery, an L1 clock read,
-  // ledger work and a signature.
   it("bounds free retries of an already charged name", async () => {
     const app = express()
     app.use(express.json())
@@ -190,8 +181,6 @@ describe("trusted proxy viewer keying", () => {
       body: JSON.stringify({ nameHash }),
     })
 
-  // Every campaign visitor arrives on the same socket, so without this one visitor's names would
-  // spend the budget for all of them.
   it("budgets each named viewer separately when the token is presented", async () => {
     await withServer(signApp(TOKEN), async (base) => {
       const asViewer = (ip: string) => ({
@@ -238,7 +227,6 @@ describe("trusted proxy viewer keying", () => {
 
 describe("limiter store outage", () => {
   it("serves the request instead of refusing it", async () => {
-    // A limiter bounds load, so an unreadable counter must not become an outage.
     const broken = {
       query: async () => {
         throw new Error("connection terminated")

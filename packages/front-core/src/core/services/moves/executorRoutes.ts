@@ -1,5 +1,3 @@
-// The `executor` rail: a move's burn pays the deployment's `MultiStepExecutor`, which runs the route
-// in the burn's release, through the vault into the destination portal.
 import type { ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
 import {
   buildMove,
@@ -32,12 +30,10 @@ import { depositBefore, l1MoveReads, movePortals } from "./moveReads"
 import type { MoveBurn, MoveOutcome, MoveRoute, ReleasedMove, StartingRoutes } from "./types"
 
 export interface ExecutorRoute extends MoveRoute {
-  /** The holding's deployment, with its terms and conversion bound to the executor's adapters. */
   holding: HoldingRoute
   executor: MultiStepExecutor
 }
 
-/** The L1 reads the port makes. */
 export type ExecutorL1 = Pick<
   PublicClient,
   | "getChainId"
@@ -52,26 +48,11 @@ export type ExecutorL1 = Pick<
 
 export interface ExecutorRoutesDeps {
   l1: ExecutorL1
-  /** Prices the relayer's tip. */
   eth: EthUsdSource
 }
 
-/** Every vault move's memo is this long, whatever its nonce: it sizes a quote's route. */
 const SIZING_MEMO = encodeWithdrawalMemo({ vaultMove: { nonce: zeroHash } })
 
-/**
- * What became of a burn's released funds through the executor. The source portal pays the release
- * to the executor and calls it just before it logs the release, so the executor's work for the
- * withdrawal is what the release's tx logs between that payment and the release. Anyone can submit
- * the release in a tx of their own, deposit to the move's commitment, or call the executor's
- * `recover` with a portal of their own to log `Recovered` for any withdrawal, so nothing outside
- * that call is the move's. A route ends in its deposit into `deposit.portal`: the move's deposit is
- * the last to its commitment inside the call, and what the vault took in or paid out is
- * `vault.token`'s last `vault.event` there before it. A call without that deposit is a recovery of
- * `source.token` only when the executor paid all of it on to one address and did nothing else: that
- * payout is the call's only log, and `recover` logs `Recovered` to the same address right after
- * the release. A route's call logs more than that, and a forged `Recovered` names no payout.
- */
 async function releasedFunds(
   l1: ExecutorL1,
   {
@@ -148,7 +129,6 @@ async function releasedFunds(
   return { kind: "ran", assets: ran.args.assets, deposit: made.found }
 }
 
-/** The executor rail's port over `deps.l1`. */
 export function executorRoutes(
   deps: ExecutorRoutesDeps,
 ): StartingRoutes<ExecutorHolding, ExecutorRoute, MoveQuote> {
@@ -168,7 +148,6 @@ export function executorRoutes(
       }
     },
 
-    // The executor charges no fee. The relayer's tip comes off the burn before the route runs.
     quote: async (route, direction, amount) => {
       const quote = await quoteMove(l1, route.holding, {
         direction,
@@ -212,8 +191,6 @@ export function executorRoutes(
       }
     },
 
-    // A route that cannot run reverts its release, so the withdrawal waits unspent. Recovery
-    // releases it to `to` instead, signed for as a Sky escrow's recovery is.
     recover: async (route, move, keys, to, release) => {
       const executor = route.executor.address as Address
       const portals = movePortals(route, move.direction)
@@ -235,7 +212,6 @@ export function executorRoutes(
       })
     },
 
-    // The release runs the route, as a relayer's would; a route that cannot run reverts it.
     releaseCall: async (route, move, release, tipRecipient) => ({
       to: movePortals(route, move.direction).source,
       data: encodeFunctionData({
@@ -245,7 +221,6 @@ export function executorRoutes(
       }),
     }),
 
-    // The route runs in the release, so the outcome sits in the release's tx, whatever the range.
     outcome: (route, move, _range, signal) => {
       const into = move.direction === "in"
       const funds = {
@@ -330,7 +305,6 @@ export function executorRoutes(
   }
 }
 
-/** The account's vault move burns as the engine reads them, each stamped with its L2 block's time. */
 export async function executorMoveBurns(
   scan: { burns: readonly VaultMoveBurn[]; unread: readonly string[] },
   blockTimestampMs: (blockNumber: number) => Promise<number | undefined>,

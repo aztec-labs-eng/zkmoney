@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Home's count of the one-key balance from a backup add's switch until its move plans a run. */
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { describe, expect, it, vi } from "vitest"
 import {
@@ -43,7 +42,6 @@ describe("the balance a backup add still has to move, before its first run", () 
     const sent = await resumeRotation(deps, (await store.get(OWNER))!, { prompt: true })
     const refund = await joined(sent.record.refunds!.links[0]!)
     expect(refund.state).toBe("submitted")
-    // The refund is in a block no checkpoint holds yet, and its note is back on the one-key account.
     world.receipts.set(refund.txHash!, receipt(TxStatus.PROPOSED))
     world.shape = { notes: [3n * DAI, DAI], depositTotal: 0n, balance: 4n * DAI }
 

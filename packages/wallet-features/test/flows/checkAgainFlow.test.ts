@@ -1,4 +1,3 @@
-/** The "Check again" pill's beat: the least spin, the wait for the read, and "Checked" after. */
 import { describe, expect, it } from "vitest"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 import { openCheckAgainFlow } from "../../src/flows/checkAgainFlow"
@@ -7,7 +6,6 @@ function world(start = 10_000) {
   let now = start
   const ticks = memoryStore(Math.floor(now / 1000) * 1000)
   let watching = 0
-  /** The page's seconds clock, counting who still listens to it. */
   const seconds: ReadonlyStore<number> = {
     get: ticks.get,
     subscribe(listener) {
@@ -24,12 +22,10 @@ function world(start = 10_000) {
   const shown = new AbortController()
   flow.start(shown.signal)
   const phase = () => flow.state.get().phase
-  /** Moves the page's clock on, ticking its seconds as the page does. */
   const pass = (ms: number) => {
     now += ms
     ticks.set(Math.floor(now / 1000) * 1000)
   }
-  /** The ms until the phase leaves `from`, in 100 ms steps. */
   const lasts = (from: string) => {
     let ms = 0
     while (phase() === from && ms < 10_000) {

@@ -1,7 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import { within } from "@obsidion/front-core"
 
-/** How long a frame's decode may take before the worker counts as hung and goes. */
 const DECODE_TIMEOUT_MS = 10_000
 
 export interface QrDecoder {
@@ -9,7 +8,6 @@ export interface QrDecoder {
   destroy(): void
 }
 
-/** The decoder dependencies load only when a camera session creates this worker. */
 export function createQrDecoder(): QrDecoder {
   const worker = new Worker(new URL("./qrDecoder.worker.ts", import.meta.url), { type: "module" })
   let pending:

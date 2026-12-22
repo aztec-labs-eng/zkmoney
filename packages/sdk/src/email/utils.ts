@@ -6,7 +6,6 @@ import type { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bnToLimbStrArray } from "./BigNumParamGen.js"
 
-// JWT structure constants - keep in sync with Noir JWTInput struct
 export const JWT_HEADER_MAX_LEN = 256
 export const JWT_PAYLOAD_JSON_MAX_LEN = 768
 export const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
@@ -17,23 +16,14 @@ export const EMAIL_LEN = 64
 
 export interface JwtInput {
   header_and_payload: { storage: number[]; len: number }
-  /** Byte offset into header_and_payload where the payload base64url starts (index after the '.') */
   base64_decode_offset: number
   signature_limbs: string[]
   public_key_e: string
   public_key_limbs: string[]
   public_key_redc_limbs: string[]
-  /** Random field element r such that poseidon2(r, address) equals the JWT nonce claim. */
   nonce_preimage: bigint
 }
 
-/**
- * Compute the OAuth nonce string to pass to the provider before the auth redirect.
- * nonce = poseidon2(nonce_preimage, address).toString(10)
- *
- * @param nonce_preimage - Random field element r (generate once, store until JWT comes back)
- * @param address - The Aztec address that will call the contract
- */
 export function computeNonce(nonce_preimage: bigint, address: bigint): string {
   return poseidon2Hash([nonce_preimage, address]).toString(10)
 }
@@ -86,7 +76,6 @@ export function processIssuer(iss: string): `0x${string}` {
   return fieldToHex(poseidon2HashPackedString(iss, JWT_ISS_MAX_LEN))
 }
 
-/** The zkJWT circuit's `main(jwt, caller)` parameters as an ABI input map. */
 export function zkJwtInputMap(input: JwtInput, caller: string) {
   const hex = (x: string | bigint) => "0x" + BigInt(x).toString(16)
   return {
@@ -123,7 +112,7 @@ export async function prepareJwtFromProvider(
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
   const headerBytes = Array.from(Bytes.fromString(headerBase64Url))
-  const base64_decode_offset = headerBytes.length + 1 // +1 for the '.' separator
+  const base64_decode_offset = headerBytes.length + 1
 
   const header_and_payload = toBoundedVec(
     Array.from(Bytes.fromString(`${headerBase64Url}.${payloadBase64Url}`)),
@@ -135,8 +124,6 @@ export async function prepareJwtFromProvider(
 
   const jwtDecoded = provider === "google" ? decodeJwt(jwt) : decodeAppleJwt(jwt)
 
-  // Fail fast before proof work; the circuit re-enforces this authoritatively.
-  // Apple may send the string "true"; Google sends a boolean (schema-enforced).
   const emailVerified = jwtDecoded.payload.email_verified
   if (emailVerified !== true && emailVerified !== "true") {
     throw new Error("Provider did not mark the email as verified (email_verified is not true)")
@@ -155,7 +142,6 @@ export async function prepareJwtFromProvider(
   const email = jwtDecoded.payload.email
   const emailHash = poseidon2HashPackedString(email, EMAIL_LEN)
 
-  // Convert Base64 exponent to bigint
   const eBytes = Base64.toBytes(publicKey.e)
   const eBigInt = Bytes.toBigInt(eBytes)
 
@@ -207,7 +193,6 @@ export function decodeAppleJwt(jwt: string) {
     iat: z.number(),
     sub: z.string(),
     email: z.string(),
-    // Apple deviates from OIDC and may send email_verified as the string "true".
     email_verified: z.union([z.boolean(), z.enum(["true", "false"])]),
     auth_time: z.number(),
   })

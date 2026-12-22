@@ -3,7 +3,6 @@ import { createDemoMode } from "../../../src/dev/demoFlag"
 import type { Figure } from "@obsidion/wallet-features/balanceFigure"
 export * from "../../../src/ui/portfolio/accountTotals"
 
-/** `?totalsFixture=loading`: no figure read yet. `syncing`: the figures known, deposits still syncing. */
 const totalsFixture = () =>
   createDemoMode().active() ? new URLSearchParams(location.search).get("totalsFixture") : null
 

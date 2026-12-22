@@ -14,18 +14,11 @@ import styles from "./SpeedCards.module.css"
 interface Card {
   id: WithdrawalSpeed
   title: string
-  /** The eta, then what it costs or when it starts. */
   lines: string[]
-  /** Why the card is off, under its lines. */
   note?: string
   disabled?: boolean
 }
 
-/**
- * Fast and Standard as two radio cards, Fast first, rendered in every state so the step keeps its
- * height. Both are off while the first offer loads; without an offer Fast is off and Standard is
- * chosen; a tip that cannot be paid leaves Fast off, saying why under its tip.
- */
 export function SpeedCards({ choice, outcome }: { choice: SpeedChoice; outcome: SpeedOutcome }) {
   const { offer, loading, settled } = choice
   const standard = (seconds: number) => [etaLabel(seconds), copy.onceConfirmed]
@@ -112,7 +105,6 @@ function SpeedCard({
         {card.lines.map((line) => (
           <small key={line}>{line}</small>
         ))}
-        {/* Every state keeps two lines, so the card's height never moves as the offer loads. */}
         {card.lines.length < 2 && <small aria-hidden>{"\u00a0"}</small>}
         {card.note && <small>{card.note}</small>}
       </span>

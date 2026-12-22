@@ -72,13 +72,8 @@ function packet(over: Partial<RequestInlinePacket> = {}): RequestInlinePacket {
   }
 }
 
-/** The requester's registry record: the L2 address written at each block, oldest first. */
 type History = { block: bigint; l2Address: string }[]
 
-/**
- * An L1 where the token has `decimals`, each address holds what `chain` says and the registry holds
- * `history`. A `history` that is a promise stands for a log read that fails or never settles.
- */
 function l1(
   decimals = 6,
   chain: Record<string, { balance?: bigint; code?: string; tokens?: Record<string, bigint> }> = {},
@@ -127,7 +122,6 @@ function deps(
 ) {
   return {
     tuple,
-    // The token contract reports the decimals the packets below declare.
     publicClient: l1(6, {}, () => SIPA, history),
     resolveRequester,
     chainId: 11155111,
@@ -145,7 +139,6 @@ describe("resolveAccountlessRequest", () => {
     expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     expect(result.sipaAddress).toBe(SIPA)
     expect(result.grossAtomic).toBe(1_000_000n + FEE)
-    // Exact shape: a wallet needs the token, the chain and the amount, not just the address.
     expect(result.paymentUri).toBe(
       `ethereum:${TOKEN}@11155111/transfer?address=${SIPA}&uint256=${1_000_000n + FEE}`,
     )
@@ -280,7 +273,6 @@ describe("resolveAccountlessRequest", () => {
     })
 
     it("refuses as moved when the tag's account recorded the pinned address", async () => {
-      // Recorded before the deployment's first block: a deployment can adopt an older registry.
       const history = [
         { block: 50n, l2Address: L2.toUpperCase().replace("0X", "0x") },
         { block: 150n, l2Address: MOVED },

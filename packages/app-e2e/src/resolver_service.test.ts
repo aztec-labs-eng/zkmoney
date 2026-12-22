@@ -55,7 +55,6 @@ const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view ret
 
 const TIMEOUT = 600_000;
 
-/** The key the recipient derives its SIPAs with. The wallet keeps it; the resolver sees only its public key. */
 const RECIPIENT_SIPA_PRIVATE_KEY = toBufferBE(0x5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eed5eedn, 32);
 const RECIPIENT_SIPA_PUBLIC_KEY = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(RECIPIENT_SIPA_PRIVATE_KEY, false));
 
@@ -65,7 +64,6 @@ describe('resolver service e2e', () => {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PRIVATE_KEY);
 
   let chain: L1Chain;
-  // ccipRead is on: the OffchainLookup revert is followed to the gateway, then to resolveWithProof.
   let publicClient: PublicClient;
   let depositSIPAFactoryAddress: Address;
   let sipaResolverAddress: Address;
@@ -83,7 +81,6 @@ describe('resolver service e2e', () => {
     });
     const deployerWallet = chain.walletFor(deployer);
 
-    // The gateway refuses a name unless the portal of a deposit token is open, so the portal holds a real token.
     const depositToken = await deployContract(deployerWallet, publicClient, TestERC20Abi, TestERC20Bytecode, [
       'Oxide Test',
       'OXT',
@@ -106,7 +103,6 @@ describe('resolver service e2e', () => {
     process.env.OXIDE_RESOLVER_DATA_DIR = await mkdtemp(join(tmpdir(), 'resolver-service-'));
     process.env.OXIDE_RESOLVER_HTTP_PORT = '0';
     process.env.OXIDE_RESOLVER_DEPOSIT_TOKENS = depositToken;
-    // The production limiter is fleet-wide, so the test runs it against the workflow's valkey service.
     process.env.OXIDE_RESOLVER_REDIS_URL = process.env.OXIDE_TEST_REDIS_URL ?? 'redis://127.0.0.1:6379';
     service = await runGateway(loadConfig());
 
@@ -141,7 +137,6 @@ describe('resolver service e2e', () => {
     return getAddress(sipa);
   };
 
-  /** Resolves ENSIP-9 `addr(node, coinType)` and decodes the result as viem's `getEnsAddress` does. */
   const resolveMultichainAddr = async (coinType: bigint): Promise<Hex> => {
     const args = [NAME_HASH, coinType] as const;
     const resolveData = encodeFunctionData({ abi: MULTICHAIN_ADDR_RESOLVER_ABI, functionName: 'addr', args });
@@ -154,11 +149,6 @@ describe('resolver service e2e', () => {
     return decodeFunctionResult({ abi: MULTICHAIN_ADDR_RESOLVER_ABI, functionName: 'addr', args, data: result });
   };
 
-  /**
-   * The SIPA that the recipient derives for `(day, nonce)` with its own private key and the resolver public key, the
-   * way a wallet discovers its SIPAs without a notification. ECDH gives the same shared point as the gateway, which
-   * uses the recipient public key and the resolver private key.
-   */
   const deriveSipa = async (day: number, nonce: number): Promise<Address> => {
     const sharedSecretSalt = computeSharedSecretSalt(
       RESOLVER_OPERATOR_PUBLIC_KEY,
@@ -187,7 +177,6 @@ describe('resolver service e2e', () => {
       const second = await resolveSipa();
       expect(second).not.toBe(first);
 
-      // The gateway hands out the nonces of a day in sequence from 0, so the recipient finds both by scanning them.
       expect(await deriveSipa(day, 0)).toBe(first);
       expect(await deriveSipa(day, 1)).toBe(second);
     },

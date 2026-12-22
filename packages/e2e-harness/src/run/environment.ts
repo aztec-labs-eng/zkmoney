@@ -78,15 +78,11 @@ export async function setupStack(
     ["sandbox:up", "--no-ticker"],
     {
       SANDBOX_RELAYER_PRIVATE_KEY: relayerKey,
-      // Parallel suites fill enough Anvil blocks to make EIP-1559 base fees dominate the small
-      // swap fixtures. Keep the shared harness deterministic; ordinary local sandboxes retain
-      // Anvil's default fee market.
       SANDBOX_ANVIL_DETERMINISTIC_FEES: "1",
     },
     timeouts.stack,
     true,
   )
-  // The bracket keeps a wrapper whose argv carries this literal from matching as the relayer.
   await waitUntil(
     () => execFileAsync("pgrep", ["-f", "[o]xide-relayer/dist/bin/oxide-relayer.js"]),
     timeouts.relayer,

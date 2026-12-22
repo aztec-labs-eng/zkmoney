@@ -24,17 +24,10 @@ type DepositSession = Pick<
 
 export interface InvestDepositFlow {
   state: ReadonlyStore<InvestDepositState>
-  /** The sheet's address, once handed out. */
   handOut: Pick<ReturnType<typeof openDepositHandOutFlow>, "state">
   start(signal: AbortSignal): void
 }
 
-/**
- * An Invest deposit sheet's address and what it takes in: the account's deposit address, handed out
- * when the sheet shows, and `asset`'s funds its rail record names, held in one of `coins` or swept.
- * No address is derived while the account's name is still being claimed. It reports each address
- * it shows once, and the first funds it sees.
- */
 export function openInvestDepositFlow(
   { identity, registrations, sipaAddresses, sipaDeposits, page }: DepositSession,
   asset: Pick<SpotAsset, "id" | "held">,

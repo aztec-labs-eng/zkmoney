@@ -1,4 +1,3 @@
-/** Guards: only a one-key account whose reads allow it starts an add, and a pending one stays. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -27,7 +26,6 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 
 const MAC_CHROME_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
-/** What this page reads of the browser: the extension on `create`, the kept wrapper, the device. */
 const page = vi.hoisted(() => ({
   extension: "none" as string,
   kept: undefined as unknown,
@@ -55,7 +53,6 @@ const h = vi.hoisted(() => ({
   deps: undefined as unknown,
   flowDeps: undefined as unknown,
   facts: undefined as unknown,
-  /** Whether the host last asked for the chain's read. */
   factsActive: false,
   factsRefresh: vi.fn(),
   depsFailures: 0,
@@ -76,7 +73,6 @@ vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOrigina
   authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
 }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys, probePhoneReach: h.probePhoneReach })
-/** The session's backup deps: the add's record their input, and the flow's fail `depsFailures` times first. */
 const backupPasskeyDeps = {
   add: async (input: unknown) => {
     h.addInputs.push(input)
@@ -165,7 +161,6 @@ const ready = {
   state: { kind: "available", available: 10 },
   refreshing: false,
 }
-/** The session's sponsored allowance, as each test sets it. */
 const allowance = memoryStore<AllowanceSnapshot>({ status: "loading" })
 const setAllowance = (snapshot: object) => allowance.set(snapshot as AllowanceSnapshot)
 const DAI = 10n ** 18n
@@ -206,29 +201,20 @@ async function mount(node = <PasskeysModal onClose={onClose} onAction={onAction}
 
 const text = () => container.textContent ?? ""
 const byTestId = (id: string) => container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)
-/** A1's button. */
 const start = () => byTestId("backup-start")
-/** A2's button. */
 const proceed = () => byTestId("backup-continue")
-/** A3's button, which creates the backup. */
 const save = () => byTestId("backup-add")
-/** A3's dropdown of where the backup lives. */
 const place = () => byTestId("backup-place-choice")
-/** The option the dropdown holds, read from its open list. */
 const placeChosen = async () => {
   await act(async () => place()!.click())
   const chosen = container.querySelector('[role="option"][aria-selected="true"]')
   await act(async () => place()!.click())
   return chosen?.getAttribute("data-testid")?.replace("backup-place-option-", "")
 }
-/** A saved attempt's step tracker. */
-/** A tracked step, or step 2's approval, which names its step above the hero instead. */
 const panel = () => container.querySelector('[aria-current="step"], [data-testid="backup-approve"]')
 const approveButton = () => byTestId("backup-approve")
-/** The modal's own key list, which A1 replaces. */
 const rename = () => byTestId("passkey-rename")
 
-/** A1, then A2, then A3 where the device has a picker. */
 async function walkTo(screen: "intro" | "place") {
   await act(async () => start()!.click())
   if (screen === "place") await act(async () => proceed()!.click())
@@ -241,7 +227,6 @@ const keysOf = (count: number) => ({
   })),
   authKeyCount: count,
 })
-/** The session passkey's record on this device: one that may sync unless `oneDevice`. */
 async function recordPasskey(oneDevice: boolean) {
   await new WebPasskeyIdentityMap(testCore().database, "localhost", () => Date.now()).upsert({
     credentialId: "cred",
@@ -252,9 +237,7 @@ async function recordPasskey(oneDevice: boolean) {
   })
   await seedDeviceKeys({ credentialId: "cred" })
 }
-/** The `key` hero's mark; the `warning` hero draws an icon alone. */
 const keyHero = () => container.querySelector(".zkm-sheet-shell__key")
-/** A1's key rows, and those marked added. */
 const rows = () => container.querySelectorAll(".zkm-key-status-row")
 const added = () => container.querySelectorAll(".zkm-key-status-row__added")
 const protection = () =>
@@ -264,7 +247,6 @@ function listKeys(count: number) {
   h.readAuthKeysCounted.mockResolvedValue(keysOf(count))
 }
 
-/** The next key read, landed when the test says. */
 function holdRead() {
   let land: (count: number) => void = () => {}
   h.readAuthKeysCounted.mockReturnValueOnce(
@@ -283,33 +265,21 @@ async function reopen() {
 }
 
 const keysRetry = () => byTestId("backup-keys-retry")
-/** The read is out: neither the keys nor the failed read's sheet show. */
 const readOut = () => !start() && !keysRetry() && rows().length === 0
 
 let backend: MemoryBackend
 let rotations: SeededRotations
 let rail: Store<QueryState<RegistrationPending | false>>
-/** The release read for the add's funding; read at once unless a test holds it. */
 let release: Store<QueryState<BackupAddRelease>>
-/** How often the host opened the release read. */
 let releaseReads = 0
 let releaseEntry: ReadonlyStore<QueryState<BackupAddRelease>> & { refresh: () => void }
 let session: ReturnType<typeof openTestSession>
-/** Each test's rotations Task, ended after it. */
 const ends: (() => void)[] = []
 
-/**
- * The session's rotations part over `store`, as the session builds it for the signed-in account,
- * its flow's dependencies built by the session's backup deps.
- */
-/** What the account's unlock gives: the same each time, so opening it again rebuilds nothing. */
 const UNLOCKED = {}
-/** Opens the account's unlock: `mount` does, so a test sets `accountFailures` first. */
 let unlock: ReturnType<typeof later<object>>
 function rotationsOver(store: BackupRotations) {
   unlock = later<object>("unlock")
-  // As the session's: built once its inputs are, failing `accountFailures` times first, and a
-  // failed one waits for Try again.
   const account = service("account", { from: [unlock.service], retry: "manual" }, async () => {
     h.accountBuilds++
     if (h.accountFailures > 0) {
@@ -323,14 +293,12 @@ function rotationsOver(store: BackupRotations) {
   ends.push(work.end, () => account.close())
   return work.work
 }
-/** A minute to land and a 10 minute release, or three minutes with Faster's tip. */
 const RELEASE: BackupAddRelease = {
   landingSeconds: 60,
   standardEtaSeconds: 600,
   tippedEtaSeconds: 180,
   l1SlotSeconds: 12,
 }
-/** The sponsored-rail query's answer. */
 const answer = (value: RegistrationPending | false) =>
   ({ status: "ready", value, refreshing: false } as const)
 const chain = () => ({
@@ -341,7 +309,6 @@ const chain = () => ({
     resolveOxideIdentity: h.resolveOxideIdentity,
     deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
   },
-  // No faster quote answers, so the add offers no Faster.
   fasterOffer: fasterOffers(
     testQuery(),
     {},
@@ -473,7 +440,6 @@ describe("the Passkeys modal's start screens", () => {
     expect(proceed()).not.toBeNull()
     expect(text()).toContain(fmt(introCopy.costValue, { amount: "$0.70" }))
     expect(text()).not.toContain(holdCopy.label)
-    // A minute to land, a 10 minute release, then a minute of relayer pickups and the sweep's settle.
     expect(text()).toContain(fmt(introCopy.timeValue, { minutes: 12 }))
   })
 
@@ -485,7 +451,6 @@ describe("the Passkeys modal's start screens", () => {
     await act(async () => byTestId("backup-entry-retry")!.click())
     expect(h.factsRefresh).toHaveBeenCalled()
     expect(releaseEntry.refresh).toHaveBeenCalled()
-    // A wait counted from now goes stale once its refresh fails.
     await act(async () =>
       release.set({ status: "ready", value: RELEASE, refreshing: false, error: new Error("rpc") }),
     )
@@ -527,7 +492,6 @@ describe("the Passkeys modal's start screens", () => {
 })
 
 describe("the add's tap and check events", () => {
-  /** The add's events sent since the spy was set, as `[event, props]`. */
   const addEvents = (spy: { mock: { calls: unknown[][] } }) =>
     spy.mock.calls.filter(([event]) => String(event).startsWith("backup_add_"))
   const spyEvents = () => vi.spyOn(session.page.platform.telemetry, "event")
@@ -645,7 +609,6 @@ describe("the Passkeys modal's add entry", () => {
   })
 
   it("sends A1's button to what holds the add instead of A2", async () => {
-    // The session signs with a key the account does not list.
     h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(key(0x40)) })
     await mount()
     await walkTo("intro")
@@ -675,7 +638,6 @@ describe("the Passkeys modal's add entry", () => {
   })
 
   it("opens on an account with no subscription yet, whose first allowance covers the flow", async () => {
-    // The publish, the funding and two moves.
     setAllowance({ ...ready, state: { kind: "not-subscribed", maxTx: 4, renews: true } })
     await mount()
     await walkTo("intro")
@@ -698,7 +660,6 @@ describe("the Passkeys modal's add entry", () => {
     container.remove()
     rail.set({ status: "pending", refreshing: false })
     await mount()
-    // Idle until tapped, then held until the rollup answers.
     expect(start()?.disabled).toBe(false)
     await walkTo("intro")
     expect(start()?.disabled).toBe(true)
@@ -715,7 +676,6 @@ describe("the Passkeys modal's add entry", () => {
     expect(text()).toContain(introCopy.links.many)
     await act(async () => root.unmount())
     container.remove()
-    // The publish, the funding, two refunds and two moves: one more than five uses.
     setAllowance({ ...ready, state: { kind: "available", available: 5 } })
     await mount()
     await walkTo("intro")
@@ -795,12 +755,10 @@ describe("the Passkeys modal's add entry", () => {
     await flush(2)
     expect(panel()).not.toBeNull()
     expect(start()).toBeNull()
-    // The attempt's sheet stands alone, under no title or key list of the modal's.
     expect(rename()).toBeNull()
   })
 
   it("closes the sheet from a paid add's Close, and the add goes on", async () => {
-    // The session's Operations outlive the test, so its funding's has an id of its own.
     await paid(session.operations, Date.now(), "withdraw-paid-close")
     await rotations.put(
       signedRecord({ phase: "funded", ...sent({ operationId: "withdraw-paid-close" }) }),
@@ -818,7 +776,6 @@ describe("the Passkeys modal's add entry", () => {
     await rotations.put(createdRecord())
     await mount()
     await flush(2)
-    // The pending attempt's screens stand in place of the key read's sheet.
     expect(text()).not.toContain(unreadableCopy.title.keys)
     expect(panel()).not.toBeNull()
     expect(start()).toBeNull()
@@ -863,7 +820,6 @@ describe("the Passkeys modal's add entry", () => {
     await rotations.put(signedRecord({ owner: other, phase: "funded", ...sent() }))
     await mount()
     await flush(3)
-    // A1's head at once, rather than a loading screen.
     expect(byTestId("backup-keys-loading")).not.toBeNull()
     expect(start()).toBeNull()
     expect(panel()).toBeNull()
@@ -958,7 +914,6 @@ describe("the Passkeys modal's key read", () => {
     expect(start()?.disabled).toBe(false)
     const land = holdRead()
     await reopen()
-    // The last read's A1, its button idle while this open's own count is out.
     expect(start()?.disabled).toBe(false)
     await walkTo("intro")
     expect(start()?.disabled).toBe(true)
@@ -1095,7 +1050,6 @@ describe("the Passkeys sheet's sign-out", () => {
     const prompt = () => document.querySelector('[aria-label="Log out"]')
     expect(prompt()).not.toBeNull()
     expect(panel()).toBeNull()
-    // Cancel goes back to B4, whose Close leaves as the close button does: asking, over a saved add.
     const cancel = [...prompt()!.querySelectorAll("button")].find((b) => b.textContent === "Cancel")
     await act(async () => cancel!.click())
     await flush()
@@ -1132,7 +1086,6 @@ describe("the network's sheet raised over a step", () => {
 
 describe("leaving a saved add", () => {
   const overlay = () => container.querySelector<HTMLDialogElement>("dialog.ww-modal-overlay")!
-  /** The Passkeys sheet's own close button, not the leave sheet's. */
   const closeButton = () =>
     overlay().querySelector<HTMLButtonElement>(":scope > .ww-modal > .ww-modal__close button")!
   const clickOutside = () => act(async () => overlay().click())
@@ -1161,7 +1114,6 @@ describe("leaving a saved add", () => {
     expect(byTestId("backup-leave-confirm")).toBeNull()
     expect(approveButton()).not.toBeNull()
 
-    // Backing out of leaving leaves Cancel asking as before.
     await tap(byTestId("backup-cancel"))
     expect(byTestId("backup-cancel-confirm")).not.toBeNull()
     await tap(byTestId("backup-stay"))

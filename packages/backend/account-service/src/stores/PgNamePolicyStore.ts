@@ -1,38 +1,18 @@
-/**
- * PgNamePolicyStore — the global name-availability gate `/domain/sign` checks before issuing a
- * NameClaim, plus the signed-registration-terms ledger.
- *
- * domain_claims (PgClaimStore) keys on (key_id, name_hash) — one row per device+name — so it can
- * only ever answer "did THIS device already claim this name", never "does ANY device hold it".
- * `name_reservations` is the missing global lock: one row per name_hash, atomically claimed or
- * refreshed by `checkAndReserve` in a single upsert; its `issued_at` records that the holder's claim
- * was signed, evidence that outlives the claim row. A live drawn grant in `name_grants` holds its
- * name the same way until it expires. `name_blocklist` is a pure operator-seeded deny list.
- * `terms_grants` is a durable, idempotent record of the fee/min-deposit schedule quoted to each
- * name, gating the ACCOUNT_FREE_WAIVER_MAX reduced-schedule cap.
- */
-
 import { randomBytes } from "crypto"
 import type { Pool, PoolClient } from "pg"
 import type { Address, Hex } from "viem"
 
 import { rollbackQuietly } from "../db/rollbackQuietly.js"
 
-/** Rows removed per sweep pass; bounds the statement's cost. */
 const CLEANUP_BATCH = 1_000
-/** Mirrors PgClaimStore's grace: deadline is chain time, the sweep runs on wall time. */
 const RETENTION_GRACE_SECONDS = 86_400
-/** Postgres unique_violation. */
 const PG_UNIQUE_VIOLATION = "23505"
 
 export interface IssuedHold {
   nameHash: Hex
-  /** The hold's end, unix seconds. */
   deadline: bigint
 }
 
-/** `ok` carries the hold's end (unix seconds): the first reserve's anchor, unchanged by a same-key
- * re-sign inside a live hold. */
 export type ReservationOutcome =
   | { kind: "ok"; deadline: bigint }
   | { kind: "blocked" }
@@ -45,8 +25,6 @@ export type AvailabilityResult = {
   grantBound?: boolean
 }
 export type TermsSchedule = { fee: bigint; minDeposit: bigint }
-/** `ticket` marks a reduced grant a golden ticket bought, `drawn` one priced for a drawn name
- *  outside the cap; an earned grant leaves both unset. */
 export type TermsGrant = {
   nonce: bigint
   fee: bigint
@@ -55,30 +33,19 @@ export type TermsGrant = {
   ticket?: true
   drawn?: true
 }
-/**
- * Who minted a name grant: an operator through the CLI, or the service itself for a drawn name or
- * for a past zk.money user's proof. An earned grant is priced and held as a drawn one.
- */
 export type GrantKind = "operator" | "drawn" | "earned"
-/** A redeemed golden ticket the caller may spend on this name. */
 export type TicketBinding = {
   nullifier: Hex
   userAddress: Address
 }
-/** What a sign records beside the quote. */
 export type TermsSignContext = {
-  /** The NameClaim deadline the terms ride, kept as last_deadline. */
   deadline: bigint
   nowSeconds: number
-  /** The caller's reservation key: a ticket leaves a name only once this key no longer holds it. */
   keyId: string
   ticket?: TicketBinding
-  /** Whether the RegistrationController burned this terms nonce, i.e. the name registered. Absent,
-   *  a lapsed reduced grant is kept charged: a registration that cannot be ruled out counts. */
   termsConsumed?: (nonce: bigint) => Promise<boolean>
 }
 
-/** The ticket already pays for a live grant on `nameHash`, and that grant cannot be retired yet. */
 export class TicketBoundError extends Error {
   constructor(readonly nullifier: Hex, readonly nameHash: Hex) {
     super("golden ticket is bound to a live grant for another name")
@@ -86,7 +53,6 @@ export class TicketBoundError extends Error {
   }
 }
 
-/** The name's reduced terms registered (or cannot be shown not to have), so its grant stays charged. */
 export class NameRegisteredError extends Error {
   constructor(readonly nameHash: Hex) {
     super("this name's terms were spent on chain")
@@ -105,7 +71,6 @@ type TermsRow = {
   consumed_at: Date | null
   last_deadline: string | null
 }
-/** A ticket-bound grant; migration 022's check keeps its deadline non-null. */
 type BoundRow = {
   name_hash: Buffer
   nonce: string
@@ -115,9 +80,7 @@ type BoundRow = {
 
 const TERMS_COLUMNS =
   "nonce, fee, min_deposit, reduced, drawn, ticket_nullifier, retired_at, consumed_at, last_deadline"
-/** A drawn grant that still holds its name: other keys cannot reserve it until it expires. */
 const LIVE_DRAW = "kind IN ('drawn', 'earned') AND revoked_at IS NULL AND expires_at > now()"
-/** Serializes every reduced-schedule decision, so the cap is counted under one lock. */
 const REDUCED_CAP_LOCK = "SELECT pg_advisory_xact_lock(hashtext('terms_grants.reduced'))"
 
 const hexToBuf = (h: Hex): Buffer => Buffer.from(h.slice(2), "hex")
@@ -136,13 +99,6 @@ const rowToGrant = (r: TermsRow): TermsGrant => ({
   ...(r.ticket_nullifier !== null ? { ticket: true as const } : {}),
   ...(r.drawn ? { drawn: true as const } : {}),
 })
-/**
- * The minimum a reduced row follows down to, or null when the schedule would not lower it: the fee
- * is committed into the deposit address, the minimum is not, and a lower minimum cannot strand a
- * deposit made against the higher one. The row only ever moves down, to the schedule's total less
- * its own fee and no further than zero — a ticket's schedule asks no minimum at all, and a total
- * the committed fee already covers asks none either.
- */
 const loweredMinimum = (row: TermsRow, reduced: TermsSchedule): bigint | null => {
   const total = reduced.fee + reduced.minDeposit
   const fee = BigInt(row.fee)
@@ -153,18 +109,6 @@ const loweredMinimum = (row: TermsRow, reduced: TermsSchedule): bigint | null =>
 export class PgNamePolicyStore {
   constructor(private readonly pool: Pool) {}
 
-  /**
-   * Blocklist check, then, under the per-name lock a draw also takes, the live-draw check and an
-   * atomic claim-or-refresh of the global reservation. The upsert's WHERE guard updates (and so
-   * "wins") only when the same key_id already holds the row, or the existing deadline has lapsed —
-   * anything else leaves the row untouched and reports `held-by-other`.
-   *
-   * The hold is a HARD cap anchored at the holder's first reserve: `deadline` is set when the row
-   * is claimed (fresh, or taken over after a lapse) and a same-key re-sign inside a live hold
-   * changes NOTHING — the name frees for anyone at most `hold` after it was reserved, however
-   * often its holder re-signs. A same-key re-reserve after its own lapse is a fresh claim with a
-   * fresh anchor.
-   */
   async checkAndReserve(
     nameHash: Hex,
     keyId: string,
@@ -224,7 +168,6 @@ export class PgNamePolicyStore {
     return held ? { kind: "ok", deadline: BigInt(held.deadline) } : { kind: "held-by-other" }
   }
 
-  /** Records that `keyId`'s claim of the name it holds was signed; the first stamp stands. */
   async markIssued(nameHash: Hex, keyId: string): Promise<void> {
     await this.pool.query(
       `UPDATE name_reservations SET issued_at = COALESCE(issued_at, now())
@@ -233,8 +176,6 @@ export class PgNamePolicyStore {
     )
   }
 
-  /** The names `keyId` holds live with a signed claim, each with its hold's end (unix seconds). A
-   * lapsed hold is free for anyone, stamp or not. */
   async issuedHoldsFor(keyId: string, nowSeconds: number): Promise<IssuedHold[]> {
     const result = await this.pool.query<{ name_hash: Buffer; deadline: string }>(
       `SELECT name_hash, deadline FROM name_reservations
@@ -247,19 +188,12 @@ export class PgNamePolicyStore {
     }))
   }
 
-  /**
-   * Read-only sibling of checkAndReserve for /domain/available. A reservation counts only while
-   * its deadline (chain time) is still ahead of nowSeconds; a live draw counts until it expires,
-   * except to its own token. A grant probe reads the binding without changing it.
-   */
   async checkAvailability(
     nameHash: Hex,
     nowSeconds: number,
     grantTokenHash?: Buffer,
     keyId?: string,
   ): Promise<AvailabilityResult> {
-    // Reservation remains the primary status for grant links. Report the blocklist separately so
-    // an ungranted resume cannot mistake a blocked, reserved name for one it may reclaim.
     const reserved = await this.pool.query(
       `SELECT 1 FROM name_reservations WHERE name_hash = $1 AND deadline >= $2
        UNION ALL
@@ -297,11 +231,6 @@ export class PgNamePolicyStore {
     }
   }
 
-  /** Binds an unused grant to `usedBy`; later presentations by that same identity remain valid.
-   *  The conditional UPDATE prevents another identity from taking over the grant and fails closed
-   *  if the timestamp and identity ever disagree about whether it has been used. An unspent drawn
-   *  grant past its expiry no longer binds. Returns the grant's kind, or undefined when it did not
-   *  bind. */
   async claimNameGrant(
     tokenHash: Buffer,
     nameHash: Hex,
@@ -322,17 +251,12 @@ export class PgNamePolicyStore {
     return result.rows[0]?.kind
   }
 
-  /**
-   * Mints the grant behind a drawn name. False when the name already carries a live grant, so a
-   * draw that lost the race picks another name.
-   */
   async mintDrawnGrant(
     tokenHash: Buffer,
     nameHash: Hex,
     expiresAt: Date,
     nowSeconds: number,
     kind: "drawn" | "earned" = "drawn",
-    /** The past-user nullifier an earned grant is minted for. */
     earnedBy?: Buffer,
   ): Promise<boolean> {
     return this.underNameLock(nameHash, async (client) => {
@@ -348,7 +272,6 @@ export class PgNamePolicyStore {
     })
   }
 
-  /** Whether `earnedBy` holds an unspent earned grant on the name, the one `revokeEarnedGrant` voids. */
   async holdsEarnedGrant(nameHash: Hex, earnedBy: Buffer): Promise<boolean> {
     const result = await this.pool.query(
       `SELECT 1 FROM name_grants
@@ -359,7 +282,6 @@ export class PgNamePolicyStore {
     return (result.rowCount ?? 0) > 0
   }
 
-  /** Voids the name's unspent earned grant that `earnedBy` minted; false when it holds none. */
   async revokeEarnedGrant(nameHash: Hex, earnedBy: Buffer): Promise<boolean> {
     const result = await this.pool.query(
       `UPDATE name_grants SET revoked_at = now()
@@ -370,7 +292,6 @@ export class PgNamePolicyStore {
     return (result.rowCount ?? 0) > 0
   }
 
-  /** Serializes the draw and the reservation of one name, so both cannot win it. */
   private async underNameLock<T>(
     nameHash: Hex,
     run: (client: PoolClient) => Promise<T>,
@@ -392,8 +313,6 @@ export class PgNamePolicyStore {
     }
   }
 
-  /** Whether `keyId` spent a drawn grant on this name, so a sign that resumes without the token
-   *  keeps the drawn price. */
   async drawnGrantSpentBy(nameHash: Hex, keyId: string): Promise<boolean> {
     const result = await this.pool.query(
       `SELECT 1 FROM name_grants
@@ -403,7 +322,6 @@ export class PgNamePolicyStore {
     return result.rows.length > 0
   }
 
-  /** Deletes a batch of drawn grants that expired unspent, freeing their names for another draw. */
   async deleteExpiredDrawnGrants(limit = CLEANUP_BATCH): Promise<number> {
     const result = await this.pool.query(
       `DELETE FROM name_grants g
@@ -420,7 +338,6 @@ export class PgNamePolicyStore {
     return result.rowCount ?? 0
   }
 
-  /** The camp `subject` earned, or undefined. Read on every sign to price the name. */
   async entitlementFor(subject: string): Promise<string | undefined> {
     const result = await this.pool.query(`SELECT camp FROM entitlements WHERE subject = $1`, [
       subject.toLowerCase(),
@@ -428,47 +345,6 @@ export class PgNamePolicyStore {
     return result.rows.length > 0 ? (result.rows[0] as { camp: string }).camp : undefined
   }
 
-  /**
-   * Get-or-create the signed-terms row for a name. Nonce and amounts are decided once, at first
-   * issuance, and every later call returns the SAME persisted values (even against a changed
-   * schedule config) — the deadline may refresh on a re-sign, the quote must not, and the contract
-   * burns a terms nonce only on a successful `register()`, so reusing it across re-signs is safe.
-   * One exception: amounts fall on a re-sign. A reduced row's minimum falls until it totals the
-   * current reduced schedule, so an earned quote issued under an older schedule still totals what
-   * the campaign promises. An unregistered standard row's fee and minimum fall to the current
-   * standard schedule, so a quote issued under an older schedule still clears the deposit the
-   * wallets ask for.
-   * The reduced schedule needs BOTH: `earned` (the subject holds an entitlement) and room under
-   * `earnedTagMax`, counted over live reduced rows under one advisory lock so two names cannot both
-   * take the last slot. Without one a name is quoted the standard schedule, so a free tag can never
-   * be issued to someone who has not reached a qualifying state.
-   *
-   * A standard row upgrades to reduced once the user earns it — the amounts only ever fall, the
-   * nonce is preserved, and a live reduced row never downgrades. Reserving happens before earning
-   * in the campaign flow, so without this the earn actions could never take effect. Standard grants
-   * get rows too — the on-chain nonce namespace is one global set across ALL signed terms.
-   *
-   * A golden ticket (`sign.ticket`) binds to the reduced grant it pays for, and pays for one at a
-   * time: a re-sign of the bound name is idempotent; a sign of another name first retires the bound
-   * grant, allowed only once its NameClaim lapsed and the caller no longer holds that name, and
-   * throws `TicketBoundError` otherwise. A ticket-bound grant is never retired by expiry alone,
-   * but a name whose bound claim lapsed and whose reservation passed to someone without that
-   * ticket is retired and re-priced for the new holder. Retired rows keep their nonce and stop
-   * counting against the cap. Reduced rows without a ticket keep the name for good.
-   *
-   * A grant is retired only once the chain shows its terms nonce unspent (`sign.termsConsumed`);
-   * a nonce the RegistrationController burned means the name registered, so the grant is stamped
-   * `consumed_at`, stays live and charged, and the sign that would have retired it is refused
-   * (`TicketBoundError` for the ticket's own move, `NameRegisteredError` for a new holder). With no
-   * chain read the grant is treated as consumed and never retired.
-   *
-   * `freshNonce` is generated by the caller (matching PgClaimStore's own nonce convention) and used
-   * only for a genuinely new row. A nonce collision against a DIFFERENT name (vanishingly rare at
-   * 256 bits) is caught via the unique index and retried once with a fresh value.
-   *
-   * `drawn` prices the name at the reduced schedule outside the cap: a drawn name is free whatever
-   * the caller earned, and never counts as an earned tag.
-   */
   async getOrCreateTerms(
     nameHash: Hex,
     freshNonce: bigint,
@@ -482,8 +358,6 @@ export class PgNamePolicyStore {
     for (let attempt = 0; attempt < 2; attempt++) {
       const nonce = attempt === 0 ? freshNonce : randomNonce()
       const client = await this.pool.connect()
-      // Names whose terms the chain showed burned: durable whatever the sign decides, so a refusal
-      // that rolls back still leaves the stamp behind.
       const consumed: Buffer[] = []
       try {
         await client.query("BEGIN")
@@ -551,8 +425,6 @@ export class PgNamePolicyStore {
         existing.ticket_nullifier !== null &&
         (ticketBuf === null || !existing.ticket_nullifier.equals(ticketBuf))
       if (foreignTicket) {
-        // Another ticket paid for this name. The caller holds the reservation now, so the grant
-        // is theirs to re-price once the previous claim lapsed.
         if (!sign || BigInt(existing.last_deadline!) >= BigInt(sign.nowSeconds)) {
           throw new TicketBoundError(bufToHex(existing.ticket_nullifier!), nameHash)
         }
@@ -562,10 +434,6 @@ export class PgNamePolicyStore {
         await this.retire(client, buf)
         existing = { ...existing, retired_at: new Date() }
       } else if (existing.reduced || !(earned || drawn)) {
-        // Sticky quote. An offered ticket takes over a reduced, undrawn row it did not pay for yet,
-        // and the row follows its minimum down; `LEAST` keeps a concurrent lowering from raising it
-        // back. A drawn row ignores an offered ticket and its schedule. A drawn grant moves an earned
-        // row out of the cap.
         const ticketIgnored = existing.drawn && ticketBuf !== null
         const bind =
           existing.reduced &&
@@ -601,7 +469,6 @@ export class PgNamePolicyStore {
       }
     }
 
-    // Fresh pricing: no row, a retired row, or a live standard row the caller may now upgrade.
     const open = drawn || (earned && (await this.liveReducedCount(client)) < req.earnedTagMax)
     const schedule = open ? req.reduced : req.standard
     const bind = open ? ticketBuf : null
@@ -658,15 +525,10 @@ export class PgNamePolicyStore {
       if (bind) await this.recordFirstBind(client, ticket!)
       return rowToGrant(inserted.rows[0])
     }
-    // Lost the race for the SAME name: the winner's row is now visible, so decide against it.
     if (!retryOnLostInsert) throw new Error("terms row missing after a same-name insert conflict")
     return this.decideTerms(client, req, false)
   }
 
-  /**
-   * A bound grant frees once its NameClaim lapsed, its terms went unspent on chain, and its holder
-   * no longer holds the name.
-   */
   private async retirable(
     client: PoolClient,
     row: BoundRow,
@@ -685,11 +547,6 @@ export class PgNamePolicyStore {
     return BigInt(reservation.deadline) < now || reservation.key_id !== sign.keyId
   }
 
-  /**
-   * Whether the grant's terms registered. A stamped row answers at once; otherwise the chain is
-   * asked and a burned nonce is stamped (in this transaction, and again after a rollback). No
-   * chain read means it cannot be ruled out, so: consumed.
-   */
   private async consumed(
     client: PoolClient,
     row: Pick<BoundRow, "name_hash" | "nonce" | "consumed_at">,
@@ -706,7 +563,6 @@ export class PgNamePolicyStore {
     return true
   }
 
-  /** On the transaction's own client, so a burst of refusals never waits on a second connection. */
   private async stampConsumed(client: PoolClient, names: Buffer[]): Promise<void> {
     if (names.length === 0) return
     try {
@@ -715,7 +571,6 @@ export class PgNamePolicyStore {
         [names],
       )
     } catch (err) {
-      // The refusal stands either way; the chain is simply asked again next time.
       console.error("[terms] consumed stamp failed:", err)
     }
   }
@@ -727,7 +582,6 @@ export class PgNamePolicyStore {
     )
   }
 
-  /** The ticket now pays for a grant: the account it first bound to is kept. */
   private async recordFirstBind(client: PoolClient, ticket: TicketBinding): Promise<void> {
     await client.query(
       `UPDATE golden_tickets SET user_address = COALESCE(user_address, $2) WHERE nullifier = $1`,
@@ -751,11 +605,6 @@ export class PgNamePolicyStore {
     return result.rows[0]
   }
 
-  /**
-   * Delete a batch of reservations past deadline + grace, oldest first. `SKIP LOCKED` keeps a sweep
-   * from blocking a concurrent reserve holding the row lock. terms_grants is never swept — it is a
-   * permanent record of the schedule quoted to each name, not transient state.
-   */
   async cleanupExpiredReservations(limit = CLEANUP_BATCH): Promise<number> {
     const result = await this.pool.query(
       `DELETE FROM name_reservations r

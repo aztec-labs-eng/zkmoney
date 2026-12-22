@@ -1,7 +1,3 @@
-/**
- * Guards the desktop settings page decides: an invalid or wrong-shape endpoint stops the save, and
- * leaving asks first while a save runs.
- */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

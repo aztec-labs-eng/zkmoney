@@ -1,4 +1,3 @@
-/** The cached master key's shape on disk and the id encoding. */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
@@ -62,7 +61,6 @@ describe("storageIdFromSecret", () => {
     expect(bytes.slice(0, 31).every((b) => b === 0)).toBe(true)
     const fromHex = new Uint8Array(Buffer.from(key.toString().slice(2), "hex"))
     expect(await storageIdFromSecret(fromHex)).toBe(await storageIdFromSecret(bytes))
-    // sha256("zk.money/storage-id" || 0x00…01): the id every reader of the namespace must agree on.
     expect(await storageIdFromSecret(bytes)).toBe(
       "cbb1066358144ae11bb2bbee06277dbafb1277b353841901b4f5af56a1afc512",
     )

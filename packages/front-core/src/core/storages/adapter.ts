@@ -4,8 +4,4 @@ export interface IStorageAdapter {
   removeItem(key: string): Promise<void>
 }
 
-/**
- * Cross-context write mutex: runs `fn` exclusively against other holders of the same lock. Web
- * supplies a `navigator.locks`-backed implementation; when absent, callers run directly.
- */
 export type StorageLock = <T>(fn: () => Promise<T>) => Promise<T>

@@ -11,17 +11,11 @@ import copy from "./ConfigNotice.copy"
 import "./configNotice.css"
 
 interface NoticeStripProps {
-  /** Pink marks a configuration nobody at zk.money vouches for; gold marks a stale but genuine one. */
   tone: "warning" | "danger"
   children: React.ReactNode
   action?: React.ReactNode
 }
 
-/**
- * The strip both configuration notices share. Dismissible: it sits above every sheet and drawer
- * (the app shell is its own stacking context), so a phone user must be able to clear it to reach a
- * sheet's action.
- */
 function NoticeStrip({ tone, children, action }: NoticeStripProps) {
   const [dismissed, setDismissed] = useState(false)
   if (dismissed) return null
@@ -47,23 +41,14 @@ function NoticeStrip({ tone, children, action }: NoticeStripProps) {
 }
 
 export interface BakedProfileNoticeProps {
-  /** The snapshot's `publishedAt`. */
   publishedAt: string
-  /** The host chose the snapshot (the desktop's shipped-configuration setting); nothing was fetched. */
   forced?: boolean
-  /** The snapshot has passed its expiry date. */
   expired?: boolean
-  /** The host's settings page, offered in place of Reload on a forced boot. */
   settingsPath?: string
   reload?: () => void
-  /** The open session, whose running transaction a reload would end. */
   session: OpenSession
 }
 
-/**
- * Shown while the wallet runs on the profile baked into this build — because the config service
- * could not be reached, or because the desktop user chose it.
- */
 export function BakedProfileNotice({
   publishedAt,
   forced = false,
@@ -72,7 +57,6 @@ export function BakedProfileNotice({
   reload = () => void reloadPage(),
   session,
 }: BakedProfileNoticeProps) {
-  // A reload would end a running proof.
   const losesTransaction = useLeavingLosesTransaction(session)
   const date = formatUtcDate(publishedAt)
   const action = forced ? (
@@ -101,17 +85,10 @@ export function BakedProfileNotice({
 }
 
 export interface CustomProfileNoticeProps {
-  /** The address the configuration came from. */
   url: string
-  /** The host's settings page, where the address can be cleared. */
   settingsPath?: string
 }
 
-/**
- * Shown for as long as the wallet runs on a configuration the user pointed it at. The document is
- * unsigned, so nothing here vouches for the contract addresses it named — the strip is the standing
- * reminder that the wallet is sending funds wherever that address said.
- */
 export function CustomProfileNotice({ url, settingsPath }: CustomProfileNoticeProps) {
   return (
     <NoticeStrip

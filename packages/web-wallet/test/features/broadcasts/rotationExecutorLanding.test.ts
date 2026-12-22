@@ -1,4 +1,3 @@
-/** A rotation broadcast's landing: the block its receipt names is what a republish is judged against. */
 import { describe, expect, it } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { BroadcastJobOf } from "@obsidion/front-core"
@@ -21,7 +20,6 @@ const job = {
   source: { type: "rotation", owner: OWNER },
 } as unknown as BroadcastJobOf<"rotation">
 
-/** The executor over a published record, on a node whose receipts name block 77 by default. */
 async function landing(
   receipt: { status: TxStatus; blockNumber?: number } = {
     status: TxStatus.PROPOSED,

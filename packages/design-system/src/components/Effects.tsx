@@ -2,17 +2,12 @@ import { useId, type CSSProperties, type ReactNode } from "react"
 import { Icon } from "./Icon"
 
 export interface ShimmerProps {
-  /** false shows the blocks without the light. Default true. */
   active?: boolean
   children: ReactNode
   className?: string
   style?: CSSProperties
 }
 
-/**
- * Loading shimmer: while active, one soft light sweeps across every `SkeletonBlock` inside it,
- * and only across the blocks.
- */
 export function Shimmer({ active = true, children, className, style }: ShimmerProps) {
   return (
     <div
@@ -29,12 +24,10 @@ export function Shimmer({ active = true, children, className, style }: ShimmerPr
 export interface SkeletonBlockProps {
   width: number | string
   height: number
-  /** Default 8. */
   radius?: number
   style?: CSSProperties
 }
 
-/** Placeholder sized like the content it stands in for. Put it inside a `Shimmer`. */
 export function SkeletonBlock({ width, height, radius = 8, style }: SkeletonBlockProps) {
   return (
     <div
@@ -46,12 +39,10 @@ export function SkeletonBlock({ width, height, radius = 8, style }: SkeletonBloc
 }
 
 export interface DoubleCheckIconProps {
-  /** Default success green, `--accent-green`. */
   color?: string
   size?: number
 }
 
-/** "✓✓" delivered/settled marker (MicroDoubleCheckIconShape). */
 export function DoubleCheckIcon({
   color = "var(--accent-green)",
   size = 14,
@@ -72,13 +63,10 @@ export function DoubleCheckIcon({
 
 export interface SpinnerProps {
   size?: number
-  /** Default secondary text color. */
   color?: string
-  /** Seconds per revolution. Default 1.4. */
   period?: number
 }
 
-/** Open-arc pending spinner: 80% stroke arc with round caps, rotating continuously. */
 export function Spinner({
   size = 10,
   color = "var(--text-secondary)",
@@ -114,22 +102,15 @@ export function Spinner({
 }
 
 export interface ProgressSpinnerProps {
-  /** Share done, 0–1. */
   progress: number
   size?: number
-  /** Default secondary text color. */
   color?: string
-  /** Fills the done arc with the brand gradient; `color` then paints the track only. */
   gradient?: boolean
-  /** Ring width. Default 12% of `size`. */
   thickness?: number
-  /** Ends of the done arc. Default round. */
   cap?: "round" | "butt"
-  /** Turns the ring like `Spinner`, keeping its arc. */
   spin?: boolean
 }
 
-/** `Spinner`'s stroke as a determinate ring: a faint track filled clockwise from the top. */
 export function ProgressSpinner({
   progress,
   size = 10,
@@ -197,13 +178,10 @@ const GRADIENT_SPINNER_ARC =
   "M40 20C40 23.9556 38.827 27.8224 36.6294 31.1114C34.4318 34.4004 31.3082 36.9638 27.6537 38.4776C23.9991 39.9913 19.9778 40.3874 16.0982 39.6157C12.2186 38.844 8.65491 36.9392 5.85786 34.1421C3.06081 31.3451 1.156 27.7814 0.384294 23.9018C-0.38741 20.0222 0.00865672 16.0009 1.52241 12.3463C3.03616 8.69181 5.59961 5.56824 8.8886 3.37061C12.1776 1.17298 16.0444 0 20 0V4C16.8355 4 13.7421 4.93838 11.1109 6.69649C8.47969 8.45459 6.42893 10.9534 5.21793 13.8771C4.00693 16.8007 3.69007 20.0177 4.30744 23.1214C4.9248 26.2251 6.44865 29.0761 8.68629 31.3137C10.9239 33.5513 13.7749 35.0752 16.8786 35.6926C19.9823 36.3099 23.1993 35.9931 26.1229 34.7821C29.0466 33.5711 31.5454 31.5203 33.3035 28.8891C35.0616 26.2579 36 23.1645 36 20H40Z"
 
 export interface GradientSpinnerProps {
-  /** Default 40 — sized for modal / hero loading states. */
   size?: number
-  /** Seconds per revolution. Default 1.4. */
   period?: number
 }
 
-/** Three-quarter purple→blue filled arc; rotates via the spinner keyframes. */
 export function GradientSpinner({ size = 40, period = 1.4 }: GradientSpinnerProps) {
   const gradId = `zkm-spinner-grad-${useId().replace(/:/g, "")}`
   return (
@@ -224,7 +202,6 @@ export function GradientSpinner({ size = 40, period = 1.4 }: GradientSpinnerProp
   )
 }
 
-/** Three-quarter stroked arc with round ends, purple→blue across; rotates via the spinner keyframes. */
 export function ArcSpinner({ size = 44, period = 1.4 }: GradientSpinnerProps) {
   const gradId = `zkm-spinner-grad-${useId().replace(/:/g, "")}`
   const strokeWidth = size * 0.1
@@ -264,17 +241,13 @@ export function ArcSpinner({ size = 44, period = 1.4 }: GradientSpinnerProps) {
 
 export interface GlassRowCardProps {
   children: ReactNode
-  /** Gap between rows. Default 16. */
   rowSpacing?: number
-  /** Inner padding. Default "16px 20px". */
   padding?: number | string
-  /** Corner radius. Default 12. */
   radius?: number
   className?: string
   style?: CSSProperties
 }
 
-/** Translucent card (white @ 5%) stacking rows vertically — settings groups, detail lists. */
 export function GlassRowCard({
   children,
   rowSpacing = 16,
@@ -297,7 +270,6 @@ export interface TitledGlassRowCardProps extends GlassRowCardProps {
   title: string
 }
 
-/** GlassRowCard with a muted caption title above it. */
 export function TitledGlassRowCard({
   title,
   children,
@@ -321,7 +293,6 @@ export interface CopyableLinkRowProps {
   style?: CSSProperties
 }
 
-/** Truncated URL in a glass row — tap copies. Copy/share CTAs stay with the caller. */
 export function CopyableLinkRow({
   url,
   copied = false,

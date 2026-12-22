@@ -25,21 +25,16 @@ import type { HoldingDeployment, HoldingRoute } from "./holdingDeployment.js"
 
 export interface MoveRouteArgs {
   direction: MoveDirection
-  /** The least the terms step may return: shares moving in, the vault's asset moving out. */
   minOut: bigint
-  /** The least the conversion may return: the vault's asset moving in, the base's token moving out. */
   conversionMinOut: bigint
-  /** Opens to the account that claims the deposit at the destination portal. */
   recipientCommitment: Hex
 }
 
-/** A bridge end of a move: its portal and the token it holds. */
 export interface MoveEnd {
   portal: Address
   token: Address
 }
 
-/** The bridge a move withdraws from and the one it deposits into. */
 export function moveEnds(
   deployment: Pick<HoldingDeployment, "base" | "held">,
   direction: MoveDirection,
@@ -51,7 +46,6 @@ export function moveEnds(
     : { source: held, destination: base }
 }
 
-/** One call of a route: the adapter it runs on and the adapter function. */
 export interface MoveStep {
   target: Address
   call: string
@@ -59,15 +53,9 @@ export interface MoveStep {
 
 export interface CompiledMove {
   route: CompiledRoute
-  /** Its calls, in order. */
   calls: MoveStep[]
 }
 
-/**
- * A move's route: everything the executor keeps after the relayer tip, in one lane, converted and
- * run through the terms step into the destination portal. Throws as oxide's builders do, on a step
- * that takes the wrong token or an unbounded terms step.
- */
 export function compileMove(
   { deployment, conversion, terms }: HoldingRoute,
   args: MoveRouteArgs,
@@ -93,45 +81,30 @@ export function compileMove(
   return { route, calls }
 }
 
-/** The recovery chunks a move's withdrawal may take: what a sponsored `withdraw` is budgeted at. */
 export const MOVE_RECOVERY_CHUNKS = MAX_WITHDRAWAL_RECOVERY_CHUNKS
 
-/** The base's bridge takes no fee pool cut of a move. */
 export const MOVE_FEE_POOL_CUT: FeePoolCut = { amount: 0n, beneficiary: EthAddress.ZERO }
 
 export interface MoveArgs extends MoveRouteArgs {
   from: AztecAddress
   amount: bigint
   proverTip: bigint
-  /** In the withdrawn token. */
   relayerTip: bigint
-  /** Who may take the move back with `MultiStepExecutor.recover` while its route reverts. */
   recovery: { salt: Fr; account: Address }
-  /** What a fresh device rebuilds the move from; carried in the burn's recovery data. */
   recoveryMemo: Buffer
 }
 
 export interface BuiltMove {
-  /** Pays the deployment's `MultiStepExecutor`. */
   operation: WithdrawOperation
   payload: MultiStepPayload
   calls: MoveStep[]
-  /** The recovery chunks the burn emits. */
   recoveryChunks: number
 }
 
-/**
- * The withdrawal of a move. Throws when the tips leave the route nothing, and `move.routeTooLong`
- * when its recovery data takes more than {@link MOVE_RECOVERY_CHUNKS}.
- */
 export function buildMove(route: HoldingRoute, args: MoveArgs): BuiltMove {
   return routeWithdrawal(route.deployment.executor, compileMove(route, args), args)
 }
 
-/**
- * The withdrawal that pays `executor` to run `compiled`. Throws `move.routeTooLong` when its
- * recovery data takes more than {@link MOVE_RECOVERY_CHUNKS}.
- */
 export function routeWithdrawal(
   executor: string,
   { route: compiled, calls }: CompiledMove,
@@ -160,7 +133,6 @@ export function routeWithdrawal(
   return { operation, payload, calls, recoveryChunks }
 }
 
-/** Every field of a move is fixed-width, so any amounts and secrets size its recovery data. */
 export const SIZING_MOVE = {
   from: AztecAddress.ZERO,
   amount: 1n,
@@ -172,7 +144,6 @@ export const SIZING_MOVE = {
   recovery: { salt: Fr.ZERO, account: "0x0000000000000000000000000000000000000001" },
 } as const
 
-/** Throws `move.routeTooLong` when a move in `direction` with `recoveryMemo` cannot fit. */
 export function assertMoveFits(
   route: HoldingRoute,
   direction: MoveDirection,

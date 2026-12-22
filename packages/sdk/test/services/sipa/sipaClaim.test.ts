@@ -1,8 +1,3 @@
-/**
- * SIPA claim primitives — unit tests over stub clients. The sweep calldata builder is decoded back
- * with viem and compared against the vendored encoders directly.
- */
-
 import { describe, expect, it, vi } from "vitest"
 import {
   decodeFunctionData,
@@ -223,7 +218,6 @@ describe("readFundingTransfers", () => {
 })
 
 describe("readSipaFundingStatus", () => {
-  // The fee is the route row's sweep tip; the row names a portal whose cap the read also takes.
   function client(balance: bigint, fee: bigint): PublicClient {
     return {
       readContract: async (params: { functionName: string }) => {
@@ -258,11 +252,9 @@ describe("readSipaFundingStatus", () => {
   })
 
   it("measures the cap against the amount credited on L2, not the whole balance", async () => {
-    // The sweep pays the fee, so the window's top sits the fee above the cap.
     const at = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 100n, 100n), params)
     const over = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 101n, 100n), params)
     expect([at.sweepable, over.sweepable]).toEqual([true, false])
-    // A zero floor collapses that top back onto the cap itself.
     expect((await readSipaFundingStatus(client(TX_AMOUNT_CAP, 0n), params)).sweepable).toBe(true)
     expect((await readSipaFundingStatus(client(TX_AMOUNT_CAP + 1n, 0n), params)).sweepable).toBe(
       false,
@@ -279,8 +271,6 @@ describe("readSipaFundingStatus", () => {
   })
 
   it("scales a 6-decimal balance into the fee's denomination", async () => {
-    // 50,000 USDC against an 18-dec fee: raw units read as dust below the floor, scaled they are
-    // far over the cap.
     const usdc = { ...params, balanceScale: 10n ** 12n }
     const status = await readSipaFundingStatus(client(50_000_000_000n, parseEther("0.25")), usdc)
     expect(status.balance).toBe(50_000_000_000n)
@@ -558,7 +548,6 @@ describe("buildRegistrationSweepCall", () => {
     token,
     relayer,
   }
-  // The registration intent is the revealed intentData; the consent/domain/terms pack as proofs.
   const expectedSweep = (): SweepArgs => ({
     token,
     relayer,

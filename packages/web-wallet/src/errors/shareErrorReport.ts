@@ -4,10 +4,6 @@ import type { Network } from "@obsidion/core/constants"
 import type { Analytics } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 
-/**
- * Plain-text diagnostic blob for clipboard copy, the passkey snapshot's text after it. Its text is
- * scrubbed as a sent report's is, and it names the error and each error it wraps.
- */
 export function errorReportText(payload: ErrorModalPayload, network: Network, at: number): string {
   const [thrown, ...causes] = payload.error ? reportedErrorLines(payload.error) : []
   const report = [
@@ -28,13 +24,6 @@ export function errorReportText(payload: ErrorModalPayload, network: Network, at
     : report
 }
 
-/**
- * Sends the report to zkmoney-api through the page's usage client (`Usage.report`), which scrubs
- * it and sends only the wallet's own frames. Consent is the user's Report click, NOT the analytics
- * consent gate: during user testing we want the stack even from users who declined analytics.
- * Resolves whether the API accepted it. Demo mode stubs a success without posting, so the Report
- * button still reads "Sent" on a demo walkthrough.
- */
 export function sendErrorReport(
   { title, message, error, context, env, diagnostics }: ErrorModalPayload,
   analytics: Pick<Analytics, "usage">,

@@ -1,4 +1,3 @@
-/* Send money with just a link (Paper 81-0, phone b3ES). The card strings are the illustration's. */
 export const send = {
   titleA: "Send money",
   titleB: "with just a link",

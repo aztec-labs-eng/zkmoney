@@ -1,14 +1,9 @@
-/** The ticket claim's action verdict, read outside a render. */
 import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core/headless"
 import type { AccountRecordState } from "@obsidion/sdk"
 import { actionVerdict, type ActionVerdict } from "../actionGate"
 import { accountCurrent, upgradeLockNow, type UpgradeLockSession } from "./migration/upgradeLock"
 import { upgradeStatus } from "./migration/upgradeStatus"
 
-/**
- * A claim's verdict outside a render: it waits only on the upgrade and a balance move. `record` is
- * how the account's L1 metadata record names it, when already read.
- */
 export async function claimVerdictNow(
   session: UpgradeLockSession,
   account: string,

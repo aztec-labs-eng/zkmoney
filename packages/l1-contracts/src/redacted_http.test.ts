@@ -7,7 +7,6 @@ import { redactedHttp } from './redacted_http.js';
 
 const KEY = 'FAKEKEY123';
 
-/** The error and each error in its `cause` chain. */
 function causeChain(err: unknown): Error[] {
   const chain: Error[] = [];
   for (let current = err; current instanceof Error; current = current.cause) {
@@ -16,7 +15,6 @@ function causeChain(err: unknown): Error[] {
   return chain;
 }
 
-/** Every string that the error chain holds, including `message`, `stack`, and `metaMessages` entries. */
 function allText(err: unknown): string[] {
   return causeChain(err).flatMap(error => [
     String(error),

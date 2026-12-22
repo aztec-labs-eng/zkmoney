@@ -1,16 +1,3 @@
-/**
- * Permissionless ClaimFPC top-up: consume one in-flight skim-funding message via the FPC's
- * `refuel` entrypoint. The FPC pays for the tx out of the claimed amount itself
- * (`claim_and_end_setup`), so this needs no user account, no signature, and no FPC balance.
- *
- * Everything is recoverable from chain + the FPC's own config (its claim secret and fee-per-gas):
- * its caller finds candidate messages in the canonical FeeJuicePortal's `DepositToAztecPublic` L1
- * logs filtered by recipient, whichever
- * funder sent them, and the claim secret is public (oxide's `PORTAL_CONSTANT_SECRET`, mirrored in
- * `config.claim_secret`). Losing a claim race to another wallet is the expected common case and
- * costs only local proving time — the duplicate message nullifier drops the tx before any fee is
- * charged.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -29,32 +16,25 @@ import { claimFpcRefuelFee } from "../../feePaymentMethod/claimFpc/claimFpcRefue
 
 const log = createLogger("wallet-sdk:fpc-refuel")
 
-/** The FPC to top up: each portal generation's L1 funder deposits to its own. */
 export interface FpcRefuelTarget {
   address: AztecAddress
   artifact: ContractArtifact
 }
 
-/** A skim deposit `refuel` can consume. */
 export interface RefuelDeposit {
   amount: bigint
   leafIndex: bigint
-  /** What the claim's `refuel` send declares: the FPC's fee-per-gas, or the most the deposit can pay
-   * when that is less (`claimFpcRefuelFees`). */
   maxFeesPerGas: GasFees
 }
 
-/** An FPC's refuel reads and its `refuel` send: its caller picks the deposit, and when. */
 export class FpcRefuelService {
   constructor(
     private readonly wallet: ObsidionWallet,
     private readonly node: AztecNode,
   ) {}
 
-  /** The FPC's fee-juice balance (wei) at the latest block. */
   async feeJuiceBalance(owner: AztecAddress): Promise<bigint> {
     const { feeJuice } = await this.node.getProtocolContractAddresses()
-    // Imported on use: the module parses the whole FeeJuice artifact when it loads.
     const { computeFeePayerBalanceStorageSlot } = await import(
       "@aztec-labs/protocol-contracts/fee-juice"
     )
@@ -62,13 +42,8 @@ export class FpcRefuelService {
     return (await this.node.getPublicStorageAt("latest", feeJuice, slot)).toBigInt()
   }
 
-  /**
-   * What `refuel` needs from the FPC's config: the public secret its skim deposits hash to, and the
-   * fee-per-gas it sponsors at, the most a refuel send declares.
-   */
   async refuelConfig(fpc: FpcRefuelTarget): Promise<{ claimSecret: Fr; maxFeesPerGas: GasFees }> {
     const contract = Contract.at(fpc.address, fpc.artifact, this.wallet)
-    // Utility read of public state; `from` only scopes note views, and this reads none.
     const sim = await contract.methods.get_config!().simulate({ from: NO_FROM })
     const config = sim.result as {
       claim_secret: bigint
@@ -81,10 +56,6 @@ export class FpcRefuelService {
     }
   }
 
-  /**
-   * The nullifiers the chain holds once the canonical FeeJuice consumes the deposits
-   * `messageHashes` name: each message nullifier, siloed by FeeJuice, the consuming contract.
-   */
   async claimNullifiers(secret: Fr, messageHashes: readonly Fr[]): Promise<Fr[]> {
     if (!messageHashes.length) return []
     const { feeJuice } = await this.node.getProtocolContractAddresses()
@@ -95,15 +66,12 @@ export class FpcRefuelService {
     )
   }
 
-  /** Sends `deposit`'s `refuel` without waiting for it. */
   async refuel(fpc: FpcRefuelTarget, deposit: RefuelDeposit): Promise<void> {
     await ensureContractRegisteredInPXE(this.wallet.pxe, this.wallet.node, fpc.address, () =>
       Promise.resolve(fpc.artifact),
     )
     const contract = Contract.at(fpc.address, fpc.artifact, this.wallet)
     const requested = await contract.methods.refuel!(deposit.amount, deposit.leafIndex).request()
-    // Declare the FPC as feePayer (it set_as_fee_payer()s in-circuit) so no wallet default
-    // payment method gets merged in — a NO_FROM entrypoint payload must stay a single call.
     const payload = new ExecutionPayload(
       requested.calls,
       requested.authWitnesses,

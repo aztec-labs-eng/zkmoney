@@ -1,8 +1,3 @@
-/**
- * The account's payment links on a frozen source. A link its funding transfer announces needs nothing
- * local. The others come from this browser's link rows the residual probe attributes to the source, in
- * this rollup's database and earlier ones.
- */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { WalletError } from "@obsidion/core/errors"
@@ -33,7 +28,6 @@ import { isHistoricPaylinkRow } from "./historicResiduals"
 const sessionChanged = () =>
   new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
 
-/** The reads and writes of the account's link rows. */
 export interface LinkRows {
   storedTransfers: typeof storedTransfers
   linkedActivity: typeof linkedActivity
@@ -48,7 +42,6 @@ const FRONT_CORE_ROWS: LinkRows = {
   creatorLinksFromRows,
 }
 
-/** The session whose rows a source's links are read from, which a change of account ends. */
 export type LinkSession = Session & {
   sessionLock: <T>(fn: () => Promise<T>) => Promise<T>
   page: {
@@ -57,13 +50,11 @@ export type LinkSession = Session & {
   }
 }
 
-/** The escrows of the source's links, registered in the source chain's wallet. */
 export async function sourceFrozenEscrows(o: {
   chain: { wallet: ObsidionWallet; account: ObsidionAccount }
   contractService: ContractService
   tuple: OxideEnvTuple
   masterSecret: Fr
-  /** The source's link rows, from {@link sourceLinkRows}. */
   rows: Transaction[]
 }): Promise<FrozenEscrow[]> {
   const { wallet, account } = o.chain
@@ -84,17 +75,11 @@ export async function sourceFrozenEscrows(o: {
   })
 }
 
-/**
- * Marks migrated the source's links a frozen refund paid out on L1, which leaves their L2 notes
- * unspent. Run on every probe, so a refund sent after the rows were imported is caught too. Only this
- * rollup's rows are read: the import carries every other database's into it.
- */
 export async function markRefundedSourceLinks(o: {
   session: SourceGenerationSession
   tuple: OxideEnvTuple
   current: OxideEnvTuple
   own: LinkSession
-  /** Front-core's own unless the caller passes them. */
   linkRows?: LinkRows
 }): Promise<void> {
   const { linkedActivity, markPaylinkMigrated } = o.linkRows ?? FRONT_CORE_ROWS
@@ -115,19 +100,11 @@ export async function markRefundedSourceLinks(o: {
   })
 }
 
-/**
- * The source's links among this browser's rows of the account `own` serves. A legacy row's link
- * from another chain is not the source's. An account switch during the read fails it, so one
- * account's link secrets never reach another's refund.
- */
 export async function sourceLinkRows(o: {
   tuple: OxideEnvTuple
-  /** The current deployment, whose creation dates a legacy row with no token address. */
   current: OxideEnvTuple
   own: LinkSession
-  /** The rows to pick from; by default every database's. */
   rows?: () => Promise<Transaction[]>
-  /** Front-core's own unless the caller passes them. */
   linkRows?: LinkRows
 }): Promise<Transaction[]> {
   const linkRows = o.linkRows ?? FRONT_CORE_ROWS
@@ -155,10 +132,6 @@ export async function sourceLinkRows(o: {
   return onSource
 }
 
-/**
- * This account's rows here and in every other rollup's database. A database that can't be read
- * fails the read, so a hint is never silently missing.
- */
 async function browserRows(session: LinkSession, linkRows: LinkRows): Promise<Transaction[]> {
   const { storedTransfers, linkedActivity } = linkRows
   const others = await session.page.platform.storage.account.readOtherDatabases(storedTransfers)

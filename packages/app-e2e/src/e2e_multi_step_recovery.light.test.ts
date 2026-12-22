@@ -22,7 +22,6 @@ const TIMEOUT = 600_000;
 
 const AMOUNT = 1_000n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
-/** Seconds the recovery signature stays valid. */
 const RECOVERY_WINDOW = 3600n;
 const RECOVERY_RECIPIENT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
 const REMAINDER_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
@@ -50,7 +49,6 @@ describe('e2e_multi_step_recovery', () => {
       const recoveryAccount = privateKeyToAccount(generatePrivateKey());
       await portal.depositAndStore(alice, AMOUNT);
 
-      // Alice wants to withdraw to Bob through the executor, with no steps in the route.
       const compiledRoute = { remainderRecipient: REMAINDER_RECIPIENT.toString() as Address, transfers: [], steps: [] };
       const { operation, recoverySalt } = buildMultiStepWithdrawal({
         from: alice,
@@ -65,14 +63,12 @@ describe('e2e_multi_step_recovery', () => {
       const initiation = await portal.prebuiltOps(operation).submit(alice);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-      // The portal's withdraw arguments, as a finalization would send them. `recover` takes the same.
       const args = await buildWithdrawArgs(portal.l1Context(), {
         withdrawal: initiation.withdrawals[0],
         archiveRoot: await getArchiveRootForReceipt(rollupSetup, initiation.receipt),
         relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: EthAddress.ZERO }),
       });
 
-      // The recovery account signs the digest with personal_sign, and anyone sends recover.
       const block = await l1Client.getBlock();
       const deadline = block.timestamp + RECOVERY_WINDOW;
       const recipient = RECOVERY_RECIPIENT.toString() as Address;
@@ -98,7 +94,6 @@ describe('e2e_multi_step_recovery', () => {
       });
       await waitForL1(l1Client, recoverTx);
 
-      // The signed recipient gets the funds, and the route never ran.
       expect(await portal.getPublicTokenBalance(RECOVERY_RECIPIENT)).toBe(AMOUNT - PROVER_TIP);
       expect(await portal.getPublicTokenBalance(REMAINDER_RECIPIENT)).toBe(0n);
       expect(await portal.getPublicTokenBalance(EthAddress.fromString(executor))).toBe(0n);

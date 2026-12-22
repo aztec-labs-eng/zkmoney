@@ -62,7 +62,6 @@ describe("creationProvenanceFor", () => {
       context: "phone_other",
       ...NO_CLAIMS,
     })
-    // Only arm and x86 are chips the handle can carry.
     const arm64 = hinted(CHROME_ANDROID_UA, "Android", "15.0.0", "arm64")
     expect(creationProvenanceFor({ posture: "phone", userAgent: arm64 }).chip).toBe("unknown")
   })
@@ -92,7 +91,6 @@ describe("creationProvenanceFor", () => {
         chip: "arm",
       },
     )
-    // The steer does not matter once the class is this device, suppressed or not.
     for (const laptopHints of [undefined, null, ["client-device"] as const]) {
       expect(
         creationProvenanceFor(

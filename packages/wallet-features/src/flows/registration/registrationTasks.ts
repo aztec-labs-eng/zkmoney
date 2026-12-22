@@ -1,7 +1,3 @@
-/**
- * The registration rail's background work: detection, seeding, refunds and the pending entry. Each
- * Task runs front-core directly, and takes the front's chain reads and its build's asks as arguments.
- */
 import { WalletError } from "@obsidion/core/errors"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { erc20Abi, TransactionReceiptNotFoundError, type Address, type PublicClient } from "viem"
@@ -55,10 +51,6 @@ type Hex = `0x${string}`
 const FAST_MS = 5_000
 const SLOW_MS = 45_000
 
-/**
- * The delay to the next detection tick: fast while the user waits on a deposit that landed, slow
- * for a record the cadence cannot help, and never under the tick's own floor.
- */
 export function detectionCadence(
   record: PendingRegistrationRecord | null,
   nextMs: number,
@@ -68,10 +60,6 @@ export function detectionCadence(
   return Math.max(fast ? FAST_MS : SLOW_MS, nextMs)
 }
 
-/**
- * Carries the open registration to its close. No open record, no RPC: `reads` is started only
- * for one. A failed tick backs off.
- */
 export function registrationDetection<D>(
   registrations: Pick<RegistrationStore, "view">,
   reads: () => Service<D>,
@@ -97,10 +85,8 @@ export function registrationDetection<D>(
   })
 }
 
-/** Seeding runs once per session; it waits for the identity and the secret it derives under. */
 const SEEDING = { every: "once", backoff: { baseMs: 60_000, maxMs: 3_600_000 } } as const
 
-/** What a seeding task reads: the account's stores and key, and the page its chain reads take. */
 type SeedingDeps<P = Session["page"]> = {
   sipaDeposits: Pick<SipaDeposits, "view" | "apply">
   registrations: Pick<RegistrationStore, "view">
@@ -116,10 +102,6 @@ async function unlocked<P>(own: SeedingDeps<P>, signal: AbortSignal) {
   return { handle: identity.handle, address: identity.address as Hex, secret }
 }
 
-/**
- * Seeds every registration address this wallet's name can have, once its deposits replayed, so the
- * deposit sync watches the ones a fresh device has no record of. `seed` derives and seeds them.
- */
 export function registrationRederive<P>(
   needs: Pick<TransferScanDeps, "wallet">,
   own: SeedingDeps<P>,
@@ -144,7 +126,6 @@ export function registrationRederive<P>(
   })
 }
 
-/** Seeds the claim inputs the account's registrations miss on this device, through `heal`. */
 export function registrationHeal<P>(
   needs: Pick<TransferScanDeps, "wallet">,
   own: SeedingDeps<P>,
@@ -162,7 +143,6 @@ export function registrationHeal<P>(
   })
 }
 
-/** Remembers each refund the chain settled off the account's registration addresses. */
 export function registrationRefunds(own: {
   registrations: Pick<RegistrationStore, "view">
   sipaDeposits: Pick<SipaDeposits, "view">
@@ -183,7 +163,6 @@ export function registrationRefunds(own: {
   })
 }
 
-/** A funding transfer the record saved and still checks: not yet funded, swept or refunded. */
 const savedFunding = (record: PendingRegistrationRecord) =>
   registrationPayment(record.sipaAddress, record, { status: "none" }) === "check"
 
@@ -192,7 +171,6 @@ type SavedFundingClient = Pick<
   "getTransaction" | "getTransactionCount" | "getTransactionReceipt" | "getBalance" | "readContract"
 >
 
-/** What the registration address holds of its deposit token on L1, read now. */
 const heldOnL1 = (client: SavedFundingClient, record: PendingRegistrationRecord) => {
   const address = record.sipaAddress as Address
   if (isNativeEth(record.depositToken)) return client.getBalance({ address })
@@ -204,16 +182,6 @@ const heldOnL1 = (client: SavedFundingClient, record: PendingRegistrationRecord)
   })
 }
 
-/**
- * Clears each funding transfer an earlier build saved once the chain shows it never lands (replaced,
- * dropped or reverted) and the address holds nothing, or once it or a replacement landed and the
- * rail sees funds at the address, so a short one asks for the rest. A sped-up transfer leaves the
- * saved hash with no receipt, so funds at the address on L1 keep it until the rail reads them, or
- * Home would ask to pay again. That build's pay block saved the hash and dropped its send hold
- * before the receipt, so Home's sheet holds new funding while one is saved. It reads L1 only while
- * one is. The rail's balance carries no block: an address that already held funds releases on the
- * receipt, so until the rail reads the transfer the sheet may ask for more than is left.
- */
 export function registrationSavedFunding(own: {
   registrations: Pick<RegistrationStore, "view" | "apply">
   sipaDeposits: Pick<SipaDeposits, "view">
@@ -258,14 +226,12 @@ export function registrationSavedFunding(own: {
   })
 }
 
-/** What the pending entry reads beside the record: its stage's reads, the prices and refunds. */
 export type EntryReads = StageReads & {
   sweepFee: QueryEntry<bigint>
   registrationSchedule: QueryEntry<RegistrationSchedule | null>
   registrationRecovery: Pick<RegistrationRecovery, "refunded">
 }
 
-/** `selectPendingEntry` over the record's own facts. `linkFunds` says a link on this tab pays it. */
 export function pendingEntry(
   rules: AdmissionRules,
   own: EntryReads,
@@ -276,7 +242,6 @@ export function pendingEntry(
   const terms = record.terms ?? null
   const deposit = selectSipaDeposit(own.sipaDeposits.view.get(), record.sipaAddress)
   const earned = expectsEarned(record)
-  // A stored record without a signed schedule is no quote, so it waives nothing on its own.
   const signedWaiver = terms?.fee !== undefined ? terms.feeWaived === true : undefined
   return selectPendingEntry({
     record,
@@ -291,7 +256,6 @@ export function pendingEntry(
     expectedEarned: earned,
     feeWaived: !termsUnpriced(terms) && (signedWaiver ?? earned),
     signedQuote: signedSchedule(terms),
-    // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
     claimDeadline: terms?.deadline || undefined,
     registrationsPaused: signedWithoutSchedule(terms) && valueOf(own.registrationSchedule) === null,
     earnedAsk: rules.askedTotal("earned_tag"),
@@ -299,11 +263,6 @@ export function pendingEntry(
   })
 }
 
-/**
- * Settles the open registration's tag once its address is the one it settles on, and so owes the
- * address's broadcast, whatever surface shows it. It writes the ledger only: the broadcasts task
- * proves, after the first balance and never over the user's own transaction.
- */
 export function registrationEntry(
   rules: AdmissionRules,
   own: EntryReads & {
@@ -322,7 +281,6 @@ export function registrationEntry(
       const records = await within(loadRecords(own.registrations.view), "registrations", { signal })
       const record = currentRegistration(records)
       if (!record || record.tagConfirmed === true) return
-      // Only an earned tag's refund reads the sweep fee; only an unsigned quote reads the schedule.
       const prices: QueryEntry<unknown>[] = []
       if (expectsEarned(record)) prices.push(own.sweepFee)
       if (signedWithoutSchedule(record.terms)) prices.push(own.registrationSchedule)
@@ -333,7 +291,6 @@ export function registrationEntry(
   })
 }
 
-/** The newest record when confirmed, funded or admitted; a recovery close names another tag. */
 export function settledRegistration(
   rules: AdmissionRules,
   records: readonly PendingRegistrationRecord[],
@@ -349,10 +306,6 @@ export function settledRegistration(
   return settled || depositAdmitted(rules, newest, deposit) ? newest : null
 }
 
-/**
- * Enters the wallet on a settled registration: the identity names its tag, and the screens move
- * on from it. A signed-out session keeps no key, so it enters nothing.
- */
 export function registrationIdentity(
   rules: AdmissionRules,
   own: {

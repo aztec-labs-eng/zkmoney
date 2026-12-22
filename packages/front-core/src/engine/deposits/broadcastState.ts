@@ -4,7 +4,6 @@ import type { ObsidionWallet } from "@obsidion/sdk"
 import { isFailedSubmission } from "../../core/services/transactions/trackSubmission"
 import type { BroadcastTxState } from "./sipaBroadcasts"
 
-/** Where a sent broadcast stands. An unreachable node reads as `pending`: nothing is repeated on a guess. */
 export async function broadcastState(
   wallet: Pick<ObsidionWallet, "node">,
   txHash: string,

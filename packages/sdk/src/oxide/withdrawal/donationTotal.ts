@@ -9,49 +9,26 @@ const PORTAL_RELEASE = parseAbiItem(
   "event WithdrawalOrRefund(uint8 indexed flow, bytes32 indexed nullifier, address indexed executor, uint256 executionAmount)",
 )
 
-/** `IExecutor.Flow.Withdrawal`: a release a user's burn asked for, never a refund. */
 const WITHDRAWAL_FLOW = 0
 
-/** Public RPCs cap the blocks one `eth_getLogs` may span; 10,000 is the common cap. */
 const DONATION_LOG_WINDOW = 10_000n
 
-/** What a donation link has raised, in the token's base units, and how many donations. */
 export interface DonationTotal {
   total: bigint
   count: number
 }
 
-/** Windows read at once. */
 const PARALLEL_WINDOWS = 4
 
-/**
- * What a donation link has raised: the sum and count of `token` transfers on Ethereum to `recipient`
- * from the withdrawal executors (`payers`) that the zk.money `portal` ran as a withdrawal. It names
- * no sender.
- *
- * The portal's `withdraw` pays its executor, runs it (the executor's transfer out) and then emits
- * `WithdrawalOrRefund`, and every refund path does the same. `withdraw` is nonReentrant but not
- * one per tx, so one tx can carry several releases. Each release therefore claims the transfers its
- * executor made to the recipient after that executor's previous release in the same tx, and counts
- * once when its flow is a withdrawal: refunds, and anything an executor pays outside a release, are
- * left out.
- *
- * It reads `fromBlock` to `toBlock` (the head by default) in windows of `window` blocks. A release
- * and its transfer share a tx, so they share a block and a window, and each window joins its own.
- */
 export async function donationTotal(
   client: Pick<PublicClient, "getLogs" | "getBlockNumber">,
   args: {
     token: Address
     recipient: Address
     payers: readonly Address[]
-    /** The zk.money portal whose withdrawals count. */
     portal: Address
-    /** The first block that can hold a release, such as the deployment's. */
     fromBlock?: bigint
-    /** The last block read; the head when absent. */
     toBlock?: bigint
-    /** The most blocks one log read spans. */
     window?: bigint
   },
 ): Promise<DonationTotal> {
@@ -115,17 +92,12 @@ export async function donationTotal(
   return { total, count }
 }
 
-/** Blocks behind the head a tally waits for, so a reorg cannot move a block it has counted. */
 export const SETTLED_BLOCKS = 12n
 
-/** What a donation total reads on a deployment. */
 export interface DonationSource {
   token: Address
-  /** The withdrawal executors that pay donations out. */
   payers: readonly Address[]
-  /** The zk.money portal whose withdrawals count. */
   portal: Address
-  /** The first block that can hold a release. */
   fromBlock: bigint
 }
 
@@ -139,7 +111,6 @@ export function donationSource(
     | "stablecoinWithdrawalExecutor"
   >,
 ): DonationSource {
-  // Without its first block a tally would read from genesis.
   if (!tuple.deployedAtBlock) throw new Error("the deployment names no first block")
   const payers = [tuple.plainWithdrawalExecutor, tuple.stablecoinWithdrawalExecutor].filter(
     (payer): payer is Address => payer !== undefined && isAddress(payer),
@@ -153,15 +124,9 @@ export function donationSource(
 }
 
 export interface DonationTally {
-  /** The total so far, after adding the blocks settled since the last read. */
   read(): Promise<DonationTotal>
 }
 
-/**
- * A recipient's running {@link donationTotal}: each read covers only the blocks settled since the
- * last, up to the head less {@link SETTLED_BLOCKS}. A failed read keeps its place, and a read that
- * another overtook adds nothing.
- */
 export function donationTally(
   client: Pick<PublicClient, "getLogs" | "getBlockNumber">,
   source: DonationSource,

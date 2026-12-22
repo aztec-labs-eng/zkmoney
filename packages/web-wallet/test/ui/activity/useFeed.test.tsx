@@ -1,4 +1,3 @@
-/** A deep-linked row joins Home's rows: opening its sheet hides nothing else Home lists. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { fundingOf, recordOf, scannedRow } from "@obsidion/front-core"

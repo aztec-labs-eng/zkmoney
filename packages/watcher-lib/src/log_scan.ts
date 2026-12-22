@@ -10,10 +10,6 @@ export interface ScannedWindow<T> extends BlockRange {
 const RATE_LIMIT = /rate limit|request rate|too many requests/i;
 const RATE_LIMIT_CODE = 429;
 
-/**
- * True when the provider refused the query for its rate. The L1 transport replaces the thrown error, so this predicate
- * reads the whole `cause` chain.
- */
 function isRateLimitError(err: unknown): boolean {
   const seen = new Set<unknown>();
   let current: unknown = err;
@@ -28,11 +24,6 @@ function isRateLimitError(err: unknown): boolean {
   return !(err instanceof Error) && RATE_LIMIT.test(String(err));
 }
 
-/**
- * Walk `[fromBlock, toBlock]` in windows of at most `window` blocks. A failed window is retried at half its span,
- * because providers word their range and result caps differently. A one-block window that still fails propagates, and
- * so does a rate limit, because a smaller window does not answer one.
- */
 export async function* scanWindows<T>(
   range: BlockRange & { window: bigint },
   fetch: (fromBlock: bigint, toBlock: bigint) => Promise<T[]>,

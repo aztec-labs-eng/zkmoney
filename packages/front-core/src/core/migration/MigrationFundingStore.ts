@@ -1,7 +1,6 @@
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 
-/** Access is serialized by the owning MetadataMigrationController's account-scoped lock. */
 export class MigrationFundingStore {
   constructor(
     // eslint-disable-next-line local/legacy-store -- ZKM-1625

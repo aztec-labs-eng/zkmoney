@@ -40,7 +40,6 @@ export function operatorAddress(value: unknown, what: string): Address {
 export const serialize = (value: unknown): string =>
   JSON.stringify(value, (_, item) => (typeof item === 'bigint' ? item.toString() : item), 2) + '\n';
 
-// The env.json aliases that hold an environment keystore's JSON and its password, such as NAME_OWNER_KEYSTORE's.
 export function keystoreFields(name: string): { keystore: string; password: string } {
   const entry = entryFor(name);
   requireValue(
@@ -153,7 +152,6 @@ function signerKey(secret: string | undefined, keystore: string | undefined, dir
   ) as Hex;
 }
 
-// ETH_RPC_URL, else the environment's L1_RPC_URL.
 function l1Rpc(environment: string): string {
   if (process.env.ETH_RPC_URL) return process.env.ETH_RPC_URL;
   checkAccount(environment);

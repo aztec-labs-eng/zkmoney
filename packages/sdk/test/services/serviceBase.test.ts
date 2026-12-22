@@ -57,7 +57,6 @@ describe("ServiceContractBase registration", () => {
     }
   }
 
-  /** A wallet over its own contract service and an empty PXE that counts registrations. */
   async function walletWithPxe() {
     const pxe = {
       registered: 0,

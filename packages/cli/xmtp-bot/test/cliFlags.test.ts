@@ -1,7 +1,3 @@
-/**
- * Importing cli.ts must not execute the CLI; the direct-entry guard is what allows this file.
- */
-
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { buildConfig, createProgram } from "../src/cli.ts"
 
@@ -62,12 +58,6 @@ const serving = (async () =>
     headers: { "content-type": "application/json" },
   })) as unknown as typeof fetch
 
-/**
- * Parse argv through a FRESH program, then build config off it — no command action runs.
- *
- * Fresh per call is load-bearing: Commander keeps option values on the instance and `parseOptions`
- * does not clear them, so a shared program would let one case pass off the previous case's argv.
- */
 async function parseAndBuild(argv: string[]) {
   const program = createProgram()
   program.parseOptions(argv)

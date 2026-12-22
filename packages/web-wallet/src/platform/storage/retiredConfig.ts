@@ -1,8 +1,3 @@
-/**
- * Local settings and preferences from a retired rollup's database. A move to a new rollup opens an
- * empty wallet database, which would ask the analytics question again, turn non-contact requests
- * back on and forget this browser's preferences.
- */
 import {
   CONFIG_STORAGE_KEY_PREFIX,
   LOCAL_CONFIG_DEFAULTS,
@@ -14,7 +9,6 @@ import { PREF_KEYS, readsPref } from "./deviceKeys"
 import { WEB_STORAGE_PREFIX } from "./storageKeys"
 import { readEntriesFromOtherDatabases } from "./walletStorage"
 
-/** What a setting takes when retired databases disagree: the answer that shares the least. */
 const ON_DISAGREEMENT: LocalConfig = {
   analyticsConsent: false,
   allowNonContactRequests: false,
@@ -25,14 +19,8 @@ const PREFS: readonly string[] = Object.values(PREF_KEYS)
 const storageKey = (setting: keyof LocalConfig) =>
   WEB_STORAGE_PREFIX + CONFIG_STORAGE_KEY_PREFIX + setting
 
-/** What a preference takes when retired databases disagree, where one answer is the private one. */
 const PREF_ON_DISAGREEMENT: Readonly<Record<string, string>> = { [PREF_KEYS.hideBalances]: "true" }
 
-/**
- * Copies the retired databases' settings into this rollup's database while it holds none, and each
- * preference while it holds none of that one, before device state loads. Never throws: what is not
- * carried keeps its default, and a later boot tries again.
- */
 export async function carryRetiredConfig(db: Database): Promise<void> {
   await bestEffort(
     "storage.unavailable",

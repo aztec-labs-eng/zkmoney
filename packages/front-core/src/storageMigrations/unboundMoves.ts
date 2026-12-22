@@ -10,13 +10,6 @@ import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 const SEARCHING: ReadonlySet<MovePhase> = new Set(["burned", "released"])
 const DEPOSITED: ReadonlySet<MovePhase> = new Set(["depositSeen", "claimed"])
 
-/**
- * Reads again every move under `records` that an older build searched L1 for. A move it had not
- * seen deposited searches again from its burn on, since its cursor may have passed the release it
- * did not bind. A move it saw deposited is flagged to rebind, and keeps its deposit until L1 shows
- * another one bound to its release. A retired rollup's move, whose deposit has no message key,
- * settled on that rollup and stays as it is.
- */
 export async function flagUnboundMoves(
   db: Pick<Database, "range">,
   w: Write,

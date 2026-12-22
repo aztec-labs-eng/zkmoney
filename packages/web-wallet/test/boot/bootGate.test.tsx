@@ -1,8 +1,3 @@
-/**
- * Guards the boot view decides: a node or profile that L1 disagrees with is refused before the PXE
- * store opens, a damaged store and a failed boot each offer a way out, a tab that is not active
- * keeps an inbound name grant, and old wallet keys stay until this tab holds the wallet.
- */
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -34,7 +29,7 @@ vi.mock("../../src/App", () => ({
     return <div>Wallet ready</div>
   },
 }))
-vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
+vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createNode: () => ({
@@ -66,13 +61,11 @@ const locks = Object.getOwnPropertyDescriptor(navigator, "locks")!
 let container: HTMLDivElement
 let root: Root
 
-// The first import of the wallet's module graph takes seconds; pay for it outside any one test.
 beforeAll(async () => {
   await import("../../src/BootGate")
 }, 60_000)
 
 beforeEach(async () => {
-  // The gate keeps one lifecycle per page; each test is a new page.
   vi.resetModules()
   localStorage.clear()
   h.app.mockClear()
@@ -81,7 +74,6 @@ beforeEach(async () => {
   h.nodeRollup = ROLLUP
   h.profileRollup = ROLLUP
   h.nodeDigest = undefined
-  // L1 names the rollup the profile does.
   h.readPortal.mockReset().mockImplementation(async () => ({
     l1ChainId: 31337,
     rollupVersion: h.profileRollup,
@@ -110,8 +102,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-// An unmount leaves the splash waiting for page text, then fading on a timer that would outlive the
-// environment. Text ends every wait at the next frame; the fade takes 200ms.
 afterAll(async () => {
   const page = document.createElement("div")
   page.id = "root"
@@ -125,13 +115,8 @@ const stubLocks = (value: unknown) =>
 
 const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 
-/** How the OPFS pool refuses a database another tab holds. */
 const busyError = () => Object.assign(new Error("pool is busy"), { name: "SqlitePoolBusyError" })
 
-/**
- * A page from this test's module graph, on this test's node and profile rollup and on `now` if
- * given, claiming the tab.
- */
 async function testPage(now?: () => number) {
   const { defaultConfig } = await import("../support/page")
   const config = {
@@ -148,7 +133,6 @@ async function testPage(now?: () => number) {
   return page
 }
 
-/** The boot over a page from this test's module graph, on `now` if given. */
 const booted = async (now?: () => number): Promise<PageBoot> => ({
   ...boot,
   page: await testPage(now),
@@ -256,7 +240,6 @@ describe("BootGate", () => {
     stubLocks(new FakeLocks())
     vi.spyOn(console, "error").mockImplementation(() => {})
     h.nodeRollup = `${ROLLUP}9`
-    // The page's clock stands still, so the boot took no time on it, whatever the system's did.
     const ready = await booted(() => 1_700_000_000_000)
     const fireEvent = vi.spyOn(ready.page.analytics, "fireEvent")
     await render(async () => ready)
@@ -285,7 +268,6 @@ describe("BootGate", () => {
     Object.assign(navigator, {
       clipboard: { writeText: async (text: string) => void copied.push(text) },
     })
-    // As Firefox's SQLite worker refuses: its words alone, under a stack that does not repeat them.
     h.createPxeStore.mockRejectedValue(
       Object.assign(new Error("Unknown failure"), {
         stack: `resolve@${location.origin}/assets/sqlite-opfs-CRag29ta.js:6:3701\n`,
@@ -318,7 +300,6 @@ describe("BootGate", () => {
     expect(screen?.textContent).toContain("The node at http://node is not on this rollup")
     expect(h.createPxeStore).not.toHaveBeenCalled()
     expect(h.app).not.toHaveBeenCalled()
-    // The wallet database is closed here, so the editor must open without it.
     await act(async () =>
       container.querySelector<HTMLElement>('[data-testid="boot-change-endpoints"]')!.click(),
     )
@@ -351,7 +332,6 @@ describe("BootGate", () => {
 
   it("retries a configuration failure", async () => {
     stubLocks(new FakeLocks())
-    // Build the retry's page up front: importing its modules inside the retry can outlast a flush.
     const ready = await booted()
     const resolveBoot = vi
       .fn<() => Promise<PageBoot>>()

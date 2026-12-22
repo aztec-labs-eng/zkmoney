@@ -27,8 +27,6 @@ import {
   WALLET_VALUES,
 } from "../../src/posthog/seedSpec.js"
 
-// ---------- spec integrity ----------
-
 type Json = Record<string, unknown>
 
 function walk(node: unknown, visit: (obj: Json) => void): void {
@@ -40,7 +38,6 @@ function walk(node: unknown, visit: (obj: Json) => void): void {
   }
 }
 
-/** Single-quoted HogQL literals that are not a known event, a known prop value or a label separator. */
 const unknownLiterals = (query: string): string[] =>
   [...query.matchAll(/'([^']+)'/g)]
     .map(([, token]) => token)
@@ -155,7 +152,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
   })
 
   it("names every exported event on some panel, or says why it has none", () => {
-    // An event exported for ad-hoc queries only goes here, with the reason no panel reads it.
     const unpanelled = new Map<string, string>([
       [
         "address_publish_deferred",
@@ -217,7 +213,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
   })
 
   it("filters and breaks down exported events only on values the export keeps", () => {
-    // The onboarding events leave through their own projection, not FORWARDED_PROPS.
     const specOf = (event: string, key: string) =>
       (ONBOARDING_EVENT_PROPS.get(event) ?? FORWARDED_PROPS)[key]
     const kept = (event: string, key: string, value: unknown) => {
@@ -268,7 +263,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
       flavor: new Set(PaylinkEventSchema.shape.flavor.options),
       amount_bucket: new Set(PAYLINK_AMOUNT_BUCKETS),
     }
-    // paylinkForward.ts adds these two; neither is a filter any panel needs.
     const breakdowns = new Set([...Object.keys(values), "time_to_claim", "app_version"])
     let checked = 0
     for (const dashboard of DASHBOARDS) {
@@ -330,8 +324,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
   })
 
   it("looks up first observed events over all history", () => {
-    // Dashboard filters choose the reported rows. On a first-event lookup they would turn "first
-    // observed" into "first in the selected range".
     const allHistory: Record<string, string[]> = {
       "First observed send share": ["send_submitted"],
       "First observed swept deposit share": ["deposit_swept"],
@@ -363,7 +355,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
     expect(filters.length).toBeGreaterThan(0)
     for (const filter of filters) {
       expect(filter.period).toBe("Day")
-      // Interval 0 is the cohort's own day.
       expect(filter.totalIntervals).toBeGreaterThanOrEqual(31)
     }
   })
@@ -388,7 +379,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
   })
 
   it("starts every running total at the first event", () => {
-    // A running total that starts inside the range leaves out everything before it.
     let checked = 0
     for (const dashboard of DASHBOARDS) {
       for (const insight of dashboard.insights) {
@@ -429,7 +419,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
   })
 
   it("draws at most seven series per chart", () => {
-    // A breakdown chart draws the top values its query keeps plus the values it never folds away.
     const breakdownSeries: Record<string, { top: number; extra: string[] }> = {
       "Campaign creation share by provider, weekly": {
         top: 4,
@@ -461,8 +450,6 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
     }
   })
 })
-
-// ---------- upsert engine ----------
 
 interface Call {
   method: string
@@ -542,7 +529,6 @@ describe("runSeed", () => {
     const before = server.calls.length
     const summary = await runSeed(target(server.fetchFn), { dashboards: SPEC })
     expect(summary.actions.every((a) => a.kind === "unchanged")).toBe(true)
-    // Only the two GET listings — no writes.
     expect(server.calls.slice(before).map((c) => c.method)).toEqual(["GET", "GET"])
   })
 
@@ -953,7 +939,6 @@ describe("passkeys dashboard", () => {
       const [, clause, column] = floor!
       const before = query.slice(0, floor!.index)
       expect(before, insight.name).toMatch(new RegExp(`\\b(count|sum)\\([^\\n]*\\bas ${column}\\b`))
-      // A having clause follows its group by; a where clause filters the aggregating subquery.
       if (clause === "having") expect(before, insight.name).toMatch(/\bgroup by\b/)
       else expect(before.trimEnd().endsWith(")"), insight.name).toBe(true)
     }
@@ -985,8 +970,6 @@ describe("passkeys dashboard", () => {
   })
 
   it("names a front in both halves of its weekly creation chart", () => {
-    // The front is a filter, not a breakdown, so neither chart's series count grows with the other
-    // front's providers — and each front's top four are ranked within its own volume.
     for (const [name, front] of [
       ["Campaign creation share by provider, weekly", "campaign-web"],
       ["Wallet signup creation share by provider, weekly", "web-signup"],
@@ -1022,14 +1005,8 @@ describe("passkeys dashboard", () => {
   })
 })
 
-// ---------- campaign dashboards ----------
-
 const CAMPAIGN_DASHBOARDS = DASHBOARDS.filter((d) => d.name.startsWith("Campaign — "))
 
-/**
- * The text of each `from events` scope of a HogQL query that does not apply `{filters}`: the scope
- * runs to its own query's end, an unmatched closing parenthesis or a group/order/limit clause.
- */
 function scopesWithoutFilters(query: string): string[] {
   const missing: string[] = []
   for (const match of query.matchAll(/\bfrom events\b/g)) {
@@ -1051,7 +1028,6 @@ function scopesWithoutFilters(query: string): string[] {
   return missing
 }
 
-/** The events a HogQL query counts per column alias, and its `round(a / nullIf(b, 0))` ratios. */
 function ratiosOf(query: string): { num: string; den: string }[] {
   const columns = new Map<string, string>()
   for (const [, event, alias] of query.matchAll(/countIf\(event = '([a-z_]+)'[^)]*\) as (\w+)/g)) {
@@ -1065,10 +1041,6 @@ function ratiosOf(query: string): { num: string; den: string }[] {
 
 const isPing = (event: string) => CAMPAIGN_EVENT_PROPS[event]?.includes("platform") ?? false
 
-/**
- * Why a ratio would mislead under a property filter, if it would: the numerator must carry every
- * property the denominator carries, and both must come from the same stream.
- */
 function ratioProblem(num: string, den: string): string | null {
   const numProps = CAMPAIGN_EVENT_PROPS[num]
   const denProps = CAMPAIGN_EVENT_PROPS[den]
@@ -1086,7 +1058,6 @@ const RENAMED_AT_2012: Record<string, string> = {
   "Push funnel": "Push deliveries and clicks by day",
 }
 
-/** Campaign insights published by earlier seeds, keyed by the commit whose spec seeded them. */
 const LEGACY_CAMPAIGN_SEEDS = [
   {
     commit: "bc14ef8b6",
@@ -1265,7 +1236,6 @@ describe("campaign dashboards", () => {
             date_from: expect.any(String),
             date_to: null,
           })
-          // A hard-coded window would override the dashboard's date range.
           expect(query, insight.name).not.toMatch(/now\(\)|interval/i)
         } else {
           expect(source.dateRange, insight.name).toMatchObject({ date_from: expect.any(String) })
@@ -1303,7 +1273,6 @@ describe("campaign dashboards", () => {
         }
         const formula = (source.trendsFilter as Json | undefined)?.formula
         if (formula) {
-          // A formula's series share the dashboard filter, so each must carry the same props.
           const events = (source.series as Json[]).map((s) => String(s.event))
           for (const event of events) {
             checked++
@@ -1339,7 +1308,6 @@ describe("campaign dashboards", () => {
   })
 
   it("quotes only campaign values the export or the facts forwarder can send", () => {
-    // The facts forwarder's camps (launch-campaign-web src/api/campaignStatus.ts CAMP).
     const camps = new Set(["zkmoney", "invites"])
     const enums = [
       ...Object.values(FORWARDED_PROPS).flatMap((spec) =>
@@ -1391,7 +1359,6 @@ describe("campaign dashboards", () => {
     for (const event of ["campaign_wallet_handoff", "handoff_received", "handoff_adopted"]) {
       expect(query).toContain(`'${event}'`)
     }
-    // Counts side by side, never a ratio across the two apps.
     expect(query).not.toMatch(/round\(/)
   })
 
@@ -1415,7 +1382,6 @@ describe("campaign dashboards", () => {
       expect(of("orphan").map((a) => a.name)).toEqual(replaced)
       expect(of("create").map((a) => a.name)).toEqual(created)
       expect(of("conflict")).toEqual([])
-      // Every seeded insight keeps its ID and dashboard; the replaced ones wait for --prune.
       for (const row of insights) {
         const live = server.state.insights.find((r) => r.id === row.id)!
         expect(live.deleted).toBeUndefined()

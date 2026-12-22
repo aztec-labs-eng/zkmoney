@@ -1,9 +1,3 @@
-/**
- * The byte layout shared by the oxide token's `meta` passthroughs: a flat stream packed 31 bytes
- * per Field, big-endian in each field's low bytes with the top byte zero, so every field stays
- * below the modulus.
- */
-
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FieldLike } from "@aztec-labs/aztec.js/abi"
 
@@ -13,7 +7,6 @@ export function metaCapacity(fieldCount: number): number {
   return fieldCount * BYTES_PER_FIELD
 }
 
-/** `buf` must be exactly `metaCapacity(fieldCount)` bytes. */
 export function packMetaFields(buf: Buffer, fieldCount: number): Fr[] {
   const meta: Fr[] = []
   for (let i = 0; i < fieldCount; i++) {
@@ -25,7 +18,6 @@ export function packMetaFields(buf: Buffer, fieldCount: number): Fr[] {
   return meta
 }
 
-/** Inverse of `packMetaFields`. Undefined when `meta` is short or a field does not parse. */
 export function unpackMetaFields(
   meta: readonly FieldLike[] | undefined,
   fieldCount: number,

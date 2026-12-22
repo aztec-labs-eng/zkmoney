@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** An aborted pass ends at its next step and commits nothing, so the next pass starts clean. */
 import { describe, expect, it } from "vitest"
 import { pipelineWorld } from "./world"
 

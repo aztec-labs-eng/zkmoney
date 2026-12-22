@@ -2,8 +2,6 @@ import { fileURLToPath } from "node:url"
 import { defineConfig, mergeConfig } from "vitest/config"
 import base from "./vitest.config.js"
 
-// The FPC suites against an in-process light node and L1 per file (the sdk's test/lightnode/setup.ts), so
-// they need no sandbox and run side by side.
 export default mergeConfig(
   base,
   defineConfig({

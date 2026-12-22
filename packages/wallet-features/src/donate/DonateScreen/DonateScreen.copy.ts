@@ -1,6 +1,5 @@
 export default {
   donateTo: "Donate to {title}",
-  // Proposed copy, pending review.
   verified: "Verified by zk.money",
   unverified: "Unverified recipient. Check the address before you donate.",
   donate: "Donate",
@@ -18,6 +17,5 @@ export default {
   choose: "Donate with zk.money",
   logIn: "Log in",
   create: "Create account",
-  // Proposed copy, pending review.
   openInBrowser: "Tap ⋮ below, then Open in browser to donate.",
 } as const

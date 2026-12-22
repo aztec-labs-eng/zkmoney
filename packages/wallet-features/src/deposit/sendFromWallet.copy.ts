@@ -1,4 +1,3 @@
-/** The send-from-wallet sheets, on Ethereum and bridged in. */
 export default {
   title: "Send from your wallet",
   payTitle: "Pay {payee}",

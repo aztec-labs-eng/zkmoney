@@ -35,10 +35,6 @@ const SEC_PER_BLOCK = 10
 
 const blockTime = (block: bigint) => CHAIN_START_SEC + Number(block) * SEC_PER_BLOCK
 
-/**
- * One observation per retired deployment, however many sources: its portal's `Deposit` logs by commitment and its
- * token's `Transfer` logs from the SIPAs, each one request on an archive RPC, and one multicall of every balance.
- */
 const LOG_READS_PER_DEPLOYMENT = 2
 const MULTICALL = "0xca11bde05977b3631167028862be2a173976ca11"
 
@@ -56,10 +52,6 @@ interface CountingClient {
 }
 
 interface Chain {
-  /**
-   * A sweep of a source: its portal `Deposit` and the SIPA's `Transfer` out, in one transaction.
-   * `commitment` overrides the one derived from the address.
-   */
   sweeps: { address: string; block: bigint; commitment?: Hex }[]
   rejectSources?: boolean
 }
@@ -79,7 +71,6 @@ const sweepTx = (address: string) => pad(address as Hex, { size: 32 })
 const listed = (topic: Hex | Hex[] | null | undefined, value: Hex) =>
   !topic || [topic].flat().some((t) => t.toLowerCase() === value.toLowerCase())
 
-/** Answers the observation's log queries: the portal's deposits by commitment, the token's transfers from SIPAs. */
 function logsFor(chain: Chain, filter: LogRange) {
   const inRange = (block: bigint) =>
     block >= BigInt(filter.fromBlock) && block <= BigInt(filter.toBlock)
@@ -117,7 +108,6 @@ function logsFor(chain: Chain, filter: LogRange) {
   return []
 }
 
-/** Answers Multicall3 with a zero balance for every call it batches. */
 function multicallResult(data: Hex) {
   const { args } = decodeFunctionData({ abi: multicall3Abi, data })
   const calls = (args?.[0] ?? []) as unknown[]
@@ -184,7 +174,6 @@ const pageChain = {
   holdings: answered({ holdings: [], rejected: [] }),
   l1MulticallClient: () => (h.active.current as CountingClient).client,
 }
-/** The session the probe runs in. */
 const session = {
   page: {
     config: {
@@ -200,7 +189,6 @@ const session = {
     platform: {
       storage: { account: {} },
       session: { stillCommitted: () => true },
-      // Every source is on this rollup, so it is read through the active wallet.
       sourceChainOpener: () => async (active: object) => ({ kind: "pxe", ...active }),
     },
   },
@@ -214,7 +202,6 @@ const session = {
   auth: { getSecretKey: async () => "0x01" },
   rotationMarks: createRotationMarks({ db: openDatabase(memoryBackend()) }),
 } as never
-/** The probe's front-core parts: its scans' derivations and no pending paylink records. */
 const steps: ProbeSteps = {
   derivation: {
     deriveStealthKey: (() => ({ publicKey: "pk" })) as never,
@@ -264,7 +251,6 @@ const tuple = (n: number): OxideEnvTuple =>
 const current = tuple(9)
 const wallet = {
   node: {
-    // The node's tip: the probe reads the chain's time from it.
     getBlockData: async () => ({
       header: { globalVariables: { timestamp: BigInt(1_700_000_000) } },
     }),
@@ -277,7 +263,6 @@ const account = {
 } as never
 
 const PORTAL_OF_TUPLE_1 = ("0x" + "1".padStart(40, "0")) as Hex
-/** Each source's portal commitment, derived from its address so the fake chain can answer by either. */
 const commitmentOf = (sipaAddress: string) => pad(sipaAddress as Hex, { size: 32, dir: "right" })
 
 function sourcesOf(count: number) {
@@ -332,7 +317,6 @@ describe("migration scan budget of one wallet boot", () => {
     async (sources) => {
       const { l1 } = await boot([tuple(1)], sources)
       expect(l1.calls.eth_getLogs).toBe(LOG_READS_PER_DEPLOYMENT)
-      // The portal's freeze check, and one multicall of every balance.
       expect(l1.calls.eth_call).toBe(2)
       expect(l1.calls.eth_getCode).toBeUndefined()
       expect(l1.calls.eth_getBlockByNumber).toBeUndefined()

@@ -27,7 +27,6 @@ export type MigrationSponsorship =
   | { kind: "bootstrap"; gate: SubscribeOptions["gate"] }
   | { kind: "registered" }
 
-/** Whether ClaimFPC's one-per-identity `subscribe` nullifier for `identity` on `railId` is spent as of `block`. */
 async function claimFpcSubscriptionSpent(
   node: Pick<AztecNode, "findLeavesIndexes">,
   fpc: SubscribeOptions["fpcAddress"],
@@ -42,7 +41,6 @@ async function claimFpcSubscriptionSpent(
   return leaf !== undefined
 }
 
-/** Matches this wallet's ClaimFPC gate.nr and subscribe. Identity is L1 owner, independent of L2 address. */
 export function claimFpcIdentitySubscribed(
   node: Pick<AztecNode, "findLeavesIndexes">,
   fpc: SubscribeOptions["fpcAddress"],
@@ -52,10 +50,6 @@ export function claimFpcIdentitySubscribed(
   return claimFpcSubscriptionSpent(node, fpc, new Fr(BigInt(owner)), railId, "latest")
 }
 
-/**
- * Whether a bootstrap key subscribed on a registration-gated rail as of `block`, whichever flow or device sent it. The
- * identity is bootstrap_key.nr's `bootstrap_key_identity`, over the key witness's two 16-byte halves.
- */
 export async function claimFpcRegistrationSubscribed(
   node: Pick<AztecNode, "findLeavesIndexes">,
   fpc: SubscribeOptions["fpcAddress"],
@@ -74,7 +68,6 @@ export async function claimFpcRegistrationSubscribed(
 export interface MigrationBootstrapOptions {
   wallet: ObsidionWallet
   recordUpdate: PreparedRecordUpdate
-  /** The destination L2 broadcaster the relayer reads L1 operations from. */
   broadcaster: SipaOperationBroadcaster
   setupCalls?: FunctionCall[]
   sponsorship: MigrationSponsorship
@@ -97,10 +90,6 @@ export interface PreparedMigrationBootstrap {
   }
 }
 
-/**
- * Prepare the sponsored transaction that broadcasts the record update. This function never sends
- * or consumes the allowance.
- */
 export async function prepareMigrationBootstrap(
   args: MigrationBootstrapOptions,
 ): Promise<PreparedMigrationBootstrap> {

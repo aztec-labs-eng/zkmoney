@@ -9,8 +9,6 @@ import { describe, expect, it } from 'vitest';
 import { buildResolutionNoirInput } from './noir_input.js';
 import { generateWitness } from './witness.js';
 
-// The native solver is the `noir-execute` binary from a noir release: ci-jest.yml installs it with
-// scripts/install-noir-execute.sh and the resolver-service image bakes it. Without this variable the native leg skips.
 const noirExecuteBinaryPath = process.env.OXIDE_TEST_NOIR_EXECUTE_BINARY_PATH;
 
 const RESOLVER_PRIVATE_KEY = Buffer.alloc(32, 7);
@@ -34,7 +32,6 @@ describe('witness generation', () => {
     );
   });
 
-  // /usr/bin/false exists on Linux and macOS, the platforms this suite runs on.
   it('reports a solver that exits without a witness rather than falling back to wasm', async () => {
     await expect(generateWitness(inputMap(), '/usr/bin/false')).rejects.toThrow('noir-execute exited with 1');
   });
@@ -46,8 +43,6 @@ describe('witness generation', () => {
     expect(native.equals(wasm)).toBe(true);
   });
 
-  // The pinned artifact carries a debug stub in place of the compiler's debug metadata (see repin.sh). With a stub
-  // the solver cannot decode, a failed assertion ends in a panic (exit 101) instead of this report.
   itNative('reports a failed circuit assertion', async () => {
     const wrongResolverKey = Buffer.alloc(32, 8);
     await expect(generateWitness(inputMap(wrongResolverKey), noirExecuteBinaryPath)).rejects.toThrow(

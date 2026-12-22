@@ -1,10 +1,3 @@
-/**
- * A stablecoin payout that no relayer releases is recovered by its recovery account: it signs the
- * executor's `recover` over the burn's own release arguments, and the executor pays the payout to
- * an address the account picks. No relayer watches the harness portal. A DAI payout's recovery
- * account is its recipient. The release arguments come from the owner's recovery events, or from
- * the finalization request the burn reported, which needs no wallet: a link's burn has only that.
- */
 import { beforeAll, expect, it } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -31,7 +24,6 @@ const AMOUNT = 2n * 10n ** 18n
 let sandbox: OxideTokenSandbox
 let executor: Address
 
-/** Retries `build` while the burn's epoch is unproven, mining a block between tries. */
 async function onceReleasable<T>(build: () => Promise<T>): Promise<T> {
   for (let attempt = 0; attempt < 24; attempt++) {
     try {
@@ -135,7 +127,6 @@ it(
   "releases and recovers a payout from the finalization request its burn reported, with no wallet",
   async () => {
     const recipient = privateKeyToAccount(generatePrivateKey()).address
-    // A swapped payout's recovery account and salt, as a link claim commits to them.
     const recovery = privateKeyToAccount(generatePrivateKey())
     const salt = Fr.random()
     const target = privateKeyToAccount(generatePrivateKey()).address
@@ -177,7 +168,6 @@ it(
       l1: publicClient,
     }
     const args = { burnTxHash, finalizationRequest: requests![0]!, tipRecipient: target }
-    // The portal's `withdraw` builds from the request alone, as a self-finalize does.
     const withdraw = await onceReleasable(() => buildWithdrawFinalizationCall(deps, args))
     expect(withdraw.to.toLowerCase()).toBe(
       sandbox.oxideStack.l1Deployment.tokenPortal.toLowerCase(),

@@ -1,7 +1,3 @@
-/**
- * What every part of the browser's SIPA rail reads: the pinned deployment, its table's rows, the
- * account's SIPA keys, the PXE's SIPA discovery setup and the resolver's deployments.
- */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
@@ -31,13 +27,11 @@ import { WalletError } from "../errors"
 import { l1PublicClient, type PageChainConfig, type PageChainCore } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
 
-/** What the rail reads of the page. */
 export interface SipaRailPage {
   config: Pick<PageChainConfig, "l1ChainId" | "l1Chain" | "l1RpcUrl">
   chain: PageChainCore
 }
 
-/** The pinned deployment's token, which every self-derived address names before it is funded. */
 export async function pinnedToken(
   page: SipaRailPage,
   tuple: OxideEnvTuple,
@@ -46,34 +40,27 @@ export async function pinnedToken(
   return { address, ...(await tokenMetadata(page, address)) }
 }
 
-/** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
 export async function railRows({ config, chain }: SipaRailPage): Promise<SipaRow[]> {
   const table = await chain.deploymentTable.read()
   return sipaRows(table, config.l1ChainId, (token) => tokenMetadata({ chain }, token))
 }
 
-/** The unlocked account's keys the rail derives, observes and claims with. */
 export interface SipaKeys {
   account: ObsidionAccount
   recipient: AztecAddress
   msk: Fr
   stealthKey: ReturnType<typeof deriveStealthKey>
-  /** Keys the account's deposit nullifiers. */
   nullifierHidingKey: GrumpkinScalar
-  /** The account the recovery commitment of every self-derived address binds. */
   recoveryAccount: Address
-  /** The account's address: a query reads keys by it. */
   toString(): string
 }
 
-/** The keys the resolver's and the account's own address windows derive with. */
 export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
   stealthScalar: stealthKey.scalar,
   selfSipaKey: deriveSelfSipaKey(msk),
   recipient,
 })
 
-/** The account's SIPA keys, rebuilt with the account. */
 export function openSipaKeys(
   page: SipaRailPage,
   wallet: Service<ObsidionWallet>,
@@ -85,7 +72,6 @@ export function openSipaKeys(
     { from: [wallet, account], retry: { baseMs: 5_000, maxMs: 60_000 } },
     async ([, account]): Promise<SipaKeys> => {
       const msk = await secretKey()
-      // The account unlocks only with the key, so it is held while the account is.
       if (!msk) throw new WalletError("account.unlockFailed", "no key for the SIPA keys")
       const tuple = await page.chain.oxideTuple.read()
       const recipient = account.getAddress()
@@ -105,16 +91,10 @@ export function openSipaKeys(
   )
 }
 
-/** The PXE's SIPA discovery setup, and the broadcaster it registered. */
 export interface SipaDiscovery {
   broadcaster: BroadcasterContract
 }
 
-/**
- * Registers the broadcaster contract, the resolver and the sponsor senders in the PXE. The tagging
- * pass needs their preimages to read this wallet's own `SIPA` events, so a broadcast needs it too.
- * Built once something asks for it.
- */
 export function openSipaDiscovery(
   { config, chain }: SipaRailPage,
   wallet: Service<ObsidionWallet>,
@@ -129,7 +109,6 @@ export function openSipaDiscovery(
         DEFAULT_CONTRACTS.claimFpc,
       )
       const address = requireTupleField(tuple, "l2Broadcaster")
-      // The broadcaster's artifact is read beside the setup, which reads it only on a first run.
       const [, artifact] = await Promise.all([
         setupSipaDiscovery({
           artifactFor: (at) => chain.broadcasterArtifact(wallet, at),
@@ -142,7 +121,6 @@ export function openSipaDiscovery(
         }),
         chain.broadcasterArtifact(wallet, address),
       ])
-      // `.at()` registers the contract in the PXE, so it is built once per wallet.
       const broadcaster = BroadcasterContract.at(
         AztecAddress.fromStringUnsafe(address),
         artifact,
@@ -153,10 +131,8 @@ export function openSipaDiscovery(
   )
 }
 
-/** How long one read of the resolver deployments serves the window. */
 const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
-/** The resolver's deployments for the account's keys, read again once stale or after a failure. */
 export function resolverDeployments(query: QueryFactory, page: SipaRailPage) {
   const { config, chain } = page
   return query<[SipaKeys], ResolverDeployment[]>("resolverDeployments", {

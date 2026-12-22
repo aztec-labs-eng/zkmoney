@@ -1,19 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
 import { getOxideToken } from "../../oxide/oxideTokenContract"
-/**
- * D3a: publish a registration SIPA to relayers. It rides the
- * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
- * for itself and spends the rail's only use.
- *
- * The batch carries no account call and needs no signature: the account has no setup step, and
- * the subscribe leg's eligibility is the NameClaim. A ticket-funded registration's claim sends it,
- * on this rail or in the claim's own batch.
- *
- * The plain-SIPA analogue is `slotExecutor`'s broadcast; registration rides the same `SIPA` event
- * and sweep broadcast — it is just one more intent (the registration record + its
- * consent/domain/waiver proofs) — and caches the fresh claim here so the subscribe leg can find it
- * (it can't be recovered from the `NameClaimed` log before registration).
- */
 import type { Address } from "viem"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
@@ -53,17 +39,10 @@ export interface RegistrationBroadcasterDeps {
   wallet: ObsidionWallet
   account: ObsidionAccount
   contractService: ContractService
-  /** The bare tag being registered — names the cached NameClaim so the subscribe leg resolves it. */
   handle: string
-  /** The session whose NameClaims cache the fresh claim. */
   session: ClaimSponsorDeps["session"]
 }
 
-/**
- * Cache the fresh claim so `claimSponsorContext`'s subscribe leg finds it: the name is not yet
- * registered, so it cannot be recovered from the Registry's NameClaimed log. Runs ahead of the
- * registration's broadcast, wherever it is sent.
- */
 export async function cacheFreshClaim(
   deps: Pick<RegistrationBroadcasterDeps, "account" | "handle" | "session">,
   payload: RegistrationBroadcastPayload,
@@ -76,7 +55,6 @@ export async function cacheFreshClaim(
     nonce: String(payload.domainAuth.nonce),
     deadline: String(payload.domainAuth.deadline),
     signature: payload.domainAuth.signature,
-    // The signed terms ride the record so a later manual sweep prices the same floor.
     ...(payload.signedTerms.signature !== "0x"
       ? {
           terms: {
@@ -91,11 +69,6 @@ export async function cacheFreshClaim(
   })
 }
 
-/**
- * The PXE only simulates calls into contracts it holds an instance + artifact for, and at
- * onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
- * but only once the wallet is open). A PXE that already holds it is not asked again.
- */
 export async function registeredBroadcaster(
   chain: Pick<RegistrationPageChain, "broadcasterArtifact">,
   wallet: ObsidionWallet,
@@ -106,7 +79,6 @@ export async function registeredBroadcaster(
   if (!instance)
     throw new WalletError("config.invalid", `Broadcaster instance not found at ${address}`)
   const artifact = await chain.broadcasterArtifact(wallet, address, instance)
-  // The instance is read once: the registration takes the one the artifact lookup used.
   await ensureContractRegisteredInPXE(
     wallet.pxe,
     { getContract: async () => instance },
@@ -116,19 +88,12 @@ export async function registeredBroadcaster(
   return BroadcasterContract.at(address, artifact, wallet as never)
 }
 
-/**
- * The calls that publish a registration SIPA: the `SIPA` event to the account, the sweeps the
- * relayer runs, and the recovery entries. Its own broadcast sends them, and so does a ticket claim
- * batch that carries them. Refuses an address the subsidy would not sweep. `tokens` are the ones
- * the sweeps route.
- */
 export async function registrationBroadcastCalls(
   deps: Omit<RegistrationBroadcasterDeps, "account" | "handle">,
   payload: RegistrationBroadcastPayload,
 ): Promise<{ calls: ContractFunctionInteraction[]; tokens: Address[] }> {
   const { wallet, contractService } = deps
   const { config, chain } = deps.session.page
-  // A registration settles on the fee token's row, so it sweeps through that bridge.
   const tuple = await chain.feeTokenBridgeTuple.read()
   const l1 = chain.l1Client()
   const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.Registration)
@@ -183,10 +148,6 @@ export async function registrationBroadcastCalls(
   return { calls: [...sweeps, ...recovery], tokens: sweepRoutes.map((r) => r.token) }
 }
 
-/**
- * A {@link RegistrationBroadcaster} bound to this session's wallet + account. Resolves with the tx
- * hash once the node took it; a throw is the ledger's to retry, so this never swallows failures.
- */
 export function createRegistrationBroadcaster(
   deps: RegistrationBroadcasterDeps,
 ): RegistrationBroadcaster {
@@ -222,9 +183,6 @@ export function createRegistrationBroadcaster(
       : await buildClaimSponsorPayload(common)
 
     const { operationId, onTxHash } = attempt
-    // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the
-    // broadcast. The subscribe leg reads this account's notes, and the `SIPA` event is sent to it.
-    // Resolves once mined, so the next scheduler step finds it included.
     const { receipt } = await wallet.sendTx(txPayload, {
       ...(operationId ? { operationId } : {}),
       ...(onTxHash ? { onTxHash: (txHash: string) => onTxHash(txHash, tokens) } : {}),

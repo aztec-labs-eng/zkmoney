@@ -1,4 +1,3 @@
-// Guard: a request is not offered for payment before its payments load.
 import { act } from "react"
 import { testPage, testCore, closeTestSession, pageRoot } from "../../support/page"
 import { afterEach, describe, expect, it } from "vitest"
@@ -35,7 +34,6 @@ describe("useNonContactRequests", () => {
   it("lists nothing to pay until the requests and their payments load", async () => {
     switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
     await openTestSession().requests.add(pending)
-    // A reload whose requests load before the transfer rows that would pay them.
     closeTestSession()
     await walletStorage.batch(() =>
       walletStorage.removeItem(`${activeNamespace(testCore().device).prefix}acct/meta/transfers`),

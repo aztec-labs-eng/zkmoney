@@ -51,7 +51,6 @@ export const QuestionGlyphs: Story = {
   ),
 }
 
-/** Every level at every size the wallet draws, from a list row's 16px to the explainer's 56px. */
 export const RingSizes: Story = {
   args: { tones: ["clear", "clear", "clear"], label: "High" },
   render: () => (

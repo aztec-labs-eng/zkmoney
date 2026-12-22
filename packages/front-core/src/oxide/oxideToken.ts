@@ -1,4 +1,3 @@
-/** The token's published address-bound values, checked against its L1 portal. */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { portalTokenImmutables } from "./tokenImmutables"
 import type { OxideTokenImmutables, PortalDomain } from "@obsidion/sdk"
@@ -19,7 +18,6 @@ const freshBridges = (reads: Pick<ChainFacts, "manifestBridges">) => {
   return reads.manifestBridges.read()
 }
 
-/** The immutables of the token `portal` binds, checked against those its manifest bridge publishes. */
 export async function readTokenImmutables(
   reads: Pick<ChainFacts, "manifestBridges">,
   client: () => PublicClient,
@@ -32,7 +30,6 @@ export async function readTokenImmutables(
   return portalTokenImmutables(portalContract(client(), portal), published)
 }
 
-/** The manifest bridge that lists `token`. A token the kept list lacks is looked up in a fresh fetch. */
 export async function bridgeOfToken(
   reads: Pick<ChainFacts, "manifestBridges">,
   token: string,
@@ -44,7 +41,6 @@ export async function bridgeOfToken(
   return bridge
 }
 
-/** The domain `token`'s withdrawal messages hash under. */
 export async function portalDomainOfToken(
   reads: Pick<ChainFacts, "tokenImmutablesOf" | "portalDomain">,
   token: AztecAddress | string,

@@ -1,4 +1,3 @@
-/** The fee a deposit's detail lists: a registration's tag price apart, and the fee left. */
 import { describe, expect, it } from "vitest"
 import type { SipaDeposit } from "@obsidion/front-core/headless"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
@@ -8,7 +7,6 @@ const E16 = 10n ** 16n
 const SWEEP_FEE = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag.fee
 const TAG_PRICE = 375n * E16
 
-/** A registration's address, paid twice: its first payment (index 7) bought the tag. */
 const sweeps = [{ inboxIndex: "7" }, { inboxIndex: "8" }]
 const first = {
   sipaAddress: "0xd1",

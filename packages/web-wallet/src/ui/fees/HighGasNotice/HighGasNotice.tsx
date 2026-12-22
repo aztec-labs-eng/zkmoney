@@ -10,11 +10,9 @@ const HIGH_GAS = parseGwei("1")
 
 const answer = <T,>(s: QueryState<T>) => (s.status === "ready" ? s.value : undefined)
 
-/** Warns while L1 gas is high, since deposits, withdrawals and L2 fees all pay for it. */
 export function HighGasNotice() {
   const session = useSession()
   const gasPrice = useStore(session.page.highFees.gasPrice, answer)
-  // Under the unavailable banner, sit 20px below it instead of a full section gap.
   const belowL2Notice = useStore(session.page.highFees.aboveCap, answer) === true
   if (gasPrice === undefined || gasPrice <= HIGH_GAS) return null
   return (
@@ -27,7 +25,6 @@ export function HighGasNotice() {
   )
 }
 
-/** Says the app is unavailable while Aztec fees are above what the ClaimFPC sponsors. */
 export function HighL2FeeNotice() {
   const above = useStore(useSession().page.highFees.aboveCap, answer)
   if (!above) return null

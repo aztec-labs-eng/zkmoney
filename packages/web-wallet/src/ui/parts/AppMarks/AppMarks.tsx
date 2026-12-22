@@ -8,7 +8,6 @@ import styles from "./AppMarks.module.css"
 
 const MARKS = [hyperliquid, etherfi, athenaPay, coinbase, kraken]
 
-/** The apps, cards and exchanges a withdrawal reaches, as overlapping marks. */
 export function AppMarks() {
   return (
     <IconStack front>

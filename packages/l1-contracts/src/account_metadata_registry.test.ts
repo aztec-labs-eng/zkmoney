@@ -13,7 +13,6 @@ const RECORD = {
   resolverOperator: '0x1111111111111111111111111111111111111111',
 } as const;
 
-// Keep the golden value in sync with l1-contracts/test/periphery/registration/MetadataStateHash.t.sol.
 describe('user record state hash', () => {
   it('hashes the abi-encoded record, and zero for an absent record', () => {
     expect(userRecordStateHash(RECORD)).toBe('0xecc754413e4e971558638c11f2b4490e9c10d4d6488c247a98555a536fb0c95d');

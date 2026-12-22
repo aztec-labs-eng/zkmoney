@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The wallet picker's flow: it waits on the wallet's account dialog, and a refusal stays put. */
 import { describe, expect, it, vi } from "vitest"
 import { openChangeWalletFlow } from "../../../src/flows/deposit/changeWalletFlow"
 
@@ -8,7 +7,6 @@ function world(switched: boolean) {
   const l1 = {
     switchAccount: vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve))),
   }
-  // The page's wallet waits until a wallet connects or its picker closes.
   const connectAnother = vi.fn(() => new Promise<undefined>(() => {}))
   const onPicked = vi.fn()
   const flow = openChangeWalletFlow({ l1Wallet: { connectAnother } }, () => ({ l1, onPicked }))

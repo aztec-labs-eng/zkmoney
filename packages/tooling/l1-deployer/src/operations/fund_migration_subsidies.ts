@@ -160,7 +160,6 @@ export async function fundMigrationSubsidies(args: string[]): Promise<void> {
         completed.add(featureId);
         receipts.set(featureId, receipt);
       } catch (error) {
-        // Only an absent receipt can be resumed. RPC failures and reverted receipts stop the command.
         if (!(error instanceof TransactionReceiptNotFoundError)) {
           throw error;
         }

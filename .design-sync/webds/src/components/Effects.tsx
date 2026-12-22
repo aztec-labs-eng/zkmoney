@@ -1,17 +1,12 @@
 import type { CSSProperties, ReactNode } from "react"
 
 export interface ShimmerProps {
-  /** false renders children untouched at full opacity. Default true. */
   active?: boolean
   children: ReactNode
   className?: string
   style?: CSSProperties
 }
 
-/**
- * Loading shimmer: dims its children to 35% opacity and sweeps a white
- * highlight band across them every 1.4s while active.
- */
 export function Shimmer({ active = true, children, className, style }: ShimmerProps) {
   return (
     <div
@@ -25,12 +20,10 @@ export function Shimmer({ active = true, children, className, style }: ShimmerPr
 }
 
 export interface DoubleCheckIconProps {
-  /** Default success green #56E79D. */
   color?: string
   size?: number
 }
 
-/** "✓✓" delivered/settled marker (MicroDoubleCheckIconShape). */
 export function DoubleCheckIcon({ color = "#56E79D", size = 14 }: DoubleCheckIconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-hidden="true">
@@ -48,13 +41,10 @@ export function DoubleCheckIcon({ color = "#56E79D", size = 14 }: DoubleCheckIco
 
 export interface SpinnerProps {
   size?: number
-  /** Default secondary text color. */
   color?: string
-  /** Seconds per revolution. Default 1.4. */
   period?: number
 }
 
-/** Open-arc pending spinner: 80% stroke arc with round caps, rotating continuously. */
 export function Spinner({ size = 10, color = "var(--text-secondary)", period = 1.4 }: SpinnerProps) {
   const strokeWidth = Math.max(1.5, size * 0.12)
   const r = (size - strokeWidth) / 2
@@ -84,17 +74,13 @@ export function Spinner({ size = 10, color = "var(--text-secondary)", period = 1
 
 export interface GlassRowCardProps {
   children: ReactNode
-  /** Gap between rows. Default 16. */
   rowSpacing?: number
-  /** Inner padding. Default "16px 20px". */
   padding?: number | string
-  /** Corner radius. Default 12. */
   radius?: number
   className?: string
   style?: CSSProperties
 }
 
-/** Translucent card (white @ 5%) stacking rows vertically — settings groups, detail lists. */
 export function GlassRowCard({
   children,
   rowSpacing = 16,
@@ -117,7 +103,6 @@ export interface TitledGlassRowCardProps extends GlassRowCardProps {
   title: string
 }
 
-/** GlassRowCard with a muted caption title above it. */
 export function TitledGlassRowCard({ title, children, className, ...rest }: TitledGlassRowCardProps) {
   return (
     <div className={["zkm-titled-glass-row-card", className].filter(Boolean).join(" ")}>

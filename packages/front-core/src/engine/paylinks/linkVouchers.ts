@@ -1,12 +1,6 @@
 import type { Query, QueryEntry, QueryFactory } from "../runtime/query"
 import { within, type Needs, type Ready } from "../runtime/runtime"
 
-/**
- * The sponsored transactions a link's escrow still holds, read through `read` with the note's token
- * when a read already found it, once `needs` are ready. A read still out after `deadlineMs` fails,
- * since a timeout is unknown and never an empty voucher. Each new reader reads again: a cash-out
- * spends one.
- */
 export function linkVouchers<N extends Needs>(
   query: QueryFactory,
   needs: N,
@@ -26,10 +20,6 @@ export function linkVouchers<N extends Needs>(
   )
 }
 
-/**
- * Whether a link created now can carry a voucher, read through `read`. Each new reader reads again:
- * every sponsored send spends the allowance that pays for it.
- */
 export function newLinkVouchers(
   query: QueryFactory,
   read: () => Promise<boolean>,

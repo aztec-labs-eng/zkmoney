@@ -6,7 +6,6 @@ export * from "@obsidion/wallet-features/flows/registration/registrationDetectio
 
 export const runDetectionTick: typeof actual.runDetectionTick = async (...args) => {
   if (!fixtureState()) return actual.runDetectionTick(...args)
-  // The background task's ticks leave the seeded records as they are.
   if (!args[1]?.force) return { outcome: "pending", nextMs: 0 }
   await operation("registration-check")
   const session = captureSession()

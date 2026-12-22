@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The guard through a real, minimal `vite build` of the route's shape: what the bundler drops is
- * what the guard sees, so a hook-level test with made-up module lists could not show it.
- */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -12,7 +8,6 @@ import { desktopSettingsGuard } from "../../desktopSettingsGuard"
 
 const SCREEN = "SETTINGS_SCREEN_MARKER"
 
-/** The route as main.tsx writes it: the path constant outside the page's folder, the import inline. */
 const ROUTED = `
 import { PATH } from "./bridge.js"
 const Settings =

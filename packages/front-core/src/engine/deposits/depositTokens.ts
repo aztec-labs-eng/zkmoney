@@ -16,18 +16,13 @@ import { depositRows, depositTokenRoutes } from "../../oxide/depositTokenRoutes"
 import type { SipaFundingToken } from "../../oxide/sipaFunding"
 import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
 
-/** What the deposit-token reads take of the resolved config. */
 export interface DepositTokensConfig
   extends Pick<PageChainConfig, "l1ChainId" | "l1Chain" | "l1RpcUrl"> {
-  /** The chain whose SIPA swap rule applies, where it is not `l1ChainId`: a demo shows mainnet's. */
   swapChainId?: number
-  /** The profile's assets: each names a row by its portal, with its symbol and place in the list. */
   assets: readonly { portal: string; symbol: string }[]
-  /** The rows Main offers, by portal. */
   portals: { main: readonly string[] } | undefined
 }
 
-/** What the deposit-token reads take of the page: its config and its manifest and token reads. */
 export interface DepositTokenFacts {
   config: DepositTokensConfig
   chain: Pick<ChainFacts, "oxideDeployment" | "deploymentTable" | "tokenMetadata">
@@ -37,44 +32,28 @@ export interface DepositTokenOption {
   address: Address
   symbol: string
   decimals: number
-  /** The row's token: what the sweep deposits and the row's portal holds. */
   settlesIn: Address
-  /** The SIPA swaps this token into `settlesIn` before it deposits (mainnet USDC and USDT). */
   swapped: boolean
 }
 
-/** What a SIPA of the pinned table accepts for one intent. */
 export interface DepositTokens {
-  /** Every row's tokens, product rows included: what a sweep, a recovery or a record's lookup reads. Picker order. */
   options: DepositTokenOption[]
-  /** Main's tokens: what the deposit, funding, request and limits surfaces offer. Picker order. */
   offered: DepositTokenOption[]
-  /** The default pick: the pinned bridge's token for a deposit, the fee token for a registration. */
   settlement: DepositTokenOption
 }
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-/** The option a picked token settles in: itself, or the row token it swaps into. */
 export function settlementOf(tokens: DepositTokens, token: DepositTokenOption): DepositTokenOption {
   return tokens.options.find((t) => sameAddress(t.address, token.settlesIn)) ?? tokens.settlement
 }
 
-/** A token's ERC-20 symbol and decimals, off the page's read. */
 export const tokenMetadata = ({ chain }: Pick<DepositTokenFacts, "chain">, token: Address) =>
   chain.tokenMetadata(token).read()
 
-/** The chain whose SIPA swap rule applies. */
 const swapChainId = (config: Pick<DepositTokensConfig, "l1ChainId" | "swapChainId">): bigint =>
   BigInt(config.swapChainId ?? config.l1ChainId)
 
-/**
- * Every token a SIPA of the pinned table accepts for `intent`, read off the table's rows, and the ones Main offers. The
- * profile's `assets` name and order the rows they match by portal: a row the profile omits is still listed, after the
- * named ones, and an asset with no row adds nothing. Main offers the rows of the profile's `portals.main`, or of its
- * `assets` that no feature binds as a product without one, so a bridge that the manifest adds is offered nowhere
- * until the profile names its portal.
- */
 export async function loadDepositTokens(
   { config, chain }: DepositTokenFacts,
   intent: SipaIntentName = "deposit",
@@ -127,7 +106,6 @@ export async function loadDepositTokens(
   return { options, offered, settlement }
 }
 
-/** The tokens of `tokens`, `head` first. */
 export function fundingTokensFrom(
   tokens: Pick<DepositTokens, "options">,
   head: SipaFundingToken,
@@ -140,10 +118,6 @@ export function fundingTokensFrom(
   ]
 }
 
-/**
- * Every token a SIPA for `intent` may be funded with, `head` first. `head` names its symbol and decimals when the
- * caller knows them; otherwise the table's listing does.
- */
 export async function sipaFundingTokens(
   page: DepositTokenFacts,
   head: Address | SipaFundingToken,
@@ -156,10 +130,6 @@ export async function sipaFundingTokens(
   return fundingTokensFrom(tokens, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
 
-/**
- * Every token a SIPA of the pinned table accepts for any intent, `head` first: what a recovery probes an address for.
- * Without the table it is `head` alone, so a recovery still moves the token it names.
- */
 export async function recoveryProbeTokens(
   page: DepositTokenFacts,
   head: Address,
@@ -180,22 +150,13 @@ export async function recoveryProbeTokens(
   return fundingTokensFrom({ options }, { address: head, symbol: listed?.symbol ?? "", decimals })
 }
 
-/** What the deposit screen quotes for one picked token: its row's fee and cap, and the row's token. */
 export interface DepositDisplayFacts {
-  /** The quoted fee, display units of the row's token. */
   fee: string
-  /** The row's token. */
   token: Address
-  /** The row's sweep fee, base units. */
   sweepFeeAtomic: bigint
-  /** The row's portal `TX_AMOUNT_CAP()`, base units. */
   txAmountCap: bigint
 }
 
-/**
- * Quote a deposit of `token`: the sweep fee and the cap of the row it settles on, read fresh off that row alone. The
- * fee is stamped on the record a deposit creates, so the detail sheet can reproduce it.
- */
 export async function loadDepositDisplayFacts(
   { config, chain }: DepositTokenFacts,
   token?: Pick<DepositTokenOption, "settlesIn">,
@@ -229,7 +190,6 @@ export async function loadDepositDisplayFacts(
   }
 }
 
-/** The symbol a funding in `token` settles in; `fallback` until the tokens are read, or for a token the table omits. */
 export function settlementSymbol(
   tokens: DepositTokens | undefined,
   token: string | undefined,
@@ -239,10 +199,6 @@ export function settlementSymbol(
   return funded && tokens ? settlementOf(tokens, funded).symbol : fallback
 }
 
-/**
- * The row token a recorded SIPA's funds in `token` settle on, by the swap rule and the intent's row
- * rule: the pinned bridge's underlying for a record that predates token tracking. Reads nothing.
- */
 export function recordedRowToken(
   config: Pick<DepositTokensConfig, "l1ChainId" | "swapChainId">,
   { deployment, pinned }: PinnedOxideDeployment,
@@ -257,10 +213,6 @@ export function recordedRowToken(
   return sipaIntentToken(deployment, intent, funded) as Address
 }
 
-/**
- * The row token a funding in `token` settles on: the pinned bridge's for a record that predates token tracking.
- * Undefined until read, or for a token the table omits.
- */
 export function settlementToken(
   tokens: DepositTokens | undefined,
   token: string | undefined,
@@ -269,7 +221,6 @@ export function settlementToken(
   return tokens?.options.find((t) => sameAddress(t.address, token))?.settlesIn
 }
 
-/** The decimals of the row a funding in `token` settles on: the units of its record's amounts. */
 export function settlementDecimals(
   tokens: DepositTokens | undefined,
   token: string | undefined,

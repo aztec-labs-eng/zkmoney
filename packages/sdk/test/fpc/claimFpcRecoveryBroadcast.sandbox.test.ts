@@ -1,15 +1,3 @@
-/**
- * ClaimFPC e2e: the broadcasts that post recovery entries on the Noticeboard beside a SIPA publish,
- * on the open rails the shipped deployment configures.
- *
- *  - A registration's broadcast rides the registration-broadcast rail (NameClaim gate, one use): the
- *    token's `SIPA` event, one deploy-and-sweep per route, and the sign-up's entries.
- *  - A backup rotation's broadcast rides the registration-gated rail: the same publish, and the
- *    entries for the two-key set.
- *
- * Every batch declares the flat caps, so a batch the rail admits mines within them. Each send is
- * metered (CLAIMFPC_GAS_REPORT=1), and the inventory checks the caps against those rows.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -74,11 +62,8 @@ import {
 } from "../utils/claimFpc/claimFpcFixture.js"
 
 const SETUP_TIMEOUT = 900_000
-/** A registration's `registrationData` and its `proofs` with a 64-byte device credential id and a
- * backup, as the registration session encodes them: together they take the 4k broadcast tier. */
 const REGISTRATION_DATA_BYTES = 384
 const REGISTRATION_PROOFS_BYTES = 1472
-/** The backup key's metadata: its envelope prefix and a 128-byte credential id. */
 const BACKUP_METADATA_BYTES = 33 + 62 + 128
 
 const PUBLISH = "oxide_token.notify_sipa_recipient"
@@ -88,12 +73,6 @@ const random = (length: number) => crypto.getRandomValues(new Uint8Array(length)
 const randomHex = (length: number): Hex => bytesToHex(random(length))
 const randomUuid = () => crypto.randomUUID()
 
-/**
- * A sign-up's or a rotation's entries: the account record with both keys, the backup's pointer,
- * and the credential list. A longer device credential id spans more logs. Each key carries where
- * its passkey lives, a password manager's and a security key's AAGUID. A sign-up's record also
- * carries a ticket's signed terms; a rotation's carries none.
- */
 async function recoveryEntries(deviceIdBytes: number, listed: "both" | "backup") {
   const deviceId = randomHex(deviceIdBytes)
   const backupId = randomHex(128)
@@ -153,7 +132,6 @@ describe("ClaimFPC: recovery entries beside a SIPA publish (e2e)", () => {
     return sandbox.wallet.createObsidionAccount(Fr.random(), provider)
   }
 
-  /** The publish to `user` with `routes` deploy-and-sweeps, then the `post` calls for `entries`. */
   async function broadcastCalls(user: ObsidionAccount, routes: number, entries: RecoveryEntry[]) {
     const { l1Deployment, relayerWallet } = sandbox.oxideStack
     const token = l1Deployment.testToken
@@ -192,7 +170,6 @@ describe("ClaimFPC: recovery entries beside a SIPA publish (e2e)", () => {
     return Promise.all(interactions.map(async (call) => (await call.request()).calls[0]!))
   }
 
-  /** Sends `payload` declaring `rail`'s gas, records it under `flavor`, and returns its gas. */
   async function send(
     user: ObsidionAccount,
     rail: ClaimFpcRailPolicy,
@@ -250,7 +227,6 @@ describe("ClaimFPC: recovery entries beside a SIPA publish (e2e)", () => {
       rollupVersion: sandbox.rollupVersion,
     })
 
-    // The shipped rails: the registration broadcast's single use, and the refilling rail after it.
     fpc = await setupClaimFPC(
       wallet,
       admin,
@@ -269,9 +245,6 @@ describe("ClaimFPC: recovery entries beside a SIPA publish (e2e)", () => {
     registeredRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
   }, SETUP_TIMEOUT)
 
-  // One route sweeps the sandbox's fee row; mainnet's fee row takes three tokens. A device
-  // credential id past about 300 bytes spreads the sign-up over six entries, and WebAuthn's longest,
-  // 1023 bytes, over eight.
   it.each([
     { routes: 1, deviceIdBytes: 64, entries: 4 },
     { routes: 1, deviceIdBytes: 431, entries: 6 },
@@ -339,8 +312,6 @@ describe("ClaimFPC: recovery entries beside a SIPA publish (e2e)", () => {
         user: user.getAddress(),
       }
 
-      // The account's first rotation subscribes; a later one rides its subscription. The last
-      // carries WebAuthn's longest device credential id over mainnet's three routes.
       for (const [routes, deviceIdBytes, count, subscribe] of [
         [1, 64, 4, true],
         [1, 431, 5, false],

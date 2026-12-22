@@ -1,8 +1,3 @@
-/**
- * Shared portal capacity reads: one **Query** entry per capacity bucket, so every screen that shows capacity for a
- * portal sees the same read and sends one request. A network or deployment change selects another bucket, which
- * starts unread.
- */
 import type { Address } from "viem"
 import {
   PortalCapacityUnsupportedError,
@@ -13,24 +8,14 @@ import { diagnosticText, WalletError } from "../engine/errors"
 import type { QueryEntry, QueryFactory, QueryState } from "../engine/runtime/query"
 import { within } from "../engine/runtime/runtime"
 
-/**
- * One capacity bucket: a portal on a chain, metered in the portal's settlement token. The bucket lives in the portal
- * contract, so the address on its chain identifies the deployment. Build it with `portalCapacityKey`.
- */
 export interface PortalCapacityKey {
   chainId: number
-  /** Lowercase. */
   portal: Address
-  /** Lowercase. The portal's `UNDERLYING`. */
   token: Address
 }
 
 const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
-/**
- * The key for a portal, from a manifest tuple or from any other source that names the same portal. Every source gives
- * the same key for the same bucket. Throws on a missing or malformed field.
- */
 export function portalCapacityKey(source: {
   chainId?: number | string
   portal?: string
@@ -65,23 +50,11 @@ export function portalCapacityKeyId(key: PortalCapacityKey): string {
   return [key.chainId, key.portal.toLowerCase(), key.token.toLowerCase()].join("|")
 }
 
-/**
- * Proposed product defaults, not protocol rules. `refreshMs`, `staleAfterMs`, `readTimeoutMs` and `referenceMaxAgeMs`
- * must be positive whole milliseconds that a timer can hold (at most 2^31 - 1); only `maxHeadAgeMs` accepts `Infinity`.
- */
 export interface PortalCapacityPolicy {
-  /** Poll interval while subscribed and the page is visible. */
   refreshMs: number
-  /** Age, counted from the start of the read, after which a snapshot is no longer current. */
   staleAfterMs: number
-  /**
-   * Largest allowed block age, by this device's clock, and longest time the block number may stay unchanged. Past
-   * either, the RPC head is not current. `Infinity` turns both checks off, for a local chain that mines on demand.
-   */
   maxHeadAgeMs: number
-  /** A read still pending after this settles as `unavailable`. */
   readTimeoutMs: number
-  /** How long, from the start of its fetch, a reference L1 time may be shared by polls. */
   referenceMaxAgeMs: number
 }
 
@@ -118,29 +91,12 @@ function checkedPolicy(policy: PortalCapacityPolicy): PortalCapacityPolicy {
 
 export type CapacityUnsupportedReason = PortalCapacityUnsupportedReason | "portal-mismatch"
 
-/** Why a snapshot's RPC head is not current. */
 export interface HeadCheck {
-  /**
-   * `behind-reference`: the block is more than `maxHeadAgeMs` older than the reference L1 time. `old`: the block is
-   * older than `maxHeadAgeMs` by this device's clock. `stalled`: the block number has not advanced for longer than
-   * `maxHeadAgeMs`. `regressed`: the RPC answered with a block older than one already seen.
-   */
   cause: "behind-reference" | "old" | "stalled" | "regressed"
-  /**
-   * Arrival time minus the answered block's timestamp. An `old` head that keeps this value while the block number
-   * advances normally can mean this device's clock is ahead.
-   */
   blockAgeMs: number
-  /** The reference L1 time minus the block's timestamp, when a reference was used. */
   referenceAgeMs?: number
 }
 
-/**
- * The latest L1 time seen by a follower of L1 independent of the capacity RPC, usually the Aztec node
- * (`getNodeInfo().l1ChainId`, `getSyncedL1Timestamp()`). The chain has reached at least this time, so it bounds real
- * time from below without trusting this device's clock. `l1Timestamp` is in whole seconds; `undefined` means the
- * follower has not synced yet.
- */
 export type PortalCapacityReference = () => Promise<{
   l1ChainId: number | bigint
   l1Timestamp: bigint | number | undefined
@@ -148,7 +104,6 @@ export type PortalCapacityReference = () => Promise<{
 
 export type PortalCapacityReferenceFailure = "failed" | "unsynced" | "invalid" | "chain-mismatch"
 
-/** A configured reference could not bound the read; the read is not current. */
 const unbounded = (reason: PortalCapacityReferenceFailure, detail: string, cause?: unknown) =>
   new WalletError("deposit.capacityUnbounded", detail, { cause, data: { reason } })
 
@@ -157,7 +112,6 @@ interface ReferenceTime {
   seconds: bigint
 }
 
-/** Seconds that still convert to exact milliseconds as a `number`. */
 const MAX_REFERENCE_SECONDS = BigInt(Math.floor(Number.MAX_SAFE_INTEGER / 1000))
 
 function checkedReference(raw: unknown): ReferenceTime {
@@ -187,9 +141,7 @@ function checkedReference(raw: unknown): ReferenceTime {
 }
 
 interface ReferenceSource {
-  /** A fetch started less than `referenceMaxAgeMs` ago is shared, unless `expire` dropped it since. */
   get(): Promise<ReferenceTime>
-  /** The next `get` starts a new fetch. */
   expire(): void
 }
 
@@ -212,7 +164,6 @@ function referenceSource(
       )
       const entry = { startedAt, time }
       shared = entry
-      // A failed fetch is never shared.
       time.catch(() => {
         if (shared === entry) shared = undefined
       })
@@ -226,14 +177,9 @@ function referenceSource(
 
 interface Observation {
   snapshot: PortalCapacitySnapshot
-  /** Epoch ms when the read started. */
   fetchedAt: number
 }
 
-/**
- * What one read of a bucket found: a snapshot, with the head check it failed if any, or why the bucket cannot be read.
- * A regressed head holds the newer snapshot already seen.
- */
 export type CapacityRead =
   | ({ kind: "snapshot"; head?: HeadCheck } & Observation)
   | { kind: "unsupported"; reason: CapacityUnsupportedReason; detail: string }
@@ -247,10 +193,8 @@ export type PortalCapacityState =
       status: "unavailable"
       key: PortalCapacityKey
       error: unknown
-      /** The last snapshot read. It is not current. */
       lastSnapshot?: PortalCapacitySnapshot
       lastFetchedAt?: number
-      /** `lastSnapshot` passed its head checks. */
       lastWasFresh?: boolean
     }
   | {
@@ -261,38 +205,22 @@ export type PortalCapacityState =
     }
 
 export interface PortalCapacityStoreOptions {
-  /** Usually `(key) => readPortalCapacity(client, key)`. */
   read: (key: PortalCapacityKey) => Promise<PortalCapacitySnapshot>
-  /**
-   * Bounds the RPC head against an independent L1 view. When set, a read that it cannot bound is `unavailable`. Not
-   * called while `maxHeadAgeMs` is `Infinity`.
-   */
   reference?: PortalCapacityReference
   policy?: Partial<PortalCapacityPolicy>
-  /** The page's wall time, ms epoch: read times, block ages and the reference's age count on it. */
   now: () => number
-  /** The page's: polls run at its pace while subscribed and visible. */
   query: QueryFactory
 }
 
 export interface PortalCapacityStore {
   readonly key: PortalCapacityKey
   readonly policy: PortalCapacityPolicy
-  /** The bucket's reads. A subscriber polls them every `refreshMs` while the page is visible. */
   readonly reads: QueryEntry<CapacityRead>
-  /** The bucket's state at `now`, epoch ms. The same object until the reads or the snapshot's age change it. */
   state(now: number): PortalCapacityState
-  /** For a Retry action: starts a new read, with a new reference fetch, even while one is running. Never rejects. */
   retry(): Promise<PortalCapacityState>
-  /**
-   * For the check before a funding prompt: starts a new read, with a new reference fetch, after this call and resolves
-   * to the state that read, or a later one, produced. It never returns a cached result and never rejects: a failed
-   * read resolves to `unavailable`.
-   */
   refreshForSubmit(): Promise<PortalCapacityState>
 }
 
-/** The state `entry` shows at `now`: a snapshot is stale from `staleAfterMs` after its read started. */
 function capacityState(
   key: PortalCapacityKey,
   entry: QueryState<CapacityRead>,
@@ -324,7 +252,6 @@ function capacityState(
   return { status: "fresh", key, snapshot, fetchedAt }
 }
 
-/** Throws on a malformed key or policy. The key is normalized, so a checksummed key names the same bucket. */
 export function createPortalCapacityStore(
   bucket: PortalCapacityKey,
   options: PortalCapacityStoreOptions,
@@ -333,11 +260,9 @@ export function createPortalCapacityStore(
 }
 
 export interface PortalCapacityRegistry {
-  /** The one store for `key`'s bucket, created on first use. */
   store(key: PortalCapacityKey): PortalCapacityStore
 }
 
-/** One reference fetch is shared by every bucket in the registry. */
 export function createPortalCapacityRegistry(
   options: PortalCapacityStoreOptions,
 ): PortalCapacityRegistry {
@@ -345,7 +270,6 @@ export function createPortalCapacityRegistry(
   const { now } = options
   const source =
     options.reference && referenceSource(options.reference, policy.referenceMaxAgeMs, now)
-  /** Each bucket's newest accepted snapshot, and when its block number last advanced. */
   const accepted = new Map<string, Observation & { advancedAt: number }>()
 
   const mismatch = (key: PortalCapacityKey, snapshot: PortalCapacitySnapshot) => {
@@ -385,7 +309,6 @@ export function createPortalCapacityRegistry(
         : { blockAgeMs, referenceAgeMs: Number(reference.seconds) * 1000 - blockMs }
     const id = portalCapacityKeyId(key)
     const last = accepted.get(id)
-    // A load-balanced RPC can answer from a replica behind a block already seen; that answer is not current.
     if (last && snapshot.blockNumber < last.snapshot.blockNumber) {
       const head: HeadCheck = { cause: "regressed", ...ages }
       return { kind: "snapshot", snapshot: last.snapshot, fetchedAt: last.fetchedAt, head }
@@ -405,7 +328,6 @@ export function createPortalCapacityRegistry(
     return { kind: "snapshot", snapshot, fetchedAt }
   }
 
-  /** The reference for a read, checked against the key's chain. Undefined when no reference applies. */
   const referenceFor = (key: PortalCapacityKey): Promise<ReferenceTime> | undefined => {
     if (!source || policy.maxHeadAgeMs === Infinity) return undefined
     return source.get().then((time) => {
@@ -422,12 +344,9 @@ export function createPortalCapacityRegistry(
   const read = async (key: PortalCapacityKey, signal: AbortSignal): Promise<CapacityRead> => {
     const fetchedAt = now()
     const reference = referenceFor(key)
-    // The reference is observed before the capacity read starts. A current RPC's block is then no older than the
-    // reference's, so the check cannot mark a current RPC stale.
     const observed: Promise<[PortalCapacitySnapshot, ReferenceTime | undefined]> = reference
       ? reference.then(async (time) => [await options.read(key), time])
-      : // The executor turns a synchronous throw from `read` into a rejection.
-        new Promise<PortalCapacitySnapshot>((resolve) => resolve(options.read(key))).then(
+      : new Promise<PortalCapacitySnapshot>((resolve) => resolve(options.read(key))).then(
           (snapshot) => [snapshot, undefined],
         )
     try {

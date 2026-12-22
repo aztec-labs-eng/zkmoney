@@ -1,4 +1,3 @@
-// v5's SIPA logic that a source session only exposes. Each import resolves as in `index.ts`.
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { Fr } from "@aztec/aztec.js/fields"
 import {
@@ -35,7 +34,6 @@ const REGISTRY_ABI = parseAbi([
   "function nextBeneficiaryId() view returns (uint256)",
 ])
 
-/** v5's `scheduleSource`: the registry's controller, or the registry itself before the split. */
 async function scheduleSource(client: PublicClient, registry: Address): Promise<Address> {
   const controller = await client
     .readContract({ address: registry, abi: REGISTRY_ABI, functionName: "registrationController" })
@@ -43,7 +41,6 @@ async function scheduleSource(client: PublicClient, registry: Address): Promise<
   return controller === zeroAddress ? registry : controller
 }
 
-/** Every fee beneficiary the controller allowlisted. v5 committed the preferred one or the newest. */
 async function allowlistedBeneficiaries(client: PublicClient, source: Address): Promise<Address[]> {
   const next = await client.readContract({
     address: source,
@@ -72,7 +69,6 @@ export const encodeSipaDeploy: SourceGenerationModule["encodeSipaDeploy"] = (arg
     resweepable: args.resweepable,
   })
 
-/** v5's `makeRegistrationDepositSeeder`, over a store of its own stamped with this rollup. */
 const seedRegistration = (
   seed: RegistrationSipaSeed,
   env: { feeToken: Address; l1ChainId: number },
@@ -103,7 +99,6 @@ const seedRegistration = (
     return Object.fromEntries(items)
   })
 
-/** Finds `sipa` among the account's resolver addresses: a late payment has no `SIPA` event. */
 export async function resolverDeposit(
   o: {
     client: PublicClient
@@ -180,10 +175,6 @@ export async function resolverDeposit(
   return {}
 }
 
-/**
- * v5's `seedRederivedRegistrations` for one address, over every operator, resolver key, beneficiary
- * and ClaimFPC the address may name instead of the ones current at its freeze.
- */
 export async function registrationDeposit(
   o: {
     client: PublicClient
@@ -220,8 +211,6 @@ export async function registrationDeposit(
         .map((address) => address.toLowerCase()),
     ),
   ]
-  // The self-SIPA salt goes with any operator; a resolver salt goes with the operator whose key
-  // made it.
   const operators = [...new Set(resolvers.map((r) => r.operator.toLowerCase()))]
   const salted = [
     ...operators.map((operator) => ({ operator, salt: undefined })),
@@ -235,7 +224,6 @@ export async function registrationDeposit(
     })),
   ]
   const target = sipa.toLowerCase()
-  // ponytail: one predictSIPA read per candidate, a few hundred at most, for a one-off lookup.
   for (const { operator, salt } of salted)
     for (const namePortalRecipient of portalRecipients) {
       const env = oxideEnvFromTuple(tuple, {

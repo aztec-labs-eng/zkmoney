@@ -4,13 +4,8 @@ import type { WalletDb, WalletDbBackend, WalletOp } from "../../src/platform/sto
 
 type Stored = { state: Map<string, string>; held: boolean }
 
-/** Called before each transaction lands; throw to fail it, await to delay it. */
 export type ApplyHook = (version: string, ops: readonly WalletOp[]) => void | Promise<void>
 
-/**
- * In-memory stand-in for the per-rollup SQLite databases. Databases persist across opens until
- * `reset`; an open of a database another handle holds fails the way kv-store's pool lock does.
- */
 export class FakeWalletDbs implements WalletDbBackend {
   readonly stored = new Map<string, Stored>()
   onApply?: ApplyHook
@@ -20,7 +15,6 @@ export class FakeWalletDbs implements WalletDbBackend {
     this.onApply = undefined
   }
 
-  /** The saved state of `wallet_<version>`, creating it empty. */
   db(version: string): Stored {
     let entry = this.stored.get(version)
     if (!entry) {
@@ -67,7 +61,6 @@ export class FakeWalletDbs implements WalletDbBackend {
 
 const SHARED = Symbol.for("zk.money/test-wallet-dbs")
 
-/** The instance `test/setup.ts` installs, shared across module resets. */
 export function testWalletDbs(): FakeWalletDbs {
   const holder = globalThis as { [SHARED]?: FakeWalletDbs }
   return (holder[SHARED] ??= new FakeWalletDbs())

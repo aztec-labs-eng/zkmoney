@@ -1,9 +1,4 @@
 export default {
-  /**
-   * Per flow: `live` titles the row while it runs, before the summary ("Sending", "$25 to @alice"),
-   * and labels the working beat while it runs as a child operation; `settled` titles the settled
-   * row, where one is due; `busy` labels a transaction button while this runs.
-   */
   flows: {
     "send": {
       live: "Sending",
@@ -16,13 +11,11 @@ export default {
       failed: "Withdrawal failed",
       busy: "Waiting for your withdrawal to finish",
     },
-    // A withdrawal of an old version's balance.
     "old-version-withdraw": {
       live: "Withdrawing",
       failed: "Withdrawal failed",
       busy: "Waiting for your withdrawal to finish",
     },
-    // A refund of a deposit that reached v5 after it closed.
     "deposit-refund": {
       live: "Refunding",
       failed: "Refund failed",
@@ -33,7 +26,6 @@ export default {
       failed: "Move failed",
       busy: "Waiting for your move to finish",
     },
-    // Proposed: a backup add's move send.
     "backup-move": {
       live: "Moving",
       failed: "Move failed",
@@ -73,7 +65,6 @@ export default {
       failed: "Request link not created",
       busy: "Waiting for your request link",
     },
-    // Saving is no news: the bell lists only a save that failed.
     "pay-details": {
       live: "Saving",
       failed: "Payment method not saved",
@@ -108,29 +99,21 @@ export default {
       busy: "Waiting for your new address",
     },
   },
-  /** A failure's row text, after its summary. */
   failure: {
     interrupted: "The tab closed before it was sent.",
     dropped: "The network turned it down.",
     thrown: "It didn't go through.",
-    /** Added where the amount came out of the balance, so the user hears it is still there. */
     kept: " The amount is still in your balance.",
   },
-  /** A request link's failure: its link was never published, so sharing again makes a new one. */
   requestLink: {
     interrupted: "The tab closed before it was sent. Share again for a new link.",
     dropped: "The network turned it down. Share again for a new link.",
     thrown: "It didn't go through. Share again for a new link.",
   },
-  /** An arrival address runs before the burn: nothing moved, and the move is offered again. */
   migrationArrival: "Nothing moved. You can try again.",
-  /** A transaction button's label while a transaction proves that no flow names. */
   busy: "Another payment in progress…",
-  /** A backup add's move send as an operation's one line, after its verb ("Moving"). */
   moves: {
-    // Proposed: a chunk the move sends to the two-key account.
     toNewAccount: "{amount} to your new account",
-    // Proposed: a chunk Settings → Account history moves from the previous account.
     fromPreviousAccount: "{amount} from your previous account",
   },
 } as const

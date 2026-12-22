@@ -1,9 +1,3 @@
-/**
- * probeHistoricResiduals — attribution + per-probe isolation, with the sdk token service
- * injected. The real probes are covered by the funded Playwright spec; this pins the composition:
- * paylink rows attribute by tokenAddress (timestamp fallback), and one failing probe never hides
- * the others.
- */
 import { describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { TokenService } from "@obsidion/sdk"
@@ -42,7 +36,7 @@ const payRow = (over: Record<string, unknown>) => ({
   paylink: "https://link",
   fallbackSecret: "0x1",
   fromClaimable: 0,
-  untilClaimable: 1, // window long past → refund-eligible
+  untilClaimable: 1,
   timestamp: Date.parse("2026-08-01T00:00:00Z"),
   ...over,
 })
@@ -61,7 +55,6 @@ function deps(over: Record<string, unknown> = {}) {
   } as never
 }
 
-/** A multicall that answers every SIPA's token balance with `balance`, and no ETH. */
 const balancesOf = (balance: bigint) =>
   vi.fn(async ({ contracts }: { contracts: { functionName: string }[] }) =>
     contracts.map((c) => ({
@@ -84,7 +77,6 @@ describe("probeHistoricResiduals", () => {
         }),
         rows: [
           payRow({ txHash: "0xa", tokenAddress: HISTORIC_L2_TOKEN }),
-          // Legacy, pre-roll: attributed by its timestamp.
           payRow({ txHash: "0xb", untilClaimable: 2e9 }),
           payRow({ txHash: "0xc", tokenAddress: "0x" + "02".repeat(32) }),
         ],

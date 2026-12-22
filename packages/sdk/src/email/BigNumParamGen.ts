@@ -1,17 +1,5 @@
-// barrett.ts
-// Corrected to match noir-bignum-paramgen / noir-bignum expectations for RSA moduli:
-// - Barrett μ uses overflow bits = 6
-// - All limbs are little-endian (least-significant limb first), as in noir-bignum-paramgen
-
 export const LIMB_BITS = 120n
 
-/**
- * Compute the Barrett reduction parameter μ for a modulus n.
- *
- * μ = floor( 2^(2*numBits + overflowBits) / n )
- *
- * NOTE: overflowBits should match noir-bignum implementation (currently 6 for RSA use in your context).
- */
 export function computeBarrettReductionParameter(
   modulus: bigint,
   numBits?: number,
@@ -32,11 +20,6 @@ export function computeBarrettReductionParameter(
   return multiplicand / modulus
 }
 
-/**
- * Split an integer into 120-bit limbs (little-endian).
- * @param input BigInt to split
- * @param numBits controls limb count: ceil(numBits / 120)
- */
 export function splitInto120BitLimbs(input: bigint, numBits: number): bigint[] {
   if (numBits <= 0) throw new Error("numBits must be > 0")
 
@@ -55,10 +38,6 @@ export function splitInto120BitLimbs(input: bigint, numBits: number): bigint[] {
   return limbs
 }
 
-/**
- * Convert a BigInt into a fixed number of 120-bit limb hex strings (little-endian).
- * This is what you want for modulus limbs: ceil(numBits / 120) of them.
- */
 export function bnToLimbStrArray(input: bigint | string, numBits?: number): string[] {
   const bn = toBigInt(input)
   const actualBits = bn.toString(2).length
@@ -71,8 +50,6 @@ export function bnToLimbStrArray(input: bigint | string, numBits?: number): stri
   const limbs = splitInto120BitLimbs(bn, k)
   return limbs.map(to0xHexEvenLength)
 }
-
-/* ---------------- helpers ---------------- */
 
 function toBigInt(input: bigint | string): bigint {
   if (typeof input === "bigint") return input

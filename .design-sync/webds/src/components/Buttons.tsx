@@ -4,9 +4,7 @@ import { Icon } from "./Icon"
 
 export interface PrimaryGradientButtonProps {
   title: string
-  /** "gradient" = brand purple→cyan primary; "dark" = liquid-glass secondary. */
   buttonStyle?: "gradient" | "dark"
-  /** Trailing icon name (e.g. "arrow-right"). */
   trailingIcon?: string
   isLoading?: boolean
   isDisabled?: boolean
@@ -15,9 +13,6 @@ export interface PrimaryGradientButtonProps {
   style?: CSSProperties
 }
 
-/** Optics for the "dark" secondary capsule. Chrome/Edge bend the live backdrop
- *  (backdrop-filter: url); Safari/Firefox get frost + tint + edge light from the
- *  same component. */
 const DARK_GLASS_OPTICS = {
   strength: 0.05,
   bend: 0.45,
@@ -28,7 +23,6 @@ const DARK_GLASS_OPTICS = {
   brightness: 0,
 }
 
-/** Full-width 56px capsule CTA. "gradient" = high-emphasis primary; "dark" = liquid-glass secondary. */
 export function PrimaryGradientButton({
   title,
   buttonStyle = "gradient",
@@ -92,13 +86,11 @@ export function PrimaryGradientButton({
 
 export interface DestructiveActionButtonProps {
   title: string
-  /** Trailing icon. Default "trash". */
   icon?: string
   onClick?: () => void
   className?: string
 }
 
-/** Full-width destructive action row — pink label + trailing icon on translucent pink surface. */
 export function DestructiveActionButton({ title, icon = "trash", onClick, className }: DestructiveActionButtonProps) {
   return (
     <button
@@ -118,7 +110,6 @@ export interface GradientToggleProps {
   className?: string
 }
 
-/** Pill on/off toggle — brand-gradient track when on. 64x28 track, 24px knob. */
 export function GradientToggle({ isOn, onChange, className }: GradientToggleProps) {
   return (
     <button
@@ -135,7 +126,6 @@ export function GradientToggle({ isOn, onChange, className }: GradientToggleProp
 
 export interface HomeQuickAction {
   title: string
-  /** Icon name (canonical or SF Symbol alias). */
   icon: string
   onClick?: () => void
 }
@@ -145,7 +135,6 @@ export interface HomeQuickActionsRowProps {
   className?: string
 }
 
-/** Home-screen quick-action tiles: icon tile + caption below, equal widths. */
 export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowProps) {
   return (
     <div className={["zkm-quick-actions", className].filter(Boolean).join(" ")}>
@@ -162,15 +151,12 @@ export function HomeQuickActionsRow({ actions, className }: HomeQuickActionsRowP
 }
 
 export interface AmountChipRowProps {
-  /** Quick-fill dollar values, e.g. [10, 25, 50, 100]. */
   values: number[]
-  /** Liquid-glass capsule (default) vs flat fill for non-aurora surfaces. */
   glass?: boolean
   onSelect?: (value: number) => void
   className?: string
 }
 
-/** Row of quick-fill amount chips ("$10" "$25" …) above the numpad. */
 export function AmountChipRow({ values, glass = true, onSelect, className }: AmountChipRowProps) {
   return (
     <div className={["zkm-amount-chips", className].filter(Boolean).join(" ")}>

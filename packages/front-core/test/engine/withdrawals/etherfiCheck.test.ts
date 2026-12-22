@@ -1,4 +1,3 @@
-/** The ether.fi verdict: the factory's top-up registry on Ethereum mainnet and its safe registry on Optimism. */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
 import {
@@ -26,7 +25,6 @@ describe("checkEtherfiAddress", () => {
   const down = new Error("rpc down")
 
   it("asks the mainnet factory for a top-up contract and the Optimism factory for a safe", async () => {
-    /** A chain whose factory knows TARGET through `known` alone. */
     const registry = (known: string) =>
       ({
         readContract: async (call: { address: string; functionName: string; args: unknown[] }) =>

@@ -107,10 +107,8 @@ import { RecoveryScreen } from "../screens/RecoveryScreen/RecoveryScreen"
 import { UnavailableScreen } from "../screens/UnavailableScreen/UnavailableScreen"
 import { UnreadableScreen } from "../screens/UnreadableScreen/UnreadableScreen"
 
-/** How long Add waits for the faster option's first quote before the intro opens at Standard. */
 const OFFER_WAIT_MS = 15_000
 
-/** The sheets a tap of A1's Add opens when something holds the add. */
 const HOLDS: ReadonlySet<BackupScreen["id"]> = new Set([
   "blocked",
   "lowBalance",
@@ -118,18 +116,14 @@ const HOLDS: ReadonlySet<BackupScreen["id"]> = new Set([
   "firstPasskey",
 ])
 
-/** The steps whose passkey prompts sign for the attempt. */
 const SIGNING: ReadonlySet<BackupStep> = new Set(["approve", "fund", "move"])
 
-/** A deployment tuple's l2 token once read; null where the deployment has no such tuple. */
 const l2Token = (s: QueryState<OxideEnvTuple | null>) =>
   s.status === "ready" ? s.value?.l2Token ?? null : undefined
 
-/** The deployment's holdings once read. */
 const readHoldings = (s: QueryState<DeploymentHoldings>) =>
   s.status === "ready" ? s.value : undefined
 
-/** The add's own reads, mounted only while a new add can show; the chain's once `active`. */
 function EntryReads({
   active,
   laptop,
@@ -149,8 +143,6 @@ function EntryReads({
   const registering = useSponsoredRailPending(session)
   const railFailed = useSponsoredRailReadFailed(session)
   const { page } = session
-  // The entry waits for this read, so a device whose own manager cannot hold a backup sees its
-  // line before any press opens the sheet.
   const device = useStore(page.userAgent)
   const reachRead = useStore(laptop ? page.phoneReach : UNREAD)
   const reach = reachRead.status === "ready" ? reachRead.value : undefined
@@ -176,7 +168,6 @@ function EntryReads({
   })
 }
 
-/** The Fund step's fit read, mounted while the funding waits on the user. */
 function PayReads({
   deps,
   children,
@@ -193,24 +184,15 @@ function PayReads({
 
 interface HostProps {
   keys: KeysRead
-  /** `keys` is an earlier read while a new one is out. */
   refreshing?: boolean
-  /** The L1 account the keys are installed on, once read. */
   owner?: Address
   onAction?: (action: EntryAction) => void
-  /** Reads the account's keys again: after a failed read, and once an attempt ends. */
   onReadKeys: () => void
   onClose?: () => void
-  /** Set to the screens' Done, for a close over a finished add to run. */
   finish?: RefObject<(() => void) | undefined>
-  /** What opened the sheet, which its first screen is reported with. */
   from?: SheetFrom
 }
 
-/**
- * The backup passkey under the key list: the account's saved rotation, and the flow's
- * dependencies for it.
- */
 export function BackupPasskeyHost(props: HostProps) {
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -223,17 +205,11 @@ export function BackupPasskeyHost(props: HostProps) {
   return <BackupPasskeyScreens {...props} saved={saved} flow={flow} walletBuilt={walletBuilt} />
 }
 
-/** Whether the flow's dependencies for the pending record are built, as the session builds them. */
 export interface FlowDeps {
   state: BackupScreenInput["deps"]
   retry: () => void
 }
 
-/**
- * Renders the screen `selectBackupScreen` picks for the saved rotation, its driver and the add's
- * conditions, and runs the steps its screens tap. Closing it ends what its taps started: an add in
- * flight, and a send that has not prompted yet.
- */
 export function BackupPasskeyScreens({
   keys,
   refreshing,
@@ -254,7 +230,6 @@ export function BackupPasskeyScreens({
   const work = session.backupRotation
   const drive = useRotationDrive(work, record?.owner ?? "")
   const now = useStore(session.page.wallClock)
-  // The move's tokens, read on the attempt's last step, which names each balance by them.
   const { chain } = session.page
   const moving =
     record?.phase === "rerooted" || record?.phase === "moved" || record?.attention === "move"
@@ -265,37 +240,31 @@ export function BackupPasskeyScreens({
   const [laptop] = useState(() => currentDevicePosture() === "laptop")
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<BackupScreenInput["failure"]>()
-  // Tagged with its attempt: a read that lands after the attempt changed opens nothing.
   const [recovering, setRecovering] = useState<{ attemptId: string; token: StrandedToken }>()
   const [emptyUnder, setEmptyUnder] = useState<string>()
   const [cancelled, setCancelled] = useState(false)
   const [start, setStart] = useState<"intro" | "place">()
   const [picked, setPicked] = useState<BackupAddChoice>()
-  // Where the Cancel the question asks about was tapped.
   const [asking, setAsking] = useState<Exclude<CancelFrom, "check_passkeys">>()
   const funding = useFundingRow(session, record)
   const operations = useStore(session.operations.view)
   const ops = operationIndex(operations.records)
-  // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
   if (asking && !(record && cancellable(record, fundingInFlight(record, ops)))) setAsking(undefined)
   const release = useBackupAddRelease(
     session,
     timeShows({ keys, saved, ...(start && { start }) }),
     fundingBlock(funding),
   )
-  // The add's figures are for the speed the pay step opens on, so they read the same offer.
   const { offer, loading: offerLoading } = useFasterWithdrawal(session, {
     active: entryShows({ keys, saved }) && start !== undefined,
     answerWithinMs: OFFER_WAIT_MS,
   })
-  // A1's Add was tapped and what its reads found is not reported yet: once per tap.
   const unchecked = useRef(false)
   const reportChecked = (add: BackupAddState) => {
     if (!unchecked.current) return
     unchecked.current = false
     reportAddChecked(telemetry, add)
   }
-  // What the taps found belongs to the attempt they ran on: another attempt, or none, starts clean.
   const attempt = record?.attemptId ?? null
   const [shown, setShown] = useState(attempt)
   if (shown !== attempt) {
@@ -307,7 +276,6 @@ export function BackupPasskeyScreens({
     setPicked(undefined)
     setAsking(undefined)
   }
-  // Each step's command, which the next step's and the sheet's close abort.
   const command = useScreenFlow({}, (latest) => openScreenAttempt(latest))
 
   const run = async (
@@ -335,7 +303,6 @@ export function BackupPasskeyScreens({
       setBusy(false)
     }
   }
-  /** A step over the pending record, once its dependencies are built. */
   const onRecord = (
     step: BackupStep,
     action: (deps: BackupFlowDeps, record: BackupRotationRecord) => Promise<unknown>,
@@ -347,15 +314,12 @@ export function BackupPasskeyScreens({
         record,
       )
   }
-  /** A step of the move, in the record's turn. */
   const onMove = (
     move: (work: BackupRotationWork, owner: string, signal: AbortSignal) => Promise<unknown>,
   ) => {
     if (record && work) void run("move", (signal) => move(work, record.owner, signal), record)
   }
-  /** The add attempts this sheet made. */
   const adds = useRef(0)
-  // Set once the sheet settles on its first screen.
   const opened = useRef(false)
   const onShown = (screen: BackupScreen) => {
     if (from && !opened.current) opened.current = reportSheetOpened(telemetry, from, screen.id)
@@ -363,7 +327,6 @@ export function BackupPasskeyScreens({
     if (delay && record && session.backupFunnel)
       void reportDelayed(telemetry, session.backupFunnel, record, delay)
   }
-  /** The tip the last funding was sent with. */
   const lastTip = useRef(0n)
   const retryRead = (read: BackupRead) => {
     if (read === "keys") onReadKeys()
@@ -419,7 +382,6 @@ export function BackupPasskeyScreens({
         try {
           found = await deps.strandedDeposit(record)
         } catch (err) {
-          // Nothing to recover is not a failure: the card says so in its own neutral line.
           if (err instanceof WalletError && err.code === "recovery.depositEmpty") {
             reportRecoveryEmpty(telemetry, record)
             return setEmptyUnder(recoveryKey(record))
@@ -479,8 +441,6 @@ export function BackupPasskeyScreens({
               }}
               onShown={(screen) => {
                 onShown(screen)
-                // A sheet that holds the add reports the tap's check as it opens. A time read that
-                // failed holds it too, over an add whose own reads found it ready.
                 if (screen.id === "unreadable" && screen.read === "entry")
                   reportChecked({ kind: "unreadable" })
                 else if (HOLDS.has(screen.id)) reportChecked(selectAddState({ ...input, entry }))

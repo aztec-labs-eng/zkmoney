@@ -1,15 +1,3 @@
-/**
- * The unfunded-chain path, against a real chain.
- *
- * The property the whole change exists for is that the deploy admin never holds fee juice, and
- * nothing asserted that before this suite. So that is what is asserted here — not just that the
- * FPC ends up funded, but that the account signing every transaction ends at a balance of exactly
- * zero, both across the bootstrap and across a `runDeployment` paying through the new fee policy.
- *
- * What sandbox CANNOT prove: its fees run orders of magnitude under testnet's, so the new payer's
- * distinctive failure — a revert against the FPC's immutable `max_fee` — cannot occur here. That
- * belongs to the testnet rehearsal.
- */
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -66,8 +54,6 @@ const MAX_FEE = 1000000000000000000000n
 const BRIDGE_AMOUNT = 1000n * 10n ** 18n
 const THRESHOLD = 100n * 10n ** 18n
 
-// A fresh salt per run: the suite is about creating an instance where none exists, so it must not
-// adopt one a previous run left behind.
 const SALT = Fr.random()
 
 describe("PasswordFPC self-funded bootstrap", () => {
@@ -107,7 +93,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
       artifact: loadContractArtifact(pre as unknown as NoirCompiledContract),
     }
 
-    // The harness does not expose its L1 client, so the suite builds the same one.
     const l1 = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
       ANVIL_TEST_MNEMONIC,
       FPC_TEST_L1_ACCOUNT_INDEX,
@@ -135,11 +120,9 @@ describe("PasswordFPC self-funded bootstrap", () => {
       store: freshStore(),
       chain,
       bridge: async (recipient, amount) => {
-        // The faucet mints a fixed amount per call, which need not reach the bridge amount alone.
         while ((await bridgeHandler.getL1Balance()) < amount) await bridgeHandler.mintOnL1()
         return await portalManager.bridgeTokensPublic(recipient, amount, false)
       },
-      // Sandbox mines only when a transaction arrives, so its clock is warped instead.
       awaitMessageReady: async (messageHash) =>
         await warpUntilMessageReady(wallet.node as never, AZTEC_NODE_URL, messageHash),
     }
@@ -156,7 +139,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
     messageHash: claim.messageHash,
   })
 
-  /** Bridge to `recipient` and hand back the claim, without recording or consuming it. */
   const bridgeOnly = async (recipient: AztecAddress): Promise<L2AmountClaim> => {
     while ((await bridgeHandler.getL1Balance()) < BRIDGE_AMOUNT) await bridgeHandler.mintOnL1()
     return await portalManager.bridgeTokensPublic(recipient, BRIDGE_AMOUNT, false)
@@ -170,32 +152,21 @@ describe("PasswordFPC self-funded bootstrap", () => {
   it("leaves the FPC holding a reserve above the threshold", async () => {
     const balance = await feeJuiceOf(first.instance.address)
     expect(balance).toBeGreaterThan(THRESHOLD)
-    // The FPC paid for its own deployment out of what it claimed, so it cannot hold the full amount.
     expect(balance).toBeLessThan(BRIDGE_AMOUNT)
   })
 
   it("leaves the admin's fee juice untouched — the property the change exists for", async () => {
-    // Unchanged rather than zero: the sandbox's shared deployer account is funded by other suites,
-    // and unchanged is the stronger claim anyway — the admin neither received a bridge nor paid a
-    // fee for any of the transactions it signed.
     expect(await feeJuiceOf(admin)).toBe(adminBefore)
   })
 
   it("initialises storage with the password it was given", async () => {
-    // Written is not the same as correct: a payment through fee_entrypoint_private only succeeds if
-    // the stored hash matches the plaintext.
     const slot = params.artifact.storageLayout!["password"]!.slot
     const stored = await wallet.node.getPublicStorageAt("latest", first.instance.address, slot)
     expect(stored.isZero()).toBe(false)
   })
 
   it("lets runDeployment pay a whole graph through the FPC, from an admin with nothing", async () => {
-    // The sharpest available proof of the fee-policy patch: the sending account is brand new and
-    // holds no fee juice, so if the framework had fallen back to its own fee-juice policy it would
-    // have had to bridge, and if it had no payer at all the run would fail outright.
     const secret = Fr.random()
-    // Mirrors the framework's own derivation for `accounts.admin`: an initializerless Schnorr
-    // account at salt 0, keyed by the master message-signing key.
     const manager = await wallet.createSchnorrAccount(
       secret,
       Fr.ZERO,
@@ -219,9 +190,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
       salt: Fr.random(),
       stateDir: mkdtempSync(join(tmpdir(), "fpc-deploy-state-")),
       accounts: { admin: { secret, salt: Fr.ZERO } },
-      // Two units in distinct layers: same-layer units run concurrently and would collide on the
-      // wallet's single-prove guard, and one unit alone would not prove the payment method is
-      // dispensed for every transaction rather than once.
       steps: {
         probe1: {
           kind: "contract",
@@ -255,9 +223,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
   }, 900_000)
 
   it("resumes a crashed bootstrap without bridging a second time", async () => {
-    // The invariant the record exists for. The first attempt bridges and then dies before it can
-    // claim; the retry must reuse that deposit rather than send another one, because a message is
-    // claimed by its secret and a fresh secret could never reach the first deposit.
     const crashParams = { ...params, salt: Fr.random() }
     const store = freshStore()
     const crashDeps: BootstrapDeps = {
@@ -270,7 +235,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
     await expect(bootstrapPasswordFpc(crashDeps, crashParams)).rejects.toThrow(/simulated crash/)
 
     const derived = await derivePasswordFpcInstance(crashParams, admin)
-    expect(await feeJuiceOf(derived.address)).toBe(0n) // bridged, but never claimed
+    expect(await feeJuiceOf(derived.address)).toBe(0n)
     const staged = await store.load(derived.address.toString())
     expect(staged && "messageHash" in staged).toBe(true)
 
@@ -279,14 +244,11 @@ describe("PasswordFPC self-funded bootstrap", () => {
 
     expect(resumed.created).toBe(true)
     expect(resumed.instance.address.toString()).toBe(derived.address.toString())
-    // No second bridge: the L1 reserve is untouched by the retry.
     expect(await bridgeHandler.getL1Balance()).toBe(l1BeforeRetry)
     expect(await feeJuiceOf(derived.address)).toBeGreaterThan(0n)
   }, 900_000)
 
   it("refuses to bridge again when a previous run never recorded its claim", async () => {
-    // A marker holds no secret, so its deposit is not recoverable. Bridging past it would write it
-    // off silently; refusing makes that an operator's decision.
     const markerParams = { ...params, salt: Fr.random() }
     const store = freshStore()
     const markerDeps: BootstrapDeps = {
@@ -315,8 +277,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
   }, 900_000)
 
   it("clears a record whose claim already landed, instead of deadlocking on it", async () => {
-    // A bootstrap that mined and then died before clearing leaves a spent record. Left in place it
-    // would later be reported as an outstanding deposit and block every deploy over spent juice.
     const store = freshStore()
     const spentParams = { ...params, salt: Fr.random() }
     let captured: L2AmountClaim | undefined
@@ -330,19 +290,16 @@ describe("PasswordFPC self-funded bootstrap", () => {
     }
     const built = await bootstrapPasswordFpc(capturing, spentParams)
     const address = built.instance.address.toString()
-    expect(await store.load(address)).toBeUndefined() // cleared on success
+    expect(await store.load(address)).toBeUndefined()
 
-    // Put the spent record back, as a crash between mining and clear would have left it.
     await store.stage(address, recordOf(captured!))
     const after = await bootstrapPasswordFpc({ ...deps, store }, spentParams)
 
     expect(after.created).toBe(false)
-    expect(await store.load(address)).toBeUndefined() // reconciled away, not treated as outstanding
+    expect(await store.load(address)).toBeUndefined()
   }, 900_000)
 
   it("refuses a whole instance that still has an unconsumed deposit", async () => {
-    // A whole instance proves SOME batch claimed SOME deposit, not this one. Dropping the record on
-    // that inference would discard the only secret to a live deposit.
     const store = freshStore()
     const live = await bridgeOnly(first.instance.address)
     await store.stage(first.instance.address.toString(), recordOf(live))
@@ -354,7 +311,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
   }, 900_000)
 
   it("drops a spent record left under another address", async () => {
-    // A crash after the batch mined on a superseded slot must not deadlock every later slot.
     const store = freshStore()
     const spentParams = { ...params, salt: Fr.random() }
     let captured: L2AmountClaim | undefined
@@ -410,8 +366,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
   )
 
   it("keeps a record whose message has not appeared, rather than clearing it", async () => {
-    // A readiness timeout says nothing about why: a lagging node looks exactly like a record from a
-    // discarded chain. Clearing on that inference would delete a live deposit's only secret.
     const store = freshStore()
     const stuckParams = { ...params, salt: Fr.random() }
     const stuck = await derivePasswordFpcInstance(stuckParams, admin)
@@ -439,8 +393,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
   }, 900_000)
 
   it("refuses an instance whose bootstrap claimed and then failed", async () => {
-    // Call ① is non-revertible, so a later revert leaves the FPC funded and unpublished. Bridging
-    // again would double-fund it, and completing it needs a tool this deploy does not carry.
     const store = freshStore()
     const failedParams = { ...params, salt: Fr.random() }
     const instance = await derivePasswordFpcInstance(failedParams, admin)
@@ -454,8 +406,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
       Fr.fromHexString(claim.messageHash),
     )
 
-    // The real payload plus a public call that always reverts: check_balance asserts the caller
-    // holds at least the amount, and nobody holds u128 max.
     const calls = await bootstrapBatchCalls(
       { wallet: wallet as unknown as ObsidionWalletBackend, admin: deps.admin },
       failedParams,
@@ -465,8 +415,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
         claimSecret: claim.claimSecret,
         messageLeafIndex: claim.messageLeafIndex,
       },
-      // The class is already on chain from the first bootstrap (same artifact, same class id);
-      // publishing it again would be a duplicate nullifier and the tx would never reach the revert.
       { kind: "build", publishClass: false, publishInstance: true, initialise: true },
     )
     calls.push(feeJuiceContract.methods.check_balance((1n << 128n) - 1n))
@@ -475,8 +423,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
     const payload = await new BatchCall(wallet as never, calls as never).request({
       fee: { paymentMethod: new PasswordFPCBootstrapPaymentMethod(instance.address, gasSettings) },
     } as never)
-    // `sendTx` pre-simulates public execution and would reject this before submission, so the
-    // proven transaction goes straight to the node.
     const proven = await wallet.proveTx(
       payload as never,
       {
@@ -498,16 +444,14 @@ describe("PasswordFPC self-funded bootstrap", () => {
       /consumed its claim and then failed/,
     )
     expect(await bridgeHandler.getL1Balance()).toBe(l1Before)
-    expect(await store.load(instance.address.toString())).toBeUndefined() // spent record dropped
+    expect(await store.load(instance.address.toString())).toBeUndefined()
   }, 900_000)
 
   it("rejects a payment whose declared fee exceeds the FPC's immutable max_fee", async () => {
-    // The check that would have caught the refuel ceiling. Sandbox fees are tiny, but the settings
-    // a caller DECLARES are ours to choose — so the contract's assertion is reachable here.
     const { txsLimits } = await wallet.node.getNodeInfo()
     const overCeiling = GasSettings.fallback({
       gasLimits: Gas.from(txsLimits.gas),
-      maxFeesPerGas: new GasFees(MAX_FEE, MAX_FEE), // worst case dwarfs max_fee
+      maxFeesPerGas: new GasFees(MAX_FEE, MAX_FEE),
     })
     await expect(
       feeJuiceContract.methods.check_balance(0n).send({
@@ -537,9 +481,6 @@ describe("PasswordFPC self-funded bootstrap", () => {
           ),
         },
       }),
-      // Bare toThrow(): a failing FPC fee-path private assert does not reliably surface the Noir
-      // assert string. Tighten to /invalid password/ only after capturing the actual surfaced
-      // error from a live sandbox run.
     ).rejects.toThrow()
   }, 300_000)
 

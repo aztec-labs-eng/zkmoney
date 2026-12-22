@@ -1,8 +1,3 @@
-/**
- * A sandbox SIPA's claim inputs, read the slow way: its own `Sweep` logs, then each sweep's receipt for the portal
- * `Deposit` it emitted. For fixtures that hold one address and no commitment; the wallet reads every SIPA at once
- * through `sipaChain.ts`.
- */
 import { decodeEventLog, type Address, type Hex, type PublicClient } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
@@ -10,15 +5,12 @@ import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { chunkedContractEvents } from "../../../src/services/helpers/l1Logs.js"
 
 export interface SipaSweepEvent {
-  /** L1→L2 inbox leaf index: the claim's `inbox_index`. */
   index: bigint
-  /** The amount credited on L2. */
   amount: bigint
   blockNumber: bigint
   txHash: Hex
 }
 
-/** Every `Sweep` of `sipa` from `fromBlock` (the chain start by default) to `toBlock` (the head). */
 export async function readSweepEvents(
   publicClient: PublicClient,
   sipa: Address,
@@ -42,7 +34,6 @@ export async function readSweepEvents(
   })
 }
 
-/** The L1→L2 message key of the sweep at `inboxIndex` in `txHash`, or null when the receipt has none. */
 export async function readDepositMessageKey(
   publicClient: PublicClient,
   portal: Address,

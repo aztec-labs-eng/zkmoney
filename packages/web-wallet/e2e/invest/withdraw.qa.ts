@@ -17,19 +17,11 @@ import { exportedActivity, l1Balance, sendWeth, wethBridge } from "../support/in
 import { onboard } from "../support/onboarding"
 import { depositAddressDialog, homeScreen, navigateTo } from "../support/wallet"
 
-/**
- * Manual QA of an Invest withdrawal on the sandbox. An account that holds only ETH burns part of
- * it, and the release unwraps it and pays ether to an address nothing else in the suite touches.
- * The relayer's tip and the 0.00007 ETH protocol fee come out of the burn: the fee jar's WETH and
- * the recipient's ether are the two figures local state cannot fake.
- */
 const RECIPIENT = "0x0000000000000000000000000000000000e7e7e7"
-/** 0.5 WETH, and what the 0.0001 sweep fee leaves of it. */
 const SENT = 5n * 10n ** 17n
 const CREDITED = "0.4999 ETH"
 const WITHDRAWN = 10n ** 17n
 const PROTOCOL_FEE = 7n * 10n ** 13n
-/** An amount of ETH beside its worth in dollars. */
 const PRICED = /^[\d.<]+ ETH \(<?\$[\d,]+\.\d\d\)$/
 
 interface StoredWithdrawal {
@@ -54,7 +46,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await navigateTo(page, "Invest")
   const invest = page.getByTestId("invest")
   await expect(invest.getByTestId("invest-units")).toHaveText("0 ETH", { timeout: 120_000 })
-  // Nothing to withdraw yet.
   await expect(invest.getByRole("button", { name: "Withdraw", exact: true })).toHaveCount(0)
 
   await invest.getByRole("button", { name: "Deposit", exact: true }).click()
@@ -65,7 +56,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).first().click()
   await expect(page.getByRole("dialog")).toBeHidden()
 
-  // What Accounts counts while the account holds the ETH.
   await navigateTo(page, "Accounts")
   const portfolio = page.getByTestId("portfolio")
   await expect(portfolio.getByTestId("invest-balance")).not.toHaveText("$0.00", { timeout: 60_000 })
@@ -80,7 +70,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   const sheet = page.getByRole("dialog", { name: "Withdraw ETH", exact: true })
   await sheet.getByTestId("invest-withdraw-address").fill(RECIPIENT)
   const amount = sheet.getByTestId("invest-withdraw-amount").getByRole("textbox")
-  // More than the account holds is refused before any quote.
   await amount.fill("1")
   await expect(sheet.getByTestId("invest-withdraw-problem")).toContainText(CREDITED)
   await expect(sheet.getByRole("button", { name: "Review", exact: true })).toBeDisabled()
@@ -94,7 +83,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await expect(fact("You receive")).toHaveText(PRICED)
   await shot(page, "invest-withdraw-form.png")
   await sheet.getByRole("button", { name: "Review", exact: true }).click()
-  // The form slides out as the review slides in, and both show a fee until it has.
   await expect(sheet.locator(".zkm-fact-box__row").filter({ hasText: "Fee" })).toHaveCount(1)
   for (const label of ["Amount", "Fee", "You receive"]) await expect(fact(label)).toHaveText(PRICED)
   await shot(page, "invest-withdraw-review.png")
@@ -103,8 +91,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await expect(invest.getByTestId("invest-units")).toHaveText("0.3999 ETH", { timeout: 600_000 })
   await shot(page, "invest-after-withdraw.png", true)
 
-  // The relayer releases the burn once its block is proven: the recipient's ether rises by what
-  // the record's tip and fee leave, and the fee jar's WETH by the protocol fee.
   const mine = pacedMiner()
   const withdrawals = () => readAccountRecords<StoredWithdrawal>(page, "withdrawals")
   await expect
@@ -121,7 +107,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   const received = WITHDRAWN - PROTOCOL_FEE - BigInt(record!.relayerTip!)
   expect(l1Balance(RECIPIENT) - etherBefore).toBe(received)
   expect(l1Balance(feeJar, weth) - jarBefore).toBe(PROTOCOL_FEE)
-  // The bell names what left in ETH, never in dollars.
   await expect
     .poll(async () => (await bellEntries(page)).map((e) => `${e.title} ${e.description}`), {
       timeout: 60_000,
@@ -129,7 +114,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
     .toContainEqual(expect.stringMatching(/^[^$]* ETH sent to Ethereum[^$]*$/))
 
   await navigateTo(page, "Activity")
-  // The withdrawal counts in ETH on its row and in its detail, never as dollars.
   const row = page
     .getByRole("main")
     .getByRole("button", { name: "Open withdrawal details" })
@@ -144,7 +128,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await shot(page, "activity-withdrawal-detail.png")
   await detail.getByRole("button", { name: "Close", exact: true }).click()
   await expect(detail).toBeHidden()
-  // The export counts what the recipient received in ETH, and the tip and fee as its fee.
   expect(await exportedActivity(page)).toContainEqual(
     expect.objectContaining({
       "Sent Amount": formatUnits(received, 18),
@@ -153,7 +136,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
       "Fee Currency": "ETH",
     }),
   )
-  // Saved as a contact, the recipient's chat counts the withdrawal in ETH.
   await navigateTo(page, "Contacts")
   await page.getByRole("button", { name: "Add contact", exact: true }).first().click()
   const add = page.getByRole("dialog")
@@ -167,7 +149,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await expect(chat).not.toContainText("$0.1")
   await shot(page, "contact-withdrawal.png", true)
 
-  // The withdrawal lowers Total value and spends no dollars: its fees came out of the ETH.
   await navigateTo(page, "Accounts")
   await expect(portfolio.getByTestId("portfolio-total")).not.toHaveText(totalBefore, {
     timeout: 60_000,
@@ -175,8 +156,6 @@ test("Invest withdraws ETH to an Ethereum address, less the tip and the protocol
   await expect(portfolio.getByTestId("wallet-balance")).toHaveText(dollarsBefore)
   await shot(page, "portfolio-after-withdraw.png", true)
 
-  // A new device: the same passkey, nothing local. It rebuilds the withdrawal from the burn's memo
-  // and route, with its tip and its fee, and counts it in ETH.
   await mineBlocks(2)
   await wipeBrowserData(context, page)
   forwardBrowserProblems(page, "new device")

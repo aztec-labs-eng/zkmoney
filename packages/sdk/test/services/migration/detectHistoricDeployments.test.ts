@@ -1,8 +1,3 @@
-/**
- * Unit spec for `detectHistoricDeployments`, with no sandbox. The manifest shapes mirror
- * the oxide env registry schema v4.
- */
-
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
 import { describe, expect, it } from "vitest"
@@ -23,7 +18,6 @@ interface Entry {
   l2Token: string
   timestamp: string
   rollupVersion?: string
-  /** Absent on an entry published before withdraw-and-execute. */
   plainWithdrawalExecutor?: string | null
 }
 
@@ -60,7 +54,6 @@ function fetchReturning(body: unknown): typeof fetch {
 const DAI = "0x" + "cc".repeat(20)
 const SUSDS = "0x" + "5d".repeat(20)
 
-/** L1 reads answering each portal's UNDERLYING; unlisted portals escrow DAI. */
 function underlyings(byPortal: Record<string, string> = {}): PublicClient {
   return {
     readContract: async ({ address, functionName }: { address: string; functionName: string }) => {
@@ -110,7 +103,6 @@ describe("detectHistoricDeployments", () => {
       fetchImpl: fetchReturning(manifest(TUPLE_A, TUPLE_B, TUPLE_C)),
     })
     expect(twice.current.portal).toBe(PORTAL_C)
-    // Funds stuck on A must still be probed once the app is on C.
     expect(twice.historic.map((t) => t.portal)).toEqual([PORTAL_A, PORTAL_B])
   })
 

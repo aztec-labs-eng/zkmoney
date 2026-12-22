@@ -1,8 +1,3 @@
-// hermes-check: skipped until S9 -- ZKM-2271
-/**
- * What a funding surface says about shared deposit capacity, from a store state's eligibility. Pure, so the
- * connected deposit form, address surfaces and the limits sheet word the same state the same way.
- */
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import { formatUnits } from "viem"
 import * as copy from "./limitsCopy"
@@ -17,10 +12,6 @@ import {
   type UnknownCapacityPolicy,
 } from "@obsidion/front-core/headless"
 
-/**
- * What the portal would credit for `amountAtomic`, in `token`, the capacity store's settlement
- * token: known only where `exactCredit` says the portal credits that amount.
- */
 export function fundingRequired(
   token: string | undefined,
   {
@@ -34,41 +25,27 @@ export function fundingRequired(
     : { status: "unknown" }
 }
 
-/** `editable`: the user types the amount. `fixed`: a request fixes it. `address`: no amount; never gates sharing. */
 export type FundingMode = "editable" | "fixed" | "address"
 
 export interface FundingCapacityInput {
   eligibility: CapacityEligibility
   mode: FundingMode
-  /** Symbol of the settlement token capacity is metered in. */
   symbol: string
-  /** Symbol of the token being sent. */
   sentSymbol: string
-  /** The portal credits exactly the entered amount (settlement-token route). */
   exactCredit: boolean
-  /** Smallest amount the form accepts; "Use available amount" is not offered below it. */
   minimumAtomic?: bigint
-  /** Defaults to `hold`. */
   unknownCapacity?: UnknownCapacityPolicy
 }
 
 export interface FundingCapacityView {
   tone: "ok" | "warn" | "blocked" | "checking"
-  /** One sentence about this amount and the current capacity. */
   statusText?: string
-  /** What happens next: refill, or what to check. */
   detailText?: string
-  /** Capacity alone allows new funding. Callers combine it with their own gates. */
   canFund: boolean
   offerRetry: boolean
-  /** Entered amount for "Use available amount", when that is a valid smaller amount. */
   availableAmount?: string
 }
 
-/**
- * `12,400.5 DAI`, rounded down to cents so a shown amount never exceeds the real one; a coin that
- * counts in its own units, such as ETH, rounds down to its display decimals.
- */
 export function capacityAmount(atomic: bigint, decimals: number, symbol: string): string {
   if (countsInOwnUnits(symbol)) return assetFigure(atomic, decimals, symbol)
   const cents =
@@ -78,7 +55,6 @@ export function capacityAmount(atomic: bigint, decimals: number, symbol: string)
   return `${fraction ? `${whole}.${fraction}` : whole} ${symbol}`
 }
 
-/** The capacity row's text for a store state. The limits sheet uses the same words. */
 export function capacityStateLabel(state: PortalCapacityState | undefined, symbol: string): string {
   if (!state || state.status === "loading") return copy.CAPACITY_CHECKING
   if (state.status === "unsupported") return copy.UNAVAILABLE
@@ -141,7 +117,6 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
     case "unsupported":
       return blocked(copy.CAPACITY_NOT_CHECKABLE, undefined, false)
     case "exceeds-operation-cap":
-      // The amount form names this limit; refill cannot help, so nothing is added here.
       return { tone: "blocked", canFund: false, offerRetry: false }
     case "amount-unknown": {
       if (eligibility.zero) {
@@ -193,7 +168,6 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
   }
 }
 
-/** A smaller amount the user can pick, only where the entered amount is exactly what the portal credits. */
 function useAvailable(input: FundingCapacityInput, availableAtomic: bigint, decimals: number) {
   if (input.mode !== "editable" || !input.exactCredit) return undefined
   const atomic = floorToTypeable(availableAtomic, decimals)

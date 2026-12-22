@@ -12,8 +12,6 @@ import {
 
 type Json = Record<string, unknown>;
 
-// The plan resources of one module instance. Each resource has the ID that it has in its module, such as
-// contract:portalFactory, because the checks of a unit name its resources with these IDs.
 function unitResources(plan: Plan, instance: ModuleInstance): Json[] {
   return Object.entries(instance.resources).flatMap(([kind, ids]) =>
     Object.entries(ids).map(([name, id]) => {
@@ -24,10 +22,6 @@ function unitResources(plan: Plan, instance: ModuleInstance): Json[] {
   );
 }
 
-// The checks between the plan and the apply of the deployment root. `inputs` is the evidence of prepare_root_inputs.
-// A unit that has a revision keeps the contracts that are fixed for its ID. A contract with a pinned runtime deploys
-// only where, and as, its computed pins expect. Permanent name contracts stay fixed within their unit IDs. The
-// preparation checks feature pins; Etherplan refuses pipeline plans with conflicts or unverified resources.
 export function requireRootPlan(plan: Plan, inputs: Json): void {
   const bridges = record(inputs.bridges, 'evidence of the bridges');
   for (const instance of plan.modules?.instances ?? []) {
@@ -61,7 +55,6 @@ export function requireRootPlan(plan: Plan, inputs: Json): void {
   requireValue(new Set(addresses).size === addresses.length, 'the plan has duplicate contract addresses');
 }
 
-// check_root_plan PLAN_JSON INPUTS_JSON
 export function checkRootPlan(args: string[]): void {
   const [planFile, inputsFile, ...extra] = args;
   requireValue(planFile && inputsFile && extra.length === 0, 'usage: check_root_plan PLAN_JSON INPUTS_JSON');

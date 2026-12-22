@@ -1,4 +1,3 @@
-// Browser-test harness; this module is never imported by the application.
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Modal } from "../../../src/ui/parts/Modal"
@@ -25,7 +24,6 @@ function Probe() {
 }
 export function mountDialogProbe() {
   const host = document.createElement("div")
-  // Above the shell's fixed header and tab bar: the end of the body lies under a phone's tab bar.
   host.style.cssText = "position: fixed; inset: 40% 0 auto; z-index: 30"
   document.body.append(host)
   createRoot(host).render(
@@ -33,7 +31,6 @@ export function mountDialogProbe() {
   )
 }
 
-/** Preserve real stored history while removing the payable tag for the footerless case. */
 export async function seedAddressOnlyConversation() {
   const contacts = accountContacts(captureSession())
   const ada = (await contacts.all()).find((entry) => entry.tag === "ada")!

@@ -30,7 +30,6 @@ export const ThreeActions: Story = {
   },
 }
 
-/** The shell's tiles, as in `BalanceHeroCard`. */
 export const Large: Story = {
   args: {
     size: "lg",

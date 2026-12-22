@@ -6,7 +6,6 @@ import { isOwnAuthor } from '../identity';
 import { stageOf, stageTag } from '../stage';
 import { stackQueue } from '../stack';
 
-/** One worktree's threads to walk. `title` names the worktree in a stack. */
 export interface StepSource {
     root: vscode.Uri;
     title?: string;
@@ -24,31 +23,20 @@ async function revealThread(thread: ReviewThread, workspaceUri: vscode.Uri): Pro
     const fileUri = vscode.Uri.joinPath(workspaceUri, thread.filePath);
     const pos = new vscode.Position(thread.startLine, 0);
     try {
-        // preview:true reuses one tab across threads (no pile-up); preserveFocus
-        // keeps focus off the editor so the picker shown next lands on top.
         await vscode.window.showTextDocument(fileUri, {
             selection: new vscode.Range(pos, pos),
             preview: true,
             preserveFocus: true,
         });
     } catch {
-        // File may be gone (deleted change) — present the picker without a reveal.
     }
 }
 
-/**
- * Walk the To do threads one at a time, revealing the code behind a QuickPick of
- * the actions a To do thread offers. Every choice moves the thread out of To do,
- * so the walk advances after each one; Esc exits. Several sources walk in their
- * given order, which is stack order.
- */
 export async function runStepThrough(
     sources: StepSource[],
     refreshViews: () => void,
     ownUser: string,
 ): Promise<void> {
-    // Snapshot the queue up front (same order as the Comments navigator). Each
-    // thread is re-read before it's shown, in case something moved it meanwhile.
     const queue = stackQueue(sources.map(s =>
         (s.storageService.loadComments()?.threads ?? []).filter(t => stageOf(t) === 'todo')))
         .map(q => ({ source: sources[q.section], threadId: q.thread.id }));
@@ -66,8 +54,6 @@ export async function runStepThrough(
         const thread = storageService.loadComments()?.threads.find(t => t.id === threadId);
         if (!thread || stageOf(thread) !== 'todo') { continue; }
 
-        // Re-present this thread until an action is taken; a cancelled Reply…
-        // comes back here.
         let done = false;
         while (!done) {
             await revealThread(thread, source.root);
@@ -113,12 +99,10 @@ export async function runStepThrough(
                 placeHolder: [source.title, `${base}:${thread.startLine + 1}`, who, stageTag(thread), `${i + 1}/${total}`]
                     .filter(Boolean)
                     .join(' · '),
-                // Let you click into the editor to scroll the code, then return to
-                // the still-open picker instead of it dismissing on focus loss.
                 ignoreFocusOut: true,
             });
 
-            if (!picked) { return; } // Esc — exit the walk
+            if (!picked) { return; }
 
             if (picked.reply) {
                 const text = await vscode.window.showInputBox({

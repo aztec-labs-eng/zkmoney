@@ -84,7 +84,6 @@ describe("inline resolution gating", () => {
     expect(shouldResolveInline(rows, "alice")).toBe(false)
     expect(shouldResolveInline(rows, "@alice.zk.money")).toBe(false)
     expect(inlinePanelState(rows, "alice", null)).toEqual({ kind: "none" })
-    // The saved row is still shown, so nothing invites a duplicate add.
     expect(filterContacts(rows, "alice").map((r) => r.tag)).toEqual(["alice"])
   })
 
@@ -167,7 +166,6 @@ describe("findContactEntry / addressKindLabel", () => {
   it("labels routable L2, pending-handshake, and L1 kinds distinctly", () => {
     const labels = [l2, pending, l1].map(addressKindLabel)
     expect(new Set(labels).size).toBe(3)
-    // A row with no kind is an L2 contact.
     expect(addressKindLabel({ ...l2, addressKind: "aztec-l2" })).toBe(labels[0])
   })
 

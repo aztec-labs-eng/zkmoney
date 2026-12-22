@@ -28,7 +28,6 @@ const withdrawal = (over: Partial<WithdrawalRecord> = {}): OnNetwork<WithdrawalR
   ...over,
 })
 
-/** A blob as older builds wrote it: one object, keyed by lowercase localId. */
 const FIXTURE_BLOB = JSON.stringify({
   wdraw_a: {
     localId: "wdraw_a",
@@ -72,7 +71,6 @@ const FIXTURE_BLOB = JSON.stringify({
 const open = (backend: MemoryBackend = memoryBackend()) =>
   createWithdrawals({ db: openDatabase(backend), now: () => Date.now() })
 
-/** Every record, newest first, once loaded. */
 const listed = async (store: ReturnType<typeof open>) =>
   [...(await store.all())].sort((a, b) => b.startTime - a.startTime).map((r) => r.localId)
 

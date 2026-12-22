@@ -1,16 +1,3 @@
-/**
- * Degraded paylink → PostHog copy. Raw `paylink_events` rows must never be exported wholesale —
- * that would bypass the k=5 read-time gate — so what ships is strictly weaker on every axis:
- * a second pepper re-HMACs the pid (PostHog's id joins to nothing in Postgres), rows wait out a
- * ~24h delay, timestamps are day-truncated on top of the stored hour truncation, and time-to-claim
- * crosses only as server-computed buckets. The k=5 views stay the gated precision path.
- *
- * Postgres is authoritative, so delivery is acknowledged: each batch is posted directly (never
- * through the forwarder's best-effort queue) and the cursor moves only over a batch PostHog
- * acknowledged. A batch PostHog refuses blocks every row behind it instead of being dropped. Every
- * row ships under a uuid derived from its id with the export pepper, so a batch resent after a lost
- * acknowledgement or a failed cursor write carries the same identity and PostHog deduplicates it.
- */
 import { createHmac } from "node:crypto"
 import type { PoolClient } from "pg"
 
@@ -20,11 +7,6 @@ import type { Pool } from "../db/pool.js"
 import { forwardedAppVersion } from "../routes/events.js"
 import type { PosthogEvent, PosthogForwarder } from "./forwarder.js"
 
-/**
- * Fail closed like ANALYTICS_PEPPER: a weak second pepper would let anyone who can read PostHog
- * brute the mapping back to stored pids. Absent = the paylink copy is off (the passthrough
- * forwarder is unaffected).
- */
 export function resolvePosthogPaylinkPepper(env: NodeJS.ProcessEnv = process.env): string | null {
   const pepper = env.POSTHOG_PAYLINK_PEPPER
   if (!pepper) return null
@@ -36,7 +18,6 @@ export function resolvePosthogPaylinkPepper(env: NodeJS.ProcessEnv = process.env
   return pepper
 }
 
-/** Same bucket, wallet-side ladder deliberately not reused: these are hour-resolution deltas. */
 function timeToClaimBucket(deltaSeconds: number): string {
   if (deltaSeconds < 0) return "out_of_order"
   if (deltaSeconds < 3_600) return "<1h"
@@ -58,17 +39,11 @@ interface ForwardableRow {
 }
 
 export const PAYLINK_FORWARD_INTERVAL_MS = 60 * 60 * 1000
-/** Rows per post, and so the most any run holds in memory at once. */
 export const PAYLINK_FORWARD_BATCH = 500
-/** A backlog beyond this many posts drains across later hourly runs. */
 const MAX_BATCHES_PER_RUN = 20
 
 const UUID_DOMAIN = "posthog-paylink-uuid:"
 
-/**
- * A v4-shaped uuid, the same for the same row on every send, that reveals neither the row id nor
- * the arrival order without the pepper.
- */
 export function paylinkEventUuid(pepper: string, id: string | number): string {
   const bytes = createHmac("sha256", pepper).update(`${UUID_DOMAIN}${id}`).digest().subarray(0, 16)
   bytes[6] = (bytes[6] & 0x0f) | 0x40
@@ -77,12 +52,9 @@ export function paylinkEventUuid(pepper: string, id: string | number): string {
 }
 
 function toPosthogEvent(row: ForwardableRow, pepper: string): PosthogEvent {
-  // Day truncation: the stored hour never reaches PostHog.
   const day = new Date(row.ts_hour)
   day.setUTCHours(0, 0, 0, 0)
   const delta = row.claim_delta_s === null ? null : Number(row.claim_delta_s)
-  // Same server-owned allowlist as /events: ingest admits arbitrary version strings (hex-address
-  // shapes included); anything outside the allowlist drops entirely.
   const appVersion = forwardedAppVersion(row.app_version ?? undefined)
   return {
     uuid: paylinkEventUuid(pepper, row.id),
@@ -94,7 +66,6 @@ function toPosthogEvent(row: ForwardableRow, pepper: string): PosthogEvent {
       flavor: row.flavor,
       amount_bucket: row.amount_bucket,
       ...(appVersion ? { app_version: appVersion } : {}),
-      // Claims with no created sibling (creator never consented) carry no bucket.
       ...(row.stage === "claimed" && delta !== null
         ? { time_to_claim: timeToClaimBucket(delta) }
         : {}),
@@ -116,12 +87,6 @@ function log(posthog: PosthogForwarder, event: string, fields: Record<string, nu
   )
 }
 
-/**
- * The next rows past the cursor, as the cursor read saw it. Rows are taken as a contiguous id
- * prefix, stopping at the first row still inside the 24h delay, so a row whose transaction-start
- * timestamp lags its id (ids and `now()` are not jointly monotonic under concurrency) is waited
- * for, never skipped.
- */
 async function readBatch(
   client: PoolClient,
 ): Promise<{ cursor: string; rows: ForwardableRow[]; more: boolean }> {
@@ -153,13 +118,6 @@ async function readBatch(
   }
 }
 
-/**
- * Ship matured rows in acknowledged batches, up to MAX_BATCHES_PER_RUN per call. Returns rows
- * PostHog acknowledged. Never throws.
- *
- * One replica at a time, through a session advisory lock; the cursor moves only from the value the
- * batch was read under, so a writer that raced it stops the run rather than skipping rows.
- */
 export async function forwardPaylinkEvents(
   pool: Pool,
   posthog: PosthogForwarder,
@@ -212,7 +170,6 @@ export async function forwardPaylinkEvents(
     }
     return total
   } catch (err) {
-    // pg error code only — never row contents.
     console.error("[posthog-paylink] forward failed:", (err as { code?: string }).code ?? "unknown")
     return total
   } finally {
@@ -220,7 +177,6 @@ export async function forwardPaylinkEvents(
   }
 }
 
-/** Hourly, first run immediate, one run at a time; the stopper settles that run. */
 export function startPaylinkForwardJob(
   pool: Pool,
   posthog: PosthogForwarder,

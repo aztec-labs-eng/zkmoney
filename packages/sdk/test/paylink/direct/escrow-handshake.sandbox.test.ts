@@ -1,10 +1,3 @@
-/**
- * Probe: a PXE that never saw the creator finds a new link's escrow note with the escrow keys
- * alone, and an old link's note with its `escrowTagSecret`.
- *
- * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL.
- */
-
 import { beforeAll, it, describe, expect } from "vitest"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -47,7 +40,6 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
   let tokenArtifact: ContractArtifact
   let paylinkArtifact: ContractArtifact
   let sent: bigint
-  // Escrows tagged the way a PXE did before handshake tagging.
   const legacyEscrows = new Set<string>()
 
   beforeAll(async () => {
@@ -95,7 +87,6 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
       artifact: paylinkArtifact,
       keyMaterial: keys,
     })
-    // Tag sender is the creator, as in a deposit.
     const result: { txPromise?: Promise<unknown> } = await sandbox.tokenService.sendToken(
       escrow.address,
       SENT_HUMAN,
@@ -125,7 +116,6 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
     return { escrow, keys, link: decodePaylinkInline(encodePaylinkInline(link)) }
   }
 
-  /** No creator account, no registered senders. */
   async function newReader(name: string) {
     const reader = await ObsidionWalletTest.create(
       node,
@@ -159,7 +149,6 @@ describe("escrow note discovery (creator absent from the reader's PXE)", () => {
     const { escrow, keys, link } = await fundEscrow(true)
     expect(link.escrowTagSecret).toBeDefined()
 
-    // Control: the escrow keys alone miss the old tag.
     const control = await newReader("escrow-old-control")
     await registerPaylinkContractWithKeys({
       wallet: control.reader,

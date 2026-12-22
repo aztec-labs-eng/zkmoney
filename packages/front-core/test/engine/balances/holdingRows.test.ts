@@ -1,5 +1,4 @@
 // @vitest-environment node
-// "You're earning on" lists every line, named by the profile, valued in dollars.
 import { describe, expect, it } from "vitest"
 import type {
   DeploymentHoldings,
@@ -57,7 +56,6 @@ const WORDS = {
   [NEW_VAULT.id]: { rateName: "New Vault Rate", new: true, ...FACTS },
   [OLD_VAULT.id]: { rateName: "Old Vault Rate", new: true, ...FACTS },
 }
-/** A 6-decimal asset's vault at 1.05 a share, at 5% a year. */
 const usdcPrice = (holding: Holding): SavingsPriceRead => ({
   holding,
   sharePrice: 1_050_000n,

@@ -1,4 +1,3 @@
-/** One announce per request, and a failed one re-keys the link. */
 import { createPace } from "@obsidion/core/cadence"
 import { fixed, memoryStore, queries } from "@obsidion/front-core/headless"
 import type { LinkAnnouncer, LinkKey } from "@obsidion/sdk"
@@ -6,10 +5,8 @@ import { describe, expect, it } from "vitest"
 import { shortLinks } from "../../../src/flows/requests/shortLinks"
 
 const BYTES = new Uint8Array([1, 2, 3])
-/** An any-amount request. */
 const ANY = { atomic: 0n, decimals: 18 }
 
-/** The part over an announce the case lands or fails, recording each announce and save. */
 function links() {
   const announced: LinkKey[] = []
   const saved: LinkKey[] = []

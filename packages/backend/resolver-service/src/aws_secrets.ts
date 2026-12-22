@@ -10,7 +10,6 @@ export async function loadAwsSecrets(): Promise<void> {
   if (pending.length === 0) {
     return;
   }
-  // A lazy import keeps local deployments independent of AWS credentials.
   const { GetSecretValueCommand, SecretsManagerClient } = await import('@aws-sdk/client-secrets-manager');
   const client = new SecretsManagerClient({});
   try {

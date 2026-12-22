@@ -1,8 +1,6 @@
-/** A split share's pay sheet: idle, paying through the send's stages, then done or failed. */
 import type { PayStage } from "../contacts/contactPay"
 import type { Report } from "../requests/requestLandingTransition"
 
-/** `failed` holds why the last pay didn't go through; Pay tries again. */
 export type SharePay =
   | { phase: "idle" }
   | { phase: "paying"; stage?: PayStage }
@@ -13,7 +11,6 @@ export type SharePayEvent =
   | { type: "pay" }
   | { type: "staged"; stage: PayStage }
   | { type: "paid" }
-  /** The user stopped it before proving, or closed the passkey prompt: nothing was sent. */
   | { type: "cancelled" }
   | { type: "failed"; error: unknown }
 
@@ -32,10 +29,6 @@ export function sharePayTransition(s: SharePay, e: SharePayEvent): SharePay {
   }
 }
 
-/**
- * Saying again that the payer paid another way, from the sheet's paid page: when they last said
- * it, and the try under way.
- */
 export interface ShareRemind {
   at: number
   report: Report

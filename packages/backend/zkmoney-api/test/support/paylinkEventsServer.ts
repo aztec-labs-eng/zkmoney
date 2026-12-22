@@ -3,10 +3,6 @@ import type { AddressInfo } from "node:net"
 import type { Pool } from "../../src/db/pool.js"
 import { createPaylinkEventsRouter } from "../../src/routes/paylinkEvents.js"
 
-/**
- * The real /paylink-events route on loopback, with the INSERT captured instead of stored: lets a
- * client suite post what its emitters actually send through the route's validation.
- */
 export async function paylinkEventsServer() {
   const inserts: unknown[][] = []
   const pool = {

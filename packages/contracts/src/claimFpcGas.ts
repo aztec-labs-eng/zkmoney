@@ -1,12 +1,3 @@
-/**
- * ClaimFPC's gas globals, read out of its compiled artifact.
- *
- * The contract declares them as `#[abi(...)]` globals (claim_fpc/src/main.nr): `fpc_gas` is the
- * entrypoint overhead charged once per sponsored batch, `fpc_refuel_gas` is what one `refuel` tx
- * declares, and `fpc_gate_gas` holds one entry per gate — what that gate's self-call adds to a
- * `subscribe`. They are the contract's numbers, not deploy inputs. Reading them here is what lets
- * the deploy config and the clients derive budgets against exactly what the circuit charges.
- */
 import ClaimFPCContractArtifactJson from "./artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json" with { type: "json" }
 
 export interface ClaimFpcOverheadGas {
@@ -28,7 +19,6 @@ interface AbiStructValue {
   fields: { name: string; value: AbiIntegerValue }[]
 }
 
-/** Each entry is `{ name: "<CONST_NAME>", value: <struct> }`. */
 interface AbiGlobalEntry {
   name: string
   value: AbiStructValue
@@ -62,32 +52,23 @@ function gasGlobal(tag: string, name?: string): ClaimFpcOverheadGas {
   return { daGas: integerField(tag, global, "da_gas"), l2Gas: integerField(tag, global, "l2_gas") }
 }
 
-/** The gate globals, by the contract's name for each. */
 export const CLAIM_FPC_GATE_GAS_GLOBALS = {
   nameClaim: "NAME_CLAIM_GATE_GAS",
   registration: "REGISTRATION_GATE_GAS",
-  /** A rail entered by gift alone runs no gate. */
   none: null,
 } as const
 
 let cachedOverhead: ClaimFpcOverheadGas | undefined
 let cachedRefuel: ClaimFpcOverheadGas | undefined
 
-/** The gas ClaimFPC charges every sponsored batch before any whitelisted call. */
 export function claimFpcOverheadGas(): ClaimFpcOverheadGas {
   return (cachedOverhead ??= gasGlobal(FPC_GAS_TAG))
 }
 
-/** The gas one `refuel` tx declares (the circuit caps its fee at these limits priced at the
- * config's fee-per-gas, or at the claimed amount if smaller). */
 export function claimFpcRefuelGas(): ClaimFpcOverheadGas {
   return (cachedRefuel ??= gasGlobal(FPC_REFUEL_GAS_TAG))
 }
 
-/**
- * What one gate's self-call adds to a `subscribe`, on top of the entrypoint overhead. The contract
- * puts it in the `GateReceipt`, so this is the same number the circuit prices the batch cap with.
- */
 export function claimFpcGateGas(
   gate: keyof typeof CLAIM_FPC_GATE_GAS_GLOBALS,
 ): ClaimFpcOverheadGas {

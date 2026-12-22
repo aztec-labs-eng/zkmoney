@@ -47,10 +47,6 @@ const owed: SipaDepositEvent = {
   at: NOW,
 }
 
-/**
- * Every broadcast event, and the state it leaves a broadcast in from each state: a state,
- * `undefined` when the record is left as it is, or `null` when the broadcast leaves it.
- */
 const TABLE: [string, SipaDepositEvent, (from: BroadcastState | "none") => unknown][] = [
   ["broadcastOwed", owed, (from) => (from === "none" ? "queued" : undefined)],
   ["broadcastRetry", { type: "broadcastRetry" }, () => undefined],

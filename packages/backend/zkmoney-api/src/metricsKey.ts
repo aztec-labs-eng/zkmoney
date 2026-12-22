@@ -1,13 +1,7 @@
-/**
- * Ingest gate: mutating routes require the x-metrics-key header the web wallet's /svc proxy stamps
- * server-side (web-wallet/ZKMONEY_METRICS_KEY — same value as this service's
- * zkmoney-api/METRICS_KEY). Kept out of app.ts so it tests without the app's workspace deps.
- */
 
 import { createHash, timingSafeEqual } from "node:crypto"
 import type { NextFunction, Request, Response } from "express"
 
-/** Fail closed, as with the pepper: an absent or sentinel key would leave ingest open. */
 export function resolveMetricsKey(env: NodeJS.ProcessEnv = process.env): string {
   const key = env.METRICS_KEY
   if (!key || key === "REPLACE" || key.length < 32) {
@@ -18,7 +12,6 @@ export function resolveMetricsKey(env: NodeJS.ProcessEnv = process.env): string 
   return key
 }
 
-/** Comparing fixed-length digests keeps timingSafeEqual applicable to any presented length. */
 export function requireMetricsKey(key: string) {
   const expected = createHash("sha256").update(key).digest()
   return (req: Request, res: Response, next: NextFunction) => {
@@ -26,7 +19,6 @@ export function requireMetricsKey(key: string) {
       .update(req.get("x-metrics-key") ?? "")
       .digest()
     if (!timingSafeEqual(presented, expected)) {
-      // "no key" = a caller that bypassed the svc proxy; "key mismatch" = a mis-seeded proxy key.
       console.warn(`[metrics-key] 401 ${req.method} ${req.path}: ${req.get("x-metrics-key") ? "key mismatch" : "no key"}`)
       res.status(401).json({ error: "unauthorized" })
       return

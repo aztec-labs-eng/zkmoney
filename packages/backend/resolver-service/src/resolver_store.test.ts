@@ -14,11 +14,9 @@ const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce
 
 type ContractHooks = {
   openStore: () => Promise<ResolverStore>;
-  /** Backdoor into the nonce counter so exhaustion is seedable without MAX_NONCE allocations. */
   setNonceCount: (store: ResolverStore, user: Hex, day: number, n: number) => Promise<void>;
 };
 
-/** Behavior every ResolverStore backend must satisfy; each backend instantiates it below. */
 function describeResolverStoreContract(name: string, { openStore, setNonceCount }: ContractHooks): void {
   describe(`${name} nonces`, () => {
     let store: ResolverStore;
@@ -42,8 +40,6 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       expect(await store.nextNonce(USER, 100)).toBe(1);
     });
 
-    // Without per-key serialization, concurrent read-modify-writes would reuse a nonce. Firing 50 at once must still
-    // yield a gapless 0..49, proving each call saw the prior write.
     it('concurrent allocations never collide', async () => {
       const results = await Promise.all(Array.from({ length: 50 }, () => store.nextNonce(USER, 7)));
       expect(new Set(results).size).toBe(50);
@@ -71,7 +67,6 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
         await store.nextNonce(USER, day);
       }
       expect(await store.pruneNonces(12)).toBe(1);
-      // The pruned day's counter restarts at 0; the kept days continue where they left off.
       expect(await store.nextNonce(USER, 10)).toBe(0);
       expect(await store.nextNonce(USER, 11)).toBe(1);
       expect(await store.nextNonce(USER, 12)).toBe(1);
@@ -87,8 +82,6 @@ describeResolverStoreContract('LmdbResolverStore', {
   },
 });
 
-// Needs a live Postgres (docker run -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine and
-// OXIDE_TEST_PG_URL=postgres://postgres@localhost:5432/postgres). Skipped when unset.
 const PG_URL = process.env.OXIDE_TEST_PG_URL;
 (PG_URL ? describe : describe.skip)('PgResolverStore backend', () => {
   let pool: pg.Pool;

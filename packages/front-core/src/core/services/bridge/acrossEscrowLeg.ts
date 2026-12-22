@@ -7,10 +7,6 @@ import {
 } from "@obsidion/sdk"
 import type { BridgeLeg, EscrowKind } from "./escrowLeg"
 
-/**
- * An Across bridge-out's escrow. The route's tokens and decimals follow from the output token and
- * the chain, so the record keeps only what the wallet chose.
- */
 export const acrossEscrow: EscrowKind<BridgeLeg> = {
   leg(record) {
     const { bridgeOut, swapOutput, swapEscrow: escrow, swapEscrowFactory: factory } = record

@@ -8,14 +8,8 @@ import type { GasSettings } from "@aztec-labs/stdlib/gas"
 
 export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
   constructor(
-    /**
-     * Address of the account that will pay the fee
-     */
     private feePayer: AztecAddress,
 
-    /**
-     * Gas settings used to compute the maximum fee the user is willing to pay
-     */
     protected gasSettings: GasSettings,
   ) {}
 

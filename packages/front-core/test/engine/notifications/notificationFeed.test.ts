@@ -123,7 +123,6 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
 const ids = (s: NotificationSources, events = new Map<string, NotificationEvent>()) =>
   deriveNotifications(s, events, NOW).map((e) => e.id)
 
-/** Every derived id seen at `at`, as the writer stamps them. */
 const seenAll = (s: NotificationSources, events = new Map<string, NotificationEvent>(), at = NOW) =>
   new Map<string, NotificationState>(
     deriveNotifications(s, events, NOW).map((e) => [e.id, { id: e.id, firstSeenAt: at }]),
@@ -262,7 +261,6 @@ describe("bridge entries", () => {
       kind: "bridgeEnded",
       item: { record: { inboxIndex: "3", sweepTxHash: "0xs3" } },
     })
-    // Opening the earlier claim opens its own payment's row, not the address's latest.
     expect(earlier.target).toMatchObject({ sourceId: `${addr("d1")}:3` })
     expect(shown.find((e) => e.id === done("4"))!.target).toMatchObject({ sourceId: addr("d1") })
   })

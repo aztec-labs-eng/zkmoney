@@ -10,12 +10,6 @@ import { rememberReissuedClaim } from "../registration/receivedClaims"
 import { runDetectionTick } from "../registration/registrationDetection"
 import type { SignupFront, SignupSession } from "./signupFlow"
 
-/**
- * Re-signs a lapsed quote in a forced detection tick. The tick reads the Registry first: a name
- * this account now holds needs no quote, and a name someone else holds closes the record, which
- * `taken` says. Any other outcome that leaves the quote lapsed throws, so Activate can try again.
- * `signDeps` builds what the re-sign needs from the account's keys; none leaves the tick pending.
- */
 export async function renewRegistrationQuote(
   session: SignupSession,
   front: Pick<SignupFront, "askRules" | "detectionDeps">,
@@ -28,7 +22,6 @@ export async function renewRegistrationQuote(
     getSignDeps: async (record) => {
       const built = await signDeps(record)
       if (!built) return null
-      // The terms follow a re-issued claim.
       const { accountService } = built
       return {
         ...built,

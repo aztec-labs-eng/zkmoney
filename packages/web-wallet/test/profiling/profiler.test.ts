@@ -2,10 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Profiler } from "../../src/profiling"
 import { installFetchInterceptor, installTeeInterceptor } from "../../src/profiling/interceptors"
 
-/** The suite's profiler, as the panel builds one for its page. */
 const profiler = new Profiler()
 
-/** One recording, so a test asserts on the spans its own body produced. */
 async function record(run: () => Promise<void> | void) {
   profiler.start("test")
   await run()
@@ -24,8 +22,6 @@ describe("runSpan", () => {
 
     expect(names(report)).toEqual(["outer"])
     expect(report.records[0].category).toBe("wallet")
-    // setTimeout(10) can fire early and performance.now deltas read under; assert the span was
-    // measured at roughly the sleep length without pinning timer precision.
     expect(report.records[0].duration).toBeGreaterThanOrEqual(5)
   })
 
@@ -46,8 +42,6 @@ describe("runSpan", () => {
     const leaked = profiler.span("slow", "node", () => new Promise((r) => setTimeout(r, 20)))
     profiler.stop()
 
-    // The generation counter is what isolates recordings: `slow` resolves inside the second
-    // recording's window and must not be attributed to it.
     const second = await record(async () => {
       await leaked
       await profiler.span("own", "wallet", async () => {})
@@ -64,7 +58,6 @@ describe("runSpan", () => {
   it("stamps the environment onto every report", async () => {
     const report = await record(() => {})
     expect(report.env).toMatchObject({ origin: window.location.origin })
-    // jsdom loads no zone.js, so a report from it is always a flat one.
     expect(report.env.zoneTracking).toBe(false)
   })
 })
@@ -113,7 +106,6 @@ describe("fetch interceptor", () => {
       await fetch("/assets/barretenberg.wasm")
     })
     expect(names(report)).toEqual(["GET /svc/account/health"])
-    // Both still reached the real fetch — instrumentation never swallows a request.
     expect(seen).toHaveLength(2)
   })
 
@@ -124,7 +116,6 @@ describe("fetch interceptor", () => {
 })
 
 describe("instrumentWallet", () => {
-  /** A wallet-shaped object: prototype methods, a node, a PXE with a sub-service. */
   function fakeWallet() {
     class Wallet {
       constructor(public pxe: any, public node: any) {}
@@ -171,8 +162,6 @@ describe("instrumentWallet", () => {
   })
 
   it("wraps a get-trap proxy by reference instead of patching through it", async () => {
-    // PXE's caching node wrapper is one of these: writing a method onto it lands under the trap,
-    // whose closure calls straight back in. The facade path is what keeps that from recursing.
     const target = { getBlockNumber: async () => 3 }
     const trapped = new Proxy(target, {
       get: (t, p) => {
@@ -255,7 +244,6 @@ describe("instrumentWallet", () => {
 })
 
 describe("TEE signer interceptor", () => {
-  /** TeeSigner's methods live on a prototype and its key material sits beside them. */
   class FakeSigner {
     readonly publicKey = "0xpub"
     async signTokenOperation() {
@@ -264,7 +252,6 @@ describe("TEE signer interceptor", () => {
     }
   }
 
-  /** A service as the sdk builds one, reading back the signer `setTeeSigner` gave it. */
   async function service() {
     const { ServiceBase } = await import("@obsidion/sdk")
     class Probe extends ServiceBase {
@@ -303,12 +290,11 @@ describe("TEE signer interceptor", () => {
   it("leaves a cleared signer cleared, so the service still refuses to sign", async () => {
     const probe = await service()
     probe.setTeeSigner(undefined)
-    expect(() => probe.signer()).toThrow("TEE signer not wired") // debt-check-ignore: the sdk's untyped developer error, not copy
+    expect(() => probe.signer()).toThrow("TEE signer not wired")
   })
 })
 
 describe("staged finalizer", () => {
-  /** The shape sendTx receives: an options bag whose `finalize` does the TEE payload work. */
   function fakeWalletWithStagedSend() {
     const node = { getWitness: async () => "witness" }
     class Wallet {
@@ -330,7 +316,6 @@ describe("staged finalizer", () => {
         {},
         {
           finalize: async () => {
-            // The reads that precede the enclave call — the cost being hunted.
             await wallet.node.getWitness()
             await wallet.node.getWitness()
             return { payload: {} }
@@ -341,8 +326,6 @@ describe("staged finalizer", () => {
 
     expect(names(report)).toContain("finalize")
     expect(report.records.find((r) => r.name === "finalize")?.category).toBe("tee")
-    // Both gathering reads land in the recording; their attribution TO the finalize span needs
-    // zone tracking, which jsdom has none of — profilerZone.test.ts asserts that half.
     expect(report.records.filter((r) => r.name === "getWitness")).toHaveLength(2)
   })
 

@@ -1,8 +1,3 @@
-// One web wallet E2E world, entirely in this process: the generated snapshot (generate.ts) restored into a light
-// node and L1, and the sandbox's services (config-service, account-service on PGlite, mock enclave, resolver, relayer)
-// with a fixture coordinator speaking the shared stack's protocol (packages/sdk/test/shared-stack/server.ts). Every one
-// sits at its placeholder origin (`*.e2e.invalid`): no port is opened and no process started. In-process clients reach
-// them through `fetch`, a browser through its context's routes. One world runs in a process at a time.
 import { randomUUID } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -25,11 +20,8 @@ import { installVirtualListen, nodeHandler } from "./virtualNet.js"
 
 export type { E2EWorld }
 
-/** Anvil #8, the relayer's key in the shared stack: not the deployer, so the two never race on a nonce. */
 const RELAYER_KEY = "0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97"
-/** Anvil's first dev key: the sandbox deployer, which owns the test token's mint. */
 const DEPLOYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
-/** The account-service blocklist's domain: the sandbox deploy's ENS domain. */
 const ENS_DOMAIN = "sandbox.oxide"
 
 let running = false
@@ -44,8 +36,6 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
   const dir = mkdtempSync(join(tmpdir(), "e2e-world-"))
   const unroutes: (() => void)[] = []
   const services: Service[] = []
-  // A service's own state (an invite, the coordinator's transfers) changes outside any block: a request that may
-  // write signals a change as a new block does.
   const serviceListeners = new Set<() => void>()
   let servicePending = false
   const serviceChanged = () => {
@@ -63,10 +53,7 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
       return response
     }
 
-  // ---- the chain: light node and L1, at their placeholders ----
   const { startWorld } = await import("../../../../sdk/test/lightnode/world.js")
-  // A sequencer takes a moment to include a tx, and the wallet shows a sent tx in that gap: kept as
-  // short as a spec polling for it still sees it.
   const world = await startWorld({ inclusionDelayMs: 250 })
   await world.restore(join(snapshotDir, "world"))
   unroutes.push(world.routeAt({ node: PLACEHOLDERS.node, l1: PLACEHOLDERS.l1 }))
@@ -84,11 +71,9 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
     ),
   )
 
-  // ---- what the manifest names: the SDN list and the mock enclave ----
   unroutes.push(routeSdnFixture())
   unroutes.push(await routeMockEnclave(join(snapshotDir, "env", "mock-tee.env")))
 
-  // ---- config-service: the snapshot's manifest, and a profile minted now (profiles expire) ----
   const manifestPath = join(snapshotDir, "oxide-sandbox.json")
   const { buildSandboxProfile, writeProfileFile, SANDBOX_HOLDING_COPY_PATH } = await import(
     "../../../../backend/config-service/src/generateSandboxProfile.js"
@@ -119,14 +104,12 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
   })
   unroutes.push(routeOrigin(PLACEHOLDERS.config, nodeHandler(config as never)))
 
-  // ---- account-service on its own PGlite database ----
   const accountDb = await accountServiceDatabase(ENS_DOMAIN)
   const accountEnv = {
     ...readEnv(join(snapshotDir, "env", "account-service.env")),
     CONFIG_PROFILE_URL: `${PLACEHOLDERS.config}/profiles/sandbox.json`,
     OXIDE_ACCOUNT_L1_RPC_URL: PLACEHOLDERS.l1,
   }
-  // Its config and secrets read process.env while it boots; it has its env for that long only.
   const account = await withEnv(accountEnv, async () => {
     const { createApp, resolveBootConfig } = await import(
       "../../../../backend/account-service/app.js"
@@ -139,7 +122,6 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
   unroutes.push(routeOrigin(PLACEHOLDERS.account, signalling(nodeHandler(account.app as never))))
   services.push({ name: "account-service", stop: () => account.shutdown() })
 
-  // ---- the resolver (watcher, CCIP gateway, sweeps) and the relayer (l1-operations) ----
   services.push(
     await startResolver({
       envFile: join(snapshotDir, "env", "resolver.env"),
@@ -153,17 +135,14 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
       privateKey: RELAYER_KEY,
     }),
   )
-  // The services' loops keep their production intervals as a backstop; a new block runs them at once.
   unroutes.push(world.onChange(runServiceLoops))
 
-  // ---- the suite's own L1 key and withdrawal recipient, as the shared coordinator's `activate` hands out ----
   const { generatePrivateKey, privateKeyToAccount } = await import("viem/accounts")
   const { foundry } = await import("viem/chains")
   const suiteKey = generatePrivateKey()
   const recipient = privateKeyToAccount(generatePrivateKey()).address
   await world.l1.chain.setBalance(privateKeyToAccount(suiteKey).address, 10n ** 20n)
 
-  // ---- the coordinator: the shared stack's fixture protocol, for this world alone ----
   const node = world.node as unknown as {
     mineBlock(): Promise<void>
     warpL2TimeAtLeastBy(seconds: number): Promise<void>
@@ -180,7 +159,6 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
     "function mint(address to, uint256 amount)",
     "function transfer(address to, uint256 amount) returns (bool)",
   ])
-  /** Sends `functionName` on the token as `key` and waits for its receipt. */
   const sendAs = async (key: `0x${string}`, functionName: "mint" | "transfer", args: unknown[]) => {
     const wallet = createWalletClient({
       account: privateKeyToAccount(key),
@@ -197,7 +175,6 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
     if (receipt.status !== "success") throw new Error(`${functionName} reverted: ${hash}`)
     return hash
   }
-  // The shared coordinator pays out of a treasury because suites share its nonce; a world mints to its one suite.
   const mintToSuite = (amount: bigint) =>
     sendAs(DEPLOYER_KEY, "mint", [privateKeyToAccount(suiteKey).address, amount])
   const operations: Record<string, (body: Record<string, unknown>) => Promise<unknown>> = {

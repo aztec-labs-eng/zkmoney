@@ -14,8 +14,6 @@ const DAI_PORTAL = '0x00000000000000000000000000000000000000a1' as Address;
 const USDC_PORTAL = '0x00000000000000000000000000000000000000a2' as Address;
 const ROLLUP = '0x00000000000000000000000000000000000000b1';
 
-/** A deposit factory on a table of rollup version 5 that routes each token of `rows` to its portal, on the canonical
- *  rollup. */
 function client(
   rows: Record<Address, Address>,
   chain: { frozen?: Address[]; canonicalRollup?: string; chainId?: bigint } = {},

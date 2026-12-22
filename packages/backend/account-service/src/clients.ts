@@ -1,9 +1,3 @@
-/**
- * viem L1 client for the domain signer's chain-time clock (DomainService.chainNow). The Registry
- * enforces NameClaim/waiver deadlines in block time, so the signer reads the latest block's
- * timestamp through this client rather than trusting service wall-clock time.
- */
-
 import {
   type Address,
   type Chain,
@@ -19,7 +13,6 @@ import {
 import { foundry, mainnet, sepolia } from "viem/chains"
 import { readNameOf, readUserAddress } from "@obsidion/l1-contracts/name_registry.js"
 
-/** The supported L1 targets: mainnet, Sepolia, and local anvil (plan Q9). */
 export function chainFor(chainId: bigint): Chain {
   switch (chainId) {
     case 1n:
@@ -44,7 +37,6 @@ export function createL1PublicClient(rpcUrl: string, chainId: bigint): PublicCli
 
 const USED_TERMS_NONCES_ABI = parseAbi(["function usedTermsNonces(uint256) view returns (bool)"])
 
-/** Whether `register()` burned a SignedTerms nonce: the terms ledger's proof that a name registered. */
 export function createTermsConsumedReader(
   client: PublicClient,
   registrationController: Address,
@@ -58,7 +50,6 @@ export function createTermsConsumedReader(
     })
 }
 
-/** Whether the NameRegistry holds `nameHash`: it reads a zero owner for a free name. */
 export function createNameRegisteredReader(
   client: PublicClient,
   registry: Address,
@@ -66,8 +57,6 @@ export function createNameRegisteredReader(
   return async (nameHash) => (await readUserAddress(client, registry, nameHash)) !== zeroAddress
 }
 
-/** Whether `account` holds a name. `nameOf` never clears, and the sweep that registers a name also
- * takes the first deposit, so a set name proves that deposit. */
 export function createAccountNamedReader(
   client: PublicClient,
   registry: Address,

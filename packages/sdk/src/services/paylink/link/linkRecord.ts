@@ -1,8 +1,3 @@
-// A record that outgrows one locator log is split into parts announced in one transaction. Each part
-// opens with its version, the id of the publish it belongs to, its index and the part count, all
-// under the link key's signature. A reader takes the highest version whose parts are all there, so a
-// copy of an older log announced again never rolls the record back.
-
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   findLinkPayloads,
@@ -18,17 +13,14 @@ const HEADER_BYTES = VERSION_BYTES + PUBLISH_BYTES + 2
 const MAX_VERSION = 0xffffffff
 
 export const LINK_RECORD_PART_BYTES = MAX_LINK_PAYLOAD_BYTES - HEADER_BYTES
-/** One sponsored transaction carries at most five calls; four parts leave room for a gate. */
 export const MAX_LINK_RECORD_PARTS = 4
 export const MAX_LINK_RECORD_BYTES = LINK_RECORD_PART_BYTES * MAX_LINK_RECORD_PARTS
 
 export interface LinkRecord {
-  /** Counts up from 1 with each publish. */
   version: number
   bytes: Uint8Array
 }
 
-/** The payloads one publish of `record` announces, one per part. */
 export function linkRecordPayloads(
   record: LinkRecord,
   publishId: number = new DataView(crypto.getRandomValues(new Uint8Array(4)).buffer).getUint32(0),
@@ -64,7 +56,6 @@ interface Publish {
   parts: Map<number, Uint8Array>
 }
 
-/** The newest complete record among a link's payloads; the later publish wins a tied version. */
 export function latestLinkRecord(
   found: readonly Pick<LocatedLink, "bytes" | "blockNumber">[],
 ): LinkRecord | undefined {
@@ -106,7 +97,6 @@ export function latestLinkRecord(
   return { version: latest.version, bytes }
 }
 
-/** The newest complete record published under `seed`, or undefined while none is. */
 export async function findLinkRecord(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
   contractService: ContractClasses,

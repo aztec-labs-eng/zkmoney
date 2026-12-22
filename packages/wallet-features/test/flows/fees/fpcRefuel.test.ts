@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The refuel task's checks run as background proofs, and a burst of owed checks shares one. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import {
@@ -19,7 +18,6 @@ import { fpcRefuels, REFUEL_COOLDOWN_MS } from "../../../src/flows/fees/fpcRefue
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
 
-/** The tests start half a second past a whole second, so the page's clock ends the cooldown on the next one. */
 const COOLDOWN_ENDS = REFUEL_COOLDOWN_MS + 500
 
 function deferred() {
@@ -40,10 +38,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/**
- * A started session's refuel task, owed nothing yet, over a fake check that ends when `checked`
- * resolves; `failing` fails once. Each check moves its FPC's cursor one block on.
- */
 async function refuels(failing = new Set<string>()) {
   const prover = createProver({ now: () => Date.now() })
   const owed = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
@@ -77,7 +71,6 @@ async function refuels(failing = new Set<string>()) {
     sinceLoad: () => performance.now(),
   })
   runtime = started
-  /** What a sponsored flow's `oweFpcRefuel` does. */
   const owe = (target = fpc("0xa")) =>
     owed.set(new Map(owed.get()).set(target.address.toString(), target))
   await settle()
@@ -125,7 +118,6 @@ describe("the FPC refuel task", () => {
     await running
     await settle()
     expect(log).toEqual(["0xa", "flow", "0xb"])
-    // The flow owes 0xa again: its next check waits for the cooldown.
     await vi.advanceTimersByTimeAsync(COOLDOWN_ENDS)
     expect(log).toEqual(["0xa", "flow", "0xb", "0xa"])
   })

@@ -1,7 +1,4 @@
 // @vitest-environment node
-// An upgraded device's Savings moves, as the base build wrote them (`savingsStore.base.json`), read
-// by the moves store and the replay. The base build's historic import had carried two retired
-// rollup's moves into the same database.
 import { deploymentHoldings, oxideManifestDeployments } from "@obsidion/core/oxide"
 import { isAddressEqual, type Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
@@ -53,13 +50,11 @@ async function converted(entries: Record<string, string> = CURRENT) {
 const caseOf = (name: Case) =>
   base.cases[name] as (typeof base.cases)[Case] & Record<string, string>
 
-/** The phase each retired move converts to: one that never settled is `migrated`. */
 const RETIRED: [Case, MovePhase][] = [
   ["retiredOpen", "migrated"],
   ["retiredClaimed", "claimed"],
 ]
 const RETIRED_IDS = new Set(RETIRED.map(([name]) => caseOf(name).withdrawalLocalId))
-/** This rollup's moves whose burn mined: the chain shows each one. */
 const MINED: Case[] = [
   "burned",
   "releasedNoDeposit",
@@ -93,7 +88,6 @@ describe("converting the retired moves the base build carried", () => {
       if (record.rail !== "skyEscrow") throw new Error("not an escrow move")
       expect(isAddressEqual(record.escrow.factory, base.addresses.factory as Address)).toBe(true)
       expect(isAddressEqual(record.escrow.address, saved.escrow as Address)).toBe(true)
-      // The quote keeps the executor's fee the move in paid, and the burn's figures still add up.
       const quote = record.quote!
       const burn = JSON.parse(CURRENT[`acct/withdrawals/${saved.withdrawalLocalId}`]!) as {
         withdrawalFee: string
@@ -175,7 +169,6 @@ describe("an upgraded device's moves of this rollup", () => {
   })
 })
 
-/** `entries` with `name`'s saved move and burn edited. */
 function edited(
   entries: Record<string, string>,
   name: Case,
@@ -193,14 +186,12 @@ function edited(
   return { ...entries, [moveKey]: JSON.stringify(move), [burnKey]: JSON.stringify(burn) }
 }
 
-/** `console.warn` silenced, holding the calls made from here on. */
 function warnings() {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
   warn.mockClear()
   return warn
 }
 
-/** Retired moves that pass the shape check and hold a figure or field that does not read. */
 const MALFORMED: [string, Case, Parameters<typeof edited>[2]][] = [
   ["an amount that is no whole number", "retiredOpen", { move: (m) => (m.amount = "12.5") }],
   [
@@ -249,7 +240,6 @@ describe("converting what a retired move's records cannot place", () => {
       expect(byId.size).toBe(RETIRED.length - 1)
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
       expect(warn.mock.calls.flat().join(" ")).toMatch(/skipped 1 saved move\(s\): malformed/)
-      // As for a damaged move: its old keys stay, and the store's version is saved.
       const kept = Object.fromEntries(Object.keys(entries).map((k) => [k, backend.entries.get(k)]))
       expect(kept).toEqual(entries)
       expect(backend.entries.has("acct/meta/moves")).toBe(true)

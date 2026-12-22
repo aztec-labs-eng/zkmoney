@@ -1,4 +1,3 @@
-/** A notification's target becomes `/activity` router state, which the feed resolves back to a row. */
 import { describe, expect, it, vi } from "vitest"
 import type { NotificationEntry } from "@obsidion/front-core"
 
@@ -8,7 +7,6 @@ vi.mock("@obsidion/web-ds", () => ({
   Icon: () => null,
 }))
 
-/** Whether the open registration is one a payment link funds. */
 const ticket = vi.hoisted(() => ({ value: false }))
 vi.mock("../../../wallet-features/src/flows/paylink/ticketContinuation", () => ({
   pendingTicketRegistration: () => ticket.value,
@@ -18,7 +16,6 @@ vi.mock("../../../wallet-features/src/flows/paylink/ticketContinuation", () => (
 const { notificationRoute } = await import(
   "../../src/ui/shell/NotificationsPanel/notificationRoute"
 )
-/** The session the route reads; the mocked ticket check reads nothing of it. */
 const session = {} as never
 const { detailNoticeFor } = await import(
   "../../src/ui/activity/ActivityDetailHost/ActivityDetailHost"
@@ -137,7 +134,6 @@ describe("notification target -> activity detail", () => {
   it("keeps a failure notice while the row is failed or demoted, drops it once confirmed", () => {
     const failed = { text: "Payment failed: …", staleOn: "success" as const }
     expect(detailNoticeFor(failed, { status: "failed" })).toBe("Payment failed: …")
-    // A grace-expired alert fires while the demoted row is still pending.
     expect(detailNoticeFor(failed, { status: "pending" })).toBe("Payment failed: …")
     expect(detailNoticeFor(failed, { status: "success" })).toBeUndefined()
     expect(detailNoticeFor({ text: "Transfer received" }, { status: "success" })).toBe(

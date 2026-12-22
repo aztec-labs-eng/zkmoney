@@ -1,8 +1,3 @@
-/**
- * The Settings recovery's read of a token stranded at one of this wallet's deposit addresses: it
- * finds the address's record, seeding a registration's or a previous version's where none is kept,
- * and reads what the address still holds of the token, or of ETH.
- */
 import {
   ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
@@ -32,7 +27,6 @@ import {
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 
-/** What opens the account's chain on a retired tuple, for the previous version's lookups. */
 export type OpenSourceChain = Parameters<typeof findPreviousVersionDeposit>[2]
 import {
   findFrozenDeposit,
@@ -42,20 +36,17 @@ import {
 import copy from "../../deposit/recovery/sipaRecovery.copy"
 import type { SipaAddresses } from "./sipaAddresses"
 
-/** What the Settings recovery needs for a token stranded at one of this wallet's deposit addresses. */
 export interface StrandedToken {
   record: SipaDeposit
   token: SipaFundingToken
   balance: string
 }
 
-/** A previous version's deposit address whose sweep waits in that version's frozen portal. */
 export interface StrandedFrozenDeposit {
   record: SipaDeposit
   frozen: FrozenDeposit
 }
 
-/** What the read takes of the session: its deposit addresses, registrations and keys. */
 export type StrandedSession = FrozenDepositSession &
   RegistrationSeedStores & {
     page: RegistrationFacts & CandidatePage
@@ -63,14 +54,6 @@ export type StrandedSession = FrozenDepositSession &
     sipaAddresses: SipaAddresses | null
   }
 
-/**
- * Without `previousVersion`, searches the resolver's addresses on this version from daily nonce
- * `resolverFrom`, and a search that stops short fails with `recovery.currentSearchIncomplete`.
- * `previousVersion` instead looks on the previous Aztec generation, as this account: it opens the
- * account's chain on a retired tuple. Its resolver search starts at `resolverFrom`, and one that
- * stops short fails with `recovery.searchIncomplete`. Either failure's `data.searched` is where the
- * search resumes.
- */
 export async function readStrandedToken(
   session: StrandedSession,
   sipa: Address,
@@ -95,8 +78,6 @@ export async function readStrandedToken(
 ): Promise<StrandedToken | StrandedFrozenDeposit> {
   const { config } = session.page
   const stored = async () => (await session.sipaDeposits.get(sipa)) ?? null
-  // A registration address has a deposit record only once one is seeded: from this device's
-  // registration record, else re-derived from the master secret and the wallet's name.
   const ok = () => true
   const failed = () => false
   const healed = await healRegistrationDeposits(session, session.page, networkId).then(ok, failed)
@@ -105,12 +86,9 @@ export async function readStrandedToken(
     record !== null ||
     (await rederiveRegistrationDeposit(session, session.page, networkId, sipa).then(ok, failed))
   if (!record) record = await stored()
-  // A locked account cannot search: its addresses read as unchecked, not as no deposit.
   const ownSlots = session.sipaKeys?.get().status === "ready" ? session.sipaAddresses : null
   const from = resolverFrom ?? 0
   let resume: number | undefined
-  // A later band follows a first search, from 0, that read the account's own addresses already.
-  // An address from before this version is not one its resolver handed out.
   const search = async (slots: SipaAddresses) => {
     if (from === 0 && (await slots.recordShown(sipa))) return
     if (!previousVersion) resume = await slots.searchResolverShown(sipa, from)
@@ -128,7 +106,6 @@ export async function readStrandedToken(
   }
   if (!record) {
     const checked = healed && rederived && searched
-    // An address at a nonce the search has not reached may still be this account's.
     if (checked && resume !== undefined)
       throw new WalletError(
         previousVersion ? "recovery.searchIncomplete" : "recovery.currentSearchIncomplete",
@@ -174,7 +151,6 @@ export async function readStrandedToken(
     bestEffort("recovery.notErc20", client.readContract({ ...erc20, functionName: "symbol" })),
     bestEffort("recovery.notErc20", client.readContract({ ...erc20, functionName: "decimals" })),
   ])
-  // Recovery needs only the address; without decimals the amount cannot be shown, so it reads "All".
   return {
     record,
     token: {
@@ -186,7 +162,6 @@ export async function readStrandedToken(
   }
 }
 
-/** What `sipa` holds of ETH, which only an account's deposit address can recover. */
 async function readStrandedEth(
   client: Pick<PublicClient, "getBalance">,
   record: SipaDeposit,
@@ -201,10 +176,6 @@ async function readStrandedEth(
   return { record, token: NATIVE_ETH, balance: formatUnits(balance, NATIVE_ETH.decimals) }
 }
 
-/**
- * Seeds this wallet's registration addresses, as on a device with no registration record. A claim's
- * fee is the last try for `sipa`; a refused claim means this name's address is not found.
- */
 async function rederiveRegistrationDeposit(
   own: RegistrationSeedStores,
   page: CandidatePage,

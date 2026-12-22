@@ -50,10 +50,6 @@ const sweep = (inboxIndex: string): SIPASweep => ({
   netAmount: "5",
 })
 
-/**
- * Every event, and the phase it leaves a record in from each phase: a phase, `undefined` when the
- * record is left as it is, or `null` when it goes.
- */
 const TABLE: [
   string,
   SipaDepositEvent,

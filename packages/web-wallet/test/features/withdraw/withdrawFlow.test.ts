@@ -1,4 +1,3 @@
-/** The withdraw flow's commands: the burn and its cancel, and the To→From solve. */
 import { testErrors } from "../../support/errors"
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
@@ -41,7 +40,6 @@ const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const BASE = 8453
 const USDC = bridgeOutDecimals("USDC", BASE)
 const dai = (amount: string) => parseUnits(amount, 18)
-/** What a bridge-out of any amount costs: 60 cents. */
 const BRIDGE_COST = dai("0.6")
 
 const WALLET: BalanceView = {
@@ -88,10 +86,8 @@ const QUOTES: WithdrawQuotes = {
   bridge: { status: "idle" },
 }
 
-/** The bridge quote: what lands is the amount less {@link BRIDGE_COST}, in USDC. */
 const bridgeQuotes = () => {
   const asked: bigint[] = []
-  /** What the next quote costs. */
   const market = { cost: BRIDGE_COST }
   const query = testQuery()<[BridgeOutAsk], BridgeOutAnswer>("bridgeOutQuote", {
     load: async (ask) => {
@@ -120,7 +116,6 @@ const bridgeQuotes = () => {
   return { query, asked, market }
 }
 
-/** A gateway that records what it burned once past `proving`, or throws what `fail` names. */
 function fakeGateway(opts: { fail?: unknown; hold?: Promise<void> } = {}) {
   const burned: WithdrawPlan[] = []
   const send = async (
@@ -144,7 +139,6 @@ function fakeGateway(opts: { fail?: unknown; hold?: Promise<void> } = {}) {
   return { send, burned }
 }
 
-/** Signing windows the flow holds open. */
 function fakeAuth() {
   const open = new Set<AbortController>()
   return {
@@ -209,7 +203,6 @@ function harness(
   return { flow, saved, auth, bridge, closed: () => closed, wallet: () => wallet }
 }
 
-/** At the review with 20 DAI typed to RECIPIENT on the direct route. */
 const atReview = (): WithdrawState => ({
   ...withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1),
   history: ["address", "amount", "review"],
@@ -219,7 +212,6 @@ const atReview = (): WithdrawState => ({
 
 describe("openWithdrawFlow: a wallet the picker connects", () => {
   const ANOTHER = getAddress(`0x${"33".repeat(20)}`)
-  /** At the amount step for RECIPIENT, with the picker up for another wallet. */
   function picking() {
     const l1 = fakeL1Wallet()
     const { flow } = harness(withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1), {
@@ -316,7 +308,6 @@ describe("openWithdrawFlow: submit", () => {
   })
 })
 
-/** At the review of 20 DAI to RECIPIENT on Base in USDC, its bridge quote read. */
 async function atBridgeReview(over: Partial<WithdrawFlowDeps> = {}) {
   const initial: WithdrawState = {
     ...atReview(),
@@ -329,7 +320,6 @@ async function atBridgeReview(over: Partial<WithdrawFlowDeps> = {}) {
   return { ...h, reviewed: reviewed.quote! }
 }
 
-/** What lands in USDC when `cost` DAI of 20 goes to the bridge. */
 const landed = (cost: bigint) => (dai("20") - cost) / 10n ** BigInt(18 - USDC)
 
 describe("openWithdrawFlow: bridge-out send", () => {
@@ -369,7 +359,6 @@ describe("openWithdrawFlow: solve", () => {
     flow.typed("99.4", "to")
     await expect.poll(() => flow.state.get().solve?.tries).toBe(1)
     await expect.poll(() => bridge.asked.length).toBe(2)
-    // The first guess is To plus the fixed fee; the second lands within a cent of To.
     expect(bridge.asked[0]).toBe(dai("99.5"))
     expect(flow.state.get().solve?.from).toBe(dai("100"))
   })
@@ -396,7 +385,6 @@ describe("openWithdrawFlow: solve", () => {
     await expect
       .poll(() => flow.state.get().solve)
       .toMatchObject({ from: dai("20.1"), fee: dai("0.1") })
-    // The last render's quote was priced without the tip; the solve prices Fast's own.
     flow.speed("faster")
     await expect
       .poll(() => flow.state.get().solve)
@@ -409,7 +397,6 @@ describe("openWithdrawFlow: solve", () => {
     await expect
       .poll(() => flow.state.get().solve)
       .toMatchObject({ from: dai("0.3"), fee: dai("0.1") })
-    // The guess at Standard's fee is 0.3, under Fast's 0.5.
     flow.speed("faster")
     await expect
       .poll(() => flow.state.get().solve)

@@ -1,4 +1,3 @@
-/** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
 export class OxideManifestValidationError extends Error {}
 
 export function requirePattern(value: unknown, pattern: RegExp, field: string): string {

@@ -8,7 +8,6 @@ import {
   type SubmittedTx,
 } from "./registrationRecord"
 
-/** What a session commits a new record from; the transition sets its phase and counters. */
 export type RegistrationStart = Omit<
   PendingRegistrationRecord,
   | "phase"
@@ -32,7 +31,6 @@ export type RegistrationStart = Omit<
 
 export type RegistrationOutcome = "confirmed" | "taken" | "failed" | "recovery"
 
-/** What changes a registration record. */
 export type RegistrationEvent =
   | {
       type: "started"
@@ -40,23 +38,13 @@ export type RegistrationEvent =
       terms?: RegistrationTerms
       route?: RegistrationRoute
     }
-  /**
-   * The registration an account record names, on a browser that never held it, with the terms the
-   * record kept. The broadcast that wrote the record published this address for a settled tag, so
-   * nothing is owed and nothing broadcasts again.
-   */
   | { type: "restored"; record: RegistrationStart; terms?: RegistrationTerms }
-  /** An earned-quote replacement or a moved derivation closed the address. */
   | { type: "replaced" }
   | { type: "funded"; fundingTxHash?: Hex }
   | { type: "swept"; txHash: Hex }
-  /** This wallet sent a transfer to the address, or its manual sweep; the receipt is to come. */
   | { type: "fundingSubmitted" | "sweepSubmitted"; tx: SubmittedTx }
-  /** That transaction's receipt shows it did not land. */
   | { type: "submissionFailed"; txHash: Hex }
-  /** The saved funding transfer landed and the address shows its funds: it holds nothing back. */
   | { type: "fundingLanded"; txHash: Hex }
-  /** A refund off the address; `entry` is the wallet entry it bought, when it bought one. */
   | {
       type: "refunded"
       txHash: Hex
@@ -64,29 +52,22 @@ export type RegistrationEvent =
       entry?: NonNullable<PendingRegistrationRecord["refundedEntry"]>
     }
   | { type: "broadcastSent" }
-  /** The account's closed record at `sipaAddress` used the one-shot rail after this one opened. */
   | { type: "predecessorBroadcast"; sipaAddress: string }
-  /** An expired quote's retry publishes the address again. */
   | { type: "broadcastReset" }
   | { type: "termsUpdated"; terms: Partial<RegistrationTerms> }
   | { type: "lapsed" }
-  /** The Registry settled the name. `tag` and `nameHash` name the one the account holds instead. */
   | { type: "closed"; outcome: RegistrationOutcome; tag?: string; nameHash?: Hex }
   | { type: "noticeAcknowledged" }
   | { type: "abandoned" }
   | { type: "tagConfirmed" }
   | { type: "retried" }
-  /** The record's committed intent re-derived under the current deployment: `lands` when it gave
-   *  this address back. */
   | { type: "derived"; lands: boolean }
 
-/** A changed record, and the fields this event set for the first time. */
 export interface RegistrationChange {
   record: PendingRegistrationRecord
   first: readonly (keyof PendingRegistrationRecord)[]
 }
 
-/** The events a closed record still takes. */
 const TERMINAL_EVENTS: ReadonlySet<RegistrationEvent["type"]> = new Set([
   "started",
   "broadcastSent",
@@ -121,7 +102,6 @@ function opened(
   }
 }
 
-/** The terms fields that bind a link to the registration it funds. */
 export const LINK_BINDING = [
   "paylinkFunded",
   "paylinkId",
@@ -135,10 +115,6 @@ export const LINK_BINDING = [
   "withdrawalFee",
 ] as const
 
-/**
- * Terms a renewal of the same open registration brings. A renewal that names no link keeps the
- * link that funds the registration and the choices committed with it, and an earned promise stays.
- */
 function renewed(
   previous: RegistrationTerms | undefined,
   terms: RegistrationTerms,
@@ -168,7 +144,6 @@ function next(
     if (!record) return opened(event, now)
     if (!isTerminalRegistrationPhase(record.phase))
       return event.terms ? { ...record, terms: renewed(record.terms, event.terms) } : undefined
-    // A closed address started again reopens; what the chain told about the address stays.
     const { refunds, tagConfirmed } = record
     return {
       ...opened(event, now),
@@ -240,7 +215,6 @@ function next(
             txHashes: isNew ? [...txHashes, event.txHash] : txHashes,
             ...(Object.keys(kept).length > 0 ? { amounts: kept } : {}),
           },
-          // A refund settles what this wallet sent: the address may be paid again.
           ...(isNew ? { submittedFunding: undefined } : {}),
         }
       }
@@ -290,7 +264,6 @@ function next(
       return {
         ...record,
         phase: "failed_terminal",
-        // The user chose this exit, so it is not also reported back to them as a loss.
         notice: { ...record.notice, acknowledged: true },
       }
     case "tagConfirmed":
@@ -306,11 +279,6 @@ function next(
   }
 }
 
-/**
- * The one place a registration record changes: the next record with the fields this event set for
- * the first time, or `undefined` to leave it as it is. Entering a closed phase stamps `endTime`
- * once. A closed record takes only `TERMINAL_EVENTS`.
- */
 export function registrationTransition(
   record: PendingRegistrationRecord | undefined,
   event: RegistrationEvent,

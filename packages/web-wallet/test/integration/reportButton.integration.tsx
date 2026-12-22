@@ -33,7 +33,6 @@ const iphoneEnv = {
 let backend: Awaited<ReturnType<typeof reportButtonServer>>
 let root: Root | undefined
 let container: HTMLDivElement
-/** Accepted report row IDs and their report-scoped client IDs. */
 const accepted: { environment: ReportEnvironment; id: string; sessionId: string }[] = []
 
 beforeAll(async () => {
@@ -50,7 +49,6 @@ afterAll(async () => {
         accepted.filter((report) => report.environment === environment).map((report) => report.id),
       )
       for (const row of rows) {
-        // Nothing claims a report for export, so its delivery state keeps the column defaults.
         expect(row).toMatchObject({
           posthog_attempts: 0,
           posthog_payload: null,
@@ -102,7 +100,6 @@ async function wallet(environment: ReportEnvironment, consent: boolean) {
   const analytics = createAnalytics(captureLanding(Date.now()), demo)
   analytics.bindConsent(() => consent)
   const errors = createErrorModal(analytics.passkeys.tracker)
-  // Its own root, from the same module registry as the host, so the host sees the root's layers.
   const page = (await import("../support/uiRoot")).uiRoot(container)
   root = page
   act(() =>
@@ -122,7 +119,6 @@ async function wallet(environment: ReportEnvironment, consent: boolean) {
   return { analytics, errors }
 }
 
-/** Clicks Report and returns how many requests the click sent. */
 async function clickReport() {
   const report = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === "Report",
@@ -138,7 +134,6 @@ async function clickReport() {
   try {
     await act(async () => {
       report.click()
-      // The request follows the stack parser, which loads on the click.
       await vi.dynamicImportSettled()
       await request
     })
@@ -179,12 +174,10 @@ describe("Report button through real ingest and Postgres", () => {
       app_version: "1.2.3",
       report_environment: environment,
     })
-    // The stack arrives as frames, with no message in it.
     expect(stored.detail).toMatch(/^TypeError\n {4}at /)
     expect(JSON.stringify(stored)).not.toContain("private.example")
     expect(stored.user_agent).toEqual(expect.any(String))
     expect(stored.env).toEqual(iphoneEnv)
-    // The reader sees only the contract columns; the stored env is not among them.
     const visible = (await backend.visible(environment)).find((row) => row.id === stored.id)
     expect(Object.keys(visible ?? {}).sort()).toEqual([...contractColumns].sort())
     expect(visible).toMatchObject({

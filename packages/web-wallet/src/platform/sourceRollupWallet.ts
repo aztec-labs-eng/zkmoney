@@ -16,7 +16,6 @@ export interface SourceRollupWallet {
   account: ObsidionAccount
 }
 
-/** An opened account, with the session signer it was made for. */
 interface Signed {
   source: SourceRollupWallet
   signer: AlphaAuthProvider
@@ -25,13 +24,6 @@ interface Signed {
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const opened = new Map<string, Promise<Signed>>()
 
-/**
- * The account on a rollup a cutover left: that rollup's node, and a PXE over the store this browser kept for it, so
- * the notes the account held there stay readable. One per node for the page's lifetime, beside the active PXE. The
- * account is the identity's one-key account, where its funds there are whatever set it signs for now; a new session
- * signer re-signs it. A custom old-network node gets its own store, as the active node's `nodeEndpointDigest` gives
- * it one.
- */
 export async function openSourceRollupWallet(
   config: WebWalletConfig,
   nodeUrl: string,
@@ -47,7 +39,6 @@ export async function openSourceRollupWallet(
   }
   const held = await signed
   if (held.signer === account.getAuthProvider()) return held.source
-  // The session signs with another key now: the source account takes it, or stays as it was.
   const first = signed
   const resigned = signedAs(held.source.wallet, account, auth)
   opened.set(nodeUrl, resigned)

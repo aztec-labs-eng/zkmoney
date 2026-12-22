@@ -2,10 +2,6 @@ import Head from "@docusaurus/Head"
 import Link from "@docusaurus/Link"
 import clsx from "clsx"
 
-/**
- * The page for any path the site does not serve. Its noindex is in the markup, so a crawler that
- * never runs the app still sees it.
- */
 export default function NotFoundContent({ className }: { className?: string }) {
   return (
     <main className={clsx("container margin-vert--xl", className)}>

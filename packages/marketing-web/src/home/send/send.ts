@@ -3,9 +3,6 @@ import { send } from "./send.copy"
 
 const PRESS = "send__pressable"
 
-/** The steps are tabs that switch the paylink card between creating, sharing and claiming. While
- *  the section is on screen the steps play in turn, each for the length of its bar's fill. That
- *  stops for good once a visitor picks a step, and holds while the pointer or focus is on it. */
 export function mountSend(root: HTMLElement, reduceMotion: boolean) {
   const list = root.querySelector<HTMLElement>("[data-send-steps]")
   const card = root.querySelector<HTMLElement>("[data-send-card]")

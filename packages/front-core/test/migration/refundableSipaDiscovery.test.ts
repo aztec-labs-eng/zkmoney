@@ -18,7 +18,6 @@ const IMPLEMENTATION = EthAddress.fromString("0x" + "22".repeat(20))
 const FORWARDING_TABLE = EthAddress.fromString("0x" + "fb".repeat(20))
 const STEALTH_KEY = deriveStealthKey(new Fr(5)).publicKey
 
-/** The intent factory's address of a SIPA committed to `recoveryCommitment`. */
 const intentAddress = (
   implementation: EthAddress,
   intentHash: Buffer,
@@ -77,7 +76,6 @@ describe("deriveRefundableSipaSources", () => {
         }).toString(),
         recipientL2Address: RECIPIENT.toString(),
         messageSecret: secret.toString(),
-        // The commitment its sweeps deposit to.
         recipientCommitment: recipientCommitment.toString(),
       },
     ])

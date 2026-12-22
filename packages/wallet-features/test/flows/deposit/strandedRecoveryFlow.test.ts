@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The Settings recovery's check: what it found or why it failed, once at a time, and nothing after the modal closed. */
 import { describe, expect, it, vi } from "vitest"
 import { ContractFunctionZeroDataError, HttpRequestError, type Address } from "viem"
 import { WalletError } from "@obsidion/core/errors"
@@ -67,10 +66,6 @@ describe("the stranded token check", () => {
     expect(read).not.toHaveBeenCalled()
   })
 
-  /**
-   * A previous version search that holds the address at daily nonce 300 and covers 130 nonces a
-   * pass. With `blip`, the first pass after the first one fails.
-   */
   function search(blip: boolean): NonNullable<StrandedRecoveryDeps["read"]> {
     let blipped = !blip
     return async (_session, sipa, _token, _network, previousVersion, from = 0) => {
@@ -142,7 +137,6 @@ describe("the stranded token check", () => {
 })
 
 describe("the stranded token's balance read", () => {
-  /** A session holding the address's record, over an L1 whose balance read fails with `failure`. */
   function check(failure: Error) {
     const session = {
       identity: memoryStore({ value: null, loaded: true, failed: false }).readonly,

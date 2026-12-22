@@ -8,12 +8,10 @@ import {
 
 const REQUEST = { address: `0x${"11".repeat(20)}` as const, abi: [], eventName: "Ping" }
 
-/** What an RPC that caps ranges answers to a window wider than one chunk. */
 const refuseWide = (fromBlock: bigint, toBlock: bigint) => {
   if (toBlock - fromBlock >= L1_LOG_RANGE_BLOCKS) throw new Error("block range too large")
 }
 
-/** A client whose chunks answer in reverse order of asking, recording each window and the peak in flight. */
 function slowClient() {
   const windows: [bigint, bigint][] = []
   let inFlight = 0
@@ -90,7 +88,6 @@ describe("chunkedContractEvents", () => {
     expect(logs.map((l) => l.fromBlock)).toEqual(
       Array.from({ length: 20 }, (_, i) => BigInt(i) * L1_LOG_RANGE_BLOCKS),
     )
-    // The first round drains; the refused chunk and every one after the round go alone.
     expect(calls).toBe(21)
     expect(peakAfterRound).toBe(1)
   })

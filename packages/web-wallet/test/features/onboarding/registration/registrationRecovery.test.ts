@@ -50,7 +50,6 @@ beforeEach(() => {
     readContract: h.readContract,
   } as never)
 })
-/** front-core's recovery run and registration deriver, as fakes. */
 const steps = { run: h.run, registrationDeriver: h.makeDeriver }
 afterEach(closeTestSession)
 const sipa = `0x${"33".repeat(20)}` as Address
@@ -130,7 +129,6 @@ describe("registration recovery derivation", () => {
     await recoverDeposit(deposit, { session, destination: owner }, steps)
     expect(h.makeDeriver).not.toHaveBeenCalled()
     expect(h.run.mock.calls[0][0].deployment.candidates).toEqual([])
-    // A deployed legacy address can still use the existing direct-recovery path.
     await expect(h.run.mock.calls[0][0].deployment.readDeployed(sipa)).resolves.toBe(true)
   })
 })

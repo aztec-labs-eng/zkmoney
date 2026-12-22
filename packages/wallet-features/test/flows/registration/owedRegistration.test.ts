@@ -1,10 +1,3 @@
-/**
- * The owed registration runs headless over what its hooks read: only a record still owed its
- * deposit is owed, and the deposit screen hands it to the pending step's check only while it needs
- * attention: a ticket signup funds it, its publish stalled, an admitting deposit reached a funded
- * record, or a refund took the deposit back. A lapsed quote, one signed without a schedule, and paused
- * registrations stay the deposit screen's.
- */
 import { describe, expect, it } from "vitest"
 import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core/headless"
 import {

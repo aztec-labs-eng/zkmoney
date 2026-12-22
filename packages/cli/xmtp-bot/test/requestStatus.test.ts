@@ -29,7 +29,6 @@ describe("request status", () => {
     const onStatus = vi.fn()
     watchRequestStatus(bot, onStatus)
     await vi.waitFor(() => expect(bot.paying.get().loaded).toBe(true))
-    // A directory where the temp file goes makes the write fail.
     mkdirSync(`${path}.tmp`)
     await expect(requests.decline("r1")).rejects.toThrow()
     expect(onStatus).not.toHaveBeenCalled()

@@ -45,7 +45,6 @@ import { contactRating } from "../contactKinds"
 import { ContactKindAvatar } from "../ContactKindAvatar/ContactKindAvatar"
 import styles from "./RecipientSearch.module.css"
 
-/** A typed Ethereum address, as the rating reads a saved wallet. */
 const typedWallet = (address: Address): Contact => ({
   name: "",
   address,
@@ -62,11 +61,6 @@ function Rating({ rating }: { rating: ReturnType<typeof contactRating> }) {
   )
 }
 
-/**
- * A page's recipient search: a @tag, a contact's name or a pasted Ethereum address. While it holds
- * text, the results replace what the page shows under it: matching contacts, a registry @tag, the
- * typed address once it is checked, and the paylink when `onLink` is set.
- */
 export function RecipientSearch({
   query,
   onQuery,
@@ -78,7 +72,6 @@ export function RecipientSearch({
 }: {
   query: string
   onQuery: (query: string) => void
-  /** Each saved wallet's privacy, by lowercase address. */
   rated: ReadonlyMap<string, WalletPrivacy>
   onContact: (contact: ContactRow) => void
   onTag: (tag: string) => void
@@ -111,7 +104,6 @@ export function RecipientSearch({
   }, [contacts, query, raw, addressLike])
   const etherfi = isEtherfiCash(verdict.kind)
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
-  // An address answers for itself; anything else is a tag search like the side navigation's.
   const shows = addressLike
     ? "results"
     : searchShows(contacts, tagQuery, matching.length, inline.panel, ownTag)

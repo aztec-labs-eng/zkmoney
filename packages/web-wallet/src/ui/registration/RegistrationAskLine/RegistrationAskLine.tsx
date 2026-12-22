@@ -9,7 +9,6 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import copy from "@obsidion/wallet-features/registration/RegistrationAskLine/RegistrationAskLine.copy"
 
-/** The registration's ask on the deposit screen, less what its address already holds. */
 export function RegistrationAskLine() {
   const { registrationAsk, page } = useSession()
   const ask = useStore(registrationAsk, (facts) =>

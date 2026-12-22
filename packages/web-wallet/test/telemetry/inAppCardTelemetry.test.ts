@@ -1,4 +1,3 @@
-/** The in-app browser card's counts, through the real sign-up channel with fetch stubbed. */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 
 const API = "https://api.test"
@@ -29,7 +28,6 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-/** The telemetry on a fresh page load, with the page's own analytics and demo switch. */
 const load = async () => {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { createDemoMode } = await import("../../src/dev/demoFlag")
@@ -86,7 +84,6 @@ describe("in-app card telemetry", () => {
     telemetry.inAppCardShown(telemetry.analytics, { when: "after_miss", screen: "onboarding" })
     expect(sent().map((s) => s.body.props.when)).toEqual(["up_front", "after_miss"])
 
-    // A reload is a new page load.
     vi.resetModules()
     telemetry = await load()
     telemetry.inAppCardShown(telemetry.analytics, UP_FRONT)

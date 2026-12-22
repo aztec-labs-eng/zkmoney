@@ -6,14 +6,12 @@ import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/Deposit
 import copy from "@obsidion/wallet-features/deposit/DepositPrivacyDisclaimer/DepositPrivacyDisclaimer.copy"
 import styles from "./DepositPrivacyDisclaimer.module.css"
 
-/** The one rule of a private deposit, shown before an address is handed out. */
 export function DepositPrivacyDisclaimer({
   rows,
   onContinue,
   onBack,
   onClose,
 }: {
-  /** The fee, minimum and limit rows. */
   rows: ReactNode
   onContinue: () => void
   onBack?: () => void

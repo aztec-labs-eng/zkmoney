@@ -3,10 +3,6 @@ import { SheetHead, TopNavIconButton } from "@obsidion/web-ds"
 import { CornerButton } from "../flow/CornerButton/CornerButton"
 import copy from "../flow/CornerButton/CornerButton.copy"
 
-/**
- * The top row of a sheet with a small title: back, the title, and close, the title's first line
- * centered on the buttons. `corner` takes the flow cards' smaller discs.
- */
 export function SheetHeader({
   title,
   onBack,

@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * Bridging in over a fake provider, wallet client and origin chain: the review quotes without the
- * wallet, and Bridge in signs the provider's approvals and then its bridge call, saved first as a
- * `signing` record and then by its hash.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import type { BridgeInQuote, BridgeInQuoteRequest, BridgeIns } from "@obsidion/front-core"
@@ -73,7 +68,6 @@ describe("To typed on a route that swaps on the origin chain", () => {
     const w = world()
     await w.flow.quote(swapRequest({ inputAmount: 20_500_000n })).read()
     w.flow.type("to", "30")
-    // 20.5 sent lands 20 at 0.5 of fee: 30 lands from 30.5.
     expect(sized(w, "30")).toEqual({ inputAmount: 30_500_000n })
     await w.flow.quote(swapRequest({ inputAmount: 30_500_000n })).read()
     expect(provider).toHaveBeenLastCalledWith(expect.objectContaining({ inputAmount: 30_500_000n }))
@@ -100,7 +94,6 @@ describe("bridging in", () => {
     const w = world()
     await reviewAndSend(w, request({ inputAmount: 20_000_000n }))
     expect(sent.map((tx) => tx.data)).toEqual(["0xa0", "0xb0"])
-    // Only the approval's receipt is waited on.
     expect(waited).toEqual([APPROVE])
     expect(provider).toHaveBeenLastCalledWith(
       expect.objectContaining({ inputAmount: 20_000_000n, recipient: FRESH, depositor: ACCOUNT }),
@@ -118,7 +111,6 @@ describe("bridging in", () => {
     expect(await w.saved()).toMatchObject({ status: "pending", originTxHash: DEPOSIT })
     expect(w.track).toHaveBeenCalledOnce()
     expect(w.flow.state.get()).toMatchObject({ step: "status", sending: false })
-    // The origin wallet joins the saved wallets.
     await vi.waitFor(async () =>
       expect(await w.contacts.all()).toMatchObject([
         { address: ACCOUNT, l1Wallet: { provenance: "deposit-attested" } },

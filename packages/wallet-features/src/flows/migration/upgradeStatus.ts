@@ -1,4 +1,3 @@
-/** Where the account's upgrade stands: `MigrationDetectionMount` derives it and nothing persists it. */
 import { memoryStore } from "@obsidion/front-core/headless"
 import type { UpgradeStatus } from "../../migration/upgradeState"
 

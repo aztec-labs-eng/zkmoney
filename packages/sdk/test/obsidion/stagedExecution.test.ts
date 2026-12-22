@@ -15,14 +15,6 @@ import {
 } from "../../src/obsidion/stagedExecution.js"
 import { computePublishDaLogEmittedLengths } from "../../src/oxide/token/publishDaLogs.js"
 
-// pnpm test -- test/obsidion-wallet/stagedExecution.test.ts
-//
-// Sandbox-free unit coverage for the staged-execution gas math. The
-// end-to-end accuracy check (staged single-sim estimate vs the legacy
-// double-sim estimate vs the actually-proven tx) lives in
-// test/token/token.sandbox.test.ts and needs a running sandbox.
-
-/** Items that fit in one publish_da chunk log (`DA_COMPONENT_LOG_PAYLOAD_LENGTH` in da.nr). */
 const ITEMS_PER_LOG = PRIVATE_LOG_CIPHERTEXT_LEN
 
 describe("priceDeclaredEffectDeltas", () => {
@@ -49,11 +41,6 @@ describe("priceDeclaredEffectDeltas", () => {
 })
 
 describe("computePublishDaLogEmittedLengths", () => {
-  // Mirrors oxide_token_contract/src/da.nr: every emitted log is
-  // [componentDaTag, ...chunk] (the single siloed tag field), so
-  // emittedLength = 1 + chunk. Empty components emit NO log; the metadata
-  // component is a single unchunked log of 1 + metadataFields.
-
   it("emits only the metadata log when every component is empty", () => {
     const lengths = computePublishDaLogEmittedLengths({
       teeNotes: 0,
@@ -107,8 +94,6 @@ describe("computePublishDaLogEmittedLengths", () => {
         withdrawalMessageHashes: 0,
         metadataFields: 5,
       })
-      // Component logs come first; drop the trailing metadata log (empty
-      // components emit nothing) to isolate the teeNotes component.
       const componentLogs = lengths.slice(0, lengths.length - 1)
       expect(componentLogs.length).toBe(Math.ceil(n / ITEMS_PER_LOG))
       expect(componentLogs.reduce((acc, len) => acc + (len - 1), 0)).toBe(n)

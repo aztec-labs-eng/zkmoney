@@ -1,11 +1,3 @@
-/**
- * A split's link, as a payer opens it. They pick their share, or the open place when they are not on
- * the list, then a way to pay it. Where the list names nobody, they take the split's next open place
- * without a pick. A payer with an account goes on to pay the share from their balance. A payer with
- * none pays by crypto wallet at a deposit address the requester was told of, or by one of the
- * requester's own ways and says so. What only the web builds reaches the flow as deps: the rollup
- * the tab verified, and the L1 client over the web's transport.
- */
 import type { PublicClient } from "viem"
 import { bestEffort } from "@obsidion/core/errors"
 import {
@@ -32,13 +24,11 @@ import {
   type SplitLandingEvent,
 } from "./splitLandingTransition"
 
-/** The seed a split's link fragment carries; undefined for any other fragment. */
 export function splitSeed(fragment: string): Uint8Array | undefined {
   const decoded = decodeLinkFragment(fragment)
   return decoded?.kind === LinkKind.Split ? decoded.seed : undefined
 }
 
-/** What a payer tells the requester; a test replaces the messaging client's. */
 export interface ShareReports {
   depositAddress(share: ShareReport, sipaAddress: string): Promise<void>
   paidAnotherWay(share: ShareReport, method: number): Promise<void>
@@ -47,28 +37,19 @@ export interface ShareReports {
 export interface SplitLandingDeps {
   page: AccountlessRequestDeps["page"] & Page
   seed: Uint8Array
-  /** The rollup the tab verified before the app mounted. */
   rollupAddress: () => Promise<string>
-  /** The L1 client the deposit address resolves over. */
   publicClient: () => PublicClient
   resolveRequest: typeof resolveAccountlessRequest
-  /** Every token a SIPA of the table accepts: the page's deposit tokens unless a test replaces it. */
   acceptedTokens?: AccountlessRequestDeps["acceptedTokens"]
   reports?: ShareReports
-  /** What this device told requesters it paid: the page's unless a test replaces it. */
   claims?: PaidClaims
 }
 
 export interface SplitLandingInputs {
-  /** The split as the payer's page last read it. */
   split: Split
-  /** The payer has an account, so a share is paid from their balance, in Home's pay sheet. */
   signedIn: boolean
-  /** The signed-in payer's tag, which picks their own share where the split lists it. */
   payer?: string
-  /** The share of this split the signed-in payer's sends already pay, or whether that is known. */
   sent: SentShare
-  /** With an account: on to pay share `share` from the balance, in Home's pay sheet. */
   payShare(share: number): void
 }
 
@@ -76,27 +57,18 @@ export interface SplitLandingFlow {
   state: ReadonlyStore<SplitLanding>
   start(signal: AbortSignal): void
   pick(share: number): void
-  /**
-   * On with the share the list has chosen: to its ways to pay, or with an account, to pay it from
-   * the balance.
-   */
   next(): void
   back(): void
-  /** Opens the crypto wallet's pay sheet once its address reached the requester. */
   payCrypto(): void
-  /** Resolves and reports again: Try again, or a fee that moved under the sheet. */
   retryCrypto(): void
   cryptoPaid(): void
   closeCrypto(): void
   payZkMoney(): void
   payMethod(method: number): void
-  /** The payer paid by the way on screen: the requester hears so, and confirms it. */
   sent(): void
-  /** Says again that the payer paid the share, for a requester who hasn't confirmed it. */
   remind(): void
 }
 
-/** The request a share is paid as: the share's id, its amount, and the requester's tag and pin. */
 function sharePacket(
   split: Split,
   seed: Uint8Array,
@@ -128,7 +100,6 @@ export function openSplitLandingFlow(
   }
   const claims = deps.claims ?? page.paidClaims
   const state = memoryStore<SplitLanding>({ step: "pick", restoring: true })
-  // Each command and event starts from the step as the split now reads.
   const current = () => {
     const { split, signedIn, payer, sent } = latest()
     return splitLandingStep(
@@ -141,7 +112,6 @@ export function openSplitLandingFlow(
   let shown: AbortSignal | undefined
   let attempts = 0
 
-  /** Tells the requester the payer paid `share` by `method`, and keeps the claim on this device. */
   const claim = async (share: number, method: number): Promise<Claim> => {
     await reports.paidAnotherWay(await shareReport(share), method)
     const at = page.now()
@@ -152,7 +122,6 @@ export function openSplitLandingFlow(
     return { method, at }
   }
 
-  /** The first share still owed that this device said it paid. */
   const savedClaim = async (): Promise<{ share: number; claim: Claim } | undefined> => {
     const { split } = latest()
     if (split.cancelled) return undefined
@@ -164,7 +133,6 @@ export function openSplitLandingFlow(
     return undefined
   }
 
-  /** The link opens on a share this device said it paid; until that is read, nothing is paid. */
   const restore = async (signal: AbortSignal) => {
     const found = await bestEffort("unknown", savedClaim())
     if (signal.aborted) return
@@ -178,11 +146,6 @@ export function openSplitLandingFlow(
     networkId: await deps.rollupAddress(),
   })
 
-  /**
-   * The open place pays the split's own address while it is current and unpaid; any other share,
-   * or an open place whose address is gone, gets a fresh one, which the requester hears of before
-   * the payer sees it.
-   */
   const prepareCrypto = async (share: number, attempt: number): Promise<CryptoPay> => {
     const { split } = latest()
     const shared = "open" in split.shares[share]!.payer ? split.deposit : undefined

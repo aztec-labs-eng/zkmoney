@@ -11,7 +11,6 @@ type Story = StoryObj<typeof meta>
 
 const held = <AztecMark />
 
-/** One held mark, two coming ones, then the plus. */
 export const Held: Story = {
   args: {
     label: "Aztec, stocks, commodities and more",
@@ -19,7 +18,6 @@ export const Held: Story = {
   },
 }
 
-/** Nothing held: only coming marks. */
 export const NothingHeld: Story = {
   args: {
     label: "Stocks, commodities and more",
@@ -27,7 +25,6 @@ export const NothingHeld: Story = {
   },
 }
 
-/** Past four, the stack keeps three and the plus. */
 export const Capped: Story = {
   args: {
     label: "More",
@@ -35,7 +32,6 @@ export const Capped: Story = {
   },
 }
 
-/** In a ComingSoonCard's art. */
 export const InACard: Story = {
   args: Held.args,
   render: (args) => (

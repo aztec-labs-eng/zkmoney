@@ -1,4 +1,3 @@
-// The sign-in's ways on past a result: reservations, bound grants, the confirm step and the cards.
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
@@ -26,7 +25,6 @@ const open = async (...args: Parameters<typeof openSignIn>) => {
   ended.push(opened.ended)
   return opened
 }
-/** The screen with @alice resolved, ready for Login. */
 async function found(search = "handle=alice") {
   const opened = await open(search, { start: false })
   opened.io.lookup.mockResolvedValueOnce(resolved())
@@ -291,7 +289,6 @@ describe("the cards' ways on", () => {
     expect(gate.cancel).toHaveBeenCalled()
     expect(attempt).toBeDefined()
     expect(flow.state.get()).toMatchObject({ refusal: undefined, shown: true, typed: "" })
-    // No reseed and no read: the arrival handle was taken on the first showing.
     expect(io.lookup).toHaveBeenCalledTimes(1)
     expect(navigate).not.toHaveBeenCalled()
   })

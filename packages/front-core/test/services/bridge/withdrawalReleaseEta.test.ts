@@ -6,9 +6,7 @@ import { withdrawalReleaseEta } from "../../../src/core/services/bridge/withdraw
 const NOW = 1_700_000_000_000
 const MIN = 60_000
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
-/** Ten minutes from any landing. */
 const release = () => 600
-/** The relayer's pickup after the release is finalizable. */
 const PICKUP = 120
 
 const record = (

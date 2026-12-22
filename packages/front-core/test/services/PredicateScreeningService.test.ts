@@ -100,8 +100,6 @@ describe("PredicateScreeningService", () => {
   })
 
   it("screens keyless through the proxy with a request that needs no CORS preflight", async () => {
-    // The proxy as the app's page reaches it: a request with any other header or content type
-    // needs a preflight, which the proxy refuses, so the browser reports a network failure.
     fetchSpy.mockImplementation(async (url, init) => {
       const headers = Object.entries(init!.headers as Record<string, string>)
       const simple = headers.every(
@@ -159,7 +157,6 @@ describe("screenings", () => {
     vi.restoreAllMocks()
   })
 
-  /** A page's verdicts over the Predicate client. */
   const screener = () => {
     const query = queries({
       pace: createPace({ signalled: false }),

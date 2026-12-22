@@ -3,40 +3,28 @@ import { useEffect, useId, useRef, useState } from "react"
 import { Icon, type IconName } from "./Icon"
 
 export interface FactHint {
-  /** Accessible name of the info button. */
   label: string
   title: string
   rows: { label: string; value: string }[]
   note?: string
-  /** Opens above the label, for a fact whose rows below must stay readable. */
   above?: boolean
 }
 
 export interface Fact {
   label: string
   value: ReactNode
-  /** Breakdown behind an info icon beside the label. */
   hint?: FactHint
-  /** A line under the fact, across the box, as what a fee includes. */
   note?: ReactNode
-  /** What the value is made of, in a box under the row that its chevron folds; open at first. */
   breakdown?: { label: string; value: string }[]
 }
 
 export interface FactBoxProps {
   facts: Fact[]
-  /** Above the facts, past a divider, such as the `HoldingRow` they describe. */
   head?: ReactNode
-  /** `columns` sets each value beside its label, for facts that read as sentences. */
   layout?: "split" | "columns"
-  /** Facts under the others, past a divider, such as the total a move costs. */
   summary?: Fact[]
 }
 
-/**
- * Opens on mouse hover, and stays open after a tap, click or Enter until a press or focus lands
- * elsewhere.
- */
 function FactHintButton({ hint }: { hint: FactHint }) {
   const [hovered, setHovered] = useState(false)
   const [pinned, setPinned] = useState(false)
@@ -52,7 +40,6 @@ function FactHintButton({ hint }: { hint: FactHint }) {
     const unpin = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setPinned(false)
     }
-    // Captured, so wherever focus is, Escape closes only the tip and never the dialog around it.
     const closeOnEscape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return
       e.preventDefault()
@@ -60,12 +47,8 @@ function FactHintButton({ hint }: { hint: FactHint }) {
       setHovered(false)
       setPinned(false)
     }
-    // Focus landing outside the hint closes it, even under a resting mouse, so the tip never
-    // covers what has focus. A press on the tip can move focus to the dialog card around it, so
-    // the card doesn't count; presses outside are the pointerdown listener's.
     let focused = document.activeElement
     const closeOnFocusAway = (e: FocusEvent) => {
-      // Coming back to the window fires focusin again on the element that already had focus.
       if (e.target === focused) return
       focused = e.target as Element
       if (!root.current?.contains(focused) && !focused.contains(root.current)) {
@@ -92,7 +75,6 @@ function FactHintButton({ hint }: { hint: FactHint }) {
         clearTimeout(unhover.current)
         setHovered(true)
       }}
-      // A short grace, so the pointer can cross the gap to the tip on any path.
       onPointerLeave={(e) => {
         if (e.pointerType !== "mouse") return
         unhover.current = setTimeout(() => setHovered(false), 150)
@@ -113,7 +95,6 @@ function FactHintButton({ hint }: { hint: FactHint }) {
         id={tip}
         role="tooltip"
         className={`zkm-fact-hint__tip${hint.above ? " zkm-fact-hint__tip--above" : ""}`}
-        // Stays mounted while closed, so screen readers read it as the button's description.
         hidden={!open}
       >
         <span className="zkm-fact-hint__title">{hint.title}</span>
@@ -171,7 +152,6 @@ function BreakdownFact({
   )
 }
 
-/** Label and value lines in a bordered box: cost, time, what was charged. */
 export function FactBox({ facts, head, layout = "split", summary }: FactBoxProps) {
   const columns = layout === "columns" ? " zkm-fact-box--columns" : ""
   const rowsOf = (list: Fact[]) =>
@@ -219,23 +199,15 @@ export function FactBox({ facts, head, layout = "split", summary }: FactBoxProps
 }
 
 export interface InfoBoxProps {
-  /** Omit for a note that is one paragraph, as the explainer over a list. */
   title?: string
   children: ReactNode
-  /** note = something to know; alert = something went wrong and needs another try; success = a
-   *  check that passed, such as a pasted address. */
   tone?: "note" | "alert" | "success"
-  /** Replaces the tone's icon, as a clock for something still to happen. */
   icon?: IconName
-  /** A small button at the end of the box, for the one thing the note lets you do. */
   action?: { title: string; onClick: () => void; disabled?: boolean }
-  /** "status" for a note that appears in answer to something, so a screen reader says it. */
   role?: "note" | "status"
   testId?: string
 }
 
-/** A boxed note under a sheet's lead: indigo, pink when something went wrong, or green
- *  for a check that passed. */
 export function InfoBox({
   title,
   children,
@@ -283,21 +255,17 @@ export function InfoBox({
 }
 
 export interface ChoiceCardProps {
-  /** Radio group name; cards sharing it form one choice. */
   name: string
   value: string
   checked: boolean
   onChange: (value: string) => void
   label: string
   description?: string
-  /** Pill after the label, e.g. "Recommended". */
   badge?: string
   disabled?: boolean
-  /** Help under the description, e.g. a `TextLink`; its controls don't pick the card. */
   children?: ReactNode
 }
 
-/** One option of a single choice, as a card with a radio. */
 export function ChoiceCard({
   name,
   value,
@@ -319,7 +287,6 @@ export function ChoiceCard({
         .filter(Boolean)
         .join(" ")}
     >
-      {/* The help can't sit inside the label: a label may hold no button. */}
       <label className="zkm-choice-card__choice">
         <input
           type="radio"

@@ -5,10 +5,6 @@ import type { ChainFacts } from "./chainFacts"
 
 type BlockReader = Pick<PublicClient, "getBlock">
 
-/**
- * Finds the first block at or after `timestampSec`, in whole seconds.
- * Returns `undefined` if the chain has not reached `timestampSec` yet.
- */
 export async function findBlockAtTime(
   publicClient: BlockReader,
   timestampSec: number,
@@ -28,7 +24,6 @@ export async function findBlockAtTime(
   return low
 }
 
-/** The block a deployment's own transactions start at, as its manifest entry names it. */
 export function deploymentStartBlock(
   tuple: Pick<OxideEnvTuple, "deployedAtBlock" | "portal">,
 ): bigint {
@@ -40,11 +35,6 @@ export function deploymentStartBlock(
   return BigInt(tuple.deployedAtBlock)
 }
 
-/**
- * The L1 window that covers a deployment's whole life: from the block its own transactions start
- * at to the head. Every log scan about one deployment — its operator records, its sweeps, its
- * funding transfers — is complete inside this window and cannot be complete in a shorter one.
- */
 export async function deploymentScanRange(
   publicClient: Pick<PublicClient, "getBlockNumber">,
   tuple: Pick<OxideEnvTuple, "deployedAtBlock" | "portal">,
@@ -52,16 +42,9 @@ export async function deploymentScanRange(
 ): Promise<{ fromBlock: bigint; toBlock: bigint }> {
   const start = deploymentStartBlock(tuple)
   const toBlock = head ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
-  // An RPC behind the deployment has nothing about it below its head, so the window collapses onto
-  // the head.
   return { fromBlock: start > toBlock ? toBlock : start, toBlock }
 }
 
-/**
- * The first L1 block of the earliest deployment the manifest lists on `rollupVersion`: nothing a deployment on that
- * rollup sent is older, so a log scan about the rollup starts here. Undefined when the manifest cannot be read.
- * A deployment on the rollup that names no start block fails with `config.invalid`.
- */
 export async function rollupScanFloor(
   reads: Pick<ChainFacts, "manifestDeployments">,
   publicClient: PublicClient,

@@ -1,9 +1,3 @@
-/**
- * Caller-side ABI guard for `buildTokenOperationCall`. `Contract.methods` is index-signature
- * typed, so a wrong argument count or order compiles and only throws when a tx is built. Each
- * operation field gets a distinct value, so the recorded argument list pins the order the artifact
- * declares, not just its length.
- */
 import { describe, expect, it } from "vitest"
 import { loadContractArtifact, type ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
@@ -51,7 +45,6 @@ function metaLength(artifact: ContractArtifact, name: string): number {
   return (meta!.type as unknown as { length: number }).length
 }
 
-/** Asserts the recorded arguments equal `expected[<parameter name>]`, in the artifact's order. */
 function expectArgsInArtifactOrder(
   artifact: ContractArtifact,
   call: { name: string; args: unknown[] },

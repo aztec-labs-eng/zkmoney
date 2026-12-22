@@ -1,9 +1,3 @@
-/**
- * The tag→nameHash match surfaces: the entry-path pair (`tagMatches`/`confirmTag`) and the
- * production detection resolver, which must delegate to the shared matcher rather than a local
- * comparison. A tag hashes folded, so every one of them answers in the folded form whatever
- * casing the caller arrived with.
- */
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
 import { composeWireNameHash, resolveLocalTag } from "@obsidion/front-core"
@@ -33,8 +27,6 @@ function claim(handle: string): EnteredClaim {
 
 describe("tagMatches / confirmTag", () => {
   it("answers folded however the claim and the handle were cased", () => {
-    // A registration cannot be mixed-case: composeWireNameHash folds, so claim("Alice") is
-    // the same node as claim("alice") and both reach it as "alice".
     expect(claim("Alice").nameHash).toBe(claim("alice").nameHash)
     for (const handle of ["Alice", "@Alice", "ALICE", "alice"]) {
       expect(tagMatches(claim("Alice"), handle)).toBe("alice")
@@ -42,8 +34,6 @@ describe("tagMatches / confirmTag", () => {
   })
 
   it("confirmTag persists the matched form, not the caller's casing", () => {
-    // finish() spreads this straight into saveIdentity, so the returned handle is
-    // what every later detection tick re-hashes.
     expect(confirmTag(claim("alice"), "Alice")).toEqual({
       handle: "alice",
       address: claim("alice").address,

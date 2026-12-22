@@ -3,9 +3,6 @@ import path from 'node:path';
 
 import { parseJson, record, repoRoot, requireValue, stringField } from './commands.js';
 
-// The wallet's deploy targets with an Oxide periphery (targets/<target>.json `oxidePeriphery`): the Oxide environment,
-// the tier and the SSM paths of each, and the file that holds the periphery's settings (environment.ts). The deployer
-// works in Oxide environments, and finds every AWS resource of the environment through the target that deploys it.
 export type DeployTarget = { target: string; oxideEnvironment: string; tier: 'dev' | 'staging' | 'prod' };
 
 export const targetsDirectory = path.join(repoRoot, 'targets');
@@ -50,7 +47,6 @@ function peripheryTarget(environment: string): PeripheryTarget {
   return found[0]!;
 }
 
-// The file of the target that deploys an Oxide environment, or undefined when no target deploys it.
 export function targetDocument(environment: string): Record<string, unknown> | undefined {
   const found = peripheryTargets().filter(target => target.oxideEnvironment === environment);
   requireValue(found.length <= 1, `${targetsDirectory} has no single target for ${environment}`);
@@ -61,17 +57,14 @@ export function deployTargets(): DeployTarget[] {
   return peripheryTargets().map(({ target, oxideEnvironment, tier }) => ({ target, oxideEnvironment, tier }));
 }
 
-// The target that deploys an Oxide environment.
 export function deployTarget(environment: string): DeployTarget {
   const { target, oxideEnvironment, tier } = peripheryTarget(environment);
   return { target, oxideEnvironment, tier };
 }
 
-// An SSM path of the environment's target: its tier's ssmPrefix, factsPath or ssmPath.
 export function targetPath(environment: string, name: 'ssmPrefix' | 'factsPath' | 'ssmPath'): string {
   return peripheryTarget(environment)[name];
 }
-// The state key of the target's iac/oxide-periphery root, in its tier's state bucket (iac/oxide-periphery/README.md).
 export function peripheryStateKey(environment: string): string {
   return `iac/envs/${deployTarget(environment).target}/oxide-periphery/terraform.tfstate`;
 }

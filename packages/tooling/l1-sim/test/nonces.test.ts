@@ -1,5 +1,3 @@
-// l1-sim pools a transaction whose nonce is ahead of its sender's, as anvil does: it waits, unmined, and lands once
-// the ones before it are, so a deployer that sends a batch without waiting for each sees them all mined.
 import { describe, expect, it } from "vitest"
 import { L1Chain, createL1Provider } from "../src/index.js"
 

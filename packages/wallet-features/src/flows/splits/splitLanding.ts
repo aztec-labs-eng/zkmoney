@@ -1,4 +1,3 @@
-/** What a payer sees on a split's link: the shares still owed, who has paid, and each step's top. */
 import {
   splitShareRequestId,
   type FoundSplit,
@@ -16,10 +15,6 @@ import { payAmount, type PayAsk } from "../requests/payMethods"
 import type { Claim } from "../requests/requestLandingTransition"
 import type { PayableShare, ShareLink } from "./sharePayFlow"
 
-/**
- * A split's link as its reads stand: the split and the requester's ways it shows, or why it can't
- * show. A read that failed again keeps showing the split it last read; the ways show once read.
- */
 export type SplitLink =
   | { kind: "loading" }
   | { kind: "failed"; error: unknown }
@@ -36,21 +31,17 @@ export function splitLink(
   return { kind: "ready", split: found.value, methods }
 }
 
-/** An owed share on the list, by its payer's name or tag and its amount. */
 export interface ShareChoice {
   share: number
   name: string
   amount: string
 }
 
-/** Someone on the list who has paid: the requester, by the part they kept, or a paid share. */
 export interface PaidRow {
   name: string
-  /** The requester's zk.money name, under the name they go by. */
   detail?: string
 }
 
-/** An open place by its amount: one to pay, or one someone paid already. */
 export interface OpenPlace {
   share: number
   amount: string
@@ -58,65 +49,33 @@ export interface OpenPlace {
 }
 
 export interface SplitPicker {
-  /** Nobody owes anything: every share is paid, or the requester stopped asking. */
   settled: boolean
-  /** The requester cancelled the split, so nobody can pay it. */
   cancelled: boolean
-  /** The bill: every share and the requester's own part. */
   total: string
-  /** Everyone splitting the bill, the requester included. */
   people: number
-  /** The line under the bill: its total, how many ways, and the ask to pick. */
   caption: string
-  /** The owed shares on the list. */
   choices: readonly ShareChoice[]
-  /**
-   * The people on the list who paid already, after the owed shares: the requester first, when they
-   * kept a part of the bill, then each paid share by name.
-   */
   paid: readonly PaidRow[]
-  /** The open place a payer not on the list takes, when one is owed. */
   open?: number
-  /**
-   * The open places a payer not on the list picks from, one per amount, then each open place already
-   * paid, when the open places, paid ones included, differ in amount; unset when they all ask the same.
-   */
   places?: readonly OpenPlace[]
-  /**
-   * The open place a payer takes without being asked who they are: the list names nobody, as the
-   * split names nobody or everyone it names has paid, and every open place asks the same amount.
-   */
   place?: number
-  /** The list offers the signed-in payer their own share alone. */
   own: boolean
-  /**
-   * The share Continue pays: the open place when the list names nobody, the signed-in payer's own,
-   * or the payer's pick while the list still offers it.
-   */
   chosen?: number
-  /** Where nobody can take an open place, who to ask. */
   ask?: string
 }
 
-/** A share's name as the list shows it; none for the open place. */
 export const payerName = (payer: SplitPayer): string | undefined =>
   "tag" in payer ? payer.tag : "name" in payer ? payer.name : undefined
 
-/** A share's amount in dollars, its cents rounded up so the payer never sends short. */
 export const shareAmount = (split: Pick<Split, "token">, amountAtomic: bigint): string =>
   payAmount(split.token.decimals, amountAtomic)
 
-/** The requester on the list, paid by holding their own part; none when they kept nothing. */
 function requesterRow({ requester, mineAtomic }: Split): PaidRow[] {
   if (mineAtomic === 0n) return []
   const tag = fmt(copy.requesterTag, { tag: requester.tag })
   return [requester.name ? { name: requester.name, detail: tag } : { name: tag }]
 }
 
-/**
- * The split's list as a payer picks from it, with `picked` their pick. A signed-in payer pays only
- * for themselves: where `payer`, their tag, owes a share, the list offers that share alone.
- */
 export function splitPicker(split: Split, payer?: string, picked?: number): SplitPicker {
   const owed = split.cancelled
     ? []
@@ -146,7 +105,6 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
       ? [{ share, amount: shareAmount(split, s.amountAtomic), paid: true }]
       : [],
   )
-  // Paid places count: a payer sees every amount the split asked, even with one left to take.
   const askedAmounts = new Set([
     ...amounts.keys(),
     ...split.shares.flatMap((s) =>
@@ -186,7 +144,6 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
   }
 }
 
-/** The top of a share's pages: who pays whom, how much, and what for. */
 export function shareHeading(split: Split, share: number) {
   const s = split.shares[share]!
   const name = payerName(s.payer)
@@ -198,7 +155,6 @@ export function shareHeading(split: Split, share: number) {
   }
 }
 
-/** What paying share `share` of `split` asks for, as a way's page shows it. */
 export const shareAsk = (split: Split, share: number): PayAsk => ({
   tag: split.requester.tag,
   decimals: split.token.decimals,
@@ -206,14 +162,9 @@ export const shareAsk = (split: Split, share: number): PayAsk => ({
   ...(split.note && { note: split.note }),
 })
 
-/** The paid page's line: the share's amount. */
 export const paidTitle = (split: Split, share: number): string =>
   fmt(copy.youPaid, { amount: shareAmount(split, split.shares[share]!.amountAtomic) })
 
-/**
- * What everyone paid into a fully paid split, as its page shows it: the dollars, then the cents set
- * apart. The cents round up, as each share's do.
- */
 export function settledAmount(split: Pick<Split, "token" | "shares">): {
   amount: string
   cents: string
@@ -226,41 +177,26 @@ export function settledAmount(split: Pick<Split, "token" | "shares">): {
   return { amount: total.slice(0, dot), cents: total.slice(dot) }
 }
 
-/**
- * A share a signed-in payer opened from its split's or request's link, as Home's pay sheet takes it.
- * `claim`: this device said the payer paid it another way, so the sheet opens on its paid page.
- */
 export interface LinkShare {
   share: PayableShare
   link: ShareLink
   claim?: Claim
-  /** The requester's ways the link names, which name the way a claim says. */
   payDetails?: PayDetailsRef
 }
 
-/** The router state a split's link sends a signed-in payer Home with: the share's pay sheet. */
 export interface LinkShareRoute {
   openLinkShare: LinkShare
 }
 
-/**
- * The router state of a split's link while it hosts a signup. The signup saves its account before
- * it leaves, and its exit replaces this state with its own.
- */
 export interface SplitSignupRoute {
   next: string
   signup: true
 }
 
-/** Whether the split's link hosts a signup, so the page waits for the signup to leave. */
 export function hostsSignup(state: unknown): boolean {
   return (state as Partial<SplitSignupRoute> | null)?.signup === true
 }
 
-/**
- * Share `share` of the split `seed` names, as a signed-in payer pays it from their balance: the
- * request it fulfills, and the requester's address the link pins.
- */
 export function linkShare(split: Split, seed: Uint8Array, share: number, claim?: Claim): LinkShare {
   const { token, requester, note } = split
   return {
@@ -278,16 +214,8 @@ export function linkShare(split: Split, seed: Uint8Array, share: number, claim?:
   }
 }
 
-/**
- * The share of a split a signed-in payer's sends already pay: `null` for none, `undefined` while
- * their sends are unknown.
- */
 export type SentShare = number | null | undefined
 
-/**
- * The share of the split `seed` names that the account's sends pay, from each source of its rows.
- * A source still loading or that failed to read leaves it unknown, unless another shows the send.
- */
 export function splitSentShare(
   sources: readonly SentRows[],
   split: Split,
@@ -299,10 +227,6 @@ export function splitSentShare(
   return sent.includes(undefined) ? undefined : null
 }
 
-/**
- * Which of the requester's own splits a link shows: the record created at the same moment with the
- * same bill. Undefined while this device holds no such record.
- */
 export function ownSplitIndex(records: readonly SplitRecord[], split: Split): number | undefined {
   const same = (record: SplitRecord) =>
     record.createdAt === split.createdAt &&

@@ -114,7 +114,6 @@ function harness(
   }
   stops.push(stop)
   return {
-    /** Settles once the runtime's first pass ends. */
     start: wake,
     wake,
     refresh: () => scan.refresh(),
@@ -132,7 +131,6 @@ function harness(
   }
 }
 
-/** Backs the harness's balance writes with a real store, and returns its entry for a token. */
 function storedBalances(h: ReturnType<typeof harness>) {
   const storage = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
   const write = h.balanceStore.write.getMockImplementation()!
@@ -180,7 +178,6 @@ describe("the account's scan: balances and boot milestones", () => {
     const stored = () => selectEntry(storage.view.get(), "net:me", "0xtok")?.atomic
     const started = h.start()
     await entered.promise
-    // A cursorless first pass is a catch-up, so its read gets the longer bound.
     await vi.advanceTimersByTimeAsync(TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS + 1)
     await started
     await h.wake()
@@ -282,7 +279,6 @@ describe("the account's scan: balances and boot milestones", () => {
     await h.start()
     expect(h.milestones.mark).not.toHaveBeenCalledWith("historyAtHead")
 
-    // PXE behind head: the balance publishes, the history does not count as read.
     h.source.readSnapshot.mockResolvedValueOnce({
       events: [],
       balances: { "0xtok": 0n },
@@ -310,7 +306,6 @@ describe("the account's scan: balances and boot milestones", () => {
       { scope: "net:me", token: "0xtok", balance: 42n, anchor: 101 },
       { scope: "net:me", token: "0xsav", balance: 7n, anchor: 101 },
     ])
-    // Only Main's read is named: a named share count would be a second candidate at boot.
     expect(stored("0xtok")).toMatchObject({ atomic: 42n, anchor: 101, symbol: "DAI" })
     expect(stored("0xsav")).toMatchObject({ atomic: 7n, anchor: 101 })
     expect(stored("0xsav")).not.toHaveProperty("symbol")
@@ -346,7 +341,6 @@ describe("the account's scan: balances and boot milestones", () => {
     h.stop()
   })
 
-  // A recovering device's passes run for tens of seconds; a claimed deposit shows without them.
   it("refreshBalance never waits behind a pass in flight", async () => {
     let balance = 0n
     const h = harness({ balance: () => balance })

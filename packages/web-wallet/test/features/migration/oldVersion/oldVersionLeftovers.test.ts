@@ -51,7 +51,6 @@ describe("old-version leftovers", () => {
   })
 
   it("values each stranded move's shares at its own holding's price", () => {
-    // Shares on their way out, with no quote kept: only the holding's price values them.
     const out = (id: string, holdingId: string) =>
       move(id, 1000n, { phase: "migrated", direction: "out", holdingId, quote: undefined })
     const priced = (sharePrice: bigint) =>

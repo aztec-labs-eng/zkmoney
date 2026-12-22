@@ -6,13 +6,6 @@ import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import { encodeRecord } from "../engine/store/persistentStore"
 
-/**
- * Stages, in `w`, each record `toRecord` makes of the blob at `key`, under `prefix` by `id`. No blob
- * carries nothing. A blob that is not an object of records fails the open, or with `unreadable`
- * "empty" carries nothing; its bytes stay either way.
- * `toRecord` gets each value with its key: undefined skips the value, and a throw fails the open with
- * nothing written, for a store that must not lose one record.
- */
 export async function carryRecordBlob<R>(
   w: Write,
   key: string,
@@ -26,7 +19,7 @@ export async function carryRecordBlob<R>(
   try {
     parsed = JSON.parse(raw)
   } catch {
-    parsed = undefined // the decode boundary: unreadable text fails below
+    parsed = undefined
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     if (unreadable === "empty") return

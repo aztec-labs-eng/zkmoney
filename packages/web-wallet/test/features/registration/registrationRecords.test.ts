@@ -1,8 +1,3 @@
-/**
- * What the wallet reads off its registration records and the writes that close them, over the
- * session's real store: the pending tag, the logout gate, custody, the lost-name notice and the
- * close that retracts the identity in the same write.
- */
 import { act, createElement } from "react"
 import { testCore, testPage, defaultConfig, closeTestSession, pageRoot } from "../../support/page"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
@@ -55,7 +50,6 @@ beforeAll(async () => {
 })
 const identity = { handle: "taga", address: L2_ADDRESS, claimedAt: 1 }
 
-/** An account's session; `blob` is the legacy record blob its namespace holds before it opens. */
 async function open(blob?: string) {
   await writeDeviceKeys(deviceDb, { storageId: NS })
   if (blob !== undefined)
@@ -64,7 +58,6 @@ async function open(blob?: string) {
     )
   await followSavedSession(testCore().device, pageSessionDeps(testPage()))
   const { withdrawals } = openTestSession()
-  // The session's watchers keep the withdrawals loaded: a stage is known once they land.
   unwatch = withdrawals.list.subscribe(() => {})
   await withdrawals.all()
 }
@@ -171,7 +164,6 @@ describe("records that cannot be read", () => {
     )
   })
   it("are unknown, never none, to the paths that route funds", () => {
-    // A plain-deposit answer would send a registration address down the sweep that fails parity.
     expect(() => registrationScheduleForSipa(openTestSession().registrations, SIPA)).toThrow(
       WalletError,
     )
@@ -393,7 +385,6 @@ describe("openRegistration and custody", () => {
     await seed({ route: "random" })
     await holdAtSipa(SIPA, 10n ** 21n)
     const { owedRegistration } = openTestSession()
-    // The deposit screen spots it first.
     expect(owedRegistration.get()).toMatchObject({ needsCheck: false })
     await seed({ route: "random", phase: "funded" })
     expect(owedRegistration.get()).toMatchObject({ needsCheck: true })

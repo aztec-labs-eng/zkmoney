@@ -1,7 +1,6 @@
 import type { BackupRotationAttention } from "@obsidion/front-core/headless"
 import type { BackupProgress } from "../flows/backupPasskey/backupScreen"
 
-/** The five steps the panel lists, in order. */
 export const rotationSteps = [
   "Create backup",
   "Approve with your current passkey",
@@ -10,7 +9,6 @@ export const rotationSteps = [
   "Finishing",
 ] as const
 
-/** Which of the five steps an attempt is on. */
 export function stepIndex({ stage }: BackupProgress): number {
   switch (stage) {
     case "sign":
@@ -28,15 +26,11 @@ export function stepIndex({ stage }: BackupProgress): number {
   }
 }
 
-/** While a reorg dropped the sweep and the relayer's re-sweep has yet to settle. */
 export const relandingCopy = {
-  // Proposed: titles the note beside the step's own line, and on the done screen.
   title: "Confirming again",
-  // Proposed.
   line: "The network is confirming your backup again. Your money is safe.",
 } as const
 
-/** The line under the current step. */
 export function stepDetail({
   stage,
   refunds,
@@ -63,13 +57,8 @@ export function stepDetail({
   }
 }
 
-/** A line split around the approving passkey's name, which the panel sets in bold. */
 export type NamedLine = readonly [before: string, name: string, after: string]
 
-/**
- * The approval step. Only a key already on the account can sign the add, which in a session that
- * started it is the one it signed in with; `name` is that key as the key list names it.
- */
 export const approveCopy = {
   button: (name?: string) => `Approve with ${name ?? "your current passkey"}`,
   detail: (name?: string): NamedLine =>
@@ -90,10 +79,6 @@ export const approveCopy = {
       : ["Use the passkey you signed in with. The new backup can't approve itself.", "", ""],
 }
 
-/**
- * The move: each open payment link's refund, then each chunk's send, waits for a tap, then asks the
- * passkey the account was built over.
- */
 export const moveCopy = {
   line: ({ refunds, moved }: BackupProgress) => {
     if (refunds)
@@ -106,7 +91,6 @@ export const moveCopy = {
         } of your balance to your new account.`
       : "Approve moving your balance to your new account."
   },
-  /** A link too close to its expiry to cancel is reclaimed once it expires. */
   linkExpiring: "A paylink is about to expire. The money comes back to you when it does.",
 }
 
@@ -115,17 +99,13 @@ export const entryCopy = {
   unreadable: "Could not check, try again",
 }
 
-/** The add's figures, on the Fund step and the funding's Activity sheet. */
 export const costCopy = {
-  // Proposed.
   sent: "Sent to set up your new account",
   fees: "Fees",
   withdrawalFee: "Withdrawal fee",
-  // Proposed.
   accountChangeFee: "Account change fee",
 }
 
-// Proposed: the part of the funding that comes back, on the intro and the pay step.
 export const holdCopy = {
   label: "Temporary hold",
   value: "{amount}, returned when active",
@@ -142,8 +122,6 @@ export const fundCopy = {
         } and ${moves} to move your balance`
       : `${now} now, then ${moves} to move your balance`,
   takes: "Takes",
-  // Proposed: the chosen speed's ETA, worded as the speed picker words it.
-  /** The chosen speed's ETA line, or the withdrawal's own bound when no speed is offered. */
   takesValue: "Up to 40 minutes",
   afterSend:
     "Once sent, the funding cannot be cancelled. You can close zk.money while it lands, then open it again to finish.",
@@ -159,10 +137,8 @@ export const panelCopy = {
   doneLine:
     "Your backup passkey is ready. It opens this account on any device once that device signs in by tag.",
   cancelled: "Cancelled.",
-  /** The passkey already saved on the device stays there; the account never lists it. */
   leftoverPasskey:
     "The backup passkey stays on your device but does not open this account. You can delete it from your passkey manager.",
-  /** From `signed` on, the approval already given stays usable until the account next changes. */
   approvalStays: "The approval you gave stays usable until your account next changes.",
   unverifiable: "Could not check, try again",
   fundingOnItsWay: "Your funding is on its way.",
@@ -171,18 +147,15 @@ export const panelCopy = {
   notCancellable:
     "This attempt cannot be dropped: money may have reached its deposit address. Keep this browser.",
   routeNotLive: "Not available on this network yet",
-  /** The device minted an id longer than a backup key can carry; no retry changes it. */
   credentialIdTooLong: "This passkey can't be used as a backup. Cancel and try another one.",
   declined: "The passkey request was closed or timed out.",
 }
 
-/** The recovery card's copy. */
 export const recoveryCopy = {
   title: "Backup not added",
   started: (when: string) => `Started ${when}`,
   extraTitle: "Extra funding held",
   extraSubtitle: "Backup passkey added",
-  // Proposed: `unread`, while this device's attempts are not read.
   badge: {
     held: "Needs recovery",
     sent: "Recovering",
@@ -208,7 +181,6 @@ export const recoveryCopy = {
   done: "Done",
 }
 
-/** What each parked state says. Funding held at the deposit address shows on the recovery card. */
 export const attentionLine: Record<Exclude<BackupRotationAttention, "stranded">, string> = {
   route: "The network is not paying for this right now.",
   corrupt: "This attempt's record is damaged.",

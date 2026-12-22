@@ -1,10 +1,3 @@
-/**
- * NodeXmtpClient — node-sdk implementation of front-core's `XmtpClientManagerLike`
- * port plus the `IXmtpSender` transport (transfer / request / connect-back sends).
- * Mirrors web's `WebXmtpClient`: adapter methods normalize node-sdk shapes to the
- * port DTOs; sends pre-encode through the shared codecs.
- */
-
 import type { Client, Conversation, DecodedMessage, Dm } from "@xmtp/node-sdk"
 import type {
   InboxConversation,
@@ -19,7 +12,6 @@ import {
   type AztecPaymentRequestContent,
 } from "@obsidion/sdk"
 
-/** Ambient const enums from `@xmtp/node-bindings` (cannot cross verbatimModuleSyntax). */
 const IDENTIFIER_KIND_ETHEREUM = 0 as const
 const CONSENT_STATE_UNKNOWN = 0
 const CONSENT_STATE_ALLOWED = 1
@@ -43,17 +35,11 @@ function identifierOf(xmtpAddress: string) {
 }
 
 export class NodeXmtpClient implements XmtpClientManagerLike, IXmtpSender {
-  constructor(
-    private readonly client: NativeClient,
-    /** This identity's XMTP (Ethereum-format) address. */
-    readonly xmtpAddress: string,
-  ) {}
+  constructor(private readonly client: NativeClient, readonly xmtpAddress: string) {}
 
   get inboxId(): string | undefined {
     return this.client.inboxId
   }
-
-  // ── XmtpClientManagerLike ─────────────────────────────────────────────────
 
   isReady(): boolean {
     return true
@@ -128,8 +114,6 @@ export class NodeXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       .map((identity) => identity.identifier)
   }
 
-  // ── IXmtpSender ───────────────────────────────────────────────────────────
-
   async canMessage(addresses: string[]): Promise<Record<string, boolean>> {
     const result = await this.client.canMessage(addresses.map(identifierOf) as never)
     const out: Record<string, boolean> = {}
@@ -152,8 +136,6 @@ export class NodeXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     const payload = buildConnectBack(content)
     return this.sendEncoded(peerAddress, connectBackCodec.encode(payload), true)
   }
-
-  // ── Internal ──────────────────────────────────────────────────────────────
 
   private async sendEncoded(
     peerAddress: string,
@@ -190,9 +172,6 @@ export class NodeXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       direction: SORT_ASCENDING as never,
       limit,
     })
-    // Drop the bot's own outbound messages: a self-sent transfer message would
-    // otherwise re-enter verification every cycle (self-resolved sender, event
-    // never visible under the recipient scope) and pin the conversation cursor.
     return messages.filter((m) => m.senderInboxId !== this.client.inboxId).map(wrapMessage)
   }
 }

@@ -1,9 +1,3 @@
-/**
- * The withdrawal exit sheet's confirm copy. The three claims it makes are the ones a user acts on,
- * and each is a property of the portal route rather than of the wording: the submitter pays gas,
- * the burn's relayer tip settles to the submitting wallet, and a relayer that wins the race makes
- * the portal revert this transaction without moving anything.
- */
 import { testErrors } from "../../support/errors"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -40,7 +34,6 @@ vi.mock("../../../src/session/useL1Wallet", () => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
 }))
-// The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
   TextLink: ({
     children,
@@ -111,7 +104,6 @@ const record = {
   l2TxHash: `0x${"0a".repeat(32)}`,
 } as WithdrawalRecord
 
-/** The page-wide wallet slot, read as the sheets read it. */
 function SlotProbe() {
   return <span data-testid="wallet-slot" data-open={String(useWalletPrompt().open)} />
 }
@@ -276,7 +268,6 @@ describe("WithdrawalExitModal", () => {
     const note = () => container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
     const finalize = () => act(async () => button("Finalize this withdrawal")!.click())
     const cancel = () => act(async () => note()!.querySelector("button")!.click())
-    /** A release the wallet holds at its prompt until the test answers for it. */
     const atPrompt = () => {
       const held = {} as {
         resolve: (hash: Hex) => void
@@ -298,7 +289,6 @@ describe("WithdrawalExitModal", () => {
       const held = atPrompt()
       await finalize()
       expect(container.textContent).toContain(sheetCopy.stages.signing)
-      // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
       await act(async () => vi.advanceTimersByTime(30_000))
       expect(note()).toBeNull()
       await act(async () => vi.advanceTimersByTime(1_000))
@@ -326,10 +316,6 @@ describe("WithdrawalExitModal", () => {
     })
   })
 
-  // A swap burn paid a counterfactual escrow, so this transaction releases DAI there and the
-  // recipient is paid in their chosen asset only after a relayer runs the swap. The direct copy
-  // claimed the funds reached the named recipient, which is false in both amount and asset — and
-  // most misleading exactly here, where the user is self-finalizing because no relayer ran.
   describe("a swap withdrawal", () => {
     const swapRecord = {
       ...record,

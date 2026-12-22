@@ -49,7 +49,6 @@ import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
 import copy from "./PortfolioScreen.copy"
 import styles from "./PortfolioScreen.module.css"
 
-/** The whole account at a glance: its total, the ways to move funds, and each account. */
 export function PortfolioScreen() {
   return (
     <ActivityDetailHost>
@@ -77,7 +76,6 @@ function Portfolio() {
   const invest = useInvest(session)
   const investIsOpen = investOpen(listed, invest)
   const investNew = useInvestNew(investIsOpen).shown
-  // With several assets, the change is the whole account's.
   const investMove = selectDayMove(invest.lines, useDayChanges(session.page, invest.lines))
   const savings = useSavings(session)
   const claimPending = useNameClaimPending(session)

@@ -10,8 +10,6 @@ import {
   StablecoinWithdrawalSubsidyBytecode,
 } from '../abis/StablecoinWithdrawalSubsidy.js';
 
-/** Deploys the withdrawal subsidy of `executor`, a stablecoin withdrawal executor. The subsidy pays the withdrawals
- *  of that executor's Portal that a relayer sends through a contract with the code of `operationExecutor`. */
 export async function deployStablecoinWithdrawalSubsidy(
   client: ExtendedViemWalletClient,
   owner: EthAddress,

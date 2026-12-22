@@ -1,6 +1,3 @@
-// A fresh device has no record of the account's moves, so the deposits they made count in no
-// balance until each is claimed. The burns' recovery events carry each move's nonce, which derives
-// the deposit's claim secret.
 import type { OxideBridge } from "@obsidion/core/oxide"
 import type { Hex } from "viem"
 import { WalletError } from "../../../engine/errors"
@@ -37,15 +34,10 @@ import type {
   RouteHolding,
 } from "./types"
 
-/** An L2 block's time may run ahead of L1's clock: the deposit search starts this much before. */
 export const REPLAY_CLOCK_MARGIN_MS = 60 * 60_000
 const lower = (hex: string) => hex.toLowerCase()
 const REPLAY_BACKOFF = { baseMs: 30_000, maxMs: 60 * 60_000 }
 
-/**
- * The record a burn rebuilds, burned, before the chain's events carry it on. `into`: a swap's
- * destination.
- */
 function burnedMove(
   holding: RouteHolding,
   direction: MoveDirection,
@@ -71,10 +63,6 @@ function burnedMove(
   }
 }
 
-/**
- * The holding and direction whose move `burn`, read from `bridge`, is, and a swap's destination.
- * A swap burns its source's held token, so it is a move out of the holding `bridge` holds.
- */
 function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   routes: MoveRoutes<H, R, Q>,
   routed: readonly { holding: H; route: R }[],
@@ -101,21 +89,15 @@ function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuot
   return undefined
 }
 
-/**
- * What a replay pass wrote, whether a burn it needs was not yet indexed, and how many burns it
- * skipped: no holding's route owns them, or their deposit does not open to this account's secret.
- */
 export interface ReplayResult {
   written: number
   unread: boolean
   skipped: number
 }
 
-/** Whether a move's burn landed, as this device's record of it reads. */
 const burnLanded = (burn: WithdrawalRecord | undefined) =>
   burn !== undefined && burn.phase !== "failed" && burn.blockNumber !== undefined
 
-/** The moves ended failed or dropped whose burn this device has since seen land. */
 async function landedEnded(deps: MovesDeps, saved: readonly MoveRecord[]) {
   const landed: MoveRecord[] = []
   for (const move of saved.filter(endedUnlanded)) {
@@ -130,10 +112,6 @@ function skip(result: ReplayResult, burn: MoveBurn, why: string) {
   logger.warn(`[replayMoves] skipped burn ${burn.txHash}: ${why}`)
 }
 
-/**
- * What L1 shows of `move` from its burn on, read a bounded range at a time until the route has run
- * or been recovered, or the search is at `head`.
- */
 async function readFromBurn<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   at: HoldingRoute<H, R, Q>,
   move: MoveRecord & RailMove<H["rail"]>,
@@ -155,14 +133,6 @@ async function readFromBurn<H extends RouteHolding, R extends MoveRoute, Q exten
   }
 }
 
-/**
- * Reads each of the rail's moves an older build flagged to rebind again from its burn on, and
- * applies what L1 shows of it: a deposit it rebinds is the settle pass's to claim, and a route that
- * has not run since the release is searched for again. A move whose holding or swap destination
- * the rail no longer serves, whose burn's withdrawal does not read, or whose read falls short of
- * its release stays flagged for a later pass. One move's failed read never holds back another's;
- * the first fails the pass once every move is read.
- */
 async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,
   routes: MoveRoutes<H, R, Q>,
@@ -182,7 +152,6 @@ async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends
     if (!from || !withdrawalId) continue
     try {
       const at = await withInto({ ...from, routes }, move, holdings, routes.read)
-      // Its destination unserved, a swap's run cannot be read: the rebind waits for it.
       if (move.intoHoldingId !== undefined && !at.into) continue
       const events = await readFromBurn(at, move, withdrawalId, await head(), deps.now(), signal)
       await deps.moves.apply(move.id, { type: "rebound", events })
@@ -193,7 +162,6 @@ async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends
   if (failures.length > 0) throw failures[0]
 }
 
-/** Writes the rail's moves that no record holds, or that one holds as ended before its burn landed. */
 async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,
   account: MovesAccount,
@@ -204,7 +172,6 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
   signal: AbortSignal,
 ): Promise<ReplayResult> {
   const { routes, holdings } = rail
-  // Holdings on the same bridges own the same burns: a listed one takes them first.
   const ordered = [...holdings].sort(
     (a, b) => Number(rail.listed.has(b.id)) - Number(rail.listed.has(a.id)),
   )
@@ -247,7 +214,6 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
       )
       const events: MoveEvent[] = [{ type: "replayed", record: move }, ...chain]
       const wrote = await deps.db.write(async (w) => {
-        // Writes run one at a time, so a move `add` or `withdraw` saved during the reads is here.
         const saved = await loadRecords(deps.moves.view)
         const held = saved.filter((r) => lower(r.nonce) === lower(burn.nonce))
         if (held.some((r) => !endedUnlanded(r))) return false
@@ -258,21 +224,11 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
       if (wrote) result.written++
     }
   }
-  // A burn this device saw land that the node does not list yet is read on a later pass.
   if (landed.some((m) => m.rail === routes.rail && !known.has(lower(m.nonce)))) result.unread = true
   await rebindRail(deps, routes, routed, head, signal)
   return result
 }
 
-/**
- * Writes every move the account's burns made that no record holds, each with what L1 shows of it
- * in one write: its release, its route's run or recovery, and its deposit, from the first range of
- * its search. A move this device ended failed or dropped, as it read its burn, is reopened under
- * its own id once its burn is on chain. Each port reads its rail's burns from the holdings'
- * bridges and says which are its own. A burn the node has not indexed, or one of such a move that
- * this device saw land and the node does not list yet, is read on a later pass; a move's record is
- * never removed.
- */
 export async function replayPass(
   deps: MovesDeps,
   ports: MovePorts,
@@ -284,7 +240,6 @@ export async function replayPass(
   const landed = await landedEnded(deps, saved)
   let read: Promise<bigint> | undefined
   const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
-  // One rail that fails never keeps the next from replaying.
   const failures: unknown[] = []
   for (const bound of ports.rails.get()) {
     signal.throwIfAborted()
@@ -304,7 +259,6 @@ export async function replayPass(
   return result
 }
 
-/** The local ids of the burns of moves ended failed or dropped that this device has seen land. */
 function landedBurns(deps: {
   moves: MovesDeps["moves"]
   withdrawals: Pick<Withdrawals, "list">
@@ -321,23 +275,9 @@ function landedBurns(deps: {
 
 export interface MovesReplay {
   task: Task
-  /**
-   * Whether a pass read every burn on each rail bound now, the landed burns of ended moves included.
-   * False until the first such pass, after a pass that met a burn the node has not indexed, and from
-   * a rail's binding or a landed burn's sighting until a pass reads it.
-   */
   replayed: ReadonlyStore<boolean>
 }
 
-/**
- * Rebuilds the account's moves once per session, after the first balance and the deposits' replay.
- * It then wakes `settle` and waits for its run, which claims the replayed deposits, so the boot sync
- * ends with them in, and marks `movesReplayed`. A failed pass backs off, as does one that met a burn
- * the node has not indexed, until a pass reads every burn; the milestone's own bound stops the boot
- * waiting on it, so only `replayed` says the moves are all in. A rail bound later, such as a vault
- * the account is found to hold, replays again, and so does a burn of a move ended failed or dropped
- * that this device sees land, as an older build's can, so the move is reopened without a reload.
- */
 export function replayMoves(
   deps: MovesDeps & {
     withdrawals: Pick<Withdrawals, "get" | "list">

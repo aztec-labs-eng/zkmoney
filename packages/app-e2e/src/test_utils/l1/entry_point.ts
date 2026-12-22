@@ -3,11 +3,6 @@ import { deployEntryPoint } from '@obsidion/l1-contracts/deploy/deploy_entry_poi
 import { CANONICAL_ENTRY_POINT_V08 } from '@obsidion/l1-contracts/entrypoint.js';
 import type { Address, PublicClient, WalletClient } from 'viem';
 
-/**
- * Deploys the EntryPoint and relocates its runtime to the canonical address the account expects. The EntryPoint's
- * SenderCreator (which runs `initCode`) only accepts calls from the EntryPoint address baked into it at construction,
- * so that immutable is patched to the canonical address too.
- */
 export async function deployCanonicalEntryPoint(walletClient: WalletClient, publicClient: PublicClient): Promise<void> {
   const deployed = await deployEntryPoint(walletClient, publicClient);
   const runtime = await publicClient.getCode({ address: deployed });

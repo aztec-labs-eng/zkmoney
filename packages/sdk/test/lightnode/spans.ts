@@ -1,6 +1,3 @@
-// Wall-clock accounting for LIGHT_NODE runs. Code under test (including patched node_modules, through
-// globalThis.__lnSpan) wraps work in named spans. A span's exclusive time is its duration minus its children's, so
-// the exclusive times of one test, plus the time outside every span, add up to the test's wall time.
 import { AsyncLocalStorage, AsyncResource } from "node:async_hooks"
 import { performance } from "node:perf_hooks"
 
@@ -18,7 +15,6 @@ function add(name: string, ms: number, n = 1) {
   totals.set(name, t)
 }
 
-/** Runs `fn` as span `name`. A synchronous result stays synchronous. */
 export function span<T>(name: string, fn: () => T): T {
   const parent = als.getStore()
   const frame: Frame = { child: 0 }
@@ -42,18 +38,15 @@ export function span<T>(name: string, fn: () => T): T {
   return result
 }
 
-/** Records `ms` already spent as span `name`, a child of the current span (for waits measured elsewhere). */
 export function record(name: string, ms: number) {
   add(name, ms)
   const parent = als.getStore()
   if (parent) parent.child += ms
 }
 
-/** Binds `fn` to the caller's span, for work a queue runs later from its own context. */
 export const bind = <A extends unknown[], R>(fn: (...args: A) => R): ((...args: A) => R) =>
   AsyncResource.bind(fn)
 
-/** Wraps every function on `target` (own and prototype) as span `${prefix}.${method}`. */
 export function spanMethods<T extends object>(target: T, prefix: string): T {
   return new Proxy(target, {
     get(obj, key, receiver) {

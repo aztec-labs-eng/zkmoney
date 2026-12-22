@@ -54,27 +54,19 @@ import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const TOKEN_MINT_AMOUNT = 10n ** 21n;
-/// Clears `REGISTRATION_MIN + REGISTRATION_FEE`.
 const REGISTRATION_DEPOSIT = 100n * 10n ** 18n;
 const REGISTRATION_MIN = 95n * 10n ** 17n;
-/// The whole fee a registration is charged, the schedule every deployment env carries: the registration
-/// implementation's `REGISTRATION_SWEEP_FEE` (0.5) to the relayer, the remaining 4.5 to the funder.
 const REGISTRATION_FEE = 5n * 10n ** 18n;
 const REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
-/// The forwarding table's beneficiary, which takes every registration fee; a plain EOA stands in for the FPC funder.
 const FEE_BENEFICIARY = '0x00000000000000000000000000000000000d8190' as Address;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_REGISTRATION_RELAYER_PRIVATE_KEY';
 const RESOLVER_URL = 'http://resolver.local.invalid';
 
-/// `SIPA.sweep` plus the periphery's error library, so a reverting simulation names the error it reverted with.
 const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
 
-/** The registration-by-deposit flow end to end over the real relayer. */
 describe('e2e_registration_relayer_submission', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
-  // The rollup root makes the direct-write account the registry owner and the domain owner, so its key signs the
-  // NameClaim every registration consumes.
   const domainOwner = privateKeyToAccount(getL1PrivateKey(L1_DIRECT_WRITE_ACCOUNT_INDEX));
 
   let rollupSetup: LightRollupSetup;
@@ -108,7 +100,6 @@ describe('e2e_registration_relayer_submission', () => {
 
     await deployMulticall3(l1Client, logger);
     await expectContractCode(l1Client, MULTI_CALL_3_ADDRESS as Address);
-    // The sweep installs the owner's r1 key through the EntryPoint `OxideAccount` pins.
     await deployCanonicalEntryPoint(l1Client, publicClient);
 
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: TOKEN_MINT_AMOUNT });
@@ -119,8 +110,6 @@ describe('e2e_registration_relayer_submission', () => {
     registrationSIPAFactory = rollupSetup.registrationSIPAFactory.toString() as Address;
     accountMetadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
 
-    // The factories' table lists this suite's portal for the registration factory. A SIPA of the factory sweeps
-    // through it.
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
       depositSIPAFactory: rollupSetup.depositSIPAFactory,
@@ -141,10 +130,7 @@ describe('e2e_registration_relayer_submission', () => {
       }),
     );
 
-    // The registration factory registers accounts of the stack's account factory.
     accountFactory = rollupSetup.accountFactory.toString() as Address;
-    // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
-    // same portal a plain deposit does.
     registrationController = await deployRegistrationController(
       l1Client,
       publicClient,
@@ -166,7 +152,6 @@ describe('e2e_registration_relayer_submission', () => {
       defaultSweepGasCeilings(rollupSetup.sipaFactories),
     );
 
-    // The relayer's cut of the production registration fee clears its floor at this price.
     await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
     relayer = await RelayerHarness.start({
       rollupSetup,
@@ -185,7 +170,6 @@ describe('e2e_registration_relayer_submission', () => {
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        // The production profit policy: the relayer's cut of the registration fee has to cover its gas.
         allowUnprofitable: false,
         l1OperationsPollIntervalMs: 2_000,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
@@ -198,7 +182,6 @@ describe('e2e_registration_relayer_submission', () => {
     await rollupSetup?.teardown();
   });
 
-  /** A registration of `name` under this suite's controller terms, swept through its deposit subsidy. */
   const prepareRegistration = (args: { name: string }): Promise<RegistrationFixture> =>
     prepareRegistrationSipa(publicClient, {
       chainId: rollupSetup.context.deployL1ContractsValues.l1Client.chain.id,
@@ -232,7 +215,6 @@ describe('e2e_registration_relayer_submission', () => {
     return discovered;
   };
 
-  /** Funds the SIPA the way a payer does, then broadcasts the sweep on L2 and waits for the relayer to see it. */
   const fundAndBroadcast = async (fixture: RegistrationFixture) => {
     const { l1Client } = rollupSetup.context.deployL1ContractsValues;
     await expectNoContractCode(l1Client, fixture.sipa);
@@ -252,8 +234,6 @@ describe('e2e_registration_relayer_submission', () => {
 
       const fixture = await prepareRegistration({ name: 'namehash(alice.oxide.eth)' });
 
-      // A registration bundle is one deposit subsidy call with the record, its signatures and the r1 install. It fits
-      // the 2k tier.
       expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_2k');
 
       await expectNoContractCode(l1Client, fixture.owner);
@@ -296,24 +276,19 @@ describe('e2e_registration_relayer_submission', () => {
         1,
       );
 
-      // (a) the name is registered to the record's owner
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(fixture.owner);
       expect(await readNameOf(publicClient, nameRegistry, fixture.owner)).toBe(fixture.nameHash);
       expect((await getUserRecord(publicClient, accountMetadataRegistry, fixture.owner)).l2Address).toBe(
         rollupSetup.context.accounts[1].toString(),
       );
 
-      // (b) the owner's 4337 account is deployed, on the bootstrap key the proofs named
       await expectContractCode(l1Client, fixture.owner);
       expect(await getBootstrapOwner(publicClient, fixture.owner)).toBe(fixture.bootstrap.address);
 
-      // (c) the sweep installed the r1 key through the EntryPoint, with no ETH on the account
       const authKeys = await getAuthKeys(publicClient, fixture.owner);
       expect(authKeys).toHaveLength(1);
       expect(authKeys[0].key).toEqual(fixture.r1Key);
 
-      // (d) the funds moved as the committed routing said. One fee: the relayer's cut came out of it, the
-      // table's beneficiary took the rest, and the whole remainder bridged.
       expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(REGISTRATION_FUNDER_CUT);
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
       expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE);
@@ -341,9 +316,6 @@ describe('e2e_registration_relayer_submission', () => {
         return getAddress(controller);
       };
 
-      // The registry swaps in a controller that asks three times the fee after the payer computed the address. The
-      // intent committed the fee the payer was quoted, and the base pays only that, so the new controller can refuse
-      // the sweep but cannot take the higher fee out of the funded deposit.
       await setController(REGISTRATION_FEE * 3n);
       const discovered = await fundAndBroadcast(fixture);
       await waitForL1(
@@ -371,9 +343,6 @@ describe('e2e_registration_relayer_submission', () => {
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(REGISTRATION_DEPOSIT);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
 
-      // A controller back on the quoted schedule accepts the same intent. The SIPA now has code, so the relayer's
-      // operation is a bare sweep. Its rebroadcast lets the relayer sweep it at the committed fee, and the funder
-      // receives exactly its share.
       await setController(REGISTRATION_FEE);
       const sweepOnly = buildSipaSweepOperation({
         sipa: fixture.sipa,

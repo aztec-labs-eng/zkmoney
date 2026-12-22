@@ -11,7 +11,6 @@ export type OriginClient = Pick<
   "getTransactionReceipt" | "getTransaction" | "getBlock" | "getTransactionCount" | "readContract"
 >
 
-/** Origin-chain reads over JSON-RPC; `client` gives each chain's client, or throws. */
 export function rpcOriginChain(client: (chainId: number) => OriginClient): OriginChain {
   return {
     async receipt(chainId, hash) {

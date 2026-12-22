@@ -48,7 +48,6 @@ const CONFIG: DomainConfig = {
   earnedTagMax: 0,
 }
 
-/** CONFIG with terms signing on: the terms contract set and the earned-tag cap open. */
 const TERMS_CONFIG: DomainConfig = {
   ...CONFIG,
   registrationController: TERMS_CONTRACT,
@@ -59,11 +58,9 @@ const FACTORY = `0x${"22".repeat(20)}` as Address
 const BOOTSTRAP = "0xABebE3ce3c1382633b13f0EE11e3E07CbA852C58" as Address
 const PREDICTED = "0x723d5b12Ed8E61334199BFa29d0CC2B0BCfcd921" as Address
 
-/** The error the terms ledger's usedTermsNonces read throws when its keyed provider fails. */
 const failedTermsRead = () =>
   failedProviderRead((client) => createTermsConsumedReader(client, TERMS_CONTRACT)(1n))
 
-/** TERMS_CONFIG with a registrable reduced schedule and the factory the owner check predicts with. */
 const REDUCED_CONFIG: DomainConfig = {
   ...TERMS_CONFIG,
   accountFactory: FACTORY,
@@ -85,9 +82,7 @@ function makeService(
     checkAndReserve?: ReservationOutcome
     checkAvailability?: AvailabilityResult | (() => Promise<AvailabilityResult>)
     getOrCreateTerms?: TermsGrant | (() => Promise<TermsGrant>)
-    /** What presenting a grant token binds as; undefined refuses it. */
     grantKind?: GrantKind
-    /** Whether this key already spent a drawn grant on the name. */
     spentDrawn?: boolean
     entitlement?: string
     tickets?: RedeemedTicket[] | (() => Promise<RedeemedTicket[]>)
@@ -97,8 +92,6 @@ function makeService(
     mintDrawnGrant?: () => Promise<boolean>
   },
 ) {
-  // reserve() returns 'reserved' so signName reaches the sign+finalize path; the deadline it
-  // computes from nowSeconds() is captured off the reserve params.
   const reserve = vi.fn(
     async (p: { nowSeconds: number; validityWindowSeconds: number }): Promise<ReserveResult> => {
       return (
@@ -189,7 +182,6 @@ describe("DomainService — deadline clock", () => {
     await expect(
       service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
     ).rejects.toMatchObject({ status: 503, options: { retryAfterSec: 15 } })
-    // No attempt consumed: the ledger is never reached, so a retry starts from a clean slate.
     expect(reserve).not.toHaveBeenCalled()
   })
 
@@ -434,15 +426,10 @@ describe("DomainService — signed registration terms", () => {
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
     expect(out.terms).toBeDefined()
     expect(out.terms?.signature).toBe(SIG)
-    // Amounts and nonce come from the durable grant, passed straight through for the caller to
-    // submit on-chain — not re-derived from config at sign time.
     expect(out.terms?.fee).toBe(String(REGISTRATION_SWEEP_FEE))
     expect(out.terms?.minDeposit).toBe("10000")
     expect(out.terms?.nonce).toBe("999")
-    // The wallet reads "free tag" off this flag, never off the fee: a reduced fee is still the
-    // relayer's cut, not zero.
     expect(out.terms?.reduced).toBe(true)
-    // The terms ride the SAME deadline as the NameClaim they accompany.
     expect(out.terms?.deadline).toBe(out.deadline)
   })
 
@@ -675,8 +662,6 @@ describe("DomainService — drawn names", () => {
 
 describe("/domain/sign — the two 429 classes are distinguishable on the wire", () => {
   it("the route limiter's 429 carries NO reason, so it can never terminal-fail a registration", async () => {
-    // The client closes a record failed_terminal only on reason: claim_attempts_exhausted. If the
-    // limiter's body ever grew a reason field, a shared-IP user could be permanently failed.
     const service = {
       registry: `0x${"11".repeat(20)}`,
       chainId: 31337n,
@@ -703,7 +688,6 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
     await new Promise((r) => server.once("listening", r))
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     try {
-      // A distinct name per attempt: the budget is charged per name, so a repeat would ride free.
       let limited: Response | undefined
       for (let i = 0; i < ONBOARDING_GATED_MAX + 1 && !limited; i++) {
         const res = await fetch(`${base}/domain/sign`, {
@@ -721,7 +705,6 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
       expect(await limited!.json()).not.toHaveProperty("reason")
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
-      // The budget is exhausted on purpose; counters are shared storage, so leave it clean.
       await resetLimiterCounters(pool)
       await pool.end()
     }
@@ -729,14 +712,11 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
 })
 
 describe("createApp — domain-only clock wiring", () => {
-  // Names no other suite writes, so the database half of the probe answers for them alone.
   const UNTOUCHED_NAME = `0x${"5e".repeat(32)}` as Hex
   const HELD_NAME = `0x${"5f".repeat(32)}` as Hex
   const OWNED_NAME = `0x${"6a".repeat(32)}` as Hex
 
   it("boots against an unreachable L1 RPC and refuses a probe it cannot read the chain for", async () => {
-    // Resolving proves viem clients dial lazily, so building the clock client is boot-safe even
-    // against a dead endpoint.
     const { domainService, shutdown } = await createApp(
       domainOnlyConfig({ l1RpcUrl: "http://127.0.0.1:1" }),
     )
@@ -751,7 +731,6 @@ describe("createApp — domain-only clock wiring", () => {
   })
 
   it("reads the probe's clock and the registry from the configured L1 RPC", async () => {
-    // The chain runs a day ahead of the wall clock, and its registry owns OWNED_NAME alone.
     const chainNow = Math.floor(Date.now() / 1000) + 86_400
     const node = express().use(express.json())
     node.post("/", (req, res) => {
@@ -764,7 +743,6 @@ describe("createApp — domain-only clock wiring", () => {
       res.json({ jsonrpc: "2.0", id, result })
     })
     const pool = createPool()
-    // A hold live on the wall clock and lapsed on the chain's.
     await pool.query(
       "INSERT INTO name_reservations (name_hash, key_id, deadline) VALUES ($1, 'k', $2)",
       [Buffer.from(HELD_NAME.slice(2), "hex"), String(chainNow - 3600)],
@@ -882,7 +860,6 @@ describe("DomainService — the reduced path", () => {
       status: 503,
       options: { details: { reason: "reduced_schedule_invalid" } },
     })
-    // The NameClaim was signed; the terms were not.
     expect(signer.signTypedData).toHaveBeenCalledTimes(1)
   })
 

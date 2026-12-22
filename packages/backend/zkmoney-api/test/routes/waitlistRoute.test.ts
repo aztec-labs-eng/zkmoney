@@ -6,8 +6,6 @@ import express from "express"
 import { createWaitlistRouter } from "../../src/routes/waitlist.js"
 import type { Pool } from "../../src/db/pool.js"
 
-// Route-level coverage without a live Postgres: a stub pool captures the upsert.
-// test/routes/waitlist.pg.test.ts runs the upsert on a real database.
 const query = vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as unknown[] }))
 const pool = { query } as unknown as Pool
 
@@ -32,7 +30,6 @@ beforeEach(() => {
   query.mockResolvedValue({ rows: [] })
 })
 
-// The page posts text/plain so the browser sends it without a preflight.
 const post = (body: unknown) =>
   fetch(`${baseUrl}/waitlist`, {
     method: "POST",
@@ -40,7 +37,6 @@ const post = (body: unknown) =>
     body: JSON.stringify(body),
   })
 
-/** The upsert's parameters, by column. */
 const stored = () => {
   const params = query.mock.calls[0][1] as unknown[]
   const [

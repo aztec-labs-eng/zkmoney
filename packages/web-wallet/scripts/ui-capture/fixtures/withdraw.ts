@@ -6,8 +6,6 @@ import { fixtureState, inOperation, operation } from "./control"
 import { ROLLUP, TX_HASH, SIPA } from "./data"
 export * from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 let sequence = 0
-/** `extra.rawAmount` carries the burn's gross where it is not the typed amount — a paylink cash-out
- *  types the net and burns the link's whole escrow. */
 export async function captureWithdrawal(
   session: Pick<Session, "withdrawals" | "operations" | "page">,
   recipient: Address,

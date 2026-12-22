@@ -1,7 +1,3 @@
-/**
- * The pinned deployment's forwarding-table rows, read off L1. The table owner can change a row at any time, so a
- * caller re-reads the table rather than keeping it for the life of a deposit.
- */
 import type { Address, PublicClient } from "viem"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
@@ -24,17 +20,10 @@ const SIPA_INTENTS = {
   "add-passkey": SipaIntent.AddPasskey,
 } as const satisfies Record<SipaIntentName, SipaIntent>
 
-/** The factory intent of a row intent. */
 export function sipaIntentOf(intent: SipaIntentName): TypedIntent {
   return SIPA_INTENTS[intent]
 }
 
-/**
- * Every token's row: each intent's terms and the portal's cap. Bridges sharing a token are candidates for its row, and
- * the portal the row names picks one. A token the table lists for no intent has no row, and neither has one it routes
- * to a portal no candidate names: the manifest and the table disagree, and offering it would sweep into a portal no
- * bridge names. A failed read still throws.
- */
 export async function readDeploymentTable(
   client: PublicClient,
   deployment: OxideDeployment,

@@ -9,15 +9,9 @@ export interface RoleProblem {
   role: string
   code: RoleProblemCode
   detail: string
-  /** A required role: the whole feature is off. */
   featureOff: boolean
 }
 
-/**
- * Binds every role to the pinned deployment's Oxide feature. A required role that fails turns its
- * feature off; an optional one reaches the feature as missing. Every failure is reported, so the
- * authoring gate can refuse any of them.
- */
 export function resolveFeatureRoles<R extends FeatureRegistry = typeof FEATURES>(
   features: FeaturesOf<R>,
   deployment: OxideDeployment,

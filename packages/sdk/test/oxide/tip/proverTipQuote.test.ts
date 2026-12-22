@@ -16,7 +16,6 @@ function client({
   updatedAt = NOW - 60n,
   subsidy = 0n,
 }: { gasPrice?: bigint; answer?: bigint; updatedAt?: bigint; subsidy?: bigint } = {}) {
-  // The ETH/USD feed's reads, and `SUBSIDY`'s quote for one claim.
   const readContract = async (read: {
     address: string
     functionName: string
@@ -39,7 +38,6 @@ function client({
 const quote = (c: ReturnType<typeof client>, proverSubsidy?: `0x${string}`) =>
   quoteWithdrawalProverTip(c as unknown as PublicClient, { chainId: 1n, proverSubsidy })
 
-// oxide's tip at 1.5x the read price.
 const upstreamTip = (gasPrice: bigint, { checkpointCount = 1n, subsidy = 0n } = {}) =>
   quoteProverTip({
     gasPriceWei: (gasPrice * 15_000n) / 10_000n,
@@ -84,7 +82,6 @@ describe("quoteWithdrawalProverTip", () => {
   })
 
   it("prices the tip in the portal token's units, net of its subsidy, rounded up to a hundredth", async () => {
-    // A $2, 6-dec token: a hundredth of it is 10,000 units.
     const tokenPrice = { usdPerToken: 2n * 10n ** 18n, decimals: 6 }
     const subsidy = 1_234_567n
     const result = await quoteWithdrawalProverTip(

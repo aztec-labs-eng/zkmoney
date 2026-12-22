@@ -8,7 +8,6 @@ import { upgradeBannerCopy } from "@obsidion/wallet-features/migration/upgradeCo
 import { upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import "./migration.css"
 
-/** How each sheet that offers the upgrade opens (Figma 12709:36185). */
 export function UpgradeIntro({ title, lead }: { title: string; lead: string }) {
   return (
     <>
@@ -21,7 +20,6 @@ export function UpgradeIntro({ title, lead }: { title: string; lead: string }) {
   )
 }
 
-/** A closed or suspended page stops the upgrade's proofs and sends. */
 export function UpgradeKeepOpen() {
   return (
     <div className="ww-upgrade__keep-open" role="note" data-testid="upgrade-keep-open">
@@ -34,7 +32,6 @@ export function UpgradeKeepOpen() {
   )
 }
 
-/** Home's banner while the account has an upgrade to make, finish or follow; it opens the dialog. */
 export function UpgradeBanner() {
   const copy = upgradeBannerCopy(useUpgradeStatus())
   if (!copy) return null

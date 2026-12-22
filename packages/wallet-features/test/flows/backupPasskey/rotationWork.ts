@@ -1,4 +1,3 @@
-/** The saved rotations' Task over a real rotations store, run by a session's runtime. */
 import { createPace, type Pace } from "@obsidion/core/cadence"
 import {
   createOperations,
@@ -16,13 +15,6 @@ import { later, sessions } from "../../../../front-core/test/engine/taskTable"
 import type { BackupFlowDeps } from "../../../src/flows/backupPasskey/backupFlowDeps"
 import { backupRotationWork } from "../../../src/flows/backupPasskey/backupRotationTask"
 
-/**
- * The work over `rotations` for the account at `address`, its flow over `deps`, as the session's
- * front builds it: its services ready, its runtime started, and the session open. `pace` is the
- * runtime's, so one capped at 0 resumes a polled record as soon as a run ends. `account` is the
- * account's unlock in place of one that is ready once built. `operations` are the session's, the
- * flow's own by default, else an empty store's.
- */
 export function rotationWork(
   rotations: BackupRotations,
   deps: BackupFlowDeps,
@@ -46,7 +38,6 @@ export function rotationWork(
   const account = later<object>("account")
   const identity = memoryStore<{ value: { address: string } | null }>({ value: { address } })
   const flow = vi.fn(async () => deps)
-  // The one part of the session the flow's deps are built from.
   const opened = { backupPasskeyDeps: { flow } } as unknown as Session
   const session = memoryStore<Session | null>(null)
   let runtime: ReturnType<typeof startRuntime> | undefined
@@ -70,7 +61,6 @@ export function rotationWork(
     account.ready({})
   }
   runs.start()
-  // As the front's `started`: the session is open, and a record's new key wakes the Task.
   session.set(opened)
   const unwatch = resumeKeys.subscribe(() => void wake(work.task))
   if (built) build()
@@ -82,7 +72,6 @@ export function rotationWork(
     wallet,
     build,
     wake: () => wake(work.task),
-    /** The record's drive, by its owner in any case. */
     drive: (owner: string) => work.drives.get().get(owner.toLowerCase()),
     end: () => {
       unwatch()

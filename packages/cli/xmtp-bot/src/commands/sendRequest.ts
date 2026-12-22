@@ -13,17 +13,11 @@ import { botRequests, makeResolveTag } from "../pipeline/mount.ts"
 export interface SendRequestOptions {
   tag: string
   recipient: string
-  /** Human-readable amount, e.g. "5". */
   amount: string
   note?: string
   config: ResolvedConfig
 }
 
-/**
- * Request money from a peer: announce an `AztecPaymentRequest` over XMTP and
- * record the outgoing row locally so the fulfilled/declined signal (received
- * by `listen`) has a request to flip.
- */
 export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
   if (!/^\d+(\.\d+)?$/.test(opts.amount) || Number(opts.amount) <= 0) {
     throw new Error(`amount must be a positive number, got "${opts.amount}"`)
@@ -57,7 +51,6 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
 
   const { parseUnits } = await import("viem")
   const amountAtomic = parseUnits(opts.amount, wallet.tokenDecimals)
-  // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
   const requestId = Fr.random().toString()
   const networkId = `aztec-${opts.config.network}`
 
@@ -80,7 +73,6 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
     throw new Error(`request announce ${status.status}: ${JSON.stringify(status)}`)
   }
 
-  // Outgoing row: listen reads it paid once a receive carrying its id lands, or declined.
   const transfers = createTransfers({ db: storage.db, now: Date.now })
   await botRequests(storage.db, transfers).requests.addIfAbsent({
     id: requestId,

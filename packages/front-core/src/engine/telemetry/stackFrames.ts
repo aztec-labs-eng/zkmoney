@@ -11,11 +11,6 @@ export interface ReportFrame {
 
 const SCRIPT = /\.[cm]?[jt]sx?$/
 
-/**
- * A stack as frames, oldest call first. A frame keeps its path, scrubbed function and position only
- * when it is one of the wallet's own scripts. Any other, such as an extension's or an inline
- * script's (whose file is the page URL), says only that it is `[external]`.
- */
 export function stackFrames(stack: string, origin: string): ReportFrame[] {
   return defaultStackParser(stack).map(({ filename, function: name, lineno, colno }) => {
     const path = filename?.startsWith(`${origin}/`)
@@ -27,11 +22,6 @@ export function stackFrames(stack: string, origin: string): ReportFrame[] {
   })
 }
 
-/**
- * The frames of a report's stacks, in order, at most `ERROR_REPORT_MAX_FRAMES` in all. The shortest stacks keep
- * all their frames and the rest share what is left evenly. A stack over its share drops its oldest
- * calls, so every stack keeps the frames nearest its throw.
- */
 export function reportFrames(stacks: string[], origin: string): ReportFrame[] {
   const parsed = stacks.map((stack) => stackFrames(stack, origin))
   const kept = parsed.map(() => 0)

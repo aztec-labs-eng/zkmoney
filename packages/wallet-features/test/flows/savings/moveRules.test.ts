@@ -16,7 +16,6 @@ import {
 
 const ONE = 10n ** 18n
 
-/** 100 shares of a vault of an 18-decimal asset, worth $105. */
 const POSITION = { shares: 100n * ONE, value: 105n * ONE, assetDecimals: 18 } as SavingsPosition
 const figures = (id: string, position: SavingsPosition | null): SavingsLineFigures =>
   ({
@@ -26,15 +25,12 @@ const figures = (id: string, position: SavingsPosition | null): SavingsLineFigur
   } as SavingsLineFigures)
 const VAULT = figures("fea-sky", POSITION)
 const SAVINGS: SavingsLine = { lines: [VAULT], hydrated: true, sharesReadAt: new Map() }
-/** `VAULT` with its price read: one share redeems 1.05 of its asset. */
 const PRICED = {
   ...VAULT,
   price: { sharePrice: (105n * ONE) / 100n, shareDecimals: 18, assetDecimals: 18 },
 } as SavingsLineFigures
-/** A vault of a 6-decimal asset with no shares held. */
 const USDC = { ...figures("fea-usdc", null), price: { assetDecimals: 6 } } as SavingsLineFigures
 
-/** A move in through `VAULT`, whose terms have words, from a Main holding $50. */
 const input = (over: Partial<SavingsMoveInput> = {}): SavingsMoveInput => ({
   direction: "in",
   savings: SAVINGS,

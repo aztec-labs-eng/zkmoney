@@ -1,15 +1,3 @@
-/**
- * Deploys a migration feature for a frozen-to-be source portal on a destination deployment of the sandbox manifest:
- * a `MigrationExecutor` from the source portal into the destination portal, and the `MigrationSubsidy` that its
- * constructor creates. The script sets the subsidy config, funds the subsidy with the destination deployment's fee
- * token, and writes the feature into the destination deployment of the served manifest. The wallet finds the feature
- * by its `variables.sourcePortal`.
- *
- * Usage:
- *   pnpm --filter @obsidion/sandbox-env oxide:sandbox:migration-feature --source-portal <portal>
- *     [--destination-portal <portal>] [--fund <amount>] [--profit <amount>] [--max <amount>] [--min <amount>]
- *     [--redeploy]
- */
 import { parseArgs } from "util"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -44,9 +32,7 @@ import {
 import { SANDBOX_MANIFEST_PATH } from "./sandboxPaths.js"
 
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
-// The sandbox deployer owns every portal and subsidy; it is also the relayer's key.
 const DEFAULT_DEPLOYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
-/** The relayer sends from the same key, so a send can lose the nonce race. */
 const NONCE_RACE = /nonce too low|replacement transaction underpriced|already known/i
 const MIGRATION_PROJECT = "migration"
 
@@ -277,7 +263,6 @@ async function main(): Promise<void> {
     (_, other) =>
       other.project === MIGRATION_PROJECT && sameAddress(other.variables?.sourcePortal, source),
   )
-  // The wallet reads the entry back; fail before the write when it cannot.
   sandboxTuple(next, destination)
   atomicWrite(manifestPath, `${JSON.stringify(next, null, 2)}\n`)
 

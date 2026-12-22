@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * Which escrow run is the withdrawal's. Anyone can fund and run a swap or bridge-out escrow, even
- * before the release pays it, so the record follows the first run logged after its release. DAI
- * that reaches the escrow after that run is someone else's and never reopens it.
- */
 import { describe, expect, it } from "vitest"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { isAddressEqual, type Address, type Hex } from "viem"
@@ -93,14 +88,11 @@ const logged = (byte: string, blockNumber: bigint, logIndex: number): EscrowLog 
   blockNumber,
   logIndex,
 })
-/** A stranger's runs on their own DAI ahead of the release: in an earlier block, or earlier in its. */
 const EARLY_RUNS = [
   ["an earlier block", logged("e1", 199n, 0)],
   ["the release's block, earlier in its order", logged("e3", 200n, 1)],
 ] as const
-/** The relayer's run of what the release paid. */
 const RUN = logged("e2", 201n, 0)
-/** The user's recovery of `amount` of `token` in a block after the run. */
 const recovered = (token: Address, amount: bigint): SwapEscrowRecovery => ({
   ...logged("ec", 202n, 0),
   target: RECIPIENT,
@@ -113,10 +105,8 @@ const ON_BOTH_DEVICES = [
   ["a fresh device", true],
 ] as const
 
-/** An escrow's L1 as `L1SwapEscrowReader` reads it: its balances, its code, and its logs in order. */
 interface EscrowChain {
   dai: bigint
-  /** What the bridge refunded, in its input token. */
   refund?: bigint
   deployed: boolean
   runs: EscrowLog[]
@@ -142,7 +132,6 @@ function escrowReader(chain: EscrowChain): SwapEscrowReader {
   }
 }
 
-/** The release, in `RELEASE_TX` at `RELEASE`. */
 const finalizationReader: WithdrawalFinalizationReader = {
   isSpent: async () => true,
   resolveL1TxHash: async () => RELEASE_TX,
@@ -150,10 +139,6 @@ const finalizationReader: WithdrawalFinalizationReader = {
     txHash === RELEASE_TX && withdrawalId === WID ? RELEASE : undefined,
 }
 
-/**
- * `fields`' withdrawal past its release, tracked over `chain` and a bridge that reports on each
- * deposit by its run's tx; `rebuilt` as a fresh device restores it.
- */
 async function released(
   fields: Partial<WithdrawalRecord>,
   chain: EscrowChain,
@@ -198,7 +183,6 @@ async function released(
     live: memoryStore<ReadonlySet<string>>(new Set()).readonly,
   } as TrackerWiring
   const pass = withdrawalStepper(store, wiring, () => Date.now())
-  // Derive and see the burn proven, then see its release.
   await pass()
   await pass()
   return { pass, get: async () => (await store.get("w1"))!, store, wiring }
@@ -264,7 +248,6 @@ describe("the escrow run a withdrawal follows", () => {
       [early.txHash, { status: "pending" }],
       [RUN.txHash, { status: "refunded" }],
     ])
-    // The earlier build never read where its release logged, so it took the first run in the window.
     const { releaseIn: _, ...unplaced } = finalizationReader
     const { store, wiring, get } = await released(
       BRIDGE,
@@ -288,7 +271,6 @@ describe("the escrow run a withdrawal follows", () => {
   it("a bridge-out an earlier build left bridging on a stranger's run, with no run after its release, waits on its escrow again", async () => {
     const [, early] = EARLY_RUNS[0]
     const reports = new Map<Hex, BridgeInStatus>([[early.txHash, { status: "pending" }]])
-    // The earlier build read an empty escrow and took the stranger's run, the only one in the window.
     const chain: EscrowChain = { dai: 0n, deployed: true, runs: [early], recoveries: [] }
     const { releaseIn: _, ...unplaced } = finalizationReader
     const { store, wiring, get } = await released(
@@ -300,7 +282,6 @@ describe("the escrow run a withdrawal follows", () => {
     )
     expect(await get()).toMatchObject({ phase: "bridging", swapExecuteTxHash: early.txHash })
 
-    // The release's DAI waits in the escrow, and the stranger's deposit fills.
     chain.dai = 20n * 10n ** 18n
     reports.set(early.txHash, { status: "filled", fillTxHash: `0x${"f1".repeat(32)}` as Hex })
     await withdrawalStepper(store, { ...wiring, finalizationReader }, () => Date.now())()
@@ -323,7 +304,6 @@ describe("the escrow run a withdrawal follows", () => {
     )
     expect(await get()).toMatchObject({ phase: "bridging", swapExecuteTxHash: RUN.txHash })
 
-    // Long after an old release, the run sits between the reader's two windows: only its tx shows it.
     const swapEscrowReader = { ...wiring.swapEscrowReader!, executedLog: async () => undefined }
     reports.set(RUN.txHash, { status: "filled", fillTxHash: `0x${"f2".repeat(32)}` as Hex })
     await withdrawalStepper(store, { ...wiring, finalizationReader, swapEscrowReader }, () =>
@@ -398,7 +378,6 @@ describe("DAI that reaches an escrow after its run", () => {
   })
 
   it("a recovery of another token leaves the release's DAI waiting", async () => {
-    // The recovery deployed the clone to take back USDC sent there by mistake.
     const usdc = { ...recovered(REFUND_TOKEN, 3_000_000n), blockNumber: 201n }
     const { get } = await released(SWAP, {
       dai: 20n * 10n ** 18n,
@@ -452,12 +431,10 @@ describe("DAI that reaches an escrow after its run", () => {
     expect(canRecoverSwap(refunded)).toBe(true)
     expect(escrowHeldToken(escrowLeg(refunded)!, refunded, DAI)).toBe(REFUND_TOKEN)
 
-    // DAI dust recovered is not the refund.
     chain.recoveries.push(recovered(DAI, 1n))
     await pass()
     expect((await get()).phase).toBe("recoverable")
 
-    // Long after the run, which has left the reader's window.
     const refund = { ...recovered(REFUND_TOKEN, 19_000_000n), ...logged("ed", 203n, 0) }
     chain.runs = []
     chain.recoveries.push(refund)

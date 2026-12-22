@@ -1,8 +1,3 @@
-/**
- * Home's deposit step: the sheet request goes with Home's route and with a registration Home can
- * show; however it is asked for, the tag is made final, and a lapsed quote's failed re-sign drops
- * it and is reported.
- */
 import { describe, expect, it, vi } from "vitest"
 import {
   memoryStore,
@@ -69,10 +64,6 @@ describe("registrationGone", () => {
   })
 })
 
-/**
- * The flow over a page whose request starts as `asked`, for a session with no account to sign with
- * whose open registration is `held`. Confirming a tag marks its record.
- */
 function open(
   asked = true,
   path = "/",
@@ -173,7 +164,6 @@ describe("Home's deposit step", () => {
   })
 
   it("leaves the tag open while registrations are paused, and makes it final once they resume", async () => {
-    // A claim signed without a schedule, which the deployment prices: null while it prices none.
     const unpriced = { ...chosen, terms: { deadline: 3_000 } } as PendingRegistrationRecord
     const facts = (chainSchedule: RegistrationAskFacts["chainSchedule"]) =>
       ({ record: unpriced, terms: unpriced.terms, chainSchedule } as RegistrationAskFacts)

@@ -1,5 +1,3 @@
-// Every wallet withdrawal settles into its deployment's PlainWithdrawalExecutor: the executor takes its fee, pays the
-// relayer tip named in the user payload and forwards the rest to the payload's recipient.
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import {
@@ -21,21 +19,13 @@ import type { Operation } from "../token/l2_operations.js"
 
 export type { WithdrawOperation }
 
-/** What a TEE batch needs to check its plain withdrawals: the executor they pay, the plain or the stablecoin one. */
 export interface PlainWithdrawalContext {
   executor: EthAddress
-  /** The executor's `FEE()`, taken from each withdrawal. */
   fee: bigint
 }
 
-/** The stablecoin withdrawal executor's packed payload; the plain executor's is 64 bytes. */
 const STABLECOIN_PAYLOAD_BYTES = 101
 
-/**
- * The recipient and relayer tip of a plain withdrawal's payload, in the layout of the executor that reads it, and a
- * stablecoin payload's route, minimum and gas share. The length tells the two apart whatever executor address a burn
- * named, so a past executor reads too.
- */
 export function decodeWalletWithdrawalPayload(payload: Buffer): {
   recipient: EthAddress
   relayerTip: bigint
@@ -47,14 +37,11 @@ export function decodeWalletWithdrawalPayload(payload: Buffer): {
   return { recipient, relayerTip, stablecoin: { route, minOut, daiForGas } }
 }
 
-/** The recovery chunk events `op`'s burn emits. */
 export function withdrawalRecoveryChunks(op: WithdrawOperation): number {
   const [data] = buildRecoveryData([op], [buildSimulationFinalizationData(op)])
   return chunkRecoveryData(data!).length
 }
 
-/** The withdrawals a batch declares, in the order the token emits them: its withdraw operations and
- *  the withdrawals nested in its outer calls. */
 export function declaredWithdrawals(operations: Operation[]): WithdrawOperation[] {
   return operations.flatMap((op) => {
     if (op.kind === "withdraw") return [op]
@@ -63,11 +50,6 @@ export function declaredWithdrawals(operations: Operation[]): WithdrawOperation[
   })
 }
 
-/**
- * Throw unless every withdrawal broadcasts its finalization request, so a relayer can finalize it, and a
- * plain withdrawal leaves the executor its relayer tip after the fee. The executor call reverts on L1 otherwise, and
- * nobody can release the burn.
- */
 export function assertWalletWithdrawals(
   withdrawals: WithdrawOperation[],
   plainWithdrawal: PlainWithdrawalContext | undefined,

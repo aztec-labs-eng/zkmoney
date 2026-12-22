@@ -1,14 +1,3 @@
-/**
- * Credential gating for every mutating endpoint. The gate itself only binds a request to a
- * per-endpoint, service-namespaced preimage and resolves the SUBJECT that keys the claim ledger and
- * the name-reservation store; proving possession is delegated to a `CredentialVerifier`. The
- * security shape has one property, load-bearing: the signed payload is the endpoint's preimage, so
- * a credential minted for one operation cannot be spent on another.
- *
- * The subject is never taken from the request body on trust: the gate re-derives it from the
- * verified credential and rejects a mismatch, so a caller cannot spend another subject's claims.
- */
-
 import { createHash } from "crypto"
 import type { Request, RequestHandler } from "express"
 
@@ -19,40 +8,23 @@ import { CredentialStoreUnavailable } from "../stores/storeUnavailable.js"
 
 export type CredentialKind = "bootstrap-key"
 
-/** Matches the claim ledger's, the service's only other 503 for an unreachable store. */
 const STORE_UNAVAILABLE_RETRY_SEC = 5
 
-/**
- * Every request header a verifier reads. The CORS preflight must allow all of them regardless of
- * which verifiers a deployment enables — the browser refuses to send a header the preflight omits,
- * so the gate would never see the credential. The CloudFront origin-request policy in
- * `iac/zkmoney-app` (via modules/app-tier) whitelists the same set for the same reason.
- */
 export const CREDENTIAL_HEADERS = [BOOTSTRAP_SIGNATURE_HEADER] as const
 
 export interface CredentialVerifier {
   readonly kind: CredentialKind
-  /** Whether this request carries this credential's material at all (cheap, no I/O). */
   claims(req: Request): boolean
-  /**
-   * Verify the credential against `clientDataHash`. Resolves the subject keying the claim ledger
-   * and the name-reservation store. Throws when verification fails, and propagates
-   * `CredentialStoreUnavailable` from any store it reads.
-   */
   verifyAndConsume(req: Request, clientDataHash: Buffer): Promise<{ subject: string }>
 }
 
 export interface CredentialGateOptions {
   testMode: boolean
-  /** Accepted credentials, in match order. Empty means "no credential configured" → 503. */
   verifiers: CredentialVerifier[]
-  /** Per-endpoint, service-namespaced challenge preimage. */
   preimage: (req: Request) => string
-  /** The subject the CALLER claims, checked against the verified one (default: req.body.keyId). */
   subjectFrom?: (req: Request) => string | undefined
 }
 
-/** Set by the gate once a credential verifies, for handlers that need provenance. */
 export interface CredentialContext {
   credentialKind?: CredentialKind
   credentialSubject?: string
@@ -85,7 +57,6 @@ export function requireCredential(opts: CredentialGateOptions): RequestHandler {
       const clientDataHash = createHash("sha256").update(opts.preimage(req)).digest()
       const { subject } = await verifier.verifyAndConsume(req, clientDataHash)
       if (subject !== declared) {
-        // The caller asked us to spend a subject its credential does not own.
         res.status(401).json({ error: "credential subject mismatch" })
         return
       }
@@ -94,9 +65,6 @@ export function requireCredential(opts: CredentialGateOptions): RequestHandler {
       ctx.credentialSubject = subject
       next()
     } catch (err) {
-      // A store the gate had to read is down, not a credential that failed. Reporting that as 401
-      // would tell the caller its identity is invalid, and would leave the two rates — outage and
-      // forgery — as one number no operator can act on.
       if (err instanceof CredentialStoreUnavailable) {
         console.error(`[credential:${verifier.kind}] store unavailable:`, safeErrorDetail(err))
         res.setHeader("Retry-After", String(STORE_UNAVAILABLE_RETRY_SEC))

@@ -1,9 +1,6 @@
 import { requireValue, stringField } from './commands.js';
 import { deployEnvironment, environmentName } from './environment.js';
 
-// One grammar for every unit ID: a lowercase DNS label, such as brg-v8 or brg-sky-v3.
-// The environment is not part of an ID; tooling combines the two wherever uniqueness needs both (see unitScope).
-// Terraform, shell and the registrar carry literal copies of this grammar, checked by test_unit_id.
 export type UnitKind =
   | 'bridgeFactory'
   | 'bridge'
@@ -18,7 +15,6 @@ export type UnitKind =
   | 'fees'
   | 'entry';
 
-// Default prefixes for the coordinated deployment workflow; callers may choose any valid ID.
 export const unitPrefix: Record<UnitKind, string> = {
   bridgeFactory: 'bfc',
   bridge: 'brg',
@@ -47,17 +43,14 @@ export function parseUnitId(kind: UnitKind, value: unknown, what = `${kind} ID`)
   return id;
 }
 
-// The scope of a unit outside the catalog. Etherplan mixers and L2 salts hang off it.
 export function unitScope(environment: unknown, kind: UnitKind, id: unknown): string {
   return `${stringField(environment, 'environment', environmentName)}/${parseUnitId(kind, id)}`;
 }
 
-// The Etherplan mixer of a unit: every CREATE2 salt in its specs derives from this string.
 export function etherplanMixer(environment: unknown, kind: UnitKind, id: unknown): string {
   return `oxide/${unitScope(environment, kind, id)}`;
 }
 
-// unit_id KIND ID [--mixer]: checks an ID, and prints it or its Etherplan mixer in the target environment.
 export function unitIdCommand(args: string[]): void {
   const [kind, id, flag, ...extra] = args;
   requireValue(

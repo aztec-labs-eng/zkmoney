@@ -10,14 +10,12 @@ const toRecord = (value: unknown) =>
   typeof value === "object" && value && "id" in value && typeof value.id === "string"
     ? { id: value.id }
     : undefined
-/** Fails closed: a value that is not a record keyed by its own id rejects the carry. */
 const strict = (value: unknown, key: string) => {
   const record = toRecord(value)
   if (record?.id !== key) throw new Error(`bad record ${key}`)
   return record
 }
 
-/** Runs the carry in one write over `entries`, and reports the writes it committed. */
 async function carry(
   entries: Map<string, string>,
   make: typeof strict = toRecord,

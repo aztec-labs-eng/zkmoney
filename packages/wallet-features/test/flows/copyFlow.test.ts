@@ -1,4 +1,3 @@
-/** The "Copied" beat: which copy shows, how long on the page's clock, and which copy can fail it. */
 import { describe, expect, it } from "vitest"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 import { openCopyFlow } from "../../src/flows/copyFlow"
@@ -7,7 +6,6 @@ function world() {
   let now = 10_400
   const ticks = memoryStore(Math.floor(now / 1000) * 1000)
   let watching = 0
-  /** The page's seconds clock, counting who still listens to it. */
   const seconds: ReadonlyStore<number> = {
     get: ticks.get,
     subscribe(listener) {
@@ -19,7 +17,6 @@ function world() {
       }
     },
   }
-  /** Moves the page's clock on, ticking its seconds as the page does. */
   const pass = (ms: number) => {
     now += ms
     ticks.set(Math.floor(now / 1000) * 1000)
@@ -31,7 +28,6 @@ function world() {
   })
   const shown = new AbortController()
   flow.start(shown.signal)
-  /** Begins a copy under `key`; the clipboard answers when the test says. */
   const copy = (key: string) => {
     const done = flow.copy(key, `text for ${key}`)
     const answer = writes.at(-1)!

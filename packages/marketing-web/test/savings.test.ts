@@ -166,7 +166,6 @@ describe("readSavingsRate", () => {
       },
     },
   }
-  /** Sky on the pinned portal, and a vault the profile lists over it. */
   const manifest = {
     schemaVersion: "5",
     deployments: [

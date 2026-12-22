@@ -1,8 +1,3 @@
-/**
- * Pure request-link minting. Platform callers own
- * request-id generation, wallet/network lookups, persistence, sharing UI, and
- * amount/expiry display formatting from the returned row.
- */
 import { bestEffortSync } from "@obsidion/core/errors"
 import { encodePacked, keccak256, type Address } from "viem"
 import { parseEscrowAmount } from "../../utils/escrowAmount"
@@ -12,43 +7,30 @@ import { WalletError } from "../../engine/errors"
 import type { PayDetailsRef } from "../payDetails/payDetailsCodec"
 import { encodeRequestInline, type SipaLinkPreimage } from "./requestInlineCodec"
 
-/** The payee's pay page carrying this request: `<wallet origin>/pay/<tag>#<fragment>`. */
 function requestLinkUrl(baseUrl: string, tag: string, fragment: string): string {
   return `${baseUrl.replace(/\/$/, "")}/pay/${encodeURIComponent(tag)}#${fragment}`
 }
 
 export interface MintRequestLinkArgs {
-  /** 0x-hex 254-bit field minted by the platform caller. */
   requestId: string
-  /** Raw registered tag (bare, no @). */
   requesterTag: string
   requesterAddress?: string
   tokenAddress: string
   tokenDecimals: number
   tokenSymbol: string
   networkId: string
-  /** Wallet origin — `mintableOrigin(origin, network)`. */
   baseUrl: string
-  /** Blank or non-positive input mints an any-amount link. */
   amountInput: string
   noteInput: string
   durationMs: number
   now: number
-  /** Self-broadcast L1 SIPA. Optional on the v3 fragment. */
   sipaAddress?: string
   sipaPreimage?: SipaLinkPreimage
-  /**
-   * Mint a compact Receive code; `requestId` must come from `randomCodeRequestId`. It is unlisted
-   * until it is handed out.
-   */
   compact?: boolean
-  /** A compact code's `sipaDeploymentTag` for `sipaAddress`. */
   sipaDeployment?: string
-  /** The requester's other ways to pay that the link shows. */
   payDetails?: PayDetailsRef
 }
 
-/** What a link carries so a payer can re-predict the SIPA that `origin` records. */
 export function sipaLinkPreimage(origin: SipaOrigin): SipaLinkPreimage {
   return {
     intentHash: origin.intentHash,
@@ -56,10 +38,6 @@ export function sipaLinkPreimage(origin: SipaOrigin): SipaLinkPreimage {
   }
 }
 
-/**
- * 4 bytes naming the deployment a SIPA was derived under, so a payer can tell a code's address is
- * current. A per-type factory's SIPA commits to no rollup version.
- */
 export function sipaDeploymentTag(deployment: {
   sipaFactory: string
   implementation: string
@@ -83,11 +61,6 @@ export interface MintedRequestLink {
   note?: string
 }
 
-/**
- * Rebuild a shareable URL from a persisted outgoing link request. The mint-time tag wins so a
- * later rename cannot change the original request identity; `currentRequesterTag` supports older
- * rows that predate the persisted requester identity. A stored SIPA is written back onto the v3 fragment.
- */
 export function buildRequestShareUrl(
   request: Omit<StoredRequest, "status">,
   currentRequesterTag: string,
@@ -122,7 +95,6 @@ export function buildRequestShareUrl(
   )
 }
 
-/** Throws `invariant` for an unparseable non-empty amount. */
 export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
   let amountAtomic = "0"
   if (args.amountInput.trim()) {

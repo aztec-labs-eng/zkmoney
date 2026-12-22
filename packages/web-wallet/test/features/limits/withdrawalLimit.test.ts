@@ -1,4 +1,3 @@
-/** The per-withdrawal limit the sheets and the gateways share: the burn, fees included, at $1 a token. */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import {
@@ -14,7 +13,6 @@ import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 import { errorMessage } from "../../../src/errors/catalog"
 
 const LIMIT_ATOMIC = parseUnits(String(LIMIT), 18)
-/** The source portal's `TX_AMOUNT_CAP()`, as the oxide deployments set it. */
 const CAP = parseUnits("5166", 18)
 
 describe("withdrawalLimitProblem", () => {

@@ -1,9 +1,3 @@
-/**
- * Creator-side join: a claimed SIPA deposit whose address matches a minted
- * request-link row fulfills that request. Mint itself publishes the SIPA, so
- * SIPA event discovery (`broadcast`) is not payment — only `claimed` (balance-visible)
- * counts, same bar as L2 send verification.
- */
 import { depositAmounts } from "../services/deposits/depositAmounts.js"
 import type { SipaDeposit } from "../../engine/deposits/sipaDeposits"
 import type { StoredRequest } from "../../engine/messaging/requests.js"
@@ -15,7 +9,6 @@ type SipaFulfillmentRecord = Pick<
 
 type SipaFulfillmentRequest = Pick<StoredRequest, "direction" | "sipaAddress" | "amountAtomic">
 
-/** True when this claimed deposit closes the request: same SIPA, net credits at least the asked amount. */
 export function sipaDepositFulfillsRequest(
   record: SipaFulfillmentRecord,
   request: SipaFulfillmentRequest,

@@ -9,22 +9,16 @@ import type { Page, PageBoot } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
 import { stopSession } from "../session/currentSession"
 
-/** Whether a move from pathname `from` to `to` opens another mock, which needs its own page. */
 export function opensMock(from: string, to: string): boolean {
   return to !== from && devMockRoute(to, "") !== undefined
 }
 
 interface MockBoot {
-  /** The pathname the boot last followed. */
   path: string
   generation: number
   boot: QueryEntry<PageBoot>
 }
 
-/**
- * Settles once `boot` stops loading, with the page it built marked as leaving: its journeys stop,
- * and its session stops before the next seed replaces the storage under it.
- */
 function leave(boot: QueryEntry<PageBoot>): Promise<void> {
   const held = boot.get()
   if (held.status === "failed") return Promise.resolve()
@@ -42,10 +36,6 @@ function stopPage(page: Page): void {
   stopSession(page.current)
 }
 
-/**
- * The current boot, from `first`. `follow` reads the location and, when it moved onto another mock,
- * starts a `next` boot that seeds once the last one settles, so one seed writes at a time.
- */
 export function mockBoots(
   first: QueryEntry<PageBoot>,
   next: (after: Promise<void>) => QueryEntry<PageBoot>,
@@ -58,7 +48,6 @@ export function mockBoots(
     if (!opensMock(held.path, to)) return state.set({ ...held, path: to })
     state.set({ path: to, generation: held.generation + 1, boot: next(leave(held.boot)) })
   }
-  // Back and forward follow while the boot is read.
   const popped = liveStore(undefined, {
     whileSubscribed: () => {
       addEventListener("popstate", follow)

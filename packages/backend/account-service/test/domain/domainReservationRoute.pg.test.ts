@@ -1,7 +1,3 @@
-/**
- * /domain/reservation through the real bootstrap-key gate over the real claim ledger: a key reads
- * back exactly the names its own /domain/sign calls claimed, and nothing else.
- */
 import { createHash } from "node:crypto"
 import express, { type Express } from "express"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -34,7 +30,6 @@ const NAME_B = `0x${"cd".repeat(32)}` as Hex
 const USER = `0x${"22".repeat(20)}` as Address
 const SIG = `0x${"cc".repeat(65)}` as Hex
 const HOLD_SECONDS = 604_800
-/** A hold's end as the route reports it: unix seconds, decimal. */
 const HOLD = { deadline: expect.stringMatching(/^\d+$/) }
 const alice = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
 const bob = privateKeyToAccount(`0x${"43".repeat(32)}` as Hex)
@@ -49,7 +44,6 @@ function buildApp(
     claimsPool?: Pool
     live?: boolean
     signerFailsOnce?: boolean
-    /** The chain clock claims are signed against; wall time by default. */
     clock?: () => Promise<number>
   } = {},
 ): Express {
@@ -174,8 +168,6 @@ describe("POST /domain/reservation", () => {
   })
 
   it("keeps listing an issued name after the claim ledger swept it, while the hold lives", async () => {
-    // Signed two days ago: the claim (one hour) is long past its deadline and retention grace,
-    // the hold (seven days) is not.
     const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 86_400
     await withServer(buildApp({ clock: async () => twoDaysAgo }), async (base) => {
       await claim(base, alice, NAME_A)
@@ -316,7 +308,6 @@ describe("POST /domain/reservation behind the live limiters", () => {
         for (let i = 0; i < lookups; i++) {
           expect((await signedLookup(base, alice)).status).toBe(200)
         }
-        // The name budget is untouched: a signup can still claim every name it is allowed.
         for (let i = 0; i < ONBOARDING_GATED_MAX; i++) await claim(base, alice, nameAt(i))
 
         const used = lookups + ONBOARDING_GATED_MAX
@@ -332,7 +323,6 @@ describe("POST /domain/reservation behind the live limiters", () => {
         })
         expect(sign.status).toBe(429)
       })
-      // express-rate-limit only logs its validation failures (store reuse, double counting).
       const validation = limiterErrors.mock.calls.filter((call) =>
         String(call[0]).includes("ERR_ERL"),
       )

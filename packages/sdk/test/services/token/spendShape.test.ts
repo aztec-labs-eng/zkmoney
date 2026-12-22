@@ -1,4 +1,3 @@
-/** The balance's shape read over a scripted PXE, and the refusals a move planner re-cuts on. */
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -19,7 +18,6 @@ const TOKEN = AztecAddress.fromBigIntUnsafe(0x70n)
 const note = (id: number, amount: bigint) =>
   ({ siloedNullifier: new Fr(BigInt(id)), note: { items: [new Fr(amount)] } } as unknown as NoteDao)
 
-/** `reads` are the note sets in order; `balances` the `balance_of` results in order. */
 function fixture(reads: NoteDao[][], balances: unknown[]) {
   const getNotes = vi.fn(async () => reads.shift() ?? [])
   const simulate = vi.fn(async () => ({ result: balances.shift() ?? 0n }))

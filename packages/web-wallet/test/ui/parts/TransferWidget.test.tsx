@@ -1,7 +1,3 @@
-/**
- * The amount field keeps its focus while its "≈" comes and goes, so typing in To never drops the
- * cursor.
- */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"

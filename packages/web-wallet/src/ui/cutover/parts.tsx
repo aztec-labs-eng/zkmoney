@@ -1,8 +1,3 @@
-/**
- * The chrome every cutover screen shares (Figma "Migration" page): the page frame with its top bar,
- * the sheet, and the cards, pills, banners, ring and stepper the screens compose. Presentational,
- * but for the account pill's logout prompt, which reads whether the open session sends a transaction.
- */
 import { useRef, useState, type ReactNode } from "react"
 import {
   GradientSpinner,
@@ -38,10 +33,6 @@ function PillBody({ account, phone }: { account: CutoverAccount; phone: boolean 
   )
 }
 
-/**
- * The tag pill at the top right: the initial on phones, a person on desktop (Figma 375:29151).
- * With a logout it opens the menu under it (489:38560), whose Logout asks first.
- */
 export function AccountPill({ account, phone }: { account: CutoverAccount; phone: boolean }) {
   const [open, setOpen] = useState(false)
   const [prompt, setPrompt] = useState<null | "confirm" | "blocked">(null)
@@ -100,10 +91,6 @@ export function AccountPill({ account, phone }: { account: CutoverAccount; phone
   )
 }
 
-/**
- * A full page: top bar, a centered column and, on phones, a footer docked over the bottom edge.
- * `center` keeps the column in the middle of the viewport, as the Done pages are.
- */
 export function CutoverPage({
   account,
   onBack,
@@ -112,7 +99,6 @@ export function CutoverPage({
   testId,
   children,
 }: {
-  /** None for a visitor without an account. */
   account?: CutoverAccount
   onBack?: () => void
   footer?: ReactNode
@@ -144,7 +130,6 @@ export function CutoverPage({
   )
 }
 
-/** A sheet docked to the bottom on phones and centered on desktop (Figma 375:29315, 409:33478). */
 export function CutoverSheet({
   label,
   onClose,
@@ -180,7 +165,6 @@ export function CutoverSheet({
   )
 }
 
-/** The gradient disc with a glyph that opens most screens and sheets. */
 export function Badge({
   icon,
   size = 64,
@@ -213,7 +197,6 @@ export function Eyebrow({ children }: { children: string }) {
   return <span className="ww-cutover__eyebrow">{children}</span>
 }
 
-/** Dollars split as the card sets them: the cents smaller and dimmer. */
 export function BigAmount({ value }: { value: string }) {
   const dot = value.lastIndexOf(".")
   if (dot < 0) return <span className="ww-cutover__amount">{value}</span>
@@ -225,7 +208,6 @@ export function BigAmount({ value }: { value: string }) {
   )
 }
 
-/** One text line tall, so the card keeps its height when the figure lands. */
 function HalfSkeleton() {
   return (
     <span className="ww-cutover__half-loading">
@@ -234,7 +216,6 @@ function HalfSkeleton() {
   )
 }
 
-/** The balance card: a total over its Spendable and Savings halves (Figma 375:29185). */
 export function BalanceCard({
   label,
   total,
@@ -245,15 +226,11 @@ export function BalanceCard({
   stamp,
 }: {
   label: string
-  /** Each figure loads while undefined. */
   total?: string
   spendable?: string
   savings?: string
-  /** The info strip under the halves. */
   note?: string
-  /** A link at the end of the note (Figma 489:38760). */
   noteAction?: { label: string; onClick: () => void; testId?: string }
-  /** The rotated pill on the top-right corner. */
   stamp?: string
 }) {
   return (
@@ -296,11 +273,9 @@ export function BalanceCard({
 export interface DetailRow {
   label: string
   value: string
-  /** A second line under the value. */
   note?: string
 }
 
-/** A rows card; `header` is the bold total row above a divider (Figma 388:30582). */
 export function DetailsCard({ header, rows }: { header?: DetailRow; rows: DetailRow[] }) {
   return (
     <div className="ww-cutover__card ww-cutover__details">
@@ -323,7 +298,6 @@ export function DetailsCard({ header, rows }: { header?: DetailRow; rows: Detail
   )
 }
 
-/** The green feature pills (Figma 350:23847). */
 export function Pills({ items }: { items: { icon: string; label: string }[] }) {
   return (
     <ul className="ww-cutover__pills">
@@ -337,7 +311,6 @@ export function Pills({ items }: { items: { icon: string; label: string }[] }) {
   )
 }
 
-/** The gold "keep open" and green "safe to close" banners (Figma 389:31558). */
 export function Banner({
   tone,
   title,
@@ -362,7 +335,6 @@ export function Banner({
   )
 }
 
-/** The progress ring with its figure and caption (Figma 389:31548). */
 export function ProgressRing({
   percent,
   caption,
@@ -371,9 +343,7 @@ export function ProgressRing({
 }: {
   percent: number
   caption?: string
-  /** Under the figure, behind an info mark: what the wait usually takes (Figma 409:34205). */
   tip?: string
-  /** The arc turns, as a spinner, while it still shows the share done. */
   spin?: boolean
 }) {
   return (
@@ -408,13 +378,11 @@ export type StepState = "done" | "active" | "pending"
 
 export interface Step {
   title: string
-  /** The line under the title; purple while active, pink when it failed. */
   status?: string
   state: StepState
   failed?: boolean
 }
 
-/** The steps card with its rail (Figma 389:31563). */
 export function Stepper({ header, steps }: { header?: DetailRow; steps: Step[] }) {
   return (
     <div className="ww-cutover__card ww-cutover__steps" data-testid="cutover-steps">
@@ -448,10 +416,6 @@ export function Stepper({ header, steps }: { header?: DetailRow; steps: Step[] }
   )
 }
 
-/**
- * The numbered steps of a sheet: an always-open eyebrow card on desktop, a collapsible one closed
- * by default on phones (Figma 388:30582, 409:33997). Its state is not remembered.
- */
 export function WhatHappensNext({
   title,
   eyebrow,
@@ -505,7 +469,6 @@ export function WhatHappensNext({
   )
 }
 
-/** The quiet text action under a primary button. */
 export function TextButton({
   children,
   onClick,
@@ -530,7 +493,6 @@ export function TextButton({
   )
 }
 
-/** A green-check fact line (Figma 401:1947 list, 400:1940 facts). */
 export function Fact({ children }: { children: string }) {
   return (
     <span className="ww-cutover__fact">
@@ -540,7 +502,6 @@ export function Fact({ children }: { children: string }) {
   )
 }
 
-/** The sheet's gradient title (Figma 375:29315). */
 export function SheetTitle({ children }: { children: string }) {
   return (
     <GradientText gradient="title" size={24} weight={700} className="ww-cutover-sheet__title">

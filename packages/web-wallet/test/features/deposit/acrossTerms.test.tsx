@@ -1,15 +1,9 @@
-/**
- * Across's terms on the real cross-chain reviews, a deposit from Base and a withdrawal to Base: the
- * send waits for the box, and an account that accepted these terms is not asked again. Each test
- * seeds the dev mock of its review, as the screenshots do, in a module graph of its own.
- */
 import { act, createElement } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Page } from "../../../src/app/sessionDeps"
 import copy from "../../../src/ui/parts/AcrossTerms/AcrossTerms.copy"
 
-// Each test seeds a demo page in a fresh module graph; the first pays the cold transform.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
 const originalFetch = globalThis.fetch
@@ -44,10 +38,6 @@ const settle = async () => {
   for (let i = 0; i < 20; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
 }
 
-/**
- * Seeds the dev mock at `path` and renders its screen. The session's services are ready, as a
- * signed-in account's are; `accepted` saves Across's terms first.
- */
 async function openMock(path: string, { accepted = false } = {}) {
   window.history.replaceState({}, "", `${path}?demo=activity`)
   const { resolveBootConfig } = await import("../../../src/config/env")
@@ -114,7 +104,6 @@ describe.each([
 
     await act(async () => termsBox()!.click())
     await expect.poll(() => action().disabled).toBe(false)
-    // Unticked again, the box alone holds a send that is otherwise ready.
     await act(async () => termsBox()!.click())
     expect(action().disabled).toBe(true)
   })

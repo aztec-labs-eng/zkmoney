@@ -1,4 +1,3 @@
-/** The waitlist pages: /mobile-app/, /card/ and /beta/. `copy.ts` serves it to `{{waitlist.*}}`. */
 export default {
   home: "zk.money home",
   back: "Back to zk.money",

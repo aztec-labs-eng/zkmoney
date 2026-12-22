@@ -1,4 +1,3 @@
-// Proposed copy, pending review.
 export default {
   leave: {
     title: "Leave for now?",

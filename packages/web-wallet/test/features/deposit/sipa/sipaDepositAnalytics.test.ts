@@ -25,7 +25,6 @@ function record(over: Partial<SipaDeposit>): SipaDeposit {
 
 describe("createClaimSweepReporter", () => {
   const SINCE = 100_000
-  // record() settles at endTime 61_000 — before SINCE, so it is history.
   const history = record({ sipaAddress: "0xhistory" })
   const settledNow = record({ sipaAddress: "0xnew", startTime: SINCE, endTime: SINCE + 5_000 })
 
@@ -40,7 +39,6 @@ describe("createClaimSweepReporter", () => {
 
   it("re-reports nothing on a remount", () => {
     createClaimSweepReporter(SINCE)([history, settledNow])
-    // A later mount sees both as already settled.
     expect(createClaimSweepReporter(SINCE + 10_000)([history, settledNow])).toEqual([])
   })
 

@@ -23,7 +23,6 @@ const TUPLE = {
 } as unknown as OxideEnvTuple
 
 const derive = createRegistrationSipaDeriver({
-  // The SIPA factory answers one registration implementation.
   publicClient: { readContract: async () => "0x00000000000000000000000000000000000000b2" } as never,
   env: oxideEnvFromTuple(TUPLE, {
     resolverOperator: "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871",
@@ -32,7 +31,6 @@ const derive = createRegistrationSipaDeriver({
     namePortalRecipient: NO_NAME_PORTAL_RECIPIENT,
   }),
   tuple: TUPLE,
-  // A CREATE2 address is a function of the committed intent, so the fake answers one per intent.
   predict: async (_client, _factory, { intentHash }) => `0x${intentHash.slice(-40)}` as Address,
 })
 
@@ -48,7 +46,6 @@ const atFee = (fee: bigint) =>
   })
 
 describe("registrationBroadcastSeen", () => {
-  /** The account's PXE holds the `SIPA` event of `published` alone; is `asked`'s broadcast seen? */
   const seenFor = async (
     asked: Awaited<ReturnType<typeof atFee>>,
     published: Awaited<ReturnType<typeof atFee>>,
@@ -56,7 +53,6 @@ describe("registrationBroadcastSeen", () => {
     const hash = BigInt(published.origin.intentHash)
     const wallet = {
       atAnchor: async (read: () => Promise<unknown>) => ({ value: await read(), anchorBlock: 0 }),
-      // The PXE stores the event's fields as the token contract emits them.
       getPrivateEvents: async () => [
         {
           event: {
@@ -83,7 +79,6 @@ describe("registrationBroadcastSeen", () => {
   }
 
   it("does not take a sibling address's broadcast for this address's", async () => {
-    // One name at two fees: the address a replaced registration published, and its replacement.
     const published = await atFee(5n * 10n ** 18n)
     const replacement = await atFee(4n * 10n ** 18n)
     expect(replacement.sipaAddress).not.toBe(published.sipaAddress)

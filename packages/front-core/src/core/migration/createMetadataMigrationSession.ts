@@ -51,9 +51,7 @@ export interface MetadataMigrationSessionOptions {
   contracts: ContractService
   tokenService: TokenService
   current: OxideEnvTuple
-  /** The fee-token bridge that updates registration before another asset moves. */
   metadataCurrent?: OxideEnvTuple
-  /** A preceding queued source establishes registration before this source sends. */
   recoveryOnly?: boolean
   secretKey: Fr
   client: PublicClient
@@ -62,16 +60,12 @@ export interface MetadataMigrationSessionOptions {
   storage: Pick<IStorageAdapter, "getItem" | "setItem">
   lock: StorageLock
   key: string
-  /** The account's installed passkey: it signs the record update. */
   passkey: {
     publicKey: R1PublicKeyArg
     signChallenge(challenge: Hex, opts?: { signal?: AbortSignal }): Promise<PasskeySignResult>
   }
-  /** Told of every write, so activity lists this run's batches. */
   activity?: UpgradeActivity
-  /** The deposit rail's records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
-  /** Stores what the source holds; `anchor` is the L1 block its read began at, so no older read lands last. */
   holdings?(amount: bigint, anchor: number): Promise<void>
   source(
     context: Pick<
@@ -85,29 +79,20 @@ export interface MetadataMigrationSessionOptions {
       | "destination"
     > & {
       tokenService: TokenService
-      /** The total the rail claimed from the direct deposits to `recipientCommitment`, which have no SIPA. */
       directDepositClaimed(recipientCommitment: Hex): Promise<bigint>
-      /** The coordinates of the direct batches the account's other runs saved; a new batch avoids them. */
       reservedCoordinates(): Promise<{ day: number; nonce: number }[]>
-      /** Runs a build only until its approval is saved, so every approval comes before any proof. */
       approvalPass<T>(step: () => Promise<T>): Promise<T>
-      /** The current advance only saves approvals. */
       approvalsOnly(): boolean
     },
     batches: MigrationFundingStore,
-    /** Wraps the source's refund signer so each approval is asked for once. */
     savedRefundSigner: (sign: RefundChallengeSigner) => RefundChallengeSigner,
-    /** A source-generation build may ask for a passkey before proving. */
     beforeSourceApproval?: () => void,
   ): Promise<MetadataMigrationSource>
 }
 
-/** The account's L1 OxideAccount, which owns its name and record. */
 async function accountOwner(
   o: Pick<MetadataMigrationSessionOptions, "client" | "current" | "secretKey">,
 ) {
-  // Deferred until composition, so exporting this factory from core does not load the registration
-  // helpers through a circular barrel import.
   const { createOxideL1Reader, resolveOxideAccountFactory } = await import(
     "../../oxide/oxideRegistrationDeps"
   )
@@ -117,7 +102,6 @@ async function accountOwner(
   )
 }
 
-/** How the account's L1 record relates to it on the destination rollup. L1 reads only. */
 export async function accountRecordState(
   o: Pick<
     MetadataMigrationSessionOptions,
@@ -137,7 +121,6 @@ export async function accountRecordState(
   )
 }
 
-/** Shared migration composition. The host supplies signing, storage and source generation. */
 export async function createMetadataMigrationSession(o: MetadataMigrationSessionOptions) {
   const metadataCurrent = o.metadataCurrent ?? o.current
   const destination = await readBridgeDestination(o.client, metadataCurrent)
@@ -193,7 +176,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const storage = o.activity ? o.activity.reporting(o.key, o.storage) : o.storage
   const approvals = approvalsPrefix(o.key, o.passkey.publicKey)
   const gate = new ApprovalGate()
-  // A failed read leaves the last stored figure until a read succeeds.
   const holdings = async (): Promise<boolean> => {
     const store = o.holdings
     if (!store) return true
@@ -229,7 +211,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     (sign) => savedChallengeSigner(sign, o.storage, approvals, webAuthnAssertionCodec, gate),
     () => gate.check(),
   )
-  // An approval holds only over the record state it was given for.
   const signRecordUpdate = async (userOpHash: Hex, expectedStateHash: Hex) =>
     toWebAuthnAuthArg(
       await savedChallengeSigner(
@@ -276,7 +257,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     signRecordUpdate,
   })
   const steps: MetadataMigrationSteps = {
-    // A funds-only run waits for the run that registers the account; it never stops for it.
     waitsForRegistration: !!o.recoveryOnly || !!source.fundsOnly,
     binding: () => service.binding(),
     prepare: (...args) => service.prepare(...args),
@@ -292,12 +272,9 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   }
   return {
     service,
-    /** The source, for a withdrawal of its funds to L1 in place of the upgrade. */
     source,
     controller: new MetadataMigrationController(storage, steps, o.key, o.lock, gate),
-    /** Reads and stores what the source holds; false when that failed. Never throws. */
     holdings,
-    /** The source moves only funds, through its destination's migration executor, with no tip. */
     fundsOnly: !!source.fundsOnly,
   }
 }

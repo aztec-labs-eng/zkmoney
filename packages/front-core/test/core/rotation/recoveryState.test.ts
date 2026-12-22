@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Where an attempt whose funding has to go back stands, as the recovery card reads it. */
 import { describe, expect, it } from "vitest"
 import { recoveryState } from "../../../src/core/rotation/backupRotationFlow"
 import { operationIndex } from "../../../src/engine/operations/operations"
@@ -27,8 +26,6 @@ describe("recoveryState", () => {
     expect(recoveryState(funded, NONE)).toBe("held")
     const signed = signedRecord("attention", { attention: "corrupt", suspended: "signed" })
     expect(recoveryState(signed, NONE)).toBeUndefined()
-    // A funding whose Operation the network dropped may still land until the chain passes its
-    // expiry; after that the attempt can be cancelled.
     const published = { ...funded, suspended: "published" as const }
     expect(recoveryState(published, NONE)).toBe("held")
     const dropped = operationIndex([fundingOp(funding(), "failed", { cause: "dropped" })])

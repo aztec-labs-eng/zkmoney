@@ -8,13 +8,10 @@ const TABLE = "0x0000000000000000000000000000000000000fb1"
 const PORTAL = "0x0000000000000000000000000000000000000a01"
 const TOKEN = "0x00000000000000000000000000000000000000da"
 const DAI = 10n ** 18n
-/** The registration row's sweep tip: the relayer's take on a sweep. */
 const SWEEP = DAI / 2n
 const ROUTE = { forwardingTable: TABLE, token: TOKEN, intent: SipaIntent.Registration } as const
-/** The rail's store; the floor never reads it. */
 const STORE = { load: async () => {}, get: () => null }
 
-/** Chain stub: the schedule immutables, the table's registration row and its portal's cap. */
 function client(values: { min: bigint; fee: bigint; fail?: boolean; sweepFail?: boolean }) {
   const readContract = vi.fn(async ({ address, functionName }: never) => {
     if ((address as string).toLowerCase() === REGISTRY) {
@@ -40,7 +37,6 @@ describe("registration deposit floor", () => {
       registry: REGISTRY,
       store: STORE,
     })
-    // 5 DAI against the 11 floor is the bug this guards: min+fee, not the mirrored constants.
     expect(await reader.floor(TOKEN, "0xacc1")).toBe(11n * DAI)
   })
 
@@ -68,7 +64,6 @@ describe("registration deposit floor", () => {
       termsFor: (account) =>
         account === "0xshort" ? { fee: SWEEP - 1n, minDeposit: 2n * DAI } : undefined,
     })
-    // The controller reverts such a sweep, so no balance can fund either registration.
     expect(await reader.floor(TOKEN, "0xacc1")).toBeNull()
     expect(await reader.floor(TOKEN, "0xshort")).toBeNull()
   })

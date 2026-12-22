@@ -1,15 +1,3 @@
-/**
- * cold claim with the creator absent from the claimer's PXE.
- *
- * `happy-path.sandbox.test.ts` cannot prove this — its receiver PXE (via
- * `setupAdditionalPXE`) registers ALL deterministic accounts, so the creator
- * is in the claimer's keystore and the note is discovered via creator-as-sender
- * regardless of the deposit tag. Here the claimer PXE registers ONLY the
- * recipient, so the note is reachable only through the link.
- *
- * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL.
- */
-
 import { beforeAll, it, describe, expect } from "vitest"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
@@ -65,7 +53,6 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
   let claimerAccount: BaseAccount
   let claimerTokenService: TokenService
   let claimerPaylinkService: PaylinkService
-  // Tag the way a PXE did before handshake tagging.
   let legacyTagging = false
 
   beforeAll(async () => {
@@ -95,7 +82,6 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     const tokenInstance = await node.getContract(token)
     const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
 
-    // Fresh paylink_direct artifact (bypasses vitest's cached static import).
     const freshArtifact = loadContractArtifact(
       JSON.parse(
         readFileSync(
@@ -118,9 +104,6 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
       sandbox.teeSigner,
     )
 
-    // Isolated claimer PXE — registers ONLY the recipient account. The creator
-    // is deliberately never added, so it is absent from `keyStore.getAccounts()`
-    // and the discovery sender set.
     claimerWallet = await ObsidionWalletTest.create(
       node,
       { dataDirectory: "pxe-coldclaim" },
@@ -185,9 +168,6 @@ describe("PaylinkDirect: cold claim (creator absent from claimer PXE)", () => {
     const paylinkParams = await createLink()
     expect(paylinkParams.escrowTagSecret).toBeUndefined()
 
-    // Isolation control: the creator is neither a registered sender nor a
-    // keystore account in the claimer PXE. The only route to the note is the
-    // paylink installed during claim reconstruction.
     const senders = await claimerWallet.pxe.getTaggingSecretSources({ kind: "address-derived" })
     expect(senders.some((s) => s.sender.equals(creatorAddress))).toBe(false)
 

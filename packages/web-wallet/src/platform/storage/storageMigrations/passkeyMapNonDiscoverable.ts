@@ -23,7 +23,6 @@ const mayStoreNothing = ({ prfAaguid, securityKey, backupEligible }: OlderEntry)
   return NEVER_STORES_CREDENTIAL_AAGUIDS.has(prfAaguid.toLowerCase())
 }
 
-/** The saved identity map with every unflagged passkey that may store nothing flagged, or `map` itself. */
 export function flagOlderNonDiscoverable(map: string | null): string | null {
   if (map === null) return map
   let parsed: { entries?: Record<string, OlderEntry> }

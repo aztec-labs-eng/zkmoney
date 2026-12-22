@@ -10,7 +10,6 @@ import {
 } from "@obsidion/front-core/headless"
 import type { ResolvedConfig } from "../config.ts"
 
-/** A `DatabaseBackend` over a JSON map whose `apply` saves the file before memory takes it. */
 export function fileBackend(file: {
   entries(): Readonly<Record<string, string>>
   apply(ops: readonly Op[]): void
@@ -27,20 +26,13 @@ export function fileBackend(file: {
   }
 }
 
-/** The bot's per-identity store file (same layout as the identity dir). */
 export function botStorage(config: ResolvedConfig, tag: string): FileStorageAdapter {
   return new FileStorageAdapter(join(config.home, config.network, tag, "store.json"))
 }
 
-/**
- * File-backed `IStorageAdapter`: one JSON map per identity, atomic rename on write. Backs every
- * front-core store the bot mounts (contacts, activity, requests, issued connects, driver cursors);
- * `backend` is the same map, async, and `db` its one writer.
- */
 export class FileStorageAdapter implements IStorageAdapter {
   private map: Record<string, string>
   readonly backend: DatabaseBackend
-  /** The one writer over `backend`. */
   readonly db: Database
 
   constructor(private readonly path: string) {
@@ -61,7 +53,6 @@ export class FileStorageAdapter implements IStorageAdapter {
     this.apply([[key, null]])
   }
 
-  /** Memory takes the writes only once the file holds them, so a failed write leaves neither. */
   private apply(ops: readonly Op[]): void {
     const next = { ...this.map }
     for (const [key, value] of ops) {

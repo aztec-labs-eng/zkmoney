@@ -1,9 +1,3 @@
-/**
- * A bell's flow: its toasts, one at a time on the page clock and none while held, the read marks a
- * closing panel leaves, and the list's commands. A panel closed by opening one of its entries marks
- * only that one read, so the bell keeps its dot while others are new. A bell for a page that is not
- * the wallet reads its scope from the latest render, and lists again when the scope's key changes.
- */
 import {
   bestEffort,
   clockPasses,
@@ -19,24 +13,14 @@ import type { Bell } from "../../notifications/notifications"
 import { toastsTransition, type Toasts, type ToastsEvent } from "../../notifications/toasts"
 import { operationIdOf } from "../../operations/operationEntries"
 
-/** How long a toast shows before the next one. */
 const TOAST_MS = 8000
 
-/**
- * What one bell shows, for a page that is not the wallet: the entries and running operations it may
- * list, count and toast. Everything else in the store is left untouched by that bell.
- */
 export interface NotificationScope {
-  /** Names what the scope admits: another key is another scope. */
   key: string
   entry: (entry: NotificationEntry) => boolean
   operation: (operationId: string) => boolean
 }
 
-/**
- * What the bell lists: this scope's running operations, and the entries read off the records and
- * events, newest first. `stamped`: every listed entry has its first showing saved.
- */
 export function selectBellList(
   { sources, state, events, stamped, now }: Bell,
   scope?: NotificationScope,
@@ -60,23 +44,19 @@ export function selectBellList(
 
 export interface BellDeps {
   session: Pick<Session, "bell" | "notifications" | "operations">
-  /** Whether the notifications panel is open. */
   open: ReadonlyStore<boolean>
   clock: Pick<Page, "now" | "seconds">
 }
 
 export interface BellInputs {
   scope?: NotificationScope
-  /** Whether an open sheet or the keep-open notice holds the toasts. */
   held: boolean
 }
 
 export type BellFlow = ReturnType<typeof openBellFlow>
 
-/** Actions route an operation's entry to its record, and every other entry to the bell's store. */
 export function openBellFlow({ session, open, clock }: BellDeps, latest: () => BellInputs) {
   const { bell, notifications, operations } = session
-  // Entries first seen after the bell mounted pop a toast; the backlog stays behind the bell.
   const since = clock.now()
   const state = memoryStore<Toasts>({
     seen: null,
@@ -123,25 +103,18 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
   }
   return {
     state: state.readonly,
-    /**
-     * Lists again under the latest scope and hold. The Stores the flow watches don't change with
-     * either, so a new one reaches the toasts only through this.
-     */
     relist,
     dismiss,
-    /** Opening an entry marks it read; it stays listed until cleared. */
     opened(entry: NotificationEntry) {
       dispatch({ type: "entryOpened" })
       const operationId = operationIdOf(entry.id)
       if (operationId) read(operationId)
       else void bestEffort("unknown", notifications.markRead([entry.id]))
     },
-    /** Running operations and live rows stay: their work has not ended. */
     clearAll() {
       for (const e of list().entries) if (!e.pending) dismiss(e.id)
       if (!latest().scope) void bestEffort("unknown", operations.dismissEnded())
     },
-    /** The head toast has shown: the next one, if any, takes its place. */
     dropToast: () => dispatch({ type: "shown" }),
     start(signal: AbortSignal) {
       let wasOpen = open.get()
@@ -150,8 +123,6 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
         beat?.stop()
         beat = undefined
       }
-      // The head toast leaves on the first tick at or past its time; a new head starts its own, and
-      // a held one starts its whole time again once released.
       const arm = () => {
         const { queue, held } = state.get()
         const head = held ? undefined : queue[0]
@@ -168,7 +139,6 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
         state.subscribe(arm),
         bell.subscribe(relist),
         operations.view.subscribe(relist),
-        // Every other close, from the bell, the panel or the shell, marks what the list showed read.
         open.subscribe(() => {
           if (wasOpen && !open.get() && !state.get().openedEntry) markAllRead()
           wasOpen = open.get()

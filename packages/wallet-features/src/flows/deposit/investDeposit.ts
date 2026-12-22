@@ -13,10 +13,6 @@ import type { BridgeInvested } from "./bridgeChains"
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-/**
- * The coin an investing asset's deposit address asks for: ether where the address wraps it into
- * the asset's token, else the token itself. Undefined when no row of the table takes the token.
- */
 export function investDepositCoin(
   tokens: Pick<DepositTokens, "options">,
   asset: Pick<SpotAsset, "held">,
@@ -25,17 +21,11 @@ export function investDepositCoin(
   return coins.find((coin) => isNativeEth(coin.address)) ?? coins.find((coin) => !coin.swapped)
 }
 
-/** A coin Add money offers that lands in an investing asset. */
 export interface InvestCoin {
   asset: SpotAsset
   coin: DepositTokenOption
 }
 
-/**
- * The coins Add money lists after Wallet's that land in an investing asset: one per listed asset
- * the table takes, none Wallet already lists. None while the account owes or claims its name, which
- * deposits through Wallet's own steps.
- */
 export function selectInvestCoins(
   lines: readonly Pick<InvestLineFigures, "asset" | "delisted">[],
   tokens: Pick<DepositTokens, "options">,
@@ -49,12 +39,6 @@ export function selectInvestCoins(
   })
 }
 
-/**
- * What a bridge-in lands as in each investing asset, from Add money's investing coins and the
- * status of the investing assets' read: that status while the read is pending or failed, since
- * `coins` is then empty whether or not an asset takes ETH. Each coin while the account owes or
- * claims its name, when `coins` is empty on purpose.
- */
 export function selectBridgeInvested(
   coins: readonly InvestCoin[],
   assets: QueryState<unknown>["status"],
@@ -63,21 +47,12 @@ export function selectBridgeInvested(
   return settling || assets === "ready" ? coins.map(({ coin }) => coin) : assets
 }
 
-/** What a deposit address has taken in of an investing asset, in the asset's base units. */
 export interface InvestDepositFunds {
-  /** Waiting at the address for a sweep. */
   held: bigint
-  /** What the sweeps recorded at the address took out of it, their fees included. */
   swept: bigint
-  /** What those sweeps credit. */
   credited: bigint
 }
 
-/**
- * `asset`'s funds at a deposit address, off its rail record: what it holds of the `coins`, and its
- * sweeps onto the asset's portal. The address is shared with Main, so another coin held there, or
- * swept from there, is Main's deposit.
- */
 export function selectInvestDepositFunds(
   record: Pick<SipaDeposit, "heldBalances" | "pendingSweeps" | "sweeps"> | undefined,
   asset: Pick<SpotAsset, "held">,
@@ -105,10 +80,6 @@ export function selectInvestDepositFunds(
 }
 
 export interface InvestDepositState {
-  /**
-   * The most the address has taken in of the asset, held and swept together. It never falls: a
-   * sweep empties the address before the record names it.
-   */
   funded?: bigint
 }
 
@@ -122,18 +93,13 @@ export function investDepositTransition(
   return seen > (s.funded ?? 0n) ? { ...s, funded: seen } : s
 }
 
-/** Why funds seen at the address are not simply credited. */
 export type InvestDepositProblem = "limit" | "capacity"
 
-/** What one deposit of an investing asset may send, in the asset's base units. */
 export interface InvestDepositLimits {
-  /** The most one deposit may send: the portal's cap on a credit, and the fee the sweep keeps. */
   max: bigint
-  /** The most a deposit sent now is credited at once; undefined while capacity is not known. */
   now?: bigint
 }
 
-/** The deposit's limits off its row's terms and the portal's capacity; undefined until the terms are read. */
 export function selectInvestDepositLimits(
   terms: Pick<DepositDisplayFacts, "sweepFeeAtomic" | "txAmountCap"> | undefined,
   capacity: CapacityEligibility,
@@ -145,10 +111,6 @@ export function selectInvestDepositLimits(
   return { max, now: fits < max ? fits : max }
 }
 
-/**
- * What `funded` base units taken in at the address lead to: a credit, or the reason there is none
- * yet. The limits apply to what no recorded sweep has taken, and a sweep's credit is the record's.
- */
 export function selectInvestDepositOutcome(
   funded: bigint,
   funds: Pick<InvestDepositFunds, "swept" | "credited">,

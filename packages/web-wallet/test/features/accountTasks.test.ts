@@ -1,4 +1,3 @@
-// An account's one-shot tasks run once their needs are ready, once per session.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   createWithdrawals,
@@ -34,7 +33,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** Sessions whose milestones are all reached. */
 function harness() {
   const h = sessions(startRuntime, { after: async () => true, reached: () => false })
   ends.push(h.end)
@@ -94,7 +92,6 @@ describe("the account's one-shot rescans and imports", () => {
     const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now })
     const shares = { l2Token: `0x${"0b".repeat(32)}` } as NonNullable<RescanToken["tuple"]>
     const l2TxHash = `0x${"b1".repeat(32)}` as const
-    // The chain's burns, by the token burned: the move out burned Savings' share token.
     const burned = burn({
       localId: "rebuilt",
       l2TxHash,

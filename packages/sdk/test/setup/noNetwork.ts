@@ -1,5 +1,3 @@
-// Canonical sdk tests must pass with no network. Loopback stays open for tests that start a local
-// server; any other host fails here instead of passing by reaching a live node.
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"])
 const realFetch = globalThis.fetch
 

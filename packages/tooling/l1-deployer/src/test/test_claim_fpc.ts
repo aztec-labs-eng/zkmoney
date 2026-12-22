@@ -4,8 +4,6 @@ import { test } from 'node:test';
 import { readClaimFpcSeed } from '../bridge/claim_fpc_seed.js';
 import { claimFpcPasswordHash, claimFpcSalt, deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
 
-// The ClaimFPCs that prod's FPC funders pay, from the live v6-prod app manifest. A seed that derives another address
-// would make the next prod root deploy new funders and the next contracts deploy a new ClaimFPC.
 const V6_PROD_CLAIM_FPCS = {
   'brg-dai-v6': '0x15cd6b14759b315baf74cd8f5934fa951ad9a2336e2968038835e84e1261612b',
   'brg-steakusdc-v6': '0x25626611b47f760b9dfe81647ed35ac455e8c19c380def9d1527128d2d4bd365',
@@ -28,7 +26,6 @@ test('ClaimFPC salt is stable for a bridge and changes with its environment or I
 });
 
 test('ClaimFPC password hash matches the wallet team pin', async () => {
-  // zkmoney web-wallet claim-fpc.test.ts pins this pair against a deployed contract's stored hash.
   assert.equal(
     await claimFpcPasswordHash('spike-password-do-not-ship'),
     '0x175f163047d921f09550e454fb6c604b232bab71fd827240e5962292ed6f624a',

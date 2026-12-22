@@ -19,10 +19,6 @@ import {
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { captureSession, fixtureState, inOperation, operation, pause } from "./control"
 
-/**
- * The deps' payer: its override, else the session's account, else the demo account the UI reads,
- * since a capture never builds the wallet the session's account needs.
- */
 const payerAddress = (deps: actual.SponsoredPaylinkDeps) =>
   (deps.account ?? (deps.session.account ? valueOf(deps.session.account) : undefined))
     ?.getAddress()
@@ -31,7 +27,6 @@ export * from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 
 let fixtureSequence = 0
 
-/** Distinct synthetic identities even after a retry, fixed clock, or page reload. */
 async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", fundingHash?: string) {
   const { transfers, operations } = captureSession()
   const rows = [...(await transfers.all()), ...operations.view.get().records]
@@ -49,7 +44,6 @@ async function fixtureIdentity(kind: "paylink-create" | "paylink-claim", funding
   }
 }
 
-/** Read-only browser assertions over rows written by this capture adapter. */
 export async function capturePaylinkRows() {
   if (!fixtureState()) throw new Error("Capture paylink inspection requires an active flow fixture")
   const { transfers, paylinks, operations } = captureSession()
@@ -98,7 +92,6 @@ const fakeCreate = async (
   const fragment = fragments.direct
   const params = decodePaylinkInline(fragment)
   const { txHash } = await fixtureIdentity("paylink-create", demoFundingTxHash(fragment))
-  // Synthetic fields for rendering; no escrow or funding transaction is created.
   const prepared = { ...params, secret: Fr.fromString(txHash) }
   const link = {
     ...actual.decodeLink(deps.session.page, encodePaylinkInline(prepared)),
@@ -158,7 +151,6 @@ async function fakeClaim(
   const params = decodePaylinkInline(fragment)
   const link = actual.decodeLink(deps.session.page, fragment)
   const { txHash } = await fixtureIdentity("paylink-claim", demoFundingTxHash(fragment))
-  // Capture has no PXE note; this fragment is ours, so its amount is the demo escrow.
   const amount = demoEscrowAmount(fragment)
   await op.transfer({
     kind: "paylink-claim",
@@ -212,7 +204,6 @@ export const viewLink: typeof actual.viewLink = async (...args) => {
     ...actual.decodeLink(deps.session.page, fragment),
     amount: formatUnits(demoEscrowAmount(fragment), TOKEN_INFO.decimals),
     status: fixtureState() === "claimed" ? "claimed" : "unclaimed",
-    // Funded a day ago, so the claim window is open.
     claimableFrom: Math.floor(Date.now() / 1000) - 86_400,
     memo: "Dinner and groceries for the weekend, including the train tickets home.",
   }

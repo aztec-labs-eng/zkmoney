@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Settings' Passkeys row and the Account protection card read the account's protection here. */
 import type { QueryState } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
@@ -46,7 +45,6 @@ describe("recordProtection", () => {
   })
 })
 
-/** The manager's name the view passes in for the synced passkey's record. */
 const manager = "Samsung Pass"
 const synced: ProtectionRecord = { backupEligible: true }
 const securityKey: ProtectionRecord = { backupEligible: false, securityKey: true }

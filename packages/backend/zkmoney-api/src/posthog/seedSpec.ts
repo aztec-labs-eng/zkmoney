@@ -1,17 +1,3 @@
-/**
- * PostHog dashboards-as-code: every panel in internal-docs/analytics/dashboards.md (wallet funnels) and its
- * campaign companion (the ULT-773/ULT-777 waves), expressed as query-API insight definitions.
- * seed.ts upserts these into the shared project; editing this file and re-running the seed is the
- * supported way to change a seeded panel — UI edits to seeded panels are overwritten on the next
- * run.
- *
- * Two funnel shapes on purpose. Wallet events carry a per-device anonymous id, so real PostHog
- * funnel insights work. Campaign pings share one distinct_id ("anonymous" — identifier-free by
- * construction) and forwarded facts share the constant "campaign", so a person-funnel over them
- * would collapse to a single user: their "funnels" are HogQL day-level count ratios instead —
- * counts, not people, matching the privacy design.
- */
-
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
@@ -19,7 +5,6 @@ import {
 
 export interface InsightSpec {
   name: string
-  /** Names this insight was seeded under before; a reseed renames such an insight in place. */
   formerNames?: string[]
   description: string
   query: Record<string, unknown>
@@ -27,25 +12,16 @@ export interface InsightSpec {
 
 export interface DashboardSpec {
   name: string
-  /** Names this dashboard was seeded under before; a reseed renames such a dashboard in place. */
   formerNames?: string[]
   description: string
   insights: InsightSpec[]
 }
 
-/** Tag stamped on every seeded dashboard and insight; how the seeder finds its own objects. */
 export const SEED_TAG = "seeded"
 
-/** PostHog refuses an insight whose description runs past this. */
 export const INSIGHT_DESCRIPTION_MAX_LENGTH = 400
 
-/**
- * Every event a seeded panel may reference. The authority is zkmoney-api's FORWARDED_EVENTS
- * allowlist (plus the paylink degraded copy's synthetic `paylink_funnel` and the campaign facts
- * forwarder's `campaign_*` fact names); the test suite holds this list and the spec together.
- */
 export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
-  // Wallet /events passthrough.
   "pxe_boot_completed",
   "pxe_boot_failed",
   "node_identity_unverified",
@@ -118,7 +94,6 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "docs_page_viewed",
   "docs_page_depth",
   "docs_searched",
-  // Campaign crossing + registration deposit (ULT-777).
   "registration_terms_accepted",
   "registration_deposit_shown",
   "registration_deposit_funded",
@@ -137,7 +112,6 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "tag_change_registered",
   "tag_change_abandoned",
   "passkey_by_tag_lookup_resolved",
-  // Campaign waitlist pings (ULT-774).
   "campaign_landing_view",
   "campaign_name_checked",
   "campaign_reserve_attempted",
@@ -151,16 +125,12 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_wallet_handoff",
   "campaign_tag_switch_clicked",
   "campaign_launch_app_clicked",
-  // Reminder email clicks (ULT-1048).
   "campaign_reminder_clicked",
-  // The in-app browser card: shown, and a control tapped.
   "campaign_in_app_shown",
   "campaign_in_app_exit",
-  // The laptop help card after a closed passkey sheet: shown, a control tapped, and an answer.
   "campaign_phone_help_shown",
   "campaign_phone_help_exit",
   "campaign_phone_help_answer",
-  // Campaign forwarded facts (ULT-776).
   "campaign_signup",
   "campaign_access_granted",
   "campaign_tag_earned",
@@ -171,28 +141,20 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "campaign_invite_reserved",
   "campaign_push_delivered",
   "campaign_push_clicked",
-  // Paylink degraded copy (synthetic event name, §2.3).
   "paylink_funnel",
-  // Passkey results from the campaign and the wallet.
   "passkey_ceremony",
-  // The wallet's identifier-free hand-off diagnostics, sent by the hourly job.
   "handoff_received",
   "handoff_adopted",
-  // The wallet's in-app browser card: first display per page load per moment, and each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
-  // The sign-up sheet's hand-off to the phone where the computer can't reach one: every showing of
-  // its QR code, and each control tapped.
   "onboarding_phone_handoff_shown",
   "onboarding_phone_handoff_exit",
-  // The v5 to v6 upgrade funnel (consented).
   "migration_prompted",
   "migration_started",
   "migration_stage",
   "migration_step_failed",
   "migration_resumed",
   "migration_completed",
-  // The backup passkey flow (consented).
   "backup_passkey_add",
   "backup_passkey_sign_in",
   "backup_rotation_unreadable",
@@ -212,7 +174,6 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "backup_recovery",
   "account_history_checked",
   "account_history_move_ended",
-  // The 2026 Wrapped pill and video (consented).
   "wrapped_shown",
   "wrapped_opened",
   "wrapped_watched",
@@ -221,7 +182,6 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "wrapped_failed",
 ])
 
-/** Event properties referenced by seeded analytics panels. */
 export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "platform",
   "app_version",
@@ -240,7 +200,6 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "tag_result",
   "position",
   "referrer",
-  // Set by the API on marketing-web's pings from the User-Agent (routes/events.ts MARKETING_DEVICE_PROPS).
   "device_class",
   "browser_family",
   "doc",
@@ -355,18 +314,15 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "prev_phase_ms",
   "result",
   "state",
-  // Set by the API on consented wallet events only (routes/events.ts VIEWER_GEO_PROPS).
   "geo_country",
   "geo_region",
 ])
 
-/** Every `passkey_ceremony` prop value and platform, which seeded HogQL may quote. */
 export const KNOWN_VALUES: ReadonlySet<string> = new Set<string>([
   ...PASSKEY_TELEMETRY_PLATFORMS,
   ...Object.values(PASSKEY_CEREMONY_ENUM_PROPS).flat(),
 ])
 
-/** Wallet usage prop values that seeded HogQL quotes, from zkmoney-api's FORWARDED_PROPS. */
 export const WALLET_VALUES: ReadonlySet<string> = new Set([
   "contact",
   "pay_page",
@@ -375,10 +331,8 @@ export const WALLET_VALUES: ReadonlySet<string> = new Set([
   "paylink",
 ])
 
-/** Signup stream prop values that seeded HogQL quotes, from zkmoney-api's ONBOARDING_EVENT_PROPS. */
 export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "ticket",
-  // Acquisition channels and sources (routes/events.ts ATTRIBUTION); `unknown` labels older builds.
   "paylink",
   "request_link",
   "split_link",
@@ -397,9 +351,7 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "direct",
   "unknown",
   "welcome_back",
-  // A signup that made a new account, not a recovery.
   "create",
-  // Past-user check outcomes and the route a past user's name takes.
   "passed",
   "linked",
   "claimed",
@@ -410,7 +362,6 @@ export const ONBOARDING_VALUES: ReadonlySet<string> = new Set([
   "past_user",
 ])
 
-/** The website's Create account links: every link into the wallet but Sign in. */
 const SITE_CREATE_CTAS = [
   "nav_wallet",
   "menu_wallet",
@@ -426,16 +377,10 @@ const SITE_CREATE_CTAS = [
   "waitlist_wallet",
 ]
 
-/** The website's Sign in links. */
 const SITE_SIGN_IN_CTAS = ["nav_sign_in", "menu_sign_in"]
 
 const quoted = (values: readonly string[]) => values.map((value) => `'${value}'`).join(", ")
 
-/**
- * Campaign prop values that seeded HogQL quotes: ping values from zkmoney-api's FORWARDED_PROPS,
- * the wallet hand-off diagnostics' HANDOFF_EVENT_PROPS, and the facts forwarder's `camp`
- * (launch-campaign-web src/api/campaignStatus.ts CAMP).
- */
 export const CAMPAIGN_VALUES: ReadonlySet<string> = new Set([
   "new",
   "auto",
@@ -451,10 +396,8 @@ export const CAMPAIGN_VALUES: ReadonlySet<string> = new Set([
   "ceremony",
   "zkmoney",
   "invites",
-  // The welcome-back page's offer and its Verify button.
   "left",
   "welcome_back_verify",
-  // The website's links into the wallet (marketing-web data-cta).
   ...SITE_CREATE_CTAS,
   ...SITE_SIGN_IN_CTAS,
 ])
@@ -462,28 +405,17 @@ export const CAMPAIGN_VALUES: ReadonlySet<string> = new Set([
 const PING_ENVELOPE = ["platform", "app_version", "metrics_environment"]
 const FACT_ENVELOPE = ["metrics_environment"]
 
-/**
- * The properties each campaign event carries (launch-campaign-web src/lib/metrics.ts and
- * src/api/factsForward.ts). A dashboard property filter drops every event that lacks the property,
- * so a ratio whose numerator lacks a property its denominator carries turns that filter into a false
- * zero. The seed test checks every campaign ratio against these sets.
- */
 export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> = {
-  // `via` is sent only on a load reached from the in-app card's or the laptop help card's link;
-  // `in_app` only from the in-app card's.
   campaign_landing_view: [...PING_ENVELOPE, "source", "page", "via", "in_app"],
   campaign_name_checked: [...PING_ENVELOPE, "status"],
   campaign_reserve_attempted: [...PING_ENVELOPE, "attempt"],
   campaign_reserve_started: [...PING_ENVELOPE, "attempt"],
-  // `via` is sent only after either card's link; `in_app` not after the laptop's.
   campaign_reserved: [...PING_ENVELOPE, "attempt", "fee_waived", "via", "in_app"],
   campaign_reserve_failed: [...PING_ENVELOPE, "attempt", "code"],
   campaign_queue_viewed: PING_ENVELOPE,
   campaign_granted_seen: PING_ENVELOPE,
   campaign_verified_seen: PING_ENVELOPE,
   campaign_tag_claimed_seen: PING_ENVELOPE,
-  // `kind` is sent only when account=new: a ratio over hand-offs must filter account on both sides.
-  // `plain_reason` is sent only when transport=plain.
   campaign_wallet_handoff: [
     ...PING_ENVELOPE,
     "trigger",
@@ -513,7 +445,6 @@ export const CAMPAIGN_EVENT_PROPS: Readonly<Record<string, readonly string[]>> =
   campaign_push_clicked: FACT_ENVELOPE,
 }
 
-/** Literals that seeded HogQL places between two values in a chart label. */
 export const LABEL_SEPARATORS: ReadonlySet<string> = new Set([" · "])
 
 interface PropFilter {
@@ -530,7 +461,6 @@ const where = (key: string, ...value: (string | boolean)[]): PropFilter => ({
   type: "event",
 })
 
-/** Matches events without the value too, so rows from builds that never sent the key still count. */
 const whereNot = (key: string, ...value: (string | boolean)[]): PropFilter => ({
   key,
   value,
@@ -539,14 +469,12 @@ const whereNot = (key: string, ...value: (string | boolean)[]): PropFilter => ({
 })
 
 interface SeriesOpts {
-  /** `dau` counts unique distinct ids — unique links on the paylink copy. */
   math?: "total" | "dau" | "avg" | "median" | "p90"
   mathProperty?: string
   filters?: PropFilter[]
   label?: string
 }
 
-/** EventsNode; event null = PostHog's "All events". */
 const ev = (event: string | null, opts: SeriesOpts = {}): Record<string, unknown> => ({
   kind: "EventsNode",
   event,
@@ -562,11 +490,9 @@ interface TrendsOpts {
   interval?: "day" | "week"
   dateFrom?: string
   cumulative?: boolean
-  /** Combines the series by letter, e.g. "A / B". */
   formula?: string
 }
 
-/** One lifecycle stage of the degraded paylink copy, counted as unique links. */
 const paylinkStage = (stage: string, label?: string) =>
   ev("paylink_funnel", {
     math: "dau",
@@ -604,7 +530,6 @@ export const trends = (
 
 interface FunnelOpts {
   breakdown?: string
-  /** The step, from 0, whose value the breakdown takes; the first step's when unset. */
   breakdownStep?: number
   windowDays?: number
 }
@@ -632,11 +557,6 @@ const funnel = (
   },
 })
 
-/**
- * How a HogQL panel renders. Without one, PostHog picks the display itself. Charts name their x
- * column and y columns; `seriesBy` turns each value of one column into a series of the single y
- * column. `percent` marks y values (or a number's column) as 0–1 fractions.
- */
 type HogqlView =
   | { display: "table" }
   | { display: "number"; column: string; percent?: boolean }
@@ -689,7 +609,6 @@ const hogql = (query: string, dateFrom?: string, view?: HogqlView): Record<strin
   ...(view ? hogqlView(view) : {}),
 })
 
-/** Claim hand-off clicks from one campaign screen. */
 const handoffClicks = (screen: string, label: string) =>
   ev("campaign_wallet_handoff", {
     filters: [where("account", "new"), where("screen", screen)],
@@ -702,7 +621,6 @@ const retention = (event: string): Record<string, unknown> => ({
     kind: "RetentionQuery",
     retentionFilter: {
       period: "Day",
-      // Day 0 through day 30.
       totalIntervals: 31,
       retentionType: "retention_recurring",
       targetEntity: { id: event, name: event, type: "events" },
@@ -711,12 +629,6 @@ const retention = (event: string): Record<string, unknown> => ({
   },
 })
 
-/**
- * One front's weekly creation share by provider. The front is named in both halves — the weekly
- * counts and the pick of which providers to draw — so one front's providers are never ranked by the
- * other's volume. One chart per front: splitting a single chart by provider and front at once
- * doubles its series past what the chart draws.
- */
 const creationShareWeekly = (front: "campaign-web" | "web-signup"): Record<string, unknown> =>
   hogql(
     `
@@ -783,7 +695,6 @@ const PAYLINK_FAILURE_ACTIONS = [
   "paylink_settle",
 ]
 
-/** Signup-stream rows, once each: the hourly send can repeat an hour. */
 const ACQUISITION_ROWS = `
   select distinct uuid, event, timestamp, properties.mode as mode, properties.attempt as attempt,
     coalesce(properties.channel, 'unknown') as channel, coalesce(properties.source, 'unknown') as source,
@@ -793,7 +704,6 @@ const ACQUISITION_ROWS = `
       'onboarding_account_created', 'wallet_entered', 'login_opened', 'login_succeeded', 'login_failed')
     and {filters}`
 
-/** Links someone shared: everything but a visit with no link. */
 const REFERRED_CHANNELS =
   "('invite', 'paylink', 'ticket', 'request_link', 'split_link', 'pay_page')"
 
@@ -940,7 +850,6 @@ group by method, code order by failures desc`,
 
 const UPGRADE_DIGEST_URL = "https://aztecprotocol.slack.com/archives/C0C9C1PE3KR"
 
-/** The dashboard defaults to all environments, where its panels show staging's test token. */
 const UPGRADE_GRAFANA_URL =
   "https://grafana.aztec-labs.com/d/oxide-observability/oxide-e28094-observability?var-env=prod&from=now-14d&to=now"
 

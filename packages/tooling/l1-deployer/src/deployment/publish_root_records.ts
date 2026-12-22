@@ -19,14 +19,6 @@ import { publishNameCore } from '../names/name_core.js';
 import { rootBridgesFile, rootSelection } from './prepare_root_inputs.js';
 import { readRootState, requireRootResult, unitResult } from './root_result.js';
 
-// publish_root_records ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR RELEASES_BUCKET: publishes the record
-// of each unit of a deployment from the completed result of its root, and writes the references to
-// OUTPUT_DIR/record-refs.json. ROOT_INPUTS_JSON is the evidence of prepare_root_inputs, and ROOT_PLAN_JSON is the
-// plan that the run applied. OUTPUT_DIR has broadcaster.json of deploy_l2_broadcaster. Owner-call receipts come
-// from the completed root state. Each unit takes upstream references from the records this run published, in this
-// order: bridges, channel, accounts, fees, forwarding tables, name-core, features. A bridge's record joins the bridge that
-// Oxide's bridges file lists with the gadgets of the root. A rerun publishes no revision for a unit whose facts did
-// not change.
 export async function publishRootRecords(args: string[]): Promise<void> {
   const [inputsFile, planFile, directory, bucket, ...extra] = args;
   requireValue(
@@ -54,7 +46,6 @@ export async function publishRootRecords(args: string[]): Promise<void> {
   const store = s3Store(bucket, environment);
   const rpc = l1Rpc();
 
-  // The bridges file that the root inputs read, and the deployment and bridges of it that the run selected.
   const file = rootBridgesFile(environment, record(inputs.externalBindings, 'root bindings'));
   const oxide = oxideDeployment(file, selection.oxideDeploymentId);
   const rootEvidence = evidence('root');
@@ -79,8 +70,6 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       unit: unit('bridge', key),
       rpc,
     };
-    // A bridge with a revision is compared with it first. Its facts then come from the root result, with no proof
-    // read again on the chain. The run verifies and publishes only a bridge that differs.
     const unchanged =
       bridge.previous !== null &&
       unchangedBridge(store, id, bridgeFacts({ ...inputs, proofOf: recordedDeploymentProof }));
@@ -130,7 +119,6 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     });
   }
 
-  // The preparation gives a name-core only with accounts, a channel and its forwarding table.
   const coreTable = selection.core ? tableRefs[stringField(selection.core.forwardingTable, 'table key')] : undefined;
   const coreRef = selection.core
     ? await publishNameCore({
@@ -162,7 +150,6 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     });
   }
 
-  // The names of the outputs of the root job. A unit that the deployment does not have gives no output.
   const refs = {
     bridge_refs: bridgeRefs,
     feature_refs: Object.keys(featureRefs).length > 0 ? featureRefs : undefined,

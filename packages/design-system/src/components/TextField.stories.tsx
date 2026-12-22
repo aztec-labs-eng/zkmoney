@@ -79,7 +79,6 @@ export const ValidAddress: Story = {
   },
 }
 
-/** Any other text box takes the same focus ring by carrying `zkm-field-focus`; click into it. */
 export const FocusOnAnyBox: Story = {
   args: { value: "", onChange: () => {} },
   render: () => (

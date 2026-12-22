@@ -5,23 +5,14 @@ import { useAnalytics } from "../../lib/analytics"
 import copy from "./screening.copy"
 import { Opened } from "./useScreenFlow"
 
-/** The flow a blocked verdict reports to analytics. */
 export type ScreeningFlow = "deposit" | "withdraw" | "deposit-exit" | "past-user"
 
-/** `error` means the verdict is unknown: gate flows on "compliant", never on "not blocked". */
 export type ScreeningVerdict = {
-  /** Lowercased, so callers compare against `input.toLowerCase()`. */
   address: string
   status: "screening" | "compliant" | "blocked" | "error"
-  /** Set only when blocked and the policy attached one. */
   reason?: ScreeningReason
 } | null
 
-/**
- * Screen one address (the current field or account value) on the chain it sends from, the L1 when
- * `chainId` is unset, and hold the verdict only while it still matches — a stale verdict must never
- * clear a new address. `late` once `waitMs` passes with no verdict.
- */
 export function useScreenedAddress(
   address: string | null,
   opts: { debounceMs?: number; waitMs?: number; chainId?: number } = {},
@@ -52,7 +43,6 @@ export function useScreenedAddress(
   }
 }
 
-/** Reports a blocked verdict's flow to analytics, never the address, once per address it shows for. */
 export function ScreeningBlockedReport({
   address,
   flow,
@@ -64,10 +54,6 @@ export function ScreeningBlockedReport({
   return <Opened key={address} fire={() => analytics.fireEvent("screening_blocked", { flow })} />
 }
 
-/**
- * The three-branch screening caption (checking / blocked / verify-failed with Retry). Showing a
- * blocked verdict reports it.
- */
 export function ScreeningNotice({
   flow,
   verdict,

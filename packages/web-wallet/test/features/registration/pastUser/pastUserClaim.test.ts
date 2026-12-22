@@ -53,7 +53,6 @@ describe("claimPastUser", () => {
       SPENT,
       { resolves: { listed: true, spent: true, fragment: "abc" } },
     ],
-    // A repeat claim keeps its free tag, whatever the link says of the proof.
     [
       "a link the proof spent, claimed again",
       { ...LINK, spent: true },

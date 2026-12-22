@@ -3,7 +3,6 @@ import path from "node:path"
 import type { Plugin } from "vite"
 import { dist as v5Dist, readBundle } from "@obsidion/generation-v5/check"
 
-/** Each source generation's bundle, served at `generations/v<major>/`. */
 const GENERATIONS = [{ major: "5", dist: v5Dist }]
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -12,10 +11,6 @@ const CONTENT_TYPES: Record<string, string> = {
   ".json": "application/json",
 }
 
-/**
- * Emits and serves the source generation bundles. A build without one cannot read that
- * generation's rollup. `REQUIRE_SOURCE_GENERATIONS=true` makes a missing bundle a build failure.
- */
 export function sourceGenerations(): Plugin {
   const load = () =>
     GENERATIONS.flatMap(({ major, dist }) => {
@@ -37,7 +32,6 @@ export function sourceGenerations(): Plugin {
         const match = /^\/generations\/v(\d+)\/([^?]+)/.exec(req.url ?? "")
         const file = match && bundles.find((b) => b.major === match[1])?.files.get(match[2]!)
         if (!file) return next()
-        // The page's cross-origin isolation refuses a worker served without it.
         for (const [name, value] of Object.entries(server.config.server.headers ?? {}))
           res.setHeader(name, value as string)
         res.setHeader(

@@ -1,4 +1,3 @@
-/** A split share's pay sheet: one send that pays the share, and each way it ends. */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import {
@@ -32,7 +31,6 @@ const SHARE: PaymentRequest = {
 const { splitShare: _split, ...REQUEST } = SHARE
 const PASSKEY_CLOSED = new Error("prompt closed")
 
-/** A send in flight, which the test moves through its stages and ends. */
 interface Sending {
   args: Parameters<SharePayDeps["pay"]>[0]
   stage(stage: PayStage): void
@@ -93,13 +91,11 @@ function world(
     toWallet: () => {},
   }))
   flow.start(new AbortController().signal)
-  /** Starts a pay and waits for its send to reach the fake. */
   const pay = async () => {
     const paying = flow.pay()
     await new Promise((resolve) => setTimeout(resolve, 0))
     return { paying, send: sends.at(-1)! }
   }
-  /** Where each request event says the share came from, its amount bucket and its split mark. */
   const told = () =>
     events.flatMap(([name, props]) =>
       name === "request_opened" || name === "request_paid"

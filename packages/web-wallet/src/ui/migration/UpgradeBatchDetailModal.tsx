@@ -1,8 +1,3 @@
-/**
- * One refund batch of an upgrade: what left the old version. It refunds funds the old version
- * froze, so nothing here comes off the balance. The migration executor deposits it straight into
- * the new version's portal, with no tip and no deposit address, and that deposit is its arrival.
- */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { upgradeBatchStep, type UpgradeBatchItem } from "@obsidion/front-core"
 import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
@@ -20,7 +15,6 @@ import { DepositFact } from "../parts/DepositFact"
 import { DepositHashFact } from "../parts/DepositHashFact"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
 
-/** Where a batch stands before its deposit speaks for it. */
 export function batchStatus(batch: UpgradeBatchItem): { label: string; badge: StatusBadgeStyle } {
   return { label: upgradeStepLabel(upgradeBatchStep(batch)), badge: "pending" }
 }

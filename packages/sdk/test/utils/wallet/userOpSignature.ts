@@ -1,4 +1,3 @@
-/** A user-op signature from a software passkey, in the shape `OxideAccount` decodes. */
 import {
   encodeR1UserOpSignature,
   type R1PublicKeyArg,

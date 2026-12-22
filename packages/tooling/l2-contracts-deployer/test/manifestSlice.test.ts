@@ -1,9 +1,3 @@
-/**
- * The contracts slice is the deployment's published provenance: which class every client should
- * accept and which address it lives at. A wrong artifact mapping is invisible on-chain and wrong
- * forever in the document, so the mapping itself is asserted rather than the output it happens to
- * produce.
- */
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -27,7 +21,6 @@ import {
 } from "../src/manifestSlice.js"
 import type { ManifestEnvelope, ManifestSliceInput } from "../src/manifestSlice.js"
 
-/** A stand-in that carries only the contract it came from, so the mapping is what gets asserted. */
 const tagged = (contract: ContractName) => ({ tag: contract } as unknown as ContractArtifact)
 
 const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntries(

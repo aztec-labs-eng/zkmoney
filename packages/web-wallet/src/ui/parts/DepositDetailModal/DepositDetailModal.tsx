@@ -1,9 +1,3 @@
-/**
- * Deposit detail — the SIPA-deposit counterpart of the activity TxDetail modal: source wallet over
- * a facts card (amounts, deposit address, and every on-chain leg). The exit it offers is the row's
- * own, handed back so the exit sheet keeps one owner. A registration deposit additionally names the
- * identity it claimed (`registrationTag`) and lists the tag's price apart from the fee.
- */
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -59,7 +53,6 @@ import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAm
 import { selectDepositFeeSplit } from "@obsidion/wallet-features/flows/deposit/depositFeeSplit"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 
-/** The sheet's badge per phase; the word is `DEPOSIT_PHASE_COPY`'s. */
 const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
   resolved: "pending",
   funding: "pending",
@@ -98,28 +91,21 @@ export function DepositDetailModal({
   onBack,
   onClose,
 }: {
-  /** Full text of the notification that opened this detail. */
   notice?: string
   session: Parameters<typeof useSipaProcessing>[0] &
     Parameters<typeof useDepositTokens>[0] &
     Parameters<typeof useRowTxAmountCap>[0]
   record: SipaDeposit
-  /** The symbol the deposit counts in, when it settles in an investing asset's token. */
   unit?: string
-  /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
-  /** Set when this SIPA registered a name: the detail names the registration identity. */
   registrationTag?: string
-  /** The bridge-in that paid this deposit: the user sent on its origin chain, not on Ethereum. */
   bridgeIn?: {
     record: BridgeInRecord
     walletName?: string
     chainName?: string
     label?: string
   }
-  /** The exit the row offers, if any. A sweep is an escape hatch, so it is not the gradient button. */
   exit?: { title: string; onStart: () => void; sweep?: boolean }
-  /** Returns to the sheet that opened this one, such as an upgrade's. */
   onBack?: () => void
   onClose: () => void
 }) {
@@ -130,13 +116,9 @@ export function DepositDetailModal({
     settlementToken(depositTokens, record.tokenAddress),
   )
   const rowDecimals = settlementDecimals(depositTokens, record.tokenAddress)
-  // An investing asset's deposit reads in the asset's units to the last digit, a dollar coin's in
-  // dollars.
   const figureOf = (display: string) => (unit ? `${display} ${unit}` : usdFigure(display))
   const amounts = depositAmounts(record, rowDecimals)
-  // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
-  // On its way, it reads as its Activity row does: off the fee stored, else the one quoted.
   const status = depositStatus(
     record,
     bridgeIn ? bridgeInNet(bridgeIn.record, record) : depositNet(record),
@@ -146,15 +128,12 @@ export function DepositDetailModal({
   const unread = fundingUnread(record, readsFills)
   const sentFigure =
     amounts.grossAtomic > 0n ? depositGrossFigure(record, "full", rowDecimals, unit) : "--"
-  // The sheet leads with what lands on L2; the gross the wallet was charged is the Sent row. A
-  // deposit that never credits L2 has no net anyone is owed, so it leads with that gross instead.
   const headline =
     !neverCreditsL2(record.phase) && amounts.netAtomic > 0n
       ? figureOf(amounts.netDisplay)
       : sentFigure
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
-  // What the funder sent; a swept record's `tokenSymbol` is the credited token.
   const fundingSymbol = record.fundingTokenSymbol ?? record.tokenSymbol
   const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const today = useStore(session.page.wallClock, localDay)
@@ -162,7 +141,6 @@ export function DepositDetailModal({
   const bridged = bridgeIn?.record
   const bridgedFigure = (atomic: string) =>
     bridged && coinFigure(BigInt(atomic), bridged.inputDecimals, bridged.symbol, bridgeIn?.label)
-  // Records saved before `feeUsd` came from dollar coins, whose quote rate prices them.
   const bridgedUsd =
     bridged &&
     bridgeFeeUsd(
@@ -176,16 +154,12 @@ export function DepositDetailModal({
     )
   const split = showBreakdown ? selectDepositFeeSplit(record, registrationTag) : undefined
   const figure = (atomic: bigint) => formatUnits(atomic, rowDecimals ?? DEFAULT_DECIMALS)
-  // A registration's tag price came out of the deposit's fee; the sheet lists it on its own line.
   const tagFigure = split && split.tagPrice > 0n ? usdFigure(figure(split.tagPrice)) : undefined
-  // One fee in dollars: the bridge's and the deposit's, whichever are known. The settlement coin
-  // is a dollar coin.
   const feeParts = [bridgedUsd, split && figure(split.fee)].filter(
     (part): part is string => part !== undefined,
   )
   const fee = feeParts.length > 0 ? feeParts.reduce(addDollars) : undefined
   const sentSymbol = bridged?.symbol ?? fundingSymbol
-  // What it lands as: the bridge's output, else what the deposit settles in.
   const landedSymbol = bridged?.outputSymbol ?? settlementSymbol
   const coinIcon = (symbol: string) => {
     const listed = depositTokens?.options.find((t) => t.symbol === symbol)
@@ -244,7 +218,6 @@ export function DepositDetailModal({
             <b>{registrationTag}.zk.money</b>
           </DepositFact>
         )}
-        {/* A direct migration deposit has no funder: the upgrade made it. */}
         {bridged ? (
           <DepositFact label={copy.from}>
             <b>
@@ -328,7 +301,6 @@ export function DepositDetailModal({
             <b data-testid="deposit-detail-fee">-{figureOf(fee)}</b>
           </DepositFact>
         )}
-        {/* A direct migration deposit has no deposit address: its key holds nothing on L1. */}
         {!record.direct && (
           <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
         )}

@@ -34,9 +34,6 @@ export { bridgeRole, rowKeyPattern };
 
 type Json = Record<string, unknown>;
 
-// `beneficiaryRow` names the row whose bridge's FPC funder is the first beneficiary of a new table. That beneficiary is a
-// constructor argument, so it fixes the table's address, and the row stays the same for the table ID. Name-core writes
-// the rows and their fees. The table then pays the jar of the run's fees.
 export type ForwardingTableSeed = { beneficiaryRow: string };
 
 export function parseForwardingTableSeedDocument(value: unknown): ForwardingTableSeed {
@@ -48,8 +45,6 @@ export function parseForwardingTableSeedDocument(value: unknown): ForwardingTabl
   return { beneficiaryRow: stringField(document.beneficiaryRow, 'forwarding-table beneficiaryRow', rowKeyPattern) };
 }
 
-// The first beneficiary of a new table: the FPC funder of the beneficiary row's bridge, which must have one. Lowercase,
-// as the record gives it: Etherplan hashes the text of an input.
 export function forwardingTableBeneficiary(bridge: { id: string; fpcFunder?: string | null }): string {
   requireValue(
     bridge.fpcFunder,
@@ -83,24 +78,15 @@ export function readForwardingTableSeed(
 export type ForwardingTableBody = Json & {
   owner: string;
   rollupVersion: string;
-  // The table address. Each SIPA factory pins it, so it is fixed for the ID.
   table: string;
-  // The constructor's beneficiary, so it is fixed for the ID; `beneficiary` is the current one.
   initialBeneficiary: string;
   beneficiary: string;
-  // The row whose FPC funder is the constructor's beneficiary, so it is fixed for the ID.
   beneficiaryRow: string;
   calls: Json;
 };
 
 export type ForwardingTableReceipt = UnitRecord<ForwardingTableBody>;
 
-// The table that routes the sweeps of every SIPA of the factories that pin it, for one rollup version. The owner, the
-// rollup version and the first beneficiary are constructor inputs, so they are fixed for the ID, and so is the table
-// address. Each SIPA factory of name-core pins the table, and name-core writes a row for each token with the fees of
-// its own factories. A revision can change only the beneficiary, the jar of the fees that the table requires. A table
-// published before the fees unit requires no fees. The table is append-only, so a new Portal for a listed token or a new
-// fee for a listed factory needs a new table ID, and so new factories.
 export const forwardingTableUnit: UnitSpec<ForwardingTableBody> = {
   kind: 'forwardingTable',
   stages: ['deployed'],
@@ -138,7 +124,6 @@ export function readForwardingTable(store: Store, ref: unknown): ForwardingTable
   return readRecord(store, forwardingTableUnit, ref);
 }
 
-// The bridge of the table's beneficiary row, which must still have the identity the table recorded.
 export function forwardingTableBridge(store: Store, table: ForwardingTableReceipt): BridgeReceipt {
   const upstream = table.requires[bridgeRole(table.beneficiaryRow)]!;
   const bridge = readBridge(store, upstream.ref);
@@ -151,8 +136,6 @@ export function forwardingTableBridge(store: Store, table: ForwardingTableReceip
 
 type Resolved = { bridge: BridgeReceipt; rollupVersion: string; requires: Requires };
 
-// The bridge of the beneficiary row, from the bridges of a run. The table needs no other bridge: name-core binds the
-// bridge of each row and writes the rows.
 export function resolveForwardingTable(
   store: Store,
   seed: ForwardingTableSeed,
@@ -172,8 +155,6 @@ export function requireLive(actual: unknown, expected: unknown, name: string): v
   requireValue(String(actual).toLowerCase() === String(expected).toLowerCase(), `${name} differs: ${String(actual)}`);
 }
 
-// A table uses the selected bridge of its beneficiary row directly. Its Portal is verified by the bridge module. It
-// pays `jar`, the jar of the run's fees.
 export function forwardingTableInputs(
   environment: string,
   id: string,
@@ -220,9 +201,6 @@ export function forwardingTableInputs(
   };
 }
 
-// Publishes one forwarding table of the completed root. `evidence` is the table's evidence of prepare_root_inputs,
-// `bridges` has the bridge revisions that this run published, by row key, `fees` the fees revision that it published,
-// whose jar the table pays, and `unit` is the result of the table's module.
 export async function publishForwardingTable(input: {
   bucket: string;
   environment: string;
@@ -270,8 +248,6 @@ export async function publishForwardingTable(input: {
     seedSha256,
     calls: { setBeneficiary: beneficiary },
   };
-  // A table that would publish nothing keeps its current revision. The table of a new revision is read on the chain
-  // first, and the record names the block of that read.
   const unchanged = unchangedRevision(store, forwardingTableUnit, id, receipt, { expected });
   if (unchanged) return unchanged;
   requireLive(liveCall(rpc, table, 'owner()(address)'), owner, 'forwarding-table owner');

@@ -10,7 +10,6 @@ import { createWalletPasskeys, type WalletPasskeys } from "../../../src/lib/pass
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 import { passkeyEvents } from "../../support/passkeyTelemetryHarness"
 
-/** Passkeys whose reports nobody reads. */
 const unheard = createWalletPasskeys(() => {})
 
 const createRequest = {
@@ -20,7 +19,6 @@ const createRequest = {
   prfFirstSalt: new Uint8Array(32),
 }
 
-/** A signing report that records what it heard, in order. */
 function signingEvents() {
   const seen: string[] = []
   return {
@@ -54,7 +52,6 @@ describe("makeWebauthnSignFn", () => {
 })
 
 describe("makeWebauthnSignFn passkey telemetry", () => {
-  /** This test's page load: its passkeys, whose reports reach `fireEvent`. */
   const fireEvent = vi.fn()
   let passkeys: WalletPasskeys
 
@@ -63,7 +60,6 @@ describe("makeWebauthnSignFn passkey telemetry", () => {
     passkeys = createWalletPasskeys((props) => fireEvent("passkey_ceremony", props))
   })
 
-  /** A fake the tracker hears, behind the tracker's wrapper. */
   const tracked = () => {
     const inner = new FakePasskeyCeremony({ onRequest: passkeys.tracker.requestHook })
     return { inner, ceremony: passkeys.tracker.wrap(inner) }

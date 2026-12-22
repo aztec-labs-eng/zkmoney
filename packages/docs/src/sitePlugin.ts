@@ -12,10 +12,6 @@ export type SitePluginOptions = {
   faq: FaqRenderOptions
 }
 
-/**
- * The site's own build steps beside Docusaurus: the FAQ page from faq.json, and the files the CDN
- * and crawlers read that Docusaurus does not write.
- */
 export default function sitePlugin(context: LoadContext, options: SitePluginOptions): Plugin {
   const contentDir = join(context.siteDir, "content")
   return {
@@ -23,20 +19,15 @@ export default function sitePlugin(context: LoadContext, options: SitePluginOpti
     getPathsToWatch() {
       return [join(contentDir, "faq.json")]
     },
-    // Rewrites the FAQ page when faq.json changes under the dev server; docusaurus.config.ts
-    // writes it before the first load.
     async loadContent() {
       writeFaqDoc(contentDir, options.faq)
     },
     async postBuild({ outDir }) {
-      // The CDN serves a route from `<route>/index.html` (iac/websites/function), so a page the
-      // build writes anywhere else would 404 behind it. Fail the build instead.
       const missing = ["/", ...options.pages.map((page) => page.path)]
         .map((path) => join(outDir, path, "index.html"))
         .filter((file) => !existsSync(file))
         .map((file) => relative(outDir, file))
       if (missing.length > 0) throw new Error(`The build wrote no ${missing.join(", ")}`)
-      // The CDN serves not-found.html, with HTTP 404, for every path the bucket has no file for.
       copyFileSync(join(outDir, "404.html"), join(outDir, "not-found.html"))
       const pages = options.pages.map((page) => ({
         page,

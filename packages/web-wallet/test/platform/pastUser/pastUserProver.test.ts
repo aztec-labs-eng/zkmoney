@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The web's past-user prover adapter: a wallet off the list comes back as a value, any other failure still throws. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type {
   PastUserProofReply,
@@ -36,7 +35,6 @@ describe("past-user listing", () => {
 describe("the past-user proof's bb.js start", () => {
   afterEach(offMacUserAgent)
 
-  /** The bb.js settings the page posts to the proving worker, which has no touch points of its own. */
   async function workerSettings() {
     const posted: PastUserProofRequest[] = []
     vi.stubGlobal("location", { href: "https://zk.money/" })

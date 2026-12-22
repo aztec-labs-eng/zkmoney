@@ -1,4 +1,3 @@
-/** Two writers of the breadcrumb map never erase each other: every mutation runs under one lock. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   WebPasskeyIdentityMap,
@@ -24,7 +23,6 @@ import { testPage, committed } from "../../support/page"
 const deviceDb = testPage().database
 
 const RP = "localhost"
-/** The page's clock, which a test sets. It reads far from the system's, so a stamp read off `Date.now` shows. */
 let pageAt = 1_000
 const now = () => pageAt
 const entry = (credentialId: string) => ({
@@ -34,7 +32,6 @@ const entry = (credentialId: string) => ({
   isMskRoot: true,
 })
 const BACKUP = { account: `0x${"11".repeat(20)}`, envelope: `01${"00".repeat(61)}` }
-/** The raw stored entry, timestamp included. */
 const stored = (credentialId: string) =>
   JSON.parse(walletStorage.getItem("obsidion.obsidion_web_passkey_identity_map")!).entries[
     credentialId
@@ -170,7 +167,6 @@ describe("WebPasskeyIdentityMap under concurrent writers", () => {
 describe("the remembered accounts a sign-in screen lists", () => {
   beforeEach(() => localStorage.clear())
 
-  /** Upsert `credentialId` at a fixed clock, so the newest-first order is deterministic. */
   const upsertAt = async (
     map: WebPasskeyIdentityMap,
     at: number,
@@ -281,7 +277,6 @@ describe("a remembered wallet's keys", () => {
       [undefined, 4242],
     )
     expect(await map.get("missing")).toBeUndefined()
-    // A later re-record keeps the stamp.
     await map.upsert({ ...spare, passkeySet: [ROOT, SPARE] })
     expect(walletKeysFor(committed().passkeyMap, RP, "root")?.[1]?.record?.usedAt).toBe(4242)
   })
@@ -508,7 +503,6 @@ describe("remembered accounts on earlier rollups", () => {
         pubkeyHex: "ab".repeat(64),
         backup: false,
       },
-      // An unreadable creation time sorts last rather than failing the read.
       {
         credentialId: "t",
         usertag: "tom",

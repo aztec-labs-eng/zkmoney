@@ -1,7 +1,3 @@
-/**
- * The leave prompt is the one thing between a running proof and a closed tab, so it is up exactly
- * while leaving would lose the transaction, and never otherwise.
- */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
@@ -9,7 +5,6 @@ import { ProvingStage } from "@obsidion/core/types"
 import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage } from "../../support/page"
 
-/** Each test is a new page, running as the active tab. */
 async function page() {
   vi.resetModules()
   const { memoryStore, trackSubmission } = await import("@obsidion/front-core")
@@ -35,7 +30,6 @@ let container: HTMLDivElement
 let root: Root
 let finish: (() => void) | undefined
 let fireEvent: MockInstance<Analytics["fireEvent"]>
-/** The running operation's hash save, as its flow's `onTxHash` makes it. */
 let saveHash: ((txHash: string) => Promise<void>) | undefined
 
 beforeEach(async () => {
@@ -63,7 +57,6 @@ function leave(): boolean {
   return event.defaultPrevented
 }
 
-/** An operation that runs until `finish()`, with its submit boundary tracked like a real flow. */
 async function start(operationId: string, flow: "send" | "withdraw" = "withdraw") {
   let done!: Promise<void>
   await act(async () => {

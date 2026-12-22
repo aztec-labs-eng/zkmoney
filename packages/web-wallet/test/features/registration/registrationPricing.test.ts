@@ -1,5 +1,3 @@
-// The sweep fee and the schedule as session queries: read once something asks, retried on their
-// backoff while subscribed or at once, and built for a visitor's session too.
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import { memoryStore, queries } from "@obsidion/front-core"

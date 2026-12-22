@@ -28,15 +28,12 @@ function localNetwork(): boolean {
   return value === 'true' || value === '1';
 }
 
-// deploy_l2_broadcaster CHANNEL_ID: publishL2Broadcaster for the channel. It prints the result.
 export async function deployL2Broadcaster(args: string[]): Promise<void> {
   const [idArg, ...extra] = args;
   requireValue(idArg && extra.length === 0, 'usage: deploy_l2_broadcaster CHANNEL_ID');
   console.log(JSON.stringify(await publishL2Broadcaster(idArg)));
 }
 
-// Deploys the channel's Broadcaster at the address its ID derives in the target environment, or gives it as reused
-// when it is already published there.
 export async function publishL2Broadcaster(channelId: string): Promise<Record<string, unknown>> {
   const id = parseUnitId('channel', channelId);
   const salt = broadcasterSalt(deployEnvironment().name, id);

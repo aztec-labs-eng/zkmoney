@@ -4,13 +4,11 @@ import { DepositFact } from "../DepositFact"
 import copy from "./MoveReview.copy"
 import styles from "./MoveReview.module.css"
 
-/** Where the move goes, hop by hop, and how long it takes to land where known. */
 export interface MoveRoute {
   hops: readonly (string | MoveHop)[]
   arrivesInMinutes?: number
 }
 
-/** Hops joined by a regular-weight arrow, inside a bold value. */
 export function Hops({ hops }: { hops: readonly (string | MoveHop)[] }) {
   return hops.map((hop, i) => {
     const { label, icon } = typeof hop === "string" ? { label: hop, icon: undefined } : hop
@@ -24,13 +22,11 @@ export function Hops({ hops }: { hops: readonly (string | MoveHop)[] }) {
   })
 }
 
-/** One hop of a route: a coin or a chain, with its icon. */
 export interface MoveHop {
   label: string
   icon?: ReactNode
 }
 
-/** The figures a move into or out of the private balance is confirmed from. */
 export function MoveReview({
   to,
   toDetail,
@@ -51,14 +47,11 @@ export function MoveReview({
   toDetail?: ReactNode
   token: ReactNode
   send: string
-  /** What lands. */
   receive?: string
-  /** A share that lands as ETH. */
   gas?: string
   speed?: ReactNode
   feeLabel: string
   fee: string
-  /** An info button beside the fee's label. */
   feeInfo?: ReactNode
   totalLabel?: string
   total: string

@@ -7,15 +7,10 @@ import { signFacts } from "@obsidion/wallet-features/flows/backupPasskey/addShee
 import { MoveFundsScreen } from "../MoveFundsScreen/MoveFundsScreen"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 
-/**
- * B6: step 2 approves the backup; B8, on the same step, then pays for it and authorizes the move. C3 is a
- * closed approval prompt, shown on the step.
- */
 export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">) {
   const { failure, busy, pay } = screen
   const shown = screen.progress.stage === "sign" ? "sign" : pay ? "pay" : "ready"
   const sheet = useRef<HTMLDivElement>(null)
-  // The card keeps its scroll when one of these sheets replaces another; each opens at its top.
   useDomLayoutEffect(() => {
     const card = sheet.current?.closest<HTMLElement>(".ww-modal")
     if (card) card.scrollTop = 0

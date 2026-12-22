@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * The boot's identity check: L1 is the identity source and the node must agree. The default node
- * alone may boot on its own answers when L1 yields no identity. A refusal names the endpoint at
- * fault, never the default RPC's provider key.
- */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { WalletError } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
@@ -29,14 +24,12 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readPortalChainIdentity: (...args: unknown[]) => h.readPortal(...args),
 }))
 
-/** The page's analytics, whose sends the checks spy on. */
 const analytics = createAnalytics({} as never, testDemo())
 const fireEvent = vi.spyOn(analytics, "fireEvent")
 
 const NODE_URL = "https://node.default.test"
 const RPC_HOST = "rpc.default.test"
 const RPC_KEY = "provider-key"
-/** The default RPC carries its provider key in the path, as the hosted profile's does. */
 const RPC_URL = `https://${RPC_HOST}/v2/${RPC_KEY}`
 const PORTAL = "0x" + "c".repeat(40)
 const L1 = {
@@ -56,12 +49,10 @@ type NodeAnswer = {
   inboxAddress: string
 }
 
-/** A `getNodeInfo()` answer, addresses as the EthAddress-like objects the node client returns. */
 const nodeAnswer = (over: Partial<NodeAnswer> = {}) => {
   const a = {
     l1ChainId: L1.l1ChainId,
     rollupVersion: Number(L1.rollupVersion),
-    // Case differs from L1's lower-cased form on purpose: the compare is case-insensitive.
     rollupAddress: L1.rollupAddress.toUpperCase().replace("0X", "0x"),
     inboxAddress: L1.inboxAddress,
     ...over,
@@ -93,7 +84,6 @@ const customNode = () => {
 }
 
 const node = { getNodeInfo: () => h.getNodeInfo() } as unknown as AztecNode
-/** The page's L1 client; the portal reads it is handed to are the fake above. */
 const l1 = {} as PublicClient
 
 let consoleError: ReturnType<typeof vi.spyOn>
@@ -108,7 +98,6 @@ const l1Unavailable = async (call: PortalIdentityCall, cause: unknown) => {
   return new L1IdentityUnavailableError({ call, cause })
 }
 
-/** Runs the identity check as the gate does: the identity, or the refusal and its description. */
 async function check(): Promise<{ identity?: ChainIdentity; thrown?: unknown; error?: BootError }> {
   const { identityReads, verifiedIdentity } = await import("../../../src/session/chainIdentity")
   const { describeBootError } = await import("../../../src/app/pxeBoot")
@@ -172,8 +161,6 @@ describe("verifiedIdentity", () => {
     async (_label, makeCause) => {
       const cause = makeCause()
       h.readPortal.mockRejectedValue(await l1Unavailable("ROLLUP", cause))
-      // The node's Inbox differs from L1's fixture, so what reaches the wallet is provably theirs.
-      // Its version matches the profile's, the one check left when L1 is silent.
       const theirs = { rollupVersion: 7, inboxAddress: "0x" + "d".repeat(40) }
       h.config.profileRollupVersion = "7"
       h.getNodeInfo.mockResolvedValue(nodeAnswer(theirs))

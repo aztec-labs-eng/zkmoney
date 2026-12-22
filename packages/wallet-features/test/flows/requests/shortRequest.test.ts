@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A link record's next version and its publish commit together, or not at all. */
 import { expect, it } from "vitest"
 import {
   createOperations,

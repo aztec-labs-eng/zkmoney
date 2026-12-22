@@ -1,4 +1,3 @@
-/** A stranded or unreleased Savings move offers its way out; the detail view decides it. */
 import { act, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -62,7 +61,6 @@ const move = (extra: Partial<MoveRecord> = {}) =>
 const burn = (phase: WithdrawalRecord["phase"]) =>
   ({ localId: "w1", phase, l2TxHash: `0x${"5a".repeat(32)}`, startTime: T0 } as WithdrawalRecord)
 const deposited: MoveDeposit = { inboxIndex: 1n, amount: ONE, at: T0 }
-/** The modal's props for `record` and its burn, in the state they put the move in. */
 const shown = (record: MoveRecord, withdrawal: WithdrawalRecord) => ({
   move: record,
   state: selectMoveState(record, withdrawal, T0),

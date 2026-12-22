@@ -4,13 +4,6 @@ import { continueSignIn } from "../support/browser"
 import { forwardBrowserProblems } from "../support/console"
 import { expectRegistrationSheet, FIRST_LOAD_MS } from "../support/onboarding"
 
-// Invitation-page states (ULT-667) that the full onboarding flow doesn't exercise:
-// validation gating, the error state, the log-in route, the no-passkey branch, and the endpoint
-// editor's two entries before sign-in.
-// None of them sends a transaction, but every page sits behind the PXE gate, and the saved-node
-// boot needs L1 to vouch for the node.
-
-// ZKM-1689: a claim page that stalls prints nothing, so log the browser's errors and failed requests.
 test.beforeEach(({ page }) => forwardBrowserProblems(page))
 
 test("the landing offers one way in, and a claim link's field gates on a valid handle", async ({
@@ -30,15 +23,12 @@ test("the landing offers one way in, and a claim link's field gates on a valid h
   const input = page.getByRole("textbox", { name: "Your tag" })
   const unlock = page.getByTestId("unlock-access")
 
-  // Invalid handle: gated, and silent until the visitor tries to go on.
   await input.fill("not a handle!")
   await expect(unlock).toBeDisabled()
   await expect(page.getByText("Letters, numbers and hyphens only")).toHaveCount(0)
-  // tagError names the one rule the tag broke; a space and a "!" break the charset rule.
   await input.press("Enter")
   await expect(page.getByText("Letters, numbers and hyphens only")).toBeVisible()
 
-  // Valid handle: green check, enabled CTA, typed-state subhead.
   await input.fill("honktheg00se")
   await expect(page.getByTestId("handle-valid-check")).toBeVisible()
   await expect(unlock).toBeEnabled()
@@ -48,10 +38,7 @@ test("the landing offers one way in, and a claim link's field gates on a valid h
 test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", async ({
   page,
 }) => {
-  // Pin the native prompt open: headless Chromium has no authenticator, so an unstubbed
-  // credentials.get() rejects at once and /enter would bounce back before it could be observed.
   await page.addInitScript(() => {
-    // Non-configurable, so the page's lock leaves the stand-in where it is.
     Object.defineProperty(navigator.credentials, "get", { value: () => new Promise(() => {}) })
   })
   await page.goto("/claim")
@@ -79,10 +66,8 @@ test("the sign-in card's Endpoints link opens the editor over the card and hands
   })
   const submits = () =>
     page.evaluate(() => (window as unknown as { signInSubmits: number }).signInSubmits)
-  // The invitation page behind the card has a field of the same name.
   const tag = card.getByRole("textbox", { name: "Your tag" })
   await tag.fill("someone")
-  // Login reads the tag; once its notice shows, nothing shifts the link under the pointer.
   await card.getByTestId("sign-in-login").click()
   await expect(card.getByTestId("by-tag-notFound")).toBeVisible()
   const link = page.getByTestId("sign-in-endpoints")
@@ -92,13 +77,11 @@ test("the sign-in card's Endpoints link opens the editor over the card and hands
   await expect(editor).toBeVisible()
   const nodeField = editor.getByLabel("Aztec node URL")
   await nodeField.fill("http://127.0.0.1:8080")
-  // Outside the card's form: Enter in the editor can never sign in.
   expect(await nodeField.evaluate((input: HTMLInputElement) => input.form)).toBeNull()
   await nodeField.press("Enter")
   expect(await submits()).toBe(0)
   await expect(page).toHaveURL(/\/enter$/)
 
-  // Focus stays in the card: the card itself takes it back, as it does after any sheet over it.
   const focusInCard = () =>
     card.evaluate((form) => !!form.closest(".ww-modal")?.contains(document.activeElement))
 
@@ -129,8 +112,6 @@ test("the invitation pill saves a node, and the wallet boots on it after the rel
   const editor = page.getByRole("dialog", { name: "Endpoints" })
   const nodeField = editor.getByLabel("Aztec node URL")
 
-  // The same sandbox node under its other name (loopback, or a world's alias): custom to the
-  // wallet, same chain to L1.
   const [host, port] = (await nodeField.getAttribute("placeholder"))!
     .replace(/^Default: /, "")
     .split(":")
@@ -144,7 +125,6 @@ test("the invitation pill saves a node, and the wallet boots on it after the rel
   await nodeField.fill(`http://${aliasHost}`)
   await editor.getByRole("button", { name: "Save & reload" }).click()
 
-  // A custom node boots only once L1 agrees with it, so reaching the page again proves that check.
   await expect(pill).toHaveText("CUSTOM NODE", { timeout: 120_000 })
   await expect(heading).toBeVisible()
   expect(aliasRequests).toBeGreaterThan(0)
@@ -156,13 +136,11 @@ test("the invitation pill saves a node, and the wallet boots on it after the rel
     for await (const name of root.keys()) if (name.startsWith(".aztec-kv-pxe-")) names.push(name)
     return names
   })
-  // Its own store beside the default node's (`pxeStoreNames`).
   expect(stores.some((name) => name.includes("_"))).toBe(true)
   expect(stores.some((name) => !name.includes("_"))).toBe(true)
 })
 
 test("a browser without passkey support is detected and explained", async ({ page }) => {
-  // Simulate a WebAuthn-less browser before the app boots.
   await page.addInitScript(() => {
     // @ts-expect-error deliberate capability removal
     delete window.PublicKeyCredential
@@ -172,8 +150,6 @@ test("a browser without passkey support is detected and explained", async ({ pag
   await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
   })
-  // Unlock access adopts the typed handle directly and opens the deposit terms, where the
-  // ceremony would start — so that is where the capability check has to bite.
   await page.getByTestId("unlock-access").click()
   await expectRegistrationSheet(page, handle)
   await expect(page.getByText(/This browser doesn't support passkeys/)).toBeVisible()

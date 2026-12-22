@@ -25,7 +25,6 @@ const NONCE = `0x${"aa".repeat(32)}` as Hex
 const COMMITMENT = `0x${"01".repeat(32)}` as Hex
 const MEMO = encodeWithdrawalMemo({ vaultMove: { nonce: NONCE } })
 
-/** The recovery data of a real move's burn, as `recoverWithdrawals` returns it. */
 async function burnOf(
   conversion: "None" | "DaiUsds",
   direction: MoveDirection,

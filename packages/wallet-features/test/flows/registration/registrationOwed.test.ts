@@ -1,7 +1,3 @@
-/**
- * The owed deposit, kept current: false while the registrations are unread or unreadable, never a
- * throw, and it follows each **Store** it reads.
- */
 import { expect, it } from "vitest"
 import {
   memoryStore,

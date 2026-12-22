@@ -6,11 +6,9 @@ import { Shimmer, SkeletonBlock } from "./Effects"
 export interface MenuListProps {
   children: ReactNode
   ariaLabel?: string
-  /** "compact" is the settings list: 64px rows, a 32px disc, a lighter title and a muted value. */
   density?: "default" | "compact"
 }
 
-/** A card of `MenuListRow`s divided by hairlines. */
 export function MenuList({ children, ariaLabel, density = "default" }: MenuListProps) {
   return (
     <ul
@@ -23,56 +21,32 @@ export function MenuList({ children, ariaLabel, density = "default" }: MenuListP
 }
 
 export interface MenuListRowProps {
-  /** Glyph in the 40px disc. */
   icon?: string
-  /** In place of the icon disc, such as an avatar or a coin. */
   leading?: ReactNode
   title: string
-  /** A small chip beside the title: a string as "Not in your contacts", or a node as a "New" `ComingSoonPill`. */
   titleBadge?: ReactNode
   subtitle?: ReactNode
-  /** Leads the subtitle line, such as a "New" `ComingSoonPill`. */
   badge?: ReactNode
-  /** "positive" colors the subtitle green, for what an account earns. */
   subtitleTone?: "default" | "positive"
-  /** Under the subtitle, such as a "3 pending" capsule. */
   footer?: ReactNode
-  /** At the end, such as a balance. */
   value?: ReactNode
-  /** An interactive control at the end, such as a `GradientToggle`; the row itself stays inert. */
   control?: ReactNode
-  /**
-   * A control in the value's place, such as a rating that opens its explainer. The row still opens
-   * on `onClick` everywhere else.
-   */
   action?: ReactNode
-  /** Default true when the row has `onClick`. */
   chevron?: boolean
-  /** The row opens a page outside the wallet: an external-link mark replaces the chevron. */
   external?: boolean
-  /** A section not open yet: labels at 60% opacity, no chevron, not interactive. */
   dimmed?: boolean
-  /** The title and subtitle wrap onto more lines instead of ending in an ellipsis. */
   wrap?: boolean
-  /** The Activity entry cards' spacing: 14px from the icon to the labels, 12px between the rest. */
   tight?: boolean
   onClick?: () => void
   ariaLabel?: string
   testId?: string
-  /** On the `value`, for a test that reads the figure alone. */
   valueTestId?: string
-  /** A balance still being read: the `value` shimmers and is marked busy; without a `value`, a
-   * shimmering placeholder stands in for it. */
   valueBusy?: boolean
-  /** On a phone the value and control move under the labels, across the row's full width. */
   stack?: boolean
-  /** "brand" puts the glyph on the brand gradient tile, as the Portfolio account rows do. */
   iconTone?: "neutral" | "brand"
-  /** A section not open yet: this label on a neutral pill at the end, its labels at 60%, no chevron, not interactive. */
   comingSoon?: string
 }
 
-/** One destination in a `MenuList`: icon disc, title over subtitle, value and chevron. */
 export function MenuListRow({
   icon,
   leading,

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A move chunk whose send failed after the node took its hash. */
 import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { describe, expect, it, vi } from "vitest"
 import { moveRotation } from "../../../src/core/rotation/backupRotationFlow"
@@ -8,9 +7,7 @@ import { DAI, harness } from "./rotationFlowHarness"
 
 const NODE_DOWN = new Error("node down")
 
-/** A move from `rerooted` of one chunk, whose first send takes its hash, then fails. */
 function moveDeps() {
-  // The node never took the first send: it has no receipt for any hash.
   const run = harness({ shape: { notes: [DAI], depositTotal: 0n, balance: DAI } })
   const clock = run.world.clock
   let sends = 0

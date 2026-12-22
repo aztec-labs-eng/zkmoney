@@ -13,7 +13,6 @@ import { useSavingsMoveTiming } from "@obsidion/wallet-features/flows/savings/us
 import copy from "@obsidion/wallet-features/savings/VaultDetails/VaultDetails.copy"
 import styles from "./VaultDetails.module.css"
 
-/** The profile's facts about a line; how long a move back takes, once timed. */
 function facts(words: HoldingWords, eta: string | undefined) {
   return [
     { label: copy.fact.yieldFrom, value: words.yieldFrom },
@@ -25,7 +24,6 @@ function facts(words: HoldingWords, eta: string | undefined) {
   ]
 }
 
-/** A Savings line's details, and the moves into and out of it. Empty once the line is gone. */
 export function VaultDetails({
   holdingId,
   onAdd,

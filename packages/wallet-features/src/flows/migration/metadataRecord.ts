@@ -8,7 +8,6 @@ import {
 } from "@obsidion/front-core/headless"
 import type { AccountRecordState, ObsidionAccount } from "@obsidion/sdk"
 
-/** How the account's L1 metadata record names it, read once a session for every reader. */
 export const metadataRecordStates = (
   query: QueryFactory,
   account: Service<ObsidionAccount>,
@@ -21,10 +20,6 @@ export const metadataRecordStates = (
   })
 }
 
-/**
- * Marks `oldVersionsRead` when the record names the account on this version: it upgraded or was
- * made here, so the upgrade check reads its old versions in the background.
- */
 export function oldVersionsByRecord(deps: {
   account: Service<ObsidionAccount>
   record: Query<[], AccountRecordState>

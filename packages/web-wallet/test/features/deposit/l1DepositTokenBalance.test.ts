@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** An L1 token balance for the funding form: the balance read every time, the metadata once. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   encodeFunctionResult,
@@ -22,7 +21,6 @@ const ACCOUNT = getAddress(`0x${"a1".repeat(20)}`)
 const MANIFEST_TOKEN = getAddress(`0x${"da".repeat(20)}`)
 
 let next = 1
-/** A token no earlier case read, so no metadata is remembered for it. */
 const freshToken = (): Address => getAddress(`0x${(next++).toString(16).padStart(40, "7")}`)
 
 const BALANCE_OF = "0x70a08231"
@@ -31,7 +29,6 @@ const SYMBOL = "0x95d89b41"
 
 type RpcCall = { id: number; method: string; params: [{ to: Address; data: Hex }] }
 
-/** An L1 node holding `balance` of a token with `decimals` and `symbol`; `failDecimals` reads fail first. */
 function node(balance: bigint, decimals: number, symbol: string, failDecimals = 0) {
   const answers: Record<string, Hex> = {
     [BALANCE_OF]: encodeFunctionResult({
@@ -43,7 +40,6 @@ function node(balance: bigint, decimals: number, symbol: string, failDecimals = 
     [SYMBOL]: encodeFunctionResult({ abi: erc20Abi, functionName: "symbol", result: symbol }),
   }
   const calls: string[] = []
-  /** The contract each `balanceOf` went to. */
   const balanceReads: Address[] = []
   vi.stubGlobal(
     "fetch",
@@ -71,7 +67,6 @@ function node(balance: bigint, decimals: number, symbol: string, failDecimals = 
 
 afterEach(() => vi.unstubAllGlobals())
 
-/** The page the reads run on: one per test, so each test reads metadata afresh. */
 let page: ReturnType<typeof testPage>
 beforeEach(() => {
   page = testPage(undefined, defaultConfig, {

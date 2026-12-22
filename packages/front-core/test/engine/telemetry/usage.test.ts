@@ -134,7 +134,6 @@ describe("createUsage", () => {
 })
 
 describe("a report's error text", () => {
-  /** `depth` errors, each the cause of the one before, named and worded by their depth. */
   const chain = (depth: number, words = (i: number) => `failure ${i}`) => {
     let error: Error | undefined
     for (let i = depth - 1; i >= 0; i--) {

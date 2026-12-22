@@ -1,4 +1,3 @@
-/** An Across Swap API quote the bridge-in tests check: the request, the profile's contracts, and a fetch that answers it. */
 import { vi } from "vitest"
 import type { Address } from "viem"
 import quoteFixture from "../fixtures/across/swapApprovalExactOutput.json"
@@ -21,14 +20,12 @@ export const request: BridgeInQuoteRequest = {
 export const SPOKE_POOL = quoteFixture.swapTx.to as Address
 export const PERIPHERY = `0x${"9e".repeat(20)}` as Address
 export const HANDLER = `0x${"4a".repeat(20)}` as Address
-/** The origin chain's listed USDC, which an origin swap must bridge to land USDC. */
 export const BRIDGED = `0x${"b0".repeat(20)}` as Address
 export const CONTRACTS: AcrossContracts = {
   origin: new Map([[84532, [SPOKE_POOL, PERIPHERY]]]),
   bridged: new Map([[84532, new Map([["USDC", BRIDGED]])]]),
   multicallHandler: HANDLER,
 }
-/** Every token has 6 decimals but those `eighteen` names. */
 export const decimalsOf =
   (eighteen: Address[] = []): TokenDecimals =>
   async (_, token) =>

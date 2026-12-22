@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Dropping a request id from a remind state set keeps the set when the id is absent. */
 import { describe, expect, it } from "vitest"
 import { remindState, without } from "../../src/contacts/remind"
 

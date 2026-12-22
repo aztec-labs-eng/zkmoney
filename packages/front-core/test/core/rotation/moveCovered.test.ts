@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * A backup add's move that the pay's approval authorized ahead: each covered send goes out with no
- * prompt, the batch's signature riding along only until that batch's intents note is written, and
- * whatever the approval does not cover falls back to asking.
- */
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { TxRejectedError, type TxHashCallback } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
@@ -34,11 +29,9 @@ const preauth = (sends: MovePreauth["sends"], later = false): MovePreauth => ({
   ],
   sends,
 })
-/** The move's record once the backup is confirmed, its pay's funding swept. */
 const confirmed = (over: Partial<BackupRotationRecord>) =>
   signedRecord("rerooted", { fundings: [funding({ outcome: "swept" })], ...over })
 const coverSpent = (detail: string) => new WalletError("backupPasskey.coverSpent", detail)
-/** The node's refusal of the hash a covered send got, its intent spent, as the flow's deps throw it. */
 const rejection = () =>
   new WalletError("backupPasskey.coverSpent", "Existing nullifier", {
     cause: new TxRejectedError(word(0x1ff), new Error("Invalid tx: Existing nullifier"), [
@@ -46,13 +39,6 @@ const rejection = () =>
     ]),
   })
 
-/**
- * A harness whose node keeps the cover's rules, as the sandbox test pins them on the account: a
- * batch's intents note is written once, by the send carrying its signature, and refused written
- * again; a send without the signature is refused while its batch's note is unwritten; an intent is
- * used once. The pay wrote the batches in `written`. Each transfer drops the one-key balance, and
- * one above it is refused as the token refuses it.
- */
 function node(over: Parameters<typeof harness>[0] = {}, written: string[][] = [INTENTS]) {
   const run = harness(over)
   const notes = new Set(written.map((intents) => intents.join()))
@@ -90,14 +76,12 @@ function node(over: Parameters<typeof harness>[0] = {}, written: string[][] = [I
   return { ...run, used }
 }
 
-/** Lands every send out so far, then takes the move's next step with no prompt. */
 async function landAndStep(run: ReturnType<typeof harness>) {
   for (const hash of run.world.receipts.keys())
     run.world.receipts.set(hash, receipt(TxStatus.FINALIZED))
   return resumeRotation(run.deps, (await run.store.get(OWNER))!)
 }
 
-/** Each chunk of the move's run as it reads now: its state and the covered send it rides. */
 const chunks = (run: ReturnType<typeof harness>, record: BackupRotationRecord | undefined) =>
   Promise.all(
     (record?.move?.runs.at(-1)?.chunks ?? []).map(async (c) => [
@@ -186,7 +170,6 @@ describe("a move the pay's approval covers", () => {
       ["planned", 1],
     ])
     expect(failed.record.preauth?.sends[0]?.failure?.code).toBe("backupPasskey.coverSpent")
-    // The covered send left goes first, then the refused one's chunk waits on an approval.
     await resumeRotation(run.deps, (await run.store.get(OWNER))!)
     const asking = await landAndStep(run)
     expect(asking.wait).toBe("approval")
@@ -214,7 +197,6 @@ describe("a move the pay's approval covers", () => {
 
   it("cuts a covered chunk again over the live balance once a spend elsewhere leaves it too large", async () => {
     const run = node({ shape: { notes: [2n * DAI], depositTotal: 0n, balance: 2n * DAI } })
-    // The run was planned over 3 DAI; another device spent 1 DAI from the one-key account since.
     const planned = { token: "tok", amount: (3n * DAI).toString() }
     await run.store.put(
       confirmed({

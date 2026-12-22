@@ -2,10 +2,6 @@ import { useId, useRef, useState, type ReactNode } from "react"
 import { useDomEffect } from "./useDomEffect"
 import "./tipRow.css"
 
-/**
- * A label whose tip opens above its row on a press; a second press, Escape, or a press or focus
- * elsewhere closes it. Never on hover: the pointer often rests here when the sheet appears.
- */
 export function TipRow({
   mark,
   label,
@@ -28,7 +24,6 @@ export function TipRow({
     const closeOutside = (event: Event) => {
       if (!row.current?.contains(event.target as Node)) setOpen(false)
     }
-    // Capture: the sheet around the tip closes on an Escape that reaches it.
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
       event.preventDefault()
@@ -50,7 +45,6 @@ export function TipRow({
       data-testid={testId}
       data-open={open || undefined}
       onBlur={(event) => {
-        // Focus moved to another control; text selected inside the tip moves it nowhere.
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
           setOpen(false)
         }

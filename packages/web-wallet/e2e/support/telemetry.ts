@@ -1,7 +1,3 @@
-/**
- * What the page posts to the ingest. playwright.config.ts points the wallet at an origin nothing
- * listens on, so a spec that wants the rows answers for it.
- */
 import type { Page } from "@playwright/test"
 
 const CORS = {
@@ -9,7 +5,6 @@ const CORS = {
   "access-control-allow-headers": "content-type",
 }
 
-/** Intercept every request to the ingest's /events (incl. CORS preflights). */
 export async function interceptEvents(
   page: Page,
   onRequest: (method: string, body?: unknown) => void,

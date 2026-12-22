@@ -5,7 +5,6 @@ const COIN = "ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
 const BASE = "/svc/prices"
 const signal = new AbortController().signal
 
-/** DefiLlama's coins API over `answers`, by path and query; any other request is a 404. */
 const serving =
   (answers: Record<string, unknown>): typeof fetch =>
   (input) => {
@@ -18,7 +17,6 @@ const serving =
   }
 
 const coins = (value: unknown) => ({ coins: { [COIN]: value } })
-/** 2026-12-14 13:12:24 UTC, in ms. */
 const NOW = 1797253944_500
 const reads = (answers: Record<string, unknown>) =>
   defillamaPrices(BASE, () => NOW, serving(answers))

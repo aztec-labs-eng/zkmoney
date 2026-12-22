@@ -21,7 +21,6 @@ describe('ChainlinkPriceSource', () => {
         addressKey(priceFeedForChainId(MAINNET_CHAIN_ID)),
         { answer: 3_000n * 10n ** ETH_USD_FEED_DECIMALS, decimals: Number(ETH_USD_FEED_DECIMALS) },
       ],
-      // A feed with other decimals than the ETH/USD feed, so the test sees each answer scaled by its own decimals.
       [addressKey(MAINNET_BTC_USD_FEED.address), { answer: 100_000n * 10n ** 10n, decimals: 10 }],
     ]);
     client = {

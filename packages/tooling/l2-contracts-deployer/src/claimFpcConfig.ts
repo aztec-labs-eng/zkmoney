@@ -1,27 +1,3 @@
-/**
- * ClaimFPC's `configure` config — the only genuinely ClaimFPC-specific part of its deploy.
- * Everything else (idempotency, fee-juice funding, envelope emission) rides the deploy
- * framework's step graph in src/deploy.ts.
- *
- * The config is one-shot IMMUTABLE, so every input has to match the target chain exactly:
- * the Registry's EIP-712 domain separator (chain-scoped), the OxideAccountFactory + its clone
- * implementation, and the domain owner whose NameClaim signatures the FPC will accept.
- *
- * The deployment's RAILS are deploy data: `CLAIM_FPC_RAILS` names them, in the `rail_id` order
- * clients resolve through the published manifest. Each rail declares its gate, its allowance, and
- * which shape of policy it commits:
- *   - "open": a single `ByAny` entry — any private, non-FPC call an eligible user batches is
- *     dispatchable, and the spend brakes are that entry's flat per-batch budget, the fee-per-gas
- *     ceilings below, and the rail's allowance. No call set is committed, so an oxide deployment
- *     roll cannot invalidate this rail's sponsorship surface.
- *   - "per-call": the whitelist — one entry per sponsorable (target|class, selector), each budgeted
- *     from the sdk's measured gas inventory. Tighter, and coupled to both the product surface and
- *     the oxide deployment: every new sponsorable flow is a redeploy.
- * Either shape lets a subscriber hand one use to another address with the FPC's own
- * `gift_voucher`: "open" reaches it through its `BY_ANY` leaf, "per-call" through a `BY_SELF` entry.
- * The rail a gift lands on (`gate: "none"`) never refills and is never subscribed.
- * Every rail is deploy-time immutable — changing one means a new FPC.
- */
 import { createHash } from "crypto"
 import { readFileSync } from "node:fs"
 import { KMSClient, GetPublicKeyCommand } from "@aws-sdk/client-kms"
@@ -60,24 +36,6 @@ import {
   CLAIM_FPC_MAX_FEE_PER_GAS,
 } from "@obsidion/core/constants"
 
-/**
- * The deployer knob: the fee-per-gas the FPC is willing to sponsor, in both dimensions. The circuit
- * prices its own overhead gas with it, and every policy entry's budget is gas priced at the same
- * rate — the shared batch caps for the `ByAny` entry, the sdk's inventory gas for a per-call one —
- * so the worst case per batch is that gas x this knob.
- *
- * A sponsored batch declares the same gas as its limits and this knob as its fee-per-gas
- * (`claimFpcSponsoredFee`, which reads it from the published policy manifest), so the policy
- * assert holds. Sponsorship keeps working while the network min fee is at most the knob and pauses
- * above it until the fee falls or a new FPC raises the knob. That pause IS the drain brake under a
- * sustained spike, and the config is immutable by design. The node also refuses a sponsored tx
- * while the FPC holds less than its declared gas x the knob, so a higher knob needs more fee juice.
- *
- * Each deploy target sets it as `claimFpcMaxFeePerGas` (targets/<target>.json), which
- * `run_contract_deployer.sh` passes in as `CLAIM_FPC_MAX_FEE_PER_GAS`. A target without one keeps
- * the core default. A new value on a configured FPC fails the drift check below: it needs a new
- * ClaimFPC salt.
- */
 export function claimFpcMaxFeePerGas(raw = process.env.CLAIM_FPC_MAX_FEE_PER_GAS): bigint {
   if (raw === undefined || raw === "") return CLAIM_FPC_MAX_FEE_PER_GAS
   if (!/^[1-9][0-9]*$/.test(raw)) {
@@ -90,11 +48,6 @@ export function claimFpcMaxFeePerGas(raw = process.env.CLAIM_FPC_MAX_FEE_PER_GAS
   return fee
 }
 
-/**
- * The most gas the circuit prices into one batch's u128 fee cap: the batch caps (which every per-call
- * inventory sum stays under), its own entrypoint overhead, and a gate's self-call. Counting both gates
- * over-counts by one gate, which keeps the bound simple and on the safe side.
- */
 function batchFeeCapGas(): bigint {
   const gas = [
     { daGas: CLAIM_FPC_MAX_BATCH_DA_GAS, l2Gas: CLAIM_FPC_MAX_BATCH_L2_GAS },
@@ -105,58 +58,28 @@ function batchFeeCapGas(): bigint {
   return gas.reduce((sum, { daGas, l2Gas }) => sum + BigInt(daGas) + BigInt(l2Gas), 0n)
 }
 
-/** Per-user sponsored-tx allowance per refill window on the open rail (its SubscriptionNote refills
- * to this cap). */
 const MAX_DAILY_TX = 100
 const REFILL_PERIOD_SECONDS = 86400n
 
-/** The `ByAny` entry's per-batch budget: the shared caps at the knob's price. */
 function batchCapsMaxFee(maxFeePerGas: bigint): bigint {
   return (BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS) + BigInt(CLAIM_FPC_MAX_BATCH_L2_GAS)) * maxFeePerGas
 }
 
-/**
- * The policy shape the open rail commits (header). Flipping it to "per-call" is the whole switch:
- * that rail then commits the product's sponsorable set, and clients follow the manifest on their
- * own (`claimFpcPolicySponsorsAnyCall` picks which gas they declare).
- */
 export type ClaimFpcPolicyMode = "open" | "per-call"
 export const CLAIM_FPC_POLICY_MODE: ClaimFpcPolicyMode = "open"
 
-/** The rail names clients declare. A deployment and its clients agree on these, not on ids. */
 export const CLAIM_FPC_RAIL_REGISTRATION_BROADCAST = "registration-broadcast"
 export const CLAIM_FPC_RAIL_REGISTERED = "registered"
 export const CLAIM_FPC_RAIL_VOUCHER = "voucher"
 
-/** One rail of the deployment: what admits users, what their batches may carry, how often. */
 export interface RailSpec {
   name: string
   gate: ClaimFpcGateKind
   policy: ClaimFpcPolicyMode
-  /** Sponsored txs per refill window. */
   maxTx: number
-  /** Refill window in seconds; 0 never refills. */
   refillPeriod: bigint
 }
 
-/**
- * The rails this deploy configures, in `rail_id` order — the deployment's whole sponsorship offer.
- *
- * The broadcast rail is bounded by its ALLOWANCE, not by its call set: a NameClaim signature is
- * cheap for us to hand out and says nothing about whether the user paid, so it buys exactly one
- * batch, ever, with no refill. The batch itself is open, because what a registration has to send
- * is not ours to freeze — the SIPA broadcast today, whatever the flow needs tomorrow — and one
- * caps-bounded batch per L1 account is the whole exposure either way.
- *
- * Everything the product sponsors after registration rides the open rail, which refills and is
- * gated on the L1 NamePortal's message — the portal reads the NameRegistry's `nameOf`, so the
- * message exists only for an account that actually holds a name.
- *
- * The voucher rail has no gate anyone can pass: an open-rail subscriber hands one use to another
- * address with `gift_voucher`, and the single-use note lands here. It carries the open policy, so a
- * voucher is one of the gifter's own transactions handed over, and it never refills, which is what
- * keeps a gifted note from growing into an allowance.
- */
 export const CLAIM_FPC_RAILS: RailSpec[] = [
   {
     name: CLAIM_FPC_RAIL_REGISTRATION_BROADCAST,
@@ -191,18 +114,12 @@ const FACTORY_IMPLEMENTATION_ABI = [
   },
 ] as const
 
-/**
- * Canonical form of a config value: bigints tagged (so `1n` and `"1"` differ), field-like objects
- * reduced to their hex, plain objects key-sorted. Structural rather than field-by-field so a new
- * config member is covered the day it is added, not the day someone remembers to hash it.
- */
 function canonicalConfigValue(value: unknown): unknown {
   if (typeof value === "bigint") return `bigint:${value}`
   if (value === null || value === undefined) return null
   if (Array.isArray(value)) return value.map(canonicalConfigValue)
   if (typeof value === "object") {
     const hex = String(value)
-    // Fr / AztecAddress and friends stringify to 0x-hex; take that over their internal layout.
     if (hex.startsWith("0x")) return hex
     const record = value as Record<string, unknown>
     return Object.fromEntries(
@@ -214,68 +131,39 @@ function canonicalConfigValue(value: unknown): unknown {
   return value
 }
 
-/**
- * Fingerprint of the constructor config, published in the profile's claimFpc meta beside the
- * deployed address so the deploy can tell an existing ClaimFPC apart from a still-correct one.
- *
- * The config is immutable on-chain and every input is deployment-coupled — the oxide token and
- * SIPA broadcaster addresses, the registry's EIP-712 domain separator, the account factory and its
- * clone implementation. An oxide roll moves those without moving anything the address-based
- * idempotency check looks at, so a live FPC keeps sponsoring a dead deployment and the only
- * outward symptom is that every sponsored call is rejected.
- */
 export function hashClaimFpcConfig(config: ClaimFpcConfig): string {
   const canonical = JSON.stringify(canonicalConfigValue(config))
   return `0x${createHash("sha256").update(canonical).digest("hex")}`
 }
 
-/** What a per-call policy names: the sponsorable targets and the artifacts their selectors come from. */
 export interface ClaimFpcPerCallPolicyInputs {
-  /** The L2 oxide token this FPC sponsors transfers on. */
   token: AztecAddress
   artifacts: {
     token: ContractArtifact
     paylinkDirect: ContractArtifact
     paylinkEmail: ContractArtifact
     account: ContractArtifact
-    /** The vendored Broadcaster — every L1-operation tier the wallet sends is committed BY_ADDRESS. */
     broadcaster: ContractArtifact
   }
-  /**
-   * SIPA self-broadcast and withdrawal release: the broadcaster the committed calls target. Every
-   * per-call deployment pins this — self-generated deposit addresses are part of the product surface.
-   */
   sipa: {
-    /** L2 Broadcaster the committed broadcast calls target. */
     broadcaster: AztecAddress
   }
 }
 
 export interface ClaimFpcConfigInputs {
-  /** L1 read client for the target chain. */
   l1: PublicClient
-  /** oxide Registry (EIP-712 verifying contract). */
   registry: Hex
-  /** oxide NamePortal — the only L1 sender the registration gate's message may come from. */
   namePortal: Hex
-  /** OxideAccountFactory — CREATE2 deployer for user accounts. */
   factory: Hex
   implementation?: Hex
-  /** L1 chain id; part of the EIP-712 domain, so a wrong value silently rejects every claim. */
   chainId: number
-  /** Uncompressed secp256k1 domain-owner key (0x04 || x || y). */
   domainOwnerPubKey: Hex
-  /** The compiled ClaimFPC: the rails' gate selectors are derived from the artifact deployed. */
   claimFpcArtifact: ContractArtifact
-  /** The addresses and artifacts the rails' policies name on this deployment. */
   surface: ClaimFpcPerCallPolicyInputs
-  /** The fee-per-gas the FPC sponsors at (`claimFpcMaxFeePerGas`). */
   maxFeePerGas: bigint
-  /** The rails to configure; the shipped set by default. */
   rails?: RailSpec[]
 }
 
-/** An entry's ceiling: its gas at the knob's price. Pricing is the only fee decision here. */
 function pricedFee(gas: ClaimFpcMeasuredTx, maxFeePerGas: bigint): bigint {
   return (BigInt(gas.daGas) + BigInt(gas.l2Gas)) * maxFeePerGas
 }
@@ -286,18 +174,6 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
   return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
 }
 
-/**
- * The per-call sponsorable set: oxide-token spends the wallet needs to move value (including the
- * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
- * email paylink create/claim/refund pairs plus both flavors’ `claim_to_l1`, the alpha
- * account's intent-authorization entrypoint, the token's SIPA notify, and the L1-operation tiers
- * the wallet broadcasts.
- *
- * Every `max_fee` is DERIVED: the gas — and every model-vs-measured cross-check behind it — comes
- * from the sdk's `deriveClaimFpcGasBudgets`, which clients under such a policy declare as their
- * limits. The compiled circuit's own `CLAIM_FPC_OVERHEAD_GAS` goes in, so a deploy prices the
- * overhead the artifact it is about to deploy actually charges.
- */
 export async function buildClaimFpcPerCallEntries(
   inputs: ClaimFpcPerCallPolicyInputs,
   maxFeePerGas: bigint,
@@ -362,14 +238,12 @@ export async function buildClaimFpcPerCallEntries(
       selector: await selectorField(artifacts.paylinkDirect, "refund"),
       max_fee: pricedFee(mPaylinkClaim, maxFeePerGas),
     },
-    // Both exits can ride the registered rail or the escrow's own voucher.
     {
       kind: KIND_BY_CLASS,
       target: paylinkClassId,
       selector: await selectorField(artifacts.paylinkDirect, "claim_to_l1"),
       max_fee: pricedFee(mPaylinkClaimToL1, maxFeePerGas),
     },
-    // A golden ticket's claim: the escrow burns the registration slice and pays the rest.
     {
       kind: KIND_BY_CLASS,
       target: paylinkClassId,
@@ -382,10 +256,6 @@ export async function buildClaimFpcPerCallEntries(
       selector: await selectorField(artifacts.paylinkEmail, "claim_to_l1"),
       max_fee: pricedFee(mPaylinkEmailClaimToL1, maxFeePerGas),
     },
-    // Email flavor: deposit (direct-deposit budget — both flavors emit one PaylinkNote + the
-    // funding transfer), the recipient-authorized claim, and the sender-authorized refund.
-    // The refund reuses the direct-claim budget (same escrow-note spend and payout, no registry
-    // view).
     {
       kind: KIND_BY_CLASS,
       target: paylinkEmailClassId,
@@ -395,8 +265,6 @@ export async function buildClaimFpcPerCallEntries(
     {
       kind: KIND_BY_CLASS,
       target: paylinkEmailClassId,
-      // Own budget: same structural spend as the direct claim plus the OidcKeyRegistry
-      // `assert_valid` view (a third enqueued public call with its own execution gas).
       selector: await selectorField(artifacts.paylinkEmail, "claim"),
       max_fee: pricedFee(mPaylinkEmailClaim, maxFeePerGas),
     },
@@ -439,11 +307,6 @@ export async function buildClaimFpcPerCallEntries(
   ]
 }
 
-/**
- * The entries one rail commits. An open rail is exactly one `BY_ANY` leaf: it already matches the
- * FPC's own `gift_voucher`, so no separate `BY_SELF` leaf is needed. A per-call rail commits one,
- * at the gift's measured marginal like every other entry there.
- */
 export async function buildClaimFpcRailEntries(
   spec: RailSpec,
   surface: ClaimFpcPerCallPolicyInputs,
@@ -471,19 +334,12 @@ export async function buildClaimFpcRailEntries(
   return entries
 }
 
-/**
- * A rail with no gate is entered by gift alone, handing the open policy to someone no gate admitted,
- * so the deploy refuses the one configuration that would turn a gifted use into more than one tx: a
- * refill. The contract refuses such a gift too, but a deploy should fail before it funds an FPC no
- * gift can reach.
- */
 function assertGiftRailSpec(spec: RailSpec): void {
   if (spec.gate === "none" && spec.refillPeriod !== 0n) {
     throw new Error(`ClaimFPC rail "${spec.name}" has no gate, so it must never refill`)
   }
 }
 
-/** The closed-gate sentinel must stay no function's selector, or that function would become a gate. */
 async function assertGateNoneIsFree(artifact: ContractArtifact): Promise<void> {
   for (const fn of artifact.functions) {
     const selector = await FunctionSelector.fromNameAndParameters(fn.name, fn.parameters)
@@ -493,10 +349,6 @@ async function assertGateNoneIsFree(artifact: ContractArtifact): Promise<void> {
   }
 }
 
-/**
- * Build the immutable `configure` payload: NameClaim eligibility constants, the spend brakes, and
- * one configured rail per `RailSpec` — plus the manifest clients resolve those rails by name from.
- */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, namePortal, factory, chainId, domainOwnerPubKey } = inputs
 
@@ -560,8 +412,6 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     max_fee_per_da_gas: inputs.maxFeePerGas,
     max_fee_per_l2_gas: inputs.maxFeePerGas,
     rails: padClaimFpcRails(configured),
-    // Oxide's FPC funders deposit through the FeeJuicePortal with this constant's hash (their
-    // `fpcFunder` / OxidePortal skim), so `refuel` must prove exactly this preimage.
     claim_secret: new Fr(PORTAL_CONSTANT_SECRET),
   }
   return {
@@ -570,11 +420,6 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   }
 }
 
-/**
- * The oxide addresses a per-call policy commits entries for. They are deployment-coupled, so a
- * manifest missing any of them fails the deploy loudly instead of shipping an FPC that rejects the
- * flows it was meant to sponsor.
- */
 export function resolveClaimFpcPerCallPins(
   tuple: OxideEnvTuple,
 ): Pick<ClaimFpcPerCallPolicyInputs, "token" | "sipa"> {
@@ -592,13 +437,6 @@ export function resolveClaimFpcPerCallPins(
 
 export { loadOxideTupleForDeploy } from "./oxideEnv.js"
 
-/**
- * The domain owner's PUBLIC key, in precedence order: an explicit pin, the domainOwner KMS key
- * itself (the tier's key-arn fact — GetPublicKey means the pubkey can never diverge from the key
- * the service signs with), a locally-held private key (sandbox, where the deploy script also owns
- * the signer), then the running account-service. A public key is not a secret — it is recoverable
- * from any signature the owner has produced.
- */
 export async function resolveDomainOwnerPubKey(opts: { accountServiceUrl?: string }): Promise<Hex> {
   const pinned = process.env.CLAIM_FPC_DOMAIN_OWNER_PUBKEY
   if (pinned) return pinned as Hex
@@ -625,7 +463,6 @@ export async function resolveDomainOwnerPubKey(opts: { accountServiceUrl?: strin
   )
 }
 
-/** GetPublicKey → uncompressed 0x04||x||y. An ECC_SECG_P256K1 SPKI carries the point in its last 65 bytes. */
 async function kmsPublicKey(keyArn: string): Promise<Hex> {
   const region = process.env.AWS_REGION ?? /^arn:aws:kms:([a-z0-9-]+):/.exec(keyArn)?.[1]
   const resp = await new KMSClient({ region }).send(new GetPublicKeyCommand({ KeyId: keyArn }))
@@ -656,11 +493,6 @@ export function readEnvValue(file: string, key: string): string | undefined {
   }
 }
 
-/**
- * `configure` is one-shot, so a live configured instance whose config differs from the intended
- * one cannot be fixed in place — the bridge's ClaimFPC seed salt (or the password) must move. Silently keeping the stale
- * config would record a fresh configHash beside an instance that does not carry it.
- */
 export function assertClaimFpcConfigMatches(
   intended: Record<string, unknown>,
   onchain: Record<string, unknown>,
@@ -673,9 +505,6 @@ export function assertClaimFpcConfigMatches(
     if (typeof asObject?.toBigInt === "function") return asObject.toBigInt()
     return BigInt(asObject.toString())
   }
-  // Structural: `rails` is an array of structs, and every field of every rail is part of the
-  // deployment's sponsorship offer. Leaves normalize to bigint because the intended config holds
-  // `Fr`s while `get_config` decodes the same values as plain numbers.
   const normalize = (value: unknown): string => {
     if (Array.isArray(value)) return `[${value.map(normalize).join(",")}]`
     const isStruct =
@@ -695,8 +524,6 @@ export function assertClaimFpcConfigMatches(
     (key) => normalize(intended[key]) !== normalize(onchain[key]),
   )
   if (drifted.length > 0) {
-    // A factory move is the expected drift shape now that oxide owns the factory: their manifest
-    // moved while this instance stays bound to the old address. Name both and the full roll.
     const asAddress = (value: unknown) => `0x${scalar(value).toString(16).padStart(40, "0")}`
     const factoryDetail = drifted.includes("factory_address")
       ? ` The manifest's factory is ${asAddress(intended.factory_address)} but this instance is ` +

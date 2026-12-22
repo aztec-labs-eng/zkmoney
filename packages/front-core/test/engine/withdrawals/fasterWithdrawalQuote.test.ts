@@ -1,4 +1,3 @@
-/** One faster-withdrawal quote: where this device's burn lands, and the tip for its checkpoint. */
 import { describe, expect, it, vi } from "vitest"
 import type { PublicClient } from "viem"
 import { createPace } from "@obsidion/core/cadence"
@@ -12,7 +11,6 @@ import type { WithdrawalSpeedupEstimate } from "../../../src/core/services/bridg
 import { queries } from "../../../src/engine/runtime/query"
 import { memoryStore } from "../../../src/engine/store/store"
 
-/** A page read that answers `value`. */
 const answered = <T>(value: T) =>
   queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })<
     [],
@@ -22,7 +20,6 @@ const answered = <T>(value: T) =>
 const PROVER_SUBSIDY = `0x${"33".repeat(20)}` as const
 const NOW = 1_800_000_000n
 
-/** An L1 whose gas price, ETH price and subsidy the tip quote reads. */
 const l1 = () => {
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
     functionName === "latestRoundData"

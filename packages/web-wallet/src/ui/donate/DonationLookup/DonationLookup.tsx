@@ -1,7 +1,3 @@
-/**
- * A `/d?to=…&title=…`'s donation and the withdrawal token's decimals, read before its page shows: a
- * notice for a query that names no donation, the boot splash until the decimals are read.
- */
 import type { ReactNode } from "react"
 import { useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"

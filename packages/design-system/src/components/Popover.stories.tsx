@@ -128,7 +128,6 @@ function ActivityFilters({ titleId, onDone }: { titleId?: string; onDone?: () =>
   )
 }
 
-/** The Activity filters under the desktop Filters pill. */
 export const Filters: Story = {
   args: {
     open: true,
@@ -161,7 +160,6 @@ export const Filters: Story = {
   },
 }
 
-/** On a short window the sections scroll and the header and button stay in view. */
 export const ShortWindow: Story = {
   ...Filters,
   decorators: [

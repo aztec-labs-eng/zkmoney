@@ -1,12 +1,5 @@
 import { z } from "zod"
 
-/**
- * Runtime schema for the deployment manifest's contracts envelope — the file `deployContracts`
- * emits under MANIFEST_SLICE_PATH. The writer's shape lives as TypeScript interfaces in
- * `packages/tooling/l2-contracts-deployer/src/manifestSlice.ts`, which the config host cannot import (it pulls Aztec
- * artifact machinery), so the consumer validates the wire form here instead of asserting a type.
- */
-
 const HEX_FIELD = /^0x[0-9a-fA-F]{64}$/
 
 const classId = z.string().regex(HEX_FIELD, "must be a 32-byte hex field")
@@ -15,17 +8,8 @@ const l2Address = z.string().regex(HEX_FIELD, "must be a 32-byte hex address")
 const instanceEntry = z.looseObject({ address: l2Address, classId })
 const classOnlyEntry = z.strictObject({ classId })
 
-/**
- * Rail slots one ClaimFPC deployment holds — claim_fpc's `MAX_RAILS`. A manifest declaring more
- * names a rail the contract has no slot for.
- */
 const CLAIM_FPC_MAX_RAILS = 4
 
-/**
- * The published rails, which are what clients resolve a declared rail name against. Rail ORDER is
- * the `rail_id` the entrypoints take, so the array is part of the deployment's identity. Names must
- * be unique: a client declaring one of two identically named rails would ride whichever came first.
- */
 const claimFpcPolicyManifest = z
   .looseObject({
     version: z.literal(2),
@@ -39,7 +23,6 @@ const claimFpcPolicyManifest = z
     "rail names must be unique",
   )
 
-/** claimFpc's config is load-bearing (sponsorship dies without it) — the envelope must carry the bound config identity. */
 const claimFpcEntry = z.looseObject({
   address: l2Address,
   classId,
@@ -67,11 +50,7 @@ export const manifestEnvelopeSchema = z.strictObject({
       .regex(/^[0-9a-f]{40}$/, "must be a full lowercase commit sha")
       .optional(),
   }),
-  // claimFpc is structural: every consumer dies without it, so its absence is an invalid
-  // envelope, not a missing profile entry.
   contracts: z.object({ claimFpc: claimFpcEntry }).catchall(envelopeEntry),
-  // An older deployer's envelope, kept across a sandbox restart, still carries the retired zkJWT
-  // vkey hash; nothing reads it.
   vkeys: z.unknown().optional(),
 })
 

@@ -9,11 +9,6 @@ import { TokenDecimalsCache } from './token_decimals_cache.js';
 
 export const MAINNET_USDS = EthAddress.fromString('0xdC035D45d973E3EC169d2276DDab16f1e407384F');
 
-/**
- * Prices each USD token at one USD. Off mainnet, we assume every token is a USD token.
- *
- * TODO(leila): the price feed follow-up replaces it with an oracle that prices each token with a feed.
- */
 export class UsdPeggedPriceSource implements TokenPriceSource {
   private readonly decimals: TokenDecimalsCache;
 
@@ -28,7 +23,6 @@ export class UsdPeggedPriceSource implements TokenPriceSource {
     if (this.chainId === MAINNET_CHAIN_ID) {
       return MAINNET_USD_TOKENS.some(usdToken => usdToken.equals(token));
     }
-    // Reads the decimals, so an address that is not a token fails when it is added, not on its first quote.
     await this.decimals.of(token);
     return true;
   }

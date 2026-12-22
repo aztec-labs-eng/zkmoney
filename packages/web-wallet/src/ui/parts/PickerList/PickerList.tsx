@@ -9,22 +9,15 @@ export interface PickerItem {
   id: string
   icon: ReactNode
   title: string
-  /** A ticker beside the title. */
   tag?: string
-  /** Beside the title, such as a vault's rate. */
   badge?: ReactNode
-  /** One detail line: the chain and contract, or how long it takes. */
   detail?: string
   comingSoon?: boolean
-  /** Sits at the row's right, before the check. */
   trailing?: ReactNode
-  /** Replaces the row's `picker-{id}` test id. */
   testId?: string
-  /** Stays in the list whatever the search, such as a way to add what the search missed. */
   pinned?: boolean
 }
 
-/** One searchable list for every chain or token pick; the chosen row carries the check. */
 export function PickerList({
   items,
   selected,
@@ -38,22 +31,16 @@ export function PickerList({
   items: readonly PickerItem[]
   selected?: string
   onPick: (id: string) => void
-  /** Unset, the list has no search box. */
   searchLabel?: string
-  /** A label over the rows; a function gets the count of rows the search leaves. */
   section?: string | ((shown: number) => string)
-  /** The list's name for a screen reader, in place of `section` or `searchLabel`. */
   label?: string
-  /** Sits in a flow's pane. */
   inPane?: boolean
-  /** The search box takes focus as the list opens, for a menu opened from a field. */
   autoFocus?: boolean
 }) {
   const [query, setQuery] = useState("")
   const input = useRef<HTMLInputElement>(null)
   const rows = useRef<HTMLDivElement>(null)
   const keys = useMenuKeys(rows, { value: query, onClear: () => setQuery("") })
-  // Rows fade in when the options change; the first ones arrive with the list.
   const ids = items.map((item) => item.id).join("\n")
   const [shownIds, setShownIds] = useState(ids)
   const [swaps, setSwaps] = useState(0)

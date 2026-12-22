@@ -3,7 +3,6 @@ import type { Vars } from "@obsidion/wallet-features/fmt"
 
 export { fmt, type Placeholders } from "@obsidion/wallet-features/fmt"
 
-/** `fmt` for placeholders filled with React nodes, such as a bold figure inside a sentence. */
 export function fmtNodes<T extends string>(template: T, ...[vars]: Vars<T, ReactNode>): ReactNode {
   if (!vars) return template
   const values = vars as Record<string, ReactNode>

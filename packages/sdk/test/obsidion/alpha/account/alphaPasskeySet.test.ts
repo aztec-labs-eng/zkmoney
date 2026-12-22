@@ -1,8 +1,3 @@
-/**
- * The TS passkey-set derivation against the vectors pinned in `contracts/alpha/lib/src/keys.nr`
- * and against oxide's own TS, plus the provider-side rules: witness slots, membership, input
- * isolation and the client data JSON cap. No sandbox.
- */
 import { randomBytes } from "node:crypto"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -27,7 +22,6 @@ import {
 import { MAX_WITNESS_LEN, PASSKEY_SET_INDEX } from "../../../../src/utils/constants.js"
 import { SoftwareWebauthnKey } from "../../../utils/wallet/softwareWebauthn.js"
 
-// `keys.nr` vectors: key 1 is x[i] = i + 1, y[i] = 0xff - i; key 2 swaps them. Hash 2 sorts first.
 const ASCENDING = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)).toString("hex")
 const DESCENDING = Buffer.from(Array.from({ length: 32 }, (_, i) => 0xff - i)).toString("hex")
 const KEY_1 = ASCENDING + DESCENDING
@@ -215,7 +209,6 @@ describe("providers carry their passkey set", () => {
 
   it("an aborted signal ends the ceremony createAuthWit waits on", async () => {
     const key = new SoftwareWebauthnKey()
-    // Like `navigator.credentials.get`, the signer rejects once its signal is aborted.
     const provider = new WebAuthnAlphaAuthProvider(key.pubkeyX, key.pubkeyY, async (c, opts) => {
       opts?.signal?.throwIfAborted()
       return key.sign(c)

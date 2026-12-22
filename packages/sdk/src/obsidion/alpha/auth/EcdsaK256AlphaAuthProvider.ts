@@ -15,22 +15,12 @@ const PUBKEY_X_INDEX = 0
 const PUBKEY_Y_INDEX = 32
 const SIGNATURE_INDEX = 64
 
-/**
- * ECDSA K256 auth provider for alpha account testing.
- *
- * Witness layout:
- *   [0..31]:    pub_key_x (32 bytes)
- *   [32..63]:   pub_key_y (32 bytes)
- *   [64..127]:  signature (64 bytes)
- *   [485..492]: passkey-set slots
- */
 export class EcdsaK256AlphaAuthProvider implements AlphaAuthProvider {
   private readonly passkeys: readonly string[] | undefined
   private readonly passkeySet = lazyPasskeySet(() =>
     pubkeyHexOf(this).then((own) => providerPasskeySet(own, this.passkeys)),
   )
 
-  /** `passkeys` is the set this key signs for (x‖y hex, any order); it defaults to the key alone. */
   constructor(private signingKey: Buffer, passkeys?: readonly string[]) {
     this.passkeys = passkeys && [...passkeys]
   }

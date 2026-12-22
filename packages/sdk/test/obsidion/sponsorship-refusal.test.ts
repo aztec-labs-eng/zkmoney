@@ -1,9 +1,3 @@
-/**
- * A batch the ClaimFPC refuses comes back from the wallet as the refusal's code, whichever rail it
- * went out on: the wallet reads the rail off the batch's `sponsor` or `subscribe` call. Only the
- * account's registered rail spends an allowance it renews, so an allowance refusal on the voucher or
- * registration-broadcast rail stays the flow's own failure.
- */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
@@ -33,7 +27,6 @@ const policy = await buildClaimFpcPolicy([
   { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n },
 ])
 
-/** The deployment's rails in `rail_id` order, as its manifest publishes them. */
 const RAILS = [
   { name: RAIL_REGISTRATION_BROADCAST, gate: "nameClaim" },
   { name: RAIL_REGISTERED, gate: "registration" },
@@ -60,7 +53,6 @@ const REFUSALS = {
   }),
 } satisfies Partial<Record<ErrorCode, Error>>
 
-/** A wallet whose PXE fails every batch it runs with `failure`, as the ClaimFPC's assertions do. */
 class FailingWallet extends ObsidionWallet {
   constructor(private readonly failure: Error) {
     const info = { l1ChainId: 1, rollupVersion: 1, txsLimits: { gas: { daGas: 1e6, l2Gas: 1e7 } } }

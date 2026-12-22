@@ -14,10 +14,6 @@ export interface FeeRow {
   value: string
 }
 
-/**
- * A fee's rows in dollars, from dollar amounts in `decimals`: `label` takes the rest, so the rows
- * add up to the total in cents.
- */
 export function breakdown(
   label: string,
   totalAtomic: bigint,
@@ -40,10 +36,6 @@ export function breakdown(
   ]
 }
 
-/**
- * The fee's info icon: hovering or focusing it shows what the fee is made of, and on a device
- * that cannot hover a tap opens it as a sheet.
- */
 export function FeeInfoButton({
   rows,
   total,

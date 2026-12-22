@@ -15,7 +15,6 @@ import {
 
 const NO_CLOCK = memoryStore(0).readonly
 
-/** Requests' `listed` rows with each split being cancelled shown as its cancel goes ({@link withCancellingSplits}). */
 export function useCancellingSplits(
   session: Pick<Session, "operations"> & { page: Pick<Page, "seconds" | "now"> },
   listed: readonly ListedItem[],

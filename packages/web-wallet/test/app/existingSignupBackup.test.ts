@@ -1,10 +1,4 @@
 // @vitest-environment node
-/**
- * A sign-up whose broadcast never landed, restarted on a fresh browser: the backup its first run
- * added, picked again, rebuilds the first key set, so the account and its registration address are
- * the first run's at the same fee. Any other backup derives other ones. The account address is the
- * real contract derivation, and the registration address the real deriver over a stubbed L1.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex, PublicClient } from "viem"
 import { describe, expect, it } from "vitest"
@@ -48,7 +42,6 @@ const ENV = {
   namePortalRecipient: `0x${"00".repeat(32)}` as Hex,
   entryPoint: `0x${"43".repeat(20)}` as Address,
 }
-/** L1 as the SIPA factory answers it: its implementation, and the clone address it predicts. */
 const publicClient = {
   readContract: async ({
     address,
@@ -72,7 +65,6 @@ const deriver = createRegistrationSipaDeriver({ publicClient, env: ENV, tuple: T
 const FEE = 5n * 10n ** 18n
 const NAME_HASH = composeWireNameHash("cris", ENV.ensDomain)
 
-/** The account address the master secret and the key set derive, as the wallet derives it. */
 async function accountAddress(msk: Fr, keys: readonly string[]): Promise<string> {
   const contractName = DEFAULT_CONTRACTS.obsidionAccountAlpha
   const manager = await ObsidionAccountContractManager.create(msk, await alphaPasskeySet(keys), {
@@ -86,7 +78,6 @@ async function accountAddress(msk: Fr, keys: readonly string[]): Promise<string>
   return (await manager.getCompleteAddress()).address.toString()
 }
 
-/** The account and registration address of a sign-up over `keys`, the sign-up passkey's first. */
 async function registration(msk: Fr, keys: readonly string[]) {
   const l2Address = await accountAddress(msk, keys)
   const { derivation } = await deriveRegistrationAddress(
@@ -98,7 +89,6 @@ async function registration(msk: Fr, keys: readonly string[]) {
   return { l2Address, sipaAddress: derivation.sipaAddress }
 }
 
-/** The first browser's sign-up with a backup, and another passkey the same manager holds. */
 async function signedUp() {
   const ceremony = new FakePasskeyCeremony({ route: "local", manager: "icloud" })
   const root = await serviceOver(ceremony).createPasskey("@cris")
@@ -106,7 +96,6 @@ async function signedUp() {
   const other = await serviceOver(ceremony).createPasskey("@cris")
   const otherAccount = await serviceOver(ceremony).createPasskey("@dana")
   const first = await registration(root.secretKey, [root.pubkey, backup.pubkey])
-  /** The restart's pick on a browser that holds nothing, answered by `credentialId`. */
   const pick = async (credentialId: string) => {
     ceremony.opts.assertOverride = () => credentialId
     const picked = await serviceOver(ceremony).pickExistingBackup(

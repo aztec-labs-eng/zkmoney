@@ -20,7 +20,6 @@ const repo = fileURLToPath(new URL("../../../../", import.meta.url))
 const buildContracts = join(repo, "packages/contracts/scripts/build_contracts.sh")
 const dockerSh = join(repo, "packages/contracts/nix/docker.sh")
 
-// A bare environment, so the runner's CI flags and a developer's NIMBUS_* never reach the scripts.
 const run = (args: string[], cwd: string, env: Record<string, string> = {}) =>
   spawnSync("bash", args, {
     cwd,
@@ -42,10 +41,7 @@ describe("build_contracts.sh", () => {
     writeFileSync(join(fixture, path), content)
   }
 
-  // A checkout whose toolchain, VK generator and nix/build.sh are stubs that log their calls; build.sh also records
-  // the spec and writes the outputs Nix would for golden_ticket.
   beforeAll(() => {
-    // Resolved, as the script's `git rev-parse --show-toplevel` is: macOS's tmpdir() is under a symlink.
     fixture = realpathSync(mkdtempSync(join(tmpdir(), "build-contracts-")))
     run(["-c", "git init -q"], fixture)
     write(
@@ -84,7 +80,6 @@ describe("build_contracts.sh", () => {
         'appendFileSync(process.env.LOG, ["generate-vk", ...process.argv.slice(2)].join(" ") + "\\n")\n' +
         "if (process.env.FAIL_VK) process.exit(1)\n",
     )
-    // `aztec compile` writes an artifact; with BLOCK_COPY, codegen puts a file where its copy goes.
     const stubs = {
       "bin/aztec": [
         'echo "aztec $*" >>"$LOG"',
@@ -140,7 +135,6 @@ describe("build_contracts.sh", () => {
     },
   )
 
-  // Only a background contract's failure prints the replayed-log error.
   it.each([
     ["1", "mkdir"],
     ["4", "ERROR: finishing a contract failed"],
@@ -240,7 +234,6 @@ describe("build_contracts.sh", () => {
         }),
       )
 
-    // Oxide's layout: one archive of <package>/<file>, and a manifest of each file's sha256.
     beforeAll(() => {
       write(`pin-src/oxide_token_contract/${file}`, '{"oxide":true}')
       run(["-c", `tar -czf ${noirProjects}/pinned-noir-artifacts.tar.gz -C pin-src .`], fixture)
@@ -369,7 +362,6 @@ describe("build.sh", () => {
   }
   const target = "packages/contracts/circuits/circuit/target"
 
-  // A checkout with the real nix scripts and a docker that prints $OUT_TAR as the build's output.
   beforeAll(() => {
     fixture = mkdtempSync(join(tmpdir(), "nix-build-"))
     run(["-c", "git init -q"], fixture)
@@ -384,7 +376,6 @@ describe("build.sh", () => {
   })
   afterAll(() => rmSync(fixture, { recursive: true, force: true }))
 
-  // Runs build.sh on a build output holding these files, archived the way in-container.sh does.
   const extract = (files: Record<string, string>) => {
     const out = mkdtempSync(join(tmpdir(), "nix-out-"))
     for (const [path, content] of Object.entries(files)) write(join(out, "result", path), content)

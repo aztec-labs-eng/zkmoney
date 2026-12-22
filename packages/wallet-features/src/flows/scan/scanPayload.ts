@@ -19,7 +19,6 @@ interface ScanIdentity {
   contacts: readonly Contact[]
 }
 
-/** Camera and manual paste share this route adapter; destination screens own confirmation. */
 export async function scanPayload(text: string, identity: ScanIdentity): Promise<ScanResult> {
   const payload = text.trim()
   const error = (code: ScanErrorCode): ScanResult => ({ kind: "error", code })
@@ -40,7 +39,6 @@ export async function scanPayload(text: string, identity: ScanIdentity): Promise
     return error("connectLinkInvalid")
   }
 
-  // A pay link, or the tag host that redirects to one, opens the pay page, which hands off to Send.
   const hostTag = /^https?:\/\//i.test(payload) ? parseUserTagFromQRPayload(payload) : null
   const pay = parsePayLink(payload) ?? (hostTag ? { tag: hostTag } : null)
   if (pay) {

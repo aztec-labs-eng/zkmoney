@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import { depositAmounts } from "../../../src/core/services/deposits/depositAmounts"
 
-/** The whole deduction, raw units: 0.25 @ 18dp. */
 const FEE = "250000000000000000"
 const units = (amount: string) => parseUnits(amount, 18).toString()
 
@@ -18,7 +17,6 @@ describe("depositAmounts", () => {
   })
 
   it("uses authoritative netAmount and reconstructs gross for a claimed record", () => {
-    // `amountAtomic` is already net once claimed: the helper must ignore it for gross.
     const a = depositAmounts({
       amountAtomic: units("99.75"),
       netAmount: "99750000000000000000",
@@ -38,7 +36,6 @@ describe("depositAmounts", () => {
     })
     expect(a.feeAtomic).toBe(250000000000000000n)
     expect(a.netAtomic).toBe(99750000000000000000n)
-    // A regression that re-parsed the raw strings would multiply by 10^18.
     expect(a.feeAtomic).not.toBe(parseUnits(FEE, 18))
     expect(a.netAtomic).not.toBe(parseUnits("99750000000000000000", 18))
   })

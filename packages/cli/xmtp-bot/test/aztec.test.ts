@@ -41,7 +41,6 @@ const PROFILE_DOC = {
   },
 }
 
-/** Injected fetch for the profile alone — the global-fetch stubs below stay observable. */
 const profileFetch = (async () =>
   new Response(JSON.stringify(PROFILE_DOC), {
     status: 200,
@@ -61,10 +60,6 @@ async function makeConfig() {
   })
 }
 
-// `getOrCreateWallet` and `transferToTag` are end-to-end against the sandbox
-// (real PXE bootstrap, real on-chain tx). They're exercised manually with
-// `aztec start --local-network` running. Unit tests cover the orchestration
-// guards before any network call.
 describe("runSendPayment guards", () => {
   test("rejects amountAtomic <= 0 before any network call", async () => {
     let fetchCalled = false
@@ -88,8 +83,6 @@ describe("runSendPayment guards", () => {
   test("aborts before any on-chain transfer when the recipient resolves nowhere", async () => {
     await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
 
-    // No contact-store entry, and the Registry path's manifest fetch fails —
-    // resolution must throw before any wallet bootstrap or transfer.
     vi.stubGlobal("fetch", async () => new Response("", { status: 404 }))
 
     await expect(

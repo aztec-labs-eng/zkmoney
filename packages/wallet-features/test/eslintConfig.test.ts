@@ -2,9 +2,6 @@ import path from "node:path"
 import { ESLint } from "eslint"
 import { beforeAll, describe, expect, it } from "vitest"
 
-// The package's own lint config over fixture files that exist only in memory, under src/demo/ and
-// src/flows/demo/. The project service gives them the package's tsconfig, as it does the files on
-// disk.
 const root = path.resolve(import.meta.dirname, "..")
 const FIXTURES = ["src/demo/*.ts", "src/demo/*.tsx", "src/flows/demo/*.ts", "src/flows/demo/*.tsx"]
 const eslint = new ESLint({
@@ -24,7 +21,6 @@ async function rulesFor(file: string, code: string) {
   return result?.messages.map((message) => message.ruleId) ?? []
 }
 
-// The parser and the project service load once, before the first case.
 beforeAll(() => rulesFor("src/demo/selectDemo.ts", "export {}\n"), 60_000)
 
 const IMPORT = "@typescript-eslint/no-restricted-imports"

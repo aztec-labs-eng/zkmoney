@@ -1,4 +1,3 @@
-/** The cutover pages' account pill opens a menu whose Logout asks before signing out. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -54,7 +53,6 @@ describe("the account pill's menu", () => {
     click('[data-testid="cutover-logout"]')
     expect(document.querySelector('[role="menu"]')).toBeNull()
     expect(document.body.textContent).toContain("Log out of zk.money?")
-    // The sheet's dark buttons are glass surfaces with role="button".
     const buttons = [...document.querySelectorAll<HTMLElement>('[role="button"]')]
     act(() => buttons.find((b) => b.textContent?.trim() === "Log out")!.click())
     expect(run).toHaveBeenCalled()

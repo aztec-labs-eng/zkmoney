@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Direct deposits: an upgrade's migration executor deposits straight into the portal under a
- * commitment, with no SIPA. And passes over two recipients of one key, each on its own cursor.
- */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address } from "viem"
@@ -30,7 +26,6 @@ const ONE = 10n ** 18n
 const EXECUTOR = "0x00000000000000000000000000000000000000c3" as Address
 const OTHER = AztecAddress.fromBigIntUnsafe(0x9999n)
 
-/** The record a batch's sending browser writes before its deposit lands. */
 async function batch(w: PipelineWorld, expected?: bigint) {
   const sipa = await w.derive(salt(1))
   const key = directDepositKey(sipa.commitment)
@@ -54,7 +49,6 @@ async function batch(w: PipelineWorld, expected?: bigint) {
   return { ...sipa, key }
 }
 
-/** The event a direct deposit's sender announces it with. */
 async function announce(w: PipelineWorld, l2Token?: string) {
   const sipa = await w.derive(salt(1))
   w.l2.emit(l2Token ?? DAI_ROW.l2Token, RECIPIENT, {
@@ -163,7 +157,6 @@ describe("a commitment shared by a tracked SIPA and a direct record", () => {
       { ...sipa, address: key },
       { phase: "broadcast", direct: { recipientCommitment: sipa.commitment, portal: PORTAL } },
     )
-    // The SIPA's sweep sends tokens in its own transaction; the direct deposit sends none.
     w.pay(sipa.address, ONE)
     w.sweep(sipa, 7n)
     w.l1.directDeposit({ portal: PORTAL, commitment: sipa.commitment, credit: ONE, index: 8n })
@@ -198,7 +191,6 @@ describe("a direct deposit's announcement", () => {
       fee: "0",
       amountAtomic: "0",
     })
-    // The same pass read it with every SIPA, by its commitment alone.
     expect(record.observedFrom).toBeDefined()
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(1)
   })
@@ -285,7 +277,6 @@ describe("passes over two recipients of one key", () => {
         tx.put(sipaCursorKey(PORTAL, RECIPIENT.toString()), String(w.l1.head - 10n))
         tx.put(sipaCursorKey(PORTAL, OTHER.toString()), String(w.l1.head - 1_000n))
       })
-      // A sweep of the one-key SIPA inside the gap between the two cursors.
       w.pay(theirs.address, ONE, DAI, w.l1.head - 510n)
       w.sweep(theirs, 7n, { block: w.l1.head - 500n })
       const passes = [{}, { recipient: OTHER }]

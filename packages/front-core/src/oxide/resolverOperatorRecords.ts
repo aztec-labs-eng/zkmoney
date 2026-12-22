@@ -1,10 +1,3 @@
-/**
- * The resolver-operator records a registry holds over a deployment's life, read from its
- * `ResolverOperatorUpdated` events. Signup, SIPA discovery and migration share one read for a few
- * minutes. The events read so far are saved with the block they reach, so a later read scans only
- * the blocks after it.
- */
-
 import type { Address, PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -19,21 +12,16 @@ import type { QueryFactory } from "../engine/runtime/query"
 import { keyedService } from "../engine/runtime/service"
 import { deploymentStartBlock } from "./deploymentScanRange"
 
-/** How long one read answers for; a record written after it shows in the next. */
 export const RESOLVER_RECORDS_REUSE_MS = 5 * 60_000
 
-/** Blocks read again below a saved scan's end, so an event a reorg dropped or moved is corrected. */
 export const OPERATOR_SCAN_REORG_MARGIN = 128n
 
-/** One registry's events over a deployment, from its start block to `through`. */
 export interface OperatorScan {
-  /** `<chain>:<registry>:<start block>`. */
   id: string
   events: SipaResolverOperatorEvent[]
   through: bigint
 }
 
-/** A page's operator-record reads over its L1 `client`, saved in `db`. */
 export function deploymentScans(query: QueryFactory, client: () => PublicClient, db: Database) {
   const saved = keyedService("operatorScans", { retry: "manual" }, async () => {
     const store = persistentStore<OperatorScan>(db, {
@@ -71,7 +59,6 @@ export function deploymentScans(query: QueryFactory, client: () => PublicClient,
     },
   )
   return {
-    /** Every operator `registry` recorded since `tuple`'s deployment started, up to the head. */
     operatorRecords: (registry: Address, tuple: OxideEnvTuple) =>
       records(tuple.chainId, registry, deploymentStartBlock(tuple)),
   }

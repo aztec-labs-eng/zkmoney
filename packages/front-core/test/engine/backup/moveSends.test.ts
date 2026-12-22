@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * The move send's Transition: every event over every state a chunk or a paylink refund can hold,
- * and what an applied event writes beyond the send, a refused cover and a closed prompt. Then the
- * state each send reads as, joined to its latest try's Operation.
- */
 import { describe, expect, it } from "vitest"
 import type {
   BackupRotationRecord,
@@ -29,7 +24,6 @@ import { signedRecord, word } from "../../__test-helpers__/backupRotation"
 type Send = MoveChunkRecord | LinkRefundRecord
 type Lifecycle = Partial<Omit<Send, "token" | "amount" | "link">> & { skipped?: true }
 
-/** The try the events name, another try, and the try that replaces one. */
 const T = "op-1"
 const OTHER = "op-2"
 const NEXT = "op-3"
@@ -47,7 +41,6 @@ const PREAUTH: MovePreauth = {
 const tried = { operationId: T, preauth: 0 }
 const sent = { ...tried, expiresAtMs: 99 }
 const included = { ...sent, inclusion: INCLUSION }
-/** Every state a send can hold, `absent` before it is planned; each but `planned` rides cover 0. */
 const STATES = {
   absent: undefined,
   planned: {},
@@ -65,7 +58,6 @@ type State = keyof typeof STATES
 
 const read = { operationId: T }
 const at = { chunk: 0 }
-/** Each event, and the state it leaves per state it applies to; it applies to no other. */
 const EVENTS: {
   name: string
   event: (send: { chunk: number } | { refund: number }) => MoveSendEvent
@@ -242,7 +234,6 @@ const EVENTS: {
   },
 ]
 
-/** `states` planned again, keeping the cover they ride. */
 function replannedFrom(states: State[]): Partial<Record<State, Lifecycle>> {
   return Object.fromEntries(states.map((state) => [state, STATES.covered]))
 }
@@ -361,7 +352,6 @@ describe("moveSendTransition", () => {
   })
 })
 
-/** Try `T`'s Operation in `state`, with a hash once it was sent. */
 const op = (state: OperationState, hashed = state !== "local"): OperationRecord =>
   ({
     operationId: T,
@@ -372,7 +362,6 @@ const op = (state: OperationState, hashed = state !== "local"): OperationRecord 
     ...(hashed && { txHash: word(0x77) }),
   } as OperationRecord)
 
-/** Each send's saved fields with its try's Operation, and the state it reads as. */
 const JOINED: { name: string; send: Lifecycle; op?: OperationRecord; reads: MoveSendState }[] = [
   { name: "never tried", send: STATES.covered, reads: "planned" },
   { name: "a checkpoint holds it", send: STATES.mined, op: op("failed"), reads: "mined" },

@@ -1,12 +1,3 @@
-/**
- * U2 — per-op benchmark registry.
- *
- * Pins: order-independent auto-finalize when both legs report; finalize math
- * (total = Σ the six phases, enclave from the TEE leg, everything else from
- * the prove leg); incomplete status when the prove leg's stats were missing;
- * partial-leak guard (abandon surfaces a single-leg orphan as incomplete, no
- * false finalize / no leak).
- */
 import { describe, it, expect, beforeEach } from "vitest"
 import type { BenchmarkSample, SimFunctionTiming } from "@obsidion/core/types"
 import {
@@ -41,7 +32,7 @@ describe("benchmarkRegistry", () => {
   it("auto-finalizes when TEE leg arrives before prove leg", () => {
     const out = collect()
     benchmarkRegistry.contributeTee("op1", TEE)
-    expect(out).toHaveLength(0) // one leg → no finalize yet
+    expect(out).toHaveLength(0)
     benchmarkRegistry.contributeProve("op1", PROVE)
     expect(out).toHaveLength(1)
     const s = out[0]!
@@ -53,7 +44,7 @@ describe("benchmarkRegistry", () => {
     expect(s.phases.userWitgen).toBe(40)
     expect(s.phases.kernelWitgen).toBe(60)
     expect(s.phases.proving).toBe(200)
-    expect(s.total).toBe(12 + 5 + 8 + 40 + 60 + 200) // 325
+    expect(s.total).toBe(12 + 5 + 8 + 40 + 60 + 200)
     expect(s.unaccounted).toBe(2)
   })
 
@@ -81,7 +72,7 @@ describe("benchmarkRegistry", () => {
     benchmarkRegistry.contributeTee("opB", { ...TEE, enclave: 99 })
     benchmarkRegistry.contributeProve("opA", PROVE)
     expect(out).toHaveLength(1)
-    expect(out[0]!.phases.enclave).toBe(1) // opA, not opB's 99
+    expect(out[0]!.phases.enclave).toBe(1)
   })
 
   it("abandon surfaces a TEE-only orphan as incomplete (no leak, no false finalize)", () => {
@@ -91,7 +82,6 @@ describe("benchmarkRegistry", () => {
     expect(out).toHaveLength(1)
     expect(out[0]!.status).toBe("incomplete")
     expect(out[0]!.flow).toBe("send")
-    // A second abandon is a no-op (entry already evicted) — no leak.
     benchmarkRegistry.abandon("orphanTee")
     expect(out).toHaveLength(1)
   })
@@ -110,7 +100,7 @@ describe("benchmarkRegistry", () => {
     benchmarkRegistry.contributeProve("done", PROVE)
     expect(out).toHaveLength(1)
     benchmarkRegistry.abandon("done")
-    expect(out).toHaveLength(1) // no spurious second sample
+    expect(out).toHaveLength(1)
   })
 })
 
@@ -133,7 +123,7 @@ describe("benchmarkRegistry simFunctions passthrough (U3)", () => {
   it("omits simFunctions entirely when the prove leg has none (no empty placeholder)", () => {
     const out = collect()
     benchmarkRegistry.contributeTee("none", TEE)
-    benchmarkRegistry.contributeProve("none", PROVE) // no simFunctions
+    benchmarkRegistry.contributeProve("none", PROVE)
     expect("simFunctions" in out[0]!).toBe(false)
   })
 
@@ -162,11 +152,6 @@ describe("benchmarkRegistry simFunctions passthrough (U3)", () => {
 
   it("cap-eviction surfaces single-leg orphans carrying their simFunctions", () => {
     const out = collect()
-    // MAX_PARTIALS is 32; pushing well past it with distinct single-leg ops
-    // evicts the oldest as incomplete orphans, each carrying its simFunctions.
-    // (Asserted on the orphans that carry simFunctions rather than an exact
-    // count — the registry is a process-wide singleton, so an unrelated prior
-    // test may leave its own simFunctions-less partial that also evicts here.)
     for (let i = 0; i < 40; i++) {
       benchmarkRegistry.contributeProve(`cap${i}`, { ...PROVE, simFunctions: SF })
     }

@@ -7,12 +7,10 @@ import {
 } from "../../../src/core/services/savings/savingsMoveEta"
 
 const NOW = 1_700_000_000_000
-/** A 36 s slot grid, and a release ten minutes after the landing. */
 const timing: SavingsMoveTiming = {
   grid: { l1GenesisTime: 0, slotDuration: 36 },
   releaseSeconds: () => 600,
 }
-// The deposit arrival chain from a release at `at`: pickup 120 s, the next slot, the sync tick, the claim and one slot.
 const arrival = (at: number) => {
   const sweepAt = at + 120
   const availableAt = (Math.floor(sweepAt / 36) + 1) * 36

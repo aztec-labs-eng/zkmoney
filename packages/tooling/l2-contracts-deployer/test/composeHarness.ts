@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url"
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..")
 export const SHA = "a".repeat(40)
 
-/** A contracts envelope, as the deploy writes it, for `network` and the Oxide read `oxide`. */
 export const contractsEnvelope = (network: string, oxide: Record<string, unknown>) => ({
   network,
   slot: "0.0.3",
@@ -29,11 +28,6 @@ export const stub = (path: string, body: string) => {
   chmodSync(path, 0o755)
 }
 
-/**
- * A scratch directory with `bin/` and `run/`. Its store facts resolve to NONE, so a compose starts
- * from a skeleton and never touches S3; any aws call at all means a script reached past the
- * boundary under test.
- */
 export function scratchDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))
   mkdirSync(join(dir, "bin"))
@@ -43,7 +37,6 @@ export function scratchDir(prefix: string): string {
   return dir
 }
 
-/** Runs a config-profile script on `target` against `dir`'s stubs; an undefined value unsets. */
 export function runProfileScript(
   script: string,
   target: string,

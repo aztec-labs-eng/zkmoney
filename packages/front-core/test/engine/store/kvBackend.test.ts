@@ -5,7 +5,6 @@ import { stateMap } from "./stateMap"
 let state = new Map<string, string>()
 let failing = false
 
-/** kv-store's store over `state`: a transaction that throws leaves it as it was. */
 const store = {
   async transactionAsync<T>(callback: () => Promise<T>): Promise<T> {
     const before = new Map(state)
@@ -18,7 +17,6 @@ const store = {
   },
 }
 
-/** A write lands, then fails while `failing`: only the transaction can undo it. */
 const write = (change: () => void) => {
   change()
   if (failing) throw new Error("disk full")

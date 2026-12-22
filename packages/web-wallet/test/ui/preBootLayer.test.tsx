@@ -1,8 +1,3 @@
-/**
- * The pre-boot layer on a first visit, before boot opens a session. A full payment link sends the
- * visitor to the landing to sign up and keeps the link for the account; a short link waits for the
- * wallet, which looks it up.
- */
 import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { act, StrictMode } from "react"
 import type { Root } from "react-dom/client"
@@ -12,11 +7,6 @@ import { tabStash } from "../../src/platform/storage/tabStash"
 import { PreBootLayer } from "../../src/ui/shell/PreBootLayer"
 import { pageRoot, testPage } from "../support/page"
 
-/**
- * A link made before short links, the whole link in its fragment: `encodePaylinkInline` of secret 7,
- * class 2 and fallback key hash 3. Written out because the codec's encode needs one realm, which
- * jsdom splits.
- */
 const FULL =
   "2QEDpwECAgAEWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgUZemkHWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwgabJRnzgNYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH"
 const SHORT = encodeLinkFragment(
@@ -46,7 +36,6 @@ it.each([
 ])("$link opens the wallet on $opens", async ({ fragment, opens, stashed }) => {
   history.replaceState(null, "", `/link#${fragment}`)
   const page = testPage()
-  // jsdom has no OPFS, so the origin holds no wallet database.
   expect(await page.freshOrigin.check()).toBe(true)
   await act(async () => {
     root.render(

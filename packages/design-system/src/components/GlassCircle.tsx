@@ -2,7 +2,6 @@ import type { CSSProperties, ReactNode } from "react"
 import { Icon } from "./Icon"
 
 export interface GlassCircleButtonProps {
-  /** Omit to render a non-interactive decorative circle. */
   onClick?: () => void
   size?: number
   children: ReactNode
@@ -13,10 +12,6 @@ export interface GlassCircleButtonProps {
   testId?: string
 }
 
-/**
- * 40x40 liquid-glass circle icon button used in nav bars and trailing slots.
- * Without `onClick` it renders as decorative chrome.
- */
 export function GlassCircleButton({
   onClick,
   size = 40,
@@ -52,18 +47,13 @@ export function GlassCircleButton({
 }
 
 export interface IconCircleProps {
-  /** Icon name (canonical or SF Symbol alias). */
   name: string
-  /** Circle diameter. Default 40. */
   size?: number
-  /** Glyph size. Default 18. */
   glyphSize?: number
-  /** An 8px-rounded square in place of the circle, as a way to pay's tile. */
   square?: boolean
   className?: string
 }
 
-/** Liquid-glass circle hosting an icon — settings rows, method icons. Brighter fill than GlassCircleButton. */
 export function IconCircle({
   name,
   size = 40,
@@ -87,7 +77,6 @@ export function IconCircle({
   )
 }
 
-/** Muted right chevron used at the trailing edge of tappable rows. */
 export function RowChevron() {
   return <Icon name="chevron-right" size={16} color="rgba(var(--ink-rgb), 0.5)" />
 }

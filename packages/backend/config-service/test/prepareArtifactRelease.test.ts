@@ -80,7 +80,6 @@ describe("prepareArtifactRelease", () => {
       HISTORIC_SUCCESSOR_CLASS,
     ])
     expect(result.manifest.versionId).toBe("0.2.0")
-    // Checksums only, the carried entry's URL included: clients derive blob URLs from the profile URL.
     expect(result.manifest.classes[OLD_CLASS].artifact).toEqual({
       sha256: JSON.parse(input.previous.manifestBody).classes[OLD_CLASS].artifact.sha256,
     })

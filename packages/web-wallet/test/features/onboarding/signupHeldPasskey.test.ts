@@ -1,5 +1,3 @@
-// A signup's passkey made before the claim: held until Activate, given up for a new tag, and its
-// saved account kept for the next claim.
 import { describe, expect, it, vi } from "vitest"
 import { backupRefused } from "@obsidion/passkey-web"
 import { WalletError } from "@obsidion/core/errors"
@@ -43,7 +41,6 @@ describe("a passkey made before the claim", () => {
   })
 
   it("keeps its saved account once a claim ran for it, even one the claim refused", async () => {
-    // The device names the passkey the create below makes, as a saved account's does.
     await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
     const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
     const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
@@ -62,7 +59,6 @@ describe("a passkey made before the claim", () => {
     await flush()
     await flow.rerollDrawnTag()
     expect(front.discardPasskey).not.toHaveBeenCalled()
-    // The next claim runs for the same account under the new tag.
     expect(session.device.get().credentialId).toBe("made")
     expect(flow.state.get().keys).toBeDefined()
   })
@@ -71,7 +67,6 @@ describe("a passkey made before the claim", () => {
     ["commits keeps its account", true],
     ["fails is given up", false],
   ])("waits on a save the busy sheet's close left running: one that %s", async (_, commits) => {
-    // The device names the passkey the create below makes, as a saved account's does.
     await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
     const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
     const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
@@ -111,7 +106,6 @@ describe("a passkey made before the claim", () => {
   })
 
   it.each([
-    // What the make throws for a 129-byte credential id, before anything is written.
     { refusal: "credential-too-long", error: new BackupCredentialIdLengthError(129) },
     { refusal: "same-manager", error: backupRefused("same-manager") },
   ] as const)("goes back to the picker, refused as $refusal", async ({ refusal, error }) => {

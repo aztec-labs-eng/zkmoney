@@ -1,13 +1,3 @@
-/**
- * U2 — sim-side per-function extractor + first-party name allowlist
- * (internal-docs/plans/2026-06-04-001).
- *
- * Pins: witgen + aggregate-oracle mapping, the undefined-vs-[] contract,
- * aggregation by normalized name, the no-`oracleMs <= witgenMs` invariant, the
- * exact-full-name allowlist (no bare/suffix leak), the kernel prefix rule, the
- * privacy shape (only name/witgenMs/oracleMs), and the allowlist membership
- * source-of-truth against a representative first-party fixture.
- */
 import { describe, it, expect } from "vitest"
 import type { SimulationTimings } from "@aztec-labs/stdlib/tx"
 import {
@@ -21,34 +11,22 @@ function simTimings(perFunction: SimulationTimings["perFunction"]): SimulationTi
   return { sync: 1, perFunction, unaccounted: 0, total: 0 }
 }
 
-/**
- * The COMPLETE expected first-party allowlist, enumerated explicitly (not via the
- * same flatMap the implementation uses) so any drift — accidental expansion OR a
- * dropped entry — fails the exact-equality membership test below. This is the
- * reviewed privacy source of truth; keep it in lock-step with `ALLOWLISTED_NAMES`.
- */
 const EXPECTED_ALLOWLIST = [
-  // OxideToken
   "OxideToken:transfer",
   "OxideToken:withdraw",
   "OxideToken:publish_da",
   "OxideToken:claim",
   "OxideToken:recurse_subtract_balance_internal",
-  // ObsidionAccountAlpha (real)
   "ObsidionAccountAlpha:entrypoint",
   "ObsidionAccountAlpha:entrypoint_with_intent",
-  // ObsidionAccountAlphaSimulated (stub)
   "ObsidionAccountAlphaSimulated:entrypoint",
   "ObsidionAccountAlphaSimulated:entrypoint_with_intent",
-  // ObsidionAccountAlphaTest
   "ObsidionAccountAlphaTest:entrypoint",
   "ObsidionAccountAlphaTest:entrypoint_with_intent",
-  // Paylink contracts
   "PaylinkDirect:claim",
   "PaylinkDirect:refund",
   "PaylinkDirect:deposit",
   "PaylinkEmail:refund",
-  // Fee-paying contracts
   "SponsorFPC:fee_entrypoint_private",
   "SponsorFPC:fee_entrypoint_public",
   "PasswordFPC:fee_entrypoint_private",
@@ -70,7 +48,7 @@ describe("extractSimFunctions", () => {
     expect(out[0]).toEqual({
       name: "OxideToken:transfer",
       witgenMs: 4200,
-      oracleMs: 35, // 10 + 20 + 5
+      oracleMs: 35,
     })
     expect(out[1]).toEqual({
       name: "ObsidionAccountAlphaSimulated:entrypoint",
@@ -149,7 +127,6 @@ describe("extractSimFunctions", () => {
   })
 
   it("allowlist membership: runtime Set equals the reviewed enumeration exactly", () => {
-    // Exact equality both ways — catches accidental expansion AND dropped entries.
     expect([...ALLOWLISTED_NAMES].sort()).toEqual([...EXPECTED_ALLOWLIST].sort())
     expect(ALLOWLISTED_NAMES.size).toBe(EXPECTED_ALLOWLIST.length)
   })
@@ -158,8 +135,6 @@ describe("extractSimFunctions", () => {
     for (const name of EXPECTED_ALLOWLIST) {
       expect(normalizeFunctionName(name)).toBe(name)
     }
-    // A perFunction of every first-party name maps each to a verbatim entry
-    // (none silently redacted to the bucket).
     const out = extractSimFunctions(
       simTimings(EXPECTED_ALLOWLIST.map((functionName) => ({ functionName, time: 1 }))),
     )!
@@ -168,13 +143,11 @@ describe("extractSimFunctions", () => {
   })
 
   it("is defensively total against malformed upstream shapes (never throws)", () => {
-    // Missing perFunction → present (not undefined) empty result.
     expect(extractSimFunctions({ sync: 1 } as unknown as SimulationTimings)).toEqual([])
-    // Malformed rows: missing name skipped; non-numeric time → 0; bad oracles → 0.
     const out = extractSimFunctions({
       perFunction: [
-        { time: 5 }, // no functionName → skipped
-        { functionName: "OxideToken:withdraw", time: "x" }, // non-numeric time → 0
+        { time: 5 },
+        { functionName: "OxideToken:withdraw", time: "x" },
         { functionName: "OxideToken:claim", time: 7, oracles: { a: { times: null } } },
         { functionName: "OxideToken:publish_da", time: 3, oracles: null },
       ],
@@ -186,7 +159,6 @@ describe("extractSimFunctions", () => {
     })
     expect(out.find((r) => r.name === "OxideToken:claim")!.oracleMs).toBe(0)
     expect(out.find((r) => r.name === "OxideToken:publish_da")!.oracleMs).toBe(0)
-    // The nameless row was skipped, not crashed.
     expect(out).toHaveLength(3)
   })
 })

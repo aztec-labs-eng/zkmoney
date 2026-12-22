@@ -1,8 +1,3 @@
-/**
- * Which L1 account the app signs with. `from` is the app's own selection, and on the deposit exits
- * it is also who gets paid — so an account the wallet no longer permits has to stop the flow rather
- * than quietly become whichever account the wallet happens to list first.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { mainnet } from "viem/chains"
 import type { Config } from "wagmi"
@@ -13,15 +8,12 @@ const FIRST = `0x${"11".repeat(20)}` as Hex
 const SECOND = `0x${"22".repeat(20)}` as Hex
 const REVOKED = `0x${"99".repeat(20)}` as Hex
 
-// No wagmi session: getL1Clients falls back to the injected provider.
 vi.mock("wagmi/actions", () => ({ getAccount: () => ({}), switchChain: vi.fn() }))
 
-// wagmi/actions is mocked: only the config's chains are read.
 const WAGMI = { chains: [mainnet] } as unknown as Config
 
 const { getL1Clients } = await import("../../../../src/session/l1Wallet")
 
-/** Only the methods the injected path calls; anything else is a test bug, not a fallback. */
 function injectWallet(accounts: Hex[]) {
   const request = vi.fn(async ({ method }: { method: string }) => {
     if (method === "eth_chainId") return `0x${CHAIN_ID.toString(16)}`

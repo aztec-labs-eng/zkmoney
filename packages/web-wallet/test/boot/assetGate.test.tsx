@@ -1,4 +1,3 @@
-/** Guards: AssetGate wants the assets of each Session it serves, a same-namespace replacement included. */
 import { act } from "react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, expect, it } from "vitest"
@@ -25,7 +24,6 @@ afterEach(async () => {
 })
 
 it("wants each new Session's assets without leaving the gate", async () => {
-  // Demo mode reads the boot as ready; the contract service is up.
   const page = sessionPage(undefined, { contractService: fixed("contractService", {}) as never })
   const visitor = page.switchTo(activeNamespace(testCore().device))
   await act(async () =>
@@ -43,12 +41,10 @@ it("wants each new Session's assets without leaving the gate", async () => {
   )
   expect(visitor.assetsWanted.get()).toBe(true)
 
-  // A signup makes the account's Session current, in a new namespace.
   const account = await act(async () => page.switchTo(namespaceOf("account")))
   expect(account).not.toBe(visitor)
   expect(account.assetsWanted.get()).toBe(true)
 
-  // A hand-off over the account's record that failed to open replaces it in the same namespace.
   Object.defineProperty(account, "accountRecord", {
     configurable: true,
     value: { view: memoryStore({ value: undefined, loaded: true, failed: true }).readonly },

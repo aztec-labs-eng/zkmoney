@@ -7,28 +7,21 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { EmailPaylinkProcessor } from "../create/processors/EmailPaylinkProcessor.js"
 import type { ClaimInput } from "../types.js"
 
-/** Hex proof fields are accepted because browser proof bundles serialize fields. */
 export interface PaylinkL1Proof {
   vkey: (FieldLike | string)[]
   proof: (FieldLike | string)[]
   public_inputs: string[]
 }
 
-/** What a `claim_to_l1` burns to: the plain withdrawal executor and the user payload it runs. */
 export interface PaylinkL1Payout {
   executor: EthAddress
   userPayload: Buffer
 }
 
-/**
- * The zkJWT `caller` an email link's L1 claim binds: the executor and the payload it runs, so a
- * proof cannot be replayed through another executor or to another address.
- */
 export function paylinkL1Caller(payout: PaylinkL1Payout): Promise<Fr> {
   return poseidon2Hash([payout.executor.toField(), getUserPayloadHash(payout.userPayload)])
 }
 
-/** Shared ABI construction for registered and account-free escrow exits. */
 export async function paylinkL1ClaimArgs(
   paylinkType: string,
   payout: PaylinkL1Payout,

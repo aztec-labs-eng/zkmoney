@@ -56,16 +56,13 @@ import {
 import { deployCanonicalEntryPoint } from "../../../../sdk/src/sandbox/entryPoint.js"
 
 export const METADATA_DOMAIN_KEY = `0x${"22".repeat(32)}` as Hex
-/** Chainlink's mainnet ETH/USD feed address, where the relayer's price oracle reads. */
 export const ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 
-/** The harness with a registration controller, NamePortal and account factory, gated by the test domain owner. */
 export async function setupMigrationSandbox(v5Source = false): Promise<OxideTokenSandbox> {
   const relayerPrivateKey = v5Source ? generatePrivateKey() : undefined
   let existingTestToken: Address | undefined
   if (relayerPrivateKey) {
-    // The pinned v5 runner grants itself minting rights through owner() and addMinter().
     const client = createExtendedL1Client([L1_URL], relayerPrivateKey, foundry)
     await client.request({
       method: "anvil_setBalance" as never,
@@ -96,7 +93,6 @@ export async function setupMigrationSandbox(v5Source = false): Promise<OxideToke
       registrationFee: 5n * 10n ** 17n,
     },
   })
-  // The account pins the canonical EntryPoint, which runs its record update.
   await deployCanonicalEntryPoint(sandbox.oxideStack.relayerWallet, sandbox.oxideStack.publicClient)
   return sandbox
 }
@@ -105,10 +101,6 @@ function l1Client(sandbox: OxideTokenSandbox) {
   return createExtendedL1Client([L1_URL], sandbox.oxideStack.relayerPrivateKey, foundry)
 }
 
-/**
- * A named OxideAccount, registered the way Oxide's own migration fixture does: the domain owner briefly acts as the
- * registration controller, claims the name and writes the record, and hands the controller back.
- */
 export async function registerMigrationIdentity(
   sandbox: OxideTokenSandbox,
   args: { bootstrapKey: Hex; nameHash: Hex; record?: UserRecordArg },
@@ -162,7 +154,6 @@ export async function registerMigrationIdentity(
   return { owner, bootstrap }
 }
 
-/** A $1 ETH/USD feed at Chainlink's address, as the sandbox stub has, so the relayer's profit policy accepts a fee. */
 export async function installEthUsdFeed(sandbox: OxideTokenSandbox) {
   const { publicClient } = sandbox.oxideStack
   const feed = await deployL1Contract(
@@ -190,10 +181,6 @@ export async function installEthUsdFeed(sandbox: OxideTokenSandbox) {
   return feed
 }
 
-/**
- * The destination's sweep path: a deposit subsidy and an operation executor for the harness portal. The relayer
- * prices gas off a $1 ETH feed, as the sandbox stub does, so its profit policy accepts the sweep fee.
- */
 export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
   const { relayerWallet, l1Deployment: d } = sandbox.oxideStack
   const client = l1Client(sandbox)
@@ -213,21 +200,14 @@ export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
   }
 }
 
-/** The subsidy config Oxide's own direct-migration harness sets: profit, cap per operation, least migrated. */
 const MIGRATION_SUBSIDY_CONFIG = [10n ** 17n, 50n * 10n ** 18n, 10n ** 18n] as const
 const MIGRATION_SUBSIDY_FUNDING = 1_000n * 10n ** 18n
 
-/**
- * A `MigrationExecutor` from `sourcePortal` into the harness portal, as the destination deploys one before the freeze,
- * and the manifest feature that publishes it. Its subsidy pays in the harness token, accepts only the sweep's
- * `OperationExecutor`, and is configured and funded, so the relayer runs a migration at a profit.
- */
 export async function deployMigrationExecutorFeature(
   sandbox: OxideTokenSandbox,
   args: {
     sourcePortal: Address
     sweep: Awaited<ReturnType<typeof deployMigrationSweep>>
-    /** The ETH/USD feed the subsidy prices gas with (`installEthUsdFeed`). */
     priceFeed: Address
   },
 ) {
@@ -272,9 +252,7 @@ export async function deployMigrationExecutorFeature(
   return {
     executor,
     subsidy,
-    /** The deployment's `features`, as the manifest lists them. */
     features: { "fea-migration-harness": feature },
-    /** The destination deployment as the wallet parses it: what `migrationRouteFor` reads. */
     deployment: {
       features: [{ id: "fea-migration-harness", ...feature }],
       bridges: [
@@ -313,10 +291,6 @@ export function migrationDestination(
 
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest()
 
-/**
- * A P-256 key the fixture installs on the account, signing as a passkey would: the record update's
- * signature passes the deployed account's real WebAuthn check.
- */
 export async function recordUpdateSigner(sandbox: OxideTokenSandbox, owner: Address) {
   const { publicClient: client, relayerWallet: wallet } = sandbox.oxideStack
   const scalar = 987654321n
@@ -341,7 +315,6 @@ export async function recordUpdateSigner(sandbox: OxideTokenSandbox, owner: Addr
       method: "anvil_stopImpersonatingAccount" as never,
       params: [owner] as never,
     })
-    // The account pays nothing for its record update, so it holds nothing.
     await client.request({ method: "anvil_setBalance" as never, params: [owner, "0x0"] as never })
   }
   const sign = async (challenge: Hex) => {
@@ -370,7 +343,6 @@ export async function recordUpdateSigner(sandbox: OxideTokenSandbox, owner: Addr
   return { passkey: publicKey, sign }
 }
 
-/** What the EntryPoint charged the account for the user operation `userOpHash`. */
 export async function userOperationCost(
   sandbox: OxideTokenSandbox,
   userOpHash: Hex,
@@ -387,16 +359,11 @@ export async function userOperationCost(
   return execution.args.actualGasCost
 }
 
-/** A deposit store and database of its own, as each device keeps. */
 function deviceStore() {
   const db = openDatabase(memoryBackend())
   return { db, store: createSipaDeposits({ db, account: true, now: () => Date.now() }) }
 }
 
-/**
- * The deposit rail over `recipient`'s SIPAs on the sandbox, as the wallet routes run it: `received` runs one full
- * pass, which observes and claims, then reads the SIPA's record; `swept` reads the record the last pass wrote.
- */
 export function sandboxDepositRail(
   sandbox: OxideTokenSandbox,
   o: {
@@ -404,9 +371,7 @@ export function sandboxDepositRail(
     tokenService?: OxideTokenSandbox["tokenService"]
     recipient: AztecAddress
     recoveryAccount: Address
-    /** The recipient account's own key: the rail finds already-spent deposits by its nullifiers. */
     masterNullifierHidingKey: GrumpkinScalar
-    /** Only a legacy-eoa SIPA's recovery address uses it; account-protocol SIPAs recover to `recoveryAccount`. */
     stealthSecret: Fr
   },
 ): Record<"received" | "swept", (sipa: Address) => Promise<boolean>> & {
@@ -437,7 +402,6 @@ export function sandboxDepositRail(
       intents: ["deposit", "registration", "metadata"],
     },
   ] as SipaRow[]
-  // The two tasks' passes, one after the other.
   const pass = async () => {
     await scanSipaDeposits({
       now: () => Date.now(),
@@ -480,7 +444,6 @@ export function sandboxDepositRail(
   return {
     received,
     swept: async (sipa: Address) => !!(await store.get(sipa))?.sweepTxHash,
-    // A frozen batch's deposit has no SIPA: the pass learns of it from its L2 announcement.
     directDepositClaimed: async (recipientCommitment: Hex) => {
       await pass()
       return claimedSweepsTotal(await store.get(directDepositKey(recipientCommitment)))

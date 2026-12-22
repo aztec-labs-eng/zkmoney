@@ -42,25 +42,17 @@ import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
 import copy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
 import styles from "./InvestScreen.module.css"
 
-/** Aztec, then what Investments has yet to carry: stocks, then commodities. */
 const MORE_SOON: readonly StackMark[] = [
   { art: <AztecMark /> },
   { icon: "buildings" },
   { icon: "gold-bars" },
 ]
 
-/**
- * Investments: what the investing assets are worth together with their Deposit and Withdraw, a
- * row per asset that opens its page, and what is coming. With no asset, it shows what Investments
- * will do, with no way in.
- */
 export function InvestScreen({
   openMigrationDialog,
   activity,
 }: {
-  /** Opens the upgrade dialog, for an account that must upgrade before it deposits. */
   openMigrationDialog: () => void
-  /** The assets' activity, which Activity draws. */
   activity?: ReactNode
 }) {
   const navigate = useNavigate()
@@ -97,7 +89,6 @@ export function InvestScreen({
     : total.value === undefined
     ? undefined
     : splitCents(usdAtomicFloor(total.value))
-  // With several assets, the total's actions open the first that takes each.
   const onDeposit = actions.deposit(invest.lines.find((line) => !line.delisted))
   const onWithdraw = actions.withdraw(invest.lines.find((line) => line.units))
   const heroActions: HomeQuickAction[] = [

@@ -1,4 +1,3 @@
-/** The backup passkey funnel: each step an attempt reaches is reported once, from its saved record. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { testDemo } from "../../support/demo"
 import {
@@ -30,7 +29,6 @@ const { backupTransitions, reportAddChecked, reportDelayed, reportMoveEnded } = 
   "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 )
 
-/** Each event sent, as `[event, props]`, without the viewport every event carries. */
 const sent = () =>
   fetchSpy.mock.calls.map(([, init]) => {
     const { event, props } = JSON.parse(String(init?.body))
@@ -46,7 +44,6 @@ beforeEach(() => {
 const at = (phase: BackupRotationRecord["phase"], updatedAt: number, over = {}) =>
   createdRecord({ phase, createdAt: 1_000, updatedAt, ...over })
 
-/** No Operations: the records' fundings read as they are saved. */
 const NONE = operationIndex([])
 
 const phases = (events: ReturnType<typeof backupTransitions>["events"]) =>

@@ -29,7 +29,6 @@ export const Expanded: Story = {
   },
 }
 
-/** A sub-page is the current page. Collapse it with the chevron and the header takes the selection. */
 export const SubItemSelected: Story = {
   args: {
     ...base,
@@ -43,7 +42,6 @@ export const SubItemSelected: Story = {
   },
 }
 
-/** No chevron: the sub-entries always show. */
 export const NotCollapsible: Story = {
   args: {
     ...base,
@@ -58,7 +56,6 @@ export const NotCollapsible: Story = {
   },
 }
 
-/** Closed with the chevron: the sub-entries hide and the chevron points right. */
 export const Collapsed: Story = {
   args: {
     ...base,

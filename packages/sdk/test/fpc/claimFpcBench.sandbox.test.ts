@@ -1,12 +1,3 @@
-/**
- * ClaimFPC Merkle-policy benchmark (live sandbox): per-circuit gate counts (profileTx), metered
- * DA/L2 gas, and the mined transactionFee for the same canonical shapes as the pre-Merkle baseline.
- * `noop` emits no side effects, so the 1/2/4-call spread shows fixed-width ClaimFPC policy cost
- * alongside the kernel overhead added by each dispatched call.
- *
- * Results: benchmark/claim-fpc-merkle/{claim-fpc-merkle.json,claim-fpc-merkle.md,run-meta.json}
- * (named to dodge the `*benchmark*.json` gitignore so results are committable).
- */
 import { execSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -88,7 +79,6 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
       wallet,
       admin,
       sponsoredFeePaymentMethod,
-      // Production-shaped open rail: the noop batches all dispatch through its one entry.
       await makeTestClaimFpcConfig([openRailSpec()]),
     )
     rail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
@@ -121,8 +111,6 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
     additionalScopes: [user.getAddress()],
   })
 
-  // Padded limits: capture reports actual simulated gas, so headroom never distorts the
-  // measurement, and the `ByAny` entry's per-batch budget dwarfs the declared fee.
   const paddedFee = () => {
     const overhead = claimFpcOverheadGas()
     return {

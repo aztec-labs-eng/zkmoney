@@ -62,7 +62,6 @@ it("marks a direct announcement with a domain-separated hash of the 32-byte comm
   expect(directAnnouncementIntentHash(commitment.toUpperCase().replace("0X", "0x") as never)).toBe(
     marker,
   )
-  // Never an ordinary deposit SIPA's intent hash, keccak256(abi.encode(bytes32 c)).
   expect(marker).not.toBe(keccak256(commitment))
   expect(() => directAnnouncementIntentHash("0xabcd")).toThrow("32 bytes")
 })
@@ -92,7 +91,6 @@ it("announces a direct deposit with its shared secret, not resweepable, under th
   expect(recipient.equals(c.recipient)).toBe(true)
   expect(salt.toBigInt()).toBe(direct.sharedSecret)
   expect(resweepable).toBe(false)
-  // The rail's check: the salt derives the commitment, and the intent hash is its marker.
   const marker = (hi << 128n) | lo
   expect(`0x${marker.toString(16).padStart(64, "0")}`).toBe(
     directAnnouncementIntentHash(direct.recipientCommitment),

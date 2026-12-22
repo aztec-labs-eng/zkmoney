@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The error table: each failure's kind, where it shows, and what it had charged. */
 import {
   operationIndex,
   WalletError,
@@ -33,14 +32,11 @@ import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { sent, signedRecord, word, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
-/** A failure after the passkey was created, which leaves it on the device. */
 const leftover = (cause: unknown) =>
   new WalletError("backupPasskey.passkeyLeftover", undefined, { cause })
-/** A record whose funding went out: still landing unless a chain fact holds it. */
 const paid = (outcome?: BackupFundingOutcome) =>
   signedRecord({ phase: "published", ...sent(outcome ? { outcome } : {}) })
 const NONE = operationIndex([])
-/** The Operations holding `paid`'s withdraw, `state` with its hash. */
 const withdrawn = (state: "sent" | "failed", over: Partial<OperationRecord> = {}) =>
   operationIndex([
     {
@@ -95,15 +91,12 @@ describe("charged", () => {
   it("counts a funding sent or still able to land, and none that never moved money", () => {
     expect(charged(undefined, NONE)).toBe("nothing")
     expect(charged(signedRecord(), NONE)).toBe("nothing")
-    // Pending, its Operation sent or gone with the hash saved; then mined and swept.
     expect(charged(paid(), withdrawn("sent"))).toBe("funding")
     expect(charged(paid(), NONE)).toBe("funding")
     for (const outcome of ["mined", "swept"] as const)
       expect(charged(paid(outcome), NONE)).toBe("funding")
-    // Its Operation failed with the hash, before the chain's word is saved: it may still land.
     expect(charged(paid(), withdrawn("failed"))).toBe("funding")
     expect(charged(paid(), withdrawn("failed", { cause: "dropped" }))).toBe("funding")
-    // Never sent, reverted and dead.
     const unsent = paid().fundings.map(({ expiresAtMs: _, session: __, ...f }) => f)
     expect(charged(signedRecord({ phase: "published", fundings: unsent }), NONE)).toBe("nothing")
     expect(charged(paid("reverted"), withdrawn("failed"))).toBe("nothing")
@@ -173,7 +166,6 @@ describe("failureLine", () => {
   it("adds the leftover line once when a passkey was written before the failure", () => {
     const written = markPasskeyWritten(closed())
     const declinedLeft = `${panelCopy.declined} ${panelCopy.leftoverPasskey}`
-    // A line with no full stop of its own gets one before the leftover line.
     const failedLeft = `${panelCopy.unverifiable}. ${panelCopy.leftoverPasskey}`
     expect(line(written)).toBe(declinedLeft)
     expect(line(leftover(written))).toBe(declinedLeft)

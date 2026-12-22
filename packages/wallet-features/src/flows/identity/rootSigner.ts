@@ -9,12 +9,6 @@ import {
   type ObsidionAccount,
 } from "@obsidion/sdk"
 
-/**
- * The session's master key and the identity's root key, with a signer over the root alone: the
- * session's passkey when it is the root, else one that refuses. An older network's account derives
- * from these, whatever set `account` signs for now, so a backup add or a backup-passkey session
- * finds the same one. A session that is no longer `account`'s throws `account.sessionChanged`.
- */
 export async function rootSigner(
   account: ObsidionAccount,
   auth: SourceChainKeys,

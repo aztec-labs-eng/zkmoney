@@ -1,4 +1,3 @@
-// Guard: one handoff, no late Close, and an identity, route or scan change drops a pending scan.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

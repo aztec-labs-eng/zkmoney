@@ -14,15 +14,10 @@ import {
 } from "@obsidion/front-core/headless"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
-/**
- * A registered tag opened from search but not saved. The contact page and its Send and Request
- * rails run on it; nothing is written until the user taps Add contact.
- */
 export function unsavedContact(tag: string, l2Address: string): Contact {
   return { name: tag, tag, address: l2Address, addressKind: "aztec-l2" }
 }
 
-/** The L2 address the user's own transfers with this tag recorded, if any. */
 export function pastAddressOf(
   tag: string,
   transactions: readonly Transaction[],
@@ -37,10 +32,6 @@ export function pastAddressOf(
   return undefined
 }
 
-/**
- * The unsaved contact a route names, or null when it is not someone else's registered tag. A tag
- * still on an older zk.money opens at the address its past transfers used, so its history shows.
- */
 export async function lookUpUnsavedContact(
   session: Pick<Session, "transfers"> & {
     page: Page
@@ -56,7 +47,6 @@ export async function lookUpUnsavedContact(
     if (resolution.status === "resolved") return unsavedContact(tag, resolution.l2Address)
     if (resolution.status === "notFound") return null
     const { transfers, reads } = session
-    // This device's own sends are their operations, beside the chain's rows.
     const rows = [
       ...(await loadRecords(transfers.where("peer", tag))),
       ...(await loadRecords(reads.transfers)),
@@ -69,7 +59,6 @@ export async function lookUpUnsavedContact(
   }
 }
 
-/** Write-through for the shared add-contact hooks over the contact book. */
 export async function addContact(
   contacts: Pick<Contacts, "addEntry">,
   name: string,
@@ -86,10 +75,6 @@ export async function addContact(
   }
 }
 
-/**
- * Save an unsaved contact, but only the address the page showed and a fresh manifest still
- * confirms. "changed" means the registry moved on since the page resolved it.
- */
 export async function saveUnsavedContact(
   session: { page: Page },
   contacts: Pick<Contacts, "all" | "addEntry">,
@@ -100,7 +85,6 @@ export async function saveUnsavedContact(
   const fresh = await resolveTagForCommit(session.page, tag)
   if (fresh.status !== "resolved" || fresh.l2Address !== contact.address) return "changed"
   const entries = await contacts.all()
-  // A row the wallet added is approved by the add below.
   if (entries.some((e) => e.tag === tag && !e.autoAdded)) return "added"
   const saved = await addContact(contacts, tag, contact.address, undefined, undefined, tag)
   if (!saved.success) throw new WalletError(saved.failure.code, saved.failure.detail)

@@ -1,6 +1,3 @@
-// The source side of the inter-rollup migration tests for this release. Every behavior here comes from this release's
-// own code: its rollup, its portal deployment, its wallet, its snapshot service and its refund builders. The host
-// only sees what the protocol carries.
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
@@ -66,19 +63,12 @@ import type { Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
-/** The recovery flows that this release can build. */
 const RECOVERY_KINDS: RecoveryKind[] = ['frozen-notes', 'frozen-deposit', 'unprocessed-deposit', 'withdrawal'];
 
-/**
- * The anvil key that publishes this rollup's blocks and deploys its L1 contracts. The host's rollup publishes with
- * key 0 on the same L1, so a different key keeps the two publishers off each other's nonces.
- */
 const PUBLISHER_KEY_INDEX = 7;
 
-/** One owner account for each scenario, after the account that sends the seed transactions. */
 const MAX_SCENARIOS = 16;
 
-/** What the deployer mints for each portal. It covers every seeded scenario. */
 const PORTAL_MINT = 10n ** 24n;
 
 interface SeededScenario {
@@ -86,22 +76,15 @@ interface SeededScenario {
   recovery: RecoveryKind;
   portal: Portal;
   owner: AztecAddress;
-  /** True when the host named the owner. The runner holds no keys for that owner. */
   outsideOwner: boolean;
   amount: bigint;
-  /** The deposit, for the two deposit refunds. */
   deposit?: DepositHandle;
-  /** How many notes hold a frozen-notes scenario's amount. */
   noteCount?: number;
-  /** The owner's refundable notes, found with the source wallet before the node stops. */
   notes?: NullificationEffectData[];
-  /** The initiation of a withdrawal scenario, and what it committed to. */
   withdrawal?: { recipient: EthAddress; relayerTip: bigint; txHash?: TxHash };
-  /** The withdrawals of the initiation, recovered with the owner's keys before the node stops. */
   recovered?: VerifiedWithdrawalInTx[];
 }
 
-/** One withdrawal that the frozen chain holds, as its owner recovered it. */
 interface FoundWithdrawal {
   portal: string;
   withdrawal: VerifiedWithdrawalInTx;
@@ -125,14 +108,12 @@ export class SourceRunner {
   private l1RpcUrl?: string;
   private rollup?: RollupSetup;
   private nodeRunning = false;
-  /** The JSON-RPC server of the source node. It runs until the node stops. */
   private nodeRpc?: AztecNodeRpcServer;
   private readonly portals = new Map<string, Portal>();
   private readonly scenarios = new Map<string, SeededScenario>();
   private snapshotDir?: string;
   private snapshotReader?: SnapshotReader;
   private snapshotServer?: SnapshotServer;
-  /** Where every read of the frozen chain goes after `capture`: the source node or the snapshot. */
   private chain?: ChainDataSource;
 
   handlers(): RunnerHandlers {
@@ -148,7 +129,6 @@ export class SourceRunner {
     };
   }
 
-  /** The runner answers `hello` in the version of the request. */
   hello(protocol: ProtocolVersion): Promise<Result<'hello'>> {
     const oxideCommit = process.env.OXIDE_MIGRATION_RUNNER_COMMIT;
     const aztecVersion = process.env.OXIDE_MIGRATION_RUNNER_AZTEC_VERSION;
@@ -176,10 +156,8 @@ export class SourceRunner {
       setupOptions: {
         l1RpcUrls: [l1RpcUrl],
         sequencerPublisherPrivateKeys: [new SecretValue(getL1PrivateKey(PUBLISHER_KEY_INDEX))],
-        // Automine does not prove, so a narrow proof window would prune the unproven blocks that the seed adds.
         aztecProofSubmissionEpochs: 16,
       },
-      // The host's L1 can already have the ETH/USD feed that its own relayers read.
       keepPriceFeed: true,
     });
     this.nodeRunning = true;
@@ -224,7 +202,6 @@ export class SourceRunner {
     };
   }
 
-  /** The host's token, with this runner's L1 account added as a minter by the token's owner on anvil. */
   private async mintableToken(address: string) {
     const rollup = this.requireRollup();
     await becomeMinterOf(rollup, address as Hex);
@@ -235,16 +212,6 @@ export class SourceRunner {
     });
   }
 
-  /**
-   * Seeds every scenario in one pass, in the order that the refund flows need:
-   *
-   * 1. The frozen-note and frozen-deposit messages reach a proven L2 block. A frozen note reaches its owner by a
-   *    transfer, so the owner holds a settled note. Nobody stores a frozen deposit.
-   * 2. Then each unprocessed deposit lands in the L1 Inbox, and an unproven L2 block inserts it.
-   *
-   * After this, nothing more may be proven before the freeze. A scenario that names an outside owner gets the same
-   * funds at that owner's address.
-   */
   async seed({ scenarios }: Params<'seed'>): Promise<Result<'seed'>> {
     const rollup = this.requireRollup();
     if (this.scenarios.size > 0) {
@@ -255,7 +222,6 @@ export class SourceRunner {
     }
     const [sender, ...owners] = rollup.context.accounts;
     for (const scenario of scenarios) {
-      // A private note reaches an owner by its address point alone, so the address must be on the curve.
       if ('owner' in scenario && scenario.owner && !(await AztecAddress.fromStringUnsafe(scenario.owner).isValid())) {
         throw new Error(
           `Scenario ${scenario.id} names the owner ${scenario.owner}, which is not a valid Aztec address`,
@@ -347,7 +313,6 @@ export class SourceRunner {
     };
   }
 
-  /** Freezes the portal from a fresh L1 account that is not the portal owner. */
   async freeze({ portal: label }: Params<'freeze'>): Promise<Result<'freeze'>> {
     const rollup = this.requireRollup();
     const portal = this.requirePortal(label);
@@ -373,16 +338,6 @@ export class SourceRunner {
     };
   }
 
-  /**
-   * Prepares every later read of the frozen chain the way production reads it after the cutover:
-   *
-   * 1. While the node runs, finds each owner's frozen notes and recovers each owner's withdrawals with this release's
-   *    wallet. Only the owner can decrypt a withdrawal's recovery events, so a third party cannot find it later. It
-   *    skips an outside owner, whose wallet finds its own notes.
-   * 2. With `live-node`, keeps the node running, and the node answers every later read. With `snapshot`, captures and
-   *    verifies a snapshot from the node's JSON-RPC and the L1, stops the node, and serves the snapshot.
-   * 3. Checks that the frozen chain holds the archive and the checkpoint that every frozen portal stores.
-   */
   async capture({ readFrom }: Params<'capture'>): Promise<Result<'capture'>> {
     const rollup = this.requireRollup();
     if (this.chain) {
@@ -442,10 +397,6 @@ export class SourceRunner {
     };
   }
 
-  /**
-   * Captures a snapshot from the node's JSON-RPC and the L1, stops the node, verifies the snapshot, and serves it. The
-   * snapshot must pin the checkpoint at which the portals froze.
-   */
   private async serveSnapshot(rollup: RollupSetup): Promise<ChainDataSource> {
     this.snapshotDir = await mkdtemp(join(tmpdir(), 'migration-runner-snapshot-'));
     logger.info(`Capturing the frozen chain into ${this.snapshotDir}`);
@@ -470,13 +421,6 @@ export class SourceRunner {
     return createSnapshotClient(this.snapshotServer.url);
   }
 
-  /**
-   * Builds the recovery of one scenario with this release's builders and real proofs, reading the frozen chain as
-   * `capture` set up. Without `executorCall`, a refund pays `relayerTip` to `tipRecipient` and the rest to `recipient`
-   * through the plain withdrawal executor. With `executorCall`, a refund names that executor and user payload, and its
-   * relayer payload names `tipRecipient`. Frozen notes that one proof cannot hold take one refund for each group of
-   * notes.
-   */
   async buildRecovery({
     id,
     recipient,
@@ -504,7 +448,6 @@ export class SourceRunner {
         `Scenario ${id} is a withdrawal. Its initiation committed to its executor, so it takes no executorCall.`,
       );
     }
-    // The host names the executor and its user payload, or the refund pays `recipient` through the plain executor.
     const executorCall: ExecutorCall = requested
       ? {
           executor: EthAddress.fromString(requested.executor),
@@ -537,7 +480,6 @@ export class SourceRunner {
           throw new Error(`Scenario ${id} has no discovered frozen notes`);
         }
         const owner = rollup.passkeyAccount(scenario.owner);
-        // The signature covers every refund with this executor call, so all batches use it.
         const migrationSignature = await signMigrationOf(owner, executorCall);
         for (let i = 0; i < notes.length; i += MAX_FROZEN_NOTES_PER_REFUND) {
           calldatas.push(
@@ -640,7 +582,6 @@ export class SourceRunner {
     };
   }
 
-  /** Lists the withdrawals of every source portal that the frozen chain holds, as their owners recovered them. */
   async detectWithdrawals(): Promise<Result<'detectWithdrawals'>> {
     const withdrawals = await this.findWithdrawals();
     return {
@@ -655,10 +596,6 @@ export class SourceRunner {
     };
   }
 
-  /**
-   * Checks each withdrawal that an owner recovered against the frozen chain, and asks L1 whether it is finalized. It
-   * reads only the frozen chain and L1, as a third party would after the cutover.
-   */
   private async findWithdrawals(): Promise<FoundWithdrawal[]> {
     if (!this.chain) {
       throw new Error('Capture the frozen chain before reading its withdrawals');
@@ -699,11 +636,6 @@ export class SourceRunner {
     return {};
   }
 
-  /**
-   * Reads back what the calldata commits to, so the host can check it against what it asked for. The refund must name
-   * the executor and the user payload of `executorCall`. On the plain path, it also reports the recipient and the tip
-   * of the plain executor's payload.
-   */
   private describeRefund(calldata: Hex, scenario: SeededScenario, executorCall: ExecutorCall, plain: boolean) {
     const { functionName, args } = decodeFunctionData({ abi: OxidePortalAbi, data: calldata });
     const expected: Record<RecoveryKind, string> = {
@@ -742,7 +674,6 @@ export class SourceRunner {
     return { ...described, recipient: lower(recipient.toString()), relayerTip: String(relayerTip) };
   }
 
-  /** Stops the node JSON-RPC server, and then the node. */
   private async stopNode(): Promise<void> {
     if (this.nodeRpc) {
       await stopAztecNodeRpcServer(this.nodeRpc);

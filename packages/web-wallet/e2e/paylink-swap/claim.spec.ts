@@ -20,8 +20,6 @@ const TRANSFER = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 )
 
-// Two real, onboarded browser accounts. The running relayer's release runs the advertised swap on
-// the deployment's executor, in the same L1 transaction.
 test("account holder withdraws a direct paylink as ETH through the relayer", async ({
   browser,
   context,
@@ -102,7 +100,6 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
         { timeout: 240_000, intervals: [10_000] },
       )
       .toBe(expectedOutput)
-    // The link pays for its own swap: the executor tips the relayer exactly the committed DAI.
     expect(swap.swapRelayerTip).toMatch(/^[1-9][0-9]*$/)
     const tips = await sandbox.client.getLogs({
       address: sandbox.token,

@@ -2,16 +2,10 @@ import { useId, type AnimationEvent, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import styles from "./RingLoader.module.css"
 
-/**
- * Bridging: the front and back faces flip. Arriving: the landing coin breathes. Arrived and failed:
- * stopped, marked with a check or an alert.
- */
 export type RingPhase = "bridging" | "arriving" | "arrived" | "failed"
 
-/** The token size the ring's faces are drawn at. */
 export const RING_TOKEN_SIZE = 72
 
-/** A transfer's progress ring. Every layer stays mounted so a phase change transitions. */
 export function RingLoader({
   phase,
   next,
@@ -21,18 +15,13 @@ export function RingLoader({
   landing,
 }: {
   phase: RingPhase
-  /** The phase the ring heads to once its motion lands. */
   next?: RingPhase
-  /** Each time the flip lands on its front face or the breathe on its first size, with `next`. */
   onLanded?: (phase: RingPhase) => void
-  /** The flipper's two faces, drawn at `RING_TOKEN_SIZE`. */
   front: ReactNode
   back: ReactNode
-  /** The landing icon, drawn at `RING_TOKEN_SIZE`. */
   landing: ReactNode
 }) {
   const gradient = useId()
-  // The flipper's turns bubble to the center; each element reports its own.
   const land = (e: AnimationEvent) => {
     if (e.target === e.currentTarget) onLanded?.(next ?? phase)
   }

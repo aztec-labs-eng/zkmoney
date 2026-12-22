@@ -21,9 +21,6 @@ export function addressList(value: unknown, name: string): string[] | undefined 
   return result;
 }
 
-// One release for each bridge of each deployment, with the fields its deployment shares. A bridge that stays in a
-// later deployment is listed under both, so one Portal can have several releases; they must agree on the fields a
-// relayer serves the Portal with.
 export function parseReleases(value: unknown): Release[] {
   const doc = record(value, 'deployment manifest');
   requireValue(doc.schemaVersion === '5' && Array.isArray(doc.deployments), 'deployment manifest must use schema version 5');
@@ -57,7 +54,6 @@ const servedFields = [
   'operationExecutor', 'plainWithdrawalExecutor', 'fpcFunder', 'proverSubsidy',
 ] as const;
 
-/** A bridge without an FPC funder omits it, leaves it blank or names the zero address. */
 export function noFpcFunder(value: unknown): boolean {
   return value === undefined || value === null || value === '' ||
     (typeof value === 'string' && /^0x0{40}$/i.test(value));
@@ -94,7 +90,6 @@ export function selectReleases(entries: Release[], pinned: Release, policy: Poli
   const seen = new Set<string>();
   for (const entry of entries) {
     if (entry.withdrawalProtocol !== 'l1-operation' || entry.rollupVersion !== pinned.rollupVersion) continue;
-    // A Portal listed under several deployments gets one worker.
     if (seen.has(entry.portal)) continue;
     seen.add(entry.portal);
     if (excluded.has(entry.portal)) skipped.push({ entry, reason: 'excluded' });

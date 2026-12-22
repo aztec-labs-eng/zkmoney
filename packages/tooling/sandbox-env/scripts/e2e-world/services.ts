@@ -1,7 +1,3 @@
-// The sandbox's services for an E2E world, in this process: no process is spawned and no port opened. Each
-// listens on its placeholder host (virtualNet.ts) or is routed there, and reaches the world's node and L1 through
-// their placeholder URLs, which fetch routes in process. The resolver and the relayer load from their workspace
-// packages' sources (packages/backend), as the config service does (world.ts).
 import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import dotenv from "dotenv"
@@ -11,7 +7,6 @@ import { PLACEHOLDERS } from "./placeholders.js"
 
 const SANDBOX_ENV = join(import.meta.dirname, "../..")
 
-/** A mock enclave seed: every world's enclave has the keys the snapshot registered. */
 export const ENCLAVE_KEY_SEED = "obsidion-e2e-world"
 
 export const readEnv = (path: string): Record<string, string> =>
@@ -22,7 +17,6 @@ export interface Service {
   stop(): Promise<void>
 }
 
-/** Sets `env` on process.env while `fn` runs (a service reading its config from the environment), then restores it. */
 export async function withEnv<T>(env: Record<string, string>, fn: () => Promise<T>): Promise<T> {
   const previous = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]))
   Object.assign(process.env, env)
@@ -36,7 +30,6 @@ export async function withEnv<T>(env: Record<string, string>, fn: () => Promise<
   }
 }
 
-/** The one-address SDN list sandbox-up's fixture server serves, at its placeholder origin. */
 export function routeSdnFixture(): () => void {
   const body = readFileSync(join(SANDBOX_ENV, "scripts/dev-env/fixtures/sdn.xml"))
   return routeOrigin(
@@ -44,8 +37,6 @@ export function routeSdnFixture(): () => void {
     async () => new Response(body, { headers: { "content-type": "text/xml" } }),
   )
 }
-
-// ---- the mock enclave ----
 
 const frame = (payload: Buffer) => {
   const out = Buffer.alloc(4 + payload.length)
@@ -57,14 +48,9 @@ const cors = { "access-control-allow-origin": "*" }
 
 let enclave: Promise<MockEnclave> | undefined
 
-/**
- * The mock TEE, once per process: every world's enclave has the same seeded keys and no chain state, so one runtime
- * serves them all. Routed as tee-proxy serves it (POST /rpc framed requests, GET /health).
- */
 export async function routeMockEnclave(envFile: string): Promise<() => void> {
   enclave ??= withEnv(readEnv(envFile), async () => {
     const pcr0 = Buffer.from(process.env.OXIDE_LOCAL_DEV_PCR0_HEX!.replace(/^0x/, ""), "hex")
-    // As mock-oxide-tee/index.ts: fill bb's CRS cache once before the workers each read it.
     const { BackendType, Barretenberg } = await import("@aztec-foundation/bb.js")
     await (
       await Barretenberg.new({ backend: BackendType.Wasm, threads: 1, srsSize: 2 ** 19 })
@@ -99,19 +85,12 @@ export async function routeMockEnclave(envFile: string): Promise<() => void> {
   })
 }
 
-// ---- the resolver and the relayer, from their workspace packages ----
-
 const backendSource = (pkg: string) => join(SANDBOX_ENV, "../../backend", pkg, "src")
 
 type Loop = { trigger(): Promise<void> }
-/** Every running loop the services started (aztec's RunningPromise), which a change in the world runs at once. */
 const loops = new Set<Loop>()
 let tracking = false
 
-/**
- * Registers each RunningPromise this process starts, the services' among them. The loops keep their production
- * intervals as a backstop; the world runs them whenever its state changes ({@link runServiceLoops}).
- */
 async function trackLoops(): Promise<void> {
   if (tracking) return
   tracking = true
@@ -131,13 +110,11 @@ async function trackLoops(): Promise<void> {
   }
 }
 
-/** Runs every service loop now (or right after the run in flight): the chain they read just changed. */
 export function runServiceLoops(): void {
   for (const loop of loops)
     loop.trigger().catch((err: unknown) => console.warn("[e2e-world] a service loop failed:", err))
 }
 
-/** The resolver's CCIP gateway at the resolver placeholder, with its store in `dataDir`. */
 export async function startResolver(opts: { envFile: string; dataDir: string }): Promise<Service> {
   mkdirSync(opts.dataDir, { recursive: true })
   await trackLoops()
@@ -161,7 +138,6 @@ export async function startResolver(opts: { envFile: string; dataDir: string }):
   return { name: "resolver", stop: () => service.stop() }
 }
 
-/** The relayer (l1-operations) against the world's manifest, with its state database in `stateDir`. */
 export async function startRelayer(opts: {
   envFile: string
   stateDir: string
@@ -187,7 +163,6 @@ export async function startRelayer(opts: {
     ...["--state", join(opts.stateDir, "relayer.{portal}.sqlite3")],
     ...["--sdn-url", `${PLACEHOLDERS.sdn}/SDN.XML`],
   ])
-  // Its signer reads this while it runs, so it stays set for the world's lifetime.
   process.env.E2E_WORLD_RELAYER_KEY = opts.privateKey
   const shutdown = new AbortController()
   const running = (runRelayer(config, { shutdownSignal: shutdown.signal }) as Promise<void>).catch(

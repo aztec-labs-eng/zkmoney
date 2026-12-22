@@ -15,16 +15,6 @@ import {
   resolveGitSha,
 } from "./publish.ts"
 
-/**
- * Write one features document to `features/<generation>/current.json`, the only key the store
- * keeps for it: git holds the history, and a rollback is a revert.
- *
- *   pnpm publish:features -- --features features/staging-v6.json --generation v6 --bucket <b> --profile-url <url> [--distribution <id>] [--dry-run]
- *
- * Before any write it refuses a document whose Oxide roles do not resolve in the profile's pinned
- * deployment, or whose chains, contracts or tokens are not live.
- */
-
 export interface FeaturesPublishOptions {
   featuresPath: string
   bucket: string

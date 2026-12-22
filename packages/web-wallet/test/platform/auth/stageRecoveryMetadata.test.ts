@@ -1,4 +1,3 @@
-/** Several records staged in one write keep what this page's creation of each passkey knew. */
 import { bytesToBase64Url } from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
@@ -7,7 +6,6 @@ import { testAuth, testCore } from "../../support/page"
 
 describe("stageRecoveryMetadata", () => {
   it("records each passkey with its creation's handle and security-key mark, and only its own", async () => {
-    // A YubiKey, answered over USB from a laptop.
     const ceremony = new FakePasskeyCeremony({
       route: "cross-device",
       manager: "security-key",

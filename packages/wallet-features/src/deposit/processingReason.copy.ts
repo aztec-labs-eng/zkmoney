@@ -1,7 +1,3 @@
-/**
- * The words for why a funded deposit waits for its sweep, one wording per reason, so the activity
- * row, the detail sheet and the notification agree.
- */
 export default {
   "capacity": { headline: "Waiting for network capacity", short: "Waiting for capacity" },
   "ceiling": { headline: "Too large for network capacity", short: "Too large to process" },

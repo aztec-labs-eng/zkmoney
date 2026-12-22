@@ -32,7 +32,6 @@ const { makerPsm, uniswapV3, weth, skyConverter, erc4626, portalDeposit, lifi, c
   configs: ADAPTERS,
 });
 const BALANCE = { address: DAI, abi: erc20Abi, functionName: 'balanceOf', args: [RECIPIENT] } as const;
-/** Fixture tokens with literal types, so that the compiler checks the lanes that use them. */
 const DAI_LITERAL = '0x1000000000000000000000000000000000000001' as const;
 const USDC_LITERAL = '0x2000000000000000000000000000000000000002' as const;
 const LITERAL_PSM = { ...LITE_PSM, stable: DAI_LITERAL, gem: USDC_LITERAL };
@@ -91,7 +90,6 @@ describe('compilePaidLane', () => {
   });
 
   test('a literal token and a plain Address mix in a lane', () => {
-    // The fixtures are plain `Address`, so the literal is the lane token.
     const sell = makerPsm.buyGem({ psm: LITE_PSM, minOut: MIN_OUT });
     expect(compile(DAI_LITERAL, lane => lane.step(sell).to(RECIPIENT)).calls).toHaveLength(1);
   });
@@ -189,7 +187,6 @@ describe('compileCalls', () => {
   });
 });
 
-/** Compiles one lane of `token`, with its own adapters as the forbidden recipients unless `adapters` says otherwise. */
 function compile<Token extends Address>(token: Token, build: BuildLane<Token>, adapters?: Address[]) {
   const spec = buildFromEmptyLane(build);
   return compilePaidLane(token, spec, adapters ?? spec.steps.map(step => step.adapter));

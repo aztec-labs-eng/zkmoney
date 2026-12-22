@@ -1,8 +1,3 @@
-/**
- * The gross / fee / net split a withdrawal's detail sheet reads off the record. What is pinned is
- * the arithmetic and the encoding of each field, and the two records that carry no split at all:
- * one written without a tip, and one whose whole amount went to the tip.
- */
 import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -62,7 +57,6 @@ describe("withdrawalAmounts", () => {
 
     expect(a.grossAtomic).toBe(120000000000000000000n)
     expect(a.tipAtomic).toBe(100000000000000000n)
-    // A regression that re-parsed the raw strings would multiply by 10^18.
     expect(a.grossAtomic).not.toBe(parseUnits("120000000000000000000", 18))
     expect(a.tipAtomic).not.toBe(parseUnits(TIP, 18))
   })
@@ -92,7 +86,6 @@ describe("withdrawalAmounts", () => {
     expect(a.feeAtomic).toBe(parseUnits("1.1", 18))
     expect(a.netDisplay).toBe("0.71")
 
-    // A record that offered no prover tip splits on the relayer tip alone.
     expect(
       withdrawalAmounts({
         tokenDecimals: 18,
@@ -115,7 +108,6 @@ describe("withdrawalAmounts", () => {
     expect(a.feeAtomic).toBe(parseUnits("0.2", 18))
     expect(a.netDisplay).toBe("1.8")
 
-    // A record without an executor fee splits on the tips alone.
     expect(
       withdrawalAmounts({ tokenDecimals: 18, amount: "1", relayerTip: TIP }).withdrawalFeeAtomic,
     ).toBe(0n)
@@ -149,7 +141,7 @@ describe("swapWithdrawalAmounts", () => {
     tokenDecimals: 18,
     amount: "100.25",
     rawAmount: parseUnits("100.25", 18).toString(),
-    relayerTip: TIP, // 0.1
+    relayerTip: TIP,
     swapOutput: "ETH" as const,
     swapRelayerTip: parseUnits("0.15", 18).toString(),
     swapEstimatedOut: parseUnits("0.5", 18).toString(),
@@ -265,7 +257,7 @@ describe("swapWithdrawalAmounts", () => {
       tokenDecimals: 18,
       amount: "100.25",
       rawAmount: parseUnits("100.25", 18).toString(),
-      relayerTip: TIP, // 0.1
+      relayerTip: TIP,
       swapOutput: "USDC" as const,
       swapOutputDecimals: 6,
       bridgeOut: {
@@ -273,7 +265,7 @@ describe("swapWithdrawalAmounts", () => {
         chainId: 8453,
         chainName: "Base",
         minReceived: "99000000",
-        acrossFee: "50000", // 0.05 USDC
+        acrossFee: "50000",
         nonce: `0x${"01".repeat(32)}` as const,
         recoveryCommitment: `0x${"02".repeat(32)}` as const,
         relayerTip: parseUnits("0.1", 18).toString(),

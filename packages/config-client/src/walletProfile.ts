@@ -1,6 +1,3 @@
-// Wallet-side profile boot: obtain the document (live; the build's baked snapshot when the server
-// is unreachable or the consumer forces it), verify identity, resolve the version `current` names.
-
 import type { ContractServiceConfig, SourceArtifactManifest } from "@obsidion/core/types"
 import {
   ConfigProfileError,
@@ -43,19 +40,9 @@ export class ProfileNetworkMismatchError extends WalletProfileError {
 export interface ResolveWalletProfileInput {
   profileUrl: string | undefined
   expectedProfileId: string | undefined
-  /** The build's active network. `ProfileNetwork` values and the `Network` enum's values coincide. */
   network: string
   expectedRollupVersion?: string
-  /**
-   * The document this build baked in. Consulted only when the live fetch fails as `UNREACHABLE`;
-   * every other failure stays fatal, and the snapshot runs the same checks a served document does.
-   */
   bakedProfile?: unknown
-  /**
-   * Boot from `bakedProfile` without fetching the active profile, and past the snapshot's own
-   * expiry. Identity, network and version checks still run. For a consumer whose user has chosen
-   * the shipped configuration over a profile nobody publishes anymore.
-   */
   forceBakedProfile?: boolean
   fetchImpl?: typeof fetch
   now?: () => Date
@@ -68,21 +55,15 @@ export interface WalletProfileBoot {
   version: ConfigVersion
   snapshot: ContractServiceConfig
   nodeUrl: string
-  /** Rollups named by embedded versions and previous-generation profiles. */
   sourceRollups: readonly WalletSourceRollup[]
-  /** Historical references that could not supply a migration source. */
   sourceRollupIssues: readonly WalletSourceRollupIssue[]
-  /** `bakedProfile` booted the wallet: the live fetch was unreachable, or `forceBakedProfile` asked. */
   bootedFromBakedProfile: boolean
-  /** The live failure a snapshot boot stood in for. Absent when the active fetch was skipped. */
   liveFailure?: { code: ConfigProfileErrorCode; message: string }
-  /** A forced boot's snapshot has passed its `expiresAt`. */
   bakedProfileExpired?: boolean
 }
 
 export interface WalletSourceRollup extends RetiredRollupVersion {
   contracts: ContractServiceConfig
-  /** A previous generation's artifact manifest; a version of the active generation shares its own. */
   artifacts?: SourceArtifactManifest
 }
 
@@ -92,7 +73,6 @@ export interface WalletSourceRollupIssue {
   message: string
 }
 
-/** What a consumer expects of the document it boots from. `source` names it in errors. */
 export interface WalletProfileExpectations {
   source: string
   expectedProfileId: string
@@ -105,19 +85,10 @@ export type ResolvedWalletProfile = Omit<
   "bootedFromBakedProfile" | "liveFailure" | "bakedProfileExpired"
 >
 
-/**
- * Everything after "obtain the document": identity, network, rollup, the live version, the vkey
- * compare, the snapshot. Pure, so the live path, the baked path and a build-time check run one
- * rulebook.
- */
 export function resolveWalletProfileDocument(
   profile: ConfigProfile,
   expect: WalletProfileExpectations,
 ): ResolvedWalletProfile {
-  // Two mixup axes, two checks, both fatal. `profileId` asks "is this the document this build
-  // was built against" — the URL is untrusted config and cannot vouch for itself, while the
-  // expected id is baked in and can. It runs FIRST so a wrong document is named as such before
-  // the narrower network question.
   if (profile.profileId !== expect.expectedProfileId) {
     throw new WalletProfileError(
       "IDENTITY_MISMATCH",
@@ -179,7 +150,6 @@ function distinctSourceRollups(sources: readonly WalletSourceRollup[]): WalletSo
   return [...found.values()]
 }
 
-/** Read previous generations without blocking active-profile boot. */
 async function resolvePreviousGenerations(
   profile: ConfigProfile,
   options: PreviousGenerationOptions,
@@ -340,11 +310,6 @@ export async function resolveWalletProfile(
   return { ...resolved, bootedFromBakedProfile: false }
 }
 
-/**
- * The retry screen shows one message, so the snapshot's own failure names the live one. The error
- * keeps its class and code; `message` is redefined rather than assigned, since some error types
- * expose it read-only, and the live failure also rides along as `cause`.
- */
 function withLiveFailure(snapshotError: unknown, live: ConfigProfileError): unknown {
   if (!(snapshotError instanceof Error)) return snapshotError
   Object.defineProperty(snapshotError, "message", {

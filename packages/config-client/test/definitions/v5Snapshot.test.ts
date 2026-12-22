@@ -1,4 +1,3 @@
-/** The v5Snapshot feature's payload. */
 import { describe, expect, it } from "vitest"
 import { parseFeaturesDocument } from "../../src/index.js"
 

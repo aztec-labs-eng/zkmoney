@@ -1,18 +1,3 @@
-/**
- * Freezes a retired sandbox portal for frozen-source migration QA. `freeze()` snapshots the rollup's proven
- * checkpoint, so the script first waits until the user's funds are in a proven block: the L2 tip at start, or the
- * block of `--after-tx`. AZTEC_NODE_URL names the portal's rollup node. A portal freezes only once its rollup is not
- * its registry's canonical one, so the script first makes a stand-in rollup canonical. The deployment's other bridges
- * freeze with it, also when it is already frozen.
- *
- * `--unprocessed-after <L1 tx>` leaves the portal deposit of that L1 transaction (a SIPA sweep, say) unprocessed:
- * it freezes before a checkpoint absorbs the deposit, then mines L1 past the deposit's finality, which the refund
- * classifier requires.
- *
- * Usage:
- *   pnpm --filter @obsidion/sandbox-env oxide:sandbox:freeze-portal [--portal <address>] [--after-tx <L2 tx hash>]
- *     [--unprocessed-after <L1 tx hash>]
- */
 import { existsSync, readFileSync } from "fs"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
@@ -36,11 +21,8 @@ import {
 
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
-// The sandbox deployer owns every portal; it is also the relayer's key.
 const DEFAULT_RELAYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
-/** The relayer sends from the same key, so a send can lose the nonce race. */
 const NONCE_RACE = /nonce too low|replacement transaction underpriced|already known/i
-/** Anvil's default finality lag: 2 epochs of 32 slots. */
 const FINALITY_BLOCKS = 64
 
 const env = (name: string, fallback = "") => process.env[name] || fallback
@@ -51,7 +33,6 @@ function retiredPortal(): string {
   return bridge.portal
 }
 
-/** The mock enclave co-signs refunds only for the portal it was started for. */
 function assertEnclaveBound(portal: string): void {
   if (!existsSync(MOCK_TEE_ENV_PATH))
     throw new Error(`mock TEE env not found at ${MOCK_TEE_ENV_PATH}`)
@@ -93,7 +74,6 @@ export async function freezeSandboxPortal(options: {
   let target: number = await node.getBlockNumber()
   if (options.afterTx) {
     const receipt = await node.getTxReceipt(TxHash.fromString(options.afterTx))
-    // A pending or unknown hash has no block, and freezing now would leave its funds out.
     if (receipt.blockNumber === undefined)
       throw new Error(`L2 tx ${options.afterTx} is ${receipt.status}, not mined; freeze once it is`)
     target = Number(receipt.blockNumber)
@@ -126,10 +106,6 @@ export async function freezeSandboxPortal(options: {
   }
 }
 
-/**
- * Freezes the other bridges of `portal`'s deployment. A live bridge of a deployment on a retired rollup fails the
- * wallet's old-funds check. The mock enclave refunds none of their funds.
- */
 async function freezeSiblings(
   l1Client: ReturnType<typeof createExtendedL1Client>,
   portal: string,
@@ -150,7 +126,6 @@ async function freezeSiblings(
   }
 }
 
-/** Retries a send from the relayer's key that lost the nonce race. */
 async function racingRelayer<T>(send: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -162,7 +137,6 @@ async function racingRelayer<T>(send: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The portal deposit of an L1 transaction, which no checkpoint has absorbed yet. */
 async function unprocessedDeposit(
   l1Client: ReturnType<typeof createExtendedL1Client>,
   portal: OxidePortalContract,

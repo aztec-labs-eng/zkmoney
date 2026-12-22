@@ -1,5 +1,3 @@
-// A passkey addition: passkey A signs an AddPasskey SIPA that adds passkey B. The addition moves the funds to a new L2
-// address that commits the passkey set {A, B}. After a freeze, B refunds that address's note.
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -79,9 +77,7 @@ describe('e2e_add_passkey', () => {
   let publicClient: PublicClient;
   let portal: Portal;
   let broadcaster: BroadcasterContract;
-  /** Commits the passkey set {A}. */
   let accountA: PasskeyTestAccountData;
-  /** Commits the passkey set {A, B}, with B as its first signer. */
   let accountAB: PasskeyTestAccountData;
   let owner: Address;
   let accountMetadataRegistry: Address;
@@ -92,7 +88,6 @@ describe('e2e_add_passkey', () => {
   let record: UserRecordArg;
 
   beforeAll(async () => {
-    // A passkey test account's first signer is its own passkey.
     accountA = await getPasskeyTestAccountData(Fr.random(), Fr.random());
     passkeyA = accountA.signers[0];
     accountAB = await getPasskeyTestAccountData(Fr.random(), Fr.random(), [passkeyA]);
@@ -135,7 +130,6 @@ describe('e2e_add_passkey', () => {
       rows: [{ token: portal.token.address, portal: portal.portal.address.toString() as Address }],
       fees: defaultForwardingTableFees({ addPasskeySIPAFactory }),
     });
-    // The deposit subsidy sweeps a passkey addition without a subsidy.
     await setSweepGasCeiling(l1Client, publicClient, portal.depositSubsidyAddress.toString() as Address, {
       sipaFactory: addPasskeySIPAFactory,
       gas: 0n,
@@ -146,7 +140,6 @@ describe('e2e_add_passkey', () => {
       abi: NameRegistryAbi,
       functionName: 'accountMetadataRegistry',
     });
-    // The suite's L1 account stands in for the registration controller.
     expect(DOMAIN_OWNER.address).toBe(l1Client.account.address);
 
     logger.info('Funding the first L2 address');
@@ -169,7 +162,6 @@ describe('e2e_add_passkey', () => {
     await refundWithPasskeyB();
   });
 
-  /** Deploys `owner` with passkey A, claims a name and points its record to the first L2 address. */
   async function createAccountWithPasskeyA(): Promise<void> {
     const { l1Client, rollupVersion } = setup.context.deployL1ContractsValues;
     const named = await deployNamedAccount(l1Client, publicClient, {
@@ -204,9 +196,6 @@ describe('e2e_add_passkey', () => {
     await setUserRecord(l1Client, publicClient, accountMetadataRegistry, owner, record);
   }
 
-  /**
-   * Moves `from` to `to` with an AddPasskey SIPA that passkey A signs. The account ends with `keysAfter`, in order.
-   */
   async function addPasskey(args: AddPasskeyChange & { from: PasskeyTestAccountData }): Promise<void> {
     const addition = await buildSipa(args.to, args.add);
     const operation = signWithPasskeyA(addition);
@@ -217,7 +206,6 @@ describe('e2e_add_passkey', () => {
     record = addition.newRecord;
   }
 
-  /** One user operation adds `add` and points the record to `to`. */
   function buildSipa(to: PasskeyTestAccountData, add: AddedPasskey): Promise<AddPasskeySipa> {
     return buildAddPasskeySipa(publicClient, {
       addPasskeySIPAFactory,
@@ -235,7 +223,6 @@ describe('e2e_add_passkey', () => {
     });
   }
 
-  /** The broadcast operation that deploys and sweeps the add-passkey SIPA with passkey A's signature. */
   function signWithPasskeyA(addition: AddPasskeySipa): BroadcastL1Operation {
     const token = portal.token.address;
     return buildAddPasskeySweep(addition, passkeySignature(passkeyA.privateScalar, addition.userOpHash), {
@@ -255,9 +242,6 @@ describe('e2e_add_passkey', () => {
     return { relayer, ownerEth };
   }
 
-  /**
-   * Withdraws `amount` from `from` to the add-passkey SIPA with its notification and sweep, and waits for the relayer.
-   */
   async function withdrawToAddPasskeySipa(
     from: PasskeyTestAccountData,
     to: PasskeyTestAccountData,
@@ -265,7 +249,6 @@ describe('e2e_add_passkey', () => {
     addition: AddPasskeySipa,
     operation: BroadcastL1Operation,
   ): Promise<void> {
-    // The withdrawal tip and the sweep fee clear the relayer's floor at this price.
     await setEthUsdPrice(setup, FLOOR_CLEARING_ETH_USD);
     const relayer = await RelayerHarness.start({
       rollupSetup: setup,
@@ -296,7 +279,7 @@ describe('e2e_add_passkey', () => {
           EthAddress.fromString(addition.sipa),
           amount,
           WITHDRAWAL_TIP,
-          0n, // proverTip
+          0n,
           broadcaster,
         )
         .submit(from.address, [
@@ -320,10 +303,6 @@ describe('e2e_add_passkey', () => {
     }
   }
 
-  /**
-   * Checks the account and record after the addition, the name notification, the deposit and the tips. Returns the
-   * deposit.
-   */
   async function expectAddedAndDeposited(
     addition: AddPasskeySipa,
     change: AddPasskeyChange,
@@ -345,17 +324,14 @@ describe('e2e_add_passkey', () => {
     expect(authKeys.map(({ key }) => key)).toEqual(
       change.keysAfter.map(signer => privateR1KeyToPublicKey(signer.privateScalar)),
     );
-    // A new device finds the added passkey and the wallet key encrypted to it by the passkey's credential ID.
     expect(await findPasskey(publicClient, owner, change.add.credentialId)).toEqual({
       index: BigInt(change.keysAfter.indexOf(change.add.signer)),
       passkey: privateR1KeyToPublicKey(change.add.signer.privateScalar),
       encryptedWalletKey: ENCRYPTED_WALLET_KEY,
     });
-    // Passkey A keeps the metadata it was installed with.
     expect(authKeys[0].metadata).toBe('0x');
     expect(await getUserRecord(publicClient, accountMetadataRegistry, owner)).toEqual(addition.newRecord);
     expect(await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner)).toBe(addition.intent.nonce + 1n);
-    // The account paid no gas for its operation.
     expect(await publicClient.getBalance({ address: owner })).toBe(ownerEthBefore);
     const notified = await getContract({
       address: namePortal,
@@ -378,7 +354,6 @@ describe('e2e_add_passkey', () => {
     return deposits[0];
   }
 
-  /** `to` finds the deposit through the SIPA notification, claims it and spends it to itself. */
   async function claimOnL2(
     from: PasskeyTestAccountData,
     to: PasskeyTestAccountData,
@@ -391,17 +366,14 @@ describe('e2e_add_passkey', () => {
     expect(event.intentHash).toBe(addition.deployArgs.intentHash);
     await setup.makeInboxMessageConsumable(Fr.fromString(deposit.args.key!));
     await portal.storeDeposit(to.address, amount, event.sharedSecretSalt, deposit.args.index!);
-    // The spend leaves a note for the frozen-notes refund to take.
     const anchor = await portal.transfer(to.address, to.address, amount);
     await setup.waitForReceiptProven(anchor);
     expect(await portal.getPrivateBalance(to.address)).toBe(amount);
     expect(await portal.getPrivateBalance(from.address)).toBe(0n);
   }
 
-  /** Freezes the portal, and passkey B refunds the new address's note. */
   async function refundWithPasskeyB(): Promise<void> {
     await portal.freeze();
-    // The addition of B takes the withdrawal tip and the sweep fee.
     const refunded = depositOf(AMOUNT);
     const notesToRefund = await portal.refundableFrozenNotes(accountAB.address);
     expect(notesToRefund).toHaveLength(1);
@@ -414,18 +386,12 @@ describe('e2e_add_passkey', () => {
   }
 });
 
-/**
- * What an address deposits after a passkey addition withdraws `amount` from it: the withdrawal tip and the sweep fee
- * go.
- */
 function depositOf(amount: bigint): bigint {
   return amount - WITHDRAWAL_TIP - ADD_PASSKEY_SWEEP_FEE;
 }
 
-/** A passkey that an addition adds, with its stand-in WebAuthn credential ID. */
 type AddedPasskey = { signer: StubPasskeySigner; credentialId: Hex };
 
-/** A passkey addition's target address, the passkey it adds, and the account's keys after it. */
 type AddPasskeyChange = {
   to: PasskeyTestAccountData;
   add: AddedPasskey;

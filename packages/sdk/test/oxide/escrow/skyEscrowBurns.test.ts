@@ -35,7 +35,6 @@ const sky = (factory: Address): SkyWithdrawalMemo => ({
   nonce: `0x${"ef".repeat(32)}` as Hex,
 })
 
-// The source keeps a memo only when its args derive `l1Recipient`, so the escrows are stubbed here.
 const burn = (n: number, memo?: SkyWithdrawalMemo): ScannedWithdrawEvent => ({
   txHash: `0x${n.toString(16).padStart(64, "0")}`,
   blockNumber: n,
@@ -61,12 +60,10 @@ describe("recoverSkyEscrowBurns", () => {
     }
     const args = { factories: [FACTORY], fromBlock: 7, toBlockExclusive: 12 }
     expect(await recoverSkyEscrowBurns(source, args)).toEqual({ burns: [ours], unread: false })
-    // The source reads the account's L2 blocks in exactly the range asked.
     expect(asked).toEqual([[7, 12]])
   })
 
   it("keeps a Sky burn whose memo carries an entry of an unknown type, and no swap's or bridge-out's burn", async () => {
-    // The burn as the source reads it: its memo's bytes, kept when they derive its recipient.
     const scanned = (n: number, l1Recipient: Address, memo: Buffer): ScannedWithdrawEvent => ({
       ...burn(n),
       l1Recipient,
@@ -128,7 +125,6 @@ describe("recoverSkyEscrowBurns", () => {
       scanned(8, swapEscrow, encodeWithdrawalMemo({ swap })),
       scanned(9, bridgeEscrow, encodeWithdrawalMemo({ bridge })),
     ]
-    // Each is a burn into an escrow of a factory at the address asked for.
     expect(others.map((b) => (b.swap ?? b.bridge)?.factory)).toEqual([factory, factory])
 
     const source = {

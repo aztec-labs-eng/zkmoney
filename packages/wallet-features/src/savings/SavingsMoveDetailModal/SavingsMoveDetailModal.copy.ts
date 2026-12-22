@@ -8,7 +8,6 @@ export default {
     stranded: "Didn't finish",
     credited: "Credited",
   },
-  // Proposed copy for what a delayed move waits on, pending review.
   delay: {
     releaseLate:
       "This move is taking longer than usual. You can finish it yourself or get its funds back.",

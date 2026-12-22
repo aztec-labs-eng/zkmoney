@@ -25,7 +25,6 @@ const event = {
 }
 let factoryReads = 0
 const input = () => ({
-  // The factory's portal immutables.
   publicClient: {
     readContract: async ({ functionName }: { functionName: string }) => {
       factoryReads++
@@ -90,7 +89,6 @@ describe("refundable Savings deposits", () => {
   it("does not count a duplicate memo or a removed log twice", async () => {
     h.logs.mockResolvedValue([event, { ...event, removed: true }])
     expect(await refundableSavingsDeposits({ ...input(), moves: [move, move] })).toHaveLength(1)
-    // One factory's two portals, read once for both moves.
     expect(factoryReads).toBe(2)
   })
   it("propagates a failed deposit scan instead of reporting no funds", async () => {

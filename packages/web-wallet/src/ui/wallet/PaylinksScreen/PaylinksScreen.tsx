@@ -29,7 +29,6 @@ import { PAYLINKS_PATH } from "../../shell/navPaths"
 import copy from "./PaylinksScreen.copy"
 import styles from "./PaylinksScreen.module.css"
 
-/** The links the user sent that still hold their funds, each with its cancel or reclaim and its link. */
 export function PaylinksScreen() {
   return (
     <ActivityDetailHost>
@@ -74,7 +73,6 @@ function Paylinks() {
   )
 }
 
-/** One unclaimed link: Cancel takes its escrow back, Copy link hands it out again. */
 export function PaylinkEntry({
   item,
   host,
@@ -86,9 +84,7 @@ export function PaylinkEntry({
     ActivityHost,
     "linkRecovery" | "copyLink" | "copiedLinkId" | "links" | "network" | "open"
   >
-  /** The phone layout, which the compact width takes too: the actions sit under the row. */
   phone: boolean
-  /** The Page's clock, which dates the row. */
   now: number
 }) {
   const row = rowView(item, localDay(now))

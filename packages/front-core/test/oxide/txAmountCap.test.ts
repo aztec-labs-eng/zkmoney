@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The portal's per-operation cap: kept per portal, retried on a backoff while read, read again after a failure. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toHex, type Address } from "viem"
 import { Network } from "@obsidion/core/constants"
@@ -23,7 +22,6 @@ const txAmountCap = (reads: ChainFacts, portal: Address) => reads.txAmountCap(po
 let next = 1
 const portal = (): Address => `0x${(next++).toString(16).padStart(40, "a")}`
 
-/** The L1 node: its `eth_call`s answer in turn, and the last answer repeats. */
 function node(...answers: (bigint | Error)[]) {
   const calls = vi.fn()
   const answer = ({ id, method }: { id: number; method: string }) => {
@@ -59,7 +57,6 @@ describe("txAmountCap", () => {
     await vi.runAllTimersAsync()
     expect(cap.get()).toMatchObject({ status: "ready", value: 5n })
     expect(calls).toHaveBeenCalledTimes(3)
-    // The backoff waited 1 s, then 2 s.
     expect(Date.now() - start).toBeGreaterThanOrEqual(3_000)
     off()
   })

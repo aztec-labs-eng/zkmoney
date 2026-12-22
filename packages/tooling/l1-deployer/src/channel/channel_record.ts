@@ -12,9 +12,6 @@ export type ChannelBody = Json & {
 };
 export type ChannelReceipt = UnitRecord<ChannelBody>;
 
-// A channel serves one L2, not a bridge: neither contract knows about one, so every bridge on that L2 can use the
-// same pair. Its anchor is the two contracts and the L2; the Broadcaster's address does not depend on the rollup, so
-// the L2 must be part of the anchor for a channel ID to stay on one.
 export const channelUnit: UnitSpec<ChannelBody> = {
   kind: 'channel',
   stages: ['verified'],
@@ -25,7 +22,6 @@ export const channelUnit: UnitSpec<ChannelBody> = {
     executor: { address: body.executor.address, codeHash: body.executor.codeHash },
     broadcaster: { address: body.broadcaster.address, classId: body.broadcaster.classId },
   }),
-  // A rerun that reuses both contracts publishes nothing.
   facts: body => channelUnit.fixed(body),
   parseBody: (r, { environment }) => {
     requireL1Chain(environmentChain(environment), r, 'channel is on another chain');

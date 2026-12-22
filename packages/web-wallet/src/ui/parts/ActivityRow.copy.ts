@@ -10,9 +10,7 @@ export default {
     unknownSender: "Unknown sender",
     tag: "@{tag}",
     backupPasskeyAdded: "Backup passkey added",
-    // Proposed: a backup passkey funding's title until its add runs.
     backupPasskeyFunding: "Backup passkey funding",
-    // Proposed: a backup passkey add's fee row until its add runs.
     backupPasskeyFee: "Backup passkey fee",
     bridgeIn: "Deposit",
   },
@@ -30,7 +28,6 @@ export default {
   },
   status: {
     pending: "Pending",
-    // Proposed copy, pending review: a deposit on its way in.
     arriving: "Arriving",
     failed: "Failed",
     paid: "Paid",
@@ -39,11 +36,9 @@ export default {
     unpaid: "Unpaid",
     paymentDetected: "Payment detected",
     releasing: "Releasing",
-    // Proposed: a backup passkey add's fee row until its add runs.
     inProgress: "In progress",
   },
   stuck: "Taking longer than usual",
-  // Proposed: a backup passkey fee row's line, in place of its time: the hold sent on top.
   hold: {
     held: "{amount} held",
     returned: "{amount} returned",
@@ -56,7 +51,6 @@ export default {
   action: {
     checkAgain: "Check again",
     sweep: "Add to balance",
-    // Proposed: a feed row's own sweep button.
     sweepRow: "Add",
     recover: "Recover",
     finalize: "Finalize manually",
@@ -74,15 +68,12 @@ export default {
   shareText: "I sent you {amount} on zk.money",
   aria: {
     withdrawal: "Open withdrawal details",
-    // Proposed.
     backupPasskey: "Open backup passkey details",
-    // Proposed: the row opens the add's progress while it runs.
     backupProgress: "Open backup passkey progress",
     upgrade: "Open upgrade details",
     deposit: "Open deposit details",
     request: "Open request details",
     requestLink: "Open request link details",
-    // Proposed.
     split: "Open split details",
     transaction: "Open payment details",
     oldVersionWithdrawal: "Open the withdrawal on Ethereum",

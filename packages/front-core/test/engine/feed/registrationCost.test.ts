@@ -5,7 +5,6 @@ import { registrationCost } from "../../../src/engine/feed/feedRules"
 
 const cents = (n: bigint) => (n * 10n ** 16n).toString()
 
-// A ticket signup: 0.85 burned, 0.65 reached the address, its 0.50 fee swept and 0.15 came back.
 const burn = {
   localId: "wdraw_registration_a1",
   intent: "registration",
@@ -40,7 +39,6 @@ describe("registrationCost", () => {
   })
 
   it("names no cost it cannot know", () => {
-    // A rebuilt burn before its sweep, and a sweep that took other money paid to the address.
     expect(registrationCost({ ...rebuilt, phase: "finalizing_l1" }, swept)).toBeUndefined()
     const shared = [{ ...sweep, netAmount: cents(25n) }]
     expect(registrationCost(rebuilt, { ...swept, sweeps: shared })).toBeUndefined()
@@ -48,7 +46,6 @@ describe("registrationCost", () => {
     expect(registrationCost({ ...burn, intent: undefined }, undefined)).toBeUndefined()
   })
 
-  // A zero-minimum schedule leaves the bridge remainder, which the signup review counts as fee.
   it("counts a return of at most the bridge remainder as cost, as the review does", () => {
     const dust = { ...burn, rawAmount: cents(71n), returned: cents(1n) } as WithdrawalRecord
     expect(registrationCost(dust, undefined)).toBe(71n * 10n ** 16n)

@@ -27,7 +27,6 @@ const toB = (webauthnData: AccountState["signKeyConfig"]["webauthnData"], entere
   enteredAt,
 })
 
-/** Each event from each record: the record it leaves, or undefined when it leaves it as it is. */
 const TABLE: [string, AccountState | undefined, AccountEvent, AccountState | undefined][] = [
   ["a save with no record", undefined, saved, toB(OTHER)],
   ["a save over another account, keeping its entry mark", entered, saved, toB(OTHER, 5)],

@@ -15,12 +15,6 @@ export type XmtpEnv = (typeof XMTP_ENVS)[number]
 export const NETWORKS = [Network.SANDBOX, Network.TESTNET] as const
 export type SupportedNetwork = (typeof NETWORKS)[number]
 
-/**
- * The effective oxide manifest after precedence. Four things in this package read the manifest —
- * ContractService, the TEE signer, tag resolution and sandbox registration — and an override that
- * moved some but not others would leave the bot signing against a different enclave than it
- * resolves addresses from. Carried on the config so `makeResolveTag`'s callers inherit it.
- */
 export type EffectiveOxidePointer = OxideEnvProfile
 
 export interface ResolvedConfig {
@@ -28,7 +22,6 @@ export interface ResolvedConfig {
   snapshot: ContractServiceConfig
   oxidePointer: EffectiveOxidePointer
   aztecNodeUrl: string
-  /** L1 RPC for Registry tag resolution (forward-resolves sender tags). */
   l1RpcUrl: string
   l1ChainId: number
   xmtpEnv: XmtpEnv
@@ -59,9 +52,6 @@ function firstEnv(...keys: string[]): string | undefined {
 
 const DEFAULTS = {
   ensGatewayUrl: "",
-  // Empty string signals "auto-detect from Aztec node at runtime" — the wallet
-  // and ens-gateway key l2_bindings on the L1 rollup address (hex), so the CLI
-  // must use the same value or resolvers return 404.
   rollupId: "",
   home: defaultHome(),
 }
@@ -103,12 +93,6 @@ function defaultHome(): string {
 const xmtpEnvSchema = z.enum(XMTP_ENVS)
 const networkSchema = z.enum(NETWORKS)
 
-/**
- * `versionId` is resolved ONCE and handed to both the version lookup and the snapshot translator —
- * the translator falls back to the version `current` names when its second argument is omitted,
- * which would take the scalars from an overridden version and the contract addresses from a
- * different one.
- */
 async function resolveFromProfile(
   profileUrl: string,
   fetchImpl?: typeof fetch,
@@ -178,11 +162,6 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
     )
   }
 
-  // Which oxide deployment this is talking to is deployment IDENTITY, not a local endpoint: it
-  // comes from the document and nothing overrides it. An env var that could move it would
-  // recreate the split it exists to prevent, and would strand `expectedGitSha` — a pin only
-  // describes the manifest it was published against. To point somewhere else on sandbox, edit
-  // the sandbox profile; the document stays the single knob.
   const oxidePointer: EffectiveOxidePointer = {
     manifestUrl: layer.oxide.manifestUrl,
     portal: layer.oxide.portal,

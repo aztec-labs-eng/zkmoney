@@ -2,28 +2,13 @@ import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import { formatUnits, parseUnits } from "viem"
 import type { WithdrawalRecord } from "./types"
 
-/**
- * Gross / fee / net for an L2→L1 withdrawal, in exact base units plus display strings.
- *
- * Gross is what the burn removed from the L2 balance and what the row shows; net is what reaches
- * the recipient on L1. The fee is everything the recipient does not receive: the prover tip where
- * the burn offered one, the executor's fee, and the relayer tip the executor pays out of the rest.
- *
- * Encoding is per-field: `amount` is a human-decimal string, `rawAmount`, `relayerTip`,
- * `withdrawalFee` and `proverTip` are raw base-unit strings, all in units of `tokenDecimals`.
- */
 export interface WithdrawalAmounts {
   grossAtomic: bigint
-  /** Relayer tip, 0 where the record does not carry one. */
   tipAtomic: bigint
-  /** Prover tip, 0 where the burn offered none. */
   proverTipAtomic: bigint
-  /** The executor's fee, 0 where the record carries none. */
   withdrawalFeeAtomic: bigint
-  /** The tips and the fee — the whole deduction. */
   feeAtomic: bigint
   netAtomic: bigint
-  /** False on records written without a relayer tip — hide the breakdown. */
   feeKnown: boolean
   grossDisplay: string
   feeDisplay: string
@@ -47,7 +32,6 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
       ? BigInt(record.rawAmount)
       : parseAmount(record.amount, record.tokenDecimals)
 
-  // The portal takes the prover tip; the executor takes its fee and pays the relayer tip out of the rest.
   const feeAtomic = proverTipAtomic + withdrawalFeeAtomic + tipAtomic
   const diff = grossAtomic - feeAtomic
   const netAtomic = diff > 0n ? diff : 0n
@@ -66,27 +50,18 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
   }
 }
 
-/** Swap-on-withdraw view of a record: the DAI deductions ahead of the swap, the escrow's swap
- *  input, and the submit-time output estimate where recorded. The direct deductions come through
- *  {@link withdrawalAmounts}. */
 export interface SwapWithdrawalAmounts {
   grossAtomic: bigint
-  /** All DAI deductions ahead of the swap. */
   feeAtomic: bigint
-  /** False until every deduction is on the record — hide the fee/estimate breakdown before that. */
   feeKnown: boolean
-  /** `gross - fee - gas`, clamped at zero — the escrow's input to its route. */
   swapInputAtomic: bigint
-  /** The DAI the escrow swaps to ETH for gas, and the ETH quoted for it. Absent without a gas swap. */
   gas?: { daiAtomic: bigint; daiDisplay: string; ethOutDisplay?: string }
   grossDisplay: string
   feeDisplay: string
-  /** Absent when the record carries no quote, the fee is unknown, or nothing is left to swap. */
   estimate?: {
     outAtomic: bigint
     outDecimals: number
     outDisplay: string
-    /** Output units per 1 DAI: the quote over the swap input. */
     rate: number
   }
 }
@@ -106,21 +81,14 @@ type SwapWithdrawalAmountFields = WithdrawalAmountFields &
     | "executorSwap"
   >
 
-/** Across's input tokens on Ethereum, USDC and USDT, have 6 decimals. */
 export const ACROSS_INPUT_DECIMALS = 6
 
-/** What the recipient gets when a swap runs: a swap escrow's or a swapped payout's output. */
 export function withdrawalOutput(
   record: Pick<WithdrawalRecord, "swapOutput" | "stablecoinPayout">,
 ): WithdrawalRecord["swapOutput"] {
   return record.swapOutput ?? record.stablecoinPayout?.output
 }
 
-/**
- * Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. A swapped payout has no escrow: its
- * swap input is what the executor routes, and its output what arrived, else its quote. A gas share the executor skipped
- * stayed in the route.
- */
 export function swapWithdrawalAmounts(
   record: SwapWithdrawalAmountFields,
 ): SwapWithdrawalAmounts | undefined {
@@ -128,7 +96,6 @@ export function swapWithdrawalAmounts(
   if (record.swapOutput == null && !payout) return undefined
   const { grossAtomic, feeAtomic: directFeeAtomic } = withdrawalAmounts(record)
 
-  // A bridge-out keeps its escrow tip and Across's cut on `bridgeOut`.
   const { bridgeOut } = record
   const relayerTip = record.swapRelayerTip ?? bridgeOut?.relayerTip
   const acrossFee = bridgeOut
@@ -152,8 +119,6 @@ export function swapWithdrawalAmounts(
       : undefined
 
   let estimate: SwapWithdrawalAmounts["estimate"]
-  // What arrived, else the quote: a filled bridge-out's or an executor swap's paid amount, else the
-  // swap's estimate or the bridge's floor.
   const paid = record.executorSwap ? record.receivedAmount : bridgeOut?.filledAmount
   const estimatedOut = payout
     ? record.receivedAmount ?? payout.estimatedOut
@@ -182,8 +147,6 @@ export function swapWithdrawalAmounts(
   }
 }
 
-// A corrupt/legacy `amount` must not crash the detail sheet — mirror the degrade-to-zero posture
-// of the deposit amounts helper.
 function parseAmount(amount: string, decimals: number): bigint {
   try {
     return parseUnits(amount, decimals)

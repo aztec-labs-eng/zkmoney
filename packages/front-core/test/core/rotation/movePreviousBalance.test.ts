@@ -66,12 +66,10 @@ interface World {
   clock: { t: number }
   shape: SpendShape
   outcomes: Map<string, TxOutcome>
-  /** One runs between two reads of a chunk, in order; with none left the run is cancelled. */
   waits: Array<() => void | Promise<void>>
   log: string[]
   hashes: number
   destinationOk: boolean
-  /** The send's preparation, before it asks to sign. */
   prepare?: () => Promise<void>
   refuse?: Error
   afterHash?: Error
@@ -108,7 +106,6 @@ function harness(over: Partial<World> = {}, backend = memoryBackend()) {
     shape: vi.fn(async () => world.shape),
     cap: 2n * DAI,
     dust: DUST,
-    // As the runner runs it: the hash is on the chunk's Operation before `onTxHash`.
     send: vi.fn(
       async (
         amount: bigint,
@@ -147,7 +144,6 @@ function harness(over: Partial<World> = {}, backend = memoryBackend()) {
 
 type Run = ReturnType<typeof harness>
 
-/** Operation `operationId` begun and `sent` with `txHash`, then left to the chain. */
 async function sent(operations: Run["operations"], operationId: string, txHash: string) {
   await operations.begin({ operationId, flow: "backup-move", summary: "" })
   await operations.apply(operationId, { type: "sent", txHash })
@@ -155,14 +151,12 @@ async function sent(operations: Run["operations"], operationId: string, txHash: 
 }
 
 const stored = (run: Pick<Run, "saved">) => run.saved.move(ONE_KEY)
-/** The hash on the saved chunk's Operation. */
 const storedHash = async (run: Pick<Run, "saved" | "operations">) => {
   const move = await stored(run)
   return (
     move && withOperation(move, operationIndex(await loadRecords(run.operations.view))).op?.txHash
   )
 }
-/** A chunk saved in flight, its Operation sent with `txHash`. */
 const seed = async (
   run: Pick<Run, "saved" | "operations">,
   txHash = hash(9),

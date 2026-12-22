@@ -20,19 +20,6 @@ import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { derived } from "../../src/engine/store/store"
 import type { TokenTransaction } from "../../src/types/transactions"
 
-/**
- * Sandbox e2e for the chain-native web-wallet receive path: two wallets with no prior contact,
- * everything B learns rides the on-chain `Transfer.meta` and B's own `transferEvents` scan — no
- * XMTP, no off-chain hint anywhere. A sends with a tag + memo and the row lands attributed on one
- * scanner tick; a link-request row flips through the same tick via the meta reference entry; a forged sender tag
- * (registry resolves it to someone else) falls back to the raw address and adds no contact.
- *
- * The name registry is modeled by an in-test resolver pinned to the real on-chain addresses — the
- * registry has its own tests; this file exercises the meta encode → event → scan → attribute chain.
- *
- * Needs `aztec start --local-network`; run via `pnpm test:e2e:transfer-scan`.
- */
-
 const AMOUNT_HUMAN = "25"
 const NETWORK_ID = "aztec-sandbox-e2e"
 
@@ -46,7 +33,6 @@ const waitUntil = async (pred: () => Promise<boolean> | boolean, timeoutMs = 15_
 }
 
 describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () => {
-  // A = payer (funded), B = recipient running the scanner.
   let alice: BaseAccount
   let bob: BaseAccount
   let tokenService: TokenService
@@ -55,10 +41,8 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
   let tokenDecimals: number
   let rawAmount: bigint
 
-  // B's device state.
   let requests: Requests
   let transactions: Transfers
-  /** B's row as screens read it: paid once a receive carrying its id is stored. */
   const findRequest = (id: string) => requests.view.get().find((r) => r.id === id)
   let scanner: TransferEvents
   const contactsByAddr = new Map<string, string>()
@@ -82,11 +66,8 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       db: openDatabase(memoryBackend()),
       payments: derived([paying], (rows) => ({ ...rows, rows: rows.records, deposits: [] })),
     })
-    // Watched, so the view follows the payments.
     requests.view.subscribe(() => {})
 
-    // The registry knows alice's real tag; "mallory" is registered to bob — so alice claiming
-    // "mallory" is a forgery (tag resolves, but not to the on-chain sender).
     registry.set("alice", alice.getAddress().toString())
     registry.set("mallory", bob.getAddress().toString())
 
@@ -120,7 +101,6 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
         decimals: tokenDecimals,
       },
     })
-    // Only explicit passes scan, so "one poll" is literal per assertion.
     await scanner.pass(scanContext())
   }, TIMEOUT)
 
@@ -130,7 +110,6 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     networkId: NETWORK_ID,
   })
 
-  /** A pays B on-chain; anything B learns must come from the mined event's meta. */
   async function pay(meta: { requestId?: string; senderTag?: string; memo?: string }) {
     const transfer = await tokenService.sendToken(bob.getAddress(), AMOUNT_HUMAN, {
       userAccount: alice,
@@ -172,7 +151,6 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
       expect(row!.from).toBe("alice")
       expect(row!.memo).toBe(memo)
       expect(row!.senderL2Address?.toLowerCase()).toBe(alice.getAddress().toString().toLowerCase())
-      // Verified first-time sender is auto-added as a contact.
       expect(contactsByAddr.get(alice.getAddress().toString().toLowerCase())).toBe("alice")
     },
     TIMEOUT,
@@ -199,7 +177,6 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
   it(
     "a forged sender tag shows the raw address and adds no contact",
     async () => {
-      // Drop the contact auto-added above so attribution runs on the claimed tag, not the contact.
       contactsByAddr.clear()
       const sent = await pay({ senderTag: "mallory", memo: "it's me, mallory" })
 

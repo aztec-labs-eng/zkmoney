@@ -13,7 +13,6 @@ import { movePrices, type MovePriceRequest } from "../../../src/flows/savings/mo
 
 const ONE = 10n ** 18n
 
-/** A rail quote whose vault side lands `net`, in an 18-decimal asset. */
 const landing = (net: bigint): MoveQuote => ({
   routed: net,
   relayerTip: 0n,
@@ -24,7 +23,6 @@ const landing = (net: bigint): MoveQuote => ({
   withdrawalFee: 0n,
 })
 
-/** The move-in price over a rail that answers each amount with `answer`, and the amounts it was asked. */
 const pricing = (answer: (amount: bigint) => Promise<MoveQuote>) => {
   const asked: bigint[] = []
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })

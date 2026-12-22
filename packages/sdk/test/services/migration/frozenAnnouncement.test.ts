@@ -1,4 +1,3 @@
-// The lone announcement of a refunded batch whose carrier never landed, and when a run completes.
 import { describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -63,7 +62,6 @@ const interaction = (name: string) => ({
   }),
 })
 
-/** A source with one sent batch whose carrier the network dropped; each send takes the next hash. */
 async function fixture() {
   const saved = new Map<string, MigrationFundingBatch>()
   const receipts = new Map<string, Receipt>([[CARRIER, DROPPED]])
@@ -191,7 +189,6 @@ describe("a refunded batch whose carrier never landed", () => {
   it("is not announced while its refund has not run", async () => {
     const f = await fixture()
     f.chain.refunded = false
-    // The carrier has no send left, so it is not sent again either.
     f.saved.set("remaining-0", { ...f.first(), resends: MAX_MIGRATION_RESENDS })
 
     await expect(f.source.reconcileRemaining()).rejects.toBeInstanceOf(MigrationHaltedError)

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The request landing's flows: the checks a link passes before a payer pays, and who acts on them. */
 import type { PublicClient } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -52,7 +51,6 @@ const quote = (paymentUri: string) =>
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** A page whose Registry answers `status` for every tag. */
 function landingPage(status: RegistryTagResolution["status"] = "resolved") {
   const chain = {
     oxideTuple: { read: async () => ({ l2Token: L2_TOKEN }) },
@@ -68,7 +66,6 @@ function landingPage(status: RegistryTagResolution["status"] = "resolved") {
   } as unknown as AccountlessLandingDeps["page"]
 }
 
-/** An accountless landing whose each payee resolve is held until the test answers or fails it. */
 function accountless(
   packet = packetFor(),
   standing = false,
@@ -94,7 +91,6 @@ function accountless(
   return { flow, resolves }
 }
 
-/** A signed-in landing, and every hand-off it made to the send screen. */
 function signedIn({
   packet = packetFor(),
   standing = false,

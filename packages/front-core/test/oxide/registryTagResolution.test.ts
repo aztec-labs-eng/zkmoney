@@ -1,9 +1,3 @@
-/**
- * The shared resolution entrypoint's manifest sourcing: a caller-supplied pre-loaded tuple
- * short-circuits the manifest fetch (web type-ahead reads its cached tuple), while omitting it
- * fetches the pinned manifest as always.
- */
-
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { PublicClient } from "viem"
 import { Network } from "@obsidion/sdk"

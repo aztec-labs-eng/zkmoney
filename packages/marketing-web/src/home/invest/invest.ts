@@ -5,11 +5,6 @@ const LOOP = 6600
 const COUNT_AT = 750
 const COUNT_MS = 700
 
-/**
- * Plays the buy card while it is on screen: the amount types in, the ether counts up, the button
- * confirms and the 3D glyphs float. Hover or keyboard focus pauses it, and using the Buy button
- * stops it for good. Without it, or with reduced motion, the card stays as drawn.
- */
 export function mountInvest(root: HTMLElement, reduceMotion: boolean) {
   const stage = root.querySelector<HTMLElement>("[data-invest-stage]")
   const pay = root.querySelector<HTMLElement>("[data-invest-pay]")
@@ -60,7 +55,6 @@ export function mountInvest(root: HTMLElement, reduceMotion: boolean) {
     [4300, () => root.classList.remove("invest--bought")],
   ]
 
-  // The loop stops while the stage is offscreen, held or in a hidden tab.
   const running = () => !stopped && inView && !hovered && !focused && !document.hidden
   const sync = () => {
     const on = inView && !document.hidden

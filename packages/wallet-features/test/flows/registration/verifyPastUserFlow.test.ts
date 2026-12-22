@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The past-user modal's flow over a real page query and a wallet Store, with the list and the check standing in. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { createPace } from "@obsidion/core/cadence"
@@ -32,12 +31,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/**
- * A modal over a session whose account is `OWNER`, or none when `signedOut`; the list's answers,
- * the connected wallet and the remembered check are the test's. A check passes, stashing `LINK`
- * as the check does for the account it ran for, or no link when `noLink`. `tag` is the paid tag
- * waiting on activation.
- */
 function modal(
   answers: Record<string, boolean | "fail"> = {},
   claim = vi.fn(),
@@ -67,7 +60,6 @@ function modal(
       kept = { step: "confirmed", account: OLD }
     }),
     setOpen: vi.fn((next: boolean) => void (open = next)),
-    /** Whether the modal is still open. */
     isOpen: () => open,
   }
   const session = {
@@ -109,7 +101,6 @@ function modal(
   )
   const ended = new AbortController()
   flow.start(ended.signal)
-  /** The wallet connects `address`, as the picker would; undefined disconnects it. */
   const connects = (address: Hex | undefined) => wallet.set(address)
   return {
     flow,
@@ -205,7 +196,6 @@ describe("the past-user modal", () => {
     flow.type(OLD)
     connects(OTHER)
     flow.sign()
-    // A chain switch leaves the same wallet connected: nothing fills and nothing signs.
     connects(OTHER)
     expect(flow.view.get().address).toBe(OLD)
     expect(pastUser.check).not.toHaveBeenCalled()

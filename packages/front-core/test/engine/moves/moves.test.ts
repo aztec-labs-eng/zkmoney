@@ -73,7 +73,6 @@ describe("createMoveStore: versions", () => {
     expect(backend.entries.get("acct/meta/moves")).toBe("3")
   })
 
-  // An older build read a move's run and deposit unbound to its release (ZKM-2143).
   it.each(["1", "2"])(
     "reads again from its burn a version %s move an older build searched for, and flags one it saw deposited",
     async (version) => {

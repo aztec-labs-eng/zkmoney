@@ -16,8 +16,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** An app with a logo, as a way to pay. */
 export const Logo: Story = { args: { src: LOGO } }
 
-/** An app with no logo shows its initial. */
 export const Initial: Story = {}

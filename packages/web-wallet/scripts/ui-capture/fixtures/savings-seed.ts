@@ -45,7 +45,6 @@ const UNIT = 10n ** 18n
 const MAIN_BRIDGE = "brg-dai-capture"
 const FACTORY = "0x5e5c000000000000000000000000000000000fac"
 
-/** A vault the fixture holds shares of: its bridge, its price now and a rate window ago. */
 interface FixtureLine {
   holding: string
   bridgeId: string
@@ -55,16 +54,13 @@ interface FixtureLine {
   shareSymbol: string
   asset: Address
   assetSymbol: string
-  /** Answered for the asset where the demo's 18 is wrong. */
   assetDecimals?: number
   sharePrice: bigint
   sharePriceBefore: bigint
   shares: bigint
-  /** What the shares cost, in the asset. */
   cost: bigint
 }
 
-/** Sky: 500 shares at 1.10, worth $550.00 at 3.8% a year; they cost $540.00. */
 const SKY: FixtureLine = {
   holding: "fea-sky-capture",
   bridgeId: "brg-susds-capture",
@@ -80,7 +76,6 @@ const SKY: FixtureLine = {
   cost: 540n * UNIT,
 }
 
-/** A USDC vault: 300 shares at 1.05, worth $315.00 at 6.5% a year; they cost $300.00. */
 const USDC_VAULT: FixtureLine = {
   holding: "fea-vault-capture",
   bridgeId: "brg-vault-capture",
@@ -97,7 +92,6 @@ const USDC_VAULT: FixtureLine = {
   cost: 300n * 10n ** 6n,
 }
 
-/** A USDT vault the swap fixtures hold: 200 shares at 1.02, worth $204.00 at 8.1% a year. */
 const USDT_VAULT: FixtureLine = {
   holding: "fea-vault-usdt-capture",
   bridgeId: "brg-vault-usdt-capture",
@@ -114,7 +108,6 @@ const USDT_VAULT: FixtureLine = {
   cost: 200n * 10n ** 6n,
 }
 
-/** A DAI vault the swap fixtures list without holding, at 4.2% a year. */
 const DAI_VAULT: FixtureLine = {
   holding: "fea-vault-dai-capture",
   bridgeId: "brg-vault-dai-capture",
@@ -130,26 +123,18 @@ const DAI_VAULT: FixtureLine = {
   cost: 0n,
 }
 
-/** Both tips of a move, in DAI; a move in also pays the executor's fee. */
 const TIPS = (56n * UNIT) / 100n
 
-/** A fixture: the lines it holds shares of, in deployment order, and what its profile lists. */
 interface FixtureSpec {
   held: readonly FixtureLine[]
-  /** Undefined: the profile names none, so the deployment's default lists. */
   listed?: readonly FixtureLine[]
-  /** The balance store has not read the shares yet. */
   unread?: true
-  /** How the USDC vault's price reads go: no rate a window ago, or no price at all. */
   vault?: "unrated" | "unpriced"
-  /** The profile has no words for its lines. */
   unworded?: true
-  /** The executor has the Sky converter adapter, so Sky swaps with its vaults. */
   skyConverter?: true
 }
 
 const BOTH = { held: [SKY, USDC_VAULT], listed: [SKY, USDC_VAULT] } as const
-/** Three vaults on the executor, so each swaps into the others. */
 const SWITCH = {
   held: [USDC_VAULT, USDT_VAULT],
   listed: [USDC_VAULT, USDT_VAULT, DAI_VAULT],
@@ -174,13 +159,11 @@ const FIXTURES = {
 } as const satisfies Record<string, FixtureSpec>
 type SavingsFixture = keyof typeof FIXTURES
 const spec = (fixture: SavingsFixture): FixtureSpec => FIXTURES[fixture]
-/** The lines the deployment binds: those held, then those listed but not held. */
 const deployed = ({ held, listed = [] }: FixtureSpec) => [
   ...held,
   ...listed.filter((line) => !held.includes(line)),
 ]
 
-/** What the fixtures' profile calls each line; the vault is new. */
 const WORDS = {
   [SKY.holding]: {
     rateName: "Sky Savings Rate",
@@ -223,19 +206,6 @@ const WORDS = {
   },
 }
 
-/**
- * `?savingsFixture=<name>`: `funded` is one Sky holding with shares, a price, a settled move and
- * one on its way; `vaults` adds a listed USDC vault the account also holds; `delayed` holds both
- * with a move the relayer dropped in place of the one on its way. `fresh` lists the vault without
- * holding it. `exit` lists Sky alone while the vault's shares stay held; `delisted` lists none
- * while Sky's do. `loading` holds both with their shares unread; `unrated` reads no rate for the
- * vault, and `unpriced` no price. `unworded` is `funded` under a profile with no words. `switch`
- * holds a USDC and a USDT vault and lists a DAI one too, all on the executor, so each swaps into
- * the others; `switched` adds a swap pending, done, delayed and recovered; `switchUnworded` is
- * `switch` under a profile with no words. `skySwitch` holds Sky and the USDC vault on an executor
- * with the Sky converter adapter, so each swaps into the other. It needs an active `flowFixture`,
- * and each path a plan loads carries it.
- */
 export function savingsFixture(): SavingsFixture | null {
   const name = new URLSearchParams(location.search).get("savingsFixture")
   if (name === null || !fixtureState()) return null
@@ -244,17 +214,11 @@ export function savingsFixture(): SavingsFixture | null {
   return name as SavingsFixture
 }
 
-/** The holdings `fixture`'s profile lists; undefined where the deployment's default stands. */
 export const savingsListed = (fixture: SavingsFixture): readonly string[] | undefined =>
   spec(fixture).listed?.map((line) => line.holding)
 
-/** `fixture`'s profile's words for each line. */
 export const savingsWords = (fixture: SavingsFixture) => (spec(fixture).unworded ? {} : WORDS)
 
-/**
- * The demo's bridge and each of `fixture`'s vault bridges: Sky's bound by a Sky feature, any other
- * by a vault feature on the deployment's executor.
- */
 export function savingsDeployment(fixture: SavingsFixture = "funded"): PinnedOxideDeployment {
   const fixtureSpec = spec(fixture)
   const lines = deployed(fixtureSpec)
@@ -317,10 +281,6 @@ const SELECTOR = {
 const word = (value: bigint): Hex => `0x${value.toString(16).padStart(64, "0")}`
 const LINES = [SKY, USDC_VAULT, USDT_VAULT, DAI_VAULT]
 
-/**
- * Answers each vault's reads, its symbol and the share price by the block asked, and its asset's
- * symbol and decimals; `vault` takes the USDC vault's price or rate away. `base` answers the rest.
- */
 export function savingsRpc(base: RpcHandler, vault?: FixtureSpec["vault"]): RpcHandler {
   return async (method, params = []) => {
     const [call, block] = params as [{ data?: Hex; to?: string } | undefined, unknown]
@@ -334,7 +294,6 @@ export function savingsRpc(base: RpcHandler, vault?: FixtureSpec["vault"]): RpcH
     const line = LINES.find((held) => held.vault === to)
     if (line && selector === SELECTOR.convertToAssets) {
       const latest = block === undefined || block === "latest"
-      // No data: a vault with no code at the block read, so no price or no rate.
       const reads = line === USDC_VAULT ? vault : undefined
       if (reads === "unpriced" || (reads === "unrated" && !latest)) return "0x"
       return word(latest ? line.sharePrice : line.sharePriceBefore)
@@ -347,12 +306,10 @@ export function savingsRpc(base: RpcHandler, vault?: FixtureSpec["vault"]): RpcH
   }
 }
 
-/** A move's quote at its line's price and the fixture's fees, without an L1 read. */
 function lineQuote(line: FixtureLine, direction: MoveDirection, amount: bigint): MoveQuote {
   const asset = 10n ** BigInt(line.assetDecimals ?? 18)
   const assets = (dai: bigint) => (dai * asset) / UNIT
   const fee = direction === "in" ? DEMO_WITHDRAWAL_FEE : 0n
-  // In DAI: what the burn is worth, and what the fees leave of it.
   const value = direction === "in" ? amount : (((amount * line.sharePrice) / UNIT) * UNIT) / asset
   const net = value - fee - TIPS
   if (net <= 0n)
@@ -375,7 +332,6 @@ function lineQuote(line: FixtureLine, direction: MoveDirection, amount: bigint):
   }
 }
 
-/** A move's quote at its holding's own price and asset decimals, as the move sheet reads it. */
 export function savingsQuote(
   holdingId: string,
   direction: MoveDirection,
@@ -386,17 +342,12 @@ export function savingsQuote(
   return lineQuote(line, direction, amount)
 }
 
-/** An L1 the capture's routes never read: they are built only for the rails they bind. */
 const NO_L1 = createPublicClient({
   transport: custom({
     request: () => Promise.reject(new WalletError("invariant", "the capture reads no rail's L1")),
   }),
 })
 
-/**
- * What the engine offers each of `fixture`'s lines to swap into, over the rails the session binds
- * for its holdings: the demo builds no account, so its own rails are never bound.
- */
 export function savingsVaultSwapTargets(
   fixture: SavingsFixture,
 ): ReadonlyMap<string, readonly string[]> {
@@ -416,11 +367,9 @@ const lineOf = (holdingId: string) => {
   return line
 }
 
-/** A swap's quote at both lines' prices, less the fixture's tips; the vaults take any amount. */
 function vaultSwapQuote(from: FixtureLine, into: FixtureLine, amount: bigint): MoveQuote {
   const scale = (line: FixtureLine) => 10n ** BigInt(line.assetDecimals ?? 18)
   const redeemed = (amount * from.sharePrice) / UNIT
-  // In DAI: what the shares are worth, and what the tips leave of it.
   const value = (redeemed * UNIT) / scale(from)
   const net = value - TIPS
   if (net <= 0n)
@@ -430,7 +379,6 @@ function vaultSwapQuote(from: FixtureLine, into: FixtureLine, amount: bigint): M
   const conversionOut = (net * scale(into)) / UNIT
   const expectedOut = (conversionOut * UNIT) / into.sharePrice
   return {
-    // The shares the tips leave: the route keeps them, the relayer the rest.
     routed: (amount * net) / value,
     relayerTip: TIPS / 2n,
     conversionOut,
@@ -442,26 +390,22 @@ function vaultSwapQuote(from: FixtureLine, into: FixtureLine, amount: bigint): M
   }
 }
 
-/** A swap's quote without an L1 read. */
 export const savingsVaultSwapQuote = (fromId: string, toId: string, amount: bigint): MoveQuote =>
   vaultSwapQuote(lineOf(fromId), lineOf(toId), amount)
 
 const DAY = 86_400_000
 
-/** The `delayed` fixture's move: a move in to Sky the relayer dropped after its max pending age. */
 const DROPPED = {
   id: "capture-move-dropped",
   amount: 75n * UNIT,
   age: RELAYER_MAX_PENDING_AGE_MS + DAY,
 }
 
-/** The `switched` fixture's swaps out of the USDC vault, each in its own state. */
 const SWITCHES: readonly {
   id: string
   into: FixtureLine
   amount: bigint
   age: number
-  /** Past the burn: the route ran and the destination claimed, or the shares came back. */
   end?: "claimed" | "recovered"
 }[] = [
   { id: "capture-switch-pending", into: USDT_VAULT, amount: 40n * UNIT, age: 6 * 60_000 },
@@ -487,7 +431,6 @@ const SWITCHES: readonly {
   },
 ]
 
-/** What the `switched` fixture's swaps took from a line's shares, or landed in them. */
 const switchedShares = (line: FixtureLine): bigint =>
   SWITCHES.reduce(
     (shares, { into, amount, end }) =>
@@ -499,10 +442,8 @@ const switchedShares = (line: FixtureLine): bigint =>
     0n,
   )
 
-/** The recovery address the `switched` fixture's recovered swap paid. */
 const RECOVERY_TO = "0x7ec0000000000000000000000000000000007ec0"
 
-/** Answers `fixture`'s vault reads on the demo's L1, and the fake wallet's for the rest. */
 export function answerSavingsReads(l1RpcUrl: string, fixture: SavingsFixture): void {
   installL1RpcStub(
     l1RpcUrl,
@@ -513,10 +454,6 @@ export function answerSavingsReads(l1RpcUrl: string, fixture: SavingsFixture): v
   )
 }
 
-/**
- * Each line's shares under the demo account, the move that bought them, and a move in to Sky still
- * on its way, or under `delayed` the dropped move, or under `switched` its swaps.
- */
 export async function seedSavings(session: Session, fixture: SavingsFixture): Promise<void> {
   const { balanceStore, milestones, moves, page, withdrawals } = session
   if (!balanceStore)
@@ -533,7 +470,6 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
         (held.includes(line) ? line.shares : 0n) +
           (fixture === "switched" ? switchedShares(line) : 0n),
       )
-  // No sync runs here, so the seeded balances are the first: Savings shows after it.
   milestones.mark("firstBalance")
   const move = (
     line: FixtureLine,
@@ -565,7 +501,6 @@ export async function seedSavings(session: Session, fixture: SavingsFixture): Pr
         }
       : { rail: "executor", destination: (into ?? line).portal }),
   })
-  // The burn, mined and waiting on its release: what a move's wait counts from.
   const burned = (
     built: BuiltMove,
     line: FixtureLine,

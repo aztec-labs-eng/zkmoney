@@ -64,16 +64,6 @@ import {
 const TIMEOUT = 600_000;
 const logger = getLogger();
 
-/**
- * Migrations of a tag-only account, with no funds at all, by a record update: the account's passkey signs one zero-fee
- * user operation that writes the record and notifies L2. Nothing pays the relayer.
- *
- * | Rollup | Schema  | The record update                                                   |
- * | ------ | ------- | ------------------------------------------------------------------- |
- * | new    | current | overwrites the existing record                                      |
- * | new    | v2      | writes the record into the new registry of a new schema             |
- * | same   | v2      | changes the schema, and keeps the L2 address and the rollup version |
- */
 const RECORD_CASES = [
   { rollup: 'new', schema: 'current', accountIndex: 1 },
   { rollup: 'new', schema: 'v2', accountIndex: 2 },
@@ -114,7 +104,6 @@ describe('e2e_record_update', () => {
         expect(executed.l2TxHash).toBe(receipt.txHash.toString());
         const result = await readRecordUpdateResult(publicClient, update, { fromBlock });
         await expectRecordUpdated(harness, fixture, update, result, scenario.schema);
-        // The relayer got no payout, and the account paid nothing.
         expect(await fixture.source.token.read.balanceOf([RELAYER_ADDRESS])).toBe(relayerBalanceBefore);
         await expectNoFunds(harness, fixture);
         expect(
@@ -129,7 +118,6 @@ describe('e2e_record_update', () => {
           0,
         );
         relayer.assertHealthy();
-        // Each relayer reads broadcasts from the proven tip, so this keeps the broadcast from the next case's relayer.
         await setup.waitForReceiptProven(receipt);
       } finally {
         await relayer.stop();
@@ -146,7 +134,6 @@ describe('e2e_record_update', () => {
       const { owner, sourceRegistry, sourceRecord, recipient, namePortal, nameHash, bootstrap, destination } = fixture;
       const relayer = await harness.startRelayer(fixture);
       try {
-        // A public key that is not on the curve makes the registry write revert, so the simulation refuses it.
         const record = { ...fixture.record, publicKey: { x: 5n, y: fixture.record.publicKey.y } };
         const failing = await harness.recordUpdate(fixture, {
           record,
@@ -155,8 +142,6 @@ describe('e2e_record_update', () => {
         await expect(harness.recordUpdateOperation(fixture, failing)).rejects.toThrow(
           /AccountMetadataRegistry__InvalidPublicKey/,
         );
-        // The test encodes the operation itself. This stands for a change of the chain between the simulation and
-        // the relay.
         const signature = encodeR1UserOpSignature(failing.keyIndex, harness.signRecordUpdate(fixture, failing));
         const handleOps = encodeFunctionData({
           abi: EntryPointAbi,
@@ -173,7 +158,6 @@ describe('e2e_record_update', () => {
         await harness.broadcastRecordUpdate(fixture, operation);
         await waitForOperationStatus(relayer, computeL1OperationId(operation), 'Failing record update', 'executed');
 
-        // The relayer's transaction succeeded, but the account call failed and used the nonce.
         const failed = await readRecordUpdateResult(publicClient, failing, { fromBlock });
         if (failed.status !== 'failed') {
           throw new Error(`The failing record update reported ${failed.status}`);
@@ -235,7 +219,6 @@ describe('e2e_record_update', () => {
       const operation = await harness.recordUpdateOperation(fixture, update);
       const operationId = computeL1OperationId(operation);
       const fromBlock = await publicClient.getBlockNumber();
-      // No relayer runs. A relayer starts from the proven tip, so no relayer reads this broadcast.
       const { receipt: missed } = await harness.broadcastRecordUpdate(fixture, operation);
       await setup.waitForReceiptProven(missed);
       const relayer = await harness.startRelayer(fixture);
@@ -266,7 +249,6 @@ describe('e2e_record_update', () => {
   );
 });
 
-/** The result of a record update that succeeded, or throw. */
 function succeeded(result: RecordUpdateResult) {
   if (result.status !== 'succeeded') {
     throw new Error(`The record update reported ${result.status}`);
@@ -274,7 +256,6 @@ function succeeded(result: RecordUpdateResult) {
   return result;
 }
 
-/** The tag-only account holds nothing: no ETH and no tokens on L1, and no portal funds on L1 or L2. */
 async function expectNoFunds(harness: MetadataMigrationHarness, fixture: RecordMigrationFixture): Promise<void> {
   const { owner, source, destination, sourceRecipient, recipient } = fixture;
   expect(await harness.publicClient.getBalance({ address: owner })).toBe(0n);
@@ -285,10 +266,6 @@ async function expectNoFunds(harness: MetadataMigrationHarness, fixture: RecordM
   expect(await destination.getPrivateBalance(recipient)).toBe(0n);
 }
 
-/**
- * Checks the record after a record update: the record, its state hash, the name, and one name notification that L2
- * consumes. Also checks the user operation: it used the nonce and cost nothing.
- */
 async function expectRecordUpdated(
   harness: MetadataMigrationHarness,
   fixture: RecordMigrationFixture,
@@ -320,7 +297,6 @@ async function expectRecordUpdated(
   expect(await readUserAddress(publicClient, nameRegistry, nameHash)).toBe(owner);
   expect(await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner)).toBe(update.userOp.nonce + 1n);
 
-  // The relayer sent the operation through its OperationExecutor, and the EntryPoint charged the account nothing.
   const tx = await publicClient.getTransaction({ hash: txHash });
   expect(getAddress(tx.from)).toBe(getAddress(RELAYER_ADDRESS));
   expect(getAddress(tx.to!)).toBe(getAddress(fixture.executor.toString()));
@@ -354,7 +330,6 @@ async function expectRecordUpdated(
   );
 }
 
-/** The destination resolver resolves the account's name to the deposit SIPA of today's resolution. */
 async function expectDestinationResolves(
   harness: MetadataMigrationHarness,
   fixture: Pick<RecordMigrationFixture, 'recipient' | 'owner' | 'record' | 'nameHash'>,

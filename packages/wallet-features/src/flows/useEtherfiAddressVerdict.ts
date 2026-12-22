@@ -5,14 +5,8 @@ import { selectEtherfiAddressVerdict } from "../withdraw/etherfi"
 
 const DEBOUNCE_MS = 300
 
-/** What the hook reads of the front's page: its ether.fi verdict for an address. */
 type VerdictPage = { etherfiVerdict(address: Address): QueryEntry<EtherfiAddressVerdict> }
 
-/**
- * The verdict for the address in the field: `idle` while there is none, `checking` through the
- * debounce and the read, and a result only for the address still there. With `waitMs`, a read
- * still running by then reads `unknown` until its answer lands. `retry` reads again.
- */
 export function useEtherfiAddressVerdict(
   { page }: Pick<Session, "page"> & { page: VerdictPage },
   address: Address | null,

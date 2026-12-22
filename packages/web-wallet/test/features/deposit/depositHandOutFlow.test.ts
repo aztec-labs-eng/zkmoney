@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The deposit screen's hand-out over a fake address source that refuses a pool read on an empty
- * pool and derives on an answer the case holds. Its refusals run against the real source too.
- */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -38,7 +34,6 @@ const TUPLE = {
 
 type Source = Pick<SipaAddresses, "depositAddress">
 
-/** An empty pool, and derivations the case answers in order. */
 function fakeSource() {
   const pending: { resolve(a: DepositAddress): void; reject(e: unknown): void }[] = []
   const source: Source = {
@@ -63,7 +58,6 @@ afterEach(() => {
   modals = []
 })
 
-/** A shown address whose broadcast has not landed: the publishing limit counts it. */
 const publishing = (n: number, state: "queued" | "landed" = "queued") =>
   ({
     sipaAddress: `0x${n.toString(16).padStart(40, "0")}`,
@@ -93,7 +87,6 @@ describe("depositHandOutFlow", () => {
     const { source, pending } = fakeSource()
     const { flow, screen } = open(source)
     const asks = [flow.handOut(0)]
-    // StrictMode ends the first start and starts again, and the open asks twice.
     screen.abort()
     flow.start(new AbortController().signal)
     asks.push(flow.handOut(0), flow.handOut(), flow.handOut())
@@ -101,7 +94,6 @@ describe("depositHandOutFlow", () => {
     pending[0]!.resolve({ address: ADDRESS, name: "alice", source: "derived" })
 
     expect(await Promise.all(asks)).toEqual([false, false, true, true])
-    // Asked after the address is held, before any view re-renders.
     expect(await flow.handOut()).toBe(true)
     expect(pending).toHaveLength(1)
     expect(flow.state.get()).toMatchObject({ address: { address: ADDRESS }, running: undefined })
@@ -168,7 +160,6 @@ describe("depositHandOutFlow", () => {
     expect(flow.state.get().capped).toBe(true)
     expect(modals).toEqual([])
 
-    // Activity that frees nothing keeps it capped.
     records.set({ records: [publishing(1), publishing(2), publishing(3, "landed")] })
     expect(flow.state.get().capped).toBe(true)
 
@@ -250,7 +241,6 @@ describe("depositHandOutFlow", () => {
 })
 
 describe("the fake address source", () => {
-  /** The real source over an empty store, with the account's keys never ready. */
   async function realSource(): Promise<Source> {
     const keys = service<[], SipaKeys>(
       "sipaKeys",

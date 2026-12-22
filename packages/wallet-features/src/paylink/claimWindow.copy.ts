@@ -1,5 +1,4 @@
 export default {
-  /** A link that can no longer be claimed has nothing else to offer: its message is the whole page. */
   closed: {
     claimed: {
       title: "This link is no longer available",

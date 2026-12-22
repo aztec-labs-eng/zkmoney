@@ -1,4 +1,3 @@
-/** Which day a date label reads as today comes from the caller's clock, never the device's. */
 import { describe, expect, it } from "vitest"
 import copy from "../src/dateLabels.copy"
 import { dayOffset, formatDateLabel, localDay, rowDateLabel } from "../src/dateLabels"

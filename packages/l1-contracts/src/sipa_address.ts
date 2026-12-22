@@ -26,7 +26,6 @@ export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
   return computeCloneAddress(inputs.sipaFactory, inputs.implementation, args);
 }
 
-/** The create2 address of an OpenZeppelin clone of `implementation` with immutable `args` and a zero salt. */
 export function computeCloneAddress(factory: EthAddress, implementation: EthAddress, args: Buffer): EthAddress {
   const runtimeLength = args.length + 0x2d;
   const initCode = Buffer.concat([

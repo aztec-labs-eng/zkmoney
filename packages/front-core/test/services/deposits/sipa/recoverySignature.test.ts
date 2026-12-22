@@ -1,10 +1,3 @@
-/**
- * SIPA recovery signatures — the digest layout is pinned against viem's
- * independent abi encoder, and the signature is verified the way
- * `SIPA.recoverERC20` verifies it: recover the signer from the
- * EIP-191-prefixed digest and compare against the derived recovery address.
- */
-
 import { describe, expect, it } from "vitest"
 import {
   encodeAbiParameters,
@@ -92,7 +85,6 @@ describe("signSipaRecovery", () => {
     const signature = signSipaRecovery(digest, recoveryKey)
     expect(signature).toMatch(/^0x[0-9a-f]{130}$/)
 
-    // viem applies the same toEthSignedMessageHash prefix SIPA.sol does.
     const recovered = await recoverAddress({
       hash: hashMessage({ raw: hex(digest) }),
       signature,

@@ -1,4 +1,3 @@
-/** Guards: before the claim, the sheet prices the whole ask and waits for every figure it reads. */
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -16,7 +15,6 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("../../../../src/ui/onboarding/OnboardingCard", () => ({
   OnboardingCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
-// The mainnet table: DAI settles, USDC and USDT are swapped into it. `usdcFee`: a table whose fee token is USDC.
 const table = vi.hoisted(() => ({ usdcFee: false }))
 vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, usdcFeeTokens } = await import(
@@ -44,9 +42,7 @@ beforeEach(() => void openTestSession())
 afterEach(closeTestSession)
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
-/** Figures are built from the formatters the sheet prices with, never from its sentences. */
 const due = (amount: bigint) => formatDepositDue(amount, 18)
-/** A standard schedule: a 15 total. */
 const payment = {
   chainLabel: "Sepolia",
   total: dai(15) as bigint | undefined,
@@ -91,7 +87,6 @@ describe("the sheet asks the quoted deposit", () => {
   it("asks the full total before any chain read lands", async () => {
     await render({ fee: undefined, sweepFee: undefined })
     expect(termsValue("total")).toBe(due(dai(15)))
-    // Every figure derived from the reads waits for them rather than guessing.
     expect(termsValue("tag-price")).toBe(DEPOSIT_TERMS_PENDING)
     expect(termsValue("network-funding")).toBe(DEPOSIT_TERMS_PENDING)
     expect(termsValue("opening-balance")).toBe(DEPOSIT_TERMS_PENDING)

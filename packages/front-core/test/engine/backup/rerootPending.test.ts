@@ -1,4 +1,3 @@
-/** Which account a backup passkey add still has to switch: the one its signed change was built over. */
 import { describe, expect, it, vi } from "vitest"
 import {
   balanceMoving,

@@ -235,7 +235,6 @@ describe("a deployment with a vault", () => {
   })
 
   it("keeps its vault found after a portal roll pins a deployment without one", () => {
-    // A roll appends a deployment under a new label, with no vault, and pins it.
     const rolled = { ...outputs, portal: L1("c"), l2Token: L2("c"), bridges: [], features: {} }
     const manifest = sandboxManifest([
       sandboxDeployment(outputs, meta),
@@ -249,7 +248,6 @@ describe("a deployment with a vault", () => {
   })
 })
 
-/** Etherplan and the E2E world each deploy the executor: a contract or an argument must not differ. */
 describe("MULTI_STEP_CONTRACTS", () => {
   it("lists the multistep project's contracts, in its constructor arguments' order", () => {
     const project = readFileSync(

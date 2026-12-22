@@ -1,5 +1,4 @@
 // @vitest-environment node
-// The codec's byte checks need one realm, which jsdom splits.
 import { testErrors } from "../support/errors"
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"

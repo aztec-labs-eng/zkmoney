@@ -22,7 +22,6 @@ type CapacityState = (typeof STATES)[number]
 const KEY = "ui-capture.capacity-state"
 const DAI = 10n ** 18n
 
-/** `?capacityFixture=<state>` picks what the fake portal reports; a demo without it reads `fits`. */
 function capacityState(): CapacityState {
   const requested = new URLSearchParams(location.search).get("capacityFixture")
   const value = requested ?? sessionStorage.getItem(KEY) ?? "fits"
@@ -45,7 +44,6 @@ const CHECK_AGAIN = [
   '[data-testid="about-limits-capacity-retry"]',
   '[data-testid="funding-capacity-retry"]',
 ].join(", ")
-// `clears` reports an empty bucket until the user presses a capacity Check again, then `fits`.
 let checkedAgain = false
 document.addEventListener(
   "click",
@@ -55,7 +53,6 @@ document.addEventListener(
   true,
 )
 
-/** `?originCapacity=empty|short`: the original portal's amount, below a registration's 0.65 DAI credit; otherwise 700 DAI. */
 function originAvailable(): bigint {
   const value = new URLSearchParams(location.search).get("originCapacity")
   if (value === null) return 700n * DAI
@@ -64,14 +61,12 @@ function originAvailable(): bigint {
   throw new Error(`Unknown origin capacity fixture: ${value}`)
 }
 
-/** The ETH row's bucket, in ETH: what each DAI state leaves, at 1 ETH a 1,000 DAI. */
 const ethAvailable = (dai: bigint) => dai / 1_000n
 
 function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
   const state = capacityState()
   if (state === "unavailable") return Promise.reject(new Error("capture: capacity read failed"))
   const eth = key.token.toLowerCase() === WETH.toLowerCase()
-  // A device clock two hours ahead makes every block look two hours old.
   const skew = state === "clock-ahead" ? 2 * 3600 : 0
   return Promise.resolve({
     chainId: key.chainId,
@@ -82,7 +77,6 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
     blockTimestamp: BigInt(Math.floor(Date.now() / 1000) - skew),
     rateAtomicPerSecond: (eth ? 100n * DAI : 100_000n * DAI) / 86_400n,
     globalLimitAtomic: eth ? 100n * DAI : 100_000n * DAI,
-    // A deposit's original portal (`?originFixture=`) reports its own amount, so it never looks like the active one.
     availableAtomic:
       key.portal.toLowerCase() === ORIGIN_PORTAL
         ? originAvailable()
@@ -99,14 +93,9 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
   })
 }
 
-/**
- * The capture clock is frozen, and a read clears a confirmed blocker only when it is newer than the one that set it.
- * After a Check again, `clears` reads one second later; every other state reads the page clock unchanged.
- */
 const storeNow = () => Date.now() + (checkedAgain && capacityState() === "clears" ? 1_000 : 0)
 
 const stores = new Map<string, PortalCapacityStore>()
-/** The capture page is always shown. */
 const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })
 
 export const depositCapacityStore: typeof actual.depositCapacityStore = (page, key) => {
@@ -120,10 +109,6 @@ export const depositCapacityStore: typeof actual.depositCapacityStore = (page, k
   return store
 }
 
-/**
- * The demo tuple has no chain id; the demo profile's L1 chain stands in. Under the invest fixture
- * the ETH row has its own portal and token, as a real deployment's bucket does.
- */
 export const activeCapacityKey: typeof actual.activeCapacityKey = async (page, rowToken) => {
   if (!captureDemo.active()) return actual.activeCapacityKey(page, rowToken)
   if (investFixture() && rowToken?.toLowerCase() === WETH.toLowerCase())

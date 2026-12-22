@@ -1,7 +1,3 @@
-/**
- * A demo boot under `/dev/mock/`: a move onto another mock builds a new boot and marks the page it
- * leaves; any other move keeps the page.
- */
 import { afterEach, describe, expect, it } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import type { PageBoot } from "../../src/app/sessionDeps"
@@ -21,7 +17,6 @@ describe("opensMock", () => {
 })
 
 describe("mockBoots", () => {
-  /** A page that only carries `leaving` and an open session, and whether that session closed. */
   const page = () => {
     const leaving = memoryStore<Leaving>("no")
     const current = currentSession()
@@ -30,7 +25,6 @@ describe("mockBoots", () => {
     return { page: { leaving, current }, leaving, closed: () => closed }
   }
 
-  /** A ready boot over `page()`. */
   const booted = async () => {
     const built = page()
     const boot = answered({ page: built.page } as unknown as PageBoot)

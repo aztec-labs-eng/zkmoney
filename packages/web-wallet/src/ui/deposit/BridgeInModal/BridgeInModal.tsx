@@ -83,7 +83,6 @@ import { usePayeeName } from "../../../session/contacts"
 import { AcrossTerms } from "../../parts/AcrossTerms/AcrossTerms"
 import { useAcrossTerms } from "@obsidion/wallet-features/flows/useAcrossTerms"
 
-/** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {
   amount: 0,
   chain: 1,
@@ -92,11 +91,6 @@ const STEP_DEPTH: Record<BridgeInStep, number> = {
   status: 3,
 }
 
-/**
- * Bridge in from a wallet on another chain: the bridge pays a fresh deposit address on L1 the
- * landing coin, the fee on top, and the deposit carries on from there. Picking Ethereum hands back
- * to the direct deposit.
- */
 export function BridgeInModal({
   bridge,
   account: connected,
@@ -127,58 +121,34 @@ export function BridgeInModal({
   start,
 }: {
   bridge: AcrossBridge
-  /** The connected account; none once the wallet left, until one connects again. */
   account: Address | null
-  /** The connected wallet: set, the From row connects one when none is. */
   l1?: ReturnType<typeof useL1Wallet>
   walletName: string
-  /** Names the connected account in place of `walletName`, such as a saved wallet's. */
   walletLabel?: string
   handle?: string
-  /** Who the bridge pays, where it is not this wallet: a request's payee tag. */
   toLabel?: string
-  /** The request a payment pays. */
   requestId?: string
-  /** The sheet's title on every step; a payment names whom it pays. */
   title?: string
-  /** What must land, where the amount is not the payer's to choose: a fixed request's gross. */
   fixedAmount?: string
   l1ChainId: number
   l1ChainName: string
-  /** The L1 deposit tokens: a bridge-in lands as the one {@link bridgeLanding} picks. */
   coins: DepositTokenOption[]
-  /**
-   * What a bridge-in lands as in each investing asset Add money lists, ETH's among them, or
-   * the investing assets' read while it is `pending` or `failed`.
-   */
   invested?: BridgeInvested
-  /** The chain and token to start from, where they were picked before this sheet. */
   origin?: { chainId: number; symbol: string }
-  /** The amount typed on another sheet, which this one starts from. */
   carried?: CarriedAmount
-  /** Keeps what is typed here for the next sheet. */
   onCarry?: (amount: CarriedAmount) => void
-  /** A fresh deposit address for this bridge-in. */
   recipient: () => Promise<Address | undefined>
-  /** The address was paid by the bridge call in `originTxHash`. */
   onSent: (originTxHash: Hex) => void
-  /** A bridge that came back: start the deposit over from its first step. */
   onRetry: () => void
   onEthereum: () => void
-  /** Where the chain and token were picked before this sheet: changing them goes back there. */
   onChangeOrigin?: () => void
-  /** Minutes the Ethereum deposit takes after the fill; unknown, the bridge leg shows alone. */
   depositMinutes?: number
-  /** Leaves the amount step for the step before this sheet. */
   onBack?: () => void
-  /** Opens the flow's wallet picker from the From row. */
   onChangeWallet?: () => void
   onClose: () => void
-  /** Where it opens, in place of the amount. */
   start?: BridgeInStart
 }) {
   const payeeShown = usePayeeName(toLabel)
-  // A request's exact amount lands only from its own token.
   const fixed = fixedAmount !== undefined
   const routes = useMemo(
     () => bridgeRoutes(bridge, coins, { sameToken: fixed, invested }),
@@ -213,14 +183,11 @@ export function BridgeInModal({
   )
   const s = useStore(flow.state)
   const { step, sending, sentFrom, repriced, reviewing } = s
-  // A flow above the sheet picks the origin; else the sheet's own pickers do.
   const chainId = picked?.chainId ?? s.chain
   const route = routes.find((r) => r.chain.chainId === chainId) ?? routes[0]
   const symbol = picked?.symbol ?? s.token
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
-  // A chain's own ETH waits for the investing assets' read: a pending or failed one never lands it
-  // in Wallet instead.
   const waits = bridgeLandingWaits(origin, invested)
   const landing = bridgeLanding(coins, origin, invested)
   const { investing, ownUnits, exactCredit, output } = bridgeLandingView(
@@ -228,10 +195,8 @@ export function BridgeInModal({
     typeof invested === "string" ? [] : invested.map((c) => c.settlesIn),
   )
   const originLabel = origin ? tokenLabel(origin) : symbol ?? ""
-  // The sheet names what is credited; quotes, limits and the send stay in the landing coin.
   const credit = bridgeCredit(coins, landing)
   const settlement = credit?.coin
-  // The fee the landing row's sweep keeps from what lands, decimal in its coin.
   const rowQuote = useStore(landing ? page.depositQuote(landing.settlesIn, "deposit") : UNREAD)
   const depositFee = rowQuote.status === "ready" ? rowQuote.value.fee : undefined
   const sweepFee =
@@ -239,19 +204,16 @@ export function BridgeInModal({
   const { side, maxed } = s.amount
   const account = sentFrom ?? connected
   const paying = toLabel !== undefined
-  // The bridge-in sent from this sheet; the session's tracker follows it.
   const record = useStore(session.bridgeIns.list, ({ records }) =>
     records.find((r) => r.id === s.sent),
   )
 
   const routeChain = route?.chain
-  // The depositor is screened where it sends from, as a wallet deposit's is on L1.
   const { verdict, cleared, rescreen } = useScreenedAddress(account, {
     chainId: routeChain?.chainId,
   })
   const originChain = useMemo(() => routeChain && bridgeChainFor(routeChain), [routeChain])
   const originAddress = origin && tokenAddress(origin)
-  // The origin wallet's balance of the picked token, and its decimals there.
   const native = !!originAddress && isNativeToken(originAddress)
   const balanceRead = useStore(
     routeChain && originAddress && account
@@ -273,15 +235,11 @@ export function BridgeInModal({
       ? decimalsRead.value.decimals
       : undefined
 
-  // The quote's input and fee are in the origin token's units; what lands is in the landing's.
-  // Nothing is quoted or sent until the origin chain answers with its decimals.
   const inDecimals = originDecimals
   const outDecimals = landing?.decimals ?? 18
   const fromPlaces = displayDecimals(symbol ?? "")
-  // Swapped on the origin chain: quoted from what is sent, To only follows.
   const originSwap = !!origin && !!landing && origin.symbol !== landing.symbol
   const feeOrigin = route && originAddress && `${route.chain.chainId}:${originAddress}`
-  // MAX shows the balance to the coin's display decimals and sends all of it.
   const maxText =
     balance !== undefined && inDecimals !== undefined
       ? floorTo(balance, inDecimals, fromPlaces)
@@ -302,10 +260,8 @@ export function BridgeInModal({
   const typedError =
     size.decimals === undefined ? undefined : amountError(s.amount.text, size.decimals)
   const amount = sendsAll && maxText !== undefined ? maxText : s.amount.text
-  // The most the wallet is charged, which the review shows as From.
   const charged = (q: BridgeInQuote) => bridgeCharged(q, fixedAmount !== undefined)
 
-  // A quote for what was typed, priced to a placeholder recipient until the address is taken.
   const routeId = route?.chain.chainId
   const landingAddress = output?.token
   const filledAs = output?.filledAs
@@ -349,8 +305,6 @@ export function BridgeInModal({
 
   const lands = exactOutput ? outputAtomic : quote?.outputAmount
   const landed = sweepFee && lands ? sweepFee.arriving(lands) : undefined
-  // The portal's say on the quote: what most lands against the cap and capacity, what is sent
-  // against the published limit at the quote's own rate.
   const txAmountCap = useRowTxAmountCap(session, landing?.settlesIn)
   const minimumAtomic = bridgeMinimum(landing, { fixed, investing })
   const landingValuation =
@@ -382,9 +336,7 @@ export function BridgeInModal({
     unknownCapacity: UNKNOWN_CAPACITY,
   })
   const [aboutLimits, setAboutLimits] = useState(false)
-  // MAX within both limits: the most that may land, back in origin units at the quote's rate.
   const maxLanded = admission?.maxLandedAtomic
-  // The limits count the expected landing, so MAX converts through it.
   const maxInput =
     quote && maxLanded !== undefined
       ? bridgeInputFor({ ...quote, outputAmount: quote.expectedOutputAmount }, maxLanded)
@@ -449,7 +401,6 @@ export function BridgeInModal({
 
   const inFigure = (atomic: bigint) =>
     inDecimals === undefined ? undefined : coinFigure(atomic, inDecimals, symbol ?? "", originLabel)
-  // A dollar coin reads in dollars; ETH or BTC reads in its own units.
   const dollars = coins.some((c) => c.symbol === symbol)
   const figures = (q: BridgeInQuote) =>
     landing && inDecimals !== undefined
@@ -467,7 +418,6 @@ export function BridgeInModal({
       : undefined
   const feeDollars = (q: BridgeInQuote) => figures(q)?.bridgeUsd
   const totalValue = (q: BridgeInQuote) => figures(q)?.total
-  /** The whole fee; unpriced, nothing lands and the bridge's fee alone shows, in the origin coin. */
   const feeValue = (q: BridgeInQuote) => figures(q)?.whole
   const feeInfo = (q: BridgeInQuote) => {
     const shown = figures(q)
@@ -483,7 +433,6 @@ export function BridgeInModal({
     const kept = parseUnits(depositFee, 18)
     const whole = parseUnits(usd, 18) + kept
     const rows = breakdown(copy.fees.bridging, whole, [[copy.fees.deposit, kept]], 18)
-    // One row would only repeat the fee line.
     return (
       rows.length > 1 && (
         <FeeInfoButton
@@ -519,7 +468,6 @@ export function BridgeInModal({
       ? floorTo(charged(quote), inDecimals, fromPlaces)
       : ""
     : amount
-  // What lands is a dollar coin: cents, as the fee rounds them; ETH: its display decimals.
   const toShown = toTyped
     ? amount
     : !landed
@@ -549,11 +497,9 @@ export function BridgeInModal({
           depositFee: depositFee ?? "0",
           ...(ownUnits && landing && { landing: landing.symbol }),
         })
-  // The amount cannot cover the whole fee: nothing reaches the private funds, or Across says so.
   const belowFee =
     (!!quote && quote.outputAmount <= (sweepFee?.atomic ?? 0n)) || refusedFee !== undefined
   const belowFeeFigure = refusedFee ?? (quote && feeValue(quote))
-  // A quote that cannot cover its fee says so on its own.
   const problem: LimitProblem | undefined =
     belowFee || admission?.problem === "minimum" ? undefined : admission?.problem
   const belowMinimum = !belowFee && admission?.problem === "minimum"
@@ -583,8 +529,6 @@ export function BridgeInModal({
         inputTestId: "bridge-in-amount",
         value: fromShown,
         onChange: fixed ? undefined : typeFrom,
-        // While ETH's landing waits on the investing assets' read, the side not typed shimmers, as
-        // it would while a quote loads.
         loading: waits && toTyped && !!typedAtomic,
         balance: account
           ? {
@@ -633,8 +577,6 @@ export function BridgeInModal({
         value: fixed ? landed?.amount ?? "0" : toShown,
         onChange: fixed ? undefined : typeTo,
         loading: waits && !toTyped && !!typedAtomic,
-        // Every bridge is quoted: what lands follows from a typed From, from a swap, or, in
-        // Investments, from the sweep into it, as a dollar coin's landing does.
         approx: (!fixed && (side === "from" || originSwap || investing)) || !!credit?.approx,
         fee: !typedAtomic
           ? "none"
@@ -732,7 +674,6 @@ export function BridgeInModal({
             ]),
       ]}
       send={inFigure(charged(quote)) ?? bridgeCopy.pending}
-      // The review marks Receive as approximate itself.
       receive={receivedFigure(quote) ?? bridgeCopy.pending}
       feeUsd={feeValue(quote) ?? bridgeCopy.pending}
       feeInfo={feeInfo(quote)}
@@ -760,7 +701,6 @@ export function BridgeInModal({
               {fmt(copy.progress.unreachable, { network: chainName })}
             </p>
           )}
-          {/* Gone once sent: that press accepted the terms, and the wallet prompt needs the room. */}
           {!sending && <AcrossTerms terms={acrossTerms} />}
         </>
       }
@@ -768,7 +708,6 @@ export function BridgeInModal({
         title: toLabel ? copy.payButton : copy.bridgeButton,
         testId: "bridge-in-send",
         loading: sending,
-        // Capacity is read again when sent: a refusal goes back to the amount and says why.
         disabled: !admission || !!admission.problem || !cleared || !acrossTerms.accepted,
         onClick: send,
       }}

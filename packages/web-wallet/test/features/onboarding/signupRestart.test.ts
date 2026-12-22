@@ -1,6 +1,3 @@
-// A signup a sign-in restarted: the account it found has no account record, so the signup picks
-// its passkey back up and stops on the passkey-ready card, where the backup its first run added can
-// be brought back before the claim.
 import { describe, expect, it, vi } from "vitest"
 import { backupRefused, existingBackupRefused } from "@obsidion/passkey-web"
 import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
@@ -19,7 +16,6 @@ const accountAt = (address: string) => ({
   getAuthProvider: () => authProvider,
 })
 
-/** The signup a sign-in handed `@cris` to, over the key that sign-in cached. */
 async function restarted(search = "resume=1&restart=1") {
   const opened = await open(
     undefined,

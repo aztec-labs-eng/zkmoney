@@ -12,13 +12,11 @@ import { captureClaimFragment, entryPath } from "./data"
 import { seedRegistration } from "./registration-seed"
 import { saveIdentity } from "../../../src/session/account"
 
-/** Test-only corpus through production encoders. It does not register contacts or submit funds. */
 export async function scannerCorpus() {
   const session = captureSession()
   const masterSecret = await session.auth.getSecretKey()
   if (!masterSecret) throw new Error("Seed the local demo wallet first")
   const paylink = captureClaimFragment(session.page.config.profileRollupVersion)
-  // A link is complete before its deposit lands, so the prepared form is the same fragment.
   const preparedPaylink = decodePaylinkInline(paylink)
   return {
     connect: buildHandshakeLink(
@@ -42,7 +40,6 @@ export async function scannerContacts() {
   return (await captureSession().contacts?.all()) ?? []
 }
 
-/** A wallet the scanner stays hidden for: one with no tag, or one whose tag is still registering. */
 export async function seedScannerGuard(state: "nameless" | "pending") {
   const session = captureSession()
   if (state === "pending") return seedRegistration(session, "awaiting")

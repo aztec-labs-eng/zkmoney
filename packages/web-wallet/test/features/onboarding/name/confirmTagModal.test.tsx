@@ -1,4 +1,3 @@
-/** Guards: the tag card submits once, holds its rows, keys and Endpoints while busy, re-reads. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -164,7 +163,6 @@ describe("the start role", () => {
     expect(onConfirm).toHaveBeenCalledTimes(2)
     expect(onConfirm).toHaveBeenLastCalledWith("alice")
 
-    // The read runs: Login is off, and shows a spinner only once the read is slow.
     await renderStart({ value: "alice", resolving: true })
     await submit()
     expect(onConfirm).toHaveBeenCalledTimes(2)
@@ -173,7 +171,6 @@ describe("the start role", () => {
     await renderStart({ value: "alice", resolving: true, slow: true })
     expect(byTestId("sign-in-login")?.hasAttribute("data-loading")).toBe(true)
 
-    // The read said why the tag cannot sign in: Login stays off until the tag changes.
     await renderStart({ value: "alice", notice: { kind: "notFound", tag: "alice" } })
     expect((byTestId("sign-in-login") as HTMLButtonElement).disabled).toBe(true)
   })
@@ -190,7 +187,6 @@ describe("the start role", () => {
     await click("sign-in-account")
     expect(onCandidate).toHaveBeenCalledWith(ROW)
 
-    // A backup passkey's row says so, in its label and under the tag.
     await renderStart({ candidates: [{ ...ROW, backup: true }], submitReady: true, value: "alice" })
     expect(byTestId("sign-in-account")?.getAttribute("aria-label")).toBe(
       "Sign in as @alice with the backup passkey",
@@ -219,26 +215,21 @@ describe("the start role", () => {
       "Log in with the sign-up passkey",
       "Log in with the backup passkey, YubiKey 5 NFC",
     ])
-    // A known provider names the card; the role is its second line.
     expect(keys[1]!.textContent).toBe("YubiKey 5 NFCBackup passkey")
     expect(keys[0]!.textContent).toBe("Sign-up passkey")
-    // Show passkeys stays.
     expect(byTestId("sign-in-show-passkeys")).not.toBeNull()
     await submit()
     expect(onConfirm).not.toHaveBeenCalled()
     await act(async () => keys[1]!.click())
     expect(onTagKey).toHaveBeenCalledWith("spare")
 
-    // Until the tag resolves, Login holds its place.
     await renderStart({ value: "alice", submitReady: false, tagKeys })
     expect(byTestId("sign-in-tag-keys")).toBeNull()
     expect(byTestId("sign-in-login")).not.toBeNull()
 
-    // Cards wait for preparation and hold while busy, like the rows.
     await renderStart({ value: "alice", submitReady: true, tagKeys, busy: true })
     expect(cards("sign-in-tag-keys").every((k) => k.disabled)).toBe(true)
 
-    // Three or more keys: the hint says any of them.
     await renderStart({
       value: "alice",
       submitReady: true,
@@ -264,7 +255,6 @@ describe("the start role", () => {
       rowKeys: { credentialId: ROW.credentialId, choices },
     })
     expect(byTestId("sign-in-account")?.getAttribute("aria-pressed")).toBe("true")
-    // The cards sit in Login's place, under the field, not inside the account list.
     expect(byTestId("sign-in-login")).toBeNull()
     expect(
       byTestId("sign-in-accounts")?.querySelector('[data-testid="sign-in-account-keys"]'),
@@ -277,11 +267,9 @@ describe("the start role", () => {
     ])
     await act(async () => keys[1]!.click())
     expect(onRowKey).toHaveBeenCalledWith("spare")
-    // Enter signs in with neither.
     await submit()
     expect(onConfirm).not.toHaveBeenCalled()
 
-    // The read naming a key this browser has no record of, in the same place.
     await renderStart({
       candidates: [ROW],
       keyed,
@@ -298,12 +286,10 @@ describe("the start role", () => {
     await click("sign-in-account-keys-again")
     expect(onRowKeysAgain).toHaveBeenCalledTimes(1)
 
-    // A row that shows its keys is the account, not one passkey: no backup note.
     await renderStart({ candidates: [{ ...ROW, backup: true }], keyed })
     expect(byTestId("sign-in-account-backup")).toBeNull()
     expect(byTestId("sign-in-account")?.getAttribute("aria-label")).toBe("Sign in as @alice")
 
-    // A one-key row has no selected state to announce.
     await renderStart({ candidates: [ROW] })
     expect(byTestId("sign-in-account")?.hasAttribute("aria-pressed")).toBe(false)
   })
@@ -315,7 +301,6 @@ describe("the start role", () => {
     await renderStart({ value: "alice", notice: { kind: "unreadable", tag: "alice" } })
     expect(byTestId("by-tag-unreadable")).not.toBeNull()
 
-    // A listed tag's way in with another passkey: the link reads the tag like any other.
     await renderStart({ value: "alice", notice: { kind: "listed", tag: "alice" } })
     await click("by-tag-different-passkey")
     expect(onDifferentPasskey).toHaveBeenCalledTimes(1)
@@ -326,7 +311,6 @@ describe("the start role", () => {
     expect(byTestId("by-tag-inconclusive")).not.toBeNull()
     expect(byTestId("by-tag-different-passkey")).toBeNull()
 
-    // A read the network refused is the one notice with a retry: it asks the way Login does.
     await renderStart({ value: "alice", notice: { kind: "lookupFailed", tag: "alice" } })
     await click("by-tag-retry")
     expect(onConfirm).toHaveBeenCalledWith("alice")

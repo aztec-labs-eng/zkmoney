@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Who funded an address, how a pass derives it, and a second payment to a claimed one. */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
 import type { WalletError } from "@obsidion/core/errors"
@@ -51,7 +50,6 @@ describe("funding attribution", () => {
 
     await w.scan()
 
-    // Deposits and outflows only.
     expect(w.l1.count({ method: "eth_getLogs" })).toBe(2)
   })
 
@@ -63,7 +61,6 @@ describe("funding attribution", () => {
 
     await w.scan()
 
-    // Divergence: both kept, the session identity not overwritten.
     expect(await w.get(a.address)).toMatchObject({
       walletAddress: SESSION_WALLET,
       fundingFromAddress: getAddress(FUNDER),
@@ -162,7 +159,6 @@ describe("derivation", () => {
 })
 
 describe("a second payment to a claimed address", () => {
-  /** Claims one sweep, then reads the same address with new funds and no new sweep. */
   async function payAgain(resweepable: boolean) {
     const w = await pipelineWorld()
     const sipa = await w.announced(1, { resweepable })
@@ -279,7 +275,6 @@ describe("SIPAs of one commitment swept in one transaction", () => {
       w.pay(sipa.address, ONE)
     }
     const tx = w.l1.tx()
-    // A forged log ahead of each real one does not move a deposit off the sender that emitted one.
     for (const [sipa, index] of [
       [b, 8n],
       [c, 7n],
@@ -297,7 +292,6 @@ describe("SIPAs of one commitment swept in one transaction", () => {
         tx,
       })
 
-    // Without the logs, neither sender is observed this pass: their window is read again.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     w.l1.failing = (call) => call.method === "eth_getTransactionReceipt"
     expect(await w.scan()).toMatchObject({ complete: false })

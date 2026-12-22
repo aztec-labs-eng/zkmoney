@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The accepted tokens: a failure retries while shown, a late reader reads the table again, intents stay apart. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { createPace } from "@obsidion/core/cadence"
@@ -19,7 +18,6 @@ import {
 const ROW_DAI = "0x00000000000000000000000000000000000000da" as Address
 const ROW_USDC = "0x00000000000000000000000000000000000000c6" as Address
 
-/** A one-row table: `token` settles on its own row. */
 function singleToken(token: Address, symbol: string, decimals = 18): DepositTokens {
   const settlement = { symbol, address: token, decimals, settlesIn: token, swapped: false }
   return { options: [settlement], offered: [settlement], settlement }
@@ -46,7 +44,6 @@ function tokenReads() {
   return { calls, answers, tokens }
 }
 
-/** A screen showing the tokens: subscribing starts the read. */
 const show = (read: QueryEntry<DepositTokens>) => read.subscribe(() => {})
 const flush = () => vi.advanceTimersByTimeAsync(0)
 

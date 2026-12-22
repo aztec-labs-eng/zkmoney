@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Observation windows: a SIPA reads its history once, then rides its portal's cursor. */
 import { describe, expect, it, vi } from "vitest"
 import { erc20Abi, type Abi } from "viem"
 import type { WalletError } from "@obsidion/core/errors"
@@ -24,7 +23,6 @@ const OVERLAP = 128n
 const setCursor = (w: PipelineWorld, block: bigint) =>
   w.db.write(async (tx) => tx.put(sipaCursorKey(PORTAL, RECIPIENT.toString()), String(block)))
 
-/** Each distinct block range the pass read logs over, in order. */
 const ranges = (w: PipelineWorld) => [
   ...new Map(
     w.l1.calls.filter((c) => c.range).map((c) => [c.range!.join(":"), c.range!] as const),
@@ -34,7 +32,6 @@ const ranges = (w: PipelineWorld) => [
 const arriving = (deposits: SipaDeposit[]) =>
   arrivingFunds({ deposits, burns: [], moves: [], rows: [] }).main
 
-/** A record whose history was read, riding the cursor. */
 async function observed(w: PipelineWorld, n: number, over: Partial<SipaDeposit> = {}) {
   const sipa = await w.announced(n)
   await w.saved(sipa, {
@@ -76,7 +73,6 @@ describe("observation windows", () => {
     })
 
     expect(ranges(w)).toEqual([[w.l1.head - 50_000n, w.l1.head]])
-    // A partial read marks nothing read: the next pass tries the history again.
     expect((await w.get(sipa.address))?.observedFrom).toBeUndefined()
   })
 
@@ -87,7 +83,6 @@ describe("observation windows", () => {
     const fresh = await w.announced(1)
     w.pay(fresh.address, ONE)
     w.sweep(fresh, 7n)
-    // The riding window's reads fail; the fresh SIPA's backfill window answers.
     w.l1.failing = (c) => c.method === "eth_getLogs" && c.range![0] === w.l1.head - 1n - OVERLAP
 
     const { scanned: result, claimed } = await w.pass({
@@ -120,7 +115,6 @@ describe("observation windows", () => {
     expect(w.l1.count({ method: "eth_getBalance" })).toBe(0)
     expect(await w.cursor()).toBe(w.l1.head)
 
-    // The cursor passed the sweep: only the window the failed pass left reads it.
     w.l1.failing = () => false
     const second = await w.pass()
 
@@ -192,7 +186,6 @@ describe("observation windows", () => {
       inboxIndex: "7",
       heldBalance: "0",
     })
-    // The first pass backfills what discovery derives; the next has nothing to write.
     await w.scan()
     const before = await w.get(sipa.address)
     const writes: string[] = []
@@ -294,7 +287,6 @@ describe("observation windows", () => {
 
     await w.scan()
 
-    // The saved bound already holds the overlap.
     expect(ranges(w)).toEqual([[w.l1.head - 600n, w.l1.head]])
     expect((await w.get(sipa.address))?.rescanFrom).toBeUndefined()
   })
@@ -303,7 +295,6 @@ describe("observation windows", () => {
     const w = await pipelineWorld()
     await setCursor(w, w.l1.head - 1n)
     const sipa = await observed(w, 1)
-    // No balance reads: the funding probe cannot tell the address is empty, and throws.
     w.l1.failing = (c) =>
       c.fn === "aggregate3" || c.fn === "balanceOf" || c.method === "eth_getBalance"
 
@@ -471,7 +462,6 @@ describe("observation windows", () => {
       expect(record.phase).toBe(phase)
       expect(record.pendingSweeps).toBeUndefined()
       expect(arriving(await w.records())).toBe(0n)
-      // The feed row reads the last real sweep, not the reorged one.
       const [first] = record.sweeps!
       expect(record).toMatchObject({
         inboxIndex: "7",

@@ -17,16 +17,8 @@ import { derivePaylinkKeys, type PaylinkKeyMaterial } from "./paylinkKeys.js"
 
 export type PaylinkFlavor = "direct" | "email"
 
-/** Both escrows keep the note in their first storage slot. */
 export const PAYLINK_NOTE_STORAGE_SLOT = 1n
 
-/**
- * The L2 block whose transaction spent the escrow, by claim or refund; undefined while it is
- * unspent. The escrow never nullifies its note, so a PXE lists the note as active after a spend.
- * Every claim and refund runs the escrow's `_get_note`, which pushes its own marker instead:
- * noir stdlib's `Poseidon2::hash([contract_address, storage_slot], 2)`, siloed to the escrow.
- * `@zkpassport/poseidon2` matches that hash; aztec's `poseidon2HashWithSeparator` does not.
- */
 export async function escrowSpentAt(
   node: Pick<AztecNode, "findLeavesIndexes">,
   escrow: AztecAddress,
@@ -42,11 +34,6 @@ export function paylinkTypeOf(flavor: PaylinkFlavor): ContractName {
   return flavor === "email" ? DEFAULT_CONTRACTS.paylinkEmail : DEFAULT_CONTRACTS.paylinkDirect
 }
 
-/**
- * The escrow a secret and fallback key hash derive under the flavor's current class: salt 0, no
- * initializer, so the address is a pure function of the class and the keys. What a transfer's
- * paylink lane is checked against.
- */
 export async function paylinkEscrowInstance(
   contractService: Pick<ContractService, "getArtifactForContract">,
   flavor: PaylinkFlavor,
@@ -61,7 +48,6 @@ export async function paylinkEscrowInstance(
   })
 }
 
-/** The escrow under every class the flavor has had in this deployment, `instance` itself first. */
 export async function escrowInstancesForKnownClasses(
   contractService: Pick<ContractService, "getKnownClassIds">,
   paylinkType: ContractName,
@@ -70,10 +56,6 @@ export async function escrowInstancesForKnownClasses(
   return instanceUnderClasses(instance, await contractService.getKnownClassIds(paylinkType))
 }
 
-/**
- * The escrow a link addresses, under the class the link carries: the bundled artifact when it is
- * that class, else the reviewed historical one. A class this deployment never reviewed is refused.
- */
 export async function linkEscrow(
   contractService: Pick<ContractService, "getArtifactForClass" | "getKnownClassIds">,
   params: Pick<PaylinkParams, "paylinkType" | "classId" | "secret" | "fallbackKeyHash">,

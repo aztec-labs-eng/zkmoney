@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Addresses the resolver handed out: recorded by the scan that sees them funded. */
 import { describe, expect, it } from "vitest"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -42,10 +41,8 @@ const deployment: ResolverDeployment = {
   tokens: [{ address: DAI, symbol: "DAI", decimals: 18 }],
 }
 
-/** The marker a route that sweeps ETH lists it by. */
 const ETH_MARKER = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address
 
-/** The resolver's addresses for the chain's day, as the scan task reads them. */
 async function candidates(w: PipelineWorld, tokens = deployment.tokens) {
   return createResolverWindow(RESOLVER_SLOTS)(
     { stealthScalar: w.stealth.scalar, selfSipaKey: new Fr(9n), recipient: RECIPIENT },
@@ -55,11 +52,9 @@ async function candidates(w: PipelineWorld, tokens = deployment.tokens) {
   )
 }
 
-// Each case derives the whole resolver window of a deployment: 1,440 real addresses.
 describe("resolver payments", { timeout: 60_000 }, () => {
   it("records a funded address as an incoming deposit on the pass that sees it, in the same balance read", async () => {
     const w = await pipelineWorld()
-    // One day's addresses fit one Multicall3 chunk: the count shows they add no read of their own.
     const all = await candidates(w)
     const window = all.filter((c) => c.day === all[0]!.day)
     const paid = window[10]!
@@ -190,7 +185,6 @@ describe("resolver payments", { timeout: 60_000 }, () => {
     })
     w.l1.setBalance(paid.sipaAddress, DAI, 25n * ONE)
 
-    // The window was read before the record was saved: the pass still opens no second record.
     expect(await w.scan({ resolverCandidates: window })).toMatchObject({ resolverFunded: 0 })
     expect(await w.records()).toHaveLength(1)
   })
@@ -217,14 +211,12 @@ describe("resolver payments", { timeout: 60_000 }, () => {
       origin: { intentHash: paid.origin.intentHash },
     })
     expect(record.replayed).toBeUndefined()
-    // Discovery alone, on a device that never read the window, lands on the same address.
     const fresh = await pipelineWorld()
     fresh.l2.emit(TUPLE.l2Token, RECIPIENT, event)
     await fresh.scan()
     expect((await fresh.records()).map((r) => r.sipaAddress.toLowerCase())).toEqual([
       paid.sipaAddress.toLowerCase(),
     ])
-    // And the window no longer names it.
     expect((await candidates(w)).map((c) => c.sipaAddress)).not.toContain(paid.sipaAddress)
   })
 })

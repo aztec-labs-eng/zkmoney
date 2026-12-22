@@ -1,6 +1,4 @@
 // @vitest-environment node
-// A claim a payment link funds: its ticket redeems after the preflight, and its link binds to the
-// checkpoint. The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   goldenTicketBurn,
@@ -42,7 +40,6 @@ vi.stubGlobal("sessionStorage", {
 let harness: ReturnType<typeof claimHarness>
 const claim = (over: Partial<ClaimRequest> = {}) =>
   claimWith(harness.deps, { handle: "demo", keys, ticket: null, ...over })
-/** The tab dies right after the checkpoint: the consent read that follows it never answers. */
 const closeTabAfterCheckpoint = () =>
   harness.h.metadataRegistry.mockRejectedValueOnce(new Error("tab closed after the checkpoint"))
 
@@ -114,7 +111,6 @@ describe("ticket redemption after the registration preflight", () => {
       paylinkFunded: true,
       paylinkId: linkIdentity(PAYLINK_FRAGMENT),
     })
-    // What the reopened wizard resumes by, pinned to the account the ticket bound.
     expect(ticketSignupRegistration(session, PAYLINK_FRAGMENT, L2)?.account).toBe(OWNER)
     expect(ticketSignupRegistration(session, PAYLINK_FRAGMENT, `0x${"99".repeat(32)}`)).toBeNull()
   })
@@ -141,10 +137,6 @@ describe("a link with no ticket for this signup, which pays the name's own depos
       }),
     )
   })
-  /**
-   * A random tag's claim with the link's note and committed tip handed in. The past-user check's
-   * link claims on the earned grant's route.
-   */
   const register = (amount: bigint, proverTip = 0n, pastUser = false) =>
     claim({
       requireEarnedQuote: true,
@@ -157,7 +149,6 @@ describe("a link with no ticket for this signup, which pays the name's own depos
         ...(pastUser ? { pastUser: true as const } : {}),
       },
     })
-  /** What the claim burns for the random tag's signed deposit at a zero executor fee. */
   const burn = (proverTip: bigint) => goldenTicketBurn(RANDOM, proverTip, 0n).burn
 
   it.each([
@@ -186,7 +177,6 @@ describe("a link with no ticket for this signup, which pays the name's own depos
         pastUser || undefined,
       )
       expect(accountRecords.get(OWNER)?.route).toBe(pastUser ? "past_user" : undefined)
-      // Home's claim of the link pays the registration.
       expect(ticketSignupContinuation(session, PAYLINK_FRAGMENT, L2, [])?.activation.state).toBe(
         "ready",
       )

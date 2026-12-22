@@ -1,7 +1,3 @@
-/**
- * A session's Tasks and parts, built over its core: `openSession` takes them through its deps, so
- * the Session imports no feature. Each front wires the domains that have not moved here itself.
- */
 import {
   accountScanner,
   balanceScope,
@@ -28,50 +24,37 @@ import {
   type PaylinkSweep,
 } from "./paylink/paylinkTasks"
 
-/** What the account's scan and link sweep read of the front that wires them. */
 export interface AccountReads
   extends Pick<ChainPassDeps, "secretKey" | "endpointScope" | "linkFor"> {
   account: NonNullable<SessionCore["account"]>
   token: NonNullable<SessionCore["token"]>
   balanceStore: NonNullable<SessionCore["balanceStore"]>
-  /** What a tag names, read from a fresh manifest: the contact cache never vouches for a sender. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
-  /** The account's contacts, by the L2 address a sender pays from. */
   contactsByL2(): TransferEventsDeps["contacts"]
 }
 
-/** The account's chain sync and sent-link sweep, which the front's account work builds over. */
 export interface AccountScan {
   scan: TransferScan
   paylinks: PaylinkSweep
 }
 
-/** The Tasks, named Tasks and parts of each domain a front still wires itself. */
 export type FrontWork = Omit<SessionFeatures, "parts"> & {
   parts: Omit<SessionFeatures["parts"], "paylinkSweep" | "refreshTransfers" | "oweFpcRefuel">
 }
 
-/** What the shared Tasks read of the front's page. */
 export type SessionPage = FeesPage & OperationsPage
 
-/** The shared Tasks the builder hands the front to list where they run, and the refuel's owe. */
 export interface SharedWork {
   fees: FeeWork
   operations: OperationsWork
 }
 
-/**
- * A front's part of a session. A signed-in session builds the account's scan and sweep through
- * `account`, once. The front lists their Tasks, and the shared Tasks in `shared`, where they run:
- * the Runtime starts its Tasks in the order listed.
- */
 export type SessionFront = (
   core: SessionCore,
   account: (reads: AccountReads) => AccountScan,
   shared: SharedWork,
 ) => FrontWork
 
-/** Builds a session's Tasks and parts over its core, with `front` wiring its own domains. */
 export function sessionTasks(page: SessionPage, front: SessionFront) {
   return (core: SessionCore): SessionFeatures => {
     const fees = feeWork(page)
@@ -83,7 +66,6 @@ export function sessionTasks(page: SessionPage, front: SessionFront) {
     const scan = account?.scan
     return {
       ...work,
-      // Assigned, not spread: a spread would read every part the front builds on its first read.
       parts: Object.assign(work.parts, {
         paylinkSweep: account?.paylinks ?? noSweep(),
         refreshTransfers: scan ? () => scan.refresh() : null,
@@ -154,7 +136,6 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
 
 declare module "@obsidion/front-core/headless" {
   interface SessionParts {
-    /** A full transfer scan now, settled once a pass begun after the call ends; null for a visitor. */
     refreshTransfers: (() => Promise<void>) | null
   }
 }

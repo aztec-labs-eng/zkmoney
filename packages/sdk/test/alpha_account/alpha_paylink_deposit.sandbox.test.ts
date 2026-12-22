@@ -1,24 +1,3 @@
-/**
- * Alpha Account + PaylinkDirect Deposit test.
- *
- * Replicates the wallet flow:
- *   - ObsidionAccountAlphaTest (K256) as sender
- *   - OxideToken as the token
- *   - PaylinkDirect.deposit as the deposit method (with authwit)
- *
- * This isolates the PaylinkDirect deposit + alpha account authwit interaction
- * in Node.js (WASM ACVM).
- *
- * Uses `setupOxideTokenSandbox` to provision the L1 portal + TEE
- * registration + oxide-token contract (same fixture as the paylink suites),
- * then creates an ObsidionAccount on the same wallet and funds it via an L1 deposit recorded as a lazy-claim deposit into the alpha's address. The
- * deposit tx itself runs as the alpha account's first tx, exercising
- * ObsidionAccountEntrypoint end-to-end.
- *
- * Run:
- *   pnpm test:sandbox test/alpha_account/alpha_paylink_deposit.sandbox.test.ts
- */
-
 import { beforeAll, it, describe } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -46,9 +25,6 @@ describe("Alpha Account + PaylinkDirect deposit", () => {
   let teeSigner: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
-    // 1. Sandbox bring-up: deploys the L1 portal + TEE stack, registers the
-    //    TEE signer on L2, deploys oxide-token, and L1-claims an
-    //    initial private balance into `accounts[DEFAULT_ACCOUNT_INDEX]`.
     const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: DEFAULT_ACCOUNT_INDEX,
       holderAccountIndex: DEFAULT_ACCOUNT_INDEX,
@@ -59,21 +35,16 @@ describe("Alpha Account + PaylinkDirect deposit", () => {
     teeSigner = sandbox.teeSigner
     token = sandbox.tokenContract.address
 
-    // 2. Create alpha account (K256).
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
     const secretKey = Fr.random()
     alphaAccount = await wallet.createObsidionAccount(secretKey, authProvider)
 
-    // 3. Fund the alpha's private balance via an L1 deposit recorded on L2 as a lazy-claim deposit.
-    //    The store simulation runs as the registered (not-yet-deployed) alpha, so it owns funds
-    //    before being initialized on-chain.
     await sandbox.fundPrivateBalance({
       amount: parseUnits("100", sandbox.tokenDecimals),
       recipient: alphaAccount.getAddress(),
     })
 
-    // 4. Reload the committed PaylinkDirect artifact into the contract service.
     const artifactJsonPath = resolve(
       __dirname,
       "../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
@@ -83,11 +54,8 @@ describe("Alpha Account + PaylinkDirect deposit", () => {
     )
     contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkDirect, freshArtifact)
 
-    // 5. Switch wallet to the alpha account as the sender.
     await wallet.setAccounts([alphaAccount])
 
-    // 6. Bind a TokenService + PaylinkService to the alpha account, wired
-    //    with the sandbox's teeSigner so `getTeeSigner()` is satisfied.
     tokenService = await TokenService.create(wallet, alphaAccount, token, teeSigner)
 
     paylinkService = new PaylinkService(
@@ -108,15 +76,11 @@ describe("Alpha Account + PaylinkDirect deposit", () => {
       console.log("[Test] Token:", token.toString())
       console.log("[Test] Sender (alpha):", alphaAccount.getAddress().toString())
 
-      // Alpha-account-owned notes are nullified by the deposit's inner
-      // `transfer`, so we hand the TEE dispatch helper
-      // the alpha's resolver (Schnorr-fixture resolver wouldn't recognize
-      // the owner address).
       const resolveSpendMetadata = await alphaAccount.makeSpendMetadataResolver()
 
       const paylinkParams = await paylinkService.createPaylinkContract(
         {
-          amount: 1000000n, // 1 token (6 decimals)
+          amount: 1000000n,
           hash: commitment,
           token: token,
           window: {

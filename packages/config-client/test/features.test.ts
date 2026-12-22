@@ -1,7 +1,3 @@
-/**
- * The features document and its generic layer, over a mock registry: nothing here depends on any
- * real feature.
- */
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
 import type { OxideDeployment } from "@obsidion/core/oxide"

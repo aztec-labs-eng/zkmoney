@@ -1,7 +1,3 @@
-/**
- * An ended operation as the notifications panel lists it, read straight off the record: nothing is
- * written for it, so the list follows the store and the active scope with nothing to reconcile.
- */
 import { isSponsorshipRefusal } from "@obsidion/core/errors"
 import type { OperationRecord } from "@obsidion/front-core/headless"
 import { errorCatalog } from "../errorCatalog"
@@ -9,14 +5,11 @@ import { flowCopy } from "./operationCopy"
 
 const PREFIX = "operation:"
 
-/** The operation an entry stands for; undefined for any other entry. */
 export function operationIdOf(entryId: string): string | undefined {
   return entryId.startsWith(PREFIX) ? entryId.slice(PREFIX.length) : undefined
 }
 
-/** The words an ended operation's failure takes from other domains, which each front passes. */
 export interface FailureWords {
-  /** The activity row's tab-close text, for a flow whose row writes one. */
   interrupted(flow: string): string | undefined
 }
 
@@ -36,19 +29,13 @@ function failureText(
   return `${record.summary}. ${caused || copy.thrown}`
 }
 
-/**
- * Whether the panel lists the operation's ending: not while it runs, not for a flow whose own
- * record's rows report it, and not where there is nothing to say.
- */
 export function listsEnding(record: OperationRecord): boolean {
   const copy = flowCopy(record.flow)
   if (record.endedAt === undefined || copy.outcome === "record") return false
-  // A cause the flow declares as `null` is not news: the next load takes it up again.
   if (record.state === "failed" && record.cause && copy.causes[record.cause] === null) return false
   return record.state !== "settled" || !!copy.settled
 }
 
-/** The ended operation's words, with what other domains say of its failure. */
 export function operationText(
   record: OperationRecord,
   words: FailureWords,

@@ -7,14 +7,8 @@ import { WalletError } from "../engine/errors"
 import type { NameClaimRecord } from "../engine/account/nameClaims"
 import { encodeRecord } from "../engine/store/persistentStore"
 
-/** The blob older builds kept in the account's namespace, keyed by lowercase L2 address. */
 export const LEGACY_NAME_CLAIMS_KEY = "obsidion_name_claims"
 
-/**
- * Version 1 carries the older build's pending claims, the entries with signed terms; the detection
- * rebuilds a confirmed claim from the log. A blob that cannot be read fails the open and keeps its
- * bytes, since a pending claim's terms exist nowhere else.
- */
 export async function migrateNameClaims(
   from: number | undefined,
   w: Write,

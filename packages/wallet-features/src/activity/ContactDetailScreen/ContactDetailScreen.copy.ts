@@ -29,7 +29,6 @@ export default {
   kind: { wallet: "External wallet", app: "App" },
   kindShort: { wallet: "External", app: "App" },
   privacy: "{level}. {rated}",
-  // Proposed copy, pending review.
   unsaved: {
     title: "Not in your contacts",
     adding: "Adding…",
@@ -41,9 +40,7 @@ export default {
     payable: "Send or request money",
     l1: "Deposit or withdraw money",
     none: "No activity yet",
-    // Proposed copy, pending review.
     added: "You added @{handle}",
-    // Proposed copy, pending review.
     addedBody: "Send or request money to start.",
   },
   requestForm: {

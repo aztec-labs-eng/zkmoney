@@ -56,7 +56,6 @@ function inputs(): NightlyInputs {
   };
 }
 
-// The deployment that a plan publishes, as the next night reads it back.
 function published(plan: NightlyPlan, given: NightlyInputs, features = config.features): CurrentDeployment {
   const { oxide } = given;
   return {
@@ -94,7 +93,6 @@ function unitIds(plan: NightlyPlan): Record<string, string> {
   };
 }
 
-// The units whose IDs differ between two plans.
 function moved(a: NightlyPlan, b: NightlyPlan): string[] {
   const before = unitIds(a);
   return Object.entries(unitIds(b))
@@ -105,8 +103,6 @@ function moved(a: NightlyPlan, b: NightlyPlan): string[] {
 
 type Reader = (plan: NightlyPlan, given: NightlyInputs) => CurrentDeployment;
 
-// The first night's plan, and the next night's plan from the inputs that `change` edits and the deployment that
-// `read` gives back.
 function night(change: (given: NightlyInputs) => void, read: Reader = published) {
   const first = inputs();
   const plan = planNightlyIds(config, first, null);
@@ -148,7 +144,6 @@ test('the same inputs plan the same IDs, each its seed name and a hyphen-free la
 
 test('the wallet pins the Portal of the first bridge key of the app', () => {
   assert.equal(planNightlyIds(config, inputs(), null).portal, hex('d', 40));
-  // A bridge of Oxide's deployment that the app does not serve sorts first, and the wallet still pins the app's.
   const given = inputs();
   given.oxide.bridges.aztec = { id: 'brg-aztec-globals', token: hex('1', 40), portal: hex('2', 40) };
   assert.equal(planNightlyIds(config, given, null).portal, hex('d', 40));
@@ -179,23 +174,19 @@ test('a changed fixed input moves its unit and the units that depend on it, and 
 });
 
 test("the forwarding table stays while a night only appends to it and runs this build's code", () => {
-  // A new token is a new row.
   const row = night(given => {
     given.oxide.bridges.usdc = { id: 'brg-usdc-globals', token: hex('5', 40), portal: hex('6', 40) };
     given.sweepFees.deposit!.usdc = { sweepTip: '1', beneficiaryFee: '0' };
   });
   assert.deepEqual(moved(row.plan, row.next), []);
   assert.equal(row.next.bridgeIds.usdc, 'brg-usdc-globals');
-  // A listed factory keeps its fees, so a new fee needs a new table while name-core keeps its factories.
   const fee = night(given => (given.sweepFees.deposit!.dai = { sweepTip: '1', beneficiaryFee: '0' }));
   assert.deepEqual(moved(fee.plan, fee.next), ['ftb']);
-  // A new name-core lists new factories, so the table stays.
   const factories = night(given => {
     given.domainOwner = hex('9', 40);
     given.sweepFees.deposit!.dai = { sweepTip: '1', beneficiaryFee: '0' };
   });
   assert.deepEqual(moved(factories.plan, factories.next), ['acc', 'dep', 'nc', 'rop']);
-  // New table code gives the table another address.
   const code = night(
     given => (given.code.forwardingTable = hex('9', 64)),
     (plan, given) => {
@@ -204,7 +195,6 @@ test("the forwarding table stays while a night only appends to it and runs this 
     },
   );
   assert.deepEqual(moved(code.plan, code.next), ['ftb']);
-  // A name-core that records no rows does not show what the table lists.
   const unknown = night(
     () => {},
     (plan, given) => ({ ...published(plan, given), tableRows: null }),
@@ -220,9 +210,7 @@ test('the deployment stays while it only gains, and a replacement never returns 
   const dropped = planNightlyIds({ ...config, features: [] }, given, published(featured, given));
   assert.notEqual(dropped.deploymentId, plain.deploymentId);
   assert.notEqual(dropped.deploymentId, featured.deploymentId);
-  // A rerun of the same night plans the same IDs.
   assert.deepEqual(planNightlyIds({ ...config, features: [] }, given, published(featured, given)), dropped);
-  // A bridge cannot leave a deployment.
   const fewer = inputs();
   delete fewer.sweepFees.deposit!.susds;
   fewer.features.sky!.bridges = { dai: 'dai' };

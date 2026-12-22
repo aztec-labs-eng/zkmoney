@@ -11,12 +11,6 @@ import { errorReportText, sendErrorReport } from "./shareErrorReport"
 import words from "./ErrorModalHost.copy"
 import type { Network } from "@obsidion/core/constants"
 
-/**
- * The failure on screen in the page's error modal, over every route. The boot failure screen and
- * the app each mount one, never together, and both show the same queue. A copied report is stamped
- * with the clock's time. `exit` is a way off the page under the modal, offered in it: the modal
- * sits in the top layer, so nothing on the page can be reached while it is open.
- */
 export function ErrorModalHost({
   network,
   clock,
@@ -28,7 +22,6 @@ export function ErrorModalHost({
 }) {
   const errors = useErrorModal()
   const payload = useStore(errors.shown, (shown) => shown[0])
-  // A new key per report gives each one its own Copy and Report state.
   const [current, setCurrent] = useState({ payload, key: 0 })
   if (current.payload !== payload) setCurrent({ payload, key: current.key + 1 })
 
@@ -65,7 +58,6 @@ export function ErrorModalHost({
           color: "var(--text-secondary)",
           fontFamily: "var(--font-body)",
           fontSize: 15,
-          // RPC and viem messages routinely carry a URL or a 66-character hash.
           overflowWrap: "anywhere",
         }}
       >
@@ -101,7 +93,6 @@ export function ErrorModalHost({
   )
 }
 
-/** Copy and Report for one report. Copy reads Copied until the beat ends on the page's clock. */
 function ReportActions({
   payload,
   network,

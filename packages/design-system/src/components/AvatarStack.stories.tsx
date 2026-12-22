@@ -11,7 +11,6 @@ type Story = StoryObj<typeof meta>
 
 export const Three: Story = { args: { names: ["mina", "paul", "jo"] } }
 
-/** Only the first three show; the rest are counted elsewhere. */
 export const Capped: Story = { args: { names: ["mina", "paul", "jo", "ada", "bo"] } }
 
 export const One: Story = { args: { names: ["mina"] } }

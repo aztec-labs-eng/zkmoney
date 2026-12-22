@@ -6,7 +6,6 @@ import { useDomEffect } from "../parts/useDomEffect"
 
 const NavigationContext = createContext<((destination: ScanDestination) => void) | null>(null)
 
-/** Keeps destination focus ownership alive when /link or /request replaces SidebarLayout. */
 export function ScanNavigationProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -29,7 +28,6 @@ export function ScanNavigationProvider({ children }: { children: ReactNode }) {
     const root = document.querySelector<HTMLElement>(".zkm-root")
     if (!root) return
     const focused = document.activeElement
-    // The destination's search or confirmation may already have claimed focus.
     if (
       focused instanceof HTMLElement &&
       focused !== document.body &&

@@ -4,7 +4,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { PlainWithdrawalExecutorAbi, PlainWithdrawalExecutorBytecode } from '../abis/PlainWithdrawalExecutor.js';
 
-/** Deploys the executor and returns it with the withdrawal subsidy that its constructor creates. */
 export async function deployPlainWithdrawalExecutor(
   client: ExtendedViemWalletClient,
   portal: EthAddress,

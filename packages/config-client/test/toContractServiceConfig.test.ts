@@ -11,7 +11,6 @@ const parsed = () => parseConfigProfile(stagingDoc())
 describe("toContractServiceConfig", () => {
   it("maps the live version onto the snapshot shape", () => {
     const doc = parsed()
-    // Assigning to the core type is the alignment guarantee; typecheck:test is what enforces it.
     const config: ContractServiceConfig = toContractServiceConfig(doc)
 
     const live = resolveVersion(doc)
@@ -25,15 +24,10 @@ describe("toContractServiceConfig", () => {
   it("keeps the keys that name a contract and drops keys the wallet has none for", () => {
     const config = toContractServiceConfig(parsed())
     expect(config.contracts.obsidionAccountAlpha?.classId).toMatch(/^0x[0-9a-f]{64}$/)
-    // adminAccount is a deploy-side identity, not a wallet contract.
     expect("adminAccount" in config.contracts).toBe(false)
   })
 
   it("parses a document still spelling the account key the old way, and drops that row", () => {
-    // The rollout premise: `contracts` is an open record, so a live document published before the
-    // key rename still parses and a build carrying the rename simply ignores the stale row. Safe
-    // only while nothing dereferences that class — getConfiguredClassId is called for the two
-    // paylink escrows alone. If that stops being true, this test is where it should break.
     const doc = stagingDoc()
     const live = doc.versions[doc.current].contracts
     live.alphaAccount = live.obsidionAccountAlpha
@@ -42,7 +36,6 @@ describe("toContractServiceConfig", () => {
     const config = toContractServiceConfig(parseConfigProfile(doc))
     expect("alphaAccount" in config.contracts).toBe(false)
     expect("obsidionAccountAlpha" in config.contracts).toBe(false)
-    // The rest of the document is unaffected — one unknown key is dropped, not the map.
     expect(config.contracts.sponsorFPC?.classId).toMatch(/^0x[0-9a-f]{64}$/)
   })
 
@@ -65,8 +58,6 @@ describe("toContractServiceConfig", () => {
   })
 
   it("keeps L1 entries out of the snapshot's contracts map", () => {
-    // Two ways an L1 entry could reach the loop: an unmapped name (stealthPortal, from the
-    // fixture) and a KNOWN name carrying an L1 shape — only the shape check catches the latter.
     const doc = stagingDoc()
     doc.versions["0.0.2"].contracts.sponsorFPC = {
       address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9",

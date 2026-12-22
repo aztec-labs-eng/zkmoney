@@ -1,7 +1,6 @@
 import { defineConfig } from "vitest/config"
 import base from "./vitest.config"
 
-// Full-stack suite: run after sandbox:up, not on SDK jobs with only an Aztec node.
 export default defineConfig({
   ...base,
   test: {
@@ -12,7 +11,6 @@ export default defineConfig({
       "test/sandbox/vaultSwap.relayer.test.ts",
     ],
     exclude: [],
-    // The shared stack is reached over loopback, but the canonical no-network guard stays off here.
     setupFiles: [],
     hookTimeout: 600_000,
     testTimeout: 600_000,

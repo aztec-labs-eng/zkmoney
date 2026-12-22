@@ -1,8 +1,3 @@
-/**
- * Runs the deploy-time runner, src/db/migrate.ts, as its own process: it must submit the concurrent
- * index file outside a transaction, replay cleanly, keep existing reports on upgrade, and stop on an
- * invalid index until the operator drops it.
- */
 import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
@@ -22,7 +17,6 @@ function migrate(database: string): Promise<{ code: number; output: string }> {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
-      // Workspace packages from source: CI3 does not build their dist before the tests.
       ["--conditions=source", "--import", "tsx", "src/db/migrate.ts"],
       { cwd: packageRoot, env, timeout: 60_000 },
       (error, stdout, stderr) => {
@@ -33,7 +27,6 @@ function migrate(database: string): Promise<{ code: number; output: string }> {
   })
 }
 
-/** A clean exit, with the runner's output as the failure message. */
 const succeeded = (run: { code: number; output: string }) => expect(run.code, run.output).toBe(0)
 
 const query = async (database: string, select: string) => (await copyText(database, select)).trim()
@@ -68,7 +61,6 @@ describe("migration runner", () => {
       `INSERT INTO error_reports (title, message, report_environment) VALUES
          ('staging', 'x', 'staging'), ('legacy', 'x', NULL)`,
     )
-    // Later migrations add columns; the upgrade must leave the values that already exist unchanged.
     const columns = await query(
       "runner_upgrade",
       "SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'error_reports'::regclass AND attnum > 0 AND NOT attisdropped",
@@ -83,7 +75,6 @@ describe("migration runner", () => {
   it("stops on an invalid index and succeeds after the index is dropped concurrently", async () => {
     await sql("postgres", "CREATE DATABASE runner_invalid")
     succeeded(await migrate("runner_invalid"))
-    // index.test.ts produces a real interrupted build; here the flag alone models its result.
     await sql(
       "runner_invalid",
       `UPDATE pg_index SET indisvalid = false WHERE indexrelid = '${index}'::regclass`,

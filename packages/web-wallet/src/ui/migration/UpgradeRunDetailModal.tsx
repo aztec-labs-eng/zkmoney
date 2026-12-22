@@ -1,8 +1,3 @@
-/**
- * One upgrade as one sheet: what reaches the balance, then a row per batch with its figure and
- * where it is. A row opens the batch's deposit, where its recovery lives, or the batch itself
- * before its deposit is funded.
- */
 import { Fragment } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { GradientText, Icon, type StatusBadgeStyle } from "@obsidion/web-ds"
@@ -27,7 +22,6 @@ import { DepositFact } from "../parts/DepositFact"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
 import { batchStatus } from "./UpgradeBatchDetailModal"
 
-/** A leg's deposit speaks for it once seen and funded; until then, where its batch is. */
 export function legStatus(leg: UpgradeLeg): { label: string; badge: StatusBadgeStyle } {
   const deposit = legDeposit(leg)
   return deposit ? depositStatus(deposit) : batchStatus(leg.batch)
@@ -43,12 +37,9 @@ export function UpgradeRunDetailModal({
   onClose,
 }: {
   run: UpgradeRun
-  /** Which day reads as today. */
   now: number
-  /** Names the account the run pays into, since Main and Savings each have their own run. */
   title: string
   pricing: UpgradePricing
-  /** Open the leg's own detail sheet in place of this one: its deposit once that speaks for it. */
   onViewDeposit: (deposit: SipaDeposit) => void
   onViewBatch: (batch: UpgradeBatchItem) => void
   onClose: () => void

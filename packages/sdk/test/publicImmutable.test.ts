@@ -7,7 +7,6 @@ import { readPublicImmutable } from "../src/utils/publicImmutable.js"
 
 const SLOT = new Fr(7n)
 
-/** A contract whose `config` is `{ owner: Field, cap: u128, flags: [bool; 2] }`. */
 const artifact = {
   name: "Probe",
   storageLayout: { config: { slot: SLOT } },

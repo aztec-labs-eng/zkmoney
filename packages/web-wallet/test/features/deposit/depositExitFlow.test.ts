@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * The exit modal's flow over a test session and exits the case answers: the wallet's one request,
- * the registration's sign-in, the refusals the sheet shows, the faults it reports, and the sweep a
- * recovery sheet offers once a read clears it.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { closeTestSession } from "../../support/page"
 import type { Address, Hex } from "viem"
@@ -48,7 +43,6 @@ const STUCK = {
 const HELD = { blocker: { kind: "capacity", observedAt: 0 } } as SipaProcessingState
 const CLEARED = { reason: { kind: "processing" } } as SipaProcessingState
 
-/** An exit the case answers later, with the options it was run with. */
 function answered() {
   const calls: { opts: Opts; resolve(hash: Hex): void; reject(e: unknown): void }[] = []
   const run = (_record: unknown, opts: Opts) =>

@@ -41,7 +41,6 @@ const START: RegistrationStart = {
   depositToken: "0x00000000000000000000000000000000000000e5",
 }
 
-/** One page load over `entries`: a new map of them is a reload. */
 function load(entries: Map<string, string>) {
   const backend = memoryBackend(entries)
   const page = openDatabase(backend)
@@ -54,7 +53,6 @@ function load(entries: Map<string, string>) {
     now: () => Date.now(),
   })
   const holds = createUnresolvedSends({ page, namespace: NS })
-  /** The row's state as a fresh sheet reads it, with no run of its own. */
   const row = async () => {
     const records = await loadRecords(registrations.view)
     await holds.ready
@@ -99,7 +97,6 @@ describe("a registration payment across a reload", () => {
   it("refuses a second payment after a reload, until the chain settles the first", async () => {
     const { entries, page } = await opened()
     await page.holds.apply(held(SIPA))
-    // A reload while the wallet holds the transfer: it may still send it.
     expect(await load(entries).row()).toBe("holding")
     await expect(load(entries).holds.apply(held(SIPA, "s2"))).rejects.toMatchObject({
       code: "deposit.sendHeld",
@@ -109,7 +106,6 @@ describe("a registration payment across a reload", () => {
       tx: { txHash: TX, at: SENT_AT },
     })
     await page.holds.apply({ type: "cleared", only: { submission: "s1" } })
-    // A reload before the receipt: the saved transfer is checked, never sent again.
     const reloaded = load(entries)
     expect(await reloaded.row()).toBe("check")
     await reloaded.registrations.apply(SIPA, { type: "submissionFailed", txHash: TX })
@@ -138,7 +134,6 @@ describe("a registration payment across a reload", () => {
 describe("submissionGone", () => {
   const FROM = `0x${"ef".repeat(20)}` as Hex
   const TOKEN = `0x${"dd".repeat(20)}` as Hex
-  /** A node where `FROM` sent one transfer, still pending. */
   const sent = () => {
     const node = new FakeTransferNode()
     node.setBalance(FROM, TOKEN, 10n)

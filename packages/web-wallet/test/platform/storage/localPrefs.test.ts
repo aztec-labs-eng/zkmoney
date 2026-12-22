@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Device state's load carries the preferences older builds kept in `localStorage` into the
- * database once, in its own write, and never touches the `localStorage` copies.
- */
 import { memoryBackend, openDatabase } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { deviceState, writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"

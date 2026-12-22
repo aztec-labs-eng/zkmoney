@@ -11,16 +11,11 @@ const KEYS = {
   tagDraft: "obsidion.tag-draft",
 } as const
 
-/** The tag settled on before the passkey: a kept draw, a paid pick, or a past user's free one. */
 export interface ChosenTag {
   tag: string
   route: "random" | "paid" | "past_user"
 }
 
-/**
- * This tab's signup before its passkey: the name grant a claim spends, the drawn tag waiting at
- * Home, the tag settled on, and the own tag typed so far.
- */
 export interface SignupStashState {
   grant?: { token: string; handle?: string }
   drawnOffer?: string
@@ -28,7 +23,6 @@ export interface SignupStashState {
   tagDraft: string
 }
 
-/** A tab key's value, parsed; undefined when absent or unreadable. */
 export function readStash<T = string>(
   stash: Pick<TabStash, "get">,
   key: string,
@@ -43,10 +37,8 @@ export function readStash<T = string>(
   }
 }
 
-/** The drawn tag a reload resumes, read before the page opens. */
 export const readDrawnOffer = (stash: Pick<TabStash, "get">) => readStash(stash, KEYS.drawnOffer)
 
-/** The tag a claim route names, if the path is one. */
 function claimRouteHandle(pathname: string): string | undefined {
   const route = /^\/claim\/([^/]+)\/?$/.exec(pathname)
   if (!route) return undefined
@@ -57,10 +49,6 @@ function claimRouteHandle(pathname: string): string | undefined {
   }
 }
 
-/**
- * The page's signup values, kept for the tab so a reload resumes them. A tab whose storage refuses
- * keeps them for this page only.
- */
 export function createSignupStash(stash: TabStash) {
   const token = readStash(stash, KEYS.token)
   const state = memoryStore<SignupStashState>({
@@ -73,7 +61,6 @@ export function createSignupStash(stash: TabStash) {
     value ? stash.set(key, value) : stash.remove(key)
   const write = (next: Partial<SignupStashState>, keys: [string, string | undefined][]) => {
     state.set({ ...state.get(), ...next })
-    // Without tab storage the page keeps the values.
     bestEffortSync(
       "storage.unavailable",
       () => {
@@ -97,10 +84,6 @@ export function createSignupStash(stash: TabStash) {
   }
   return {
     state: state.readonly,
-    /**
-     * Retains an inbound grant for its claim route. Returns `url` without the bearer token when it
-     * carried one, for the front to put in place of the page's.
-     */
     stashInbound(url: URL): URL | undefined {
       if (!url.searchParams.has("grant")) return undefined
       const token = url.searchParams.get("grant") || undefined
@@ -111,13 +94,8 @@ export function createSignupStash(stash: TabStash) {
       bare.searchParams.delete("grant")
       return bare
     },
-    /** The grant behind a tag the claim server drew; the claim spends it like a link's. */
     stashDrawnGrant: (handle: string, token: string) => setGrant({ token, handle }),
     grantToken,
-    /**
-     * The grant the page at `url` runs on: its claim route's, or a bound-grant sign-in's. A grant
-     * that another link left in this tab belongs to another flow.
-     */
     pageGrantToken(url: URL): string | undefined {
       const bound = /^\/enter\/?$/.test(url.pathname) && url.searchParams.get("bound") === "1"
       const handle = bound
@@ -137,7 +115,6 @@ export function createSignupStash(stash: TabStash) {
     setChosenTag: (chosenTag?: ChosenTag) =>
       write({ chosenTag }, [[KEYS.chosenTag, chosenTag && JSON.stringify(chosenTag)]]),
     setTagDraft: (tagDraft: string) => write({ tagDraft }, [[KEYS.tagDraft, tagDraft]]),
-    /** A sign-out ends the tab's signup: the next one starts from a new draw. */
     clear: () =>
       write(
         { grant: undefined, drawnOffer: undefined, chosenTag: undefined, tagDraft: "" },

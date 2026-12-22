@@ -33,7 +33,6 @@ export function catalogPath(environment: string, suffix: string): string {
   return `${catalogPrefix(environment)}${suffix}`;
 }
 
-// Object keys below an environment-relative catalog directory. Listing failures are fatal to callers.
 export function listCatalogObjects(bucket: string, environment: string, prefix: string): string[] {
   const fullPrefix = catalogPath(environment, prefix);
   const environmentPrefix = catalogPrefix(environment);
@@ -108,9 +107,6 @@ export function fetchCatalogBytes(bucket: string, ref: CatalogRef): Buffer {
   }
 }
 
-// The JSON objects that this process read, by bucket, path and SHA-256. Bytes are here only after they had that
-// SHA-256, so a later read of the same reference needs no request. Each read parses the bytes again, so two
-// callers do not share one value.
 const fetchedJson = new Map<string, Buffer>();
 
 export function fetchCatalogJson(bucket: string, ref: CatalogRef): unknown {
@@ -136,12 +132,10 @@ export function publishCatalogBytes(
   }
 }
 
-// The reference of the object below `keyPrefix` that has this SHA-256.
 function objectRef(keyPrefix: string, digest: string, filename: (digest: string) => string): CatalogRef {
   return parseCatalogRef({ path: `${keyPrefix}/${filename(digest)}`, sha256: digest }, deployEnvironment().name);
 }
 
-// The reference that publishCatalogBytes gives for these bytes. This makes no request.
 export function catalogBytesRef(keyPrefix: string, bytes: Buffer, filename: (digest: string) => string): CatalogRef {
   return objectRef(keyPrefix, sha256(bytes), filename);
 }
@@ -210,7 +204,6 @@ export function publishCatalogJson(bucket: string, environment: string, suffix: 
 
 export type CatalogPointer = { ref: CatalogRef; etag: string };
 
-// Reads a mutable `current.json` pointer whose reference must name an object under `prefix`.
 export function readCatalogPointer(
   bucket: string,
   environment: string,
@@ -251,7 +244,6 @@ export function readCatalogPointer(
   }
 }
 
-// Moves a pointer only if it still has the ETag that the caller read, or creates it if absent.
 export function writeCatalogPointer(
   bucket: string,
   environment: string,

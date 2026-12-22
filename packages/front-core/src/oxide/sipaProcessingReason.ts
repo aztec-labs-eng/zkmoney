@@ -1,20 +1,9 @@
-/**
- * A pending deposit's processing reason from one capacity eligibility of its own portal. Pure, so the activity row,
- * the detail sheet and the notification derive the same answer from the same read.
- */
 import type { Address } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import type { SipaDeposit } from "../engine/deposits/sipaDeposits"
 import type { SipaProcessingReason } from "../core/services/deposits/sipaProcessing"
 import type { CapacityEligibility, RequiredCredit } from "./portalCapacityEligibility"
 
-/**
- * What the portal would meter for this deposit: the whole balance less the route fee. The route fee is the
- * deposit's forwarding-table row fee, or a registration's signed fee, which is at least that. Neither is the record's
- * stored fee.
- *
- * Unknown for a deposit in another token: the sweep converts it first, and no supported bound gives the output.
- */
 export function sipaRequiredCredit(
   record: Pick<
     SipaDeposit,
@@ -31,7 +20,6 @@ export function sipaRequiredCredit(
   if (record.intent === "registration") {
     if (record.registrationFee === undefined) return unknown
     routeFee = BigInt(record.registrationFee)
-    // Below the deposit fee the sweep reverts before the portal is reached.
     if (routeFee < terms.depositFee) return unknown
   }
   const atomic = BigInt(record.amountAtomic) - routeFee
@@ -40,10 +28,6 @@ export function sipaRequiredCredit(
     : unknown
 }
 
-/**
- * The reason for one eligibility. `undefined` means the deposit's portal is not known here. A read that is missing,
- * stale or unsupported is reported as such, never as capacity.
- */
 export function sipaProcessingReason(
   eligibility: CapacityEligibility | undefined,
   now: number,

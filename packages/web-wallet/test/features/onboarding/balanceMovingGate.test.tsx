@@ -1,4 +1,3 @@
-/** Guards: sponsored spends wait out a backup passkey's switch and balance move. */
 import { testErrors } from "../../support/errors"
 import { act, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
@@ -62,7 +61,6 @@ describe("sponsored spends during a backup passkey's balance move", () => {
   let rotations: SeededRotations
 
   beforeEach(async () => {
-    // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
     await checkUpgradeLock(lockPage, TWO_KEY)
     await checkUpgradeLock(lockPage, ONE_KEY)
     localStorage.clear()
@@ -164,7 +162,6 @@ describe("sponsored spends during a backup passkey's balance move", () => {
   })
 
   it("holds a Savings move's press while the add has yet to switch, and says why", async () => {
-    // A move started now would land for the one-key account after the switch, unclaimed.
     await save(record({ phase: "funded" }))
     await setIdentity({ address: ONE_KEY, handle: "taga" })
     let guard!: ReturnType<typeof openActionGuard>["press"]

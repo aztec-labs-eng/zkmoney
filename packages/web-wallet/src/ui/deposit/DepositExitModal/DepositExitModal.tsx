@@ -1,16 +1,6 @@
 import { Modal } from "../../parts/Modal"
 import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { shortL1Addr } from "../../parts/format"
-/**
- * The two exits from a deposit the relayer has not moved, behind one surface: finish the sweep
- * yourself (funds continue into the private balance, the deposit fee comes back) or recover
- * (`recoverERC20` / `recoverETH` sends them back out to an L1 address). A stuck deposit offers both, sweep first;
- * one no sweep can ever move offers recovery alone.
- *
- * In a browser the connected wallet both pays and is paid; in the desktop launcher there is no
- * injected wallet, so the paid address is typed and the transaction is approved on a helper page in
- * the user's default browser.
- */
 import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
 import {
@@ -80,7 +70,6 @@ const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   },
 }
 
-/** How long the deposit has been waiting: "12m" under the hour, "3h 05m" over it. */
 export function waitedLabel(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / 60_000))
   const hours = Math.floor(minutes / 60)
@@ -99,15 +88,10 @@ export function DepositExitModal({
   onClose,
 }: {
   record: SipaDeposit
-  /** The recovery exit's grounds, or null when only the sweep is on offer. */
   reason: RecoveryReason | null
-  /** Whether the sheet opens with the sweep on offer. */
   canSweep: boolean
-  /** A sweep could land but for capacity: a recovery sheet offers it once a read clears that. */
   sweepable?: boolean
-  /** A token named in Settings, with its balance at the address; the sheet recovers it. */
   stranded?: { token: SipaFundingToken; balance: string }
-  /** Called with the recovery's hash once its receipt confirms it; never after a sweep. */
   onRecovered?: (hash: Hex) => void
   onClose: () => void
 }) {
@@ -126,8 +110,6 @@ export function DepositExitModal({
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { copied, copy: copyLink } = useCopy(session.page)
   const now = useStore(session.page.wallClock)
-  // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
-  // submit reads the records again, and holds while they cannot be read.
   const unread = useStore(session.registrations.view, (view) => view.failed)
   const registration = unread
     ? null
@@ -143,13 +125,10 @@ export function DepositExitModal({
     shown: processing,
     capacityKey,
   } = useSipaProcessing(session, record.sipaAddress)
-  // Capacity gates the sweep live; recovery never waits on it.
   const sweepBlocked = !sipaSweepAllowed(processingState)
 
   const typedValid = isAddress(destination)
   const target = bridgeMode ? (typedValid ? (destination as Address) : null) : l1.account
-  // The paid address — the connected account or the typed destination — is screened like the
-  // deposit source and withdrawal recipient are.
   const { verdict, cleared, rescreen } = useScreenedAddress(target)
   const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
   const flow = useScreenFlow(
@@ -192,19 +171,15 @@ export function DepositExitModal({
   const amount = stranded
     ? `${stranded.balance} ${stranded.token.symbol}`
     : `${gross} ${record.tokenSymbol}`
-  // Held only for the wallet: the exits look disabled but a click says what to do first.
   const needsWallet = !bridgeMode && (!l1.account || l1.wrongChain)
   const heldClass = needsWallet ? "zkm-primary-btn--disabled" : undefined
   const press = (next: ExitAction) => (needsWallet ? setNudged(true) : void flow.run(next))
   const paidLabel = canSweep ? copy.paid.tip : copy.paid.recovered
-  // A deposit a sweep can still land on is waiting; an unsweepable one is in a permanent state.
   const waiting = canSweep || reason === "stuck"
-  // The notice says no sweep can move it; the stuck copy says one may yet land.
   const permanent =
     processingState?.blocker?.kind === "ceiling" ||
     processingState?.blocker?.kind === "operation-cap"
 
-  // Names the buttons a missing or mis-chained wallet holds disabled.
   const heldExits =
     canSweep && reason
       ? copy.heldExits.both

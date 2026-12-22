@@ -5,10 +5,8 @@ import copy from "../../backupPasskey/screens/FinishScreen/FinishScreen.copy"
 
 type Finish = Extract<BackupScreen, { id: "finish" }>
 
-/** What a row the move works on says; none while it waits on the button, which says it. */
 export type MoveRowLine = "confirming" | "preparing" | "working" | "linkExpiring"
 
-/** One of step 4's rows, once the move's rows are read. */
 export interface MoveRow {
   kind: BackupMoveRow["kind"]
   label: string
@@ -16,23 +14,16 @@ export interface MoveRow {
   line?: MoveRowLine
 }
 
-/** Step 4's list: the move's rows once they are read, else the add's four steps with its lines. */
 export type FinishSteps =
   | { rows: MoveRow[]; warning?: string; relanding: boolean }
   | { rows?: undefined; line?: StepLine; prompt?: StepLine }
 
-/** Which of A6, C7 and the working step the move shows, with what each needs. */
 export type FinishSheet =
-  /** C6, handed to the delayed sheet. */
   | { kind: "delayed" }
-  /** A closed prompt or a pause holds the move until the user tries again. */
   | { kind: "held"; declined: boolean; steps: FinishSteps }
   | { kind: "approve"; left: number | "several"; steps: FinishSteps }
-  /** The attempt's last read failed: the add's tracker shows it. */
   | { kind: "failed" }
-  /** B10: the pay's approval moves it all, and the sheet may be closed. */
   | { kind: "automatic"; line?: StepLine }
-  /** While an approval is still to come the sheet asks to stay open, and offers no Close. */
   | { kind: "working"; closes: boolean; left: number | "several"; steps: FinishSteps }
 
 const rowLabel = (row: BackupMoveRow) =>
@@ -42,11 +33,9 @@ const rowLabel = (row: BackupMoveRow) =>
     ? copy.rows.link
     : fmt(copy.rows.links, { count: row.count })
 
-/** What holds the move: the attempt's failure first, as on the add's tracker, else a pause. */
 const warningOf = ({ failure, paused }: Finish) =>
   failure ? failedLine(failure).detail : paused ? copy.paused.detail : undefined
 
-/** The line of a row the move works on; none while it waits on the button, which says it. */
 function rowLine(screen: Finish, row: BackupMoveRow): MoveRowLine | undefined {
   if (row.kind === "links" && screen.linkExpiring) return "linkExpiring"
   if (row.state === "confirming") return "confirming"
@@ -54,7 +43,6 @@ function rowLine(screen: Finish, row: BackupMoveRow): MoveRowLine | undefined {
   return screen.ask === "approve" ? undefined : "working"
 }
 
-/** Step 4 as the move's rows; while something holds the move, no row works. */
 function moveRows(screen: Finish, rows: readonly BackupMoveRow[], held: boolean): MoveRow[] {
   return rows.map((row) => {
     const label = rowLabel(row)
@@ -83,7 +71,6 @@ function finishSteps(screen: Finish, line?: StepLine, prompt?: StepLine): Finish
   }
 }
 
-/** B10's line under Backup confirmed: the balances it moves, then the paylinks taken back. */
 export function movingLine({ rows = [] }: Finish["progress"]): StepLine | undefined {
   const auto = copy.automatic
   const names = [
@@ -106,7 +93,6 @@ export function movingLine({ rows = [] }: Finish["progress"]): StepLine | undefi
   return detail ? { detail } : undefined
 }
 
-/** Which sheet step 4 shows: A6's last approvals, C7's closed prompt or a pause, or the work. */
 export function finishSheet(screen: Finish): FinishSheet {
   if (screen.delay && !screen.ask) return { kind: "delayed" }
   if (screen.declined || screen.paused)

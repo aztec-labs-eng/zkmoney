@@ -1,4 +1,3 @@
-/** A sheet that picks a tag: what is typed, whether it is free, and the pick it runs. */
 import {
   derived,
   memoryStore,
@@ -19,15 +18,11 @@ const VERDICTS: Partial<Record<NameAvailability, string>> = {
 export interface TagPickDeps {
   page: ProbePage
   screen: "activation" | "settings"
-  /** The tag already held, which a pick must differ from; only this sheet's pick changes it. */
   current?: string
-  /** Keeps what is typed for the tab; a sheet without it keeps its own. */
   signup?: Pick<SignupStash, "state" | "setTagDraft">
-  /** Sends the sheet's onboarding events. */
   fire: FireTagPickEvent
 }
 
-/** The sheet's two onboarding events: it opened, and the verdict on a typed tag. */
 export type FireTagPickEvent = (
   ...event:
     | [event: "name_sheet_opened", props: { screen: TagPickDeps["screen"] }]
@@ -36,7 +31,6 @@ export type FireTagPickEvent = (
 
 export function openTagPickFlow(deps: TagPickDeps) {
   const { signup, fire } = deps
-  /** The sheet's own text, seeded from the tab's draft, which keeps a copy for a reload. */
   const typed = memoryStore(signup?.state.get().tagDraft ?? "")
   const names = nameCheck(
     deps.page,
@@ -46,12 +40,10 @@ export function openTagPickFlow(deps: TagPickDeps) {
     }),
   )
   const progress = memoryStore<{ busy: boolean; error?: unknown }>({ busy: false })
-  /** `name` is the typed tag folded, or null; `available`: the probe found a new tag free. */
   const view = derived([typed, names.check, progress], (text, { status, checking }, p) => {
     const name = normalizeTag(text)
     return { typed: text, name, status, checking, available: status === "available", ...p }
   })
-  /** The last tag `onboarding_handle_checked` reported a verdict on. */
   let reported: string | undefined
 
   return {
@@ -60,7 +52,6 @@ export function openTagPickFlow(deps: TagPickDeps) {
       typed.set(raw.replace(/^@/, "").toLowerCase())
       signup?.setTagDraft(typed.get())
     },
-    /** Runs `run` on the typed tag once it is free; a failure stays on the sheet. */
     async pick(run: (name: string) => Promise<void>) {
       const { name, available, busy } = view.get()
       if (!available || busy || name === null) return

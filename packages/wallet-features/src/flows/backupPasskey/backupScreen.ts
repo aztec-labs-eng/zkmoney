@@ -1,7 +1,3 @@
-/*
- * Screen ids follow the Passkeys redesign's frames (Figma, Web Wallet, Settings > Passkeys): A1-A7
- * the add, B1-B4 why it can't start, C1-C8 its errors.
- */
 import {
   allowanceCovers,
   backupAddCharged,
@@ -69,90 +65,57 @@ import type {
   BackupDevice,
 } from "../identity/backupPasskeyTerms"
 
-/** A passkey on the account, as the key list read it. */
 export interface BackupKey {
   pubkeyHex: string
   role: "sign-up" | "backup" | "unknown"
-  /** The key signing this session. */
   signsHere: boolean
-  /** The user's name for it. */
   name?: string
-  /** Its passkey manager, where this browser recorded one. */
   provider?: string
 }
 
-/** The account's keys; undefined while the read is out, `unverified` before registration. */
 export type KeysRead =
   | undefined
   | "unreadable"
   | "unverified"
   | { keys: readonly BackupKey[]; count: number }
 
-/** What the add's conditions are read from. */
 export interface EntryInput {
   allowance: AllowanceSnapshot
   facts: "checking" | "unreadable" | EntryFacts
   railFailed: boolean
-  /** The sign-up registration is still reaching the rollup; undefined until read. */
   registering?: boolean
-  /** The browser's user agent, once read. */
   device?: BackupDevice
-  /** The picker's options on a laptop, once the phone probe settled. */
   place?: BackupAddOptions
 }
 
-/** The front's passkey reads the screen takes: a failure's classification, and a manager's name. */
 export type BackupScreenPasskey = FailurePasskey & Pick<PasskeyPolicy, "providerName">
 
 export interface BackupScreenInput {
   keys: KeysRead
-  /** `keys` is an earlier read while the sheet's own read is out. */
   keysRefreshing?: boolean
   saved: BackupRotationState
-  /** The pending record's flow dependencies; `none` without a wallet to build them over. */
   deps: "none" | "building" | "ready" | "failed"
-  /** The driver's lane for the record's account. */
   drive?: RotationDrive
-  /** Read only while a new add can show; see `entryShows`. */
   entry?: EntryInput
-  /** Whether one transfer funds the add; read only while the funding waits on the user. */
   fit?: FundFit
-  /** The l2 tokens the move sends, once read. */
   tokens?: MoveTokens
-  /** The session's Operations, which hold each move send's tries: the record reads with them. */
   operations: RecordSet<OperationRecord>
-  /** The attempt's funding as the withdrawal tracker has it, once sent. */
   funding?: BackupFundingRow
-  /** When the funding is released; read only while a screen shows the add's time. */
   release?: BackupAddRelease
-  /** The release read for a new add failed, so the add's time can't show. */
   releaseFailed?: true
-  /**
-   * The faster option, read once Add is tapped: the intro's figures are for the speed the pay step
-   * opens on.
-   */
   offer?: FasterWithdrawal
-  /** The offer has yet to answer, so the intro's figures may still change. */
   offerLoading?: true
   laptop: boolean
-  /** How far into the start screens the user went. */
   start?: "intro" | "place"
   picked?: BackupAddChoice
-  /** The last tapped step's failure; one for an attempt shows only over that attempt. */
   failure?: { step: BackupStep; error: unknown; attemptId?: string }
-  /** The front's passkey reads a step's failure is classified by, and a saved backup named. */
   passkey: BackupScreenPasskey
-  /** A tapped step is running. */
   busy: boolean
-  /** The recovery the deposit address was last found empty under; see `recoveryKey`. */
   emptyUnder?: string
-  /** The user dropped an attempt since the sheet opened. */
   cancelled: boolean
-  /** Wall time, epoch ms. */
   now: number
 }
 
-/** Where an attempt is within its tracker step, `BackupProgress.step`. */
 export type BackupStage =
   | "sign"
   | "publish"
@@ -163,77 +126,46 @@ export type BackupStage =
   | "installing"
   | "moving"
 
-/** Main Account's l2 token, and the share token of each holding the deployment has. */
 export interface MoveTokens {
   main: string
   savings: readonly string[]
 }
 
-/**
- * Where a row of the move stands. `sending`: its prompt or proof is out. `next`: its send is the
- * one the move makes next. `confirming`: sent, and no checkpoint holds it yet.
- */
 export type MoveRowState = "done" | "sending" | "next" | "confirming" | "todo"
 
-/**
- * One thing step 4 does: the paylinks it takes back, then each balance it moves. `funds` stands
- * for the balances before they are planned, `other` for a token that is neither Main's nor Savings'.
- */
 export type BackupMoveRow =
   | { kind: "links"; count: number; state: MoveRowState }
   | { kind: "funds" | "main" | "savings" | "other"; state: MoveRowState }
 
 export interface BackupProgress {
-  /**
-   * The tracker's current row of four: 1 saves the backup, 2 approves it and pays, its one prompt
-   * also authorizing the move, 3 waits on the network, and 4 moves the funds. Row 1 is done before an
-   * attempt has progress.
-   */
   step: 2 | 3 | 4
   stage: BackupStage
-  /** Open paylinks taken back, while one has yet to land. */
   refunds?: { landed: number; total: number }
-  /** The latest move run: chunks in over chunks planned. */
   moved?: { included: number; total: number }
-  /** A reorg dropped the sweep; the relayer's re-sweep has yet to settle. */
   relanding?: true
-  /** Chunks of that run approved and sent that no block holds yet. */
   out?: number
-  /** Step 4 as rows, once the tokens are read and it has paylinks or a balance to show. */
   rows?: readonly BackupMoveRow[]
-  /** The pay's approval also authorized every move it planned, which goes on with no prompt. */
   automatic?: true
-  /**
-   * Where the pay's approval covers any of the move: the sends still to approve, which it does not
-   * cover. `several` while a plan the approval covers only in part has no run yet.
-   */
   asks?: number | "several"
 }
 
-/** Why a step is slower than it should be (C6); `late` is past the time the add quoted. */
 export type BackupDelay = "route" | "uses" | "late"
 
-/** The funding's figures, priced without a tip; a speed's tip is priced on `plan` over them. */
 export interface BackupPayFacts extends BackupFundingQuote {
   plan: BackupRotationPlan
   fit?: FundFit
-  /** The add's wait at either speed, once the release is read. */
   eta?: BackupEtas
-  /** The two-key account the funds move to. */
   address: string
-  /** Prompts now, then one per paylink taken back and per part of the balance moved. */
   approvals: number
   refunds: number
   moves: number
 }
 
-/** Whether a new add can start, and what holds it. */
 export type BackupAddState =
   | { kind: "none" }
   | { kind: "checking" }
   | { kind: "unreadable" }
   | { kind: "ready"; links: number }
-  /** `block`: the first unmet of `blocks`, every condition. */
   | {
       kind: "blocked"
       screen: "blocked" | "unavailable" | "firstPasskey"
@@ -241,85 +173,60 @@ export type BackupAddState =
       blocks: readonly EntryBlock[]
     }
 
-/** The read a `unreadable` screen retries. */
 export type BackupRead = "keys" | "records" | "deps" | "entry"
 
-/** Where the new backup was saved, as far as its creation said. */
 export type BackupSaved = { securityKey: true } | { manager: string }
 
-/** The intro's cost: the funding, and the fixed part of its fee. */
 export interface IntroCost {
   funding: BackupFundingSplit
   fixed: bigint
 }
 
-/** The add's whole wait on the network from paying, in seconds, at either speed. */
 export interface BackupEtas {
   standard: number
   tipped: number
 }
 
-/** What is left of a paid add's wait, as estimated from its funding's progress. */
 export interface BackupTiming {
   leftMs: number
 }
 
-/** What the attempt's tracker screens share. */
 export interface Tracked {
   progress: BackupProgress
-  /** The approving passkey's name, where it has one. */
   approver?: string
-  /** The approving passkey's manager, where this browser recorded one. */
   approverManager?: string
-  /** The backup was saved moments ago, in this sitting. */
   savedJustNow?: true
   savedIn?: BackupSaved
-  /** What the add charged, once a funding went out. */
   paid?: BackupFundingSplit
-  /** How long ago the driver last read the chain for the attempt in full. */
   checkedAgoMs?: number
   busy: boolean
-  /** The driver has yet to answer for the record as it stands. */
   checking: boolean
   canCancel: boolean
   failure?: BackupFailure
 }
 
 export type BackupScreen =
-  /**
-   * A read is out; `rotation` once a pending record waits on its dependencies. `cancelled` as on
-   * the key list, which waits on the read.
-   */
   | { id: "loading"; rotation: boolean; cancelled?: boolean }
-  /** A1: the key list and its add. */
   | {
       id: "keys"
       keys: readonly BackupKey[]
-      /** How many keys the chain lists, rows that did not decode included. */
       count: number
       add: BackupAddState
       place?: BackupAddOptions
       device?: BackupDevice
       busy: boolean
       cancelled: boolean
-      /** The user tapped add while its reads were still out; the intro opens once they land. */
       starting?: true
     }
-  /**
-   * A2: before the add starts, its cost and wait at the speed the pay step opens on. `picker` when
-   * A3 follows; without it Continue starts the add.
-   */
   | {
       id: "intro"
       links: number
       cost?: IntroCost
-      /** In seconds. */
       eta: number
       picker: boolean
       device?: BackupDevice
       busy: boolean
     }
-  /** A3: where the backup lives; `opened` is the option it opened on. */
   | {
       id: "place"
       place: BackupAddOptions
@@ -327,72 +234,52 @@ export type BackupScreen =
       device?: BackupDevice
       busy: boolean
     }
-  /** B1: what holds the add. */
   | { id: "blocked"; blocks: readonly EntryBlock[] }
-  /** B1 when a short balance is all that holds the add: the funding it needs, and the balance. */
   | { id: "lowBalance"; need: bigint; have: bigint }
-  /** B2: entered from A1, or raised over the step a missing route stopped. */
   | { id: "unavailable"; under?: BackupScreen; failure?: BackupFailure }
-  /** B3: a read failed. `cancelled` as on the key list, which the read stopped. */
   | { id: "unreadable"; read: BackupRead; cancelled?: boolean }
-  /** B4: entered from A1, or raised over the step only the first passkey can sign. */
   | {
       id: "firstPasskey"
       keys: readonly BackupKey[]
       under?: BackupScreen
       failure?: BackupFailure
     }
-  /**
-   * A4, the pay step and C3. `pay` once the driver waits for the funding, and while a funding's
-   * prompt or proof is out, which `sending` marks.
-   */
   | ({ id: "approve"; pay?: BackupPayFacts; sending?: true; sipa?: string } & Tracked)
-  /** A5 and C6. `timing` while the add waits on the chain after paying. */
   | ({
       id: "adding"
       timing?: BackupTiming
       delay?: BackupDelay
     } & Tracked)
-  /** A6 and C7. `paused` when part of the balance could not move. */
   | ({
       id: "finish"
-      /** What the user's tap does next. */
       ask?: "approve" | "retry"
-      /** The driver runs a step the user tapped. */
       approving: boolean
       declined: boolean
       paused: boolean
       linkExpiring: boolean
       delay?: BackupDelay
     } & Tracked)
-  /** A7: the backup is added. `unlisted` while the key read predates it. */
   | {
       id: "done"
       keys: readonly BackupKey[]
       unlisted?: { savedIn?: BackupSaved }
       paid?: BackupFundingSplit
       failure?: BackupFailure
-      /** As `BackupProgress.relanding`. */
       relanding?: true
     }
-  /** Funding held at the deposit address, on its way back, or back. */
   | {
       id: "recovery"
       state: RecoveryState
-      /** Funding that landed after the backup was added. */
       extra: boolean
       damaged: boolean
-      /** What reached the deposit address. */
       deposited?: bigint
       sipa?: string
       recoveryTx?: Hex
       startedAt: number
-      /** The address held nothing when the user last asked to recover it. */
       empty: boolean
       busy: boolean
       failure?: BackupFailure
     }
-  /** C1, C2, C4, C5 and C8: over the screen it stopped, or the record's own state. */
   | {
       id: "failed"
       failure: BackupFailure
@@ -400,53 +287,35 @@ export type BackupScreen =
       canCancel: boolean
       busy: boolean
       checking: boolean
-      /** A recheck or a tap that failed on this sheet. */
       inline?: BackupFailure
     }
 
 export type BackupScreenId = BackupScreen["id"]
 
-/** The screens a saved rotation shows. */
 export type RotationScreen = Extract<
   BackupScreen,
   { id: "approve" | "adding" | "finish" | "done" | "recovery" | "failed" }
 >
 
-/** Where a dropped attempt was dropped from: its Cancel, a failure sheet, or checking the keys. */
 export type CancelFrom = "cancel" | "failure_sheet" | "check_passkeys"
 
-/** What a screen's taps do; the host runs each and keeps its failure. */
 export interface BackupActions {
-  /** Creates the backup passkey where `choice` says, and saves the attempt. */
   add(choice?: BackupAddChoice): void
   pick(choice: BackupAddChoice): void
-  /** Moves through the start screens; undefined is the key list. */
   start(to?: "intro" | "place"): void
   approve(): void
-  /**
-   * Sends the funding with the chosen speed's tip inside it; without one, the last send's, which a
-   * failure's retry repeats.
-   */
   fund(proverTip?: bigint): void
   approveMove(): void
   retryMove(): void
-  /** Asks the driver about the record again now. */
   check(): void
-  /** Drops the saved attempt; `from` is where, `cancel` by default. */
   cancel(from?: CancelFrom): void
-  /** A Cancel button's: asks before `cancel` drops the saved attempt. */
   askCancel(from?: Exclude<CancelFrom, "check_passkeys">): void
   recover(): void
-  /** Ends a finished attempt and reads the keys again. */
   finish(): void
-  /** Clears the failure shown, back to the screen under it. */
   dismiss(): void
   retryRead(read: BackupRead): void
-  /** Opens what clears an entry block. */
   act?(action: EntryAction): void
-  /** Leaves the sheet as its close button does: the add goes on without it. */
   close?(): void
-  /** Before you start's Continue: the tap's reads found the add ready. */
   addReady?(): void
 }
 
@@ -455,10 +324,8 @@ export interface BackupScreenProps<Id extends BackupScreenId> {
   actions: BackupActions
 }
 
-/** The sponsored sends the whole flow takes besides the refunds and moves: the publish and the funding. */
 const FIXED_USES = 2
 
-/** Stands in for the chain facts on an account not registered yet: that condition is named first. */
 const UNREGISTERED_FACTS: EntryFacts = {
   routeLive: true,
   balance: 0n,
@@ -491,18 +358,12 @@ const tracked = (phase: BackupRotationPhase | undefined): phase is TrackedPhase 
 
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
-/** What the user calls a passkey: their name for it, else its manager. */
 export const keyName = (key?: Pick<BackupKey, "name" | "provider">): string | undefined =>
   key?.name || key?.provider
 
-/**
- * Whether a new add can show: the account has one key or is not registered yet, and the saved
- * records read none. The add's own reads run only then.
- */
 export const entryShows = ({ keys, saved }: Pick<BackupScreenInput, "keys" | "saved">): boolean =>
   (keys === "unverified" || (typeof keys === "object" && keys.count === 1)) && saved === null
 
-/** The phases whose screens show the add's time: the pay step and the wait after paying. */
 const TIMED: ReadonlySet<BackupRotationPhase> = new Set<BackupRotationPhase>([
   "published",
   "funded",
@@ -510,25 +371,18 @@ const TIMED: ReadonlySet<BackupRotationPhase> = new Set<BackupRotationPhase>([
   "installed",
 ])
 
-/**
- * Whether the add's time is read: once Add is tapped, ahead of the start screen that shows it, and
- * on the pay step or the wait after paying.
- */
 export const timeShows = (input: Pick<BackupScreenInput, "keys" | "saved" | "start">): boolean => {
   const record = pendingRecord(input.keys, input.saved)
   if (!record) return entryShows(input) && input.start !== undefined
   return record.phase === "attention" ? record.attention === "route" : TIMED.has(record.phase)
 }
 
-/** What the user last found the deposit address empty under: the attempt and its recovery. */
 export const recoveryKey = (record: BackupRotationRecord): string =>
   `${record.attemptId}:${record.recovery?.txHash ?? "held"}`
 
-/** A finished record the user left, kept only while its sweep is re-read: no screen shows it. */
 const dismissed = (saved: BackupRotationState): boolean =>
   typeof saved === "object" && saved !== null && saved.phase === "done" && saved.dismissed === true
 
-/** The saved record to act on: none while the key read is out, so another account's never is. */
 export const pendingRecord = (
   keys: KeysRead,
   saved: BackupRotationState,
@@ -537,13 +391,11 @@ export const pendingRecord = (
     ? saved
     : null
 
-/** What A1's Add found once its reads landed, which the tap's check is reported with. */
 export const selectAddState = (input: BackupScreenInput): BackupAddState =>
   input.keys === undefined || input.keys === "unreadable"
     ? { kind: "none" }
     : addState(input, input.keys)
 
-/** The screen for what the wallet holds, the driver answered and the user did, with its props. */
 export function selectBackupScreen(input: BackupScreenInput): BackupScreen {
   const { keys } = input
   const saved = dismissed(input.saved) ? null : input.saved
@@ -599,7 +451,6 @@ function startScreen(
   }
   const etas = addEtas(input)
   if (input.releaseFailed) return { id: "unreadable", read: "entry" }
-  // The intro opens on its figures as the pay step will show them, never on placeholders.
   if (!etas || input.offerLoading) return keyList(true)
   const eta = tip > 0n ? etas.tipped : etas.standard
   return {
@@ -613,7 +464,6 @@ function startScreen(
   }
 }
 
-/** B1, or its balance sheet when a short balance is all that holds the add. */
 export function blockedScreen(blocks: readonly EntryBlock[]): BackupScreen {
   const open = blocks.filter((block): block is OpenEntryBlock => !block.done)
   const only = open.length === 1 ? open[0] : undefined
@@ -622,10 +472,6 @@ export function blockedScreen(blocks: readonly EntryBlock[]): BackupScreen {
     : { id: "blocked", blocks }
 }
 
-/**
- * The tip the pay step opens on: the offer's, where it is worth it and one transfer funds the add
- * with it; none for Standard. The pay step decides the same way from its own reads.
- */
 function openingTip({ offer }: BackupScreenInput, facts: EntryFacts): bigint {
   return offer && fasterIsWorthIt(offer) && facts.fits(facts.fundingAmount + offer.proverTip)
     ? offer.proverTip
@@ -639,11 +485,9 @@ function addState(
   if (!input.entry || !entryShows(input)) return { kind: "none" }
   const { allowance, railFailed, registering, device } = input.entry
   const verified = keys !== "unverified"
-  // An account not registered yet has no rail to read: its own line names that first.
   const facts = verified ? input.entry.facts : UNREGISTERED_FACTS
   if (allowance.status === "unavailable" || facts === "unreadable" || (verified && railFailed))
     return { kind: "unreadable" }
-  // A new add starts from this open's key count, never an earlier one.
   if (
     input.keysRefreshing ||
     allowance.status !== "ready" ||
@@ -652,15 +496,12 @@ function addState(
     (verified && registering === undefined)
   )
     return { kind: "checking" }
-  // On a one-key account the installed key is the sign-up passkey, so the session is root when its
-  // key is the one installed; an unregistered account has that key alone.
   const sessionIsRoot = !verified || keys.keys.some((key) => key.signsHere)
   const blocks = entryBlocks({
     ...facts,
     sessionIsRoot,
     verified,
     registering: registering === true,
-    // An account with no subscription yet can start: the publish, its first batch, subscribes.
     usesLeft: allowanceCovers(allowance.state, FIXED_USES + facts.links + facts.moves),
   })
   const block = blocks.find((b) => !b.done)
@@ -673,12 +514,10 @@ function addState(
         : "blocked"
     return { kind: "blocked", screen, block, blocks }
   }
-  // Only a ready laptop entry waits on the phone probe; a blocked one keeps its reason.
   if (input.laptop && !input.entry.place) return { kind: "checking" }
   return { kind: "ready", links: facts.links }
 }
 
-/** The picker's options with the user's choice, or the one it opens on. */
 function placeOf({ entry, picked }: BackupScreenInput): BackupAddOptions | undefined {
   const sheet = entry?.place
   const option =
@@ -688,20 +527,16 @@ function placeOf({ entry, picked }: BackupScreenInput): BackupAddOptions | undef
 
 type Context = Pick<Tracked, "busy" | "checking" | "canCancel">
 
-/** How long after saving the approval still calls the backup saved just now. */
 const SAVED_JUST_NOW_MS = 2 * 60_000
 
-/** What a saved record's screen reads besides the record and the driver; without `now`, no time. */
 type RecordInput = Pick<
   BackupScreenInput,
   "keys" | "tokens" | "release" | "funding" | "fit" | "emptyUnder" | "busy"
 > &
   Partial<Pick<BackupScreenInput, "passkey">> & { now?: number; ops: OperationIndex }
 
-/** What the driver answered for this attempt; an answer for another attempt is not shown. */
 type Answer = {
   wait?: FlowWait
-  /** The driver answered for the attempt since the page loaded. */
   answered: boolean
   approving: boolean
   declined: boolean
@@ -717,16 +552,11 @@ function answerOf(record: BackupRotationRecord, drive?: RotationDrive): Answer {
     ...(resume?.wait && { wait: resume.wait }),
     answered: resume !== undefined || drive?.checkedAt !== undefined,
     approving: drive?.approving ?? false,
-    // Only once the driver answers `declined`: an earlier chunk in flight comes first.
     declined: moveDeclined(record) && resume?.wait === "declined",
     ...(drive?.checkedAt !== undefined && { checkedAt: drive.checkedAt }),
   }
 }
 
-/**
- * The saved add's screen as its sheet reads it before any tap; none without one, dismissed, or
- * while the Operations its sends join have yet to load.
- */
 function savedScreen(
   saved: BackupRotationState,
   operations: RecordSet<OperationRecord>,
@@ -740,11 +570,6 @@ function savedScreen(
   return recordScreen(saved, { keys: undefined, busy: false, ops }, answer, idle)
 }
 
-/**
- * Settings' Passkeys badge: `finishSetup` while the saved add's sheet, read before any tap, opens on
- * its tracker (Approve or Pay, the network, or the last approval), else `pending` for any saved add
- * but a finished one the user left.
- */
 export function selectAddBadge(
   saved: BackupRotationState,
   operations: RecordSet<OperationRecord>,
@@ -756,23 +581,17 @@ export function selectAddBadge(
     : "pending"
 }
 
-/**
- * The prompts step 4 still asks for. Paylinks are taken back before the move, whose parts are
- * counted only once it is planned.
- */
 export function promptsLeft({ refunds, moved, out = 0, asks }: BackupProgress): number | "several" {
   if (asks !== undefined) return asks
   if (refunds) return "several"
   return moved ? moved.total - moved.included - out : 1
 }
 
-/** Which line counts `left` prompts: `none` once the last one is out. */
 export function promptsLine(left: number | "several"): "none" | "one" | "count" | "several" {
   if (left === "several") return "several"
   return left > 1 ? "count" : left === 1 ? "one" : "none"
 }
 
-/** Whether the step offers Close, as what it waits on goes on without the sheet. */
 export function offersClose(screen: BackupScreen): boolean {
   if (screen.id === "adding") return true
   if (screen.id !== "finish") return false
@@ -780,16 +599,9 @@ export function offersClose(screen: BackupScreen): boolean {
   if (screen.ask || screen.approving || screen.declined || screen.paused || screen.failure)
     return false
   const left = promptsLeft(screen.progress)
-  // A paylink waiting to expire can take long, so that wait keeps Close.
   return screen.linkExpiring || (left !== "several" && left <= 0)
 }
 
-/**
- * How the Passkeys sheet closes over the saved add. On the add's tracker a click outside does
- * nothing (`holds`), and the close button asks first (`asks`) unless the step offers Close. Over
- * a finished add, or a finished recovery, closing runs Done first (`finishes`), so the next open
- * does not show it again.
- */
 export function selectSheetClose(
   saved: BackupRotationState,
   operations: RecordSet<OperationRecord>,
@@ -804,7 +616,6 @@ export function selectSheetClose(
 }
 
 function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput): BackupScreen {
-  // Without a wallet neither the flow nor the key read runs; the key read's sheet has the retry.
   if (input.deps === "none")
     return input.keys === "unreadable"
       ? { id: "unreadable", read: "keys" }
@@ -834,17 +645,11 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
       : undefined
   if (!failure) return screen
   if (screen.id === "failed") return { ...screen, inline: failure }
-  // A recovery or a finished attempt has no step to raise a sheet over.
   if (screen.id === "recovery" || screen.id === "done" || failureScreen(failure) === "inline")
     return { ...screen, failure }
   return raise(screen, failure, rowsOf(input.keys), context)
 }
 
-/**
- * A failure with a sheet of its own, over the screen it stopped. The start screens have no line of
- * their own, so a failure that would sit on its step gets the sheet there. One the screen already
- * says, such as the entry's unfinished upgrade, shows that screen alone.
- */
 function raise(
   under: BackupScreen,
   failure: BackupFailure,
@@ -891,7 +696,6 @@ function recordScreen(
     ...(savedIn && { savedIn }),
     ...(savedJustNow && { savedJustNow: true as const }),
     ...paid,
-    // The clock is floored to its tick, so a check within the tick reads as now.
     ...(answer.checkedAt !== undefined &&
       input.now !== undefined && {
         checkedAgoMs: Math.max(0, input.now - answer.checkedAt),
@@ -950,7 +754,6 @@ function recordScreen(
       return recoveryScreen(record, "recovered", input)
     case "attention": {
       const left = tracked(record.suspended) ? record.suspended : undefined
-      // Once paid, a sweep that would not run is a delay the chain lifts; before, a wait to retry.
       if (record.attention === "route")
         return left && charged(record, ops) === "funding"
           ? { ...waiting(left), delay: "route" }
@@ -1008,11 +811,6 @@ function savedOf(
   return manager ? { manager } : undefined
 }
 
-/**
- * A paid add's time left, by its funding's progress and the release read for it; delayed once well
- * past the time it quoted. A sheet reopened long after paying waits for the driver's first answer:
- * the chain may have moved on meanwhile.
- */
 function timingOf(
   record: BackupRotationRecord,
   { now, release, funding, ops }: RecordInput,
@@ -1029,16 +827,10 @@ function timingOf(
   }
 }
 
-/** The funding carries a prover tip: its release is the faster one. */
 const tipped = (plan?: BackupRotationPlan) => BigInt(plan?.proverTip ?? 0) > 0n
 
-/**
- * A send's wait at either speed, from the release read for it; none until read. An earlier funding's
- * row has no say: it may have failed, or carry the tip of a speed no longer chosen.
- */
 function addEtas({ release, now }: Pick<RecordInput, "release" | "now">): BackupEtas | undefined {
   if (!release || now === undefined) return undefined
-  // Without a row there is always a wait to quote.
   const at = (tipped: boolean) => backupAddEta(undefined, undefined, release, now, { tipped })!
   return { standard: at(false).seconds, tipped: at(true).seconds }
 }
@@ -1059,7 +851,6 @@ function payFacts(plan: BackupRotationPlan, input: RecordInput): BackupPayFacts 
   }
 }
 
-/** A move send as the screen reads it: its state joined to its latest try's Operation. */
 type Send = { state: MoveSendState; effect?: "reverted" }
 
 const joined = (send: MoveSend & { skipped?: true }, ops: OperationIndex): Send => ({
@@ -1067,22 +858,18 @@ const joined = (send: MoveSend & { skipped?: true }, ops: OperationIndex): Send 
   ...(send.effect && { effect: send.effect }),
 })
 
-/** A send the move waits on before it makes another. */
 const sendOpen = (send: Send) =>
   send.state === "claimed" ||
   send.state === "submitted" ||
   (send.state === "included" && send.effect === "reverted")
 
-/** The send the move makes next: none while one is open. */
 const nextSend = (sends: readonly Send[]) =>
   sends.some(sendOpen) ? undefined : sends.find((send) => send.state === "planned")
 
-/** A row's state from its own sends, `next` being the move's next send. */
 function rowState(own: readonly Send[], next: Send | undefined): MoveRowState {
   if (own.every((send) => send.state === "mined")) return "done"
   if (own.some((send) => send.state === "claimed")) return "sending"
   if (next && own.includes(next)) return "next"
-  // An inclusion that reverted is read again like any other.
   return own.some((send) => send.state === "submitted" || send.state === "included")
     ? "confirming"
     : "todo"
@@ -1090,11 +877,6 @@ function rowState(own: readonly Send[], next: Send | undefined): MoveRowState {
 
 const BALANCES = ["main", "savings", "other"] as const
 
-/**
- * Step 4 as rows: the paylinks taken back, then the latest run's balances, each from its own
- * chunks. Before a run is planned one row stands for the balances. A link spent another way was
- * not taken back and is not counted.
- */
 function moveRows(
   record: Pick<BackupRotationRecord, "move" | "refunds">,
   tokens: MoveTokens,
@@ -1131,7 +913,6 @@ function moveRows(
   ]
 }
 
-/** The record's place on the tracker, at `phase`: its own, or the one a parked record left. */
 function progressAt(
   record: BackupRotationRecord,
   phase: TrackedPhase,
@@ -1139,7 +920,6 @@ function progressAt(
   tokens?: MoveTokens,
 ): BackupProgress {
   const relanding = sweepGone(record) ? { relanding: true as const } : {}
-  // A closed further prompt leaves part of the move to approve later, so only a whole plan says so.
   const automatic = record.preauth?.complete ? { automatic: true as const } : {}
   const step = rotationStep(record, phase, ops)
   switch (phase) {

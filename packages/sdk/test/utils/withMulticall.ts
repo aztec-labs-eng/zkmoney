@@ -1,4 +1,3 @@
-/** A fake client's `multicall`: each call goes through its `readContract`, and Multicall3's block timestamp is its latest block's. */
 type ReadingClient = {
   readContract: (read: never) => Promise<unknown>
   getBlock: (params?: never) => Promise<{ timestamp?: bigint }>

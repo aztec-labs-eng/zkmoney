@@ -1,10 +1,3 @@
-/**
- * Dev `/dev/mock/<area>/<name>`: a production screen opened where a demo page's mock starts it, on
- * the Page's fake reads and seeded records. `/dev/mock/<area>` links every mock. The demo seed reads
- * the same URL at boot, so a move to another mock builds a new page for it.
- *
- * `/dev/mock/onboarding` only links the sign-up mocks, which open on /claim under `?mock=`.
- */
 import { createContext, useContext, type ReactNode } from "react"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { WalletError } from "@obsidion/core/errors"
@@ -23,7 +16,6 @@ import copy from "./devRoutes.copy"
 
 export type MockArea = "deposit" | "withdraw" | "pay" | "home"
 
-/** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
   group: string
   about: string
@@ -287,7 +279,6 @@ const LISTS: Record<MockArea, Record<string, MockListing>> = {
   home: HOME_MOCKS,
 }
 
-/** The mock a dev URL opens; undefined for any other URL. */
 export function devMockRoute(
   pathname: string,
   search: string,
@@ -297,10 +288,8 @@ export function devMockRoute(
   return { area: match[1] as MockArea, name: match[2]!, query: new URLSearchParams(search) }
 }
 
-/** Builds the boot of the mock the location now names; a demo page's boot provides it. */
 export const MockFollow = createContext<(() => void) | undefined>(undefined)
 
-/** The mock the route names, or the list of its area's mocks. */
 export function DevMock({
   area,
   node,
@@ -350,7 +339,6 @@ export function DevMock({
   )
 }
 
-/** A link to every mock of `area`. */
 function MockList({ area }: { area: MockArea }) {
   return (
     <MockGroups
@@ -362,11 +350,6 @@ function MockList({ area }: { area: MockArea }) {
   )
 }
 
-/**
- * `/dev/mock/onboarding`: a link to every sign-up mock. In the onboarding demo a link moves in-app
- * and the sign-up screen mounts on the mock its URL names. `draft` and `draft-verified` are seeded at boot, and a page
- * outside that demo has no seed, so those load afresh.
- */
 export function OnboardingMockList() {
   const links = onboardingMockLinks(Object.keys(ONBOARDING_MOCKS) as OnboardingMockName[])
   const seeded = useDemoMode().scenario() === "onboarding"
@@ -395,7 +378,6 @@ export function OnboardingMockList() {
   )
 }
 
-/** A list's mocks under their groups, each with its links. */
 function MockGroups({
   title,
   hint,
@@ -431,7 +413,6 @@ function MockGroups({
   )
 }
 
-/** Moves in-app and builds the mock's page; with no demo boot to follow, loads the page afresh. */
 function MockLink({ to, children }: { to: string; children: ReactNode }) {
   const follow = useContext(MockFollow)
   const navigate = useLinkClickHandler(to)

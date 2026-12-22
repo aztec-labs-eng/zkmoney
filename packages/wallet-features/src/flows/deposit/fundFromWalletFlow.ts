@@ -1,4 +1,3 @@
-/** The send-from-wallet sheet's flow: Send switches the wallet's chain when it must, then transfers. */
 import { parseUnits, type Address, type Hex } from "viem"
 import {
   isHoldRefusal,
@@ -43,39 +42,28 @@ import type { FundStart } from "../../deposit/depositStart"
 import type { DepositAddress, DepositTarget } from "../../sipa/depositTarget"
 import type { SentDeposit } from "../../deposit/sentDepositRecord"
 
-/** How long a wallet that said it switched chains has to report the new chain. */
 export const SWITCH_WAIT_MS = 60_000
 
-/** What one Send transfers, as the latest render has it. */
 export interface FundTransfer {
-  /** What leaves the wallet, display units, fee included. */
   charged: string
-  /** What lands, base units. */
   amountAtomic: bigint
-  /** The portal's answer for this amount: a refused one sends nothing. */
   admission: DepositAdmission
 }
 
 export interface FundInputs {
-  /** Every gate passes, the wallet's chain included. */
   canSubmit: boolean
-  /** The send must switch the wallet's chain first. */
   wrongChain: boolean
   transfer?: FundTransfer
   account: Hex | null
   walletName: string | null
-  /** The balance read the sheet shows. */
   balance?: L1TokenBalance
   deposit: DepositAddress
   token: DepositTokenOption
   fee?: string
   target?: DepositTarget["kind"]
   payee?: string
-  /** Sandbox mints from the token's faucet first. */
   mint: boolean
-  /** The row's capacity bucket, once its key is known. */
   capacity?: PortalCapacityStore
-  /** `sent`: the base units the wallet is asked to send, fee included. */
   onApproving: (submission: string, sent: bigint) => Promise<void>
   onNotApproved: (submission: string) => void
   onSent: (sent: SentDeposit) => void
@@ -87,18 +75,14 @@ export interface FundInputs {
 
 export interface FundDeps {
   l1Wallet: Pick<L1Wallet, "view" | "switchNetwork">
-  /** Where the sheet reports, and how the wallet's and the helper page's failures read. */
   platform: Pick<WalletPlatform, "telemetry" | "errors" | "l1" | "l1Wallet">
   walletPrompt: WalletPrompt
-  /** The page's seconds clock, which the chain switch's wait reads. */
   seconds: ReadonlyStore<number>
   now: () => number
-  /** The chain the transfer is sent on. */
   chainId: number
   fundDeposit: (params: FundDepositParams) => ReturnType<typeof fundDeposit>
   contacts?: SavedWallets | null
   start?: FundStart
-  /** The fee the sheet opened with. */
   fee?: string
   report?: PlatformErrors["report"]
 }
@@ -108,11 +92,8 @@ export interface FundFlow {
   start(signal: AbortSignal): void
   review(fee: string | undefined): void
   back(): void
-  /** The amount changed: the last send's note goes. */
   typed(): void
-  /** Switches the wallet's chain when it must, then transfers. */
   send(): Promise<void>
-  /** Back to the review; the transfer the wallet still holds is handled when it answers. */
   cancelPrompt(): void
 }
 
@@ -124,7 +105,6 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
   const dispatch = (event: FundEvent) => state.set(fundTransition(state.get(), event))
   let ended = new AbortController().signal
 
-  /** True once the wallet reports `chainId`; false at the deadline or when the sheet goes. */
   const reached = async () => {
     const waiting = new AbortController()
     const check = () => l1Wallet.view.get().chainId === chainId && waiting.abort()
@@ -147,7 +127,6 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
     }
     dispatch({ type: "depositing", from: inputs.account })
     const elapsed = lapTimer(now)
-    // Once the transfer is broadcast the caller owns the UI; this sheet is gone.
     let submitted = false
     let approving: string | undefined
     let request: WalletPromptToken | undefined
@@ -169,7 +148,6 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
           approving = submission
           return latest().onApproving(submission, sent)
         },
-        // A payer's hold is saved before the wallet prompt: the page may close before the hash.
         beforeSend: payee
           ? () => {
               approving = browserSubmission()
@@ -231,19 +209,15 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         latest().onSendFailed()
         return report(e, "deposit:confirm")
       }
-      // Stopped before any transfer: the form shows why.
       if (isHoldRefusal(e)) return dispatch({ type: "failed", at: "form", note: { code: e.code } })
-      // Stopped before any transfer: the review shows the new fee.
       if (isFundingRefusal(e) && e.code === "deposit.feeChanged") {
         latest().onFeeChanged?.()
         return dispatch({ type: "failed", at: "ready", feeChanged: true })
       }
-      // Stopped before any transfer: the form shows the new capacity.
       if (isFundingRefusal(e))
         return dispatch({ type: "failed", at: "form", note: { code: e.code } })
       if (isDesktopRefusal(e))
         return dispatch({ type: "failed", at: "form", note: { code: e.code } })
-      // An approved send reported no hash: its wallet prompt may still send.
       if (e instanceof WalletError && e.code === "desktop.sendUnresolved") {
         return latest().onSendUnresolved()
       }

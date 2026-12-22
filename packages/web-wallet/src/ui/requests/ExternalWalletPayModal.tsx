@@ -1,12 +1,3 @@
-/**
- * The external-wallet leg of an accountless request payment, in the deposit flow: the network and
- * coin, then the payee's address or a connected wallet, on Ethereum or bridged in from another chain. The payer never touches a zk.money account, so this leg is public on
- * Ethereum and the chain is the only feedback channel.
- *
- * The address and its EIP-681 URI arrive pre-resolved from the landing. Only the manifest token is
- * offered: the quoted fee and the URI's amount are both in its units, so any other token would need
- * its own fee read and URI.
- */
 import { useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL, displayTokenSymbol } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
@@ -84,10 +75,8 @@ import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDeposi
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { usePayeeName } from "../../session/contacts"
 
-/** The day an earlier payment started, as the warning names it: "10 Dec 2026". */
 const HELD_DATE = { day: "numeric", month: "short", year: "numeric" } as const
 
-/** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {
   ...payCopy.overLimit,
   public: fmt(payCopy.overLimit.public, { limit: formatPublicLimit() }),
@@ -105,18 +94,13 @@ export function ExternalWalletPayModal({
   packet: RequestInlinePacket
   result: AccountlessResolveResult
   onClose: () => void
-  /** The deposit fee moved under a send; the caller quotes again. */
   onFeeChanged: () => void
-  /** The payment confirmed on Ethereum. */
   onPaid?: () => void
-  /** Where the sheets open on their first showing. */
   start?: PayStart
-  /** The packet was built for a bare `/pay/<tag>`, so its request id is new on each load. */
   standing?: boolean
 }) {
   const session = useSession()
   const depositTokens = useDepositTokens(session)
-  // The request names the token it is paid in: the cap and bucket of the row that token settles on apply.
   const rowToken = settlementToken(depositTokens, result.token) ?? result.token
   const txAmountCap = useRowTxAmountCap(session, rowToken)
   const { page } = session
@@ -124,33 +108,24 @@ export function ExternalWalletPayModal({
   const { copied, copy } = useCopy(page)
   const [qr, setQr] = useState(false)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
-  // Copy or Show QR waiting on the capacity warning.
   const [warning, setWarning] = useState<"copy" | "qr">()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   const canFund = bridgeMode || !!l1.account
-  // The typed amount, kept while the wallet picker covers the sheet.
   const payee = result.sipaAddress as Address
   const bridge = acrossBridge(config)
   const bridgeIn = valueOf(page.bridgeInProvider) ?? undefined
-  // A payment from this browser that nothing here can show settled: paying again could pay twice.
-  // It is held under the request, since a reload may resolve another address for it.
   const { database, device, bridgeIns } = useSession()
   const payment = paymentOf(packet, standing)
-  // Older builds held the address paid: the one resolved now, or the one the link carries.
   const payees = packet.sipaAddress ? [payee, packet.sipaAddress as Address] : [payee]
   const now = useStore(page.wallClock)
   const deviceHold = useStore(device, (state) =>
     paymentHeld(state, config.network, payment, payees, now),
   )
-  // A hold this browser cannot keep past a reload holds nothing, so no wallet is offered.
   const kept = database.durable()
-  // A bridge payment holds from its saved record: the tab may close before its hash comes back.
   const bridgeHeld = useStore(bridgeIns.list, ({ records }) =>
     bridgePaymentHold(records, payee, bridgePays(payment, now)),
   )
-  // The bridge payment the payer chose to pay again over.
   const [payingAgain, setPayingAgain] = useState<string>()
   const held = !!deviceHold || (bridgeHeld !== undefined && bridgeHeld !== payingAgain)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -165,14 +140,11 @@ export function ExternalWalletPayModal({
     settlesIn: result.token,
     swapped: false,
   }
-  // The token's own decimals; the resolve refuses a link that declares others.
   const decimals = result.decimals
   const amountDisplay = requestAmountDisplay(packet)
   const requester = usePayeeName(packet.requesterTag)
   const fee = formatUnits(result.feeAtomic, decimals)
-  // A fixed-amount request is paid gross, and the sheet shows that total as the amount.
   const total = packet.amountAtomic > 0n ? formatUnits(result.grossAtomic, decimals) : undefined
-  // The link pins the payee's address, so the "changes every time" point is a deposit-screen fact.
   const points = oneTimeAddressPoints(token.symbol).filter((p) => p.id !== "rotates")
   const route: AddressRoute =
     packet.amountAtomic > 0n
@@ -228,8 +200,6 @@ export function ExternalWalletPayModal({
       ? tokenAmountLabel(fitsNow, decimals, token.symbol)
       : undefined
   const capacityDetail = fitsLabel && fmt(payCopy.capacityDetail, { amount: fitsLabel })
-  // The address stays on screen, but nothing offers to pay an amount the limits or known capacity
-  // refuse. The amount is never changed to fit.
   const over = fixedAmountLimits(route, valuation)?.over ?? capacityHold(eligibility)
   const flow = useScreenFlow({ over: !!over, canFund, connected: !!l1.account }, (latest) =>
     openPayFlow({ l1Wallet: page.l1Wallet, start }, latest),
@@ -263,7 +233,6 @@ export function ExternalWalletPayModal({
     ),
     capacity: <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>,
   }
-  // Every share is checked when it happens: a reading can change while a sheet or warning is open.
   const copyAddress = () => {
     if (over) return
     if (capacityWarning) setWarning("copy")
@@ -274,7 +243,6 @@ export function ExternalWalletPayModal({
     if (capacityWarning) setWarning("qr")
     else setQr(true)
   }
-  // A payment that becomes known not to fit is no longer offered: its QR and warning close.
   if (over && (qr || warning !== undefined)) {
     setQr(false)
     setWarning(undefined)
@@ -282,7 +250,6 @@ export function ExternalWalletPayModal({
 
   const l1ChainId = config.l1ChainId
   const onL1 = (next: DepositOrigin) => next.chainId === l1ChainId
-  // Another chain bridges in what lands as the request's token; a fixed amount is paid on the L1.
   const routes = bridge && bridgeIn && !bridgeMode && !fixed ? bridgeRoutes(bridge, [token]) : []
 
   const figure = total || amountDisplay
@@ -301,12 +268,10 @@ export function ExternalWalletPayModal({
     </div>
   )
 
-  // When the earlier payment this browser holds started.
   const heldOn = deviceHold && {
     date: new Date(deviceHold.at).toLocaleDateString("en-GB", HELD_DATE),
     time: formatTimeLabel(deviceHold.at),
   }
-  // Why nothing more can be paid here; it replaces the first step's fields.
   const status: ReactNode = expired ? (
     <p className="ww-limit-reason" role="alert" data-testid="request-expired">
       {fmt(payCopy.expired, { name: requester })}
@@ -434,8 +399,6 @@ export function ExternalWalletPayModal({
     </Modal>
   )
 
-  /** The sheet the flow shows over its own steps. A sheet left for another network closes, and the
-   *  flow opens that network's wallet. */
   const paySheet = (nav: DepositFlowNav): DepositFlowSheet | undefined => {
     const fixedAmounts = payFixedAmounts(packet, result)
     const onOrigin = (next: DepositOrigin) => flow.origin(onL1(next))
@@ -455,7 +418,6 @@ export function ExternalWalletPayModal({
             onChangeWallet={nav.changeWallet}
             onBack={() => flow.dispatch({ type: "closed" })}
             onClose={close}
-            // The hold saved before the send stays until the payer chooses to pay again.
             onSent={() => flow.dispatch({ type: "sent" })}
             onSendFailed={() => flow.dispatch({ type: "sendFailed" })}
             onSendUnresolved={() => flow.dispatch({ type: "sendUnresolved" })}
@@ -499,7 +461,6 @@ export function ExternalWalletPayModal({
             recipient={async () => payee}
             start={opening?.bridge}
             onSent={(originTxHash) => {
-              // Kept until the payer chooses to pay again: the bridge may still be filling.
               void bestEffort(
                 "unknown",
                 holdPayment(
@@ -518,7 +479,6 @@ export function ExternalWalletPayModal({
               nav.restart()
             }}
             onRetry={() => {
-              // A bridge that ended short leaves the payment held: the payer chooses to pay again.
               flow.dispatch({ type: "retry" })
               nav.restart()
             }}
@@ -541,7 +501,6 @@ export function ExternalWalletPayModal({
         l1ChainId={l1ChainId}
         account={l1.account ?? undefined}
         chainName={chainsCopy.ethereum}
-        // The quoted fee and the URI's amount are in the request's token: Ethereum offers only it.
         coins={[token]}
         token={token}
         onPickToken={() => {}}
@@ -599,7 +558,6 @@ export function ExternalWalletPayModal({
           details={limitsDetails}
           capacity={sourceFromTarget(capacity)}
           settlementSymbol={token.symbol}
-          // The request page sits outside the account context; a visitor may have no account.
           account={false}
           onClose={() => setAboutLimits(undefined)}
         />

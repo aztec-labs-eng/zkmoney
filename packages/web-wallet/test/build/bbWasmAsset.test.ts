@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * bb.js loads its threads wasm from the asset the build emits: the same bytes it carries inlined,
- * at the URL its `wasmPath` rule asks for, whether or not the host decodes the gzip.
- */
 import { readFileSync, realpathSync } from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -11,13 +7,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { BB_THREADS_WASM, bbWasmAsset } from "../../bbWasmAsset"
 import { barretenbergWasm } from "../../src/platform/barretenberg"
 
-// The package root, from the asset under dest/<build>/barretenberg_wasm/.
 const BB_BROWSER = path.join(
   realpathSync(path.resolve(path.dirname(BB_THREADS_WASM), "../../..")),
   "dest/browser/barretenberg_wasm/fetch_code/browser",
 )
 
-/** The wasmPath the build bakes and the file it emits. */
 function build() {
   const plugin = bbWasmAsset()
   const config = (

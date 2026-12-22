@@ -113,7 +113,6 @@ function ActivityFilters({ titleId, onDone }: { titleId?: string; onDone?: () =>
   )
 }
 
-/** In a phone bottom sheet: the sheet draws the surface and the padding. */
 export const InSheet: Story = {
   args: { title: "Filters", children: null },
   render: () => (
@@ -127,7 +126,6 @@ export const InSheet: Story = {
   ),
 }
 
-/** The custom range step: a back chevron before the title. */
 export const WithBack: Story = {
   args: {
     title: "Custom range",

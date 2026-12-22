@@ -15,30 +15,20 @@ export interface PersistedIdentity {
   version: number
   tag: string
   network: string
-  /** 32-byte hex with `0x` prefix */
   secret: Hex
-  /** Aztec L2 address (hex). Optional — may be filled in later when wallet is bootstrapped. */
   l2Address?: string
-  /** Compressed Grumpkin point (hex) */
   taggingPublicKey: string
-  /** EIP-55 checksummed Ethereum address used as XMTP identifier */
   xmtpAddress: string
   createdAt: string
   lastRegistered?: string
 }
 
 export interface Identity {
-  /** Path to the identity JSON file */
   identityFilePath: string
-  /** Path to the XMTP encrypted SQLite file */
   dbPath: string
-  /** Persisted fields (read from disk, may include l2Address and lastRegistered) */
   persisted: PersistedIdentity
-  /** Aztec secret as Fr (re-derived from `persisted.secret` each load) */
   secretFr: Fr
-  /** XMTP signer material (re-derived) */
   xmtpSigner: XmtpSignerMaterial
-  /** dbEncryptionKey (re-derived via HKDF) */
   dbEncryptionKey: Uint8Array
 }
 

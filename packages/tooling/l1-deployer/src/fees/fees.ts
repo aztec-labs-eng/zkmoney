@@ -39,7 +39,6 @@ import { liveCall } from '../names/common.js';
 
 type Json = Record<string, unknown>;
 
-// The FPCFunderFeePool's minimum, in fee-asset wei, and its terms as a spender of the FeePool.
 export type FeePoolTerms = {
   minFundableBalance: string;
   amountPerPeriod: string;
@@ -49,8 +48,6 @@ export type FeePoolTerms = {
   reserve: string;
 };
 
-// The fee converter: the Uniswap TJAR factory, the Chainlink ETH/USD feed that its setter reads, and the value of one
-// release, in USD with 18 decimals.
 export type FeeConverterSeed = {
   factoryAddress: string;
   factoryCodeHash: string;
@@ -59,11 +56,8 @@ export type FeeConverterSeed = {
   targetUsd: string;
 };
 
-// The ClaimFPC that the funder bridges to, as the bridge's `claim-fpcs` seed gives it: its L2 address derives from them.
 export type ClaimFpcSeed = { classId: string; salt: string; passwordHash: string };
 
-// The fees of a deployment: the FeePool, its FPCFunderFeePool and the fee converter, whose jar pays the pool. The fee
-// asset is the rollup's: the pool holds it, and the converter sells the fees for it.
 export type FeesSeed = {
   rollupVersion: string;
   claimFpc: ClaimFpcSeed;
@@ -103,7 +97,6 @@ function uintField(value: unknown, what: string, bits: number): bigint {
   return parsed;
 }
 
-// A rate cap below the minimum leaves the funder unable to fund, so a seed with one stops before apply.
 export function parseFeesSeed(value: unknown): FeesSeed {
   const seed = exactRecord(value, ['rollupVersion', 'claimFpc', 'feeAsset', 'pool', 'converter'], 'fees seed');
   const claimFpc = exactRecord(seed.claimFpc, ['classId', 'salt', 'passwordHash'], 'fees claimFpc');
@@ -167,7 +160,6 @@ export function readFeesSeed(environment: string, id: string): { seed: FeesSeed;
   return { seed: parseFeesSeed(parseJson(bytes, 'fees seed')), sha256: sha256(bytes) };
 }
 
-// The contracts of the fees module.
 const feesContracts = ['feeJarThresholdSetter', 'feePool', 'fpcFunderFeePool'];
 
 export type FeesBody = Json & {
@@ -176,24 +168,16 @@ export type FeesBody = Json & {
   l1GenesisHash: string;
   rollupVersion: string;
   rollup: string;
-  // The FeePool owner, which also signed the factory call that created the jar.
   owner: string;
-  // The L2 address of the ClaimFPC that the funder bridges to.
   fpcBeneficiary: string;
   seed: FeesSeed;
   seedSha256: string;
-  // The FeePool, the FPCFunderFeePool and the TokenJarThresholdSetter.
   contracts: Record<string, FeatureContract>;
-  // The jar that the factory created, which the forwarding tables pay, and its ExchangeReleaser.
   jar: string;
   releaser: string;
 };
 export type FeesRecord = UnitRecord<FeesBody>;
 
-// The fees of a deployment. The jar, the funded FPC, the fee asset, the converter and the funder's spender terms
-// are fixed for the ID: the tables pay the jar, the FeePool cannot update a listed spender, and the jar keeps the setter
-// it was created with. A revision can redeploy the funder with another minimum, which the owner appends as a new
-// spender.
 export const feesUnit: UnitSpec<FeesBody> = {
   kind: 'fees',
   stages: ['deployed'],
@@ -246,16 +230,11 @@ export function readFees(store: Store, ref: unknown): FeesRecord {
   return readRecord(store, feesUnit, ref);
 }
 
-// The owner of the jar and its releaser: no one, so only the setter changes the release terms.
 export const feeJarOwner = '0x000000000000000000000000000000000000dEaD';
-// The threshold of a new jar: no one can pay it, so the jar stays closed until the setter writes a quote.
 const closedThreshold = (2n ** 256n - 1n).toString();
 
-// The addresses of the setter and the FeePool that the root deploys, once prepare_root_bindings has measured them.
 export type FeesMeasured = { thresholdSetter: string; feePool: string };
 
-// The jar of a fees ID. The factory scopes the jar's salt to its caller, the FeePool owner. The salt comes from the fees
-// ID alone, so the jar stays at one address for the ID, whichever tables and bridges pay it.
 export function feesJar(environment: string, id: string, common: RootCommon) {
   const { seed } = readFeesSeed(environment, id);
   const owner = common.portalOwner;
@@ -272,8 +251,6 @@ export function feesJar(environment: string, id: string, common: RootCommon) {
   return { owner, salt, jar: stringField(predicted, 'predicted fee jar', address).toLowerCase() };
 }
 
-// The root variables and evidence of one fees ID. The jar's releaser depends on the setter and the FeePool, so it is
-// null until `measured` gives their addresses.
 export async function feesInputs(
   environment: string,
   id: string,
@@ -348,7 +325,6 @@ export async function feesInputs(
   };
 }
 
-// The jar's releaser. Before the jar exists, the factory call simulated from the owner gives it.
 function feeJarReleaser(
   seed: FeesSeed,
   owner: string,
@@ -374,7 +350,6 @@ function feeJarReleaser(
     return stringField(simulated, 'fee jar releaser', address).toLowerCase();
   }
   const releaser = stringField(cast(['call', jar, 'releaser()(address)']), 'fee jar releaser', address).toLowerCase();
-  // A change to the setter's code also moves the setter, and the jar keeps the setter it was created with.
   requireValue(
     cast(['call', releaser, 'configSetter()(address)']).toLowerCase() === measured.thresholdSetter.toLowerCase(),
     `fee jar ${jar} keeps another setter than ${measured.thresholdSetter}; a new setter needs a new fees ID`,
@@ -386,9 +361,6 @@ function requireLive(actual: string, expected: string, name: string): void {
   requireValue(actual.toLowerCase() === expected.toLowerCase(), `${name} differs: ${actual}`);
 }
 
-// Publishes the fees of the completed root. `evidence` is the fees evidence of prepare_root_inputs, and `unit` is the
-// result of the fees module. A rerun that
-// verifies the same contracts and jar publishes nothing.
 export function publishFees(input: {
   bucket: string;
   environment: string;
@@ -425,8 +397,6 @@ export function publishFees(input: {
     jar,
     releaser,
   };
-  // Fees that would publish nothing keep their current revision. The contracts and the jar of a new revision are read
-  // on the chain first, and the record names the block of that read.
   const unchanged = unchangedRevision(store, feesUnit, id, candidate, { expected });
   if (unchanged) return unchanged;
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');

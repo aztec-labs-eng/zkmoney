@@ -1,7 +1,3 @@
-/**
- * The tab's visibility follows the tab while something subscribes, and reads the tab while nothing
- * does.
- */
 import { describe, expect, it } from "vitest"
 import { documentVisibility } from "../../src/platform/browserPlatform"
 

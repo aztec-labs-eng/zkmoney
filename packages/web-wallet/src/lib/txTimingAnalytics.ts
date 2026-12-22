@@ -3,7 +3,6 @@ import type { BenchmarkSample } from "@obsidion/core/types"
 import type { Analytics, AnalyticsProps } from "./analytics"
 import { provingDevice } from "./provingDevice"
 
-/** Flatten a benchmark sample to tx_timing props: flow kind, status, note count, rounded phase durations. */
 export function txTimingProps(s: BenchmarkSample): AnalyticsProps {
   return {
     flow: s.flow,
@@ -19,17 +18,6 @@ export function txTimingProps(s: BenchmarkSample): AnalyticsProps {
   }
 }
 
-/**
- * Sink per-tx phase timings into analytics as `tx_timing` events: one event per
- * completed tx, with the full lifecycle breakdown — sync, simulation, enclave
- * (oxide/TEE sign), userWitgen, kernelWitgen, proving. The sdk capture flag is
- * bound to the live analytics consent gate, so a user with analytics off runs
- * no timing spans at all — and flipping consent in Settings takes effect on the
- * next tx, both ways. Emission re-checks the same gate inside the page's `fireEvent`.
- * Durations, flow kind and the device class only — no payment data. Separate module from
- * `analytics.ts` so that file stays sdk-free (its tests run in node without
- * the wallet stack).
- */
 export function wireTxTimingAnalytics(analytics: Analytics): void {
   setTimingBenchFlag(analytics.enabled)
   benchmarkRegistry.setSampleSink((s) =>

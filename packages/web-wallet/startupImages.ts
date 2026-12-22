@@ -1,7 +1,6 @@
 import { deflateSync } from "node:zlib"
 import type { Plugin } from "vite"
 
-/** iOS screens as portrait CSS points and device pixel ratio (ios-resolution.com). */
 const SCREENS: readonly (readonly [width: number, height: number, ratio: number])[] = [
   [320, 568, 2],
   [375, 667, 2],
@@ -29,7 +28,6 @@ const SCREENS: readonly (readonly [width: number, height: number, ratio: number]
   [1032, 1376, 2],
 ]
 
-/** index.html's dark `--boot-bg`, the first color the wallet paints. */
 const BOOT_BACKGROUND = [0x18, 0x18, 0x18]
 
 export const STARTUP_IMAGE_PATH = /^\/startup\/\d+x\d+\.png$/
@@ -41,17 +39,11 @@ const STARTUP_IMAGES = SCREENS.flatMap(([width, height, ratio]) =>
       fileName: `startup/${w * ratio}x${h * ratio}.png`,
       width: w * ratio,
       height: h * ratio,
-      // iOS reports device-width and device-height in portrait in either orientation.
       media: `(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${ratio}) and (orientation: ${orientation})`,
     }
   }),
 )
 
-/**
- * The Home Screen web app's launch screens. Without one that matches the screen, iOS can launch it
- * on white; these are the boot screen's background, so the launch hands over to it without a flash.
- * The desktop app has no Home Screen.
- */
 export function startupImages(env: Record<string, string>): Plugin {
   return {
     name: "startup-images",
@@ -86,7 +78,6 @@ function chunk(type: string, data: Uint8Array): Buffer {
   return out
 }
 
-/** One color as a one-entry palette at one bit per pixel: a few hundred bytes at any size. */
 function solidPng(width: number, height: number, rgb: readonly number[]): Buffer {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width, 0)

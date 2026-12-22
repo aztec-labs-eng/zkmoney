@@ -1,4 +1,3 @@
-/** Each payment to an address paid more than once, and the request links at it. */
 import { describe, expect, it } from "vitest"
 import type { FeedItem } from "../../../src/engine/feed/activityFeed"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
@@ -32,7 +31,6 @@ describe("a past payment split out of its record", () => {
     expect(kinds(feed.items).sort()).toEqual(
       [`deposit:${record.sipaAddress}`, `deposit:${record.sipaAddress}:7`].sort(),
     )
-    // The tag's price came out of the first payment, whose sheet lists it.
     const past = feed.items.find(
       (i): i is Extract<FeedItem, { kind: "deposit" }> => i.kind === "deposit" && !!i.payment,
     )!
@@ -113,7 +111,6 @@ describe("an address paid twice", () => {
   const NET_2 = (675n * E18) / 100n
   const first = sweep("7", NET_1, FIRST_AT)
   const second = sweep("8", NET_2, SECOND_AT)
-  // 10 DAI in, 9.75 credited.
   const once = deposit({
     sipaAddress: SIPA,
     tokenAddress: DAI,
@@ -129,7 +126,6 @@ describe("an address paid twice", () => {
     startTime: FIRST_AT - 60_000,
     endTime: FIRST_AT,
   } as never)
-  // 7 DAI in again: the record reopened on the new payment, whose sweep is not seen yet.
   const paidAgain = deposit({
     ...once,
     phase: "sweeping",
@@ -139,7 +135,6 @@ describe("an address paid twice", () => {
     startTime: SECOND_AT - 60_000,
     endTime: undefined,
   } as never)
-  // 0.05 DAI in again, under the sweep fee: never swept.
   const tooSmall = deposit({
     ...paidAgain,
     phase: "recoverable",
@@ -160,7 +155,6 @@ describe("an address paid twice", () => {
     sweeps: [first, second],
     endTime: SECOND_AT + 1_000,
   } as never)
-  // A reorg dropped the second sweep: the record reads as its claimed one, sweeping what it holds.
   const reorged = deposit({
     ...swept,
     phase: "sweeping",
@@ -169,8 +163,6 @@ describe("an address paid twice", () => {
     inboxIndex: "7",
     sweepTxHash: first.sweepTxHash,
   } as never)
-  // As a fresh device replays it: dated by the first funding, ended at the last sweep, its funding
-  // read as a plain transfer rather than a bridge-in.
   const replayed = deposit({
     ...twice,
     startTime: FIRST_AT - 60_000,
@@ -257,7 +249,6 @@ describe("an address paid twice", () => {
 
   it("lists a later payment to an edited link's address as a deposit", () => {
     const link = { direction: "outgoing", kind: "link", contactTag: "", sipaAddress: SIPA } as const
-    // The edit cancelled the link it replaced, at the same address; neither payment fits that one.
     const replaced = request({
       ...link,
       id: "old",
@@ -292,7 +283,6 @@ describe("an address paid twice", () => {
   })
 
   it("lists an external wallet's payment to an imported link paid in-app as a deposit", () => {
-    // Imported paid from the old request list, then its deposit address paid from L1 as well.
     const link = request({
       id: "link",
       direction: "outgoing",

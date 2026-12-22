@@ -151,7 +151,6 @@ describe("providerAllowed", () => {
   })
 
   it("refuses an id that contradicts the class that answered", () => {
-    // A manager id on a hardware key, or a key's id on a phone passkey: one of the two is lying.
     expect(providerAllowed(GPM_AAGUID, true)).toBe(false)
     expect(providerAllowed(A_KEY, false)).toBe(false)
   })
@@ -171,7 +170,6 @@ describe("providerAllowed", () => {
     expect(providerAllowed(CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID, false)).toBe(false)
     expect(providerAllowed(CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID, false, extra)).toBe(true)
     expect(providerAllowed(UNMEASURED, false, extra)).toBe(false)
-    // Ids arrive from a parser that emits lowercase, but a caller's list is hand-written.
     expect(providerAllowed(UNMEASURED, false, [UNMEASURED.toUpperCase()])).toBe(true)
   })
 
@@ -197,7 +195,6 @@ describe("providerAllowed", () => {
         ],
       },
     })
-    // A Chromium fork that names no brand reads as Chrome from the string alone.
     const unbrandedChromium = parseUserAgent({
       userAgent: `${ANDROID} Chrome/155.0.0.0 Mobile Safari/537.36`,
     })
@@ -299,7 +296,6 @@ describe("providerAllowed", () => {
           providerAllowed(SAMSUNG_PASS_AAGUID, false, [], { ...phone(chromeAndroid), attachment }),
         ).toBe(false)
       }
-      // The backup gate asks with no route; its own candidates admit Samsung Pass there.
       expect(providerAllowed(SAMSUNG_PASS_AAGUID, false)).toBe(false)
     })
 
@@ -317,7 +313,6 @@ describe("refusalKindFor", () => {
   })
 
   it("follows the id when a key was named but its transports were withheld", () => {
-    // Classed as a phone (no transports) but the orphan is on the key, so the key's advice wins.
     expect(refusalKindFor(A_KEY, false)).toBe("security-key")
     expect(refusalKindFor(A_KEY.toUpperCase(), false)).toBe("security-key")
   })
@@ -362,7 +357,6 @@ describe("isNonDiscoverable", () => {
     }
   })
 
-  // A creation as the ceremony returns it: a zero id leaves `aaguid` out and keeps `attestedAaguid`.
   const zeroId = { attestedAaguid: ZERO_AAGUID }
   const synced = { backupEligible: true, authenticatorAttachment: "platform" as const }
 

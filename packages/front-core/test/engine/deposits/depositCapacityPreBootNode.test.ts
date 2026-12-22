@@ -1,7 +1,3 @@
-/**
- * The pre-boot node reference through the real SDK node client and JSON-RPC transport (only `fetch` is replaced): it
- * sends the configured API key, and a node read that never answers does not hold later reads, so Retry recovers.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import { createNode } from "@obsidion/sdk"
@@ -29,7 +25,6 @@ const l1Client = {
     }[functionName]),
 }
 
-/** The node behind `config.nodeUrl`: answers JSON-RPC batches, or, while `silent`, never answers. */
 const node = {
   silent: false,
   requests: [] as { url: string; methods: string[]; apiKey: string | null }[],
@@ -57,7 +52,6 @@ const nodeFetch = async (url: string, init: { body: string; headers: Record<stri
   }
 }
 
-/** The registry of a page whose wallet never boots, its pre-boot node built as the web page builds it. */
 const load = () =>
   depositCapacityRegistry(
     {

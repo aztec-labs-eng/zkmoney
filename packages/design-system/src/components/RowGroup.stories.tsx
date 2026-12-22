@@ -9,7 +9,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** A day of activity, as Paper p-D-0 224A-4 groups it. */
 export const Day: Story = {
   args: {
     ariaLabel: "Today",

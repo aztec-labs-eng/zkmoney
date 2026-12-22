@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The bell entry for funds left at the account's earlier address: live while moving or left, then moved. */
 import { describe, expect, it } from "vitest"
 import {
   deriveNotifications,

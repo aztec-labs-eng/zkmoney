@@ -53,7 +53,6 @@ import { fmt } from "../../../lib/fmt"
 import { useOpened } from "../../parts/useScreenFlow"
 
 type Phase = "amount" | "options" | "confirm" | "working"
-/** How deep each phase sits, so a step back swaps the other way. */
 const PHASE_DEPTH: Record<Phase, number> = { amount: 0, options: 1, confirm: 2, working: 3 }
 
 const PREVIOUS_PHASE: Partial<Record<Phase, Phase>> = { options: "amount", confirm: "options" }
@@ -62,17 +61,9 @@ const MIN_AMOUNT = 1
 
 export const NEW_LINK_PATH = "/links/new"
 
-/** Route state naming the page New paylink opens over; Send when it names none. */
 export const newLinkOpenedFrom = (from: string) => ({ state: { from } })
 export const newLinkOpener = (state: unknown) => (state as { from?: string } | null)?.from
 
-/**
- * Create a payment link as a modal over the page that opened it, Send by default: amount →
- * expiry/protect → review → passkey → share.
- * Sponsored, so the fee row reads free. As the passkey ceremony ends the sheet closes onto
- * Paylinks, where the link lists to copy once its deposit lands; the top notice and the bell carry
- * the proof.
- */
 export function NewLinkScreen() {
   const analytics = useAnalytics()
   const navigate = useNavigate()
@@ -111,38 +102,26 @@ export function NewLinkScreen() {
   const parsed = parseAmount(amount)
   const validAmount = Number.isFinite(parsed) && parsed >= MIN_AMOUNT
   const belowMin = Number.isFinite(parsed) && parsed < MIN_AMOUNT
-  // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount, and
-  // parked deposits are spendable here without ever reaching `assets` (create redeems them itself).
-  // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
-  // after the passkey prompt, and the link never exists.
   const overspent =
     !hasPendingDeposits(device) &&
     exceedsBalance(balance, validAmount ? parseEscrowAmount(amount, decimals ?? 0).atomic : 0n)
   const canNext = balance.readThisSession && validAmount && !overspent
-  // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
-  // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
-  // Read on the review sheet, afresh each time it opens, so the row promises exactly what the create
-  // will do.
   const voucher = useStore(
     phase === "confirm" && deps ? voucherAvailable : UNREAD,
     selectNewLinkVoucher,
   )
   const voucherKnown = voucher !== undefined
-  // The visitor page reads the same offer and amount: a link at the threshold, carrying a voucher,
-  // pays a new user's tag.
   const { offer } = useGoldenTicketOffer(useSession())
   const ticketMinimum =
     offer && decimals !== undefined ? ticketThresholdLabel(offer.threshold, decimals) : undefined
   const amountUnits =
     validAmount && decimals !== undefined ? linkBaseUnits(amount, decimals) : undefined
-  // The voucher is read on the review sheet: only there can the link itself be promised.
   const grantsTicket = linkTicketEligibility(offer, amountUnits, voucher === true) === "eligible"
 
-  // Input complete (amount + options), review sheet next.
   const toConfirm = () => {
     analytics.fireEvent("paylink_create_amount_confirmed")
     setPhase("confirm")
@@ -154,8 +133,6 @@ export function NewLinkScreen() {
     outcome.start("building")
     setPhase("working")
     try {
-      // The raw string goes through — parseEscrowAmount keeps full precision
-      // at the token's decimals. The CTA gates on `ready`, so deps is present here.
       await createSponsoredLink(deps!, amount, (s) => outcome.updateStage(s), {
         expiryDays,
         memo: note.trim() || undefined,
@@ -169,15 +146,12 @@ export function NewLinkScreen() {
         setPhase("confirm")
         return
       }
-      // Reached the node: the chain settles the operation. A failure here would put a retry under a
-      // link that may well exist.
       if (e instanceof TxInFlightError) {
         outcome.finish()
         return
       }
       outcome.finish()
       actionFailed(analytics.fireEvent, "paylink:create", e)
-      // Past the hand-off the create's operation row reports it.
       if (left.current) return
       errors.report(e, "paylink:create")
       setFailedOnce(true)
@@ -344,7 +318,6 @@ export function NewLinkScreen() {
                     {ticketCopy.grant}
                   </span>
                 )}
-                {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
                 {overspent && <span className="ww-pay__error">{overspentCopy}</span>}
                 <SponsoredActionNotice reason={unsponsored} />
                 <LocalPasskeyHint />

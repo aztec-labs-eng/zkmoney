@@ -1,8 +1,3 @@
-/**
- * The note typed on the pay form must reach its carriers — for a request the XMTP announce +
- * the requests store, for a send the on-chain `Transfer.meta` (via sendTokenSponsored's memo option)
- * and the send's operation, which takes what its row shows before proving and advances in place.
- */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
 import { TxInFlightError, WalletError } from "@obsidion/core/errors"
@@ -26,11 +21,9 @@ const h = vi.hoisted(() => ({
   mergeContact: vi.fn(async (entry: object) => entry),
   approveContact: vi.fn(async (_address: string) => undefined),
   removeEntry: vi.fn(async (_identity: object) => {}),
-  /** Set to a hash to stand for a send the node has already been handed. */
   survivingHash: undefined as string | undefined,
 }))
 
-/** The book the send writes through. */
 const contacts = {
   view: memoryStore({ records: [], loaded: true, failed: false }).readonly,
   addEntry: h.addEntry,
@@ -57,10 +50,8 @@ const contactPay = await import("@obsidion/wallet-features/flows/contacts/contac
 const { openTestSession } = await import("../../support/session")
 const { assignReads } = await import("../../support/fakeReads")
 
-/** Each request the account's client sent. */
 const sent: { peer: string; content: object }[] = []
 
-/** The account's client: every recipient can be messaged, and each request it sends is kept. */
 const xmtpClient = {
   canMessage: async (addresses: string[]) => Object.fromEntries(addresses.map((a) => [a, true])),
   sendRequest: async (peer: string, content: object) => {
@@ -69,10 +60,8 @@ const xmtpClient = {
   },
 }
 
-/** Where the Registry resolves every tag but "stale". */
 const ADDR = "0x" + "1a".repeat(32)
 
-/** The send's submission: `h.survivingHash` stands for a hash the node was handed. */
 const reads = {
   trackSubmission: () => ({
     get txHash() {
@@ -85,7 +74,6 @@ const reads = {
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 
-/** A contact pay with the wallet token's look, over the test's submission. */
 const runContactPay = (
   args: DistributiveOmit<Parameters<typeof contactPay.runContactPay>[0], "walletAsset">,
   onStage: Parameters<typeof contactPay.runContactPay>[1],
@@ -96,7 +84,6 @@ const runContactPay = (
     reads as never,
   )
 
-/** The Registry's answers: a fresh read finds "stale" on another rollup. */
 const registry = {
   resolveTag: async (tag: string, { fresh }: { fresh: boolean }) =>
     !fresh
@@ -125,7 +112,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   closeTestSession()
 })
-/** The send's operation, its record; `nextOperationId` names every one "op". */
 const sendOp = () => operationRecord("op")
 
 const token = {
@@ -159,7 +145,6 @@ describe("recipient upgrade check", () => {
 })
 
 describe("request pin", () => {
-  // The registry resolves every tag here to ADDR.
   const pay = (requesterPin: string) =>
     runContactPay(
       {
@@ -308,14 +293,11 @@ describe("contact pay note", () => {
       },
       () => {},
     )
-    // The tag rides the same write, so a send to someone unsaved still reads as them. Written
-    // pending, before the proof — the chat needs a bubble to advance while it runs.
     expect(atProof).toMatchObject({
       state: "local",
       kind: "send",
       payload: { memo: "dinner", toTag: "alice" },
     })
-    // The note also rides the on-chain meta, with the sender tag.
     expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({
       memo: "dinner",
       senderTag: "bob",
@@ -329,7 +311,6 @@ describe("contact pay note", () => {
       txHash: "0xhash",
       amount: 5n,
     }))
-    // The open session, with this token in place of the suite's.
     openTestSession({ token: { ...token, sendTokenSponsored } })
     await runContactPay(
       {
@@ -343,14 +324,12 @@ describe("contact pay note", () => {
       () => {},
     )
     expect(sendTokenSponsored.mock.calls[0][3]).toMatchObject({ requestId: REQ })
-    // The pending row carries the request id so the feed hides the request it pays.
     expect(sendOp()).toMatchObject({ kind: "send", payload: { requestId: REQ } })
   })
 
   it("saves an unsaved requester before the send row is written, and approves them once it lands", async () => {
     vi.clearAllMocks()
     const order: string[] = []
-    // Each step names whether the send's row was written by then.
     const row = () => sendOp()?.kind ?? "no row"
     h.mergeContact.mockImplementationOnce(async (entry) => {
       order.push(`contact, ${row()}`)
@@ -571,7 +550,6 @@ describe("contact send cancellation and failure identity", () => {
     h.sendTokenSponsored.mockRejectedValueOnce(rejection)
     await expect(runContactPay(send, () => {})).rejects.toBe(rejection)
     expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({ operationId: "op" })
-    // Failed before its proof: kept as the send's history, with no notification.
     expect(sendOp()).toMatchObject({ kind: "send", state: "failed", failure: { code: "unknown" } })
     expect(sendOp()?.readAt).toBeDefined()
     expect(operationRows(testOperations().view.get()).records).toEqual([
@@ -614,9 +592,6 @@ describe("contact send cancellation and failure identity", () => {
     expect(sendOp()?.txHash).toBeUndefined()
   })
 
-  // ULT-876: the wallet emits the submit boundary before handing the tx to the node, so a
-  // rejection after it — a throttled timer, a dropped socket — is not evidence the send failed.
-  // Failing the row here is what told a user to pay twice.
   it("a rejection after the tx reached the node leaves the row alone", async () => {
     vi.clearAllMocks()
     h.survivingHash = "0xsubmitted"
@@ -626,7 +601,6 @@ describe("contact send cancellation and failure identity", () => {
       const thrown = await runContactPay(send, () => {}).catch((e: unknown) => e)
       expect(thrown).toBeInstanceOf(TxInFlightError)
       expect(thrown).toMatchObject({ txHash: "0xsubmitted", message: rejection.message })
-      // Neither failed nor dropped: the chain settles it.
       expect(sendOp()).toMatchObject({ state: "sent", txHash: "0xsubmitted" })
     } finally {
       h.survivingHash = undefined

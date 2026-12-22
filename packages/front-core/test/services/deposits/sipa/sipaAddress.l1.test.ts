@@ -1,11 +1,4 @@
 // @vitest-environment node
-/**
- * Legacy SIPA parity for the ERC-1167 clone derivation, intent shape. Deploys the legacy SIPAFactory and its
- * DepositSIPA implementation (the end-to-end fixture's bytecode) on an L1 sim of its own, and asserts three
- * derivations agree for two intents, a deposit-shaped `intentHash` and a registration commitment
- * (`keccak256(registrationData)`): the offline `computeLegacySIPAAddress`, an independent viem CREATE2 over the OZ 5.6.1
- * clone init code, and the factory's own `predictSIPA`.
- */
 
 import { readFileSync } from "node:fs"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -45,7 +38,6 @@ const BASE = {
   rollupVersion: 4127419662n,
 }
 
-// A representative record, so the registration `intentHash` is a real keccak256(registrationData).
 const RECORD: RegistrationIntent = {
   owner: "0x00000000000000000000000000000000000000a1",
   nameHash: `0x${"11".repeat(32)}`,
@@ -60,7 +52,6 @@ const RECORD: RegistrationIntent = {
   namePortalRecipient: `0x${"00".repeat(32)}`,
 }
 
-/** Independent viem reconstruction of the OZ `Clones._cloneCodeWithImmutableArgs` init code. */
 function cloneInitCode(implementation: Address, args: Hex): Hex {
   const argsByteLength = (args.length - 2) / 2
   return encodePacked(
@@ -76,7 +67,6 @@ function cloneInitCode(implementation: Address, args: Hex): Hex {
   )
 }
 
-/** abi.encode(SIPA.Args) — the four intent-shape words, `intentHash` first. */
 function abiEncodedArgs(intentHash: Buffer, resweepable: boolean): Hex {
   return encodeAbiParameters(parseAbiParameters("bytes32, address, uint256, bool"), [
     `0x${intentHash.toString("hex")}` as Hex,
@@ -94,8 +84,6 @@ let implementation: Address
 beforeAll(async () => {
   const l1 = await startL1Sim({ hardfork: "osaka" })
   stop = l1.stop
-  // The L1 sim mines each transaction as it arrives: viem's default for a chain with no block time
-  // polls a receipt every 4s.
   const pollingInterval = 50
   client = createPublicClient({ chain: foundry, pollingInterval, transport: http(l1.rpcUrl) })
   const wallet: WalletClient = createWalletClient({
@@ -140,7 +128,6 @@ afterAll(async () => {
   await stop?.()
 })
 
-/** The address each derivation gives for one intent: offline, independent viem CREATE2, the factory's own. */
 async function derivations(intentHash: Buffer, resweepable: boolean) {
   const offline = computeLegacySIPAAddress({
     sipaFactory: EthAddress.fromString(registry),
@@ -178,10 +165,8 @@ describe("legacy SIPA parity against a deployed SIPAFactory", () => {
 
   it("offline == viem CREATE2 == predictSIPA for a registration intent (intentHash = keccak256(record))", async () => {
     const commitment = registrationCommitment(RECORD)
-    // Sanity: the commitment is keccak256 of the encoded record.
     expect(commitment).toBe(keccak256(encodeRegistrationData(RECORD)))
     const intentHash = Buffer.from(commitment.slice(2), "hex")
-    // A registration SIPA is one-shot (resweepable = false).
     const [offline, viem, onChain] = await derivations(intentHash, false)
     expect(offline).toBe(viem)
     expect(offline).toBe(onChain)

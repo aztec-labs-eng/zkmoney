@@ -23,32 +23,20 @@ import {
 import { startV5Bundle, type V5Bundle } from "./metadataMigration/v5Bundle"
 import { fundAndFreezeV5Source, startV5Source, type V5Source } from "./metadataMigration/v5Runner"
 
-/**
- * The v5 bundle reads each owner's frozen notes from its PXE once per session, and checks their
- * refund nullifiers on L1 at every read. A fresh refund read reads the PXE again.
- *
- * Needs `aztec start --local-network`, the v5 runner artifact (`GH_TOKEN` or
- * `MIGRATION_SOURCE_ARTIFACTS`), and the built v5 wallet checkout that `build:bundle` leaves at
- * `generation-v5/.source` (or `GENERATION_V5_SOURCE`), which makes the payment links. Run with
- * `pnpm test:e2e:v5-reads`.
- */
 const L1_URL = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"
 const PROFILE = { network: "sandbox", contracts: { network: "sandbox", contracts: {} } }
 const E18 = 10n ** 18n
 const OWN_NOTES = { amount: 50n * E18, notes: 12 }
 const ESCROWS = 3
 const ESCROW_AMOUNT = 5n * E18
-/** An escrow's `enumerate_owned_notes` on the v5 token (NO_FROM), and the account's own read. */
 const NOTE_READS = ["0xc49ae7f1", "0x37c455b8"]
 const V5_SOURCE =
   process.env.GENERATION_V5_SOURCE ??
   fileURLToPath(new URL("../../../generation-v5/.source", import.meta.url))
-/** Anvil account 7 sends the refunds to the frozen portal, as a relayer would. */
 const REFUNDER_KEY = "0x4bbbf85ce3377467afe5d46f804f221813b2bb87f24d81f60f1fcdbf7cbf4356"
 
 type Row = Record<string, unknown>
 
-/** v5 payment links made with the pinned v5 wallet's own code, and their escrow addresses. */
 function makeLinks(rollupVersion: string, count: number) {
   if (!existsSync(`${V5_SOURCE}/packages/sdk/dist`))
     throw new Error(
@@ -115,7 +103,6 @@ describe("v5 frozen source reads", () => {
     )
     await deriving.close()
 
-    // One link more than `ESCROWS`, whose row starts with a wrong fallback secret.
     const links = makeLinks(v5.start.rollupVersion, ESCROWS + 1)
     const frozen = await fundAndFreezeV5Source(v5, {
       l1RpcUrl: L1_URL,
@@ -144,7 +131,6 @@ describe("v5 frozen source reads", () => {
     await bundle.open({ secretKey, l1ChainId: foundry.id, ...PROFILE, proverEnabled: false })
     const noteReads = () => bundle.reads.count(NOTE_READS)
 
-    // A failed read is not kept: the next read reads the PXE again.
     bundle.outage("/node")
     await rejection(bundle.frozenSummary(tuple))
     bundle.outage(undefined)
@@ -156,7 +142,6 @@ describe("v5 frozen source reads", () => {
     expect(concurrent).toEqual(summary)
     const coldRound = noteReads()
     expect(coldRound).toBeGreaterThanOrEqual(ESCROWS + 1)
-    // Concurrent reads shared one read of each owner, and a later read reads no PXE state.
     bundle.reads.reset()
     expect(await bundle.frozenSummary(tuple)).toEqual(summary)
     expect(noteReads()).toBe(0)
@@ -179,7 +164,6 @@ describe("v5 frozen source reads", () => {
     expect(all.filter((c) => c.kind === "note")).toHaveLength(OWN_NOTES.notes)
     expect(all.filter((c) => c.kind === "escrow-note")).toHaveLength(ESCROWS)
 
-    // Refund some of the account's notes and one escrow's note on L1.
     const executorCall = (i: number) => {
       const call = buildMigrationExecutorCall({
         executor: EthAddress.fromString(route.executor),
@@ -214,7 +198,6 @@ describe("v5 frozen source reads", () => {
     }
     const refundedIds = refunds.flat().map((c) => c.id)
 
-    // The refunded notes drop out of the same session's reads and builds, with no PXE read.
     bundle.reads.reset()
     const left = all
       .filter((c) => !refundedIds.includes(c.id))
@@ -237,7 +220,6 @@ describe("v5 frozen source reads", () => {
     expect(BigInt(notesLeft.links)).toBe(BigInt(was.links) - amount("escrow-note"))
     expect(noteReads()).toBe(0)
 
-    // A fresh read reads every owner from the PXE again, and a corrected link row finds its escrow.
     expect(await listed(true)).toEqual(left)
     expect(noteReads()).toBeGreaterThanOrEqual(ESCROWS + 1)
     rows[rows.length - 1] = corrected
@@ -255,7 +237,6 @@ describe("v5 frozen source reads", () => {
     v5 = await startV5Source({ l1RpcUrl: L1_URL, underlying: d.testToken })
     await installEthUsdFeed(sandbox)
     const links = makeLinks(v5.start.rollupVersion, 2)
-    // Open links as the v5 wallet stores them, funded inside the freeze archive.
     const rows = links.map((link) => ({
       ...link.row,
       action: PaylinkActionEnum.PAY,
@@ -291,7 +272,6 @@ describe("v5 frozen source reads", () => {
       })),
     })
     const tuple: OxideEnvTuple = { ...v5.tuple, fpcBeneficiary: frozen.senders[0]! }
-    // A fresh browser, which holds nothing it read from the stopped node.
     const bundle = await start(frozen.nodeUrl)
     await bundle.open({ secretKey, l1ChainId: foundry.id, ...PROFILE, proverEnabled: false })
     expect(await bundle.refundedLinks(tuple)).toEqual([])
@@ -336,12 +316,10 @@ describe("v5 frozen source reads", () => {
     })
     expect((await publicClient.waitForTransactionReceipt({ hash })).status).toBe("success")
 
-    // Only the refunded link reads as refunded, and its note is no longer a candidate.
     const refundedLink = links.find((link) => link.escrow === refundedNote.owner)!
     expect(await bundle.refundedLinks(tuple)).toEqual([refundedLink.row.txHash])
     const left = (await runtime.candidates({ fresh: true })).candidates
     expect(left.map((c) => c.id)).toEqual([escrowNotes[1]!.id])
-    // The snapshot answered every node read but the predicted fees, which fall back to the current fees.
     expect(Object.keys(bundle.nodeErrors())).toEqual(["aztec_getPredictedMinFees"])
   })
 })

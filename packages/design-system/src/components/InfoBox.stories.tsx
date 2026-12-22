@@ -25,7 +25,6 @@ export const OldLinks: Story = {
   },
 }
 
-/** `tone="alert"`: something didn't work, as when a backup is refused at sign-up. */
 export const Alert: Story = {
   args: {
     tone: "alert",
@@ -34,7 +33,6 @@ export const Alert: Story = {
   },
 }
 
-/** B6: a hint with no title, under the keys it names. */
 export const Untitled: Story = {
   args: {
     children:
@@ -58,7 +56,6 @@ export const ValidAddress: Story = {
   },
 }
 
-/** `icon` and `action`: a note about something still to happen, with the one thing to do about it. */
 export const WithAction: Story = {
   args: {
     icon: "clock",

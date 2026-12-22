@@ -47,6 +47,5 @@ export default {
   copyAgain: "Copy address again",
   limits: "Limits and fees",
   limitNow: "Up to {limit} right now",
-  // Proposed copy, pending review: the limits row before the limits are read.
   limitPending: "Checking…",
 } as const

@@ -8,11 +8,6 @@ import { WalletError } from "../errors"
 import type { PageChainConfig } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
 
-/**
- * The sweeps a SIPA needs for `intent`: every token the table it commits to accepts, each through its settling row's
- * subsidy. A per-type factory pins its table. A legacy SIPA commits to no table and sweeps `legacyToken` on `tuple`'s
- * bridge alone.
- */
 export async function getSipaSweepRoutes(
   page: {
     config: Pick<PageChainConfig, "l1ChainId">
@@ -22,7 +17,6 @@ export async function getSipaSweepRoutes(
   sipaArgs: SipaSweepDeployArgs,
   intent: SipaIntentName,
   legacyToken: string,
-  /** The SIPA's factory, when it is an earlier set's. */
   sipaFactory?: string,
 ): Promise<SipaSweepRoute[]> {
   if ("recoveryAddress" in sipaArgs) {

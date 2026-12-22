@@ -1,7 +1,3 @@
-/**
- * One account's SIPA pipeline over the fake chain: a real store on a memory database, the real
- * address derivation, and helpers that pay, sweep and announce the account's addresses.
- */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -42,7 +38,6 @@ export const FUNDER = "0x00000000000000000000000000000000000000f1" as Address
 export const L2_TOKEN = `0x0${"12".repeat(31)}2`
 export const SAVINGS_L2_TOKEN = `0x0${"34".repeat(31)}4`
 export const NETWORK = "0x00000000000000000000000000000000000000e1"
-/** The deposit fee every row charges and the cap on one sweep, raw DAI. */
 export const FEE = 10n ** 17n
 export const CAP = 10n ** 24n
 export const DEPOSIT = 1n
@@ -81,7 +76,6 @@ export const SAVINGS_ROW: SipaRow = {
   intents: ["deposit"],
 }
 
-/** A salt as a test names it. */
 export const salt = (n: number) => new Fr(BigInt(n) * 0x1000n + 0x7n)
 
 export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
@@ -102,7 +96,6 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
   const store = createSipaDeposits({ db, account: true, now: () => Date.now() })
   const stealth = deriveStealthKey(MSK)
 
-  /** The address an event announces, derived as discovery derives it. */
   const derive = async (
     s: Fr,
     opts: {
@@ -110,7 +103,6 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       implementation?: Address
       resweepable?: boolean
       recipient?: AztecAddress
-      /** An earlier SIPA set's factory and table. */
       sipaFactory?: Address
       forwardingTable?: Address
     } = {},
@@ -152,7 +144,6 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
     store,
     stealth,
     derive,
-    /** A deposit address the account's PXE learned of from its `SIPA` event. */
     async announced(n: number, opts: Parameters<typeof derive>[1] & { l2Token?: string } = {}) {
       const sipa = await derive(salt(n), opts)
       l2.emit(opts.l2Token ?? L2_TOKEN, sipa.recipient, {
@@ -162,12 +153,10 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       })
       return sipa
     },
-    /** `amount` of `t` reaches `sipa` from the funder at `block`. */
     pay(sipa: Address, amount: bigint, t: Address = DAI, block = l1.head - 50n) {
       l1.setBalance(FUNDER, t, l1.balanceOf(FUNDER, t) + amount)
       return l1.transfer(t, FUNDER, sipa, amount, block)
     },
-    /** The relayer sweeps what `sipa` holds of `t` through `row`, `credit` reaching L2. */
     sweep(
       sipa: { address: Address; commitment: Hex; clone?: CloneArgs },
       index: bigint,
@@ -187,7 +176,6 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         clone: sipa.clone,
       })
     },
-    /** A record this device saved before any event, as a hand-out or a seed writes it. */
     async saved(
       sipa: { address: Address; salt: Fr; commitment: Hex; recipient?: AztecAddress },
       over: Partial<SipaDeposit> = {},
@@ -215,7 +203,6 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         publicClient: l1.client,
         wallet: l2.wallet as never,
         node: l2.node as never,
-        // The spent lookup is answered per message hash, so no key is read.
         masterNullifierHidingKey: undefined as never,
         readConsumed: (l2Token, keys) => l2.readConsumed(l2Token, keys),
         discover: true,
@@ -249,7 +236,6 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
         tokenServiceFor: async (l2Token) => l2.tokenService(l2Token),
         ...over,
       }),
-    /** Scan, settle every message seen, then claim: one full pass. */
     async pass(over: { scan?: Partial<SipaScanDeps>; claim?: Partial<SipaClaimDeps> } = {}) {
       const scanned = await this.scan(over.scan)
       for (const r of await loadRecords(store.view))

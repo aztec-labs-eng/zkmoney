@@ -1,4 +1,3 @@
-/** The document mark that lets the styles keep an app's own bar clear. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { markInAppBrowser } from "../../src/platform/inAppHost"
 

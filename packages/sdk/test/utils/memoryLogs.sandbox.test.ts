@@ -1,7 +1,3 @@
-/**
- * The contract test of `memoryLogs.ts`: each case in `memoryLogsCases.ts`, answered by a node and by
- * the fake. Each transaction calls code set at its address that emits exactly its logs.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import {
   concat,
@@ -21,7 +17,6 @@ import { L1_RPC_URL } from "./constants.js"
 import { getLogs, type HeldLog, type LogFilter } from "./memoryLogs.js"
 import { logCases } from "./memoryLogsCases.js"
 
-/** Runtime code that emits each log in order once per call: MSTOREs, then LOGn; then STOP. */
 function emitter(logs: readonly { topics: readonly Hex[]; data: Hex }[]): Hex {
   const emit = ({ topics, data }: { topics: readonly Hex[]; data: Hex }): Hex[] => [
     ...Array.from({ length: size(data) / 32 }, (_, i): Hex[] => [

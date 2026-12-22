@@ -1,7 +1,3 @@
-// A short link carries a 16-byte seed: the hash of the link's public key. Everything else it needs
-// sits in a LinkLocator log on chain, found by a tag, encrypted under a key from the seed and signed
-// by the link's key. Anyone holding the link can read it and announce under its tag, but only the
-// key's holder can sign what it opens.
 
 import { Buffer } from "buffer"
 import { ctr } from "@noble/ciphers/aes"
@@ -23,30 +19,22 @@ import { classSiloedTags } from "../../noticeboard/classSiloedTags.js"
 
 export const LINK_SEED_BYTES = 16
 
-/** What a link opens. Mixed into the secret, the cipher key and the signature. */
 export enum LinkKind {
   Paylink = 1,
   Request = 2,
-  /** An account's ways to get paid outside zk.money; a request or split names its seed. */
   PayDetails = 3,
-  /** A split bill: its shares and which of them are paid, republished as they change. */
   Split = 4,
 }
 
-/** The kinds a short link's fragment opens. A pay-details record is only ever named by another. */
 const FRAGMENT_KINDS: ReadonlySet<number> = new Set([LinkKind.Paylink, LinkKind.Request, LinkKind.Split])
 
-// Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
 const SECRET_SEPARATOR = 0x4c4b5345
 const TAG_SEPARATOR = 0x4c4b5447
 
-// Bump to change the envelope; it is in the cipher key and the signed message.
 const ENVELOPE_VERSION = 1
 const CIPHER_INFO = new TextEncoder().encode("zk.money link cipher")
 const SIGNATURE_DOMAIN = new TextEncoder().encode("zk.money link")
 
-// `announce` takes PRIVATE_LOG_CIPHERTEXT_LEN fields, each holding 31 bytes of the envelope:
-// nonce ‖ AES-256-CTR(length ‖ public key ‖ signature ‖ data ‖ zero padding).
 const LOG_FIELDS = 15
 const CHUNK_BYTES = 31
 const ENVELOPE_BYTES = LOG_FIELDS * CHUNK_BYTES
@@ -57,16 +45,13 @@ const SIGNATURE_BYTES = 64
 const DATA_OFFSET = LENGTH_BYTES + PUBLIC_KEY_BYTES + SIGNATURE_BYTES
 export const MAX_LINK_PAYLOAD_BYTES = ENVELOPE_BYTES - NONCE_BYTES - DATA_OFFSET
 
-/** The locator's classes, plus the class the deployment announces under. */
 export type LinkAnnouncer = ContractClasses & Pick<ContractService, "getConfiguredClassId">
 
-/** A link's Ed25519 signing key, and the seed it gives. */
 export interface LinkKey {
   secretKey: Uint8Array
   seed: Uint8Array
 }
 
-/** The seed is the hash of the public key, so a payload under another key never opens the link. */
 export function linkKeyFromSecret(secretKey: Uint8Array): LinkKey {
   const seed = sha256(ed25519.getPublicKey(secretKey)).subarray(0, LINK_SEED_BYTES)
   return { secretKey, seed: new Uint8Array(seed) }
@@ -76,7 +61,6 @@ export function randomLinkKey(): LinkKey {
   return linkKeyFromSecret(crypto.getRandomValues(new Uint8Array(32)))
 }
 
-/** The link's secret: a field only the seed's holder can compute. */
 export function linkSecret(kind: LinkKind, seed: Uint8Array): Promise<Fr> {
   if (seed.length !== LINK_SEED_BYTES) throw new Error(`a link seed is ${LINK_SEED_BYTES} bytes`)
   const value = BigInt(`0x${Buffer.from(seed).toString("hex")}`)
@@ -90,7 +74,6 @@ export function linkTag(secret: Fr): Promise<Fr> {
 function cipher(kind: LinkKind, seed: Uint8Array, nonce: Uint8Array) {
   const info = Uint8Array.from([...CIPHER_INFO, ENVELOPE_VERSION, kind])
   const key = hkdf(sha256, seed, undefined, info, 32)
-  // A 32-bit block counter after the nonce.
   const counter = new Uint8Array(16)
   counter.set(nonce)
   return ctr(key, counter)
@@ -100,7 +83,6 @@ function signedMessage(kind: LinkKind, data: Uint8Array): Uint8Array {
   return Uint8Array.from([...SIGNATURE_DOMAIN, ENVELOPE_VERSION, kind, ...data])
 }
 
-/** `data` signed by the link's key and encrypted under its seed, as a full-length log payload. */
 export function sealLinkPayload(kind: LinkKind, key: LinkKey, data: Uint8Array): Fr[] {
   if (data.length > MAX_LINK_PAYLOAD_BYTES) {
     throw new Error(`a link payload holds at most ${MAX_LINK_PAYLOAD_BYTES} bytes`)
@@ -119,10 +101,6 @@ export function sealLinkPayload(kind: LinkKind, key: LinkKey, data: Uint8Array):
   )
 }
 
-/**
- * The data a log payload holds, or undefined unless it was sealed under `seed` and signed by the
- * key that seed is the hash of. Nothing of `data` is read before the signature checks.
- */
 export function openLinkPayload(
   kind: LinkKind,
   seed: Uint8Array,
@@ -151,7 +129,6 @@ export function openLinkPayload(
   return new Uint8Array(data)
 }
 
-// Spelled out: the browser Buffer polyfill has no "base64url" encoding.
 export function bytesToBase64Url(bytes: Uint8Array): string {
   return Buffer.from(bytes)
     .toString("base64")
@@ -164,13 +141,11 @@ export function base64UrlToBytes(text: string): Uint8Array {
   return new Uint8Array(Buffer.from(text.replace(/-/g, "+").replace(/_/g, "/"), "base64"))
 }
 
-/** The fragment a short link carries: its kind, then its seed. */
 export function encodeLinkFragment(kind: LinkKind, seed: Uint8Array): string {
   if (seed.length !== LINK_SEED_BYTES) throw new Error(`a link seed is ${LINK_SEED_BYTES} bytes`)
   return bytesToBase64Url(Uint8Array.from([kind, ...seed]))
 }
 
-/** A short link's kind and seed, or undefined for any other fragment. */
 export function decodeLinkFragment(
   fragment: string,
 ): { kind: LinkKind; seed: Uint8Array } | undefined {
@@ -182,13 +157,8 @@ export function decodeLinkFragment(
   return { kind: kind as LinkKind, seed: new Uint8Array(bytes.subarray(1)) }
 }
 
-/** The bundled class alone, for a reader with no contract service, such as a browser with no account. */
 export const bundledLinkLocator = bundledClasses(DEFAULT_CONTRACTS.linkLocator)
 
-/**
- * The class new links announce under: the deployment's, or the bundled one outside profile mode.
- * Undefined when the profile states no locator, and the wallet hands out full links instead.
- */
 async function announceClassId(contractService: LinkAnnouncer): Promise<string | undefined> {
   let served: string | undefined
   try {
@@ -199,7 +169,6 @@ async function announceClassId(contractService: LinkAnnouncer): Promise<string |
   return served ?? (await contractService.getKnownClassIds(DEFAULT_CONTRACTS.linkLocator))[0]
 }
 
-/** Whether this deployment announces short links. */
 export async function shortLinksEnabled(contractService: LinkAnnouncer): Promise<boolean> {
   return (await announceClassId(contractService)) !== undefined
 }
@@ -208,14 +177,9 @@ export interface LocatedLink {
   bytes: Uint8Array
   txHash: string
   blockNumber: number
-  /** The announcing tx's nullifiers. */
   nullifiers: Fr[]
 }
 
-/**
- * Every payload the link's key signed under its tag, oldest first. Anyone holding the link can
- * announce under the tag, so a payload under any other key is dropped.
- */
 export async function findLinkPayloads(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
   contractService: ContractClasses,
@@ -239,7 +203,6 @@ export async function findLinkPayloads(
   return found.sort((a, b) => a.blockNumber - b.blockNumber)
 }
 
-/** The `announce` call publishing `bytes` signed by `key`, with the locator registered in the PXE. */
 export async function linkAnnounceInteraction(
   wallet: ObsidionWallet,
   contractService: LinkAnnouncer,
@@ -251,7 +214,6 @@ export async function linkAnnounceInteraction(
   return announce!
 }
 
-/** One `announce` call per payload, all under the link's tag, for a record that spans several logs. */
 export async function linkAnnounceInteractions(
   wallet: ObsidionWallet,
   contractService: LinkAnnouncer,

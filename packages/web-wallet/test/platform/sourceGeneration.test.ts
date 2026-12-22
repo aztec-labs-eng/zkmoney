@@ -23,7 +23,6 @@ const signerOf = (
     ],
     signChallenge: sign,
   })
-/** A session signing as `provider` over `record`, its account at `address`. */
 const sessionOn = (provider: unknown, address: string, record?: object) => ({
   account: { getAddress: () => address, getAuthProvider: () => provider } as never,
   auth: {
@@ -68,13 +67,11 @@ describe("checkedModule", () => {
 })
 
 describe("openSourceGenerationSession", () => {
-  /** A page whose profile names one v5 node; each test takes its own, so no session carries over. */
   const pageOn = (nodeUrl: string) =>
     ({
       config: { sourceRollups: [{ nodeUrl }] },
       chain: { nodeGenerations: { major: async () => "5", isOther: async () => true } },
     } as never)
-  /** The v5 bundle as the build serves it; its PXE store admits one session per rollup at a time. */
   const heldStoreBundle = () => {
     let held = false
     const open = vi.fn(async () => {
@@ -147,7 +144,6 @@ describe("withSourceSigner", () => {
 describe("the v5 bundle's bb.js start", () => {
   afterEach(offMacUserAgent)
 
-  /** The bb.js settings the page hands the v5 bundle, which starts its own bb.js on them. */
   async function bundleSettings(nodeUrl: string) {
     const open = vi.fn(async (_params: { bb: object }) => ({ address: "0xv5" }))
     const bundle = async () =>

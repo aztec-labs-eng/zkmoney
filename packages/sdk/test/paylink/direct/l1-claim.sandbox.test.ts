@@ -1,13 +1,3 @@
-/**
- * PaylinkDirect.claim_to_l1 through `PaylinkService.claimPaylinkToL1`: bearer claim straight to an
- * Ethereum address.
- *
- * Proves the burn publishes one enclave-signed withdrawal for the escrow amount, consumes the
- * escrow nullifier, and that a rejected claim leaves the creator's refund path open.
- *
- * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
- */
-
 import { beforeAll, it, describe, expect } from "vitest"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { type AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -48,7 +38,6 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 
 const L1_RECIPIENT = EthAddress.fromString("0x1111111111111111111111111111111111111111")
-// Above WITHDRAW_RELAYER_TIP, which the executor pays out of the burn.
 const AMOUNT = 10n ** 18n
 
 describe("PaylinkDirect: claim_to_l1", () => {
@@ -157,7 +146,6 @@ describe("PaylinkDirect: claim_to_l1", () => {
     tips: L1ClaimTips = ZERO_TIPS,
   ): Promise<{ txHash: TxHash; instance: ContractInstanceWithAddress }> {
     const instance = await escrowInstance(receiverPaylinkService, params)
-    // The claimer reads an escrow the creator's wallet just made.
     await receiverWallet.advance()
     const result = await receiverPaylinkService.claimPaylinkToL1(params, {
       l1Recipient,
@@ -257,7 +245,6 @@ describe("PaylinkDirect: claim_to_l1", () => {
 
   it("rejects a zero L1 recipient without consuming the note", async () => {
     const params = await createDirectPaylink(await openWindow())
-    // A DAI payout's recovery account is its recipient.
     await expect(claimToL1(params, EthAddress.ZERO)).rejects.toThrow(/zero recoveryAccount/)
     expect(await isClaimed(params)).toBe(false)
 

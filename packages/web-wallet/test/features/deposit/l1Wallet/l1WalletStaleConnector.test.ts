@@ -1,8 +1,3 @@
-/**
- * wagmi rehydrates a persisted connection with the connector flattened to {id,name,type,uid} —
- * truthy, method-less, and reported as connected. Treating that as a wallet throws
- * "getProvider is not a function" mid-deposit, so it must read as no wallet at all.
- */
 import { describe, expect, it, vi } from "vitest"
 import { mainnet } from "viem/chains"
 import type { Config } from "wagmi"
@@ -17,7 +12,6 @@ vi.mock("wagmi/actions", () => ({
   switchChain: vi.fn(),
 }))
 
-// wagmi/actions is mocked: only the config's chains are read.
 const WAGMI = { chains: [mainnet] } as unknown as Config
 
 const { getL1Clients } = await import("../../../../src/session/l1Wallet")

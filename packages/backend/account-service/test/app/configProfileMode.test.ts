@@ -35,7 +35,6 @@ beforeEach(() => {
   process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = `0x${"1".repeat(64)}`
   process.env.ALLOW_RAW_KEYS = "true"
   process.env.ENABLED_SERVICES = "domain"
-  // A resolved controller makes both schedules' amounts mandatory.
   process.env.ACCOUNT_REGISTRATION_FEE = String(REGISTRATION_SCHEDULE_DEFAULTS.standard.fee)
   process.env.ACCOUNT_REGISTRATION_MIN = String(REGISTRATION_SCHEDULE_DEFAULTS.standard.min)
   process.env.ACCOUNT_REGISTRATION_EARNED_MIN = String(
@@ -57,9 +56,6 @@ describe("loadConfig — profile mode", () => {
   })
 
   it("keeps a configured L1 RPC endpoint, which the profile must not displace", () => {
-    // The exception to profile-wins. A keyed endpoint is a credential and lives in SSM; a profile
-    // is served publicly so it can only carry a public node. If the document won here, enabling
-    // profile mode would move a funded operator off its paid provider without saying so.
     process.env.OXIDE_ACCOUNT_L1_RPC_URL = "https://paid.example/rpc?key=secret"
 
     const config = loadConfig(PROFILE)

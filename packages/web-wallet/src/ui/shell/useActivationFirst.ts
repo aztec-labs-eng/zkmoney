@@ -3,10 +3,6 @@ import { useNameClaimPending } from "@obsidion/wallet-features/flows/registratio
 import { useSession } from "../../session/session"
 import { useOpenDeposit } from "../registration/useOpenDeposit"
 
-/**
- * Runs an action only an activated account can take, such as a request or a new contact. Until the
- * tag is claimed it opens the deposit instead, which activates the account.
- */
 export function useActivationFirst(): (run: () => void) => void {
   const pending = useNameClaimPending(useSession())
   const openDeposit = useOpenDeposit()

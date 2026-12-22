@@ -21,7 +21,6 @@ const passkeyFor = (l2Address: string) =>
     entries: { cred: { rpId: "localhost", l2Address, isMskRoot: true, createdAt: 1 } },
   })
 
-/** An older build's signed-in device: its pointers, its passkey and its identity. */
 async function signedIn(passkeyAddress = ADDRESS) {
   await seedDeviceKeys({
     storageId: "acct-a",
@@ -31,7 +30,6 @@ async function signedIn(passkeyAddress = ADDRESS) {
   await testCore().database.write(async (w) => w.put(LEGACY_IDENTITY_KEY, JSON.stringify(LEGACY)))
 }
 
-/** Holds the identity's first open until released; `fail` makes it fail instead. */
 function holdIdentityOpen(fail = false) {
   let release!: () => void
   const held = new Promise<void>((resolve) => (release = resolve))

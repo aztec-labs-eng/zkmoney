@@ -1,7 +1,3 @@
-/**
- * The records the activity feed reads, as stores over the session's domain stores, the records not
- * yet moved onto persistent stores, and the shared clock.
- */
 import {
   bestEffort,
   derived,
@@ -38,7 +34,6 @@ import {
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
 
-/** The account's upgrade runs: each session's feed loads its own account's. */
 function upgradesStore(upgrades: UpgradeActivity): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
   void bestEffort("unknown", upgrades.changed())
   return legacyStore(
@@ -55,10 +50,6 @@ function upgradesStore(upgrades: UpgradeActivity): ReadonlyStore<Sourced<FeedSou
   )
 }
 
-/**
- * What Home reads beside its window: every pending row, every row that pays a request, the links
- * still in escrow, and this device's transfers, each of which is its operation.
- */
 export interface ActivityReads {
   pending: ReadonlyStore<RecordSet<Transaction>>
   open: ReadonlyStore<RecordSet<PaylinkRecord>>
@@ -79,7 +70,6 @@ export function activityReads(
   }
 }
 
-/** The rows of this device's transfers `keep` lists. */
 function transferRows(
   operations: Pick<Operations, "view">,
   keep?: (op: TransferOperation) => boolean,
@@ -87,7 +77,6 @@ function transferRows(
   return derived([operations.view], (ops) => operationRows(ops, keep))
 }
 
-/** What every feed reads beside its rows: every link and every operation among the rest. */
 export function feedBase(
   requests: Requests,
   withdrawals: Withdrawals,
@@ -98,7 +87,6 @@ export function feedBase(
   operations: Pick<Operations, "view">,
   moves: Pick<MoveStore, "view">,
   movesReplayed: ReadonlyStore<boolean>,
-  /** The boot sync is replaying history; a later catch-up is not. */
   syncing: ReadonlyStore<boolean>,
   rollup: {
     upgrades: UpgradeActivity
@@ -155,7 +143,6 @@ export function feedBase(
       oldVersionWithdrawals: oldVersionWithdrawals.records,
       oldVersionWithdrawalsUnread: oldVersionWithdrawals.failed,
       processing,
-      // A funding whose attempt is not read reads as pending; the Passkeys sheet says why.
       rotations: rotations.loaded && !rotations.failed ? rotations.records : "unread",
       rotationsFailed: rotations.failed,
       syncing: booting,
@@ -164,7 +151,6 @@ export function feedBase(
   )
 }
 
-/** A feed listing `rows`. */
 export function feedSources(
   base: ReadonlyStore<FeedBase>,
   rows: ReadonlyStore<RecordSet<Transaction>>,
@@ -172,10 +158,6 @@ export function feedSources(
   return derived([base, rows] as const, (base, rows) => ({ ...base, rows }))
 }
 
-/**
- * The feed's records: the rows listed, Home's by default, joined by a deep-linked or opened row's
- * hash. The listed rows alone say whether the list has loaded, so the hash's read never blanks it.
- */
 export function feedRows(
   session: Pick<Session, "feed" | "feedBase" | "homeRows" | "transfers">,
   rows?: ReadonlyStore<RecordSet<Transaction>>,
@@ -194,7 +176,6 @@ export function feedRows(
   )
 }
 
-/** The rows exchanged with these L2 addresses, this device's sends to them among them. */
 export function peerRows(
   transfers: Pick<Transfers, "where">,
   operations: Pick<Operations, "view">,
@@ -207,13 +188,10 @@ export function peerRows(
   ])
 }
 
-/** A failed read counts as read: a list shows what it has. */
 const settled = ({ loaded, failed }: { loaded: boolean; failed: boolean }) => loaded || failed
 
-/** The newest rows the recent people are read from. */
 const RECENT_PEOPLE_ROWS = 100
 
-/** What `recentContacts` reads: the newest interactions with contacts, whatever the feed shows. */
 export function contactActivity(
   transfers: Transfers,
   reads: Pick<ActivityReads, "transfers">,
@@ -234,7 +212,6 @@ export function contactActivity(
       withdrawals.settled,
     ] as const,
     (transactions, newest, own, requests, requestsSettled, deposits, burns, burnsSettled) => ({
-      // Each read on its own: `mergedRows` reports a failure while another read is still loading.
       hydrated:
         settled(newest) && settled(own) && settled(deposits) && requestsSettled && burnsSettled,
       transactions: transactions.records,

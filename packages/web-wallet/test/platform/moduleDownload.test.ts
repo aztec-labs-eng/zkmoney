@@ -1,4 +1,3 @@
-/** A boot chunk whose download fails reloads the page, twice at most per tab, and other failures throw. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { clearDownloadReloads, importOrReload } from "../../src/platform/moduleDownload"
 

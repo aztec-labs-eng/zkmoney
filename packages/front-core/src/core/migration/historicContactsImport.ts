@@ -1,8 +1,3 @@
-/**
- * The account's contacts from the wallet databases this browser kept for retired rollups, carried
- * into the active book once per account. An L2 contact needs its tag: only the tag finds the
- * person's address once they upgrade.
- */
 import type { IStorageAdapter } from "../storages/adapter"
 import { storedContacts, type Contact, type Contacts } from "../../engine/contacts/contacts"
 import type { RetiredDatabase } from "./historicActivityImport"
@@ -11,21 +6,15 @@ import { WalletError } from "../../engine/errors"
 export const HISTORIC_CONTACTS_IMPORTED_KEY = "@obsidion/historic-contacts/imported/v1"
 
 export interface HistoricContactsImportDeps {
-  /** The page's wall time, ms epoch. */
   now: () => number
-  /** The account's storage on the active rollup, where the marker lives. */
   // eslint-disable-next-line local/legacy-store -- ZKM-1625
   storage: IStorageAdapter
-  /** `read` over each retired rollup's database; rejects when one could not be read. */
   readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
   contacts: Pick<Contacts, "importContacts">
-  /** Whether the account the import started for is still the active one; false stops it before a write. */
   ownsStorage?: () => boolean
-  /** Runs the writes while no account switch may commit; absent, they run as they are. */
   holdSession?: <T>(fn: () => Promise<T>) => Promise<T>
 }
 
-/** Imports once per account and returns how many contacts were added; null when already done. */
 export async function importHistoricContacts(
   deps: HistoricContactsImportDeps,
 ): Promise<number | null> {

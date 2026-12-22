@@ -9,12 +9,6 @@ import type { Address } from "viem"
 import { WalletError } from "../engine/errors"
 import { depositTokenRoutes } from "./depositTokenRoutes"
 
-/**
- * The sweeps a SIPA of `table` needs so that every token it accepts for `intent` is swept, each through its settling
- * row's subsidy. Relayers never rewrite an operation, so a token the broadcast leaves out stays at the address. A
- * registration or metadata update settles on the fee token's row alone. A SIPA of an earlier set, named by its
- * `sipaFactory`, sweeps through that set's subsidies.
- */
 export function sipaSweepRoutes(
   table: OxideDeploymentTable,
   chainId: number | bigint,

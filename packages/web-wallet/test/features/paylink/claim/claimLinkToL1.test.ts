@@ -1,9 +1,3 @@
-/**
- * What the paylink L1 claim hands to the burn and persists. An ETH claim mirrors a balance
- * withdrawal: the burn pays the MultiStepExecutor, whose release swaps to ETH, or a SwapEscrow where
- * the executor lacks the swap adapters. The record carries the route plus the confirm-time quote the
- * detail sheet renders.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
@@ -38,10 +32,8 @@ const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
-// The claimer's Oxide account, as the stubbed account factory predicts it.
 const ACCOUNT = `0x${"ac".repeat(20)}` as Address
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
-/** The source executor's withdrawal fee. */
 const FEE = parseUnits("0.1", 18)
 const PORTAL = `0x${"70".repeat(20)}`
 const EXECUTORS = fakeExecutors(PORTAL, FEE)
@@ -51,12 +43,10 @@ const SWAP_TUPLE = {
   accountFactory: `0x${"af".repeat(20)}`,
   portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
-  // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
   bridgeKey: "dai",
   feeJar: `0x${"6a".repeat(20)}`,
 }
-// The deployment's MultiStepExecutor, with every adapter a swap to ETH calls.
 const EXECUTOR = {
   id: "fea-multistep-v6",
   address: getAddress(`0x${"e0".repeat(20)}`),
@@ -68,7 +58,6 @@ const EXECUTOR = {
 }
 const multiStep = vi.fn(async (): Promise<typeof EXECUTOR | undefined> => undefined)
 
-// Each fragment is its own link.
 const link = (fragment = "0xsecret") => ({
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
   secret: { toString: () => fragment, toBuffer: () => new Uint8Array(32) },
@@ -76,7 +65,6 @@ const link = (fragment = "0xsecret") => ({
   chainId: 31337,
   rollupVersion: 1,
 })
-/** A create's link as the sdk prepares it. */
 const prepared = {
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
   secret: Fr.random(),
@@ -86,16 +74,12 @@ const prepared = {
   chainId: 31337,
   rollupVersion: 1,
 }
-// The escrow note the burn spends; the link itself carries no amount.
 let escrowAmount = parseUnits("120", 18)
 
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   l1Transport: () => ({}),
 }))
-// The portal alone resolves no withdrawal wiring, so the chain watcher is skipped; swap tests
-// override the tuple. A swap asks the account factory for the claimer's account, which recovers
-// the escrow.
 const PORTAL_ONLY = { portal: PORTAL, l2Token: SWAP_TUPLE.l2Token, ...EXECUTORS.tuple }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
@@ -114,18 +98,12 @@ const fakeAuth = () => ({
   getSecretKey: async () => ({ toString: () => `0x${"07".repeat(32)}` }),
 })
 
-// The burn is the sdk's; here it only reports a mined tx.
 const claimToL1 = vi.fn(async () => ({ txHash: L2_TX, blockNumber: 42 }))
-// The link's other sends, as the boundary tests below drive them.
 const sends = {
   createSponsoredPaylink: vi.fn(),
   claimSponsoredPaylink: vi.fn(),
   refundSponsoredPaylink: vi.fn(),
 }
-/**
- * The link's note read: none to read, one that never answers, none after `failsAfterMs`, or the
- * `note` it reads.
- */
 const noteRead: {
   hangs: boolean
   failsAfterMs: number
@@ -134,7 +112,6 @@ const noteRead: {
   hangs: false,
   failsAfterMs: 0,
 }
-/** A note in the active deployment's token. */
 const activeNote = (amount: bigint) => ({
   amount,
   tokenAddress: { toString: () => SWAP_TUPLE.l2Token },
@@ -160,7 +137,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     amount: escrowAmount,
     tokenAddress: { toString: () => SWAP_TUPLE.l2Token },
   }),
-  // The link's voucher still pays for one claim.
   paylinkVoucherUses: async () => 1,
 }))
 
@@ -212,12 +188,10 @@ const clearWithdrawals = () =>
 
 const deps = (node: object = { getContract: async () => ({}) }) => {
   const stores = openTestSession()
-  // A page clock a second on at each read, so a burn this flow sees mine has a time.
   let ms = Date.now()
   const page = Object.assign(Object.create(stores.page), { now: () => (ms += 1_000) })
   return {
     rollupAddress: {},
-    // The session's stores, with the flow's own burn timing and its fakes.
     session: Object.assign(Object.create(stores), {
       page,
       burnDurations: BURNS,
@@ -231,7 +205,6 @@ const deps = (node: object = { getContract: async () => ({}) }) => {
     }),
   } as unknown as Parameters<typeof claimLinkToL1>[0]
 }
-/** The flow's own burn timing, apart from the session's. */
 const BURNS = { add: vi.fn(async (_seconds: number) => {}), samples: async () => [] }
 const screener = { screen: async () => ({ compliant: true }) } as never
 
@@ -285,14 +258,12 @@ describe("claimLinkToL1", () => {
     expect(record.phase).toBe("l2_mined")
     expect(record.swapOutput).toBeUndefined()
     expect(record.swapEscrow).toBeUndefined()
-    // The fees are on the record, and the display amount is net of them.
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
     expect(record.withdrawalFee).toBe(FEE.toString())
     expect(record.proverTip).toBeUndefined()
     expect(record.amount).toBe(formatUnits(escrowAmount - FEE - WITHDRAW_RELAYER_TIP, 18))
     const { recipient, opts } = burnArgs()
     expect(recipient).toBe(RECIPIENT.toLowerCase())
-    // The sdk builds the release broadcast and the meta; the flow passes where the burn settles.
     expect(opts).toEqual({
       proverTip: 0n,
       withdrawal: { tuple: PORTAL_ONLY, l1: expect.anything(), stablecoin: { route: "DAI" } },
@@ -360,7 +331,6 @@ describe("claimLinkToL1", () => {
     expect(claimToL1).not.toHaveBeenCalled()
   })
 
-  // The burn spends the whole escrow, so a link over the limit has no smaller amount to send.
   it(`claims a link of exactly ${LIMIT_USD} and refuses one atomic unit more before screening or recording`, async () => {
     escrowAmount = parseUnits(String(LIMIT), 18)
     await claimLinkToL1(deps(), "frag-at-limit", RECIPIENT, screener, vi.fn())
@@ -396,7 +366,6 @@ describe("claimLinkToL1", () => {
       state: "sent",
       txHash: L2_TX,
     })
-    // Only a burn this flow saw mine has a confirm-to-mined time.
     expect(BURNS.add).not.toHaveBeenCalled()
   })
 
@@ -447,7 +416,6 @@ describe("claimLinkToL1", () => {
       { relayerTip: RELAYER_TIP, amountOut: parseUnits("0.03", 18), decimals: 18 },
     )
 
-    // The burn pays the executor; the link's destination stays on the record and in the route.
     const { recipient, opts } = burnArgs()
     expect(recipient).toBe(EXECUTOR.address.toLowerCase())
     expect(record.swapEscrow).toBeUndefined()
@@ -456,13 +424,12 @@ describe("claimLinkToL1", () => {
       decodeExecutorSwap(decodeMultiStepPayload(opts.withdrawal.multiStep!.operation.userPayload)),
     ).toEqual({
       recipient: getAddress(RECIPIENT),
-      minOut: parseUnits("0.0294", 18), // 2% under the quote
+      minOut: parseUnits("0.0294", 18),
       fee: FEE,
       wethAdapter: EXECUTOR.adapters.weth,
     })
 
     const stored = await withdrawals().get(record.localId)
-    // The fee jar takes its fee, and no withdrawal relayer is paid.
     expect(stored).toMatchObject({
       recipient: RECIPIENT,
       recipientAlias: "Rainbow",
@@ -637,7 +604,6 @@ describe("a sponsored claim's preparation", () => {
     const registration = pendingRecord({ broadcast: false, terms: ticketBoundTerms() })
     await seedRegistration(registration)
     await seedRegistrationRail(registration, { phase: "broadcast" })
-    // An earlier page sent it: its Operation holds the hash.
     const source = { type: "registration", account: registration.account } as const
     const operations = testOperations()
     await operations.begin({
@@ -693,7 +659,6 @@ describe("a sponsored claim's preparation", () => {
     })
     Object.assign(session, {
       account: fixed("account", { getAddress: () => ({ toString: () => registration.l2Address }) }),
-      // A locked wallet: the broadcast cannot be built yet.
       auth: { sessionKeys: async () => undefined },
     })
     const failure = await claimSponsoredLink(d, "frag", undefined, {
@@ -716,7 +681,6 @@ describe("a sponsored claim's preparation", () => {
   })
 })
 
-// Every send of a link saves its hash before the node takes it; one it cannot save is never sent.
 describe("a link's submit boundary", () => {
   const node = {
     getBlockData: async () => ({ header: { globalVariables: { timestamp: 1000n } } }),
@@ -832,7 +796,6 @@ describe("a claim of a link whose note names its own token", () => {
     portal: `0x${"0e".repeat(20)}`,
     l2Token: `0x${"0c".repeat(32)}`,
   }
-  /** A token no deployment lists. */
   const LOOK_ALIKE = `0x${"0d".repeat(32)}`
   const claimRecords = () =>
     testOperations()
@@ -907,7 +870,6 @@ describe("a funding claim's registration burn", () => {
   })
 
   it("keeps the gross it burns and the return the sweep sends back", async () => {
-    // 0.50 fee over a 0.15 minimum: the address gets 0.65 and sends 0.15 back.
     const registration = pendingRecord({
       terms: ticketBoundTerms({ minDeposit: String(dai(0.15)) }),
     })

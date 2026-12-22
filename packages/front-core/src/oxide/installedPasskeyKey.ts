@@ -10,23 +10,11 @@ import { MAX_PASSKEY_CANDIDATES, authKeyPubkeyHex } from "./passkeyCredentialByT
 const normalized = (hex: string) => hex.replace(/^0x/i, "").toLowerCase()
 
 export type InstalledKeyOutcome =
-  /** Exactly one key, on one account: the key and every key that account installed, in L1 order. */
   | { kind: "found"; pubkeyHex: string; passkeys: readonly string[] }
-  /** No inspected account holds a possible key. */
   | { kind: "none" }
-  /** Several accounts, or both possible keys on one, so no single set can be derived with. */
   | { kind: "ambiguous" }
-  /** The holding account has more keys than were read, or a key that is not 64 bytes. */
   | { kind: "incomplete" }
 
-/**
- * Which of a sign-in signature's two possible public keys is the passkey's, read from the L1
- * accounts its master-key candidates predict: registration installs the passkey's key there. Only
- * an account the trusted registry names is read, since anyone can put code at a predicted address.
- * The key comes back with the account's whole key set, which derives the address. It only picks
- * between keys the signature already produced; the anchors still decide the account. `stop` ends
- * the read before its next step. RPC failures propagate.
- */
 export async function readInstalledPasskeyKey(
   masterKeys: readonly FieldLike[],
   pubkeyCandidates: readonly string[],
@@ -60,7 +48,6 @@ export async function readInstalledPasskeyKey(
     )
     const read = entries.slice(0, MAX_PASSKEY_CANDIDATES)
     const keyed = read.map(authKeyPubkeyHex).filter((hex): hex is string => hex !== undefined)
-    // L1 may list a key twice; the set holds it once.
     const passkeys = [...new Set(keyed)]
     const matched = passkeys.filter((hex) => wanted.has(hex))
     if (matched.length === 0) return undefined
@@ -75,7 +62,6 @@ export async function readInstalledPasskeyKey(
   )
   const holdings = (await Promise.all(reads)).filter((h): h is Holding => h !== undefined)
   if (holdings.length === 0) return { kind: "none" }
-  // Two accounts naming the same key with the same set are one answer; any other pair is two.
   const distinct = new Set(
     holdings.map((h) => `${h.matched.join(",")}|${[...h.passkeys].sort().join(",")}`),
   )

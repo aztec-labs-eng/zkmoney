@@ -1,16 +1,6 @@
 import type { ReportedPhases } from "./withdrawFunnel"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 
-/**
- * L1-leg funnel reporting for withdrawals. The tracker's phases and timestamps live in the
- * persisted record (`phaseEnteredAt` = when finalizing_l1 began, untouched by the `done` patch;
- * `endTime` = terminal stamp), so durations survive reloads — an L1 wait typically outlives the
- * tab. What must NOT survive twice is the report itself, so each record's reported phase is saved,
- * keyed by its random localId, in the write that decides what to emit. Only phase names, durations
- * and the balance the withdrawal left are emitted — never the recipient, amount, or any hash.
- */
-
-/** Phases past the L1 release: the finalization the funnel measures has happened. */
 const RELEASED: ReadonlySet<WithdrawalRecord["phase"]> = new Set<WithdrawalRecord["phase"]>([
   "done",
   "swapping",
@@ -19,19 +9,15 @@ const RELEASED: ReadonlySet<WithdrawalRecord["phase"]> = new Set<WithdrawalRecor
   "recovered",
 ])
 
-/** What a withdrawal record's burn pays for, as the exit events' `kind` reports it. */
 export function withdrawKind(r: WithdrawalRecord): "withdraw" | "savings" | "paylink" {
   return r.skyMove || r.vaultMove ? "savings" : r.source === "paylink" ? "paylink" : "withdraw"
 }
 
-/** A user's own cash-out. A legacy split withdrawal counts once, by its funds leg. */
 const isUserWithdrawal = (r: WithdrawalRecord) =>
   withdrawKind(r) === "withdraw" && !r.intent && r.groupLeg !== "gas"
 
-/** Durations in ms, undefined where a timestamp is missing, and the balance the withdrawal left. */
 type FunnelProps = Record<string, number | string | undefined>
 
-/** An unwrap pays out an investing asset, ether: every other withdrawal leaves Main. */
 const assetOf = (r: WithdrawalRecord) => (r.executorUnwrap ? "eth" : "main")
 
 export interface FunnelEvent {
@@ -57,11 +43,6 @@ function finalizedProps(r: WithdrawalRecord): FunnelProps {
   }
 }
 
-/**
- * Events owed for the current records against what was already reported. A `done` record that was
- * never seen entering finalizing_l1 (tab closed through the whole L1 leg) reports both steps at
- * once — the record's timestamps carry the durations regardless of when we look.
- */
 export function withdrawTransitions(
   records: readonly WithdrawalRecord[],
   reported: ReportedPhases,
@@ -69,7 +50,6 @@ export function withdrawTransitions(
   const events: FunnelEvent[] = []
   const next: ReportedPhases = {}
   for (const r of records) {
-    // A rescan's timestamps are the burn's, not this session's: nothing to measure.
     if (r.rebuilt || !isUserWithdrawal(r)) continue
     const prior = reported[r.localId]
     if (r.phase === "finalizing_l1") {
@@ -82,7 +62,6 @@ export function withdrawTransitions(
       if (prior !== "done") events.push({ event: "withdraw_finalized", props: finalizedProps(r) })
       next[r.localId] = "done"
     } else if (prior !== undefined) {
-      // Reorg demoted the record below finalizing_l1 — keep the mark so re-entry doesn't re-report.
       next[r.localId] = prior
     }
   }

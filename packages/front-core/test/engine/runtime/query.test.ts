@@ -13,7 +13,6 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-/** A page's query constructor over a pace, visibility the test sets, and the fake clock. */
 function page({ signalled = false } = {}) {
   const pace = createPace({ signalled })
   const visible = memoryStore(true)
@@ -24,7 +23,6 @@ function page({ signalled = false } = {}) {
   }
 }
 
-/** Loads the test settles one by one, in order. */
 function loads<T>() {
   const calls: { signal: AbortSignal; done: ReturnType<typeof deferred<T>> }[] = []
   const load = (signal: AbortSignal) => {
@@ -35,7 +33,6 @@ function loads<T>() {
   return { calls, load }
 }
 
-/** Counts loads that answer at once with the count so far. */
 function counted() {
   let n = 0
   const load = vi.fn(async () => ++n)
@@ -61,7 +58,6 @@ describe("query", () => {
   })
 
   it("returns a fresh cached value during a load, and one older than its poll joins the load", async () => {
-    // Signalled: the poll loads only on a wake.
     const { query, pace } = page({ signalled: true })
     const { calls, load } = loads<number>()
     const entry = query("q", { load, poll: 5_000 })()
@@ -123,7 +119,6 @@ describe("query", () => {
     await entry.read()
     fail = true
     await expect(entry.read()).rejects.toThrow("down")
-    // Stale at once, so with no subscriber it shows as refreshing; the error stays beside the value.
     expect(entry.get()).toEqual({
       status: "ready",
       value: 1,
@@ -143,7 +138,6 @@ describe("query", () => {
       },
     })()
     await expect(entry.read()).rejects.toThrow("down")
-    // The next read or subscribe loads it again, so with no subscriber it shows as refreshing.
     expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error), refreshing: true })
   })
 
@@ -258,7 +252,6 @@ describe("query", () => {
     off()
     subscribe(entry)
     await flush()
-    // The backoff still holds: no load yet, then the retry.
     expect(load).toHaveBeenCalledTimes(2)
     fail = false
     await vi.advanceTimersByTimeAsync(1_000)
@@ -300,7 +293,6 @@ describe("query", () => {
       fail = true
       entry.refresh()
       await flush()
-      // Refreshing from the first get: the next read or subscribe loads it again.
       expect(entry.get()).toEqual({
         status: "ready",
         value: 1,
@@ -345,7 +337,6 @@ describe("query", () => {
     expect(count()).toBe(1)
     const offA = subscribe(entry)
     const offB = subscribe(entry)
-    // Older than one poll: read at once.
     await flush()
     expect(count()).toBe(2)
     await vi.advanceTimersByTimeAsync(1_000)
@@ -431,12 +422,10 @@ describe("query", () => {
   })
 
   it("ends a subscribe that starts during a load with that load's value, and polls for it", async () => {
-    // Signalled, as in a test world: a poll reads only on a wake.
     const { query, pace } = page({ signalled: true })
     const { calls, load } = loads<number>()
     const entry = query("clock", { load, poll: 5_000 })()
     const offFirst = subscribe(entry)
-    // The view that subscribed leaves and the next one opens before the read in flight returns.
     offFirst()
     const offNext = subscribe(entry)
     calls[0].done.resolve(31)
@@ -452,14 +441,12 @@ describe("query", () => {
   it.each(["before", "after"] as const)(
     "reads at once for a subscriber after a wake none took, the last load landing %s it",
     async (landed) => {
-      // Signalled, as in a test world: a poll reads only on a wake.
       const { query, pace } = page({ signalled: true })
       const { calls, load } = loads<number>()
       const entry = query("clock", { load, poll: 5_000 })()
       const offFirst = subscribe(entry)
       if (landed === "before") calls[0].done.resolve(31)
       await flush()
-      // One view leaves, the world changes, and the next view opens within the poll.
       offFirst()
       pace.wake()
       if (landed === "after") calls[0].done.resolve(31)

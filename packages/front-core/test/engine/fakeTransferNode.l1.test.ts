@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The fake node the registration-payment suites run on, held to the L1 sim with automine off, as
- * anvil runs it: the same sends, mines, drops and replacements answer the same reads on both.
- */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { startL1Sim } from "@obsidion/l1-sim"
 import {
@@ -32,7 +28,6 @@ const OTHER = "0x00000000000000000000000000000000000000c2" as Address
 const UNSEEN = `0x${"ee".repeat(32)}` as Hex
 const HELD = 10n ** 18n
 
-/** One node as a case drives it. */
 interface Node {
   client: TransferNodeClient
   token: Address
@@ -67,7 +62,6 @@ beforeAll(async () => {
     }),
   })
   await test.setAutomine(false)
-  // Each send pays more than the last, so one at a pending nonce replaces it.
   let fee = 10n
   l1 = {
     client: chain as unknown as TransferNodeClient,
@@ -176,7 +170,6 @@ describe.each(["the L1 sim", "the fake"] as const)("%s", (name) => {
         hash: first,
         onReplaced: (r) => Object.assign(replaced, { reason: r.reason, hash: r.transaction.hash }),
       })
-      // The wait reads the transaction before it is replaced, as a sender's does.
       await new Promise((resolve) => setTimeout(resolve, 500))
       const second = await n.send({ ...again, nonce })
       await n.mine()

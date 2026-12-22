@@ -71,7 +71,6 @@ describe("investWithdrawTransition", () => {
       phase: "review",
       requoted: true,
     })
-    // A fresh review of the new quote drops the notice.
     expect(
       investWithdrawTransition({ phase: "review", requoted: true }, { type: "confirm" }),
     ).toEqual(working)

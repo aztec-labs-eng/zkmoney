@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Every route that funds a deposit address refuses, before any wallet call, an ask the portal
- * cannot take: the same asks run through the Ethereum send and the bridge-in send.
- */
 import { describe, expect, it } from "vitest"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import {
@@ -33,7 +29,6 @@ import { testPlatform } from "../../support/page"
 const ACCOUNT = `0x${"a1".repeat(20)}` as Address
 const ADDRESS = `0x${"5e".repeat(20)}` as Address
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address
-/** The landing coin is the bucket's own token. */
 const DAI = FAKE_ACTIVE_KEY.token as Address
 const dai = (display: string) => parseUnits(display, 18)
 const SHOWN_FEE = "0.4"
@@ -70,7 +65,6 @@ const ok: Ask = {
   freshFee: "0.4",
 }
 
-/** The same ask as each route makes it: Ethereum sends what lands, a bridge sends USDC. */
 const admitted = (ask: Ask, route: "ethereum" | "bridge") =>
   admitDeposit(landing, {
     landedAtomic: ask.landed,
@@ -84,7 +78,6 @@ let epoch = 0
 const bucket = (available: bigint) =>
   fakeCapacityStore({ availableAtomic: available, epoch: ++epoch }).store(FAKE_ACTIVE_KEY)
 
-/** The Ethereum send over the real transfer, its chain and wallet faked. */
 async function sendFromEthereum(ask: Ask) {
   const walletCalls: unknown[] = []
   const deps = {
@@ -178,7 +171,6 @@ async function sendFromEthereum(ask: Ask) {
   return { walletCalls: walletCalls.length, refused }
 }
 
-/** The bridge-in send over a fake provider and origin wallet. */
 async function sendFromBridge(ask: Ask) {
   const walletCalls: unknown[] = []
   const quoted = async (r: BridgeInQuoteRequest): Promise<BridgeInQuote> => ({
@@ -268,7 +260,6 @@ describe.each([
   ["bridge-in", sendFromBridge],
 ] as const)("the %s send", (_, send) => {
   it.each<[string, Ask, string | undefined]>([
-    // A cheap valuation lifts the published limit above the cap.
     [
       "over the cap",
       { ...ok, landed: CAP + dai(SHOWN_FEE) + 1n, valuation: price(4n, 10n) },

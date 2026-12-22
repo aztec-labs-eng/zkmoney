@@ -11,7 +11,6 @@ import {
 } from "@obsidion/front-core/headless"
 import { broadcastOperation } from "./broadcastOperation"
 
-/** What owing a broadcast this page sends reads and writes. */
 export interface OweSentStores {
   db: Pick<Database, "write">
   sipaDeposits: Pick<SipaDeposits, "ready" | "apply">
@@ -19,12 +18,6 @@ export interface OweSentStores {
   page: { now(): number }
 }
 
-/**
- * Owes the broadcast of `address` that this page sends itself, once `txHash` is known and before
- * the node takes the tx. The job is owed `sent`, and its Operation begins holding the hash, in one
- * write. An address that already owes a broadcast keeps it, and a write that fails leaves nothing,
- * so no Operation outlives its job.
- */
 export async function oweSentBroadcast(
   session: OweSentStores,
   address: string,
@@ -34,7 +27,6 @@ export async function oweSentBroadcast(
   const { db, sipaDeposits, operations } = session
   const at = session.page.now()
   const operationId = `broadcast_${address.toLowerCase()}_${at}`
-  // Opened outside the write: each store opens through a write of its own.
   await sipaDeposits.ready
   await loadRecords(operations.view)
   try {
@@ -46,23 +38,16 @@ export async function oweSentBroadcast(
       await operations.apply(operationId, { type: "sent", txHash }, w)
     })
   } finally {
-    // Sent, or never saved: either way this page runs nothing under it.
     operations.release(operationId)
   }
 }
 
-/** What the broadcast this page sends reads and writes. */
 export type OwnBroadcastStores = OweSentStores & {
   db: BroadcastWrites["db"]
   sipaDeposits: BroadcastWrites["store"]
   operations: BroadcastWrites["operations"]
 }
 
-/**
- * The broadcast of `address` that this page sends itself. `replace` drops the job the address owes,
- * `owe` owes this page's own once its hash is known, and `land` lands the job. Each changes a job
- * and its Operation in one write, so no Operation outlives its job.
- */
 export function ownBroadcast(
   session: OwnBroadcastStores,
   address: string,

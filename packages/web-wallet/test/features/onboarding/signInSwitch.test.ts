@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * Recovery can commit an account other than the one this page holds, which moves the storage
- * pointer under record stores already loaded: the document is replaced before anything reads them.
- * The page serves PAGE throughout, as the session module keeps the first account a page served.
- */
 import { gateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
@@ -19,11 +14,9 @@ const ANOTHER = "storage-b"
 
 beforeEach(() => seedDeviceKeys({ storageId: PAGE }))
 
-/** The auth service reports the loaded records stale. */
 const stale = (session: Session) =>
   Object.assign(session.auth as object, { recordsStale: () => true })
 
-/** The flow at `/enter?<search>`, whose arrival probe commits `id` and answers `result`. */
 async function commits(
   id: string,
   result: (session: Session) => unknown,
@@ -124,7 +117,6 @@ describe("a sign-in that commits", () => {
     expect(first.io.leave).toHaveBeenCalledWith("/enter?handle=cris")
     expect(first.io.reservedNameHashes).not.toHaveBeenCalled()
 
-    // The reloaded document, opened under the account the first one committed.
     first.ended.abort()
     closeTestSession()
     await seedDeviceKeys({ storageId: PAGE })

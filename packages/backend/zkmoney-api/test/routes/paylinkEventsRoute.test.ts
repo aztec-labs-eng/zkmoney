@@ -8,12 +8,10 @@ import { createPaylinkEventsRouter } from "../../src/routes/paylinkEvents.js"
 import { resolveAnalyticsPepper, resolvePepperVersion } from "../../src/analyticsPepper.js"
 import type { Pool } from "../../src/db/pool.js"
 
-// 32+ chars: the boot gate rejects a low-entropy pepper, so the fixture must be realistic.
 const PEPPER = "test-pepper-0123456789abcdef0123456789"
 process.env.ANALYTICS_PEPPER = PEPPER
 delete process.env.ANALYTICS_PEPPER_VERSION
 
-// Route-level coverage without a live Postgres: a stub pool captures the INSERT.
 const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
@@ -48,8 +46,6 @@ const post = (body: unknown) =>
   })
 
 describe("POST /paylink-events", () => {
-  // Deployed builds bake VITE_APP_VERSION=${{ github.sha }} — a 40-char SHA, not a semver.
-  // A cap below that silently 400s every real event, since the client never reads the status.
   it("accepts the 40-char commit SHA deployed builds actually send", async () => {
     const res = await post({ ...valid, app_version: "0".repeat(40) })
     expect(res.status).toBe(204)
@@ -92,13 +88,13 @@ describe("POST /paylink-events", () => {
       { ...valid, stage: "opened" },
       { ...valid, flavor: "carrier-pigeon" },
       { ...valid, amount_bucket: "<1000" },
-      { ...valid, amount_bucket: "any" }, // a request link's bucket, never a paylink's
+      { ...valid, amount_bucket: "any" },
       { ...valid, amount_bucket: "Unknown" },
-      { stage: "created", flavor: "direct", amount_bucket: "<50" }, // missing ph
-      { ...valid, paylink_ph: "zz".repeat(32) }, // non-hex
-      { ...valid, paylink_ph: "a".repeat(63) }, // wrong length
-      { ...valid, app_version: "1.2.3!!" }, // outside token grammar
-      { ...valid, app_version: "1.2.3+abc" }, // build metadata that is not digits
+      { stage: "created", flavor: "direct", amount_bucket: "<50" },
+      { ...valid, paylink_ph: "zz".repeat(32) },
+      { ...valid, paylink_ph: "a".repeat(63) },
+      { ...valid, app_version: "1.2.3!!" },
+      { ...valid, app_version: "1.2.3+abc" },
     ]) {
       const res = await post(body)
       expect(res.status).toBe(400)
@@ -130,7 +126,6 @@ describe("POST /paylink-events", () => {
     errSpy.mockRestore()
   })
 
-  // Last: the limiter counts every request this file has sent from 127.0.0.1.
   it("rate limits past the per-IP threshold", async () => {
     let last = 0
     for (let i = 0; i < 305; i++) {
@@ -140,8 +135,6 @@ describe("POST /paylink-events", () => {
   })
 })
 
-// Tested through the resolver rather than createApp: app.ts imports @obsidion/core, whose dist
-// only exists after a workspace build, and CI runs `pnpm test` straight after install.
 describe("analytics pepper gate", () => {
   it("rejects an absent pepper", () => {
     expect(() => resolveAnalyticsPepper({})).toThrow(/ANALYTICS_PEPPER/)

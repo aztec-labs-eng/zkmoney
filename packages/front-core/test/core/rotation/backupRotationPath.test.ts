@@ -204,7 +204,6 @@ describe("the happy path", () => {
     expect(done.phase).toBe("done")
     expect(done.rotation?.signature).toBeUndefined()
     expect(done.backup.envelopeHex).toBeUndefined()
-    // The salt stays while the sweep is re-read; the settled block is already past the bound.
     expect(done.rotation?.sharedSecretSalt).toBe(word(9))
     expect(done.rotation?.sipa).toBe(SIPA)
     const settled = (await resumeRotation(deps, done)).record
@@ -271,7 +270,6 @@ describe("the happy path", () => {
     const { deps, store, asSend, statesOf } = harness()
     const send = deps.move.send as ReturnType<typeof vi.fn>
     const planned = ["planned", "planned"]
-    // The screen closes while the send prepares; the key then refuses to ask.
     const open = new AbortController()
     send.mockImplementationOnce(
       asSend(async (_t, _a, _h, signal) => {
@@ -289,7 +287,6 @@ describe("the happy path", () => {
     expect(moveDeclined(closed.record)).toBe(false)
     expect(await statesOf(closed.record.move!.runs[0]!.chunks)).toEqual(planned)
 
-    // Any other failure still throws, closed screen or not.
     const later = new AbortController()
     const nodeDown = new Error("node down")
     send.mockImplementationOnce(

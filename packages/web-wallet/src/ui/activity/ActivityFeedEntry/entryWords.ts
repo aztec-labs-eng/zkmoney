@@ -58,33 +58,20 @@ import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
 import type { PaidLinkFace } from "@obsidion/wallet-features/flows/activity/paidLinkFace"
 import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 
-/**
- * What an entry says. The title names the other side; the line under it is the state or the
- * address, then the time.
- */
 export interface EntryWords {
   title: string
-  /** A coin that fills the tile in place of the glyph, such as a vault's. */
   coin?: string
-  /** What kind of entry it is, where the title alone does not say, such as "Registration". */
   kind?: string
   label?: StatusLabel | string
-  /** Before the time once the entry settles: an address, or which way a move went. */
   detail?: string
-  /** In place of the line while the entry runs. */
   note?: string
   amount: string
-  /** An unsigned figure, in the primary color even while it runs: a move between own accounts. */
   neutral?: true
-  /** A deposit that waits on a manual sweep. */
   sweep?: true
-  /** The tile's glyph where the kind of activity does not give it: a paylink's link. */
   glyph?: string
-  /** The tile's badge where the state alone does not give it: a delayed move's clock. */
   badge?: { state: "waiting"; label: string }
 }
 
-/** What the words read beyond the item. */
 export interface WordsContext {
   host: Pick<
     ActivityHost,
@@ -98,21 +85,16 @@ export interface WordsContext {
     | "savingsEta"
   >
   config: Parameters<typeof upgradeRunAccount>[0]
-  /** The withdrawal recipient's ENS name, once read. */
   ensName?: string
   vaults: VaultFaces
-  /** Today, as `localDay` of the Page's clock. */
   today: number
-  /** The account's contacts, which name a payee's tag by its saved name. */
   contacts?: readonly ContactRow[]
-  /** Who paid a paid request link, and how, where it was paid another way. */
   paidLink?: (request: PaymentRequest) => PaidLinkFace
 }
 
 const tag = (name: string) => fmt(rowCopy.counterparty.tag, { tag: name })
 const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ")
 
-/** One Savings move, as `perspective` sees it. Signed under Savings, unsigned under the Wallet. */
 export function moveWords(
   item: MoveItem,
   perspective: SavingsAccount,
@@ -173,18 +155,15 @@ export function moveWords(
 
 const DOLLARS = /^([+-]?)\$([\d,]+(?:\.\d+)?)$/
 
-/** A row's dollar figure in the one form every row shows: `-$1,000.02`. Other figures pass as they are. */
 export function rowFigure(amount: string): string {
   const parts = DOLLARS.exec(amount)
   return parts ? `${parts[1]}${usdBalance(parts[2].replaceAll(",", ""))}` : amount
 }
 
-/** A title that is an address, in the short form: `0x8d2F…41c9`. */
 export function rowTitle(title: string): string {
   return /^0x[0-9a-fA-F]+(?:\.{3}[0-9a-fA-F]+)?$/.test(title) ? shortAddr(title) : title
 }
 
-/** What a feed entry says, by the one rule: the other side, then its state or address and time. */
 export function entryWords(item: FeedItem, ctx: WordsContext): EntryWords {
   const words = kindWords(item, ctx)
   return { ...words, title: rowTitle(words.title), amount: rowFigure(words.amount) }
@@ -283,7 +262,6 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
     }
     case "deposit": {
       const { record, intent, subline, arriving, offer } = item
-      // On its way, it credits its net: off its stored fee, else off the fee its bridge-in quoted.
       const net =
         item.pending && !arriving
           ? item.bridgeIn
@@ -365,7 +343,6 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
   }
 }
 
-/** The line under the title: the state or address, then the time, after any kind word. */
 export function entryLine(words: EntryWords, status: ActivityStatus, ts: number): string {
   const time = formatTimeLabel(ts)
   const line = words.sweep

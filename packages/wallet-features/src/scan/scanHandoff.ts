@@ -27,10 +27,6 @@ export interface ScanHandoffInputs {
   onBusy: (busy: boolean) => void
 }
 
-/**
- * One scanner opening accepts one destination, shared by frames and manual submission. It takes
- * submissions from `start` until `dispose` or the abort.
- */
 export function createScanHandoff(latest: () => ScanHandoffInputs) {
   let disposed = true
   let busy = false

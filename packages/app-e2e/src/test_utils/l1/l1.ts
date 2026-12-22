@@ -1,4 +1,3 @@
-// zk.money's half of oxide's L1 helpers. Oxide's half (`getL1RpcUrl`) stays in `@oxide/end-to-end`.
 import { getPrivateKeyFromIndex } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { deployL1Contract } from '@aztec-labs/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';

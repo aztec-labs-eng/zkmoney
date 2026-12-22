@@ -17,7 +17,6 @@ import {
 
 type Json = Record<string, unknown>;
 
-// The name owner and the name-core seed terms of the tests.
 export const owner = hex('0', 39) + 'b';
 export const fees = {
   feeTokenAddress: hex('5', 40),
@@ -35,7 +34,6 @@ export const depositConfig = (maxSubsidyPerOperation: string) => ({
 });
 export const depositConfigs = { dai: depositConfig('5') };
 
-// Accounts, a DAI bridge, a channel, a forwarding table and a name-core on them, each with a current revision.
 export function units() {
   const store = memoryStore();
   const accountsCandidate = (values: Json = {}) => ({
@@ -57,7 +55,6 @@ export function units() {
   const bridge = addBridge(store, 'brg-dai-v1');
   const channelRef = addChannel(store, 'chn-v1');
   type BridgeRefs = Record<string, typeof bridge.ref>;
-  // The table deploys before name-core, whose SIPA factories pin it.
   const tableCandidate = (values: Json = {}) =>
     forwardingTableCandidate(store, { key: 'dai', ref: bridge.ref }, values) as never as ForwardingTableBody & {
       stage: string;

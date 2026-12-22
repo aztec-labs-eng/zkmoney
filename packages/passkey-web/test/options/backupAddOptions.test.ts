@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The settings sheet's backup picker, built from what the page detected. */
 import { describe, expect, it } from "vitest"
 import {
   type BackupAddChoice,
@@ -13,7 +12,6 @@ import {
   SIGN_UP_SHEET_COPY,
 } from "../../src/refusals/refusalCopy.js"
 
-/** A Mac Chrome with nothing detected and a phone in reach, unless told otherwise. */
 const sheet = (input: Partial<BackupAddOptionsInput> = {}): BackupAddOptions =>
   backupAddOptionsFor({
     reach: "ok",

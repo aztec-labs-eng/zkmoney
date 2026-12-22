@@ -1,6 +1,3 @@
-// The rollup root on zk.money's light node: an in-process Aztec node and L1 sim (packages/sdk/test/lightnode) instead
-// of anvil and upstream's e2e node. It gives the part of a `RollupSetup` that the portal fixtures, the relayer harness
-// and the migration harness read. The light node seals each transaction into its own block and proves it at once.
 import { DefaultWaitOpts } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { isL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
@@ -50,12 +47,10 @@ export class LightRollupSetup implements AppRollupRoot {
 
   private constructor(
     readonly context: RollupRootContext,
-    /** The passkey test accounts that the node's genesis funds. Every entry is also in `context.accounts`. */
     readonly fundedAccounts: PasskeyTestAccountData[],
     periphery: RollupPeriphery,
     private readonly lightNode: LightAztecNode,
     private readonly world: World,
-    /** The first rollup's root stops the world, and with it the other rollup's node. */
     private readonly ownsWorld: boolean,
     private readonly pxeDirectory: string,
   ) {
@@ -71,9 +66,7 @@ export class LightRollupSetup implements AppRollupRoot {
     this.priceFeed = periphery.priceFeed;
   }
 
-  /** A light world, and the root of its first rollup with the funded passkey test accounts of `accounts`. */
   static async start({ accounts }: Pick<RollupSetupCreateOptions, 'accounts'> = {}): Promise<LightRollupSetup> {
-    // The light node mines a tx before `sendTx` returns, but aztec.js polls for its receipt every second by default.
     DefaultWaitOpts.interval = 0.05;
     const funded = await passkeyTestAccounts(accounts);
     const world = await startWorld({ funded: funded.map(account => account.address) });
@@ -85,10 +78,6 @@ export class LightRollupSetup implements AppRollupRoot {
     }
   }
 
-  /**
-   * The root of the world's second rollup: another Aztec deployment on the same L1, with its own registry, inbox and
-   * outbox.
-   */
   async otherRollup({ accounts }: Pick<RollupSetupCreateOptions, 'accounts'> = {}): Promise<LightRollupSetup> {
     const funded = await passkeyTestAccounts(accounts);
     const { node } = await this.world.otherRollup({ funded: funded.map(account => account.address) });
@@ -131,7 +120,6 @@ export class LightRollupSetup implements AppRollupRoot {
     }
   }
 
-  /** Waits until a block at the latest tip has inserted each message. The node takes them in when it is asked. */
   async makeInboxMessageConsumable(...messageKeys: Fr[]): Promise<void> {
     const { aztecNode } = this.context;
     await retryUntil(
@@ -144,7 +132,6 @@ export class LightRollupSetup implements AppRollupRoot {
     );
   }
 
-  /** The light node proves each block when it seals it, so a mined receipt is already proven. */
   async waitForReceiptProven(receipt: TxReceipt): Promise<void> {
     const { proven } = await this.context.aztecNode.getChainTips();
     if (receipt.blockNumber === undefined || proven.block.number < receipt.blockNumber) {
@@ -152,11 +139,6 @@ export class LightRollupSetup implements AppRollupRoot {
     }
   }
 
-  /**
-   * Removes the light node's world state up to and including `blockNumber`, as a full node with a rolling history
-   * retention does once a later block is final: it builds a later block if there is none, and mines L1 until that
-   * block is final.
-   */
   async pruneWorldStateHistoryPast(blockNumber: number): Promise<void> {
     if ((await this.lightNode.getBlockNumber()) <= blockNumber) {
       await this.lightNode.mineBlock();
@@ -167,7 +149,6 @@ export class LightRollupSetup implements AppRollupRoot {
         if ((await this.lightNode.getChainTips()).finalized.block.number > blockNumber) {
           return true;
         }
-        // L1 finalizes a block two epochs of 32 slots after it.
         await eth.mine(32);
         return false;
       },
@@ -178,12 +159,10 @@ export class LightRollupSetup implements AppRollupRoot {
     await this.lightNode.pruneHistoryBefore(blockNumber + 1);
   }
 
-  /** The light node has no prover to start. */
   startProverForPortal(): Promise<void> {
     return Promise.resolve();
   }
 
-  /** The light node puts the Outbox root of each block on L1 when it seals the block. */
   assertSettlesOutbox(): void {}
 
   async teardown(): Promise<void> {
@@ -198,7 +177,6 @@ export class LightRollupSetup implements AppRollupRoot {
   }
 }
 
-/** The given passkey accounts, or `amount` generated ones. Defaults to 2 generated accounts, as Oxide's root does. */
 function passkeyTestAccounts(
   accounts: RollupSetupCreateOptions['accounts'] = { amount: 2 },
 ): Promise<PasskeyTestAccountData[]> {

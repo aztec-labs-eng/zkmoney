@@ -1,4 +1,3 @@
-/** Receive's visits: one per showing, and no event from an earlier one or about an old code applies. */
 import { describe, expect, it } from "vitest"
 import {
   createReceiveVisits,

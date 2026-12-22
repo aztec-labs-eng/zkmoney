@@ -338,7 +338,6 @@ describe("cancelling", () => {
 })
 
 describe("saved records that do not read", () => {
-  /** A harness whose saved record is damaged, over a store reopened on it. */
   async function damaged() {
     const run = harness()
     await run.store.put(signedRecord("published"))

@@ -5,11 +5,6 @@
 import { bestEffortSync } from "@obsidion/core/errors"
 import type { Write } from "@obsidion/front-core"
 
-/**
- * Stages in `w` each of `keys` that older builds kept in `localStorage` with a value `reads`
- * accepts, and returns those values by key. A value that does not read is left where it is. The
- * `localStorage` copies stay, so a database in memory carries them again on the next page.
- */
 export function carryLocalPrefs(
   w: Write,
   keys: readonly string[],

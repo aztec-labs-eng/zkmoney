@@ -4,10 +4,6 @@ import { BrandTile } from "./brand/BrandTile/BrandTile"
 import copy from "./BrandLockup.copy"
 import "../shell/shell.css"
 
-/**
- * App-store tile + wordmark. A link to the wallet's front door where a router is mounted, or a button
- * with `onClick`, as the signup's way out on a phone.
- */
 export function BrandLockup({ onClick, ariaLabel }: { onClick?: () => void; ariaLabel?: string }) {
   const inRouter = useInRouterContext()
   const body = (

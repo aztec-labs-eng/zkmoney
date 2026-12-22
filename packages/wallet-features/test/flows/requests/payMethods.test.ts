@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The requester's ways to be paid, as a payer on their link reads and pays them. */
 import type { PayDetails, RequestInlinePacket } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {

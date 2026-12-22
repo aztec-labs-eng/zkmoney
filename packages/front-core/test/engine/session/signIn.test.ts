@@ -23,7 +23,6 @@ const ADDRESS = new Map([
 ])
 const addressOf = (key: Fr) => ADDRESS.get(key.toString())!
 
-/** A chain whose one anchor names `anchored`, and whose Registry names `msk`'s account. */
 function chainWith(registry: {
   anchored?: readonly Fr[]
   nameHash?: `0x${string}`

@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { createRetryingFetch } from "../../src/retryingFetch.js"
 
-/**
- * Collects the sleeps rather than serving them, so the tests never actually wait.
- * Takes response FACTORIES, not responses: the wrapper cancels the body of a response it is about to
- * abandon, so every attempt needs its own. Handing out clones of one Response locks its body on the
- * first tee and the next attempt hangs.
- */
 function harness(responses: Array<() => Response | Error>) {
   const waits: number[] = []
   let calls = 0
@@ -80,7 +74,6 @@ describe("createRetryingFetch — what it retries", () => {
 
 describe("createRetryingFetch — what it must not retry", () => {
   it.each([400, 408, 425])("returns %i after exactly one attempt", async (code) => {
-    // 408 and 425 are 4xx: the policy is "429 plus 5xx", not "anything that looks transient".
     const { fetchFn, callCount } = harness([status(code)])
 
     const response = await fetchFn("https://example.test/doc")
@@ -109,7 +102,6 @@ describe("createRetryingFetch — Retry-After", () => {
 
     await fetchFn("https://example.test/doc")
 
-    // Never a wait the policy did not choose — clamping a hostile header would hide it.
     expect(waits[0]).toBe(250)
     expect(waits.every((w) => w <= 500)).toBe(true)
   })
@@ -117,8 +109,6 @@ describe("createRetryingFetch — Retry-After", () => {
 
 describe("createRetryingFetch — body-forbidden statuses", () => {
   it.each([204, 205, 304])("returns %i instead of throwing on reconstruction", async (code) => {
-    // The Response constructor rejects a body on these, and arrayBuffer() yields a zero-length one
-    // rather than null — so a naive rebuild throws a TypeError the loop reads as a network failure.
     const { fetchFn, callCount } = harness([() => new Response(null, { status: code })])
 
     const response = await fetchFn("https://example.test/doc")
@@ -150,12 +140,9 @@ describe("createRetryingFetch — the caller's signal", () => {
     const controller = new AbortController()
     const fetchImpl = (async () =>
       new Response("upstream", { status: 503 })) as unknown as typeof fetch
-    // Real (abortable) sleep, so this exercises the default rather than a stub.
     const fetchFn = createRetryingFetch({ fetchImpl })
 
     const pending = fetchFn("https://example.test/doc", { signal: controller.signal })
-    // Abort while the wrapper is asleep between attempts; a non-abortable sleep would make this
-    // wait out the full backoff — up to 5s with a Retry-After — before noticing.
     setTimeout(() => controller.abort(new Error("caller deadline")), 10)
 
     await expect(pending).rejects.toThrow("caller deadline")
@@ -164,8 +151,6 @@ describe("createRetryingFetch — the caller's signal", () => {
 
 describe("createRetryingFetch — the attempt covers the body", () => {
   it("retries when headers arrive but the body then fails", async () => {
-    // Native fetch resolves on headers, so a body that errors afterwards is the case a naive
-    // wrapper misses entirely: it neither times out nor retries.
     const stalling = () =>
       new Response(
         new ReadableStream({

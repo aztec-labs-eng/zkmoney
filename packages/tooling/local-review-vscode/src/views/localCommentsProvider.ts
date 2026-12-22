@@ -5,8 +5,6 @@ import { ReviewThread, ThreadStage } from '../types';
 import { isOwnAuthor, isOwnThread } from '../identity';
 import { stageOf, stageTag, STAGE_LABEL } from '../stage';
 
-/** The stage groups, in display order. Later and Closed hold nothing that needs
- *  you now, so they start collapsed; empty groups are omitted. */
 const GROUPS: { stage: ThreadStage; expanded: boolean }[] = [
     { stage: 'todo', expanded: true },
     { stage: 'claude', expanded: true },
@@ -14,7 +12,6 @@ const GROUPS: { stage: ThreadStage; expanded: boolean }[] = [
     { stage: 'closed', expanded: false },
 ];
 
-/** One worktree of the Comments view: its threads, or none when its path is missing. */
 export interface CommentsEntry {
     key: string;
     title: string;
@@ -22,11 +19,6 @@ export interface CommentsEntry {
     storage?: StorageService;
 }
 
-/**
- * Navigator over the active review's comment threads: one row per thread
- * (`file:line — snippet`), grouped by stage, click to jump to the comment's location.
- * A stack shows one node per worktree, in stack order, each holding its groups.
- */
 export class LocalCommentsProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
     private _onDidChangeTreeData = new vscode.EventEmitter<vscode.TreeItem | undefined>();
     readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
@@ -41,7 +33,6 @@ export class LocalCommentsProvider implements vscode.TreeDataProvider<vscode.Tre
     }
 
     getChildren(element?: vscode.TreeItem): vscode.TreeItem[] {
-        // A group's children are its threads (already file→line ordered below).
         if (element instanceof CommentGroupItem || element instanceof WorktreeCommentsItem) {
             return element.children;
         }
@@ -61,7 +52,6 @@ export class LocalCommentsProvider implements vscode.TreeDataProvider<vscode.Tre
         ];
     }
 
-    /** One worktree's non-empty stage groups, and how many of its threads are To do. */
     private groupsOf(entry: CommentsEntry): { todo: number; groups: CommentGroupItem[] } {
         const storage = entry.storage;
         const comments = storage?.loadComments();
@@ -70,8 +60,6 @@ export class LocalCommentsProvider implements vscode.TreeDataProvider<vscode.Tre
         }
         const ownUser = os.userInfo().username;
 
-        // Bucket threads into groups, each kept in file→line order (same as Changed
-        // Files). Iterating the pre-sorted list keeps every bucket sorted.
         const byStage = new Map<ThreadStage, CommentNavItem[]>();
         const sorted = [...comments.threads].sort((a, b) =>
             a.filePath.localeCompare(b.filePath) || a.startLine - b.startLine);
@@ -82,8 +70,6 @@ export class LocalCommentsProvider implements vscode.TreeDataProvider<vscode.Tre
             (byStage.get(stage) ?? byStage.set(stage, []).get(stage)!).push(item);
         }
 
-        // The non-empty groups in display order. A stack keys each group's id by its
-        // worktree, so each keeps its own expand state.
         const groups: CommentGroupItem[] = [];
         for (const g of GROUPS) {
             const children = byStage.get(g.stage);
@@ -106,14 +92,12 @@ export class LocalCommentsProvider implements vscode.TreeDataProvider<vscode.Tre
 const dim = new vscode.ThemeColor('descriptionForeground');
 
 const STAGE_ICONS: Record<ThreadStage, vscode.ThemeIcon> = {
-    // Your move — amber to stand out.
     todo: new vscode.ThemeIcon('person', new vscode.ThemeColor('localPrReview.unresolvedCommentForeground')),
     claude: new vscode.ThemeIcon('sparkle'),
     later: new vscode.ThemeIcon('watch', dim),
     closed: new vscode.ThemeIcon('archive', dim),
 };
 
-/** A closed row shows how it ended, with the icon of the action that closed it. */
 function rowIcon(thread: ReviewThread): vscode.ThemeIcon {
     const stage = stageOf(thread);
     if (stage !== 'closed') { return STAGE_ICONS[stage]; }
@@ -128,19 +112,15 @@ const STATUS_NOTE: Record<ThreadStage, string> = {
 };
 
 export class CommentNavItem extends vscode.TreeItem {
-    // Exposed so the navigator's row actions can act by id — they work even for a
-    // thread with no live inline instance (code committed away).
     readonly threadId: string;
 
     constructor(
         thread: ReviewThread,
-        // The root of the worktree the thread belongs to.
         readonly root: vscode.Uri,
         ownUser: string,
         outdated = false
     ) {
         const base = thread.filePath.substring(thread.filePath.lastIndexOf('/') + 1);
-        // Stored lines are 0-based (VS Code Range); show 1-based to the user.
         super(`${base}:${thread.startLine + 1}`, vscode.TreeItemCollapsibleState.None);
         this.threadId = thread.id;
         const stage = stageOf(thread);
@@ -151,11 +131,7 @@ export class CommentNavItem extends vscode.TreeItem {
             .trim()
             .slice(0, 80);
         const replies = thread.comments.length > 1 ? ` +${thread.comments.length - 1}` : '';
-        // Prefix the author for others' comments so "someone else's" reads at a glance.
         const who = isOwnThread(thread, ownUser) ? '' : `${author}: `;
-        // Lead with the tag and the outdated marker rather than trailing them: the
-        // description truncates from the right, so trailing markers are the first
-        // thing cut off on a normal-width row.
         const prefix = (outdated && stage !== 'closed' ? 'outdated · ' : '') + `${stageTag(thread)} · `;
         this.description = prefix + who + snippet + replies;
 
@@ -167,16 +143,10 @@ export class CommentNavItem extends vscode.TreeItem {
         this.tooltip = tip;
 
         this.iconPath = rowIcon(thread);
-        // Same tokens as the inline thread's contextValue, so rows offer the same
-        // actions as the thread's header.
         this.contextValue = 'commentNav.' + (stage === 'claude' && thread.request
             ? `${stage}.${thread.request}`
             : stage);
 
-        // Open the comment in the diff for the current review mode (whole-branch or
-        // uncommitted), not the bare file — so it's shown in context with the change.
-        // Falls back to the plain file when the path isn't in the current change set.
-        // A before-side comment is revealed on the left pane by its anchor code.
         this.command = {
             command: 'localPrReview.openCommentInDiff',
             title: 'Go to Comment',
@@ -191,12 +161,6 @@ export class CommentNavItem extends vscode.TreeItem {
     }
 }
 
-/**
- * A collapsible stage header grouping its threads, with the count in the
- * description. The stable `id` makes VS Code persist your expand/collapse across
- * refreshes — so the collapsed Later/Closed groups don't pop back open, and one
- * you've expanded isn't forced shut on the next comment change.
- */
 export class CommentGroupItem extends vscode.TreeItem {
     constructor(
         stage: ThreadStage,
@@ -214,7 +178,6 @@ export class CommentGroupItem extends vscode.TreeItem {
     }
 }
 
-/** A stack's worktree in the Comments view, labeled with its issue and branch. */
 export class WorktreeCommentsItem extends vscode.TreeItem {
     constructor(
         entry: CommentsEntry,
@@ -241,11 +204,6 @@ export class WorktreeCommentsItem extends vscode.TreeItem {
     }
 }
 
-/**
- * Always-visible top row of the Comments view that starts the step-through walk.
- * When threads are To do it's actionable (amber checklist + count, click →
- * picker); otherwise it's a quiet "nothing to do" status line.
- */
 export class StepThroughHeaderItem extends vscode.TreeItem {
     constructor(todoCount: number) {
         super(todoCount > 0 ? 'Step through' : 'Nothing to do', vscode.TreeItemCollapsibleState.None);

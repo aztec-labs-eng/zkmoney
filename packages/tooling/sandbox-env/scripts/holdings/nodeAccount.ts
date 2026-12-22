@@ -1,9 +1,3 @@
-/**
- * The CLI account's L2 side of the moves engine. A burn seeds its withdrawal record, as every
- * front's burn does, and pays its fee through the sandbox's SponsoredFPC. A recovery is signed and
- * sent by the account's recovery key, which the sandbox's anvil funds. A vault move's record is a
- * plain withdrawal's: the record has no field for one.
- */
 import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
@@ -52,12 +46,9 @@ import { portalContract, type OpenedAccount } from "./account.js"
 
 export interface NodeAccountDeps {
   opened: OpenedAccount
-  /** The deployment's Sky holdings: the factories and executors the account's burns name. */
   sky: readonly SkyEscrowHolding[]
-  /** The deployment's vault holdings: the executors their burns pay. */
   vaults: readonly ExecutorHolding[]
   withdrawals: Pick<Withdrawals, "create" | "apply" | "remove">
-  /** The operations with a burn in flight, which the withdrawal tracker leaves to this account. */
   live: Store<ReadonlySet<string>>
   now: () => number
 }
@@ -105,10 +96,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
     let stamped: string | undefined
     own(operationId, true)
     try {
-      // Only here: past the proof the burn is away, and an abort would erase a real move.
       if (signal?.aborted) throw new WalletError("aborted", "the burn's signal aborted")
-      // The wallet awaits `onTxHash` before the node takes the tx; a token send passes its send
-      // options on to it.
       const sendOptions: SendInteractionOptions & { onTxHash: TxHashCallback } = {
         from: account.getAddress(),
         fee: { paymentMethod: opened.paymentMethod },
@@ -137,12 +125,10 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       return { txHash, blockNumber }
     } catch (error) {
       if (error instanceof TxInFlightError) throw error
-      // No hash saved, or the node refused the burn for a tx it holds: this one never went out.
       if (!stamped || conflictingPendingTx(error)) {
         await bestEffort("unknown", withdrawals.remove(localId))
         throw error
       }
-      // A burn whose hash is saved may be on the node; only a receipt says it failed.
       const receipt = await bestEffort(
         "unknown",
         wallet.node.getTxReceipt(TxHash.fromString(stamped)),
@@ -160,7 +146,6 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
   const anvil = createTestClient({ mode: "anvil", chain: foundry, transport })
   const sender = createWalletClient({ account: recovery, chain: foundry, transport })
   const sendL1 = async (call: L1Call): Promise<Hex> => {
-    // The recovery key holds nothing of its own: anvil gives it the gas.
     await anvil.setBalance({ address: recovery.address, value: parseEther("1") })
     const hash = await sender.sendTransaction({ to: call.to, data: call.data })
     const receipt = await l1.waitForTransactionReceipt({ hash })
@@ -183,7 +168,6 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       send: sendL1,
     },
     runRoute: sendL1,
-    // The recovery account submits, so it takes the release's tip.
     sendRelease: async (build) => sendL1(await build(recovery.address)),
     salts: (nonce, rail) =>
       rail === "skyEscrow"
@@ -204,7 +188,6 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       })
     },
     async moveBurns(bridge, rail) {
-      // The PXE reads the token's events only once its contract is registered.
       await (await tokenService(bridge)).getTokenContract()
       const portal = await portalContract(l1, bridge.portal).getPortalDomain()
       const source = createWithdrawEventSource({

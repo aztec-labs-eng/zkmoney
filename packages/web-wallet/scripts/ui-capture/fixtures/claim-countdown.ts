@@ -4,7 +4,6 @@ import * as actual from "@obsidion/wallet-features/flows/paylink/useClaimCountdo
 import { fixtureState } from "./control"
 export * from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
 
-/** One-second slots, as the deposit mocks read them: no capture node answers the rollup's grid. */
 const grids = new WeakMap<Page, QueryEntry<ArrivalGrid>>()
 const captureGrid = (page: Page) => {
   const held = grids.get(page)
@@ -16,7 +15,6 @@ const captureGrid = (page: Page) => {
   return grid
 }
 
-/** The real countdown, over the capture's slot grid while a fixture is active. */
 export const useClaimCountdown: typeof actual.useClaimCountdown = (session, ...rest) => {
   const fixture = fixtureState() !== null
   const shown = useMemo(

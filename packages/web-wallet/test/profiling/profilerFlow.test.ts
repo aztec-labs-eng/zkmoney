@@ -5,7 +5,6 @@ import { Profiler, openProfilerFlow } from "../../src/profiling"
 import type { WebWalletConfig } from "../../src/config/env"
 import { sandboxConfig } from "../support/seedBootConfig"
 
-/** A wallet as the page's PXE boot hands one over: methods on its prototype, a PXE to stop. */
 class FakeWallet {
   readonly pxe = { stop: async () => {} }
   async getAddress() {
@@ -13,7 +12,6 @@ class FakeWallet {
   }
 }
 
-/** The page's real wallet Service, over a boot that builds a new wallet on each build. */
 function openPage() {
   const built: FakeWallet[] = []
   const page = createPageWallet({ contractService: {} as ContractServiceFactory })
@@ -25,16 +23,13 @@ function openPage() {
   return { page, built }
 }
 
-/** The suite's profiler, as the panel builds one for its page. */
 const profiler = new Profiler()
 let config: WebWalletConfig
 
-/** The panel's flow over `page`, started as a mounted screen starts it. */
 function startFlow(page: ReturnType<typeof createPageWallet>, signal: AbortSignal) {
   openProfilerFlow({ profiler, config, wallet: page.wallet }).start(signal)
 }
 
-/** One recording's spans, as name and category. */
 async function spans(run: () => Promise<unknown>) {
   profiler.start("test")
   await run()

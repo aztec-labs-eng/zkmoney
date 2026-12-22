@@ -11,7 +11,6 @@ export function buildResolutionNoirInput(input: ResolutionProofInput): Record<st
     throw new Error(`resolver private key must be 32 bytes, got ${input.resolverPrivateKey.length}`);
   }
   const resolverPrivateKey = toBigIntBE(Buffer.from(input.resolverPrivateKey));
-  // Keys and nesting must match noir-projects/resolver_circuit/src/main.nr.
   return {
     day: input.day.toString(),
     user_public_key: mapK1Point(input.userPublicKey),

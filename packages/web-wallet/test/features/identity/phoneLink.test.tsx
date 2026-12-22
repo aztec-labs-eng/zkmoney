@@ -1,4 +1,3 @@
-/** Guards: on a computer that reaches no phone, the phone option opens a link there, never a prompt. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
@@ -19,7 +18,6 @@ const { openTestSession } = await import("../../support/session")
 const { closeTestSession, pageRoot } = await import("../../support/page")
 const { testAnalytics } = await import("../../support/analytics")
 
-/** Firefox on Linux reports no hybrid transport, so it never reaches a phone. */
 const LINUX_FIREFOX_UA = "Mozilla/5.0 (X11; Linux x86_64; rv:139.0) Gecko/20100101 Firefox/139.0"
 
 let container: HTMLDivElement
@@ -31,7 +29,6 @@ afterEach(() => sessionStorage.clear())
 const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const tap = (id: string) => act(async () => byTestId(id)!.click())
 const shownUrl = () => new URL(byTestId("phone-link-url")!.textContent!)
-/** The hand-off's events the page sent, in order. */
 const handoffPosts = () =>
   fired.mock.calls.filter(([event]) => event.startsWith("onboarding_phone_handoff_"))
 

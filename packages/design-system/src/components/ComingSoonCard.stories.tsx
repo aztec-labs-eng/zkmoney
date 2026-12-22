@@ -37,7 +37,6 @@ export const WithAction: Story = {
   },
 }
 
-/** Investments' More coming soon with no mailing list: no card, and what is coming. */
 export const Plain: Story = {
   args: {
     icon: "plus",
@@ -53,7 +52,6 @@ export const Plain: Story = {
   },
 }
 
-/** Investments' More coming soon: no card, the stack of what is coming, and the mailing list. */
 export const PlainWithMailingList: Story = {
   args: {
     ...Plain.args,

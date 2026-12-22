@@ -2,23 +2,17 @@ import type { ReactNode } from "react"
 import { Icon } from "./Icon"
 
 export interface PayOptionRowProps {
-  /** The 40px tile at the start: an icon on the tile fill, or a logo or brand tile in its place. */
   icon: ReactNode
   title: string
-  /** A short line under the title. */
   subtitle?: ReactNode
-  /** A capsule after the title, as "Recommended". */
   badge?: string
-  /** The option to take first: an indigo edge round the row. */
   recommended?: boolean
-  /** In place of the chevron, as a spinner while the option gets ready. */
   trailing?: ReactNode
   onClick: () => void
   disabled?: boolean
   testId?: string
 }
 
-/** One way to pay, as a payer picks it: a tile, a title over a line, and a chevron. */
 export function PayOptionRow({
   icon,
   title,

@@ -14,7 +14,6 @@ type Story = StoryObj<typeof meta>
 
 const noop = () => {}
 
-/** Point at each: every clickable surface takes the same `--surface-hover` fill over its own. */
 export const Surfaces: Story = {
   render: () => (
     <div style={{ display: "flex", flexDirection: "column", gap: 24, width: 420 }}>

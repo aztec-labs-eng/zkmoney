@@ -8,19 +8,13 @@ interface SealedLink {
   auth_tag: Buffer
 }
 
-/** Deletes every past-user link, assigned or not; returns how many were deleted. It needs no key. */
 export async function deletePastUserLinks(pool: Pool): Promise<number> {
   return (await pool.query("DELETE FROM past_user_links")).rowCount ?? 0
 }
 
-/**
- * The paylinks offered to past zk.money users. Each URL is stored AES-256-GCM encrypted under
- * `key`, with a random IV per row, and a link goes to at most one old wallet address.
- */
 export class PgPastUserLinkStore {
   constructor(private readonly pool: Pool, private readonly key: Buffer) {}
 
-  /** Stores the links not stored yet, one per fragment; returns how many were new. */
   async importLinks(urls: readonly string[]): Promise<number> {
     const rows = urls.map((url) => ({
       fragmentHash: createHash("sha256").update(new URL(url).hash.slice(1)).digest(),
@@ -40,7 +34,6 @@ export class PgPastUserLinkStore {
     return result.rowCount ?? 0
   }
 
-  /** How many links are stored, and how many of them no address holds. */
   async counts(): Promise<{ remaining: number; total: number }> {
     const { rows } = await this.pool.query<{ remaining: number; total: number }>(
       `SELECT count(*) FILTER (WHERE address IS NULL)::int AS remaining,
@@ -50,10 +43,6 @@ export class PgPastUserLinkStore {
     return rows[0]!
   }
 
-  /**
-   * Return the link the address holds. A new assignment commits with its viewer window.
-   * An empty supply or a refused window leaves the address without a link.
-   */
   async assign(
     address: Hex,
     claimViewer?: (client: PoolClient) => Promise<boolean>,

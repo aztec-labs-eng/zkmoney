@@ -41,7 +41,6 @@ const vaultSwapWorld = (opts: WorldOptions = {}) =>
     ...opts,
   })
 
-/** What the relayer does for a swap: one tx from A's release to B's portal deposit. */
 async function runVaultSwap(world: MoveWorld, move: MoveRecord, forged?: Address) {
   const withdrawalId = await world.withdrawalId(move)
   if (!withdrawalId) throw new Error(`move ${move.id} has no withdrawal id`)
@@ -92,7 +91,6 @@ describe("a swap between two vaults", () => {
     expect(await world.account.balance(VAULT_HOLDING.base)).toBe(0n)
   })
 
-  // The stranger who submits the release also forges a recovery of it with a portal of its own.
   it("claims a swap the relayer ran while the deployment did not serve B, once it serves B again", async () => {
     const world = await vaultSwapWorld()
     const move = await world.service.vaultSwap(A, B, AMOUNT, "op-1")

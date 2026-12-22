@@ -45,7 +45,6 @@ test('only a profile that allows adoption may hold an accounts seed', () => {
   assert.equal(accountsAdoptionAllowed('v6-staging'), true);
   assert.equal(accountsAdoptionAllowed('devnext'), false);
   assert.equal(readAccountsSeed('v6-staging', 'acc-v1'), undefined);
-  // The checked-in production seed parses, so a typo fails here rather than in the deployment.
   const seed = readAccountsSeed('v6-prod', 'acc-v6');
   assert.ok(seed);
   assert.match(seed.sha256, /^[a-f0-9]{64}$/);
@@ -128,17 +127,14 @@ test('a first name-core takes the NameRegistry over from the name contracts that
   const deployed = readRecord(store, accountsUnit, store.addRecord(accountsUnit, 'acc-v2', accountsCandidate()));
   const { registrationController, resolver } = legacyNameCore;
 
-  // The earlier pipeline's controller is intent-keyed, so it hands over no whitelist.
   assert.deepEqual(handoverFrom(store, adopted, registrationController, resolver), {
     calls: { setRegistrationController: registrationController, setResolver: resolver },
   });
   assert.deepEqual(handoverFrom(store, adopted, hex('0', 40), hex('0', 40)), { calls: {} });
-  // Only the pair the seed names: a moved controller or resolver changed outside the deployer.
   assert.throws(
     () => handoverFrom(store, adopted, registrationController, hex('9', 40)),
     /which no name-core of acc-v1 recorded; it changed outside the deployer/,
   );
-  // Accounts that the pipeline deployed never take over from contracts no name-core recorded.
   assert.throws(
     () => handoverFrom(store, deployed, registrationController, resolver),
     /which no name-core of acc-v2 recorded/,

@@ -42,7 +42,6 @@ describe("createIdentity", () => {
     expect(identity.get()).toEqual({ value: saved, loaded: true, failed: false })
 
     await page.write(async (w) => stageIdentity(w, NS, null))
-    // A rollback build saves its record again; this build never reads it back.
     legacy(backend, saved)
     const reopened = open(backend).identity
     await reopened.ready

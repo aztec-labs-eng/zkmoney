@@ -1,8 +1,3 @@
-/**
- * A payer who said they paid another way, an hour after they last said so: a note that the
- * requester still has to confirm, with a button that says it again for a requester who may not
- * have heard. It sits over the paid page's lead, set apart from it.
- */
 import { useStore } from "@obsidion/front-core/react"
 import { InfoBox } from "@obsidion/web-ds"
 import type { Report } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
@@ -20,7 +15,6 @@ export function PaidClaimNote({
   onRemind,
 }: {
   tag: string
-  /** When the payer last told the requester. */
   at: number
   remind?: Report
   onRemind: () => void

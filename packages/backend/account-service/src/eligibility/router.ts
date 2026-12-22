@@ -1,17 +1,3 @@
-/**
- *   POST /domain/eligibility/claim - gated; burns a past zk.money user's eligibility nullifier for the
- *                                    subject's entitlement. The proof's public `owner` must be the subject.
- *   POST /domain/eligibility/grant - ungated; burns the nullifier once, on the tag chosen before any
- *                                    passkey, and returns a grant the later claim spends at the drawn
- *                                    price. Sent again for the same tag, it re-issues the grant while
- *                                    unspent. The proof is the credential; its `owner` is unused.
- *   POST /domain/eligibility/link  - ungated; takes a plain signature of the campaign message, not a
- *                                    proof, since the link is kept per old address. Spends nothing and
- *                                    answers with the paylink the signer's address holds, the same one
- *                                    each time, while the supply has one, and `spent` when a proof of
- *                                    that signature was spent before and holds no unspent grant. The
- *                                    signature is never stored. No key or no supply answers no paylink.
- */
 import { Router, type Request, type RequestHandler } from "express"
 import type { PoolClient } from "pg"
 import { z } from "zod"
@@ -34,7 +20,6 @@ import type { PgEligibilityClaimStore } from "./PgEligibilityClaimStore.js"
 import type { PgPastUserLinkStore } from "./PgPastUserLinkStore.js"
 import { signatureNullifier } from "./signatureNullifier.js"
 
-/** The circuit's category for a past zk.money user; only it earns the zkmoney camp. */
 export const PAST_USER_CATEGORY = 1
 
 export const PAST_USER_PREIMAGE = (nullifier: string, owner: string) =>
@@ -52,7 +37,6 @@ const PastUserSchema = z.object({
     .max(64)
     .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject"),
   proof: z.string().regex(/^0x(?:[0-9a-fA-F]{2}){1,65536}$/, "proof must be 0x hex bytes"),
-  /** The circuit's public inputs in ABI order: merkle_root, category, owner, then the nullifier. */
   publicInputs: z.tuple([FIELD, FIELD, FIELD, FIELD]),
 })
 
@@ -67,30 +51,20 @@ const PastUserGrantSchema = PastUserSchema.omit({ keyId: true }).extend({
 export interface PastUserDeps {
   root: Hex
   store: PgEligibilityClaimStore
-  /** Mints the name grant a proof's nullifier earns. Absent, the grant route is not mounted. */
   mintGrant?: (
     nameHash: Hex,
     nullifier: bigint,
   ) => Promise<{ grantToken: string; expiresAt: number }>
-  /** Refuses a name the grant could not hold, before the nullifier is burned. */
   assertGrantable?: (nameHash: Hex) => Promise<void>
-  /** Voids the unspent earned grant `nullifier` holds on the name, so it can earn it again; false
-   * when it holds none, another proof's grant included. */
   revokeGrant?: (nameHash: Hex, nullifier: bigint) => Promise<boolean>
-  /** Whether `nullifier` holds an unspent earned grant on the name. */
   holdsGrant?: (nameHash: Hex, nullifier: bigint) => Promise<boolean>
-  /** Whether `address` is on the past-user list. */
   listed: (address: Hex) => Promise<boolean>
-  /** The paylink supply. Absent without the link key, and then the link route answers none. */
   links?: Pick<PgPastUserLinkStore, "assign">
-  /** Reserves the viewer window in the new assignment transaction. */
   claimLinkViewer?: (req: Request, client: PoolClient) => Promise<boolean>
 }
 
-/** A subject `/grant` spends a proof on: a name hash, not an account. */
 const NAME_HASH = /^0x[0-9a-f]{64}$/
 
-/** The proof's checks shared by both proof routes; returns the nullifier to burn. */
 async function verifiedProof(req: Request, root: Hex) {
   const [merkleRoot, category, , nullifier] = req.body.publicInputs as Hex[]
   if (BigInt(merkleRoot) !== BigInt(root)) throw new HttpError(400, "past_user_root_mismatch")
@@ -104,7 +78,6 @@ async function verifiedProof(req: Request, root: Hex) {
   return { merkleRoot, nullifier: BigInt(nullifier) }
 }
 
-/** The address that signed the campaign message, or a 400 for a signature that recovers none. */
 async function signer(signature: Hex): Promise<Hex> {
   try {
     return await recoverMessageAddress({ message: ELIGIBILITY_SIGN_MESSAGE, signature })
@@ -165,8 +138,6 @@ export function createPastUserRouter(
         const signature = req.body.signature as Hex
         const address = await signer(signature)
         if (!(await listed(address))) throw new HttpError(404, "past_user_not_listed")
-        // A spent proof earns no free tag, so the wallet offers only the paylink. A proof whose grant
-        // on a tag is unspent is not spent: `/grant` re-issues it for the same tag.
         const nullifier = await signatureNullifier(signature)
         const spentOn = await store.subjectOf(PAST_USER_CATEGORY, nullifier)
         const onName = typeof spentOn === "string" && NAME_HASH.test(spentOn)
@@ -191,20 +162,14 @@ export function createPastUserRouter(
         try {
           const proven = await verifiedProof(req, root)
           const nameHash = (req.body.nameHash as string).toLowerCase() as Hex
-          // The proof spends once, on the name it is sent with; the name is what the spend records.
           const spentOn = await store.subjectOf(PAST_USER_CATEGORY, proven.nullifier)
           if (spentOn === undefined) {
-            // A spent proof cannot move to another name, so one that is not free is refused first.
             await assertGrantable?.(nameHash)
             await store.claim(
               { category: PAST_USER_CATEGORY, subject: nameHash, ...proven },
               { entitle: false },
             )
           } else if (spentOn === nameHash) {
-            // The same name again is a reply that never arrived or a mint that failed: the grant
-            // this proof holds unspent is voided and minted afresh, so the proof is not burned for
-            // nothing. A grant another proof earned on the name after this one lapsed is not its
-            // to void, and a lapsed proof earns nothing more.
             if (!(await revokeGrant?.(nameHash, proven.nullifier))) {
               throw new HttpError(409, "past_user_claimed")
             }

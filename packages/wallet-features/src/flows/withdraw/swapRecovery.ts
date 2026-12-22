@@ -1,14 +1,3 @@
-/**
- * The exits from a withdrawal no relayer has finished, in the browser. An escrow (a swap or a
- * bridge-out) is run yourself (`factory.deployAndExecute`, the tip comes back to you) or recovered
- * (`recoverERC20`, to an address you name). A burn that pays the `MultiStepExecutor` is released
- * yourself, or recovered through the executor's `recover`, and its release is simulated first. A
- * swapped stablecoin payout is recovered through its own executor's `recover`. A wallet's own
- * recovery is signed by its Oxide account with its passkey; a paylink visitor's is signed by the
- * destination wallet with `personal_sign`. front-core's runners own the calls, the commitment check
- * and the store write; this file supplies the browser collaborators: the L1 channel shared with the
- * deposit exits, the escrow reader, and the account, salt and passkey the recovery opens with.
- */
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import { isAddress, type Address, type Hex, type PublicClient } from "viem"
 import {
@@ -45,10 +34,6 @@ import {
 } from "@obsidion/front-core/headless"
 import { sessionSwapRecoverer, type SwapRecoverer, type WithdrawSession } from "./withdrawGateway"
 
-/**
- * The front-core calls an exit makes: front-core's own, unless a suite passes its fakes. The
- * runners own the L1 calls and the store write; the reader and the passkey open a recovery.
- */
 export const SWAP_EXIT_RAILS = {
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
@@ -60,32 +45,21 @@ export const SWAP_EXIT_RAILS = {
 export type SwapExitRails = typeof SWAP_EXIT_RAILS
 
 export interface SwapExitOptions {
-  /** Recovery only: where the DAI goes. Defaults to the withdrawal's own recipient. */
   destination?: Address
-  /** Injected-wallet mode: pins the submitting account to the app's selection. */
   from?: Hex
-  /** Recovery only: the paylink a visitor cashed out. Its escrow commits to the recipient, salted by the link secret. */
   linkFragment?: string
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
-  /** The session whose burn this is. */
   session: Pick<WithdrawSession, "withdrawals" | "auth" | "page">
 }
 
-/** Where an exit's L1 call goes out, from the page's platform: its helper page, else the connected wallet. */
 type ExitPage = Pick<WithdrawSession["page"], "platform" | "chain" | "config">
 
-/** The helper page's line for what a burn took. */
 const amountLine = (burn: Pick<WithdrawalRecord, "amount" | "tokenSymbol">): [string, string] => [
   "Amount",
   `${burn.amount} ${displayTokenSymbol(burn.tokenSymbol)}`,
 ]
 
-/**
- * Where the transaction is signed. Neither exit asks who is paid by the submitter: the swap pays
- * the recipient the escrow committed to and tips whoever submits, and the recovery pays the signed
- * `target` — so the desktop launcher's helper page is handed the paid address purely to show it.
- */
 async function swapExitChannel(
   record: WithdrawalRecord,
   paid: { label: string; address: Address },
@@ -108,7 +82,6 @@ async function swapExitChannel(
   })
 }
 
-/** The escrow's reader, and the reader of where `record`'s release logged, on the portal it burned on. */
 async function escrowReaders(record: WithdrawalRecord, page: Pick<ExitPage, "chain">) {
   const tuple = await page.chain.oxideTuple.read()
   const dai = requireTupleField(tuple, "token") as Address
@@ -121,7 +94,6 @@ async function escrowReaders(record: WithdrawalRecord, page: Pick<ExitPage, "cha
   }
 }
 
-/** Run `record`'s swap yourself. Resolves to the L1 tx hash. */
 export async function executeSwapWithdrawal(
   record: WithdrawalRecord,
   opts: SwapExitOptions,
@@ -144,12 +116,6 @@ export async function executeSwapWithdrawal(
   })
 }
 
-/**
- * Send `record`'s escrowed DAI to `opts.destination` (the recipient by default). The account's
- * installed passkey signs, and an account still on its bootstrap key is refused; with
- * `opts.linkFragment` the recipient's connected wallet signs. Resolves to the escrow's recovery
- * log: its tx, and what it moved.
- */
 export async function recoverSwapWithdrawal(
   record: WithdrawalRecord,
   opts: SwapExitOptions,
@@ -186,11 +152,6 @@ export async function recoverSwapWithdrawal(
   })
 }
 
-/**
- * Send a delayed swapped payout's DAI to `opts.destination` (the recipient by default): the stablecoin
- * withdrawal executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
- * `opts.linkFragment` the recipient's connected wallet.
- */
 export async function recoverStablecoinPayout(
   record: WithdrawalRecord,
   opts: SwapExitOptions & { session: WithdrawSession },
@@ -206,11 +167,6 @@ export async function recoverStablecoinPayout(
   )
 }
 
-/**
- * Send the DAI of a delayed bridge-out or withdrawal as ETH on the `MultiStepExecutor` to
- * `opts.destination` (the recipient by default): the executor's `recover` releases the withdrawal
- * itself. The account's passkey signs, or with `opts.linkFragment` the recipient's connected wallet.
- */
 export async function recoverExecutorWithdrawal(
   record: WithdrawalRecord,
   opts: SwapExitOptions & { session: WithdrawSession },
@@ -226,7 +182,6 @@ export async function recoverExecutorWithdrawal(
   )
 }
 
-/** An executor's `recover` of `record`, with the recovery salt `salt` derives from its `nonce`. */
 async function recoverRelease(
   record: WithdrawalRecord,
   nonce: Hex | undefined,
@@ -270,14 +225,8 @@ async function recoverRelease(
   })
 }
 
-/** What a sheet knows of a late executor release; {@link executorReleaseState} reads it. */
 export type ExecutorRelease = "checking" | "runs" | "reverts" | "unknown" | "gone"
 
-/**
- * What an exit sheet says of `record`'s release, from its check. `gone`: the record left
- * `finalizing_l1` while the sheet was open, so there is no release left to send or recover. A
- * check read again shows as `checking`, so a sheet that opens never shows an earlier sheet's answer.
- */
 export function executorReleaseState(
   record: WithdrawalRecord,
   check: QueryState<boolean>,
@@ -288,14 +237,8 @@ export function executorReleaseState(
   return check.value ? "runs" : "reverts"
 }
 
-/** The release check of each late withdrawal on the `MultiStepExecutor`, one entry per record. */
 export type ExecutorReleases = (record: WithdrawalRecord) => QueryEntry<boolean>
 
-/**
- * The Session's release checks. A record that kept its finalization request needs only the wallet, so
- * a locked account fails only the checks that read its recovery data. Each subscribe reads afresh,
- * so a sheet checks the route as it stands when it opens.
- */
 export function executorReleases(
   query: QueryFactory,
   {
@@ -318,7 +261,6 @@ export function executorReleases(
     load: (localId, _signal, services) => load(localId, services),
     stale: 0,
   })
-  // A visitor has no account: its burns kept their finalization request.
   const needs = account && { wallet, account }
   const byAccount =
     needs &&
@@ -331,10 +273,6 @@ export function executorReleases(
     (record.finalizationRequest || !byAccount ? byRequest : byAccount)(record.localId)
 }
 
-/**
- * Whether the committed release of `record`, a withdrawal on the `MultiStepExecutor`, runs its route
- * now. Building the release asks the enclave to sign.
- */
 export async function executorReleaseRuns(
   record: WithdrawalRecord,
   chain: WithdrawSession["page"]["chain"],
@@ -348,10 +286,6 @@ export async function executorReleaseRuns(
   return await releaseSimulates(chain.l1Client(), portal as Address, release)
 }
 
-/**
- * What a release's arguments are built with: the wallet, and the account only for a burn whose
- * record kept no finalization request.
- */
 export interface ReleaseServices {
   wallet: Awaited<ReturnType<WithdrawSession["wallet"]["ready"]>>
   account?: Awaited<ReturnType<NonNullable<WithdrawSession["account"]>["ready"]>>
@@ -366,10 +300,6 @@ async function releaseServices(
   return { wallet, account }
 }
 
-/**
- * A payout's release arguments: from the finalization request its record kept, else from the account's recovery data
- * for its burn. The enclave signer is the one of the deployment the burn named, which may no longer be the active one.
- */
 async function payoutRelease(
   record: WithdrawalRecord,
   tipRecipient: Address,
@@ -399,16 +329,10 @@ async function payoutRelease(
   )
 }
 
-/** What a sheet follows a move's L1 send by: the account it sends from, and the channel's progress. */
 export type MoveSendWatch = Pick<SwapExitOptions, "from" | "onHelperOpened" | "onStage"> & {
-  /** The move's burn, where this device holds its record. */
   burn?: Pick<WithdrawalRecord, "amount" | "tokenSymbol">
 }
 
-/**
- * The channel a move's L1 call goes out on; the desktop helper page shows `paid`, under the
- * amount of `watch.burn`. It reports to `watch` as a swap exit's channel does.
- */
 export async function l1ExitChannel(
   session: { page: ExitPage },
   title: string,
@@ -456,7 +380,6 @@ export async function walletRecoverer(
   }
 }
 
-/** A visitor has no account: the recipient's own wallet signs. */
 function bearerRecoverer(
   record: WithdrawalRecord,
   fragment: string,
@@ -468,8 +391,6 @@ function bearerRecoverer(
   return {
     account,
     secret: decodePaylinkInline(fragment).secret,
-    // ponytail: EOA personal_sign only (what the escrow checks for an address with no code); a smart-wallet
-    // recipient would need its own ERC-1271 signing flow.
     signAccount: async (signer, digest) => {
       const { walletClient, account: connected } = await platform.l1Wallet.clients(
         config.l1ChainId,

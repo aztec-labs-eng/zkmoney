@@ -17,7 +17,6 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-/** A service over one input whose builds the test settles, and the values it disposed. */
 function controlled() {
   const input = later<number>("input")
   const builds: { n: number; signal: AbortSignal; done: ReturnType<typeof deferred<string>> }[] = []
@@ -66,7 +65,7 @@ describe("service", () => {
 
     input.ready(3)
     expect(builds[1].signal.aborted).toBe(true)
-    builds[1].done.resolve("two") // its input was replaced: disposed, never held
+    builds[1].done.resolve("two")
     builds[2].done.resolve("three")
     await flush()
     expect(valueOf(svc)).toBe("three")

@@ -30,7 +30,6 @@ const SKY_FEATURE = {
   },
 }
 
-/** One deployment of `bridges`, whose fee token is `feeToken`, every row pricing a deposit and a registration. */
 function table(
   bridges: ReturnType<typeof bridge>[],
   extra: Record<string, unknown> = {},
@@ -64,7 +63,6 @@ function table(
   }
 }
 
-/** The sandbox's two rows: sUSDS, then DAI, the fee token. */
 const SKY_ROWS = [bridge("susds", SUSDS, l1("bb"), "a2"), bridge("dai", DAI, MAIN_PORTAL, "a1")]
 
 const underlying = (rows: { bridge: { underlying: string } }[]) =>

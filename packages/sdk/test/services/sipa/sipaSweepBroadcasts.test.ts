@@ -49,10 +49,6 @@ const route = (token: string, depositSubsidy = subsidy, rowPortal = portal) => (
   depositSubsidy,
 })
 
-/**
- * Token and Broadcaster stubs that record every call and return a tagged interaction. `broadcasts` holds one entry per
- * operation, a pair call's two operations each under the pair's method.
- */
 type BroadcastArgs = [
   target: { toString(): string },
   payoutToken: { toString(): string },
@@ -109,7 +105,6 @@ describe("SIPA sweep broadcasts", () => {
         routes: [...tokens, tokens[0]!].map((token) => route(token)),
       })
 
-      // One tx: the SIPA event first, then one deduped operation per funding token, two per pair call.
       expect(callNames(calls)).toEqual([
         "notify",
         "broadcast_l1_operation_pair_2k",
@@ -127,7 +122,6 @@ describe("SIPA sweep broadcasts", () => {
       for (const [index, { args }] of broadcasts.entries()) {
         const [target, payoutToken, bytesLen, fields, condition] = args
         expect(target.toString().toLowerCase()).toBe(subsidy)
-        // Mainnet stablecoins are swept into DAI, so every sweep pays out in DAI.
         expect(payoutToken.toString()).toBe(MAINNET_DAI.toString())
         expect(condition.kind).toBe(L1OperationConditionKind.Balance)
         expect(condition.token.toString()).toBe(tokens[index])
@@ -195,7 +189,6 @@ describe("SIPA sweep broadcasts", () => {
       routes: rows,
     })
 
-    // Four rows fit one sponsored tx: one event and two pair calls.
     expect(callNames(calls)).toEqual([
       "notify",
       "broadcast_l1_operation_pair_2k",
@@ -245,7 +238,6 @@ describe("assertSubsidySweepsSipa", () => {
     sipa: params.sipa,
   }
 
-  /** An L1 whose subsidy, factory and predictor answer `chain`. */
   function l1(chain: Partial<Record<string, unknown>> = {}) {
     const answers: Record<string, unknown> = {
       PORTAL: portal,

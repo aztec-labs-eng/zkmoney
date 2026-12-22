@@ -1,5 +1,3 @@
-/** Shaped after the live staging document: schema v4, one entry, decimal-string `chainId`. */
-
 export const MANIFEST_ENTRY = {
   schemaVersion: "1",
   label: "v5",

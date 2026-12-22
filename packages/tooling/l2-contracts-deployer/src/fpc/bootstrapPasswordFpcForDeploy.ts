@@ -1,11 +1,3 @@
-/**
- * Deploy-side entry point for the PasswordFPC bootstrap: stands up the node client, wallet, admin
- * account, L1 client and claim store, runs the bootstrap, and hands back the fee policy the deploy
- * graph pays through.
- *
- * Kept out of `deploy.ts` so the declarative spec stays the readable part of that file, and free of
- * framework imports so it can run before `runDeployment`.
- */
 import { L1FeeJuicePortalManager } from "@aztec-labs/aztec.js/ethereum"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady, waitForL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
@@ -28,10 +20,8 @@ import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
 
 const log = createLogger("backend:passwordfpc-bootstrap")
 
-/** How long to wait for a bridged message to become consumable. */
 const MESSAGE_READY_TIMEOUT_SECONDS = 900
 
-/** Sandbox mines on demand, so its clock is warped one slot per check rather than polled. */
 const WARP_POLL_INTERVAL_SECONDS = 1
 
 export interface DeployBootstrapOptions {
@@ -47,20 +37,10 @@ export interface DeployBootstrapOptions {
   threshold: bigint
   bridgeAmount: bigint
   artifact: ContractArtifact
-  /** Where the claim record lives — the deploy's own per-network state directory. */
   stateDir: string
-  /** Sandbox drives its own blocks; a wall-clock chain only needs polling. */
   local?: boolean
 }
 
-/**
- * Guard the gas settings against the FPC's own ceiling before anything is sent.
- *
- * The contract asserts over `gasLimits + teardownGasLimits`, while `GasSettings.getFeeLimit()`
- * covers `gasLimits` alone — so a check built on the latter accepts settings the contract then
- * rejects in private, killing the deploy with no in-place remedy: a different `max_fee` is a
- * different address, which is another bootstrap.
- */
 export function assertWithinFpcMaxFee(gasSettings: GasSettings, maxFee: bigint): void {
   const daGas = BigInt(gasSettings.gasLimits.daGas + gasSettings.teardownGasLimits.daGas)
   const l2Gas = BigInt(gasSettings.gasLimits.l2Gas + gasSettings.teardownGasLimits.l2Gas)
@@ -74,10 +54,6 @@ export function assertWithinFpcMaxFee(gasSettings: GasSettings, maxFee: bigint):
   }
 }
 
-/**
- * Ripen an L1→L2 message on a chain that only mines when a transaction arrives, by warping its
- * clock a slot at a time. The same loop the framework's own sandbox fund steps use.
- */
 export async function warpUntilMessageReady(
   node: AztecNode,
   nodeUrl: string,
@@ -98,10 +74,7 @@ export async function warpUntilMessageReady(
   )
 }
 
-/** Bootstrap the payer and return the fee policy the deploy graph pays through. */
 export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOptions) {
-  // Off sandbox the funder key is required and never defaulted. On sandbox it is anvil's dev key,
-  // mirroring the framework's own resolution.
   if (!options.l1RpcUrl || options.l1ChainId === undefined) {
     throw new Error("PasswordFPC bootstrap needs an L1 RPC URL and chain id — it bridges fee juice")
   }
@@ -127,9 +100,6 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
         options.l1ChainId,
       )
 
-  // Preflight, before a single wei is bridged: if the settings the graph will declare exceed the
-  // FPC's immutable ceiling, the constructor rejects in private and a raised ceiling is a different
-  // address — so there is no in-place remedy once the deposit is spent.
   assertWithinFpcMaxFee(await graphGasSettings(node), options.maxFee)
 
   const chain = await resolveChainIdentity(node, l1)
@@ -143,9 +113,6 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
       store: fileBootstrapClaimStore(options.stateDir),
       chain,
       bridge: async (recipient, amount) => {
-        // Sandbox's funder starts with no fee-juice asset and has a faucet; a real network's funder
-        // must already hold it. Either way the bridge moves exactly `amount`, so the recorded claim
-        // and the caller's threshold arithmetic agree on every network.
         if (options.local) await mintUntilFunded(portalManager, l1.account.address, amount)
         return await portalManager.bridgeTokensPublic(recipient, amount, false)
       },
@@ -179,10 +146,6 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
   return { result, fees }
 }
 
-/**
- * What a claim record is bound to. Chain id alone is not identity — every local chain is 31337 and
- * a deterministic redeploy reuses addresses — so the L1 genesis hash and the rollup go in too.
- */
 async function resolveChainIdentity(
   node: AztecNode,
   l1: { getChainId: () => Promise<number>; getBlock: (args: never) => Promise<{ hash: string }> },
@@ -204,7 +167,6 @@ async function resolveChainIdentity(
   }
 }
 
-/** Top the sandbox funder up to `amount`; the faucet mints a fixed quantity per call. */
 async function mintUntilFunded(
   portalManager: L1FeeJuicePortalManager,
   signer: `0x${string}`,
@@ -216,7 +178,6 @@ async function mintUntilFunded(
     throw new Error("the fee-asset faucet mints nothing — cannot fund the sandbox bridge")
   }
   let balance = await tokenManager.getL1TokenBalance(signer)
-  // Bounded: each mint must move the balance, and the deficit fixes how many are needed.
   const attempts = Number((amount - balance + mintAmount - 1n) / mintAmount) + 1
   for (let i = 0; balance < amount && i < attempts; i++) {
     await tokenManager.mint(signer)

@@ -1,4 +1,3 @@
-// anvil_setNextBlockBaseFeePerGas: the next block takes the base fee set, and the blocks after it derive theirs from it.
 import { describe, expect, it } from "vitest"
 import { L1Chain, createL1Provider } from "../src/index.js"
 
@@ -7,7 +6,6 @@ const BOB = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8"
 const GWEI = 1_000_000_000n
 const hex = (n: bigint) => `0x${n.toString(16)}`
 
-/** A chain of its own for each test, so each test passes alone. */
 async function start() {
   const provider = createL1Provider(await L1Chain.create({ hardfork: "osaka" }))
   const request = (method: string, params: unknown[] = []) => provider.request({ method, params })

@@ -11,16 +11,9 @@ import { depositCapacityStore } from "./capacity"
 import { fixtureState } from "./control"
 import { DEMO_ORIGIN, captureSipaPortalTerms } from "./processing-origin"
 
-/**
- * The production observer over the capture's capacity stores (`?capacityFixture=`, `capacity.ts`) and the demo portal,
- * so pending-deposit reasons render without a chain. Active in demo mode with a flow fixture; the original module
- * answers otherwise.
- */
 export const depositProcessing: typeof actual.depositProcessing = (page, deposits) => {
   if (!fixtureState()) return actual.depositProcessing(page, deposits)
   const { l1ChainId } = page.config
-  // The seeded demo deposits predate origin and decimals and name another chain. Read, never written, as deposits on
-  // the demo portal and chain.
   const asDemo = (record: SipaDeposit): SipaDeposit => ({
     ...record,
     l1ChainId,

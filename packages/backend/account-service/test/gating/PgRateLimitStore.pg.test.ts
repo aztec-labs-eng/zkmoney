@@ -11,7 +11,6 @@ const IP = "203.0.113.10"
 const pool = createPool()
 const store = new PgRateLimitStore({ pool, pepper: PEPPER })
 
-/** Age a row by rewriting expires_at — the store reads DB time, so timers cannot move it. */
 async function expire(namespace = NS) {
   await pool.query(
     `UPDATE rate_limit_counters SET expires_at = now() - interval '1 second' WHERE namespace = $1`,
@@ -67,8 +66,6 @@ describe("PgRateLimitStore — counting", () => {
   })
 
   it("shares one count across independently constructed stores", async () => {
-    // The property the whole change exists for: a second replica must continue the same count,
-    // which an in-process store cannot do.
     const replicaA = new PgRateLimitStore({ pool, pepper: PEPPER }).namespaced(NS, WINDOW_MS)
     const replicaB = new PgRateLimitStore({ pool, pepper: PEPPER }).namespaced(NS, WINDOW_MS)
 
@@ -87,7 +84,6 @@ describe("PgRateLimitStore — client identifiers are not recoverable", () => {
     )
     const dump = JSON.stringify(rows)
     expect(dump).not.toContain(IP)
-    // Not merely absent as a string — the digest must not be the address in another encoding.
     expect(dump).not.toContain(Buffer.from(IP).toString("hex"))
   })
 
@@ -96,7 +92,6 @@ describe("PgRateLimitStore — client identifiers are not recoverable", () => {
     await store.namespaced(NS, WINDOW_MS).increment(IP)
     await other.namespaced(NS, WINDOW_MS).increment(IP)
 
-    // Same client, same namespace, different pepper — two rows, not one.
     expect(await rowCount()).toBe(2)
   })
 
@@ -105,8 +100,6 @@ describe("PgRateLimitStore — client identifiers are not recoverable", () => {
   })
 
   it("exposes a distinct prefix per namespace, which the library will not enforce", async () => {
-    // express-rate-limit only console.errors its reuse/double-count validation, so a missing or
-    // duplicated prefix would ship silently. Assert it here instead.
     const a = store.namespaced("subject", WINDOW_MS)
     const b = store.namespaced(NS, WINDOW_MS)
     expect(a.prefix).toBe("subject:")
@@ -124,8 +117,6 @@ describe("PgRateLimitStore — claims", () => {
     expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(false)
   })
 
-  // Concurrent submissions of one name must not each come away believing they were first — that is
-  // what would let a single budget slot be spent twice.
   it("settles a race to one winner", async () => {
     const races = await Promise.all(
       Array.from({ length: 8 }, () => store.claim(NAMES, key, WINDOW_MS)),
@@ -137,7 +128,6 @@ describe("PgRateLimitStore — claims", () => {
     expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(true)
     await expire(NAMES)
     expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(true)
-    // The retaken claim carries a live window, so it holds again rather than being free forever.
     expect(await store.claim(NAMES, key, WINDOW_MS)).toBe(false)
   })
 

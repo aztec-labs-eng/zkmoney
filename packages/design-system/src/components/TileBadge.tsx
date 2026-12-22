@@ -3,19 +3,11 @@ import { Icon, type IconName } from "./Icon"
 export type TileBadgeState = "progress" | "failed" | "waiting" | "recovery" | "brand"
 
 export interface TileBadgeProps {
-  /**
-   * "progress" a turning notched circle, "failed" a cross, "waiting" a clock for an entry that waits,
-   * "recovery" a warning triangle for one that needs recovering, "brand" a direction glyph (`icon`)
-   * on the brand gradient.
-   */
   state: TileBadgeState
-  /** The glyph of a "brand" badge, such as "tray-withdraw". */
   icon?: IconName
-  /** The badge for screen readers, such as "In progress". Without it the badge is hidden from them. */
   label?: string
 }
 
-/** The 12px status glyphs Paper p-7-0 c24LX draws on the badge, on a 256 grid. */
 const GLYPH = {
   progress:
     "M236,128a108,108,0,0,1-216,0c0-42.52,24.73-81.34,63-98.9A12,12,0,1,1,93,50.91C63.24,64.57,44,94.83,44,128a84,84,0,0,0,168,0c0-33.17-19.24-63.43-49-77.09A12,12,0,1,1,173,29.1C211.27,46.66,236,85.48,236,128Z",
@@ -35,10 +27,6 @@ function Glyph({ path }: { path: string }) {
   )
 }
 
-/**
- * The mark on the corner of an activity tile or avatar (Paper p-7-0 c24LX): an 18px disc in a 2px ring
- * of the row's color, 4px past the tile's bottom-right corner. Place it inside a positioned 40px tile.
- */
 export function TileBadge({ state, icon, label }: TileBadgeProps) {
   return (
     <span

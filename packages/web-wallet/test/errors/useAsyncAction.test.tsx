@@ -1,4 +1,3 @@
-/** `busy` follows the latest run: an earlier run settling under a newer one does not clear it. */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"

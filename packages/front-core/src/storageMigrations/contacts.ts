@@ -14,23 +14,16 @@ import { encodeRecord, timeKey } from "../engine/store/persistentStore"
 
 export const CONTACT_STORAGE_KEY = "obsidion_contacts"
 
-/** The blob's entries, unchecked; undefined when it does not parse as a list. */
 export function legacyBook(raw: string): unknown[] | undefined {
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   } catch {
-    return undefined // the decode boundary: the caller decides what an unreadable book means
+    return undefined
   }
   return Array.isArray(parsed) ? parsed : undefined
 }
 
-/**
- * Version 1 carries the blob's valid entries in blob order, each keyed by its place in the blob,
- * with duplicate L1 rows merged into the first. The chain cannot give contacts back. A blob that
- * does not read as a list fails the open; an invalid entry is skipped. The blob is never written
- * again and stays for one release.
- */
 export async function migrateContacts(
   from: number | undefined,
   w: Write,

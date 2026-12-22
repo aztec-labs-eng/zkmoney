@@ -1,7 +1,3 @@
-/**
- * A frozen portal refunds an open payment link's notes to its creator under the escrow's fallback
- * key. Pure key derivation over the real escrow artifact; no PXE, no node.
- */
 import { describe, expect, it } from "vitest"
 import { readFileSync } from "fs"
 import { resolve } from "path"

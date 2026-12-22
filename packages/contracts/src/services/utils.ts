@@ -6,13 +6,6 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { ContractName } from "@obsidion/core/types"
 
-// Artifacts are multi-MB JSON blobs, loaded through the wrapper modules in
-// ../artifacts/lazy/ so each becomes its own lazily-fetched chunk under Vite and only
-// the contracts a session touches ever load. The indirection is load-bearing: bundlers
-// rewrite a plain dynamic import of a JS module, but leave a dynamic import that
-// carries `with { type: "json" }` untouched — and Node requires that attribute for
-// JSON. The wrapper holds the attribute on a STATIC import (fine everywhere) and the
-// table imports the wrapper without attributes.
 const HARDCODED_ARTIFACT_IMPORTS: Partial<
   Record<ContractName, () => Promise<{ default: unknown }>>
 > = {
@@ -34,16 +27,6 @@ export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
 }
 
-/**
- * Register a contract class + instance in PXE.
- *
- * Skips work the PXE already has: registerContractClass recomputes the full
- * contract class (artifact hash + per-function VK hashing) on EVERY call
- * before its dedup cache can hit, so re-registering a known class costs tens
- * of ms per call. The class check keys off the instance's class id — no
- * hashing needed — and falls through to full registration on any miss or on
- * a PXE that doesn't expose the getters.
- */
 export type RegistrationPXE = {
   registerContractClass(artifact: ContractArtifact): Promise<unknown>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -52,7 +35,6 @@ export type RegistrationPXE = {
   getContractInstance?(address: unknown): Promise<unknown>
 }
 
-/** Registrations in flight per PXE: concurrent callers for one class or one address share one. */
 const inFlight = new WeakMap<object, Map<string, Promise<void>>>()
 
 function shared(pxe: object, key: string, run: () => Promise<void>): Promise<void> {
@@ -95,13 +77,6 @@ export const registerContractInPXE = async (
   await pxe.registerContract(instance)
 }
 
-/**
- * Idempotent PXE registration for an on-chain contract. When the PXE already
- * has the instance and its class artifact this returns without the node
- * round-trip and without invoking `getArtifact` — so hot paths (fee rails
- * registering their FPC per transaction) pay nothing after the first call.
- * Concurrent calls for one address share one registration.
- */
 export const ensureContractRegisteredInPXE = (
   pxe: RegistrationPXE,
   node: { getContract(address: AztecAddress): Promise<unknown> },
@@ -138,7 +113,6 @@ async function registerUnlessKnown(
   await registerContractInPXE(pxe, instance, await getArtifact())
 }
 
-/** Each bundled artifact, parsed once per page: a large one takes hundreds of ms on a phone. */
 const bundledArtifacts = new Map<ContractName, Promise<ContractArtifact>>()
 
 export const getHardcodedArtifact = async (contract: ContractName) => {
@@ -146,10 +120,6 @@ export const getHardcodedArtifact = async (contract: ContractName) => {
   if (loaded) return loaded
   const importArtifact = HARDCODED_ARTIFACT_IMPORTS[contract]
   if (!importArtifact) {
-    // Without this, loadContractArtifact(null) dies far away with an opaque
-    // "Cannot read properties of null (reading 'name')" — name the contract
-    // instead. (Historic trap: "USDC" stopped being a ContractName when the
-    // legacy token identity was removed; the token artifact is oxideToken.)
     throw new Error(
       `No hardcoded artifact for contract "${contract}" — is it a valid ContractName?`,
     )
@@ -162,16 +132,6 @@ export const getHardcodedArtifact = async (contract: ContractName) => {
   return loading
 }
 
-/**
- * Loads the simulated stub artifact for `ObsidionAccountAlpha`. Cached
- * once per process. The wallet uses this during kernelless simulation
- * to install a `currentContractClassId` override on the user's account
- * via `SimulationOverrides`.
- *
- * Intentionally NOT routed through `DEFAULT_CONTRACTS` / `ContractService`:
- * the stub has no on-chain address and is never deployed -- it only
- * exists in PXE's class registry to satisfy the override dispatch path.
- */
 let _cachedSimulatedAlphaAccountArtifact: Promise<ContractArtifact> | null = null
 
 export const getSimulatedAlphaAccountArtifact = (): Promise<ContractArtifact> => {
@@ -181,15 +141,6 @@ export const getSimulatedAlphaAccountArtifact = (): Promise<ContractArtifact> =>
   return _cachedSimulatedAlphaAccountArtifact
 }
 
-/**
- * Loads the pinned Broadcaster artifact. Cached once per process.
- *
- * Intentionally NOT routed through `DEFAULT_CONTRACTS` / `ContractService`:
- * the Broadcaster is oxide-deployed at the env-tuple's `l2Broadcaster`
- * address — never obsidion-deployed, never in the profile document. The PXE
- * registers it (instance from the node + this artifact) so the wallet can
- * broadcast L1 operations through it.
- */
 let _cachedBroadcasterArtifact: Promise<ContractArtifact> | null = null
 
 export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
@@ -199,7 +150,6 @@ export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
   return _cachedBroadcasterArtifact
 }
 
-/** Loads the pinned name-notification test contract artifact, for the app e2e suites. Cached once per process. */
 let _cachedNameNotificationTestArtifact: Promise<ContractArtifact> | null = null
 
 export const getNameNotificationTestArtifact = (): Promise<ContractArtifact> => {

@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * The account's XMTP client as a Service: built while the account is ready and `when` holds,
- * closed when either stops, bounded while it builds, and built again on its backoff after a
- * failure. An unsupported browser never builds it.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   openXmtpClient,
@@ -20,7 +15,6 @@ const flush = () => vi.advanceTimersByTimeAsync(0)
 
 type Deps = XmtpClientDeps<XmtpClientHandle>
 
-/** A createClient fake that records the signal each build was handed and settles on demand. */
 function deferredClient() {
   const signals: AbortSignal[] = []
   const settles: { resolve(c: XmtpClientHandle): void; reject(e: unknown): void }[] = []

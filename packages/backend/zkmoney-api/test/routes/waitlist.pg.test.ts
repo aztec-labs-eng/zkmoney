@@ -1,8 +1,3 @@
-/**
- * Runs the waitlist upsert on real PostgreSQL: a repeat signup adds its lists and interests to the
- * row, replaces an answer only with a new one, and keeps the first tagged visit's utm tags.
- * globalSetup applied every migration twice already.
- */
 import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"

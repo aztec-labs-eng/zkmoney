@@ -14,9 +14,7 @@ const E18 = 10n ** 18n
 const GRID = { l1GenesisTime: 0, slotDuration: 1 }
 const SINCE = 1_797_000_000_000
 const ETH = { decimals: 18, symbol: "ETH" }
-/** `0.50` in ether, as a row shows it. */
 const eth = (figure: string) => [figure, "ETH"].join(" ")
-/** $3,424.80 at 8 decimals. */
 const PRICE: AssetPrice = { usd: 342_480_000_000n, at: 0 }
 
 const deposit = (id: string, ts: number, pending: boolean, phase = "claimed", atomic = E18 / 2n) =>
@@ -45,7 +43,6 @@ const withdrawal = (id: string, ts: number, phase = "done", raw: string | undefi
     },
   } as unknown as FeedItem)
 
-/** A bridge-in from Base landing 0.0998 ETH as WETH, as the feed lists it until its deposit is funded. */
 const bridgeIn = (id: string, ts: number, status: string) =>
   ({
     id,

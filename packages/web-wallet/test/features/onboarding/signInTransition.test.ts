@@ -1,5 +1,4 @@
 // @vitest-environment node
-// The sign-in screen's one state change, as a table of events over the states they meet.
 import { describe, expect, it } from "vitest"
 import {
   signInTransition,

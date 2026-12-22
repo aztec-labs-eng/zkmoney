@@ -12,12 +12,6 @@ import {
   loadFeaturesFile,
 } from "./features.ts"
 
-/**
- * `pnpm validate:features [paths…] [--profile-url <url> [--chain]]`. Offline it checks each
- * document strictly. `--profile-url` also resolves its Oxide roles in that profile's pinned
- * deployment, and `--chain` reads every chain, contract and token it names.
- */
-
 export function loadFeaturesPaths(paths: string[]): {
   loaded: LoadedFeatures[]
   errors: FeaturesLoadError[]

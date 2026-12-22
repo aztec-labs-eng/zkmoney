@@ -6,7 +6,6 @@ import {
 } from "../../operations/operations"
 import { linkIdentity } from "./linkIdentity"
 
-/** A link's burn to L1 under the link's one operation: a second burn of the link is refused. */
 export function runLinkBurn<T>(
   session: RunSession,
   cancelled: FlowCancelled,

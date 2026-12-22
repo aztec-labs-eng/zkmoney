@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Where the key comes from before any ceremony: the held key when it is the passkey asked for, the
- * chooser always a ceremony.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
 

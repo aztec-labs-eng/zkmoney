@@ -27,9 +27,7 @@ const h = vi.hoisted(() => ({
   report: vi.fn(),
   probe: vi.fn(),
   reconcile: vi.fn(),
-  /** The page's Reload check: whether the live profile or manifest moved on. */
   outOfDate: undefined as unknown as Store<{ status: "ready"; value: boolean; refreshing: false }>,
-  /** The page's Later on the Reload prompt. */
   reloadLater: undefined as unknown as Store<boolean>,
   config: { oxideProfile: { portal: "0x" + "AA".repeat(20) } } as never,
   metadataSession: vi.fn(),
@@ -43,7 +41,6 @@ const h = vi.hoisted(() => ({
   balance: { main: 0n, known: true },
   savings: { lines: [] as { position: { value: bigint; assetDecimals: number } }[] },
   registrations: [] as { l2Address: string }[],
-  /** This browser's registration records don't read. */
   registrationsFailed: false,
   demo: false,
   tokenCreate: vi.fn(),
@@ -51,19 +48,14 @@ const h = vi.hoisted(() => ({
   recordState: vi.fn(),
   oldVersionsRead: vi.fn(),
   event: vi.fn(),
-  /** A saved run's storage key by source portal; one key for every source when absent. */
   keyFor: undefined as undefined | ((portal: string) => string),
 }))
 
-/** The session's identity, which `enter` sets. */
 const entered = vi.hoisted(() => ({ store: undefined as unknown as Store<IdentityView> }))
-/** The session's balance store, on memory. */
 const stored = vi.hoisted(() => ({ balances: undefined as unknown as BalanceStore }))
 const enter = (value: WalletIdentity | null) =>
   entered.store.set({ value, loaded: true, failed: false })
 
-// A real notification store on memory, so a dismiss and the next scan's report meet as they would.
-// `store` reads an entry with its words; `upsert` sees every report the mount makes, worded.
 type Row = { id: string; title: string; description: string; dismissedAt?: number }
 const notes = vi.hoisted(() => ({
   store: undefined as unknown as {
@@ -84,7 +76,6 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     db: core.openDatabase(core.memoryBackend()),
     now: () => Date.now(),
   })
-  // Watched, as the session's are, so its loaded records follow its writes.
   bell.state.subscribe(() => {})
   bell.events.subscribe(() => {})
   const sources = {
@@ -130,14 +121,12 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
   }
   bell.retract = async (id) => notes.store.remove(id)
   notes.bell = bell
-  // Stable, like the session's: effects follow it.
   const milestones = {
     after: async () => true,
     mark: (m: string) => void (m === "oldVersionsRead" && h.oldVersionsRead()),
     progress: () => {},
   }
   const { balancesOf } = await import("../../support/balances")
-  // Stable, like the session's.
   const registrations = {
     view: {
       get: () => ({
@@ -157,11 +146,8 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     db: core.openDatabase(core.memoryBackend()),
     now: () => Date.now(),
   })
-  // No rotation moved the suite's account; watched, so its records load.
   const rotationMarks = core.createRotationMarks({ db: core.openDatabase(core.memoryBackend()) })
   rotationMarks.view.subscribe(() => {})
-  // Stable, like the session's; the page's wallet, the account, the token and the balances are
-  // read at each render.
   const session = {
     identity: entered.store,
     operations,
@@ -171,7 +157,6 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
       seconds: core.createClock(1_000, () => Date.now()),
       config: h.config,
       demo: (await import("../../support/demo")).testDemo(),
-      // Read at each render, so a test sets whether the network has proven a checkpoint.
       networkReady: {
         get: () => ({ status: "ready" as const, refreshing: false, value: h.networkReady }),
         subscribe: () => () => {},
@@ -188,7 +173,6 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
       },
       pace: (await import("@obsidion/core/cadence")).createPace(),
       reloadLater: (h.reloadLater = core.memoryStore(false)),
-      // Savings held at the portals sUSDS sources move into; one sUSDS is worth 1.2 DAI.
       chain: {
         outOfDate: (h.outOfDate = core.memoryStore({
           status: "ready" as const,
@@ -223,20 +207,17 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     balanceStore: stored.balances,
     rotationMarks,
     registrations,
-    // The bug report sheet reads the usage data consent, and saves the report it sends.
     device: core.memoryStore({ analyticsConsent: false }).readonly,
     bugReports: core.createBugReports({
       db: core.openDatabase(core.memoryBackend()),
       now: () => Date.now(),
     }),
     savingsLine: { get: () => h.savings, subscribe: () => () => {} },
-    // A Query entry: the views see it unread, and the boot choice reads it.
     metadataRecordState: () => ({
       get: () => core.UNREAD.get(),
       subscribe: (listener: () => void) => core.UNREAD.subscribe(listener),
       read: () => h.recordState(),
     }),
-    // A transfer refresh the mount asks for lands in the test's `loadAssets`.
     refreshTransfers: () => h.asset.current.loadAssets(),
   }
   return { useOpenSession, useSession: () => session }
@@ -249,7 +230,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     runMetadataMigration: h.runMetadata,
   }
 })
-// The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
@@ -307,7 +287,6 @@ vi.mock("../../../../wallet-features/src/flows/migration/createWebMetadataMigrat
   })
   return {
     createWebMetadataMigration: create,
-    // As the real one: a manifest that can't be read is read again, with each failure reported.
     createWebMetadataMigrationQuietly: async (
       params: unknown,
       signal: AbortSignal,
@@ -350,7 +329,6 @@ vi.mock("../../../../wallet-features/src/flows/migration/freezeWatch", async (im
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
 const { useSession: mockedSession } = await import("../../../src/session/session")
-// The page's current session is the mocked one, as its views and the operations support read it.
 testCore().current.open.set(mockedSession())
 const fireEvent = vi.spyOn(testAnalytics(), "fireEvent").mockImplementation(h.event)
 afterAll(() => fireEvent.mockRestore())
@@ -360,7 +338,6 @@ const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")
 const residualsRow = () => notes.store.get("migration:residuals")
-/** Every write to the residuals row, so other rows' writes don't count. */
 const residualsWrites = () =>
   [...upsert.mock.calls.map(([row]) => row.id), ...remove.mock.calls.map(([id]) => id)].filter(
     (id) => id === "migration:residuals",
@@ -379,10 +356,8 @@ const { useOldVersionHoldings } = await import(
   "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 )
 const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
-/** The page the upgrade's marks and lock read, over the suite's current config. */
 const lockPage = () => ({ config: h.config, platform: { storage: platformStorage } })
 const { loadRecords, selectEntry } = await import("@obsidion/front-core")
-/** The lock's reads, over the session's rotation marks. */
 const lockSession = () => ({ page: lockPage(), rotationMarks: mockedSession().rotationMarks })
 const { acquireUpgradeLock, upgradeLock } = await import(
   "@obsidion/wallet-features/flows/migration/upgradeLock"
@@ -431,7 +406,6 @@ beforeEach(() => {
   walletStorage.removeItem("webwallet.version/0xabc")
   h.probe.mockResolvedValue(null)
   h.recordState.mockResolvedValue("none")
-  // 1 Choose shows once a session: these tests start from the offer.
   sessionStorage.setItem("zkm:upgrade-choose-shown", "1")
   sessionStorage.setItem("zkm:upgrade-moving-shown", "1")
   sessionStorage.setItem("zkm:upgrade-reopen-shown", "1")
@@ -460,7 +434,6 @@ function Status() {
   return null
 }
 
-/** Mounts, then asks for the dialog as Home's banner does, unless `request` is false. */
 async function render({ request = true } = {}) {
   await act(async () => {
     root.render(
@@ -475,7 +448,6 @@ async function render({ request = true } = {}) {
   if (request) await act(async () => openMigrationDialog())
 }
 
-/** The live profile or manifest moves on. */
 async function repoint() {
   await act(async () => h.outOfDate.set({ status: "ready", value: true, refreshing: false }))
 }
@@ -489,17 +461,13 @@ const withTokenService = () => {
 const button = (label: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === label)
 const retryButton = () => button("Try again")
-/** The dialog alone, without the upgrade's screens. */
 const dialog = () => document.querySelector('[data-testid="migration-detected-modal"]')
-/** The dialog, or the page holding the upgrade's screens and sheets. */
 const detectedModal = () =>
   document.querySelector('[data-testid="migration-detected-modal"]') ??
   (document.querySelector(".ww-cutover, .ww-cutover-sheet__body") ? document.body : null)
 const upgradeSheet = () => document.querySelector('[data-testid="cutover-move-funds"]')
-/** A figures card on `testId`'s page or sheet. */
 const figuresCard = (testId: string) =>
   !!document.querySelector(`[data-testid="${testId}"] .ww-cutover__details`)
-/** Closes the open sheet as Escape does. */
 async function closeSheet() {
   await act(async () => {
     document
@@ -508,31 +476,25 @@ async function closeSheet() {
       .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
   })
 }
-/** The offer's start: the dialog's, or 2 Sign's in the full-screen upgrade. */
 const upgradeButton = () =>
   document.querySelector<HTMLButtonElement>('[data-testid="cutover-confirm-upgrade"]') ??
   button("Upgrade now") ??
   button("Confirm with passkey")
-/** A stopped run's way on: a reopen screen's (S1 to S3), else the dialog's. */
 const continueButton = () => button("Restart upgrade") ?? button("Retry") ?? button("Start again")
-/** The Upgrading page's steps, as title and state. */
 const upgradeSteps = () =>
   [...document.querySelectorAll('[data-testid="cutover-steps"] li')].map((li) => [
     li.querySelector("b")?.textContent,
     li.getAttribute("data-state"),
   ])
-/** Continues a stopped run, through 2 Sign when S1 starts it again. */
 async function continueStopped() {
   const start = !!button("Start again")
   await act(async () => continueButton()!.click())
   if (start) await act(async () => upgradeButton()!.click())
 }
-/** 2 Sign's first step, which counts the passkey approvals the upgrade asks for. */
 const passkeyTimes = (n: number) =>
   `Confirm with passkey ${
     ["once", "twice", "three times", "four times", "five times", "six times"][n - 1]
   }`
-/** Starts the upgrade from 1 Choose through 2 Sign, from an open 2 Sign, or from the dialog. */
 async function startUpgrade() {
   const choose = document.querySelector<HTMLButtonElement>('[data-testid="cutover-upgrade"]')
   if (choose && !upgradeSheet()) await act(async () => choose.click())
@@ -809,7 +771,6 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
           : { plan: "signed", phase: opts.prepareOnly ? "broadcasting" : "arriving" },
       )
       await render()
-      // The registration run is followed; the old version's run waits on the user.
       expect(portals((opts) => !!opts.promptless)).toEqual([current.portal])
       await continueStopped()
       const queued = portals((opts) => !opts.observeOnly && !opts.promptless)
@@ -848,7 +809,6 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
           : { plan: "signed", phase: opts.prepareOnly ? "broadcasting" : "arriving" },
       )
       await render()
-      // One count over the upgrade: the record update's approval, then the old version's five.
       await continueStopped()
       expect(portals((opts) => !opts.observeOnly && !opts.promptless).slice(0, 2)).toEqual([
         current.portal,
@@ -920,7 +880,6 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       )
       await render()
       await continueStopped()
-      // One run done, one arriving.
       expect(detectedModal()?.textContent).toContain("93%")
       await act(async () => handOff())
       expect(detectedModal()?.textContent).toContain("93%")
@@ -958,7 +917,6 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       await continueStopped()
       h.probe.mockResolvedValue({ current, historic: [], residuals: [], pendingWithdrawals: 0 })
       service.needsMigration = () => new Promise(() => {})
-      // Both runs saved as done, as the real runs save them.
       Object.assign(registrationRun, { phase: "done" })
       Object.assign(oldVersionRun, { phase: "done" })
       await act(async () => arrive())
@@ -1038,10 +996,8 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(residualsRow()).toMatchObject({
       description: "$5.00 on the old version. You can upgrade it once the new version is ready.",
     })
-    // Withdraw still offers it: a withdrawal to L1 needs no migration feature.
     expect(withdrawableSourceFor(waiting.tuple.portal)?.source).toBe(waiting.tuple)
 
-    // Each poll reads only the manifest: no probe runs while it lists no route.
     const probes = h.probe.mock.calls.length
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000)
@@ -1051,7 +1007,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
     ])
     expect(h.probe.mock.calls.length).toBe(probes)
 
-    // The manifest gains the feature: the poll sees it and the probe runs once more.
     h.featureListed.mockResolvedValueOnce(true)
     probe({ ...waiting, awaitingFeature: false })
     await act(async () => {
@@ -1060,7 +1015,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
     expect(h.probe.mock.calls.length).toBeGreaterThan(probes)
     expect(upgradeButton()).toBeDefined()
 
-    // No source waits now, so the watch stops.
     const after = h.probe.mock.calls.length
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000)
@@ -1166,7 +1120,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
         toTokenService: "savings-token-service",
       }),
     )
-    // One click prepares both assets before it sends either asset.
     h.runMetadata.mockImplementation(async (_controller, options) => ({
       plan: "signed-plan",
       phase: options.prepareOnly ? "broadcasting" : "done",
@@ -1250,7 +1203,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
     const DAI = 10n ** 18n
     let restore = () => {}
     afterEach(() => restore())
-    /** `b`'s run is saved; `a` comes first among the residuals, so it would be the first movable. */
     async function resume(
       phase: string,
       quotes: { a: bigint; b: bigint },
@@ -1294,7 +1246,6 @@ describe("MigrationDetectionMount — frozen sources", () => {
       const stranded: { b?: bigint } = {}
       const { record } = await resume("recovering", { a: 30n, b: 50n }, stranded)
       expect(detectedModal()?.textContent).not.toContain("too small to move")
-      // The run's first refund executes before it stops, and leaves dust no batch affords.
       stranded.b = 3n * 10n ** 17n
       h.runMetadata.mockResolvedValue({
         ...record,
@@ -1341,7 +1292,6 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     tuple: { ...incomplete.tuple, portal: SUSDS_PORTAL } as never,
     balance: 10n * DAI,
   })
-  /** Sessions by source: the sUSDS source moves only funds, through its migration executor. */
   const sessions = ({
     daiMovable = 0n,
     registration = true,
@@ -1385,7 +1335,6 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
   }
   const untilAborted = (signal: AbortSignal) =>
     new Promise((resolve) => signal.addEventListener("abort", () => resolve(null)))
-  /** Every run's passes go through: the registration run is done once sent, each follower arrives. */
   const runAll = (registrationSent: () => Promise<unknown> = async () => {}) =>
     h.runMetadata.mockImplementation(async (controller: Controller, options: Options) => {
       if (options.observeOnly || options.promptless) return untilAborted(options.signal)
@@ -1396,7 +1345,6 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
       }
       return { plan: "signed", phase: "arriving" }
     })
-  /** Every pass run on a source, except the follows of the runs it finished and the approvals pass. */
   const passesOf = (portal: string) =>
     runsOf(portal)
       .filter((o) => !o.observeOnly && !o.approvalsOnly)
@@ -1419,7 +1367,6 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
     const registrationSent = new Promise<void>((resolve) => (sent = resolve))
     runAll(() => registrationSent)
     await startUpgrade()
-    // Both runs are approved, and the registration run's send pass is still going.
     expect(passesOf(SUSDS_PORTAL)).toEqual([{ prepare: true, prompts: undefined }])
     expect(upgradeStatus().state).not.toBe("stopped")
 
@@ -1453,7 +1400,6 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
         }
         if (options.prepareOnly) return save("broadcasting")
         if (!options.observeOnly) {
-          // A sent source holds nothing more on its old version, which stays listed.
           h.probe.mockResolvedValue({
             current,
             historic: [susds.tuple, dai.tuple],
@@ -1478,7 +1424,6 @@ describe("MigrationDetectionMount — sUSDS through the migration executor", () 
       await act(async () => land())
       await act(async () => vi.advanceTimersByTimeAsync(50))
       expect(detectedModal()?.textContent).toContain("Upgrade complete")
-      // Its sources read empty by now; the run still moved funds.
       expect(figuresCard("cutover-upgrade-done")).toBe(true)
     } finally {
       saved.mockRestore()
@@ -1651,7 +1596,6 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(upgradeStatus().state).toBe("failed")
   })
 
-  // The metadata flow moves only a frozen old version.
   it("asks for it over a live old version, which it neither reads nor moves", async () => {
     probe(live({ balance: 85n * 10n ** 18n }))
     await render()
@@ -1684,7 +1628,6 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(needsMigration).toHaveBeenCalled()
     expect(registrationPrompt()).toBeFalsy()
     await act(async () => settle(true))
-    // The record update leads, and the frozen source's funds follow it.
     expect(upgradeButton()).toBeDefined()
   })
 
@@ -1815,10 +1758,8 @@ describe("MigrationDetectionMount — metadata resume", () => {
       controller,
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
-    // 3 stands in for 2 Sign until the run is prepared.
     expect(upgradeButton()).toBeUndefined()
     await act(async () => finish())
-    // S3 explains the stop.
     expect(detectedModal()?.textContent).toContain("A step could not finish")
     const resume = continueButton()!
     expect(resume.disabled).toBe(false)
@@ -1840,7 +1781,6 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
       .mockImplementation(async (key) =>
         key === "migration-test" ? JSON.stringify(record) : read(key),
       )
-    // Its refunds are published, not yet executed on L1: the source still quotes them.
     h.metadataSession.mockResolvedValue({
       controller: { load: async () => {}, getSnapshot: () => record, subscribe: () => () => {} },
       service: {
@@ -1865,7 +1805,6 @@ describe("MigrationDetectionMount — an arriving upgrade", () => {
       .mockImplementationOnce(() => new Promise((resolve) => (endFirst = resolve)))
       .mockImplementation(() => new Promise(() => {}))
     await render({ request: false })
-    // A new token service restarts the boot's follower; the first one ends only after.
     h.asset.current = { tokenService: {}, loadAssets: async () => {} }
     await render({ request: false })
     await act(async () => endFirst({ ...record, phase: "arriving" }))
@@ -1912,10 +1851,8 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     testOperations()
       .view.get()
       .records.find((r) => r.flow === "migration")
-  /** Runs until the mount aborts it, as on unmount. */
   const untilAborted = (signal: AbortSignal) =>
     new Promise((resolve) => signal.addEventListener("abort", () => resolve(snapshot)))
-  /** The start's prepare pass approves everything, and ends before its send pass. */
   const prepares = () =>
     h.runMetadata.mockImplementationOnce(
       async (_c: unknown, o: { onPrepared?: () => void; prepareOnly?: boolean }) => {
@@ -1926,7 +1863,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
         return snapshot
       },
     )
-  /** The run ends at `record`, after preparing when `prepared`; with no record it goes on. */
   const runTo = (record: RunRecord | null, prepared = true) =>
     h.runMetadata.mockImplementationOnce(
       async (_c: unknown, o: { onPrepared?: () => void; signal: AbortSignal }) => {
@@ -1982,7 +1918,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     await startUpgrade()
   }
 
-  // The run saves `arriving` before its last pass ends, and the bell keeps the tab until it does.
   it("keeps zk.money open at arriving, on 3 and every screen, until the run lets go", async () => {
     let finish!: (record: RunRecord) => void
     prepares()
@@ -2003,7 +1938,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     const line = () =>
       shell.querySelector("[data-testid=keep-open-notice]")?.getAttribute("data-line")
     expect(screen("cutover-upgrading")).not.toBeNull()
-    // The notice waits for the proof, which starts once the passkey signed.
     expect(line()).toBeUndefined()
     await act(async () => {
       await testOperations().apply(operation()!.operationId, { type: "proving", at: 1 })
@@ -2095,7 +2029,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
       },
     )
     await move()
-    // The send still holds this tab, so 3 stays until it lets go.
     expect(screen("cutover-upgrading")).not.toBeNull()
     expect(operation()?.handedOffAt).toBeDefined()
     expect(signal.aborted).toBe(false)
@@ -2346,7 +2279,6 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
   })
 
   it("opens a bug report from S3 for a run that sent no funds, and returns to S3 when it closes", async () => {
-    // The record update moves no funds.
     const stopped = {
       phase: "needsAttention",
       plan: "p",
@@ -2516,7 +2448,6 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(upgradeStatus().state).toBe("none")
     expect(run).toHaveBeenCalledOnce()
     expect(detectedModal()).toBeNull()
-    // Nothing to upgrade here: later checks never hold this account's actions.
     expect(upgradeLock(lockSession(), "0xabc").state === "released").toBe(true)
   })
 
@@ -2727,7 +2658,6 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
 })
 
 describe("MigrationDetectionMount — old-version holdings", () => {
-  // Home keys old versions by the profile's portal, which the probe pins as current.
   const current = {
     ...incomplete.tuple,
     portal: BOOTED_PORTAL,
@@ -2938,7 +2868,6 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     const splash = () => !!container.textContent?.includes("Loading zk.money")
     const card = () => document.querySelector('[data-testid="cutover-balance"]')!
     const status = () => choose()!.querySelector('[role="status"]')
-    /** The total and both halves show their skeletons, not figures. */
     const loading = () =>
       card().querySelectorAll("[aria-hidden]").length === 3 && !/[$…]/.test(card().textContent!)
     const record = (amount: bigint) =>
@@ -2948,7 +2877,6 @@ describe("MigrationDetectionMount — old-version holdings", () => {
         amount,
       )
     const found = { current, historic: [funded.tuple], residuals: [funded], pendingWithdrawals: 0 }
-    /** Boots again with the probe still running. */
     async function reboot() {
       act(() => root.unmount())
       root = pageRoot(container)
@@ -3397,7 +3325,6 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       await render()
       expect(upgradeButton()!.disabled).toBe(true)
       expect(h.runMetadata).not.toHaveBeenCalled()
-      // 3 in the listed vault, and 2 in one the profile no longer lists.
       h.savings = {
         lines: [3n, 2n].map((dollars) => ({
           position: { value: dollars * wad, assetDecimals: 18 },
@@ -3406,7 +3333,6 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       await render()
       await startUpgrade()
 
-      // Main: 2 + 20 - 1. Savings: 3 + 2 + 60 - (5 shares at 1.2 DAI).
       expect(atStart).toEqual({ state: "held", main: 21n * wad, savings: 59n * wad })
       await act(async () =>
         stored.balances.write(

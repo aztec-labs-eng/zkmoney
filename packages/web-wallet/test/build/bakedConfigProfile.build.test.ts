@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * The plugin through a real, minimal `vite build`: hook order, `VITE_*` from the process env, the
- * virtual module resolved and minified by the bundler, the emitted manifest. Complements the
- * hook-level tests, which cannot see what the bundler does to the generated module.
- */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,10 +9,8 @@ import { sandboxProfile, serve } from "../fixtures/sandboxProfile"
 
 const URL = "http://localhost:8083/profiles/sandbox.json"
 
-/** Characters a template literal or a JS string would mangle if the module were not a JSON.parse. */
 const AWKWARD = "back`tick ${not.interpolated} line\u2028sep \"quote\" \\slash"
 
-/** Builds a one-module bundle around the plugin; nothing is written, the scratch root is removed. */
 async function buildBundle(fetchImpl: typeof fetch) {
   const root = mkdtempSync(join(tmpdir(), "baked-profile-"))
   try {
@@ -44,14 +37,11 @@ async function buildBundle(fetchImpl: typeof fetch) {
   }
 }
 
-/** Runs the IIFE bundle the way a browser would, returning its default export. */
 function evaluate(code: string): unknown {
   return new Function(`${code}; return baked`)()
 }
 
 describe("bakedConfigProfile through vite build", () => {
-  // Vite reads VITE_* from the process env; pin every key so the shell running the suite cannot
-  // change the outcome. An empty URL is "no bake" to the plugin.
   beforeEach(() => {
     vi.stubEnv("VITE_NETWORK", "sandbox")
     vi.stubEnv("VITE_CONFIG_PROFILE_URL", "")

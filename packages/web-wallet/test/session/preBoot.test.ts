@@ -1,9 +1,7 @@
 // @vitest-environment node
-/** A pre-boot navigation waits for the wallet's router, which applies it before it reads the URL. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPreBoot, type PreBoot } from "../../src/session/preBoot"
 
-/** The tab's history entries, newest last. */
 let entries: string[]
 let preBoot: PreBoot
 beforeEach(() => {

@@ -55,13 +55,11 @@ type Added =
 
 type Step = "choose" | "friend" | "wallet" | Added
 
-/** Contacts' Add contact: a zk.money friend by @tag or an Ethereum address, then the new contact. */
 export function AddContactSheet({
   onClose,
   initialAddress,
 }: {
   onClose: () => void
-  /** Opens on the external wallet step with this address filled in. */
   initialAddress?: Address
 }) {
   const [step, setStep] = useState<Step>(initialAddress ? "wallet" : "choose")
@@ -124,8 +122,6 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
     : undefined
   const panel = inline.panel
   const ownTag = useStore(session.identity, (s) => s.value?.handle)
-  // Nothing else answers a typed @tag: the user's own, one the registry can't hold, or one whose
-  // lookup waits out its delay.
   const unanswered = !!query.trim() && !saved && panel.kind === "none"
   const own = unanswered && !!ownTag && !!tag && tag === normalizeTag(ownTag)
   const waiting = unanswered && !own && shouldResolveInline(contacts, query, ownTag)

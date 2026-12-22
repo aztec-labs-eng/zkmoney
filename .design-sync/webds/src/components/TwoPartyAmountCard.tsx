@@ -21,11 +21,8 @@ export interface TwoPartyPerson {
 export interface TwoPartyAmountCardProps {
   role: TwoPartyRole
   person: TwoPartyPerson
-  /** Available balance; omit to hide the row. */
   balance?: number
-  /** "top"/"bottom" flatten the facing corners so two cards stack with a 4px seam. */
   cornerStyle?: "top" | "bottom" | "all"
-  /** Amount view at the trailing edge (text, input, or formatted node). */
   amount: ReactNode
   className?: string
 }
@@ -36,11 +33,6 @@ const CORNERS: Record<NonNullable<TwoPartyAmountCardProps["cornerStyle"]>, strin
   all: "12px",
 }
 
-/**
- * Amount-entry card for send/request flows: role chip + optional balance on
- * top, person + amount below. Stack a "top" and "bottom" card with 4px gap
- * for two-party entry.
- */
 export function TwoPartyAmountCard({ role, person, balance, cornerStyle = "all", amount, className }: TwoPartyAmountCardProps) {
   const chip = ROLE_CHIP[role]
   return (

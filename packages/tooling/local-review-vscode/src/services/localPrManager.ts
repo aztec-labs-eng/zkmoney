@@ -4,10 +4,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import { LocalPr, LocalPrRegistry, ReviewMode, CommentsFile } from '../types';
 
-// Synthetic source for the single per-branch review. The diff mode is just a view
-// field on it now, not part of the key — so comments are shared across both views.
 const REVIEW_SOURCE = 'review';
-// Legacy per-mode sources, collapsed into REVIEW_SOURCE by migrate().
 const LEGACY_SOURCES = ['uncommitted', 'branch-base'];
 import { GitService } from '../git/gitService';
 
@@ -30,14 +27,6 @@ export class LocalPrManager {
         this.resetAnchorsOnce();
     }
 
-    /**
-     * Drop every comment anchor once, on upgrade. v0.3.17 created anchors by
-     * guessing the "original code" from the CURRENT file, which was wrong for any
-     * comment whose code had already changed (it showed the drifted code as the
-     * original). v0.3.18 only sets anchors when it actually knows them (at
-     * create-time), so the guessed ones must go. Idempotent via the registry
-     * flag — re-derived correctly on next create.
-     */
     private resetAnchorsOnce(): void {
         if (this.registry.anchorsReset) { return; }
         for (const review of this.registry.reviews) {
@@ -65,12 +54,6 @@ export class LocalPrManager {
         }
     }
 
-    /**
-     * Re-read registry.json from disk. The registry is held in memory and only
-     * refreshed on our own writes, so an external tool that creates or switches
-     * a review is invisible until this
-     * is called.
-     */
     reloadRegistry(): void {
         this.loadRegistry();
     }
@@ -79,11 +62,6 @@ export class LocalPrManager {
         if (!fs.existsSync(this.reviewsDir)) {
             fs.mkdirSync(this.reviewsDir, { recursive: true });
         }
-        // Atomic write: registry.json is the single source of truth for ALL reviewed
-        // state (every branch's reviewedFiles + watermarks), so a crash mid-write would
-        // truncate it and lose everything. Stage to a temp file then rename over the
-        // target — a same-dir rename is atomic on POSIX, so a reader sees the old or the
-        // new file, never a partial one.
         const tmp = this.registryPath + '.tmp';
         fs.writeFileSync(tmp, JSON.stringify(this.registry, null, 2), 'utf-8');
         fs.renameSync(tmp, this.registryPath);
@@ -91,7 +69,6 @@ export class LocalPrManager {
     }
 
     async createReview(sourceBranch: string, targetBranch: string): Promise<LocalPr> {
-        // Check if review already exists for this branch pair
         const existing = this.registry.reviews.find(
             r => r.sourceBranch === sourceBranch && r.targetBranch === targetBranch
         );
@@ -119,19 +96,7 @@ export class LocalPrManager {
         return review;
     }
 
-    /**
-     * The single review for the current branch (key `review/<branch>`), creating
-     * and activating it on first use. The diff mode is a view field, set
-     * separately via setReviewMode — it is NOT part of the key, so one comment
-     * store is shared across both the uncommitted and whole-branch views.
-     * Returns `created: true` only when a new review record was made (callers use
-     * it to decide whether to load threads).
-     */
     async ensureReview(currentBranch: string, defaultMode: ReviewMode = 'branch'): Promise<{ review: LocalPr; created: boolean }> {
-        // Re-read from disk first so a review created externally is visible. Otherwise our stale
-        // in-memory registry wouldn't match it, we'd append a duplicate, and the
-        // next saveRegistry would overwrite the on-disk record — dropping the
-        // external review and orphaning its comments.
         this.loadRegistry();
         const targetBranch = currentBranch;
         const existing = this.registry.reviews.find(
@@ -145,7 +110,7 @@ export class LocalPrManager {
         let head = '';
         try {
             head = (await this.gitService.getCommitHash('HEAD')).trim();
-        } catch { /* detached or empty repo — leave blank */ }
+        } catch { }
 
         const review: LocalPr = {
             id: crypto.randomUUID(),
@@ -165,7 +130,6 @@ export class LocalPrManager {
         return { review, created: true };
     }
 
-    /** Set a review's current view mode (uncommitted vs whole-branch). */
     setReviewMode(id: string, mode: ReviewMode): void {
         const review = this.registry.reviews.find(r => r.id === id);
         if (review && review.mode !== mode) {
@@ -174,12 +138,6 @@ export class LocalPrManager {
         }
     }
 
-    /**
-     * Collapse legacy per-mode reviews (`uncommitted/<b>`, `branch-base/<b>`) into
-     * one unified review (`review/<b>`) per branch, merging their comment threads
-     * (union by id) and reviewedFiles, then dropping the legacy records + dirs.
-     * Idempotent: a no-op once no legacy reviews remain.
-     */
     private migrate(): void {
         const isLegacy = (r: LocalPr) => LEGACY_SOURCES.includes(r.sourceBranch);
         const legacy = this.registry.reviews.filter(isLegacy);
@@ -232,7 +190,7 @@ export class LocalPrManager {
         const p = path.join(dir, 'comments.json');
         try {
             if (fs.existsSync(p)) { return JSON.parse(fs.readFileSync(p, 'utf-8')); }
-        } catch { /* ignore */ }
+        } catch { }
         return undefined;
     }
 
@@ -245,7 +203,7 @@ export class LocalPrManager {
         const dir = this.getReviewDir(review);
         try {
             if (fs.existsSync(dir)) { fs.rmSync(dir, { recursive: true }); }
-        } catch { /* ignore */ }
+        } catch { }
     }
 
     private emptyComments(review: LocalPr): CommentsFile {
@@ -263,7 +221,6 @@ export class LocalPrManager {
         const review = this.registry.reviews.find(r => r.id === id);
         if (!review) { return; }
 
-        // Remove comments directory
         const commentsDir = this.getReviewDir(review);
         if (fs.existsSync(commentsDir)) {
             fs.rmSync(commentsDir, { recursive: true });
@@ -310,12 +267,10 @@ export class LocalPrManager {
         return review?.reviewedFiles || [];
     }
 
-    /** The user-chosen base ref for the active review, or undefined for auto-detect. */
     getBaseOverride(): string | undefined {
         return this.getActiveReview()?.baseRef || undefined;
     }
 
-    /** Set (or clear, with undefined) the active review's base ref and persist it. */
     setBaseOverride(ref: string | undefined): void {
         const review = this.getActiveReview();
         if (!review) { return; }
@@ -332,7 +287,6 @@ export class LocalPrManager {
         return review?.reviewedHashes || {};
     }
 
-    /** Persist the reviewed-file set and their content fingerprints in one write. */
     setReviewedState(files: string[], hashes: { [filePath: string]: string }): void {
         const review = this.getActiveReview();
         if (review) {
@@ -342,12 +296,10 @@ export class LocalPrManager {
         }
     }
 
-    /** The merge-base the reviewed snapshots were last rebased against, if recorded. */
     getReconciledBase(): string | undefined {
         return this.getActiveReview()?.reconciledBase;
     }
 
-    /** Record the merge-base the snapshots are now current against. */
     setReconciledBase(ref: string): void {
         const review = this.getActiveReview();
         if (review) {

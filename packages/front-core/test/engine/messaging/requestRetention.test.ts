@@ -1,9 +1,3 @@
-/**
- * What the requests store keeps of incoming requests: each sender's and the account's newest unpaid
- * ones within the approved budgets, none dropped before the history is at the chain head, the
- * once-a-session trim, and older builds' rows on upgrade. The store runs over memory, with its
- * payments and milestones held by the test.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
 import {
@@ -21,7 +15,6 @@ import { encodeRecord } from "../../../src/engine/store/persistentStore"
 import { memoryStore } from "../../../src/engine/store/store"
 import type { TokenTransaction } from "../../../src/types/transactions"
 
-/** The approved budgets, written out so that a change to them fails here. */
 const SENDER = { count: 20, bytes: 16 * 1024 }
 const ACCOUNT = { count: 500, bytes: 256 * 1024 }
 
@@ -46,7 +39,6 @@ const incoming = (n: number, over: Partial<StoredRequest> = {}): StoredRequest =
   ...over,
 })
 
-/** A request from `tag` with every field at its wire cap, its note in three-byte characters. */
 const large = (n: number, tag = "m".repeat(MAX_TAG_LENGTH)) =>
   incoming(n, {
     contactTag: tag,
@@ -58,10 +50,8 @@ const large = (n: number, tag = "m".repeat(MAX_TAG_LENGTH)) =>
     expiresAt: 1_700_000_000_000,
   })
 
-/** A request from `tag`. */
 const from = (n: number, tag: string) => incoming(n, { contactTag: tag })
 
-/** This account's send that paid request `n`. */
 const paying = (n: number): TokenTransaction => ({
   id: `send-${n}`,
   action: "send",
@@ -80,13 +70,11 @@ const paying = (n: number): TokenTransaction => ({
   },
 })
 
-/** Writes `rows` straight into storage at `version`, as the build that saved them would have. */
 function preload(backend: MemoryBackend, rows: StoredRequest[], version = "5") {
   for (const row of rows) backend.entries.set(`${PREFIX}${row.id}`, encodeRecord(row))
   backend.entries.set("acct/meta/requests", version)
 }
 
-/** The account's requests over `backend`, as a page load opens them. */
 async function open(
   backend: MemoryBackend,
   {
@@ -112,7 +100,6 @@ async function open(
   return { requests, head, db, payments }
 }
 
-/** The incoming requests saved under `backend`, as the next load reads them. */
 function saved(backend: MemoryBackend, tag?: string) {
   const rows = [...backend.entries]
     .filter(([key]) => key.startsWith(PREFIX))
@@ -128,7 +115,6 @@ function saved(backend: MemoryBackend, tag?: string) {
 const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
-/** Saved requests from 26 senders, `each` apiece, then 10 that arrive from a late sender. */
 async function fillAccount(
   backend: MemoryBackend,
   each: number,
@@ -170,7 +156,6 @@ describe("incoming request budgets", () => {
 
   it("keeps an older request that fits where a newer one did not, and drops that one again when it arrives again", async () => {
     const backend = memoryBackend()
-    // Older builds let a note run to 500 characters.
     const big = (n: number) => incoming(n, { note: "中".repeat(400) })
     const fit = Math.floor(SENDER.bytes / bytesOf(encodeRecord(big(2))))
     const gap = SENDER.bytes - fit * bytesOf(encodeRecord(big(2)))
@@ -299,7 +284,6 @@ describe("the once-a-session trim", () => {
       range(2, SENDER.count + 1).map((n) => incoming(n)),
     )
     const { requests, db } = await open(backend, { rows: [paying(1)] })
-    // Another write holds the queue while the save and then the trim read the payments.
     let release = () => {}
     const holding = db.write(() => new Promise<void>((resolve) => (release = resolve)))
     const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -346,7 +330,6 @@ describe("the once-a-session trim", () => {
     const { requests, head } = await open(backend, { atHead: false })
     vi.useFakeTimers()
     vi.spyOn(console, "warn").mockImplementation(() => {})
-    // The task's wait for the history runs out before the history is at head.
     const runtime = sessions(startRuntime, { after: async () => true, reached: () => head.get() })
     runtime.tasks.push(incomingRequestTrim(requests))
     runtime.start()
@@ -365,7 +348,6 @@ describe("the once-a-session trim", () => {
 describe("requests store v4 migration", () => {
   it("strips a declined incoming request and keeps the rest as saved, and the trim then drops rows too large to keep", async () => {
     const backend = memoryBackend()
-    // Older builds let a note run to 500 characters and a tag to 32.
     const longNote = "n".repeat(500)
     const rows: StoredRequest[] = [
       incoming(1, { amountAtomic: "9".repeat(60_000), networkId: "n".repeat(60_000) }),

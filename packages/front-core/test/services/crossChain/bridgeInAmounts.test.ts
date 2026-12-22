@@ -9,7 +9,6 @@ describe("what a bridge-in that ended short names", () => {
   it.each([
     ["refunded", bridged, { symbol: "USDC", amount: 4_990_000n, decimals: 6, other: true }],
     ["expired", bridged, { symbol: "USDC", amount: 4_990_000n, decimals: 6, other: true }],
-    // Nothing left the wallet: the origin coin stayed.
     ["failed", bridged, dai],
     ["signing", bridged, dai],
     ["refunded", undefined, dai],

@@ -35,7 +35,6 @@ import { errorMessage } from "../../../errors/catalog"
 import { savedTag, savedTagName } from "@obsidion/wallet-features/contactName"
 import { useContactDirectory } from "../../../session/contacts"
 
-/** How deep each step sits, so a step back swaps the other way. */
 const STEP_DEPTH = { detail: 0, confirm: 1 } as const
 
 const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: StatusBadgeStyle }> = {
@@ -45,13 +44,6 @@ const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: Stat
   cancelled: { label: copy.status.cancelled, badge: "cancelled" },
 }
 
-/**
- * Detail sheet for a payment request in the contact chat (ULT-671 page 5): the stored row's
- * fields plus, for an open outgoing request, a cancel chain (confirm, local flip, close). Cancelling only flips the local row — the peer's copy stays until an XMTP cancel
- * signal exists. `initialStep="confirm"` enters at the confirm sheet (the bubble's and the
- * activity rows' inline Cancel). `tag` falls back to the stored row's contact tag when the caller
- * doesn't know the counterparty (a feed row).
- */
 export function RequestDetailModal({
   requestId,
   tag,
@@ -63,11 +55,9 @@ export function RequestDetailModal({
 }: {
   requestId: string
   tag?: string
-  /** Whether the person is a saved contact, which colors their avatar; read from the contacts when unset. */
   saved?: boolean
   initialStep?: "detail" | "confirm"
   remind?: RemindState
-  /** Offers Remind beside Cancel on an open outgoing request. */
   onRemind?: () => void
   onClose: () => void
 }) {
@@ -123,7 +113,6 @@ export function RequestDetailModal({
   const txHash = row.fulfillmentTxHash
   const handle = tag ?? row.contactTag
   const chatPath = handle ? `/contacts/${encodeURIComponent(handle)}` : null
-  // On the chat page itself, closing the sheet is the way there.
   const openChat = chatPath
     ? () => {
         onClose()

@@ -132,15 +132,12 @@ import type { SavedL1Wallet } from "@obsidion/front-core"
 import { permittedAccount } from "@obsidion/front-core"
 import type { WalletKind } from "@obsidion/wallet-features/deposit/depositStart"
 
-/** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]
 
-/** The smallest deposit the relayer sweeps, as the limits drawer states it. */
 const MINIMUM_DEPOSIT = "$1"
 
 const coinName = (token: DepositTokenOption) => tokenName(token.symbol)
 
-/** "USDC, USDT and DAI". */
 const listed = (symbols: string[]) =>
   symbols.length < 2
     ? symbols.join("")
@@ -149,30 +146,18 @@ const listed = (symbols: string[]) =>
         last: symbols.at(-1)!,
       })
 
-/** The coin the screen opens on: Main's settlement token when offered. */
 const defaultCoin = (tokens: DepositTokens) =>
   tokens.offered.find((t) => t.address === tokens.settlement.address) ?? tokens.offered[0]!
 
-/**
- * Deposit: pick a coin, then a sheet hands out a single-use SIPA address for THIS wallet's
- * `<tag>.<ensDomain>` to copy or scan, or funds it from a connected wallet. Anything sent there is
- * discovered and credited automatically by the SIPA sync loop mounted in WalletGate; the screen
- * watches the address itself so the sheet can say when funds are spotted. With `onClose` it is
- * Home's sheet: the coin pick, then the same address sheet. With `over` it is the deposit modal over
- * the page that opened it. An owed registration's address takes the place of a fresh deposit address.
- */
 export function DepositScreen(props: DepositScreenProps) {
   const session = useSession()
   const owed = useStore(session.owedRegistration) !== null
-  // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
   const open = useOpenRegistration(session)
   const known = open === null || open.stage !== undefined
-  // A registration settles on the fee token's row.
   const intent = owed ? "registration" : "deposit"
   const { tokens, failed, retry } = useDepositTokensRead(session, intent)
   if (known && tokens?.offered.length) return <DepositScreenBody {...props} tokens={tokens} />
   const title = owed ? depositCopy.titleActivate : depositCopy.landing.title
-  // A table that offers Main no token has nothing to deposit, as when it cannot be read.
   const status = (
     <DepositTokensStatus failed={failed || (!!tokens && !tokens.offered.length)} onRetry={retry} />
   )
@@ -185,14 +170,9 @@ type DepositScreenProps = (
   | { onClose: () => void; over?: undefined }
   | {
       onClose?: undefined
-      /**
-       * The deposit modal, over the page that opened it, from the saved wallet `saved` when set:
-       * the network and coin, then how to send. Closing it calls `onClose`.
-       */
       over: { saved?: SavedL1Wallet; onClose: () => void }
     }
 ) & {
-  /** Where the screen and its sheets open on their first showing. */
   start?: DepositStart
 }
 
@@ -210,8 +190,6 @@ function DepositScreenBody({
   const assetUnits = useAssetUnits(session)
   const [investing, setInvesting] = useState<InvestCoin>()
   const handle = useStore(session.identity).value?.handle
-  // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
-  // publishing a deposit address for a name that may be lost must not happen at all.
   const claiming = useTagPresentationPending(session)
   const escalated = useRegistrationEscalated(session)
   const owedRegistration = useStore(session.owedRegistration)
@@ -222,12 +200,10 @@ function DepositScreenBody({
   const { l1Chain, l1ChainId, l1RpcUrl } = config
   const chainName = l1Chain.name
   const l1 = useL1Wallet({ expectedChainId: l1ChainId, rpcUrl: l1RpcUrl })
-  // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
   useOpened(() =>
     analytics.fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined),
   )
-  // Filled below once this render's callbacks exist: the flow reads it when the wallet changes.
   const screenInputs = {} as DepositScreenInputs
   const steps = useScreenFlow(screenInputs, (latest) =>
     openDepositScreenFlow(
@@ -246,8 +222,6 @@ function DepositScreenBody({
         demoDepositAddress: session.demoDepositAddress,
         prover: session.page.prover.state,
         holds: session.unresolvedSends.view,
-        // Over Home the flow opens at once; on the page a card opens it. A registration skips the
-        // privacy step. The default pick, when Main offers it: a pinned product row is never offered.
         initial: depositScreenStart(start, {
           picking: !onClose ? "closed" : owed ? "coin" : "privacy",
           token:
@@ -261,7 +235,6 @@ function DepositScreenBody({
     ),
   )
   const screen = useStore(steps.state)
-  // The start holds for the first showing only: closing the flow ends it.
   const opening = screen.start
   const { sheet: openSheetKind, funded, lastReadAt, readError } = screen
   const sheetOpen = openSheetKind?.kind === "address"
@@ -275,10 +248,8 @@ function DepositScreenBody({
   const target = useStore(steps.target)
   const { handOut } = steps
   const handedOut = useStore(handOut.state)
-  // A start that holds the address back as creating or capped.
   const seededAddress = opening?.address
   const heldBack = seededAddress === "creating" || seededAddress === "capped"
-  // A demo page's fixture address stands in for a derived one.
   const demo = selectDemoAddress(session.demoDepositAddress, screen, handle, claiming)
   const deposit = handedOut.address ?? demo
   const generating = !!handedOut.running || heldBack
@@ -287,8 +258,6 @@ function DepositScreenBody({
   const withheld = !!shown?.withheld
   const paused = !!shown?.paused
   const sending = !!shown?.sending
-  // Nothing copies, scans or funds an address that waits on its broadcast, on paused registrations,
-  // or on a transfer this wallet sent it.
   const unoffered = withheld || paused || sending
   const busy = useUserFlowActive(useSession())
   const canFund = bridgeMode || !!l1.account
@@ -297,17 +266,10 @@ function DepositScreenBody({
   const bridge = acrossBridge(config)
   const bridgeIn = useStore(session.page.bridgeInProvider, serviceStatus) === "ready"
   const savedWallets = useSavedL1WalletList(Infinity).wallets
-  // A desktop send may have been approved without a known hash: that address may still be funded, so
-  // new funding waits until funds reach it or the user starts again.
   const holds = session.unresolvedSends
   const saved = unresolvedSendState(useStore(holds.view))
-  // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
-  // until event discovery creates the store record, then that record as it advances.
   const { records } = useStore(session.sipaDeposits.view)
-  // Funds reached the address the unresolved send was going to: its deposit shows, and closing it
-  // ends the hold. A close whose clear failed still closes; the saved hold reopens it on the next visit.
   const { hold, unresolved, arrived: arrivedShown } = selectDepositHold(screen, saved, records)
-  // Nothing new is offered while the saved holds are still being read.
   const offering = depositsOffered(hold) && !sending
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.deposit.address.toLowerCase())
@@ -316,12 +278,10 @@ function DepositScreenBody({
     shown ? selectSipaDeposit(set, shown.address) : undefined,
   )
   const addressRecord = shownRecord
-  // The spotted deposit is in the private funds once the rail has claimed its sweeps.
   const landed =
     addressRecord && sipaSweepsReceived(addressRecord)
       ? depositArrivedFigure(addressRecord, tokens)
       : undefined
-  // The user's explicit choice; the hold stays until the saved marker is really gone.
   const clearHold = useCallback(
     (only?: { address?: string }) =>
       holds.apply({ type: "cleared", only }).then(
@@ -335,43 +295,34 @@ function DepositScreenBody({
   )
   const coins = tokens.offered
   const investCoins = useInvestCoins(session, tokens, coins, owed || claiming)
-  // A bridge-in to an investing asset lands as the coin its deposit address asks for.
   const investLandings = useBridgeInvested(session, investCoins, owed || claiming)
   const settlement = settlementOf(tokens, token)
   const flow = screen.picking
   const closeFlow = () => (onClose ? onClose() : steps.pick("closed"))
   const quote = steps.quote()
-  // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the sweep
-  // still takes the real fee. Copy/Deposit stay disabled until it loads.
   const { facts, pending: quoteLoading, failed: quoteFailed } = selectQuote(useStore(quote))
   const fee = facts?.fee
-  // A target's sweep takes its own fee, so a deposit sent to it is shown at that fee.
   const sentFacts =
     facts && target?.fee !== undefined ? { ...facts, sweepFeeAtomic: target.fee } : facts
   const sentRecord = sent
     ? sentDepositRecord(sent.deposit, stored, l1ChainId, sentFacts, sent.at)
     : undefined
 
-  /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
   const beginFunding = useCallback(() => {
     if (!offering || fee == null || (claiming && !target)) return
-    // The sheet moves the wallet's money, so it opens only for an address whose broadcast landed.
     if (shown) return steps.open({ kind: "fund" })
     if (!generating) void handOut.handOut().then((ok) => ok && steps.open({ kind: "fund" }))
   }, [offering, fee, shown, generating, handOut, claiming, target, steps])
 
   const switching = selectSwitch(screen, l1)
-  /** Fund or bridge in from the connected wallet; a saved one must be the account it has selected. */
   const beginWallet = useCallback(
     (kind: WalletKind, saved?: SavedL1Wallet) => {
       if (kind === "fund" && bridgeMode) return beginFunding()
-      // The wallet as it is now: a held step carries on before the render that shows it.
       const { account: connected, accounts } = session.page.l1Wallet.view.get()
       if (!connected) {
         steps.awaitConnect({ kind, saved })
         return void l1.connect()
       }
-      // The wallet is asked for a saved account it has not granted; this carries on once it does.
       if (saved && !pickAccount({ ...l1, accounts }, saved.address))
         return steps.awaitAccount({ kind, saved })
       if (kind === "fund") beginFunding()
@@ -383,8 +334,6 @@ function DepositScreenBody({
     (saved?: SavedL1Wallet) => beginWallet("bridge", saved),
     [beginWallet],
   )
-  // A target's sweep takes its own fee, not the plain deposit fee. Priced in the settlement token,
-  // which a stablecoin matches one to one.
   const depositFee = target
     ? target.fee !== undefined
       ? formatUnits(target.fee, settlement.decimals)
@@ -392,7 +341,6 @@ function DepositScreenBody({
     : fee
   const ready = !!shown && !unoffered && !generating && fee != null
   const qrToken = token.address
-  // A swapped token is converted into its row's token before the portal credits it.
   const swap = token.swapped
   const route: AddressRoute = {
     kind: "deposit",
@@ -403,7 +351,6 @@ function DepositScreenBody({
   }
   const valuation = depositValuation(token, tokens)
   const maxSend = maximumSendAtomic(route, valuation)
-  // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity(session, { kind: "active", token: token.settlesIn })
   const arrivalMinutes = useDepositArrivalMinutes(session)
   const now = useStore(session.page.wallClock)
@@ -416,7 +363,6 @@ function DepositScreenBody({
     exactCredit: !swap,
   })
   const capacityKnown = capacityEligibility.kind === "amount-unknown"
-  // No figure fits a swap: the settlement credited is set by the swap.
   const fitsNow =
     !swap && capacityKnown && !capacityEligibility.zero
       ? maximumSendForCapacity(route, capacityEligibility.snapshot.availableAtomic, valuation)
@@ -431,10 +377,7 @@ function DepositScreenBody({
     capacityView.tone === "ok" || capacityView.tone === "checking"
       ? undefined
       : [capacityView.statusText, capacityView.detailText].filter(Boolean).join(" ")
-  // A swapped coin's credit is set by the swap rate, so no figure is promised for it.
-  // The sweep floors each coin on its own, so only what the address holds in the picked coin counts.
   const held = token.symbol === settlement.symbol ? target?.held ?? 0n : 0n
-  // The least to send, before the address: a target's ask, less what its address holds.
   const askLeft =
     target?.ask === undefined
       ? undefined
@@ -460,7 +403,6 @@ function DepositScreenBody({
       }
     />
   )
-  /** The address sheet re-reads the limit in place; the privacy step leaves it to About limits. */
   const limitRow = (checkAgain: boolean) => (
     <LimitsRow
       label={depositCopy.limits.now}
@@ -570,10 +512,6 @@ function DepositScreenBody({
 
   const decimals = { coin: token.decimals, settlement: settlement.decimals }
 
-  // `l1.connect` only opens the wallet picker; the account lands later, so the click that asked to
-  // fund would otherwise stop at "Wallet connected" and need a second one. A successful pick cannot
-  // close the picker ahead of its account: wagmi stores the connection before RainbowKit closes it,
-  // and the L1 wallet hears of the close after RainbowKit's render.
   const latestScreen: DepositScreenInputs = {
     bridgeMode,
     resume: (kind, saved) =>
@@ -583,13 +521,8 @@ function DepositScreenBody({
     leave: () => onClose?.(),
   }
   Object.assign(screenInputs, latestScreen)
-  // A third-party send leaves no local trace: the rail's record of the address is what moves the
-  // sheet to spotted, and the sweep credits it. The demo's fake L1 reports a balance for every
-  // address, which would read as an instant external send; the connected-wallet path is tracked by
-  // its own detail sheet.
   const watched = useDepositWatch(session, (steps.watched() as Address | undefined) ?? null)
 
-  /** A check, on demand. */
   const refresh = () => {
     if (!shown || !qrToken || refreshing) return
     setRefreshing(true)
@@ -602,16 +535,12 @@ function DepositScreenBody({
       .finally(() => setRefreshing(false))
   }
 
-  // Copying is the hand-off: after the copied feedback the sheet waits for the funds. A refused
-  // clipboard copies nothing, so the sheet stays put.
   const copyAddress = () => {
     if (!shown) return
     void writeClipboard(shown.address).then((ok) => ok && steps.copied())
   }
-  /** A coin row: the sheet for that coin, deriving an address when none is held yet. */
   const openSheet = (next: DepositTokenOption) => {
     if (!offering) return
-    // The picker sets the coin before the sheet opens, so `token` cannot tell the last one shown.
     steps.coin(next.symbol)
     if (funded == null) steps.pickToken(next)
   }
@@ -626,8 +555,6 @@ function DepositScreenBody({
           to: shown.address,
         })
       : undefined
-  // The sweep cannot credit an amount over the per-transaction limit; over current capacity, or with
-  // none, it waits. Unknown capacity promises nothing either way.
   const spottedProblem: DepositSpottedProblem | undefined =
     funded == null
       ? undefined
@@ -636,8 +563,6 @@ function DepositScreenBody({
       : (capacityKnown && capacityEligibility.zero) || (fitsNow !== undefined && funded > fitsNow)
       ? "capacity"
       : undefined
-  // The least the funding sheet may credit, in the picked coin: the floor less what the sweep
-  // takes (the sheet adds that fee to what it sends) and less what the address already holds.
   const targetMinimum =
     target?.floor !== undefined && target.fee !== undefined
       ? formatUnits(
@@ -666,7 +591,6 @@ function DepositScreenBody({
   const bridgeRecipient = async () =>
     (shown?.address as Address | undefined) ??
     ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
-  // The desktop launcher signs Ethereum sends only, through its helper page.
   const canBridge = !!bridge && !!bridgeIn && !owed && !bridgeMode
   const tagLabel = handle ? `@${handle}` : depositCopy.tagFallback
   const walletLabel = l1.account
@@ -677,8 +601,6 @@ function DepositScreenBody({
     : bridgeMode
     ? depositCopy.fromBrowser
     : depositCopy.connectWallet
-  // Only a registration that needs attention, or one whose deposit is in, leads to the claim page,
-  // which resolves it. An owed one that needs no check is this screen's to ask for.
   const claimingBlock = claiming && !target && owedRegistration?.needsCheck !== false && (
     <>
       <button
@@ -740,14 +662,12 @@ function DepositScreenBody({
       </div>
     </div>
   )
-  // Paused registrations ask for nothing: no coin to pick and no address to send to.
   const pausedBlock = paused && (
     <div className="ww-deposit__unresolved" role="status" data-testid="deposit-paused-status">
       <b>{pausedCopy.title}</b>
       <p>{pausedCopy.notice}</p>
     </div>
   )
-  // A transfer this wallet sent the address may still land: nothing new is asked until it does.
   const sendingBlock = sending && (
     <div className="ww-deposit__unresolved" role="status" data-testid="deposit-transfer-pending">
       <b>{walletSendCopy.stages.confirming}</b>
@@ -757,7 +677,6 @@ function DepositScreenBody({
   const shownCoin =
     (!owed || tagConfirmed) && !claimingBlock && !holdBlock && !pausedBlock && !sendingBlock
 
-  /** In the deposit modal the sheet goes back to the step before it and closes the modal. */
   type InFlow = {
     onBack: () => void
     onClose: () => void
@@ -809,9 +728,7 @@ function DepositScreenBody({
       ask={owed && <RegistrationAskLine />}
       onBack={flow?.onBack}
       onClose={() => {
-        // A copy's pending hand-off is dropped; a sheet already waiting keeps waiting.
         steps.shut("address")
-        // Funds spotted: the deposit carries on in Activity, so the screen is done.
         if (phase === "spotted") {
           flow?.onClose()
           return onClose ? onClose() : navigate("/")
@@ -822,7 +739,6 @@ function DepositScreenBody({
     />
   )
 
-  // The saved wallet the modal was opened from names the connected account it is.
   const savedName =
     entry?.saved && entry.saved.address.toLowerCase() === l1.account?.toLowerCase()
       ? entry.saved.name
@@ -850,9 +766,7 @@ function DepositScreenBody({
         onClose={flow?.onClose ?? (() => steps.shut("fund"))}
         onSent={(next) => {
           steps.open({ kind: "sent", deposit: next, at: session.page.now() })
-          // The address was spent; the next visit derives a fresh one.
           dropAddress()
-          // A known hash replaces the hold; if it cannot be removed, the funded record ends it.
           void bestEffort("unknown", clearHold({ address: next.address }))
         }}
         onSendFailed={() => steps.shut("sent")}
@@ -864,19 +778,15 @@ function DepositScreenBody({
           })
         }
         onNotApproved={(submission) =>
-          // Its hold can land after the refusal; nothing was sent, so it goes.
           void bestEffort("unknown", holds.apply({ type: "cleared", only: { submission } }))
         }
         onSendUnresolved={() => {
-          // The hold was saved before the approval; this page holds even if it is gone now.
           steps.held({ id: "send", address: shown.address, at: session.page.now() })
           steps.shut("fund")
-          // That address may already hold the transfer; it is never offered again.
           dropAddress()
         }}
       />
     )
-  /** A sent deposit's status, or its detail once it needs recovery. */
   const sentSheet = (record: SipaDeposit, onDone: () => void) =>
     SENT_ENDED.includes(record.phase) ? (
       <DepositDetailModal
@@ -944,7 +854,6 @@ function DepositScreenBody({
             unit={depositUnit(assetUnits, sentRecord)}
             onClose={() => {
               steps.shut("sent")
-              // A registration's deposit is in flight: asking for it again risks a second payment.
               if (onClose) onClose()
               else navigate("/")
             }}
@@ -1103,7 +1012,6 @@ function DepositScreenBody({
     )
 
   const closeEntry = steps.close
-  /** The sheet the deposit modal shows over its own steps, latest first. */
   const entrySheet = (nav: DepositFlowNav): DepositFlowSheet | undefined => {
     const inFlow = (onBack: () => void) => ({ onBack, onClose: closeEntry })
     const onL1 = (next: DepositOrigin) => next.chainId === l1ChainId
@@ -1113,7 +1021,6 @@ function DepositScreenBody({
       case "sent":
         return sentRecord && { key: "sent", node: sentSheet(sentRecord, closeEntry) }
       case "switch":
-        // Over the fund or bridge sheet it was asked from.
         return { key: "switch", node: switchSheet(inFlow(steps.dropAccount)) }
       case "fund": {
         const node = fundSheet({
@@ -1125,10 +1032,8 @@ function DepositScreenBody({
           ? {
               key: "fund",
               node,
-              // The flow already picked the L1 coin the sheet sends.
               onOrigin: (next) => {
                 if (onL1(next)) return "kept"
-                // Another chain bridges in from the same wallet.
                 if (!l1.account || !bridge || !bridgeIn) {
                   steps.shut("fund")
                   return "closed"
@@ -1159,10 +1064,8 @@ function DepositScreenBody({
           ? {
               key: "bridge",
               node,
-              // The sheet follows a bridged origin itself.
               onOrigin: (next) => {
                 if (!onL1(next)) return "kept"
-                // Ethereum sends from the same wallet to the address already made for it.
                 if (!offering || !shown || fee == null || (claiming && !target)) {
                   steps.shut("bridge")
                   return "closed"
@@ -1209,7 +1112,6 @@ function DepositScreenBody({
             }
           : undefined
       }
-      // The wallet's chain, once the account the flow sends from is the connected one.
       walletChainId={
         l1.account &&
         (!entry.saved || entry.saved.address.toLowerCase() === l1.account.toLowerCase())
@@ -1243,14 +1145,12 @@ function DepositScreenBody({
                   steps.sender(saved)
                   if (permittedAccount(l1.accounts, saved.address))
                     return void pickAccount(l1, saved.address)
-                  // An account of another wallet connects that wallet first.
                   const inWallet = !!l1.account && savedInWallet(saved.entry, l1.walletName)
                   if (inWallet) void l1.switchAccount(saved.address)
                   else l1.connectAnother()
                   steps.awaitAccount({ kind: fundOpen ? "fund" : "bridge", saved })
                 }}
                 onPicked={(changed) => {
-                  // A new account is not known yet; the connected one is its saved wallet, if any.
                   steps.sender(
                     changed
                       ? undefined
@@ -1277,7 +1177,6 @@ function DepositScreenBody({
 
   return (
     <>
-      {/* However the flow ends, the page that opened it takes back. */}
       {flowModal || investSheet || <Opened fire={over.onClose} />}
       {otherSheets}
     </>

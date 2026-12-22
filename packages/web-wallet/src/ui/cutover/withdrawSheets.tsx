@@ -1,4 +1,3 @@
-/** The withdrawal's sheets: the destination (Figma 392:2145) and the review (392:2317, 392:3064, 400:1998). */
 import type { ReactNode } from "react"
 import { isAddress } from "viem"
 import { Icon, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
@@ -32,7 +31,6 @@ function ScreeningLine({ screening }: { screening: Screening }) {
   )
 }
 
-/** W3: the address the funds go to, checked and ticked before Continue opens. */
 export function DestinationSheet(props: {
   address: string
   onAddress: (value: string) => void
@@ -94,28 +92,18 @@ export interface ReviewFigures {
   total: string
   spendable: string
   savings: string
-  /** "-$0.35" from the amount, or "~$1.65" in ETH. */
   fee: string
   receive: string
 }
 
-/**
- * W4 and F1 Review: the figures, then the passkey. E2, when the wallet's gas is more than the
- * balance, makes the upgrade the primary and the withdrawal the quiet choice.
- */
 export function ReviewSheet(props: {
   route: "zk-money" | "wallet"
-  /** The lead under the title: the address, or where the gas comes from. */
   lead: ReactNode
   figures: ReviewFigures
-  /** Notes under the figures, such as what is already sent. */
   notes?: ReactNode
   screening?: Screening
-  /** The wallet's gas is more than the balance. */
   lowBalance?: boolean
-  /** The connected wallet's name, for the steps. */
   wallet?: string
-  /** A figure could not be read: the primary reads them again. */
   failed?: boolean
   disabled?: boolean
   onConfirm: () => void

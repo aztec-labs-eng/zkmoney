@@ -40,16 +40,13 @@ const CURRENT = generation({
   namePortal: "0x00000000000000000000000000000000000000e2" as Address,
 })
 
-/** The account `BOOTSTRAP` gets under `factory`, as the resolver predicts it. */
 const accountUnder = (factory: Address) => predictAccountAddressLocally(factory, BOOTSTRAP)
-/** What a factory built from `OxideAccountFactory` clones: its nonce-1 deployment. */
 const nonceOneOf = (factory: Address) => getContractAddress({ from: factory, nonce: 1n })
 
 const OLD_ACCOUNT = accountUnder(OLD.accountFactory)
 const NEW_ACCOUNT = accountUnder(CURRENT.accountFactory)
 
 interface Chain {
-  /** What a factory's own `predictAccountAddress` answers; the resolver must never ask. */
   accounts?: Record<string, Address>
   names?: Record<string, Hex>
   records?: Record<string, { l2Address: string; rollupVersion?: bigint }>
@@ -210,9 +207,6 @@ describe("resolveOxideIdentity", () => {
   })
 
   it("never asks the catalog's factory who the user is", async () => {
-    // A shim the admission checks let through: its own code at nonce 1, behind the genuine name
-    // portal. Its RPC answer points at an account the attacker registered, whose record names the
-    // victim's L2 address.
     const SHIM = generation({
       fpcAddress: `0x${"dd".repeat(32)}`,
       accountFactory: "0x00000000000000000000000000000000000000c9" as Address,
@@ -313,7 +307,6 @@ describe("resolveOxideIdentity", () => {
         BOOTSTRAP,
         L2,
       ).then((resolved) => (outcome = resolved))
-      // Admission, the names, then the named account's metadata registry and record.
       await vi.advanceTimersByTimeAsync(4 * ROUND_TRIP_MS)
       expect(outcome).toMatchObject({ kind: "verified", identity: { account: OLD_ACCOUNT } })
     } finally {
@@ -368,7 +361,6 @@ describe("resolveOxideIdentity", () => {
       expect(outcome.kind).toBe("verified")
       const identity = outcome.kind === "verified" ? outcome.identity : undefined
       expect(identity?.account).toBe(NEW_ACCOUNT)
-      // Admitted, but never a live sponsorship target.
       expect(identity?.generations).toEqual([])
     })
 
@@ -469,7 +461,6 @@ describe("resolveOxideIdentity", () => {
       )
 
     it("refuses instead of offering a claim when the account's factory is in the missing source", async () => {
-      // The account sits under OLD, which only the missing source would have listed.
       const outcome = await partial(registeredUnderOld, [CURRENT])
       expect(outcome.kind).toBe("inconclusive")
       expect(() => requireVerifiedIdentity(outcome)).toThrow(

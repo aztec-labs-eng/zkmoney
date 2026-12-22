@@ -12,7 +12,6 @@ import { uniswapV3Steps } from './steps/uniswap_v3.js';
 import { userOpSteps } from './steps/user_op.js';
 import { type WethConfig, wethSteps } from './steps/weth.js';
 
-/** An address, plus what the adapter fixes at deploy time. */
 export type AdapterConfigs = {
   makerPsm: AdapterConfig;
   curve: AdapterConfig;
@@ -28,7 +27,6 @@ export type AdapterConfigs = {
   cctp: CctpConfig;
 };
 
-/** The steps of each adapter in `configs`. An absent or `undefined` config has none, and other keys are ignored. */
 export function adapters<const A extends Partial<AdapterConfigs>>(p: { chainId: bigint; configs: A }): Adapters<A> {
   const bound = Object.entries(p.configs).flatMap(([key, config]) => {
     const steps = STEPS[key as keyof AdapterConfigs] as ((config: unknown, chain: Chain) => unknown) | undefined;
@@ -37,7 +35,6 @@ export function adapters<const A extends Partial<AdapterConfigs>>(p: { chainId: 
   return Object.fromEntries(bound);
 }
 
-/** Required where the config is, optional where it may be `undefined`. */
 type Adapters<A extends Partial<AdapterConfigs>> = {
   [K in AdapterKey<A> as undefined extends A[K] ? never : K]: StepsOf<K, A[K]>;
 } & {
@@ -49,7 +46,6 @@ type Adapters<A extends Partial<AdapterConfigs>> = {
 
 type AdapterKey<A> = keyof A & keyof AdapterConfigs;
 
-/** The steps of adapter `K`, with the token types of its config `C`. */
 type StepsOf<K extends keyof AdapterConfigs, C> = K extends 'weth'
   ? C extends WethConfig<infer Weth>
     ? ReturnType<typeof wethSteps<Weth>>

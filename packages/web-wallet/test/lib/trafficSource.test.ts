@@ -9,7 +9,6 @@ import {
   captureLanding,
 } from "../../src/lib/trafficSource"
 
-// The API drops a prop value it does not list, so a new channel or source must land there too.
 it("every attributed event's channel and source survive the API's projection", () => {
   for (const event of ATTRIBUTED_EVENTS) {
     const spec = ONBOARDING_EVENT_PROPS.get(event) ?? {}
@@ -72,13 +71,11 @@ describe("a visit handed out of an app's browser", () => {
     window.history.replaceState(null, "", "/?welcome-back&utm_source=email&via=site")
     const landing = captureLanding(0)
     expect(landing.attribution()).toEqual({ channel: "welcome_back", source: "email" })
-    // The past-user check drops `welcome-back` from the address, which keeps `via=site`.
     expect(landing.withSource("https://wallet.zk.money/?utm_source=email&via=site")).toBe(
       "https://wallet.zk.money/?utm_source=email&via=welcome_back",
     )
     const handed = landing.withSource("https://wallet.zk.money/link#abc")
     expect(handed).toBe("https://wallet.zk.money/link?utm_source=email&via=welcome_back#abc")
-    // The phone's browser holds no stored attribution.
     localStorage.removeItem("webwallet.attribution")
     window.history.replaceState(null, "", handed.slice("https://wallet.zk.money".length))
     expect(captureLanding(0).attribution()).toEqual({ channel: "welcome_back", source: "email" })

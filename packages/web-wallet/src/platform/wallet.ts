@@ -1,7 +1,3 @@
-/**
- * The browser's PXE boot, over the store the active tab opened: the page's wallet runs it once the
- * page wants the wallet. A failed module download reloads the page, twice at most.
- */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
@@ -24,22 +20,17 @@ import { clearDownloadReloads, isModuleDownloadFailure, takeDownloadReload } fro
 import { isActiveTab, type TabState } from "./storage/activeTab"
 import { reloadPage } from "./storage/pageExit"
 
-/** The store the active tab opened for the PXE, or none in demo mode, which boots no PXE. */
 export type PxeBootTarget =
   | { kind: "demo" }
   | {
       kind: "pxe"
       store: AztecSQLiteOPFSStore
-      /** Checked against L1 before the store opened; the wallet is pinned to it. */
       identity: ChainIdentity
-      /** The Page's `now` when the boot began, for the boot's duration. */
       bootStartedAt: number
-      /** Opens of the store it took. */
       attempts: number
     }
 
 export type PxeTarget = Extract<PxeBootTarget, { kind: "pxe" }>
-/** `bb` is the page's bb.js options, which the PXE's prover starts on. */
 export type CreateWallet = (
   node: AztecNode,
   target: PxeTarget,
@@ -47,7 +38,6 @@ export type CreateWallet = (
   contractService: ContractServiceFactory,
 ) => Promise<ObsidionWallet>
 
-/** The node did not answer a request; the transport error rides as `cause`. */
 export const nodeUnreachable = (cause: unknown) =>
   new WalletError("node.unreachable", "node did not answer", { cause })
 
@@ -61,10 +51,6 @@ function isNodeFetchFailure(e: unknown): boolean {
   )
 }
 
-/**
- * The wallet pinned to the identity the active tab checked against L1, its waits on `pace`, its
- * sends on the page's `prover` and its tokens' immutables read from `tokenImmutables`.
- */
 export const createWallet =
   (
     config: WebWalletConfig,
@@ -88,7 +74,6 @@ export const createWallet =
           store: createLogger("pxe:store"),
           prover: createLogger("pxe:prover"),
         },
-        // The boot's bb.js, so the first proof downloads it no second time.
         proverOrOptions: bb,
         store,
       },
@@ -103,14 +88,8 @@ export const createWallet =
     )
   }
 
-/** Never settles: the page is reloading, so the boot stays pending. */
 const reloading = () => new Promise<never>(() => {})
 
-/**
- * Boots the PXE. A tab another tab took over while it booted keeps it pending: it is reloading, and
- * closed the store under the PXE, so a failure is expected. A failed module download reloads the
- * page, twice at most.
- */
 async function boot(
   node: AztecNode,
   target: PxeTarget,
@@ -129,7 +108,6 @@ async function boot(
     })
     clearDownloadReloads()
     if (!isActiveTab(tab)) return reloading()
-    // Starts the first anchor while the boot builds the rest. A failure leaves it to the first read.
     void bestEffort("unknown", wallet.advance())
     return wallet
   } catch (e) {
@@ -143,11 +121,6 @@ async function boot(
   }
 }
 
-/**
- * The page wallet's boot over the active tab's `target`, the wallet built by `create`; `tab` says
- * whether this page still runs the wallet, `analytics` hears that it booted, and the page's `now`
- * times it.
- */
 export const pxeBoot =
   (
     node: AztecNode,

@@ -1,11 +1,9 @@
-/** What the e2e specs copy from a page's console into the run log. */
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest"
 import type { Page } from "@playwright/test"
 import { forwardBrowserProblems } from "../../e2e/support/console"
 
 type Handler = (arg: unknown) => void
 
-/** A page whose console and uncaught errors the test drives. */
 function fakePage() {
   const handlers: Record<string, Handler[]> = {}
   const page = {

@@ -30,7 +30,6 @@ const events: Record<string, TransferEvent> = {
   "anchored": { type: "anchored", tier: "proposed" as Transaction["tier"], blockNumber: 7 },
 }
 
-// `status detailedStatus epoch`, or "-" when the row is left as it is.
 const P = "pending pending"
 const expected: Record<string, Record<string, string>> = {
   "interrupted": {

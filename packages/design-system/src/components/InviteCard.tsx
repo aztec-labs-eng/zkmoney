@@ -3,20 +3,15 @@ import { Icon } from "./Icon"
 export interface InviteCardProps {
   title: string
   body: string
-  /** The copy capsule's label, or its accessible name when `link` is shown. */
   copyLabel: string
   shareLabel: string
   onCopy: () => void
   onShare: () => void
-  /** "row" lays the card out in one line, the link in the copy capsule, as Wallet's Invite friends. */
   layout?: "card" | "row"
-  /** In the copy capsule in place of `copyLabel`, without its scheme. */
   link?: string
-  /** The link was just copied: the copy capsule's icon turns to a check. */
   copied?: boolean
 }
 
-/** A referral offer: a contacts glyph, a title over a line of copy, then Copy link and Share capsules. */
 export function InviteCard({
   title,
   body,

@@ -1,12 +1,3 @@
-/**
- * Oxide-token tests that drive oxide DA (TEE-attested transfers / withdraws) need a TEE signer
- * registered on the portal's `TeeRegistry` whose registration message is in the L1->L2 tree:
- * the token checks every signed operation against it.
- *
- * This helper deploys the L1 Nitro stack, publishes the counterfactual L2 token for its portal and
- * registers the signer (see `./tee/registerTeeSigner.ts`), trimmed for token-only tests.
- */
-
 import type { Account, BaseAccount } from "@aztec-labs/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -69,42 +60,29 @@ import {
   type RegistrationDeployOpts,
 } from "../tee/oxidePortalHarness.js"
 
-/** Anvil account #0 — the sandbox portal admin/relayer key. */
 export const OXIDE_SANDBOX_RELAYER_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
 
-/** L1 RPC for the oxide-token sandbox; override to run beside another anvil. */
 const SANDBOX_L1_RPC = process.env.SANDBOX_L1_RPC_URL || L1_RPC_URL.LOCAL
 
 export type SandboxTeePortalStack = {
   l1Deployment: Awaited<ReturnType<typeof deploySandboxOxidePortalStack>>
   publicClient: PublicClient
   relayerWallet: WalletClient
-  /** Signs every L1 tx of this stack. Its own key: files run side by side, and the sequencer
-   *  publishes from anvil #0, so a shared signer races on its nonce. */
   relayerPrivateKey: Hex
-  /** The stack's TEE signer on its `TeeRegistry`. */
   teeRegistration: TeeRegistration
 }
 
 export type SandboxTeePortalStackOptions = {
-  /** Publishes the stack's L2 token for the portal the factory predicts. */
   publishL2Token: PublishL2Token
   registration?: RegistrationDeployOpts
   caps?: PortalCapsOpts
   tokenName?: string
   tokenSymbol?: string
-  /** Binds the portal to this underlying ERC20 instead of a fresh test token. */
   existingTestToken?: Address
-  /** Signs the stack's L1 txs; the minter of `existingTestToken`. Default: a fresh funded key. */
   relayerPrivateKey?: Hex
 }
 
-/**
- * Deploy the L1 stack with its L2 token and register `teeSigner` on its `TeeRegistry`. Null when
- * the L1 RPC is unreachable. The registration message still has to reach L2:
- * {@link awaitTeeRegistrationMessage}.
- */
 export async function tryDeploySandboxTeePortalStack(
   node: AztecNode,
   teeSigner: LocalTeeSigner,
@@ -121,8 +99,6 @@ export async function tryDeploySandboxTeePortalStack(
   const nodeInfo = await node.getNodeInfo()
   const l1Wiring = aztecL1WiringFromNodeInfo(nodeInfo)
 
-  // Anvil mines each tx as it arrives, but viem's foundry chain has no block time, so its
-  // receipt waits would poll every 4s.
   const publicClient = createPublicClient({
     chain: foundry,
     transport: http(httpUrl),
@@ -150,9 +126,6 @@ export async function tryDeploySandboxTeePortalStack(
     {
       pubKeyX: teeSigner.publicKey.x,
       pubKeyY: teeSigner.publicKey.y,
-      // ethAddress is derived on-chain from the secp pubkey; TEEDraftKeys keeps
-      // the field for the post-registration eth-address lookup helpers, but the
-      // fixture no longer takes it as a separate input.
       ethAddress: teeSigner.ethAddress,
       encryptionPublicKey: teeSigner.encryptionPublicKey,
     },
@@ -160,9 +133,6 @@ export async function tryDeploySandboxTeePortalStack(
       relayerPrivateKey,
       l1Chain: foundry,
       l1RpcUrl: httpUrl,
-      // max(chain, wall): registerTeeSigner warps a lagging chain UP to wall clock before
-      // registering, so a fixture minted at a chain time > TEE_ATTESTATION_MAX_AGE behind wall
-      // would arrive stale; an ahead-of-wall chain needs chain time instead.
       l1ChainTimestampMillis:
         Math.max(Number(l1Block.timestamp), Math.ceil(Date.now() / 1000)) * 1000,
       registration: options.registration,
@@ -184,7 +154,6 @@ export async function tryDeploySandboxTeePortalStack(
   return { l1Deployment, publicClient, relayerWallet, relayerPrivateKey, teeRegistration }
 }
 
-/** The portal domain of `stack`: what its TEE signs operations under. */
 export function sandboxPortalDomain(
   stack: SandboxTeePortalStack,
   rollupVersion: bigint,
@@ -198,10 +167,6 @@ export function sandboxPortalDomain(
   }
 }
 
-/**
- * `teeSigner` bound to `stack`'s portal, and the `RegisteredTeeSigner` the wallet signs with once
- * the registration message is on L2.
- */
 export function linkSandboxTeeSigner(
   teeSigner: LocalTeeSigner,
   stack: SandboxTeePortalStack,
@@ -217,7 +182,6 @@ export function linkSandboxTeeSigner(
   }
 }
 
-/** Hands every sandbox test wallet the immutables of a token this harness published. */
 export function shareSandboxTokenImmutables(
   token: AztecAddress,
   immutables: OxideTokenImmutables,
@@ -225,7 +189,6 @@ export function shareSandboxTokenImmutables(
   shareTokenImmutables(token, async () => immutables)
 }
 
-/** Hands every sandbox test wallet the immutables of the shared stack's tokens, read from their L1 portals. */
 export function shareStackTokenImmutables(
   client: PublicClient,
   ...tuples: { l2Token: string; portal: string }[]
@@ -238,10 +201,6 @@ export function shareStackTokenImmutables(
     )
 }
 
-/**
- * A {@link PublishL2Token} that publishes through `tokenService` from `deployer`; `published` reads
- * the token once it ran.
- */
 export function publishThrough(
   tokenService: TokenService,
   deployer: Account,
@@ -260,7 +219,6 @@ export function publishThrough(
   }
 }
 
-/** Minimal ERC20 surface for `approve` beside {@link mintTestTokens}. */
 const mockErc20ApproveAbi = [
   {
     type: "function",
@@ -276,10 +234,6 @@ const mockErc20ApproveAbi = [
 
 const MESSAGE_WAIT_SECONDS = 300
 
-/**
- * Lock underlying on L1 (`OxidePortal.deposit`) for `recipient`. Returns the deposit's public refund
- * inputs; the L2 does not see it until a checkpoint absorbs its message.
- */
 export async function l1PortalDeposit(params: {
   oxideStack: SandboxTeePortalStack
   recipient: AztecAddress
@@ -333,11 +287,6 @@ export async function l1PortalDeposit(params: {
   }
 }
 
-/**
- * `l1PortalDeposit`, then record it on L2 as a `Deposit` via the `store_deposit` simulation. The
- * recipient's first transfer/withdraw consumes the deposit on-chain — no explicit claim, and the
- * simulation yields no tx receipt.
- */
 export async function l1DepositAndClaimPrivateBalance(params: {
   oxideStack: SandboxTeePortalStack
   wallet: ObsidionWalletTest
@@ -345,7 +294,6 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   amount: bigint
   sharedSecretFr: Fr
   tokenContract: OxideTokenContract
-  /** URL of `wallet`'s node, when it is not the default sandbox node. */
   nodeUrl?: string
 }): Promise<FrozenDepositDescriptor> {
   const { wallet } = params
@@ -356,8 +304,6 @@ export async function l1DepositAndClaimPrivateBalance(params: {
     nodeUrl: params.nodeUrl,
   })
 
-  // The Deposit capsule is written under the recipient's scope, so the store simulation
-  // runs with the recipient as `from`. The message is in a recent block: read at the chain head.
   await wallet.atAnchor(
     () =>
       params.tokenContract
@@ -374,42 +320,25 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   return deposit
 }
 
-/**
- * Everything an oxide-token test needs after `beforeAll`: a wallet with three
- * Schnorr fixture accounts registered, the Nitro/TEE L1 stack deployed and the TEE
- * signer registered, a published token, an opening private balance funded via
- * L1 deposit + a stored unclaimed deposit (consumed on first spend), and a
- * `SpendMetadataResolver` wired against the same fixture keys. See {@link setupOxideTokenSandbox}.
- */
 export type OxideTokenSandbox = {
   wallet: ObsidionWalletTest
   node: AztecNode
   contractService: ContractService
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  /** All `setupTest` accounts, ordered as returned by `getInitialTestAccountsData`. */
   accounts: BaseAccount[]
-  /** Each account's secret key, in the same order. */
   secretKeys: Fr[]
   tokenService: TokenService
-  /** A burn to its recipient, as the wallet sends one: DAI through the stablecoin executor. */
   withdrawal: WithdrawalOptions
   tokenContract: OxideTokenContract
-  /** The TEE signer the wallet signs with, registered for the token's portal. */
   teeSigner: RegisteredTeeSigner
-  /** The same TEE's in-process key, bound to the token's portal. */
   localTeeSigner: LocalTeeSigner
   portalDomain: PortalDomain
   oxideStack: SandboxTeePortalStack
-  /** Spend-metadata resolver bound to the Schnorr fixture keys. */
   resolveSpendMetadata: SpendMetadataResolver
-  /** Deposit-spend-metadata resolver bound to the Schnorr fixture keys. */
   resolveDepositSpendMetadata: DepositSpendMetadataResolver
   rollupVersion: bigint
-  /** Shared secret binding the initial L1 deposit stored for the relayer account. */
   bridgeSharedSecret: Fr
-  /** Decimals `tokenService` reports, which the harness funds at. */
   tokenDecimals: number
-  /** Re-run L1 deposit + store to top up a private balance mid-spec (consumed on first spend). */
   fundPrivateBalance(params: {
     amount: bigint
     recipient?: AztecAddress
@@ -421,27 +350,17 @@ export type OxideTokenSandbox = {
 export type OxideTokenSandboxOptions = {
   existingTestToken?: Address
   relayerPrivateKey?: Hex
-  /** Index into `accounts` used as `TokenService.create` holder. Default `2`. */
   holderAccountIndex?: number
-  /** Index into `accounts` used as deployer / TEE registrar / initial-fund claimSender. Default `0`. */
   relayerAccountIndex?: number
-  /** Human-readable amount to seed the relayer's private balance with via L1 deposit + stored unclaimed deposit. Default `"1000"`. */
   initialFundHuman?: string
-  /** The underlying's `name()`, which the token's immutables take. Default `"DAI"`. */
   tokenName?: string
-  /** The underlying's `symbol()`, which the token's immutables take. Default `"DAI"`. */
   tokenSymbolOnChain?: string
-  /** Forwarded to `setupTest`. Default `false` (matches all current token tests). */
   simulatedSimulations?: boolean
-  /** Deploy a real register()-capable AccountRegistry (+ OxideAccountFactory); see {@link RegistrationDeployOpts}. */
   registration?: RegistrationDeployOpts
-  /** The portal's deposit bucket; see {@link PortalCapsOpts}. The initial fund draws from it. */
   caps?: PortalCapsOpts
-  /** Forwarded to `setupTest`. */
   pxeOptions?: PXECreationOptions
 }
 
-/** What a sandbox bring-up leaves on chain and in its services, which the rest of the harness derives from. */
 type SandboxCore = {
   setup: Awaited<ReturnType<typeof setupTest>>
   relayerAccount: BaseAccount
@@ -455,7 +374,6 @@ type SandboxCore = {
   broadcaster: AztecAddress
 }
 
-/** A {@link SandboxCore} as a snapshot keeps it: its keys and addresses. */
 type SandboxRecipe = {
   rollupVersion: bigint
   tokenDecimals: number
@@ -487,7 +405,6 @@ const unlinkedLink = () => ({
   teeRegistry: EthAddress.ZERO,
 })
 
-/** Deploys and registers everything live: the PXE's accounts, the L1 stack and its TEE, the L2 token, the initial fund. */
 async function buildSandboxCore(opts: OxideTokenSandboxOptions): Promise<SandboxCore> {
   const { initialFundHuman = "1000", tokenName = "DAI", tokenSymbolOnChain = "DAI" } = opts
   const setup = await setupTest(opts.pxeOptions)
@@ -576,7 +493,6 @@ function sandboxRecipe(core: SandboxCore): SandboxRecipe {
   }
 }
 
-/** A {@link SandboxCore} over a restored snapshot: its chain and PXE already hold everything the recipe names. */
 async function restoreSandboxCore(
   opts: OxideTokenSandboxOptions,
   recipe: SandboxRecipe,
@@ -595,7 +511,6 @@ async function restoreSandboxCore(
     tokenService as unknown as { requireBridgeContract(): Promise<OxideTokenContract> }
   ).requireBridgeContract()
 
-  // LocalTeeSigner takes its key only through the constructor; borrow the link and budget of a fresh one.
   const fresh = LocalTeeSigner.random(unlinkedLink()) as unknown as {
     portalLink: unknown
     budget: unknown
@@ -647,7 +562,6 @@ async function restoreSandboxCore(
   }
 }
 
-/** The harness over a sandbox core: the TEE link, the spend-metadata resolvers and the top-up. */
 async function finishSandbox(core: SandboxCore): Promise<OxideTokenSandbox> {
   const { setup, relayerAccount, tokenService, oxideStack, tokenContract, bridgeSharedSecret } =
     core
@@ -656,10 +570,6 @@ async function finishSandbox(core: SandboxCore): Promise<OxideTokenSandbox> {
   tokenService.setTeeSigner(teeSigner)
 
   const accountsData = await getInitialTestAccountsData()
-  // v5: the wallet's deployed Schnorr account address no longer equals the
-  // fixture's canonical `accountData.address`, so key the spend-metadata
-  // lookup by the actual account address. `accounts` and `accountsData` are
-  // both in `getInitialTestAccountsData()` order, so they align by index.
   const spendKeysByAddress = new Map(
     accounts.map((account, i) => [account.getAddress().toString(), accountsData[i]!]),
   )
@@ -676,9 +586,6 @@ async function finishSandbox(core: SandboxCore): Promise<OxideTokenSandbox> {
       creationTxHash: nullified.creationTxHash,
     })
   }
-  // Deposit-privacy counterpart of the spend resolver: lazy deposit claims carry the
-  // recipient's address preimage + master nullifier hiding key (ObsidionAccounts derive
-  // this themselves; Schnorr fixtures bind it from the test account data).
   const accountsByAddress = new Map(
     accounts.map((account) => [account.getAddress().toString(), account]),
   )
@@ -746,19 +653,6 @@ async function finishSandbox(core: SandboxCore): Promise<OxideTokenSandbox> {
   }
 }
 
-/**
- * One-shot bring-up for oxide-token tests: spins up `setupTest`, deploys the
- * Nitro/TEE L1 stack with its token, registers the TEE signer, and funds the
- * relayer's private balance via L1 deposit + a stored unclaimed deposit.
- *
- * On the light node, files asking for the same options share one bring-up: the first builds it
- * and snapshots the world, the rest restore that snapshot (test/lightnode/snapshots.ts). A stack
- * bound to an existing token or relayer key depends on the file's own chain, so it is built live.
- *
- * Throws if Anvil isn't reachable on `L1_RPC_URL.LOCAL` — every oxide-token test
- * requires the L1 portal, so failing fast here is preferable to letting individual
- * specs ad-hoc null-check `oxideStack`.
- */
 export async function setupOxideTokenSandbox(
   opts: OxideTokenSandboxOptions = {},
 ): Promise<OxideTokenSandbox> {

@@ -1,10 +1,3 @@
-/**
- * The SIPA pipeline as three session tasks. `sipaCheck` reads L1 alone while a screen shows an
- * address or signup holds funds; `sipaScan` runs the full pass, PXE events included. Both write
- * what the chain says about the account's SIPAs, with the cursor that covers it. `sipaClaim` claims
- * the sweeps they left pending and marks `depositsReplayed`. A previous account (a backup passkey's
- * rotation) runs through the same scan and claim passes on the watcher's own schedule.
- */
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address } from "viem"
 import {
@@ -67,17 +60,10 @@ import { l2TokenService } from "../../token/l2TokenService"
 import type { createSipaAddresses } from "./sipaAddresses"
 import type { fundDeposit, FundDepositParams } from "./fundDeposit"
 
-/** While a screen watches an address, L1 is read this often. */
 const WATCH_MS = 4_000
-/** A full pass while anything is in flight; L1 alone in signup's custody. */
 const ACTIVE_MS = 12_000
-/** A full pass once nothing is expected to change soon. */
 const IDLE_MS = 60_000
 
-/**
- * Reports each address's first claim once, and only one that settled from `since` on: records load
- * in any order, so `endTime` tells history from a live claim. A claim with no `endTime` is history.
- */
 export function createClaimSweepReporter(
   since: number,
 ): (records: readonly SipaDeposit[]) => SipaDeposit[] {
@@ -90,10 +76,6 @@ export function createClaimSweepReporter(
     })
 }
 
-/**
- * The balances a claimed deposit's sweeps landed in, each once: an investing asset's id where a
- * sweep went to its portal, else `main`. A record with no sweep, such as a direct deposit, is Main's.
- */
 export function sweptAssets(
   record: Pick<SipaDeposit, "sweeps">,
   holdings: readonly (Pick<SpotHolding, "id"> & { held: Pick<SpotHolding["held"], "portal"> })[],
@@ -104,7 +86,6 @@ export function sweptAssets(
   return assets.size > 0 ? [...assets] : ["main"]
 }
 
-/** Reports failing runs only on the way into failure; a clean run arms the next report. */
 export function createSyncFailureReporter(): (failed: number) => boolean {
   let failing = false
   return (failed) => {
@@ -114,10 +95,6 @@ export function createSyncFailureReporter(): (failed: number) => boolean {
   }
 }
 
-/**
- * Starts each pass once the one before it ended, so no two write the same records at once. A pass
- * whose `signal` aborted while it waited does not start.
- */
 export function passQueue() {
   const turn = createTurn()
   return <T>(label: string, signal: AbortSignal | undefined, pass: () => Promise<T>): Promise<T> =>
@@ -140,27 +117,20 @@ export interface SipaPipelineDeps {
   milestones: Pick<Milestones, "mark" | "progress">
   visible: ReadonlyStore<boolean>
   catchUp: CatchUp
-  /** A registration holds funds in signup's custody. */
   custody: ReadonlyStore<boolean>
-  /** Reads the balance after claims landed. */
   refreshBalance(): Promise<void>
-  /** Runs the broadcasts a pass owes again. */
   wakeBroadcasts(): void
-  /** The upgrade runs, whose direct deposits each get a record. */
   upgrades: Pick<UpgradeActivity, "directBatches">
-  /** The page's config, chain and clock, the account's token services, and where passes report. */
   page: Pick<Page, "config" | "chain" | "now" | "platform"> & {
     chain: Pick<ChainReads, "spotHoldings">
     tokenServices: TokenServices
   }
 }
 
-/** A pass's inputs read once per run. */
 async function railInputs(page: SipaPipelineDeps["page"], store: SipaDeposits, networkId: string) {
   const { config } = page
   const tuple = await page.chain.oxideTuple.read()
   const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
-  // Every sweep recorded before rows was claimed through the pinned bridge.
   await store.stampSweepRows(networkId, {
     portal: requireTupleField(tuple, "portal") as Address,
     l2Token: requireTupleField(tuple, "l2Token"),
@@ -172,28 +142,18 @@ async function railInputs(page: SipaPipelineDeps["page"], store: SipaDeposits, n
 export function sipaPipeline(deps: SipaPipelineDeps) {
   const { store } = deps
   const shown = memoryStore(false)
-  /** L1 is read while a screen subscribes or signup holds funds. */
   const watched = derived([shown.readonly, deps.custody], (screen, custody) => screen || custody)
-  /** The interval to read L1 at: a screen's, else custody's. */
   const l1Interval = derived([shown.readonly], (screen) => (screen ? WATCH_MS : ACTIVE_MS))
   const observedAt = memoryStore<number | undefined>(undefined)
-  /** The head's time at the last balance read, ms epoch. */
   const chainTime = memoryStore<number | undefined>(undefined)
   const window = createResolverWindow(RESOLVER_SLOTS)
   const passReads = createResolverPassReads()
   const ownWindow = createResolverWindow(SELF_SLOTS)
-  // Addresses are keyed by the chain's UTC day, not the device's.
   const chainNow = () => chainTime.get() ?? deps.page.now()
-  /**
-   * What the last scan failed, written by `sipaScan` alone: a clean claim run after a clean one
-   * replays the deposits.
-   */
   const scanFailed = memoryStore<number | undefined>(undefined)
-  /** The last `sipaScan` pass read every deposit address: see `SipaScanResult.complete`. */
   const scanComplete = memoryStore(false)
   const reportSweeps = createClaimSweepReporter(deps.page.now())
   const reportFailures = createSyncFailureReporter()
-  /** The tasks' and `passFor`'s passes, one at a time. */
   const oneAtATime = passQueue()
 
   const scanDeps = (
@@ -219,7 +179,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       networkId: wallet.networkId,
       registrationScheduleFor: (sipa: string) =>
         registrationScheduleForSipa(deps.registrations, sipa),
-      // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
       txAmountCap: (row: SipaRow) => deps.page.chain.txAmountCap(row.portal).read(),
@@ -245,7 +204,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     now: deps.page.now,
   })
 
-  /** The resolver's addresses with no record yet, read while the page is shown, a pass's share each. */
   const resolverCandidates = async (keys: SipaKeys, signal: AbortSignal) => {
     return passReads(
       await window(
@@ -257,7 +215,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     )
   }
 
-  /** Gives each upgrade batch the migration executor deposited straight into a portal its record. */
   const discoverDirectDeposits = async (
     keys: SipaKeys,
     networkId: string,
@@ -268,7 +225,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     await ensureDirectMigrationDepositRecords({
       store,
       now: deps.page.now,
-      // Only this account's runs: a run's key ends in its account (`webMetadataMigrationKey`).
       batches: async () =>
         (
           await deps.upgrades.directBatches()
@@ -276,7 +232,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           batch.run.toLowerCase().endsWith(`/${recipient.toString().toLowerCase()}`),
         ),
       rows: inputs.rows,
-      // `webMetadataMigrationKey` saves the run's destination portal as its second segment.
       destinationPortal: (batch) => batch.run.split("/")[1] as Address | undefined,
       recipient: recipient.toString(),
       l1ChainId: inputs.config.l1ChainId,
@@ -323,7 +278,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
           action: "deposit:sync",
           code: "note_sync_failed",
         })
-      // Without the investing assets a sweep can't be told apart from Main's: the next run reports it.
       const holdings = await bestEffort("unknown", deps.page.chain.spotHoldings.read(signal))
       if (!holdings) return
       for (const r of reportSweeps(await loadRecords(store.view))) {
@@ -338,14 +292,12 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     },
   })
 
-  /** A scan pass: the broadcasts it owes run at once. */
   const scanPass = async (pass: Parameters<typeof scanSipaDeposits>[0]) => {
     const result = await scanSipaDeposits(pass)
     if (result.republished > 0 || result.resolverFunded > 0) deps.wakeBroadcasts()
     return result
   }
 
-  /** What every pass leaves for the screens. */
   const observed = (result: SipaScanResult) => {
     if (result.chainTime !== undefined) chainTime.set(result.chainTime)
     observedAt.set(deps.page.now())
@@ -356,7 +308,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     when: watched,
     every: l1Interval,
     whenHidden: ACTIVE_MS,
-    // Capped near the interval, so a watched screen never waits out a long backoff.
     backoff: { baseMs: 12_000, maxMs: 30_000 },
     async run({ wallet, keys, signal, wake }) {
       const result: SipaScanResult = await within(
@@ -372,21 +323,17 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         { signal },
       )
       observed(result)
-      // New funds or a new sweep: the full pass, and the claim it wakes, run now.
       if (result.found > 0) void wake(scan)
     },
   })
 
   const scan: Task = task("sipaScan", {
     needs: { wallet: deps.wallet, keys: deps.keys },
-    // The PXE reads the events once the first balance is in.
     after: { firstBalance: true },
     every: ACTIVE_MS,
     whenHidden: ACTIVE_MS,
     backoff: { baseMs: 12_000, maxMs: 300_000 },
     async run({ wallet, keys, signal, wake }) {
-      // The resolver's window reads L1 and derives offline, so it runs while discovery sets up. A
-      // direct deposit's record, which the pass may write first, holds no slot of its window.
       const candidates = deps.visible.get()
         ? bestEffort("scan.incomplete", resolverCandidates(keys, signal))
         : undefined
@@ -414,8 +361,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       scanFailed.set(result.failed)
       scanComplete.set(result.complete)
       if (result.resolverFunded > 0) void wake(scan)
-      // History replayed onto this device holds the balance and activity placeholders until its
-      // claims refreshed the chain view; otherwise the claim run joins a catch-up in progress.
       const end = result.replaying || deps.catchUp.status.get() ? deps.catchUp.begin() : undefined
       try {
         if (end) await wake(claim)
@@ -432,12 +377,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     scan,
     claim,
     scanComplete: scanComplete.readonly,
-    /** `observedAt` without asking for reads: a flow follows the passes a screen asked for. */
     passedAt: observedAt.readonly,
-    /**
-     * When a pass last read the chain, ms epoch: what a screen shows as last checked. While
-     * subscribed, L1 is read on the watch cadence, and at once when the last read is older.
-     */
     observedAt: liveStore(observedAt.get(), {
       whileSubscribed(set) {
         shown.set(true)
@@ -449,11 +389,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         }
       },
     }),
-    /**
-     * One scan and claim pass over `recipient`, another account of the session's key, claimed
-     * through `tokenServiceFor`. It stays out of the session's catch-up. `completed` is false while
-     * locked and when either pass fell short.
-     */
     async passFor(
       recipient: AztecAddress,
       tokenServiceFor: (
@@ -477,11 +412,6 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         return { completed: scanned.complete && claimed.complete, scanned, claimed }
       })
     },
-    /**
-     * One scan over `recipient`, another account of the session's key, that records the deposits it
-     * finds and claims or publishes nothing: that account's history, for Activity. Deposits already
-     * claimed, on any device, are saved as claimed so Activity lists them.
-     */
     async historyFor(recipient: AztecAddress): Promise<{ completed: boolean }> {
       const wallet = deps.wallet.get()
       const keys = deps.keys.get()

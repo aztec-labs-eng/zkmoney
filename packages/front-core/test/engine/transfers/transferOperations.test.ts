@@ -1,7 +1,3 @@
-/**
- * An own transfer is its operation: the transition's transfer events, what the store keeps and
- * carries, the rows the feed derives, and how the scan and the reorg pass treat its hash.
- */
 import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
@@ -324,7 +320,6 @@ describe("the reorg pass: operations", () => {
     const settle = async (operationId: string, txHash: string, failed?: boolean) => {
       await operations.begin(sendOp({ operationId }))
       await operations.apply(operationId, { type: "sent", txHash })
-      // A flow that saw the chain turn its send down fails it with its own code.
       await operations.apply(
         operationId,
         failed
@@ -411,7 +406,6 @@ describe("the reorg pass: operations", () => {
       ["landed", "0x1"],
       ["expired", "0x2"],
     ]) {
-      // A link's funding: an operation with no transfer of its own.
       await operations.begin(op({ operationId, flow: "paylink-create" }), old)
       await operations.apply(operationId, { type: "sent", txHash })
       await operations.apply(operationId, {

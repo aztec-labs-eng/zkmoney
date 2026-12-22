@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The backup rotation record's one Transition, from the balance move to the attempt's end. */
 import { describe, expect, it } from "vitest"
 import type {
   BackupRotationRecord,
@@ -19,7 +18,6 @@ const AT = 500
 const SWEEP = { index: "3", blockNumber: 90, blockHash: word(60), credited: "1400" }
 const PREAUTH = { funding: "attempt-1", batches: [], sends: [] }
 
-/** `step` for attempt-1, at `AT`. */
 const on = (record: BackupRotationRecord, step: RotationStep) =>
   rotationTransition(record, { ...step, attemptId: "attempt-1", at: AT } as RotationEvent)
 
@@ -66,7 +64,6 @@ describe("the move", () => {
     expect(next?.move?.runs).toEqual([
       run([landed, covered, chunk({ amount: "6" })], { depositBound: true, declined: true }),
     ])
-    // Nothing left to send drops the decline with the chunks it held.
     const emptied = on(record, {
       type: "runRecut",
       planned,
@@ -117,7 +114,6 @@ describe("the move", () => {
     expect(on(mined, { type: "moveSend", event: claimed, basis: mined })).toBeUndefined()
     const recut = moving([run([chunk(), chunk()])])
     expect(on(recut, { type: "moveSend", event: claimed, basis: record })).toBeUndefined()
-    // A refund's send is judged over the refunds alone.
     const refunds = signedRecord("rerooted", { refunds: { links: [{ link: "l1" }] } })
     const refund: MoveSendEvent = { ...claimed, send: { refund: 0 } }
     const planned = { ...refunds, move: { runs: [run([chunk()])] } }

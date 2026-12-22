@@ -30,11 +30,6 @@ import type { MoveForecast } from "@obsidion/wallet-features/flows/backupPasskey
 import copy from "@obsidion/wallet-features/backupPasskey/AccountHistorySheet/AccountHistorySheet.copy"
 import styles from "./AccountHistorySheet.module.css"
 
-/**
- * Settings → Account history: each change that moved the account to a new address, with an
- * on-demand check for funds that reached the earlier one. Closing it stops a move before its next
- * prompt.
- */
 export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
   const session = useSession()
   const history = useStore(session.accountHistory)
@@ -42,7 +37,6 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const hideBal = useStore(session.device, (s) => s.hideBalances)
   const leave = useScreenFlow({}, (latest) => openScreenAttempt(latest))
-  // A check's failure is its outcome, published in the watcher's state.
   const check =
     walletBuilt && watcher
       ? () =>
@@ -112,7 +106,6 @@ function Busy({ title }: { title: string }) {
   )
 }
 
-/** A balance's row: it turns while the move works on it, and says how far a paused move got. */
 function stepRow({ kind, state }: MoveRowView, paused: boolean): MoveStepRow {
   const label = kind === "main" ? copy.main : copy.savings
   switch (state) {
@@ -131,7 +124,6 @@ function stepRow({ kind, state }: MoveRowView, paused: boolean): MoveStepRow {
   }
 }
 
-/** How many approvals the move takes, or the plain line where none could be planned. */
 function approvalsLine(forecast: MoveForecast | undefined): string {
   if (!forecast) return copy.approve
   if (forecast.upper) return fmt(copy.approveUpTo, { count: forecast.approvals })

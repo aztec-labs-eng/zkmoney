@@ -1,18 +1,4 @@
 #!/usr/bin/env tsx
-/**
- * Tops up the fee juice the resolver-service's SIPA broadcaster spends.
- *
- * The broadcaster pays every SIPA notify-and-broadcast tx from the resolver's own L2 account — no
- * FPC — and an
- * empty balance stalls the whole deposit rail: the SIPA is discovered, never broadcast, never
- * swept, and the wallet's deposit sits pending forever. Upstream that balance comes from oxide's
- * resolver cutover; sandbox parity has no equivalent, so it comes from here.
- *
- * Idempotent: a no-op once the account holds --minBalance, so the bring-up can call it every run.
- *
- * Usage:
- *   pnpm oxide:sandbox:fund-resolver [--amount 1000] [--minBalance 100]
- */
 import { parseArgs } from "node:util"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -69,8 +55,6 @@ async function main(): Promise<void> {
     return
   }
 
-  // The bridge drives its own empty blocks on sandbox and those txs pay through the sponsored
-  // method, so the FPC has to be registered before the bridge, not just before the claim.
   const paymentMethod = await new FPCDeployer(wallet).registerAndGetExistingSponsoredFPC()
 
   const amount = BigInt(values.amount!) * FEE_JUICE

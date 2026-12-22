@@ -1,8 +1,3 @@
-/**
- * Benchmark reporter that collects profile (gate counts) and fee benchmark
- * results, then writes them to a markdown + JSON file.
- */
-
 import { writeFileSync, mkdirSync } from "fs"
 import { resolve } from "path"
 import type { TxInspection } from "./txInspector.js"
@@ -15,25 +10,15 @@ export interface ProfileStep {
 export interface BenchmarkEntry {
   flowName: string
   functionName: string
-  // Profile data (gate counts)
   profileSteps?: ProfileStep[]
   totalGates?: number
-  // Fee / tx effect data
   txInspection?: TxInspection
 }
 
-/**
- * Where reports go: the committed packages/sdk/benchmark, or BENCHMARK_OUTPUT_DIR (scripts/test-env.sh sets it, so a
- * test run leaves the committed reports alone).
- */
 export const BENCHMARK_OUTPUT_DIR = process.env.BENCHMARK_OUTPUT_DIR
   ? resolve(process.env.BENCHMARK_OUTPUT_DIR)
   : resolve(__dirname, "../../../benchmark")
 
-/**
- * Collect profile steps from a service into BenchmarkEntry fields.
- * Returns an empty object when profiling is disabled or no steps were captured.
- */
 export function profileStepsFor(
   svc: { lastProfileSteps?: ProfileStep[] | undefined },
   profiling: boolean,
@@ -46,22 +31,16 @@ export function profileStepsFor(
   }
 }
 
-/**
- * Print a summary table to stdout and write results to disk.
- */
 export function writeBenchmarkReport(entries: BenchmarkEntry[], filename: string) {
   const dir = resolve(BENCHMARK_OUTPUT_DIR, filename)
   mkdirSync(dir, { recursive: true })
 
-  // ── Console table ──
   printSummaryTable(entries)
 
-  // ── JSON output ──
   const jsonPath = resolve(dir, `${filename}.json`)
   writeFileSync(jsonPath, JSON.stringify(entries, bigintReplacer, 2))
   console.log(`\nJSON results written to: ${jsonPath}`)
 
-  // ── Markdown output ──
   const mdPath = resolve(dir, `${filename}.md`)
   writeFileSync(mdPath, buildMarkdown(entries))
   console.log(`Markdown results written to: ${mdPath}`)
@@ -228,7 +207,6 @@ function buildMarkdown(entries: BenchmarkEntry[]): string {
     )
   }
 
-  // Detailed gate profiles
   const profiledEntries = entries.filter((e) => e.profileSteps && e.profileSteps.length > 0)
   if (profiledEntries.length > 0) {
     lines.push(``, `## Gate Count Details`, ``)

@@ -1,34 +1,25 @@
 export interface StackedBarSeries {
   label: string
-  /** "brand" is the blue of what was put in; "positive" the green of what it earned. */
   tone: "brand" | "positive"
 }
 
 export interface StackedBar {
-  /** Names the bar; the first and the last bar's labels sit under the chart. */
   label: string
-  /** One per series, in the series' order, bottom first. */
   values: readonly number[]
 }
 
 export interface StackedBarChartProps {
   series: readonly StackedBarSeries[]
   bars: readonly StackedBar[]
-  /** What the chart shows: the caption of the table screen readers get in place of the bars. */
   ariaLabel: string
-  /** Formats a bar's values for that table, as "$1,200". */
   formatValue: (value: number) => string
-  /** Formats the value axis' ticks; without it the chart has no value axis, as on a phone. */
   formatTick?: (value: number) => string
-  /** "sm" is the shorter plot a phone uses. */
   size?: "md" | "sm"
 }
 
-/** Steps of 1, 2, 2.5 and 5 at each power of ten, for an axis of round ticks. */
 const NICE_STEPS = [1, 2, 2.5, 5]
 const TICKS = 3
 
-/** The axis' ticks from zero: round steps, the last at or above `max`. */
 export function chartTicks(max: number): number[] {
   if (!(max > 0)) return [0]
   const raw = max / TICKS
@@ -38,7 +29,6 @@ export function chartTicks(max: number): number[] {
   return Array.from({ length: count + 1 }, (_, i) => i * step)
 }
 
-/** Bars of stacked segments over a legend, as the earnings calculator's added and earned. */
 export function StackedBarChart({
   series,
   bars,

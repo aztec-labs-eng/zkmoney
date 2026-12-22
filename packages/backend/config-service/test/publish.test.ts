@@ -50,7 +50,6 @@ describe("planPublish", () => {
     for (const o of p.objects) expect(() => parseConfigProfile(JSON.parse(o.body))).not.toThrow()
   })
 
-  // The migration path: a legacy multi-version document explodes into one self-naming object per version.
   it("explodes every version into its own document, each naming itself, with its commit as metadata", () => {
     const doc = stagingDoc()
     const [liveId] = Object.keys(doc.versions)
@@ -221,7 +220,6 @@ describe("planPublish", () => {
 })
 
 describe("executePublish", () => {
-  // What makes re-running the migration safe: a version object already in the store must hold our bytes.
   it("tolerates an existing version object with identical bytes and refuses one that differs", async () => {
     const p = plan()
     const [version] = p.objects

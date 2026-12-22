@@ -10,7 +10,6 @@ const entry: ServingEntry = { deploymentId: 'dep-v7', portal, rollupVersion: l2.
 const release = { label: entry.deploymentId, portal, rollupVersion: l2.rollupVersion, token,
   withdrawalProtocol: 'l1-operation' };
 
-// A schema 5 deployment of one flat release: its Portal fields move into its one bridge.
 const bridgeFields = ['portal', 'token', 'l2Token', 'underlying', 'proverSubsidy', 'plainWithdrawalExecutor', 'fpcFunder'];
 const deployment = (value: unknown) => {
   const entry = value as Record<string, unknown>;

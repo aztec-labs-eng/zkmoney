@@ -9,7 +9,6 @@ import { isTagPresentationPending } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/onboarding/AnalyticsConsentModal/AnalyticsConsentModal.copy"
 import { useDomEffect } from "../../parts/useDomEffect"
 
-/** Asks once, in the wallet, after onboarding ends: the identity holds no pending tag. */
 export function AnalyticsConsentPrompt() {
   const demoMode = useDemoMode()
   const { database, device, registrations, identity } = useSession()
@@ -25,16 +24,9 @@ export function AnalyticsConsentPrompt() {
   )
 }
 
-/**
- * One-time opt-in prompt for anonymous usage analytics. Choice persists in local config.
- * `showModal()` supplies the backdrop, the focus trap, and inert background content; the cancel
- * handler makes Esc a decline rather than a dismissal that leaves the question unanswered.
- */
 export function AnalyticsConsentModal({ onChoose }: { onChoose: (granted: boolean) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
 
-  // showModal focuses the first button, which Safari rings in the system accent color; the sheet
-  // takes focus instead, as every shared sheet does.
   useDomEffect(() => {
     ref.current?.showModal()
     ref.current?.focus()

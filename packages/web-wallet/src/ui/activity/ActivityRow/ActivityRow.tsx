@@ -65,23 +65,17 @@ import entryCopy from "../ActivityFeedEntry/ActivityFeedEntry.copy"
 
 export type Of<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>
 
-/** Feed-row wording per phase, from the shared copy table; a `done` withdrawal carries no status. */
 export const phaseLabel = (phase: WithdrawalRecord["phase"]) =>
   WITHDRAWAL_PHASE_COPY[phase].pill as StatusLabel | undefined
 
 const gradient = "gradient" as const
 
 export function exitTitle(exit: WithdrawalExit): string {
-  // A stuck run or release is sent by the user, as a stalled finalize is.
   return exit.kind === "finalize" || exit.reason === "stuck"
     ? copy.action.finalize
     : copy.action.recover
 }
 
-/**
- * What a feed item's row opens, and the buttons it carries for what needs the user: a link's
- * recovery and share, a stuck exit, a deposit's sweep or recovery. An unpaid request's are its row's.
- */
 export function useRowBehavior(item: FeedItem): {
   open: () => void
   actions: TransactionRowAction[]
@@ -225,7 +219,6 @@ export function useRowBehavior(item: FeedItem): {
         actions: [],
       }
     case "paidLink": {
-      // A split's share opens the split, with everyone who splits the bill.
       const { split } = item.request
       return {
         open: split
@@ -245,7 +238,6 @@ export function useRowBehavior(item: FeedItem): {
   }
 }
 
-/** Pending request: Decline/Send incoming, Cancel/Remind to a contact, Cancel/Copy link on a link. */
 export function useRequestRow(item: Of<"request">) {
   const host = useActivityHost()
   const { request, role, contact } = item
@@ -381,7 +373,6 @@ function WithdrawalRow({ item, now }: { item: Of<"withdrawal">; now: number }) {
   const { withdrawalUnit } = useActivityHost()
   const { record, intent, registrationTag, delayed, fee, cost } = item
   const migration = intent === "migration"
-  // A burn to a backup passkey's deposit address pays for the key; the add has this one row.
   const backup = intent === "backup"
   const ensName = useEnsName(record.recipient, useSession().page.chain.ensName)
   return (
@@ -396,7 +387,6 @@ function WithdrawalRow({ item, now }: { item: Of<"withdrawal">; now: number }) {
           : record.recipientAlias ?? ensName ?? shortL1Addr(record.recipient)
       }
       counterpartyBadge={
-        // In flight, the status pill says where the exit is.
         migration
           ? record.phase === "done"
             ? copy.badge.leftOldVersion
@@ -462,7 +452,6 @@ function GroupRow({ item, now }: { item: Of<"withdrawalGroup">; now: number }) {
   )
 }
 
-/** One upgrade: its batches and the deposits they bring, as one row until every one has arrived. */
 function UpgradeRow({ item, now }: { item: Of<"upgrade">; now: number }) {
   const host = useActivityHost()
   const { run } = item
@@ -555,7 +544,6 @@ function DepositRow({ item, now }: { item: Of<"deposit">; now: number }) {
   )
 }
 
-/** A "Withdraw to Ethereum" run from old versions; it opens its last refund on Ethereum. */
 function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> }) {
   const { open, actions } = useRowBehavior(item)
   const { page } = useSession()
@@ -588,7 +576,6 @@ export const BRIDGE_IN_LABEL: Record<BridgeInRecord["status"], StatusLabel> = {
   failed: "Failed",
 }
 
-/** A cross-chain row's avatar: the other chain, badged with the direction. */
 function BridgeAvatar({
   chainId,
   name,
@@ -606,16 +593,11 @@ function BridgeAvatar({
   )
 }
 
-/** A withdrawal to Ethereum. */
 function EthereumAvatar() {
   const { l1ChainId } = useActivityHost()
   return <BridgeAvatar chainId={l1ChainId} name={copy.ethereum} badge="tray-withdraw" />
 }
 
-/**
- * A bridge-in from another chain: what lands while it bridges, what it returns once it ends short.
- * One that pays someone else is a payment to them.
- */
 function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
   const host = useActivityHost()
   const { page } = useSession()
@@ -652,7 +634,6 @@ function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
   )
 }
 
-/** A paid request link: who paid it, and how where the money did not come into the account. */
 function PaidLinkRow({ item, now }: { item: Of<"paidLink">; now: number }) {
   const host = useActivityHost()
   const { open } = useRowBehavior(item)
@@ -673,7 +654,6 @@ function PaidLinkRow({ item, now }: { item: Of<"paidLink">; now: number }) {
   )
 }
 
-/** The rows a feed item draws. `compact`: an unpaid request as a plain row that opens its detail. */
 export function ActivityRow({ item, compact = false }: { item: FeedItem; compact?: boolean }) {
   const host = useActivityHost()
   const today = useStore(useSession().page.wallClock, localDay)

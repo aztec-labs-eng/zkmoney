@@ -19,7 +19,6 @@ const twoKey = (pubkey: string, isMskRoot: boolean) => ({
   isMskRoot,
   passkeySet: [ROOT, BACKUP],
 })
-/** The session's passkey `key` over `record`; the auth service hands out a signer for the key asked. */
 function opened(key: string, record?: object) {
   const secretKey = { toString: () => "0x01" }
   const provider = signerOf(key)
@@ -34,7 +33,6 @@ function opened(key: string, record?: object) {
     run: () => rootSigner(account, auth),
   }
 }
-/** A challenge signed through the provider rootSigner hands out. */
 const sign = (provider: unknown) =>
   (provider as WebAuthnAlphaAuthProvider).signChallenge(Buffer.alloc(32))
 const keyOf = async (provider: { getPubkeys(): Promise<Buffer[]> }) =>

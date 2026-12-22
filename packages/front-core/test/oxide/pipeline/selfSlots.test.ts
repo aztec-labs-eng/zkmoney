@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * A deposit address the account showed and never published: no event names it, so only the scan's
- * self window finds it funded, on a device that never saw it, within the window's days.
- */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -39,7 +35,6 @@ import {
 const DAY_MS = 86_400_000
 const KEY = deriveSelfSipaKey(MSK)
 
-/** The account's own address at `day`'s `slot`, and its broadcast's event, as discovery reads it. */
 async function ownSlot(w: PipelineWorld, day: number, slot: number) {
   const sipa = await w.derive(deriveSelfSipaSecret(KEY, day, selfSipaNonce(slot)))
   return { ...sipa, publish: () => w.l2.emit(L2_TOKEN, RECIPIENT, sipa) }
@@ -51,7 +46,6 @@ const keysOf = (w: PipelineWorld) => ({
   recipient: RECIPIENT,
 })
 
-/** A scan with the window the scan task gives it, on chain day `today`. */
 function scanOn(w: PipelineWorld, today: number) {
   const window = createResolverWindow(SELF_SLOTS)
   const keys = keysOf(w)
@@ -61,7 +55,6 @@ function scanOn(w: PipelineWorld, today: number) {
   })
 }
 
-/** Slots 0 to 3 of `day` published; slot 4, past the base window, shown, never published, paid. */
 async function lostSlot(w: PipelineWorld, day: number) {
   for (const slot of [0, 1, 2, 3]) (await ownSlot(w, day, slot)).publish()
   const lost = await ownSlot(w, day, 4)
@@ -94,7 +87,6 @@ describe("the self window", () => {
     })
     expect((await w.get(lost.address))!.broadcast!.fundedAt).toBeDefined()
 
-    // Its broadcast lands: discovery names the same address, and no second record opens.
     lost.publish()
     w.l1.head += 1n
     await scanOn(w, shown + 1)
@@ -175,7 +167,6 @@ describe("the pasted-address search", () => {
 
   it("finds an address shown 60 days ago past that day's recorded and published slots, offline", async () => {
     const w = await pipelineWorld()
-    // Slots 0 and 1 have records here; 2 and 3 only events, which this device's PXE holds.
     for (const slot of [0, 1]) await w.saved(await ownSlot(w, today - 60, slot))
     const published = await Promise.all([2, 3].map((slot) => ownSlot(w, today - 60, slot)))
     const salts = new Set(published.map((p) => p.salt.toString()))

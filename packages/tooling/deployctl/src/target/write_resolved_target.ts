@@ -8,7 +8,6 @@ const target = resolveTarget(resolve(import.meta.dirname, "../../../../.."), sel
 const json = JSON.stringify(target, null, 2) + "\n"
 if (output) {
   mkdirSync(dirname(output), { recursive: true })
-  // Concurrent deploy tracks resolve the same target; a reader must never see a half-written file.
   writeFileSync(`${output}.${process.pid}`, json)
   renameSync(`${output}.${process.pid}`, output)
 } else process.stdout.write(json)

@@ -13,11 +13,9 @@ export interface ScanFundersInRangeOptions {
   sipa: EthAddress;
   fromBlock: bigint;
   toBlock: bigint;
-  /** Max blocks per `eth_getLogs` call; a failed window is retried at half its span. */
   blocksPerQuery: bigint;
 }
 
-/** Distinct senders of every positive-value Transfer of `tokens` into `sipa` within `[fromBlock, toBlock]`. */
 export async function scanFundersInRange({
   client,
   tokens,

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The row a funding token settles on, the funding tokens' labels, and fee and price figures. */
 import { parseUnits } from "viem"
 import { describe, expect, it } from "vitest"
 import {

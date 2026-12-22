@@ -7,10 +7,8 @@ export default {
     releasingTo: "Releasing to {chain}",
     depositLive: "Deposit in progress",
     live: "{amount} · {label}",
-    // Proposed copy, pending review.
     arrivesInvestments: "Arrives in Investments around {time}",
     arrivesInvestmentsSoon: "Arrives in Investments",
-    // Proposed copy, pending review: a deposit whose fee is not stored names its token, not an amount.
     receiving: "Receiving {token}",
     upgradeComplete: "Upgrade complete",
     upgradeFailed: "Upgrade failed",
@@ -36,14 +34,11 @@ export default {
   bridgeIn: {
     filled: "Deposit reached Ethereum",
     filledDescription: "Your {amount} reached Ethereum and is on its way to your private balance.",
-    // Proposed copy, pending review.
     filledInvestmentsDescription:
       "Your {amount} reached Ethereum and is on its way to Investments.",
-    // Proposed copy, pending review: while where it lands is unread, no place is named.
     filledUnplacedDescription: "Your {amount} reached Ethereum and is on its way.",
     refunded: "Money back in your wallet",
     refundedDescription: "Your {amount} is back in your wallet on {network}.",
-    /** The bridge carried another token than the one sent, and refunds that one. */
     refundedAsDescription:
       "Your {amount} is refunded as {returned} and is back in your wallet on {network}.",
     expired: "Returning your money",
@@ -78,10 +73,8 @@ export default {
     oneTransferUnpriced: "1 payment",
     transfersUnpriced: "{count} payments",
   },
-  // A backup add: live with the tracker's step, then how it ended.
   backupAdd: {
     live: "Adding your backup",
-    // It waits on the user's approval or payment.
     you: "Finish adding your backup",
     delayed: "Taking longer than usual",
     step: "{counter} · {row}",
@@ -92,7 +85,6 @@ export default {
     attention: "Your backup needs attention",
     attentionDescription: "Open Passkeys to continue",
   },
-  // Money at the earlier address after a backup add moved the account.
   previousMove: {
     moving: "Moving your money",
     movingDescription: "From your earlier address",
@@ -122,12 +114,10 @@ export default {
     faucet: "Faucet",
     unknown: "Unknown",
   },
-  /** A contact's request of the account, a split share or not; once paid, its line is the pay sheet's. */
   incomingRequest: {
     asked: "{name} asked for {amount}",
     pay: "Pay",
   },
-  /** A payer said they paid a request link or split share of the account's another way. */
   claimedPaid: {
     title: "{who} says they paid {amount}",
     anyAmount: "{who} says they paid you",

@@ -29,7 +29,6 @@ export interface TransactionKindChipProps {
   className?: string
 }
 
-/** Tiny liquid-glass capsule identifying transaction direction/kind. Request kinds tint gold. */
 export function TransactionKindChip({ kind, className }: TransactionKindChipProps) {
   const c = KIND_CONFIG[kind]
   return (

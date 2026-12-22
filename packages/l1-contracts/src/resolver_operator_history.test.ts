@@ -20,7 +20,6 @@ const event = (blockNumber: bigint, logIndex: number, l2Address = entry.l2Addres
 type Request = { fromBlock: bigint; toBlock: bigint; strict: boolean };
 type Event = ReturnType<typeof event>;
 
-/** A client that refuses any query wider than `maxSpan` blocks and answers the others with `answer`. */
 const cappedClient = (maxSpan: bigint, answer: (request: Request) => Promise<Event[]>) => {
   const getContractEvents = vi.fn((request: Request) =>
     request.toBlock - request.fromBlock + 1n > maxSpan
@@ -85,7 +84,6 @@ describe('readResolverOperatorHistory', () => {
     const { getContractEvents, client } = cappedClient(10_000n, async ({ fromBlock }) => {
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
-      // Earlier chunks answer later.
       await new Promise(resolve => setTimeout(resolve, Number(100_000n - fromBlock) / 10_000));
       inFlight--;
       return [event(fromBlock + 1n, 1), event(fromBlock + 1n, 0)];

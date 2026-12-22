@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The laptop sign-up sheet's options, built from each browser's own row. */
 import { describe, expect, it } from "vitest"
 import {
   type LaptopCreation,
@@ -42,7 +41,6 @@ const chrome = { brand: "Google Chrome", version: "155" }
 const edge = { brand: "Microsoft Edge", version: "155" }
 const brave = { brand: "Brave", version: "155" }
 
-/** A Chromium answering Client Hints. */
 const hinted = (
   userAgent: string,
   platform: string,
@@ -78,9 +76,7 @@ const UA = {
   macFirefoxOld: macFirefox("139.0"),
   windowsChrome: hinted(WINDOWS_CHROME_UA, "Windows", "15.0.0", chrome),
   windows10Chrome: hinted(WINDOWS_CHROME_UA, "Windows", "10.0.0", chrome),
-  /** Windows Chrome without Client Hints: phone creation, still on Windows. */
   windowsChromeUnhinted: parseUserAgent({ userAgent: WINDOWS_CHROME_UA }),
-  /** Edge on Windows 10: no Windows Hello, so its row has the extensions alone. */
   windowsEdge: hinted(WINDOWS_CHROME_UA, "Windows", "10.0.0", edge),
   windows11Edge: hinted(WINDOWS_CHROME_UA, "Windows", "15.0.0", edge),
   windowsBrave: hinted(WINDOWS_CHROME_UA, "Windows", "15.0.0", brave),
@@ -90,13 +86,11 @@ const UA = {
   linuxFirefox: parseUserAgent({ userAgent: LINUX_FIREFOX_UA }),
 }
 
-/** The Firefox rows as they read once a gate admits them. */
 const FIREFOX_ADMITTED: Withdrawn = { ...WITHDRAWN, windowsFirefox: [], linuxFirefox: [] }
 
 const appleRefused = (ua: UserAgentInfo): LaptopCreation =>
   withoutManager(laptopCreationFor(ua, FIREFOX_ADMITTED), "apple")
 
-/** The sheet for a browser as it reads itself, with its own row unless one is given. */
 function sheet(ua: UserAgentInfo, input: Partial<SignUpOptionsInput> = {}): SignUpOptions {
   return signUpOptionsFor({
     creation: laptopCreationFor(ua, FIREFOX_ADMITTED),
@@ -139,7 +133,6 @@ type Row = {
   line?: "install-extension"
 }
 
-/** The options table, with no refusals past the limit. */
 const both = (
   name: string,
   ua: UserAgentInfo,
@@ -592,7 +585,6 @@ describe("signUpOptionsFor", () => {
     })
 
     it("is This computer's one manager on Windows 11 in Edge and Brave, and in Firefox as shipped", () => {
-      // Edge's prompt also offers Microsoft Password Manager, so its sheet says which to choose.
       for (const [ua, edgeLine] of [
         [UA.windows11Edge, [C.computer.edgeHello]],
         [UA.windowsBrave, []],
@@ -875,7 +867,6 @@ describe("signUpOptionsFor", () => {
     })
 
     it("follows the option the sheet falls to, not the one asked for", () => {
-      // 1Password's extension gone, or a computer pick on a row with nothing local.
       for (const preferred of ["1password", "computer"] as const) {
         expect(sheet(UA.windowsEdge, { ...unfinished, preferred })).toMatchObject({
           selected: "phone-or-key",

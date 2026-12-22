@@ -36,11 +36,6 @@ import { nameCoreBridges, nameCoreSeed, nameCoreSipaFactories, nameCoreTableRows
 import { feeTokenRow, rowFees } from './table_rows.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 
-// The end-to-end smoke flow of a deployment entry. It produces the evidence the composer checks: a registered test
-// name and a CCIP proof through the operator's public gateway. The funded-deposit step is skipped: the resolver does
-// not broadcast SIPAs, and the smoke does not broadcast the sweep yet (OX-2408). Each step records its result in
-// OUT_DIR/smoke-state.json and is skipped on a rerun, so an interrupted smoke resumes where it stopped. A state file
-// belongs to one set of unit revisions.
 
 type Json = Record<string, unknown>;
 type State = {
@@ -55,7 +50,6 @@ type State = {
   ccip?: { url: string; extraData: Hex; response: Hex; expectedResult: Hex; sipa: Address };
 };
 
-// The recovery commitment of the test registration SIPA; the smoke never recovers it.
 const recoveryCommitment = padHex('0x5e0c', { size: 32 });
 
 function env(name: string): string {
@@ -85,7 +79,6 @@ function write(file: string, value: unknown): void {
 }
 
 export type SmokeRefs = { accounts: CatalogRef; nameCore: CatalogRef; forwardingTable: CatalogRef; operator: CatalogRef };
-// names_smoke BUCKET ENVIRONMENT ACCOUNTS_REF NAME_CORE_REF FORWARDING_TABLE_REF OPERATOR_REF OUT_DIR
 export async function namesSmoke(args: string[]): Promise<void> {
   const [bucket, environment, accountsFile, nameCoreFile, tableFile, operatorFile, out, ...extra] = args;
   requireValue(
@@ -97,7 +90,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const state = (existsSync(stateFile) ? parseJson(readFileSync(stateFile), stateFile) : {}) as State;
   const save = () => write(stateFile, state);
 
-  // Everything the smoke touches comes from the unit receipts it names.
   const store = s3Store(bucket, environment);
   const ref = (file: string, kind: 'accounts' | 'nameCore' | 'forwardingTable' | 'operator') =>
     parseRevisionRef(parseJson(readFileSync(file), file), environment, kind).ref;
@@ -128,7 +120,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
       sameIdentity(operatorRecord.requires.forwardingTable, table),
     'the operator serves another name-core, other accounts or another forwarding table',
   );
-  // Registration settles in the fee token, so the smoke registers and deposits through the fee token's row.
   const tableRows = nameCoreTableRows(nameCore);
   const feeKey = feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
   const feeRow = tableRows[feeKey]!;
@@ -146,7 +137,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
     entryPoint: contracts.entryPoint as Address,
     accountFactory: accounts.contracts.accountFactory as Address,
   };
-  // The operator's L2 account is both the operator entry's L2 address and the test name's L2 recipient.
   const operatorL2 = stringField(
     record(operatorRecord.watcherAccount, 'operator L2 account').account,
     'operator L2 account',
@@ -158,7 +148,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
     'the operator entry does not point at the forwarding table and the operator L2 account',
   );
   const rollupVersion = BigInt(bridge.rollupVersion);
-  // The registration SIPA keeps the row's beneficiary fee before the controller checks the balance floor.
   const registrationFees = rowFees(feeRow, sipaFactories.registration);
   requireValue(registrationFees, `row ${feeKey} lists no registration SIPA factory of ${nameCore.id}`);
   const registrationFunding =
@@ -173,12 +162,8 @@ export async function namesSmoke(args: string[]): Promise<void> {
   });
   const transport = http(rpc);
   const publicClient = createPublicClient({ chain, transport });
-  // The owner key pays for the smoke transactions; the domain owner key signs the name claim.
   const owner = privateKeyToAccount(env('OWNER_PRIVATE_KEY') as Hex);
   const domainOwner = privateKeyToAccount(env('DOMAIN_OWNER_PRIVATE_KEY') as Hex);
-  // The domain owner of adopted accounts can be a key that never leaves its signer, so the environment holds no key
-  // for it, and DOMAIN_OWNER_KEYSTORE falls back to the name owner's. Without the key the smoke cannot register its
-  // test name, and every later step needs that name: it records the whole names smoke as skipped.
   if (domainOwner.address.toLowerCase() !== accounts.domainOwner.toLowerCase()) {
     requireValue(!state.name, 'the smoke already started with another domain owner key; start from an empty OUT_DIR');
     log('names smoke skipped: the environment holds no key of the accounts domain owner', {
@@ -342,7 +327,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
       ),
     );
     const consentSignature = await bootstrap.sign({ hash: keccak256(concatHex(['0x1901', accountDomain, personal])) });
-    // Empty metadata takes no extra words, so the key gets the base limit, and the batch adds its own.
     const implementation = await read<Address>(a.factory, abis.factory, 'IMPLEMENTATION');
     const verificationGas = await read<bigint>(implementation, abis.sipa, 'R1_INSTALL_VERIFICATION_GAS');
     const callGas =
@@ -367,7 +351,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
           ]),
         ],
       }),
-      // The SIPA rebuilds this UserOp with its own limits, so the signed hash must use the same ones.
       accountGasLimits: padHex(toHex((verificationGas << 128n) | callGas), { size: 32 }),
       preVerificationGas: 0n,
       gasFees: padHex('0x00', { size: 32 }),
@@ -430,8 +413,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
       ],
     );
     const sweepArgs = [a.token, owner.address, registrationData, proofs];
-    // Behind a load-balanced RPC, the simulation can land on a node that hasn't seen the funding yet and revert with
-    // RegistrationController__BalanceBelowFloor, so that revert is retried until the deadline.
     for (const deadline = Date.now() + 180_000; ; await sleep(4_000)) {
       try {
         await publicClient.simulateContract({
@@ -476,8 +457,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
       functionName: 'resolve',
       args: [toHex(packetToBytes(state.name!)), inner],
     });
-    // Behind a load-balanced RPC, the call can land on a node that hasn't seen the registration yet and revert
-    // without the OffchainLookup, so other reverts are retried until the deadline.
     let revert: Hex | undefined;
     for (const deadline = Date.now() + 180_000; !revert; await sleep(4_000)) {
       try {
@@ -526,7 +505,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
       expectedResult: state.ccip.expectedResult,
     },
   };
-  // Nothing broadcasts a funded SIPA on L2 any more, so the smoke funds no deposit. See OX-2408.
   const evidence = { ...baseEvidence, fundedDeposit: { status: 'skipped', reason: noSipaBroadcasterReason } };
   write(path.join(out, 'smoke-evidence.json'), evidence);
   console.log(JSON.stringify(evidence, null, 2));

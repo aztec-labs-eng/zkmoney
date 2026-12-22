@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest"
 import type { Address, PublicClient, StateOverride } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
 
-/** A token whose `balanceOf` mapping lives at `slot`, answering only through the state override. */
 function tokenWithBalanceSlot(slot: bigint | undefined) {
   return {
     readContract: vi.fn(

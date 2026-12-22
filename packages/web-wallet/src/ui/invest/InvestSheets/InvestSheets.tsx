@@ -12,19 +12,13 @@ import { useScreenFlow } from "../../parts/useScreenFlow"
 import { InvestDepositSheet } from "../../deposit/InvestDepositSheet/InvestDepositSheet"
 import { InvestWithdrawSheet } from "../InvestWithdrawSheet/InvestWithdrawSheet"
 
-/** Where a deposit goes while the account is not ready for one: the page that says what it waits on. */
 const DEPOSIT_PATH = "/deposit"
 
-/** Which sheet is open, by the asset's id. */
 export interface InvestSheetsState {
   depositing?: string
   withdrawing?: string
 }
 
-/**
- * An investing asset's Deposit and Withdraw, behind the action guard, as `selectInvestActions`
- * decides them: each is unset while the asset takes none.
- */
 export function useInvestActions(openMigrationDialog: () => void) {
   const navigate = useNavigate()
   const session = useSession()
@@ -52,7 +46,6 @@ export function useInvestActions(openMigrationDialog: () => void) {
   }
 }
 
-/** The deposit or withdrawal sheet `useInvestActions` opened, over its asset's line as it reads now. */
 export function InvestSheets({
   sheets,
   onClose,
@@ -65,7 +58,6 @@ export function InvestSheets({
   const tokens = useDepositTokens(session)
   const depositing = invest.lines.find((line) => line.asset.id === sheets.depositing)
   const coin = depositing && tokens && investDepositCoin(tokens, depositing.asset)
-  // The line as it reads now: the sheet's balance follows the account's.
   const withdrawn = invest.lines.find((line) => line.asset.id === sheets.withdrawing)
   return (
     <>

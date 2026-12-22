@@ -1,8 +1,3 @@
-/**
- * A link's refund starts only as the account that made it: the escrow pays its creator alone, so
- * another account's refund is refused before anything is proven or recorded. A refund the escrow
- * refuses fails as its code, read at the send.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
@@ -94,7 +89,6 @@ describe("recoverSponsoredLink", () => {
     expect(await openTestSession().transfers.all()).toHaveLength(1)
   })
 
-  /** A refund whose hash goes out before it returns, each step noted in `steps`. */
   const hashing = (steps: string[]) => {
     const hash = `0x${"77".repeat(32)}`
     refund.mockImplementationOnce(async (...args: unknown[]) => {

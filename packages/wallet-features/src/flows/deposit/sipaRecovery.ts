@@ -1,10 +1,3 @@
-/**
- * The `recoverERC20` / `recoverETH` exit: pulls a SIPA deposit the sweep path can never move back
- * out to an L1 address the user controls. front-core's `runSipaRecovery` owns the key derivation,
- * the signature and the store write; this file supplies its collaborators — the L1 exit the page's
- * platform gives it and the pre-submit balance read that stops a recovery from settling a record it
- * never moved.
- */
 import {
   erc20Abi,
   isAddress,
@@ -63,40 +56,24 @@ import copy from "../../deposit/recovery/sipaRecovery.copy"
 export interface RecoveryDeps {
   channel: L1ExitChannel
   chainId: number
-  /** Every token any row of the table accepts, the manifest token first. */
   tokens: [SipaFundingToken, ...SipaFundingToken[]]
   readBalance: (sipa: Address, token: Address) => Promise<bigint>
   readEthBalance: (sipa: Address) => Promise<bigint>
-  /** A confirmed recovery's receipt, for what it moved. */
   readReceipt: (hash: Hex) => Promise<TransactionReceipt>
-  /** Deploy capability for an undeployed SIPA (see `SipaRecoveryDeps.deployment`). */
   deployment: SipaRecoveryDeps["deployment"]
   store: Pick<SipaDeposits, "apply">
-  /** Remembers a recovery of a registration's token as its refund. */
   refunds: Pick<RegistrationRecovery, "confirmed">
   stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
   signAccount?: SipaRecoveryDeps["signAccount"]
   accountInitCode?: Hex
-  /**
-   * A token the person names in Settings, recovered with the others. A settled record keeps its
-   * history: the recovery writes nothing to it or to its registration.
-   */
   stranded?: SipaFundingToken
-  /** Injectable for tests. */
   run?: typeof runSipaRecovery
 }
 
-/**
- * Guard the recovery, then run it. It moves every token that has a balance when it is read, so no
- * sweep has to move a token left at an address the recovery deploys. A token without a balance is
- * left out, because its recovery call reverts on the empty balance.
- */
 export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps): Promise<Hex> {
   if (!record.messageSecret) throw new WalletError("recovery.detailsPending")
-  // ETH goes by the zero address or the route's marker; either names the one `recoverETH`.
   const same = (a: string, b: string) =>
     a.toLowerCase() === b.toLowerCase() || (isNativeEth(a) && isNativeEth(b))
-  // A record naming a token off the list (a historic deployment's) is read too.
   const named = record.tokenAddress
   const erc20s: SipaFundingToken[] = []
   const addToken = (t: SipaFundingToken) => {
@@ -144,7 +121,6 @@ export async function recoverSipaDeposit(record: SipaDeposit, deps: RecoveryDeps
           tokenDecimals: token.decimals,
         }
   const others = held.filter((t) => t !== token).map((t) => t.address)
-  // Checked at each write: a sync can settle the record while the recovery is signed.
   let kept = false
   const store: RecoveryDeps["store"] = stranded
     ? {
@@ -186,14 +162,12 @@ async function runRecovery(
   })
 }
 
-/** The user's stealth keypair; unavailable while the session is locked. */
 async function stealthKeyOf(session: RecoverySession): Promise<SipaRecoveryDeps["stealthKey"]> {
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
   return deriveStealthKey(msk)
 }
 
-/** What a recovery reads of the session and of the page it runs on. */
 export type RecoverySession = Pick<Session, "sipaDeposits" | "registrations"> &
   KeyedSession & {
     auth: Pick<RegistrationSeedStores["auth"], "getSecretKey">
@@ -201,7 +175,6 @@ export type RecoverySession = Pick<Session, "sipaDeposits" | "registrations"> &
     page: Page & DepositTokenFacts & { config: Pick<RegistrationConfig, "sourceRollupNodes"> }
   }
 
-/** The front-core steps a recovery takes; a test passes fakes in their place. */
 export interface RecoverySteps {
   run: typeof runSipaRecovery
   registrationDeriver: typeof createRegistrationSipaDeriver
@@ -214,16 +187,13 @@ const FRONT_CORE_STEPS: RecoverySteps = {
 
 export interface RecoverDepositOptions {
   session: RecoverySession
-  /** Required when a helper page submits: where the recovered funds go. */
   destination?: Address
-  /** A connected wallet: pins the submitting (and receiving) account to the app's selection. */
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
   stranded?: RecoveryDeps["stranded"]
 }
 
-/** Recover `record` over whichever channel this build has. Resolves to the L1 recovery tx hash. */
 export async function recoverDeposit(
   record: SipaDeposit,
   opts: RecoverDepositOptions,
@@ -313,11 +283,6 @@ export async function recoverDeposit(
   })
 }
 
-/**
- * Deploy capability for the current manifest tuple: an unswept deposit is counterfactual, so
- * recovery must be able to deploy it. The implementation read is best-effort — an unreadable
- * factory yields no deposit candidates and the recovery fails closed instead of submitting a no-op.
- */
 async function recoveryDeployment(
   session: RecoverySession,
   publicClient: PublicClient,
@@ -329,7 +294,6 @@ async function recoveryDeployment(
   const predict: SipaRecoveryDeps["deployment"]["predict"] = (candidate) =>
     predictSipaCandidate(publicClient, candidate)
   const origin = record.origin
-  // Another generation's factory takes its own args, so only that generation encodes the deploy.
   const major =
     origin?.protocol === "account" && record.networkId
       ? await bestEffort(
@@ -387,18 +351,12 @@ async function recoveryDeployment(
   }
 }
 
-/**
- * The CREATE2 args of a registration SIPA, or null for a plain deposit. A registration SIPA
- * commits to the registration intent (registration implementation, non-resweepable), which the
- * pending record does not persist — it is re-derived from the unlocked master secret.
- */
 async function registrationCandidate(
   session: RecoverySession,
   record: SipaDeposit,
   registrationDeriver: RecoverySteps["registrationDeriver"],
 ): Promise<SipaRecoverCandidate | null> {
   const pending = registrationRecordForSipa(session.registrations, record.sipaAddress)
-  // Legacy records lack the payment committed into the address; do not substitute a current quote.
   if (!pending || pending.fee === undefined) return null
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")

@@ -2,7 +2,6 @@ import { bridgeByPortal, type OxideDeployment } from "./deployment.js"
 import { deploymentHoldings, pinnedHoldings, type SavingsPortal } from "./holdings.js"
 import { deploymentSpotHoldings, type InvestPortal } from "./spotHoldings.js"
 
-/** What a config profile version says of its pinned deployment's portals, holdings and assets. */
 export interface ProfileHoldings {
   portals?: {
     main: readonly string[]
@@ -15,12 +14,6 @@ export interface ProfileHoldings {
   investCopy?: Readonly<Record<string, unknown>>
 }
 
-/**
- * Why `deployment` cannot carry a profile's `portals`, `holdings` and `invest`; empty when it
- * can. Each portal must be a bridge of it, each holding the profile names or lists one it holds,
- * and each investing asset the profile names or lists one it holds too. The wallet drops a portal
- * its deployment lacks, so this refuses the profile before it is published.
- */
 export function profileHoldingsProblems(
   deployment: OxideDeployment,
   { portals, holdings, invest }: ProfileHoldings,
@@ -61,10 +54,6 @@ export function profileHoldingsProblems(
   return problems
 }
 
-/**
- * The holdings the wallet lists for a profile, by its `holdings` or else the pinned deployment's
- * default, that have no words in `holdingCopy`. The wallet takes no move into such a holding.
- */
 export function unwordedHoldings(
   pinned: Parameters<typeof pinnedHoldings>[0],
   { portals, holdings, holdingCopy = {} }: ProfileHoldings,
@@ -73,10 +62,6 @@ export function unwordedHoldings(
   return listed.filter((id): id is string => id !== undefined && !Object.hasOwn(holdingCopy, id))
 }
 
-/**
- * The investing assets a profile lists that have no words in `investCopy`. The words name the
- * asset, which its token's own symbol may not: the wallet calls WETH "ETH".
- */
 export function unwordedAssets({ invest = [], investCopy = {} }: ProfileHoldings): string[] {
   return invest.filter((id) => !Object.hasOwn(investCopy, id))
 }

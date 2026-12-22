@@ -43,13 +43,11 @@ export async function getSandboxGasSettings(node: AztecNode): Promise<GasSetting
   return GasSettings.fallback({ gasLimits: Gas.from(txsLimits.gas), maxFeesPerGas: fees })
 }
 
-/** Prove + submit a hand-built `TxExecutionRequest` outside `wallet.sendTx`. */
 export async function proveAndSendTxRequest(
   pxe: PXE,
   node: AztecNode,
   txRequest: TxExecutionRequest,
 ) {
-  // The PXE runs with autoSync off, and settled reads need a recent anchor.
   await pxe.sync()
   const provenTx = await proveTxWithProgress(pxe, txRequest, {
     scopes: [txRequest.origin],
@@ -71,7 +69,6 @@ export type TeeCallResult = {
   }
 }
 
-/** OxideToken needs TEE capsules; bare `.send()` fails in brillig note preprocessing. */
 export async function buildOxideTokenTeeCall(
   ctx: OxideTokenTeeTestContext,
   from: AztecAddress,
@@ -173,7 +170,6 @@ export async function profileTeeBatch(
   await profileExecutionPayload(ctx.wallet, await batchCall.request(), { from, label })
 }
 
-/** Alpha-account tests: spend metadata comes from the account's own keys. */
 export function createAlphaTeeHelpers(ctx: OxideTokenTeeTestContext) {
   return {
     buildTeeCall: (account: ObsidionAccount, op: Operation) => buildAlphaTeeCall(ctx, account, op),
@@ -184,7 +180,6 @@ export function createAlphaTeeHelpers(ctx: OxideTokenTeeTestContext) {
   }
 }
 
-/** Schnorr-fixture callers: use the sandbox metadata resolvers. */
 export function createOxideTokenTeeHelpers(
   ctx: OxideTokenTeeTestContext,
   resolveSpendMetadata: SpendMetadataResolver,

@@ -2,10 +2,6 @@ import type { Plugin } from "vite"
 
 const SETTINGS_MODULE = /[\\/]src[\\/]desktopSettings[\\/]/
 
-/**
- * The desktop launcher's settings page ships only in desktop builds. Fails any other build that
- * still emits code from it, which would mean the route's build-time check stopped folding away.
- */
 export function desktopSettingsGuard(): Plugin {
   let desktop = false
   return {

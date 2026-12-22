@@ -8,7 +8,6 @@ const SIPA: Address = "0x00000000000000000000000000000000000000c3"
 const NAME_HASH: Hex = `0x${"77".repeat(32)}`
 const L2: Hex = `0x${"cd".repeat(32)}`
 
-/** The one registration the fixtures below describe. */
 export const REG = {
   account: ACCOUNT,
   sipaAddress: SIPA,
@@ -34,7 +33,6 @@ export function pendingRegistration(
   }
 }
 
-/** The registration's rail deposit, as discovered and not yet swept. */
 export function sipaDeposit(over: Partial<SipaDeposit> = {}): SipaDeposit {
   return {
     sipaAddress: SIPA,
@@ -52,7 +50,6 @@ export function sipaDeposit(over: Partial<SipaDeposit> = {}): SipaDeposit {
   }
 }
 
-/** A withdrawal burn to the registration's address, still on its way. */
 export function fundingBurn(over: Partial<FundingBurn> = {}): FundingBurn {
   return { recipient: SIPA, phase: "finalizing_l1", ...over }
 }

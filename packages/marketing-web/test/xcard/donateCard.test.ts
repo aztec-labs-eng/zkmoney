@@ -12,13 +12,11 @@ const LINK = {
   terms: TERMS,
 } as const
 const usd = (dollars: number) => BigInt(dollars) * 1_000_000n
-/** The wallet's donate page for LINK on `dollars`. */
 const donatePage = (dollars: number) =>
   `${WALLET}/d?to=${LINK.recipient}&title=SEAL&terms=https%3A%2F%2Finitiatives.thedao.fund%2Finitiative%2Fseal&amount=${dollars}`
 
 const settle = () => new Promise((done) => setTimeout(done))
 
-/** Each total in turn, then the last again. */
 const reads =
   (...totals: [dollars: number, count: number][]) =>
   async () => {

@@ -1,5 +1,3 @@
-// The `holdings` commands' functions on the running sandbox's vault holdings, two mock vaults on the
-// executor rail. The cases share one account, in order.
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -47,11 +45,8 @@ const ALIAS = "vault-moves"
 const AMOUNT = parseUnits("10", 18)
 const WAIT_MS = 300_000
 const L1_WAIT = { timeout: WAIT_MS, interval: 2_000 }
-/** How long a blocked move is watched once its burn waits on L1: past two relayer retries. */
 const BLOCKED_WATCH_MS = 150_000
-/** Past the relayer's max pending age: the wait after which a stuck move is offered recovery. */
 const STUCK_MS = RELAYER_MAX_PENDING_AGE_MS + 60 * 60 * 1000
-/** Anvil's first dev account: the sandbox deployer, which owns its mock vaults. */
 const VAULT_OWNER = privateKeyToAccount(
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
 )
@@ -91,7 +86,6 @@ const mockOf = (vault: ExecutorHolding) =>
   ({ address: vault.held.underlying as Address, abi: MOCK_VAULT_ABI } as const)
 const mockVault = mockOf(holding)
 
-/** Sets a vault's deposit cap or its liquidity, in its asset; `maxUint256` lifts either. */
 async function knob(
   vault: ExecutorHolding,
   functionName: "setDepositCap" | "setLiquidity",
@@ -126,9 +120,7 @@ async function setFees(depositBps: bigint, redeemBps: bigint) {
 
 const stateDir = mkdtempSync(join(tmpdir(), "holdings-vault-moves-"))
 const env = { stateDir, served }
-/** How far the session's clock runs ahead of the wall's: time passing, without a wait. */
 let ahead = 0
-/** The holdings the profile lists, as the session opens. */
 let listed = served.listed
 let session: HoldingsSession | undefined
 const open = async () =>
@@ -151,7 +143,6 @@ const figures = async (id = VAULT) => {
   return { main, shares: holdings[0]?.shares ?? 0n }
 }
 
-/** The move once settled; one still open after the wait fails with where it stands. */
 async function settled(id: string, waitMs = WAIT_MS): Promise<MoveRecord> {
   let timer: NodeJS.Timeout | undefined
   const late = new Promise<never>((_, reject) => {
@@ -163,7 +154,6 @@ async function settled(id: string, waitMs = WAIT_MS): Promise<MoveRecord> {
   return Promise.race([settledMove(current(), id), late]).finally(() => clearTimeout(timer))
 }
 
-/** Resolves once the session saves a move it does not hold yet. */
 function nextMove(): Promise<void> {
   const { view } = current().moves
   const held = new Set(view.get().records.map((m) => m.id))
@@ -175,11 +165,6 @@ function nextMove(): Promise<void> {
   }).finally(() => off())
 }
 
-/**
- * Runs `block` once `starting`'s move is saved, and resolves once its burn waits on L1. A move is
- * quoted before it is saved, and its quote simulates the route, so `block` runs after the quote and
- * before the burn is sent.
- */
 async function heldBy(starting: Promise<MoveRecord>, block: () => Promise<void>) {
   await Promise.race([nextMove(), starting])
   await block()
@@ -195,11 +180,9 @@ async function heldBy(starting: Promise<MoveRecord>, block: () => Promise<void>)
   return { move, withdrawalId: burn!.withdrawalId as Hex, burnTx: burn!.l2TxHash! }
 }
 
-/** Starts a move, pauses the vault once it is saved, and resolves once its burn waits on L1. */
 const heldByPausedVault = (direction: MoveDirection, amount: bigint) =>
   heldBy(startMove(current(), direction, VAULT, amount), () => setPaused(true))
 
-/** A stuck move's recovery to the account's recovery account; resolves to what that received. */
 async function recovered(id: string, token: string) {
   const to = current().ports.account.recoveryAccount
   const before = await balanceOf(token, to)
@@ -208,14 +191,12 @@ async function recovered(id: string, token: string) {
   return (await balanceOf(token, to)) - before
 }
 
-/** Reopens the session on an empty database, as a fresh device opens the same account. */
 async function freshDatabase() {
   await close()
   rmSync(accountPaths(stateDir, ALIAS).db)
   await open()
 }
 
-/** Quotes, starts and settles a move as `holdings in` and `out` do; resolves to what landed. */
 async function moved(direction: MoveDirection, amount: bigint) {
   const quote = await current().quote(VAULT, direction, amount).read()
   const move = await startMove(current(), direction, VAULT, amount, quote)
@@ -225,7 +206,6 @@ async function moved(direction: MoveDirection, amount: bigint) {
   return { landed: deposit?.amount ?? 0n, quoted: quoted! }
 }
 
-/** Starts and settles a swap as `holdings swap` does; resolves to the settled move. */
 async function vaultSwapped(fromId: string, intoId: string, amount: bigint) {
   const move = await startVaultSwap(current(), fromId, intoId, amount)
   expect(move).toMatchObject({ holdingId: fromId, intoHoldingId: intoId, direction: "out" })
@@ -235,7 +215,6 @@ async function vaultSwapped(fromId: string, intoId: string, amount: bigint) {
   return settledMove
 }
 
-/** The saved moves with each one's burn, in an order no database decides. */
 async function savedMoves() {
   const burns = await current().withdrawals.all()
   const moves = (await listMoves(current())).map(({ move }) => ({
@@ -258,7 +237,6 @@ async function liftKnobs() {
 }
 
 beforeAll(async () => {
-  // A run that died mid-case left a vault paused, charging fees, capped or dry.
   await setPaused(false)
   await setFees(0n, 0n)
   await liftKnobs()
@@ -319,7 +297,6 @@ describe("the holdings commands on the sandbox's vault", () => {
   it("recovers a move in that its paused vault holds past the relayer's wait, paying the base token on L1", async () => {
     try {
       const { move } = await heldByPausedVault("in", AMOUNT)
-      // The relayer may still release it.
       await expect(recoverMove(current(), move.id)).rejects.toMatchObject({
         code: "move.noRecovery",
       })
@@ -405,7 +382,6 @@ describe("the holdings commands on the sandbox's vault", () => {
         expect(move?.phase).toBe("burned")
         return move!
       }, L1_WAIT)
-      // A rebuilt move waits from its burn's block time, which the sandbox's chain runs ahead of.
       ahead = Math.max(STUCK_MS, rebuilt.startTime + STUCK_MS - Date.now())
       expect(await recovered(rebuilt.id, holding.base.token)).toBe(AMOUNT)
     } finally {
@@ -417,7 +393,6 @@ describe("the holdings commands on the sandbox's vault", () => {
 })
 
 describe("a swap between the sandbox's two vaults", () => {
-  // The case before left a session that does not list the first vault.
   beforeAll(async () => {
     await close()
     await open()

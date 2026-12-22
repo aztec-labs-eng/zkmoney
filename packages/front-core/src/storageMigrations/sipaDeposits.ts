@@ -22,19 +22,13 @@ import type {
 import { logger } from "../utils/logger"
 import { decimalToAtomic } from "./displayAmounts"
 
-/** The blob older builds kept every SIPA deposit in, one JSON object keyed by lowercase address. */
 export const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
 
-/** Fields older builds wrote that nothing reads. */
 const DEAD_FIELDS = ["lastScannedBlock", "unresolvedSweepBlocks", "historyScanned", "lastScanAt"]
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-/**
- * The record with its amount in base units only. Builds before version 6 kept a decimal `amount` at
- * the record's decimals, else the wallet token's. The same object when it holds none.
- */
 export function sipaInBaseUnits(record: SipaDeposit): SipaDeposit {
   if (typeof record.amountAtomic === "string" && !("amount" in record)) return record
   const { amount, ...kept } = record as SipaDeposit & { amount: unknown }
@@ -42,7 +36,6 @@ export function sipaInBaseUnits(record: SipaDeposit): SipaDeposit {
   return { ...kept, amountAtomic: atomic.toString() }
 }
 
-/** A legacy record as this version keeps it, or undefined when it is not one. */
 function upgraded(value: unknown): SipaDeposit | undefined {
   if (!isObject(value) || typeof value.sipaAddress !== "string" || typeof value.phase !== "string")
     return undefined
@@ -57,10 +50,6 @@ function upgraded(value: unknown): SipaDeposit | undefined {
     : record
 }
 
-/**
- * The records a `KEY_SIPA_DEPOSITS` blob holds, keyed as this store keys them. A record that is not
- * one is skipped; a blob that does not parse holds none.
- */
 export function decodeSipaDeposits(raw: string | undefined): [string, SipaDeposit][] {
   if (raw === undefined) return []
   let parsed: unknown
@@ -83,20 +72,16 @@ export function decodeSipaDeposits(raw: string | undefined): [string, SipaDeposi
   return out
 }
 
-/** The blob older builds kept every namespace's broadcasts in, keyed by lowercase address. */
 export const BROADCASTS_STORAGE_KEY = "@obsidion/sipa-broadcasts"
 
-/** A broadcast as builds before version 5 saved it, with the hash of its last attempt. */
 type HashedJob = SipaBroadcast & { txHash?: string }
 
-/** What an older build's failure text meant. */
 const LEGACY_WAITS: Record<string, SipaBroadcastWait> = {
   "Waiting for unlock": "unlock",
   "Waiting for the tag to register": "registration",
   "Waiting for the balance move": "balanceMove",
 }
 
-/** A legacy broadcast's failure text as a wait or a failure. */
 function legacyOutcome(text: unknown): Pick<SipaBroadcast, "wait" | "failure"> {
   if (typeof text !== "string") return {}
   const wait = LEGACY_WAITS[text]
@@ -106,10 +91,6 @@ function legacyOutcome(text: unknown): Pick<SipaBroadcast, "wait" | "failure"> {
     : { failure: { code: "deposit.broadcastFailed", detail: text } }
 }
 
-/**
- * The broadcasts a legacy blob holds for namespace `scope`, as this store keeps them. One that is
- * not a broadcast is skipped; a blob that does not parse holds none.
- */
 export function decodeBroadcasts(
   raw: string | undefined,
   scope: string | null,
@@ -132,7 +113,6 @@ export function decodeBroadcasts(
   })
 }
 
-/** `record` with a version 2 slot broadcast's `(day, nonce)` moved onto its `slot`. */
 function withSlotSource(record: SipaDeposit): SipaDeposit {
   const source = record.broadcast?.source as (BroadcastSource & Partial<SipaSlot>) | undefined
   if (source?.type !== "slot" || source.day === undefined || source.nonce === undefined)
@@ -145,7 +125,6 @@ function withSlotSource(record: SipaDeposit): SipaDeposit {
   }
 }
 
-/** An address older builds kept outside the records: the view's slot, or a pool entry. */
 interface LegacySlot extends SipaSlot {
   address: string
   published: boolean
@@ -160,7 +139,6 @@ const isLegacySlot = (v: unknown): v is Omit<LegacySlot, "pooled"> =>
   Number.isInteger(v.nonce) &&
   typeof v.published === "boolean"
 
-/** The slots and pool entries of older builds' saved values: an entry that is not one is skipped. */
 export function decodeSlots(values: readonly string[]): LegacySlot[] {
   return values.flatMap((raw) => {
     let parsed: unknown
@@ -175,10 +153,6 @@ export function decodeSlots(values: readonly string[]): LegacySlot[] {
   })
 }
 
-/**
- * A held record with what an older build kept of its address: its slot, a landed pool broadcast
- * for a pool entry, and an owed one for an address shown and never published.
- */
 function adoptSlot(record: SipaDeposit, legacy: LegacySlot, at: number): SipaDeposit {
   const { day, nonce, deployment } = legacy
   const slot = record.slot ?? { day, nonce, ...(deployment ? { deployment } : {}) }
@@ -203,14 +177,6 @@ function adoptSlot(record: SipaDeposit, legacy: LegacySlot, at: number): SipaDep
   return { ...record, slot, broadcast: job }
 }
 
-/**
- * Version 1 carries every legacy record forward: several exist only on this device. Version 2
- * folds this namespace's legacy broadcasts into their records: an owed one exists nowhere else.
- * Version 3 moves each held address's legacy slot or pool entry onto its record. Version 4 clears
- * each bridge fill's funding, so it is read again for its bridge-in, and renames a plain one's.
- * Version 5 moves each broadcast's hash onto its Operation. Version 6 keeps each amount in base
- * units.
- */
 export async function migrateSipaDeposits(
   from: number | undefined,
   w: Write,
@@ -234,13 +200,10 @@ export async function migrateSipaDeposits(
     for (const id of held) {
       const record = await read(id)
       if (!record) continue
-      // Older builds wrote a plain transfer's funding as "transfer".
       const { funding, ...unread } = record as Omit<SipaDeposit, "funding"> & { funding?: string }
       if (funding === "bridge") save(unread)
       else if (funding === "transfer") save({ ...unread, funding: "plain" })
     }
-  // A job the chain decides, sent or proving past its hash, is sent under an Operation that holds
-  // the hash. A sent one with no hash is owed again. Any other hash is an ended attempt's.
   if ((from ?? 0) < 5)
     for (const id of held) {
       const record = await read(id)
@@ -265,10 +228,6 @@ export async function migrateSipaDeposits(
 
 const OPERATIONS = "acct/operations"
 
-/**
- * The Operation a job the chain decides is sent under, `sent` with its hash: its own while that one
- * runs, else a new `legacy-<hash>` one, as a pool fill or a broadcast owed sent never had one.
- */
 async function sentOperation(job: HashedJob, txHash: string, w: Write): Promise<string> {
   const raw = job.operationId && (await w.get(`${OPERATIONS}/${job.operationId}`))
   const own = raw ? (decodeRecord(raw) as OperationRecord) : undefined
@@ -320,8 +279,6 @@ async function toVersion3(
     const record = await read(sipaDepositId(legacy.address))
     if (record) save(adoptSlot(record, legacy, at))
   }
-  // Older builds left a landed pool broadcast as it was when its address was handed out: only
-  // the saved pool still holds unshown addresses.
   const pooled = new Set(legacySlots.flatMap((s) => (s.pooled ? [sipaDepositId(s.address)] : [])))
   for (const id of held) {
     const record = await read(id)

@@ -1,8 +1,3 @@
-/**
- * The wallet's analytics requests through the deployed /svc proxy to the real ingest route, with
- * CloudFront's viewer location on every request. Only what the consent-gated channel sends may be
- * stored with a country and region. Postgres and PostHog are fakes; nothing leaves loopback.
- */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import vm from "node:vm"
@@ -12,7 +7,6 @@ import { eventsIngestServer } from "../../../backend/zkmoney-api/test/support/ev
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://wallet.test/svc/usage")
 const { createAnalytics } = await import("../../src/lib/analytics")
 const { captureLanding } = await import("../../src/lib/trafficSource")
-/** The page's demo switch, which the demo case turns on. */
 const demo = { on: false }
 const analytics = createAnalytics(captureLanding(Date.now()), { active: () => demo.on })
 
@@ -31,7 +25,6 @@ const realFetch = globalThis.fetch
 
 let ingest: Awaited<ReturnType<typeof eventsIngestServer>>
 let proxy: (event: Record<string, unknown>) => Promise<{ statusCode: number }>
-/** The browser's POSTs, each finished through the proxy and the route. */
 let deliveries: Promise<number>[] = []
 
 beforeAll(async () => {
@@ -64,7 +57,6 @@ beforeAll(async () => {
       },
       GetParametersByPathCommand: class {},
       process: { env: { SECRETS_PATH: "/t/", ORIGIN_VERIFY: EDGE["x-origin-verify"] } },
-      // jsdom's AbortSignal is not the one Node's fetch accepts; the timeout is not under test.
       fetch: (target: string, init: RequestInit) =>
         realFetch(target, { ...init, signal: undefined }),
       Buffer,

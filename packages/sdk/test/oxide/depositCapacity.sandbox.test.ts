@@ -1,19 +1,3 @@
-/**
- * Shared deposit capacity against real portals: each suite deploys its own portal with a small bucket,
- * so nothing here drains or refills another suite's bucket. Neither suite warps the clock; the
- * positive-rate portal refills only as the chain produces blocks.
- *
- * - Zero rate: exact boundaries (one atomic unit over the free capacity, exactly the free capacity, an
- *   empty bucket, the operation cap) and a withdrawal while the bucket is empty.
- * - Positive rate: a full bucket still refuses an amount over its ceiling; a deposit that fit when
- *   funded is blocked by competing usage, keeps its funds, and is processed and credited on L2 once
- *   the bucket has refilled.
- *
- * A first sweep of an undeployed SIPA runs as a Multicall3 deploy-and-sweep batch, which replaces the
- * portal's revert data. There the evidence is the rollback, the unchanged SIPA balance and a capacity
- * read at the attempt's block; the classifier sees the cap selector only on a direct sweep of a
- * deployed SIPA.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -53,16 +37,11 @@ import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweep
 
 const DECIMALS = 18
 const tokens = (n: bigint) => n * 10n ** BigInt(DECIMALS)
-/** Setup deploys the accounts, the L1 stack and the token, and makes the first deposit. */
 const SETUP_TIMEOUT = 900_000
-/** A reverting call mined on purpose; skips gas estimation, which would refuse it. */
 const FORCED_GAS = 3_000_000n
-/** Bound on the empty L2 txs the refill may take; each one mines L1 blocks at a later time. */
 const REFILL_BLOCKS = 60
-/** The race waits for the refill and for the L1→L2 message. */
 const RACE_TIMEOUT = 900_000
 
-/** Fail with the endpoint named, instead of deep inside setup, when the selected sandbox is down. */
 async function requireSandbox(): Promise<void> {
   try {
     await createAztecNodeClient(SANDBOX_URL).getNodeInfo()
@@ -76,7 +55,6 @@ async function requireSandbox(): Promise<void> {
   }
 }
 
-/** The one portal a suite owns, with the L1 reads and writes its cases share. */
 function portalFixture(sandbox: OxideTokenSandbox) {
   const { publicClient, relayerWallet, l1Deployment } = sandbox.oxideStack
   const account = relayerWallet.account!
@@ -131,7 +109,6 @@ function portalFixture(sandbox: OxideTokenSandbox) {
       },
     })
 
-  /** The revert a sweep would hit now, or undefined when it would succeed. */
   const simulate = (call: SipaSweepCall): Promise<unknown> =>
     publicClient.call({ account, to: call.to, data: call.data }).then(
       () => undefined,
@@ -149,7 +126,6 @@ function portalFixture(sandbox: OxideTokenSandbox) {
     return publicClient.waitForTransactionReceipt({ hash })
   }
 
-  /** Top the SIPA up so its sweep would forward exactly `credit` to the portal. */
   const fundCredit = async (sipa: Address, credit: bigint, fee: bigint) => {
     const target = credit + fee
     const held = await balanceOf(sipa)
@@ -158,7 +134,6 @@ function portalFixture(sandbox: OxideTokenSandbox) {
     expect(await balanceOf(sipa)).toBe(target)
   }
 
-  /** Competing usage: a portal deposit by someone else, which draws from the same bucket. */
   const depositDirect = async (amount: bigint) => {
     await mintTestTokens(relayerWallet, publicClient, token, account.address, amount)
     const approve = await relayerWallet.writeContract({
@@ -182,10 +157,6 @@ function portalFixture(sandbox: OxideTokenSandbox) {
     expect(receipt.status).toBe("success")
   }
 
-  /**
-   * A sweep that must fail: the simulated revert, then the same call mined with fixed gas so the
-   * rollback is on chain. Returns the simulated error and the reverted receipt.
-   */
   const failSweep = async (sipa: SelfResolvedSipa) => {
     const call = await sweepCall(sipa)
     const balance = await balanceOf(sipa.sipaAddress)
@@ -222,7 +193,6 @@ function portalFixture(sandbox: OxideTokenSandbox) {
   }
 }
 
-// The cases run in order: with no refill, each starts from the bucket the previous one left.
 describe("deposit capacity: zero-rate portal, exact boundaries", () => {
   const GLOBAL_LIMIT = tokens(30n)
   const INITIAL_FUND = tokens(5n)
@@ -230,7 +200,6 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
   let fx: ReturnType<typeof portalFixture>
   let holder: BaseAccount
   let fee: bigint
-  /** Deployed by an exact-capacity sweep, then refunded for the direct-sweep cases. */
   let deployed: SelfResolvedSipa
 
   beforeAll(async () => {
@@ -271,10 +240,8 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
       await fx.fundCredit(sipa.sipaAddress, required, fee)
 
       const { err, receipt } = await fx.failSweep(sipa)
-      // Multicall3 replaces the portal's revert data with its own error.
       expect(String(err)).toMatch(/Multicall3: call failed/)
       expect(classifyPortalCapError(err)).toBeUndefined()
-      // The blocker the attempt met, read at its own block.
       expect(await fx.availableAt(receipt.blockNumber)).toBe(availableAtomic)
       expect(await fx.balanceOf(sipa.sipaAddress)).toBe(required + fee)
     },
@@ -304,13 +271,11 @@ describe("deposit capacity: zero-rate portal, exact boundaries", () => {
       expect(deployed, "runs after the exact-capacity case").toBeDefined()
       expect(await fx.publicClient.getCode({ address: deployed.sipaAddress })).toBeTruthy()
 
-      // Empty bucket: one atomic unit is already one unit too many.
       await fx.fundCredit(deployed.sipaAddress, 1n, fee)
       const empty = await fx.failSweep(deployed)
       expect(classifyPortalCapError(empty.err)).toBe("global-limit")
       expect(await fx.availableAt(empty.receipt.blockNumber)).toBe(0n)
 
-      // Above the per-operation cap, which the portal checks before the bucket.
       const txAmountCap = await sandbox.oxideStack.l1Deployment.portal.getTxAmountCap()
       await fx.fundCredit(deployed.sipaAddress, txAmountCap + 1n, fee)
       const operation = await fx.failSweep(deployed)
@@ -359,14 +324,12 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
   const GLOBAL_LIMIT = tokens(200n)
   const RATE = parseUnits("0.1", DECIMALS)
   const REQUIRED = tokens(60n)
-  /** What competing usage leaves missing: far more than a few blocks of refill. */
   const SHORTFALL = tokens(40n)
   let sandbox: OxideTokenSandbox
   let fx: ReturnType<typeof portalFixture>
   let admin: BaseAccount
   let recipient: BaseAccount
 
-  /** Chain progress until the bucket satisfies `done`; returns the first and last reads and the L2 blocks sent. */
   async function progressUntil(done: (s: PortalCapacitySnapshot) => boolean) {
     const start = await fx.capacity()
     let now = start
@@ -411,24 +374,20 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
       const fee = await fx.depositFee()
       const sipa = await fx.resolve(recipient, 1)
 
-      // Funding: the amount fits the capacity read at that moment. The read reserves nothing.
       const atFunding = await fx.capacity()
       expect(atFunding.rateAtomicPerSecond).toBe(RATE)
       expect(atFunding.availableAtomic).toBeGreaterThanOrEqual(REQUIRED)
       await fx.fundCredit(sipa.sipaAddress, REQUIRED, fee)
 
-      // Competing usage after the transfer leaves the deposit short.
       const beforeCompeting = await fx.capacity()
       await fx.depositDirect(beforeCompeting.availableAtomic - (REQUIRED - SHORTFALL))
       expect((await fx.capacity()).availableAtomic).toBeLessThan(REQUIRED)
 
-      // The first sweep fails and rolls back; the funds stay at the deposit address.
       const blocked = await fx.failSweep(sipa)
       expect(classifyPortalCapError(blocked.err)).toBeUndefined()
       expect(await fx.availableAt(blocked.receipt.blockNumber)).toBeLessThan(REQUIRED)
       expect(await fx.balanceOf(sipa.sipaAddress)).toBe(REQUIRED + fee)
 
-      // Refill: only chain progress, no clock warp. Each empty L2 tx mines L1 blocks at later times.
       const { start, now, blocks } = await progressUntil((s) => s.availableAtomic >= REQUIRED)
       console.log(
         `[depositCapacity] refill: ${blocks} L2 blocks, L1 ${start.blockNumber}->${now.blockNumber}, ` +
@@ -437,7 +396,6 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
       )
       expect(now.availableAtomic).toBeGreaterThanOrEqual(REQUIRED)
 
-      // Processing: the same deploy-and-sweep now succeeds and the portal credits the whole amount.
       const receipt = await fx.send(await fx.sweepCall(sipa))
       expect(receipt.status).toBe("success")
       const sweeps = await readSweepEvents(fx.publicClient, sipa.sipaAddress)
@@ -445,7 +403,6 @@ describe("deposit capacity: positive-rate portal, funded race and real refill", 
       expect(sweeps[0]!.amount).toBe(REQUIRED)
       expect(await fx.balanceOf(sipa.sipaAddress)).toBe(0n)
 
-      // Credit observed on L2.
       const messageKey = await readDepositMessageKey(
         fx.publicClient,
         fx.portal,

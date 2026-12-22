@@ -1,11 +1,4 @@
 // @vitest-environment node
-/**
- * A fresh-browser sign-in over the real auth service and real P-256 signatures, with only an anchor
- * that looks at the master key (as the campaign's signup record does). The key a registry-named L1
- * account installed is the credential's own, so the sign-in takes one assertion and adopts that
- * key; a nameless account is not read, and the second assertion recovers the same one. A backup
- * passkey's user handle is read in `enterBackupByHandle.test.ts`.
- */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -38,7 +31,6 @@ const { enterWithPasskey } = await import(
 )
 const { credentialIdToMetadata } = await import("@obsidion/front-core")
 
-/** A laptop whose browser labels a cross-device answer as its own, or one that does not. */
 const laptopOver = (ceremony: FakePasskeyCeremony, misreportsCrossDevice: boolean) =>
   new WebAlphaAuthService({
     ...pageOver(testPage().database),
@@ -55,14 +47,12 @@ describe("a sign-in anchored only by the master key adopts the credential's real
     key: { qx: `0x${pubkey.slice(0, 64)}`, qy: `0x${pubkey.slice(64)}` },
     metadata: `0x${"07".repeat(16)}`,
   })
-  /** The credential's own key, as registration installs it on the L1 account. */
   const installed = (created: { pubkey: string; credentialId: string }) => {
     h.getCode.mockResolvedValue("0x6080")
     h.readAuthKeys.mockResolvedValue([
       { ...authKey(created.pubkey), metadata: credentialIdToMetadata(created.credentialId) },
     ])
   }
-  /** Only the passkey's own master key names an account; the signature's sibling candidate does not. */
   const namesOnly = (secret: Fr) =>
     h.readNameOf.mockImplementation(async (_registry: string, at: string) =>
       at === accountOf(secret) ? NAME : NAMELESS,
@@ -155,8 +145,6 @@ describe("a sign-in anchored only by the master key adopts the credential's real
 
   it("a record-present discoverable sign-in still carries the passkey's name on the unclaimed result", async () => {
     const { created, wallet } = await freshBrowserWithPasskey()
-    // A device record for the credential (as storeAccount writes), so the returning discoverable
-    // sign-in takes beginRecovery's record branch instead of the unsettled one. The name the passkey carries must survive that branch.
     await (h.service as WebAlphaAuthService).recordRecoveryMetadata({
       credentialId: created.credentialId,
       l2Address: ADDR,
@@ -190,10 +178,6 @@ describe("a sign-in anchored only by the master key adopts the credential's real
   })
 
   describe("on a laptop whose browser mislabels a cross-device answer", () => {
-    /**
-     * The phone's passkey, signed in from a laptop; `route` is which copy answers. Google Password
-     * Manager derives differently per route, so the two routes reach the account by different slots.
-     */
     async function laptopSignIn(route: "cross-device" | "local", misreports = true) {
       const setup = await freshBrowserWithPasskey("gpm")
       setup.ceremony.opts.route = route
@@ -202,7 +186,6 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       openTestSession({ auth: h.service })
       return setup
     }
-    /** The PRF slot this browser's record of the passkey names after the sign-in. */
     const recordedSlot = async (credentialId: string) => {
       const map = new WebPasskeyIdentityMap(testPage().database, "localhost", () => Date.now())
       return (await map.get(credentialId))?.prfSlot
@@ -216,10 +199,6 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         chooser: true,
       })
 
-    /**
-     * The account was built from the passkey's own master key, stored under it, and that key is
-     * the one the session now holds, in memory and in the cache the next load restores from.
-     */
     const committedTheAccount = async (
       created: { secretKey: Fr; pubkey: string; credentialId: string },
       createObsidionAccount: ReturnType<typeof vi.fn>,
@@ -331,7 +310,6 @@ describe("a sign-in anchored only by the master key adopts the credential's real
           credentialId: created.credentialId,
         })
         expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
-        // The pinned request; the key-settling second one is deliberately unsteered.
         const request = ceremony.assertRequests[asked]!
         expect(request.hints).toEqual(PHONE_HINTS)
         expect(request.transports).toEqual(["hybrid", "usb", "nfc", "ble", "smart-card"])

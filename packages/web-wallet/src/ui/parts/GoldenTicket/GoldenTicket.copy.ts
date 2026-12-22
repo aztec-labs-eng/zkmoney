@@ -1,5 +1,4 @@
 export default {
-  /** The ticket's name, by variant. */
   kicker: {
     golden: "Golden ticket",
     paid: "Paylink",

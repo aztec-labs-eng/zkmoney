@@ -7,29 +7,19 @@ import { WalletCallout } from "../WalletCallout/WalletCallout"
 import copy from "@obsidion/wallet-features/deposit/DepositReview/DepositReview.copy"
 
 export interface DepositReviewProps {
-  /** The coin over the title. */
   icon: ReactNode
   title: string
-  /** The wallet it sends from. */
   from: string
   to: string
   toDetail?: string
-  /** The coin, then what it lands as where that differs. */
-  /** The coin sent, then what it lands as where that differs, each with its icon. */
   token: readonly MoveHop[]
-  /** What the wallet is asked to transfer, in its coin. */
   send: string
-  /** What lands, in its coin. */
   receive: string
   feeUsd: string
-  /** An info button beside the fee, showing what it is made of. */
   feeInfo?: ReactNode
-  /** `send` in dollars. */
   totalUsd: string
   network: MoveRoute
-  /** What the wallet is being asked to do now. */
   callout?: string
-  /** Route notes over the button. */
   notices?: ReactNode
   button: {
     title: string
@@ -40,7 +30,6 @@ export interface DepositReviewProps {
   }
 }
 
-/** The step a deposit from a wallet is confirmed on, from Ethereum or bridged in. */
 export function DepositReview(props: DepositReviewProps) {
   const { button } = props
   return (

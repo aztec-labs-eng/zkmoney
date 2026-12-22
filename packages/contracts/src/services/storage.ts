@@ -3,11 +3,6 @@ import { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { Network } from "@obsidion/core/constants"
 import type { ContractName, ILocalLedgerStorage } from "@obsidion/core/types"
 
-/**
- * In-memory storage for `source: "local-ledger"` — deploy tooling and the sdk/backend test
- * harnesses, which write their own deployments and read them back within one process. Nothing
- * here is persisted: a run records what it deployed, and the next run starts empty.
- */
 export class NodeContractServiceStorage implements ILocalLedgerStorage {
   private contractAddressMap = new Map<Network, Map<ContractName, AztecAddress>>()
   private artifactCache = new Map<Network, Map<ContractName, Promise<ContractArtifact>>>()

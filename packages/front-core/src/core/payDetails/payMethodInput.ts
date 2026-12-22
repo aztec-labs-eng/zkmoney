@@ -1,9 +1,3 @@
-/**
- * payMethodInput — what a requester types for one way to get paid, checked and turned into the
- * method the pay-details record stores. A typo here is money sent to the wrong account, so each
- * account number is checked the way its bank or network checks it where there is such a check.
- * Every check runs on the device: nothing typed leaves it before the record is published.
- */
 import { getAddress, isAddress } from "viem"
 import { BANK_FORMATS, bankFormatsFor, isBankCountry, type BankFieldKey } from "./bankFormats"
 import {
@@ -17,19 +11,16 @@ import {
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 
-/** A method as typed: every field is raw text. */
 export type PayMethodInput = DistributiveOmit<PayMethod, "id">
 
 export type PayMethodField = BankFieldKey | "country" | "name" | "handle" | "address" | "label"
 
-/** Why a field is refused: left empty, longer than the record takes, or not a valid value. */
 export type PayFieldProblem = "required" | "tooLong" | "invalid"
 
 export type PayMethodProblems = Partial<Record<PayMethodField, PayFieldProblem>>
 
 export type PayMethodParse = { method: PayMethod } | { problems: PayMethodProblems }
 
-/** The id the account's next new method takes; undefined once every id is spent. */
 export function nextPayMethodId(
   details: Pick<PayDetails, "lastId"> | undefined,
 ): number | undefined {
@@ -40,7 +31,6 @@ export function nextPayMethodId(
 const BASE58 = "[1-9A-HJ-NP-Za-km-z]"
 
 const ADDRESS_FORMATS: Record<Exclude<CryptoNetwork, "evm">, RegExp> = {
-  // A legacy or script address, or a SegWit / Taproot one.
   bitcoin: new RegExp("^([13]" + BASE58 + "{25,34}|bc1[02-9ac-hj-np-z]{11,71})$"),
   solana: new RegExp("^" + BASE58 + "{32,44}$"),
 }
@@ -51,10 +41,6 @@ function cryptoAddress(network: CryptoNetwork, address: string): string | undefi
   return ADDRESS_FORMATS[network].test(typed) ? typed : undefined
 }
 
-/**
- * Checks "input" and returns the method to store under "id", or each field's problem. Text is
- * trimmed, and each bank field is normalized the way its format stores it.
- */
 export function parsePayMethod(id: number, input: PayMethodInput): PayMethodParse {
   const problems: PayMethodProblems = {}
   const text = (

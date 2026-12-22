@@ -19,7 +19,6 @@ const VAULT_B = address(0x7a0b)
 const FEED = address(0xfeed)
 const ONE = 10n ** 18n
 const BPS = 10_000n
-/** A's assets per share; B's are one for one. */
 const RATE_A = (110n * ONE) / 100n
 const BALANCE_SLOT = 2n
 const AMOUNT = 1_000n * ONE
@@ -33,7 +32,6 @@ const holding = (kind: ConversionKind, vault: Address, portal: number): Executor
   }
 }
 
-/** What the simulated `execute` routes: its amount less the relayer tip it pays. */
 function routedBy(data: Hex): bigint {
   const { args } = decodeFunctionData({ abi: MultiStepExecutorAbi, data })
   if (args.length !== 4) throw new Error("not the executor's execute")
@@ -41,9 +39,6 @@ function routedBy(data: Hex): bigint {
   return amount - decodeMultiStepPayload(Buffer.from(hexToBytes(payload))).relayerTip
 }
 
-/**
- * Two vaults, B of `assetB`, and a route that reverts once it routes more than `capacity`.
- */
 function fakeChain({ assetB = DAI, capacity = undefined as bigint | undefined } = {}) {
   const routes: bigint[] = []
   const readContract = async ({
@@ -135,7 +130,6 @@ describe("quoteVaultSwap", () => {
       amount: AMOUNT,
       routed,
       redeemMinOut: redeemed,
-      // One asset: the redeem's asset goes straight into the deposit.
       baseMinOut: 0n,
       assetOut: redeemed,
       assetMinOut: redeemed,
@@ -148,7 +142,6 @@ describe("quoteVaultSwap", () => {
   it("floors both conversions between vaults of different assets", async () => {
     const quoted = await quote(fakeChain({ assetB: USDS }), "DaiUsds")
     const redeemed = ((AMOUNT - quoted.relayerTip) * RATE_A) / ONE
-    // Sky's converter swaps DAI and USDS one for one.
     expect(quoted).toMatchObject({
       redeemMinOut: redeemed,
       baseMinOut: redeemed,

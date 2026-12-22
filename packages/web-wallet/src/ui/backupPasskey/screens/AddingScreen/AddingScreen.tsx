@@ -6,9 +6,6 @@ import { minutes, type StepLine } from "@obsidion/wallet-features/flows/backupPa
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/AddingScreen/AddingScreen.copy"
 
-/**
- * A5 and B9: the add waits on the network after paying, safe to close. C6 once it is delayed.
- */
 export function AddingScreen({ screen, actions }: BackupScreenProps<"adding">) {
   if (screen.delay) return <DelayedSheet screen={screen} actions={actions} />
   const { timing, failure } = screen

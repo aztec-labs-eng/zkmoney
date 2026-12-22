@@ -40,7 +40,6 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
       kind: "ok",
       deadline: FRESH_DEADLINE,
     })
-    // The re-sign reports the anchored end, never the one it asked for.
     expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE + 100n, NOW + 1)).toEqual({
       kind: "ok",
       deadline: FRESH_DEADLINE,
@@ -105,7 +104,6 @@ describe("PgNamePolicyStore.markIssued / issuedHoldsFor", () => {
       rows: first.rows,
     })
 
-    // Lapsed: another key takes the name, and the evidence goes with the old hold.
     const later = Number(FRESH_DEADLINE) + 1
     await store.checkAndReserve(NAME, "device-2", BigInt(later + 3600), later)
     expect(await store.issuedHoldsFor("device-1", later)).toEqual([])
@@ -182,14 +180,9 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
     const current = { fee: 500n, minDeposit: 4_500n }
     const first = await store.getOrCreateTerms(NAME, nonceA, STANDARD, older, 1, true)
     expect(first).toEqual({ nonce: nonceA, ...older, reduced: true })
-    // The row is already reduced, so the lowering does not wait for a fresh attestation.
     const lowered = await store.getOrCreateTerms(NAME, nonceB, STANDARD, current, 1, false)
     expect(lowered).toEqual({ nonce: nonceA, ...current, reduced: true })
-    // A higher reduced minimum never raises it back.
     expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, older, 1, true)).toEqual(lowered)
-    // A schedule with another fee lowers only to its total less the persisted fee: 500 + 4_500 already
-    // totals 1_000 + 4_000. The fee itself never moves — it is committed into the deposit address —
-    // so a total the fee already covers takes the minimum to zero and no further.
     const otherFee = { fee: 1_000n, minDeposit: 4_000n }
     expect(await store.getOrCreateTerms(NAME, nonceB, STANDARD, otherFee, 1, true)).toEqual(lowered)
     const tiny = { fee: 100n, minDeposit: 300n }
@@ -203,7 +196,6 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
 
   it("lowers an unregistered standard row to the current standard schedule, keeping its nonce", async () => {
     const dai = (cents: bigint) => cents * 10n ** 16n
-    // A schedule prod signed before the current one.
     const older = { fee: dai(490n), minDeposit: dai(950n) }
     const current = {
       fee: REGISTRATION_SCHEDULE_DEFAULTS.standard.fee,
@@ -251,8 +243,6 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
   it("persists the FIRST nonce and schedule, and keeps returning them on replay", async () => {
     const first = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 1, true)
     expect(first.reduced).toBe(true)
-    // A replay passes a fresh candidate nonce and may even carry a CHANGED schedule config; the
-    // durable quote must not move — the signature the client holds binds the original values.
     const replay = await store.getOrCreateTerms(
       NAME,
       nonceB,
@@ -272,8 +262,6 @@ describe("PgNamePolicyStore.getOrCreateTerms", () => {
     expect((await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 2, true)).nonce).toBe(
       nonceA,
     )
-    // OTHER_NAME's first candidate collides with NAME's already-persisted nonce; the unique index
-    // catches it and the store retries with a freshly-generated one rather than throwing.
     const result = await store.getOrCreateTerms(OTHER_NAME, nonceA, STANDARD, REDUCED, 2, true)
     expect(result.nonce).not.toBe(nonceA)
     expect(result.reduced).toBe(true)
@@ -456,7 +444,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — the reduced cap under load", ()
   const name = (i: number): Hex => `0x${(i + 0x100).toString(16).padStart(64, "0")}`
 
   it("issues exactly one reduced grant to 12 concurrent signs for distinct names", async () => {
-    // One slot already spent; the cap leaves room for exactly one more.
     await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 2, true)
     const grants = await Promise.all(
       Array.from({ length: 12 }, (_, i) =>
@@ -483,7 +470,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
   const DAY = 86_400
   const HOLD = 7 * DAY
 
-  // The chain shows every terms nonce unspent unless a test says otherwise.
   const unspent = async () => false
   const ctx = (
     over: Partial<{
@@ -593,7 +579,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
     await expect(
       store.getOrCreateTerms(OTHER_NAME, 2n, STANDARD, REDUCED, 5, true, withTicket(TICKET)),
     ).rejects.toMatchObject({ name: "TicketBoundError", nullifier: TICKET, nameHash: NAME })
-    // Nothing was written for the refused name, and the bound one is untouched.
     expect(await row(OTHER_NAME)).toBeUndefined()
     expect((await row(NAME)).retired_at).toBeNull()
     expect(await liveReduced()).toBe(1)
@@ -603,7 +588,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
     await store.checkAndReserve(NAME, "device-1", BigInt(NOW + HOLD), NOW)
     await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, withTicket(TICKET))
 
-    // Claim lapsed, but device-1 still holds NAME's reservation.
     const afterClaim = { nowSeconds: NOW + 3601, deadline: BigInt(NOW + 3601 + 3600) }
     let caught: unknown
     try {
@@ -637,7 +621,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
       true,
       withTicket(TICKET, later),
     )
-    // The cap is 1 and the retired grant no longer counts, so the rebind fits.
     expect(moved).toEqual({ nonce: 2n, fee: 500n, minDeposit: 0n, reduced: true, ticket: true })
     expect((await row(NAME)).retired_at).not.toBeNull()
     expect((await row(OTHER_NAME)).ticket_nullifier).toEqual(buf(TICKET))
@@ -687,7 +670,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
   it("re-prices a name whose bound claim lapsed for a new holder without that ticket", async () => {
     await store.getOrCreateTerms(NAME, 1n, STANDARD, REDUCED, 5, true, withTicket(TICKET))
 
-    // Still inside the bound claim: the new holder waits.
     await expect(
       store.getOrCreateTerms(
         NAME,
@@ -703,7 +685,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
     const later = ctx({ keyId: "device-2", nowSeconds: NOW + 3601, deadline: BigInt(NOW + 7200) })
     const taken = await store.getOrCreateTerms(NAME, 2n, STANDARD, REDUCED, 5, false, later)
     expect(taken).toEqual({ nonce: 1n, fee: 1_000n, minDeposit: 10_000n, reduced: false })
-    // The ticket is free again for its holder.
     expect((await tickets.ticketsFor(SUBJECT))[0].boundNameHash).toBeNull()
     expect(await liveReduced()).toBe(0)
   })
@@ -718,7 +699,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
   })
 
   it("re-prices an earned row to the ticket's schedule as it binds: the fee stays committed, the minimum drops to the ticket's", async () => {
-    // The earned schedule asks a minimum on top of the fee; the ticket asks none.
     const EARNED = { fee: 500n, minDeposit: 4_400n }
     const earned = await store.getOrCreateTerms(NAME, 1n, STANDARD, EARNED, 5, true, ctx())
     expect(earned).toEqual({ nonce: 1n, ...EARNED, reduced: true })
@@ -733,7 +713,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
     )
     expect(bound).toEqual({ nonce: 1n, fee: 500n, minDeposit: 0n, reduced: true, ticket: true })
     expect((await row(NAME)).ticket_nullifier).toEqual(buf(TICKET))
-    // A renewal on the earned schedule never raises the bound row back.
     expect(
       await store.getOrCreateTerms(NAME, 3n, STANDARD, EARNED, 5, true, withTicket(TICKET)),
     ).toEqual(bound)
@@ -743,7 +722,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
   it("keeps the committed fee when the ticket's schedule carries another, and lowers the minimum by the difference", async () => {
     const EARNED = { fee: 500n, minDeposit: 4_400n }
     await store.getOrCreateTerms(NAME, 1n, STANDARD, EARNED, 5, true, ctx())
-    // A ticket fee above the row's: the row asks the ticket's total less its own fee.
     const dearer = { fee: 600n, minDeposit: 100n }
     expect(
       await store.getOrCreateTerms(NAME, 2n, STANDARD, dearer, 5, true, withTicket(TICKET)),
@@ -758,7 +736,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
       true,
       ctx({ keyId: "device-2" }),
     )
-    // A ticket fee below the row's: the minimum floors at zero, the committed fee stands.
     const cheaper = { fee: 300n, minDeposit: 0n }
     expect(
       await store.getOrCreateTerms(
@@ -847,7 +824,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
     expect(kept.retired_at).toBeNull()
     expect(kept.consumed_at).not.toBeNull()
     expect(await liveReduced()).toBe(1)
-    // Stamped: the chain is not asked again, and a second ticket finds the cap full.
     await redeem(TICKET_2, "0x" + "ef".repeat(20))
     const second = await store.getOrCreateTerms(
       OTHER_NAME,
@@ -947,7 +923,6 @@ describe("PgNamePolicyStore.getOrCreateTerms — golden ticket binding", () => {
         withTicket(nullifier),
       )
     }
-    // Every read parks until all ten signs hold a connection and wait on the chain.
     let entered = 0
     let release = (): void => {}
     const barrier = new Promise<void>((resolve) => (release = resolve))

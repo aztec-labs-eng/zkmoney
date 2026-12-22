@@ -40,9 +40,7 @@ export default {
     newVersionFee: "New version fee",
     youllReceive: "You'll receive",
   },
-  // Proposed: folds the address, hashes, token and network away.
   details: "Details",
-  // Proposed: a backup passkey fee's sheet.
   backup: {
     hold: "Temporary hold",
     heldNote: "{amount} is returned to your balance when your backup passkey is active.",

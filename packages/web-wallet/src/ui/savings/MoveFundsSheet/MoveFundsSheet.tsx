@@ -77,10 +77,8 @@ import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWo
 
 const QUOTE_DEBOUNCE_MS = 400
 
-/** What the confirm step says a move takes while the live timing has not loaded. */
 const FALLBACK_ESTIMATE = copy.fallbackEstimate
 
-/** The whole journey for a move confirmed now: the estimator's submitting phase, from this moment. */
 function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): string {
   const eta = timing && moveNowEta(timing, nowMs)
   return eta ? savingsEtaCopy(eta) : FALLBACK_ESTIMATE
@@ -88,19 +86,15 @@ function moveEstimate(timing: SavingsMoveTiming | undefined, nowMs: number): str
 
 const NO_TARGETS: readonly string[] = []
 
-/** The "Move to" picker's id for Main Account; a holding id never takes it. */
 const MAIN = "main"
 
-/** A vault by the profile's name for it, else its asset's. */
 const vaultName = (vault: HoldingRowView<HoldingWords> | undefined) =>
   vault?.words?.rateName ??
   (vault?.symbol === undefined ? copy.savings : fmt(copy.vaultName, { symbol: vault.symbol }))
 
-/** Why a move has no price: the fee its tips would take, in dollars, or that the fee is unavailable. */
 const priceProblem = (fee: bigint | undefined): string =>
   fee === undefined ? quoteCopy.feeUnavailable : fmt(copy.feeNotCovered, { fee: usdAtomic(fee) })
 
-/** The amount step's line for a move's first problem; a limit shows as its own notice. */
 function problemLine(problem: SavingsMoveProblem): { text: string; testId?: string } | undefined {
   switch (problem.kind) {
     case "noTerms":
@@ -118,15 +112,8 @@ function problemLine(problem: SavingsMoveProblem): { text: string; testId?: stri
   }
 }
 
-/** How deep each phase sits, so a step back swaps the other way. */
 const PHASE_DEPTH = { amount: 0, confirm: 1, working: 2 } as const
 
-/**
- * Amount entry, review and the sponsored burn of a move between Main and Savings. The typed
- * figure is what leaves the source; the fee comes out of it and the rest lands. The passkey
- * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
- * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
- */
 export function MoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
@@ -136,9 +123,7 @@ export function MoveFundsSheet({
 }: {
   direction: MoveDirection
   initialAmount?: string
-  /** The vault the move goes through, picked from its details. */
   holdingId?: string
-  /** Back from the amount step, to the sheet that opened the move. */
   onBack?: () => void
   onClose: () => void
 }) {
@@ -148,7 +133,6 @@ export function MoveFundsSheet({
   const savings = useStore(session.savingsLine)
   const [way, setWay] = useState(initialDirection)
   const direction = savingsMoveDirection(savings, way)
-  // Lines the profile no longer lists only let their shares leave.
   const exitOnly = savingsMoveDirection(savings, "in") === "out"
   const [chosen, setChosen] = useState(holdingId)
   const [amount, setAmount] = useState(initialAmount)
@@ -157,10 +141,8 @@ export function MoveFundsSheet({
     !amountError(amount) && parsed > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : undefined
   const picked = moveLine(savings, direction, chosen)
   const line = picked?.line
-  // Named without waiting for every line's shares: a move in needs none of them.
   const { holdingCopy } = session.page.config
   const row = picked && holdingRow(picked, holdingCopy)
-  // The vaults a move out of the line can swap into, as the engine offers them.
   const targets = useStore(session.vaultSwapTargets, (all) =>
     direction === "out" && line ? all.get(line.id) ?? NO_TARGETS : NO_TARGETS,
   )
@@ -168,7 +150,6 @@ export function MoveFundsSheet({
   const [into, setInto] = useState<string>()
   const intoFigures = destinations.find((figures) => figures.line.id === into)
   const intoRow = intoFigures && holdingRow(intoFigures, holdingCopy)
-  // The vault whose terms the move accepts: the one a move in or a switch puts funds into.
   const termsRow = direction === "in" ? row : intoRow
   const savingsCap = useStore(
     line ? session.page.chain.txAmountCap(line.held.portal as Address) : UNREAD,
@@ -177,13 +158,8 @@ export function MoveFundsSheet({
   const wallet = useStore(session.balances.view)
   const [maxed, setMaxed] = useState(false)
   const [phase, setPhase] = useState<keyof typeof PHASE_DEPTH>("amount")
-  /** The move the rail refused at a changed quote, and its burn to price again as it stands. */
   const [requote, setRequote] = useState<{ request: MovePriceRequest; again: MovePriceRequest }>()
-  /** Why the review shows figures other than the ones confirmed. */
   const [requoted, setRequoted] = useState<string>()
-  // Funds going into a vault need its terms accepted, here or on an earlier move into it; a move
-  // out is the user's own funds coming back. Kept by that vault: one provider's terms never stand
-  // for another's.
   const remembered = useStore(session.termsAcceptances.view, ({ records }) =>
     termsAccepted(records, termsRow),
   )
@@ -227,11 +203,8 @@ export function MoveFundsSheet({
     assetDecimals,
     swapValue,
   } = savingsMoveDraft(moveInput)
-  // MAX shows the balance to the cent, rounded down; while it stands, the move takes the whole
-  // balance, so a move out leaves no share behind and a move in none of the DAI past the cent.
   const maxAmount = max === undefined ? undefined : floorToCents(max, DEFAULT_DECIMALS)
   if (maxed && maxAmount !== undefined && maxAmount !== amount) setAmount(maxAmount)
-  // The lines are in the request: a quote of one route never prices another.
   const lineId = line?.id
   const intoId = intoFigures?.line.id
   const request = useMemo<MovePriceRequest | undefined>(
@@ -256,14 +229,12 @@ export function MoveFundsSheet({
   const quoting = price.status === "waiting"
   const quoted = price.status === "answered" ? price.value : undefined
   const problems = savingsMoveProblems(moveInput, price)
-  // One problem shows at a time, the first that applies.
   const first = problems[0]
   const limitNotice = first?.kind === "limit" ? first.limit : undefined
   const typedError = amountError(amount)
   const problem = first ? problemLine(first) : typedError ? { text: typedError } : undefined
   const refused = problems.find((p) => p.kind === "price")
   const priceError = refused && priceProblem(refused.fee)
-  // The review names a shortfall before the fee or with it.
   const overspent = problems.some(
     (p) => p.kind === "overspent" || p.kind === "overVault" || p.kind === "feeOverspent",
   )
@@ -273,7 +244,6 @@ export function MoveFundsSheet({
     quoted && rate !== undefined && intoRate !== undefined
       ? savingsVaultSwapGain(quoted.net, rate, intoRate)
       : undefined
-  // A swap names both rates: what it gains, or that the vault it lands in earns less.
   const rateNote =
     !quoted || rate === undefined || intoRate === undefined
       ? undefined
@@ -285,7 +255,6 @@ export function MoveFundsSheet({
           amount: usdAtomicFloor(quoted.net),
           gain: usdAtomic(gain),
         })
-  // Names a vault under Savings' side of the review; a swap heads each side with its vault.
   const vaultFact = (vault: typeof row) => {
     const vaultSwapping = intoRow !== undefined
     const named = [
@@ -311,7 +280,6 @@ export function MoveFundsSheet({
     quoted !== undefined &&
     !quoting
   const typedUsd = usdFigure(String(Number.isFinite(parsed) ? parsed : 0))
-  // While a quote is in flight the route's last figures stay, shimmering, as Withdraw's fee does.
   const route = `${direction}:${lineId ?? ""}:${intoId ?? ""}`
   const [last, setLast] = useState<{ route: string; quote: NonNullable<typeof quoted> }>()
   if (quoted && (last?.quote !== quoted || last.route !== route)) setLast({ route, quote: quoted })
@@ -332,7 +300,6 @@ export function MoveFundsSheet({
   const figure = quoteFigure(usdAtomicFloor)
   const exact = quoteFigure(usdAtomic)
 
-  // Both amount steps show these alike.
   const limitLine = limitNotice && (
     <LimitNotice
       operation="move"
@@ -348,9 +315,7 @@ export function MoveFundsSheet({
     />
   )
 
-  // The protocol fee's line, under the L1 fee it is part of; none with no such fee.
   const feeNote = shownQuote?.quote.withdrawalFee ? protocolFee : undefined
-  // What the move costs in all on a move in, or what lands on a move out.
   const total = (format: (value: bigint | undefined) => ReactNode) =>
     feeOnTop
       ? { label: fmt(copy.pays, { account: from }), value: format(shownQuote?.value) }
@@ -425,7 +390,6 @@ export function MoveFundsSheet({
   const title = copy.title.route
   const pickSource = (id: string) => {
     setChosen(id)
-    // A destination the new source cannot swap into is dropped, not kept for later.
     if (into && !session.vaultSwapTargets.get().get(id)?.includes(into)) setInto(undefined)
     setMaxed(false)
   }
@@ -491,7 +455,6 @@ export function MoveFundsSheet({
       />
     )
   }
-  // Savings' side before its vault is read: the move waits on it, and the sheet opens anyway.
   const savingsPending = (
     <MoveSide
       side="to"
@@ -527,7 +490,6 @@ export function MoveFundsSheet({
       : intoRow
       ? vaultSide("to", intoRow, [walletItem, ...destinations.map(toRow)], pickDestination)
       : walletSide("to", [walletItem, ...destinations.map(toRow)], pickDestination)
-  // Turns the move around where the engine can make the move the other way.
   const swap =
     direction === "in"
       ? row && holds(row.id)
@@ -549,7 +511,6 @@ export function MoveFundsSheet({
           setMaxed(false)
         }
       : undefined
-  // When the money lands, and the rate it starts earning where it lands in a vault.
   const landing = direction === "in" ? row : intoRow
   const live = timing && moveNowEta(timing, now)
   const eta = live ? etaPhrase(live.seconds) : copy.fallbackEta

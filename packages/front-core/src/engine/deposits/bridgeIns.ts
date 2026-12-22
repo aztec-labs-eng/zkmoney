@@ -19,7 +19,6 @@ const lower = (hash: string) => hash.toLowerCase()
 export const isBridgeInPending = (record: Pick<BridgeInRecord, "status">) =>
   !BRIDGE_IN_TERMINAL.includes(record.status)
 
-/** Whether `record` was sent as `hash`, its own or one a sped-up resend replaced. */
 export const bridgeInSentAs = (
   record: Pick<BridgeInRecord, "originTxHash" | "replacedHashes">,
   hash: string | undefined,
@@ -29,43 +28,32 @@ export const bridgeInSentAs = (
     (h) => h !== undefined && lower(h) === lower(hash),
   )
 
-/** What a bridge-in starts from, before the wallet signs its call. */
 export interface BridgeInStart {
   originChainId: number
   depositor: Address
   recipient: Address
-  /** The origin token's symbol. */
   symbol: string
   inputDecimals: number
   outputSymbol: string
   outputDecimals: number
-  /** The L1 token that lands. */
   outputToken: Address
-  /** The quote the call is sent from: its last tx is the bridge call. */
   quote: BridgeInQuote
   feeUsd?: string
-  /** The depositor's pending nonce, read before the wallet signs. */
   nonceHint: number
   startTime: number
   pays?: BridgeInPays
-  /** The sweep fee the review quoted, in the fill's base units. */
   sweepFee?: string
 }
 
 export type BridgeInEvent =
   | { type: "started"; id: string; start: BridgeInStart }
-  /** The call's hash: the wallet's answer, the one the chain shows at its nonce, or a resend's. */
   | { type: "sent"; originTxHash: Hex; nonce?: number }
   | { type: "rebuilt"; record: BridgeInRecord }
-  /** The provider named the origin call of a bridge-in rebuilt from its fill. */
   | { type: "originRead"; originTxHash: Hex }
-  /** What a read learned: the nonce, or that the hint is spent. */
   | { type: "read"; nonce?: number; nonceHint?: number }
   | { type: "reported"; status: BridgeInStatus; at: number }
-  /** A signing call that can no longer leave: its nonce went elsewhere, or its quote expired. */
   | { type: "dropped"; at: number }
 
-/** The one way a bridge-in changes; undefined when the event does not apply. */
 export function bridgeInTransition(
   current: BridgeInRecord | undefined,
   event: BridgeInEvent,
@@ -126,7 +114,6 @@ export function bridgeInTransition(
     }
     case "reported": {
       const { status, at } = event
-      // Across refunds an expired deposit later.
       const refund = current?.status === "expired" && status.status === "refunded"
       if (!refund && (current?.status !== "pending" || status.status === current.status))
         return undefined
@@ -139,27 +126,14 @@ export function bridgeInTransition(
   }
 }
 
-/**
- * The account's bridge-ins, one record each by `id`. A bridge view starts a record before the
- * wallet signs and marks it sent with the hash; the tracker changes it after.
- */
 export interface BridgeIns {
-  /** Saved records, newest first; `hydrated` once they loaded. */
   readonly list: ReadonlyStore<Loaded<BridgeInRecord>>
   readonly ready: Promise<void>
-  /** Every record, read once. */
   all(): Promise<readonly BridgeInRecord[]>
   get(id: string): Promise<BridgeInRecord | undefined>
-  /** Saves a `signing` record; resolves once it is durable. */
   start(start: BridgeInStart): Promise<BridgeInRecord>
-  /** Saves the bridge call's hash; the record when it changed. */
   markSent(id: string, originTxHash: Hex): Promise<BridgeInRecord | undefined>
-  /**
-   * Saves a bridge-in rebuilt from the chain over the record its fill paid or sent as its hash,
-   * if any; undefined when a filled one is already saved.
-   */
   rebuild(record: Omit<BridgeInRecord, "id">, w?: Write): Promise<BridgeInRecord | undefined>
-  /** Applies `events` in order in one write; the record when it changed. */
   apply(
     id: string,
     events: readonly BridgeInEvent[],
@@ -167,19 +141,12 @@ export interface BridgeIns {
   ): Promise<BridgeInRecord | undefined>
 }
 
-/** Whether a bridge-in may be bridging to, or has paid, its recipient. */
 export const bridgeInDelivers = (record: Pick<BridgeInRecord, "status">) =>
   record.status === "signing" || record.status === "pending" || record.status === "filled"
 
-/** The bridge-in bridging to, or that paid, `address`, one of this wallet's deposit addresses. */
 export const bridgeInPaying = (records: readonly BridgeInRecord[], address: string) =>
   records.find((r) => !r.pays && bridgeInDelivers(r) && lower(r.recipient) === lower(address))
 
-/**
- * The newest bridge-in from this wallet that may be paying, or has paid, the deposit address
- * `payee`, or the request `pays` names. Its record is saved before the wallet prompt, so it holds
- * the pay sheet from then on, whatever address a reload resolves.
- */
 export const bridgePaymentHold = (
   records: readonly BridgeInRecord[],
   payee: string,
@@ -197,7 +164,6 @@ export function createBridgeIns({
   newId = () => crypto.randomUUID(),
 }: {
   db: Database
-  /** A random id; a record's key is `bridge-in:<newId()>`. */
   newId?: () => string
 }): BridgeIns {
   const store = persistentStore<BridgeInRecord>(db, {
@@ -240,7 +206,6 @@ export function createBridgeIns({
         const saved = (await loadRecords(store.view)).find(
           (r) =>
             bridgeInSentAs(r, hash) ||
-            // One transaction can fill several deposits: the recipient tells them apart.
             (!!fill &&
               !!r.fillTxHash &&
               lower(r.fillTxHash) === lower(fill) &&

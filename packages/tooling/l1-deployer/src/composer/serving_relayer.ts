@@ -13,7 +13,6 @@ export type ServingEntry = {
 
 export type ServingRelayer = { ref: CatalogRef; inSnapshot: boolean };
 
-// Only a catalog list failure stops composition. One stale or unreadable relayer is isolated so another may serve.
 export async function servingRelayer(store: Store, entry: ServingEntry): Promise<ServingRelayer | null> {
   const prefix = 'deployments/relayer/';
   const ids = [...new Set(store.list(prefix)

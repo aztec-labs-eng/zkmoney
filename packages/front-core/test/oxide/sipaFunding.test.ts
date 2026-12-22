@@ -7,7 +7,6 @@ const USDC: SipaFundingToken = { address: "0x2", symbol: "USDC", decimals: 6 }
 const USDT: SipaFundingToken = { address: "0x3", symbol: "USDT", decimals: 6 }
 const SUSDS: SipaFundingToken = { address: "0x4", symbol: "sUSDS", decimals: 18 }
 
-/** `balanceOf` per token; a rejected read models an RPC failure on that token alone. */
 function client(balances: Record<Address, bigint | Error>): PublicClient {
   return {
     readContract: async ({ address }: { address: Address }) => {
@@ -21,7 +20,6 @@ function client(balances: Record<Address, bigint | Error>): PublicClient {
 const DAI_FEE = 10n ** 18n
 const DAI_CAP = 10_000n * 10n ** 18n
 
-/** The mainnet DAI row: DAI, and USDC and USDT, which the SIPA swaps into DAI. */
 const daiRow = [DAI, USDC, USDT].map((token) => ({
   token,
   settlesIn: DAI,
@@ -82,7 +80,6 @@ describe("readSipaFunding of ETH", () => {
     expect(funding.status).toMatchObject({ balance: 50n, sweepable: true })
   })
 
-  /** The sweep's order: ether first, whose sweep forwards the WETH beside it. */
   const sweepOrder = [ETH, WETH].map((token) => ({
     token,
     settlesIn: WETH,
@@ -124,7 +121,6 @@ describe("readSipaFunding of ETH", () => {
 
 describe("readSipaFunding across rows", () => {
   it("prices each token on its own row's fee and cap", async () => {
-    // sUSDS clears its own row's fee, which is larger than DAI's.
     const routes = [
       { token: DAI, fee: 10n ** 16n, txAmountCap: DAI_CAP },
       { token: SUSDS, fee: 2n * 10n ** 18n, txAmountCap: 5n * 10n ** 18n },
@@ -145,7 +141,6 @@ describe("readSipaFunding across rows", () => {
     )
     expect(inside.status).toMatchObject({ sweepable: true, fee: 2n * 10n ** 18n })
 
-    // Past the sUSDS portal's cap, though well inside DAI's.
     const over = await readSipaFunding(
       client({ [DAI.address]: 0n, [SUSDS.address]: 8n * 10n ** 18n }),
       { sipa: "0xdead", routes },
@@ -154,7 +149,6 @@ describe("readSipaFunding across rows", () => {
   })
 
   it("prices a row whose token has fewer decimals than the fee token in its own units", async () => {
-    // A USDC row of its own, beside the 18-decimal fee token's: its fee and cap are in USDC units.
     const routes = [
       { token: DAI, fee: DAI_FEE, txAmountCap: DAI_CAP },
       { token: USDC, fee: 500_000n, txAmountCap: 1_000n * 10n ** 6n },
@@ -192,7 +186,6 @@ describe("readSipaFunding across rows", () => {
         ],
       },
     )
-    // 0.3 USDC outweighs 0.000001 DAI, though its raw balance is smaller.
     expect(funding.token).toBe(USDC)
   })
 

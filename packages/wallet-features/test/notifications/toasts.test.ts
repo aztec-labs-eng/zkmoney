@@ -1,4 +1,3 @@
-/** The bell toasts an outcome once: never a live row, a read entry, or the backlog behind it. */
 import {
   notificationsStamped,
   selectNotifications,
@@ -98,7 +97,6 @@ describe("freshToasts", () => {
     expect(freshToasts(settled, seen, 11)).toHaveLength(1)
     seen = new Set(settled.map(toastKey))
     expect(freshToasts(settled, seen, 11)).toEqual([])
-    // One already settled when the bell mounted stays history.
     expect(freshToasts(settled, new Set(), 11)).toEqual([])
   })
 })
@@ -134,7 +132,6 @@ describe("toastsTransition", () => {
     const once = read(read(start, []), listed)
     expect(once.queue).toEqual([a])
     expect(read(once, listed)).toBe(once)
-    // A new list with the same entries, as each render may bring.
     expect(read(once, [entry({ id: "a" })])).toBe(once)
   })
 

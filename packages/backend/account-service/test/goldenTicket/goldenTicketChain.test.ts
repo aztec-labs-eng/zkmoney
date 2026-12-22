@@ -18,7 +18,6 @@ const blockData = {
   indexWithinCheckpoint: 0,
 }
 
-/** Exercise the pinned client's HTTP encoding and decoding, including gateway authentication. */
 function nodeApp(apiKey?: string) {
   const app = express()
   app.use(express.json())

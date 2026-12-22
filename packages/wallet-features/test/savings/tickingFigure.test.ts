@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The Savings figure's cents and the digits that tick beneath them. */
 import { describe, expect, it } from "vitest"
 import { usdAtomicFloor } from "../../src/format"
 import { splitTicking, tickingDigits } from "../../src/savings/tickingFigure"
@@ -18,7 +17,6 @@ describe("splitTicking", () => {
   })
 
   it("ticks more digits under a smaller value, so the last one turns about once a second", () => {
-    // 3% APY grows a value by 9.5e-10 of itself a second: the last digit turns within ~1.1 s.
     expect(tickingDigits(1000n * WAD)).toBe(4)
     expect(tickingDigits(999n * WAD)).toBe(5)
     expect(tickingDigits(100n * WAD)).toBe(5)

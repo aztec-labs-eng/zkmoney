@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A deposit's due and seen figures round to the cent in the direction that never short-asks. */
 import { describe, expect, it } from "vitest"
 import { formatDepositDue, formatDepositSeen } from "../../src/registration/depositAmounts"
 
@@ -16,7 +15,6 @@ describe("deposit amount formatters", () => {
     expect(formatDepositSeen(dai("14.999"), 18)).toBe("$14.99")
     expect(formatDepositSeen(dai("15.0"), 18)).toBe("$15.00")
     expect(formatDepositSeen(1n, 18)).toBe("$0.00")
-    // A six-decimal token and a cent-precision one round the same way.
     expect(formatDepositDue(14_999_001n, 6)).toBe("$15.00")
     expect(formatDepositSeen(14_999_999n, 6)).toBe("$14.99")
     expect(formatDepositDue(1501n, 2)).toBe("$15.01")

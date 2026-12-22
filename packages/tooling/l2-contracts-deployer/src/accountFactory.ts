@@ -1,22 +1,8 @@
-/**
- * On-chain validation of the OxideAccountFactory before ClaimFPC binds it. Oxide owns the factory
- * on every network and their manifest is the only source; ClaimFPC bakes the address in immutably
- * at one-shot `configure`, so a bad value cannot be fixed in place — it costs a new ClaimFPC salt
- * from oxide plus an FPCFunderDAI redeploy. Validation therefore runs before the bind: live chain
- * id, code at the factory and its implementation, and the factory's own address derivation
- * matching the local one the wallets use.
- */
-
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { OxideAccountFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import type { Address, Hex } from "viem"
 
-/**
- * The manifest's accountFactory, or a failure naming the ownership gate. Mainnet's manifest
- * carries a zero placeholder until oxide ships their ERC-4337 stack there. The deploy pipeline's
- * pre-terraform gate (packages/tooling/deployctl/bash/contracts/check_manifest_factory.sh) mirrors this check in shell.
- */
 export function requireManifestFactory(value: unknown): string {
   try {
     return requireNonZeroL1Address(value, "accountFactory")
@@ -29,7 +15,6 @@ export function requireManifestFactory(value: unknown): string {
   }
 }
 
-/** The subset of a viem PublicClient the validator touches — injectable for tests. */
 export interface FactoryChainReader {
   getChainId(): Promise<number>
   getCode(args: { address: Address }): Promise<Hex | undefined>
@@ -41,8 +26,6 @@ export interface FactoryChainReader {
   }): Promise<Address>
 }
 
-// Arbitrary: the derivation check compares the factory's own answer against ours, so any address
-// works. Lower-case, which is what its EIP-55 checksum is — viem rejects a mis-cased address.
 const PROBE_BOOTSTRAP: Address = "0x00000000000000000000000000000000000000ff"
 
 export async function validateFactoryOnChain(
@@ -56,8 +39,6 @@ export async function validateFactoryOnChain(
       `L1 RPC serves chain ${chainId}, this deployment declares ${expectedChainId} — refusing`,
     )
   }
-  // "0x" guards the raw eth_getCode empty encoding; viem maps it to undefined, injected readers
-  // may not.
   const factoryCode = await client.getCode({ address: factory })
   if (!factoryCode || factoryCode === "0x") {
     throw new Error(`factory ${factory} reports no code`)

@@ -32,7 +32,6 @@ import {
 import { INVEST_ID, INVEST_WORDS, investFixture, seedInvest } from "./invest-seed"
 export * from "../../../src/dev/seedDemo"
 export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pace } = {}) => {
-  // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
   const tuple = {
     ...DEMO_OXIDE_TUPLE,
     l2Token: TOKEN,
@@ -43,7 +42,6 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   }
   const savings = savingsFixture()
   const deployment = savings ? savingsDeployment(savings) : DEMO_OXIDE_DEPLOYMENT
-  // A savings fixture's profile lists its holdings and names them.
   const invest = investFixture()
   const opened =
     savings || invest
@@ -54,7 +52,6 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
             ...(savings
               ? { holdings: savingsListed(savings), holdingCopy: savingsWords(savings) }
               : {}),
-            // An invest fixture's profile lists its asset and names it.
             ...(invest ? { invest: [INVEST_ID], investCopy: INVEST_WORDS } : {}),
           },
         }
@@ -73,7 +70,6 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(session, registration)
-  // `?identityFixture=pending`: the seeded tag is still registering, as after a signup.
   const identity = query.get("identityFixture")
   if (identity) {
     if (identity !== "pending") throw new Error(`Unknown identity fixture: ${identity}`)
@@ -82,7 +78,6 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   }
   const processing = query.get("processingFixture")
   if (processing) await seedProcessing(session, processing)
-  // `?balanceFixture=<tokens>` replaces the seeded wallet balance.
   const balance = query.get("balanceFixture")
   if (balance) {
     if (!/^\d+(\.\d+)?$/.test(balance)) throw new Error(`Unknown balance fixture: ${balance}`)
@@ -100,17 +95,13 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
       WALLET_TOKEN_SYMBOL,
     )
   }
-  // `?requestsFixture=sent`: only the demo's own requests, so Requests' Received side is empty.
   if (query.get("requestsFixture") === "sent") {
     for (const request of demoRequests(Date.now(), config.network))
       if (request.direction === "outgoing") await session.requests.add(request)
   }
-  // A visitor holds no Savings: its landing reads the fixture's vaults alone.
   if (savings && !session.balanceStore) answerSavingsReads(config.l1RpcUrl, savings)
   else if (savings) await seedSavings(session, savings)
   if (invest && session.balanceStore) await seedInvest(session, invest)
-  // `?backupFixture=<name>`: the session signs with the demo passkey, whose record Settings reads the
-  // protection level from, and the fixture's keys carry their names and managers on this device.
   const backup = backupFixture()
   if (backup) {
     const records = new WebPasskeyIdentityMap(seeded.database, config.rpId, seeded.now)
@@ -122,7 +113,6 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
         backup.keys.flatMap((key) => (key.name ? [[keyPubkey(key, own), key.name]] : [])),
       )
       await writeDeviceKeys(seeded.database, { passkeyNames: JSON.stringify(names) })
-      // A record per key this browser saw created, which the key list reads the manager from.
       for (const key of backup.keys) {
         if (!key.aaguid && !key.securityKey) continue
         await records.upsert({

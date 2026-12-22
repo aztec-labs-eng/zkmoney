@@ -78,7 +78,6 @@ describe("transferScan task", () => {
             contexts.push(context)
             const full = pass?.idleAt === undefined
             events.push(full ? "full" : "idle")
-            // Head stands at 100: an idle pass reads no events and reports no head.
             if (opts.deferred) return { complete: false, deferred: true, filed: [] }
             return { complete: !opts.incomplete, atHead: full ? 100 : undefined, filed: [] }
           },
@@ -126,7 +125,6 @@ describe("transferScan task", () => {
       periodicSteps(t.h, () => t.token.ready(mainToken()), 5_000),
       () => t.events.filter((e) => e !== "built").length,
     )
-    // Started, given its token, shown and restarted: full passes.
     expect(t.events).toEqual(["built", "full", "idle", "full", "full"])
     expect(t.contexts[0]).toEqual({
       accountAddress: "0xme",
@@ -259,7 +257,6 @@ describe("transferScan task", () => {
     expect(t.events.filter((e) => e === "full")).toHaveLength(2)
     expect(warn).toHaveBeenCalledWith("[balance.unread]", expect.any(Error))
     warn.mockRestore()
-    // The next read starts at once, not behind the one that failed.
     await t.scan.refreshBalance()
     expect(t.readBalance).toHaveBeenCalledTimes(3)
   })
@@ -353,7 +350,6 @@ describe("previousAccountScan task", () => {
     ends.push(h.end)
     h.start()
     token.ready(mainToken())
-    /** Hides the page for `ms`, then shows it. */
     const away = async (ms: number) => {
       h.hide()
       await vi.advanceTimersByTimeAsync(ms)
@@ -379,7 +375,6 @@ describe("previousAccountScan task", () => {
     milestones.mark("historyAtHead")
     await flush()
     expect(passes).toHaveLength(0)
-    // With no boot sync open, the first balance also reaches `movesReplayed`.
     milestones.mark("firstBalance")
     await flush()
     expect(passes).toHaveLength(0)
@@ -422,8 +417,6 @@ describe("previousAccountScan task", () => {
     expect(passes).toHaveLength(4)
   })
 
-  // A fresh device lists the backup add's funding only once the burn is rebuilt, and a link's
-  // funding and refund as the link only if it is rebuilt before the transfers land.
   it("rebuilds the account's burns and paylinks before it files the transfers", async () => {
     const { steps } = start(() => "0xprev")
     await flush()

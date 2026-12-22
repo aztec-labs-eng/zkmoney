@@ -1,8 +1,3 @@
-/**
- * Settings recovery for a previous version's deposit address whose sweep is stuck in its frozen
- * portal: the refund proof for that address's deposits alone, paid to an Ethereum address the user
- * picks. The user's L1 wallet submits it and pays the gas.
- */
 import { WalletError } from "@obsidion/core/errors"
 import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -35,27 +30,19 @@ import {
   type FrozenExitRuntime,
 } from "../withdraw/frozenExitRun"
 
-/** One deposit address's sweeps that a frozen old version's portal still holds. */
 export interface FrozenDeposit {
   source: Pick<WithdrawableSource, "source" | "open">
-  /** Inbox leaf indexes of the address's sweeps, decimal. */
   leafIndexes: string[]
   amount: bigint
   symbol: string
   decimals: number
 }
 
-/** The session a refund is for, with the auth its migration run signs with. */
 export type FrozenDepositSession = MigrationSession & {
   auth: MigrationAuth
   page: DepositTokenFacts
 }
 
-/**
- * `record`'s sweeps into a frozen old version's portal, or null when no such portal holds any. The
- * migration check may not know the address, so its sweeps go to the refund runtime with it.
- * `sourceChain` opens the account's chain on the portal's tuple.
- */
 export async function findFrozenDeposit(
   session: FrozenDepositSession,
   record: SipaDeposit,
@@ -71,7 +58,6 @@ export async function findFrozenDeposit(
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   for (const tuple of sources) {
-    // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
     if (!(await portalContract(publicClient, tuple.portal as Address).isFrozen())) continue
     const { descriptors } = await sweptDepositsOf({ page, publicClient, tuple, scanHead: head }, [
@@ -117,7 +103,6 @@ export async function findFrozenDeposit(
   return null
 }
 
-/** The deposit refunds among `candidates` that name one of `leafIndexes`. */
 export const pickFrozenDeposits = (
   candidates: readonly FrozenRefundCandidate[],
   leafIndexes: readonly string[],
@@ -129,7 +114,6 @@ export const pickFrozenDeposits = (
       leafIndexes.includes(c.leafIndex),
   )
 
-/** Refunds `found` to `recipient` in a frozen exit's batches. The submitter pays the gas. */
 export async function refundFrozenDeposit(
   session: Pick<Session, "moves"> & { page: Pick<Page, "chain" | "now"> },
   found: FrozenDeposit,
@@ -147,7 +131,6 @@ export async function refundFrozenDeposit(
   }
   let moved = false
   try {
-    // Settings offers any source, so an upgrade may hold it while this runs as a user flow.
     const result = await exit.lockNow(() =>
       runFrozenExit(
         refundedMoves(session),
@@ -163,7 +146,6 @@ export async function refundFrozenDeposit(
     if (!result.hashes.length) throw new WalletError("refund.nothingLeft")
     return result
   } finally {
-    // The old version holds less now: Home and Withdraw read it again.
     if (moved) noteOldVersionWithdrawn()
   }
 }

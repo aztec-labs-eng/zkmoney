@@ -1,4 +1,3 @@
-/** A rotation broadcast over records that do not read waits for a reload; it never fails or ends. */
 import { describe, expect, it } from "vitest"
 import { memoryBackend, type BackupRotations, type BroadcastJobOf } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
@@ -13,7 +12,6 @@ const job = {
   source: { type: "rotation", owner: OWNER },
 } as unknown as BroadcastJobOf<"rotation">
 
-/** The executor over a saved record that does not read. */
 function unreadable() {
   const backend = memoryBackend()
   backend.entries.set(

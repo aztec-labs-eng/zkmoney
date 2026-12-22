@@ -1,14 +1,5 @@
-/**
- * How long a spotted deposit takes to credit the private balance. The relayer sweeps it on L1, the
- * next slot's block takes in the portal's message, and the wallet's sync tick proves and sends the
- * claim, which mines in the next checkpoint.
- */
-
-/** The relayer's pickup plus one L1 block, from a balance seen to the sweep landed. */
 export const SWEEP_PICKUP_SECONDS = 120
-/** The wallet's fast-lane sync tick, which sees the message ready. */
 export const SYNC_TICK_SECONDS = 12
-/** Proving the claim in the browser. */
 export const CLAIM_PROOF_SECONDS = 60
 
 export function depositArrivalSeconds(input: {
@@ -34,7 +25,6 @@ export function depositArrivalSeconds(input: {
   return Math.max(0, creditedAt - nowSeconds)
 }
 
-/** Whole minutes for copy, never below one. */
 export function depositArrivalMinutes(seconds: number): number {
   return Math.max(1, Math.ceil(seconds / 60))
 }

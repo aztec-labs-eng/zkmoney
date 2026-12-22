@@ -16,7 +16,6 @@ import copy from "@obsidion/wallet-features/withdraw/WithdrawalAssetPicker.copy"
 
 const PICKER_NAMES: Partial<Record<WithdrawalReceiveAsset, string>> = copy.pickerNames
 
-/** A labeled listbox over the given output choices; closes on an outside press or Escape. */
 export function AssetPicker<A extends WithdrawalReceiveAsset>({
   value,
   options,
@@ -28,7 +27,6 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
   options: readonly (WithdrawalReceiveAssetOption & { id: A; label?: string })[]
   onChange: (asset: A) => void
   label?: string
-  /** Sits inside another field: the label names the button without showing. */
   inline?: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -63,7 +61,6 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
           className="zkm-menu-surface ww-deposit__picker"
           role="listbox"
           aria-label={label}
-          // A label around the picker would send a press on the padding to its input.
           onClick={(event) => event.preventDefault()}
         >
           {options.map((option) => (
@@ -92,10 +89,6 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
   )
 }
 
-/**
- * The web withdrawal's picker: what the manifest can deliver, DAI-only until it answers. `only`
- * narrows that to what the destination accepts.
- */
 export function WithdrawalAssetPicker({
   only,
   tuple,
@@ -107,9 +100,7 @@ export function WithdrawalAssetPicker({
   label?: string
   inline?: boolean
   only?: readonly WithdrawalReceiveAsset[]
-  /** The deployment the burn uses, null while it is unread; the pinned one's when absent. */
   tuple?: OxideEnvTuple | null
-  /** A bearer cash-out, which `withdrawalReceiveAssets` offers no ETH. */
   bearer?: boolean
 }) {
   const session = useSession()

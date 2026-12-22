@@ -2,7 +2,6 @@ import { GasFees } from "@aztec-labs/stdlib/gas"
 import { expect, it } from "vitest"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 
-/** A wallet whose node reports `min` as its min fee, `block` in its latest block, and predicts `predicted`. */
 function walletAt(fees: { min: GasFees; block?: GasFees; predicted?: GasFees }): ObsidionWallet {
   const info = { l1ChainId: 1, rollupVersion: 1, txsLimits: { gas: { daGas: 1e6, l2Gas: 1e7 } } }
   const node = {

@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Which account a sponsored batch names as its payer: the one the resolver returns when it holds
- * the rail's note, else the acting account on its own note, else the acting account subscribing.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const { loadClaimFpcPolicy, registerSponsorFpc, hasClaimFpcSubscription } = vi.hoisted(() => ({
@@ -32,7 +28,6 @@ import { RAIL_REGISTERED } from "@obsidion/sdk"
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
 const REGISTERED = { name: "ClaimFPC:registered" }
 
-/** The session's unlocked keys: its accounts sign with their provider, so the keys are theirs. */
 const SECRET = new Fr(0x5eedn)
 const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
 const sessionKeys = vi.fn(async () => ({ secretKey: SECRET, authProvider }))
@@ -44,7 +39,6 @@ const account = (at: string) =>
   ({ getAddress: () => address(at), getAuthProvider: () => authProvider } as never)
 let fpcSerial = 0
 
-/** One instance per case: a subscribed answer is memoized per (account, instance, rail). */
 async function setup(subscribed: string[], accounts: SponsorAccounts) {
   vi.clearAllMocks()
   const fpc = `0x${(0x1000 + ++fpcSerial).toString(16).padStart(64, "0")}`
@@ -104,7 +98,6 @@ describe("the payer of a sponsored batch", () => {
     const deps = await setup([], { payer, acting })
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
     expect(sponsor.payer).toBeUndefined()
-    // The leg carries the acting account's own NameClaim, bound to its address.
     const witness = await buildClaimSubscribeWitness(
       "tag",
       { account: acting, secretKey: SECRET },
@@ -115,10 +108,6 @@ describe("the payer of a sponsored batch", () => {
   })
 })
 
-/**
- * After a rotation, a subscribe by the one-key account fails its identity check: the L1 record names
- * the two-key account.
- */
 describe("a failed subscription read", () => {
   afterEach(closeTestSession)
 
@@ -140,7 +129,7 @@ describe("a failed subscription read", () => {
     const deps = await setup([], { payer, acting })
     const { session } = deps as { session: never }
     hasClaimFpcSubscription.mockImplementationOnce(async (_wallet, fpcAddress) => {
-      await Promise.resolve() // the read is in flight
+      await Promise.resolve()
       noteSubscribed({ session, account: payer }, fpcAddress, RAIL.railId)
       throw new Error("node timeout")
     })

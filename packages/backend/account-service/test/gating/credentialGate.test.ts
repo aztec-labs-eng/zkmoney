@@ -1,7 +1,3 @@
-/**
- * The credential gate's dispatch + subject invariants against the bootstrap-key credential — the
- * sole credential this tier accepts.
- */
 import { describe, expect, it, vi } from "vitest"
 import express, { type Express } from "express"
 import { privateKeyToAccount } from "viem/accounts"
@@ -31,7 +27,6 @@ const NAME_HASH = "0x" + "11".repeat(32)
 const account = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
 
 describe("requireCredential — an unreachable store is not a bad credential", () => {
-  /** A verifier whose material check passes but whose backing store is down. */
   const withDeadStore = (): CredentialVerifier => ({
     kind: "bootstrap-key",
     claims: () => true,

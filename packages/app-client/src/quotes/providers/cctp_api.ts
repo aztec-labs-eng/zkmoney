@@ -7,12 +7,9 @@ export type CctpApiOptions = {
   baseUrl?: string;
 };
 
-/** An entry of `GET /v2/burn/USDC/fees`. */
 export type CctpFee = {
   finalityThreshold: number;
-  /** Basis points. Can be fractional. */
   minimumFee: number;
-  /** Absent where Circle does not forward. */
   forwardFee?: { low: bigint; med: bigint; high: bigint };
 };
 
@@ -44,7 +41,6 @@ export async function fetchCctpFees(
   }));
 }
 
-/** The protocol fee, rounded up, plus the high forwarding fee. */
 export function cctpMaxFee(fee: CctpFee, burnAmount: bigint): bigint {
   if (!fee.forwardFee) {
     throw new Error(`CCTP fees have no forwardFee at finality ${fee.finalityThreshold}`);
@@ -59,5 +55,4 @@ export function cctpGet(path: string, options: CctpApiOptions): Promise<Response
 }
 
 const BPS_DENOMINATOR = 10_000n;
-/** Hundredths of a basis point, since `minimumFee` is fractional. */
 const MINIMUM_FEE_SCALE = 100;

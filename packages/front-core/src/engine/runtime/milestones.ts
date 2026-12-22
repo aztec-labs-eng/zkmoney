@@ -1,22 +1,14 @@
-/**
- * Boot order: the balance first, since PXE runs one job at a time. A catch-up before the balance
- * settles opens the boot sync, which holds a catch-up of its own until the replays end or its wait
- * does, so the activity skeleton stays up between the scanner's pass and the replays.
- */
-
 import { TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS } from "../transfers/transferEvents"
 import { logger } from "../../utils/logger"
 import type { CatchUp } from "../store/catchUp"
 import { liveStore } from "../store/liveStore"
 import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 
-/** Never shorter than the scanner's catch-up read: waiters would flood the first note discovery. */
 export const BOOT_WAIT_MS = TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS
 export const DEPOSITS_WAIT_MS = 60_000
 export const BALANCE_SYNC_WAIT_MS = 180_000
 export const HISTORY_WAIT_MS = 60_000
 
-/** What a producer marks. */
 export type MarkedMilestone =
   | "firstBalance"
   | "depositsReplayed"
@@ -24,13 +16,8 @@ export type MarkedMilestone =
   | "oldVersionsRead"
   | "historyAtHead"
 
-/**
- * `settled` is reached, never marked: the first balance is in, and the replays ended or their wait
- * ran out. The boot holds one PXE anchor until then.
- */
 export type Milestone = MarkedMilestone | "settled"
 
-/** A bound in ms, or `true` for the milestone's; `whenCatchingUp` applies once the boot sync opened. */
 export type Wait = number | true | { ms?: number; whenCatchingUp: number }
 
 const BOUNDS: Record<Milestone, number> = {
@@ -42,44 +29,31 @@ const BOUNDS: Record<Milestone, number> = {
   settled: BOOT_WAIT_MS + DEPOSITS_WAIT_MS,
 }
 
-/** Waited for in the order listed; each bound starts when the wait before it ends. */
 export type After = Partial<Record<Milestone, Wait>>
 
 type Units = { done: number; total: number }
 
 export interface MilestoneState {
-  /** Page ms each milestone was marked at. */
   at: Partial<Record<MarkedMilestone, number>>
   syncOpenedAt?: number
   depositsWaitEnded: boolean
-  /** The boot sync stopped waiting for the replays, or for a first balance that never came. */
   syncWaitEnded: boolean
   deposits?: Units
   oldVersions?: Units
-  /** The highest progress published; a later total never lowers it. */
   shown?: number
 }
 
 export interface BalanceSync {
   syncing: boolean
-  /** Share of the replays checked, 0–1; null until a total is known. */
   progress: number | null
 }
 
 export interface Milestones {
   readonly sync: ReadonlyStore<BalanceSync>
-  /** A first balance with no boot sync open also reaches `movesReplayed`: nothing is replayed. */
   mark(milestone: MarkedMilestone): void
-  /** Ignored for deposits unless the boot sync is open, and for old versions once they are read. */
   progress(of: "deposits" | "oldVersions", done: number, total: number): void
-  /** Reached, not given up on. */
   reached(milestone: Milestone): boolean
-  /** True once each milestone is reached or its wait ran out; false on abort or `stop`. */
   after(after: After, signal?: AbortSignal): Promise<boolean>
-  /**
-   * True once `after` would resolve true, and then for good. Its waits run while it is subscribed,
-   * and start again on the next subscribe.
-   */
   passed(after: After): ReadonlyStore<boolean>
   stop(): void
 }
@@ -96,7 +70,6 @@ export function selectSync(s: MilestoneState): BalanceSync {
   const replayed =
     has(s, "depositsReplayed") && has(s, "movesReplayed") && has(s, "oldVersionsRead")
   const syncing = s.syncOpenedAt !== undefined && !s.syncWaitEnded && !(settled(s) && replayed)
-  // An unreported pass counts as one unit not done.
   const deposits = s.deposits ?? { done: 0, total: 1 }
   const old = s.oldVersions ?? { done: 0, total: 1 }
   const known = !!s.deposits?.total || !!s.oldVersions?.total
@@ -106,7 +79,6 @@ export function selectSync(s: MilestoneState): BalanceSync {
 
 export function createMilestones(deps: {
   catchUp: CatchUp
-  /** Ms since the page loaded: when each milestone is reached, as its log prints. */
   sinceLoad: () => number
   waits?: Partial<{ boot: number; deposits: number; sync: number }>
 }): Milestones {
@@ -148,7 +120,6 @@ export function createMilestones(deps: {
     hold = deps.catchUp.begin()
     write((s) => ({ ...s, syncOpenedAt: now() }))
     logger.log(`[boot] sync opened at ${Math.round(now())}ms`)
-    // A first balance that never comes has no replay to wait for.
     later(2 * waits.boot, (s) => (has(s, "firstBalance") ? s : { ...s, syncWaitEnded: true }))
   }
   unwatch = deps.catchUp.status.subscribe(onCatchUp)
@@ -170,7 +141,6 @@ export function createMilestones(deps: {
     later(waits.sync, (s) => ({ ...s, syncWaitEnded: true }))
   }
 
-  /** True once `m` is reached or `ms` passes; false on abort. */
   const reachedWithin = (m: Milestone, ms: number, signal: AbortSignal) =>
     new Promise<boolean>((resolve) => {
       if (has(state.get(), m) || signal.aborted) return resolve(!signal.aborted)
@@ -193,7 +163,6 @@ export function createMilestones(deps: {
     for (const s of sources) s?.addEventListener("abort", abort)
     if (sources.some((s) => s?.aborted)) abort()
     try {
-      // Always yields, so a mark issued beside the call is seen.
       await Promise.resolve()
       for (const [m, wait] of Object.entries(steps) as [Milestone, Wait][]) {
         const catchingUp = state.get().syncOpenedAt !== undefined

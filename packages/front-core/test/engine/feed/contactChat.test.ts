@@ -238,7 +238,6 @@ describe("selectContactChat", () => {
           },
         ],
       },
-      // A swap into the row token: its amounts are the row token's, not the funding token's.
       {
         sipaAddress: "0x2",
         walletAddress: WALLET,

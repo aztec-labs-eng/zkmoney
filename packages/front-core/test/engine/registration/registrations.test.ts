@@ -44,7 +44,6 @@ const legacyRecord = (
   ...over,
 })
 
-/** A blob older builds kept, keyed by lowercase account, and the device-wide side keys. */
 function seed(
   backend: MemoryBackend,
   records: readonly PendingRegistrationRecord[],
@@ -92,10 +91,8 @@ describe("createRegistrations migration", () => {
     const records = await loadRecords(store.view)
     expect(records.map((r) => r.sipaAddress).sort()).toEqual([OPEN, CLOSED].sort())
     expect(records.find((r) => r.sipaAddress === OPEN)).not.toHaveProperty("nextAttemptAt")
-    // A funding an older build saw is the record's first.
     expect(records.find((r) => r.sipaAddress === CLOSED)?.firstFundedAt).toBe(150)
     expect(await db.get(`acct/registrations/${OPEN.toLowerCase()}`)).toBeDefined()
-    // The blob stays for a rollback, and nothing writes it again.
     expect(backend.entries.has(NS + PENDING_REGISTRATION_STORAGE_KEY)).toBe(true)
   })
 
@@ -197,11 +194,9 @@ describe("createRegistrations migration", () => {
       const { byAddress } = open(backend)
 
       expect(await byAddress(OPEN)).toMatchObject(folded)
-      // The archive's record of this account is carried, closed, without the open one's fields.
       const kept = await byAddress(ARCHIVED)
       expect(kept?.phase).toBe("replaced")
       for (const field of Object.keys(folded)) expect(kept).not.toHaveProperty(field)
-      // Another account's archived record is not this namespace's.
       expect(await byAddress(FOREIGN)).toBeUndefined()
     })
 
@@ -335,7 +330,6 @@ describe("createRegistrations ready", () => {
     const backend = memoryBackend()
     let release!: () => void
     const held = new Promise<void>((resolve) => (release = resolve))
-    // The view loads its records in one whole range; the open reads in chunks.
     const page = openDatabase({
       ...backend,
       range: async (prefix, opts) => {
@@ -416,7 +410,6 @@ describe("createRegistrations writes", () => {
   })
 
   it("starts an address with the rail its closed predecessor spent, and owes it no broadcast", async () => {
-    // The wallet closed the published address itself when it stopped deriving: no session names it.
     const backend = memoryBackend()
     seed(backend, [legacyRecord({ sipaAddress: CLOSED, broadcast: true, phase: "replaced" })])
     const { store, deposits, byAddress } = open(backend)
@@ -493,7 +486,6 @@ describe("createRegistrations writes", () => {
       deposits,
       account: true,
       committed: (changes) => {
-        // The view already holds what was heard.
         expect(store.view.get().records.find((r) => r.phase === "funded")).toBeDefined()
         heard.push(changes.flatMap((c) => c.first))
       },

@@ -66,7 +66,6 @@ describe("withdrawTransitions", () => {
     const { events, next } = withdrawTransitions([demoted], reported)
     expect(events).toEqual([])
     expect(next).toEqual({ wdraw_a: "finalizing_l1" })
-    // Re-entry after the demote does not re-report.
     expect(withdrawTransitions([record({})], next).events).toEqual([])
   })
 

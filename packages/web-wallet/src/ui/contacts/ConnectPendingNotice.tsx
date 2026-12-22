@@ -4,11 +4,6 @@ import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import copy from "@obsidion/wallet-features/contacts/ConnectPendingNotice.copy"
 
-/**
- * Signup and sign-in context for a visitor who opened a connect link: the link waits in this tab
- * and asks to add the contact once they are in. It names no one, because the tag in the link is
- * only verified after sign-in.
- */
 export function ConnectPendingNotice() {
   const [pending] = useState(() => hasConnectStash(tabStash))
   if (!pending) return null

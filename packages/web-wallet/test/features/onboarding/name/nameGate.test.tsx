@@ -1,4 +1,3 @@
-/** Guards: no action starts while the upgrade runs or is not known, then it opens. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -42,7 +41,6 @@ describe("gates on the wallet's flows", () => {
   let root: Root
 
   beforeEach(async () => {
-    // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
     await checkUpgradeLock(lockPage, "0xabc")
     await checkUpgradeLock(lockPage, "0xdef")
     await openTestSession().registrations.ready

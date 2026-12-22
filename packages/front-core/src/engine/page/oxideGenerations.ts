@@ -40,7 +40,6 @@ export async function loadOxideGenerations(
       })),
       ...retiredIdentityGenerations(retiredSources),
     ],
-    // An account the current rollup verifies still signs in, but no account can be ruled out.
     catalogIncomplete: retired === undefined,
   }
 }

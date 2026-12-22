@@ -2,7 +2,6 @@ import { featuresUrlOf } from "@obsidion/config-client/features-url"
 import { bestEffortSync } from "@obsidion/core/errors"
 import { tabStash, type TabKey } from "../platform/storage/tabStash"
 
-/** The documents the preview editor drafts: the config profile and its features document. */
 export type ConfigDocument = "profile" | "features"
 
 const KEYS: Record<ConfigDocument, TabKey> = {
@@ -10,7 +9,6 @@ const KEYS: Record<ConfigDocument, TabKey> = {
   features: "webwallet.preview-features-draft",
 }
 
-/** Both drafts are keyed by the profile URL the build boots from. */
 type SavedDraft = { profileUrl: string; payload: string }
 
 function read(key: TabKey): SavedDraft | undefined {
@@ -48,7 +46,6 @@ export function hasConfigDraft(kind: ConfigDocument): boolean {
   return stored(kind) !== undefined
 }
 
-/** The draft served at `url`: the profile's at its URL, the features document's beside it. */
 function draftAt(url: string): string | undefined {
   const profile = stored("profile")
   if (profile?.profileUrl === url) return profile.payload

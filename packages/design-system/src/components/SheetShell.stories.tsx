@@ -17,11 +17,8 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 
-// Each story rebuilds one frame of Figma Web Wallet › Settings › Passkeys: A = adding a backup,
-// B = can't start yet, C = errors while adding.
 const noop = () => {}
 
-// Mirrors the wallet's `Modal variant="create"` card, which hosts the shell.
 const desktopCard: CSSProperties = {
   position: "relative",
   boxSizing: "border-box",
@@ -32,7 +29,6 @@ const desktopCard: CSSProperties = {
   background: "var(--surface-sheet)",
   boxShadow: "0 0 40px 33px rgba(0, 0, 0, 0.15)",
 }
-// The same card on a phone (<= 640px): docked as the bottom sheet.
 const phoneScreen: CSSProperties = {
   display: "flex",
   alignItems: "flex-end",
@@ -86,7 +82,6 @@ const tracker = (current: 1 | 2 | 3 | 4, overrides: Partial<TrackerStep> = {}): 
   return steps
 }
 
-/** A1 */
 export const Keys: Story = {
   args: {
     hero: "warning",
@@ -102,14 +97,12 @@ export const Keys: Story = {
   },
 }
 
-// The wallet's passkey-ready card: the passkey, then its protection as a flush section.
 const readyCard: CSSProperties = {
   border: "1px solid var(--border-hairline)",
   borderRadius: "var(--radius-16)",
   background: "var(--surface-card)",
 }
 
-/** A3s: the passkey sign-up just made, and how well it protects the account. */
 export const Ready: Story = {
   args: {
     hero: "ready",
@@ -131,7 +124,6 @@ export const Ready: Story = {
   },
 }
 
-/** A2 (A2′: hover or tap the info icon beside Cost) */
 export const Intro: Story = {
   args: {
     hero: "key",
@@ -211,7 +203,6 @@ function PlaceChoices() {
   )
 }
 
-/** A3 */
 export const Place: Story = {
   args: {
     hero: "key",
@@ -222,7 +213,6 @@ export const Place: Story = {
   },
 }
 
-/** A4 */
 export const Approve: Story = {
   args: {
     hero: "key",
@@ -234,7 +224,6 @@ export const Approve: Story = {
   },
 }
 
-/** B6: step 2 approves the backup, on a security key here. */
 export const ApproveKey: Story = {
   args: {
     hero: "key",
@@ -258,7 +247,6 @@ export const ApproveKey: Story = {
   },
 }
 
-/** B8: one approval pays and approves the move; the footnote sits under the primary. */
 export const MoveFunds: Story = {
   args: {
     hero: "key",
@@ -297,7 +285,6 @@ export const MoveFunds: Story = {
   },
 }
 
-/** A5 */
 export const Adding: Story = {
   args: {
     hero: "key",
@@ -314,7 +301,6 @@ export const Adding: Story = {
   },
 }
 
-/** A6 */
 export const Finish: Story = {
   args: {
     hero: "key",
@@ -331,7 +317,6 @@ export const Finish: Story = {
   },
 }
 
-/** A7 */
 export const Done: Story = {
   args: {
     hero: "success",
@@ -354,7 +339,6 @@ export const Done: Story = {
   },
 }
 
-/** Contacts › 5 · Add contact › 3 Contact added */
 export const ContactAdded: Story = {
   args: {
     hero: "added",
@@ -363,7 +347,6 @@ export const ContactAdded: Story = {
   },
 }
 
-/** Contacts › 5 · Add contact › 1 Choose type: a step with no hero mark. */
 export const NoHero: Story = {
   args: {
     title: "Add contact",
@@ -371,7 +354,6 @@ export const NoHero: Story = {
   },
 }
 
-/** B12: the add is done; the protected hero replaces the success mark. */
 export const Protected: Story = {
   args: {
     hero: "protected",
@@ -395,7 +377,6 @@ export const Protected: Story = {
   },
 }
 
-/** B1 */
 export const Blocked: Story = {
   args: {
     hero: "key",
@@ -428,7 +409,6 @@ export const Blocked: Story = {
   },
 }
 
-/** B2 */
 export const Unavailable: Story = {
   args: {
     hero: "warning",
@@ -438,7 +418,6 @@ export const Unavailable: Story = {
   },
 }
 
-/** B3 */
 export const Unreadable: Story = {
   args: {
     hero: "error",
@@ -449,7 +428,6 @@ export const Unreadable: Story = {
   },
 }
 
-/** B4 */
 export const FirstPasskey: Story = {
   args: {
     hero: "warning",
@@ -468,7 +446,6 @@ export const FirstPasskey: Story = {
 
 const chargedNothing = <FactBox facts={[{ label: "Charged", value: "Nothing" }]} />
 
-/** C1 */
 export const PromptClosed: Story = {
   args: {
     hero: "warning",
@@ -480,7 +457,6 @@ export const PromptClosed: Story = {
   },
 }
 
-/** C2 */
 export const CantBeBackup: Story = {
   args: {
     hero: "warning",
@@ -500,7 +476,6 @@ export const CantBeBackup: Story = {
   },
 }
 
-/** C3 */
 export const WrongPasskey: Story = {
   args: {
     hero: "warning",
@@ -518,7 +493,6 @@ export const WrongPasskey: Story = {
   },
 }
 
-/** C4 */
 export const ChangedElsewhere: Story = {
   args: {
     hero: "warning",
@@ -529,7 +503,6 @@ export const ChangedElsewhere: Story = {
   },
 }
 
-/** C5 */
 export const Failed: Story = {
   args: {
     hero: "error",
@@ -540,7 +513,6 @@ export const Failed: Story = {
   },
 }
 
-/** C6 */
 export const Delayed: Story = {
   args: {
     hero: "warning",
@@ -565,7 +537,6 @@ export const Delayed: Story = {
   },
 }
 
-/** C7 */
 export const LastPromptClosed: Story = {
   args: {
     hero: "warning",
@@ -582,7 +553,6 @@ export const LastPromptClosed: Story = {
   },
 }
 
-/** C8 */
 export const FeesHigh: Story = {
   args: {
     hero: "warning",
@@ -596,7 +566,6 @@ export const FeesHigh: Story = {
 
 const onPhone = { phone: true, layout: "fullscreen" }
 
-/** D5: on a phone the wallet's dialog docks the same sheet at the bottom. */
 export const IntroOnPhone: Story = { ...Intro, parameters: onPhone }
 
 export const DelayedOnPhone: Story = { ...Delayed, parameters: onPhone }

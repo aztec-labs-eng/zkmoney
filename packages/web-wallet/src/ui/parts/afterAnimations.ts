@@ -1,8 +1,3 @@
-/**
- * Runs `then` once every finite animation under `el` whose target `pick` keeps has finished or been
- * canceled, and returns what cancels the wait. With none running, as under reduced motion, it runs
- * on the next microtask.
- */
 export function afterAnimations(el: Element, pick: (target: Element) => boolean, then: () => void) {
   let live = true
   const running = (el.getAnimations?.({ subtree: true }) ?? []).filter((animation) => {

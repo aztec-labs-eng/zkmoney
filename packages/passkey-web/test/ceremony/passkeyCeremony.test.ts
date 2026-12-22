@@ -50,7 +50,6 @@ import { providerSlugFor } from "../../src/rules/passkeyProviders.js"
 import { IOS_PASSKEY_FLOOR } from "../../src/browser/userAgentInfo.js"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony.js"
 
-/** A hook that records every signal, and the signals it heard. */
 function listener() {
   const heard: PasskeyRequestSignal[] = []
   const hook: PasskeyRequestHook = (signal) => {
@@ -59,7 +58,6 @@ function listener() {
   return { heard, hook, phases: () => heard.map((s) => s.phase) }
 }
 
-/** Evidence may name only these; never an id, a key, a signature or PRF output. */
 const EVIDENCE_KEYS = [
   "aaguid",
   "authenticatorAttachment",
@@ -84,7 +82,6 @@ function fakeAssertionCredential(id = "cred-1") {
 
 const request = { rpId: "localhost", challenge: new Uint8Array(32) }
 
-/** Fast enough to keep the suite quick; the production values are minutes/seconds. */
 const timing: CeremonyTiming = {
   handoffWaitMs: 30,
   teardownWaitMs: 5,
@@ -96,7 +93,6 @@ const timing: CeremonyTiming = {
 const CANCELLED = new DOMException("the user cancelled", "AbortError")
 const pendingError = () => new DOMException("A request is already pending.", "NotAllowedError")
 
-/** A request that only ever settles when its abort signal fires. */
 function wedged() {
   return (options: CredentialRequestOptions) =>
     new Promise((_, reject) => {
@@ -160,7 +156,6 @@ describe("passkeyExtensionFor and extensionAnswersPasskeys", () => {
     expect(passkeyExtensionFor()).toBe("other")
   })
 
-  /** A function whose print is `text`, as another engine would give it. */
   const printing = (text: string) => {
     const fn = () => null
     const original = Function.prototype.toString
@@ -238,7 +233,6 @@ describe("passkeyExtensionFor and extensionAnswersPasskeys", () => {
   })
 
   describe("an own create or get that is not the prototype's method", () => {
-    /** Another realm's `Object.create`: prints as the browser's own, is a different function. */
     const foreignCreate: unknown = runInNewContext("Object.create")
     const withPrototype = (own: Record<string, unknown>): Record<string, unknown> =>
       Object.assign(Object.create({ create: NATIVE_CREATE, get: NATIVE_GET }), own)
@@ -414,7 +408,6 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     const first = ceremony.assert(request)
     const second = ceremony.assert(request)
 
-    // The second ceremony must not have reached the browser while the first holds the tab.
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(get).toHaveBeenCalledTimes(1)
 
@@ -434,7 +427,6 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     const ceremony = new BrowserPasskeyCeremony(timerClock, timing, undefined, tell)
     await ceremony.assert(request)
     await expect(ceremony.assert(request)).rejects.toThrow("closed")
-    // Announced before the browser saw the request.
     expect(heard).toEqual([true, true, false, true, false])
   })
 
@@ -443,7 +435,6 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     const tell: TabRequestSink = (request) => heard.push(request !== undefined)
     let settleStuck!: (credential: unknown) => void
     let settleNext!: (credential: unknown) => void
-    // Ignores its abort, so it is still out when the successor takes the tab.
     get.mockImplementationOnce(() => new Promise((resolve) => (settleStuck = resolve)))
     get.mockImplementationOnce(() => new Promise((resolve) => (settleNext = resolve)))
     const ceremony = new BrowserPasskeyCeremony(timerClock, timing, undefined, tell)
@@ -494,7 +485,6 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     get.mockResolvedValueOnce(fakeAssertionCredential())
 
     const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
-    // The holder never settles: its native call ignores the abort.
     void ceremony.assert(request)
 
     expect((await ceremony.assert(request)).credentialId).toBe("cred-1")
@@ -522,8 +512,6 @@ describe("BrowserPasskeyCeremony tab slot", () => {
   })
 
   it("keeps retrying long enough for a phone session to be released", () => {
-    // A sign-in's second assertion can follow the first by seconds while Chromium still holds the
-    // first (hybrid) request; the backoff has to outlast that teardown.
     const total = DEFAULT_CEREMONY_TIMING.pendingRetryDelaysMs.reduce((a, b) => a + b, 0)
     expect(total).toBeGreaterThanOrEqual(9_000)
     expect(total).toBeLessThanOrEqual(12_000)
@@ -595,12 +583,10 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     cancel.abort(CANCELLED)
     await expect(second).rejects.toThrow(CANCELLED.message)
 
-    // Past the cancelled waiter's would-be deadline, the holder is untouched.
     await new Promise((r) => setTimeout(r, timing.handoffWaitMs + timing.teardownWaitMs + 10))
     expect(abortedFirst).toBe(false)
     expect(get).toHaveBeenCalledTimes(1)
 
-    // The next ceremony still queues behind the holder and evicts it on its own deadline.
     expect((await ceremony.assert(request)).credentialId).toBe("cred-1")
     expect(abortedFirst).toBe(true)
     expect(get).toHaveBeenCalledTimes(2)
@@ -812,7 +798,6 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     prfFirstSalt: new Uint8Array(32),
   }
 
-  /** Publishes the slot as the lock does: frozen, prototype-free, holding what is given. */
   const keep = (entries: Record<string, unknown>) => {
     Object.defineProperty(scope, KEPT_PASSKEY_API_KEY, {
       value: Object.freeze(Object.assign(Object.create(null), entries)),
@@ -888,7 +873,6 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     create.mockResolvedValue(credential)
     const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
 
-    // A credential without a usable key fails after the call: what matters is who was called.
     await expect(ceremony.create({ ...creation, extensionAllowed: true })).rejects.toThrow()
     expect(keptCreate).toHaveBeenCalledTimes(1)
     expect(keptCreate.mock.contexts[0]).toBe(navigator.credentials)
@@ -1054,7 +1038,6 @@ describe("decodePrfSlot", () => {
   })
 
   it("treats an explicit null as an absent slot, which is what a key with no PRF returns", () => {
-    // The shape iOS reports for a fingerprint key: the slot is present and empty.
     expect(decodePrfSlot({ first: null, second: null }, "first")).toBeUndefined()
     expect(decodePrfSlot({ first: null }, "first")).toBeUndefined()
     expect(decodePrfSlot({ first: null, second: bytes(32) }, "second")).toHaveLength(32)
@@ -1063,7 +1046,6 @@ describe("decodePrfSlot", () => {
 
 describe("BrowserPasskeyCeremony create", () => {
   const create = vi.fn()
-  /** The x||y point the last stub minted, so a recovered key can be checked against it. */
   let lastPoint: Uint8Array
 
   beforeEach(() => {
@@ -1075,10 +1057,7 @@ describe("BrowserPasskeyCeremony create", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
   })
 
-  /** A credential whose response carries the extras a case needs (transports, or none). */
-  /** A COSE EC2 key for a P-256 point, and a `none` attestation object wrapping an authData. */
   function coseP256(x: Uint8Array, y: Uint8Array): Uint8Array {
-    // {1: 2, 3: -7, -1: 1, -2: x, -3: y}
     return new Uint8Array([
       0xa5,
       0x01,
@@ -1098,8 +1077,6 @@ describe("BrowserPasskeyCeremony create", () => {
     ])
   }
   function attestationOf(authData: Uint8Array): Uint8Array {
-    // {"fmt": "none", "attStmt": {}, "authData": <bytes>} — authData placed last on purpose,
-    // so a parser that assumes it comes first is caught.
     const fmt = [0x63, 0x66, 0x6d, 0x74, 0x64, 0x6e, 0x6f, 0x6e, 0x65]
     const attStmt = [0x67, 0x61, 0x74, 0x74, 0x53, 0x74, 0x6d, 0x74, 0xa0]
     const key = [0x68, 0x61, 0x75, 0x74, 0x68, 0x44, 0x61, 0x74, 0x61, 0x58, authData.length]
@@ -1118,13 +1095,11 @@ describe("BrowserPasskeyCeremony create", () => {
     const spki = new Uint8Array(spkiHeader.length + raw.length)
     spki.set(spkiHeader)
     spki.set(raw, spkiHeader.length)
-    // rpIdHash(32) + flags(1) + counter(4) + AAGUID(16) + id length(2) + id(1) + COSE key.
     const cose = coseP256(raw.slice(1, 33), raw.slice(33, 65))
     const authData = new Uint8Array(37 + 16 + 2 + 1 + cose.length)
-    // By default attested credential data present, backup eligible, and the iCloud id.
     authData[32] = authenticator.flags ?? 0x40 | 0x08
     authData.set(hexToBytes(authenticator.aaguidHex ?? "fbfc3007154e4ecc8c0b6e020557d7bd"), 37)
-    authData[54] = 1 // one-byte credential id
+    authData[54] = 1
     authData[55] = 0xaa
     authData.set(cose, 56)
     create.mockResolvedValue({
@@ -1201,8 +1176,6 @@ describe("BrowserPasskeyCeremony create", () => {
   })
 
   it("takes the key from the SPKI, and the browser's algorithm report does not get a veto", async () => {
-    // A browser that cannot parse an attestation answers getPublicKeyAlgorithm() with a default
-    // such as 0. The bytes decide, not the report.
     const result = await stubCreate({ getPublicKeyAlgorithm: () => 0 })
     expect(result.pubkey).toEqual(lastPoint)
   })
@@ -1242,13 +1215,11 @@ describe("BrowserPasskeyCeremony create", () => {
       getAuthenticatorData: undefined,
     })
     expect(result.pubkey).toEqual(lastPoint)
-    // The provider id and backup flag come from the same raw authData.
     expect(result.aaguid).toBe("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
     expect(result.backupEligible).toBe(true)
   })
 
   it("refuses a key that is not P-256 by its bytes, naming what the browser reported", async () => {
-    // A COSE key on another curve, and no SPKI to say otherwise.
     const notP256 = await (async () => {
       const bad = new Uint8Array([0xa4, 0x01, 0x02, 0x03, 0x26, 0x20, 0x02, 0x21, 0x40])
       const authData = new Uint8Array(37 + 16 + 2 + 1 + bad.length)
@@ -1273,11 +1244,9 @@ describe("BrowserPasskeyCeremony create", () => {
       { onRequest: hook },
     ).catch((e: unknown) => e)
     expect(isUnsupportedAlgorithmError(error)).toBe(true)
-    // The hook hears the answer before the refusal.
     expect(phases()).toEqual(["issued", "answered"])
     expect((error as WalletError).detail).toContain("-257")
     expect((error as WalletError).detail).toContain("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")
-    // The authenticator saved the key before the wallet could refuse it.
     expect(passkeyWritten(error)).toBe(true)
     expect(written).toEqual(["cred-1"])
   })
@@ -1320,7 +1289,6 @@ describe("BrowserPasskeyCeremony create", () => {
   })
 
   it("passes the hints and the attachment filter through to the browser as given", async () => {
-    // The driver decides these; this is the only place that proves what the browser receives.
     await stubCreate({}, { hints: ["client-device", "security-key"] })
     const sent = create.mock.calls.at(-1)![0].publicKey
     expect(sent.hints).toEqual(["client-device", "security-key"])
@@ -1365,7 +1333,6 @@ describe("BrowserPasskeyCeremony create", () => {
     const unstored = await stubCreate({}, {}, () => ({ credProps: { rk: false } }))
     expect(unstored.discoverable).toBe(false)
 
-    // No answer, or one that is not a boolean, is not an answer.
     expect((await stubCreate()).discoverable).toBeUndefined()
     expect((await stubCreate({}, {}, () => ({ credProps: {} }))).discoverable).toBeUndefined()
     expect(
@@ -1375,7 +1342,6 @@ describe("BrowserPasskeyCeremony create", () => {
 
   it.each([
     ["the list the browser gives", () => ["usb", "nfc"], ["usb", "nfc"]],
-    // Not the same as no answer.
     ["an empty list", () => [], []],
     ["no answer for an absent getTransports", undefined, undefined],
     [

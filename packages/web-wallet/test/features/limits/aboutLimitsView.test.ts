@@ -24,7 +24,6 @@ const product: ProductLimitFacts = {
 const dai: CapacityObservation = {
   available: 1_234_567_890_000_000_000_000n,
   ceiling: 50_000n * E18,
-  // 50,000 per 86,400 s, floored to base units.
   ratePerSecond: 578_703_703_703_703_703n,
   decimals: 18,
   tokenSymbol: "DAI",
@@ -122,7 +121,6 @@ describe("aboutLimitsView shared capacity", () => {
     const { capacity } = view({})
     expect(capacity.state).toBe("fresh")
     expect(capacity.status?.text).toBe(copy.CAPACITY_FRESH)
-    // 1,234.56789 must not round up to .57.
     expect(row(capacity, copy.CAPACITY_ROW.available)).toBe("1,234.56 DAI")
     expect(row(capacity, copy.CAPACITY_ROW.total)).toBe("50,000 DAI")
     expect(row(capacity, copy.CAPACITY_ROW.rate)).toBe(copy.ratePerMinute("34.72 DAI"))
@@ -190,7 +188,6 @@ describe("aboutLimitsView shared capacity", () => {
     }).capacity
     expect(empty.status).toEqual({ text: CAPACITY_NONE, icon: "alert-triangle" })
     expect(empty.canRetry).toBe(true)
-    // A stale read keeps its own status: the panel's sentence describes a current read only.
     const stale = view({
       capacity: { state: "stale", observation: dai, notice: CAPACITY_NONE, offerRetry: true },
     }).capacity
@@ -213,7 +210,6 @@ describe("aboutLimitsView shared capacity", () => {
     expect(view({ capacity: { state: "unavailable" } }).capacity.status?.text).toBe(
       copy.CAPACITY_UNAVAILABLE,
     )
-    // Unsupported means the wallet cannot read capacity, not that the network has none.
     expect(view({ capacity: { state: "unsupported" } }).capacity.status?.text).toBe(
       copy.CAPACITY_UNSUPPORTED,
     )
@@ -232,7 +228,6 @@ describe("aboutLimitsView sponsorship allowance", () => {
   const sponsorship = (facts: SponsorshipFacts) => view({ sponsorship: facts }).sponsorship
 
   it("gives every allowance state but the first its own status text", () => {
-    // Variants of one state share its status text; the rows tell them apart.
     const variant = (s: SponsorshipFacts) =>
       (s.state === "available" && (s.renews !== true || s.maxTx !== undefined)) ||
       (s.state === "renewal-unknown" && !s.refillPeriodSeconds) ||
@@ -306,7 +301,6 @@ describe("aboutLimitsView sponsorship allowance", () => {
     expect(unknown.status?.icon).toBe("info-circle")
     expect(row(unknown, copy.SPONSORSHIP_ROW.allowance)).toBe("100")
     expect(row(unknown, copy.SPONSORSHIP_ROW.renews)).toBe(copy.renewsAfterUsedUp("24 hours"))
-    // The next eligible action is never held back.
     expect(unknown.notes).toContain(copy.RENEWAL_UNKNOWN_NOTE)
   })
 

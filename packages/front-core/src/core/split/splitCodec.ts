@@ -1,19 +1,3 @@
-/**
- * splitCodec — a split bill as the bytes of its link record, which everyone holding its link reads:
- *
- *   [format, createdAt, note, token, requester, mine, [share, …], payDetails, deposit, cancelled]
- *
- * "createdAt" is in unix seconds. Every amount is the token's base units as minimal big-endian bytes.
- * "token" is [address, decimals, symbol]; "requester" is [tag, L2 address or null], with the name
- * the requester goes by as a third entry when they gave one. A share is
- * [payer, who, amount, state]: "payer" is 1 for a zk.money tag, 2 for a name and 3 for an open place
- * that whoever is not on the list takes, with "who" empty. "state" is 0 owed, 1 paid in zk.money or
- * by crypto wallet, 2 paid another way and confirmed by the requester. "payDetails" is
- * [seed, [method id, …]] or null, and "deposit" is [address, deployment tag] or null.
- *
- * The requester publishes a new version whenever a share's state changes, so a payer sees who has
- * paid. Decode is fail-closed: a wrong-typed, empty or oversized field rejects the whole record.
- */
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { bytesToHex, hexToBytes, numberToHex, type Hex } from "viem"
 import { plainText } from "@obsidion/core/text"
@@ -24,51 +8,36 @@ import { MAX_METHOD_ID, MAX_PAY_METHODS, type PayDetailsRef } from "../payDetail
 
 export type SplitPayer = { tag: string } | { name: string } | { open: true }
 
-/** "paid": in zk.money or by crypto wallet. "paidOutside": another way, confirmed by the requester. */
 export type ShareState = "owed" | "paid" | "paidOutside"
 
 export interface SplitShare {
   payer: SplitPayer
-  /** Base units of the split's token; more than zero. */
   amountAtomic: bigint
   state: ShareState
 }
 
 export interface SplitToken {
-  /** 0x-hex, 32 bytes. */
   address: string
   decimals: number
   symbol: string
 }
 
 export interface Split {
-  /** Epoch ms, to the second. */
   createdAt: number
-  /** What it was for; may be empty. */
   note: string
   token: SplitToken
-  /**
-   * Who is paid: a bare tag, the L2 address a zk.money payer pins it to, and the name the list shows
-   * them by, when they gave one.
-   */
   requester: { tag: string; address?: string; name?: string }
-  /** The requester's own part of the bill, in base units. */
   mineAtomic: bigint
   shares: readonly SplitShare[]
-  /** The pay-details record and the methods of it the split shows. */
   payDetails?: PayDetailsRef
-  /** The deposit address a crypto wallet pays, and the tag of the deployment it is from. */
   deposit?: { address: string; deployment: string }
-  /** The requester stopped asking; nobody pays it any more. */
   cancelled: boolean
 }
 
 const FORMAT = 1
 const PAYERS = { tag: 1, name: 2, open: 3 } as const
 const STATES: readonly ShareState[] = ["owed", "paid", "paidOutside"]
-/** The most people a split asks, besides the requester: its record must fit one publish. */
 export const MAX_SPLIT_SHARES = 16
-/** The longest name a share takes, in UTF-8 bytes. */
 export const MAX_SPLIT_NAME_BYTES = 32
 const MAX_AMOUNT_BYTES = 16
 const MAX_DECIMALS = 36

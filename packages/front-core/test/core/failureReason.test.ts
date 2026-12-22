@@ -21,7 +21,6 @@ describe("failureReason", () => {
     for (const action of ["receive", "send", PaylinkActionEnum.PAY, PaylinkActionEnum.CLAIM]) {
       expect(failureReason(row(action, reorged))?.startsWith(REORGED_ERROR)).toBe(true)
     }
-    // A send the network dropped before it ever landed was no reorg.
     expect(failureReason(row("send", { reorgEpoch: 1 }))).toBe(failureReason(row("send")))
     expect(failureReason(row("receive", { ...reorged, status: "success" }))).toBeUndefined()
   })

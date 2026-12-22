@@ -3,7 +3,6 @@ import type { Address, Hex, PublicClient, WalletClient } from 'viem';
 import { AccountMetadataControllerAbi, RegistrationControllerAbi } from './artifacts.js';
 import { maybeWaitForReceipt } from '@oxide/l1-contracts/write_receipt.js';
 
-/** A controller's immutable registration fee: the whole fee a registration charges when no signed terms apply. */
 export async function readRegistrationFee(publicClient: PublicClient, controller: Address): Promise<bigint> {
   return (await publicClient.readContract({
     address: controller,
@@ -12,7 +11,6 @@ export async function readRegistrationFee(publicClient: PublicClient, controller
   })) as bigint;
 }
 
-/** Whether a controller accepts registration sweeps from `sipaFactory`'s SIPAs: any other factory's revert. */
 export async function readIsRegistrationFactory(
   publicClient: PublicClient,
   controller: Address,
@@ -34,7 +32,6 @@ export async function readRegistrationMin(publicClient: PublicClient, controller
   })) as bigint;
 }
 
-/** Read through the destination decoder; callers must also bind the live metadata-registry pointer. */
 export async function readMetadataStateHash(
   publicClient: PublicClient,
   controller: Address,
@@ -48,7 +45,6 @@ export async function readMetadataStateHash(
   });
 }
 
-/** Allows or removes a registration SIPA factory on the controller's whitelist (name registry owner gated). */
 export async function setRegistrationFactory(
   walletClient: WalletClient,
   publicClient: PublicClient,

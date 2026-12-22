@@ -22,7 +22,6 @@ const RETIRED_EXECUTOR = `0x${"e1".repeat(20)}` as Address
 const PLAIN_EXECUTOR = `0x${"e2".repeat(20)}` as Address
 const signer = { address: "0xsigner" }
 
-/** A page whose deployment has `held`'s Sky holdings, and whose executors serve `portals`. */
 const page = (held: Partial<OxideBridge>[], portals: Record<string, string> = {}) =>
   ({
     config: { holdings: [] },
@@ -49,7 +48,6 @@ describe("shareRescanTokens", () => {
       { l2Token: OLD.l2Token },
     ])
 
-    // The rescan stamps a rebuilt burn with its token's portal: the finalize finds its deployment.
     const rebuilt = { deployment: { portal: OLD.portal as Address, l2Token: OLD.l2Token! } }
     expect(await moveFinalizeDeployment({ page: own }, rebuilt)).toEqual({
       tuple: OLD.tuple,

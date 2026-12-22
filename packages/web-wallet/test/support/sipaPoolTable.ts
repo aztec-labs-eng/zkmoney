@@ -3,10 +3,8 @@ import { deploymentOfTuples, type OxideDeploymentTable } from "@obsidion/core/ox
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { answered } from "./query"
 
-/** The token the pinned table's one row routes. */
 export const POOL_TOKEN = `0x${"d4".repeat(20)}` as Address
 
-/** `tuple`'s forwarding table with one row, whose token a deposit SIPA routes. */
 export function oneRowTable(tuple: OxideEnvTuple): OxideDeploymentTable {
   const deployment = deploymentOfTuples([
     {
@@ -31,7 +29,6 @@ export function oneRowTable(tuple: OxideEnvTuple): OxideDeploymentTable {
   }
 }
 
-/** A page chain's `sipaDeploymentTable` that answers {@link oneRowTable} for any key. */
 export function oneRowTableRead(tuple: OxideEnvTuple) {
   const entry = answered(oneRowTable(tuple))
   return () => entry

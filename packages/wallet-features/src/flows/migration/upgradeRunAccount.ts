@@ -12,7 +12,6 @@ import {
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { metadataRecordStates } from "./metadataRecord"
 
-/** The account a run pays into: `webMetadataMigrationKey` saves its destination portal as its second segment. */
 export const upgradeRunAccount = (
   config: Pick<PageChainConfig, "oxideProfile">,
   run: string,
@@ -21,7 +20,6 @@ export const upgradeRunAccount = (
 
 const inferredRun = chainUpgradeRun("")
 
-/** The token a run credits: an inferred run (`chainUpgradeRun`) names it, else its account's. */
 export const upgradeRunToken = (
   config: Pick<PageChainConfig, "oxideProfile">,
   run: string,
@@ -33,15 +31,9 @@ export const upgradeRunToken = (
 
 const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 
-/** The read's value, null after a failed first read, undefined before one answers. */
 const answered = <T>(state: QueryState<T | null>): T | null | undefined =>
   state.status === "failed" ? null : ready(state)
 
-/**
- * What values an upgrade run in dollars: the token Main's deposits settle in, the pinned bridge's
- * underlying, the Savings asset and the share price. The pinned tuple holds through a manifest
- * refetch, so a value never drops out. The price names the Savings asset it was read on.
- */
 export function upgradePricing({
   config,
   chain,

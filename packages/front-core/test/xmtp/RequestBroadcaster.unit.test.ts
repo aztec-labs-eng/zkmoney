@@ -11,7 +11,6 @@ interface SendRequestCall {
   content: AztecPaymentRequestContent
 }
 
-/** Hand-rolled fake recording every adapter call. */
 class FakeXmtpSender implements IXmtpSender {
   canMessageCalls: string[][] = []
   sendRequestCalls: SendRequestCall[] = []

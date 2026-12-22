@@ -15,10 +15,6 @@ type BlockRange = { fromBlock: bigint; toBlock: bigint };
 const CHUNK_BLOCKS = 10_000n;
 const CHUNK_CONCURRENCY = 6;
 
-/**
- * Reads complete operator entries, including entries that later writes replaced. It asks for the whole range in one
- * query. If the RPC refuses that query, it reads the range in chunks.
- */
 export async function readResolverOperatorHistory(
   publicClient: PublicClient,
   registry: Address,
@@ -66,7 +62,6 @@ export async function readResolverOperatorHistory(
   );
 }
 
-/** Reads each chunk of `range`, at most `CHUNK_CONCURRENCY` at a time, and returns the results in chunk order. */
 async function readChunks<T>(
   range: BlockRange,
   read: (fromBlock: bigint, toBlock: bigint) => Promise<T>,

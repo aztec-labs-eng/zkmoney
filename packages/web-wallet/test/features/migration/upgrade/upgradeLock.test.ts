@@ -32,10 +32,8 @@ const SOURCE = "0x" + "05".repeat(20)
 
 const config = await sandboxConfig()
 const page = { config, platform: { storage: platformStorage } }
-/** The lock's reads, for accounts no rotation moved. */
 const lock = { page, rotationMarks: createRotationMarks({ db: openDatabase(memoryBackend()) }) }
 
-/** Fails the next save once `save` is called; reads see its writes until then. */
 function failNextSave(error: Error): { save: () => void } {
   const held = { save: () => {} }
   testWalletDbs().onApply = async () => {
@@ -162,7 +160,6 @@ describe("a source on another rollup", () => {
     recordRetiredSourceRead(lock, ACCOUNT, SOURCE, { empty: false })
     expect(retiredSourceCandidate(page, ACCOUNT, SOURCE)).toBeUndefined()
 
-    // No earlier empty read is held, so nothing can be final yet.
     recordRetiredSourceRead(lock, ACCOUNT, SOURCE, empty(200n, true))
     expect(retiredSourceSettled(lock, ACCOUNT, SOURCE)).toBe(false)
     expect(retiredSourceCandidate(page, ACCOUNT, SOURCE)).toEqual(tip(200n))

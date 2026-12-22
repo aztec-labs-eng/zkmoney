@@ -29,7 +29,6 @@ function runtimePolicyMatches(runtime: Json, config: Config): boolean {
     JSON.stringify(policy.excludePortals ?? null) === JSON.stringify(config.policy.excludePortals ?? null);
 }
 
-// The address the relayer signs L1 transactions with, derived from its seeded key so operators can fund it.
 function signerAddress(config: Config, foundation: Json): string {
   const arn = field(record(foundation.secret_arns, 'secret ARNs')['l1-private-key'], 'signer ARN');
   const secret = aws(config, ['secretsmanager', 'get-secret-value', '--secret-id', arn]);

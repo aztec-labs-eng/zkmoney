@@ -1,8 +1,3 @@
-/**
- * The writes of the paylink's own registration send: it drops the job it replaces, owes its own
- * `sent` once the hash is known, and lands it. Each changes a job and its Operation in one write,
- * so no Operation outlives its job.
- */
 import { describe, expect, it } from "vitest"
 import {
   broadcastJob,

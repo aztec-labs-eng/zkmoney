@@ -39,8 +39,6 @@ const node = createAztecNodeClient(nodeUrl)
 const publicClient = createPublicClient({ chain: foundry, transport: http(l1Url) })
 if ((await publicClient.getChainId()) !== 31337)
   throw new Error("Fixture service requires Anvil chain 31337")
-// The deployer (anvil #0) mints the token; the treasury (anvil #7) is the coordinator's own signer,
-// so every per-suite send comes from a key nothing else in the sandbox touches.
 const owner = mnemonicToAccount(ANVIL_TEST_MNEMONIC)
 const treasury = mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 7 })
 const treasuryClient = createWalletClient({
@@ -90,7 +88,6 @@ const lifecycle = new SuiteLifecycle(chain)
 
 async function health() {
   await Promise.all(
-    // Account service uses 5060, which WHATWG fetch reserves as an unsafe browser port.
     [8083, 5060, 5070, 5090].map(
       (port) =>
         new Promise<void>((resolve, reject) => {
@@ -104,7 +101,6 @@ async function health() {
         }),
     ),
   )
-  // The bracket keeps a wrapper whose argv carries this literal from matching as the relayer.
   await execFileAsync("pgrep", ["-f", "[o]xide-relayer/dist/bin/oxide-relayer.js"])
   const header = (await node.getBlockData("latest"))?.header
   if (!header) throw new Error("Node has no latest block")
@@ -120,7 +116,6 @@ async function confirmed(suite: string, operation: string, hash: Hex) {
   return hash
 }
 
-/** Other sandbox roles also sign as the deployer, so its one send here yields on a nonce race. */
 const NONCE_RACE = /nonce too low|replacement transaction underpriced|already known/i
 async function withNonceRetry<T>(fn: () => Promise<T>, attempts = 5, backoffMs = 1000) {
   for (let attempt = 1; ; attempt++) {
@@ -181,7 +176,6 @@ async function fund(suite: string, operation: string, body: Record<string, unkno
   if (amount <= 0n || amount > 100_000n * 10n ** 18n) throw new Error("Invalid fixture amount")
   const account = privateKeyToAccount(context.privateKey)
   const client = createWalletClient({ account, chain: foundry, transport: http(l1Url) })
-  // Only the treasury's nonce is shared across suites; everything after this signs as the suite.
   await treasuryQueue.run(() =>
     treasuryClient
       .writeContract({
@@ -223,7 +217,6 @@ async function fund(suite: string, operation: string, body: Record<string, unkno
   })
 }
 
-// Initialize once, before any consumer. Subsequent progress may only move the clock forward.
 await debug("warpL2TimeAtLeastTo", [Math.floor(Date.now() / 1000)])
 await fundTreasury()
 await health()
@@ -257,9 +250,6 @@ const server = createServer(async (request, response) => {
       chain.assertActive(suite)
       if (operation === "progress") {
         return lifecycle.run(suite, async () => {
-          // Sampled here rather than by the caller, so concurrent lanes share one target and the
-          // mining that meets it instead of each spending its own blocks of a finite chain-time
-          // budget. Callers that already know the height they are waiting past pass `after`.
           const after = body.after ?? (await chain.block())
           log({ suite, operation, request: id, after, count: body.count })
           return chain.progress(suite, after, body.count)

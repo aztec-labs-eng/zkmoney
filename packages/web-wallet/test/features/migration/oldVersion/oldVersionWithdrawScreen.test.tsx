@@ -54,9 +54,8 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
   isWalletRejection: () => false,
 }))
 vi.mock("../../../../../wallet-features/src/flows/deposit/strandedToken", () => ({}))
-vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
+vi.mock("@obsidion/wallet-features/flows/identity/logout", () => ({ logout: vi.fn() }))
 vi.mock("../../../../../wallet-features/src/flows/migration/oldVersionWithdraw", () => {
-  // One list for each `m.extra`, as the store keeps one until it changes.
   const lists = new WeakMap<unknown[], unknown[]>()
   return {
     noteOldVersionWithdrawn: vi.fn(),
@@ -102,7 +101,6 @@ const radio = (name: string) =>
   [...document.querySelectorAll<HTMLButtonElement>("[role=radio]")].find((b) =>
     b.textContent?.includes(name),
   )!
-/** The last match: a sheet's button over its page's. */
 const button = (title: string) =>
   [...document.querySelectorAll("button")].reverse().find((b) => b.textContent?.trim() === title)!
 const text = () => document.body.textContent
@@ -134,17 +132,14 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
-  // After the unmount: a mounted screen reads the session as it renders.
   closeTestSession()
 })
 
 const { openTestSession } = await import("../../../support/session")
 let session: ReturnType<typeof openTestSession>
-// The account's lines: the listed holdings only.
 beforeEach(async () => {
   session = openTestSession({
     primed: { tuple: { withdrawalSubsidy: "0xsubsidy" } as never },
-    // Built, so the screen reads whether the network has proven a checkpoint.
     wallet: {},
     savingsLine: memoryStore({
       lines: [
@@ -154,7 +149,6 @@ beforeEach(async () => {
       hydrated: true,
     }).readonly,
   })
-  // Every holding the deployment prices: the listed ones, and one the profile no longer lists.
   const priced = [
     ["0xOther", 3n * 10n ** 18n],
     ["0xShares", 105n * 10n ** 16n],
@@ -165,7 +159,6 @@ beforeEach(async () => {
     sharePrice,
   }))
   const savingsPrices = memoryStore({ status: "ready", refreshing: false, value }).readonly
-  // Read at each render, so a test sets whether the network has proven a checkpoint.
   const networkReady = {
     get: () => ({ status: "ready" as const, refreshing: false, value: m.networkReady }),
     subscribe: () => () => {},
@@ -197,7 +190,6 @@ describe("withdrawing an old version's funds", () => {
     await type(`0x${"34".repeat(20)}`)
     expect(button("Continue").disabled).toBe(true)
     await tick()
-    // A changed address needs a fresh check.
     await type(ADDRESS)
     expect(button("Continue").disabled).toBe(true)
     await tick()

@@ -1,11 +1,5 @@
-/**
- * The passkey refusal card's words. `cards` holds each row's title, and its own body where the row
- * has one, under the card's key: a refusal's code, or the name a flow writes.
- */
 export default {
   cards: {
-    // Named for both routes: a refusal is raised after the ceremony, where the browser's answer
-    // about reaching a phone is no longer at hand, and both routes are open on every laptop.
     "passkey.relatedOrigin": { title: "Passkeys unavailable on this site" },
     "passkey.phoneRequired": { title: "Use your phone or a security key" },
     "passkey.localPasskeyRequired": { title: "Use this phone or a security key" },
@@ -38,7 +32,6 @@ export default {
     },
     "passkey.claimMismatch": { title: "This passkey opens a different account" },
     "NotAllowedError": { title: "The passkey prompt was closed" },
-    // The screen writes the bodies of the by-tag cards: they name the tag and the device.
     "PasskeyNotOfferedError": { title: "Your passkey wasn't offered" },
     "NoPasskeyRecordedError": { title: "No passkey recorded for this tag" },
     "PasskeyNotOnDeviceError": { title: "Passkey not on this device" },
@@ -58,11 +51,9 @@ export default {
       message:
         "Your turn came up and your tag is held for you. Pick it back up below to finish signing up. A wallet needs its tag before it can send or deposit.",
     },
-    // No body: the screen writes it, naming the reserved tag.
     "ReservedRegistrationError": { title: "Your signup didn't finish" },
   },
   fallback: { title: "Couldn't use this passkey" },
-  /** A record mismatch's card, by its verdict. */
   mismatch: {
     "wrong-key": {
       title: "This computer is returning the wrong key",
@@ -71,14 +62,12 @@ export default {
     },
     "not-reproduced": { title: "That didn't open your wallet" },
   },
-  /** The certain wrong key on a Mac, whose card leads with the phone. */
   macWrongKey: {
     title: "This computer is returning the wrong key",
     message:
       "This Mac's copy of your passkey is returning the wrong key, a known Apple bug on some macOS versions. Your wallet is fine. Use your phone this time and scan the QR code with it. After that, you stay signed in until you sign out or this browser clears its data.",
   },
   tryAgain: "Try again",
-  /** The likely reasons a prompt offered nothing, most likely first. */
   causes: {
     heading: "What could have gone wrong?",
     synced: {

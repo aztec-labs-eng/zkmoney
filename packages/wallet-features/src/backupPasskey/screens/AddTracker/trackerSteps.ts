@@ -2,10 +2,8 @@ import { fmt } from "../../../fmt"
 import type { BackupProgress } from "../../../flows/backupPasskey/backupScreen"
 import copy from "./AddTracker.copy"
 
-/** "Step N of 4", N the tracker's current row (`BackupProgress.step`). */
 export const stepCounter = ({ step }: Pick<BackupProgress, "step">) => fmt(copy.progress, { step })
 
-/** The add's four rows by name, the same on every sheet; each says when it is under way or done. */
 export const rowLabels = ({ step }: Pick<BackupProgress, "step">) =>
   [
     copy.saved,

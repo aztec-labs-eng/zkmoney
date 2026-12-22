@@ -35,7 +35,6 @@ const HANDLE = new TextEncoder().encode("brave-otter-42")
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 const base64Url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url")
 
-/** A backup passkey as the front's creation hands it over, with a fresh copy of its PRF output. */
 const creation = (): BackupKeyCreation => ({
   created: {
     credentialId: "backup-credential",
@@ -48,10 +47,6 @@ const creation = (): BackupKeyCreation => ({
   securityKey: false,
 })
 
-/**
- * An add over an in-memory store whose creation hands over `creation` and reports the attempt once
- * its save settles, as the front's does.
- */
 function makeAddDeps(
   opts: { seal?: BackupAddDeps["seal"]; backend?: MemoryBackend; upgradeUnfinished?: boolean } = {},
 ) {

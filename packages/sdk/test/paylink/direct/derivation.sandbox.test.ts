@@ -123,8 +123,6 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       false,
     )
 
-    // The recipient receives `secret` + the fallback key hash over the wire and rebuilds the key
-    // set from them — it must match what the creator deployed with.
     const recipientPaylinkKeys: PaylinkKeyMaterial = await derivePaylinkKeys({
       secretKey: creatorPaylinkKeys.secretKey,
       fallbackKeyHash: creatorPaylinkKeys.fallbackKeyHash,
@@ -185,7 +183,6 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       fallbackSecret: Fr.random(),
     })
 
-    // Claim window starts in the future; the refund window is open now.
     const now = await getChainTimestamp(node)
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
@@ -207,7 +204,6 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    // The deposit was awaited on the node, so the wallet's PXE may not hold its block yet.
     const { value: balanceBefore } = await wallet.atAnchor(
       () => tokenService.getBalance(senderAccount),
       { fresh: true },
@@ -220,8 +216,6 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   }, 600_000)
 
-  // The recovery scan rests on initializerless paylinks having initHash zero, so only the keys move
-  // the address.
   it("uses a zero initHash so only the keys move the address", async () => {
     const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect)
     const opts = { salt: new Fr(0n) }

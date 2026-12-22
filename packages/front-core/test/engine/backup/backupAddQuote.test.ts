@@ -28,10 +28,8 @@ const cents = (n: bigint) => (n * DAI) / 100n
 const MIN = 60_000
 const NONE = operationIndex([])
 
-/** Funding `n` of an attempt, `over` its fields. */
 const nth = (n: number, over: Partial<BackupFunding> = {}) =>
   funding({ attemptId: `attempt-${n}`, operationId: `withdraw-${n}`, ...over })
-/** Three fundings: one the chain passed the expiry of, one never sent, and one finalized reverted. */
 const LOST = [
   nth(1, { outcome: "dead" }),
   unsentFunding({ attemptId: "attempt-2", operationId: "withdraw-2" }),
@@ -64,7 +62,6 @@ describe("backupAddFees", () => {
 
 describe("backupAddTakesMs", () => {
   it("bounds the burn's landing, a whole epoch, a full proof and Ethereum's settling", () => {
-    // 600 s + 32 slots of 36 s + 900 s, then 15 min.
     expect(backupAddTakesMs(600, { epochDuration: 32, slotDuration: 36 }, 900)).toBe(3_552_000)
   })
 })
@@ -98,7 +95,6 @@ describe("backupAddTiming", () => {
       fundings: [funding()],
       ...over,
     })
-  /** The paid funding's withdraw Operation, started at `sentAt`. */
   const ops = operationIndex([fundingOp(funding(), "sent", { startedAt: sentAt })])
 
   it("is delayed once past the quoted time by the grace, counted from the latest funding", () => {
@@ -154,9 +150,7 @@ describe("backupAddEta", () => {
     l1SlotSeconds: 12,
   }
   const settle = Number(L1_SETTLED_DEPTH) * release.l1SlotSeconds
-  /** A relayer step: two Ethereum slots. */
   const pickup = 2 * release.l1SlotSeconds
-  /** The relayer's release and sweep, then the sweep settled. */
   const tail = 2 * pickup + settle
   const paid = signedRecord("funded")
   const row = (phase: WithdrawalRecord["phase"], extra: Partial<WithdrawalRecord> = {}) =>
@@ -252,7 +246,6 @@ describe("backupAddEta", () => {
       NOW,
       standard,
     )!.seconds
-    // Twice the slot adds the tail once more: two relayer steps of two slots, then the depth.
     expect(wide - narrow).toBe((2 * 2 + Number(L1_SETTLED_DEPTH)) * 12)
   })
 })
@@ -274,7 +267,6 @@ describe("backupAddCharged", () => {
 })
 
 describe("backupAddMoved", () => {
-  /** A chunk an L1 checkpoint holds, unless `over` says otherwise. */
   const chunk = (token: string, amount: bigint, over: Partial<MoveChunkRecord> = {}) => ({
     token,
     amount: amount.toString(),

@@ -19,10 +19,6 @@ import { openStrandedRecoveryFlow } from "@obsidion/wallet-features/flows/deposi
 import copy from "@obsidion/wallet-features/deposit/recovery/StrandedRecoveryModal/StrandedRecoveryModal.copy"
 import { errorMessage } from "../../../../errors/catalog"
 
-/**
- * Settings entry to recover a token, or ETH, left at one of this wallet's deposit addresses, for a case
- * the deposit's own row does not offer: a token sent after the deposit settled, or one no sweep accepts.
- */
 export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
   const [sipa, setSipa] = useState("")
   const [token, setToken] = useState("")

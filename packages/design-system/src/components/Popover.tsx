@@ -4,19 +4,15 @@ const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 export interface PopoverProps {
-  /** The control that opens the panel, such as a `PillButton` with `ariaExpanded` and `ariaControls`. */
   children: ReactNode
   open: boolean
-  /** Escape, a press outside, or Tab past the panel's last control closes it. */
   onClose: () => void
   content: ReactNode
   id: string
   ariaLabel?: string
-  /** The id of a heading inside `content`, such as `FilterPanel`'s `titleId`. */
   ariaLabelledBy?: string
 }
 
-/** A non-modal panel that drops below its trigger, aligned to its end edge, as the Activity filters. */
 export function Popover({
   children,
   open,

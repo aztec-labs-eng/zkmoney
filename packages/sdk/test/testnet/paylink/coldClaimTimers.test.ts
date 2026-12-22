@@ -124,7 +124,6 @@ describe("coldClaimTimers (offline)", () => {
       expect(report.representativeDominant?.phase).toBe("sync")
       expect(report.rawDominant?.phase).toBe("prove")
       expect(report.notes.some((n) => n.includes("host-WASM"))).toBe(true)
-      // warm sync is faster than cold sync → positive delta
       expect(report.coldVsWarmDelta.sync).toBeGreaterThan(0)
     })
 

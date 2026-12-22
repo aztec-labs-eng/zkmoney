@@ -39,7 +39,6 @@ import { chrome, macSafari } from "../support/laptopRows.js"
 
 const PHONE_RESULT = { local: false, chromeTip: false }
 
-/** Puts the page on a device, as the browser's own navigator would read. */
 function onDevice(device: DeviceSnapshot) {
   vi.stubGlobal("navigator", {
     userAgent: device.userAgent,
@@ -54,7 +53,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** Everything the phone and laptop rules decide from the posture and the browser's claims. */
 function steering(device: DeviceSnapshot) {
   const posture = classifyDevicePosture(device)
   const hints = creationHintsFor(posture)
@@ -213,7 +211,6 @@ describe("laptopCreationFor on the live page", () => {
 })
 
 describe("a sign-up on an iPad", () => {
-  /** What a sign-up on the live page makes of one answer: the bound slot, or the refusal. */
   async function signUp(device: DeviceSnapshot, fake: FakeCeremonyOptions) {
     onDevice(device)
     const posture: DevicePosture = currentDevicePosture()

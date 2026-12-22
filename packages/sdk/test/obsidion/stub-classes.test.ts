@@ -1,7 +1,3 @@
-/**
- * The stub account classes cost a full class hash each to register. A PXE that kept them from an
- * earlier session is not asked to register them again.
- */
 import { describe, expect, it, vi } from "vitest"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 

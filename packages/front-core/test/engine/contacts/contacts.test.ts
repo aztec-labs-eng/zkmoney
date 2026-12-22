@@ -26,7 +26,6 @@ const wallet = (provider: string, provenance: "saved-recipient" | "deposit-attes
   l1Wallet: { provider, provenance },
 })
 
-/** A contacts store over `entries`, on the account namespace. */
 function open(entries = new Map<string, string>(), now = () => 5_000) {
   const db = openDatabase(memoryBackend(entries)).scoped(NS)
   return { entries, contacts: createContacts({ db, now }) }
@@ -156,7 +155,6 @@ describe("the contact book", () => {
 })
 
 describe("storedContacts", () => {
-  /** A reader that, like a storage adapter, answers null for a missing key. */
   const db = (entries: Record<string, string>) => ({
     get: (key: string) => entries[key] ?? null,
     keys: (prefix: string) => Object.keys(entries).filter((key) => key.startsWith(prefix)),

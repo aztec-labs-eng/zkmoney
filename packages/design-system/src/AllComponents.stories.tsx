@@ -69,8 +69,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/* ---- gallery chrome ---- */
-
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section style={{ marginBottom: 48 }}>
@@ -130,7 +128,6 @@ const blob = (style: CSSProperties) => (
   />
 )
 
-/** Brand aurora backdrop so glass surfaces have something to refract. */
 function AuroraPanel({ children, width = 360 }: { children: ReactNode; width?: number }) {
   return (
     <div
@@ -172,8 +169,6 @@ function InteractiveChips() {
     <AmountChipRow values={[10, 25, 50, 100]} selectedValue={selected} onSelect={setSelected} />
   )
 }
-
-/* ---- shared fixtures (same data as the per-component stories) ---- */
 
 const tabs = [
   { name: "home", label: "Home", icon: "home" },
@@ -229,8 +224,6 @@ const bgTile: CSSProperties = {
   overflow: "hidden",
   borderRadius: 16,
 }
-
-/* ---- the page ---- */
 
 export const AllComponents: Story = {
   render: () => (

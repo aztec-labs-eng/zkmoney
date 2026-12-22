@@ -2,34 +2,18 @@ import { assetUsd } from "../../core/services/holdings/holdingFigures"
 import { holdingEarned } from "./holdingLedger"
 import type { SavingsLine, SavingsLineFigures } from "./savingsLine"
 
-/** One line of "You're earning on", with the profile's words for its holding. */
 export interface HoldingRowView<W extends object = object> {
-  /** The line's holding id. */
   id: string
-  /** The vault asset's symbol; absent until the line is priced. */
   symbol?: string
-  /** What the profile says of it; absent without words. */
   words?: W
   isNew: boolean
-  /** The profile no longer lists it: funds can only leave. */
   exitOnly: boolean
-  /** The account holds shares of it. */
   held: boolean
-  /** In dollars at `DEFAULT_DECIMALS`; absent while held shares are unpriced. */
   value?: bigint
-  /** The yearly rate at `RATE_SCALE`; absent when unread. */
   rate?: bigint
-  /**
-   * What the shares held have earned over what they cost, in dollars at `DEFAULT_DECIMALS`;
-   * absent while the line is unpriced or its moves do not account for its shares.
-   */
   earned?: bigint
 }
 
-/**
- * A Savings line as a row, named by the profile's words. `vaultSwapping`, in dollars, is what a swap
- * out of it carries until the vault it lands in holds it.
- */
 export function holdingRow<W extends object>(
   { line, price, shares, position, ledger }: SavingsLineFigures,
   words: Readonly<Record<string, W>>,
@@ -57,7 +41,6 @@ export function holdingRow<W extends object>(
   }
 }
 
-/** Savings' rows in line order; empty until every line is read. */
 export function selectHoldingRows<W extends object>(
   savings: SavingsLine,
   words: Readonly<Record<string, W>>,

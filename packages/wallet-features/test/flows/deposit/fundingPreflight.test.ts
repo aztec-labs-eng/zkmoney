@@ -1,8 +1,3 @@
-/**
- * The last check before a transfer, over a real front-core store: under `proceed` only a fee change, known capacity
- * that cannot take the deposit, or a deployment capacity cannot be read for stops it; under `hold` only a fresh fit
- * lets it through.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
@@ -90,7 +85,6 @@ describe("runFundingPreflight under proceed", () => {
     expect(settled).toBe(true)
   })
 
-  /** Each read waits until the test settles `pending[i]`. */
   const controlled = () => {
     const pending: {
       resolve: (s: PortalCapacitySnapshot) => void
@@ -102,7 +96,6 @@ describe("runFundingPreflight under proceed", () => {
     return { store, pending }
   }
 
-  /** A store whose first read has answered with `answer`. */
   const answered = async (answer: PortalCapacitySnapshot | Error) => {
     const { store, pending } = controlled()
     const earlier = store.reads.read()

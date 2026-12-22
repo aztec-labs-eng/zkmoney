@@ -1,10 +1,5 @@
 import { Network } from "@obsidion/core/constants"
 
-/**
- * L2 (Aztec) explorer tx-effects base URL; sandbox routes at the given local node. The plain hosts
- * show the current Aztec major version. `retiredMajor` picks a retired one's explorer, which
- * aztecscan serves at `v<major>.`.
- */
 export function l2ExplorerTxEffectsBase(
   network: Network | string,
   nodeUrl: string,

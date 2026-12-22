@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A short link's screen over its fragment's Query, on a page whose polls wait for a wake. */
 import { createPace } from "@obsidion/core/cadence"
 import { memoryStore, queries } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
@@ -10,7 +9,6 @@ const REFUSED = new Error("a class this wallet can't read")
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** A screen whose each `find` is held until the test answers or fails it. */
 function screen() {
   const pace = createPace({ signalled: true })
   const page = {

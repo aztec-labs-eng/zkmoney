@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** What a payer sees on a split's link: who can still pay, and each of the requester's ways. */
 import type { PayDetails, Split } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { fmt } from "../../../src/fmt"

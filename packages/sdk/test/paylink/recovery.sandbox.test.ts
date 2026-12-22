@@ -1,17 +1,3 @@
-/**
- * Master-secret recovery for both paylink flavors.
- *
- * Deposits one direct and one email escrow from a SINGLE master secret, then rebuilds both from
- * that secret alone — no share link, no local row — and refunds each from the scan result. The scan
- * reads only public chain data (init nullifiers + block bodies).
- *
- * Claiming is out of scope (direct/happy-path.sandbox.test.ts, email/happy-path-zk.sandbox.test.ts cover it), which
- * is what keeps the email leg cheap: `deposit()` only copies `oidc_key_registry` and `vkey_hash`
- * into the note and never calls the registry, so no registry deploy and no zkJWT fixture are needed.
- *
- * Prerequisites: aztec start --local-network
- */
-
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -41,7 +27,6 @@ import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 
 const AMOUNT = 1000000n
 
-/** Freshly compiled artifacts, so the test tracks the contracts in this tree. */
 const ARTIFACTS: Record<string, string> = {
   [DEFAULT_CONTRACTS.paylinkDirect]:
     "../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
@@ -96,8 +81,6 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
   it("recovers a direct and an email escrow from one master secret, then refunds both", async () => {
     const masterSecret = Fr.random()
     const now = await getChainTimestamp(node)
-    // Claim window opens in the future; the refund window is open now, so the in-window refund
-    // is the valid exit.
     const window = {
       fromClaimable: BigInt(now + 86400),
       untilClaimable: BigInt(now + 86500),
@@ -124,8 +107,6 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
           email: "johnny@obsidion.xyz",
         }),
         token,
-        // Recorded in the note verbatim at deposit and only read at claim, so any field value
-        // exercises the recovery path.
         registry_address: AztecAddress.fromBigIntUnsafe(55n),
         vkey_hash: Fr.random(),
         window,
@@ -138,7 +119,6 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
 
     const today = epochDay(Math.floor(Date.now() / 1000))
     const scan = { fromDay: today - 1, toDay: today + 1 }
-    // No `paylinkTypes` — the default covers both flavors in one pass.
     const recovered = await paylinkService.recoverPaylinks(masterSecret, scan)
 
     const find = (type: ContractName, created: { txHash: string }): RecoveredPaylink => {
@@ -161,8 +141,6 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
       expect(hit.claimed).toBe(false)
     }
 
-    // Each flavor is its own contract class, so the two escrows are distinct addresses even though
-    // the scan derived both from the same master secret.
     expect(hits[0]!.hit.address.equals(hits[1]!.hit.address)).toBe(false)
 
     const txHashesFor = async (claimed: boolean) =>
@@ -174,7 +152,6 @@ describe("Paylink recovery: master secret → escrows → refund", () => {
     )
     expect(await txHashesFor(true)).toHaveLength(0)
 
-    // The scan result is the only refund input — the created params are never consulted again.
     for (const { hit } of hits) {
       const balanceBefore = await tokenService.getBalance(senderAccount)
       const refund = await paylinkService.refundPaylink(hit)

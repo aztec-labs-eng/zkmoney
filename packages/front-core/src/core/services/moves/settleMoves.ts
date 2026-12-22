@@ -32,27 +32,18 @@ export const MOVES_SETTLE_MS = 10_000
 const MOVES_SETTLE_HIDDEN_MS = 30_000
 const SETTLE_BACKOFF = { baseMs: MOVES_SETTLE_MS, maxMs: 10 * 60_000 }
 
-/** What the moves' tasks and service write and read besides the ports. */
 export interface MovesDeps {
-  /** The account's database, which holds the move store. */
   db: Database
   moves: MoveStore
   withdrawals: Pick<Withdrawals, "get">
   now: () => number
-  /** When this tab became the wallet's active one: it started no move before then. */
   activeSince: () => number
 }
 
-/** What settling needs besides the moves' own deps. */
 export interface SettleDeps extends MovesDeps {
-  /** Reads the account's balances again: once a claim is recorded, so its funds count once. */
   refreshBalance: () => Promise<void>
 }
 
-/**
- * A holding with its rail's port and its route as that port reads it, in the port's types. `into`:
- * a swap's destination holding, its route, and the port's swap.
- */
 export interface HoldingRoute<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote> {
   holding: H
   routes: MoveRoutes<H, R, Q>
@@ -60,11 +51,6 @@ export interface HoldingRoute<H extends RouteHolding, R extends MoveRoute, Q ext
   into?: { holding: H; route: R; vaultSwaps: VaultSwapRoutes<H, R, Q> }
 }
 
-/**
- * `at` with `move`'s destination, when `move` is a swap: one of `holdings`, its route read by
- * `read`. A destination the rail no longer serves leaves `into` unset: only the swap's recovery,
- * which pays the source's shares, can then be read.
- */
 export async function withInto<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   at: HoldingRoute<H, R, Q>,
   move: Pick<MoveRecord, "id" | "intoHoldingId">,
@@ -78,7 +64,6 @@ export async function withInto<H extends RouteHolding, R extends MoveRoute, Q ex
   return { ...at, into: { holding, route: await read(holding), vaultSwaps } }
 }
 
-/** Whether `move` runs on `rail`, which the port serving its holding names. */
 export function onRail<Rail extends MoveRail>(
   move: MoveRecord,
   rail: Rail,
@@ -86,14 +71,6 @@ export function onRail<Rail extends MoveRail>(
   return move.rail === rail
 }
 
-/**
- * What L1 shows of a move whose burn's withdrawal is spent, one bounded range a pass: the release,
- * read by `withdrawalId`, the route's run or recovery after it, and the deposit that run made.
- * Anyone can run a route's L1 target or deposit to the move's commitment, so only the release,
- * which the burn alone makes, anchors the move: while the search has not reached it, nothing it
- * finds is the move's. `rail`: the move's rail fields, in the port's types. `signal` aborts the
- * range's reads.
- */
 export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   { routes, route, into }: Pick<HoldingRoute<H, R, Q>, "routes" | "route" | "into">,
   move: MoveRecord,
@@ -106,18 +83,15 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
   const range = moveScanRange(move, head)
   if (withdrawalId === undefined || !range) return []
   const { releasedIn } = move
-  // An unspent withdrawal leaves the cursor where it is: nothing on L1 is the move's yet.
   if (!releasedIn && !(await routes.withdrawalSpent(route, move.direction, withdrawalId))) return []
   const to = scannedTo(move.scanFrom, range.to, head)
   const scanned: MoveEvent[] = to === undefined ? [] : [{ type: "scanned", to }]
   signal.throwIfAborted()
-  // A reorg can move a release the range still covers: it is read again until the cursor passes it.
   const settled = releasedIn !== undefined && releasedIn.blockNumber < range.from
   const found = settled
     ? undefined
     : await routes.release(route, move.direction, withdrawalId, range)
   const release = settled ? releasedIn : found
-  // A release a reorg dropped holds the cursor until L1 shows it again.
   if (!release) return releasedIn ? [] : scanned
   const anew = found && !(releasedIn && sameLog(releasedIn, found))
   const seen: MoveEvent[] = anew ? [{ type: "releaseSeen", ...found }] : []
@@ -128,7 +102,6 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
   if (outcome?.kind === "recovered") {
     return [...seen, { type: "recovered", txHash: outcome.txHash, to: outcome.to, at }]
   }
-  // Its destination unserved, a swap's run cannot be read: the cursor waits for it.
   if (move.intoHoldingId !== undefined && !into) return seen
   if (outcome?.kind !== "ran") return [...seen, ...scanned]
   const { deposit } = outcome
@@ -139,7 +112,6 @@ export async function chainEvents<H extends RouteHolding, R extends MoveRoute, Q
   ]
 }
 
-/** Applies `events` to the move in one transaction, through its transition. */
 async function commit(deps: MovesDeps, id: string, events: readonly MoveEvent[]) {
   if (events.length === 0) return undefined
   return deps.db.write(async (w) => {
@@ -149,7 +121,6 @@ async function commit(deps: MovesDeps, id: string, events: readonly MoveEvent[])
   })
 }
 
-/** What the burn's record, saved under `localId`, says of a move started at `startTime`. */
 async function burnEvents(
   deps: MovesDeps,
   localId: string,
@@ -158,14 +129,11 @@ async function burnEvents(
 ): Promise<{ events: MoveEvent[]; withdrawalId?: Hex }> {
   const burn = await deps.withdrawals.get(localId)
   if (!burn) {
-    // The record is seeded after the move, once the burn's turn on the prover comes. This tab
-    // seeds it, or drops the move, itself; one an earlier tab saved can no longer be sent.
     const earlier = startTime <= deps.activeSince()
     const stale = earlier && at - startTime >= WITHDRAWAL_SUBMIT_TIMEOUT_MS
     return { events: stale ? [{ type: "dropped", at }] : [] }
   }
   if (burn.phase === "failed") {
-    // A burn a reorg dropped may yet be seen included.
     if (burn.droppedBurn) return { events: [] }
     const failure = burn.failure ?? { code: "withdrawal.failed" }
     return { events: [{ type: "failed", failure, at }] }
@@ -174,10 +142,6 @@ async function burnEvents(
   return { events: [{ type: "burnMined" }], withdrawalId: burn.withdrawalId }
 }
 
-/**
- * Saves what the burn's record and one bounded read of L1 show of `move`. The move as it is then,
- * or undefined when the read changed nothing.
- */
 async function readMove<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,
   at: HoldingRoute<H, R, Q>,
@@ -198,11 +162,6 @@ async function readMove<H extends RouteHolding, R extends MoveRoute, Q extends M
   return saved && onRail(saved, at.routes.rail) ? saved : undefined
 }
 
-/**
- * `move` as L1 shows it up to `head`: read a bounded range at a time until its route has run, it has
- * ended, or the search is at the head. A command that acts on a move not yet released reads it so
- * first, since a settle pass searches only one range. `signal` aborts the reads.
- */
 export async function moveAtHead<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: MovesDeps,
   at: HoldingRoute<H, R, Q>,
@@ -213,13 +172,11 @@ export async function moveAtHead<H extends RouteHolding, R extends MoveRoute, Q 
   let current = move
   while (current.phase === "burning" || current.phase === "burned") {
     const range = moveScanRange(current, head)
-    // A read that changed nothing may have read a copy a settle pass has since moved on.
     const held =
       (await readMove(deps, at, current, Promise.resolve(head), signal)) ??
       (await deps.moves.get(move.id))
     const next = held && onRail(held, at.routes.rail) ? held : current
     const searched = !range || range.to >= head
-    // An unspent release leaves the cursor where it was: the route cannot have run.
     if (searched || (next.phase === current.phase && next.scannedTo === current.scannedTo))
       return next
     current = next
@@ -227,10 +184,6 @@ export async function moveAtHead<H extends RouteHolding, R extends MoveRoute, Q 
   return current
 }
 
-/**
- * Carries one move as far as the chain allows, then claims its deposit once its message is on L2.
- * Until then the move stays `depositSeen` for a later pass.
- */
 async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: SettleDeps,
   account: MovesAccount,
@@ -239,13 +192,10 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   head: () => Promise<bigint>,
   signal: AbortSignal,
 ): Promise<void> {
-  // A deposit an older build bound to no release is claimed once the move's rebind reads it again.
   if (move.rebind) return
   const record =
     move.phase === "depositSeen" ? move : await readMove(deps, at, move, head(), signal)
   if (record?.phase !== "depositSeen" || !record.deposit) return
-  // A deposit an older build's record carried has no message key: its claim tells, and one made
-  // early is the move's own fault, left to the next pass.
   const { messageKey } = record.deposit
   if (messageKey && !(await account.messageReady(messageKey))) return
   const lands = at.into?.holding ?? (record.direction === "in" ? at.holding : undefined)
@@ -256,11 +206,6 @@ async function settleMove<H extends RouteHolding, R extends MoveRoute, Q extends
   await bestEffort("balance.unread", deps.refreshBalance())
 }
 
-/**
- * Settles one holding's open moves over its route, read once. A move's own fault, in its reads or
- * its claim, is logged and left to the next pass: it never holds back another move or the cadence.
- * The route and the head are every move's reads, so their failure fails the pass.
- */
 async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: SettleDeps,
   account: MovesAccount,
@@ -282,14 +227,12 @@ async function settleHolding<H extends RouteHolding, R extends MoveRoute, Q exte
       signal,
     )
   for (const move of moves) {
-    // An abort is the pass's end, not a move's fault.
     signal.throwIfAborted()
     await bestEffort("unknown", settle(move))
   }
   signal.throwIfAborted()
 }
 
-/** Settles the rail's open moves among `open`; resolves to how many it served and what failed. */
 async function settleRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   deps: SettleDeps,
   account: MovesAccount,
@@ -300,7 +243,6 @@ async function settleRail<H extends RouteHolding, R extends MoveRoute, Q extends
 ): Promise<{ served: number; failures: unknown[] }> {
   const { routes } = rail
   const holdings = rail.holdings
-  // A swap's destination route is read once a pass, as each holding's is.
   const reads = new Map<string, Promise<R>>()
   const read = (holding: H) => {
     const cached = reads.get(holding.id) ?? routes.read(holding)
@@ -325,11 +267,6 @@ async function settleRail<H extends RouteHolding, R extends MoveRoute, Q extends
   return result
 }
 
-/**
- * One pass over every open move, each holding's route read once. Every port reads the same L1,
- * whose head is read once a pass. A holding whose route or head read fails leaves the others their
- * pass; the first such failure then fails it, as does a move no bound rail serves.
- */
 export async function settlePass(
   deps: SettleDeps,
   ports: MovePorts,
@@ -352,10 +289,6 @@ export async function settlePass(
   }
 }
 
-/**
- * Settles the open moves every 10 s once the first balance is in, and every 30 s in a hidden tab,
- * so a move the user left running still ends; a failed pass backs off.
- */
 export function settleMoves(deps: SettleDeps & { ports: Service<MovePorts> }): Task {
   return task("settleMoves", {
     needs: { ports: deps.ports },

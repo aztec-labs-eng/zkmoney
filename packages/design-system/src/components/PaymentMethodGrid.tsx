@@ -9,15 +9,10 @@ export interface PaymentMethod {
 
 export interface PaymentMethodGridProps {
   methods: PaymentMethod[]
-  /** Grid columns. Default 3. */
   columns?: number
   className?: string
 }
 
-/**
- * "New payment" method grid — rounded glass tiles (Send / Receive / Link /
- * Scan / Bank / Email / Card / Deposit / Withdraw) with captions.
- */
 export function PaymentMethodGrid({ methods, columns = 3, className }: PaymentMethodGridProps) {
   return (
     <div

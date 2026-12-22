@@ -1,7 +1,3 @@
-/**
- * Compares the actual projection, policy and provisioned readers with the v1 read contract, in one
- * database per classified environment.
- */
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { createReportDatabase, readerUrl, testDatabaseUrl } from "../support/provisioner.js"
@@ -91,7 +87,6 @@ describe("projection shape", () => {
     )
     const notNull = new Map(base.rows.map((row) => [row.attname, row.attnotnull]))
     for (const column of contract.view.columns) {
-      // The equality join with the policy row drops NULL environments; the visibility test proves it.
       const baseNotNull = column.name === "report_environment" ? false : !column.nullable
       expect([column.name, notNull.get(column.name)]).toEqual([column.name, baseNotNull])
     }

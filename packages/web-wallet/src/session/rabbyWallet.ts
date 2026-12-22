@@ -7,19 +7,10 @@ import { rabbyWallet as rabbyExtension } from "@rainbow-me/rainbowkit/wallets"
 
 type Params = { projectId: string; walletConnectParameters?: RainbowKitWalletConnectParameters }
 
-/**
- * Rabby's own scheme on both platforms. Its Android app registers only `rabby`, never `wc`, so the
- * raw WalletConnect uri RainbowKit hands Android would open some other wallet; the app accepts
- * `rabby://wc?uri=` on iOS and Android alike.
- */
 const deepLink = (uri: string) => `rabby://wc?uri=${encodeURIComponent(uri)}`
 
 const HOMEPAGE = "https://rabby.io/"
 
-/**
- * Rabby by name on every platform: the extension when it is injected, the Rabby app over
- * WalletConnect otherwise. Dedupes with Rabby's EIP-6963 announcement by rdns.
- */
 export const rabbyWallet = ({ projectId, walletConnectParameters }: Params): Wallet => {
   const extension = rabbyExtension()
   const downloadUrls = {

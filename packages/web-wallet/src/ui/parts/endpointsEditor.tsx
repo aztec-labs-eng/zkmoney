@@ -1,8 +1,3 @@
-/**
- * The endpoint editor both hosts share: the wallet's Endpoints sheet and the desktop launcher's
- * settings page, which runs without a booted wallet. So nothing here may read the wallet's config
- * or operation state.
- */
 import { Fragment, useState } from "react"
 import { Icon } from "@obsidion/web-ds"
 import {
@@ -21,14 +16,11 @@ import copy from "./endpointsEditor.copy"
 type Field = {
   kind: EndpointKind
   label: string
-  /** The word after "Custom" in the Home pill and the Settings row. */
   short: string
-  /** Shown when the host does not know the default's address. */
   placeholder: string
   hints: readonly string[]
 }
 
-/** The node comes first, with its key; the old network's node follows it. */
 const FIELDS: Field[] = [
   { kind: "node", ...copy.fields.node, placeholder: copy.builtIn },
   { kind: "sourceNode", ...copy.fields.sourceNode, placeholder: copy.configured },
@@ -38,10 +30,6 @@ const FIELDS: Field[] = [
 
 type Values = Record<EndpointKind, string> & { nodeApiKey: string }
 
-/**
- * "Custom node, RPC" for the Home pill and the Settings row; undefined when every endpoint is the
- * default. A kind the config does not report counts as the default.
- */
 export function customEndpointsLabel(
   endpoints: Partial<Record<EndpointKind, { isDefault: boolean }>>,
 ): string | undefined {
@@ -49,13 +37,11 @@ export function customEndpointsLabel(
   return custom.length ? fmt(copy.custom, { kinds: custom.join(", ") }) : undefined
 }
 
-/** The host of a default URL, for a placeholder; undefined when it is not an absolute URL. */
 export function defaultHost(url: string): string | undefined {
   const normalized = tryNormalizeEndpoint(url)
   return normalized ? new URL(normalized).host : undefined
 }
 
-/** Why a typed value cannot be stored, by the same rules the store applies; undefined when it can. */
 function invalidReason(kind: EndpointKind, value: string): string | undefined {
   if (value === "") return undefined
   if (tryNormalizeEndpoint(value) === undefined) return copy.invalidUrl
@@ -63,7 +49,6 @@ function invalidReason(kind: EndpointKind, value: string): string | undefined {
   return undefined
 }
 
-/** A key is stored only beside the node URL it is for. */
 function invalidKeyReason(key: string, node: string): string | undefined {
   if (key === "") return undefined
   if (node === "") return copy.keyWithoutNode
@@ -84,19 +69,12 @@ export type EndpointCommit =
 
 export type EndpointEditor = ReturnType<typeof useEndpointEditor>
 
-/**
- * The editor's state over the saved record. `commit` writes only when something changed and then
- * treats what it wrote as the saved record, so pressing save again is not refused as another tab's
- * change. A write whose read-back fails keeps the old record as the baseline: what is stored is
- * unknown until the record is read again.
- */
 export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
   const [baseline, setBaseline] = useState<EndpointOverrides>(readEndpointOverrides)
   const [values, setValues] = useState<Values>(() => valuesOf(baseline))
   const [keyTyped, setKeyTyped] = useState(false)
 
   const typed = (kind: EndpointKind) => values[kind].trim()
-  // The saved key belongs to the saved node: until a key is typed here, no other URL gets it.
   const savedNode =
     tryNormalizeEndpoint(typed("node")) === tryNormalizeEndpoint(baseline.node ?? "")
   const apiKey = keyTyped ? values.nodeApiKey : savedNode ? baseline.nodeApiKey ?? "" : ""
@@ -116,9 +94,7 @@ export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
     onEdit?.()
   }
 
-  // One write for the whole record: a refused save leaves storage as it was.
   const commit = (): EndpointCommit => {
-    // Nothing to write, but a record another window changed since would otherwise stand unseen.
     if (!dirty) {
       return sameOverrides(readEndpointOverrides(), baseline)
         ? { ok: true }
@@ -149,10 +125,6 @@ export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
   return { values, apiKey, keyWithheld, baseline, errors, keyError, valid, dirty, edit, commit }
 }
 
-/**
- * The fields. `defaults` holds the host of each default the wallet dials, for its placeholder; a
- * kind it lacks shows the fixed text instead.
- */
 export function EndpointFields({
   editor,
   defaults = {},
@@ -179,7 +151,6 @@ export function EndpointFields({
                     type="button"
                     className="zkm-btn-reset ww-endpoints__use-default"
                     disabled={disabled}
-                    // The node's key goes with it.
                     onClick={() =>
                       edit(
                         field.kind === "node" ? { node: "", nodeApiKey: "" } : { [field.kind]: "" },
@@ -221,7 +192,6 @@ export function EndpointFields({
                 <div className="ww-endpoints__label-row">
                   <label htmlFor="endpoint-nodeApiKey">{copy.apiKey.label}</label>
                 </div>
-                {/* CSS-masked, not type="password", so password managers leave it alone. */}
                 <input
                   autoCorrect="off"
                   id="endpoint-nodeApiKey"

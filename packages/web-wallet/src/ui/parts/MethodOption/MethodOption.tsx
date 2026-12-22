@@ -8,10 +8,6 @@ const chevron = (size: number) => (
   </span>
 )
 
-/**
- * A card with a chevron that opens a way to move funds. Plain, it is a row with an icon, the
- * recommended one framed; as a `banner` it is the page's entry banner.
- */
 export function MethodOption({
   icon,
   title,

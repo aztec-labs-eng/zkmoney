@@ -22,10 +22,8 @@ import { MULTICALL3_ADDRESS } from './sipa_sweep_operation.js';
 const SEPOLIA = 11_155_111n;
 const TEST_TOKEN = EthAddress.fromString('0x1111111111111111111111111111111111111111');
 const OTHER_TOKEN = EthAddress.fromString('0x2222222222222222222222222222222222222222');
-/** A mainnet token that no SIPA swaps, as sUSDS. */
 const UNSWAPPED_TOKEN = EthAddress.fromString('0x3333333333333333333333333333333333333333');
 
-/** The tokens as a sorted list of lowercase addresses, because the order of the watched tokens is not part of the rule. */
 const asSet = (tokens: EthAddress[]) => tokens.map(token => token.toString().toLowerCase()).sort();
 
 describe('deposit tokens', () => {

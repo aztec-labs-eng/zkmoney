@@ -18,7 +18,6 @@ const RECIPIENT_B = EthAddress.fromString('0x00000000000000000000000000000000000
 const SENDER_A = EthAddress.fromString('0x0000000000000000000000000000000000000003');
 const SENDER_B = EthAddress.fromString('0x0000000000000000000000000000000000000004');
 
-/** A distinct, deterministic address for index `i`, used to build large candidate lists. */
 function addressAt(i: number): EthAddress {
   return EthAddress.fromString(`0x${i.toString(16).padStart(40, '0')}`);
 }
@@ -204,8 +203,6 @@ describe('SqliteTransferEventStore', () => {
 
   it('matches candidates spanning more than one query chunk', async () => {
     await withStore(async store => {
-      // One match in the first chunk, one right at the boundary of the next — exercises the chunking loop itself,
-      // not just a single query under the limit.
       const matchedFirstChunk = addressAt(0);
       const matchedSecondChunk = addressAt(MAX_CANDIDATES_PER_QUERY);
       await store.insert([

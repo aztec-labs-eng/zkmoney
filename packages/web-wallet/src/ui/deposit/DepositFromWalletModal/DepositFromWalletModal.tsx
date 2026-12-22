@@ -79,7 +79,6 @@ const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "done": sheetCopy.stages.done,
 }
 
-/** `chargedAmount` reversed: what lands when the wallet sends `sent`, fee included. */
 export function receivedAmount(sent: string, fee: string, decimals: number): string | undefined {
   try {
     const atomic = parseUnits(sent.trim(), decimals) - parseUnits(fee, decimals)
@@ -89,18 +88,11 @@ export function receivedAmount(sent: string, fee: string, decimals: number): str
   }
 }
 
-/** What a stopped send says, in the sheet's words. */
 function noteText(note: FundNote, network: string): string {
   if ("switchFailed" in note) return fmt(copy.progress.switchFailed, { network })
   return errorMessage(new WalletError(note.code))
 }
 
-/**
- * Amount entry → ERC-20 transfer from the connected L1 wallet (or, on the desktop
- * launcher, a helper page in the user's default browser) to the generated deposit address. `onSent`
- * fires as soon as the transfer is broadcast, with what the caller needs to show the deposit's
- * progress before discovery fills its record; `onSendFailed` fires if it then fails to confirm.
- */
 export function DepositFromWalletModal({
   l1,
   walletLabel,
@@ -130,84 +122,48 @@ export function DepositFromWalletModal({
   start,
 }: {
   l1: ReturnType<typeof useL1Wallet>
-  /** Names the connected account in place of the wallet's own name, such as a saved wallet's. */
   walletLabel?: string
   deposit: DepositAddress
-  /** The picked token; unset `address` means the manifest token. */
   token: DepositTokenOption
-  /** Protocol fee in display units; the modal cannot submit until it is known. */
   fee?: string
-  /** A target's address, such as a registration's: `fee` is the target's own, fixed, not re-read. */
   target?: DepositTarget["kind"]
-  /** The least to receive, in display units, when the address needs more than the usual $1: a
-   * target's floor less its fee and what it already holds. */
   minimum?: string
-  /** Prices `token` for the published limit; nothing can be sent without it. */
   valuation?: UsdValuation
   onClose: () => void
   onSent: (sent: SentDeposit) => void
   onSendFailed: () => void
-  /**
-   * The desktop helper was approved to send but no hash arrived: the address may be funded, so it must not be
-   * offered again and nothing may say the transfer did not happen.
-   */
   onSendUnresolved: () => void
-  /**
-   * Runs before the desktop helper is approved to send, with the desktop submission id, and, for a payer, before the
-   * browser wallet's prompt, with an id for that send. It must resolve once it has durably recorded that a send may
-   * follow, or reject so nothing is approved. `sent` is what the wallet is asked to send, in base units.
-   */
   onApproving: (submission: string, sent: bigint) => Promise<void>
-  /** The submission `onApproving` ran for ended before any approval: nothing was sent under it. */
   onNotApproved: (submission: string) => void
-  /** The fee read for a send differed from `fee`; the caller reloads it. */
   onFeeChanged?: () => void
-  /** The transfer confirmed on Ethereum. */
   onConfirmed?: () => void
-  /** Set when paying someone else's address: names them, and nothing is recorded on this device. */
   payee?: string
-  /** What the payee receives, display units: prefilled and fixed. */
   fixedAmount?: string
-  /** This wallet's zk.money name, on the side the funds land. */
   handle?: string
-  /** How long a deposit takes to reach the private balance, where known. */
   minutes?: number
-  /** The amount typed on another sheet, which this one starts from. */
   carried?: CarriedAmount
-  /** Keeps what is typed here for the next sheet. */
   onCarry?: (amount: CarriedAmount) => void
-  /** Opens the flow's network and coin menu. */
   onChangeOrigin?: () => void
-  /** Leaves the form for the step before this sheet. */
   onBack?: () => void
-  /** Opens the flow's wallet picker from the From row. */
   onChangeWallet?: () => void
-  /** Where it opens, in place of the form. */
   start?: FundStart
 }) {
   const payeeShown = usePayeeName(payee)
-  // The picked token's row: its cap, its capacity bucket and the token it credits.
   const session = useSession()
   const txAmountCap = useRowTxAmountCap(session, token.settlesIn)
   const depositTokens = useDepositTokens(session)
   const { page } = session
   const { config } = page
   const isSandbox = config.network === Network.SANDBOX
-  // The amount that lands, as typed or MAX; a typed From sets it instead.
   const [typed, setTyped] = useState(fixedAmount ?? (initial?.side === "to" ? initial.amount : ""))
-  // Set when the From field was typed: what lands follows from it.
   const [sentText, setSentText] = useState(
     fixedAmount === undefined && initial?.side === "from" ? initial.amount : undefined,
   )
-  // MAX sticks: the amount follows the balance and fee until it is edited.
   const [maxed, setMaxed] = useState(false)
   const [aboutLimits, setAboutLimits] = useState(false)
   const { copied, copy: copyText } = useCopy(page)
-  // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
-  // browser, so there is no connected account to screen or to check a balance against.
   const bridgeMode = isDesktopL1SubmitActive()
 
-  // Filled below once this render's figures are known: the flow reads it when Send is pressed.
   const inputs = {} as FundInputs
   const flow = useScreenFlow(inputs, (latest) =>
     openFundFlow(
@@ -229,24 +185,20 @@ export function DepositFromWalletModal({
   const s = useStore(flow.state)
   const { phase, stage, submitUrl } = s
   const account = phase === "depositing" && s.sendingFrom !== undefined ? s.sendingFrom : l1.account
-  // Read through the app's own L1 node, so the wallet's current chain does not matter.
   const balance = useL1TokenBalance(session, { account, token: token.address })
   const { verdict, cleared, rescreen } = useScreenedAddress(account)
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
 
-  // A fixed amount was checked where it was set; otherwise at least one whole coin.
   const one = parseUnits("1", token.decimals)
   const floor = minimumToReceive ? parseUnits(minimumToReceive, token.decimals) : 0n
   const minimumAtomic = fixedAmount ? 0n : floor > one ? floor : one
   const minimum = formatUnits(minimumAtomic, token.decimals)
-  // ponytail: sandbox always mints from the token's open faucet, so any connected account can deposit.
   const ceiling = selectShortfall(s, balance) ?? balance
   const feeAtomic = fee != null ? parseUnits(fee, token.decimals) : undefined
   const landing: DepositLanding | undefined =
     feeAtomic !== undefined
       ? { token, depositFeeAtomic: feeAtomic, txAmountCap, minimumAtomic }
       : undefined
-  // The typed amount is what lands less the fee; the wallet sends exactly what lands.
   const admit = (receiveAtomic: bigint) => {
     if (!landing || feeAtomic === undefined) return undefined
     const sendAtomic = receiveAtomic + feeAtomic
@@ -256,7 +208,6 @@ export function DepositFromWalletModal({
     })
     return { sendAtomic, admission }
   }
-  // The most that may land, less the fee: the largest amount to receive within both limits.
   const maxLanded = admit(0n)?.admission.maxLandedAtomic
   const maxReceiveAtomic =
     maxLanded !== undefined && feeAtomic !== undefined
@@ -264,7 +215,6 @@ export function DepositFromWalletModal({
         ? floorToTypeable(maxLanded - feeAtomic, token.decimals)
         : 0n
       : undefined
-  // The most the wallet can deposit: its exact balance less the fee, within the published limit.
   const maxToReceive = (() => {
     if (isSandbox || bridgeMode || fixedAmount || !ceiling || feeAtomic === undefined)
       return undefined
@@ -273,7 +223,6 @@ export function DepositFromWalletModal({
       maxReceiveAtomic !== undefined && maxReceiveAtomic < spendable ? maxReceiveAtomic : spendable
     return atomic > 0n ? formatUnits(atomic, token.decimals) : undefined
   })()
-  // A typed From amount sets what lands, at the current fee.
   const received =
     sentText === undefined
       ? undefined
@@ -282,7 +231,6 @@ export function DepositFromWalletModal({
       : ""
   const amount =
     maxed && maxToReceive !== undefined ? maxToReceive : received !== undefined ? received : typed
-  // Any precision the token has: a MAX balance keeps its dust.
   const amountOk = !!amount && !amountError(amount, token.decimals)
   const amountAtomic = amountOk ? parseUnits(amount, token.decimals) : undefined
   const limits = amountAtomic !== undefined ? admit(amountAtomic) : undefined
@@ -301,9 +249,7 @@ export function DepositFromWalletModal({
     !isSandbox && !bridgeMode && !!charged && !!ceiling && amountExceedsBalance(charged, ceiling)
   const gatesPass = !!charged && !overspent && (bridgeMode || (cleared && !l1.wrongChain))
 
-  // Shared capacity meters the portal credit, which equals the entered amount only on the settlement-token route.
   const exactCredit = !token.swapped
-  // Capacity is metered in the row's token: the picked one on the exact route.
   const settlement = depositTokens ? settlementOf(depositTokens, token) : token
   const capacitySymbol = exactCredit ? token.symbol : settlement.symbol
   const capacitySource = { kind: "active", token: token.settlesIn } as const
@@ -319,7 +265,6 @@ export function DepositFromWalletModal({
     unknownCapacity: UNKNOWN_CAPACITY,
   })
   const canSubmit = gatesPass && capacity.view.canFund
-  // Everything but the wallet's chain, which the send switches first.
   const canStart =
     !!charged &&
     !overspent &&
@@ -327,7 +272,6 @@ export function DepositFromWalletModal({
     capacity.view.canFund &&
     (bridgeMode || !!l1.account)
   const network = isSandbox ? sheetCopy.sandboxNetwork : config.l1Chain.name
-  // A capacity hold is said once, by the capacity line.
   const actionReason =
     (gatesPass && !capacity.view.canFund ? undefined : s.note && noteText(s.note, network)) ??
     (selectFeeChanged(s, fee) ? copy.progress.feeChanged : undefined)
@@ -374,11 +318,9 @@ export function DepositFromWalletModal({
     carry({ amount: next, side: "from" })
   }
 
-  // No dismissing mid-transfer: the address is single-use and a second sheet could fund it twice.
   const dismiss = () => {
     if (phase !== "depositing") onClose()
   }
-  // Back on every step but the transfer itself.
   const back = phase === "form" ? onBack : phase === "ready" ? flow.back : undefined
   const busy = phase === "switching" || phase === "switched" || phase === "depositing"
 
@@ -390,21 +332,17 @@ export function DepositFromWalletModal({
         address: shortL1Addr(account),
       })
     : copy.noWallet
-  // A wallet that left mid-sheet: connect one here and carry on.
   const fromPick = bridgeMode
     ? undefined
     : account
     ? onChangeWallet && { testId: "fund-change-wallet", onPick: onChangeWallet }
     : { testId: "fund-connect-wallet", onPick: () => void l1.connect() }
-  // What leaves the wallet: the typed amount plus the fee.
   const sends = fee != null && amount ? chargedAmount(amount, fee, token.decimals) : undefined
   const typedError = amountError(sentText ?? amount, token.decimals)
   const typedText = sentText ?? amount
   const typedAtomic = typedText && !typedError ? parseUnits(typedText, token.decimals) : 0n
   const typedAny = typedAtomic > 0n
   const places = displayDecimals(token.symbol)
-  // A figure the sheet derived, or MAX, shows the coin's display decimals; the amount behind it is
-  // exact. Typed text shows as typed.
   const floored = (text: string | undefined) =>
     text ? floorTo(parseUnits(text, token.decimals), token.decimals, places) : text
   const swapped = capacitySymbol !== token.symbol
@@ -432,7 +370,6 @@ export function DepositFromWalletModal({
       {actionReason}
     </p>
   )
-  // A typed send that the fee would take whole.
   const belowFee =
     sentText !== undefined &&
     typedAny &&
@@ -491,7 +428,6 @@ export function DepositFromWalletModal({
         who: toName,
         value: (sentText !== undefined || maxed ? floored(amount) : amount) ?? "",
         onChange: fixedAmount ? undefined : enterAmount,
-        // Unswapped, what lands is the send less the fee, exactly.
         approx: sentText !== undefined && swapped,
         fee: !typedAny ? "none" : fee != null ? { figure: usdFigure(fee) } : "unknown",
         feeTestId: "fund-fee",

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's ENS client: present only on a chain with an ENS registry. */
 import { describe, expect, it } from "vitest"
 import type { PublicClient } from "viem"
 import { testPageChain } from "../support/pageChain"

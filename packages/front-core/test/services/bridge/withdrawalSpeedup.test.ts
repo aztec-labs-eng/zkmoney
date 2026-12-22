@@ -29,9 +29,7 @@ const constants: L1RollupConstants = {
 }
 
 const start = (epoch: number) => GENESIS + epoch * EPOCH
-/** A landing known exactly. */
 const at = (seconds: number) => ({ expected: seconds, earliest: seconds, latest: seconds })
-/** Latencies the estimate tests price with, apart from the estimator's own defaults. */
 const fallback: ProofCalibration = {
   fullProofSeconds: 900,
   partialProofSeconds: 180,
@@ -48,7 +46,6 @@ describe("estimateWithdrawalSpeedup", () => {
       calibration: fallback,
     })
     expect(estimate.epoch).toBe(10)
-    // Both ETAs run from the landing, 60 s out.
     expect(now + 60 + estimate.standardEtaSeconds).toBe(start(11) + 900)
     expect(now + 60 + estimate.tippedEtaSeconds).toBe(start(10) + 900)
     expect(estimate.speedupSeconds).toBe(EPOCH)
@@ -64,7 +61,6 @@ describe("estimateWithdrawalSpeedup", () => {
       predecessorProvenAt: now,
       calibration: fallback,
     })
-    // Lands in the epoch's second slot; the partial proof follows the landing by its latency.
     expect(estimate.checkpointIndex).toBe(2)
     expect(now + 60 + estimate.tippedEtaSeconds).toBe(start(10) + 132 + 180)
     expect(estimate.speedupSeconds).toBe(start(11) + 900 - (start(10) + 312))
@@ -96,15 +92,12 @@ describe("estimateWithdrawalSpeedup", () => {
     const estimate = estimateWithdrawalSpeedup({
       constants,
       now,
-      // Expected mid-way; slow enough and it lands in the epoch's last second.
       landing: { expected: 100, earliest: 60, latest: 600 },
       predecessorProvenAt: now,
       calibration: fallback,
     })
     expect(estimate.epoch).toBe(10)
     expect(estimate.speedupSeconds).toBeGreaterThan(0)
-    // The worst case lands in the epoch's last second: its partial proof lands 180 s later, the
-    // full proof 900 s after the epoch ends.
     expect(estimate.worstSpeedupSeconds).toBe(900 - 179)
   })
 
@@ -133,7 +126,6 @@ describe("estimateWithdrawalSpeedup", () => {
     const lastTipped = start(10) + (LAST_TIPPED_CHECKPOINT_INDEX - 1) * SLOT
     expect(estimate(lastTipped, SLOT - 1)).toBe(false)
     expect(estimate(lastTipped, SLOT)).toBe(true)
-    // Crossing into the next epoch passes through the cutoff on the way.
     expect(estimate(start(10) + EPOCH - SLOT, 2 * SLOT)).toBe(true)
   })
 
@@ -147,13 +139,11 @@ describe("estimateWithdrawalSpeedup", () => {
     })
     expect(estimate.epoch).toBe(11)
     expect(now + 120 + estimate.standardEtaSeconds).toBe(start(12) + 900)
-    // Bound by epoch 10's full proof.
     expect(now + 120 + estimate.tippedEtaSeconds).toBe(start(11) + 900)
     expect(estimate.speedupSeconds).toBe(EPOCH)
   })
 })
 
-/** One checkpoint per slot: checkpoint c sits in slot c and lands 60 s into it. */
 const landed = (c: number) => GENESIS + c * SLOT + 60
 const lastOf = (epoch: number) => epoch * EPOCH_SLOTS + EPOCH_SLOTS - 1
 
@@ -203,12 +193,9 @@ const FULL_PROOFS = [
 ]
 const PROOFS = [
   ...FULL_PROOFS,
-  // Waits on epoch 5's proof: 350 s after it, at index 4.
   { checkpoint: 6 * EPOCH_SLOTS + 3, at: start(6) + 1300 + 350 },
-  // Same epoch, so latency runs from landing: 550 s at index 25.
   { checkpoint: 6 * EPOCH_SLOTS + 24, at: landed(6 * EPOCH_SLOTS + 24) + 550 },
   { checkpoint: lastOf(6), at: start(7) + 1000 },
-  // Waits on epoch 6's proof: 330 s at index 1.
   { checkpoint: 7 * EPOCH_SLOTS, at: start(7) + 1000 + 330 },
 ]
 
@@ -235,7 +222,6 @@ describe("WithdrawalSpeedupEstimator", () => {
 
       expect(await estimator.calibrate()).toEqual({
         fullProofSeconds: 950,
-        // Median of 350, 550 and 330.
         partialProofSeconds: 350,
         confidence: "measured",
       })
@@ -281,7 +267,6 @@ describe("WithdrawalSpeedupEstimator", () => {
   it("skips a partial proof whose preceding proof it could not read", async () => {
     const node = mockNode(7 * EPOCH_SLOTS + 10, lastOf(6))
     const proofs = [
-      // First in the window: the proof it waited on is outside it, so its latency is unknown.
       { checkpoint: 6 * EPOCH_SLOTS + 3, at: start(6) + 5_000 },
       { checkpoint: lastOf(6), at: start(7) + 1000 },
       { checkpoint: 7 * EPOCH_SLOTS, at: start(7) + 1000 + 330 },
@@ -319,7 +304,6 @@ describe("WithdrawalSpeedupEstimator", () => {
 
   it("reads whether the predecessor epoch is proven, on the chain's clock", async () => {
     const now = start(7) + SLOT
-    // The device clock is far off; the latest L1 block says where the chain is.
     const clientWithoutProofs = mockClient([], now)
 
     const proven = new WithdrawalSpeedupEstimator(
@@ -335,7 +319,6 @@ describe("WithdrawalSpeedupEstimator", () => {
         node: mockNode(7 * EPOCH_SLOTS + 1, 6 * EPOCH_SLOTS + 5),
         publicClient: clientWithoutProofs,
       },
-      // A slow full proof, so the unproven predecessor holds the tipped release back.
       { now: () => 0, fallback },
     )
     const unprovenEstimate = await unproven.estimate(at(60))
@@ -346,7 +329,6 @@ describe("WithdrawalSpeedupEstimator", () => {
   it("estimates a landed burn from its landing, reading its predecessor's proof", async () => {
     const now = start(7) + 2 * SLOT
     const client = mockClient([], now)
-    // Landed in epoch 7's second slot, before the chain's clock reached its partial proof.
     const landedAt = start(7) + SLOT + 60
 
     const proven = new WithdrawalSpeedupEstimator(
@@ -379,7 +361,6 @@ describe("WithdrawalSpeedupEstimator", () => {
       return landedAt + (await estimator.estimateLanded(landedAt)).tippedEtaSeconds
     }
     expect(await releaseAt(landedAt + 120)).toBe(start(7) + 900)
-    // Proven only by a read 11 minutes after landing: never earlier, and fixed on later reads.
     node.getCheckpointNumber.mockResolvedValue(lastOf(6))
     expect(await releaseAt(landedAt + 660)).toBe(landedAt + 660)
     expect(await releaseAt(landedAt + 720)).toBe(landedAt + 660)

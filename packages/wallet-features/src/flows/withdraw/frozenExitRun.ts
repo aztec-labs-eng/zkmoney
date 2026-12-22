@@ -1,8 +1,3 @@
-/**
- * The exit from a deployment whose portal is frozen: refund every source fund to the user's own L1
- * account, one capped batch per transaction, each sent from that account. Nothing is broadcast on L2
- * and no relayer takes part, so the refund carries no tip.
- */
 import {
   nextFrozenSelfRefund,
   type FrozenMigrationRuntime,
@@ -15,11 +10,9 @@ export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "bui
 
 export type FrozenExitRead = Awaited<ReturnType<FrozenExitRuntime["candidates"]>>
 
-/** What the frozen portal refunds now, the part of it in payment links, and what waits. */
 export function frozenExitSummary({ candidates, waiting, maxBatchAmount }: FrozenExitRead) {
   let refundable = 0n
   let links = 0n
-  // A note above the portal's cap fits no refund.
   let overCap = 0n
   for (const c of candidates) {
     if (BigInt(c.amount) > maxBatchAmount) overCap += BigInt(c.amount)
@@ -32,7 +25,6 @@ export function frozenExitSummary({ candidates, waiting, maxBatchAmount }: Froze
 }
 
 export interface FrozenExitProgress {
-  /** Refunded so far in this run. */
   refunded: bigint
   hashes: Hex[]
 }
@@ -41,35 +33,23 @@ export type FrozenExitSent = { refunded: bigint; hashes: Hex[] }
 export type FrozenExitDone = FrozenExitSent & { left: bigint; to: Address }
 
 export interface FrozenSourceFunds {
-  /** Refundable now, in the portal's token units. */
   refundable: bigint
-  /** The part of `refundable` held in payment links. */
   links: bigint
-  /** Not refundable yet. */
   waiting: bigint
 }
 
 export interface FrozenFunds {
   main: FrozenSourceFunds
-  /** Absent where Savings is not frozen. */
   savings?: FrozenSourceFunds
-  /** The Savings scan failed; Main's still stands. */
   savingsFailed?: boolean
-  /** What this browser's open payment links hold, which Main's `links` should match. */
   openLinks: bigint
 }
 
-// Outlives the screen: a second run would resend the first one's unconfirmed batch.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let running = false
-// A sent refund whose receipt never came. The next run waits for it, so it never sends it twice.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let pending: { hash: Hex; deposits: RefundedDeposit[]; to: Address } | undefined
 
-/**
- * Refunds batches to `recipient`, by default the submitter, until none is left. A batch that
- * reverts or comes back after its own refund stops the run. Resolves to what moved and what is left.
- */
 export async function runFrozenExit(
   moves: RefundedMoves,
   runtime: FrozenExitRuntime,

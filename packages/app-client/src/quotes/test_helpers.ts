@@ -19,7 +19,6 @@ export const ADAPTERS = {
 export const STEPS = adapters({ chainId: 1n, configs: ADAPTERS });
 export const RECIPIENT = testAddress('11');
 export const REFUND_TO = testAddress('22');
-// Solana keys, with their bytes as Solana tools print them. The recipient is the SPL token program key.
 export const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 export const SOLANA_USDC_BYTES = '0xc6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d61';
 export const SOLANA_RECIPIENT = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -29,7 +28,6 @@ export function testAddress(byte: string): Address {
   return getAddress(`0x${byte.repeat(20)}`);
 }
 
-/** A step as plain data, so two steps compare with `toEqual`. */
 export function stepData(step: Step) {
   const { adapter, fn, in: input, out, minOut } = step;
   return { adapter, fn, in: input, out, minOut, data: step.encode({ amount: 1n, recipient: RECIPIENT }) };

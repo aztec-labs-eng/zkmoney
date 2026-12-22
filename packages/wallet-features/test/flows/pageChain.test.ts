@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's reads beside its chain facts: each kept as long as it holds, and none starts a wallet. */
 import { OxideSipaIntent } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
@@ -55,7 +54,6 @@ const config = {
   l1RpcUrl: "http://l1.test",
 } as unknown as PageReadsConfig & PageChainConfig
 
-/** A deployment's manifest tuple, with every contract its reads name. */
 const TUPLE: OxideEnvTuple = {
   version: "test",
   gitSha: "0".repeat(40),
@@ -78,7 +76,6 @@ const TUPLE: OxideEnvTuple = {
   acrossBridgeEscrowFactory: address("ac"),
 }
 
-/** {@link TUPLE}'s deployment: its one bridge. */
 const DEPLOYMENT: PinnedOxideDeployment = (() => {
   const deployment = deploymentOfTuples([TUPLE])
   return { deployment, pinned: deployment.bridges[0]!, timestampMs: 0 }
@@ -93,9 +90,6 @@ const testChain = () => ({
   now: () => Date.now(),
 })
 
-/**
- * The page's chain over `config`, on an engine chain core of its own as the page builds it.
- */
 function testPageChain(
   pageConfig: PageReadsConfig & PageChainConfig,
   deps = testChain(),
@@ -122,7 +116,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** The L1 node: it holds every request until `release`, then reverts calls and reports no logs. */
 function heldL1() {
   let release!: () => void
   const held = new Promise<void>((resolve) => (release = resolve))
@@ -164,7 +157,6 @@ describe("createPageChain", () => {
     await vi.waitFor(() => expect(node.requests).toBe(1))
     vi.setSystemTime(Date.now() + RESOLVER_OPERATOR_REUSE_MS + 1)
     const second = reads.oxideEnv.read()
-    // A second read would reach the node by now.
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(node.requests).toBe(1)
     node.release()
@@ -189,7 +181,6 @@ describe("createPageChain", () => {
     expect(fetchMock.mock.calls.length).toBeGreaterThan(calls)
   })
 
-  /** When each failed load of `entry` lands, while the returned stop is not called. */
   const failures = (entry: QueryEntry<unknown>) => {
     const at: number[] = []
     const off = entry.subscribe(() => {
@@ -202,7 +193,6 @@ describe("createPageChain", () => {
   it("reads a failed capacity key again from 15 s, doubling, only while subscribed", async () => {
     vi.useFakeTimers()
     const reads = testPageChain(config)
-    // The pinned deployment has no bridge for this row.
     const key = reads.capacityKey(address("0b"))
     const failed = failures(key)
     await vi.waitFor(() => expect(failed.at).toHaveLength(1))
@@ -302,7 +292,6 @@ describe("createPageChain", () => {
       >,
       QueryEntry<unknown>
     >
-    // The page's reads beside its chain's.
     const page = [
       slotGrids(testQuery(), () => ({ getL1Constants: () => Promise.reject(new Error("down")) })),
       depositTokenReads(testQuery(), { config, chain: reads })("deposit"),

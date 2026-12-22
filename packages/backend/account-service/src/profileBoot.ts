@@ -1,11 +1,3 @@
-/**
- * Boot config from the profile: fetch, verify identity, resolve the version, follow its oxide
- * pointer for the L1 contracts the claim server signs against. Env and fetch injected — testable
- * without the database, signers or Express app. Resolution happens ONCE, at boot: an oxide roll or
- * version cutover strands registration until the service restarts, and the boot log makes that a
- * one-line diagnosis.
- */
-
 import {
   fetchConfigProfile,
   isL2ContractEntry,
@@ -30,15 +22,10 @@ export interface ProfileBootEnv {
   CONFIG_PROFILE_URL?: string
   CONFIG_EXPECTED_PROFILE_ID?: string
   NETWORK?: string
-  /** Optional: pin a version instead of following `current`. */
   CONFIG_VERSION?: string
-  /** TEMPORARY (registry fallback below): the keyed endpoint that wins over the profile's node. */
   OXIDE_ACCOUNT_L1_RPC_URL?: string
 }
 
-// TEMPORARY — remove once oxide's manifest carries registrationController. A manifest published
-// before oxide added the field omits a controller the registry already has blessed, so the boot
-// reads it from the registry instead of issuing no terms.
 export type RegistrationControllerReader = (
   registry: Address,
   rpcUrl: string,
@@ -75,8 +62,6 @@ const readRegistrationControllerFromRegistry: RegistrationControllerReader = asy
   return isAllZeroHex(controller) ? undefined : controller
 }
 
-/** Where each value came from. `manifestGitSha` cannot be recovered once the resolver returns, and
- *  the boot event is the only record of which deployment a process is enforcing. */
 export interface ProfileProvenance {
   profileId: string
   versionId: string
@@ -84,7 +69,6 @@ export interface ProfileProvenance {
   profileUrl: string
   manifestUrl: string
   manifestGitSha: string
-  /** TEMPORARY (registry fallback): where the controller came from. */
   registrationControllerSource: "manifest" | "registry" | "none"
 }
 
@@ -92,23 +76,14 @@ export interface ResolvedProfileConfig {
   chainId: bigint
   l1RpcUrl: string
   registry: Address
-  /** Absent (or zero — oxide's placeholder convention) on a manifest deployed pre-controller. */
   registrationController?: Address
-  /** Absent (or zero — oxide's placeholder) where oxide's ERC-4337 stack is not deployed. */
   accountFactory?: Address
-  /** The wire domain names register under (`namehash(<tag>.<ensDomain>)`); absent on a sandbox manifest. */
   ensDomain?: string
-  /** The pinned deployment's stablecoin withdrawal executor `FEE()`, which a golden ticket's burn pays; absent where
-   *  it could not be read. */
   withdrawalFee?: bigint
-  /** The pinned deployment's L2 token, the token a golden-ticket paylink note must carry. */
   l2Token: string
-  /** The resolved version's Aztec node, the one the golden-ticket route reads note-hash roots from. */
   nodeUrl: string
-  /** From the resolved version; absent where it states no such entry. */
   paylinkDirectClassId?: string
   paylinkEmailClassId?: string
-  /** The resolved version's reviewed artifact manifest, fetched only when a ticket names an older class. */
   artifactManifest: ArtifactPinResolverInput
   provenance: ProfileProvenance
 }
@@ -125,8 +100,6 @@ function required(env: ProfileBootEnv, key: keyof ProfileBootEnv): string {
 }
 
 function assertIdentity(profile: ConfigProfile, env: ProfileBootEnv, profileUrl: string): void {
-  // Two mixup axes, two checks: `network` catches the wrong chain, `profileId` catches the wrong
-  // profile on the right chain. The URL is untrusted config and cannot vouch for itself.
   if (profile.network !== env.NETWORK) {
     throw new Error(
       `account-service: profile "${profile.profileId}" is for network "${profile.network}" but ` +
@@ -155,8 +128,6 @@ export async function resolveProfileConfig(
   const network = required(env, "NETWORK") as Network
 
   const fetchImpl = createRetryingFetch({ fetchImpl: deps.fetchImpl })
-  // A pin is the version's own document beside current.json; resolveVersion below still checks
-  // the served document carries it.
   const profile = await fetchConfigProfile(pinnedProfileUrl(profileUrl, env.CONFIG_VERSION), {
     fetchImpl,
   })
@@ -172,8 +143,6 @@ export async function resolveProfileConfig(
     fetchImpl,
   })
 
-  // Both sides are normalized to bigint upstream; without this check a testnet profile pointing
-  // at a mainnet manifest boots clean.
   const profileChainId = BigInt(profile.shared.l1ChainId)
   if (profileChainId !== manifestChainId) {
     throw new Error(
@@ -182,23 +151,16 @@ export async function resolveProfileConfig(
     )
   }
 
-  // Optional on the tuple — a missing one would otherwise surface deep in a signing path.
   const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
   const accountFactory =
     tuple.accountFactory && !isAllZeroHex(tuple.accountFactory)
       ? (requireNonZeroL1Address(tuple.accountFactory, "accountFactory") as Address)
       : undefined
-  // Absent or zero (oxide's placeholder) means no controller; anything else must be a real address
-  // or it would only fail later, inside SignedTerms typed-data construction.
   let registrationController =
     tuple.registrationController && !isAllZeroHex(tuple.registrationController)
       ? (requireNonZeroL1Address(tuple.registrationController, "registrationController") as Address)
       : undefined
 
-  // TEMPORARY — remove once oxide's manifest carries registrationController. Same RPC rule as
-  // loadConfig: a non-blank env endpoint wins over the profile's public node. A failed read is
-  // today's outcome (no terms), logged rather than refused so an RPC blip cannot crash-loop the task.
-  // Only the error's name is logged: a viem error quotes the endpoint, and the env one is keyed.
   let registrationControllerSource: ProfileProvenance["registrationControllerSource"] = "manifest"
   if (!registrationController) {
     registrationControllerSource = "none"
@@ -219,8 +181,6 @@ export async function resolveProfileConfig(
     }
   }
 
-  // Only a golden ticket prices off it, and loadConfig refuses one without it; a failed read is logged
-  // rather than refused, as above.
   let withdrawalFee: bigint | undefined
   if (tuple.stablecoinWithdrawalExecutor && !isAllZeroHex(tuple.stablecoinWithdrawalExecutor)) {
     try {

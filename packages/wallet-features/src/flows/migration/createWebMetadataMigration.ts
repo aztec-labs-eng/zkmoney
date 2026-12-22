@@ -47,7 +47,6 @@ export const webMetadataMigrationKey = (
 ) =>
   `metadata-migration/${current.portal.toLowerCase()}/${historic.portal.toLowerCase()}/${account.getAddress()}`
 
-/** `accountRecordState` with this session's key and the pinned deployment. */
 export async function webAccountRecordState(
   session: KeyedSession & { page: Pick<Page, "chain" | "platform"> },
   account: ObsidionAccount,
@@ -67,59 +66,41 @@ export async function webAccountRecordState(
   })
 }
 
-/** What a run signs with: the session's keys, and its passkey's signature over a metadata digest. */
 export type MigrationAuth = KeyedSession["auth"] & {
   signMetadataChallenge: MetadataMigrationSessionOptions["passkey"]["signChallenge"]
 }
 
-/**
- * The session a run is for: its page, whose chain reads Savings' share price, the passkey its device
- * signed in with, and the lock its link reads take.
- */
 export type MigrationSession = LinkSession & {
   page: Page &
     UpgradeLockPage & { chain: Pick<ChainReads, "holdings" | "holdingPrice"> & TeeSigners }
   device: ReadonlyStore<{ credentialId?: string | null }>
 }
 
-/** The front-core session a run drives; a test passes a fake in its place. */
 export interface MigrationSteps {
   session: typeof createMetadataMigrationSession
 }
 
 const FRONT_CORE_STEPS: MigrationSteps = { session: createMetadataMigrationSession }
 
-/**
- * The shared durable migration session over the page's platform: its storage, locks, passkey
- * prompts and prover.
- */
 export async function createWebMetadataMigration(params: {
   wallet: ObsidionWallet
   account: ObsidionAccount
-  /** The session's deposit records: the rail claims the migration's direct deposits. */
   deposits: Pick<SipaDeposits, "get">
   auth: MigrationAuth
-  /** The session the run is for; the run records old-version holdings in its balance store. */
   own: MigrationSession
-  /** Opens the account's chain on the historic tuple. */
   sourceChain: OpenSourceChain
-  /** The account's name: its registration addresses are found from it. */
   handle: string | undefined
   contractService: ContractService
   toTokenService: TokenService
   historic: OxideEnvTuple
   current: OxideEnvTuple
   recoveryOnly?: boolean
-  /** A withdrawal to L1 in place of the upgrade, which needs no migration route. */
   withdrawal?: boolean
-  /** A withdrawal's L1 submitter, which takes the source's subsidy. */
   tipRecipient?: Address
-  /** Swept deposits the account's own scan misses, such as an address no `SIPA` event announced. */
   extraDeposits?: FrozenDepositDescriptor[]
   steps?: MigrationSteps
 }) {
   const { config, chain: pageChain, platform } = params.own.page
-  // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = pageChain.l1MulticallClient()
   const keys = await collectOnboardingKeys({ auth: params.auth }, params.account)
   const { own } = params
@@ -127,7 +108,6 @@ export async function createWebMetadataMigration(params: {
   const balances = own.balanceStore
   const { credentialId } = own.device.get()
   if (!storageId || !balances || !platform.session.stillCommitted(own)) throw sessionChanged()
-  // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
     if (!platform.session.stillCommitted(own) || own.device.get().credentialId !== credentialId) {
       throw sessionChanged()
@@ -166,11 +146,6 @@ export async function createWebMetadataMigration(params: {
     const all = [...sipas.descriptors, ...savings, ...(params.extraDeposits ?? [])]
     return [...new Map(all.map((d) => [d.messageKey, d])).values()]
   }
-  /**
-   * The destination deployment and the source's migration route on it. A feature for the source
-   * that cannot be used (two features, missing fields, another destination portal) is logged and
-   * reads as none: that source cannot move yet, and no other source is blocked.
-   */
   const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
     const { deployment } = await pageChain.oxideDeployment.read().catch((error) => {
       throw new WalletError("config.unread", "The oxide manifest could not be read", {
@@ -258,11 +233,6 @@ export async function createWebMetadataMigration(params: {
         await platform.storage.account.setItem(key, value)
       },
     },
-    // A pass holds this lock from start to end, and a gated send inside it waits for its turn on
-    // the prover. A user flow that then asks for this lock would wait on that send, which waits on
-    // the user flow. The mount prevents it: a followed source is never offered or queued. Keep it
-    // so, or take the prover turn before the lock. A user flow the mount does not offer takes
-    // `lockNow`.
     lock,
     passkey: {
       publicKey: pubkeyToR1KeyArg(keys.pubkeyHex),
@@ -273,9 +243,6 @@ export async function createWebMetadataMigration(params: {
     },
     source: async (context, batches, savedRefundSigner, beforeSourceApproval) => {
       if (chain?.kind === "generation") {
-        // A frozen source moves only through its destination's migration executor. The probe
-        // lists a source with no usable feature as waiting, so no run reaches here without one.
-        // A withdrawal to the user's own address needs none.
         const { route } = await usableRoute(
           context.destination.portal,
           context.destination.operationExecutor,
@@ -291,7 +258,6 @@ export async function createWebMetadataMigration(params: {
           depositDescriptors,
           paylinkRows,
         })
-        // Its passkey prompts go through the saved signer, as a local source's do.
         const runtime = {
           ...generation,
           build: (...args: Parameters<typeof generation.build>) =>
@@ -334,7 +300,6 @@ export async function createWebMetadataMigration(params: {
         teeSigner: sourceContext.teeSigner,
         account: params.account,
         batches,
-        // A migration feature for the source portal routes its refunds through the executor.
         destinationDeployment: (
           await usableRoute(context.destination.portal, context.destination.operationExecutor)
         ).deployment,
@@ -357,15 +322,9 @@ export async function createWebMetadataMigration(params: {
       })
     },
   })
-  /** Held by an upgrade run, so a withdrawal never refunds the funds a run plans. */
   return { ...session, lock, lockNow }
 }
 
-/**
- * {@link createWebMetadataMigration}, tried again while the manifest cannot be read: a network error
- * never shows, and the caller stays in its checking or waiting state. `onUnavailable` hears of each
- * failed read. `signal` stops it.
- */
 export async function createWebMetadataMigrationQuietly(
   params: Parameters<typeof createWebMetadataMigration>[0],
   signal: AbortSignal,

@@ -1,11 +1,3 @@
-/**
- * A backup passkey rotation's deposit-address broadcast on the ledger: the `SIPA` event to the
- * two-key account, the sweep order the relayer runs and the recovery entries for the two-key set,
- * sponsored on the registered rail. Each
- * attempt is counted on the rotation's record, with its hash, before the node takes it, and each
- * landing written back; the flow's bound on that count decides when a funded, unswept address is
- * given up on. An attempt that dies before its hash sent nothing and is not counted.
- */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -59,24 +51,17 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 
-/** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
 export type RotationSession = Pick<Session, "sipaDeposits" | "wake"> & {
   tasks: { sipaBroadcasts: Task }
 }
 
-/** The session's stores its executors send over: a visitor has no rotations. */
 export type ExecutorSession = SponsorParts &
   KeyedSession &
   Pick<Session, "backupRotations" | "sipaDeposits" | "contractService" | "identity"> & {
     page: Pick<Page, "platform">
-    /** The device's records of its passkeys, which name where each key of the set lives. */
     device: ReadonlyStore<{ passkeyMap: string | null }>
   }
 
-/**
- * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
- * `republishSince`, for an address paid again: only a landing at or past that block settles it.
- */
 export async function oweRotationBroadcast(
   session: RotationSession,
   owner: string,
@@ -94,10 +79,6 @@ export async function oweRotationBroadcast(
 
 const ended = () => new WalletError("deposit.addressRetired", "backup passkey attempt ended")
 
-/**
- * The record whose deposit address the job publishes, or null once it is gone or moved. Records
- * that do not read defer the job until a reload reads them: it never fails or ends over them.
- */
 async function recordOf(
   rotations: BackupRotations,
   job: BroadcastJobOf<"rotation">,
@@ -111,7 +92,6 @@ async function recordOf(
   return record?.rotation?.sipa.toLowerCase() === job.address ? record : null
 }
 
-/** The recovery entries the rotation's broadcast writes, under the account's tag when it has one. */
 async function rotationEntries(
   session: Pick<ExecutorSession, "identity" | "page" | "device">,
   masterSecret: Fr,
@@ -140,7 +120,6 @@ function signedRotation(record: BackupRotationRecord): PersistedRotation {
   }
 }
 
-/** A visitor's session owes no rotation broadcast, and sends none. */
 export function rotationExecutor(
   wallet: ObsidionWallet,
   session: ExecutorSession,
@@ -162,7 +141,6 @@ export function rotationExecutor(
       const record = await recordOf(store(), job, now)
       if (record && "deferred" in record) return record
       if (!record?.plan) throw ended()
-      // The flow gives a funded, unswept address up at this count; nothing more is proved for it.
       if ((record.publish?.count ?? 0) >= PUBLISH_BOUND) throw ended()
       const rotation = signedRotation(record)
       const keys = await unlockedSessionKeys(session, wallet)
@@ -227,8 +205,6 @@ export function rotationExecutor(
         ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
         : await buildClaimSponsorPayload(common)
 
-      // NO_FROM: the entrypoint's subscription is the eligibility. The event is sent to this
-      // account, and the two-key account reads it once the wallet runs on it.
       const { receipt } = await wallet.sendTx(payload, {
         ...(attempt.operationId ? { operationId: attempt.operationId } : {}),
         onTxHash: async (txHash) => {
@@ -247,8 +223,6 @@ export function rotationExecutor(
       session.oweFpcRefuel({ address: fpcAddress, artifact: fpcArtifact })
       return receipt.txHash.toString()
     },
-    // The landing's block is what a republish is judged against; a receipt that no longer shows the
-    // broadcast in a block records nothing, and the scheduler asks the chain again.
     onLanded: async (job, txHash) => {
       const record = await recordOf(store(), job, now)
       if (record && "deferred" in record) return record

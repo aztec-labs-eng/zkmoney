@@ -1,7 +1,3 @@
-/**
- * The wallet's passkey tracker: what it sends through the consent-gated events path, and how it
- * reads the wallet's own errors.
- */
 import { type PasskeyRequestHook, parseUserAgent } from "@obsidion/passkey-web"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { testDemo } from "../support/demo"
@@ -34,7 +30,6 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-/** A fresh page load's analytics and its passkey tracker, with the consent answer given. */
 async function load(consent = true) {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
@@ -43,14 +38,12 @@ async function load(consent = true) {
   return { analytics, passkeyTelemetry: analytics.passkeys.tracker }
 }
 
-/** Every `passkey_ceremony` body posted so far. */
 const posted = () =>
   fetchSpy.mock.calls
     .map(([url, init]) => ({ url: String(url), body: JSON.parse(String(init?.body)) }))
     .filter(({ body }) => body.event === "passkey_ceremony")
 const props = () => posted().map(({ body }) => body.props)
 
-/** A fake authenticator the tracker hears, holding one credential made outside any attempt. */
 async function authenticator(hook: PasskeyRequestHook) {
   const inner = new FakePasskeyCeremony({ onRequest: hook })
   const created = await inner.create(CREATE)
@@ -139,7 +132,6 @@ describe("sending", () => {
         posture: () => "laptop",
         userAgent: () => Promise.resolve(mac),
       })
-    // Made on the bare fake, so only the sign-in is counted.
     await service(fake).createPasskey("@alice")
     await passkeyTelemetry.track({ ceremony: "sign_in", flow: "enter" }, () =>
       service(passkeyTelemetry.wrap(fake)).recoverPasskey({ discover: true }),
@@ -180,7 +172,6 @@ describe("the wallet's own errors", () => {
         expect.objectContaining({ outcome, reason, prompts: "1" }),
       ),
     )
-    // A failed row names the thrown value only as far as the vocabulary lists it.
     for (const [index, [, outcome]] of cases.entries()) {
       if (outcome === "failed") expect(props()[index]).toMatchObject({ error_name: "other" })
       else expect(props()[index]).not.toHaveProperty("error_name")
@@ -203,7 +194,6 @@ describe("the wallet's own errors", () => {
         ceremony,
         posture: () => "laptop",
       })
-    // Set up on the bare fake, so nothing of it is counted.
     const setup = service(fake)
     const created = await setup.createPasskey("@alice")
     await setup.recordRecoveryMetadata({
@@ -234,7 +224,6 @@ describe("the wallet's own errors", () => {
     const { WebAlphaAuthService } = await import("../../src/platform/auth/WebAlphaAuthService")
     const { inner } = await authenticator(passkeyTelemetry.requestHook)
     inner.opts.route = "cross-device"
-    // A browser with no record of the passkey: its key is settled by a second assertion.
     const service = new WebAlphaAuthService({
       ...pageOver(testPage().database),
       analytics,
@@ -285,7 +274,6 @@ describe("the phone's platform-authenticator answer", () => {
   const ANDROID =
     "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36"
 
-  /** One sign-in on a tracker created under the current user agent, once its reads have settled. */
   async function signIn() {
     const { passkeyTelemetry } = await load()
     await new Promise((resolve) => setTimeout(resolve, 0))

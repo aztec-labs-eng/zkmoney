@@ -19,7 +19,6 @@ export const cashOutLink: typeof actual.cashOutLink = async (...args) => {
   const [deps, fragment, recipient, stage] = args
   const verdict = await deps.screener.screen(recipient)
   if (!verdict.compliant) throw new Error("This address cannot receive withdrawals")
-  // The link's whole escrow is burned; the recipient is paid what the fees leave.
   const gross = demoEscrowAmount(fragment)
   const amount = formatUnits(
     actual.cashOutNet(gross, DEMO_WITHDRAWAL_FEE, WITHDRAW_RELAYER_TIP),

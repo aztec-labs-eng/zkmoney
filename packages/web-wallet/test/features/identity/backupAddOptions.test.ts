@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The Passkeys sheet's backup options, from the page's own reads of its browser. */
 import { ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
 import { KEPT_PASSKEY_API_KEY, providerNameFor } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"

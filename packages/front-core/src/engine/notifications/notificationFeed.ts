@@ -1,7 +1,3 @@
-/**
- * The bell as a selector: entries read off the records and the events, joined with what the user
- * did with each. Nothing here is stored; the view words each entry from its `about`.
- */
 import { TokenActionEnum } from "@obsidion/core/constants"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import type { OldVersionWithdrawal } from "../../core/migration/OldVersionWithdrawalStorage"
@@ -60,7 +56,6 @@ export type NotificationSeverity = "info" | "success" | "error"
 export type NotificationTarget =
   | BridgeTarget
   | { type: "upgrade.run"; run: string }
-  /** `row` names a transaction's later transfer by its Activity key; without it, the first opens. */
   | { type: "transfer.txDetail"; txHash: string; row?: string }
   | { type: "transfer.pending" }
   | { type: "paylink.claimed"; txHash: string }
@@ -81,7 +76,6 @@ export type NotificationTarget =
 
 export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
-/** What an entry reports; the view words it. */
 export type NotificationAbout =
   | BridgeAbout
   | {
@@ -94,29 +88,19 @@ export type NotificationAbout =
   | { kind: "receive"; tx: TokenTransaction }
   | { kind: "paylinkClaimed"; link: PaylinkRecord }
   | { kind: "operation"; record: OperationRecord }
-  /** A "Withdraw to Ethereum" run from old versions. */
   | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
-  /** A bridge-in from another chain filled, or came back. */
   | { kind: "bridgeInEnded"; record: BridgeInRecord }
-  /** A bridge-in that pays someone else's deposit address filled, or came back. */
   | { kind: "paymentBridgeEnded"; record: BridgeInRecord }
-  /** A backup add: its tracker step while it runs, then how it ended. */
   | {
       kind: "backupAdd"
       step: 2 | 3 | 4
       outcome?: "protected" | "stopped" | "attention"
-      /** While it runs: it waits on the user's approval or payment, or on a network past its time. */
       waiting?: "you" | "delayed"
     }
-  /** Funds at the account's earlier address: moving, left to move, or moved. */
   | { kind: "previousMove"; state: PreviousMove["state"] }
-  /** A bug report this device sent that the team marked fixed. */
   | { kind: "bugReportFixed"; report: BugReport }
-  /** A contact's request of this account, a split share or not: owed, then paid. */
   | { kind: "incomingRequest"; request: PaymentRequest }
-  /** A payer said they paid one of the account's request links or split shares another way. */
   | { kind: "claimedPaid"; request: PaymentRequest }
-  /** `link`: the link a reclaim notice names. A backup add's ending lists as `backupAdd`. */
   | {
       kind: "event"
       event: Exclude<NotificationEvent, { kind: "backupAddEnded" }>
@@ -129,65 +113,37 @@ export interface NotificationEntry {
   timestampMs: number
   severity: NotificationSeverity
   icon: string
-  /** Work still in flight: the row spins, and it cannot be dismissed. */
   pending: boolean
   read: boolean
-  /** When the entry was first listed; an operation's is its ending. */
   firstSeenAt: number
   target: NotificationTarget
 }
 
 export interface NotificationSources extends BridgeSources {
   rows: readonly Transaction[]
-  /** The links the bell reads: the open ones and those claimed lately. */
   links: readonly PaylinkRecord[]
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
-  /** This device's backup adds; `unread` until they load, and after a read failed. */
   rotations: readonly BackupRotationRecord[] | "unread"
-  /** The move of funds left at the account's earlier address, as the wallet's watcher reads it. */
   previousMove?: PreviousMove
   registrations: readonly PendingRegistrationRecord[]
-  /** The bug reports this device sent. */
   bugReports: readonly BugReport[]
   bridgeIns: Loaded<BridgeInRecord>
-  /** The account's requests: the bell lists those its contacts made of it. */
   requests: readonly PaymentRequest[]
-  /**
-   * Lowercased tags of the contacts the user added: the bell lists only the shares they sent, and a
-   * share from anyone else waits in the inbox for requests from people outside the contacts.
-   */
   contactTags: ReadonlySet<string>
-  /** The active wallet's L2 address: its registration is the one reported. */
   account?: string
-  /**
-   * Ended operations, dismissed ones included, and the ones still running. An entry another one
-   * covers stays hidden whatever the user did with the cover. `records` holds every operation,
-   * background ones included. A backup add's step reads its sends there, because a send the version
-   * 2 step carried runs in the background, and a sent withdrawal is not listed as running.
-   */
   operations: {
     ended: readonly OperationRecord[]
     running: readonly OperationRecord[]
     records: readonly OperationRecord[]
   }
-  /**
-   * Every source above has loaded, so an entry missing from the list is gone, and the history replay
-   * is in, so an entry listed later is new. A failed read of the backup adds counts as loaded: the
-   * bell lists the rest without them.
-   */
   loaded: boolean
 }
 
-/**
- * Funds at the account's earlier address, after a backup add moved the account: a move running,
- * holdings worth moving left that this session can move, or the last move done.
- */
 export interface PreviousMove {
   address: string
   state: "moving" | "left" | "moved"
 }
 
-/** An entry before the join; `timestampMs` unset takes its first sighting. */
 export interface DerivedNotification extends Stampable {
   about: NotificationAbout
   timestampMs?: number
@@ -215,7 +171,6 @@ function registrationEntries(sources: NotificationSources, now: number): Derived
   const deposit = sources.deposits.records.find((d) => d.sipaAddress.toLowerCase() === address)
   const stage = registrationStage(record, { deposit, burns: sources.withdrawals.records })
   if (depositOwed(stage)) return []
-  // Keyed by the name: a second name the account registers gets rows of its own.
   const id = `registration:${record.account.toLowerCase()}:${record.nameHash.toLowerCase()}`
   const claim = { type: "registration.pending", tag: record.tag } as const
   if (stage === "registered" || stage === "failed") {
@@ -228,7 +183,6 @@ function registrationEntries(sources: NotificationSources, now: number): Derived
         severity: registered ? "success" : "error",
         icon: registered ? "checkmark.circle" : "exclamationmark.triangle",
         pending: false,
-        // Registered, there is nothing left to claim: the row opens the deposit's detail.
         target: registered
           ? { type: "bridge.txDetail", bridgeKind: "deposit", sourceId: address }
           : claim,
@@ -261,7 +215,6 @@ function registrationEntries(sources: NotificationSources, now: number): Derived
 
 const backupAddId = (record: BackupRotationRecord) => `backup-add:${record.attemptId}`
 
-/** How a backup add ended for good; unset while it runs or waits for the user. */
 const backupAddEnd = (record: BackupRotationRecord) =>
   record.phase === "done"
     ? "protected"
@@ -269,7 +222,6 @@ const backupAddEnd = (record: BackupRotationRecord) =>
     ? "stopped"
     : undefined
 
-/** A backup add's ending as the bell lists it, from its record or, once that is gone, its fact. */
 const backupAddEnding = (
   id: string,
   step: 2 | 3 | 4,
@@ -286,10 +238,6 @@ const backupAddEnding = (
   settledAt: at,
 })
 
-/**
- * One entry per backup add: live on the tracker's step while it runs, then protected, stopped, or
- * held for the user. Each ending is an id of its own, so it rings once.
- */
 function backupAddEntries(sources: NotificationSources, now: number): DerivedNotification[] {
   if (sources.rotations === "unread") return []
   const ops = operationIndex(sources.operations.records)
@@ -299,10 +247,7 @@ function backupAddEntries(sources: NotificationSources, now: number): DerivedNot
     const target = { type: "backup.add" } as const
     const end = backupAddEnd(record)
     if (end) return backupAddEnding(id, step, end, record.updatedAt)
-    // A sweep the route check refuses is a delay the add waits out, as the sheet shows it.
     if (record.phase === "attention" && record.attention !== "route") {
-      // One id per hold, which a save in the same hold, such as a poll's, keeps. A record held
-      // before holds were stamped keeps its attempt's time.
       const since = record.heldAt ?? record.createdAt
       return backupAddEnding(`${id}:attention:${since}`, step, "attention", since)
     }
@@ -325,10 +270,6 @@ function backupAddEntries(sources: NotificationSources, now: number): DerivedNot
   })
 }
 
-/**
- * The earlier address's move: live while it runs or while funds are left to move, then moved. The
- * ending is an id of its own, so it rings once.
- */
 function previousMoveEntries({ previousMove: move }: NotificationSources): DerivedNotification[] {
   if (!move) return []
   const id = `previous-move:${move.address.toLowerCase()}`
@@ -350,7 +291,6 @@ function previousMoveEntries({ previousMove: move }: NotificationSources): Deriv
   ]
 }
 
-/** One entry per withdrawal of old-version funds: pending while it sends, then its outcome. */
 function oldVersionWithdrawalEntries(sources: NotificationSources): DerivedNotification[] {
   return sources.oldVersionWithdrawals.map((record) => {
     const sending = record.phase === "sending"
@@ -367,10 +307,8 @@ function oldVersionWithdrawalEntries(sources: NotificationSources): DerivedNotif
   })
 }
 
-/** One entry per sent bridge-in's ending: filled, refunded, expired or failed. */
 function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
   return sources.bridgeIns.records.flatMap((record): DerivedNotification[] => {
-    // A rebuilt one ended on another device, which reported it.
     if (
       isBridgeInPending(record) ||
       record.endTime === undefined ||
@@ -400,7 +338,6 @@ function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
   })
 }
 
-/** One entry per bug report the team marked fixed; it rings when first seen, whatever its age. */
 function bugReportEntries(sources: NotificationSources): DerivedNotification[] {
   return sources.bugReports.flatMap((report): DerivedNotification[] =>
     report.fixedAt === undefined
@@ -419,11 +356,6 @@ function bugReportEntries(sources: NotificationSources): DerivedNotification[] {
   )
 }
 
-/**
- * One entry per request a contact made of this account, a split share or not, under one id while
- * it is owed and once it is paid. A request first listed paid after the window, as a restored
- * device reads one, never rings.
- */
 function incomingRequestEntries(sources: NotificationSources): DerivedNotification[] {
   return sources.requests.flatMap((request): DerivedNotification[] => {
     if (request.direction !== "incoming") return []
@@ -445,10 +377,6 @@ function incomingRequestEntries(sources: NotificationSources): DerivedNotificati
   })
 }
 
-/**
- * One entry per request link or split share of the account's that a payer said they paid another
- * way, as of when they said it. Its row opens the split, or the link's sheet.
- */
 function claimedPaidEntries(sources: NotificationSources): DerivedNotification[] {
   return sources.requests.flatMap((request): DerivedNotification[] => {
     const claim = request.claimedPaid
@@ -471,7 +399,6 @@ function claimedPaidEntries(sources: NotificationSources): DerivedNotification[]
   })
 }
 
-/** A receive the bell leaves out: the wallet's own move, or funds waiting on its previous account. */
 const quietReceive = (tx: Transaction, previousAccount?: string) =>
   isMoveFromPrevious(tx, previousAccount) || isReceiveAtPrevious(tx, previousAccount)
 
@@ -503,8 +430,6 @@ function rowEntries(
       })
     }
   }
-  // A claim a reorg reverted keeps its entry beside the reversal. The creator's own claim is not
-  // news to them.
   for (const link of sources.links) {
     const { txHash } = link
     if (!txHash || link.claimedBy === "self") continue
@@ -576,7 +501,6 @@ function eventEntry(
   }
 }
 
-/** Every entry the records and events make, before the join: what the `firstSeenAt` writer stamps. */
 export function deriveNotifications(
   sources: NotificationSources,
   events: ReadonlyMap<string, NotificationEvent>,
@@ -585,7 +509,6 @@ export function deriveNotifications(
   const reversed = new Set(
     [...events.values()].flatMap((e) => (e.kind === "claimReversed" ? [lower(e.data.txHash)] : [])),
   )
-  // A reorg of a receive the bell leaves out is no news either.
   const quiet = new Set(
     sources.rows.flatMap((tx) =>
       tx.txHash && quietReceive(tx, sources.previousAccount) ? [lower(tx.txHash)] : [],
@@ -610,31 +533,23 @@ export function deriveNotifications(
   return all.filter((entry) => !seen.has(entry.id) && !!seen.add(entry.id)) as DerivedNotification[]
 }
 
-/**
- * Every source has loaded and every entry the writer stamps has its state row saved, so the bell
- * lists all it will for these records; an entry that shows after this is new.
- */
 export function notificationsStamped(
   sources: NotificationSources,
   state: ReadonlyMap<string, NotificationState>,
   events: ReadonlyMap<string, NotificationEvent>,
   now: number,
-  /** Ids the writer found or gave a state row, loaded or not. */
   stamped: ReadonlySet<string> = new Set(),
 ): boolean {
   const known = (id: string) => state.has(id) || stamped.has(id)
   if (!sources.loaded) return false
-  // As the writer lists them: a finished upgrade run counts once stamped, before its value comes.
   const listed = deriveNotifications({ ...sources, upgradePricing: undefined }, events, now)
   return listed.every((e) => known(e.id) || isOld(e, known, now))
 }
 
-/** State rows the writer forgets: a recovered withdrawal's failure, so a later one rings anew. */
 export function retiredNotifications(sources: NotificationSources): string[] {
   return recoveredWithdrawalIds(sources.withdrawals)
 }
 
-/** A request link's publish carries its request in its id, so its rows can open that request. */
 export function requestLinkOperationId(requestId: string): string {
   return `request-link_${requestId}_${crypto.randomUUID()}`
 }
@@ -644,7 +559,6 @@ function requestOfLinkOperation(operationId: string): string | undefined {
 }
 
 function operationTarget(record: OperationRecord): NotificationTarget {
-  // A request link's publish is no payment, so it has no activity row: its rows open the request.
   const requestId =
     record.flow === "request-link" ? requestOfLinkOperation(record.operationId) : undefined
   if (requestId) return { type: "request.share", requestId }
@@ -669,12 +583,6 @@ function operationEntry(record: OperationRecord): NotificationEntry | null {
   }
 }
 
-/**
- * The bell's entries, newest first. An entry shows once it has a state row, until dismissed; a
- * pending one shows while its work runs. A running leg of a fresh-address withdrawal stands for its
- * group's live row. A reorg failure is left out where an ended operation already reports the
- * failed send, or where its withdrawal burn is live again.
- */
 export function selectNotifications(
   sources: NotificationSources,
   state: ReadonlyMap<string, NotificationState>,
@@ -727,17 +635,8 @@ export function selectNotifications(
 const reorgReconfirmedId = (txHash: string, epoch: number) =>
   `reorg:reconfirmed:${lower(txHash)}:${epoch}`
 
-/** A reorg event the bell does not hold yet, and the event it answers, which must exist first. */
 export type ReorgReport = { event: NotificationEvent; answers?: string }
 
-/**
- * The reorg events the bell does not hold yet, one per episode, from the records a reorg changed.
- * `rows` are the transfer rows a reorg demoted or failed. A payment fails once its row failed, or
- * once a pass found it overdue. It is reconfirmed once included again, if the bell
- * reported that failure: `answers` names it, and the bell may no longer hold it. A withdrawal's
- * failure is its record's to report, and its revival is reconfirmed. Only an event from the last
- * `NOTIFICATION_WINDOW_MS` is new: an older one never rings.
- */
 export function reorgEvents(
   rows: readonly Transaction[],
   withdrawals: readonly WithdrawalRecord[],
@@ -749,8 +648,6 @@ export function reorgEvents(
     if (!events.has(event.id)) due.set(event.id, { event, answers })
   }
   const recent = (at: number) => at >= now - NOTIFICATION_WINDOW_MS
-  // A transaction's rows move together, but a row filed after a reorg starts at epoch 0: the row
-  // the most reorgs moved numbers the transaction's episodes.
   const byHash = new Map<string, Transaction>()
   for (const row of rows) {
     if (!row.txHash || !row.reorgEpoch) continue
@@ -798,10 +695,6 @@ export function reorgEvents(
   return [...due.values()]
 }
 
-/**
- * Records each event `reorgEvents` names, on each change of what it reads. One that answers
- * another is recorded only once the bell has that one.
- */
 export function reorgReports(
   reorged: ReadonlyStore<RecordSet<Transaction>>,
   withdrawals: ReadonlyStore<Loaded<WithdrawalRecord>>,
@@ -828,19 +721,11 @@ export function reorgReports(
   })
 }
 
-/** True once the views hold sources: a visitor's open on first read. */
 const opened = (sources: ReadonlyStore<NotificationSources | undefined>) =>
   derived([sources], (held) => held !== undefined)
 
-/** A failed write runs again after 1 s, doubling to a minute. */
 const WRITE_BACKOFF = { baseMs: 1_000, maxMs: 60_000 }
 
-/**
- * The one writer of `firstSeenAt`: on each change of the records, the events or the clock, every
- * new entry is stamped (or left out for good when it settled before the window) and recovered
- * failures are forgotten. Every input holds saved records only, so a write whose save failed causes
- * nothing.
- */
 export function notificationStamps(
   sources: ReadonlyStore<NotificationSources | undefined>,
   clock: ReadonlyStore<number>,
@@ -865,11 +750,6 @@ export function notificationStamps(
   })
 }
 
-/**
- * The backup adds whose ending the bell lists and does not yet keep as a fact. An add's record goes
- * once the user finishes or cancels it, and its ending would leave the bell with it. Its row, under
- * the same id, keeps its read state, so the fact neither rings nor reads anew.
- */
 export function backupAddEndings(
   sources: NotificationSources,
   state: ReadonlyMap<string, NotificationState>,
@@ -887,7 +767,6 @@ export function backupAddEndings(
   })
 }
 
-/** Records each ending `backupAddEndings` names, on each change of what it reads. */
 export function backupAddEndingReports(
   sources: ReadonlyStore<NotificationSources | undefined>,
   notifications: Notifications,
@@ -909,7 +788,6 @@ export function backupAddEndingReports(
   })
 }
 
-/** Records each claim reversal `claimReversals` names, on each change of what it reads. */
 export function claimReversalReports(
   sources: ReadonlyStore<NotificationSources | undefined>,
   notifications: Notifications,
@@ -939,10 +817,6 @@ export function claimReversalReports(
   })
 }
 
-/**
- * The claims a reorg undid that the bell listed and has not yet reported reversed. A demote bumps
- * the link's epoch and clears `isClaimed`; a refund clears it too, so a refunded link is no reversal.
- */
 export function claimReversals(
   links: readonly PaylinkRecord[],
   state: ReadonlyMap<string, NotificationState>,

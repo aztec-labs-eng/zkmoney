@@ -135,13 +135,8 @@ export function detailNoticeFor(
   return notice?.staleOn && stale ? undefined : notice?.text
 }
 
-/**
- * The open exit sheet, held by value: a submitted exit advances its record out of the list under
- * it, and a sheet mid-submit must not go with it.
- */
 type Exit =
   | ({ kind: "deposit"; record: SipaDeposit } & DepositOffer)
-  /** `savings`: a move out's burn, finalized on the Savings deployment and its co-signer. */
   | { kind: "withdrawal"; record: WithdrawalRecord; savings?: boolean }
   | { kind: "swap"; record: WithdrawalRecord; reason: SwapExitReason }
   | { kind: "skyEscrow"; move: MoveRecord; burn?: WithdrawalRecord; run: boolean }
@@ -156,18 +151,11 @@ type Exit =
       refundableUntilSec?: number
     }
 
-/** `backRun`: the upgrade whose sheet opened this detail, which Back returns to. */
 type Sheet =
   | { detail: DetailTarget; notice?: DetailNotice; backRun?: string }
   | { exit: Exit }
-  /**
-   * Where a backup passkey add shows its progress, or a stopped one's funding is recovered. Closing
-   * it reopens the sheet it came from, if any.
-   */
   | { passkeys: { back?: DetailTarget } }
-  /** A request's pay sheet, a split share or not. */
   | { payRequest: string }
-  /** The share a signed-in payer took on its split's link, paid here as E2.Z2 draws it. */
   | { linkShare: LinkShare }
   | null
 
@@ -176,51 +164,35 @@ export interface ActivityHost {
   open(target: DetailTarget): void
   depositExit(item: Extract<FeedItem, { kind: "deposit" }>): void
   withdrawalExit(record: WithdrawalRecord, exit: WithdrawalExit): void
-  /** Process manually: the user sends a refund no relayer sent. */
   oldVersionExit(record: OldVersionWithdrawal, refund: OldVersionRefund): void
   linkRecovery(item: RowItem): void
   checkAgain(l2TxHash: string): void
   decline(id: string): void
   send(request: PaymentRequest): void
-  /**
-   * A request to the account opened from its row or bubble: its pay sheet, or once its payment is
-   * signed, its detail.
-   */
   openReceived(request: PaymentRequest): void
   remind(id: string): void
   remindState(id: string, remindedAt?: number): RemindState
   shareLink(url: string, text: string): void
   copyLink(id: string, url: string): void
-  /** A request link's address to copy: its short link once published, else its full one. */
   requestUrl(request: PaymentRequest): string | undefined
-  /** The page's network, which names the short-link host. */
   network: Network
-  /** The origins a row's shared link opens on. */
   links: LinkOrigins
-  /** The profile's L1. */
   l1ChainId: number
-  /** A bridge chain's name from the profile; empty for a chain it does not list. */
   chainName(chainId: number): string
   copiedLinkId: string | null
   registration?: RegistrationDepositEntry
-  /** The price of the holding a move is in, once read. */
   movePrice(holdingId: string | undefined): HoldingPrice | undefined
-  /** What values an upgrade run in its credited asset. */
   upgradePricing: UpgradePricing
-  /** The decimals of the row a deposit of `token` settles on. */
   depositDecimals(token: string | undefined): number | undefined
-  /** The symbol `record` counts in, when it settles in an investing asset's token. */
   depositUnit(
     record: Pick<SipaDeposit, "rowToken" | "tokenAddress" | "tokenSymbol">,
   ): string | undefined
-  /** The symbol `record` counts in, when it burned an investing asset's token. */
   withdrawalUnit(
     record: Pick<WithdrawalRecord, "deployment" | "executorUnwrap">,
   ): string | undefined
   savingsEta(move: MoveRecord, burn?: WithdrawalRecord): SavingsMoveEta | undefined
 }
 
-// Kept across hot updates: a re-run module's new context would leave mounted rows outside its host.
 const hot = import.meta.hot?.data as { hostContext?: Context<ActivityHost | null> } | undefined
 const HostContext = hot?.hostContext ?? createContext<ActivityHost | null>(null)
 if (hot) hot.hostContext = HostContext
@@ -231,10 +203,6 @@ export function useActivityHost(): ActivityHost {
   return host
 }
 
-/**
- * Share sheet where the browser has one, and a copy where it has none or refuses one; the person
- * closing the sheet ends it. False when the link went nowhere.
- */
 async function shareLink(url: string, text: string): Promise<boolean> {
   if (typeof navigator.share === "function") {
     try {
@@ -247,16 +215,11 @@ async function shareLink(url: string, text: string): Promise<boolean> {
   return writeClipboard(url)
 }
 
-/**
- * Owns every detail and exit sheet a feed row opens, and the router deep links into them, so Home,
- * Activity and Requests share one path. Exit sheets outlive the row they came from.
- */
 export function ActivityDetailHost({
   children,
   rows,
 }: {
   children: ReactNode
-  /** The activity rows the feed lists; Home's newest rows by default. */
   rows?: ReadonlyStore<RecordSet<Transaction>>
 }) {
   const navigate = useNavigate()
@@ -299,13 +262,11 @@ export function ActivityDetailHost({
   const openPasskeys = routerState?.openPasskeys
   const [sheet, setSheet] = useState<Sheet>(null)
   const detail = sheet && "detail" in sheet ? sheet.detail : undefined
-  // A row outside the listed rows stays watched by its hash while its sheet is open.
   const shownHash = detail?.kind === "tx" ? rowHash(detail.item) : undefined
   const { feed, registrations, handle } = useFeed({
     registration: registrationDeposit
       ? { sipaAddress: registrationDeposit.sipaAddress, ts: registrationDeposit.ts }
       : undefined,
-    // A demo page has no paylink kit, but its chain clock dates its links' Cancel and Reclaim.
     chainTime: !!paylinkDeps || demoMode.active(),
     account: paylinkDeps && accountAddress,
     rows,
@@ -320,10 +281,8 @@ export function ActivityDetailHost({
   const sweep = session.paylinkSweep
   const open = useCallback(
     (target: DetailTarget) => {
-      // A request link opens its page, as a split does.
       if (target.kind === "requestLink")
         return navigate(`/request-links/${encodeURIComponent(target.id)}`)
-      // A sent link's sheet asks the chain whether it was claimed since the last sweep.
       if (target.kind === "tx" && target.item.kind === "link") sweep.recheck()
       const running =
         target.kind === "withdrawal" &&
@@ -334,8 +293,6 @@ export function ActivityDetailHost({
   )
   const regs = { records: registrations, handle }
 
-  // Desktop has no useful share sheet, so a sent link's row copies; the row's id keys the "Copied!"
-  // beat, so it shows on the one row that was clicked.
   const linkCopy = useScreenFlow(session.page, () =>
     openCopyFlow({ clock: session.page, write: writeClipboard }),
   )
@@ -382,9 +339,6 @@ export function ActivityDetailHost({
     setSheet({ exit: { kind: "deposit", record, ...offer } })
   }
 
-  // A just-created paylink or a tapped notification lands here with its row key in router state;
-  // open its detail once the row exists, then clear the state so a back or refresh doesn't reopen it.
-  // A split's link sends its share the same way.
   const linkShare = routerState?.openLinkShare
   const routed: Sheet | undefined = linkShare ? { linkShare } : routedDetail(feed, routerState)
 
@@ -394,8 +348,6 @@ export function ActivityDetailHost({
     depositExit: (item) => depositExit(item.record, item.processing),
     withdrawalExit: (record, offer) => setSheet({ exit: exitFor(record, offer) }),
     oldVersionExit: (record, refund) => setSheet({ exit: { kind: "oldVersion", record, refund } }),
-    // Straight to the confirm sheet: the row's own status put the button there. A claim that beat
-    // it spends the same nullifier, and that revert has its own copy.
     linkRecovery(item) {
       const row = rowView(item, session.page.now())
       const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
@@ -472,8 +424,6 @@ export function ActivityDetailHost({
       return <SharePaySheet requestId={sheet.payRequest} onClose={close} onAddMoney={addMoney} />
     if (sheet && "linkShare" in sheet)
       return <SharePaySheet linkShare={sheet.linkShare} onClose={close} onAddMoney={addMoney} />
-    // A bell entry opens the sheet through router state, which closing it clears, so a back or
-    // refresh doesn't reopen it.
     const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined
     if (passkeys) {
       const { back } = passkeys
@@ -485,8 +435,6 @@ export function ActivityDetailHost({
     if (!detail) return null
     switch (detail.kind) {
       case "tx": {
-        // The sheet follows its row as it settles: its id moves from operation id to tx hash, and
-        // a creator link's URL gains the tx; the link's record id is what stays put.
         const linkId = (i: RowItem) => (i.kind === "link" ? i.link.id : undefined)
         const live =
           feed.items.find(
@@ -521,7 +469,6 @@ export function ActivityDetailHost({
         if (!record) return null
         const hash = record.l2TxHash
         const offer = withdrawalExit(record, now)
-        // Only the feed item carries these: they read records the bridge list hides.
         const item = feed.items.flatMap((i) =>
           i.kind === "withdrawal" && i.id === record.localId ? [i] : [],
         )[0]
@@ -736,7 +683,6 @@ export function ActivityDetailHost({
           />
         )
       case "incomingRequest": {
-        // Closes when its row is hidden, so it offers no Send.
         const shown = feed.items.some(
           (i) => i.kind === "request" && i.role === "incoming" && i.id === detail.id,
         )
@@ -828,7 +774,6 @@ export function ActivityDetailHost({
     }
   }
 
-  // An incoming request's sheet stays closed if its row comes back.
   const incomingGone =
     detail?.kind === "incomingRequest" &&
     !feed.items.some((i) => i.kind === "request" && i.role === "incoming" && i.id === detail.id)

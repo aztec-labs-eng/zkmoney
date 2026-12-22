@@ -1,7 +1,3 @@
-/**
- * Funds on their way count in the balance they land in, at what will land, so a balance only drops
- * for a send or a withdrawal: a deposit from its sweep, a migration or a Savings move from its burn.
- */
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
@@ -19,7 +15,6 @@ const none = { deposits: [], burns: [], moves: [], rows: [] }
 const deposit = (patch: Partial<SipaDeposit>): SipaDeposit =>
   ({ sipaAddress: SIPA, phase: "broadcast", amount: "800", ...patch } as SipaDeposit)
 
-/** 85 gross, 0.1 tip, 0.3 arrival fee: 84.6 reaches the new balance. */
 const migration = (phase: WithdrawalPhase): WithdrawalRecord =>
   ({
     localId: "m1",
@@ -58,7 +53,6 @@ const move = (patch: Partial<MoveRecord>): MoveRecord =>
     ...patch,
   } as MoveRecord)
 
-/** Each holding's price by its id, for 18-decimal shares of an asset of `assetDecimals`. */
 const pricedAt = (prices: Record<string, bigint>, assetDecimals = 18) =>
   new Map<string, HoldingPrice>(
     Object.entries(prices).map(([id, sharePrice]) => [
@@ -69,7 +63,6 @@ const pricedAt = (prices: Record<string, bigint>, assetDecimals = 18) =>
 
 const deposited = (amount: bigint) => ({ inboxIndex: 1n, amount, at: 1_000 })
 
-/** A move's burn: 800 DAI, its release tip, and the escrow's tip. */
 const moveBurn = (phase: WithdrawalPhase = "l2_mined"): WithdrawalRecord =>
   ({
     localId: "w1",
@@ -111,7 +104,6 @@ describe("arrivingFunds", () => {
     expect(at(landed)).toBe(net)
     expect(at(landed, 499)).toBe(net)
     expect(at(landed, 500)).toBe(0n)
-    // A later sweep on the same address is still on its way.
     expect(at({ ...landed, inboxIndex: "28" }, 500)).toBe(net)
   })
 
@@ -168,7 +160,6 @@ describe("arrivingFunds", () => {
         balanceReadAt: { holdings: new Map(Object.entries(read)) },
       })
     const prices = { "fea-first": 2n * E18, "fea-second": 3n * E18 }
-    // Its own holding's price values it, and only its own holding's read holds it.
     expect(at({}, prices)).toEqual({
       main: 0n,
       savings: 3n * shares,
@@ -177,7 +168,6 @@ describe("arrivingFunds", () => {
     })
     expect(at({ "fea-first": 900 }, prices).savings).toBe(3n * shares)
     expect(at({ "fea-second": 500 }, prices).savings).toBe(0n)
-    // Unknown while its own holding is unpriced: the first holding's price never stands in.
     expect(at({}, { "fea-first": 2n * E18 })).toEqual({
       main: 0n,
       savings: 0n,
@@ -224,7 +214,6 @@ describe("arrivingFunds", () => {
     expect(arrivingFunds({ ...none, burns: mined, moves: [landed], holdingPrices }).savings).toBe(
       798n * E18,
     )
-    // Unknown until its own holding is priced: another holding's price never stands in.
     const elsewhere = pricedAt({ "fea-other": E18 })
     for (const moves of [[move({})], [landed]])
       expect(
@@ -258,7 +247,6 @@ describe("arrivingFunds", () => {
   })
 
   it("counts a move into a vault of a 6-decimal asset at dollars, at DEFAULT_DECIMALS", () => {
-    // 800 DAI in, a Psm's 799.37 USDC quoted, 760 shares landed at 1.05 USDC each.
     const usdc = (79_937n * 10n ** 6n) / 100n
     const into = move({
       holdingId: "fea-vault",
@@ -321,7 +309,6 @@ describe("arrivingFunds", () => {
     expect(at({})).toBe(10n * E18)
     expect(at({ "fea-sky": 499 })).toBe(10n * E18)
     expect(at({ "fea-sky": 500 })).toBe(0n)
-    // Another holding's read says nothing of this one's shares.
     expect(at({ "fea-other": 900 })).toBe(10n * E18)
   })
 
@@ -363,7 +350,6 @@ describe("arrivingFunds", () => {
   })
 })
 
-/** An upgrade's own deposits never count: the upgrade lock holds Home's figure until the balance holds them. */
 describe("arrivingFunds beside an upgrade", () => {
   const NET = 99n * E18
   const swept = (patch: Partial<SipaDeposit>) =>
@@ -432,7 +418,6 @@ describe("arrivingFunds during a backup passkey add", () => {
         ["fea-vault", 11n * E18],
       ]),
     })
-    // A holding's shares count once it is priced.
     expect(
       arrivingFunds({ ...none, backupMove, holdingPrices: pricedAt({ "fea-sky": E18 / 2n }) })
         .savings,
@@ -441,7 +426,6 @@ describe("arrivingFunds during a backup passkey add", () => {
   })
 })
 
-/** A rotated wallet's previous account shows its own arrivals on Home, apart from Main. */
 describe("arrivingFunds beside a previous account", () => {
   const NET = 50n * E18
   const SESSION = `0x${"5e".repeat(32)}`

@@ -86,13 +86,10 @@ function makeService({
   return { service, ceremony, storage }
 }
 
-/** Signatures the services' signers began, across the file. */
 let signaturesStarted = 0
 
-/** A laptop whose ceremonies a phone answers over the cross-device route. */
 const laptop = (opts: ServiceOptions = {}) =>
   makeService({ posture: "laptop", route: "cross-device", ...opts })
-/** A phone using its own passkey. */
 const phone = (opts: ServiceOptions = {}) =>
   makeService({ posture: "phone", route: "local", ...opts })
 
@@ -105,7 +102,6 @@ const MAC_CHROME_UA =
 const sameKeys = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((key, i) => key === b[i])
 
-/** Address derivation that recognises exactly one master key under exactly one key set, in order. */
 const deriveFor =
   (expected: { secretKey: Fr; pubkey: string }, address: string, passkeys = [expected.pubkey]) =>
   async (candidate: Fr, keys: readonly string[]) =>
@@ -115,7 +111,6 @@ const deriveFor =
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** Holds the next assertion at the ceremony: `reached` settles once it is asked for. */
 const holdNextAssert = (ceremony: FakePasskeyCeremony) => {
   let release!: () => void
   const held = new Promise<void>((resolve) => (release = resolve))
@@ -131,28 +126,23 @@ const holdNextAssert = (ceremony: FakePasskeyCeremony) => {
 }
 
 type Passkey = Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>
-/** The L1 account a tag read names; the envelopes below are bound to it. */
 const ACCOUNT = `0x${"11".repeat(20)}` as const
-/** The chain's entry for a sign-up key: its raw credential id as metadata. */
 const rootKey = (created: Passkey): InstalledPasskey => {
   const metadata = credentialIdToMetadata(created.credentialId)
   return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
 }
-/** The chain's entry for a backup key: oxide's prefix over the id's hash, the envelope, then the raw id. */
 const backupKey = (created: Passkey, envelope: Uint8Array): InstalledPasskey => {
   const metadata = `${backupKeyUnnamed(created, envelope).metadata}${credentialIdToMetadata(
     created.credentialId,
   ).slice(2)}` as const
   return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
 }
-/** A backup entry with no appended id: the prefix and the envelope alone. */
 const backupKeyUnnamed = (created: Passkey, envelope: Uint8Array): InstalledPasskey => {
   const metadata = `0x01${credentialIdHash(created.credentialId).slice(2)}${Buffer.from(
     envelope,
   ).toString("hex")}` as const
   return { pubkeyHex: created.pubkey, metadata, parsed: parseKeyMetadata(metadata) }
 }
-/** The same passkey under `credentialId`, as an authenticator with its own id format mints it. */
 const rekeyed = (
   ceremony: FakePasskeyCeremony,
   created: Passkey,
@@ -162,9 +152,7 @@ const rekeyed = (
   ceremony.creds.delete(created.credentialId)
   return { ...created, credentialId }
 }
-/** What a tag read hands `adoptAccountPasskey`: the account and its listed keys. */
 const accountOf = (...keys: InstalledPasskey[]) => ({ account: ACCOUNT, keys })
-/** `masterKey` sealed for `holder`, under the PRF the fake returns for it on `route`. */
 const sealFor = (
   ceremony: FakePasskeyCeremony,
   holder: Passkey,
@@ -235,10 +223,6 @@ describe("metadata consent challenge", () => {
   })
 })
 
-/**
- * `refuse` names the keys this store rejects writes for; everything else behaves normally. Entries
- * are own enumerable properties, as on a real `Storage`, so key scans see them.
- */
 const stubLocalStorage = (refuse: () => readonly string[] = () => []) => {
   const store: Record<string, string> = {}
   Object.defineProperties(store, {
@@ -255,7 +239,6 @@ const stubLocalStorage = (refuse: () => readonly string[] = () => []) => {
   return () => vi.unstubAllGlobals()
 }
 
-/** Fails every wallet-store transaction that writes one of `keys`. */
 const refuseWrites = (keys: () => readonly string[]) => {
   testWalletDbs().onApply = (_version, ops) => {
     if (ops.some(([key]) => keys().includes(key))) throw new Error("QuotaExceededError")
@@ -305,17 +288,14 @@ describe("WebAlphaAuthService user handle", () => {
   })
 })
 
-/** A YubiKey: answers from another device, over USB, and cannot be backed up. */
 const KEY: FakeCeremonyOptions = {
   manager: "security-key",
   transports: ["usb"],
   backupEligible: false,
 }
-/** What a sign-in browser infers for a key: every physical route but `ble`. */
 const PHYSICAL = ["usb", "nfc", "smart-card"]
 const MAP_KEY = "obsidion.obsidion_web_passkey_identity_map"
 
-/** Another browser holding the same authenticators: a service over its own storage. */
 const freshOver = (
   ceremony: PasskeyCeremony,
   storage: Database = openDatabase(memoryBackend()),
@@ -334,7 +314,6 @@ const storedEntry = async (storage: Database, credentialId: string) =>
 const signWith = (provider: { createAuthWit: (m: Fr) => Promise<unknown> }) =>
   provider.createAuthWit(Fr.random())
 
-/** A ceremony that can be told to refuse the next assertion the way a browser does. */
 function refusable(opts: FakeCeremonyOptions) {
   const inner = new FakePasskeyCeremony({ route: "cross-device", ...opts })
   const state = { refuse: false }
@@ -351,8 +330,6 @@ function refusable(opts: FakeCeremonyOptions) {
   return { ceremony, state, last: () => requests.at(-1)! }
 }
 
-/** A device database whose identity-map commits can be held or refused. */
-/** A write of the session pointers, not of the identity map beside them. */
 const isSessionWrite = (ops: readonly (readonly [string, string | null])[]) =>
   ops.some(([key]) => key === "webwallet.storageId")
 
@@ -397,7 +374,6 @@ describe("WebAlphaAuthService signing steering", () => {
     await signWith(created.authProvider)
     expect(ceremony.assertRequests.at(-1)!).not.toHaveProperty("transports")
 
-    // Answers shaped like a key's, as a provider from before the backup gate might give.
     ceremony.opts.backupEligible = false
     await signWith(created.authProvider)
     await flush()
@@ -441,7 +417,6 @@ describe("WebAlphaAuthService signing steering", () => {
       passkeys: [created.pubkey],
     }
 
-    // Refused: the clear never lands, so the stored inference outlives this session.
     const storage = gatedDatabase()
     const fresh = freshOver(ceremony, storage)
     await fresh.recordRecoveryMetadata({
@@ -461,7 +436,6 @@ describe("WebAlphaAuthService signing steering", () => {
     await signWith(provider)
     expect(last()).not.toHaveProperty("transports")
     expect((await storedEntry(storage, created.credentialId)).inferredTransports).toEqual(PHYSICAL)
-    // A later session steers on the stale inference once, then suppresses on its own refusal.
     storage.gate = undefined
     const later = freshOver(ceremony, storage)
     const laterProvider = later.providerFor(passkey)
@@ -472,7 +446,6 @@ describe("WebAlphaAuthService signing steering", () => {
     await signWith(laterProvider)
     expect(last()).not.toHaveProperty("transports")
 
-    // Held: the attempt issued before the clear lands is already unsteered.
     let release!: () => void
     const held = new Promise<void>((resolve) => (release = resolve))
     const slow = gatedDatabase()
@@ -495,7 +468,6 @@ describe("WebAlphaAuthService signing steering", () => {
     release()
     await flush()
     expect((await storedEntry(slow, created.credentialId)).inferredTransports).toBeUndefined()
-    // An answer after the clear teaches again, in order behind it.
     state.refuse = false
     await signWith(slowProvider)
     await flush()
@@ -555,7 +527,6 @@ describe("WebAlphaAuthService records the backup flag", () => {
     const fresh = freshOver(ceremony, storage)
     let release!: () => void
     storage.gate = () => new Promise<void>((resolve) => (release = resolve))
-    // Another record's write holds the map, so the prompt's own write waits behind it.
     const busy = fresh.recordRecoveryMetadata({
       credentialId: "other",
       l2Address: "0xother",
@@ -599,7 +570,6 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
   const WINDOWS_CHROME_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
   const on = (userAgent: string) => async () => parseUserAgent({ userAgent })
-  /** This computer's own device-bound answer, as Windows Hello gives it. */
   const HELLO: ServiceOptions = {
     posture: "laptop",
     route: "local",
@@ -663,7 +633,6 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
   const ANDROID_CHROME_UA =
     "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36"
   const on = (userAgent: string) => async () => parseUserAgent({ userAgent })
-  /** This computer's own synced answer, as Proton Pass's extension gives it. */
   const PROTON: ServiceOptions = {
     posture: "laptop",
     route: "local",
@@ -700,7 +669,6 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     })
   const poor = (record: BackupRecord | undefined) =>
     record !== undefined && protectionLevel(recordProtection(record)) === "poor"
-  /** The record a sign-in writes, as the app does: no provider id of its own. */
   const signedIn = (recovered: { credentialId: string; pubkey: string }) =>
     ({
       credentialId: recovered.credentialId,
@@ -877,7 +845,6 @@ describe("WebAlphaAuthService learns transports from sign-in", () => {
       await expect(signWith(provider)).rejects.toMatchObject({ name: "NotAllowedError" })
       state.refuse = false
       service.clear()
-      // The unlock's commit waits behind the clear's map write; its heal is queued, not awaited.
       const unlocking = service.unlock(deriveFor(created, "0xacct"), {})
       release()
       await unlocking
@@ -900,7 +867,6 @@ describe("WebAlphaAuthService learns where a synced passkey answered", () => {
   const answered = async (storage: Database, credentialId: string) =>
     (await storedEntry(storage, credentialId))?.answered
 
-  /** A service holding a record for a passkey a phone made over QR. */
   async function recorded(opts: ServiceOptions = {}) {
     const made = makeService({
       posture: "laptop",
@@ -1066,7 +1032,6 @@ describe("WebAlphaAuthService.createPasskey", () => {
 
   it("laptop: a passkey answered locally is refused before any further prompt", async () => {
     const { service, ceremony } = makeService({ posture: "laptop", route: "local" })
-    // A sign-up has no passkey yet: the refusal says where to create one.
     await expect(service.createPasskey("@alice")).rejects.toMatchObject({
       code: "passkey.phoneRequired",
       data: { variant: "create" },
@@ -1110,7 +1075,6 @@ describe("WebAlphaAuthService.createPasskey", () => {
       managers: ["gpm"],
       withdrawn: [],
     }
-    /** Windows Chrome, whose label for which device answered is trusted. */
     const held = (opts: FakeCeremonyOptions = {}) => {
       const made = makeService({
         posture: "laptop",
@@ -1148,7 +1112,6 @@ describe("WebAlphaAuthService.createPasskey", () => {
           },
           choice,
         )
-        // Only the request is asserted: what answers it is the driver suite's.
         await service.createPasskey("@alice", undefined, { route }).catch(() => undefined)
         const request = ceremony.creates[0]!
         expect(request.hints).toEqual(hints)
@@ -1388,8 +1351,6 @@ describe("WebAlphaAuthService.createPasskey", () => {
   })
 
   it("refuses to serialize a signature the witness cannot carry, rather than truncating it", async () => {
-    // Every assertion this authenticator gives back carries extension bytes, so no fresh one can
-    // rescue the witness either. A truncated witness would fail on chain with nothing to explain it.
     const { service } = laptop({ extensionBytes: 10, extensionsAlways: true })
     const result = await service.createPasskey("@alice")
     await expect(result.authProvider.createAuthWit(Fr.random())).rejects.toThrow(/witness carries/)
@@ -1464,7 +1425,6 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
       const recovered = await service.recoverPasskey({ credentialId: created.credentialId })
       expect(recovered.observed?.attachment).toBe("platform")
       expect(recovered.expectedAddress).toBe("0xabc")
-      // Nothing moves until the caller anchors and commits the candidate.
       expect(await service.getSecretKey()).toBeUndefined()
       expect(testCore().device.get().credentialId).toBe(created.credentialId)
     } finally {
@@ -1486,8 +1446,6 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
   })
 
   it("creates and opens a wallet on a key that reports no backup from the first ceremony", async () => {
-    // A real key reports no backup at creation too, and usually returns its key material only on
-    // the chained assertion; both are set here so the whole path runs as it would in the field.
     const { service } = laptop({
       manager: "security-key",
       transports: ["usb"],
@@ -1504,7 +1462,6 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
       })
       expect(recovered.candidates.first?.toString()).toBe(created.secretKey.toString())
 
-      // "Opens" has to mean the anchored unlock commits it, not just that candidates came back.
       await service.commitSecret({
         secretKey: created.secretKey,
         authProvider: created.authProvider,
@@ -1520,7 +1477,6 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
   it("fresh browser (no record): two assertions recover the key, both candidates come back", async () => {
     const { service, ceremony } = laptop()
     const created = await service.createPasskey("@alice")
-    // New service over EMPTY storage — same ceremony (the "synced credential").
     const fresh = new WebAlphaAuthService({
       ...pageOver(testPage().database),
       rpId: "localhost",
@@ -1539,7 +1495,6 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
 })
 
 describe("WebAlphaAuthService.beginRecovery", () => {
-  /** A browser with no record, over the same authenticator the passkey was created on. */
   async function freshBrowser(opts: FakeCeremonyOptions = {}) {
     const { service, ceremony } = laptop(opts)
     const created = await service.createPasskey("@alice")
@@ -1566,9 +1521,7 @@ describe("WebAlphaAuthService.beginRecovery", () => {
     expect(second.credentialIds).toEqual([created.credentialId])
     expect(second.prfFirstSalt).toBeUndefined()
     expect(second.prfSecondSalt).toBeUndefined()
-    // Two different messages: only the key that signed both is recovered by both.
     expect(Buffer.from(second.challenge).equals(Buffer.from(firstAsk.challenge))).toBe(false)
-    // Nothing is held from either assertion: a witness is a third prompt.
     await settled.authProvider.createAuthWit(Fr.random())
     expect(ceremony.assertRequests).toHaveLength(3)
   })
@@ -1620,7 +1573,6 @@ describe("WebAlphaAuthService.beginRecovery", () => {
         code: "passkey.signerKeyMismatch",
       })
     }
-    // Each attempt asked the passkey and got the same signature back; neither passed the check.
     expect(ceremony.assertRequests).toHaveLength(3)
   })
 
@@ -1746,8 +1698,6 @@ describe("WebAlphaAuthService.unlock", () => {
   it("a passkey that cannot be backed up and matches no record opens nothing", async () => {
     const restore = stubLocalStorage()
     try {
-      // At sign-in another device's answer is exempt from the backup gate, so the anchor is the
-      // only thing standing between it and a committed key. It has to be enough.
       const { service, ceremony } = laptop()
       const created = await service.createPasskey("@alice")
       await record(service, created, "0xacct")
@@ -1820,7 +1770,6 @@ describe("WebAlphaAuthService.unlock", () => {
       expect(ceremony.assertRequests).toHaveLength(before + 1)
       expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
 
-      // The shared promise is released, so a later lock can unlock again.
       service.clear()
       await service.unlock(derive, {})
       expect(ceremony.assertRequests).toHaveLength(before + 2)
@@ -1864,7 +1813,6 @@ describe("WebAlphaAuthService.unlock", () => {
       service.clear()
       const b = await service.createPasskey("@bob")
       await record(service, b, "0xb")
-      // Bob is now the newest root on the device, but Alice's session is the active one.
       await writeDeviceKeys(deviceDb, { credentialId: a.credentialId })
       service.clear()
       await service.unlock(deriveFor(a, "0xa"), {})
@@ -1982,12 +1930,10 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     expect(adopted.passkeys).toEqual([created.pubkey])
     expect(adopted.backup).toBeUndefined()
 
-    // The list names the credential under another key: not the one its signature recovers.
     const other = await service.createPasskey("@bob")
     await expect(
       service.adoptAccountPasskey(accountOf({ ...rootKey(created), pubkeyHex: other.pubkey })),
     ).rejects.toMatchObject({ code: "passkey.hintedKeyMismatch" })
-    // A credential the list does not name answers: the same refusal.
     ceremony.opts.assertOverride = () => other.credentialId
     await expect(service.adoptAccountPasskey(accountOf(rootKey(created)))).rejects.toMatchObject({
       code: "passkey.hintedKeyMismatch",
@@ -2026,12 +1972,10 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     )
     service.clear()
     await service.adoptAccountPasskey(accountOf(rootKey(created)))
-    // The inference steers signatures (`steeringFor`); the recovery assertion sends only a creation list.
     expect(ceremony.assertRequests.at(-1)!.transports).toBeUndefined()
   })
 
   it("adoptAccountPasskey names a security key on a laptop only for a credential known to be one", async () => {
-    // A recorded hardware key: named, so the sheet keeps its row and a manager's extension stands aside.
     const key = laptop(KEY)
     const created = await key.service.createPasskey("@alice")
     await record(key.service, created, "0xalice")
@@ -2039,7 +1983,6 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     await key.service.adoptAccountPasskey(accountOf(rootKey(created)))
     expect(key.ceremony.assertRequests.at(-1)!.hints).toEqual(["client-device", "security-key"])
 
-    // A synced record: not named, so the extension may answer from its copy.
     const synced = laptop({ transports: ["hybrid", "internal"] })
     const made = await synced.service.createPasskey("@alice")
     await record(synced.service, made, "0xalice")
@@ -2047,7 +1990,6 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     await synced.service.adoptAccountPasskey(accountOf(rootKey(made)))
     expect(synced.ceremony.assertRequests.at(-1)!.hints).toEqual(["client-device"])
 
-    // No record: not named either. The key that answers teaches the session, so the next request names one.
     const unseen = laptop(KEY)
     const fresh = await unseen.service.createPasskey("@alice")
     unseen.service.clear()
@@ -2095,7 +2037,6 @@ describe("WebAlphaAuthService backup passkeys", () => {
   const ADDR = `0x${"aa".repeat(32)}`
   const spyOnEvents = () => vi.spyOn(testCore().analytics, "fireEvent")
   let fired: ReturnType<typeof spyOnEvents>
-  /** The backup sign-in events the page's analytics sent since `fired` was last cleared. */
   const signIns = () =>
     fired.mock.calls
       .filter(([event]) => event === "backup_passkey_sign_in")
@@ -2130,7 +2071,6 @@ describe("WebAlphaAuthService backup passkeys", () => {
   it("a root whose raw id begins with 0x01, even shaped like an envelope, is named, alone and beside a backup, and derives from its PRF", async () => {
     const { service, ceremony } = phone()
     const made = await service.createPasskey("@alice")
-    // 95 bytes: prefix-shaped, with a well-formed envelope header where a backup's would sit.
     const raw95 = new Uint8Array(95).map((_, i) => (i * 37 + 11) & 0xff)
     raw95[0] = 0x01
     raw95[33] = 0x01
@@ -2275,7 +2215,6 @@ describe("WebAlphaAuthService backup passkeys", () => {
     const ahead = await service.adoptAccountPasskey(listed)
     expect(ahead.passkeys).toEqual([root.pubkey, backup.pubkey, later.pubkey])
     expect(ahead.staleSet).toBeUndefined()
-    // A record of the same size, or one missing a listed key, is not ahead of the chain.
     await service.recordRecoveryMetadata({
       credentialId: backup.credentialId,
       l2Address: ADDR,
@@ -2309,8 +2248,6 @@ describe("WebAlphaAuthService backup passkeys", () => {
     expect(stale.passkeys).toEqual([root.pubkey, backup.pubkey])
     expect(stale.staleSet).toEqual([root.pubkey])
     expect(stale.expectedAddress).toBe(ADDR)
-    // A record differing in any other way is neither ahead nor behind: the list is the set, anchored
-    // on the record.
     await service.recordRecoveryMetadata({
       credentialId: root.credentialId,
       l2Address: ADDR,
@@ -2392,7 +2329,6 @@ describe("WebAlphaAuthService backup passkeys", () => {
       ])
       ceremony.opts.backupEligible = true
 
-      // Sealed under the root's PRF: the backup's assertion cannot open it.
       await recordBackup(await sealFor(ceremony, root, root.secretKey))
       await session()
       await expect(service.unlock(derive, {})).rejects.toMatchObject({
@@ -2585,7 +2521,6 @@ describe("WebAlphaAuthService a chosen key", () => {
   const ADDR = `0x${"aa".repeat(32)}`
   const EVERY_ROUTE = ["client-device", "hybrid", "security-key"]
 
-  /** A two-key account on a laptop whose ceremonies the fake answers: a sign-up key and its backup. */
   async function twoKeys(opts: ServiceOptions = {}) {
     const made = laptop(opts)
     const root = await made.service.createPasskey("@alice")
@@ -2729,7 +2664,6 @@ describe("WebAlphaAuthService a chosen key", () => {
     }
   })
 
-  /** A phone service holding a two-key wallet's records, its session committed under the sign-up key. */
   async function twoKeySession(backupAddress = ADDR) {
     const made = phone()
     const { service, ceremony } = made
@@ -2797,7 +2731,6 @@ describe("WebAlphaAuthService a chosen key", () => {
     try {
       const { service, ceremony, root, backup, passkeys, reload } = await twoKeySession()
       service.clear()
-      // No writer: the stored account still names the sign-up key.
       await service.unlock(deriveFor(root, ADDR, passkeys), { credentialId: backup.credentialId })
       expect(testCore().device.get().credentialId).toBe(backup.credentialId)
       const asked = ceremony.assertRequests.length
@@ -2816,7 +2749,6 @@ describe("WebAlphaAuthService a chosen key", () => {
       const { service, reload } = await twoKeySession()
       const bob = await service.createPasskey("@bob")
       await record(service, bob, "0xbob")
-      // The sign-up key's record names a key the cache's record does not.
       const stranger = reload({ credentialId: bob.credentialId, pubkey: bob.pubkey })
       expect(await stranger.getSecretKey()).toBeUndefined()
       expect(testCore().device.get().storageId).toBeNull()
@@ -2879,7 +2811,6 @@ describe("WebAlphaAuthService a chosen key", () => {
 describe("WebAlphaAuthService cached key restore", () => {
   const ADDR = `0x${"aa".repeat(32)}`
 
-  /** Pause a restore at address derivation so a commit or sign-out can land first. */
   function hangDerive(answer: (msk: Fr, passkeys: readonly string[]) => string = () => ADDR) {
     let release!: () => void
     let started!: () => void
@@ -2897,7 +2828,6 @@ describe("WebAlphaAuthService cached key restore", () => {
     }
   }
 
-  /** A session committed with its passkey, and a second instance over the same storage. */
   async function committed(opts: { address?: string } = {}) {
     const restore = stubLocalStorage()
     const { service, ceremony, storage } = laptop()
@@ -2933,7 +2863,6 @@ describe("WebAlphaAuthService cached key restore", () => {
     const { restore, created, fresh, inject, ceremonies } = await committed()
     try {
       const before = ceremonies()
-      // The cached key is proved under the record's key set: the signing key alone when none was recorded.
       inject({ derive: deriveFor(created, ADDR) })
       expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
       expect(fresh.isUnlocked()).toBe(true)
@@ -2959,7 +2888,6 @@ describe("WebAlphaAuthService cached key restore", () => {
           getCompleteAddress: () => ({ toString: () => `${NEW}:complete` }),
         }),
       } as never
-      // What the catch-up hands the adoption: the session's record under the chain's two keys.
       const signIn: WebSignIn = {
         session: { auth: service, device: pageOver(storage).device, page: sessionPage(service) },
         accounts,
@@ -2989,7 +2917,6 @@ describe("WebAlphaAuthService cached key restore", () => {
       expect(service.recordsStale()).toBe(true)
       expect(await service.sessionAddress()).toBe(NEW)
       expect((await accounts().get())?.completeAddress).toBe(`${NEW}:complete`)
-      // The reload restores the key under the record's new set, with no assertion request.
       const before = ceremonies()
       inject({
         derive: deriveFor(created, NEW, passkeys),
@@ -3007,8 +2934,6 @@ describe("WebAlphaAuthService cached key restore", () => {
   it("a signer handed out before the key could be proved stays the session's signer", async () => {
     const { restore, created, fresh, inject, snapshot } = await committed()
     try {
-      // The account reader fails once (a database still opening): the first read signs with the
-      // record's key and leaves the cache for the next attempt, which proves it.
       let reads = 0
       inject({
         read: async () => {
@@ -3170,7 +3095,6 @@ describe("WebAlphaAuthService cached key restore", () => {
       inject({ derive: hung.derive })
       const pending = fresh.getSecretKey()
       await hung.ready
-      // The user finished a ceremony for another account in this tab meanwhile.
       const other = new WebAlphaAuthService({
         ...pageOver(storage),
         rpId: "localhost",
@@ -3276,8 +3200,6 @@ describe("WebAlphaAuthService cached key restore", () => {
         cred: testCore().device.get().credentialId,
       }
 
-      // The namespace write lands, the credential write does not: the pair must not be left split
-      // across two accounts, which would run this key against the other one's records.
       const second = await service.createPasskey("@bob")
       refused = ["webwallet.credentialId"]
       await expect(
@@ -3294,7 +3216,6 @@ describe("WebAlphaAuthService cached key restore", () => {
         storageId: held.id,
         credentialId: held.cred,
       })
-      // The session that was there is still the one this tab holds.
       expect((await service.getSecretKey())?.toString()).toBe(first.secretKey.toString())
     } finally {
       restore()
@@ -3354,7 +3275,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
     return Buffer.concat([x, y]).toString("hex")
   }
 
-  /** `created`'s record on `service`, with the fields a set-aware caller writes. */
   const recordWith = (
     service: WebAlphaAuthService,
     created: Created,
@@ -3369,7 +3289,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
       ...extra,
     })
 
-  /** A second instance over the same storage, with the wallet's deriver and account reader injected. */
   const restorer = (
     base: { ceremony: FakePasskeyCeremony; storage: Database },
     created: Created,
@@ -3402,7 +3321,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
       const fresh = restorer(base, created, deriveFor(created, ADDR, passkeys))
       expect((await fresh.getSecretKey())?.toString()).toBe(created.secretKey.toString())
       expect(await pubkeyOf((await fresh.getAuthProvider())!)).toBe(created.pubkey)
-      // The key alone derives another address: the record's set is what the cache is proved under.
       const alone = restorer(base, created, deriveFor(created, ADDR))
       expect(await alone.getSecretKey()).toBeUndefined()
       expect(walletStorage.getItem("webwallet.msk")).toBeNull()
@@ -3430,7 +3348,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
       const alice = await service.createPasskey("@alice")
       await recordWith(service, alice)
       await service.commitSecret({ secretKey: alice.secretKey, authProvider: alice.authProvider })
-      // The account's backup passkey, recorded later on this browser.
       const bob = await freshOver(ceremony).createPasskey("@alice")
       await new Promise((resolve) => setTimeout(resolve, 2))
       await recordWith(service, bob, {
@@ -3440,7 +3357,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
       })
       const fresh = freshOver(ceremony, storage)
       expect(await pubkeyOf((await fresh.getAuthProvider())!)).toBe(alice.pubkey)
-      // With no session open, the newest opening record stands in.
       await writeSessionTuple(deviceDb, NO_SESSION)
       await walletStorage.flush()
       const idle = freshOver(ceremony, storage)
@@ -3450,7 +3366,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
     }
   })
 
-  /** The next identity-map read waits until `release` is called, then reads for real. */
   const holdNextRead = () => {
     let release!: () => void
     const held = new Promise<void>((resolve) => (release = resolve))
@@ -3475,7 +3390,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
       const bob = await freshOver(ceremony).createPasskey("@alice")
       const passkeys = [alice.pubkey, bob.pubkey]
       await recordWith(service, bob, { isMskRoot: false, backup: BACKUP, passkeySet: passkeys })
-      // A locked instance reads the root session's record for its signer; the backup commits meanwhile.
       const fresh = freshOver(ceremony, storage)
       read = holdNextRead()
       const reading = fresh.getAuthProvider()
@@ -3532,7 +3446,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
     }
   })
 
-  /** Holds the next session write between its pointers landing and its commit's return. */
   const holdNextPublication = () => {
     let release!: () => void
     const held = new Promise<void>((resolve) => (release = resolve))
@@ -3551,7 +3464,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
     return { published, release, restore: () => spy.mockRestore() }
   }
 
-  /** Holds the next session write before its pointers land, so the commit is saving but not saved. */
   const holdNextWrite = () => {
     let release!: () => void
     const held = new Promise<void>((resolve) => (release = resolve))
@@ -3570,7 +3482,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
     return { reached, release, restore: () => spy.mockRestore() }
   }
 
-  /** A root session, and the account's backup recorded on the same browser. */
   const rootWithBackup = async () => {
     const { service, ceremony } = laptop()
     const alice = await service.createPasskey("@alice")
@@ -3598,7 +3509,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
       })
       await hold.reached
       expect(testCore().device.get().credentialId).toBe(alice.credentialId)
-      // The root's pointers still stand, and the signer read waits for the backup's commit.
       const asked = service.signMetadataChallenge(`0x${"42".repeat(32)}`)
       hold.release()
       await committing
@@ -3622,7 +3532,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
       })
       await hold.published
       const cached = service.recoverFromCache()
-      // The record lands while the commit's turn is still open.
       await new Promise((resolve) => setTimeout(resolve, 0))
       hold.release()
       await committing
@@ -3635,7 +3544,6 @@ describe("WebAlphaAuthService and the account's key set", () => {
     }
   })
 
-  /** Alice's root session, and Bob's own account with its own key, ready to commit over it. */
   const twoAccounts = async () => {
     const { service, ceremony } = laptop()
     const alice = await service.createPasskey("@alice")
@@ -3744,7 +3652,6 @@ describe("WebAlphaAuthService stale page records", () => {
   type Created = Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>
   const commit = (service: WebAlphaAuthService, created: Created) =>
     service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
-  /** Leaves a record under `created`'s account, as an earlier session on this browser would. */
   const holdRecords = async (created: Created) => {
     const id = await storageIdFromSecret(new Uint8Array(created.secretKey.toBuffer()))
     walletStorage.setItem(`obsidion.${id}.obsidion_account`, "{}")
@@ -3863,7 +3770,6 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
         created.credentialId,
       )
       service.clear()
-      // A deriver and a reader under which a restoring read would prove the cache.
       service.setAddressDeriver(deriveFor(created, ADDR))
       service.setAccountReader(async () => ({
         kind: "webauthn",
@@ -3873,7 +3779,6 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
       }))
       expect(await service.recoverFromCache({ restore: false })).toBeUndefined()
       expect(service.isUnlocked()).toBe(false)
-      // The disk cache is left for the next restoring read.
       expect(cachedMsk(testCore().device.get())?.credentialId).toBe(created.credentialId)
       expect((await service.recoverFromCache())?.credentialId).toBe(created.credentialId)
     } finally {
@@ -3899,8 +3804,6 @@ describe("WebAlphaAuthService ceremony-free sources", () => {
 
 describe("the wallet's own checks around the shared ceremony sequence", () => {
   it("a rotated credential is refused before the gates, on recovery and on adoption", async () => {
-    // Another device's answer is exempt from the backup gate, so the gate this ordering has to
-    // beat is the unreadable-flag one.
     for (const gap of [{ prfAtAssert: false }, { backupEligible: "unknown" as const }]) {
       const { service, ceremony } = laptop()
       const created = await service.createPasskey("@alice")
@@ -3924,7 +3827,6 @@ describe("the wallet's own checks around the shared ceremony sequence", () => {
   })
 })
 
-/** A laptop over an authenticator that answers each request on the route the request implies. */
 function dualRoute(over: FakeCeremonyOptions = {}) {
   const ceremony = new FakePasskeyCeremony({
     route: "cross-device",
@@ -4084,7 +3986,6 @@ describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
       const storage = testPage().database
       const service = freshOver(ceremony, storage)
       const created = await service.createPasskey("@alice")
-      // A record with no creation list, the shape a sign-in's inference is offered to.
       await service.recordRecoveryMetadata({
         credentialId: created.credentialId,
         l2Address: "0xacct",
@@ -4137,10 +4038,6 @@ describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
 })
 
 describe("WebAlphaAuthService steered to the phone", () => {
-  /**
-   * A laptop whose browser's label for which device answered is or is not believed, holding a
-   * passkey made on a phone whose copy on this computer answers every sign-in.
-   */
   const steering = async (trusted: boolean, fake: FakeCeremonyOptions = {}) => {
     const made = laptop({ trustsAttachmentLabel: trusted, ...fake })
     const created = await made.service.createPasskey("@alice")
@@ -4238,7 +4135,6 @@ describe("WebAlphaAuthService steered to the phone", () => {
 })
 
 describe("WebAlphaAuthService attempt scope", () => {
-  /** A scope that records what was asked through it, as the tracker's does for one attempt. */
   const scoping = () => {
     const asked: string[] = []
     const own: PasskeyRequestScope = (ceremony) => ({
@@ -4255,7 +4151,6 @@ describe("WebAlphaAuthService attempt scope", () => {
   }
 
   it("a creation asks through the attempt its status callback names, chained assertion included", async () => {
-    // No key material at creation, so the driver chains an assertion for it.
     const { service } = laptop({ prfAtCreate: false })
     const { own, asked } = scoping()
     await service.createPasskey("@alice", statusForAttempt(own))
@@ -4304,7 +4199,6 @@ describe("WebAlphaAuthService attempt scope", () => {
 })
 
 describe("WebAlphaAuthService.createBackupPasskey", () => {
-  /** A driver that creates on the fake and keeps what it was told. */
   const recording = () => {
     const seen: Parameters<BackupCreationDriver>[1][] = []
     const driver: BackupCreationDriver = async (c, options) => {

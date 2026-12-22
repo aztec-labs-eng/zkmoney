@@ -13,7 +13,6 @@ import type {
 } from "../engine/notifications/notifications"
 import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 
-/** The legacy bell: one JSON object of entries keyed by id, English text included. */
 export const APP_NOTIFICATION_STORAGE_KEY = "@obsidion/app-notifications/records"
 
 interface LegacyEntry {
@@ -27,7 +26,6 @@ interface LegacyEntry {
   target?: { type?: string; txHash?: string; contactId?: string }
 }
 
-/** The fixed sentences older builds stored, which name what an id alone does not. */
 const REORG_INCOMING = "This payment to you was reverted by the network and did not complete"
 const REORG_OUTGOING = "Your transaction was reverted by the network and did not complete"
 const RESUMED = "Withdrawal resumed"
@@ -62,7 +60,6 @@ export function legacyNotificationState(raw: string | undefined): [string, Notif
   })
 }
 
-/** The entries whose facts no record holds. One whose data cannot be rebuilt keeps its state only. */
 export function legacyNotificationEvents(raw: string | undefined): [string, NotificationEvent][] {
   return entries(raw).flatMap((e): [string, NotificationEvent][] => {
     const event = eventOf(e)
@@ -107,11 +104,9 @@ function eventOf(e: LegacyEntry): NotificationEvent | undefined {
   return undefined
 }
 
-/** Where the two stores of the previous version kept their records. */
 const STATE_PREFIX = "acct/notificationState/"
 const EVENTS_PREFIX = "acct/notificationEvents/"
 
-/** Imports the previous version's two stores, or, before them, the legacy blob; they stay as they were. */
 export async function migrateNotifications(
   from: number | undefined,
   w: Write,

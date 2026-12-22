@@ -9,7 +9,6 @@ import type { HoldingWords } from "../../../config/env"
 import copy from "@obsidion/wallet-features/savings/MoveSide/MoveSide.copy"
 import styles from "./MoveSide.module.css"
 
-/** A vault as a row of a picker: its coin, name and rate. */
 export function vaultPickerItem(row: HoldingRowView<HoldingWords>): PickerItem {
   const face = holdingFace(row)
   return {
@@ -21,11 +20,6 @@ export function vaultPickerItem(row: HoldingRowView<HoldingWords>): PickerItem {
   }
 }
 
-/**
- * One side of a Savings move, as a card: the account the money leaves or lands in. With more than
- * one choice in `items`, "Change" opens them in a list under the card, and the one picked goes to
- * `onPick`. `side` names the card and its chip for tests; `label` names the list.
- */
 export function MoveSide({
   side,
   label,

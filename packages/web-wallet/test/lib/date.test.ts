@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A release date reads the same day for everyone in UTC, and an unreadable one stays as written. */
 import { describe, expect, it } from "vitest"
 import { formatLocalDate, formatUtcDate } from "../../src/lib/date"
 

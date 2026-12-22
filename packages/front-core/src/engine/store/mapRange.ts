@@ -1,9 +1,5 @@
 import type { RangeOptions } from "./database"
 
-/**
- * The part of kv-store's map a database backend ranges over. Its bounds flip with direction:
- * `[start, end)` going forward, `(start, end]` in reverse.
- */
 export interface StateMap {
   getAsync(key: string): Promise<string | undefined>
   entriesAsync(range?: {
@@ -14,11 +10,9 @@ export interface StateMap {
   }): AsyncIterableIterator<[string, string]>
 }
 
-/** The first key past every key that starts with `prefix`. */
 const pastPrefix = (prefix: string) =>
   prefix && prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)
 
-/** `DatabaseBackend.range` over `map`: keys under `prefix`, both bounds exclusive. */
 export async function mapRange(
   map: StateMap,
   prefix: string,
@@ -32,7 +26,6 @@ export async function mapRange(
     key.startsWith(prefix) &&
     (after === undefined || key > after) &&
     (before === undefined || key < before)
-  // The map may return one bound it includes; one extra entry makes up for it.
   const found: [string, string][] = []
   for await (const entry of map.entriesAsync({
     start: start || undefined,
@@ -43,7 +36,6 @@ export async function mapRange(
     if (inside(entry[0])) found.push(entry)
   }
   const page = limit === undefined ? found : found.slice(0, limit)
-  // In reverse the map's start is exclusive, so a key equal to the prefix is read alone.
   if (reverse && start === prefix && prefix && (limit === undefined || page.length < limit)) {
     const own = await map.getAsync(prefix)
     if (own !== undefined && inside(prefix)) page.push([prefix, own])

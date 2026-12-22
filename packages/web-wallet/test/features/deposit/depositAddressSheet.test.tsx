@@ -1,4 +1,3 @@
-/** Guards: an over-limit or uncapacitated deposit waits; failed reads show; closed sheets stop. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -17,14 +16,11 @@ const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 
 const aztec = { obsidionWallet: { networkId: "0xnet" } }
-// The open's pool read hits: the coin row shows the address with no derivation.
 const depositAddress = vi.fn(async () => ({ address: ADDRESS, name: "alice.oxide.eth" }))
 const gateway = { depositAddress }
 
 const navigate = vi.hoisted(() => vi.fn())
-// What the rail observes at the address, in DAI units: the coin it settles in.
 const held = vi.hoisted(() => vi.fn(async () => 0n))
-// Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({
   availableAtomic: 40_000n * 10n ** 18n,
   readFails: false,
@@ -39,7 +35,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   useNavigate: () => navigate,
 }))
 vi.mock("../../../src/ui/parts/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
-// The mainnet coin list: DAI settles, USDC and USDT are swapped into it.
 vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { MAINNET_DAI, mainnetTokens, mockLoadDepositFacts } = await import(
     "../../support/depositTokens"
@@ -80,7 +75,6 @@ const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-test
 const button = (text: string) =>
   [...document.querySelectorAll("button")].find((b) => b.textContent === text)
 const sheet = depositAddressSheet
-/** The spotted stage's block on show; the others only reserve its height. */
 const shownBlock = () => sheet()!.querySelector("[data-testid='deposit-spotted'] [data-active]")
 
 const { openTestSession } = await import("../../support/session")
@@ -111,8 +105,6 @@ describe("DepositScreen with the address sheet", () => {
       )
     })
   const openCoin = openDepositSheet
-  // The copied note ends on the first Page clock second past COPIED_MS, so a wait past it ticks a
-  // second more.
   const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 
   beforeEach(async () => {
@@ -155,7 +147,6 @@ describe("DepositScreen with the address sheet", () => {
 
   it("shows the spotted deposit in the private funds once the rail claims its sweep", async () => {
     vi.useFakeTimers()
-    // Without motion the stage switches blocks at once; jsdom never ends the ring's animation.
     vi.stubGlobal("matchMedia", (media: string) => ({
       media,
       matches: media === "(prefers-reduced-motion: reduce)",
@@ -183,7 +174,7 @@ describe("DepositScreen with the address sheet", () => {
     )
 
     expect(shownBlock()!.textContent).toContain(sendCopy.arrived.chip)
-    expect(shownBlock()!.textContent).toContain("49.75 DAI") // debt-check-ignore: a figure, not copy
+    expect(shownBlock()!.textContent).toContain("49.75 DAI")
   })
 
   it("forgets a copy's hand-off when the sheet closes before it", async () => {
@@ -214,8 +205,6 @@ describe("DepositScreen with the address sheet", () => {
     )
     expect(sheet()!.textContent).toContain("Waiting for your USDC")
 
-    // The pill spins for a moment after a press before it takes another: up to 1.7 s on the page's
-    // whole-second clock.
     await tick(1_700)
     const passes = check.mock.calls.length
     await act(async () => byTestId("deposit-check-again")!.click())
@@ -295,7 +284,6 @@ describe("DepositAddressSheet over a withheld address", () => {
     expect(byTestId("deposit-copy")).toBeNull()
     expect(byTestId("deposit-pay-with-wallet")).toBeNull()
     expect(qr()).toBeNull()
-    // It reads as an address still being made: the creating head, and no limits to fund within.
     expect(byTestId("deposit-coin-spin")).not.toBeNull()
     expect(sheet()!.textContent).toContain(addressCopy.title.creating)
     expect(byTestId("address-limits")).toBeNull()

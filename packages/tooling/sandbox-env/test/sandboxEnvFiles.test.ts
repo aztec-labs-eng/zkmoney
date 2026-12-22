@@ -59,7 +59,6 @@ describe("accountServiceSandboxEnv", () => {
     const env = accountServiceSandboxEnv({ ...values, registrationTerms: terms(dai(4.4)) })
     expect(env.ACCOUNT_REGISTRATION_MIN).toBe(String(dai(3.9)))
     expect(env.ACCOUNT_REGISTRATION_FEE).toBe(String(dai(5.5)))
-    // Both earned amounts come from the deployment, never from what a wallet asks for.
     expect(env.ACCOUNT_REGISTRATION_EARNED_MIN).toBe(String(dai(4.4)))
     expect(env.ACCOUNT_REGISTRATION_EARNED_FEE).toBe(String(dai(0.5)))
     expect(env.ACCOUNT_REGISTRATION_SWEEP_FEE).toBe(String(dai(0.5)))
@@ -72,7 +71,6 @@ describe("accountServiceSandboxEnv", () => {
       { fee: sandboxSweepFee, min: 0n },
       {
         bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
-        // The devnext figure, which OXIDE_SANDBOX_WITHDRAWAL_FEE can charge.
         withdrawalFee: 100_000_000_000_000_000n,
         relayerTip: WITHDRAW_RELAYER_TIP,
         proverTip: 0n,

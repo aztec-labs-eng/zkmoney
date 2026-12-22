@@ -11,14 +11,8 @@ import { ACTIVITY_PATH } from "../../shell/navPaths"
 import { AssetActivityEntry } from "../AssetActivity/AssetActivity"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 
-/** The rows the preview shows before View all. */
 const PREVIEW_ROWS = 3
 
-/**
- * The Investments overview's newest activity across its assets as one card, what still runs first.
- * View all opens Activity under the Investments filter. A skeleton while unread; nothing once read
- * with no row.
- */
 export function InvestActivity() {
   const navigate = useNavigate()
   const session = useSession()
@@ -36,7 +30,6 @@ export function InvestActivity() {
       now,
       limit: PREVIEW_ROWS,
     })
-  // The slot grid times a deposit on its way: read only while one is.
   const coming = !!preview()?.some((row) => row.kind === "deposit" && row.status === "pending")
   const grid = useStore(coming ? page.slotGrid : UNREAD)
   const rows = preview(grid.status === "ready" ? grid.value : undefined)

@@ -4,18 +4,13 @@ import { Icon } from "./Icon"
 export interface FeatureCardProps {
   title: string
   body?: string
-  /** A brand tile before the text, which lays the card out in one row, as "Report a bug". */
   icon?: string
-  /** Under the text, such as a stack of network icons. */
   art?: ReactNode
-  /** A small capsule under the text, such as "Create link". The whole card is its button. */
   action?: { label: string; onClick: () => void }
-  /** Makes the whole card a button; ignored when `action` is set. */
   onClick?: () => void
   ariaLabel?: string
 }
 
-/** A page's lead card: title, body, then art or an action capsule. */
 export function FeatureCard({
   title,
   body,
@@ -69,7 +64,6 @@ export interface FeatureCardRowProps {
   children: ReactNode
 }
 
-/** Lays `FeatureCard`s out two-up, stacked on a phone. */
 export function FeatureCardRow({ children }: FeatureCardRowProps) {
   return <div className="zkm-feature-card-row">{children}</div>
 }

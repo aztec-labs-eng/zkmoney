@@ -1,12 +1,9 @@
-// Account-service's Postgres for an E2E world, in process: PGlite (Postgres compiled to wasm), so the service's
-// own SQL and migrations run unchanged with no server. One migrated template per process; each world loads a copy.
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { PGlite, types } from "@electric-sql/pglite"
 
 const ACCOUNT_SERVICE = join(import.meta.dirname, "../../../../backend/account-service")
 
-/** What node-postgres hands back, which the service's stores read: int8 and numeric as strings, bytea as a Buffer. */
 const parsers = {
   [types.INT8]: (value: string) => value,
   [types.NUMERIC]: (value: string) => value,
@@ -20,13 +17,11 @@ interface QueryResult {
   fields: { name: string }[]
 }
 
-/** One serialized PGlite connection behind node-postgres's Pool surface (query, connect/release, end). */
 export class PglitePool {
   private queue: Promise<void> = Promise.resolve()
 
   constructor(readonly db: PGlite) {}
 
-  /** Holds the connection until the returned release runs, as a checked-out pg client does. */
   private acquire(): Promise<() => void> {
     let release!: () => void
     const held = new Promise<void>((done) => (release = done))
@@ -81,7 +76,6 @@ export class PglitePool {
         released = true
         release()
       },
-      // An in-process database has no connection to drop, so a client never emits `error`.
       on: () => {},
       removeListener: () => {},
     }
@@ -96,14 +90,11 @@ export class PglitePool {
 
 let template: Promise<Blob> | undefined
 
-/** account-service's schema and blocklist, migrated once in this process and dumped for every world to load. */
 function migratedTemplate(ensDomain: string): Promise<Blob> {
   return (template ??= (async () => {
     const db = await PGlite.create()
     const pool = new PglitePool(db)
     const dir = join(ACCOUNT_SERVICE, "src/db/migrations")
-    // A fresh database has no traffic to build an index alongside; PGlite runs each file as one block, which
-    // CONCURRENTLY cannot be part of.
     for (const file of readdirSync(dir)
       .filter((f) => f.endsWith(".sql"))
       .sort())
@@ -118,7 +109,6 @@ function migratedTemplate(ensDomain: string): Promise<Blob> {
   })())
 }
 
-/** A fresh account-service database for one world. */
 export async function accountServiceDatabase(ensDomain: string): Promise<PglitePool> {
   const db = await PGlite.create({ loadDataDir: await migratedTemplate(ensDomain) })
   return new PglitePool(db)

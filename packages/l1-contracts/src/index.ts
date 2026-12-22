@@ -24,7 +24,6 @@ export {
   deployMigrationExecutor,
 } from './deploy/index.js';
 
-// Periphery: name registry + stealth-deposit resolver.
 export {
   EntryPointAbi,
   EntryPointBytecode,
@@ -175,7 +174,6 @@ export {
   readSIPAImplementation,
 } from './sipa_factory.js';
 export type { SipaCloneArgs, SipaDeployArgs } from './sipa_factory.js';
-// ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
 export {
   type AuthKeyEntry,
   type Call,
@@ -199,7 +197,6 @@ export {
   signK1UserOpHash,
 } from './account.js';
 export { addressSchema, bytes32Schema, hexSchema, uintSchema } from './zod.js';
-// ERC-4337 EntryPoint: UserOp construction + submission.
 export {
   type PackedUserOperation,
   type UserOpGas,
@@ -214,7 +211,6 @@ export {
   packedUserOperationSchema,
   userOpToJson,
 } from './entrypoint.js';
-// Paymaster: signature-gated sponsorship.
 export {
   encodeOxidePaymasterData,
   fundPaymaster,

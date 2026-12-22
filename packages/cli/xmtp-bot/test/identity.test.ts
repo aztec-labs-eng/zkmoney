@@ -37,7 +37,6 @@ describe("loadOrCreateIdentity", () => {
 
   test("--fresh wipes existing identity and SQLite files", async () => {
     const a = await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
-    // simulate XMTP DB files
     writeFileSync(a.dbPath, "x")
     writeFileSync(`${a.dbPath}-wal`, "x")
     writeFileSync(`${a.dbPath}-shm`, "x")
@@ -90,7 +89,6 @@ describe("loadOrCreateIdentity", () => {
 
   test("identity file with mismatched tag throws", async () => {
     await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
-    // Manually write a file at bob.json that claims tag "alice"
     const bobPath = join(home, "bob.json")
     const aliceRaw = readFileSync(join(home, "alice.json"), "utf8")
     writeFileSync(bobPath, aliceRaw)

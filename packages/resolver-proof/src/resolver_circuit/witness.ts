@@ -9,26 +9,17 @@ import { gunzipSync } from 'node:zlib';
 import { ResolverCircuit, ResolverCircuitPath } from './artifact.js';
 
 const PROVER_FILE = 'Prover.json';
-// noir-execute writes `<output-dir>/<witness-name>.gz`.
 const OUTPUT_WITNESS_NAME = 'output_witness';
 
-/**
- * Solves the circuit, returning the decompressed witness bb proves over. `noirExecuteBinaryPath` picks the native
- * solver, which produces the same witness as the wasm solver byte for byte and runs faster; absent → the in-process
- * wasm solver bundled with noir_js.
- */
 export async function generateWitness(inputMap: InputMap, noirExecuteBinaryPath?: string): Promise<Buffer> {
   if (noirExecuteBinaryPath === undefined) {
     const { witness } = await new Noir(ResolverCircuit).execute(inputMap);
     return gunzipSync(witness);
   }
 
-  // The solver reads and writes files, and concurrent resolves must not share any of them. The artifact is the pinned
-  // JSON on disk, read-only.
   const dir = await mkdtemp(join(tmpdir(), 'resolver-noir-execute-'));
   try {
     const proverPath = join(dir, PROVER_FILE);
-    // noir-execute takes the inputs in ABI form, which the input map already is.
     await writeFile(proverPath, JSON.stringify(inputMap));
     await runNoirExecute(noirExecuteBinaryPath, [
       'execute',

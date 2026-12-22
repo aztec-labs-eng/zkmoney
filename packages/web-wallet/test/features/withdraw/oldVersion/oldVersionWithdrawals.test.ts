@@ -19,7 +19,6 @@ import {
 import { InMemoryStorageAdapter } from "../../../support/memoryStorage"
 import { moveRecord } from "../../../support/moves"
 
-/** The refund nullifier each L1 transaction ran. */
 let ran = new Map<string, string>()
 const l1 = {
   getBlockNumber: async () => 25_000n,
@@ -30,7 +29,6 @@ const l1 = {
 }
 let page: Parameters<typeof settleOldVersionWithdrawal>[0]
 let records: OldVersionWithdrawalStorage
-/** Saves `next` as the record's latest copy, as a run sending it does. */
 const save = (next: unknown) => records.put(next as OldVersionWithdrawal)
 
 const TO = `0x${"f1".repeat(20)}`
@@ -63,7 +61,6 @@ const record = {
 let store: MoveStore
 let MOVES: ReturnType<typeof refundedMoves>
 
-/** An old version's move whose deposit is leaf `leaf` of `amount`. */
 async function retired(id: string, leaf: bigint, amount: bigint) {
   const moved: MoveRecord = moveRecord({ id, deposit: { inboxIndex: leaf, amount, at: 1 } })
   await store.apply(id, { type: "migrated", record: moved, at: 2 })
@@ -84,14 +81,12 @@ beforeEach(async () => {
 describe("following a withdrawal of old-version funds", () => {
   it("stays pending until the portal ran every refund", async () => {
     await retired("returned", 7n, 1n)
-    // Another rollup's Inbox can hold the same leaf index.
     await retired("other", 7n, 2n)
     ran.set("0xaaa", "a")
     expect(await settleOldVersionWithdrawal(page, MOVES, "w1")).toMatchObject({
       phase: "sending",
       refunds: [{ l1TxHash: "0xaaa" }, { ids: ["b", "c"] }],
     })
-    // The move whose deposit the refund returned ends as recovered.
     expect(await store.get("returned")).toMatchObject({
       phase: "recovered",
       recoveredTo: TO,
@@ -107,7 +102,6 @@ describe("following a withdrawal of old-version funds", () => {
   })
 
   it("saves a refund that ran on L1 while the moves cannot be read", async () => {
-    // A store saved by a later build does not open.
     const unreadable = createMoveStore(
       openDatabase(memoryBackend(new Map([["acct/meta/moves", "9"]]))),
     )
@@ -132,7 +126,6 @@ describe("following a withdrawal of old-version funds", () => {
     ran.set("0xbbb", "b")
     await save({ ...record, allSent: false })
     const settling = settleOldVersionWithdrawal(page, MOVES, "w1")
-    // The run sends a third refund while the check reads L1.
     const third = { portal: "0xold", ids: ["d"], usd: "1", l2TxHash: "0x03" }
     void save({ ...record, allSent: false, refunds: [...record.refunds, third] })
     expect(await settling).toMatchObject({
@@ -181,7 +174,6 @@ describe("processing an old-version withdrawal manually", () => {
 
   it("ends the withdrawal once the user sent its last refund, even after L2 dropped its broadcast", async () => {
     await retired("returned", 9n, 4n)
-    // The run that sent it stopped before it saved its last send.
     const { allSent: _, ...stopped } = record
     await save({
       ...stopped,
@@ -206,7 +198,6 @@ describe("processing an old-version withdrawal manually", () => {
       refunds: [{ ...record.refunds[0], l1TxHash: "0xaaa" }, record.refunds[1]],
     })
     const dropped = async () => {
-      // The user's refund is saved while the check waits on L2.
       await noteSelfRefunded(page, MOVES, "w1", record.refunds[1] as never, "0xself")
       return "dropped" as const
     }

@@ -352,7 +352,6 @@ describe("RequestReceiver", () => {
     })
 
     it("compares raw base units when the request carries them — asserted decimals cannot mask dust", () => {
-      // A payer asserting decimals:0 makes 1 base unit read as 1 whole token.
       const dust: TokenTransaction = { ...receiveTx({ decimals: 0 }), amountAtomic: 1n }
       expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000" }, dust)).toBe(false)
       const exact: TokenTransaction = { ...receiveTx(), amountAtomic: 1_000_000n }

@@ -13,7 +13,6 @@ import {
   projectPasskeyCeremony,
 } from "../../src/routes/events.js"
 
-// Wallet rows: the only platform that keeps every prop, flow included.
 const payloadOf = (props: Record<string, unknown>) =>
   projectPasskeyCeremony({ event: PASSKEY_CEREMONY_EVENT, platform: "web", props }).payload
 

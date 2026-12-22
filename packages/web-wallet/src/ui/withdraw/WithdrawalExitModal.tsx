@@ -1,9 +1,3 @@
-/**
- * The one exit from a withdrawal the relayer has not released: submit its release yourself.
- *
- * The node and the TEE signer come from React context, which is why `selfFinalize` takes them as
- * an argument.
- */
 import { displayTokenSymbol } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegisteredTeeSigner } from "@obsidion/sdk"
@@ -34,10 +28,6 @@ import { fmt } from "../../lib/fmt"
 import recovery from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawalExitModal.copy"
 
-/**
- * The dev demo's calldata, which has no node or enclave to derive it from. `import.meta.env.DEV` is
- * a build-time literal, so a production build drops this body and the dynamic import with it.
- */
 async function demoFinalizationStub(
   demo: Pick<DemoMode, "active">,
   portal: Address,
@@ -52,7 +42,6 @@ export function WithdrawalExitModal({
   onClose,
 }: {
   record: WithdrawalRecord
-  /** The deployment and co-signer the burn was made on; Main's when absent. */
   deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }>
   onClose: () => void
 }) {
@@ -101,8 +90,6 @@ export function WithdrawalExitModal({
       }
       buttonTitle={copy.button}
       run={async ({ from, onHelperOpened, onStage }) => {
-        // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
-        // the dev demo, whose stubbed builder needs no wallet at all.
         const own = deployment ? await deployment() : undefined
         const wallet = await finalizeWalletFor(
           session,
@@ -119,7 +106,6 @@ export function WithdrawalExitModal({
           stubBuilder: (portal) => demoFinalizationStub(session.page.demo, portal),
         })
       }}
-      // Timing only — the recipient is as identifying as the withdrawal itself.
       onSent={(duration_ms) =>
         analytics.fireEvent("withdrawal_self_finalized", {
           duration_ms,

@@ -1,4 +1,3 @@
-/** How the page's error queue keeps the failure on screen and the ones waiting behind it. */
 import { describe, expect, it } from "vitest"
 import { errorQueue, errorQueueTransition } from "../../../src/engine/page/errorQueue"
 

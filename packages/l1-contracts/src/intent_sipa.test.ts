@@ -8,8 +8,6 @@ import { computeIntentSIPAAddress as computeIntentSIPAEthAddress } from './inten
 import { L1OperationCondition } from './l1_operation_calldata.js';
 import { buildSipaDeployAndSweepOperation } from './sipa_sweep_operation.js';
 
-// The expected addresses are what the intent SIPAFactory's predictSIPA returned on anvil, for a factory deployed at
-// the address.
 const factory = '0xe7f1725e7734ce288f8367e1bb143e90bb3f0512';
 const vectors = [
   {

@@ -1,9 +1,3 @@
-/**
- * The session's moves ports: the executor rail, when the profile lists a holding on it or the
- * account holds one, then the Sky escrow rail for older builds' moves, over the pinned
- * deployment's holdings, and this browser's account. Each burn runs as one user operation through
- * the withdrawal burn sequence.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -92,14 +86,11 @@ export type MovesSession = BurnSession &
     }
   }
 
-/** The account's moves ports, once its wallet is up. A locked key fails the build, which retries. */
 export function movesPorts(
   session: MovesSession & {
     account: Service<ObsidionAccount>
     token: Service<TokenService>
-    /** The balance store's reads, share tokens among them. */
     balances: ReadonlyStore<RecordSet<BalanceEntry>>
-    /** Whether the account's withdrawal rescan sighted a burn the moves engine may own. */
     sighted: ReadonlyStore<boolean>
   },
 ): Service<MovePorts<MoveSendWatch>> {
@@ -156,7 +147,6 @@ const isSky = (holding: { rail: string }): holding is SkyEscrowHolding =>
 const isVault = (holding: { rail: string }): holding is ExecutorHolding =>
   holding.rail === "executor"
 
-/** The vaults, and Sky's savings where the executor can move them. */
 const onExecutor = (holdings: readonly Holding[]): ExecutorHolding[] => [
   ...holdings.filter(isVault),
   ...holdings.filter(isSky).flatMap((holding) => holding.executorView ?? []),
@@ -167,12 +157,6 @@ type RailRoutes = {
   executor: () => ReturnType<typeof executorRoutes>
 }
 
-/**
- * The rails the session binds: the executor's, and Sky's escrow rail for older builds' moves. The
- * executor's only when `listed` has a holding on it or the account `holdsOnExecutor`, so a session
- * with neither builds no executor port and makes no executor read. Only a listed holding takes a
- * move in: an unlisted vault's funds can only leave.
- */
 export function moveRails(
   holdings: readonly Holding[],
   listed: readonly Holding[],
@@ -186,10 +170,6 @@ export function moveRails(
   return [bindRail({ routes: routes.executor(), holdings: executor, listed: ids }), sky]
 }
 
-/**
- * Whether the account has an unfinished move on the executor, a swap out of Sky among them, or
- * shares of one of `executorHoldings`.
- */
 const holdsOnExecutor = (
   executorHoldings: readonly ExecutorHolding[],
   moves: readonly MoveRecord[],
@@ -199,18 +179,11 @@ const holdsOnExecutor = (
   moves.some((move) => move.rail === "executor" && !isMoveSettled(move)) ||
   executorHoldings.some((holding) => (heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n)
 
-/** Builds a port once, on first use. */
 const once = <T>(build: () => T): (() => T) => {
   let built: T | undefined
   return () => (built ??= build())
 }
 
-/**
- * `moveRails`, rebound when whether the account holds a holding on the executor changes: a vault
- * the profile stops listing keeps its rail while a move on the executor is unfinished or its shares
- * are held. `sighted` binds it too when the deployment has one, so a fresh device's replay rebuilds
- * the move.
- */
 export function liveMoveRails(
   holdings: readonly Holding[],
   listed: readonly Holding[],
@@ -233,7 +206,6 @@ export function liveMoveRails(
   return derived([held], (holds) => moveRails(holdings, listed, ports, holds))
 }
 
-/** The terms of an executor a Sky portal's burn names, each read by the portal it serves. */
 const skyExecutorReads = (
   chain: Pick<MovesSession["page"]["chain"], "executorPortalAt" | "withdrawalExecutorAt">,
   sky: readonly SkyEscrowHolding[],
@@ -246,10 +218,6 @@ const skyExecutorReads = (
     sky,
   )
 
-/**
- * Each Sky holding's share token, for the withdrawal rescan: a fresh device rebuilds a move out's
- * burn from it, stamped with the deployment its finalize by hand runs on.
- */
 export async function shareRescanTokens(
   page: Pick<MovesSession["page"], "chain" | "tokenServices">,
   account: ObsidionAccount,
@@ -270,7 +238,6 @@ interface AccountParts {
   session: MovesSession
   wallet: ObsidionWallet
   account: ObsidionAccount
-  /** The session's Main token, wired with its co-signer. */
   main: TokenService
   contractService: ContractService
   sky: readonly SkyEscrowHolding[]
@@ -304,7 +271,6 @@ function browserAccount(
     const input = { operationId: request.operationId, flow: "savings" as const, summary }
     return runOperation(session, flowCancelled(session.page.platform), input, async (op) => {
       const sourceToken = await tokenOf(source)
-      // Only a burn out of Savings needs the co-signer.
       if (!onMain(source)) sourceToken.setTeeSigner(await connectSigner(session, source.l2Token))
       const cap = await page.chain.txAmountCap(source.portal as Address).read()
       if (direction === "in") assertWithinWithdrawalLimit(amount, cap)
@@ -340,8 +306,6 @@ function browserAccount(
           vaultMove: { holdingId: request.holdingId, nonce: request.nonce },
         },
         burn: (_record, stamp) => {
-          // Only here: past the proof the burn is away, and a cancel would erase a real move.
-          // The burn sequence reads the detail as a cancel, and drops the seed.
           if (signal?.aborted) throw new WalletError("aborted", "Cancelled")
           return sourceToken.exitToL1PrivateSponsored(
             EthAddress.fromString(request.target),
@@ -357,7 +321,6 @@ function browserAccount(
           )
         },
       })
-      // Sent, not yet mined: the chain settles it, and the move follows its record.
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!result) throw new TxInFlightError(record.l2TxHash ?? "", "burn sent, not yet mined")
       noteSponsoredMine(kit, sponsor)
@@ -365,7 +328,6 @@ function browserAccount(
     })
   }
 
-  /** Sends `call`, or the call `call` builds for the channel's `target`, which takes a release's tip. */
   const sendL1 = async (
     call: L1Call | ((target: Address) => Promise<L1Call>),
     title: string,
@@ -393,8 +355,6 @@ function browserAccount(
     },
     runRoute: (call, target, watch) =>
       sendL1(call, "Run your zk.money move", { label: "Escrow", address: target }, watch),
-    // The desktop helper page picks its account after the call is built, so the tip goes to the
-    // recovery account there.
     sendRelease: (build, watch) =>
       sendL1(
         build,
@@ -421,7 +381,6 @@ function browserAccount(
       })
     },
     async moveBurns(bridge, rail) {
-      // The PXE reads the token's events only once its contract is registered.
       await (await tokenOf(bridge)).getTokenContract()
       const portal = await portalContract(l1, bridge.portal as Address).getPortalDomain()
       const owner = account.getAddress()
@@ -440,7 +399,6 @@ function browserAccount(
       const factories = sky.map((h) => h.escrow.factory as Address)
       return skyEscrowMoveBurns(source, { factories, ...range })
     },
-    // Built as finalizing the burn by hand builds its call.
     async releaseArgs({ txHash, source, executor }, tipRecipient) {
       await (await tokenOf(source)).getTokenContract()
       const [portal, signer] = await Promise.all([
@@ -466,7 +424,6 @@ function browserAccount(
   }
 }
 
-/** The co-signer of the deployment holding `l2Token`, which a burn out of it needs. */
 async function connectSigner(session: Pick<WithdrawSession, "page">, l2Token: string) {
   try {
     return await session.page.chain.teeSignerOfToken(l2Token)
@@ -475,10 +432,6 @@ async function connectSigner(session: Pick<WithdrawSession, "page">, l2Token: st
   }
 }
 
-/**
- * What finalizing a move out's burn by hand runs on: the burn's own deployment, which an older move
- * keeps after Savings moves to a new portal, and its co-signer.
- */
 export async function moveFinalizeDeployment(
   session: Pick<WithdrawSession, "page">,
   burn: Pick<WithdrawalRecord, "deployment">,
@@ -494,5 +447,4 @@ export async function moveFinalizeDeployment(
   return { tuple, signer: await connectSigner(session, tuple.l2Token) }
 }
 
-/** A move's operation id: one per `add` or `withdraw`. */
 export const moveOperationId = (): string => nextOperationId("withdraw")

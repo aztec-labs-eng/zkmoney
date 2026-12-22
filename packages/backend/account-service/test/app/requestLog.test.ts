@@ -1,8 +1,3 @@
-/**
- * The request log runs ahead of schema validation and the credential gate, so every body field it
- * could read is unvalidated caller input. These tests pin the two consequences: no body value
- * reaches the record, and nothing a caller sends can forge a second record.
- */
 import { EventEmitter } from "node:events"
 import type { NextFunction, Request, Response } from "express"
 import { afterEach, describe, expect, it, vi } from "vitest"

@@ -1,9 +1,3 @@
-/**
- * An in-memory L1 behind a real viem client: the JSON-RPC methods the SIPA pipeline sends, answered
- * from contract state and logs a test builds. Calls are ABI-decoded and answers ABI-encoded, so the
- * sdk readers run unchanged. Its own factory and table are the intent factory's; `contract` adds a
- * per-type factory or table. `fakeL1.l1.test.ts` holds the per-type shape to a real EVM.
- */
 import {
   createPublicClient,
   custom,
@@ -33,17 +27,13 @@ import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 
 export const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address
-/** The address a sweep's relayer sends from. */
 export const RELAYER = "0x00000000000000000000000000000000000000e1" as Address
 
-/** One JSON-RPC request the client sent; `fn` names an `eth_call`'s function, inner calls apart. */
 export interface L1Call {
   method: string
   to?: string
   fn?: string
-  /** A log read's blocks. */
   range?: [bigint, bigint]
-  /** The block an `eth_call` reads at; absent at the head. */
   block?: bigint
 }
 
@@ -56,17 +46,14 @@ interface Log {
   index: number
 }
 
-/** A row's key: the intent on the intent factory's table, the factory on a per-type one. */
 type RowKey = number | Address
 
-/** What an extra factory or table answers. */
 export interface ContractState {
   implementations: Map<number, Address>
   intentOf: Map<string, number>
   cloneImplementation: Map<string, Address>
   rows: Map<string, TableRow>
   row(token: Address, key: RowKey, row: TableRow): void
-  /** A per-type factory's `IMPLEMENTATION()` and `FORWARDING_TABLE()`. */
   implementation?: Address
   table?: Address
 }
@@ -78,7 +65,6 @@ const ABIS = {
   "typed-table": ForwardingTableAbi,
 } as const
 
-/** A deployed clone: the implementation its code delegates to and the arguments it reports. */
 export interface CloneArgs {
   implementation: Address
   intentHash: Hex
@@ -94,7 +80,6 @@ export interface TableRow {
   sweepTip?: bigint
 }
 
-/** A call that reverts, the way a node answers one. */
 export class Reverted extends Error {
   readonly code = 3
   readonly data = "0x"
@@ -107,13 +92,9 @@ const ETH = zeroAddress
 
 export class FakeL1 {
   head = 1_000_000n
-  /** Every request the client sent, in order. */
   readonly calls: L1Call[] = []
-  /** Answers `true` to fail a request: the node errors as an outage would. */
   failing: (call: L1Call & { params: unknown }) => boolean = () => false
-  /** Runs before each request is answered: a test acts mid-pass here. */
   before: (call: L1Call) => void | Promise<void> = () => {}
-  /** Answers `true` to revert one contract read, inner calls of a multicall included. */
   reverts: (target: string, fn: string, args: readonly unknown[]) => boolean = () => false
   readonly implementations = new Map<number, Address>()
   readonly intentOf = new Map<string, number>()
@@ -122,10 +103,8 @@ export class FakeL1 {
   readonly caps = new Map<string, bigint>()
   readonly decimals = new Map<string, number>()
   readonly symbols = new Map<string, string>()
-  /** Each ERC-4626 vault's assets per whole share, by block. */
   readonly sharePrices = new Map<string, (block: bigint) => bigint>()
   readonly vaultAssets = new Map<string, Address>()
-  /** A contract answers no call at a block before this one: it has no code there. */
   readonly deployedAt = new Map<string, bigint>()
   readonly client: PublicClient
   private readonly logs: Log[] = []
@@ -141,15 +120,10 @@ export class FakeL1 {
     for (const portal of contracts.portals) this.abis.set(lower(portal), OxidePortalAbi as Abi)
     this.client = createPublicClient({
       chain: mainnet,
-      // A failure fails: the client's own retries would hide it.
       transport: custom({ request: (r) => this.request(r) }, { retryCount: 0 }),
     }) as PublicClient
   }
 
-  /**
-   * Another SIPA factory or forwarding table: an earlier intent-factory set's, or a per-type one.
-   * It answers from its own state, which starts empty.
-   */
   contract(address: Address, kind: keyof typeof ABIS): ContractState {
     this.abis.set(lower(address), ABIS[kind] as Abi)
     const state: ContractState = {
@@ -163,7 +137,6 @@ export class FakeL1 {
     return state
   }
 
-  /** A block's timestamp, seconds. */
   timeOf(block: bigint): bigint {
     return 1_700_000_000n + block * 12n
   }
@@ -174,7 +147,6 @@ export class FakeL1 {
     this.decimals.set(lower(address), decimals)
   }
 
-  /** An ERC-4626 vault of `asset` whose whole share redeems for `priceAt(block)` of it. */
   vault(
     address: Address,
     decimals: number,
@@ -191,7 +163,6 @@ export class FakeL1 {
     this.rows.set(rowId(token, intent), row)
   }
 
-  /** `sipa` has a clone's code, cloned with `args`. */
   clone(sipa: Address, args: CloneArgs): void {
     this.abis.set(lower(sipa), [...SIPAAbi, ...IntentSIPAAbi] as Abi)
     this.clones.set(lower(sipa), args)
@@ -205,7 +176,6 @@ export class FakeL1 {
     this.balances.set(`${lower(holder)}:${lower(token)}`, amount)
   }
 
-  /** A new transaction's hash. */
   tx(): Hex {
     return pad(toHex(++this.txs), { size: 32 })
   }
@@ -234,7 +204,6 @@ export class FakeL1 {
     })
   }
 
-  /** `from` sends `amount` of `token` to `to`; ETH has no log. */
   transfer(token: Address, from: Address, to: Address, amount: bigint, block?: bigint): Hex {
     const tx = this.tx()
     if (token !== ETH)
@@ -244,10 +213,6 @@ export class FakeL1 {
     return tx
   }
 
-  /**
-   * The relayer sweeps `gross` of `token` out of `sipa` into `portal`, which credits `credit` under
-   * `commitment` at inbox `index`. Returns the sweep's tx and its L1→L2 message key.
-   */
   sweep(s: {
     sipa: Address
     token: Address
@@ -257,11 +222,8 @@ export class FakeL1 {
     commitment: Hex
     portal: Address
     block?: bigint
-    /** Contracts emitting a `Sweep` for this deposit before the SIPA, e.g. a forger. */
     alsoEmitted?: Address[]
-    /** A transaction that already swept another SIPA. */
     tx?: Hex
-    /** The swept clone's arguments; zero when the test does not care. */
     clone?: CloneArgs
   }): { tx: Hex; key: Hex } {
     const tx = s.tx ?? this.tx()
@@ -299,13 +261,11 @@ export class FakeL1 {
     return { tx, key }
   }
 
-  /** A reorg leaves `tx` out: its logs go. Balances are the test's to set. */
   reorg(tx: Hex): void {
     for (let i = this.logs.length - 1; i >= 0; i--)
       if (this.logs[i]!.tx === tx) this.logs.splice(i, 1)
   }
 
-  /** A portal `Deposit` no SIPA made: a migration executor's direct deposit. */
   directDeposit(d: {
     portal: Address
     commitment: Hex
@@ -338,7 +298,6 @@ export class FakeL1 {
     )
   }
 
-  /** How many requests matched `pick`. */
   count(pick: Partial<L1Call>): number {
     return this.calls.filter((c) =>
       Object.entries(pick).every(([k, v]) => c[k as keyof L1Call] === v),

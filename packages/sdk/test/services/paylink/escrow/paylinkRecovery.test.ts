@@ -15,7 +15,6 @@ import {
 const DIRECT = DEFAULT_CONTRACTS.paylinkDirect
 const DAY = 20_700
 
-/** A node holding `initialized` nullifiers that refuses a query over its 100-leaf cap. */
 function nodeWith(initialized: Fr[]): PaylinkScanNode {
   return {
     findLeavesIndexes: async (_block: unknown, _tree: unknown, leaves: Fr[]) => {

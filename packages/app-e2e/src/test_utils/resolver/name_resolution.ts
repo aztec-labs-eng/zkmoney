@@ -1,4 +1,3 @@
-// Shared on-chain setup for the name-resolution e2e tests
 import { toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
@@ -31,11 +30,7 @@ import { foundry } from 'viem/chains';
 export const ROLLUP_VERSION = 7n;
 export const SECONDS_PER_DAY = 86_400n;
 
-// Anvil account [3]. Accounts [0]-[2] are taken by the sandbox (sequencer publisher, the
-// RollupSetup test-side L1 client, prover publisher) — sharing them races their nonces under
-// interval mining.
 export const DEPLOYER_PRIVATE_KEY = '0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6';
-// Anvil account [5] — a funded EOA that acts as the user's identity in the registries.
 export const USER_PRIVATE_KEY = '0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba';
 export const DOMAIN_OWNER_PRIVATE_KEY = '0x5de4111a61a263f3b1036667d674c8d5fdf8bde79c046129b6f0718288d67e0d';
 
@@ -61,38 +56,27 @@ export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view ret
 export type ResolverStack = {
   verifierAddress: Address;
   portalAddress: Address;
-  /** The table that the SIPA factories pin. It lists the portal's underlying at the portal. */
   forwardingTableAddress: Address;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
-  /** The deposit SIPA factory that the resolver predicts SIPAs on. */
   depositSIPAFactoryAddress: Address;
   sipaResolverAddress: Address;
-  /** The implementation of the deposit factory. Resolutions are predicted against it. */
   depositSIPAImplementation: Address;
 };
 
-/** The underlying a {@link deployMockPortal} portal reports. Resolution-only e2e never sweeps, so no token is
- *  deployed for it; the forwarding table only compares the address with the portal's underlying. */
 export const MOCK_PORTAL_UNDERLYING = `0x${'ee'.repeat(20)}` as Address;
 
-/** Deploys the resolver verifier, a mock portal of `underlying`, a forwarding table, the name-resolution stack (the
- * SIPA factories on that table, NameRegistry, AccountMetadataRegistry and the wired SIPAResolver), and the table row
- * that lists the portal. */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
   deployer: PrivateKeyAccount;
   domainOwner: PrivateKeyAccount;
-  /** The token the portal holds. Defaults to {@link MOCK_PORTAL_UNDERLYING}. */
   underlying?: Address;
 }): Promise<ResolverStack> {
   const { deployerWallet, publicClient, deployer, domainOwner } = params;
   const underlying = params.underlying ?? MOCK_PORTAL_UNDERLYING;
   const { verifier: verifierAddress } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient);
   const portalAddress = await deployMockPortal(deployerWallet, publicClient, underlying, ROLLUP_VERSION);
-  // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
-  // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
   const forwardingTableAddress = await deployForwardingTable(deployerWallet, publicClient, {
     owner: deployer.address,
     rollupVersion: ROLLUP_VERSION,
@@ -100,7 +84,6 @@ export async function deployResolverStack(params: {
     rows: [],
   });
   const accountFactory = await deployOxideAccountFactory(deployerWallet, publicClient);
-  // No name notification runs here, so the deployer stands in for the Aztec registry of the NamePortal.
   const { nameRegistry, accountMetadataRegistry, depositSIPAFactory, registrationSIPAFactory, sipaResolver } =
     await deployNameRegistryStack(deployerWallet, publicClient, {
       verifier: verifierAddress,
@@ -127,10 +110,6 @@ export async function deployResolverStack(params: {
   };
 }
 
-/**
- * Registers the resolver operator (pointing at `resolverUrl`) and signs up the test user `alice.oxide.eth`: the
- * domain owner authorizes the user's address to claim the name, then the record is written for that address.
- */
 export async function registerResolverOperatorAndUser(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
@@ -141,10 +120,8 @@ export async function registerResolverOperatorAndUser(params: {
   accountMetadataRegistryAddress: Address;
   forwardingTableAddress: Address;
   resolverUrl: string;
-  /** The L2 account the resolver sends notifications from. Recipients register it as a sender. */
   resolverL2Address?: AztecAddress;
   userL2Address?: AztecAddress;
-  /** The key the recipient derives its SIPAs with. Defaults to {@link USER_PUBLIC_KEY}. */
   userPublicKey?: Secp256k1Point;
 }): Promise<void> {
   const { deployerWallet, publicClient, deployer, domainOwner, user, nameRegistryAddress } = params;
@@ -173,8 +150,6 @@ export async function registerResolverOperatorAndUser(params: {
     nonce: domainNonce,
     deadline,
   });
-  // Name claims and controller-driven record writes are gated on the blessed registration controller. This
-  // resolution e2e never exercises registration-by-deposit, so the deployer EOA is blessed as a stand-in controller.
   await updateRegistrationController(deployerWallet, publicClient, nameRegistryAddress, deployer.address);
   await claimName(deployerWallet, publicClient, nameRegistryAddress, NAME_HASH, user.address, domainAuth);
   await setUserRecord(deployerWallet, publicClient, accountMetadataRegistryAddress, user.address, record);

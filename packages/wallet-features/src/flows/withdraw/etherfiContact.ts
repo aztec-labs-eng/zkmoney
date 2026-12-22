@@ -1,4 +1,3 @@
-/** The save that keeps the ether.fi Cash contact's address. */
 import { bestEffort } from "@obsidion/core/errors"
 import {
   ETHERFI_CONTACT_NAME,
@@ -9,11 +8,6 @@ import {
 } from "@obsidion/front-core/headless"
 import type { Address } from "viem"
 
-/**
- * Keeps the address as the ether.fi Cash contact, so the next withdrawal starts from it. One
- * replacing a saved address rewrites that row, so the old address does not come back as the
- * default; a rewrite the store refuses (the address already names another row) saves afresh.
- */
 export async function saveEtherfiAddress(
   contacts: Pick<Contacts, "updateL1WalletContact" | "upsertL1WalletContact">,
   address: Address,

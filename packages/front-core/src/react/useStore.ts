@@ -1,10 +1,6 @@
 import { useRef, useSyncExternalStore } from "react"
 import type { ReadonlyStore } from "../engine/store/store"
 
-/**
- * Reads a store, or a selection of it, and re-renders when that changes. A selection keeps its
- * previous reference while `equals` holds, so derived arrays and objects don't re-render consumers.
- */
 export function useStore<T>(store: ReadonlyStore<T>): T
 export function useStore<T, S>(
   store: ReadonlyStore<T>,

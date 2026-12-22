@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A received registration's live row names why its deposit waits only when the wait is shown. */
 import { describe, expect, it } from "vitest"
 import type { SipaProcessingState } from "../../../src/core/services/deposits/sipaProcessing"
 import {

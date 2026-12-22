@@ -1,21 +1,18 @@
 import { normalizeTag as normalizeWalletTag } from "@obsidion/front-core/tag"
 import { namehash } from "viem/ens"
 
-/** What the claim check can tell the picker. `unavailable` covers every unknown server answer. */
 export type TagStatus = "checking" | "available" | "taken" | "invalid" | "unavailable"
 
 export type TagAvailability = {
   check: (tag: string) => Promise<TagStatus>
 }
 
-/** The wallet's own shape and ENSIP-15 rules. The API gets only a hash, never the tag. */
 export const normalizeTag = (value: string) => normalizeWalletTag(value)
 export const validTag = (tag: string) => normalizeWalletTag(tag) === tag
 
 const PROD_HOST = /^(www\.)?zk\.money$/
 const ACCOUNT_TIMEOUT_MS = 2000
 
-/** The account service answers reserved and blocked names alike: the tag cannot be claimed. */
 export const accountAvailability = (hostname: string): TagAvailability => {
   const prod = PROD_HOST.test(hostname)
   const account = prod ? "https://account.zk.money" : "https://account.staging.zk.money"
@@ -41,7 +38,6 @@ export const accountAvailability = (hostname: string): TagAvailability => {
   }
 }
 
-/** At most three live checks per taken result, sharing the endpoint's rate budget. */
 export async function tagSuggestions(
   tag: string,
   availability: TagAvailability,

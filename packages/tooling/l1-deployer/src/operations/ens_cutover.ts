@@ -77,7 +77,6 @@ function deploymentFacts(entry: Json): Json {
   return facts;
 }
 
-// Each public object keeps its shape, label, history and other deployments. Only the two ENS fields change.
 export function ensPublicDocuments(
   entry: AppEntry,
   domain: string,
@@ -206,7 +205,6 @@ export async function ensCutover(args: string[]): Promise<void> {
         'ENS owner or resolver did not match after cutover',
       );
       currentEntry();
-      // Read fresh ETags after the transaction. These public keys are mutable; catalog revisions are not.
       const files = readPublicFiles();
       const next = ensPublicDocuments(
         before.entry,

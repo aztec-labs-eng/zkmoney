@@ -1,9 +1,3 @@
-/**
- * Adding a backup passkey is one user operation the root passkey signs: install the key, point the
- * record at the two-key address, notify the name portal. An add-passkey SIPA builds and runs it when
- * the relayer sweeps the SIPA, so the wallet prepares and signs it ahead of time, keeps it, checks
- * the account against it before funding anything, and builds the sweep that runs it.
- */
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
@@ -81,44 +75,31 @@ import {
   SupersededImplementationError,
 } from "./sipa/sipaIntents.js"
 
-/**
- * An add-passkey SIPA with the intent, the deploy args and the hash the root key signs. A record
- * of the intent factory keeps that factory's deploy args.
- */
 export type RotationIntent = Omit<AddPasskeySipa, "deployArgs"> & {
   deployArgs: SipaDeployArgs | IntentSipaDeployArgs
 }
 
-/** The deployment a rotation runs on. A `MetadataDestination` satisfies it. */
 export interface BackupRotationTuple {
   rollupVersion: bigint
   metadataRegistry: Address
-  /** The SIPA contracts of the deployment. A rotation runs on its add-passkey factory. */
   generation: SipaGeneration
   forwardingTable: Address
   namePortal: Address
   portal: Address
-  /** The fee token: the portal's underlying, which the SIPA is funded and swept in. */
   token: Address
   depositSubsidy: Address
   operationExecutor: Address
 }
 
-/** The backup passkey a rotation installs. */
 export interface BackupPasskeyAdd {
   pubkey: R1PublicKeyArg
-  /** The raw credential id. */
   credentialId: Hex
-  /** The wallet key sealed under the passkey; the key's metadata carries it, then the credential id. */
   envelope: Hex
 }
 
-/** The longest credential id a backup may carry: the longest oxide's add-passkey tests run. */
 export const MAX_BACKUP_CREDENTIAL_ID_BYTES = 128
-/** WebAuthn's floor, which the on-chain reader also holds the appended id to. */
 const MIN_BACKUP_CREDENTIAL_ID_BYTES = 16
 
-/** The credential id is outside the length a backup key can carry. */
 export class BackupCredentialIdLengthError extends Error {
   constructor(readonly bytes: number) {
     super(
@@ -129,11 +110,6 @@ export class BackupCredentialIdLengthError extends Error {
   }
 }
 
-/**
- * The bytes the installed key's metadata carries behind oxide's prefix: the envelope, then the raw
- * credential id, so a sign-in can name a passkey the browser cannot list. Refuses an id outside
- * the backup length.
- */
 export function backupKeyPayload(add: BackupPasskeyAdd): Hex {
   const bytes = size(add.credentialId)
   if (bytes < MIN_BACKUP_CREDENTIAL_ID_BYTES || bytes > MAX_BACKUP_CREDENTIAL_ID_BYTES) {
@@ -142,7 +118,6 @@ export function backupKeyPayload(add: BackupPasskeyAdd): Hex {
   return concatHex([add.envelope, add.credentialId])
 }
 
-/** The record the account must hold for a rotation to be prepared. */
 export interface ExpectedRecord {
   l2Address: Hex
   rollupVersion: bigint
@@ -151,28 +126,21 @@ export interface ExpectedRecord {
 export interface PrepareBackupRotationArgs {
   tuple: BackupRotationTuple
   owner: Address
-  /** The one key the account must list. */
   rootKey: R1PublicKeyArg
   recordExpected: ExpectedRecord
   add: BackupPasskeyAdd
-  /** The two-key address the record is pointed at. */
   recipient: AztecAddress
 }
 
 export interface PreparedBackupRotation {
   rotation: RotationIntent
-  /** The key set the intent was built against: the root key alone, with its metadata. */
   expectedKeys: AuthKeyEntry[]
-  /** The add-passkey implementation the SIPA clones: the factory's at prepare time. */
   implementation: Address
-  /** The factory `implementation` was read from. */
   sipaFactory: Address
-  /** The record the intent was built over; the operation rewrites only its address. */
   builtOver: UserRecordArg
   add: BackupPasskeyAdd
 }
 
-/** The account's keys, nonce or record moved since the rotation was prepared. */
 export class BackupSetConflictError extends Error {
   constructor(
     reason: string,
@@ -184,7 +152,6 @@ export class BackupSetConflictError extends Error {
   }
 }
 
-/** The account lists no passkey at all; a rotation needs the root key to sign. */
 export class RootKeyNotInstalledError extends Error {
   constructor(readonly owner: Address) {
     super(`Account ${owner} has no passkey installed`)
@@ -192,7 +159,6 @@ export class RootKeyNotInstalledError extends Error {
   }
 }
 
-/** The registry's record is missing or names another address or rollup version. */
 export class AccountRecordMismatchError extends Error {
   constructor(readonly expected: ExpectedRecord, readonly live: UserRecordArg | undefined) {
     super(
@@ -205,7 +171,6 @@ export class AccountRecordMismatchError extends Error {
   }
 }
 
-/** The forwarding table or the deposit subsidy would not sweep an add-passkey SIPA of the token. */
 export class RotationRouteNotLiveError extends Error {
   constructor(readonly reason: string) {
     super(`The rotation's sweep route is not live: ${reason}`)
@@ -213,16 +178,11 @@ export class RotationRouteNotLiveError extends Error {
   }
 }
 
-/**
- * Whether `err` is the chain refusing a backup rotation's sweep as it stands, not a read that did
- * not complete: the wallet parks the attempt on the first and retries the second.
- */
 export const backupSweepRefused = (err: unknown): boolean =>
   err instanceof RotationRouteNotLiveError ||
   err instanceof SupersededImplementationError ||
   err instanceof RevertingSweepError
 
-/** A read the structural check needs did not complete. Not a mismatch: the record is unjudged. */
 export class VerificationUnavailableError extends Error {
   constructor(readonly step: string, cause: unknown) {
     super(`Could not read ${step}`, { cause })
@@ -239,7 +199,6 @@ const sameEntry = (a: AuthKeyEntry, b: AuthKeyEntry) =>
 const sameKeySet = (a: readonly AuthKeyEntry[], b: readonly AuthKeyEntry[]) =>
   a.length === b.length && a.every((entry, i) => sameEntry(entry, b[i]!))
 
-/** The factory a rotation's SIPA deploys through. */
 function addPasskeyFactory(tuple: Pick<BackupRotationTuple, "generation">): Address {
   if (isIntentGeneration(tuple.generation)) {
     throw new Error(
@@ -249,7 +208,6 @@ function addPasskeyFactory(tuple: Pick<BackupRotationTuple, "generation">): Addr
   return sipaFactoryOf(tuple.generation, OxideSipaIntent.AddPasskey)
 }
 
-/** Field-wise equality of two registry records. */
 export function sameUserRecord(a: UserRecordArg, b: UserRecordArg): boolean {
   return (
     sameWord(a.l2Address, b.l2Address) &&
@@ -260,15 +218,10 @@ export function sameUserRecord(a: UserRecordArg, b: UserRecordArg): boolean {
   )
 }
 
-/** The auth key entry a rotation installs for `add`. */
 export function backupKeyEntry(add: BackupPasskeyAdd): AuthKeyEntry {
   return { key: add.pubkey, metadata: passkeyMetadata(add.credentialId, backupKeyPayload(add)) }
 }
 
-/**
- * Build the rotation over the account as it is now. Refuses an account whose record or key set is
- * not the one the wallet expects; the prepared result records what it was built against.
- */
 export async function prepareBackupRotation(
   client: PublicClient,
   args: PrepareBackupRotationArgs,
@@ -316,14 +269,11 @@ export async function prepareBackupRotation(
   }
 }
 
-/** The latest block, or the number or hash of the block to read at. */
 export type AccountStateAt = "latest" | bigint | Hex
 
-/** The block `L1_SETTLED_DEPTH` behind `head`, floored at the genesis block. */
 export const settledBlockNumber = (head: bigint): bigint =>
   head > L1_SETTLED_DEPTH ? head - L1_SETTLED_DEPTH : 0n
 
-/** The block read at was replaced while its state was read: the snapshot would mix two blocks. */
 export class AccountStateReorgedError extends Error {
   constructor(readonly blockNumber: bigint, readonly expected: Hex, readonly canonical: Hex) {
     super(
@@ -333,15 +283,8 @@ export class AccountStateReorgedError extends Error {
   }
 }
 
-/** How many times a read at the latest block follows the chain to a new block before giving up. */
 const ACCOUNT_STATE_ATTEMPTS = 3
 
-/**
- * The account's nonce, keys and record at one block. A contract that did not exist at the block holds
- * nothing: an undeployed account has no keys and no nonce, an undeployed registry no record. The
- * reads go by block number, so the block is read again afterwards: a read at the latest block follows
- * the chain to the new block, a read at a number or a hash refuses a block the chain no longer holds.
- */
 export interface AccountState {
   blockNumber: bigint
   blockHash: Hex
@@ -364,7 +307,6 @@ export async function readAccountState(
         ? { blockTag: at }
         : { blockHash: at },
     )
-    // A read that fails under a replaced block is the replacement's doing, not the chain's answer.
     const read = await readStateAt(client, owner, options.metadataRegistry, block.number!).then(
       (state) => ({ state }),
       (error: unknown) => ({ error }),
@@ -440,22 +382,8 @@ async function readStateAt(
   }
 }
 
-/**
- * Whether the signed operation can still run. `superseded`: the factory now clones another add-passkey
- * implementation, and the subsidy deploys only that one, so funding the SIPA would strand the
- * tokens at a clone no sweep creates. `applied` holds at the settled block (`L1_SETTLED_DEPTH` behind
- * the tip); `applied-pending` is applied at the latest block only.
- */
 export type RotationFundability = "fundable" | "superseded" | "applied" | "applied-pending"
 
-/**
- * The chain against the prepared rotation: fundable while nonce, keys and record are as the intent
- * was built and the factory still clones its implementation; superseded once the factory clones
- * another; applied once this very operation ran; anything else is a conflict. Read before the
- * broadcast and before every funding attempt. A settled block that predates the account or the
- * registry reads empty, so it never counts as applied: the answer is `applied-pending` until the
- * settled block shows the operation.
- */
 export async function readRotationFundability(
   client: PublicClient,
   prepared: Pick<
@@ -465,7 +393,6 @@ export async function readRotationFundability(
 ): Promise<RotationFundability> {
   const { rotation, expectedKeys, builtOver, add, implementation, sipaFactory } = prepared
   const { intent } = rotation
-  // A rotation of the intent factory: the deployment's subsidies deploy only per-type SIPAs.
   const fundable = async (): Promise<RotationFundability> =>
     !isIntentDeployArgs(rotation.deployArgs) &&
     sameHex(await readSIPAImplementation(client, sipaFactory), implementation)
@@ -518,7 +445,6 @@ export async function readRotationFundability(
   return settled.verdict === "applied" ? "applied" : "applied-pending"
 }
 
-/** The rotation as a device keeps it between signing and the sweep. */
 export interface PersistedRotation {
   owner: Address
   intent: AddPasskeyIntent
@@ -530,19 +456,11 @@ export interface PersistedRotation {
   deployArgs: SipaDeployArgs | IntentSipaDeployArgs
   sipa: Address
   add: BackupPasskeyAdd
-  /** The root key's signature over the user-op hash, as `OxideAccount` decodes it. */
   signature: Hex
 }
 
-/**
- * What this device knows on its own; the record is bound to it, never to the chain. The resolver
- * operator is not here: the device cannot derive the account's own, and the root key's signature
- * already covers the one the record was built over.
- */
 export interface RotationLocalTruth {
-  /** The L2 address of a passkey set under this wallet's master key. */
   derive: (keys: readonly R1PublicKeyArg[]) => Promise<AztecAddress> | AztecAddress
-  /** The stealth public key the registration wrote into the record. */
   publicKey: { x: bigint; y: bigint }
 }
 
@@ -556,13 +474,6 @@ export type PersistedRotationVerdict =
     }
   | { verdict: "corrupt"; reason: string }
 
-/**
- * Is the persisted record well formed and the root key's? Every field is judged against the record's
- * own inputs, the tuple and the local truth: the intent must be the one the wallet would build over
- * them, and the signature must cover its hash over the tuple's registry and portal. Live nonce, keys
- * and record are not judged here. A read that does not complete throws
- * `VerificationUnavailableError`; only a completed read that disagrees makes the record corrupt.
- */
 export async function verifyPersistedRotation(
   client: PublicClient,
   record: PersistedRotation,
@@ -575,8 +486,6 @@ export async function verifyPersistedRotation(
       throw new VerificationUnavailableError(step, cause)
     })
 
-  // The reads, the rebuild and the sweep encode the record's fields; one outside its ABI type is
-  // corruption, not a read that failed.
   const { deployArgs } = record
   if (
     !isAddress(record.owner, { strict: false }) ||
@@ -669,7 +578,6 @@ export async function verifyPersistedRotation(
   })
   if (!sameHex(sipa.toString(), record.sipa)) return corrupt("the SIPA address")
 
-  // The intent fields the wallet sets, against what it would build over the record's own inputs.
   const newRecord: UserRecordArg = { ...builtOver, l2Address: recipient.toString() as Hex }
   if (!sameUserRecord(intent.record, newRecord)) return corrupt("the record")
   if (!sameWord(intent.namePortalRecipient, recipient.toString() as Hex)) {
@@ -702,12 +610,7 @@ export async function verifyPersistedRotation(
 
 const U128_MASK = (1n << 128n) - 1n
 
-/**
- * Whether packed gas limits are ones oxide's add-passkey builder signs: its verification gas, and a
- * call gas from its chain estimate, which it caps. The only limits the wallet signs or verifies.
- */
 export function isAddPasskeyGasLimits(accountGasLimits: Hex): boolean {
-  // The operation hash encodes the word as written, so only its 32-byte spelling is the value checked.
   if (!/^0x[0-9a-fA-F]{64}$/.test(accountGasLimits)) return false
   const word = BigInt(accountGasLimits)
   const callGas = word & U128_MASK
@@ -716,13 +619,11 @@ export function isAddPasskeyGasLimits(accountGasLimits: Hex): boolean {
   )
 }
 
-/** The clone's immutable targets: the registry the record is written to and the portal it notifies. */
 export interface RotationTargets {
   metadataRegistry: Address
   namePortal: Address
 }
 
-/** The hash the root key signs: the canonical entry point's, over the operation for `targets`. */
 export function rotationUserOpHash(
   client: PublicClient,
   intent: AddPasskeyIntent,
@@ -737,8 +638,6 @@ export function rotationUserOpHash(
 
 const WEBAUTHN_GET = new TextEncoder().encode('"type":"webauthn.get"')
 const P256_HALF_N = p256.CURVE.n / 2n
-// `clientDataJSON` is a `string` on-chain and decoded here as `bytes`, the same encoding: the account
-// slices and hashes its raw bytes, which a string decoder would not keep byte for byte.
 const WEBAUTHN_AUTH = parseAbiParameters(
   "bytes32 r, bytes32 s, uint256 challengeIndex, uint256 typeIndex, bytes authenticatorData, bytes clientDataJSON",
 )
@@ -746,17 +645,11 @@ const WEBAUTHN_AUTH = parseAbiParameters(
 const base64url = (bytes: Uint8Array) =>
   Buffer.from(bytes).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 
-/** Whether `needle` sits in `haystack` at byte offset `at`, as the Solidity slice compares it. */
 const bytesAt = (haystack: Uint8Array, at: bigint, needle: Uint8Array) =>
   at + BigInt(needle.length) <= BigInt(haystack.length) &&
   needle.every((byte, i) => haystack[Number(at) + i] === byte)
 
 const WORD = 1n << 256n
-/**
- * Whether the type field sits at `typeIndex`, read as the account's assembly reads it: 21 bytes at
- * that index into the in-memory string, the offset wrapping at 2^256 into the length word in front
- * of the data.
- */
 const typeAt = (clientData: Uint8Array, typeIndex: bigint) => {
   if (BigInt(clientData.length) <= (typeIndex + 20n) % WORD) return false
   const memory = new Uint8Array(64 + clientData.length)
@@ -770,13 +663,6 @@ export type UserOpSignatureCheck =
   | { valid: true; keyIndex: bigint }
   | { valid: false; keyIndex?: bigint; reason: string }
 
-/**
- * Checks a user-op signature as `OxideAccount._rawSignatureValidation` does: the key index word,
- * then OpenZeppelin's `WebAuthn.verify` with user verification required over `userOpHash` as the
- * challenge. Mirrored because no oxide package exports the check off-chain; the sandbox suite runs
- * the same vectors through the account and this function, and `internal-docs/account/README.md` names the
- * owner of the mirror.
- */
 export function verifyWebAuthnUserOpSignature(
   signature: Hex,
   key: R1PublicKeyArg,
@@ -826,10 +712,6 @@ export function verifyWebAuthnUserOpSignature(
   return valid ? { valid: true, keyIndex } : refuse("the signature does not verify")
 }
 
-/**
- * The deploy-and-sweep operation that runs a signed rotation, through the tuple's deposit subsidy
- * once the SIPA holds the token. Refuses a subsidy that would not deploy this SIPA.
- */
 export async function buildBackupSweep(
   client: PublicClient,
   rotation: RotationIntent,
@@ -859,9 +741,7 @@ export async function buildBackupSweep(
 }
 
 export interface FundingAmount {
-  /** What the one-key account withdraws to the SIPA. */
   amount: bigint
-  /** What the two-key account receives on L2 once the SIPA is swept. */
   credited: bigint
   breakdown: {
     withdrawalFee: bigint
@@ -872,12 +752,6 @@ export interface FundingAmount {
   }
 }
 
-/**
- * The withdrawal that funds the sweep: every charge on the way to L2 plus the least credit a sweep
- * can bridge, one unit, since the portal refuses an empty deposit. The row's tip alone pays the
- * relayer. The withdrawal fee is the plain executor's own, not the deposit row's. Refuses a route no
- * relayer is paid to sweep.
- */
 export async function fundingAmount(
   client: PublicClient,
   args: { tuple: BackupRotationTuple; plainWithdrawalExecutor: Address; proverTip: bigint },

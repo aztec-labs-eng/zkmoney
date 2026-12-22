@@ -1,7 +1,3 @@
-/**
- * The capacity copy and gate for each eligibility, derived from real store states through 1146's evaluator, so the
- * wording follows the contract rather than a hand-written eligibility.
- */
 import { describe, expect, it } from "vitest"
 import {
   evaluateCapacityEligibility,
@@ -116,7 +112,6 @@ const failed: PortalCapacityState = {
   lastSnapshot: snapshot({ availableAtomic: 0n }),
   lastFetchedAt: NOW - 50_000,
 }
-/** A read whose reference L1 time failed for `reason`. */
 const referenceFailed = (reason: PortalCapacityReferenceFailure): PortalCapacityState => ({
   status: "unavailable",
   key,
@@ -395,7 +390,6 @@ describe("capacityFinding and capacityAllowsFunding", () => {
 })
 
 describe("fundingEligibility", () => {
-  /** A failed read after a snapshot fetched `age` ms ago. */
   const failedAfter = (
     over: Partial<PortalCapacitySnapshot>,
     lastWasFresh = true,

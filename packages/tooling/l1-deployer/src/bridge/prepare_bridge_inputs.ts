@@ -14,7 +14,6 @@ import {
   resolveWithdrawalExecutorInputs,
 } from './withdrawal_executor_pins.js';
 
-// The values of the environment and the L2 that the gadgets of every bridge of a root share.
 export type RootCommon = {
   chainId: number;
   registryAddress: string;
@@ -26,10 +25,6 @@ export type RootCommon = {
 
 export type SubsidyPricing = { startPriceWei: string; maxSubsidy: string };
 
-// The pricing set after root apply on each withdrawal subsidy of a bridge, from its gadgets seed. The plain withdrawal
-// executor's subsidy has a pricing for each flow, in IExecutor.Flow order: the withdrawal, then the three refunds. The
-// stablecoin withdrawal executor's subsidy pays only withdrawals, and it has its own withdrawal pricing in the seed. A
-// bridge without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
 export function withdrawalSubsidyPricing(gadgets: BridgeGadgets): {
   withdrawalFlowPricing: SubsidyPricing[];
   stablecoinWithdrawalPricing: SubsidyPricing;
@@ -48,12 +43,6 @@ export function withdrawalSubsidyPricing(gadgets: BridgeGadgets): {
   };
 }
 
-// The inputs of the gadgets of one bridge: the bridge module's variables and the evidence that records them. Oxide's
-// bridges file gives the bridge: its underlying token, Portal and L2 token. zk.money's seeds give the rest: the gadgets
-// seed their settings, and the ClaimFPC seed the ClaimFPC that the FPC funder pays. The withdrawal executors pay
-// `feesJar`, the jar of the run's fees. The fee beneficiary is an immutable of each executor, so it decides their
-// pinned runtimes. A bridge without a ClaimFPC seed deploys no FPC funder, so its `fpcFunder` is null. A local run
-// gives its own gadgets and ClaimFPC.
 export async function bridgeInputs(
   environment: string,
   id: string,
@@ -128,9 +117,6 @@ export async function bridgeInputs(
   };
 }
 
-// The root variables of one bridge: the inputs of its bridge module. `computed` gives the Portal and its runtime hash
-// from the bridges file, the ClaimFPC address of zk.money's ClaimFPC seed, null for a bridge without an FPC funder,
-// and the runtime pins of the withdrawal executor.
 export function bridgeVariables(
   environment: string,
   id: string,
@@ -172,7 +158,6 @@ export function bridgeVariables(
   };
 }
 
-// The Portal bindings that a root takes from the bridges file, by bridge key.
 export function portalBindings(bridges: Record<string, OxideBridge>) {
   return Object.fromEntries(
     Object.entries(bridges).map(([key, bridge]) => [

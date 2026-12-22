@@ -1,7 +1,3 @@
-/**
- * The action gate over a session: each action's verdict over the session's state. The policy is
- * `actionGate`, and `openActionGuard` starts an action from a press.
- */
 import type { RailQuery } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -20,7 +16,6 @@ import type { OpenRegistrationReads } from "./registration/openRegistration"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/useOpenRegistration"
 import { useSponsoredRailPending } from "./registration/useSponsoredRailPending"
 
-/** What the gate reads: the account and its registration, the rail, the rotations and the lock. */
 export type ActionSession = OpenRegistrationReads &
   Parameters<typeof useBalanceMoving>[0] &
   Parameters<typeof useRecordState>[0] & {

@@ -1,7 +1,3 @@
-/**
- * The all-user daily count: one identifier-free ping per browser per UTC day, once a wallet that
- * holds an account has opened, whatever the consent answer and never in demo mode.
- */
 import { memoryBackend, openDatabase, startRuntime } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -17,7 +13,6 @@ const { walletOpenedReport } = await import(
 )
 const { markWalletOpened } = await import("../../src/platform/storage/deviceKeys")
 
-/** The page's demo switch, which the demo case turns on. */
 const demo = { on: false }
 const pageDemo = { active: () => demo.on }
 const analytics = createAnalytics(captureLanding(Date.now()), pageDemo)
@@ -39,10 +34,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/**
- * One browser's page loads over its wallet database, each a session whose account opens on `open`
- * and whose first balance never shows.
- */
 function browser() {
   const h = sessions(startRuntime, {
     after: () => new Promise<boolean>(() => {}),

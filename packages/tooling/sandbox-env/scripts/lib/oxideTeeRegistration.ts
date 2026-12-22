@@ -12,18 +12,9 @@ export interface RegisterLiveEnclaveParams {
   enclaveUrl: string
   teeRegistry: TeeRegistryContract
   l1Client: ExtendedViemWalletClient
-  /** Its debug RPC mines blocks until the registration message is in the L1->L2 message tree. */
   node: AztecNode
 }
 
-/**
- * Registers a live mock enclave on a TeeRegistry whose validator is a MockNitroValidator. The mock
- * ignores attestation content and returns pointers set through setRegistrationPtrs, so the
- * attestation is a flat PCR0(48) || userData(32) byte concatenation: no signing, CBOR, or cert chain.
- *
- * An enclave already registered on the registry is not registered again; its registration message
- * is still awaited, so a re-run after a crash completes the registration.
- */
 export async function registerLiveEnclave(params: RegisterLiveEnclaveParams): Promise<void> {
   const { teeRegistry, l1Client } = params
   const { attestation, userData } = await fetchUnverifiedAttestation(params.enclaveUrl)
@@ -37,8 +28,6 @@ export async function registerLiveEnclave(params: RegisterLiveEnclaveParams): Pr
       `Enclave ${tee.toString()} is already registered on TeeRegistry ${teeRegistry.address}.`,
     )
   } else {
-    // L1 block time, not wall-clock time: the harness can warp Anvil ahead, and the registry checks
-    // the attestation's freshness against block.timestamp.
     const latestBlock = await l1Client.getBlock()
     const nitroValidator = await l1Client.readContract({
       address: teeRegistry.address.toString(),

@@ -1,7 +1,3 @@
-/**
- * What a backup add costs and how long it takes: the quote before it starts, and where a paid add
- * stands against it. Amounts are in the fee token, an 18-decimal dollar token.
- */
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import type { FundingAmount } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
@@ -9,24 +5,15 @@ import type { BackupRotationPhase, BackupRotationRecord } from "./backupRotation
 import { withOperation, type OperationIndex } from "../operations/operations"
 import { fundingInFlight, fundingSent, fundingState, moveSendLanded } from "./rotationTransition"
 
-/** A proven funding's release, its sweep, and Ethereum finalizing that sweep. */
 const SETTLE_MS = 15 * 60_000
 
-/** The time of an add planned without one: the wait the Fund step quotes. */
 export const BACKUP_ADD_TAKES_MS = 40 * 60_000
 
-/**
- * How far past its bound a paid add counts as delayed. The bound takes the prover's usual
- * latency, so this leaves room for a slow proof, release or sweep.
- */
 export const BACKUP_ADD_DELAYED_AFTER_MS = 15 * 60_000
 
-/** What an add charges. The credit that lands on the two-key account stays the user's. */
 export interface BackupAddFees {
   total: bigint
-  /** Every charge but the sweep tip; gas does not move them. */
   fixed: bigint
-  /** The sweep tip, which pays the sweep's Ethereum gas. */
   network: bigint
 }
 
@@ -38,15 +25,8 @@ export function backupAddFees(
   return { total, fixed: total - network, network }
 }
 
-/** The figures shown before the add starts. */
 export type BackupAddQuote = BackupAddFees
 
-/**
- * The most an add takes from paying to the last approval: the bound the delayed rule reads. The
- * funding's burn lands within `landingSeconds`. With no prover tip it waits for its epoch's full
- * proof, at worst a whole epoch and a full proof after it lands, wherever in the epoch that is.
- * Then it settles on Ethereum.
- */
 export function backupAddTakesMs(
   landingSeconds: number,
   epoch: { epochDuration: number; slotDuration: number },
@@ -56,14 +36,9 @@ export function backupAddTakesMs(
   return Math.round((landingSeconds + epochSeconds + fullProofSeconds) * 1000) + SETTLE_MS
 }
 
-/** A funding of the record went out and was not lost: the add has charged the user. */
 const charged = (record: Pick<BackupRotationRecord, "fundings">, ops: OperationIndex): boolean =>
   fundingInFlight(record, ops) || record.fundings.some((f) => fundingState(f, ops) === "swept")
 
-/**
- * The add waits, before charging anything, for its sweep to run again: the route check before
- * publishing and funding parked it.
- */
 export const waitsOnGas = (
   record: Pick<BackupRotationRecord, "phase" | "attention" | "suspended" | "fundings">,
   ops: OperationIndex,
@@ -73,20 +48,12 @@ export const waitsOnGas = (
   (record.suspended === "signed" || record.suspended === "published") &&
   !charged(record, ops)
 
-/** Phases a paid add waits on the chain in, before the move asks for the last approval. */
 const WAITING: ReadonlySet<BackupRotationPhase> = new Set(["funded", "swept", "installed"])
 
 export interface BackupAddTiming {
-  /** Past its time by {@link BACKUP_ADD_DELAYED_AFTER_MS}, or held until its sweep runs again. */
   delayed: boolean
 }
 
-/**
- * Whether a paid add is past its quoted time, counted from the start of the latest funding sent,
- * as its withdraw Operation joined from `ops` holds it. A sent funding whose Operation is gone
- * started long ago: it is delayed. Undefined before a funding goes out and once the add no longer
- * waits on the chain.
- */
 export function backupAddTiming(
   record: BackupRotationRecord,
   ops: OperationIndex,
@@ -103,22 +70,16 @@ export function backupAddTiming(
   return { delayed: parked || now >= expectedAt + BACKUP_ADD_DELAYED_AFTER_MS }
 }
 
-/** When a funding burn is released, from the withdrawal estimator. */
 export interface BackupAddRelease {
-  /** Seconds until the burn lands: this device's expected landing, or 0 for a burn that has. */
   landingSeconds: number
-  /** A landed burn's block time, in seconds: the ETAs run from it. */
   landedAt?: number
-  /** Seconds from the landing to the release, without a prover tip and with one. */
   standardEtaSeconds: number
   tippedEtaSeconds: number
-  /** Ethereum's slot, which the settled depth counts in. */
   l1SlotSeconds: number
 }
 
 export interface BackupAddEta {
   seconds: number
-  /** `seconds` counts down from a time on the funding's row; false for a typical wait. */
   remaining: boolean
 }
 
@@ -127,20 +88,11 @@ export type BackupFundingRow = Pick<
   "phase" | "startTime" | "minedAt" | "phaseEnteredAt" | "endTime" | "proverTip"
 >
 
-/** The Ethereum slots a relayer takes to send the release or the sweep once it can. */
 const RELAYER_PICKUP_SLOTS = 2
 
-/** The sweep's pickup, then its block settled. */
 const sweepSeconds = (l1SlotSeconds: number) =>
   (RELAYER_PICKUP_SLOTS + Number(L1_SETTLED_DEPTH)) * l1SlotSeconds
 
-/**
- * The add's wait on the network, from the funding's send to its sweep settled: the typical wait
- * before the funding lands, the time left by the row's phase once it has. Zero once the sweep is
- * seen or the countdown has run out. Undefined where there is nothing to estimate: a failed burn,
- * or a phase the add never passes through. The row's own tip picks the release; `speed` stands in
- * before there is a row.
- */
 export function backupAddEta(
   record: Pick<BackupRotationRecord, "phase" | "attention" | "suspended"> | undefined,
   funding: BackupFundingRow | undefined,
@@ -165,7 +117,6 @@ export function backupAddEta(
       return { seconds: release.landingSeconds + eta + tail, remaining: false }
     case "l2_mined":
     case "awaiting_proven": {
-      // The device's first sighting stands in until the block's time is read.
       const landedAt = release.landedAt === undefined ? undefined : release.landedAt * 1000
       return left(landedAt ?? funding.minedAt ?? funding.startTime, eta + tail)
     }
@@ -178,13 +129,11 @@ export function backupAddEta(
   }
 }
 
-/** A funding of the add, in base units: what leaves the balance, and the part that comes back. */
 export interface BackupFundingSplit {
   sent: bigint
   credited: bigint
 }
 
-/** What the add charged: the plan's funding, its fees being what does not come back. */
 export function backupAddCharged(
   record: Pick<BackupRotationRecord, "plan" | "fundings">,
   ops: OperationIndex,
@@ -194,7 +143,6 @@ export function backupAddCharged(
   return { sent: BigInt(plan.fundingAmount), credited: BigInt(plan.credited) }
 }
 
-/** What the move sent to the two-key account, by token: every send included and not reverted. */
 export function backupAddMoved(
   record: Pick<BackupRotationRecord, "move">,
 ): ReadonlyMap<string, bigint> {

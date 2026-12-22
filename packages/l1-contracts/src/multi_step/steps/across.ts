@@ -9,11 +9,8 @@ export type AcrossDeposit<In extends Address = Address> = {
   outputToken: Address;
   outputDecimals: number;
   recipient: Address;
-  /** In input token units. */
   fee: bigint;
-  /** Refunded on L1 when no relayer fills. */
   refundTo: Address;
-  /** Seconds after the deposit opens on L1 until it expires. */
   fillDeadlineOffset: number;
 };
 

@@ -1,4 +1,3 @@
-/** The claim-to-wallet modal's bridge route: its quote, kept while a new tip prices it, and its leg. */
 import { describe, expect, it } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/front-core"
@@ -52,7 +51,6 @@ const priced = (proverTip: bigint, withdrawalRelayerTip = 0n) =>
     proverTip,
   } as BridgeOutPriced)
 
-/** A flow over a quote Query whose loads wait for `answer`. */
 function setup() {
   const waiting: ((quote: BridgeOutPriced | Error) => void)[] = []
   const { bridgeOutQuote } = bridgeOutQueries(
@@ -92,7 +90,6 @@ describe("claim to another chain", () => {
       quote: priced(TIP),
       proverTip: TIP,
     })
-    // The fee is what the amount does not land, in DAI units.
     expect(bridge(read).feeAtomic).toBe(AMOUNT - 24_500_000n * 10n ** 12n)
   })
 

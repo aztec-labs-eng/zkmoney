@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * A fresh-browser sign-in whose installed-key read names no account: the account the passkey's user
- * handle names is read, and a backup that account installed opens its envelope from the one
- * assertion. A root, whose handle names no such account, keeps its second assertion.
- */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { describe, expect, it, vi } from "vitest"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
@@ -30,14 +25,12 @@ const { enterWithPasskey } = await import(
   "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 )
 const { credentialIdToMetadata, parseKeyMetadata } = await import("@obsidion/front-core")
-/** A key as a tag read lists it. */
 const listed = (pubkeyHex: string, metadata: `0x${string}`) => ({
   pubkeyHex,
   metadata,
   parsed: parseKeyMetadata(metadata),
 })
 const OXIDE_ACCOUNT = `0x${"33".repeat(20)}` as const
-/** The account factory the installed-key read's catalog names. */
 const FACTORY = `0x${"11".repeat(20)}` as const
 const resolvedTo = (keys: ReturnType<typeof listed>[]) => async (tag: string) => ({
   kind: "resolved" as const,
@@ -105,7 +98,6 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
 
   type Created = Awaited<ReturnType<typeof freshBrowserWithPasskey>>["created"]
   type Lookup = NonNullable<Parameters<typeof enterWithPasskey>[3]["lookup"]>
-  /** The credential listed by hash under `pubkey`, beside an envelope sealed under another PRF. */
   async function backupListing(created: Created, pubkey: string) {
     const { sealMasterKey } = await import("@obsidion/front-core")
     const { backupKeyEntry } = await import("@obsidion/sdk")
@@ -204,7 +196,6 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
     }
   })
 
-  /** Real time with the fake clock held still: whether `done` comes true within two seconds. */
   async function clockHeldUntil(done: () => boolean) {
     const deadline = performance.now() + 2_000
     while (!done() && performance.now() < deadline) {
@@ -392,7 +383,6 @@ describe("a root L1 does not hold yet settles from the account record, which nam
     })
     expect(result).toMatchObject({ entered: false, reason: "unclaimed", recordTag: "alice" })
     expect(ceremony.asserts).toHaveLength(1)
-    // What the resumed registration reads, and the install it rebuilds from it.
     const { passkeyMap } = openTestSession().device.get()
     const found = accountBackupFor(passkeyMap, "localhost", ADDR)
     expect(found).toBeDefined()

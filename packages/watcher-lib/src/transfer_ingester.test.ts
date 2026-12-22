@@ -24,7 +24,6 @@ function inMemoryCursorStore(initial?: BlockRef): CursorStore {
   };
 }
 
-/** Records every batch handed to `onEvents`, in call order. */
 function recordingSink() {
   const batches: TransferEvent[][] = [];
   const reorgs: bigint[] = [];
@@ -42,7 +41,6 @@ function recordingSink() {
   };
 }
 
-/** A transfer log keyed by the block it lands in; `getLogs` returns those within the queried range. */
 function transferLog(to: Address, block: bigint, logIndex = 0) {
   return {
     transactionHash: `0x${block.toString(16).padStart(64, '0')}` as Hex,
@@ -157,7 +155,6 @@ describe('TransferIngester', () => {
 
     await ingester.ingestUpTo(10n, defaultHash(10n));
 
-    // Window [1,5] merges both tokens' events sorted by (block, logIndex); window [6,10] has only token A's.
     expect(batches).toEqual([
       [
         expect.objectContaining({ token: TOKEN_B, block: 2n }),
@@ -209,8 +206,6 @@ describe('TransferIngester', () => {
 
   it('calls onReorg with the rewound block before rescanning', async () => {
     const { onEvents, onReorg, reorgs } = recordingSink();
-    // The cursor believes block 160 has `defaultHash(160)`, but the chain's actual hash at 160 differs — i.e. the
-    // block the cursor last scanned was reorged out.
     const cursorStore = inMemoryCursorStore({ block: 160n, hash: defaultHash(160n) });
     const forkHeight = 155n;
     const hashAt = (n: bigint): Hex =>
@@ -290,7 +285,6 @@ describe('TransferIngester', () => {
     scans.length = 0;
     await ingester.ingestUpTo(10n, defaultHash(10n));
 
-    // The retry rescans from the previous tip (block 1), not from where the failed attempt stopped.
     expect(scans).toEqual([
       { fromBlock: 1n, toBlock: 5n },
       { fromBlock: 6n, toBlock: 10n },

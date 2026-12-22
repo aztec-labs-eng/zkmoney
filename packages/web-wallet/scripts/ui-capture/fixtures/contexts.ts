@@ -11,7 +11,6 @@ const unavailable = () => {
   throw new WalletError("invariant", "Unmocked contract operation in a UI capture")
 }
 const opaque = new Proxy({}, { get: (_target, key) => (key === "then" ? undefined : unavailable) })
-// The chain clock probes the tip before it reads a header, so both reads are stubbed.
 const node = {
   getBlockNumber: async () => 1,
   getBlockData: async () => ({
@@ -45,9 +44,6 @@ const ready: Record<string, unknown> = {
 const built = Object.fromEntries(
   Object.entries(ready).map(([name, value]) => [name, { status: "ready", value }]),
 )
-// Only explicitly listed UI consumers read these services as built, and the page's rollup as the
-// built wallet's. WalletGate, provider setup, sync loops, and transaction implementations continue
-// to read the real session services.
 export const useStore = ((store: ReadonlyStore<unknown>, select?: (v: unknown) => unknown) => {
   const { page } = useSession()
   const named = (store as { name?: string }).name

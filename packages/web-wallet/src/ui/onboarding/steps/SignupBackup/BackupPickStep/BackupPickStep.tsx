@@ -22,18 +22,10 @@ import { signupPasskeyManager } from "../signupPasskeyRow"
 
 function lead(root: SignupPasskey, manager: string | undefined): string {
   if (root.securityKey) return copy.backup.leadKey
-  // A device-bound passkey, such as Windows Hello's, is lost with the device.
   if (manager && !root.deviceBound) return fmt(copy.backup.leadManager, { manager })
   return copy.backup.leadDevice
 }
 
-/**
- * A3: where the backup lives, before the account derives. A laptop picks another device; a phone,
- * with nothing to pick, names the tag and goes on to its own prompt. A backup in the sign-up
- * passkey's own manager, or one whose credential id no backup key can carry, comes back here,
- * refused; any other refused backup shows the refusal card, whose one way on is the picker again.
- * Any other failed add shows its `error` here, and Add tries again.
- */
 export function BackupPickStep({
   root,
   tag,
@@ -47,11 +39,9 @@ export function BackupPickStep({
   onClose,
 }: {
   root: SignupPasskey
-  /** Bare tag the backup is for, named on a phone's sheet. */
   tag: string
   refused: SignupBackupRefusal | undefined
   refusal?: RouteRefusal
-  /** Why the last add failed, as words. */
   error?: string
   busy: boolean
   onAdd: (choice?: BackupAddChoice) => void

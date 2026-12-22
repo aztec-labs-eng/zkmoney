@@ -1,5 +1,4 @@
 // @vitest-environment node
-// A name of the user's own claimed over the registration still owed its deposit.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PendingRegistrationRecord, Session } from "@obsidion/front-core"
 import { claimWith } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
@@ -22,7 +21,6 @@ const account = {
 const DRAWN = "brave-otter-42"
 
 let session: Session
-/** The claim the sheet runs, over the test session's stores. */
 let over: ClaimOver
 
 async function seed(patch: Partial<PendingRegistrationRecord> = {}) {
@@ -121,7 +119,6 @@ describe("chooseOwnName", () => {
       phase: "submitting",
       startTime: 1,
     })
-    // A reload: the page's withdrawals have yet to load when the tap lands.
     closeTestSession()
     session = openTestSession()
     expect(session.withdrawals.list.get().hydrated).toBe(false)

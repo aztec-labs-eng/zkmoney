@@ -1,4 +1,3 @@
-// A registration's refund read off L1 receipts and balances, over the real stores.
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import { openDatabase, type Database } from "../../src/engine/store/database"
@@ -26,7 +25,6 @@ const HASH = `0x${"66".repeat(32)}` as Hex
 const LATER = `0x${"88".repeat(32)}` as Hex
 const MAINNET_DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as Address
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
-/** What a refund must reach to buy entry here. */
 const FLOOR = 5n * DAI
 
 const RECORD: PendingRegistrationRecord = {
@@ -46,7 +44,6 @@ const RECORD: PendingRegistrationRecord = {
   retries: 3,
   startTime: 1,
 }
-/** An earned registration quoted the standard schedule: what the earned price recovers from. */
 const TERMS = {
   deadline: 0,
   fee: String(10n * DAI),
@@ -70,7 +67,6 @@ const RAIL: SipaDeposit = {
   startTime: 1,
 }
 
-/** A transfer of `amount` of `token` from `from`, as a receipt log. */
 const transfer = (amount: bigint, token: Address = TOKEN, from: Address = SIPA) => ({
   address: token,
   topics: encodeEventTopics({ abi: erc20Abi, eventName: "Transfer", args: { from, to: TARGET } }),
@@ -122,7 +118,6 @@ function open() {
   return { sipaDeposits, registrations, recovery }
 }
 
-/** Lays `patch` over the record saved at `key`, past the transition, as a fixture. */
 async function force<R>(key: string, read: () => Promise<R | undefined>, patch: Partial<R>) {
   const held = await read()
   await db.write(async (w) => w.put(key, encodeRecord({ ...held, ...patch })))
@@ -164,22 +159,18 @@ describe("registrationNeedsRefund", () => {
     expect(registrationNeedsRefund({ ...RECORD, phase: "confirmed" }, TERMS, true, SEEN)).toBe(
       false,
     )
-    // A deposit clearing this schedule's floor completes at the price it committed to.
     expect(registrationNeedsRefund(RECORD, TERMS, true, 15n * DAI)).toBe(false)
     expect(registrationNeedsRefund({ ...RECORD, fee: earned.fee }, earned, true, SEEN)).toBe(false)
   })
 
   it("calls for a refund on the committed fee alone", () => {
-    // A fee under the relayer's sweep cut, and one the terms disagree with, both stand on their own.
     expect(registrationNeedsRefund(RECORD, TERMS, true, SEEN, 20n * DAI)).toBe(true)
     expect(registrationNeedsRefund(RECORD, { ...TERMS, fee: String(3n * DAI) }, true, SEEN)).toBe(
       true,
     )
-    // With no minimum to price a floor, the committed fee decides it.
     const unpriced = { ...TERMS, minDeposit: undefined }
     expect(registrationNeedsRefund({ ...RECORD, phase: "funded" }, unpriced, true, SEEN)).toBe(true)
     expect(registrationNeedsRefund(RECORD, unpriced, true, SEEN)).toBe(true)
-    // A legacy fee below the deployed sweep floor needs the refund however well the deposit covers.
     const legacy = { ...RECORD, fee: "0" }
     const legacyTerms = { ...TERMS, fee: "0", feeWaived: true }
     expect(registrationNeedsRefund(legacy, legacyTerms, true, SEEN)).toBe(false)
@@ -199,7 +190,6 @@ describe("registrationNeedsRefund", () => {
 describe("a refund confirmed off any surface", () => {
   it("is kept through a later recovery of another token, and only an accepted token's counts", async () => {
     const { recovery } = stores
-    // Another token recovered off the address is not the registration's refund.
     await recovery.confirmed(SIPA, TARGET, LATER, readReceipt)
     expect(recovery.refunded(RECORD)).toBe(false)
     await recovery.confirmed(SIPA, TOKEN, HASH, readReceipt)
@@ -359,7 +349,6 @@ describe("assertRefunded", () => {
   it("writes nothing when read, and reconciliation remembers the refund the rail shows", async () => {
     await markRefunded()
     expect(stores.recovery.refunded(RECORD)).toBe(true)
-    // A write the read started would have landed by the next task.
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(live()?.refunds).toBeUndefined()
     await stores.recovery.reconcile(RECORD)
@@ -445,7 +434,6 @@ describe("a refund submitted in an earlier session", () => {
 
 describe("a mainnet address funded in a swapped stable", () => {
   const record = { ...RECORD, depositToken: MAINNET_DAI, l1ChainId: 1 }
-  // Each part alone is short of the floor that buys entry; together they clear it.
   const part = (FLOOR * 3n) / 5n
   const daiPart = transfer(part, MAINNET_DAI)
   const usdcPart = transfer(part / 10n ** 12n, USDC)
@@ -458,7 +446,6 @@ describe("a mainnet address funded in a swapped stable", () => {
   it("pools a deposit refunded one token at a time toward the entry it earned", async () => {
     await registration({ phase: "funded", fundedAt: 5 })
     await stores.recovery.confirmed(SIPA, MAINNET_DAI, HASH, async () => moved(daiPart) as never)
-    // The DAI part alone buys no entry; the stamp stays for the stable still at the address.
     expect(live()).toMatchObject({ phase: "funded", fundedAt: 5 })
     await stores.recovery.confirmed(SIPA, USDC, LATER, async () => moved(usdcPart) as never)
     expect(live()).toMatchObject({
@@ -472,8 +459,6 @@ describe("a mainnet address funded in a swapped stable", () => {
       amount: 2n * part,
       txHash: LATER,
     })
-    // The pool stands only on receipts read now: a smaller transfer shrinks it, a failure drops it
-    // to the largest single refund, and an unread receipt holds the restart.
     reads(moved(transfer(part / 3n, MAINNET_DAI)))
     await expect(stores.recovery.assertRefunded(record)).resolves.toEqual({
       amount: part + part / 3n,

@@ -4,7 +4,6 @@ import { readMetadataStateHash } from "@obsidion/l1-contracts/registration_contr
 import { zeroHash, type Address } from "viem"
 import type { OxideTokenSandbox } from "../../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
 
-/** Governance installs an empty destination registry. Wallet migration never submits this write. */
 export async function replaceMetadataRegistry(sandbox: OxideTokenSandbox, owner: Address) {
   const { relayerWallet: wallet, publicClient: client, l1Deployment: d } = sandbox.oxideStack
   const registry = await deployAccountMetadataRegistry(wallet, client, d.nameRegistry)

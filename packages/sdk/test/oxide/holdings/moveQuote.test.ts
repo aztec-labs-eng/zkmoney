@@ -32,16 +32,13 @@ const FEES = await estimateL1OperationFeeValues({
 } as unknown as PublicClient)
 const ETH_USD = 3000n * 10n ** ETH_USD_FEED_DECIMALS
 const ONE = 10n ** 18n
-/** Assets per share. */
 const RATE = (105n * ONE) / 100n
 const BALANCE_SLOT = 2n
-/** The simulated `execute`, including its intrinsic gas. */
 const SIMULATED_GAS = 400_000n
 const ROUTE_GAS = SIMULATED_GAS - 21_000n
 const AMOUNT = 1_000n * ONE
 const NO_MEMO = Buffer.alloc(0)
 
-/** What the executor's simulated `execute` routes: its amount less the relayer tip it pays. */
 function routedBy(data: Hex): bigint {
   const { args } = decodeFunctionData({ abi: MultiStepExecutorAbi, data })
   if (args.length !== 4) throw new Error("not the executor's execute")
@@ -51,19 +48,13 @@ function routedBy(data: Hex): bigint {
 
 const BPS = 10_000n
 
-/**
- * A USDS vault paying `RATE` per share, less its fees, an ETH/USD feed, and a route that runs in
- * `SIMULATED_GAS` unless it routes more than `capacity`.
- */
 function fakeChain({
   reverts = false,
-  /** Each block read sees a base fee this much higher, as gas drifts between quotes. */
   baseFeeStep = 0n,
   depositFeeBps = 0n,
   redeemFeeBps = 0n,
   capacity = undefined as bigint | undefined,
 } = {}) {
-  /** The amount each simulated route got. */
   const routes: bigint[] = []
   let baseFee = BASE_FEE
   const readContract = async ({
@@ -131,7 +122,6 @@ function fakeChain({
   }) as unknown as PublicClient
 }
 
-/** The wallet's tip for the release, paid in a token worth `usdPerToken`. */
 function releaseTip(usdPerToken: bigint) {
   const usdPerEth = weiToUSD(WEI_PER_ETH, ETH_USD)
   const tokenWeiPerEth = (usdPerEth * ONE + usdPerToken - 1n) / usdPerToken
@@ -164,7 +154,6 @@ const quote = async (
   })
 
 describe("RELEASE_GAS_WITHOUT_ROUTE", () => {
-  /** Releases on a mainnet fork at the vendor pin: the gas spent, and the route's simulated gas. */
   const MEASURED = [
     { release: "None in", real: 378_631n, route: 238_215n },
     { release: "None out", real: 357_134n, route: 216_870n },
@@ -221,7 +210,6 @@ describe("quoteMove", () => {
       const onTop = await quote(chain, direction, { proverTip: ONE, tipsOnTop: true })
       expect(onTop.routed).toBe(AMOUNT)
       expect(onTop.amount).toBe(AMOUNT + ONE + onTop.relayerTip)
-      // Quoting that gross again prices a newer tip, so the route comes up short.
       const again = await quote(chain, direction, { proverTip: ONE, amount: onTop.amount })
       expect(again.routed).toBeLessThan(AMOUNT)
     },

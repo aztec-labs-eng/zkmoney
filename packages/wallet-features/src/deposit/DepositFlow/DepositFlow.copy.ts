@@ -1,11 +1,8 @@
 export default {
   label: "Deposit",
   title: "Add money",
-  // Proposed copy, pending review: the picker header's chip.
   connectWallet: "Connect wallet",
-  // Proposed copy, pending review: how long a deposit on a network takes.
   networkEta: "About {minutes} min",
-  /** The intro step a payment opens on. */
   intro: {
     from: "Deposit from",
     noteBridge: "Connect the wallet holding your {coin} on {network} to deposit.",
@@ -16,7 +13,6 @@ export default {
     address: "Show deposit address",
     addressDetail: "Send from any exchange or wallet",
     soon: "Coming soon",
-    /** Followed by the L1's name as a link that switches to it, then `l1OnlyAfter`. */
     l1Only: "Deposit addresses work on {network} only. Switch to",
     l1OnlyAfter: "or connect your wallet above.",
     wallet: "Connect wallet",

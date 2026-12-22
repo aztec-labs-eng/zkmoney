@@ -1,7 +1,3 @@
-// Optional HTTP basic auth for the vite dev/preview server, on when a user is configured (empty
-// counts as unset): `BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview` rehearses the challenge the
-// deployed CDN applies in its viewer-request function (credential in the distribution's
-// KeyValueStore — see iac/modules/app-tier/modules/web-wallet).
 import { createHash } from "node:crypto"
 import { PAY_PAGE_PATH } from "./socialPreview"
 import { STARTUP_IMAGE_PATH } from "./startupImages"
@@ -36,22 +32,15 @@ export function checkBasicAuth(
       ) {
         return "ok"
       }
-    } catch {
-      // malformed base64
-    }
+    } catch {}
   }
   return "challenge"
 }
 
 export const BASIC_AUTH_CHALLENGE = 'Basic realm="zk.money wallet"'
 
-// A shared link lands in a chat as /link#…, /request#…, /split#… or /pay/<tag>; the crawler behind the card
-// fetches the path alone and cannot answer a challenge, as does a wallet app fetching the
-// WalletConnect icon. The link pages and both images are public to GET and HEAD, as on the CDN.
-// Exact paths: nothing under them, and /claim stays gated.
 const LINK_PREVIEW_PATHS = new Set(["/og.png", "/favicon.png", "/link", "/request", "/split"])
 
-// What a phone fetches without the login to add the wallet to its Home Screen.
 const HOME_SCREEN_PATHS = new Set([
   "/manifest.webmanifest",
   "/apple-touch-icon.png",
@@ -59,7 +48,6 @@ const HOME_SCREEN_PATHS = new Set([
   "/icon-512.png",
 ])
 
-/** Whether the request is served without a credential: a link preview or a wallet icon. */
 export function isPublicPath(method: string | undefined, path: string): boolean {
   return (
     (method === "GET" || method === "HEAD") &&
@@ -70,8 +58,6 @@ export function isPublicPath(method: string | undefined, path: string): boolean 
   )
 }
 
-// Same name and attributes as the CDN's cookie (function/viewer-response.js beside the
-// viewer-request function).
 export const BASIC_AUTH_COOKIE = "__Host-basic-auth"
 const REMEMBER_ATTRIBUTES = "Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000"
 
@@ -83,9 +69,6 @@ function cookieValue(header: string | undefined, name: string): string | undefin
   return undefined
 }
 
-// Browsers drop basic-auth credentials when they quit, so the CDN answers a header login with a
-// long-lived cookie it accepts on its own; this rehearses that. `setCookie` is set when the cookie
-// needs issuing. The token derives from the credentials, so changing them revokes it.
 export function gateBasicAuth(
   headers: { authorization?: string; cookie?: string },
   env: Record<string, string | undefined> = process.env,

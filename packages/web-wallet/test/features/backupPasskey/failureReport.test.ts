@@ -1,12 +1,7 @@
-/**
- * Guards: a backup bug report names the failure, carries the passkey snapshot of the attempt it
- * ended, and never carries the error's message.
- */
 import { testErrors } from "../../support/errors"
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-// Before the report's endpoint is read.
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
 import { backupFailure } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"

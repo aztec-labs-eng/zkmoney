@@ -16,7 +16,6 @@ const published = {
   maxNoteAmount: CAP.toString(),
 }
 
-/** A portal that holds `teeRegistry` and `cap` on L1. */
 const portal = (teeRegistry = TEE_REGISTRY, cap = CAP) =>
   ({
     address: EthAddress.fromString(PORTAL),

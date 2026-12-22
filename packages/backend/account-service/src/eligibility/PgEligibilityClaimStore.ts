@@ -10,14 +10,9 @@ export interface EligibilityClaim {
 
 const bytes32 = (v: bigint | string) => Buffer.from(BigInt(v).toString(16).padStart(64, "0"), "hex")
 
-/** Burns a past-user nullifier and grants the claimant's entitlement in one transaction. */
 export class PgEligibilityClaimStore {
   constructor(private readonly pool: Pool) {}
 
-  /**
-   * "created" on the first claim; "repeat" when the same subject claims the same nullifier again.
-   * `entitle: false` burns the nullifier only, for a proof spent on a name grant with no subject.
-   */
   async claim(
     input: EligibilityClaim & { subject: string | null; merkleRoot: string },
     { entitle = true }: { entitle?: boolean } = {},
@@ -37,7 +32,6 @@ export class PgEligibilityClaimStore {
           `SELECT subject FROM eligibility_claims WHERE category = $1 AND nullifier = $2`,
           [input.category, nullifier],
         )
-        // A claim with no subject is never this caller's to repeat.
         if (subject === null || existing.rows[0]?.subject !== subject) {
           throw new HttpError(409, "past_user_claimed")
         }
@@ -60,7 +54,6 @@ export class PgEligibilityClaimStore {
     }
   }
 
-  /** What a nullifier was spent for: null when spent with no subject, undefined when unspent. */
   async subjectOf(category: number, nullifier: bigint): Promise<string | null | undefined> {
     const { rows } = await this.pool.query<{ subject: string | null }>(
       `SELECT subject FROM eligibility_claims WHERE category = $1 AND nullifier = $2`,
@@ -69,7 +62,6 @@ export class PgEligibilityClaimStore {
     return rows[0]?.subject
   }
 
-  /** Records nullifiers the campaign burned, with the claimant when known; returns how many were new. */
   async importClaims(claims: (EligibilityClaim & { subject?: string | null })[]): Promise<number> {
     const result = await this.pool.query(
       `INSERT INTO eligibility_claims (category, nullifier, subject)

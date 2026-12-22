@@ -11,7 +11,6 @@ export { deployStablecoinWithdrawalExecutor } from './deploy_stablecoin_withdraw
 export { deployStablecoinWithdrawalSubsidy } from './deploy_stablecoin_withdrawal_subsidy.js';
 export { type DeployMigrationExecutorArgs, deployMigrationExecutor } from './deploy_migration_executor.js';
 
-// Periphery: name registry + stealth-deposit resolver.
 export { deployContract } from './deploy_contract.js';
 export { deployEntryPoint } from './deploy_entry_point.js';
 export { deployMockPortal } from './deploy_mock_portal.js';

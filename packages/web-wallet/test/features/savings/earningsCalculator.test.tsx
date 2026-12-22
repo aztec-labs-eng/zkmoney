@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The calculator's figures: the start amount, and the steps and bars it shows. */
 import { describe, expect, it } from "vitest"
 import { RATE_SCALE } from "@obsidion/core/savingsRate"
 import {
@@ -9,17 +8,14 @@ import {
   groupSteps,
 } from "../../../src/ui/savings/EarningsCalculator"
 
-/** A yearly rate of `tenths` tenths of a percent, at `RATE_SCALE`. */
 const tenths = (n: bigint) => (n * RATE_SCALE) / 1000n
 
 describe("EarningsCalculator", () => {
   it("starts from the Savings balance to the cent, else Main's DAI, else the default", () => {
     const ONE = 10n ** 18n
     expect(calculatorStart({ savings: 714287899390558444472n, main: 50n * ONE })).toBe(714.28)
-    // Dust or no Savings: Main's DAI, the same way.
     expect(calculatorStart({ savings: ONE / 2n, main: 1284_5n * 10n ** 17n })).toBe(1284.5)
     expect(calculatorStart({ savings: 0n, main: 50n * ONE + 999n })).toBe(50)
-    // Dust everywhere, or nothing known yet: today's default.
     expect(calculatorStart({ savings: ONE / 2n, main: ONE - 1n })).toBe(500)
     expect(calculatorStart({})).toBe(500)
     expect(calculatorStart()).toBe(500)
@@ -52,12 +48,10 @@ describe("EarningsCalculator", () => {
       expect(ends(years, maxBars).length).toBeLessThanOrEqual(maxBars)
       expect(ends(years, maxBars).at(-1)).toBe(years)
     }
-    // A 342 px chart (a 390 px screen minus the sheet's padding) holds five bars; a 576 px desktop sheet nine.
     expect(barsThatFit(342)).toBe(5)
     expect(barsThatFit(327)).toBe(5)
     expect(barsThatFit(576)).toBe(9)
     expect(barsThatFit(0)).toBe(1)
-    // Months need only their three letters: a 342 px chart holds nine, a 576 px desktop sheet twelve.
     expect(barsThatFit(342, 28)).toBe(9)
     expect(barsThatFit(576, 28)).toBe(16)
   })

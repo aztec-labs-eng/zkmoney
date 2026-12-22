@@ -38,7 +38,6 @@ const ctx = (eta?: { remaining: boolean; seconds: number }): WordsContext =>
     vaults: new Map([["usds", { name: "USDS", coin: "usds.svg" }]]),
   } as unknown as WordsContext)
 
-/** What a row shows: its title, the line under it, and its figure. */
 const row = (feedItem: FeedItem, context = ctx()) => {
   const words = entryWords(feedItem, context)
   return [words.title, entryLine(words, activityStatus(feedItem), feedItem.ts), words.amount]

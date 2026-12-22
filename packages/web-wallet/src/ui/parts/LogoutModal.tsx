@@ -15,7 +15,6 @@ export function LogoutModal({
   onClose: () => void
   onConfirm: () => void
 }) {
-  // Read live: the warning clears by itself if the transaction settles while the sheet is open.
   const losesTransaction = useLeavingLosesTransaction(session)
   return (
     <Modal

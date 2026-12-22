@@ -22,7 +22,6 @@ export default defineConfig({
     ...base.resolve,
     alias: {
       ...base.resolve?.alias,
-      // Vitest resolves these cross-package backend imports from the wallet root (ERR_LOAD_URL for pg).
       "cors": backendRequire.resolve("cors"),
       "dotenv": backendRequire.resolve("dotenv"),
       "pg": backendRequire.resolve("pg"),

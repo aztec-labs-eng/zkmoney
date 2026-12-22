@@ -25,7 +25,6 @@ export default {
     "This withdrawal was interrupted before it finished. The amount is still in your balance.",
   "withdrawal.reorged": "Your withdrawal didn't go through. The network undid it.",
   "withdrawal.dropped": "Your withdrawal didn't go through. You can try again.",
-  // Proposed: the error this replaces named the tab's state after the colon.
   "withdrawal.inactiveTab": "This tab is not the active zk.money tab.",
   "withdrawal.failed": "Withdrawal failed",
   "sponsorship.paused": "Nothing was sent. Try again later.",
@@ -53,7 +52,6 @@ export default {
   "onboarding.attemptRestarted":
     "This signup attempt was restarted in another tab. Continue there.",
   "registration.ticketRefused": "We couldn't finish setting up your account. Try again.",
-  // Proposed copy, pending review.
   "registration.replaceWaiting":
     "The original address is still being published. Try again in a few minutes.",
   "registration.walletDisconnected":
@@ -96,7 +94,6 @@ export default {
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
   "deposit.addressRetired": "This address is no longer in use",
-  // Proposed copy, pending review.
   "deposit.addressesPublishing":
     "Your last addresses are still being published. A new one is ready once one lands.",
   "deposit.sendHeld": "Another deposit from your browser wallet may still be sent.",
@@ -165,7 +162,6 @@ export default {
     "This deposit's address has not been deployed yet, and its deployment details could not " +
     "be reconstructed. The funds are safe at the deposit address.",
   "recovery.depositEmpty": "This deposit address holds none of that token.",
-  // Proposed copy, pending review.
   "recovery.rejected":
     "Ethereum refused this recovery. Nothing was sent and no money moved. Check the deposit and try again.",
   "recovery.signedOut": "Sign in to look up this deposit.",
@@ -286,7 +282,6 @@ export default {
     "An earlier withdrawal of this money is still pending. It is back in your Activity.",
   "withdraw.notesHeld":
     "This money is held by a payment that is still pending. Try again once it finishes.",
-  // Proposed copy for the bridge refusals, pending review.
   "bridge.belowFee": "This amount is too small to cover the fee.",
   "bridge.quoteFailed": "Couldn't get a quote. Try again.",
   "withdraw.bridgeBelowFloor": "This amount is too small to withdraw.",
@@ -342,7 +337,6 @@ export default {
   "withdraw.overNetworkMax": "This withdrawal is over the network's maximum per withdrawal.",
   "escrow.recoveryAccountMismatch":
     "This wallet's account is not the recovery account of this {owner}'s escrow",
-  // Proposed copy for the Savings move refusals, pending review.
   "move.routeMismatch": "Savings changed on the network since this move was set up. Try again.",
   "move.tipsExceedAmount":
     "This amount doesn't cover the Ethereum network fees. Try a larger amount.",
@@ -359,15 +353,12 @@ export default {
   "move.exitOnly": "This vault no longer takes new money. You can still move money out.",
   "move.routeUnread": "Couldn't get a quote for this move. Try again.",
   "holding.noRoute": "The wallet can't move money for this vault.",
-  // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This payment is already in progress.",
   "operation.sent": "This payment was already sent.",
-  // Proposed copy, pending review.
   "backupPasskey.firstPasskeyRequired":
     "Only your first passkey can approve this on the old network. Sign in with it, then try again.",
   "backupPasskey.balanceMoving":
     "Your balance is moving to your new account. Sending, withdrawing, Savings and paylinks open again once the move finishes.",
-  // Proposed: new copy for a Savings move held while an add has yet to switch the account.
   "backupPasskey.savingsWaits":
     "Money moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
   "backupPasskey.linkWaits":
@@ -378,7 +369,6 @@ export default {
   "unknown": "Something went wrong. Try again.",
 } as const
 
-/** The modal's title for a code that has its own. */
 export const titles = {
   "sponsorship.paused": "Sponsored payments paused",
   "sponsorship.feesTooHigh": "Network fees are too high",
@@ -389,7 +379,6 @@ export const titles = {
   "paylink.windowClosed": "Window closed",
   "paylink.alreadySpent": "Already claimed",
   "backupPasskey.balanceMoving": "Moving your balance",
-  // Proposed: new copy for a Savings move held while an add has yet to switch the account.
   "backupPasskey.savingsWaits": "Finish adding your backup passkey",
   "backupPasskey.linkWaits": "Finish adding your backup passkey",
   "browser.outOfMemory": "Not enough memory",
@@ -397,52 +386,39 @@ export const titles = {
   "connect.unchecked": "Contact not added",
 } as const
 
-/** A docs link's label, for a code whose docs page explains it. */
 export const links = {
   "sponsorship.feesTooHigh": "How sponsored fees work",
 } as const
 
-/** The button a code whose `retry` is `reload` offers. */
 export const reload = "Reload page"
 
-/** A phone's Proton Pass app that gave no key, as one older than iOS's 1.23 does. */
-// Proposed copy, pending review.
 const PROTON_APP_UPDATE =
   "Update the Proton Pass app, then try again, or pick a different passkey provider."
 
-/** How the laptop's own route ends a refusal: the managers its retry names, or the phone. */
 const localTails = {
   local: "Try again and choose {managers}, or use your phone instead.",
   phone: "Use your phone instead.",
 } as const
 
-/** A line after a refusal: how to keep what answered out of the next attempt, or where it works. */
 const advice = {
   by: "advice",
   cases: {
-    // Bitwarden's excluded domains match the exact host, so the line names the page's own.
     bitwarden: "To stop Bitwarden popping up here, add {host} to Bitwarden's excluded domains.",
     samsungPass: "To use Samsung Pass, open zk.money on your phone and sign up there.",
     microsoftPasswordManager:
       "In Edge's prompt, choose Windows Hello, not Microsoft Password Manager.",
-    // Proposed copy, pending review. Proton Pass for iOS returns the key from version 1.23.
     signInOnIos:
       "If this passkey is saved in Proton Pass, update the app to version 1.23 or later.",
   },
   else: "",
 } as const
 
-/** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
 export const iosFloor =
   "zk.money needs iOS {iosFloor} or later to use passkeys. Update iOS in Settings, or use another device."
 
 const CREATION_UNFINISHED =
   "This browser didn't return everything the wallet needs from your new passkey. Try again, or use your phone."
 
-/**
- * The passkey refusals' words. A choice picks one piece by a data field, and pieces join with one
- * space. A version floor or a name is a slot the thrower fills.
- */
 export const passkey = {
   "passkey.securityKeyRequired":
     "Something other than your security key answered. Try again with the key you started with, and keep it in place until it finishes.",
@@ -453,7 +429,6 @@ export const passkey = {
         local: "The browser didn't say where that passkey was saved.",
         windowsHello:
           "Windows Hello saved this passkey on this computer, but a sign-up here needs a phone over a QR code, or a security key. When you try again and Windows offers to save it with Windows Hello, choose another way to save it, then pick your phone or a security key.",
-        // "This device", not "this computer": a phone in desktop mode also counts as a laptop.
         named:
           "{provider} saved this passkey on this device, but a sign-up here needs a phone over a QR code, or a security key. When you try again, skip {provider}'s offer on this device. If a QR code appears, scan it with your phone. Or use your security key.",
         create:
@@ -483,7 +458,6 @@ export const passkey = {
         "apple-withdrawn": "Apple Passwords isn't available for a wallet on this browser yet.",
         "unnamed":
           "zk.money couldn't tell which passkey manager saved this one, so it can't use it.",
-        // Proposed: an id-less answer on a row admitting Windows Hello.
         "windows-hello":
           "This PC saved a passkey without the details zk.money needs, most likely in Windows Hello, so zk.money can't use it.",
         "not-local":
@@ -512,11 +486,8 @@ export const passkey = {
     {
       by: "manager",
       cases: {
-        // By reports, Windows Hello gives key material only from Windows 11's February 2026 update.
         windows_hello:
           "Windows Hello on this PC didn't give the key a wallet needs. It needs Windows 11 with the February 2026 update or later.",
-        // Proposed copy, pending review. "This device": the same branch answers a laptop's
-        // extension and an Android phone's app.
         proton: "Proton Pass didn't give the key a wallet needs on this device.",
       },
       else: "This passkey didn't give the key a wallet needs.",
@@ -534,7 +505,6 @@ export const passkey = {
       cases: {
         securityKey:
           "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today.",
-        // Proposed copy, pending review. The row names Proton Pass, but another option was picked.
         protonSheet:
           "Proton Pass answered, but only the Proton Pass option on this page can save a wallet passkey there.",
       },
@@ -555,7 +525,6 @@ export const passkey = {
     "This passkey returned only part of the key a wallet needs.",
     { by: "tail", cases: localTails, else: "Try again with a different passkey manager." },
   ],
-  // Proposed copy, pending review: picking the backup a restarted signup first added.
   "passkey.existingBackupRefused": [
     {
       by: "kind",
@@ -573,10 +542,8 @@ export const passkey = {
         floors:
           "Signing up on a Mac needs Safari {safariFloor} or later, or Firefox {firefoxFloor} or later.",
       },
-      // No floor at hand, as a failure record holds it.
       else: "Signing up on a Mac needs a newer version of this browser.",
     },
-    // Safari updates apart from macOS.
     "Update this browser, or sign up in Chrome or on your phone. Safari updates are in System Settings > General > Software Update.",
   ],
   "passkey.credentialRotated":
@@ -601,11 +568,6 @@ export const passkey = {
 const WINDOWS_CLEANUP =
   "If Windows kept a zk.money passkey from this attempt, remove it in Settings > Accounts > Passkeys."
 
-/**
- * A backup refusal's words by variant: `title` names what failed, `fix` what to do instead, and
- * `cleanup` where to delete the passkey the attempt left, in that device's own terms. keyNoPrf is
- * the designer's. Proposed copy, pending review: the others' split into title and fix.
- */
 export const backupRefusals = {
   providerOverQr: {
     title: "{provider} can't hold a backup passkey from a phone over QR",
@@ -620,7 +582,6 @@ export const backupRefusals = {
     fix: "Try again with a security key, Google Password Manager in Chrome, or 1Password.",
     cleanup: WINDOWS_CLEANUP,
   },
-  // Windows Hello returns key material only on Windows 11 with the February 2026 update or later.
   noPrfWindowsHello: {
     title: "Windows Hello on this PC didn't give the key a backup needs",
     fix: "It needs Windows 11 with the February 2026 update or later. Open Settings > Windows Update, install updates, restart, and try again. Or use a security key, Google Password Manager in Chrome, or 1Password.",
@@ -656,33 +617,22 @@ export const backupRefusals = {
   },
 } as const
 
-/** A backup refusal with no variant at hand, as a failure record holds it. */
 export const backupRefusalDefault = {
   title: "Couldn't use this passkey",
   fix: "Try again with a different passkey manager, or a security key.",
 }
 
-/**
- * What a refusal calls each manager a laptop may create on, with what Google Password Manager needs
- * first and where Proton Pass can be reached: only the sheet's own option calls its extension.
- */
 export const managerNames: Readonly<Record<string, string>> = {
   "apple": "Apple Passwords",
   "gpm": "Google Password Manager (sign in to Chrome first)",
   "windows_hello": "Windows Hello",
   "1password": "1Password",
-  // Proposed copy, pending review.
   "proton": "Proton Pass (pick its option on this page)",
 }
 
-/** A provider that names none, at the start of a sentence. */
 export const unnamedProvider = "This passkey manager"
 
-// Proposed copy, pending review.
-/** Labels the passkey snapshot's reference a report carries, so support can find it. */
 export const reportReference = "Reference"
 
-// Proposed copy, pending review.
-/** What a report that carries a passkey snapshot sends, in place of the plain report's note. */
 export const reportIncludesPasskey =
   "The report includes your device type, OS, browser and passkey provider. It also includes how this passkey attempt went: the text your browser sends to identify itself, what zk.money asked for, how it ended, the browser's error message, what your passkey provider answered and what your browser says it supports. It never includes your passkey, your keys or any secret."

@@ -3,7 +3,6 @@ import { type Address, isAddressEqual } from 'viem';
 import { CurveAdapterAbi } from '../../artifacts.js';
 import { type AdapterConfig, adapterSteps } from './step.js';
 
-/** `coins[i]` is the pool's `coins(i)`. */
 export type CurvePool<Coin extends Address = Address> = {
   address: Address;
   coins: readonly Coin[];

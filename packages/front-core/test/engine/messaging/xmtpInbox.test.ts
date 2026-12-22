@@ -1,4 +1,3 @@
-/** What the device keeps about the account's XMTP inboxes; an older build's revoke stamps carry. */
 import { describe, expect, it } from "vitest"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"

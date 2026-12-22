@@ -1,7 +1,6 @@
 export default {
   brand: "zk.money",
   subtitle: "Private by default",
-  // Proposed copy, pending review.
   verified: "Verified by zk.money",
   unverified: (address: string) => `Unverified · ${address}`,
   live: "Live",
@@ -24,7 +23,6 @@ export default {
   openedBody: (amount: string) =>
     `We opened zk.money in a new tab so you can confirm your ${amount} donation with your passkey.`,
   openWallet: "Open zk.money",
-  // Proposed copy, pending review.
   tapPostLink: "Tap the link in the post to donate, or tap an amount to copy.",
   pasteToDonate: "Copied. Paste it in your browser",
   copyByHand: "Copy this into your browser",

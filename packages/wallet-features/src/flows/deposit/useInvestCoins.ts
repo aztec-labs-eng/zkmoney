@@ -4,7 +4,6 @@ import { useStore } from "@obsidion/front-core/react"
 import type { BridgeInvested } from "./bridgeChains"
 import { selectBridgeInvested, selectInvestCoins, type InvestCoin } from "./investDeposit"
 
-/** The coins Add money lists after Wallet's that land in an investing asset, as `selectInvestCoins` picks them. */
 export function useInvestCoins(
   { investLine }: Pick<Session, "investLine">,
   tokens: Pick<DepositTokens, "options">,
@@ -15,10 +14,6 @@ export function useInvestCoins(
   return selectInvestCoins(lines, tokens, offered, settling)
 }
 
-/**
- * What a bridge-in lands as in each of `coins`, Add money's investing coins, as
- * `selectBridgeInvested` reads the investing assets' read. Watching that read retries it once failed.
- */
 export function useBridgeInvested(
   { page }: { page: { chain: Pick<Session["page"]["chain"], "spotAssets"> } },
   coins: readonly InvestCoin[],

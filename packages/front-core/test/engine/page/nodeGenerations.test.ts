@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Which Aztec generation each node a page's config names runs, each asked once for the page. */
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it, vi } from "vitest"
 import { nodeGenerations } from "../../../src/engine/page/nodeGenerations"
@@ -15,7 +14,6 @@ const config = {
 
 type Answer = { version: string; rollup?: string } | Error
 
-/** A page's node reads over nodes that answer `answers` as it stands, and the clients it opened. */
 function generations(answers: Record<string, Answer>) {
   const opened = vi.fn((url: string, _apiKey?: string) => ({
     getNodeInfo: async () => {

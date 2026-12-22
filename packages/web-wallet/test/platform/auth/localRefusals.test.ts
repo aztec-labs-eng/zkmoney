@@ -23,7 +23,6 @@ describe("which refusals count", () => {
     expect(countsAsLocalRefusal(unsupported())).toBe(true)
     expect(countsAsLocalRefusal(laptopRefused("unnamed", ["1password"]))).toBe(true)
     expect(countsAsLocalRefusal(laptopRefused("not-local", ["gpm"]))).toBe(true)
-    // Apple Passwords withdrawn from the row is a manager the row does not admit.
     expect(countsAsLocalRefusal(laptopRefused("apple-withdrawn", ["1password"]))).toBe(true)
   })
 
@@ -46,7 +45,6 @@ describe("the count", () => {
 })
 
 describe("counting creations on this computer", () => {
-  // A scripted `create` is an extension answering the page's passkeys.
   beforeEach(() => vi.stubGlobal("navigator", { credentials: { create: async () => null } }))
   afterEach(() => vi.unstubAllGlobals())
 

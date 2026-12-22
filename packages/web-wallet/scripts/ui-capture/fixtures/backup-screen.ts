@@ -2,11 +2,6 @@ import * as actual from "@obsidion/wallet-features/flows/backupPasskey/backupScr
 import { backupFixture, CAPTURE_NOW } from "./backup-passkey"
 export * from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 
-/**
- * The host's input under the open fixture; what the fixture leaves out, taps still change. Once the
- * sheet's key read answers as the fixture says, the picked id is marked on the page, so a plan
- * waits for its screen whatever the screen says.
- */
 export const selectBackupScreen: typeof actual.selectBackupScreen = (input) => {
   const fixture = backupFixture()
   if (!fixture) return actual.selectBackupScreen(input)
@@ -17,6 +12,5 @@ export const selectBackupScreen: typeof actual.selectBackupScreen = (input) => {
   return screen
 }
 
-/** How the Passkeys sheet closes under the open fixture: with its driver, as its screen reads it. */
 export const selectSheetClose: typeof actual.selectSheetClose = (saved, operations, drive) =>
   actual.selectSheetClose(saved, operations, backupFixture()?.input.drive ?? drive)

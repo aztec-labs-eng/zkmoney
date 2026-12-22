@@ -1,9 +1,7 @@
-/** The passkey hint: which prompts count a showing, and when the line goes. */
 import { describe, expect, it } from "vitest"
 import { createProver } from "@obsidion/front-core/headless"
 import { HINT_SHOWINGS, openPasskeyHintFlow } from "../../../src/flows/identity/passkeyHintFlow"
 
-/** A started hint over the page's prover, its showings counted as the device keys count them. */
 function world({ shown = true, counted = 0, upFirst = false } = {}) {
   const prover = createProver({ now: () => 0 })
   if (upFirst) prover.signing.start()
@@ -16,7 +14,6 @@ function world({ shown = true, counted = 0, upFirst = false } = {}) {
   }))
   const shownNow = new AbortController()
   flow.start(shownNow.signal)
-  /** One passkey prompt, then the counts it started land. */
   const prompt = async () => {
     prover.signing.start()
     prover.signing.end()

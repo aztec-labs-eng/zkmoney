@@ -8,7 +8,6 @@ import { resolveTarget } from "../target/resolve_target.ts"
 export const root = resolve(import.meta.dirname, "../../../../..")
 export type Parameters = Record<string, string>
 
-/** Runs a playground command against `playground/<deployment>`, reporting failures without a trace. */
 export function runPlaygroundCommand(selection: string | undefined, command: (target: ResolvedTarget) => void) {
   try {
     const target = resolveTarget(root, selection ?? "")

@@ -1,8 +1,3 @@
-/**
- * The bearer cash-out's bookkeeping. The burn itself is the sdk's and is covered on a sandbox; what
- * is web-specific is what the browser persists about it — a withdrawal record nobody signed in
- * owns, in the same store as the wallet's own, so the tracker finalizes it like any other.
- */
 import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Analytics } from "../../../../src/lib/analytics"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
@@ -28,22 +23,17 @@ import {
 
 const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
-/** The escrow's whole balance; the burn takes all of it and the portal's fee comes out of it. */
 const ESCROW = parseUnits("25", 18)
-/** The source executor's withdrawal fee. */
 const FEE = parseUnits("0.1", 18)
 const PORTAL = `0x${"70".repeat(20)}`
 const EXECUTORS = fakeExecutors(PORTAL, FEE)
 const SOURCE = { portal: PORTAL, l2Token: `0x${"11".repeat(32)}`, ...EXECUTORS.tuple }
-/** The L1 client every burn's sdk options carry. */
 const L1 = { l1: true }
 
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   l1Transport: () => ({}),
 }))
-// The portal alone resolves no withdrawal wiring, so the record carries no deployment and the chain
-// watcher is skipped — the assertions here are about what the burn writes, not about finalization.
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
   l1PublicClient: () => L1,
@@ -92,7 +82,6 @@ const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi
     l1Recipient: RECIPIENT,
   })),
   paylinkVoucherUses: vi.fn(async () => 1),
-  // The escrow note the burn spends; the link itself carries no amount.
   readPaylinkEscrowNote: vi.fn(async () => ({
     amount: ESCROW,
     tokenAddress: { toString: () => SOURCE.l2Token },
@@ -124,7 +113,6 @@ const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const PH = await paylinkPh({ rollupAddress: `0x${"ab".repeat(20)}`, secret: linkSecret })
 const { testAnalytics } = await import("../../../support/analytics")
-/** The flow's own owed claims, apart from the session's: the claim lands in what the deps carry. */
 let claims: OwedClaims
 const consent = { granted: true }
 let firePaylinkEvent: MockInstance<Analytics["firePaylinkEvent"]>
@@ -185,7 +173,6 @@ describe("cashOutLink", () => {
   it("pays a swapped cash-out through the stablecoin executor, recovered with the link's secret", async () => {
     const quote = { relayerTip: 0n, amountOut: 24_500_000n, decimals: 6 as const }
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
-    // A bearer has no account: recovery commits to the destination, salted from the link secret.
     const [, recoverer] = vi.mocked(planPayoutLeg).mock.calls[0] as unknown as [
       unknown,
       () => Promise<unknown>,
@@ -208,15 +195,10 @@ describe("cashOutLink", () => {
 
     expect(record.phase).toBe("l2_mined")
     expect(record.recipient).toBe(RECIPIENT)
-    // Labelled like the account holder's own paylink burn, so the feed, the detail sheet and the
-    // notifications say "paylink" for both.
     expect(record.source).toBe("paylink")
     expect(record.recipientProvenance).toBe("saved-recipient")
-    // The escrow the burn spent — how the link page finds this record again.
     expect(record.paylinkId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(record.l2TxHash).toBe(L2_TX)
-    // Gross is the escrow; the display amount is what lands once the executor's fee and the relayer
-    // tip come out.
     expect(record.rawAmount).toBe(ESCROW.toString())
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
     expect(record.withdrawalFee).toBe(FEE.toString())
@@ -256,7 +238,6 @@ describe("cashOutLink", () => {
     )
   })
 
-  // The burn spends the whole escrow, so a link over the limit has no smaller amount to send.
   it(`cashes out a link of exactly ${LIMIT_USD} and refuses one atomic unit more before burning or writing`, async () => {
     const LIMIT_ATOMIC = parseUnits(String(LIMIT), 18)
     const note = (amount: bigint) => ({ amount, tokenAddress: { toString: () => SOURCE.l2Token } })
@@ -280,7 +261,6 @@ describe("cashOutLink", () => {
           .view.get()
           .records.filter((op) => op.state === "local"),
       ).toHaveLength(0)
-      // Nothing was owed for the refused link.
       await reportPaylinkClaims(
         deps().session.page,
         [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),
@@ -361,7 +341,6 @@ describe("cashOutLink claim reporting", () => {
     expect(wire).not.toContain("dd".repeat(20))
     expect(wire).not.toContain("0a".repeat(32))
     expect(wire).not.toContain(ESCROW.toString())
-    // The withdrawals view reporting again finds nothing owed.
     await reportPaylinkClaims(
       deps().session.page,
       [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),

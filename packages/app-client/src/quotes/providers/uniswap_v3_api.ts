@@ -12,11 +12,9 @@ export type UniswapApiHop = {
   type: string;
   tokenIn: { address: Address };
   tokenOut: { address: Address };
-  /** The `uint24` fee tier. */
   fee: string;
 };
 
-/** V3 pools only, since the adapter runs only those. */
 export async function fetchUniswapV3Route(
   request: { tokenIn: Address; tokenOut: Address; amount: bigint; swapper: Address },
   options: UniswapApiOptions,

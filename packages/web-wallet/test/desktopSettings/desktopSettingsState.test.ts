@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Reading the desktop launcher's injected settings state, whatever shape it arrives in. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { readDesktopSettingsState } from "../../src/desktopSettings/state"
 

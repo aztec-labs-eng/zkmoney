@@ -2,10 +2,6 @@ import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { StoredRequest } from "../engine/messaging/requests.js"
 import type { IncomingRequestInput } from "./requestReceiverTypes.js"
 
-/**
- * The receiver-side XMTP request packet mapped to a stored request row. It is dated by its send
- * time, clamped to `now` so a skewed sender clock cannot date it ahead.
- */
 export function incomingRequestToRow(input: IncomingRequestInput, now: number): StoredRequest {
   return {
     id: input.requestId,

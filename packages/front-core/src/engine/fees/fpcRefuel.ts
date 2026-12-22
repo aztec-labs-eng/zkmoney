@@ -7,19 +7,10 @@ import { service, type Service } from "../runtime/service"
 import type { FpcRefuelCursor } from "./fpcRefuelCursors"
 import { FpcRefuelDeposits } from "./fpcRefuelDeposits"
 
-/** One refuel check of an FPC: its caller decides when, and how often, checks run. */
 export interface FpcRefuel {
-  /**
-   * Below the threshold, scans from `cursor` and sends one claimable skim deposit's `refuel`,
-   * without waiting for it. Returns the cursor the FPC's next check starts at, when it has one.
-   */
   refuel(fpc: FpcRefuelTarget, cursor?: FpcRefuelCursor): Promise<FpcRefuelCursor | undefined>
 }
 
-/**
- * The page's refuel check over its wallet, with the L1 client the check reads and its threshold.
- * Its scans start at the rollup's first deployment block: no deposit to its FPCs is older.
- */
 export const pageFpcRefuel = (
   wallet: Service<ObsidionWallet>,
   l1: { publicClient: () => PublicClient; threshold: bigint },

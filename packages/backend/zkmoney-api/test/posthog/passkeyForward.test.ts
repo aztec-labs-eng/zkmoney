@@ -50,8 +50,6 @@ const row = (patch: Partial<StoredRow> = {}): StoredRow => ({
   ...patch,
 })
 
-// Postgres stand-in: an events table and the single cursor row. Each statement is matched by its
-// shape, and the cursor updates honour their compare-and-set and GREATEST semantics.
 let table: StoredRow[] = []
 let cursor: {
   next_hour: Date
@@ -61,7 +59,6 @@ let cursor: {
   last_error: string | null
 }
 let lockGranted = true
-/** Runs before each statement, so a test can move the cursor under a run. */
 let onStatement: (sql: string) => void = () => {}
 
 const GRACE_MS = 5 * 60 * 1000
@@ -143,7 +140,6 @@ const release = vi.fn()
 const pool = { connect: async () => ({ query, release }) } as unknown as Pool
 const statements = () => query.mock.calls.map((c) => (c[0] as string).trim().replace(/\s+/g, " "))
 
-// PostHog replies, one per post; unlisted posts are acknowledged.
 let replies: (() => Response)[] = []
 const ack = () => new Response('{"status":1}', { status: 200 })
 const fetchFn = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
@@ -167,7 +163,6 @@ const logged = () =>
     typeof line === "string" && line.startsWith("{") ? [JSON.parse(line)] : [],
   )
 
-// Deterministic shuffles (Park–Miller); seed must be non-zero.
 const seeded = (seed: number): RandomInt => {
   let state = seed
   return (max) => {
@@ -175,7 +170,6 @@ const seeded = (seed: number): RandomInt => {
     return state % max
   }
 }
-// The 10:00 hour closed five minutes ago; 11:00 is still open.
 const run = (now = "2026-09-16T11:05:00Z", options: PasskeyForwardOptions = {}) =>
   forwardPasskeyEvents(pool, posthog, { now: () => at(now), random: seeded(7), ...options })
 
@@ -192,7 +186,6 @@ beforeEach(() => {
   query.mockClear()
   release.mockClear()
   errorLog = vi.spyOn(console, "error").mockImplementation(() => {})
-  // The previous test's spy, calls included: vi.spyOn returns it again.
   errorLog.mockClear()
 })
 
@@ -226,7 +219,6 @@ describe("forwardPasskeyEvents", () => {
     table = Array.from({ length: 1_200 }, () => row())
     expect(await run("2026-09-16T11:05:00Z", { idPage: 500 })).toBe(1_200)
 
-    // Three id pages, then three posts of the shuffled hour.
     expect(statements().filter((s) => s.startsWith("SELECT id FROM events"))).toHaveLength(3)
     const sent = posts()
     expect(sent.map((post) => post.length)).toEqual([500, 500, 200])
@@ -242,7 +234,6 @@ describe("forwardPasskeyEvents", () => {
     expect(cursor).toMatchObject({ next_hour: at("2026-09-16T11:00:00Z"), last_error: "truncated" })
     expect(logged()).toEqual([
       expect.objectContaining({ event: "posthog.passkey.hour_truncated", rows: 4 }),
-      // The rows past the cap stay in Postgres and are reported as unsent.
       expect.objectContaining({ event: "posthog.passkey.rows_behind", rows: 3 }),
     ])
   })
@@ -277,7 +268,6 @@ describe("forwardPasskeyEvents", () => {
       }),
     ])
 
-    // A second refusal counts up; the acknowledged run then clears both hours.
     replies = [() => new Response('{"status":0}', { status: 200 })]
     expect(await run()).toBe(0)
     expect(cursor.attempts).toBe(2)
@@ -335,9 +325,7 @@ describe("forwardPasskeyEvents", () => {
         app_version: "0123456789abcdef0123456789abcdef01234567",
         payload: { has_account: true },
       }),
-      // Not an hourly event: never read, never sent.
       row({ event: "campaign_wallet_handoff", platform: "campaign-web" }),
-      // Stored inline under a device id before the onboarding stream: never sent again.
       row({ event: "wallet_entered", platform: "web", app_version: "dev" }),
     ]
     expect(await run()).toBe(5)
@@ -457,7 +445,6 @@ describe("forwardPasskeyEvents", () => {
     table = [
       row({ platform: "web-signup", app_version: sha, payload: { ...props, os: "ios" } }),
       row({ platform: "web-signup", app_version: "dev", payload: { ...props, os: "android" } }),
-      // The campaign keeps its own version on the same send, so this is not a blanket strip.
       row({ app_version: "1", payload: { ...props, os: "macos" } }),
     ]
     await run()
@@ -487,11 +474,8 @@ describe("forwardPasskeyEvents", () => {
     table = [
       row({ ...wallet, platform: "ios", app_version: "0.0.1+202611271002" }),
       row({ ...wallet, platform: "android", app_version: "0.0.1+29409840" }),
-      // A later release forwards too, with no change to the server.
       row({ ...wallet, platform: "ios", app_version: "0.0.2+202612011200" }),
-      // The signup front's version stays behind, dev included.
       row({ ...wallet, platform: "web-signup", app_version: "dev" }),
-      // A row an older API stored raw keeps no platform outside the onboarding set.
       row({ ...wallet, platform: "mobile", app_version: "1" }),
     ]
     expect(await run()).toBe(5)
@@ -555,7 +539,6 @@ describe("forwardPasskeyEvents", () => {
 
   it("rolls back a failed read before unlocking, so the lock never strands", async () => {
     table = [row()]
-    // The hour read times out, as a busy hour would without the raised statement timeout.
     onStatement = (sql) => {
       if (sql.startsWith("SELECT min(created_at)")) {
         throw Object.assign(new Error("canceling statement"), { code: "57014" })
@@ -575,7 +558,6 @@ describe("forwardPasskeyEvents", () => {
     await run()
     expect(statements()).toContain("BEGIN ISOLATION LEVEL REPEATABLE READ")
     expect(statements()).toContain("SET LOCAL statement_timeout = '60s'")
-    // The read commits before the rows are hydrated and posted.
     const commit = statements().indexOf("COMMIT")
     const hydrate = statements().findIndex((s) => s.startsWith("SELECT id, event, platform"))
     expect(commit).toBeGreaterThan(-1)

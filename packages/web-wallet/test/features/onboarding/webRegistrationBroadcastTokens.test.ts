@@ -1,7 +1,3 @@
-/**
- * A registration settles on the fee token's row, so its broadcast sweeps every token that row accepts and no other
- * row's. Relayers never rewrite an operation: a token the broadcast leaves out is never swept.
- */
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
@@ -44,7 +40,6 @@ const rowTuple = (token: string, byte: string, feeToken: string): OxideEnvTuple 
   depositSubsidy: `0x${byte.replace(/^./, "5").repeat(20)}`,
 })
 
-/** A fee-token row that prices registrations, and a second row that takes deposits alone. */
 function twoRows(feeToken: string): OxideDeploymentTable {
   const deployment = deploymentOfTuples([
     rowTuple(feeToken, "a0", feeToken),
@@ -116,9 +111,7 @@ const PAYLOAD = {
 }
 
 const tuples = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => TUPLE }
-/** The L1 the broadcast reads the SIPA's code on. */
 const L1 = { getCode }
-/** The page's sponsors, riding the broadcast rail with no subscribe leg. */
 const sponsors = {
   context: async () => ({
     fpcAddress: AztecAddress.ZERO,
@@ -172,7 +165,6 @@ async function broadcastTokens(network: Network): Promise<string[]> {
 describe("createRegistrationBroadcaster funding tokens", () => {
   afterEach(closeTestSession)
   beforeEach(async () => {
-    // The broadcast caches its fresh claim in the account's session.
     await seedDeviceKeys({ storageId: "a1" })
     openTestSession()
     assertSubsidySweepsSipa.mockReset().mockResolvedValue(undefined)
@@ -212,7 +204,6 @@ describe("createRegistrationBroadcaster funding tokens", () => {
 
   it("does not publish when the subsidy would deploy another SIPA", async () => {
     assertSubsidySweepsSipa.mockRejectedValue(new Error("would deploy"))
-    // The PXE is readied beside the L1 checks, so the wallet answers that half.
     const broadcast = broadcaster(Network.SANDBOX)
     await expect(broadcast(PAYLOAD as never)).rejects.toThrow("would deploy")
     expect(buildSipaSweepBroadcasts).not.toHaveBeenCalled()

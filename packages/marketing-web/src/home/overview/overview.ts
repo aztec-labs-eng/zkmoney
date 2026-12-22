@@ -34,7 +34,6 @@ export type Fx = {
 
 export const easeInOut = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2)
 
-/** Restarts a one-shot CSS animation on an element. */
 export function restart(el: HTMLElement | null, className: string) {
   if (!el) return
   el.classList.remove(className)
@@ -42,7 +41,6 @@ export function restart(el: HTMLElement | null, className: string) {
   el.classList.add(className)
 }
 
-/** A small canvas particle field sized to its host. Both motion sections share it. */
 export function makeFx(host: HTMLElement, className: string): Fx | null {
   const canvas = document.createElement("canvas")
   const ctx = canvas.getContext("2d")
@@ -118,7 +116,6 @@ type FlowPath = { curves: Point[][]; tail: Point[] | null; split: number }
 
 type Flow = { i: number; t0: number; out: boolean; crossed: boolean }
 
-/** Layout x of an element relative to an ancestor's padding box, ignoring transforms. */
 function offsetWithin(el: HTMLElement, ancestor: HTMLElement) {
   let x = 0
   let node: HTMLElement | null = el
@@ -129,7 +126,6 @@ function offsetWithin(el: HTMLElement, ancestor: HTMLElement) {
   return x
 }
 
-/** The x part of the CSS `translate` property, which the junction uses to center itself. */
 function translateOf(el: HTMLElement) {
   const value = getComputedStyle(el).translate
   if (!value || value === "none") return 0
@@ -138,7 +134,6 @@ function translateOf(el: HTMLElement) {
   return x.endsWith("%") ? (n / 100) * el.offsetWidth : n
 }
 
-/** The x of the connector junction where the network lines meet. */
 function junctionX(flow: HTMLElement, svgs: readonly SVGSVGElement[], links: HTMLElement) {
   const svg = svgs.find((s) => getComputedStyle(s).display !== "none")
   const tail = svg?.querySelector<SVGPathElement>("path.overview__tail")
@@ -150,9 +145,6 @@ function junctionX(flow: HTMLElement, svgs: readonly SVGSVGElement[], links: HTM
   return r.left - flowRect.left + p.x * (r.width / box.width) - links.offsetLeft
 }
 
-/** The flow card's headline types between adding and sending while the card mirrors: the network
- * pills and the balance trade sides, the connectors flip, and particles sweep along them. The
- * markup is the resting "Add money from" state, so the section reads complete without the script. */
 import { overview } from "./overview.copy"
 
 export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
@@ -176,7 +168,6 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
     return
   }
 
-  // The second headline line stays as written; only the first line types.
   let verb: HTMLSpanElement | null = null
   let caret: HTMLSpanElement | null = null
   if (heading) {
@@ -234,8 +225,6 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
   })
   svgs.forEach((svg) => svg.classList.add("overview__flow-svg"))
 
-  // Mirror the cards around the flow's center. The seam sits on the connector junction: right of
-  // the left-hand card in Add, left of the right-hand card in Send, with the card clear of it.
   let centerX = flow.clientWidth / 2
   const measure = () => {
     const style = getComputedStyle(flow)
@@ -368,8 +357,6 @@ export function mountOverview(root: HTMLElement, reduceMotion: boolean) {
   const frame = () => {
     const now = performance.now()
     const elapsed = Math.max(0, (now - last) / 1000)
-    // Particles keep a small step so they never jump. The phase follows the wall clock, so the
-    // headline still flips on time when the browser drops frames.
     const dt = Math.min(0.05, elapsed)
     last = now
     clock += dt

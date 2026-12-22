@@ -1,7 +1,5 @@
-// Re-export everything from @obsidion/contracts so existing consumers don't break
 export * from "@obsidion/contracts"
 
-// SDK-specific exports
 export * from "./oxide/token/publishDaLogs.js"
 export * from "./oxide/withdrawal/burnWithdrawals.js"
 export * from "./oxide/withdrawal/withdrawalFinalization.js"
@@ -63,8 +61,4 @@ export * from "./utils/index.js"
 export * from "./xmtp/index.js"
 export * from "./node/createNode.js"
 
-// RegistrationIntent + K1PointArg surface from both @obsidion/contracts (core's
-// registration-by-deposit mirror) and services/sipaIntents (oxide's intent type). Both carry the
-// identity record plus the routing; oxide's is canonical, so re-export it explicitly to resolve
-// the star-export ambiguity.
 export type { RegistrationIntent, K1PointArg } from "./services/sipa/sipaIntents.js"

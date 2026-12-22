@@ -25,15 +25,9 @@ import {
   type WebAlphaAuthServiceOptions,
 } from "./WebAlphaAuthService"
 
-/**
- * The e2e build writes each create request's device ask, hints and timeout into the wallet
- * database, where the specs read them: the browser's credential list only proves a credential
- * exists, not what the wallet asked for.
- */
 function recordingCreateRequests(ceremony: PasskeyCeremony, db: Database): PasskeyCeremony {
   return {
     create: (request) => {
-      // A record the specs can't read fails there, not here.
       void bestEffort(
         "unknown",
         writeDeviceKeys(db, {
@@ -50,13 +44,8 @@ function recordingCreateRequests(ceremony: PasskeyCeremony, db: Database): Passk
   }
 }
 
-/** The page's relying party and network. */
 export type AuthConfig = { network: Network; rpId: string; rpName: string }
 
-/**
- * The page's auth service over its database, device keys and session lock: `onSessionSaved`
- * follows each saved session change, and `passkeyRequest` takes the tab's passkey request.
- */
 export function createAuthService(
   config: AuthConfig,
   {
@@ -69,11 +58,6 @@ export function createAuthService(
     Pick<Page, "seconds"> & { passkeyRequest: TabRequestSink },
   onSessionSaved: () => Promise<void>,
 ): WebAlphaAuthService {
-  // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
-  // away from them, and they report a fixed provider id the allowlist would otherwise refuse.
-  // Nothing else sets this flag, so production sends the hint and admits no extra id. Admitting
-  // an id widens a gate on the key a funded wallet derives, so mainnet refuses the flag outright,
-  // as it does for the other build flags that relax a check.
   const virtualAuthenticators = import.meta.env.VITE_E2E_VIRTUAL_AUTHENTICATORS === "true"
   if (virtualAuthenticators && config.network === Network.MAINNET) {
     throw new WalletError(
@@ -101,10 +85,8 @@ export function createAuthService(
   })
 }
 
-/** The signed-in session's account record, or none for a visitor. */
 export type AccountsOf = () => Pick<AccountRecord, "get" | "apply"> | null
 
-/** The stored account as a cache restore compares it. */
 async function readStoredAccount(accounts: AccountsOf): Promise<StoredAccountSnapshot | null> {
   const account = await accounts()?.get()
   if (!account) return null
@@ -119,10 +101,6 @@ async function readStoredAccount(accounts: AccountsOf): Promise<StoredAccountSna
   }
 }
 
-/**
- * The auth service over `wallet`: its address derivation and the stored account, so a cached key
- * can be proved before the account's unlock asks for it.
- */
 export function walletAuth(
   service: WebAlphaAuthService,
   wallet: ObsidionWallet,
@@ -138,7 +116,6 @@ export function walletAuth(
   return service
 }
 
-/** Hands the page's wallet to the auth service once it is up, whichever session the page runs. */
 export function bindWalletAuth(
   service: WebAlphaAuthService,
   wallet: Service<ObsidionWallet>,

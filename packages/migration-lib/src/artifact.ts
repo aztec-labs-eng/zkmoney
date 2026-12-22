@@ -1,6 +1,3 @@
-// Source artifacts: one self-contained archive for each source, with its own Node, its old-toolchain binaries and its
-// built code. The migration tests fetch an artifact by the digest that the source list pins, check the digest, and run
-// the runner inside it with an environment that names only the artifact's own tools.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -19,10 +16,8 @@ import type { PinnedSource } from './source_list.js';
 
 const execFileAsync = promisify(execFile);
 
-/** The name of the manifest at the root of every artifact. */
 export const ARTIFACT_MANIFEST = 'artifact.json';
 
-/** The placeholder that an artifact's `env` values use for the directory the artifact is unpacked in. */
 export const ARTIFACT_ROOT_PLACEHOLDER = '${ARTIFACT_ROOT}';
 
 const relativePath = z
@@ -36,9 +31,7 @@ const artifactManifest = z.strictObject({
   aztecVersion: z.string().min(1).max(64),
   protocols: z.array(z.number().int().positive()).min(1),
   platform: z.string().regex(/^[a-z0-9]+-[a-z0-9_]+$/),
-  /** The runner command. Each `./` element is a path in the artifact. */
   command: z.array(z.union([relativePath, z.string().regex(/^--[a-z0-9-]+(=[A-Za-z0-9._/-]*)?$/)])).min(2),
-  /** The runner's environment. A value can name the artifact directory with the placeholder. */
   env: z.record(z.string().regex(/^[A-Z][A-Z0-9_]*$/), z.string().max(4096)),
 });
 
@@ -53,7 +46,6 @@ export function parseArtifactManifest(json: unknown): ArtifactManifest {
   return parsed.data;
 }
 
-/** The platform name that artifacts use, for example `linux-x64`. */
 export function currentPlatform(): string {
   return `${process.platform}-${process.arch}`;
 }
@@ -73,10 +65,6 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/**
- * Fetches the artifact of `source` from `baseUrl` (an `http(s)://` or a `file://` URL) into `cacheDir`, named by its
- * digest, and checks the digest. A cached copy is checked again before use.
- */
 export async function fetchArtifact(
   source: PinnedSource,
   { baseUrl, cacheDir }: { baseUrl: string; cacheDir: string },
@@ -113,10 +101,6 @@ export interface UnpackedArtifact {
   manifest: ArtifactManifest;
 }
 
-/**
- * Unpacks a checked artifact into `cacheDir/<digest>` once, and checks that its manifest matches the source entry:
- * the same commit, the same Aztec release, the protocol, and the platform of this host.
- */
 export async function unpackArtifact(
   source: PinnedSource,
   archive: string,
@@ -129,8 +113,6 @@ export async function unpackArtifact(
     const staging = await mkdtemp(`${root}.staging-`);
     await execFileAsync('tar', ['--zstd', '-xf', archive, '-C', staging], { maxBuffer: 64 * 1024 * 1024 });
     await writeFile(join(staging, '.unpacked'), `${source.artifact.sha256}\n`);
-    // Another process can unpack the same artifact at the same time, and its runner can already use `root`. The first
-    // rename wins. Later processes keep that copy and remove their own.
     await rename(staging, root).catch(async (err: unknown) => {
       if (!(await exists(marker))) {
         throw err;
@@ -158,10 +140,6 @@ export async function unpackArtifact(
   return { root, manifest };
 }
 
-/**
- * The spawn arguments of the runner in `artifact`. The environment holds only the artifact's own variables, a private
- * home and temp directory, and the system directories of PATH. No toolchain of the host can leak in.
- */
 export function runnerSpawnArgs(
   artifact: UnpackedArtifact,
   { label, logFile, homeDir }: { label: string; logFile: string; homeDir: string },

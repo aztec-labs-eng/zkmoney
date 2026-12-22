@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The page's donation total: each recipient's tally outlives a poll, so a poll reads only new blocks. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import { SETTLED_BLOCKS } from "@obsidion/sdk"
@@ -21,7 +20,6 @@ const config = {
   features: {},
 } as unknown as WebWalletConfig
 
-/** An L1 at `head` with no logs, counting its `eth_getLogs` calls. */
 function countingL1(head: bigint) {
   const l1 = { head, getLogs: 0 }
   const answer = ({ id, method }: { id: number; method: string }) => {
@@ -58,7 +56,6 @@ describe("the page's donation total", () => {
       expect(await reads.donationTotal(SEAL).read()).toEqual({ total: 0n, count: 0 })
       return l1.getLogs - before
     }
-    // Three 10,000-block windows, a Transfer read and a release read in each.
     expect(await poll()).toBe(6)
     l1.head += 3n
     expect(await poll()).toBe(2)

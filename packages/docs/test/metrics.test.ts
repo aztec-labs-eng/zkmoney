@@ -8,7 +8,6 @@ import {
   shownPercent,
 } from "../src/metrics"
 
-/** zkmoney-api's FORWARDED_PROPS `doc` enum (DOCS_PAGES in its src/routes/events.ts). */
 const FORWARDED_DOCS = [
   "index",
   "faq",
@@ -44,7 +43,6 @@ type Ping = [event: string, props: Record<string, string | boolean>]
 function track(hasResults: (text: string) => Promise<boolean> = async () => true) {
   const sent: Ping[] = []
   const tracker = createTracker((event, props) => sent.push([event, props]), hasResults)
-  /** Lets a search's lookup answer. */
   const lookedUp = () => new Promise((resolve) => setTimeout(resolve))
   return { sent, tracker, lookedUp }
 }
@@ -208,7 +206,6 @@ describe("depth", () => {
 
 describe("searches", () => {
   it("reports a settled search once, with its page and whether it found anything", async () => {
-    // The lookup gets the text as typed: the site searched that, not the stored words.
     const { sent, tracker, lookedUp } = track(async (text) => text === "Passkeys?")
     tracker.viewed("/docs/trust", "")
     tracker.typed("pass")

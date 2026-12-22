@@ -3,10 +3,6 @@ import { NO_SESSION, cachedMsk, clearCachedMsk } from "../storage/activeStorage"
 import { stageDeviceKeys, type DeviceState } from "../storage/deviceKeys"
 import { WebPasskeyIdentityMap } from "./WebPasskeyIdentityMap"
 
-/**
- * Writes the session, so only the active tab runs it: once it has opened its databases, before
- * account consumers mount, including when there is no cached key.
- */
 export async function discardIncompatiblePasskeyState(
   db: Database,
   device: ReadonlyStore<DeviceState>,

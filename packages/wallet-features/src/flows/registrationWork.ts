@@ -1,8 +1,3 @@
-/**
- * A session's registration: the Tasks that watch, enter, recover and refund it, the executor that
- * sends its address's broadcast, and the parts its screens read. Each front's session builds it
- * over its own stores and page.
- */
 import {
   chainFunding,
   chainPricing,
@@ -55,7 +50,6 @@ import {
   registrationSavedFunding,
 } from "./registration/registrationTasks"
 
-/** What a session's registration reads: its broadcasts' stores, the device's keys and the withdrawals. */
 export type RegistrationSession = RegistrationBroadcastStores &
   Pick<Session, "withdrawals"> & {
     page: RegistrationBroadcastStores["page"] &
@@ -69,17 +63,12 @@ export type RegistrationSession = RegistrationBroadcastStores &
 export interface RegistrationPorts {
   wallet: TransferScanDeps["wallet"]
   contractService: Service<ContractService>
-  /** The session holds an account, whose name's addresses the seeding Tasks derive. */
   hasAccount: boolean
-  /** The device holds the session's key, so the name the registration enters is saved for it. */
   signedIn(): boolean
-  /** Wakes the broadcasts Task, which sends what a registration owes. */
   wakeBroadcasts(): void
-  /** The deposit rail's last pass, which an open ask follows. */
   railWatch?: ReadonlyStore<unknown>
 }
 
-/** The parts a session's registration builds, typed by their own types. */
 export interface RegistrationParts extends RegistrationPricing {
   registrationFront: RegistrationRebuildFront
   oweRegistrationBroadcast: NonNullable<OxideResumeDeps["oweBroadcast"]>
@@ -91,7 +80,6 @@ export interface RegistrationParts extends RegistrationPricing {
   fundingTransfers: ReturnType<typeof fundingTransfers>
 }
 
-/** What a session's registration builds: its Tasks, the executor of its broadcast and its parts. */
 export interface RegistrationWork {
   executor(wallet: ObsidionWallet): BroadcastExecutor<BroadcastJobOf<"registration">>
   tasks: Task[]
@@ -128,13 +116,11 @@ export function registrationWork(
     l1Client: () => page.chain.l1Client(),
     now: page.now,
   })
-  // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
     chainPricing(() => page),
     askRules,
   )
-  /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
   const confirmTag = async (record: Pick<PendingRegistrationRecord, "sipaAddress">) => {
     await registrations.confirmTag(record.sipaAddress)
     wakeBroadcasts()
@@ -170,10 +156,6 @@ export function registrationWork(
     },
     parts: {
       registrationFront: front,
-      /**
-       * Owing is a ledger write; the ledger proves it once the wallet is up. A ticket's claim on
-       * this tab publishes the address itself, so it only keeps the fresh payload for that claim.
-       */
       oweRegistrationBroadcast: (async (record, owed) => {
         if (!linkFunds(record))
           return oweRegistrationBroadcast(session, wakeBroadcasts, record, owed)
@@ -193,7 +175,6 @@ export function registrationWork(
         readsSchedule: signedWithoutSchedule,
         railWatch: ports.railWatch ?? memoryStore(undefined).readonly,
       }),
-      /** The open registration while it owes its deposit, at the **Page**'s wall clock. */
       owedRegistration: owedRegistrationStore({
         registrations,
         identity,
@@ -202,7 +183,6 @@ export function registrationWork(
         registrationRecovery: recovery,
         page,
       }),
-      /** Who funded each registration address, read while a view subscribes. */
       fundingTransfers: fundingTransfers(
         page.query,
         chainFunding(() => page),

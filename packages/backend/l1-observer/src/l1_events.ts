@@ -196,8 +196,6 @@ async function scanEventRange(
     existing: state.registrationControllers,
     range,
   });
-  // A migration source portal is frozen and belongs to an earlier rollup. Its events reconcile its escrow, but they
-  // do not count in the stats of the manifest's portals.
   const sources = sourcePortals(manifest).map(source => source.portal);
   const [portal, source, registration] = await Promise.all([
     scanPortalEventsByToken(client, { portals: portalAddresses(manifest), portalTokens, fpc, range }),

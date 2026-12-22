@@ -28,11 +28,6 @@ const passkeyOf = (record: BackupRecord | undefined): SignupPasskey => ({
   deviceBound: recordProtection(record ?? {}).deviceBound,
 })
 
-/**
- * The session account's passkeys as this browser recorded them: none before the first is made.
- * `staleFor` names the tag the backup's user handle carries when it is not `tag`: a new device
- * reads that name to find the wallet, so the backup must be made again under the claimed tag.
- */
 export function selectAccountPasskeys(
   { credentialId, passkeyMap }: DeviceState,
   rpId: string,
@@ -45,7 +40,6 @@ export function selectAccountPasskeys(
   const named = backup?.userHandle
     ? decodeUserHandle(base64UrlToBytes(backup.userHandle))
     : undefined
-  // The sign-up passkey first, as the account record orders them, whichever of them signed in.
   const root = (record.backup && address && accountRootFor(passkeyMap, rpId, address)) || undefined
   return {
     root: passkeyOf(root ? backupRecordFor(passkeyMap, root) : record),
@@ -58,7 +52,6 @@ export function selectAccountPasskeys(
   }
 }
 
-/** The facts the sign-up's cards show for a backup the browser just created. */
 const createdPasskey = ({
   created,
   securityKey,
@@ -72,10 +65,6 @@ const createdPasskey = ({
     .deviceBound,
 })
 
-/**
- * The sign-up's backup passkey on this page: the browser's passkey ceremony creates it, and the
- * shared add moves the one-key account to the two-key set before its claim.
- */
 export const signupBackup: SignupBackupFront = {
   passkeyOf(session) {
     const { credentialId, passkeyMap } = session.device.get()

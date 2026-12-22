@@ -1,116 +1,33 @@
-/**
- * requestInlineCodec — the serverless payment-request link's wire codec.
- *
- * A payment request can be shared as a link (`…/request#<fragment>`) that any
- * app user opens and fulfills with an L2 send. The whole request rides inline
- * in the URL fragment as plaintext CBOR — no server, no encryption (the link is
- * a bearer reference to a public "please pay me" bill, mirroring the paylink
- * posture). This module is the single, symmetric encode/decode pair.
- *
- *   encodeRequestInline(packet) → base64url(CBOR)  — built by the requester
- *   decodeRequestInline(b64url) → packet           — read locally by the payer
- *
- * The packet is a compact integer-keyed CBOR map. The amount is a fixed 16-byte
- * u128 (reusing the paylink codec idiom); every other field is a plain CBOR
- * string / number. Absent optionals are omitted.
- *
- * Decode is **fail-closed**: malformed base64url / CBOR, an unknown format int,
- * an unknown map key, a wrong-typed field, an out-of-range amount, or a payload
- * over the size cap all collapse to a single opaque `request.linkInvalid` `WalletError` — no
- * partial packet ever escapes. Expiry is checked SOFT at the UI, never here.
- *
- * Lives in `@obsidion/front-core` (pure transform, only strings/numbers — no
- * `Fr`/`Point`), NOT in `@obsidion/sdk`.
- */
-
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { plainText } from "@obsidion/core/text"
 import { WalletError } from "../../engine/errors"
 import { MAX_PAY_METHODS, type PayDetailsRef } from "../payDetails/payDetailsCodec"
 
-/* -------------------------------------------------------------------------- */
-/*  Packet type                                                               */
-/* -------------------------------------------------------------------------- */
-
 export interface RequestInlinePacket {
-  /**
-   * Join key minted by the requester; echoed on the fulfilled signal. v3: the
-   * lowercase 0x-hex of a 254-bit BN254 field (32 raw bytes on the wire),
-   * aligning it with the transfer-log `reference` field. v1/v2: opaque text.
-   */
   requestId: string
-  /** Requester's normalized Aztec tag — the payee. */
   requesterTag: string
-  /** Raw amount in the token's base units. `0n` = "any amount". */
   amountAtomic: bigint
-  /** Optional token symbol/ticker. */
   tokenSymbol?: string
-  /** Optional short note from the requester. */
   note?: string
-  /** Optional soft expiry (epoch ms) — advisory; checked at the UI. */
   expiresAt?: number
-  /** Aztec network the request targets. */
   networkId: string
-  /**
-   * Decimal exponent that scales `amountAtomic` back to a human amount. Absent
-   * in legacy (pre-v2) links, whose amounts were always 6-dp — a missing value
-   * is read as 6 by consumers.
-   */
   tokenDecimals?: number
-  /**
-   * Requested token's L2 address (0x-hex). Required on encode (v3); absent only
-   * when decoding legacy v1/v2 links.
-   */
   tokenAddress?: string
-  /**
-   * Requester's L2 address (0x-hex) — lets the payer pin the recipient against
-   * tag re-registration. Optional.
-   */
   requesterAddress?: string
-  /**
-   * Self-broadcast L1 SIPA (0x-hex, 20 bytes). Optional on v3 so an accountless
-   * payer can paint the deposit QR from the fragment; absent packets resolve
-   * via CCIP at consume time.
-   */
   sipaAddress?: string
-  /** Lets a payer re-predict `sipaAddress` from the active deployment. Rides only with `sipaAddress`. */
   sipaPreimage?: SipaLinkPreimage
-  /**
-   * A Receive code (format 4), sized to scan: a 128-bit request id, `requesterPin` for the requester
-   * address, and no token, network or preimage. Its token and network are the payer's own; it decodes
-   * with `networkId: ""`.
-   */
   compact?: boolean
-  /**
-   * A code's stand-in for `requesterAddress`: its first 8 bytes, written from `requesterAddress` at
-   * encode. Enough to tell the tag's accounts apart; the link is unsigned, so more bytes add no proof.
-   */
   requesterPin?: string
-  /** A code's stand-in for the preimage: `sipaDeploymentTag` of the deployment `sipaAddress` is from. */
   sipaDeployment?: string
-  /** The requester's pay-details record and the methods this request shows from it. */
   payDetails?: PayDetailsRef
 }
 
-/**
- * The SIPA's CREATE2 inputs a payer cannot read on chain; the factory, implementation, rollup version
- * and resweepable flag come from the deployment it is checked against. `recovery` is 20 bytes for a
- * legacy-eoa address, 32 for an account recovery commitment.
- */
 export interface SipaLinkPreimage {
   intentHash: string
   recovery: string
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Format / keys / sizes                                                     */
-/* -------------------------------------------------------------------------- */
-
-// The layout the encoder emits. v2 added the optional decimals key; v3 made
-// requestId a 32-byte field, added the token/requester L2 address keys, and
-// carries an optional 20-byte L1 SIPA and its preimage. Decode still accepts v1/v2.
-// v4 is the compact Receive code: see `compact`.
 const FORMAT = 3
 const FORMAT_CODE = 4
 const SUPPORTED_FORMATS: ReadonlySet<number> = new Set([1, 2, 3, FORMAT_CODE])
@@ -131,7 +48,6 @@ const KEY_SIPA_PREIMAGE = 13
 const KEY_SIPA_DEPLOYMENT = 14
 const KEY_PAY_DETAILS = 15
 
-/** Every key a given wire format knows. An unknown key fails closed. */
 const KNOWN_KEYS_LEGACY: ReadonlySet<number> = new Set([
   KEY_FORMAT,
   KEY_REQUEST_ID,
@@ -152,7 +68,6 @@ const KNOWN_KEYS_V3: ReadonlySet<number> = new Set([
   KEY_PAY_DETAILS,
 ])
 
-// Unknown keys fail closed, so a build that predates a key rejects every code that carries it.
 const KNOWN_KEYS_CODE: ReadonlySet<number> = new Set([
   KEY_FORMAT,
   KEY_REQUEST_ID,
@@ -167,24 +82,18 @@ const KNOWN_KEYS_CODE: ReadonlySet<number> = new Set([
   KEY_PAY_DETAILS,
 ])
 
-const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode.
-const AMOUNT_BYTES = 16 // u128
-const FIELD_BYTES = 32 // BN254 field / L2 address
-const ETH_ADDRESS_BYTES = 20 // L1 SIPA
-const HASH_BYTES = 32 // keccak / commitment
+const MAX_FRAGMENT_BYTES = 512
+const AMOUNT_BYTES = 16
+const FIELD_BYTES = 32
+const ETH_ADDRESS_BYTES = 20
+const HASH_BYTES = 32
 const DEPLOYMENT_TAG_BYTES = 4
 const REQUESTER_PIN_BYTES = 8
 const PAY_DETAILS_SEED_BYTES = 16
 const BN254_FR_MODULUS = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001n
 
-/** The detail of every decode reject. No field detail escapes (fail-closed). */
 const INVALID_LINK = "Invalid payment-request link"
 
-/* -------------------------------------------------------------------------- */
-/*  Encode                                                                    */
-/* -------------------------------------------------------------------------- */
-
-/** A request id that fits a compact code: a field below 2^128. */
 export function randomCodeRequestId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(AMOUNT_BYTES))
   bytes[0] |= 1
@@ -234,7 +143,6 @@ export function encodeRequestInline(packet: RequestInlinePacket): string {
   return toBase64Url(cborEncode(map))
 }
 
-/** Format 4. The amount is its minimal big-endian bytes and needs its decimals. */
 function encodeCode(packet: RequestInlinePacket): string {
   if (!packet.requestId) throw new WalletError("invariant", "Missing requestId")
   if (!packet.requesterTag) throw new WalletError("invariant", "Missing requesterTag")
@@ -275,10 +183,6 @@ function encodeCode(packet: RequestInlinePacket): string {
   }
   return toBase64Url(cborEncode(map))
 }
-
-/* -------------------------------------------------------------------------- */
-/*  Decode                                                                    */
-/* -------------------------------------------------------------------------- */
 
 export function decodeRequestInline(b64url: string): RequestInlinePacket {
   try {
@@ -322,7 +226,6 @@ function decodeStrict(b64url: string): RequestInlinePacket {
 
   if (format >= 3) {
     packet.tokenAddress = fieldBytesToHex(readRequired(decoded, KEY_TOKEN_ADDRESS))
-    // Like decimals: a present-but-null address is malformed, not "absent".
     const requesterAddress = readField(decoded, KEY_REQUESTER_ADDRESS)
     if (requesterAddress !== undefined) packet.requesterAddress = fieldBytesToHex(requesterAddress)
     const sipaAddress = readField(decoded, KEY_SIPA_ADDRESS)
@@ -348,9 +251,6 @@ function decodeStrict(b64url: string): RequestInlinePacket {
     packet.expiresAt = expiresAt
   }
 
-  // A present decimals key must be valid — unlike the cosmetic optionals, a
-  // silently-dropped decimals defaults to 6 and would mis-scale, so read the raw
-  // field and let asDecimals reject an explicit null / wrong type (fail-closed).
   const rawDecimals = readField(decoded, KEY_DECIMALS)
   if (rawDecimals !== undefined) packet.tokenDecimals = asDecimals(rawDecimals)
 
@@ -414,10 +314,6 @@ function decodeCode(decoded: unknown): RequestInlinePacket {
   return packet
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Field reading (tolerant of Map or plain-object CBOR decode)               */
-/* -------------------------------------------------------------------------- */
-
 function allKeys(decoded: unknown): number[] {
   if (decoded instanceof Map) return [...decoded.keys()].map(toKeyNumber)
   if (decoded !== null && typeof decoded === "object" && !Array.isArray(decoded)) {
@@ -452,10 +348,6 @@ function readOptional(decoded: unknown, key: number): unknown {
   return value === null ? undefined : value
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Primitives                                                                */
-/* -------------------------------------------------------------------------- */
-
 function amountToBytes(amount: bigint): Buffer {
   if (amount < 0n || amount >= 1n << 128n)
     throw new WalletError("invariant", "amount out of u128 range")
@@ -475,16 +367,11 @@ function bytesToAmount(b: Uint8Array): bigint {
 }
 
 function asAmountBytes(value: unknown): Uint8Array {
-  // Buffer is a Uint8Array subclass, so this also accepts cbor-x's Node output.
   if (!(value instanceof Uint8Array) || value.length !== AMOUNT_BYTES)
     throw new WalletError("request.linkInvalid", INVALID_LINK)
   return value
 }
 
-/**
- * Encode side: 0x-hex → `len` BE bytes, rejecting zero. `max` additionally bounds the value —
- * the BN254 modulus for a field, nothing for an L1 address.
- */
 function hexToBytes(hex: string, len: number, max?: bigint): Buffer {
   if (!new RegExp(`^0x[0-9a-fA-F]{${len * 2}}$`).test(hex)) {
     throw new WalletError("invariant", "Invalid hex")
@@ -495,7 +382,6 @@ function hexToBytes(hex: string, len: number, max?: bigint): Buffer {
   return Buffer.from(hex.slice(2), "hex")
 }
 
-/** Decode side: `len` BE bytes → lowercase 0x-hex. Fail-closed on length, zero, and `max`. */
 function bytesToHex(value: unknown, len: number, max?: bigint): string {
   if (!(value instanceof Uint8Array) || value.length !== len)
     throw new WalletError("request.linkInvalid", INVALID_LINK)
@@ -528,7 +414,6 @@ function bytesToPreimage(value: unknown): SipaLinkPreimage {
   }
 }
 
-/** The seed, then one byte per method id: at least one, each 1-255 and named once. */
 function payDetailsToBytes(ref: PayDetailsRef): Buffer {
   const ids = ref.methods
   if (
@@ -570,7 +455,6 @@ function asUint(value: unknown): number {
   return value
 }
 
-/** Token decimal exponent: a small non-negative int. Fail-closed on anything else. */
 function isDecimals(value: number): boolean {
   return Number.isInteger(value) && value >= 0 && value <= 36
 }
@@ -585,10 +469,6 @@ function isWireTime(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
 }
 
-/* -------------------------------------------------------------------------- */
-/*  base64url (some Buffer polyfills lack the "base64url" encoding)           */
-/* -------------------------------------------------------------------------- */
-
 function toBase64Url(bytes: Uint8Array): string {
   return Buffer.from(bytes)
     .toString("base64")
@@ -600,8 +480,6 @@ function toBase64Url(bytes: Uint8Array): string {
 function fromBase64Url(b64url: string): Uint8Array {
   if (typeof b64url !== "string" || b64url.length === 0)
     throw new WalletError("request.linkInvalid", INVALID_LINK)
-  // Reject anything outside the base64url alphabet up front — `Buffer.from(…,
-  // "base64")` is lenient and would silently drop stray characters.
   if (!/^[A-Za-z0-9_-]+$/.test(b64url)) throw new WalletError("request.linkInvalid", INVALID_LINK)
   let b64 = b64url.replace(/-/g, "+").replace(/_/g, "/")
   while (b64.length % 4) b64 += "="

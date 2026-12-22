@@ -9,7 +9,6 @@ import {
   type SandboxRegistrationAmounts,
 } from "../scripts/sandboxRegistration.js"
 
-/** What the deploy resolves with no OXIDE_SANDBOX_REGISTRATION_* override set. */
 const defaults: SandboxRegistrationAmounts = {
   min: SANDBOX_REGISTRATION_MIN,
   fee: SANDBOX_REGISTRATION_FEE,
@@ -26,8 +25,6 @@ describe("assertSandboxRegistrationPricing", () => {
     expect(() => assertSandboxRegistrationPricing(defaults)).not.toThrow()
   })
 
-  // OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE also sets the earned fee, so raising it lifts the earned
-  // floor past what an earned tag is asked for.
   it("refuses a sweep fee that lifts the earned floor over its ask", () => {
     const amounts = { ...defaults, sweepFee: 10n ** 18n }
 

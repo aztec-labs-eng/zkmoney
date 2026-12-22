@@ -1,4 +1,3 @@
-// A signup flow over a real test session, with every outside call a spy.
 import { afterEach, beforeEach, vi } from "vitest"
 import {
   createPasskeyTelemetry,
@@ -24,14 +23,12 @@ const LAPTOP: GateResult<BrowserPasskey> = {
   creation: { local: false, chromeTip: false },
   signal: new AbortController().signal,
 }
-/** The account a create builds; collecting its keys fails, which is no part of these tests. */
 const built = { getAddress: () => ({ toString: () => `0x${"ab".repeat(32)}` }) }
 
 let events: PasskeyCeremonyProps[] = []
 let harness: Awaited<ReturnType<typeof passkeyTelemetryHarness>>
 let ended: AbortController | undefined
 
-/** Each test starts with a clean tab and no ceremony reports, and ends its flow and session. */
 export function signupFlowHooks() {
   beforeEach(async () => {
     sessionStorage.clear()
@@ -44,20 +41,15 @@ export function signupFlowHooks() {
   })
 }
 
-/** The passkey ceremony reports this test's flows sent. */
 export const ceremonyEvents = () => events
 
-/** Ends the last flow opened, as its screen going does. */
 export const endFlow = () => ended?.abort()
 
-/** A flow over the test session; every outside call is a spy or the test's own. */
 export async function openSignup(
   drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g" })),
   draftTag?: string,
   over: Partial<SignupInputs> = {},
-  /** The front offers a backup at sign-up, so a passkey is held until the claim. */
   backupOffered = false,
-  /** What the auth service and the outside calls answer from the flow's start. */
   before: { auth?: object; io?: object } = {},
 ) {
   const session = openTestSession({
@@ -99,7 +91,6 @@ export async function openSignup(
   }
   const gate = { gate: vi.fn(async () => LAPTOP), cancel: vi.fn(), dismiss: vi.fn() }
   const navigate = vi.fn()
-  /** The screen's latest render. */
   let inputs: SignupInputs = {
     navigate,
     gate,
@@ -111,7 +102,6 @@ export async function openSignup(
     params: new URLSearchParams(),
     ...over,
   }
-  // The page's front always offers the backup; a test opts in to it.
   const { signupBackup: offered, ...base } = session.page.signupFront(session.page)
   const front = {
     ...base,
@@ -119,14 +109,12 @@ export async function openSignup(
     discardPasskey: vi.fn(),
   }
   const flow = openSignupFlow({ session, front, io: io as never }, () => inputs)
-  /** A rerender: a new inputs object, as the screen makes each render. */
   const rerender = (patch: Partial<SignupInputs>) => void (inputs = { ...inputs, ...patch })
   ended = new AbortController()
   flow.start(ended.signal)
   return { flow, io, front, gate, navigate, session, rerender }
 }
 
-/** The next create asks the browser once and waits for the test. */
 export function heldCreate(io: { makePasskey: ReturnType<typeof vi.fn> }) {
   const held: { request?: HeldRequest; signal?: AbortSignal } = {}
   io.makePasskey.mockImplementationOnce(

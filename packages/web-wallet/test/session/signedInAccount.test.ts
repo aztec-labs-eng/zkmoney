@@ -32,7 +32,6 @@ describe("signedInAccount", () => {
     await writeDeviceKeys(deviceDb, { storageId: "account-a" })
     const open = switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
     await open.accountRecord!.apply(account("0xa"))
-    // B commits; the page serves A until it switches.
     await writeDeviceKeys(deviceDb, { storageId: "account-b" })
     await signedInAccount(open).apply(account("0xb"))
 
@@ -46,7 +45,6 @@ describe("signedInAccount", () => {
 })
 
 describe("commitSecret", () => {
-  /** An auth whose commit moves the pointers to `storageId`; nothing follows them. */
   const committingAuth = (storageId: string, generation: number | false = 1) =>
     ({
       commitSecret: async () => {

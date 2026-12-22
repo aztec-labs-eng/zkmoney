@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * A swap route's quote: simulated on its source's deployment again every 30 s while a view shows it
- * and the page is visible, closed when a simulation fails, and never shown for inputs the user has
- * moved past.
- */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -41,7 +36,6 @@ const flush = () => vi.advanceTimersByTimeAsync(0)
 const ACTIVE = { portal: "0xactive" } as OxideEnvTuple
 const OLD = { portal: "0xold" } as OxideEnvTuple
 
-/** A page whose simulations answer `simulate`, the active deployment's and the old token's. */
 function page(simulate: SwapQuoteDeps["simulate"]) {
   const visible = memoryStore(true)
   const query = queries({ pace: createPace(), visible: visible.readonly, now: () => Date.now() })

@@ -19,7 +19,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Uncontrolled host so tapping tabs slides the glass indicator; args.activeTab seeds it. */
 const InteractiveTabBar = (props: TabBarProps) => {
   const [active, setActive] = useState(props.activeTab)
   return <TabBar {...props} activeTab={active} onTabChange={setActive} />
@@ -48,7 +47,6 @@ const blob = (style: CSSProperties) => (
   />
 )
 
-/** Brand aurora behind the bar so the liquid-glass refraction is visible. */
 export const OverAurora: Story = {
   args: { tabs, activeTab: "home" },
   render: (args) => (
@@ -80,14 +78,12 @@ const dockedTabs = [
   { name: "activity", label: "Activity", icon: "clock-counter-clockwise" },
 ]
 
-/** Docked to a phone's bottom edge across the full width (Figma 3263:2289). */
 export const Docked: Story = {
   args: { tabs: dockedTabs, activeTab: "savings", docked: true, gap: 0 },
   decorators: [(Story) => <div style={{ width: 402 }}>{Story()}</div>],
   render: (args) => <InteractiveTabBar key={args.activeTab} {...args} />,
 }
 
-/** Four tabs share the width equally when one is left out. */
 export const DockedFourTabs: Story = {
   args: {
     tabs: dockedTabs.filter((t) => t.name !== "savings"),

@@ -12,7 +12,6 @@ import { RAIL_REGISTERED, RAIL_REGISTRATION_BROADCAST } from "../../feePaymentMe
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { loadClaimFpcPolicy, registerSponsorFpc } from "../claimFpc/claimSponsor.js"
 
-/** Bind both gates, the token and the broadcaster to one destination deployment before any signing. */
 export async function metadataMigrationContext(
   wallet: ObsidionWallet,
   contracts: ContractService,

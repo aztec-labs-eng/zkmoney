@@ -14,17 +14,12 @@ import type { SipaAddresses } from "../deposit/sipaAddresses"
 import { payDetailsRef, type PayDetailsSession } from "../payDetails/payDetails"
 import { registrationOwed, type OpenRegistrationReads } from "../registration/openRegistration"
 
-/** Whom Receive's code is for: the account's name on its network. */
 export interface ReceiveOwner {
   tag: string
   networkId: string
   requester?: string
 }
 
-/**
- * Whom Receive's code is for, kept current: none before the name is active, and none while the
- * registrations can't be read, so no code is minted for a name whose registration is unknown.
- */
 export function receiveOwner(
   session: OpenRegistrationReads,
   networkId: Page["networkId"],
@@ -39,11 +34,6 @@ export function receiveOwner(
   )
 }
 
-/**
- * What Receive's live code reads and writes in the wallet: its saved code, the next ready address,
- * and the request a code mints, which shows every saved way to pay. Null until the session has its
- * token, SIPA addresses and code store.
- */
 export function walletCodeDeps(
   session: Pick<Session, "sipaDeposits" | "receiveCodes" | "token" | "network"> &
     Pick<PayDetailsSession, "auth" | "payDetails"> & {

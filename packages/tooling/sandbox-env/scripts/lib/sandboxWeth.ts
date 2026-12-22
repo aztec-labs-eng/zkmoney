@@ -1,8 +1,3 @@
-/**
- * ETH as a bridge of the sandbox deployment, laid out as mainnet's: a WETH9 token, its Portal from the deployment's own
- * PortalFactory with mainnet's transaction cap, and the MultiStepExecutor with the WethAdapter that pays a withdrawal
- * out as ETH. The profile lists the bridge as the investing asset `eth`.
- */
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import type { ExtendedViemWalletClient } from "@aztec-labs/ethereum/types"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -31,12 +26,9 @@ import { foundry } from "viem/chains"
 import { multiStepFeature } from "./holdingFeatures.js"
 import type { SandboxFeature } from "../sandboxManifest.js"
 
-/** The WETH bridge's forwarding-table row key: the bridge is `brg-weth-<label>`. */
 export const WETH_ROW = "weth"
 const ONE_WETH = 10n ** 18n
-/** The WETH Portal's `TX_AMOUNT_CAP` and its L2 token's `maxNoteAmount`: mainnet's 3 WETH. */
 export const WETH_TX_AMOUNT_CAP = 3n * ONE_WETH
-/** The WETH row's deposit sweep tip: 0.0001 WETH, close to DAI's 0.25 at the sandbox feed's $3,000 an ETH. */
 export const WETH_DEPOSIT_SWEEP_TIP = ONE_WETH / 10_000n
 
 export interface WethBridge {
@@ -45,11 +37,9 @@ export interface WethBridge {
   l2Token: string
   deployedAtBlock: string
   proverSubsidy: Address
-  /** The deployment's `multistep` feature: the executor, and the adapter that unwraps this WETH. */
   multiStep: SandboxFeature
 }
 
-/** The `multistep` feature of an executor whose one adapter is the WethAdapter, as mainnet's names both. */
 export const wethMultiStepFeature = (contracts: {
   multiStepExecutor: Address
   wethAdapter: Address
@@ -64,7 +54,6 @@ export const wethMultiStepFeature = (contracts: {
 export async function deployWethBridge(params: {
   client: ExtendedViemWalletClient
   owner: EthAddress
-  /** Publishes the L2 token and deploys the Portal of `underlying` from the deployment's factory. */
   deployPortal: (
     underlying: Address,
     txAmountCap: bigint,
@@ -93,7 +82,6 @@ export async function deployWethBridge(params: {
   }
 }
 
-/** The WETH a deployment's `multistep` feature binds, lower case; undefined when it has none. */
 export function deploymentWeth(deployment: {
   features?: readonly Pick<OxideFeature, "project" | "variables">[]
 }): Address | undefined {
@@ -102,7 +90,6 @@ export function deploymentWeth(deployment: {
   return typeof weth === "string" ? (weth.toLowerCase() as Address) : undefined
 }
 
-/** Whether `token` is the WETH `deployment` binds: a token that is wrapped, where the others are minted. */
 export const isDeploymentWeth = (
   deployment: Parameters<typeof deploymentWeth>[0],
   token: string,
@@ -113,10 +100,6 @@ const wethAbi = parseAbi([
   "function transfer(address to, uint256 amount) returns (bool)",
 ])
 
-/**
- * Wraps `amount` of the sender's ETH into `weth`, held by `to` or else the sender. WETH has no mint, so every
- * funding path wraps. Returns the wrap's transaction and, when `to` is another address, the transfer's.
- */
 export async function wrapEth(params: {
   l1RpcUrl: string
   senderKey: Hex

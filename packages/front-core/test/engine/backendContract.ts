@@ -1,6 +1,3 @@
-// The cases every `DatabaseBackend` passes: memoryBackend and kvBackend here, opfsBackend in
-// web-wallet and the bot's file backend in xmtp-bot. Only `vitest` and engine types are imported, so other packages
-// run it.
 import { describe, expect, it } from "vitest"
 import type { DatabaseBackend, Op } from "../../src/engine/store/database"
 
@@ -8,9 +5,7 @@ export function backendContract(
   name: string,
   open: () => DatabaseBackend | Promise<DatabaseBackend>,
   opts: {
-    /** A fresh backend over what the last one saved. */
     reopen?: () => DatabaseBackend | Promise<DatabaseBackend>
-    /** While on, every commit fails. */
     failing?: (on: boolean) => void | Promise<void>
   } = {},
 ): void {
@@ -56,7 +51,6 @@ export function backendContract(
         "p/4",
         "p/3",
       ])
-      // Bounds between keys, and bounds outside the prefix.
       expect(keysOf(await backend.range("p/", { after: "p/2x", before: "p/4x" }))).toEqual([
         "p/3",
         "p/4",

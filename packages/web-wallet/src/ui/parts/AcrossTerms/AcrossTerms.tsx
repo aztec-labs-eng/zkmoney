@@ -14,7 +14,6 @@ import { TermsAccept } from "../TermsAccept/TermsAccept"
 import copy from "./AcrossTerms.copy"
 import styles from "./AcrossTerms.module.css"
 
-/** The section of zk.money's Terms of Use that covers transfers through Across. */
 const ACROSS_SECTION_URL = `${TERMS_URL}#cross-chain-transfers`
 
 const link = (href: string, text: string) => (
@@ -29,7 +28,6 @@ const policyLinks = () =>
     acrossPrivacy: link(ACROSS_PRIVACY_URL, copy.acrossPrivacy),
   })
 
-/** What Across is, from the info button beside "Powered by Across", as the fee's sheet is drawn. */
 export function AboutAcrossSheet({ onClose }: { onClose: () => void }) {
   return (
     <Modal
@@ -54,10 +52,6 @@ export function AboutAcrossSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
-/**
- * Across's attribution on a review that moves money through Across, and until the account
- * accepted its terms, the box that accepts them. The review's button waits for `terms.accepted`.
- */
 export function AcrossTerms({ terms }: { terms: AcrossTermsState }) {
   const [about, setAbout] = useState(false)
   return (
@@ -76,7 +70,6 @@ export function AcrossTerms({ terms }: { terms: AcrossTermsState }) {
             />
           </>
         }
-        // The box's label links the terms; once accepted, the links stand alone.
         terms={terms.remembered ? policyLinks() : undefined}
         accept={fmtNodes(copy.accept, {
           acrossTerms: link(ACROSS_TERMS_URL, copy.acrossTerms),

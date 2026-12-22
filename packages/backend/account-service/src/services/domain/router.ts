@@ -1,28 +1,3 @@
-/**
- * Domain sub-service routes:
- *   GET  /domain/info       - open; reports registry + chainId + domainOwner
- *   GET  /domain/available  - open; global availability probe (available / reserved / blocked)
- *                             plus blocklist flag; issues nothing before the passkey ceremony
- *   POST /domain/available  - open; same probe plus read-only validation of a name grant
- *   POST /domain/draw       - open; a random free name with the grant that prices it, for a
- *                             wallet entering with no passkey yet
- *   GET  /domain/account    - open; the OxideAccount predicted for a bootstrap EOA — the subject a
- *                             reservation must bind so the wallet's later sign replays it
- *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
- *                             against the subject's recorded entitlement
- *   POST /domain/golden-ticket - gated; burns a paylink ticket for the subject's entitlement. On the
- *                             request ceiling only: it names no name, so it spends no name budget.
- *                             503 ticket_paused while ACCOUNT_GOLDEN_TICKET_PAUSED is set
- *   POST /domain/reservation - gated, read-only; the name hashes the subject has claimed, so
- *                             sign-in can tell which of a passkey's keys holds a signup, and the
- *                             live holds its claim was signed for, each with its end, which the
- *                             campaign recovers from
- *
- * Middleware order matters: rate-limit (per viewer, charged per distinct name) -> validate ->
- * credential gate (bootstrap-key signature) -> handler (sign). The gate's clientDataHash binds the
- * signature to this exact (nameHash, userAddress).
- */
-
 import { Router, type Request, type RequestHandler } from "express"
 import { z } from "zod"
 import type { Address, Hex } from "viem"
@@ -103,7 +78,6 @@ const GoldenTicketSchema = z.object({
   blockNumber: z.number().int().nonnegative(),
   owner: z.string().regex(ADDRESS, "owner must be a 0x 20-byte address"),
   nullifier: z.string().regex(NAME_HASH_HEX, "nullifier must be a 0x 32-byte hex string"),
-  /** Direct then email class ids the proof was made for; absent means the current pair. */
   classIds: z
     .tuple([
       z.string().regex(NAME_HASH_HEX, "classIds must be 0x 32-byte hex strings"),
@@ -112,20 +86,16 @@ const GoldenTicketSchema = z.object({
     .optional(),
 })
 
-/** What the golden ticket route needs beyond the domain service; absent, the route is unmounted. */
 export interface GoldenTicketDeps {
   config: GoldenTicketConfig
   store: PgGoldenTicketStore
   chain: GoldenTicketChain
-  /** Older paylink classes the version's reviewed manifest lists, fetched on first need. */
   reviewedClassIds: ReviewedClassIds
 }
 
 export const DOMAIN_RESERVATION_PREIMAGE = (subject: string, timestamp: number) =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_RESERVATION:${subject.toLowerCase()}:${timestamp}`
 
-/** How far a lookup's signed timestamp may sit from this server's clock. The preimage has no
- * nonce, so this is what stops a captured lookup being replayed indefinitely. */
 export const RESERVATION_FRESHNESS_SECONDS = 300
 
 export function createDomainRouter(
@@ -155,11 +125,9 @@ export function createDomainRouter(
             throw new Error("gated request reached the handler with no verified credential kind")
           }
           const { config, chain, store, reviewedClassIds } = goldenTicket
-          // Refused before anything is read or spent: the ticket stays unredeemed for a later resume.
           if (config.paused) throw new HttpError(503, "ticket_paused")
           const subject = String(ctx.credentialSubject ?? req.body.keyId).toLowerCase()
           const owner = String(req.body.owner).toLowerCase()
-          // The proof names the redeemer; only the key that signed this request may spend it.
           if (owner !== subject) throw new HttpError(403, "ticket_owner_mismatch")
           const classIds = await acceptedClassIds(config, reviewedClassIds, req.body.classIds)
 
@@ -199,9 +167,6 @@ export function createDomainRouter(
       chainId: service.chainId.toString(),
       domainOwner: service.domainOwner,
       domainOwnerPubKey: service.domainOwnerPubKey,
-      // What a link must hold to buy the reduced schedule, and the schedule a ticket buys, so the
-      // wallet can size the slice before it spends one; null when tickets are not accepted or
-      // are paused, so a visitor is offered an ordinary signup instead.
       goldenTicket:
         goldenTicket && !goldenTicket.config.paused
           ? {
@@ -215,8 +180,6 @@ export function createDomainRouter(
     })
   })
 
-  // Unauthenticated pre-commit probe: no claim, no signature — just the global blocklist +
-  // reservation state, so the campaign can show "taken" before the passkey ceremony.
   router.get(
     "/available",
     limiters.availability,
@@ -265,11 +228,6 @@ export function createDomainRouter(
     }
   })
 
-  /**
-   * The claim ledger key, namespaced by the gate-verified credential kind. Only test mode, where
-   * the gate is a pass-through, may reach a handler unstamped — anywhere else it means the gate let
-   * an unverified caller through.
-   */
   const ledgerKey = (req: Request): string => {
     const ctx = req as Request & CredentialContext
     if (!ctx.credentialKind && !gateDeps.testMode) {
@@ -297,8 +255,6 @@ export function createDomainRouter(
     next()
   }
 
-  // Shares the request ceiling with /sign but never the name budget, which would charge every
-  // lookup as a nameless body.
   router.post(
     "/reservation",
     limiters.onboardingRequests,
@@ -330,8 +286,6 @@ export function createDomainRouter(
           keyId: ledgerKey(req),
           nameHash: req.body.nameHash,
           userAddress: req.body.userAddress,
-          // Test mode runs the gate as a pass-through and stamps no subject; the caller's keyId
-          // stands in there, where nothing is a security property anyway.
           credentialSubject: (ctx.credentialSubject ?? req.body.keyId) as `0x${string}`,
           grantToken: req.body.grantToken,
         })

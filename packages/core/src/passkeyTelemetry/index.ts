@@ -1,9 +1,3 @@
-/**
- * The closed vocabulary of the `passkey_ceremony` event and the error-report `env` object. Every
- * value either front sends, and every value the API stores, is one of these, except the `env`
- * object's `aaguid`. The fronts and the API both read it from here.
- */
-
 export const PASSKEY_CEREMONY_EVENT = "passkey_ceremony"
 
 export const PASSKEY_CEREMONIES = [
@@ -101,7 +95,6 @@ export type PasskeyCredentialCreated = (typeof PASSKEY_CREDENTIAL_CREATED)[numbe
 export const PASSKEY_BACKUP_ELIGIBLE = ["yes", "no", "unknown"] as const
 export type PasskeyBackupEligible = (typeof PASSKEY_BACKUP_ELIGIBLE)[number]
 
-/** What a creation's `credProps.rk` reported: true, false, or nothing. */
 export const PASSKEY_REPORTED_RK = ["yes", "no", "absent"] as const
 export type PasskeyReportedRk = (typeof PASSKEY_REPORTED_RK)[number]
 
@@ -117,14 +110,9 @@ export type PasskeyAttempt = (typeof PASSKEY_ATTEMPTS)[number]
 export const PASSKEY_ELAPSED = ["under_1s", "1_10s", "10_60s", "over_60s"] as const
 export type PasskeyElapsed = (typeof PASSKEY_ELAPSED)[number]
 
-/**
- * What a laptop's phone-route check answered, on a creation it let start. A browser below the
- * floor is refused, and its row says so in `reason`.
- */
 export const PASSKEY_PHONE_REACHES = ["ok", "no_hybrid", "unknown"] as const
 export type PasskeyPhoneReach = (typeof PASSKEY_PHONE_REACHES)[number]
 
-/** The options of a laptop's sign-up sheet. A creation's row names the one that ran. */
 export const PASSKEY_SHEET_CHOICES = [
   "computer",
   "1password",
@@ -135,10 +123,6 @@ export const PASSKEY_SHEET_CHOICES = [
 ] as const
 export type PasskeySheetChoice = (typeof PASSKEY_SHEET_CHOICES)[number]
 
-/**
- * The name of the value a failed attempt threw, from this list only; the message never travels.
- * `other` is any name outside it.
- */
 export const PASSKEY_ERROR_NAMES = [
   "AbortError",
   "NotAllowedError",
@@ -154,25 +138,12 @@ export const PASSKEY_ERROR_NAMES = [
 ] as const
 export type PasskeyErrorName = (typeof PASSKEY_ERROR_NAMES)[number]
 
-/** What a phone's platform-authenticator check answered; `unknown` when the API is absent or threw. */
 export const PASSKEY_PLATFORM_AUTHENTICATORS = ["yes", "no", "unknown"] as const
 export type PasskeyPlatformAuthenticator = (typeof PASSKEY_PLATFORM_AUTHENTICATORS)[number]
 
-/**
- * Which extension's script wraps the page's passkey creation, read from the wrapper's source when
- * the row is sent. `none` is the browser's own method or one the page could not read; `other` is
- * any script the markers do not name.
- */
 export const PASSKEY_EXTENSIONS = ["none", "1password", "bitwarden", "other"] as const
 export type PasskeyExtension = (typeof PASSKEY_EXTENSIONS)[number]
 
-/**
- * What the page-start lock did to the browser's own `create` or `get`: frozen in place, put back
- * from the prototype over a wrapper assigned before the page's scripts ran, left to an accessor
- * already on the property (1Password's shape, whoever put it there), not the lock's to take (an
- * override the prototype cannot replace, a refused definition, an unreadable print), or no WebAuthn
- * on the page.
- */
 export const PASSKEY_NATIVE_LOCKS = [
   "applied",
   "restored",
@@ -182,11 +153,6 @@ export const PASSKEY_NATIVE_LOCKS = [
 ] as const
 export type PasskeyNativeLock = (typeof PASSKEY_NATIVE_LOCKS)[number]
 
-/**
- * Where the passkey an assertion answered with was made, as its user handle claims: the device
- * class and the route the creating page asked for. `unknown` is a handle that carries no
- * recognisable provenance.
- */
 export const PASSKEY_MADE_ON = [
   "unknown",
   "ios_app",
@@ -240,30 +206,21 @@ export const PASSKEY_FLOWS = [
   "paylink-create",
   "paylink-claim-l1",
   "withdraw",
-  // The backup passkey sheet's approvals: the account change, its funding and the move.
   "backup",
   "other",
 ] as const
 export type PasskeyFlow = (typeof PASSKEY_FLOWS)[number]
 
-/**
- * Which PRF salts the attempt's answered request asked for: none, the first only, or both. Only on
- * a row whose request was answered.
- */
 export const PASSKEY_PRF_REQUESTED = ["none", "first", "both"] as const
 export type PasskeyPrfRequested = (typeof PASSKEY_PRF_REQUESTED)[number]
 
-/** Whether a requested PRF salt returned a result, on a row whose request was answered. */
 export const PASSKEY_PRF_RETURNED = ["yes", "no"] as const
 export type PasskeyPrfReturned = (typeof PASSKEY_PRF_RETURNED)[number]
 
-/** `os_major` and `browser_major` are whole numbers in this range, or absent. */
 export const PASSKEY_MAJOR_MIN = 1
 export const PASSKEY_MAJOR_MAX = 999
-/** `max_touch_points` and the PRF result lengths are whole numbers in 0 to this, or absent. */
 export const PASSKEY_SMALL_MAX = 255
 
-/** Every event prop that takes a listed value. */
 export const PASSKEY_CEREMONY_ENUM_PROPS = {
   ceremony: PASSKEY_CEREMONIES,
   outcome: PASSKEY_OUTCOMES,
@@ -293,10 +250,6 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   prf_second: PASSKEY_PRF_RETURNED,
 } as const
 
-/**
- * Every event prop that takes a whole number, with its inclusive range. `os_minor` is the minor
- * version beside `os_major`; `prf_*_len` is the byte length of a slot's result.
- */
 export const PASSKEY_CEREMONY_INTEGER_PROPS = {
   os_major: [PASSKEY_MAJOR_MIN, PASSKEY_MAJOR_MAX],
   os_minor: [0, PASSKEY_MAJOR_MAX],
@@ -306,7 +259,6 @@ export const PASSKEY_CEREMONY_INTEGER_PROPS = {
   prf_second_len: [0, PASSKEY_SMALL_MAX],
 } as const satisfies Readonly<Record<string, readonly [number, number]>>
 
-/** The error-report `env` object's keys. */
 export const PASSKEY_REPORT_ENV_KEYS = [
   "device_class",
   "os",
@@ -317,12 +269,7 @@ export const PASSKEY_REPORT_ENV_KEYS = [
   "aaguid",
 ] as const
 
-/**
- * The only `platform` values the event is stored under. `web` is the wallet with a consent answer
- * behind it; `web-signup` is the same wallet reporting a signup step, carrying no identifier.
- */
 export const PASSKEY_TELEMETRY_PLATFORMS = ["web", "web-signup", "campaign-web"] as const
 export type PasskeyTelemetryPlatform = (typeof PASSKEY_TELEMETRY_PLATFORMS)[number]
 
-/** The campaign's one `app_version`. */
 export const PASSKEY_CAMPAIGN_APP_VERSION = "1"

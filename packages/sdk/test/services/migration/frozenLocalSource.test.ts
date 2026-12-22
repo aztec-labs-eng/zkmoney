@@ -1,8 +1,3 @@
-/**
- * Opening a frozen source of this generation: a withdrawal needs no migration route, and an upgrade
- * needs the one the destination's migration feature publishes. The account, the refund runtime and
- * the sources are real; the L1 reads, the node and the PXE are fakes.
- */
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"

@@ -29,7 +29,6 @@ const SKY = SKY_HOLDING.id
 const TO = `0x${"0d".repeat(20)}` as Address
 const OTHER_FACTORY = `0x${"ac".repeat(20)}` as Address
 
-/** What the Savings feed shows of each move, whichever device built it. */
 async function savingsFeed(world: MoveWorld) {
   const moves = (await world.moves.view.get()).records
   const withdrawals = (await world.withdrawals.list.get()).records
@@ -47,7 +46,6 @@ async function savingsFeed(world: MoveWorld) {
   return items.map(shown).sort((a, b) => a.nonce.localeCompare(b.nonce))
 }
 
-/** A device that made moves, and a fresh one on the same account and L1. */
 async function devices() {
   const first = await moveWorld()
   const fresh = await moveWorld({ l1: first.l1, account: first.account })
@@ -192,7 +190,6 @@ describe("replayPass", () => {
     })
   })
 
-  // Anyone can run the escrow once its user took the release's funds back (ZKM-1967).
   it("rebuilds a move its user recovered before a stranger ran its escrow as recovered", async () => {
     const { first, fresh } = await devices()
     const made = await olderSkyMove(first, "in", 100n)
@@ -288,10 +285,6 @@ describe("replayPass", () => {
   })
 })
 
-/**
- * A move an older build closed on this device while its burn still went out: one whose burn waited
- * past the drop time ended `dropped`, and one a node answered dropped for ended `failed`.
- */
 async function closedThenSent(closed: "failed" | "dropped") {
   const { world, move, adding, free } = await heldMove()
   world.clock.now += WITHDRAWAL_SUBMIT_TIMEOUT_MS
@@ -343,18 +336,12 @@ describe("replayPass: a move this device closed while its burn went out", () => 
   })
 })
 
-/**
- * The device `first` moved on, opened by a build that binds moves to their release, after an older
- * build saved `saved` over each move's record. The older build kept its moves at version 2.
- */
 async function upgraded(backend: MemoryBackend, first: MoveWorld, saved: readonly MoveRecord[]) {
   for (const record of saved) backend.entries.set(`acct/moves/${record.id}`, encodeRecord(record))
   backend.entries.set("acct/meta/moves", "2")
   return moveWorld({ backend, l1: first.l1, account: first.account })
 }
 
-// An older build took the first run and deposit L1 showed after a burn as the move's own
-// (ZKM-2143, ZKM-1969), and may have claimed a stranger's.
 describe("replayPass: a move an older build bound to no release", () => {
   const device = async () => {
     const backend = memoryBackend()
@@ -362,7 +349,6 @@ describe("replayPass: a move an older build bound to no release", () => {
     const move = await olderSkyMove(first, "in", 100n)
     return { backend, first, move }
   }
-  /** The record an older build saved of `move`, closed on `deposit` from `txHash`. */
   const closedOn = (
     move: MoveRecord,
     { txHash, deposit }: { txHash: `0x${string}`; deposit: NonNullable<MoveRecord["deposit"]> },

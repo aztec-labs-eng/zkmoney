@@ -1,11 +1,3 @@
-/**
- * What the alpha account entrypoint signs: the payload hash bound to the account address, chain id
- * and rollup version, with the tx context built from the same chain info. The pinned vector is the
- * one the Noir side pins, so the two wraps cannot drift apart.
- *
- * Run:
- *   pnpm test test/obsidion-wallet/entrypoint-message-hash.test.ts
- */
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -19,7 +11,6 @@ import { CAPSULE_SLOT } from "../../../../src/utils/constants.js"
 import { ObsidionAccountEntrypoint } from "../../../../src/obsidion/alpha/account/ObsidionAccountEntrypoint.js"
 import { stubGasSettingsFallback } from "../../../utils/wallet/obsidionWalletStubs.js"
 
-/** `SIGNED_MESSAGE_VECTOR` in `contracts/alpha/lib/src/utils.nr`: address 0x1234, chain 31337, version 1, inner 0xabc. */
 const VECTOR = "0x2ca23d1f9e552b59f588bd5d060d0208869f813ca982298eadbc462930218933"
 
 const ADDRESS = AztecAddress.fromBigIntUnsafe(0x1234n)

@@ -1,12 +1,8 @@
-/** Every line the About limits sheet shows, including the lines other screens add to it. */
-
 export const SHEET_TITLE = "About limits"
 export const CHECK_AGAIN = "Check again"
 export const UNAVAILABLE = "Unavailable"
 export const MORE_INFO = "See more information about limits"
 export const ABOUT_THIS_WAIT = "About this wait"
-
-// Maximum per transaction
 
 export const LIMIT_TITLE = "Maximum per payment"
 export const LIMIT_ROW = { send: "Per send", deposit: "Per deposit", withdrawal: "Per withdrawal" }
@@ -21,16 +17,12 @@ export const CHECKING = "Checking…"
 export const swapCreditNote = (symbol: string, into: string) =>
   `${symbol} is swapped to ${into} at the market rate, so the ${into} credited can differ.`
 
-// Shared deposit capacity
-
 export const CAPACITY_TITLE = "Shared deposit capacity"
 export const CAPACITY_CHECKING = "Checking capacity…"
 export const CAPACITY_UNAVAILABLE = "Capacity could not be checked."
 export const CAPACITY_FRESH = "Capacity up to date"
 export const CAPACITY_STALE = "Capacity out of date"
 export const CAPACITY_UNSUPPORTED = "Capacity can't be checked on this network."
-
-// What a funding surface says about capacity for its amount
 
 export const CAPACITY_FITS = "Fits the current capacity."
 export const CAPACITY_LOW = "Network capacity is low."
@@ -83,8 +75,6 @@ export const ADDRESS_RECHECK_NOTE =
 export const swapCapacityNote = (settlement: string, symbol: string) =>
   `Maximum send amount for current capacity unavailable: the ${settlement} credited from ${symbol} is set by the swap.`
 
-// Sponsored transactions
-
 export const SPONSORSHIP_TITLE = "Sponsored payments"
 
 export const ALLOWANCE_SCOPE =
@@ -115,8 +105,6 @@ export const renewsAfterUsedUp = (period: string) => `${period} after being used
 
 export const RENEWAL_UNKNOWN_NOTE =
   "We can't confirm renewal yet. Your next eligible payment may start a new allowance."
-
-// The notice under an amount over a limit
 
 export const OVER_LIMIT = "Over the limit"
 export const maximumNow = (operation: string, maximum: string) =>

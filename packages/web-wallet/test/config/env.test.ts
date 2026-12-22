@@ -11,7 +11,6 @@ afterEach(() => {
 const sandboxEnv = {}
 const testnetEnv = { VITE_NETWORK: "testnet" }
 
-// Production deployment with a mainnet chain.
 const mainnetEnv = {
   VITE_NETWORK: "mainnet",
   VITE_NODE_URL: "https://node.example",
@@ -33,7 +32,6 @@ describe("loadConfig", () => {
   })
 
   it("takes no endpoint from the page URL", () => {
-    // Settings storage and the build are the only sources; a link can name none.
     const evil = "https://evil.example"
     vi.stubGlobal("location", {
       search: `?node=${evil}&nodeUrl=${evil}&l1=${evil}&l1RpcUrl=${evil}&enclave=${evil}&enclaveUrl=${evil}`,
@@ -52,9 +50,7 @@ describe("loadConfig", () => {
 
   describe("enclaveUrl", () => {
     it("dials the manifest's enclaveUrl off sandbox, and proxies on sandbox", () => {
-      // Empty = "use the manifest's own enclaveUrl" — the URL attestation binds to portal/pcr0.
       expect(loadConfig(testnetEnv).enclaveUrl).toBe("")
-      // Sandbox's mock TEE serves no CORS, so it has to stay same-origin.
       expect(loadConfig(sandboxEnv).enclaveUrl).toBe("/svc/enclave")
     })
 
@@ -162,7 +158,6 @@ describe("loadConfig", () => {
     })
 
     it("parses the complete triple, defaulting baseUrl to the same-origin proxy", () => {
-      // Predicate serves no CORS — the default must be the /svc/predicate proxy, never direct.
       expect(loadConfig({ ...testnetEnv, ...complete }).predicate).toEqual({
         apiKey: "key",
         verificationHash: "x-managed-policy-abc",

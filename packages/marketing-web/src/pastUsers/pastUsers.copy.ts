@@ -1,4 +1,3 @@
-/** The past-user offer page (/welcome-back/). `copy.ts` serves it to the page's `{{pastUsers.*}}`. */
 export default {
   title: "Welcome back to zk.money",
   home: "zk.money home",

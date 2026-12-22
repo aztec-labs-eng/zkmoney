@@ -1,4 +1,3 @@
-/** The deposit screen's state: which sheet shows, the wallet steps held, and the address's reads. */
 import type { Hex } from "viem"
 import {
   permittedAccount,
@@ -10,19 +9,16 @@ import type { DepositStart } from "../../deposit/depositStart"
 import type { DepositIntent, WalletKind } from "../../deposit/depositStart"
 import type { SentDeposit } from "../../deposit/sentDepositRecord"
 
-/** An amount typed on one sheet, for the next one to start from. */
 export interface CarriedAmount {
   amount: string
   side: "from" | "to"
 }
 
-/** A step asked while disconnected; "pick" opens the deposit modal on the wallet that connects. */
 export interface ConnectWait {
   kind: WalletKind | "pick"
   saved?: SavedL1Wallet
 }
 
-/** A step for a saved account the wallet has not granted yet. */
 export interface AccountWait {
   kind: WalletKind
   saved: SavedL1Wallet
@@ -33,71 +29,48 @@ export interface DepositWaits {
   account?: AccountWait
 }
 
-/** The deposit modal, what it was opened for, and the saved wallet it was opened from. */
 export interface DepositEntry {
   intent?: DepositIntent
   saved?: SavedL1Wallet
 }
 
-/** The sheet over the screen. */
 export type DepositSheet =
   | { kind: "address" }
   | { kind: "fund" }
   | { kind: "bridge" }
-  /** A sent deposit's status, tracked from the wallet's broadcast; `at`, when the sheet opened, is its start. */
   | { kind: "sent"; deposit: SentDeposit; at: number }
 
 export interface DepositScreenState {
-  /** Where the screen opened: its first showing only, so closing the modal drops it. */
   start?: DepositStart
   entry?: DepositEntry
-  /** Over Home, the steps before the address sheet. */
   picking: "closed" | "privacy" | "coin"
-  /** The coin picked to deposit: its row's quote shows, and the sheet sends it. */
   token: DepositTokenOption
   sheet?: DepositSheet
-  /** The address sheet says the address was copied, until it waits for the funds. */
   copied: boolean
-  /** Copying handed the address over: the address sheet waits for the funds. */
   awaiting: boolean
-  /** The coin the address sheet last showed. */
   sheetCoin?: string
   waits: DepositWaits
-  /** The amount that follows the user between the Ethereum and bridge-in sheets. */
   carried?: CarriedAmount
-  /** The balance seen at the shown address; set once, no new address appears after it. */
   funded?: bigint
-  /** When a start says the address was last read; the rail's reads say it after that. */
   lastReadAt?: number
-  /** A check on demand failed, and no read has landed since. */
   readError: boolean
-  /** A send reported unresolved: it holds this page even when its saved hold is gone. */
   held?: UnresolvedSend
-  /** Clearing the hold failed. */
   holdError: boolean
-  /** The arrival whose detail the user closed. */
   closedArrival?: string
 }
 
 export type DepositScreenEvent =
-  /** Opens or closes the deposit modal. */
   | { type: "entry"; entry?: DepositEntry }
-  /** The open modal now sends from `saved`, or from an account no saved wallet names. */
   | { type: "sender"; saved?: SavedL1Wallet }
   | { type: "picking"; step: DepositScreenState["picking"] }
   | { type: "token"; token: DepositTokenOption }
   | { type: "open"; sheet: DepositSheet }
-  /** Closes `kind` when it is the sheet showing. */
   | { type: "shut"; kind: DepositSheet["kind"] }
-  /** Closes the deposit modal and every sheet over it. */
   | { type: "close" }
   | { type: "awaiting"; on: boolean }
   | { type: "copied"; on: boolean }
-  /** The address sheet opens for `symbol`; another coin than the last starts at its address. */
   | { type: "coin"; symbol: string }
-  /** The held address was spent or may be: the address sheet closes and its reads reset. */
   | { type: "dropped" }
-  /** A read of the watched address landed. */
   | { type: "read" }
   | { type: "readFailed" }
   | { type: "funded"; amount: bigint }
@@ -105,13 +78,11 @@ export type DepositScreenEvent =
   | { type: "awaitConnect"; wait: ConnectWait }
   | { type: "awaitAccount"; wait: AccountWait }
   | { type: "dropAccount" }
-  /** The wallet steps that landed or dropped leave. */
   | { type: "settled"; connect: boolean; account: boolean }
   | { type: "held"; send?: UnresolvedSend }
   | { type: "holdError"; on: boolean }
   | { type: "arrivalClosed"; address: string }
 
-/** The screen's state on its first showing. */
 export function depositScreenStart(
   start: DepositStart | undefined,
   {
@@ -182,9 +153,7 @@ export function depositScreenTransition(
       return s.copied === e.on ? s : { ...s, copied: e.on }
     case "coin": {
       const opened = { ...s, sheet: { kind: "address" } as const }
-      // Spotted funds belong to the coin they were read in.
       if (s.funded !== undefined) return opened
-      // The coin the sheet last showed reopens where it was, waiting included.
       const other = s.sheetCoin !== undefined && s.sheetCoin !== e.symbol
       return { ...opened, sheetCoin: e.symbol, ...(other && { awaiting: false, ...unread }) }
     }
@@ -200,7 +169,6 @@ export function depositScreenTransition(
     case "readFailed":
       return { ...s, readError: true }
     case "funded":
-      // Terminal: overlapping slow reads can both settle funded in the same tick.
       return s.funded === undefined ? { ...s, funded: e.amount } : s
     case "carry": {
       const held = s.carried
@@ -232,21 +200,13 @@ export function depositScreenTransition(
   }
 }
 
-/** What the wallet steps wait on. */
 export interface WalletView {
-  /** A fund step can go on: connected, or sending through the desktop launcher. */
   canFund: boolean
   account: string | null
   accounts: readonly Hex[]
-  /** The connect picker is up, or a connect it started is out. */
   pickerOpen: boolean
 }
 
-/**
- * What a held step does: `land` once the wallet has what it waits for, `drop` once it cannot, else
- * `wait`. A wallet that connects with the picker closed takes a connect step with it, so a wallet
- * connecting on its own finds nothing waiting.
- */
 export function walletWaitOutcome(
   waits: DepositWaits,
   wallet: WalletView,

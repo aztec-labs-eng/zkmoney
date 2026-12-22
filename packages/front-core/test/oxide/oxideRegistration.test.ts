@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Deposit-gated registration: the D2 registration-SIPA payload encoding and
- * the session that commits a record. Collaborators are faked at their boundaries over a real store.
- */
 
 import { describe, expect, it, vi } from "vitest"
 import { readFileSync } from "node:fs"
@@ -65,23 +61,15 @@ import {
   sessionDeps,
 } from "./oxideRegistrationFakes"
 
-// ── D2: payload encoding + consent ────────────────────────────────────────────
-
 describe("registrationData encoding", () => {
   it("wraps the identity record with the routing and commits to their keccak256", () => {
     const data = encodeRegistrationData(RECORD)
-    // recordData is `owner` + `nameHash` + the 5 static UserRecord words (publicKey is two) => 7.
     expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 7)
-    // The intent is (bytes recordData, uint256 fee, bytes32 recipient, bytes32 namePortalRecipient):
-    // 4 head words + a length word + payload.
     expect(data).toHaveLength(2 + 2 * (32 * 5 + 32 * 7))
     expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 
   it("round-trips through the contract's own decoder", () => {
-    // The sweep decodes with these bytes; a client-side encoding that drifts from oxide's derives a
-    // SIPA no relayer can sweep, so pin the codec against the decoder rather than a literal. The
-    // decoder returns checksummed addresses.
     expect(decodeRegistrationIntentData(encodeRegistrationData(RECORD))).toEqual({
       ...RECORD,
       owner: getAddress(OWNER),
@@ -97,14 +85,9 @@ describe("registrationData encoding", () => {
     const base = consentDigest(RECORD_DATA, 31337, AMR, SIPA)
     expect(consentDigest(RECORD_DATA, 31338, AMR, SIPA)).not.toBe(base)
     expect(consentDigest(RECORD_DATA, 31337, REGISTRY, SIPA)).not.toBe(base)
-    // A second blessed clone carrying the same intent hash cannot spend this consent: the
-    // SIPA checks the signature over a different digest and rejects it.
     expect(consentDigest(RECORD_DATA, 31337, AMR, OTHER_SIPA)).not.toBe(base)
   })
 
-  // A digest the SIPA does not check is unrecoverable at the worst moment: the sweep
-  // reverts with the deposit already paid, and nothing before it can tell. Neither side is typed
-  // against the other, so pin the preimage against the vendored Solidity itself.
   it("matches the preimage RegistrationSIPA._verifyConsent hashes at the oxide pin", () => {
     const solidity = readFileSync(
       join(
@@ -126,8 +109,6 @@ describe("registrationData encoding", () => {
     ])
   })
 })
-
-// ── Session ─────────────────────────────────────────────────────────────────
 
 describe("startOxideRegistrationSession", () => {
   it("short-circuits when the name is already registered to our account, closing its record", async () => {
@@ -465,8 +446,6 @@ describe("startOxideRegistrationSession", () => {
   })
 
   describe("with WebAuthn's longest credential id", () => {
-    // WebAuthn's longest credential id on the non-discoverable passkey, and the longest a backup
-    // may carry.
     const longId = Buffer.alloc(1023, 0xd7).toString("base64url")
     const backup = { ...BACKUP, credentialId: `0x${"c3".repeat(128)}` as Hex }
     const pointer = async () =>
@@ -582,7 +561,6 @@ describe("startOxideRegistrationSession", () => {
       }),
     )
     const out = await startOxideRegistrationSession(deps)
-    // The refusals lead different places, so which one it was survives the outcome.
     expect(out).toMatchObject({ status: "taken", reason: "reserved" })
     expect(await at(SIPA)).toBeNull()
   })

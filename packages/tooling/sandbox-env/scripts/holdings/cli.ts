@@ -1,7 +1,3 @@
-/**
- * `pnpm holdings <command>`: moves the sandbox account's funds between Main and the holdings the
- * sandbox serves, through the wallet's moves engine. This file parses arguments and prints.
- */
 import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding, OxideBridge } from "@obsidion/core/oxide"
@@ -50,7 +46,6 @@ async function tokensOf(session: HoldingsSession, holding: Pick<Holding, "base" 
   return { base, held }
 }
 
-/** The token a vault's shares redeem for: the base's, or the one a conversion turns it into. */
 const assetOf = (session: HoldingsSession, vault: string) =>
   session.l1.readContract({ address: vault as Address, abi: erc4626Abi, functionName: "asset" })
 
@@ -71,13 +66,10 @@ async function move(session: HoldingsSession, command: Command & { name: "in" | 
   const amount = baseUnits(command.amount, direction === "in" ? base : held)
   await printBalances(session, holding)
   const quote = await session.quote(holding, direction, amount).read()
-  // As the wallet's sheet reads a quote: the cost is the value moved less what the route nets.
   const value = direction === "in" ? amount : quote.expectedOut
   const lands = direction === "in" ? show(quote.expectedOut, held) : show(quote.conversionOut, base)
   const fee = show(quote.withdrawalFee, base)
   out(`quote: lands ${lands}`)
-  // Across a conversion to a token of other decimals, such as Psm's USDC, the value and what the
-  // route nets are in different units.
   const asset = await session.token(await assetOf(session, target.held.underlying))
   if (asset.decimals === base.decimals)
     out(`  costs ${show(value - quote.conversionOut, base)}, withdrawal fee ${fee} of it`)
@@ -86,7 +78,6 @@ async function move(session: HoldingsSession, command: Command & { name: "in" | 
   if (command.wait) await printBalances(session, holding)
 }
 
-/** Prints where move `id` stands, and with `wait` each change until it settles. */
 async function follow(session: HoldingsSession, id: string, wait: boolean) {
   const state = moveState(session, id)
   const printState = () => out(`move ${id}: ${state.get() ?? "unsaved"}`)
@@ -107,7 +98,6 @@ async function vaultSwapHoldings(session: HoldingsSession, command: Command & { 
   const amount = baseUnits(command.amount, held)
   await printBalances(session)
   const { id, quote } = await startVaultSwap(session, from, into, amount)
-  // The swap's quote is the one its burn was built on.
   if (quote) {
     const [expected, least] = [quote.expectedOut, quote.minOut].map((n) => show(n, lands.held))
     out(`quote: lands ${expected}, at least ${least}`)
@@ -140,7 +130,6 @@ async function run(session: HoldingsSession, command: SessionCommand) {
       return vaultSwapHoldings(session, command)
     case "moves":
       for (const { move: m, state } of await listMoves(session)) {
-        // A move of a holding the deployment no longer names keeps its base units.
         const known = session.served.holdings.holdings.find((h) => h.id === m.holdingId)
         const tokens = known && (await tokensOf(session, known))
         const source = m.direction === "in" ? tokens?.base : tokens?.held
@@ -157,7 +146,6 @@ async function run(session: HoldingsSession, command: SessionCommand) {
   }
 }
 
-/** The pinned deployment's bridge whose row key is `row`, such as `weth`; Main's without one. */
 function rowBridge(served: Served, row: string | undefined): OxideBridge {
   if (row === undefined) return served.main
   const id = bridgeId(row, served.deployment.label)
@@ -191,7 +179,6 @@ async function main(argv: readonly string[]) {
     try {
       const bridge = rowBridge(env.served, command.bridge)
       const token = await (await opened.tokenService(bridge)).fetchTokenInformation()
-      // WETH has no mint: the depositor wraps ETH.
       const wrap = isDeploymentWeth(env.served.deployment, bridge.underlying)
       await fundAccount(opened, bridge, baseUnits(command.amount, token), { wrap })
       return out(`funded ${command.amount} ${token.symbol}`)

@@ -29,7 +29,6 @@ describe("savings", () => {
     ["fea-usdc", { assetDecimals: 6 }],
   ])
 
-  /** A move in of 10 DAI whose vault took 9.9 for 9.5 shares, claimed on the Savings side. */
   function move(extra: Partial<MoveRecord> = {}): MoveRecord {
     return {
       id: BURN,
@@ -66,7 +65,6 @@ describe("savings", () => {
   })
 
   it("reads a vault's figures in its asset's decimals, and falls back to the burn while unpriced", () => {
-    // A vault of a 6-decimal asset: it took 9.9 of it, and paid 9.9 for a move out that landed 9.5.
     const vault = { holdingId: "fea-usdc", assets: parseUnits("9.9", 6) }
     const into = move(vault)
     const out = move({ ...vault, direction: "out", amount: parseUnits("9.5", 18) })
@@ -164,7 +162,7 @@ describe("savings", () => {
       .trimEnd()
       .split("\r\n")
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1989
-    expect(lines[1]).toBe("2026-01-02 03:04:06 UTC,,,9.9,DAI,,,,,,Savings deposit,0xrun") // debt-check-ignore: moved unchanged from activityCsv.test.ts; pins the exported file's row
+    expect(lines[1]).toBe("2026-01-02 03:04:06 UTC,,,9.9,DAI,,,,,,Savings deposit,0xrun")
     expect(activityCsvFileName(new Date(T0), "savings")).toBe(
       "zkmoney-savings-activity-2026-01-02.csv",
     )

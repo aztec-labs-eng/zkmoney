@@ -20,21 +20,8 @@ import {
   homeScreen,
 } from "../support/wallet"
 
-/**
- * Self-resolved deposit addresses take per-day nonce slots counting down from the top of the nonce
- * space, and a device with no local counter reads its floor off the chain: the wallet's own
- * `SIPA` events. So a second device must never re-derive an address the first one already
- * broadcast today.
- *
- * "Second device" here is the same passkey with every byte of origin storage wiped (localStorage,
- * IndexedDB, and the OPFS wallet database and PXE): a credential imported into a second Chromium context keeps its key but
- * loses its PRF, so no separate context can hold this wallet's master key.
- */
-
-/** Slots device A broadcasts before device B derives, so B has several to skip past. */
 const SLOTS_A = 3
 
-/** Mirrors `MAX_NONCE` in sdk's sipaStealth.ts; the e2e cannot import the browser module graph. */
 const MAX_NONCE = 1_000_000
 const slotOf = (nonce: number) => MAX_NONCE - 1 - nonce
 
@@ -45,7 +32,6 @@ interface Derivation {
   published: boolean
 }
 
-/** Every address this origin derived for itself, published once its broadcast landed. */
 async function derivations(page: import("@playwright/test").Page): Promise<Derivation[]> {
   return (await depositRecords(page)).flatMap((r) =>
     r.slot
@@ -54,7 +40,6 @@ async function derivations(page: import("@playwright/test").Page): Promise<Deriv
   )
 }
 
-/** The next slot of the latest day this device derived on, or null on a device that never did. */
 async function slotCounter(page: import("@playwright/test").Page) {
   const derived = await derivations(page)
   if (derived.length === 0) return null
@@ -76,10 +61,6 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   })
   await onboard(page, handle, FLOW_TIMEOUT)
 
-  // Device A: broadcast several slots today. The pool holds one address, and opening the Deposit
-  // screen pops it (the screen shows the address, not Generate), so open it once per slot; the
-  // refill broadcasts the next. The slot entry only keeps the latest hand-out, so collect after
-  // every refill.
   await waitForDepositPool(page, SIPA_POOL_TARGET)
   const seenA = new Map<string, Derivation>()
   const collectA = async () => {
@@ -93,8 +74,6 @@ test("a fresh device skips every deposit slot this account already broadcast tod
     await waitForDepositPool(page, SIPA_POOL_TARGET)
     await collectA()
   }
-  // Wait for every slot A derived to land: the wipe ends a broadcast still in flight, and B would
-  // take its slot. A failed attempt backs off, so this waits as long as a pool fill does.
   const mine = pacedMiner()
   await expect
     .poll(
@@ -110,14 +89,11 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   const derivedA = [...seenA.values()]
   const counterA = await slotCounter(page)
   expect(counterA).not.toBeNull()
-  // The sandbox chain clock runs fast enough to cross UTC midnight mid-run, and slots restart at
-  // midnight by design, so every comparison below holds only within one chain day.
   test.skip(
     derivedA.some((d) => d.day !== counterA!.day),
     "the chain day changed while device A derived",
   )
   expect(derivedA.length).toBeGreaterThanOrEqual(SLOTS_A)
-  // The descending scheme is live: every slot A took sits below its counter.
   for (const d of derivedA) {
     expect(d.day).toBe(counterA!.day)
     expect(slotOf(d.nonce)).toBeLessThan(counterA!.next)
@@ -129,12 +105,8 @@ test("a fresh device skips every deposit slot this account already broadcast tod
       .join(",")}`,
   )
 
-  // A fresh PXE reads a note only once the tip is two blocks past it.
   await mineBlocks(2)
 
-  // Device B: same passkey, nothing local. /enter settles the passkey key from the L1 account
-  // registration installed it on, recovers the account from the L1 Registry, and names it from
-  // the passkey's user handle.
   await wipeBrowserData(context, page)
   forwardBrowserProblems(page, "device B")
   await page.goto("/")
@@ -143,16 +115,12 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   await continueSignIn(page, 180_000)
   await afterOnePrompt(page, homeScreen(page), 180_000)
 
-  // Open the address sheet straight away, while B's background refill is most likely mid-proof: a
-  // user flow waits that proof out instead of dying on the proving single-flight.
   await navigateTo(page, "Deposit")
   await openDepositSheet(page, 300_000)
   await expect(page.getByRole("alertdialog")).toHaveCount(0)
 
-  // B's background refill derives through the chain floor as well.
   await waitForDepositPool(page, 1)
 
-  // The deposit sync discovers A's broadcasts on this device too: one record per note.
   await expect
     .poll(
       async () => {
@@ -174,11 +142,9 @@ test("a fresh device skips every deposit slot this account already broadcast tod
   )
   test.skip(counterB!.day !== counterA!.day, "the chain day changed between devices A and B")
 
-  // The floor is what A BROADCAST: every slot A derived has landed by now, so B takes none of them.
   const publishedA = new Set(derivedA.filter((d) => d.published).map((d) => slotOf(d.nonce)))
   const addressesA = new Set(derivedA.map((d) => d.address.toLowerCase()))
   expect(publishedA.size).toBeGreaterThanOrEqual(SLOTS_A)
-  // No burnt slot: every slot A's counter handed out was broadcast.
   expect([...publishedA].sort((a, b) => a - b)).toEqual([...Array(counterA!.next).keys()])
   expect(derivedB.length).toBeGreaterThan(0)
   for (const d of derivedB) {

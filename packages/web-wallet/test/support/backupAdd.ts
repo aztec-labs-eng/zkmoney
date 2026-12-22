@@ -58,7 +58,6 @@ export const SIPA = addr(20)
 export const TWO_KEY = word(0x2b)
 const DAI = 10n ** 18n
 
-/** An add entry that nothing holds. */
 export const ENTRY_READY: EntryConditions = {
   sessionIsRoot: true,
   verified: true,
@@ -76,11 +75,9 @@ export const ENTRY_READY: EntryConditions = {
   usesLeft: true,
 }
 
-/** An account's rotations over `backend`: a store over the same backend is a reload. */
 export const testRotations = (backend: MemoryBackend = memoryBackend()): SeededRotations =>
   seededRotations(openDatabase(backend))
 
-/** Creates on the fake and hands back the PRF the creation returned, kept aside for the test. */
 export const fakeDriver =
   (seen: { prf?: Uint8Array }): BackupCreationDriver =>
   async (ceremony, options) => {
@@ -102,10 +99,6 @@ export const fakeDriver =
     }
   }
 
-/**
- * A fixed recovery pointer. Sealing a real one hashes its tag in Barretenberg, which refuses jsdom's
- * typed arrays; the codec is covered in the sdk.
- */
 const sealPointerStub = async (): Promise<RecoveryEntry> => ({
   tag: new Fr(1n),
   payload: Array.from({ length: RECOVERY_LOG_FIELDS }, () => new Fr(2n)),
@@ -160,7 +153,6 @@ export function makeBackupAddDeps(
   return { deps, store, backend, ceremony, seen, outcomes }
 }
 
-/** A signed change as the store keeps it. */
 export const storedRotation = (over: Partial<BackupRotationStored> = {}): BackupRotationStored => ({
   owner: OWNER,
   intent: {
@@ -233,7 +225,6 @@ export const createdRecord = (over: Partial<BackupRotationRecord> = {}): BackupR
 export const signedRecord = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord =>
   createdRecord({ phase: "signed", plan: PLAN, rotation: storedRotation(), fromBlock: 50, ...over })
 
-/** A record whose funding went out; {@link paid} writes the withdraw Operation that holds its hash. */
 export const sent = (
   over: Partial<BackupRotationRecord["fundings"][number]> = {},
 ): Pick<BackupRotationRecord, "fundings"> => ({
@@ -249,10 +240,6 @@ export const sent = (
   ],
 })
 
-/**
- * The withdraw Operation of {@link sent}'s funding, begun at `startedAt` and sent with the hash the
- * fake world mints first. A store an earlier test wrote takes the funding's own `operationId`.
- */
 export async function paid(
   operations: Pick<Operations, "begin" | "apply" | "release">,
   startedAt = 5,
@@ -263,7 +250,6 @@ export async function paid(
   operations.release(operationId)
 }
 
-/** The phase with the move's progress, as the tests list what a resume wrote. */
 export const phaseLine = (r: BackupRotationRecord): string => {
   const moved = moveProgress(r)
   return moved ? `${r.phase} ${moved.included}/${moved.total}` : r.phase
@@ -276,7 +262,6 @@ export const receipt = (status: TxStatus, reverted = false, block = 9) => ({
   blockHash: `0xb${block}`,
 })
 
-/** The chain and the other stores, as the fake flow dependencies read them. */
 export interface World {
   clock: { t: number }
   receipts: Map<string, ReturnType<typeof receipt>>
@@ -288,9 +273,7 @@ export interface World {
   settled: boolean
   releaseSettled: boolean
   shape: SpendShape
-  /** The most one transfer of the one-key balance moves. */
   cap: bigint
-  /** The Faster offer the Fund step's quote makes; none without one. */
   faster?: FasterWithdrawal
   hashes: number
   route: "ok" | "route"
@@ -299,7 +282,6 @@ export interface World {
 
 const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
 
-/** The burn timing and tip reads that make `offer`; without one, a zero tip that offers nothing. */
 export function fasterQuote(offer?: FasterWithdrawal): FasterWithdrawalQuote {
   const eta = offer ?? { standardEtaSeconds: 1800, tippedEtaSeconds: 1800, worstSpeedupSeconds: 0 }
   return {
@@ -317,10 +299,6 @@ export function fasterQuote(offer?: FasterWithdrawal): FasterWithdrawalQuote {
   }
 }
 
-/**
- * Flow dependencies over an in-memory world: the sign, publish and fund steps record what they were
- * asked and move the world on; the re-root succeeds at once and the move sends over the fake node.
- */
 export function makeFlowDeps(
   opts: { backend?: MemoryBackend; store?: SeededRotations; world?: Partial<World> } = {},
 ) {
@@ -390,7 +368,6 @@ export function makeFlowDeps(
     sign: vi.fn(async () => "0x26" as const),
     publish: vi.fn(async () => undefined),
     republish: vi.fn(async () => undefined),
-    // The node takes the funding only once the checkpoint ran, as the sdk's `onTxHash` contract says.
     fund: vi.fn(async (_r, _f, onTxHash) => {
       const hash = nextHash()
       await onTxHash(hash, { expiresAtMs: 5000 })
@@ -406,7 +383,6 @@ export function makeFlowDeps(
       links: vi.fn(async () => []),
       refundable: vi.fn(async () => "now" as const),
       refund: vi.fn(tries.asRefund(async () => undefined)),
-      // The one-key balance leaves with each chunk, as one note.
       send: vi.fn(
         tries.asSend(async (_token, amount, onTxHash) => {
           const hash = nextHash()
@@ -419,12 +395,10 @@ export function makeFlowDeps(
       declined: vi.fn(isPasskeyCancelled),
     },
   }
-  /** What the session's faster option quotes: the world's offer. */
   const quoteFaster = vi.fn(async () => fasterQuote(world.faster))
   return { deps, world, store, backend, quoteFaster, operations, ...tries }
 }
 
-/** The browser's passkey reads the backup screen takes, as the page's host composes them. */
 export const BACKUP_PASSKEY: BackupScreenPasskey = {
   isCancelled: isPasskeyCancelled,
   written: passkeyWritten,

@@ -15,18 +15,14 @@ import {
   type FieldLike,
 } from "../../src/oxide/oxideAccountKeys"
 
-// Fixed wallet secret — mimics Aztec `Fr.toString()` (0x + 64 hex).
 const SECRET: FieldLike = { toString: () => `0x${"11".repeat(32)}` }
 const SECRET_2: FieldLike = { toString: () => `0x${"22".repeat(32)}` }
 
-// Independent reconstruction of oxide's `deriveScalar` (account_keys.ts) — the test
-// asserts byte-for-byte parity with oxide's formula, not merely internal determinism.
 function oxideScalar(secretHex: string, label: string, order: bigint): bigint {
   const s = BigInt(keccak256(concat([secretHex as Hex, bytesToHex(toBytes(label))]))) % order
   return s === 0n ? 1n : s
 }
 
-// Pinned regression vectors for SECRET (captured from the derivation).
 const EXPECTED_BOOTSTRAP_ADDRESS = "0x95748F83352CC888ce9a1F61b59A79C0A7ADd8cb"
 const EXPECTED_STEALTH_X =
   60108653645162358043287054163428756903413326448798986126465506735450524194451n

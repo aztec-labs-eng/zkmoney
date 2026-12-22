@@ -63,7 +63,6 @@ describe("selectFeed", () => {
     expect(by).toEqual({
       "op1": ["out", true],
       "0xr": ["in", false],
-      // An unclaimed link is funds that left and have not arrived.
       "0xp": ["out", true],
       "0xq": ["out", false],
     })
@@ -255,7 +254,6 @@ describe("selectFeed", () => {
     expect(feed.items[0]).toMatchObject({ pending: true, direction: "out", unsent: false })
   })
 
-  // Activity adds up to the balance: the tag's price is part of the one row's fee.
   it("files a registration that paid for its tag as one row", () => {
     const record = deposit({ registrationFee: (3n * E18).toString() } as never)
     const feed = feedOf(
@@ -327,7 +325,6 @@ describe("selectFeed", () => {
         >
       ).creatorAction
     expect(offer("0xONE")).toBe("cancel")
-    // A backup passkey add moves the wallet onto a new account; the escrow refunds only its maker.
     expect(offer("0xtwo")).toBeUndefined()
   })
 
@@ -392,7 +389,6 @@ describe("selectFeed", () => {
       for (const status of ["pending", "filled"] as const) {
         const record = bridged(status)
         const row = `bridgeIn:bridge-in:0x${"b1".repeat(32)}`
-        // No deposit record yet, or one that has not seen the funds: the bridge-in stands for it.
         expect(kinds(feedOf({ bridgeIns: [record] }).items)).toEqual([row])
         expect(kinds(feedOf({ bridgeIns: [record], deposits: [unfunded] }).items)).toEqual([row])
         expect(kinds(feedOf({ bridgeIns: [record], deposits: [deposit()] }).items)).toEqual([
@@ -402,9 +398,7 @@ describe("selectFeed", () => {
     })
 
     it("names the bridge-in on the funded deposit it paid, once, on one row", () => {
-      // Funds can reach the address before the provider reports the fill.
       for (const status of ["pending", "filled"] as const) {
-        // The recipient is matched without case.
         const record = { ...bridged(status), recipient: addr("d1").toUpperCase() as Hex }
         const { items } = feedOf({ bridgeIns: [record], deposits: [deposit()] })
         expect(items).toHaveLength(1)

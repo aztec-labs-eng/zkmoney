@@ -3,17 +3,13 @@ import { Icon, type IconName } from "./Icon"
 import { TextLink } from "./TextLink"
 
 export interface ChecklistRowProps {
-  /** Green tick when done; gold warning when it still needs doing. */
   done: boolean
   label: string
   detail?: string
-  /** Grays a finished item so the open ones stand out. */
   muted?: boolean
-  /** Underlined link at the trailing edge, e.g. "Review". */
   action?: { label: string; onClick: () => void }
 }
 
-/** A condition on a sheet's checklist. Group rows in a `SheetCard`. */
 export function ChecklistRow({ done, label, detail, muted, action }: ChecklistRowProps) {
   const labelId = useId()
   return (
@@ -34,7 +30,6 @@ export function ChecklistRow({ done, label, detail, muted, action }: ChecklistRo
         {detail && <span className="zkm-checklist-row__detail">{detail}</span>}
       </span>
       {action && (
-        // Names the row it acts on, so "Review" alone is not all a screen reader hears.
         <TextLink size={13} ariaDescribedBy={labelId} onClick={action.onClick}>
           {action.label}
         </TextLink>
@@ -44,22 +39,13 @@ export function ChecklistRow({ done, label, detail, muted, action }: ChecklistRo
 }
 
 export interface KeyStatusRowProps {
-  /** e.g. "Sign-up passkey". */
   name: string
-  /** e.g. "This Mac · Apple Passwords" or "Not added". */
   detail?: string
-  /**
-   * No mark when left out, e.g. for a missing key the sheet already warns about. "empty" is a slot
-   * still to fill: a dashed violet circle with a plus in place of the key, and no mark.
-   */
   status?: "added" | "missing" | "empty"
-  /** Defaults to the passkey's key. */
   icon?: IconName
-  /** A small violet button at the trailing edge, as "Add" on an empty backup slot. */
   action?: { label: string; onClick: () => void; disabled?: boolean; testId?: string }
 }
 
-/** One passkey on the account: key icon, name and where it lives, then a tick or a warning. */
 export function KeyStatusRow({
   name,
   detail,
@@ -70,7 +56,6 @@ export function KeyStatusRow({
   return (
     <div className="zkm-key-status-row">
       {status === "empty" && action ? (
-        // The slot does what its button does; the button stays the one keyboard stop.
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable zkm-key-status-row__icon zkm-key-status-row__icon--empty"

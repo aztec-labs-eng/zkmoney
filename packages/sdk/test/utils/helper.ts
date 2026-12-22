@@ -41,15 +41,6 @@ import { sharedProgress, sharedStack } from "@obsidion/e2e-harness/suite-client"
 import { sandboxTokenImmutables } from "./oxide/sandboxTokenImmutables.js"
 dotenv.config()
 
-// SDK unit tests use `test_token` as the asset rather than the production
-// `oxide_token_contract`. OxideToken's PXE-side `validate_note` requires the
-// full TEE flow (signer registered on L2, signed notes, DA capsules) — without
-// it, every minted note is dropped during discovery and `_subtract_balance`
-// reports zero. These tests are about entrypoint / FPC / paylink logic, not
-// the bridge token, so TestToken exposes OxideToken's `transfer`/`balance_of`/
-// `Transfer`-event surface over plain notes plus a minter-gated
-// `mint_to_private`. TEE-path suites exercise the real bridge token via
-// `oxideTokenSandbox.ts`.
 export const getTokenArtifact = async () => {
   const artifactJson = await import(
     "../../../contracts/src/artifacts/target/test_token/test_token-TestToken.json"
@@ -64,19 +55,14 @@ export interface TestSetupResult {
   pxe: PXE
   wallet: ObsidionWalletTest
   accounts: BaseAccount[]
-  /** Secret keys corresponding to each account (same order as `accounts`). */
   secretKeys: Fr[]
   contractService: ContractService
-  /** Use this for direct contract.methods.foo() calls that aren't going through services */
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }
 
-/** The in-process light node test/lightnode/setup.ts starts for this file, when LIGHT_NODE is set. */
 const lightNode = (globalThis as { __lightNode?: AztecNode }).__lightNode
-/** Each file's light node is a new chain, so its PXE stores must not be reused across files. */
 const pxeRun = lightNode ? `-${Math.random().toString(16).slice(2, 10)}` : ""
 export const getTestNode = (): AztecNode => lightNode ?? createAztecNodeClient(SANDBOX_URL)
-/** Where this file's `setupTest` PXE keeps its store. */
 export const testPxeDirectory = async (node: AztecNode = getTestNode()) =>
   pxeDataDirectory(
     `pxe-${(await node.getL1ContractAddresses()).rollupAddress}-${
@@ -85,11 +71,8 @@ export const testPxeDirectory = async (node: AztecNode = getTestNode()) =>
   )
 
 export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSetupResult> => {
-  // The local network mines a tx in well under a second, but aztec.js polls for its receipt
-  // every 1s by default.
   DefaultWaitOpts.interval = 0.05
   const node = await getTestNode()
-  // One store per vitest worker: files that run side by side must not open the same PXE.
   const wallet = await ObsidionWalletTest.create(
     node,
     {
@@ -104,7 +87,6 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
           pxe,
           Network.SANDBOX,
           {
-            // The addresses this file writes into storage are the whole truth.
             source: "local-ledger",
             oxideEnvProfile: null,
           },
@@ -139,7 +121,6 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
         manager.getAccountContract().getAccount(await manager.getCompleteAddress()) as BaseAccount,
     ),
   )
-  // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -148,11 +129,8 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
   await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
   await wallet.pxe.registerContract(sponsoredFPCInstance)
 
-  // Get fee payment method for direct contract method calls (not going through services)
   const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
-  // Non-initializerless Schnorr accounts need an on-chain deploy before their
-  // first tx. Initializerless fixtures were seeded locally by createSchnorrAccount.
   const { txsLimits } = await node.getNodeInfo()
   const gasSettings = GasSettings.fallback({
     maxFeesPerGas: await node.getCurrentMinFees(),
@@ -165,8 +143,6 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
     if (meta.initializationStatus === ContractInitializationStatus.INITIALIZED) continue
     const instance = await manager.getInstance()
     const deployMethod = await manager.getDeployMethod()
-    // Object-first assignment so TS's excess-property check accepts
-    // `universalDeploy` (runtime-honored, absent from the declared type).
     const deploySendOptions = {
       from: NO_FROM,
       universalDeploy: true,
@@ -187,10 +163,8 @@ export const setupTest = async (pxeOptions?: PXECreationOptions): Promise<TestSe
   }
 }
 
-/** What an additional PXE shares with the primary setup. */
 type Primary = { node: AztecNode; contractService: ContractService }
 
-/** A wallet over a fresh PXE at `dataDirectory` with no account, on `primary`'s node and contract service. */
 export const additionalWallet = (
   { node, contractService }: Primary,
   dataDirectory: string,
@@ -201,12 +175,6 @@ export const additionalWallet = (
     tokenImmutables: sandboxTokenImmutables,
   })
 
-/**
- * Setup an additional PXE that shares the primary setup's node and contract service.
- * Useful for two-PXE testing scenarios (e.g., user PXE + admin PXE).
- *
- * @param dataDirectory - Optional unique data directory (defaults to pxe-{timestamp})
- */
 export const setupAdditionalPXE = async (
   primary: Primary,
   dataDirectory?: string,
@@ -214,19 +182,15 @@ export const setupAdditionalPXE = async (
 ): Promise<{
   wallet: ObsidionWalletTest
   accounts: BaseAccount[]
-  /** Secret keys corresponding to each account (same order as `accounts`). */
   secretKeys: Fr[]
-  /** Use this for direct contract.methods.foo() calls that aren't going through services */
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }> => {
-  // Create a new PXE with a unique data directory
   const wallet = await additionalWallet(
     primary,
     dataDirectory ?? `pxe-${process.env.VITEST_POOL_ID ?? "0"}-${Date.now()}`,
     options,
   )
 
-  // Get initial test accounts - create all three accounts for flexibility
   const accountsData = await getInitialTestAccountsData()
   const secretKeys: Fr[] = []
   const accounts = await Promise.all(
@@ -242,15 +206,12 @@ export const setupAdditionalPXE = async (
       return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
     }),
   )
-  // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
-  // Register sponsored FPC
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
   await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)
   await wallet.pxe.registerContract(sponsoredFPCInstance)
 
-  // Get fee payment method for direct contract method calls (not going through services)
   const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
   return {
@@ -321,7 +282,6 @@ export async function deployTestToken(
 
   if (initialAdminBalance > 0n) {
     console.log("minting tokens to private")
-    // Minter is minting to herself so contract as minter is the same as contract as recipient
     await mintTokensToPrivate(
       contract,
       adminWallet,
@@ -359,17 +319,6 @@ export async function mintTokensToPrivate(
   await tokenAsMinter.methods.mint_to_private(recipient, amount).send(options)
 }
 
-/**
- * Wait for a paylink deposit's tx to land on-chain after
- * `PaylinkService.createPaylinkContract` returns.
- *
- * createPaylinkContract submits via `wallet.sendTx({ wait: NO_WAIT })`, so
- * the synth row stays MINING until the lifecycle resolves it. Tests that
- * immediately call `claimPaylink` / `refundPaylink` need to wait for the
- * deposit to actually mine, otherwise `PaylinkService.consumeNote` calls
- * `node.getTxEffect(depositTxHash)` and gets undefined, throwing
- * "No tx effect data found".
- */
 export async function waitForPaylinkDepositMined(
   node: AztecNode,
   paylinkParams: { txHash: string },
@@ -394,7 +343,6 @@ export function calculateTotalGates(profileResult: {
   return totalGates
 }
 
-/** One more L2 block: the coordinator mines it on a shared stack; a private sandbox gets a filler tx. */
 export async function advanceChain(
   wallet: ObsidionWallet,
   account: Account,
@@ -404,7 +352,6 @@ export async function advanceChain(
   else await sendEmptyTxs(wallet, account, 1, feePaymentMethod)
 }
 
-/** Produces blocks the way the stack allows until an L1→L2 message is consumable. */
 export async function waitForBridgeMessage(
   node: AztecNode,
   messageHash: Fr,

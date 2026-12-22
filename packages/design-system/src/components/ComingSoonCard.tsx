@@ -2,19 +2,14 @@ import type { ReactNode } from "react"
 import { Icon } from "./Icon"
 
 export interface ComingSoonCardProps {
-  /** Glyph in the brand-gradient circle. */
   icon: string
-  /** In the circle's place, such as a `MarkStack` of what is held and what is coming. */
   art?: ReactNode
   title: string
   body?: string
-  /** Under the body, such as a "Notify me" button. */
   action?: ReactNode
-  /** No card behind it: the column sits on the page, as Investments' More coming soon. */
   plain?: boolean
 }
 
-/** Stands in for a section that is not open yet. */
 export function ComingSoonCard({ icon, art, title, body, action, plain }: ComingSoonCardProps) {
   return (
     <section

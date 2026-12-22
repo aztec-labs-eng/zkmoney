@@ -1,6 +1,3 @@
-// The SIPA event calls that need no generated bindings. The token handle is a structural slice of the contract
-// interface and the caller supplies the event metadata, so clients that do not build `@oxide/noir-contracts.js` can
-// call them with their own bindings.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
@@ -9,14 +6,12 @@ import type { EventMetadataDefinition } from '@aztec-labs/stdlib/abi';
 
 import { type Hex, toHex } from 'viem';
 
-/** Minimum amount of info the recipient needs to find a SIPA and the corresponding deposit. */
 export interface SipaEvent {
   sharedSecretSalt: Fr;
   resweepable: boolean;
   intentHash: Hex;
 }
 
-/** The slice of the OxideToken bindings that {@link notifySipaRecipient} uses. */
 export interface SipaNotifier {
   methods: {
     ['notify_sipa_recipient']: (
@@ -29,10 +24,6 @@ export interface SipaNotifier {
   };
 }
 
-/**
- * Notify the recipient of a SIPA. Batch the sweep broadcast into the same L2 transaction.
- * TODO(benesjan): Fit intentHash into one field and drop this helper and the event above.
- */
 export function notifySipaRecipient(
   token: SipaNotifier,
   recipient: AztecAddress,
@@ -48,10 +39,6 @@ export function notifySipaRecipient(
   );
 }
 
-/**
- * Read SIPA events after contract sync. Register the sender with the wallet before calling this function.
- * `sipaEvent` is the `SIPA` event metadata of the caller's OxideToken bindings.
- */
 export async function readSipaEvents(
   wallet: Pick<Wallet, 'getPrivateEvents'>,
   sipaEvent: EventMetadataDefinition,

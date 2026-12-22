@@ -7,7 +7,6 @@ type Json = Record<string, unknown>;
 const jsonValue = (value: unknown): unknown =>
   typeof value === 'bigint' ? value.toString() : Array.isArray(value) ? value.map(jsonValue) : value;
 
-// Keep the before values of interrupted calls; later reads can already see their successful writes.
 export async function prepareOwnerCallInputs(
   variables: Json,
   spec: ParsedSpec,

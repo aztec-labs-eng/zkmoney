@@ -1,4 +1,3 @@
-/** The donate page's flow: the amount, the terms, and Donate's sheet or Withdraw flow. */
 import { formatUnits } from "viem"
 import { memoryStore } from "@obsidion/front-core/headless"
 import type { DonationLink } from "@obsidion/sdk"
@@ -11,10 +10,6 @@ import {
   type DonateState,
 } from "./donateTransition"
 
-/**
- * The Withdraw flow a donation opens: its review, `atomic` landing as DAI on Ethereum at the link's
- * address. Only a verified link's title names the recipient; any other link shows its address.
- */
 export function donationWithdraw(
   link: DonationLink,
   atomic: bigint,
@@ -25,7 +20,6 @@ export function donationWithdraw(
   return {
     entry: { ...recipient, atAmount: true },
     history: ["amount", "review"],
-    // A donation's address is no saved wallet of the donor's.
     chosen: { ...recipient, unsaved: true, provenance: "donation-link" },
     chainId: l1ChainId,
     coin: "DAI",

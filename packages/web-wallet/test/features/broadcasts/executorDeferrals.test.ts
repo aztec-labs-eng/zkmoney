@@ -1,4 +1,3 @@
-/** Each executor sends nothing while its broadcast cannot run yet: it returns when to ask again. */
 import { afterEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -35,12 +34,10 @@ const TUPLE = {
 } as OxideEnvTuple
 const WALLET = { networkId: "0xnet" } as ObsidionWallet
 const attempt = { onTxHash: async () => {} }
-/** A wallet whose keys are not unlocked. */
 const locked = { sessionKeys: async () => undefined }
 const FACTORY = "0x00000000000000000000000000000000000000fa"
 const OTHER_ACCOUNT = "0x00000000000000000000000000000000000000f2"
 
-/** `base` with `extra` in place, keeping the getters its prototype holds. */
 const over = <T extends object>(base: T, extra: object): T =>
   Object.assign(Object.create(Object.getPrototypeOf(base) as object) as T, base, extra)
 
@@ -49,10 +46,8 @@ afterEach(closeTestSession)
 describe("a deposit address's broadcast", () => {
   const address = `0x${"e1".repeat(20)}` as Address
   const job = { address, kind: "deposit", source: { type: "slot" } } as BroadcastJobOf<"slot">
-  /** The session's SIPA keys, ready, for the account the two-key rotation moves to. */
   const keys = { recipient: AztecAddress.fromStringUnsafe(TWO_KEY), account: {} }
 
-  /** The current session over `values`, owing the broadcast of `address`. */
   async function owing(values: Parameters<typeof openTestSession>[0] = {}) {
     const session = openTestSession({ primed: { tuple: TUPLE }, ...values })
     await seedSipaDeposit({
@@ -120,7 +115,6 @@ describe("a backup passkey rotation's broadcast", () => {
 })
 
 describe("a registration's broadcast", () => {
-  /** The current session over `values`, owing the broadcast of a pending registration. */
   async function owing(values: Parameters<typeof openTestSession>[0]) {
     const session = openTestSession(values)
     const record = pendingRecord({ broadcast: false })
@@ -162,7 +156,6 @@ describe("a registration's broadcast", () => {
         getAuthProvider: () => authProvider,
       }),
     } as unknown as ObsidionWallet
-    // The test page reads the env through the resolver record on L1, so the read is replaced.
     const chain = over(session.page.chain, {
       oxideEnv: {
         read: async () => ({
@@ -176,7 +169,6 @@ describe("a registration's broadcast", () => {
       askRules: {},
       detectionDeps: async () => ({
         env: { factory: FACTORY },
-        // The unlocked secret predicts another account, so the rebuild waits.
         l1: { predictAccountAddress: async () => OTHER_ACCOUNT },
         registrations: session.registrations,
         deposits: session.sipaDeposits,

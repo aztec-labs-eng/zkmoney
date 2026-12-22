@@ -20,21 +20,11 @@ const HEX = /^0x(?:[0-9a-fA-F]{2})*$/
 
 const hex = (bytes: Buffer) => `0x${bytes.toString("hex")}`
 
-/** The destination's migration route for a source generation's portal, and the L1 client that reads its subsidy. */
 export interface SourceGenerationMigration {
   route: MigrationExecutorRoute
   client: Pick<PublicClient, "readContract" | "getBlock" | "getGasPrice" | "getCode">
 }
 
-/**
- * A source generation's refund runtime, read back into this release's types. This side selects
- * the executor call of each refund by its recipient's kind, on every call. An address refunds
- * through the source's plain withdrawal executor, in the encoding that the generation gives,
- * whether or not a route exists, and the operation calls the old portal. A commitment refunds
- * through the `migration` route's `MigrationExecutor` with no tip, and the operation calls the
- * route's subsidy; without a route it is refused. Before a commitment refund is proven, the
- * subsidy must pay a refund of the selection's amount, read from the candidates.
- */
 export function frozenRuntimeFromSourceGeneration(
   source: SourceRefundRuntime,
   beforeBuild?: () => void,
@@ -71,7 +61,6 @@ export function frozenRuntimeFromSourceGeneration(
       throw new Error("The source generation returned a malformed executor call")
     return call
   }
-  /** What `selection` refunds, from the generation's candidates. Throws when one is gone. */
   const selectionAmount = async (selection: { kind: FrozenRefundKind; ids: string[] }) => {
     const { candidates } = await source.candidates()
     const available = new Map(
@@ -82,8 +71,6 @@ export function frozenRuntimeFromSourceGeneration(
     return selection.ids.reduce((sum, id) => sum + available.get(id)!, 0n)
   }
   return {
-    // The route is bound per batch (`direct.executor`, `direct.subsidy`), never here: a route
-    // change then re-plans unsent batches instead of halting the run.
     identity: source.identity,
     ...(route ? { migration: route } : {}),
     validate: async (destinationAsset) => {
@@ -101,7 +88,6 @@ export function frozenRuntimeFromSourceGeneration(
     },
     build: async (selection, recipient, relayerTip) => {
       if (relayerTip < 0n) throw new Error("Frozen refund cannot cover its relayer tip")
-      // A commitment refund's subsidy must pay it: checked before any prompt or proof.
       const checked =
         typeof recipient !== "string" && route ? await selectionAmount(selection) : undefined
       if (checked !== undefined) await subsidy().check(selection.kind, checked, false)
@@ -109,7 +95,6 @@ export function frozenRuntimeFromSourceGeneration(
       const built = await source.build(selection, await executorCall(recipient, relayerTip))
       const { target, payoutToken, calldata } = built.operation
       if (!HEX.test(calldata)) throw new Error("The source generation returned malformed calldata")
-      // The generation does not read the payloads, so the tip is checked here.
       const amount = BigInt(built.amount)
       if (amount <= relayerTip) throw new Error("Frozen refund cannot cover its relayer tip")
       if (typeof recipient !== "string" && route) {

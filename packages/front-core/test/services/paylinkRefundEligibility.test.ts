@@ -2,9 +2,6 @@ import { describe, it, expect } from "vitest"
 import { paylinkRefundEligibility } from "../../src/core/services/paylink/refundParamsFromRow"
 import type { PaylinkTransaction } from "../../src/types"
 
-// A complete, refundable PAY row: PAY action, unclaimed/unrefunded, with the
-// link-borne `paylink`, the creator-only `fallbackSecret`, and the window
-// timestamps. Claim window is [1000, 2000]; refund window is [creation, 1500].
 const baseRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction =>
   ({
     action: "Pay To Email",

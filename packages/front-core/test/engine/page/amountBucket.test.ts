@@ -20,7 +20,6 @@ describe("amountBucket", () => {
   })
 
   it("stays exact with 18 decimals beyond Number.MAX_SAFE_INTEGER", () => {
-    // 999.999999999999999999 — float math would round this to 1000.
     expect(amountBucket(10n ** 21n - 1n, 18)).toBe("<1k")
     expect(amountBucket(10n ** 21n, 18)).toBe(">=1k")
     expect(amountBucket(atomic("4.999999999999999999", 18), 18)).toBe("<5")

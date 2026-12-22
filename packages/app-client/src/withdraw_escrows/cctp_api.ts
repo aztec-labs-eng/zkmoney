@@ -23,17 +23,14 @@ export function fetchCctpFees(
   );
 }
 
-/** The fields of a `GET /v2/messages` entry that track a forwarded burn. */
 export type CctpMessage = {
   status: 'pending_confirmations' | 'complete';
   forwardState: 'PENDING' | 'COMPLETE' | 'FAILED' | null;
-  /** The destination-chain transaction that minted the USDC. */
   forwardTxHash: Hex | null;
   forwardErrorCode: string | null;
   delayReason: string | null;
 };
 
-/** The messages that `txHash` burned, or `undefined` while Circle has not indexed it. */
 export async function fetchCctpMessages(txHash: Hex, options: CctpApiOptions = {}): Promise<CctpMessage[] | undefined> {
   const response = await cctpGet(`/v2/messages/${CCTP_ETHEREUM_DOMAIN}?transactionHash=${txHash}`, options);
   if (response.status === 404) {

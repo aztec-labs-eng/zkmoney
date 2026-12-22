@@ -34,11 +34,9 @@ const transfer = (token: Address, to: Address, value: bigint): Log => ({
   data: encodeAbiParameters([{ type: "uint256" }], [value]),
 })
 
-/** An L1 whose executor serves `PORTAL`, and whose simulated `execute` runs emit `runs`' logs in turn. */
 function l1(...runs: Log[][]) {
   return {
     readContract: async ({ functionName }: { functionName: string }) =>
-      // The balance probe reads back the marker of slot 0.
       functionName === "PORTAL" ? PORTAL : 1n << 128n,
     simulateBlocks: async () => {
       const logs = runs.shift()

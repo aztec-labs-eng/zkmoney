@@ -2,12 +2,6 @@ import { devices, expect, test } from "../support/test"
 import { forwardBrowserProblems } from "../support/browser"
 import { FIRST_LOAD_MS } from "../support/onboarding"
 
-/**
- * An iPhone browser that can't make passkeys: its platform-authenticator check says no, and every
- * request is refused before a prompt opens. Signup from Home's drawn tag shows the card with its
- * own retry and a way back to Home, never the terms sheet's button or Start over.
- */
-
 const { defaultBrowserType: _phoneBrowser, ...phoneDevice } = devices["iPhone 15"]
 
 test.use(phoneDevice)
@@ -19,7 +13,6 @@ test("an iPhone with no platform authenticator gets the card on Home's signup, w
   await page.addInitScript(() => {
     const w = window as unknown as { creates: number }
     w.creates = 0
-    // Non-configurable, so the page's lock leaves the stand-ins where they are.
     Object.defineProperty(PublicKeyCredential, "isUserVerifyingPlatformAuthenticatorAvailable", {
       value: () => Promise.resolve(false),
     })
@@ -46,7 +39,6 @@ test("an iPhone with no platform authenticator gets the card on Home's signup, w
   await expect(page.getByTestId("create-start-over")).toHaveCount(0)
   await expect(page.locator(".ww-deposit-actions")).toHaveCount(0)
 
-  // The card's retry asks for the passkey again, with no stop at the terms sheet.
   const before = await creates()
   await card.getByTestId("create-retry").click()
   await expect.poll(creates).toBe(before + 1)

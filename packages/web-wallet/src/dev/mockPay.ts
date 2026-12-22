@@ -1,8 +1,3 @@
-/**
- * Dev `/dev/mock/pay/<name>[?tag=<payee>][&network=<slug|chainId>][&coin=<symbol>]`: the pay
- * page's flow, or its bridge screens, for a $25 request on fakes: the resolved address, a connected
- * wallet, the bridge quotes and the bridge's status.
- */
 import { parseUnits, type Hex } from "viem"
 import type { FoundPayDetails, FoundSplit, RequestInlinePacket, Split } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
@@ -23,23 +18,15 @@ import {
 
 const REQUESTED = parseUnits("25", 18)
 const FEE = parseUnits("1", 18)
-/** The request's token: a bridge-in that pays it bridges the same token. */
 const LANDING = { symbol: "DAI", decimals: 18 }
-/** The request's $26 gross lands from about 26.03 on the origin chain at the fake bridge's 0.1%. */
 const BRIDGED = { input: "26.03", output: "26", fee: "0.03" }
 const PAYEE = "brave-otter-42"
 const REQUEST_ID = `0x00${"5a".repeat(31)}` as Hex
 
 interface MockDef {
-  /**
-   * A split's link in place of the request: its shares as the list shows them. The demo account
-   * opens a split that names it as its payer, not as a visitor.
-   */
   split?: "open" | "own" | "nameless" | "settled" | "mine" | "places"
   bridge?: { step: "amount" | "progress" | "status"; sending?: boolean; status?: BridgeStatus }
-  /** A payment from this browser may still land. */
   unresolved?: boolean
-  /** The request names the requester's ways to be paid outside zk.money. */
   ways?: boolean
 }
 
@@ -85,12 +72,6 @@ const SPLIT_SEED = `0x${"5b".repeat(16)}` as Hex
 const PAY_DETAILS_SEED = `0x${"5c".repeat(16)}` as Hex
 const SHARE = parseUnits("31", 18)
 
-/**
- * The split's shares: Ada and someone off the list have paid, Bo and Sam owe, one place is open.
- * The demo account's split names it in Sam's place. A nameless split's three places are all open,
- * and one is paid. A split of places names Bo, leaves two places open at different amounts and
- * has one more paid.
- */
 function splitShares(kind: NonNullable<MockDef["split"]>): Split["shares"] {
   if (kind === "nameless")
     return [
@@ -122,7 +103,6 @@ function splitShares(kind: NonNullable<MockDef["split"]>): Split["shares"] {
   ]
 }
 
-/** The requester's ways to be paid: a UK bank account and Revolut. */
 const PAY_DETAILS: FoundPayDetails = {
   version: 1,
   lastId: 2,
@@ -139,7 +119,6 @@ const PAY_DETAILS: FoundPayDetails = {
   ],
 }
 
-/** The mock named `name`; undefined for no such mock. */
 export function payMock(
   name: string,
   query: URLSearchParams,
@@ -178,7 +157,6 @@ export function payMock(
   if (def.split) {
     const split: FoundSplit = {
       version: 1,
-      // The mock is built before its page, so the page's clock can't date it.
       createdAt: Date.UTC(2026, 7, 31, 20),
       note: "Dinner at Taberna",
       token: { address: `0x${"1b".repeat(32)}`, ...LANDING },
@@ -215,7 +193,6 @@ export function payMock(
   const symbol = query.get("coin")?.toUpperCase() ?? LANDING.symbol
   return {
     connected: true,
-    // Every status read finds the bridge still pending, so nothing reads an origin chain.
     bridgeInProvider: {
       ...mockBridgeIn(config, now),
       status: async () => ({ status: "pending" }),

@@ -1,5 +1,3 @@
-// Guard: a failed contacts read shows unavailable, not empty, and a failed decline opens the error
-// sheet once.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -69,7 +67,6 @@ describe("declining a request from someone outside the contact book", () => {
   })
   afterEach(() => unsubscribe())
 
-  /** Three pending requests; a decline of one `failing` names rejects. */
   async function open(failing: readonly string[]) {
     const session = openTestSession({ wallet: { networkId: "0xnet" } })
     await session.registrations.ready
@@ -110,7 +107,6 @@ describe("declining a request from someone outside the contact book", () => {
     const session = await open(["r1", "r2"])
     const declineAll = await button(copy.declineAll)
     await act(async () => declineAll.click())
-    // The button comes back once the loop has run past every request.
     await vi.waitFor(() => expect(declineAll.disabled).toBe(false))
     expect(sheets.map((s) => s.message)).toEqual([undeclined()])
     expect((await session.requests.get("r3"))?.status).toBe("declined")

@@ -1,17 +1,9 @@
-/**
- * The config profile demo mode boots from. The wallet has one boot path — a profile document
- * fetched from `VITE_CONFIG_PROFILE_URL` — and `seedDemo` reads the config it seeds, so demo mode
- * feeds that path an in-process document instead of asking for a config service. Every endpoint is
- * a placeholder: the PXE never boots, `fakeL1Rpc` answers the L1 URL, and the oxide tuple is primed
- * from `DEMO_OXIDE_TUPLE` (whose portal this pointer names) before anything could dial the manifest.
- */
 import { featuresUrlOf } from "@obsidion/config-client/features-url"
 import { MAINNET_CHAIN_ID } from "@obsidion/l1-contracts/deposit_tokens.js"
 import type { ResolveBootConfigInput } from "../config/env"
 import { DEMO_ACROSS_EXIT, DEMO_OXIDE_TUPLE } from "./demoFixtures"
 
 export const DEMO_PROFILE_ID = "demo"
-/** The L1 chain the demo profile names. */
 export const DEMO_L1_CHAIN_ID = 31337
 export const DEMO_PROFILE_URL = "http://demo.invalid/profiles/demo.json"
 const DEMO_FEATURES_URL = "http://demo.invalid/features/demo.json"
@@ -42,7 +34,6 @@ export function demoProfile(): Record<string, unknown> {
           manifestUrl: "http://demo.invalid/oxide/sandbox.json",
           portal: DEMO_OXIDE_TUPLE.portal,
         },
-        // Without it, the Across feature's binding of the demo bridge hides it from deposits.
         portals: { main: [DEMO_OXIDE_TUPLE.portal], savings: [] },
         contracts: {
           obsidionAccountAlpha: { classId: F32(1) },
@@ -54,7 +45,6 @@ export function demoProfile(): Record<string, unknown> {
   }
 }
 
-/** The features document demo mode boots with: an Across bridge out through the demo's escrow. */
 export function demoFeatures(): Record<string, unknown> {
   return {
     schemaVersion: "1",
@@ -83,12 +73,6 @@ export function demoFeatures(): Record<string, unknown> {
   }
 }
 
-/**
- * `resolveBootConfig` input for demo mode: boot from {@link demoProfile} on sandbox, whatever pair
- * the shell holds. A live profile is the wrong dependency for a demo; the sandbox one in
- * particular expires between sessions. The UI-capture harness is the one exception: it runs vite
- * in its own mode and serves the profile it wants captured.
- */
 export function demoBootInput(
   base: Record<string, string | undefined> = import.meta.env,
 ): Pick<ResolveBootConfigInput, "env" | "fetchImpl" | "demoStorage" | "swapChainId"> {
@@ -112,7 +96,6 @@ export function demoBootInput(
   }
 }
 
-/** The harness's own requests, but for the features document beside its profile: demo mode's. */
 function captureFetch(env: Record<string, string | undefined>): typeof fetch {
   const features = featuresUrlOf(env.VITE_CONFIG_PROFILE_URL ?? "")
   return (input, init) =>

@@ -1,4 +1,3 @@
-// The account passkeys Home lists, read from this browser's identity map.
 import { bytesToBase64Url, encodeUserHandle, UNKNOWN_PROVENANCE } from "@obsidion/passkey-web"
 import { describe, expect, it } from "vitest"
 import { selectAccountPasskeys } from "../../src/app/signupBackup"
@@ -7,10 +6,6 @@ import type { DeviceState } from "../../src/platform/storage/deviceKeys"
 const RP = "zk.money"
 const ADDRESS = `0x${"ab".repeat(32)}`
 
-/**
- * A device whose session passkey is a two-key account's root, beside a security-key backup named
- * `named`.
- */
 function device(named: string | undefined): Pick<DeviceState, "credentialId" | "passkeyMap"> {
   const entry = { rpId: RP, createdAt: 1, l2Address: ADDRESS, passkeySet: ["01", "02"] }
   return {

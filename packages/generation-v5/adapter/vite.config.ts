@@ -1,6 +1,3 @@
-// Copied into the v5 checkout's web-wallet package beside the adapter, and run from there, so the
-// adapter resolves the v5 workspace exactly as that commit's wallet does. It keeps the parts of the
-// wallet's vite config the PXE needs.
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
@@ -9,14 +6,12 @@ import { nodePolyfills } from "vite-plugin-node-polyfills"
 
 const require = createRequire(import.meta.url)
 const wallet = path.resolve(__dirname, "..")
-// The adapter takes the Inbox binding the sdk's refund runtime takes, from the sdk's own dependency.
 const sdkRequire = createRequire(path.resolve(wallet, "../sdk/package.json"))
 const outDir = process.env.GENERATION_OUT_DIR
 if (!outDir) throw new Error("GENERATION_OUT_DIR is required")
 const pathRoots = process.env.GENERATION_PATH_ROOTS
 if (!pathRoots) throw new Error("GENERATION_PATH_ROOTS is required")
 
-/** The version of the installed package `name`, found from one of its exported subpaths. */
 function installedVersion(name: string, subpath: string): string {
   const entry = require.resolve(`${name}/${subpath}`)
   for (let dir = path.dirname(entry); dir !== path.dirname(dir); dir = path.dirname(dir)) {
@@ -28,8 +23,6 @@ function installedVersion(name: string, subpath: string): string {
   throw new Error(`No package.json for ${name}`)
 }
 
-// vite-plugin-node-polyfills#81: its bare shim specifiers do not resolve from other workspace
-// packages' dist files under pnpm.
 const shimResolveFix: Plugin = {
   name: "node-polyfills-shim-resolve-fix",
   resolveId(source, _importer, options) {
@@ -39,7 +32,6 @@ const shimResolveFix: Plugin = {
   },
 }
 
-// The sqlite3mc loader asks for these at runtime, relative to its worker chunk.
 const sqliteRuntimeAssets: Plugin = {
   name: "sqlite-runtime-assets",
   apply: "build",
@@ -54,9 +46,6 @@ const sqliteRuntimeAssets: Plugin = {
   },
 }
 
-// The Noir artifacts embed the absolute paths of their sources. build.mjs names each build root and
-// its fixed name. The chunks take the fixed names before Rollup hashes them, so the bundle does not
-// depend on where it is built.
 const fixedPaths: Plugin = {
   name: "generation-v5-fixed-paths",
   apply: "build",

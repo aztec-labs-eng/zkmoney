@@ -21,33 +21,6 @@ import type { PastUserVerified } from "@obsidion/wallet-features/registration/pa
 
 type OnboardingMock = SignupMock<BrowserPasskey>
 
-/**
- * Dev-only `?mock=<state>&handle=<tag>` on /claim: opens a signup step directly (the -ing forms hold
- * the spinner) and fakes every backend op (passkey, claim) so the UI can be iterated without
- * services.
- *
- * - `terms`: the card the passkey starts from. `create`: the same card once the passkey step is
- *   open. `creating`: its spinner. `refused`: a refused passkey's card.
- * - `passkey`: the laptop sheet that picks where the passkey lives, as this browser's probes answer
- *   it; `&browser=mac-chrome|mac-safari|windows-chrome|linux-firefox|phone` stands in another
- *   browser's, `&reach=ok|no-hybrid|below-floor` its phone reach, and
- *   `&reopened=unfinished|blocked|blocked-again` the line a sheet re-opens with.
- * - `ready`, `ready-poor`: "Your passkey is ready" for a synced passkey and for one on a single
- *   device; both keep Back, as a passkey not yet saved to an account does. `backup`: the backup
- *   picker; `backup-adding` while the backup is made; `backup-refused`: a backup in the sign-up
- *   passkey's own manager; `backup-too-long`: a backup whose credential id no backup key can
- *   carry. `account-ready`: both passkeys. `draft` (on `/`, not /claim): Home's
- *   drawn tag with the passkey made and no backup yet. `draft-verified`:
- *   the same Home after a past user's old wallet checked out, with the welcome-back banner.
- *   `draft-activating`: the sheet Activate holds while the account is made and the claim runs.
- * - `claim`, `claiming`: the claim. `funded` renders the pending step once the deposit arrived, over
- *   a synthetic record and claim, never the real store; see signupFlow's `mockRecord` seeding.
- *   `&min=<tokens>&fee=<tokens>` set the schedule the previews quote (18 decimals),
- *   `&token=DAI|USDC|USDT` picks the deposit token and `&received=<tokens>` seeds a deposit already
- *   at the address.
- *
- * `import.meta.env.DEV` is a build-time literal — production drops this.
- */
 const SYNCED = {
   aaguid: "fbfc3007-154e-4ecc-8c0b-6e020557d7bd",
   securityKey: false,
@@ -55,13 +28,11 @@ const SYNCED = {
 }
 const ON_KEY = { securityKey: true, deviceBound: true }
 
-/** A creation this computer refused for want of key material; the phone is in reach. */
 const refused = () => {
   const { code, data } = noPrf({ manager: "apple", localManagers: ["gpm"] })
   return { code, data, route: "this-device", reach: "ok", choice: "computer" } as const
 }
 
-/** A backup in a manager zk.money doesn't admit, as a Chrome profile's. */
 const providerRefused = () => {
   const { code, data } = backupRefused("provider", { providerName: "Chrome" })
   return { code, data }
@@ -117,10 +88,8 @@ const MOCKS = {
   },
 } as const satisfies Record<OnboardingMockName, unknown>
 
-/** Every sign-up mock's name, for the pages that link to them. */
 export const ONBOARDING_MOCK_NAMES = Object.keys(MOCKS) as OnboardingMockName[]
 
-/** The browsers `&browser=` stands in, as their user-agent and Client Hints claim them. */
 const BROWSERS: Record<MockBrowser, UserAgentInfo> = {
   "mac-chrome": {
     osFamily: "macos",
@@ -155,7 +124,6 @@ const BROWSERS: Record<MockBrowser, UserAgentInfo> = {
 }
 const PHONE_ONLY: LaptopCreation = { local: false, chromeTip: false }
 
-/** The sheet `passkey` shows: this browser's probes, unless the query names others. */
 function mockSheet(q: URLSearchParams): NonNullable<OnboardingMock["sheet"]> {
   const browser = q.get("browser")
   const named = MOCK_BROWSERS.find((b) => b === browser)
@@ -176,7 +144,6 @@ function mockSheet(q: URLSearchParams): NonNullable<OnboardingMock["sheet"]> {
 
 const TOKENS = ["DAI", "USDC", "USDT"] as const
 
-/** The old wallet `draft-verified` seeds as checked out; its proof is never sent. */
 export const DEMO_PAST_USER: PastUserVerified = {
   account: "0x1111111111111111111111111111111111111111",
   proof: "0x",

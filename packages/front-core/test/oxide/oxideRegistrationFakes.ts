@@ -1,4 +1,3 @@
-// The registration machine's collaborators, faked at their boundaries, over a real store.
 import { createPace } from "@obsidion/core/cadence"
 import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
 import type { PasskeyFacts } from "@obsidion/sdk"
@@ -75,18 +74,15 @@ export const BACKUP = {
   credentialId: `0x${"c3".repeat(20)}` as Hex,
   envelope: `0x01${"e4".repeat(61)}` as Hex,
 }
-/** Where the device recorded the fakes' passkeys: the sign-up key in 1Password, the backup on a Ledger. */
 export const passkeyFactsOf = (key: typeof R1KEY): PasskeyFacts | undefined =>
   key.qx === R1KEY.qx
     ? { aaguid: ONEPASSWORD_AAGUID, securityKey: false, backupEligible: true }
     : key.qx === BACKUP.pubkey.qx
     ? { aaguid: LEDGER_NANO_X_AAGUID, securityKey: true, backupEligible: false }
     : undefined
-/** The backup's credential id as its own session names it (base64url). */
 export const BACKUP_CREDENTIAL = Buffer.from(BACKUP.credentialId.slice(2), "hex").toString(
   "base64url",
 )
-/** A registration SIPA implementation built before oxide raised the R1 install limits. */
 export const EARLIER_R1_GAS = {
   verification: 50_000n,
   callBase: 85_000n,
@@ -128,7 +124,6 @@ export const CLAIM = {
   deadline: "9999999999",
 }
 
-/** A ticket signup's terms, signed on the reduced schedule at the fee `scheduleFee` prices. */
 export const TICKET_TERMS = {
   deadline: 9,
   fee: "1",
@@ -140,7 +135,6 @@ export const TICKET_TERMS = {
   proverTip: "2",
 } satisfies RegistrationTerms
 
-/** A record as a session at SIPA writes it. */
 export const recordAt = (
   over: Partial<PendingRegistrationRecord> = {},
 ): PendingRegistrationRecord => ({
@@ -161,7 +155,6 @@ export const recordAt = (
   ...over,
 })
 
-/** The account's registrations and deposits, holding `records` as saved. */
 export function registrationStore(records: readonly PendingRegistrationRecord[] = []) {
   const backend = memoryBackend(
     new Map(
@@ -246,7 +239,6 @@ export function resumeDeps(
   return { deps: deps as never, ...store, record: full, deposits, l1 }
 }
 
-/** The unlocked wallet's sign deps, over a claim server the test can steer. */
 export function signDeps(
   signDomain = vi.fn(async (): Promise<unknown> => CLAIM),
   nonDiscoverable: readonly (typeof R1KEY)[] = [],

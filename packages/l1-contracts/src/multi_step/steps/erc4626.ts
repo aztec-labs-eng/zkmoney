@@ -5,7 +5,6 @@ import { type AdapterConfig, adapterSteps } from './step.js';
 
 export type Vault<Asset extends Address = Address, Share extends Address = Address> = {
   asset: Asset;
-  // A vault is its own share token
   share: Share;
 };
 

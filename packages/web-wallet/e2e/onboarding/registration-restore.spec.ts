@@ -14,20 +14,10 @@ import {
 import { addBackupAtSignUp, signUpToBroadcast } from "../support/onboarding"
 import { continueToAddress } from "../support/wallet"
 
-/**
- * A sign-up with a backup passkey stops once its broadcast has landed, unfunded. On a browser that
- * never held it, a sign-in with either passkey alone reads the account record that broadcast wrote,
- * which names the tag, the fee and the salt, and ends the way the sign-up does: into the wallet with
- * the deposit open at the address the broadcast published. No tag to choose, no invite to unlock, no
- * second claim, and no registration sheet.
- */
-
-/** The tag field, the invite field, the claim modal and the registration sheet: none is the restore's. */
 const SKIPPED = ["choose-tag-field", "invite-tag-field", "claim-tag-modal", "registration-sheet"]
 
 const PASSKEY_MAP = "obsidion.obsidion_web_passkey_identity_map"
 
-/** Where this browser's identity map says each passkey lives, by credential. */
 async function whereEachLives(page: Page): Promise<Record<string, object>> {
   const map = JSON.parse((await readWalletKey(page, PASSKEY_MAP)) ?? "{}") as {
     entries?: Record<
@@ -69,7 +59,6 @@ for (const passkey of ["backup", "sign-up"] as const) {
     )!
 
     const signedUp = await whereEachLives(page)
-    // A new device: nothing local, and the authenticator holds the one passkey under test.
     await wipeBrowserData(context, page)
     await authenticator.cdp.send("WebAuthn.removeCredential", {
       authenticatorId: authenticator.authenticatorId,
@@ -82,7 +71,6 @@ for (const passkey of ["backup", "sign-up"] as const) {
     await page.goto("/enter")
     await continueSignIn(page, 180_000)
 
-    // Home, with the deposit the sign-up asks for open at its coin step, then its address sheet.
     const coinStep = page
       .getByRole("dialog")
       .filter({ has: page.getByTestId("deposit-coin-continue") })
@@ -96,9 +84,6 @@ for (const passkey of ["backup", "sign-up"] as const) {
     )
     expect([...shown], "the sign-in showed a step of a new sign-up").toEqual([])
 
-    // Where each passkey lives, as the sign-up browser knew it, comes back from the record for both
-    // of them: this laptop authenticator names no AAGUID, answers as a security key and reports no
-    // backup.
     const laptop = { prfAaguid: undefined, securityKey: true, backupEligible: false }
     expect(Object.values(signedUp), "the sign-up browser's passkeys").toEqual([laptop, laptop])
     expect(await whereEachLives(page), "the sign-up passkey and its backup").toEqual(signedUp)

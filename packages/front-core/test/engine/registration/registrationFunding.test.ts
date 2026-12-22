@@ -1,9 +1,4 @@
 // @vitest-environment node
-/**
- * A mainnet registration SIPA may be funded in USDC or USDT, which the sweep swaps into DAI. The
- * Activity row keeps the token that funded it and normalizes the whole deposit into fee-token
- * units for the credit maths.
- */
 import { describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { createPace } from "@obsidion/core/cadence"
@@ -95,7 +90,6 @@ describe("fundingTransfers", () => {
     expect(read).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(read).toHaveBeenCalledTimes(2)
-    // 48 s, 96 s, 192 s, then the 5-minute cap.
     await vi.advanceTimersByTimeAsync(48_000 + 96_000 + 192_000 + 300_000)
     expect(read).toHaveBeenCalledTimes(6)
     read.mockResolvedValue(null)

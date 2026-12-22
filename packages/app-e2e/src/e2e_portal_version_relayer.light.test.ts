@@ -51,13 +51,10 @@ const TIMEOUT = 600_000;
 
 const GWEI = 10n ** 9n;
 const TOKEN = 10n ** 18n;
-/** What Alice deposits through the portal and then withdraws. */
 const WITHDRAWAL_AMOUNT = 1_000n * TOKEN;
 const PROCESSOR_TIP = 100n * TOKEN;
 const PROVER_TIP = 70n * TOKEN;
-/** What a sender pays into a SIPA. */
 const SIPA_DEPOSIT = TOKEN;
-/** Each subsidy's pot. Its cap and its pot never bind in this suite. */
 const SUBSIDY_BUDGET = 1_000n * TOKEN;
 const DEPOSIT_SUBSIDY = {
   targetRelayerProfit: 25n * 10n ** 16n,
@@ -68,23 +65,13 @@ const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
-/** One portal of the version, and what the suite records about it. */
 interface VersionPortal {
   portal: Portal;
-  /** The relayer's state for this portal's deployment. */
   store: SqliteStateStore;
   depositOperation?: Hex;
   withdrawalOperation?: Hex;
 }
 
-/**
- * One version with a portal for each of two tokens, as `oxide.md` describes: one TeeRegistry, one
- * PortalFactory and one registered TEE signer. One relayer is pinned to the first portal and finds the second as another
- * deployment on the same rollup. Both portals are entries of one label, share one broadcaster and are rows of one
- * forwarding table. The relayer executes a SIPA deposit and finalizes a withdrawal on each portal, and each portal's
- * subsidies pay in its own token. One SIPA that receives both tokens sweeps each token to its own portal through its
- * own subsidy.
- */
 describe('e2e_portal_version_relayer', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
@@ -107,14 +94,12 @@ describe('e2e_portal_version_relayer', () => {
     l1Client = deployL1ContractsValues.l1Client;
     publicClient = createPublicClient({ chain: foundry, transport: http(getL1RpcUrl(rollupSetup)), ccipRead: false });
 
-    // The deposit subsidies pay only the relays of the executor they are built with, so it comes first.
     executor = await deployOperationExecutor(l1Client);
     const factory = new PortalFactory(rollupSetup);
     const portalOptions = {
       operationExecutor: executor,
       subsidyPricing: { withdrawalSubsidyStartPriceWei: 0n, maxSubsidyPerWithdrawal: 100n * TOKEN },
       subsidyBudget: SUBSIDY_BUDGET,
-      // Three SIPA deposits on the first portal: its sweep test, the separation test's marker and the two-token SIPA.
       mintAmount: WITHDRAWAL_AMOUNT + 3n * SIPA_DEPOSIT,
     };
     const first = await factory.deployPortal(portalOptions);
@@ -124,8 +109,6 @@ describe('e2e_portal_version_relayer', () => {
       from: accounts[0],
     }));
 
-    // A deposit SIPA reaches the portal of each token through its factory's forwarding table, so one table lists both
-    // portals and one implementation serves both tokens.
     await addTestForwardingTableRows(l1Client, publicClient, rollupSetup.forwardingTable.toString() as Address, {
       rows: [first, second].map(portal => ({
         token: portal.token.address as Address,
@@ -159,7 +142,6 @@ describe('e2e_portal_version_relayer', () => {
       relayerPrivateKey,
       deployment: deployment(first, 'v'),
       historical: [deployment(second, 'v')],
-      // Each worker signs with the version's one key, linked to its own portal, as the fleet does per request.
       teeSignerFor: portal => signers.get(portal.toString()),
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
@@ -167,7 +149,6 @@ describe('e2e_portal_version_relayer', () => {
         modes: ['l1-operations'],
         signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
         disableSubmission: false,
-        // The production profit policy: the payout has to cover the relayer's own gas.
         allowUnprofitable: false,
         l1OperationsPollIntervalMs: WITHDRAWAL_RELAYER_POLL_INTERVAL_MS,
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
@@ -201,7 +182,6 @@ describe('e2e_portal_version_relayer', () => {
     expect(second.token.address.toLowerCase()).not.toBe(first.token.address.toLowerCase());
   });
 
-  /** The deposit path of `portal`: its token, its subsidy, and the table and implementation that every SIPA shares. */
   const depositL1 = (portal: Portal) => ({
     token: portal.token.address as Address,
     depositSIPAFactory: rollupSetup.depositSIPAFactory.toString() as Address,
@@ -210,23 +190,18 @@ describe('e2e_portal_version_relayer', () => {
     operationExecutor: executor.toString() as Address,
   });
 
-  /** A new deposit SIPA, predicted before it is funded, as a resolution gives it. */
   const newSipa = async () => {
     const [, recipient] = rollupSetup.context.accounts;
     const recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.fromString(l1Client.account.address));
-    // Every portal's deposit path has the same table and implementation, so they predict the same SIPA.
     const prepared = await prepareSipa(publicClient, depositL1(portals[0].portal), { recipient, recoveryCommitment });
     return { recipient, recoveryCommitment, prepared };
   };
 
-  /** Funds a SIPA of `entry`'s portal, broadcasts its sweep, and waits until that portal's worker executes it. */
   const sweepDeposit = async (entry: VersionPortal): Promise<{ operationId: Hex; sipa: Address }> => {
-    // At this price the production fee and subsidy clear the floor, as in `e2e_deposit_l1_operation_relayer`.
     await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
     const { portal } = entry;
     const { recipient, recoveryCommitment, prepared } = await newSipa();
 
-    // The subsidy prices the sweep's gas at the base fee it is written for.
     await setNextL1BaseFee(rollupSetup, GWEI);
     await waitForL1(l1Client, await portal.token.write.transfer([prepared.sipa, SIPA_DEPOSIT]));
     const operation = buildDepositSweepOperation(depositL1(portal), prepared, { recoveryCommitment });
@@ -237,7 +212,6 @@ describe('e2e_portal_version_relayer', () => {
     return { operationId, sipa: prepared.sipa };
   };
 
-  /** The tip that `sipa` pays the relayer for a sweep of `portal`'s token. The forwarding table gives it. */
   const sweepTip = async (portal: Portal, sipa: Address) => {
     const [, tip] = await getContract({ address: sipa, abi: SIPAAbi, client: l1Client }).read.route([
       portal.token.address as Address,
@@ -276,7 +250,6 @@ describe('e2e_portal_version_relayer', () => {
     'finalizes a withdrawal from portal %i and pays the relayer its tip plus that portal withdrawal subsidy',
     async index => {
       const entry = portals[index];
-      // The withdrawal flow runs at the stub price.
       await setEthUsdPrice(rollupSetup, FEED_ANSWER);
       const { portal } = entry;
       await depositToAlice(rollupSetup, portal, WITHDRAWAL_AMOUNT);
@@ -285,8 +258,6 @@ describe('e2e_portal_version_relayer', () => {
         relayer: await tokenBalance(portal, relayerAddress),
       };
       const startBlock = await l1Client.getBlockNumber();
-      // The light node proves the initiation when it seals it, so the relayer quotes the withdrawal at once. The base
-      // fee is set first.
       await setNextL1BaseFee(rollupSetup, GWEI, { mine: true });
       const { operationId } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
         l1Recipient: BOB_L1_RECIPIENT,
@@ -320,10 +291,8 @@ describe('e2e_portal_version_relayer', () => {
 
   it('keeps each portal operations out of the other portal worker', async () => {
     const [first, second] = portals;
-    // A worker reads L2 blocks in order, so once it executes a later operation, an absent row is its decision.
     await relayer.expectNeverStored(first.depositOperation!, second.withdrawalOperation!, second.store);
     await relayer.expectNeverStored(first.withdrawalOperation!, second.withdrawalOperation!, second.store);
-    // The first portal's last operation is earlier than the second's withdrawal, so a new sweep is its marker.
     const { operationId: firstMarker } = await sweepDeposit(first);
     await relayer.expectNeverStored(second.depositOperation!, firstMarker, first.store);
     await relayer.expectNeverStored(second.withdrawalOperation!, firstMarker, first.store);
@@ -342,8 +311,6 @@ describe('e2e_portal_version_relayer', () => {
         })),
       );
 
-      // The payer sends both tokens to the one SIPA. The wallet broadcasts one sweep for each funded token, each
-      // through the deposit subsidy of that token's portal, and each portal's worker executes the sweep it pays out in.
       await setNextL1BaseFee(rollupSetup, GWEI);
       for (const { portal } of portals) {
         await waitForL1(l1Client, await portal.token.write.transfer([prepared.sipa, SIPA_DEPOSIT]));
@@ -355,8 +322,6 @@ describe('e2e_portal_version_relayer', () => {
         rollupSetup.context.wallet,
         operations.map(operation => broadcastL1Operation(broadcaster, operation)),
       ).send({ from: recipient });
-      // Automine makes no L1 block after a sweep. The other relayer must quote on a newer block: its gas simulations run
-      // on the quote block, where the sweep's Inbox bucket is still open and the deposit costs less gas.
       await Promise.all(
         operations.map(async (operation, index) => {
           await relayer.waitForOperation(

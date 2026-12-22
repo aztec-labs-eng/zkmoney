@@ -1,23 +1,3 @@
-/**
- * The backup passkey's envelope: the wallet master key sealed under the passkey's PRF output, stored
- * as the key's auth-key metadata on the oxide account. A backup passkey opens the wallet on any
- * device by decrypting it, where a root passkey derives the master key from its PRF.
- *
- * Envelope v1: `version(1)=0x01 ‖ slot(1) ‖ nonce(12) ‖ ciphertext(32) ‖ tag(16)`. The key is
- * HKDF-SHA256 over the PRF output, the cipher AES-256-GCM, the AAD the account and the credential
- * id, so an envelope opens only for the passkey and account it was sealed for. The slot byte is the
- * sealing slot: the opener's first try, not its only one, since some providers hand the platform
- * `second` output back as the cross-device `first`. A sign-up passkey's PRF output is what its
- * wallet's master key is derived from, so a passkey is never both a sign-up key and a backup key:
- * the flow that adds a backup refuses one that roots a registered account before it seals.
- *
- * On chain the envelope sits behind oxide's metadata prefix, `0x01 ‖ keccak256(tag ‖ credential id)`
- * (`oxide-client/add_passkey.ts`), and the raw credential id follows it, so a sign-in by tag
- * can name a passkey the browser cannot list. The prefix is copied here because the module defining
- * it cannot be imported at runtime; the drift test pins the copy to oxide's own output. The sign-up
- * passkey keeps its raw credential id as metadata, so the readers accept both layouts.
- */
-
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
 import {
@@ -42,7 +22,6 @@ const KEK_INFO = new TextEncoder().encode("zk.money/passkey-envelope/v1")
 
 const SLOT_BYTE: Record<PrfSlot, number> = { first: 0x00, second: 0x01 }
 
-/** The metadata version and credential-id tag of `oxide-client/add_passkey.ts`. */
 const METADATA_VERSION: Hex = "0x01"
 const CREDENTIAL_ID_TAG = stringToHex("oxide.passkey.credential-id.v1")
 const METADATA_PREFIX_BYTES = 33
@@ -52,31 +31,24 @@ const MAX_CREDENTIAL_ID_BYTES = 1023
 
 export type PasskeyEnvelopeFailure = "version" | "decrypt" | "unverified"
 
-/** The envelope did not open: unknown layout, wrong key or AAD, or an assertion without user verification. */
 export const envelopeUnopened = (reason: PasskeyEnvelopeFailure): WalletError =>
   new WalletError("passkey.envelopeUnopened", `passkey envelope: ${reason}`, { data: { reason } })
 
 export interface SealMasterKeyInput {
-  /** 32 bytes, the master key as `Fr` big-endian. */
   masterKey: Uint8Array
-  /** 32 bytes, the backup passkey's PRF output in `slot`. */
   prfOutput: Uint8Array
   slot: PrfSlot
-  /** The oxide account the key is installed on (AAD). */
   account: Address
-  /** base64url, the backup passkey's (AAD). */
   credentialId: string
 }
 
 export interface OpenMasterKeyInput {
   envelope: Uint8Array
-  /** Every PRF output the assertion returned; the header's slot is tried first, the other next. */
   prf: { first?: Uint8Array; second?: Uint8Array }
   account: Address
   credentialId: string
 }
 
-/** Seal the master key under the PRF output; a fresh nonce each call. Returns the 62-byte envelope. */
 export async function sealMasterKey(input: SealMasterKeyInput): Promise<Uint8Array> {
   expectLength("masterKey", input.masterKey, MASTER_KEY_BYTES)
   expectLength("prfOutput", input.prfOutput, PRF_BYTES)
@@ -100,12 +72,6 @@ export async function sealMasterKey(input: SealMasterKeyInput): Promise<Uint8Arr
   return envelope
 }
 
-/**
- * Open the envelope with the PRF outputs the assertion returned. The header's slot is tried first and
- * the other present slot next; GCM rejects a wrong key, so the second try admits nothing. Throws
- * `passkey.envelopeUnopened` with reason `version` for an unknown layout and `decrypt` when no output
- * opens it.
- */
 export async function openMasterKey(input: OpenMasterKeyInput): Promise<Uint8Array> {
   const headerSlot = envelopeSlot(input.envelope)
   const otherSlot: PrfSlot = headerSlot === "first" ? "second" : "first"
@@ -118,7 +84,6 @@ export async function openMasterKey(input: OpenMasterKeyInput): Promise<Uint8Arr
   const sealed = input.envelope.subarray(2 + NONCE_BYTES)
   for (const prf of tries) {
     const key = await keyEncryptionKey(prf)
-    // A wrong key or AAD fails the tag check; the next output may still open it.
     const opened = await bestEffort(
       "unknown",
       subtle().subtle.decrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, key, sealed),
@@ -128,7 +93,6 @@ export async function openMasterKey(input: OpenMasterKeyInput): Promise<Uint8Arr
   throw envelopeUnopened("decrypt")
 }
 
-/** The slot the envelope was sealed under, from its header; any other layout is `envelopeUnopened("version")`. */
 export function envelopeSlot(envelope: Uint8Array): PrfSlot {
   if (envelope.length !== PASSKEY_ENVELOPE_BYTES || envelope[0] !== PASSKEY_ENVELOPE_VERSION) {
     throw envelopeUnopened("version")
@@ -138,29 +102,20 @@ export function envelopeSlot(envelope: Uint8Array): PrfSlot {
   throw envelopeUnopened("version")
 }
 
-/** `keccak256("oxide.passkey.credential-id.v1" ‖ id bytes)`, the hash oxide's metadata prefix carries. */
 export function credentialIdHash(credentialId: string): Hex {
   return keccak256(concat([CREDENTIAL_ID_TAG, credentialIdToMetadata(credentialId)]))
 }
 
 export type ParsedKeyMetadata =
-  /** The sign-up passkey's raw credential id. */
   | { kind: "credential-id"; credentialId: string }
-  /**
-   * Oxide's layout: `0x01 ‖ hash ‖ envelope [‖ credential id]`. The envelope is unvalidated: the
-   * first 62 bytes after the prefix, or all of them when fewer. The id is present only when the
-   * bytes after the envelope hash to the prefix.
-   */
   | {
       kind: "envelope-prefixed"
       credentialIdHash: Hex
       envelope: Uint8Array
-      /** base64url. */
       credentialId?: string
     }
   | { kind: "unknown" }
 
-/** Classify an auth key's metadata by length and first byte only. */
 export function parseKeyMetadata(metadata: Hex): ParsedKeyMetadata {
   const bytes = hexToBytes(metadata)
   const prefixed = splitPasskeyMetadata(bytes)
@@ -171,11 +126,6 @@ export function parseKeyMetadata(metadata: Hex): ParsedKeyMetadata {
   return { kind: "unknown" }
 }
 
-/**
- * How an entry's metadata names the assertion's credential: `"raw"` when it is the id's own bytes
- * (the root path), `"hash"` when oxide's prefix carries the id's hash (the envelope path). Raw
- * equality is tried first, so a raw id that happens to look prefixed still signs in as a root.
- */
 export function matchKind(metadata: Hex, credentialId: string): "raw" | "hash" | undefined {
   if (metadata.toLowerCase() === credentialIdToMetadata(credentialId)) return "raw"
   const parsed = parseKeyMetadata(metadata)

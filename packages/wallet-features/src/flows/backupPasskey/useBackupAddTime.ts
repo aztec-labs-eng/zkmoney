@@ -8,10 +8,6 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import type { BackupAddReleases } from "./backupAddTime"
 
-/**
- * The release for the funding that landed in `landedBlock`, or for one landing now, while a screen
- * `shows` the add's time; undefined while it loads, `unreadable` where its read failed.
- */
 export function useBackupAddRelease(
   session: { backupAddRelease: BackupAddReleases },
   shows: boolean,
@@ -20,11 +16,9 @@ export function useBackupAddRelease(
   const state = useStore(shows ? session.backupAddRelease(landedBlock) : UNREAD)
   if (state.status === "failed") return "unreadable"
   if (state.status !== "ready") return undefined
-  // A wait before landing counts from now, so one whose refresh failed has gone stale.
   return landedBlock === undefined && state.error !== undefined ? "unreadable" : state.value
 }
 
-/** The attempt's funding as the withdrawal tracker has it; each send writes the same row. */
 export function useFundingRow(
   session: Pick<Session, "withdrawals">,
   record: BackupRotationRecord | null,

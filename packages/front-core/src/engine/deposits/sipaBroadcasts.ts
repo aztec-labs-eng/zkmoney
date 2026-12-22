@@ -1,12 +1,3 @@
-/**
- * Runs the SIPA broadcasts this wallet owes, one at a time, until each has landed. A SIPA's funds
- * reach the user only once its broadcast tells the relayer it exists. Registrations go first, since
- * no deposit broadcast is sponsored before the name lands; then funded addresses, then the user's
- * own, then the pool, each oldest first. One runs at a time because every sponsored broadcast spends
- * the account's subscription note, and the PXE cannot see a pending spend. Each attempt first asks
- * whether the broadcast already landed, and a failed one retries after a backoff, without end. Every
- * attempt runs as the job's Operation, which holds the hash the chain decides.
- */
 import type { Address } from "viem"
 import { bestEffort, WalletError, toFailure } from "../errors"
 import type { Database } from "../store/database"
@@ -25,31 +16,20 @@ import type {
 import { selectSipaDeposit } from "./sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
 
-/** A job that cannot run yet: a locked wallet, a rail not open yet. It runs again at `until`. */
 export interface BroadcastDeferral {
   deferred: { until: number; wait?: SipaBroadcastWait }
 }
 
-/** What an executor returns when it cannot run the job yet; `wait` says what it waits for. */
 export const broadcastDeferral = (until: number, wait?: SipaBroadcastWait): BroadcastDeferral => ({
   deferred: { until, wait },
 })
 
-/** A job whose source is of type `T`. */
 export type BroadcastJobOf<T extends BroadcastSource["type"]> = BroadcastJob & {
   source: Extract<BroadcastSource, { type: T }>
 }
 
 export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
-  /** The broadcast already landed: an earlier page sent it, or another device did. */
   landed(job: J): Promise<boolean>
-  /**
-   * Build and send it. `onTxHash` must resolve before the node takes the tx: it saves the hash, so
-   * a page that stops mid-send leaves the chain to decide. It also takes the tokens the tx's routes
-   * sweep, which the record keeps to tell a token added to the table since. Resolves with the hash once the node
-   * accepted the tx, or with a deferral when the job cannot run yet. Throws
-   * `WalletError("deposit.addressRetired")` when nothing is left to publish.
-   */
   send(
     job: J,
     attempt: {
@@ -57,35 +37,25 @@ export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
       onTxHash: (txHash: string, tokens: readonly Address[]) => Promise<void>
     },
   ): Promise<string | BroadcastDeferral>
-  /**
-   * The broadcast landed, however the task learned it: the owner's records follow. `txHash` is
-   * the attempt the chain included, when the job's Operation holds it. A deferral leaves the job
-   * open: the records cannot follow yet.
-   */
   onLanded?(job: J, txHash: string | undefined): Promise<BroadcastDeferral | void> | void
 }
 
-/** One executor per source type. */
 export type BroadcastExecutors = {
   [T in BroadcastSource["type"]]: BroadcastExecutor<BroadcastJobOf<T>>
 }
 
 export type BroadcastTxState = "included" | "pending" | "dropped"
 
-/** How often a sent broadcast's receipt is read. */
 export const SENT_POLL_MS = 5_000
 
-/** How long a broadcast waits for an unlock or a claim server before asking again. */
 export const BROADCAST_WAIT_MS = 30_000
 
-/** Every record's broadcast, with its address. */
 export function broadcastJobs(records: readonly SipaDeposit[]): BroadcastJob[] {
   return records.flatMap((r) =>
     r.broadcast ? [{ ...r.broadcast, address: r.sipaAddress.toLowerCase() }] : [],
   )
 }
 
-/** The broadcast of `address`, if one is owed or landed. */
 export function broadcastJob(
   records: readonly SipaDeposit[],
   address: string,
@@ -94,7 +64,6 @@ export function broadcastJob(
   return record?.broadcast && { ...record.broadcast, address: address.toLowerCase() }
 }
 
-/** `tokens` lowercase, each once. */
 const lowered = (tokens: readonly Address[]): Address[] => [
   ...new Set(tokens.map((t) => t.toLowerCase() as Address)),
 ]
@@ -102,7 +71,6 @@ const lowered = (tokens: readonly Address[]): Address[] => [
 const rank = (job: BroadcastJob) =>
   job.fundedAt !== undefined ? 0 : job.kind === "registration" ? 1 : job.kind === "deposit" ? 2 : 3
 
-/** Jobs that wait their turn: open, and blocked only by the queue. */
 function contenders(jobs: readonly BroadcastJob[]): BroadcastJob[] {
   const open = jobs.filter((job) => job.state !== "landed")
   if (open.some((job) => job.state === "proving" || job.state === "sent")) return []
@@ -110,7 +78,6 @@ function contenders(jobs: readonly BroadcastJob[]): BroadcastJob[] {
   return registrations.length > 0 ? registrations : open
 }
 
-/** The broadcast that runs next, if one is due. */
 export function nextBroadcast(
   jobs: readonly BroadcastJob[],
   now: number,
@@ -120,7 +87,6 @@ export function nextBroadcast(
     .sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt)[0]
 }
 
-/** Resolves true once the broadcast landed, false once an attempt fails or the job ends without one. */
 export function broadcastSettled(
   view: ReadonlyStore<RecordSet<SipaDeposit>>,
   address: string,
@@ -132,7 +98,6 @@ export function broadcastSettled(
   })
 }
 
-/** Resolves once no attempt is proving or sent: it landed, failed, waits for its turn, or is gone. */
 export function broadcastAttemptEnded(
   view: ReadonlyStore<RecordSet<SipaDeposit>>,
   address: string,
@@ -142,7 +107,6 @@ export function broadcastAttemptEnded(
   ).then(() => undefined)
 }
 
-/** Settles with `decide`'s first defined answer over the loaded records. */
 export function watchJob<T>(
   view: ReadonlyStore<RecordSet<SipaDeposit>>,
   address: string,
@@ -166,18 +130,13 @@ export function watchJob<T>(
 
 export interface SipaBroadcastsDeps<W> {
   wallet: Service<W>
-  /** The session's database: a landing and its operation's settle commit together. */
   db: Pick<Database, "write">
   store: Pick<SipaDeposits, "view" | "ready" | "apply">
   operations: Pick<Operations, "begin" | "resume" | "apply" | "remove" | "release" | "get">
   executors(wallet: W): BroadcastExecutors
-  /** Where a sent tx stands. An unreachable node reads as `pending`. */
   txState(wallet: W, txHash: string): Promise<BroadcastTxState>
-  /** Runs one attempt behind the wallet's one-proof-at-a-time gate, or defers it while it is held. */
   runExclusive<T>(attempt: () => Promise<T>): Promise<T | BroadcastDeferral>
-  /** True while the user's own transaction, or another background proof, runs. */
   busy?(): boolean
-  /** The Operation a job's attempts run as. */
   describe(job: Pick<SipaBroadcast, "source">): {
     flow: string
     summary: string
@@ -188,10 +147,6 @@ export interface SipaBroadcastsDeps<W> {
 
 export interface SipaBroadcastsTask {
   task: Task
-  /**
-   * This page sends the address's tx itself. Its hash is saved before the node takes the tx, so
-   * until the send settles the node may not know it yet: a held job is not decided or run.
-   */
   hold(address: string): () => void
 }
 
@@ -203,10 +158,6 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
   const jobs = () => broadcastJobs(store.view.get().records).filter((job) => !held.has(job.address))
   const current = (job: BroadcastJob) => broadcastJob(store.view.get().records, job.address) ?? job
 
-  /**
-   * The owner's records follow first, told `txHash` when the chain included a sent one. False when
-   * they could not: the job stays open.
-   */
   const landed = async (executor: BroadcastExecutor, job: BroadcastJob, txHash?: string) => {
     const recorded = await bestEffort(
       "unknown",
@@ -217,10 +168,6 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
     return true
   }
 
-  /**
-   * Marks the job proving under the Operation this page owns for the attempt: its own, resumed, or
-   * one begun once. Linked first: an Operation begun but never linked would belong to no job.
-   */
   const own = async (job: BroadcastJob): Promise<string> => {
     const operationId = job.operationId ?? `broadcast_${job.address}_${now()}`
     const saved = await operations.get(operationId)
@@ -231,8 +178,6 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
   }
 
   const attempt = async (executor: BroadcastExecutor, job: BroadcastJob, signal: AbortSignal) => {
-    // A landing that cannot be read is no landing: the attempt asks the chain again next time. An
-    // abort ends the attempt.
     if (await within(bestEffort("unknown", executor.landed(job)), "broadcast landed", { signal })) {
       if (!(await landed(executor, job)))
         await store.apply(job.address, { type: "broadcastDeferred", until: now() + SENT_POLL_MS })
@@ -245,7 +190,6 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       const sent = await deps.runExclusive(() =>
         executor.send(job, {
           operationId: owned,
-          // The Operation takes the hash as the job goes sent: the chain decides both from here.
           onTxHash: (txHash, tokens) =>
             deps.db.write(async (w) => {
               await store.apply(job.address, { type: "broadcastSent", tokens: lowered(tokens) }, w)
@@ -257,10 +201,8 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
         await store.apply(job.address, { type: "broadcastDeferred", ...sent.deferred })
     } catch (err) {
       if (err instanceof WalletError && err.code === "deposit.addressRetired") {
-        // Nothing was lost and nothing is worth reporting: the owner moved on.
         await dropBroadcast(deps, job.address)
       } else if (current(job).state !== "sent") {
-        // A sent job's tx may be on the node (a wait that timed out): the chain decides it.
         await store.apply(job.address, {
           type: "broadcastFailed",
           failure: toFailure(err, "deposit.broadcastFailed"),
@@ -272,7 +214,6 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
     }
   }
 
-  /** One step. True when another may follow at once. */
   const step = async (wallet: W, signal: AbortSignal): Promise<boolean> => {
     const executors = deps.executors(wallet)
     const executor = (job: BroadcastJob): BroadcastExecutor => executors[job.source.type]
@@ -307,8 +248,6 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       backoff: { baseMs: 5_000, maxMs: 60_000 },
       async run({ wallet, signal }) {
         const records = await within(loadRecords(store.view), "sipaBroadcasts", { signal })
-        // Runs go one at a time, so no attempt of this page is proving: a proving job is one an
-        // earlier page or run left before its hash was saved. It is owed again.
         for (const job of broadcastJobs(records).filter((j) => j.state === "proving"))
           await store.apply(job.address, { type: "broadcastInterrupted" })
         while (!signal.aborted && (await step(wallet, signal)));
@@ -329,13 +268,11 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
   }
 }
 
-/** What a job's writes take: its Store, the Operations and the clock. */
 export type BroadcastWrites = Pick<
   SipaBroadcastsDeps<unknown>,
   "db" | "store" | "operations" | "now"
 >
 
-/** The job landed: it and its Operation's settle commit in one write. */
 export function landBroadcast(
   deps: BroadcastWrites,
   job: Pick<BroadcastJob, "address" | "operationId">,
@@ -347,7 +284,6 @@ export function landBroadcast(
   })
 }
 
-/** Nothing is left to publish: the job leaves its record, and its Operation goes in the same write. */
 export function dropBroadcast(deps: BroadcastWrites, address: string): Promise<void> {
   const { store, operations } = deps
   return deps.db.write(async (w) => {

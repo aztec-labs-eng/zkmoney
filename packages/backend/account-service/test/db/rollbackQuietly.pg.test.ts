@@ -1,8 +1,3 @@
-/**
- * Transaction teardown for PgClaimStore, the account-service's one raw-pg transaction store — the
- * original error survives teardown, destroy is driven by teardown state (never the thrown value),
- * exactly one release. Real-pool cases put pg-pool's own double-release guard in the loop.
- */
 import { EventEmitter } from "node:events"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import type { Pool } from "pg"
@@ -17,12 +12,6 @@ const ACCOUNT = ("0x" + "aa".repeat(20)) as Address
 const NAME_HASH = ("0x" + "11".repeat(32)) as Hex
 const KEY_ID = "test:rollback-suite"
 
-/**
- * Scripted client, faithful to pg's failure semantics: a connection error during an active query
- * both emits `error` on the client AND rejects that query with the same error (pg marks the
- * connection non-queryable before emitting), and a late reset can land AFTER a successful COMMIT
- * — modeled by emitting as the COMMIT settles, while the scoped listener is still attached.
- */
 interface Script {
   bodyError?: unknown
   rollbackRejects?: boolean
@@ -30,7 +19,6 @@ interface Script {
 }
 
 class ScriptedClient extends EventEmitter {
-  /** Error-listener count at release entry — pg-pool installs its own idle listener after this. */
   listenersAtRelease: number | null = null
   release = vi.fn(() => {
     this.listenersAtRelease = this.listenerCount("error")
@@ -122,7 +110,6 @@ describe("teardown via PgClaimStore.attemptReserve", () => {
 
   it("connection error mid-transaction: the reset rejects the query, is not uncaught, and destroys", async () => {
     const { pool, clients } = scriptedPool({ connErrorOn: "firstDataQuery" })
-    // pg rejects the active query with the connection error itself; that is what the caller sees.
     await expect(runReserve(pool)).rejects.toThrow("conn reset")
     const [client] = clients
     expect(client.release).toHaveBeenCalledTimes(1)
@@ -140,8 +127,6 @@ describe("teardown via PgClaimStore.attemptReserve", () => {
   it("removes its scoped error listener before release", async () => {
     const { pool, clients } = scriptedPool({ bodyError: new Error("boom") })
     await expect(runReserve(pool)).rejects.toThrow("boom")
-    // At release ENTRY: pg-pool installs its own idle listener during release, so asserting zero
-    // listeners after a real release would be wrong — the scoped one must be gone by then.
     expect(clients[0].listenersAtRelease).toBe(0)
   })
 })
@@ -156,7 +141,6 @@ describe("teardown against a real pool", () => {
   })
 
   it("a mid-transaction throw rolls back and leaves the pool usable", async () => {
-    // BigInt(NaN) throws after BEGIN, before any data query — the non-query-throw path.
     await expect(
       claimStore.reserve({
         keyId: KEY_ID,

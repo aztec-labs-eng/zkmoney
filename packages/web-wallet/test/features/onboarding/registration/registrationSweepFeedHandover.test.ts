@@ -65,12 +65,6 @@ beforeEach(async () => {
 })
 afterEach(closeTestSession)
 
-/**
- * One deposit must produce one row. The registration speaks for it until the rail holds the funds;
- * from there the rail's own row and detail show, as for any deposit. The address watch and the
- * detection tick write the funds and the sweep onto the rail, and a manual sweep stamps its own
- * receipt, because the rail's scan learns of the deposit only from the Sweep log.
- */
 beforeEach(() => setIdentity(IDENTITY))
 
 describe("registration deposit hands over to the rail exactly once", () => {

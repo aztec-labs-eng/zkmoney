@@ -1,10 +1,3 @@
-/**
- * Shared helpers for tests that claim PaylinkEmail via a pre-generated zkJWT
- * proof. Each helper pulls straight from test/fixtures/zkjwt/fixture.json and
- * centralizes the Fr conversions + registry registration so call sites stay
- * short and identical across happy-path-zk / failures.
- */
-
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
@@ -24,7 +17,6 @@ export interface ZkJwtFixture {
   vk_base64: string
 }
 
-/** Fixture's caller (public_inputs[0]). Claims must come from this address. */
 export function fixtureCaller(fixture: ZkJwtFixture): string {
   return fixture.public_inputs[0]!
 }
@@ -50,10 +42,6 @@ export function fixtureVkeyHash(fixture: ZkJwtFixture): bigint {
   return vkeyHash(vkBase64ToFields(fixture.vk_base64))
 }
 
-/**
- * Build the zkProof argument that `claimPaylink` expects. Fr-encodes vkey +
- * proof; public_inputs stay as hex strings (what the contract ABI expects).
- */
 export function toZkProofClaimInput(fixture: ZkJwtFixture): {
   zkProof: { vkey: Fr[]; proof: Fr[]; public_inputs: string[] }
 } {
@@ -66,15 +54,6 @@ export function toZkProofClaimInput(fixture: ZkJwtFixture): {
   }
 }
 
-/**
- * Registers the fixture's issuer-scoped jwk_id (public_inputs[6], public_inputs[5])
- * and aud_hash (public_inputs[3]) against the on-chain OidcKeyRegistry so
- * is_valid_jwk and is_aud_allowed pass during the zkProof claim.
- *
- * `add_aud` is called directly with the poseidon2 hash (not a string) because
- * the fixture already exposes the hash via public_inputs[3] — running it back
- * through `processAud` would re-hash a string that doesn't exist.
- */
 export async function registerFixtureRegistryEntries(params: {
   registryServer: OidcKeyRegistryServer
   contractService: ContractService

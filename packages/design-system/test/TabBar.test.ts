@@ -7,9 +7,7 @@ import { TabBar } from "../src/components/TabBar"
 let host: HTMLDivElement
 let root: Root
 let changes: [string, { replace: boolean }][]
-/** Tabs the host refuses, as the wallet does when a sheet opens instead. */
 let refused: Set<string>
-/** Android vibrations. */
 let buzzes: number
 
 class NoResize {
@@ -59,7 +57,6 @@ function Host() {
 const BAR_MIDDLE = 30
 let cover: Element | null = null
 
-/** Lays the bar out 60px tall with its tabs 50px wide and 10px apart from x = 0; `cover` sits over it. */
 function render() {
   act(() => root.render(createElement(Host)))
   const bar = host.firstElementChild!
@@ -76,7 +73,6 @@ const tab = (label: string) =>
   [...host.querySelectorAll(".zkm-tab-bar__tab")].find((el) => el.textContent === label)!
 const current = () => host.querySelector("[aria-current]")?.textContent
 
-// jsdom has no PointerEvent; React reads the type, position, button, isPrimary and pointerType.
 function fire(
   target: Element,
   type: string,
@@ -167,7 +163,6 @@ describe("TabBar drag", () => {
       "the pointer moves well above the bar",
       () => fire(tab("Home"), "pointermove", { clientX: 70, clientY: -40 }),
     ],
-    // React derives pointerleave from pointerout.
     [
       "the pointer leaves the bar",
       () => fire(tab("Home"), "pointerout", { clientX: 10, relatedTarget: document.body }),
@@ -206,7 +201,6 @@ describe("TabBar drag", () => {
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Mobile/15E148 Safari/604.1"
 
-/** iOS Safari, or Android Chrome, which has the Vibration API. */
 function platform(kind: "ios" | "android") {
   if (kind === "ios")
     Object.defineProperty(navigator, "userAgent", { value: IPHONE, configurable: true })
@@ -215,7 +209,6 @@ function platform(kind: "ios" | "android") {
 
 const tap = (label: string) => fire(tab(label), "click", { detail: 1 })
 const switchOf = (label: string) => tab(label).querySelector("input")!
-/** Ends the touch on a switch at x, as iOS does; true when the bar silenced the switch. */
 function lift(input: Element, x: number) {
   const end = Object.assign(new Event("touchend", { bubbles: true, cancelable: true }), {
     changedTouches: [{ clientX: x, clientY: BAR_MIDDLE }],
@@ -225,13 +218,11 @@ function lift(input: Element, x: number) {
   })
   return end.defaultPrevented || (input as HTMLInputElement).disabled
 }
-/** A finger tap on a tab's switch; true when the bar silenced the switch. */
 function touchTap(label: string, x: number) {
   const input = switchOf(label)
   fire(input, "pointerdown", { clientX: x, pointerType: "touch" })
   fire(input, "pointerup", { clientX: x, pointerType: "touch" })
   const silenced = lift(input, x)
-  // When it is not silenced, WebKit clicks the switch as the touch ends.
   if (!silenced) fire(input, "click", { detail: 0 })
   return silenced
 }
@@ -261,7 +252,6 @@ describe("TabBar haptics", () => {
     expect(current()).toBe("Send")
     const before = switchOf("Send")
     expect(touchTap("Send", 70)).toBe(true)
-    // WebKit stops tracking a disabled switch and drops a removed one's hold.
     expect([before.disabled, before.isConnected]).toEqual([true, false])
     expect(touchTap("Withdraw", 130)).toBe(true)
     expect(current()).toBe("Send")

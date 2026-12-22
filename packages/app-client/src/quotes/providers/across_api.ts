@@ -52,7 +52,6 @@ export function acrossFetch(path: string, options: AcrossApiOptions): Promise<Re
   return fetchWithTimeout(`${options.baseUrl ?? ACROSS_API_URL}${path}`);
 }
 
-/** `undefined` on an `unsupported` Across code. */
 async function checkedJson<Body>(
   name: string,
   response: Response,
@@ -68,9 +67,7 @@ async function checkedJson<Body>(
   return await response.json();
 }
 
-/** Amounts are in input token units. */
 type AcrossSuggestedFees = {
-  /** Includes the gas fee. */
   totalRelayFee: bigint;
   relayerGasFee: bigint;
   inputDecimals: number;

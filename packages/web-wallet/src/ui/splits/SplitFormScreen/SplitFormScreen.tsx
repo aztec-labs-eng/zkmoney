@@ -47,13 +47,8 @@ import { PayWaysEditor } from "../../payDetails/PayWaysEditor/PayWaysEditor"
 import { PayeeName } from "../PayeeName/PayeeName"
 import styles from "./SplitFormScreen.module.css"
 
-/** Dev demo: the demo has no node to read the token from, so the form takes its USDC's decimals. */
 const DEMO_DECIMALS = 6
 
-/**
- * Split a bill, routed at /splits/new: the bill and who pays what, then how they can pay. Create
- * link saves the split and opens its page.
- */
 export function SplitFormScreen() {
   const navigate = useNavigate()
   const from = (useLocation().state as SplitFormLocationState | null)?.split
@@ -92,8 +87,6 @@ export function SplitFormScreen() {
   const s = useStore(flow.state)
   const view = splitFormView(s)
   const [typed, setTyped] = useState("")
-  // Whatever is typed is looked up as the side navigation's search does. A plain name is looked up
-  // quietly: only a tag the registry finds shows.
   const tagQuery = listFull(s) ? "" : typed
   const typedAsTag = typed.trim().startsWith("@")
   const search = useScreenFlow({ query: tagQuery }, (latest) =>
@@ -199,7 +192,6 @@ export function SplitFormScreen() {
     </span>
   )
 
-  // The last empty amount offers what is left of the bill.
   const fillHint = (field: number | "mine") =>
     s.custom &&
     view.fill === field &&

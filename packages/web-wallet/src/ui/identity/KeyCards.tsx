@@ -1,16 +1,11 @@
 import { Icon, IconCircle } from "@obsidion/web-ds"
 import type { SignInKeyChoice } from "@obsidion/passkey-web"
 
-/** What a card reads aloud: the action, the key, its provider and whether this browser last used it. */
 export const keyCardLabel = (verb: string, choice: SignInKeyChoice): string =>
   `${verb} with the ${choice.label.toLowerCase()}${choice.provider ? `, ${choice.provider}` : ""}${
     choice.lastUsed ? ", last used on this browser" : ""
   }`
 
-/**
- * An account's keys as equal cards, each opening the prompt for that key alone. Either key opens
- * the same wallet, so the cards differ only by name; the key this browser last used is tagged.
- */
 export function KeyCards({
   caption,
   verb,

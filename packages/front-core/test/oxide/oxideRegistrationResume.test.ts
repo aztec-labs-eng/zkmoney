@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The detection tick, the broadcast rebuild and the late broadcast, over a real store. */
 
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Address, Hex } from "viem"
@@ -151,7 +150,6 @@ describe("resumeOxideRegistration", () => {
 
   it("reads funding off the balance, not the sum of transfers a refund left behind", async () => {
     const { deps, at, deposits } = resumeDeps({})
-    // 13 in, refunded, 2 in: the transfers still sum past the floor of 10.
     deposits.readFunding.mockResolvedValue([
       { amount: 13n, txHash: `0x${"ee".repeat(32)}` },
       { amount: 2n, txHash: `0x${"ef".repeat(32)}` },
@@ -428,8 +426,6 @@ describe("rebuildRegistrationBroadcast", () => {
     expect(sign.accountService.signDomain).toHaveBeenCalledOnce()
   })
 
-  // A clean record whose derivation moved closes as replaced, and only once the chain confirms the
-  // old address is empty. Every other hold keeps it open.
   it.each([
     ["its old address cannot be read", {}, () => Promise.reject(new Error("rpc"))],
     ["its old address holds funds", {}, async () => 3n],

@@ -13,9 +13,7 @@ const ACTIVATE_KEYS = [
 ]
 
 type AutoTabCycle = {
-  /** Whether the selected panel should animate. */
   playing: boolean
-  /** Schedules a beat of the selected panel; the next selection clears it. */
   at: (ms: number, run: () => void) => void
 }
 
@@ -32,9 +30,6 @@ type AutoTabs = {
   tabSelector?: string
 }
 
-/** The tabs play their panels in turn while the stage is on screen, each for its bar's duration.
- *  That stops for good once a visitor picks a tab, and holds while the pointer or focus is on the
- *  section. Both demo sections share this so their autoplay and its pauses behave the same. */
 export function mountAutoTabs({
   root,
   list,
@@ -128,8 +123,6 @@ export function mountAutoTabs({
       const restart = wasAway
       wasAway = false
       running = true
-      // Auto-tab state and mountTabs' selection can drift after a restart. Select the restart tab
-      // through the same click path that auto-advance uses so the panels and state stay together.
       if (restart) {
         if (current !== 0) select(0)
         else activate(0)
@@ -163,8 +156,6 @@ export function mountAutoTabs({
     true,
   )
 
-  // A section can scroll under a still pointer. Only an actual pointer move over it pauses the
-  // autoplay; entering it by scrolling does not.
   movementHold(root, (held) => {
     pointerHeld = held
     sync()

@@ -1,4 +1,3 @@
-/** Where a run stands, as the Upgrading page draws it (Figma 389:31309). */
 import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core/headless"
 import { upgradingCopy } from "./cutoverCopy"
 
@@ -7,10 +6,6 @@ export interface UpgradeRing {
   caption: string
 }
 
-/**
- * The ring's figure and caption for a run's phase; before the sends, its share of approvals. Its
- * first caption names the step under way: the account's update while `updating`, else the withdrawal.
- */
 export function upgradeProgress(
   phase: MetadataMigrationPhase | undefined,
   approvals?: { approved: number; total: number },
@@ -42,11 +37,6 @@ export function upgradeProgress(
   }
 }
 
-/**
- * An upgrade's ring over all its runs: their share of the upgrade's `approvals` until each has approved,
- * then the mean of their figures, captioned by the run furthest behind. The queue runs one source at a
- * time, so one run's phase alone jumps back as the next starts.
- */
 export function queueProgress(
   runs: readonly (Pick<MetadataMigrationRecord, "phase" | "approvals"> | null)[],
   approvals?: { approved: number; total: number },
@@ -62,17 +52,12 @@ export function queueProgress(
 
 export type UpgradeStepState = "done" | "active" | "todo"
 
-/** How far a run is past the account's update, which its funds wait for: sending, arriving, done. */
 const STAGE: Partial<Record<MetadataMigrationPhase, number>> = {
   recovering: 1,
   arriving: 2,
   done: 3,
 }
 
-/**
- * The Upgrading page's steps over an upgrade's runs, in the order they happen: the account's update,
- * then the old versions' withdrawal, then the deposit. `updated`: no run has to update the account.
- */
 export function upgradeSteps(
   phases: readonly (MetadataMigrationPhase | undefined)[],
   updated: boolean,

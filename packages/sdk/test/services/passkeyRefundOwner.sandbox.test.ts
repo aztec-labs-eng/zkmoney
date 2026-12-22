@@ -1,11 +1,3 @@
-/**
- * The refund owner of a registered two-key account, checked by oxide's own `assertRefundOwner`: the
- * owner carries the account's slots whichever member signs, and a provider over another set is
- * refused as not this account.
- *
- * Run:
- *   pnpm test:sandbox test/services/passkeyRefundOwner.sandbox.test.ts
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
@@ -18,7 +10,6 @@ import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 
-/** The production account class over the sandbox wallet's PXE; a refund is authorized with a P-256 key. */
 class PasskeyAccountWallet extends ObsidionWalletTest {
   protected override getAccountContractName(): ContractName {
     return DEFAULT_CONTRACTS.obsidionAccountAlpha

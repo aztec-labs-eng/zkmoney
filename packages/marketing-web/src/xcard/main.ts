@@ -6,12 +6,9 @@ import { parseDollars } from "./donateAmount"
 import { mountDonateCard } from "./donateCard"
 
 const params = new URLSearchParams(location.search)
-// The tier's wallet and config: wallet.zk.money and cdn.zk.money from zk.money, and the staging
-// ones from staging.zk.money.
 const tier = tierApex(location.hostname)
 const profileUrl = `https://cdn.${tier}/profiles/v6/current.json`
 
-// The card is drawn at 480×480 and scaled to the frame X gives it.
 const fit = () =>
   document.documentElement.style.setProperty(
     "--scale",
@@ -20,8 +17,6 @@ const fit = () =>
 addEventListener("resize", fit)
 fit()
 
-// Framed by another site, such as X: a tab opened from here keeps its sandbox, and the wallet
-// won't load in one.
 const framedElsewhere = (() => {
   if (window.top === window) return false
   try {
@@ -59,7 +54,6 @@ mountDonateCard({
     import("./cardSource").then(({ cardSource }) =>
       cardSource(link, profileUrl, { l1RpcUrl: import.meta.env.VITE_L1_RPC_URL }),
     ),
-  // X's own browser keeps a new tab inside X, so Donate goes straight to the wallet's page instead.
   openTab: xBrowser(navigator.userAgent)
     ? undefined
     : (url) => {

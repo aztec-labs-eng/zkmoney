@@ -1,4 +1,3 @@
-/** A recovered account saved over a record that failed to open, and the session it goes on in. */
 import { afterEach, describe, expect, it } from "vitest"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"

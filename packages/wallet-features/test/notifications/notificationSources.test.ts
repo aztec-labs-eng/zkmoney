@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The bell's sources: loaded only once every record they list is read, the backup adds included.
- * The rows it reads them from: read only while subscribed.
- */
 import { describe, expect, it } from "vitest"
 import {
   deriveNotifications,
@@ -56,7 +52,6 @@ async function sourcesOf(
   } as unknown as FeedBase
   const rows: BellRows = { ...read([]), links: [] }
   const milestones: Pick<Milestones, "after"> = { after: async () => true }
-  // Listed as the operations list them: background ones are left out.
   const listed = ops.filter((op) => !op.background)
   const operations = {
     ended: memoryStore(listed.filter((op) => op.endedAt !== undefined)).readonly,

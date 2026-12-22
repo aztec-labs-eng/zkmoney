@@ -8,7 +8,6 @@ const SUSDS = "0x8888888888888888888888888888888888888888"
 const WETH = "0xBbBbBbBbBbBbBbBbBbBbBbBbBbBbBbBbBbBbBbBb"
 const SKY = "fea-sky-v4"
 
-/** One schema 5 deployment: Sky's sUSDS bridge, the WETH bridge unless `weth` is false, then the envelope's DAI bridge. */
 const manifest = ({ weth = true } = {}) => {
   const { portal, token, l2Token, ...shared } = manifestDoc().deployments[0]
   return {

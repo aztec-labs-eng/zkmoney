@@ -13,7 +13,6 @@ import {
   withdrawalInFlight,
 } from "../../../src/flows/backupPasskey/backupPasskeyFacts"
 
-/** A Savings move in from a Sky escrow, burned and waiting for its deposit. */
 const move = (over: Partial<MoveRecord> = {}): MoveRecord =>
   ({
     id: "m1",
@@ -61,7 +60,6 @@ describe("chainFacts", () => {
   })
 
   it("says the funding comes back in part, and whether one transfer funds a tip on top", () => {
-    // Main Account holds one 3 DAI note: one transfer funds up to it, not a unit more.
     const facts = chainFacts({
       funding: funding(2n * DAI),
       shape: shape([3n * DAI]),
@@ -85,7 +83,6 @@ describe("chainFacts", () => {
 
   it("counts the Savings shares' sends beside Main Account's, each cut to its own cap", () => {
     const facts = chainFacts({ ...main, others: [{ shape: shape([5n * DAI]), cap: 4n * DAI }] })
-    // One send of the 2 DAI the funding leaves Main Account, and two of the shares' 5 at 4.
     expect(facts).toMatchObject({ plan: true, moves: 3, balance: 3n * DAI })
   })
 
@@ -102,12 +99,10 @@ describe("chainFacts", () => {
 
   it("counts the open paylinks' refunds into Main Account's move, as notes", () => {
     const facts = chainFacts({ ...main, refunds: [DAI, 2n * DAI, 0n] })
-    // 2 DAI left after the 1 DAI funding, and 3 DAI refunded, cut at 2 DAI.
     expect(facts).toMatchObject({ plan: true, moves: 3, balance: 3n * DAI })
   })
 
   it("counts Main Account's sends over what the funding leaves, as signing plans them", () => {
-    // Held, 3 DAI takes two sends at a cap of 2 DAI; the 1 DAI funding leaves 2 DAI, one send.
     const signed = planPreauthorizedMoves({
       pay: { token: "0xmain", amount: DAI },
       holdings: [{ token: "0xmain", shape: main.shape, cap: main.cap }],
@@ -147,7 +142,6 @@ describe("savingsMoving", () => {
     expect(savingsMoving([move({ phase: "migrated" })], [])).toBe(false)
   })
 
-  // The burn's hash in another case than the move's copy of it.
   const l2TxHash = "0xAB" as WithdrawalRecord["l2TxHash"]
   const burn = (phase: WithdrawalRecord["phase"]) =>
     ({ localId: "w1", l2TxHash, phase } as WithdrawalRecord)
@@ -162,7 +156,6 @@ describe("savingsMoving", () => {
     expect(savingsMoving([move({ phase: "claimed" })], [rebuilt])).toBe(false)
     const replayed = move({ phase: "claimed", withdrawalLocalId: undefined, replayedFrom: "0xab" })
     expect(savingsMoving([replayed], [rebuilt])).toBe(false)
-    // A plain withdrawal is no Savings move.
     expect(savingsMoving([], [burn("done")])).toBe(false)
   })
 })

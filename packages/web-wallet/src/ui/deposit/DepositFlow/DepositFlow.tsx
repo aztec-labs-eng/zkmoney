@@ -45,56 +45,34 @@ import type {
   WalletKind,
 } from "@obsidion/wallet-features/deposit/depositStart"
 
-/**
- * "start" picks for the intro step and moves on; "change" changes the open step in place; "wallet"
- * changes the account the open sheet sends from.
- */
 type PickerMode = "start" | "change" | "wallet"
 
-/** What the user picked in the first step. */
 export interface DepositOrigin {
   chainId: number
   symbol: string
 }
 
-/** Moves the flow from a sheet the screen hosts in it. */
 export interface DepositFlowNav {
   origin: DepositOrigin
-  /** Back to the first step, the picks kept. */
   restart: () => void
-  /** On to the wallet that sends the picked coin. */
   toWallet: () => void
-  /** The network and coin over the sheet; `locked` while a send or an address is in flight. */
   crumb: (locked: boolean) => ReactNode
-  /** Opens the network and coin picker; a pick there changes the open step in place. */
   change: () => void
-  /** Opens the wallet picker over the open sheet; set with `walletPicker`. */
   changeWallet?: () => void
 }
 
-/** A sheet the screen owns, shown as the flow's current step. */
 export interface DepositFlowSheet {
   key: string
   node: ReactNode
-  /** Follows a new network or coin, or closes the sheet for the flow to pick the next step. */
   onOrigin?: (next: DepositOrigin) => "kept" | "closed"
 }
 
-/** Wording a payment flow swaps in for the deposit copy. */
 export interface DepositFlowLabels {
-  /** The picker's title and the intro's field. */
   from?: string
-  /** The method row that leads to the address. */
   address?: string
-  /** Why the wallet row is off, shown in its place while it is. */
   walletBlocked?: string
 }
 
-/**
- * One modal for every deposit: network and coin from one picker, then how to send, then the
- * address or the wallet. The address, funding and bridge sheets belong to the screen; it hands back the one that
- * is open through `sheet`, and closing it returns to the step under it.
- */
 export function DepositFlow({
   l1ChainId,
   chainName,
@@ -130,57 +108,33 @@ export function DepositFlow({
 }: {
   l1ChainId: number
   chainName: string
-  /** The L1 deposit coins. */
   coins: DepositTokenOption[]
-  /** The L1 coins an investing asset takes, listed after `coins`; picking one hands it to `onInvestCoin`. */
   investCoins?: DepositTokenOption[]
   onInvestCoin?: (coin: DepositTokenOption) => void
-  /** Each coin picked from a picker, before the flow follows it. */
   onCoinPicked?: (chainId: number, symbol: string) => void
-  /** The L1 coin the screen prices. */
   token: DepositTokenOption
   onPickToken: (token: DepositTokenOption) => void
-  /** The other chains, in profile order. */
   routes: BridgeRoute<AcrossChain>[]
-  /** The saved wallet the flow was opened from. */
   saved?: SavedL1Wallet
-  /** The connected wallet; named over the picker when the flow sends from it. */
   wallet?: { name: string; address: string }
-  /** The connected wallet's chain: a wallet's first picker opens on it where offered. */
   walletChainId?: number
-  /** The connected account: the picker shows its balance of each coin. */
   account?: Address
-  /** Unset, a pick moves on to the method. */
   intent?: DepositIntent
-  /** The network the intro starts on; the L1 when unset. */
   startChainId?: number
-  /** The coin the intro starts on, where that network offers it. */
   startSymbol?: string
-  /** The network and coin are set: their controls show them and open no picker. */
   originLocked?: boolean
-  /** The steps it opens on, the last one showing. */
   steps?: DepositFlowStep[]
-  /** A first step over the picker: the heading, then the picked coin with its L1 note. */
   intro?: { heading: ReactNode; l1Note: ReactNode }
-  /** Wording for a flow that pays rather than deposits; each falls back to the deposit copy. */
   labels?: DepositFlowLabels
-  /** The L1 fee is known, so a wallet can fund. */
   fundReady: boolean
-  /** A wallet can bridge in. */
   bridgeReady?: boolean
-  /** An address can be handed out now. */
   addressReady: boolean
-  /** Why no deposit can start; replaces the first step's picker or fields. */
   status?: ReactNode
-  /** The privacy step's minimum, fee and limit rows; unset, the address follows the method. */
   privacyRows?: ReactNode
   onAddress: () => void
-  /** Sends from the connected wallet, connecting one first when there is none. */
   onWallet: (kind: WalletKind, saved?: SavedL1Wallet) => void
   sheet: (nav: DepositFlowNav) => DepositFlowSheet | undefined
-  /** The wallet picker's rows; `close` returns to the sheet under it. */
   walletPicker?: (close: () => void) => ReactNode
-  /** Connects an L1 wallet from the picker's header, while none is connected. */
   onConnect?: () => void
   onClose: () => void
 }) {
@@ -191,12 +145,9 @@ export function DepositFlow({
   const [history, setHistory] = useState<DepositFlowStep[]>(steps ?? [first])
   const [chainId, setChainId] = useState(startChainId ?? l1ChainId)
   const [symbol, setSymbol] = useState(startSymbol ?? token.symbol)
-  // The first picker checks no coin, so a coin is the person's own pick; after one it checks it.
   const [picked, setPicked] = useState(!!startSymbol)
   const [picking, setPicking] = useState<PickerMode | null>(null)
-  // The last mode opened, still shown while the closed picker slides out.
   const [mode, setMode] = useState<PickerMode>("start")
-  // Each opening remounts the picker, which starts it again from the current pick.
   const [opened, setOpened] = useState(0)
   const lastNetwork = lastDepositNetwork(useStore(device).lastDepositNetwork)
 
@@ -261,12 +212,10 @@ export function DepositFlow({
     walletChainId,
   })
 
-  /** Keeps the coin where the network offers it, else its first; an L1 coin is the screen's. */
   const pick = (nextChain: number, nextSymbol: string): DepositOrigin | undefined => {
     const list = coinsOn(nextChain).filter((c) => !c.comingSoon)
     const kept = list.find((c) => c.symbol === nextSymbol) ?? list[0]
     setChainId(nextChain)
-    // A payment's network is not a deposit's.
     if (!intro) {
       rememberDepositNetwork(database, nextChain)
     }
@@ -279,32 +228,24 @@ export function DepositFlow({
   }
   const go = (next: DepositFlowStep) => setHistory((h) => [...h, next])
   const walletReady = (l1: boolean) => (l1 ? fundReady : bridgeReady)
-  /**
-   * `l1` is the network about to be picked, where it is not yet the shown one. A wallet that cannot
-   * send there opens nothing, from the method row or a network change alike.
-   */
   const toWallet = (l1 = onL1) => {
     if (walletReady(l1)) onWallet(l1 ? "fund" : "bridge", saved)
   }
-  /** Where the first pick leads: the step the intent names when it can start, else the method. */
   const proceed = (nextChain: number) => {
     const l1 = nextChain === l1ChainId
     if (intent === "wallet" && walletReady(l1)) return toWallet(l1)
     if (intent === "address" && l1 && addressReady && privacyRows) return go("privacy")
     go("method")
   }
-  /** The method note's switch to the L1, where the address works. */
   const toL1 = () => {
     if (!pick(l1ChainId, coin.symbol)) return
     if (intent === "address" && addressReady && privacyRows) go("privacy")
   }
 
-  /** A pick from the crumb: the open step follows it, or the flow re-plans from the method. */
   const change = (nextChain: number, nextSymbol: string) => {
     if (nextChain === network.chainId && nextSymbol === coin.symbol) return
     const next = pick(nextChain, nextSymbol)
     if (!next) return
-    // The address is on the L1 only.
     const kept = open
       ? open.onOrigin?.(next) === "kept"
       : step !== "privacy" || next.chainId === l1ChainId
@@ -336,7 +277,6 @@ export function DepositFlow({
     changeWallet: walletPicker && (() => openPicker("wallet")),
   }
   const open = sheet(nav)
-  // A deposit that cannot start now says why in place of the first step.
   const blocked = !!status && !open
   const step = blocked ? first : history.at(-1) ?? first
 
@@ -347,19 +287,16 @@ export function DepositFlow({
     opensOnPicker: first === "pick",
   })
 
-  /** Every step goes back; the first one closes the flow. */
   const back = () => {
     if (showPicker) return setPicking(null)
     if (history.length > 1) return setHistory((h) => h.slice(0, -1))
     onClose()
   }
-  /** A coin from the overlay: the intro moves on to the method, a change returns to its step. */
   const choose = (chain: number, symbol: string) => {
     const was = picking
     if (!was || was === "wallet") return
     setPicking(null)
     onCoinPicked?.(chain, symbol)
-    // An investing asset's coin has its own address sheet, outside this flow.
     const invested = chain === l1ChainId && investCoins.find((c) => c.symbol === symbol)
     if (invested) return onInvestCoin?.(invested)
     if (was === "change") return change(chain, symbol)
@@ -442,7 +379,6 @@ export function DepositFlow({
         </FlowCard>
       )
     }
-    // It opens on the shown network with no coin checked, so the coin is always a fresh pick.
     return (
       <NetworkCoinPicker
         key={opened}
@@ -488,7 +424,6 @@ export function DepositFlow({
               walletOff,
             )}
             {walletOff && labels?.walletBlocked && (
-              // Outside the disabled row, so it reads at full contrast and a screen reader reaches it.
               <InfoBox role="status" testId="deposit-method-wallet-off">
                 {labels.walletBlocked}
               </InfoBox>

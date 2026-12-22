@@ -1,7 +1,3 @@
-/**
- * The open registration's address as the deposit screen's target: its sweep takes the
- * registration's fee and needs its floor, and what is seen there feeds the registration.
- */
 import type { Address } from "viem"
 import {
   derived,
@@ -40,12 +36,6 @@ const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) 
     a.ask === b.ask &&
     a.held === b.held)
 
-/**
- * The registration's target while the owed registration lets the deposit screen ask for it, under
- * the wallet's name. The pending step resolves the rest first. Its address is withheld while it waits
- * on its broadcast, paused while registrations are, which price nothing to ask, and sending while
- * a transfer this wallet saved to it may still land.
- */
 export function registrationDepositTarget(
   session: RegistrationTargetReads,
 ): ReadonlyStore<DepositTarget | undefined> {
@@ -70,8 +60,6 @@ export function registrationDepositTarget(
             deposits.loaded,
           ),
           paused: selectRegistrationsPaused(facts),
-          // An earlier build's pay block saved its transfer and dropped the send hold before the
-          // receipt: it may still land until the address holds the ask.
           sending:
             registrationPayment(record.sipaAddress, record, { status: "none" }) === "check" &&
             !(ask?.total !== undefined && ask.seen >= ask.total),

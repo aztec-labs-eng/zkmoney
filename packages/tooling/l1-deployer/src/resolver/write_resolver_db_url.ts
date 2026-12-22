@@ -37,8 +37,5 @@ export function writeResolverDbUrl(args: string[]): void {
   url.hostname = stringField(terraformValue(foundation, 'db_proxy_endpoint'), 'DB proxy endpoint');
   url.pathname = `/${stringField(terraformValue(foundation, 'db_name'), 'database name')}`;
 
-  // The service supplies its pinned CA bundle through pg.Pool.ssl. A URL
-  // sslmode parameter would override that option in pg-connection-string.
-
   writeFileSync(outputFile, url.toString(), { mode: 0o600 });
 }

@@ -1,23 +1,16 @@
-/**
- * The shape of a balance: its note amounts and the deposits that make up the rest. A transfer's
- * proof takes a bounded number of notes and deposits, so a move is planned over this shape.
- */
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { NotesFilter } from "@aztec-labs/pxe/client/lazy"
 import { NoteStatus, type NoteDao } from "@aztec-labs/stdlib/note"
 import { OxideTokenContract } from "@obsidion/contracts"
 
 export interface SpendShape {
-  /** Active note amounts, largest first. */
   notes: bigint[]
-  /** `balance_of` less the notes: what stored deposits hold. */
   depositTotal: bigint
   balance: bigint
 }
 
 export type ShapeUnreadReason = "the notes kept changing" | "the balance stayed below the notes"
 
-/** No attempt gave a shape; `reason` is what the last one saw. */
 export class ShapeUnreadError extends Error {
   constructor(readonly attempts: number, readonly reason: ShapeUnreadReason) {
     super(`Could not read the balance's shape in ${attempts} attempts: ${reason}`)
@@ -52,11 +45,6 @@ const sameNotes = (a: ShapeNote[], b: ShapeNote[]) => {
 
 const descending = (a: bigint, b: bigint) => (a > b ? -1 : a < b ? 1 : 0)
 
-/**
- * The account's shape on `token`. The notes and the balance are separate reads with no shared
- * anchor, so the notes are read before and after the balance and the read counts only when both
- * agree and the balance covers them. Read it while no spend of the account is in flight.
- */
 export async function readSpendShape(
   wallet: SpendShapeWallet,
   token: SpendShapeToken,
@@ -99,11 +87,6 @@ export async function readSpendShape(
   throw new ShapeUnreadError(SPEND_SHAPE_ATTEMPTS, reason)
 }
 
-/**
- * A simulation refused the spend's envelope rather than failing: the token found no balance for
- * a deposit set the planner misjudged, the fee payer refused the gas settings, or the declared gas
- * did not cover the proof. The move planner re-cuts on these and reports anything else.
- */
 export const SPEND_ENVELOPE_REFUSALS: readonly RegExp[] = [
   /Balance too low/,
   /Gas settings exceed whitelist max_fee/,

@@ -1,8 +1,3 @@
-/**
- * The registration's ask, priced from the session's facts: an unsigned quote takes the deployment's
- * schedule and asks nothing where the deployment prices no registration, and once part of the total
- * is at the address the rest is what is left to send.
- */
 import { describe, expect, it } from "vitest"
 import type {
   PendingRegistrationRecord,
@@ -16,7 +11,6 @@ import { selectRegistrationAsk } from "../../src/registration/registrationAskVie
 const unused = () => {
   throw new Error("no sweep here converts units")
 }
-/** A build that asks 20 for a bought tag; a floor is its fee plus its minimum. */
 const rules: AdmissionRules = {
   askedTotal: (kind) => (kind === "earned_tag" ? 10n : 20n),
   askOverrideName: (kind) => kind,

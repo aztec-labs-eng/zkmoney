@@ -8,17 +8,10 @@ import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { DEFAULT_FEATURES_DIR, loadFeaturesDir, loadFeaturesFile } from "./features.ts"
 import { DEFAULT_PROFILES_DIR, loadProfileFile, loadProfilesDir } from "./profiles.ts"
 
-/**
- * Dev/sandbox server; staging/prod serve the same documents from S3 + CloudFront and clients cannot
- * tell the difference. Every profile is re-validated on read: an invalid document is a 500, never a
- * silently-served half-truth.
- */
-
 export interface ConfigServiceOptions {
   profilesDir?: string
   featuresDir?: string
   oxideSandboxManifestPath?: string
-  /** Retired-deployment manifest a second relayer finalizes against after a sandbox portal roll. */
   oxideSandboxHistoricManifestPath?: string
 }
 
@@ -27,7 +20,6 @@ const PROFILE_FILE_RE = /^[a-z0-9][a-z0-9-]{0,63}\.json$/
 export function createConfigServiceApp(options: ConfigServiceOptions = {}): express.Express {
   const profilesDir = resolve(options.profilesDir ?? DEFAULT_PROFILES_DIR)
 
-  // Boot-time gate: any invalid document refuses startup.
   const bootProfiles = loadProfilesDir(profilesDir, { requireCanonicalFilename: false })
   const featuresDir = resolve(options.featuresDir ?? DEFAULT_FEATURES_DIR)
   if (existsSync(featuresDir)) loadFeaturesDir(featuresDir)
@@ -51,7 +43,6 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
       res.status(404).json({ ok: false, error: "no such profile" })
       return
     }
-    // Re-read + re-validate per request so sandbox launchers can rewrite documents in place.
     try {
       const { raw } = loadProfileFile(path, { requireCanonicalFilename: false })
       res.type("application/json").set("Cache-Control", "no-cache").send(raw)
@@ -60,7 +51,6 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
     }
   })
 
-  // A served profile with no features document gets an empty one, so a sandbox boots quietly.
   app.get("/features/:file", (req, res) => {
     const file = req.params.file
     if (!PROFILE_FILE_RE.test(file)) {
@@ -106,7 +96,6 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
   })
 
   app.get("/oxide/sandbox.historic.json", (_req, res) => {
-    // Defaults to the live manifest's sibling: rollSandboxPortal.ts writes both into one directory.
     const livePath = options.oxideSandboxManifestPath ?? process.env.OXIDE_SANDBOX_MANIFEST_PATH
     const historicPath =
       options.oxideSandboxHistoricManifestPath ??

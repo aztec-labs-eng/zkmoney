@@ -1,6 +1,3 @@
-// A deployment can replace its SIPA contracts in place. Each address a wallet handed out commits to the set it was
-// derived under, so the wallet keeps every set: the entry's own, then the ones its `revisions` record.
-
 import type { OxideEnvTuple, SipaGeneration } from "../types/index.js"
 import { L1_ADDRESS } from "./address.js"
 import type { SipaIntentName } from "./deployment.js"
@@ -33,7 +30,6 @@ const TYPE_FACTORIES: readonly Field[] = [
   "addPasskeySIPAFactory",
 ]
 
-/** A set with the intent factory has no per-type factories, whatever a revision left in `state`. */
 function generationOf(state: State): SipaGeneration | undefined {
   if (!state.sipaFactory && !state.depositSIPAFactory) return undefined
   const generation: SipaGeneration = {}
@@ -50,7 +46,6 @@ const TYPE_FACTORY = {
   "add-passkey": "addPasskeySIPAFactory",
 } as const satisfies Record<SipaIntentName, keyof SipaGeneration>
 
-/** The factory that deploys the SIPAs of `type` in `generation`: its own, or the intent factory. */
 export function sipaFactoryFor(
   generation: SipaGeneration,
   type: SipaIntentName,
@@ -58,7 +53,6 @@ export function sipaFactoryFor(
   return generation.sipaFactory ?? generation[TYPE_FACTORY[type]]
 }
 
-/** Every factory of `generation`. */
 function sipaFactoriesOf(generation: SipaGeneration): string[] {
   return [
     generation.sipaFactory,
@@ -71,13 +65,11 @@ function sipaFactoriesOf(generation: SipaGeneration): string[] {
 const generationKey = (generation: SipaGeneration): string =>
   FIELDS.map((field) => generation[field]?.toLowerCase() ?? "").join(":")
 
-/** `value` as a field value: a string for an address, undefined for null, false when malformed. */
 function fieldValue(value: unknown): string | undefined | false {
   if (value === null) return undefined
   return typeof value === "string" && L1_ADDRESS.test(value) ? value : false
 }
 
-/** The state before `revision`, or null when the revision is malformed. */
 function undo(
   state: State,
   revision: unknown,
@@ -106,11 +98,6 @@ function undo(
   return { state: before, ms }
 }
 
-/**
- * The SIPA sets earlier publishes of `entry` served, newest first. A revision lists only the values the next publish
- * overwrote or removed, so each set is rebuilt by undoing the revisions from the entry back. A malformed revision ends
- * that: the sets after it stand, and the older ones are unknown.
- */
 export function parsePriorSipaGenerations(
   entry: Record<string, unknown>,
   updatedMs: number,
@@ -146,16 +133,11 @@ export function parsePriorSipaGenerations(
   return Object.freeze(prior)
 }
 
-/** Every SIPA set of the tuple's deployment: the current one first, then earlier ones, newest first. */
 export function sipaGenerations(tuple: OxideEnvTuple): SipaGeneration[] {
   const current = generationOf(tuple)
   return [...(current ? [current] : []), ...(tuple.priorSipaGenerations ?? [])]
 }
 
-/**
- * The set a SIPA was derived under, by its factory and table. Sets sharing both differ in an implementation, which
- * then decides.
- */
 export function sipaGenerationOf(
   tuple: OxideEnvTuple,
   origin: { sipaFactory: string; forwardingTable?: string; implementation?: string },

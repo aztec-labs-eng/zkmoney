@@ -5,7 +5,6 @@ import { Modal } from "../../../parts/Modal"
 import { reportLeavePrompted } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/LeaveSheet/LeaveSheet.copy"
 
-/** Asks before a saved add's sheet closes (`leave`) or drops the attempt (`cancel`). */
 export function LeaveSheet({
   kind,
   phase,
@@ -13,7 +12,6 @@ export function LeaveSheet({
   onConfirm,
 }: {
   kind: "leave" | "cancel"
-  /** The saved attempt's phase, which the answer is reported with. */
   phase: BackupRotationPhase | undefined
   onStay: () => void
   onConfirm: () => void

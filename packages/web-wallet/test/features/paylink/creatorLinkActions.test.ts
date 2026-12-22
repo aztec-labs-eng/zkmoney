@@ -1,8 +1,3 @@
-/**
- * The detail modal's creator-recovery gate: which of "Reclaim funds" / "Cancel link" a stored PAY
- * row offers — Cancel inside the refund window, Reclaim after expiry — across lifecycle flags, the
- * on-open status refresh, and whether the session's account is the row's creator.
- */
 import { describe, expect, it } from "vitest"
 import type { PaylinkStatusKind, PaylinkTransaction } from "@obsidion/front-core"
 import {
@@ -16,10 +11,6 @@ const CREATOR = `0x${"22".repeat(32)}`
 const OTHER = `0x${"33".repeat(32)}`
 const NOW = 1_800_000_000
 
-/**
- * A complete creator create row: claim window open, refund window already closed, nothing spent,
- * refund material intact. Overrides open the refund window or expire the link.
- */
 function payRow(over: Partial<PaylinkTransaction> = {}): PaylinkTransaction {
   return {
     action: "Pay To Email",
@@ -67,7 +58,6 @@ describe("creatorLinkAction", () => {
   })
 
   it("withdraws the CTA when the on-open refresh finds the link claimed", () => {
-    // The row's own flags still read unclaimed — web has no reconciler, so this is the only signal.
     expect(gate(payRow({ refundableUntil: NOW + 60 }), "claimed")).toBeNull()
     expect(gate(payRow({ flavor: "email", untilClaimable: NOW - 1 }), "claimed")).toBeNull()
   })

@@ -1,13 +1,10 @@
-/** The external-wallet pay sheet's flow: its sheets, and a pay click that waits on a wallet. */
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 import type { PayStart } from "../../requests/payStart"
 import { payStart, payTransition, type PayEvent, type PayState } from "./payTransition"
 import type { L1Wallet } from "@obsidion/front-core/headless"
 
 export interface PayInputs {
-  /** No payment fits the limits or capacity: nothing opens a send. */
   over: boolean
-  /** A send can open: a wallet is connected, or the desktop launcher approves it elsewhere. */
   canFund: boolean
   connected: boolean
 }
@@ -16,9 +13,7 @@ export interface PayFlow {
   state: ReadonlyStore<PayState>
   start(signal: AbortSignal): void
   dispatch(event: PayEvent): void
-  /** Opens `sheet`'s send, connecting a wallet first when there is none. */
   pay(sheet: "fund" | "bridge"): Promise<void>
-  /** Closes a sheet left on the wrong origin: "closed" when it did. */
   origin(onL1: boolean): "kept" | "closed"
 }
 
@@ -43,7 +38,6 @@ export function openPayFlow(
       const id = ++attempts
       dispatch({ type: "connecting", sheet })
       const wallet = await deps.l1Wallet.connectAnother(ended)
-      // A later click replaced this wait.
       if (ended?.aborted || id !== attempts) return
       dispatch({ type: "connected", wallet: !!wallet, over: latest().over })
     },

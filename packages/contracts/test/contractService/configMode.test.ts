@@ -44,7 +44,6 @@ function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractSer
     contracts: {
       [DEFAULT_CONTRACTS.sponsorFPC]: { address: SPONSOR, classId: l2(1) },
       [DEFAULT_CONTRACTS.claimFpc]: {
-        // Fresh per call: a test that mutates its snapshot must not reach into another's.
         address: CLAIM,
         classId: l2(2),
         meta: { policyManifest: { ...POLICY } },
@@ -56,7 +55,6 @@ function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractSer
   }
 }
 
-/** A PXE that has never heard of any address — enough to reach the terminal artifact errors. */
 const emptyPxe = { getContractInstance: async () => undefined } as unknown as PXE
 
 function makeService(
@@ -103,8 +101,6 @@ describe("ContractService profile mode — reads", () => {
     expect((await service.getContractRecord(DEFAULT_CONTRACTS.sponsorFPC)).meta).toBeUndefined()
   })
 
-  // The caller's (name, address) pair must travel together: re-deriving the address inside the
-  // artifact fetch would pair the name with whatever generation's map is current by then.
   it("anchors the PXE probe on the caller's address, never a re-derived one", async () => {
     const probed: string[] = []
     const recordingPxe = {
@@ -127,8 +123,6 @@ describe("ContractService profile mode — reads", () => {
     expect(probed).toEqual([callerAddress.toString()])
   })
 
-  // The anchor must still engage where the bundle could have answered: the instance's artifact
-  // outranks the bundle, which mid-transition is already the incoming class.
   it("an anchored fetch prefers the PXE instance's artifact over the bundle", async () => {
     const artifactAt = (addr: string) => ({ name: `artifact-at-${addr}` })
     const pxe = {
@@ -251,7 +245,6 @@ describe("ContractService profile mode — construction guards", () => {
   })
 
   it("rejects construction without a source, naming both", () => {
-    // JS callers get the runtime guard; TS callers already fail to compile.
     expect(
       () =>
         new ContractService(
@@ -278,7 +271,6 @@ describe("ContractService profile mode — construction guards", () => {
 
 describe("ContractService profile mode — oxide overlay", () => {
   it("applies the snapshot's oxide pointer across all three address views", async () => {
-    // The snapshot carries no oxideToken row at all — the manifest owns it.
     const { service } = makeService(makeConfig({ oxide: OXIDE }), {
       fetchFunction: manifestFetch,
     })

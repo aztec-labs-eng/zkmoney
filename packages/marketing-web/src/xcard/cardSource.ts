@@ -1,7 +1,3 @@
-/**
- * Where the card reads a donation link's total: the tier's config profile names the pinned oxide
- * deployment, whose withdrawal executors pay every donation out on Ethereum.
- */
 import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
 import { loadOxideManifestTuple } from "@obsidion/core/oxide"
@@ -13,23 +9,19 @@ import {
 } from "@obsidion/sdk/donation"
 import { createPublicClient, erc20Abi, http, type PublicClient } from "viem"
 
-/** The span most public RPCs allow one log read. */
 const LOG_WINDOW_BLOCKS = 10_000n
 
 export interface CardSource {
-  /** The withdrawal token's decimals. */
   decimals: number
   total(): Promise<{ total: bigint; count: number }>
 }
 
-/** What the card reads Ethereum through. */
 export type CardL1 = Pick<PublicClient, "getBlockNumber" | "getLogs" | "readContract">
 
 export async function cardSource(
   link: DonationLink,
   profileUrl: string,
   deps: {
-    /** The build's keyed L1 RPC, which serves logs back to the deployment; else the profile's. */
     l1RpcUrl?: string
     fetch?: typeof fetch
     l1?: (url: string) => CardL1

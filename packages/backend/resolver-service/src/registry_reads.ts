@@ -8,14 +8,11 @@ import { readSIPAFactoryTable } from '@obsidion/l1-contracts/sipa_factory.js';
 
 import { type Address, type Hex, type PublicClient, parseAbi, zeroAddress } from 'viem';
 
-/** The owner of a name and their user record — everything needed to derive a SIPA. */
 export type NameRegistration = {
   userAddress: Address;
   user: UserRecordArg;
 };
 
-/** Reads the owner of a name from the NameRegistry and their record from the metadata registry it points at. Returns
- *  the reason instead if the name is unregistered or has no record there. */
 export async function readRegistration(
   publicClient: PublicClient,
   nameRegistry: Address,
@@ -37,7 +34,6 @@ const FORWARDING_TABLE_ABI = parseAbi(['function ROLLUP_VERSION() view returns (
 
 const RESOLVER_ABI = parseAbi(['function DEPOSIT_SIPA_FACTORY() view returns (address)']);
 
-/** The deposit SIPA factory that `resolver` predicts SIPAs on. It is immutable, so one read at startup serves. */
 export function readDepositSIPAFactory(publicClient: PublicClient, resolver: Address): Promise<Address> {
   return publicClient.readContract({ address: resolver, abi: RESOLVER_ABI, functionName: 'DEPOSIT_SIPA_FACTORY' });
 }
@@ -50,11 +46,6 @@ const PORTAL_ABI = parseAbi([
 
 const AZTEC_REGISTRY_ABI = parseAbi(['function getCanonicalRollup() view returns (address)']);
 
-/**
- * Why no sweep could deposit a SIPA of `depositSIPAFactory` for `rollupVersion`, or undefined if one could. A sweep
- * can deposit when the factory's forwarding table serves `rollupVersion` and the deposit row of the payout token of at
- * least one of `tokens` has an open portal on the canonical rollup. See `depositPayoutTokenFor`.
- */
 export async function undepositableReason(
   publicClient: PublicClient,
   depositSIPAFactory: Address,
@@ -91,7 +82,6 @@ export async function undepositableReason(
   return reasons.join('; ');
 }
 
-/** Why `portal` takes no deposit, or undefined if it is open on the canonical rollup. */
 async function closedPortalReason(publicClient: PublicClient, portal: Address): Promise<string | undefined> {
   const [frozen, rollup, registry] = await Promise.all([
     publicClient.readContract({ address: portal, abi: PORTAL_ABI, functionName: '$frozen' }),

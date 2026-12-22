@@ -26,7 +26,6 @@ import { useBridgeOutRoutes } from "../../withdraw/useWithdrawChains"
 import copy from "./PaymentsScreen.copy"
 import styles from "./PaymentsScreen.module.css"
 
-/** Every way to move funds, each leading into its existing flow. */
 export function PaymentsScreen() {
   const navigate = useNavigate()
   const session = useSession()
@@ -42,8 +41,6 @@ export function PaymentsScreen() {
   const open = (action: WalletAction, path: string) => () => guard(action, () => navigate(path))
   const activationFirst = useActivationFirst()
   const openDeposit = useOpenDeposit()
-  // "Send to an app, card or wallet" opens the withdrawal over this page. When withdrawing waits on
-  // something first (a refund, a move, a backup, a tag), the route's gate says what.
   const withdrawOpen = useActionVerdict(session, "withdraw", demo) === "open"
   const bridge = useBridgeOutRoutes()
   const [bridging, setBridging] = useState(false)

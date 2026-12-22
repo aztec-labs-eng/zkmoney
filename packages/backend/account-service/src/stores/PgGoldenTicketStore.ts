@@ -4,7 +4,6 @@ import { HttpError } from "../httpError.js"
 
 export const GOLDEN_TICKET_CAMP = "paylink"
 
-/** A redeemed ticket and the name its live reduced grant is on, if any. */
 export type RedeemedTicket = {
   nullifier: Hex
   userAddress: string | null
@@ -21,11 +20,9 @@ type TicketRow = {
 
 const bufToHex = (b: Buffer): Hex => `0x${b.toString("hex")}`
 
-/** Burns a ticket nullifier and grants the redeemer's entitlement in one transaction. */
 export class PgGoldenTicketStore {
   constructor(private readonly pool: Pool) {}
 
-  /** The tickets `subject` redeemed, oldest first, each with its live binding. */
   async ticketsFor(subject: string): Promise<RedeemedTicket[]> {
     const result = await this.pool.query<TicketRow>(
       `SELECT t.nullifier, t.user_address, g.name_hash, g.last_deadline
@@ -43,7 +40,6 @@ export class PgGoldenTicketStore {
     }))
   }
 
-  /** "created" on first redemption; "repeat" when the same subject presents the same ticket again. */
   async redeem(input: {
     nullifier: string
     subject: string
@@ -60,8 +56,6 @@ export class PgGoldenTicketStore {
         [nullifier, subject, input.owner.toLowerCase()],
       )
       if (inserted.rows.length === 0) {
-        // A conflicting insert waits for its transaction. A new READ COMMITTED statement
-        // sees that winner, including when it was invisible at the start of our INSERT.
         const existing = await client.query<{ subject: string }>(
           `SELECT subject FROM golden_tickets WHERE nullifier = $1`,
           [nullifier],

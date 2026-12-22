@@ -50,15 +50,12 @@ import { migrationFeatureFor } from "../../oxide/portal/migrationFeature.js"
 import { MigrationSubsidyReader } from "./migrationSubsidy.js"
 import { TokenService } from "../token/TokenService.js"
 
-/** The Aztec major version this runtime proves refunds for. Older sources need their own SDK realm. */
 const SOURCE_AZTEC_MAJOR = "6"
 
-/** The source wallet a fresh scan advances before it may establish completion. */
 type SourceWallet = Pick<ObsidionWallet, "advance"> & {
   pxe: Pick<ObsidionWallet["pxe"], "getSyncedBlockHeader">
 }
 
-/** A payment link's escrow the account created, as the owner its notes refund under. */
 export interface FrozenEscrow {
   owner: RefundOwner
   resolveSpendMetadata: SpendMetadataResolver
@@ -74,39 +71,20 @@ interface Options {
   owner: RefundOwner
   resolveSpendMetadata: SpendMetadataResolver
   depositMetadata: DepositSpendMetadata
-  /** The owner's swept deposits on the source portal. A failed or partial scan must throw. */
   depositDescriptors(opts: { fresh: boolean }): Promise<FrozenDepositDescriptor[]>
-  /** The account's payment link escrows on the source rollup. A failed or partial scan must throw. */
   escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
   teeSigner: RegisteredTeeSigner
-  /**
-   * The source deployment's plain withdrawal executor; it pays the tip and forwards the rest. It is
-   * part of the identity on both routes, so adding, changing or removing the migration route does
-   * not change the identity; the migration route names its own executor.
-   */
   executor: EthAddress
-  /** Paid the relayer tip: the destination's operation executor, which forwards it to the relayer. */
   tipRecipient: EthAddress
-  /**
-   * The destination's migration route for this source. Present: every refund deposits straight
-   * into the destination portal through the route's executor, with no tip.
-   */
   migration?: MigrationExecutorRoute
-  /** Starts the bb.js instance that the refund proofs share, so it takes the host's options. */
   startProver?(): Promise<unknown>
 }
 
-/** The alpha account's passkey as the owner a frozen refund authorizes with. */
 export type RefundChallengeSigner = (
   challenge: Buffer,
   opts?: SignChallengeOptions,
 ) => Promise<WebAuthnSignResult>
 
-/**
- * The owner carries the account's passkey set and signs with the provider's key, which must be a
- * member: any member authorizes a refund. `wrapSigner` lets the host reuse an approval it saved
- * for the same challenge.
- */
 export async function passkeyRefundOwner(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
@@ -149,24 +127,16 @@ export async function passkeyRefundOwner(
   return owner
 }
 
-/**
- * Oxide's refund modules embed the three refund circuits (about 1.8 MB together), so they and the
- * circuit artifacts load with the first frozen source rather than with the SDK.
- */
 const refundCalldata = () => import("@oxide/oxide-client/atlatl/refund.js")
 
-// A scan's concurrent reads share one import: vitest hands concurrent imports of a mocked module
-// the real one.
 let frozenNotes: Promise<typeof import("@oxide/oxide-client/frozen_notes.js")> | undefined
 
-/** The owner's frozen notes that are still refundable, keyed by refund nullifier. */
 export async function readRefundableFrozenNotes(o: {
   portal: OxidePortalContract
   token: Contract
   node: AztecNode
   owner: AztecAddress
   resolveSpendMetadata: SpendMetadataResolver
-  /** How to reach the notes of an owner with no account entrypoint. */
   simulateOptions?: SimulateInteractionOptions
 }) {
   frozenNotes ??= import("@oxide/oxide-client/frozen_notes.js")
@@ -196,7 +166,6 @@ export async function readRefundableFrozenNotes(o: {
   )
 }
 
-/** The escrows' frozen notes that are still refundable, keyed by refund nullifier. */
 export async function readRefundableEscrowNotes(o: {
   portal: OxidePortalContract
   token: Contract
@@ -218,14 +187,6 @@ export async function readRefundableEscrowNotes(o: {
   return read.flat()
 }
 
-/**
- * The owner's deposits that the frozen portal can still refund, keyed by refund nullifier. A deposit
- * an L2 transaction claimed before the freeze drops: its notes are frozen notes. Any classifier
- * error propagates, so a scan never reads as empty.
- *
- * A deposit in an L1 block that is not final is `waiting`: the portal refunds only a deposit message
- * it recorded in a final block.
- */
 export async function readRefundableFrozenDeposits(o: {
   portal: OxidePortalContract
   node: AztecNode
@@ -281,10 +242,6 @@ export async function readRefundableFrozenDeposits(o: {
   }
 }
 
-/**
- * Brings the source PXE to its node's tip. A sync that resolves behind it is an incomplete scan: the
- * block stream swallows its own failures, and an old anchor reads fewer events and notes.
- */
 export async function syncSourcePxe(o: {
   node: Pick<AztecNode, "getBlockNumber">
   wallet: SourceWallet
@@ -300,18 +257,12 @@ export async function syncSourcePxe(o: {
     throw new Error("The source wallet did not sync to the source rollup's tip")
 }
 
-/**
- * What the account can still refund from a frozen source portal, or `undefined` while it is live. A
- * refund pays on L1 and leaves the L2 notes in place, so the token balance overstates a frozen source.
- */
 export async function frozenSourceSummary(o: {
   client: unknown
   wallet: ObsidionWallet
   account: ObsidionAccount
   tuple: OxideEnvTuple
-  /** Read only once the portal is known frozen. */
   depositDescriptors: () => Promise<FrozenDepositDescriptor[]>
-  /** The account's payment link escrows; read only once the portal is known frozen. */
   escrows?: () => Promise<FrozenEscrow[]>
 }): Promise<
   | { notes: bigint; links: bigint; deposits: number; waiting: number; waitingAmount: bigint }
@@ -331,7 +282,6 @@ export async function frozenSourceSummary(o: {
     AztecAddress.fromStringUnsafe(o.tuple.l2Token),
   )
   const token = await tokenService.getTokenContract()
-  // Inputs resolve before any read starts, so a failing input leaves no read unhandled.
   const resolveSpendMetadata = await o.account.makeSpendMetadataResolver()
   const escrows = (await o.escrows?.()) ?? []
   const depositMetadata = await (
@@ -363,7 +313,6 @@ export async function frozenSourceSummary(o: {
   }
 }
 
-/** Current-generation refund adapter. Older source generations must run their own SDK realm. */
 export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
   readonly identity: string
   readonly migration?: MigrationExecutorRoute
@@ -388,8 +337,6 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
           token: o.token.address.toString(),
           owner: o.owner.address.toString(),
           executor: o.executor.toString(),
-          // The route is bound per batch (`direct.executor`, `direct.subsidy`), never here: a
-          // route change then re-plans unsent batches instead of halting the run.
         }),
       ),
     )
@@ -400,14 +347,12 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     return this.subsidy
   }
 
-  /** The subsidy serves this route and this source portal, and pays this deployment's relayer. */
   private async validateMigration(route: MigrationExecutorRoute) {
     if (!sameAddress(route.sourcePortal, this.o.portal.address.toString()))
       throw new Error("The migration subsidy does not serve this source and destination")
     await this.subsidyReader.assertServes(route)
   }
 
-  /** A commitment refund's subsidy pays it: checked before any prompt or proof. */
   private async checkBeforeProof(kind: FrozenRefundKind, amount: bigint, direct: boolean) {
     if (direct) await this.subsidyReader.check(kind, amount, false)
   }
@@ -463,7 +408,6 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     if (o.migration) await this.validateMigration(o.migration)
   }
 
-  /** Brings the source PXE to the node's tip; a sync that resolves behind it is an incomplete scan. */
   private readDescriptors(fresh: boolean) {
     if (fresh || !this.descriptors) {
       const pending = this.o.depositDescriptors({ fresh })
@@ -535,12 +479,6 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     }
   }
 
-  /**
-   * The executor call, chosen by the recipient's kind on every call. A commitment refunds through
-   * the migration route's executor with no tip. An address refunds through the source's plain
-   * withdrawal executor with `relayerTip` paid to `tipRecipient`, whether or not a route exists,
-   * so a self-refund to the user's own L1 address works on a source the upgrade migrates.
-   */
   private executorCall(recipient: FrozenRefundRecipient, relayerTip: bigint) {
     const o = this.o
     if (typeof recipient !== "string") {
@@ -574,7 +512,6 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
     const o = this.o
     const ctx = { portal: o.portal, chain: o.node, signer: o.teeSigner, l2Token: o.token.address }
     const direct = typeof recipient !== "string"
-    // Refuses a recipient this source cannot pay before anything is read or proven.
     const executorCall = this.executorCall(recipient, relayerTip)
     await o.startProver?.()
     let amount: bigint
@@ -598,7 +535,6 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
         if (!candidate) throw new Error("A selected frozen note is no longer refundable")
         return candidate
       })
-      // The circuit and the enclave refund one owner's notes at a time.
       const escrow = picked[0]!.escrow
       if (picked.some((c) => c.escrow !== escrow))
         throw new Error("A frozen refund selection spans payment links")
@@ -688,15 +624,10 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
   }
 }
 
-/**
- * The migration route `destinationDeployment` publishes for the source portal, or undefined when it
- * publishes none. Throws when the feature's destination bridge is not `destinationPortal`.
- */
 export function migrationRouteFor(
   destinationDeployment: Pick<OxideDeployment, "features" | "bridges"> | undefined,
   sourcePortal: Address,
   destinationPortal: Address,
-  /** The destination's operation executor, whose code the subsidy must pay. */
   operationExecutor: Address,
 ): MigrationExecutorRoute | undefined {
   const feature = destinationDeployment && migrationFeatureFor(destinationDeployment, sourcePortal)
@@ -714,32 +645,15 @@ export function migrationRouteFor(
   }
 }
 
-/**
- * A frozen source of this generation: a withdrawal opens its refunds to an address, an upgrade its
- * migration. A portal that is not frozen moves nothing.
- */
 export async function createLocalMetadataMigrationSource(
   options: MetadataMigrationSourceOptions & {
     teeSigner: RegisteredTeeSigner
-    /** The account on the source's rollup; on one rollup it is the destination's. */
     sourceChain?: { wallet: ObsidionWallet; account: ObsidionAccount }
-    /** The source account's swept deposits on the source portal, read on the source rollup. */
     depositDescriptors(opts: { fresh: boolean }): Promise<FrozenDepositDescriptor[]>
-    /** The source account's payment link escrows, registered in the source chain's wallet. */
     escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
     wrapRefundSigner?: (sign: RefundChallengeSigner) => RefundChallengeSigner
-    /** Takes the deployment's subsidy; the destination's executor unless the user submits. */
     tipRecipient?: Address
-    /**
-     * A withdrawal to L1 in place of the upgrade, which needs no migration route: the source opens
-     * as a {@link FrozenWithdrawalSource}.
-     */
     withdrawal?: boolean
-    /**
-     * The destination's deployment. A frozen source migrates only through the migration feature it
-     * publishes for the source portal; see {@link migrationRouteFor}. Without one, an upgrade is
-     * refused.
-     */
     destinationDeployment?: Pick<OxideDeployment, "features" | "bridges">
     startProver?: () => Promise<unknown>
   } & Pick<
@@ -757,8 +671,6 @@ export async function createLocalMetadataMigrationSource(
     options.destination.portal,
     options.destination.operationExecutor,
   )
-  // A frozen source moves funds only through the destination's migration executor. A withdrawal to
-  // the user's own address needs none.
   if (!migration && !options.withdrawal)
     throw new Error(
       "A frozen source moves funds only through the destination's migration executor, and the destination publishes no migration feature for it",
@@ -799,11 +711,6 @@ export async function createLocalMetadataMigrationSource(
     : new FrozenMetadataMigrationSource(opened)
 }
 
-/**
- * The next refund of a frozen portal that `recipient` submits itself, paid to it in full: no relayer
- * tip, so the runtime must name `recipient` as its tip recipient to take the deployment's subsidy.
- * None once nothing refundable is left; `waiting` is what the portal cannot refund yet.
- */
 export async function nextFrozenSelfRefund(
   runtime: Pick<FrozenMigrationRuntime, "candidates" | "build">,
   recipient: Address,
@@ -828,10 +735,6 @@ export async function nextFrozenSelfRefund(
   }
 }
 
-/**
- * Every refund a self refund of `o.candidates` sends, in the order {@link nextFrozenSelfRefund} sends them.
- * `minimumAmount` (default 1) is the least a batch moves, such as more than its relayer tip.
- */
 export function planFrozenSelfRefunds(
   o: Omit<Parameters<typeof selectFrozenBatch>[0], "minimumAmount"> & { minimumAmount?: bigint },
 ) {
@@ -856,11 +759,6 @@ const REFUND_TX_GAS = {
   "unprocessed-deposit": "UNPROCESSED_DEPOSIT_REFUND_TX_GAS",
 } as const
 
-/**
- * What sending refunds of `kinds` costs their sender, in wei and 18-decimal USD: the gas the withdrawal
- * subsidy models for each refund, at the current gas price and the subsidy's ETH/USD feed. A model, not a
- * simulation, since a refund's calldata needs its proof.
- */
 export async function estimateFrozenSelfRefundCost(
   client: PublicClient,
   subsidy: Address,

@@ -21,10 +21,6 @@ import { useRequestLinkUrl } from "./useRequestLinkUrl"
 import { fmt } from "../../lib/fmt"
 import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/SharePaylinkModal.copy"
 
-/**
- * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted
- * link row: share/copy or cancel the link while it's unpaid, and see who paid once it's fulfilled.
- */
 export function SharePaylinkModal({
   request,
   requesterTag,
@@ -35,11 +31,8 @@ export function SharePaylinkModal({
 }: {
   request: PaymentRequest
   requesterTag: string
-  /** Who paid a fulfilled link: its zk.money payer, or the way its payer said they paid. */
   paidBy?: string
-  /** Opened straight from the create step: the sheet reads as a result, not a form. */
   justCreated?: boolean
-  /** Offers Cancel beside Share on an unpaid link. */
   onCancel?: () => void
   onClose: () => void
 }) {

@@ -187,11 +187,6 @@ describe("fixed vector", () => {
   })
 })
 
-/**
- * The PRF a provider returns by manager and route, as the fake ceremony models it: the browser
- * applies K to the salt once, iCloud and GPM apply it again on the local route (GPM also over
- * cross-device), 1Password never does, a security key never does.
- */
 type Manager = "icloud" | "1password" | "gpm" | "security-key"
 type Route = "local" | "cross-device"
 const MANAGERS: Manager[] = ["icloud", "1password", "gpm", "security-key"]
@@ -259,9 +254,6 @@ describe("slot vs. route", () => {
         }
       }
     }
-    // iCloud and a security key open on every route (8 each). 1Password and GPM open on the same
-    // route (4 each) and across routes only through the other slot (platform `second` returned as
-    // cross-device `first`, one case per direction: 2 each).
     expect(opened).toBe(16 + 6 + 6)
     expect(crossSlot).toBe(4)
   })
@@ -317,9 +309,7 @@ describe("metadata readers", () => {
       credentialIdHash: credentialIdHash(CRED),
       envelope: hexToBytes(envelopeHex),
     }
-    // Another credential's bytes behind the envelope: the envelope is kept, the tail is not an id.
     expect(dropped(CRED, credentialIdToMetadata(OTHER_CRED))).toEqual(noId)
-    // A tail too short to be an id, even one that hashes to the prefix.
     const short = toBase64Url(patterned(15, 73))
     expect(dropped(short, credentialIdToMetadata(short))).toEqual({
       ...noId,
@@ -340,7 +330,6 @@ describe("metadata readers", () => {
     const raw40 = parseKeyMetadata(prefixed(40))
     expect(raw40.kind).toBe("envelope-prefixed")
     if (raw40.kind === "envelope-prefixed") expect(raw40.envelope.length).toBe(7)
-    // A payload shorter than an envelope is kept whole; a longer one is cut at the envelope's length.
     for (const [len, envelopeLen] of [
       [94, 61],
       [96, 62],

@@ -23,7 +23,6 @@ import { ABOUT_THIS_WAIT, SHEET_TITLE } from "@obsidion/wallet-features/limits/l
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { useAssetLimits } from "@obsidion/wallet-features/flows/limits/useAssetLimits"
 
-/** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({
   facts,
   topic,
@@ -35,9 +34,7 @@ export function AboutLimitsSheet({
   showCapacity,
 }: {
   facts: AboutLimitsFacts
-  /** The section to open first; without one, every section is expanded. */
   topic?: LimitsTopic
-  /** The calling surface's own lines, by section. */
   details?: LimitsDetails
   onClose: () => void
   onRetryCapacity?: () => void
@@ -66,13 +63,10 @@ interface WalletSheetProps {
   onClose: () => void
   topic?: LimitsTopic
   details?: LimitsDetails
-  /** `false` leaves the capacity section out, for Settings, where no deposit is in view. */
   capacity?: CapacitySource | false
-  /** The token the bucket is metered in; defaults to the deployment's settlement token. */
   settlementSymbol?: string
 }
 
-/** The product policy and the bucket `capacity` names. */
 function PolicyAndCapacitySheet({
   onClose,
   topic,
@@ -86,7 +80,6 @@ function PolicyAndCapacitySheet({
   const depositTokens = useDepositTokens(session)
   const assets = useAssetLimits(session)
   const symbol = settlementSymbol ?? depositTokens?.settlement.symbol ?? WALLET_TOKEN_SYMBOL
-  // An unresolved source reads no store.
   const shared = useAboutLimitsCapacity(useSession(), capacity || { kind: "unresolved" }, symbol)
   const facts: AboutLimitsFacts = {
     product: productLimitFacts(assets),
@@ -106,7 +99,6 @@ function PolicyAndCapacitySheet({
   )
 }
 
-/** Adds the signed-in account's allowance, which needs the account context. */
 function AccountAboutLimitsSheet(props: WalletSheetProps) {
   const { snapshot, refresh } = useSponsoredAllowance(useSession())
   return (
@@ -118,10 +110,6 @@ function AccountAboutLimitsSheet(props: WalletSheetProps) {
   )
 }
 
-/**
- * The About limits sheet for a wallet surface. `account` is false where no account context exists,
- * such as the request page a visitor pays from; the allowance section then says it needs an account.
- */
 export function WalletAboutLimitsSheet({
   account = true,
   ...props
@@ -133,7 +121,6 @@ export function WalletAboutLimitsSheet({
   )
 }
 
-/** The info button beside a recorded deposit's processing reason, on that deposit's own bucket. */
 export function PendingLimitsLink({
   sipaAddress,
   capacityKey,
@@ -161,7 +148,6 @@ export function PendingLimitsLink({
   )
 }
 
-/** An info button beside a limit or reason; opens the sheet on `topic` for this context's bucket. */
 export function LimitsInfoButton({
   topic,
   label,
@@ -171,7 +157,6 @@ export function LimitsInfoButton({
   account,
 }: {
   topic: LimitsTopic
-  /** The button's accessible name. */
   label: string
   details?: LimitsDetails
   capacity: CapacitySource

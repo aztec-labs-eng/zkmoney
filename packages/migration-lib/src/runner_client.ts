@@ -1,5 +1,3 @@
-// The host side of the protocol: starts a runner process, sends one request at a time, and checks every response.
-// It fails closed: a malformed response, a timeout, or a runner that exits without a clean shutdown fails the call.
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -20,18 +18,13 @@ import {
 } from './protocol.js';
 
 export interface RunnerSpawnArgs {
-  /** The program and its arguments. */
   command: string[];
   cwd: string;
-  /** The whole environment of the runner. The host's own environment does not leak in. */
   env: Record<string, string>;
-  /** The runner's stdout and stderr go to this file. */
   logFile: string;
-  /** Names the runner in errors, for example the source id. */
   label: string;
 }
 
-/** A call that the runner answered with an error, or that did not complete. */
 export class RunnerCallError extends Error {
   constructor(message: string) {
     super(message);
@@ -56,8 +49,6 @@ export class RunnerClient {
     void this.exited.then(({ code, signal }) =>
       this.fail(new RunnerCallError(`${this.where()} exited with code ${code} and signal ${signal}`)),
     );
-    // A runner that exits or closes its stdin while the host writes makes the write fail with EPIPE. The call then
-    // rejects, and the host keeps running.
     child.stdin!.on('error', err =>
       this.fail(new RunnerCallError(`${this.where()}: could not write to the runner: ${err.message}`)),
     );
@@ -65,11 +56,6 @@ export class RunnerClient {
     responses.on('line', line => this.onLine(line));
   }
 
-  /**
-   * Starts the runner. Its stdout and stderr go to `logFile`, and its responses come on file descriptor 3. The client
-   * sends every request in `protocol`, the version that the source entry names, and refuses a param that this version
-   * does not have.
-   */
   static async spawn(args: RunnerSpawnArgs, protocol: ProtocolVersion): Promise<RunnerClient> {
     const log = createWriteStream(args.logFile, { flags: 'a' });
     await new Promise<void>((resolve, reject) => log.once('open', () => resolve()).once('error', reject));
@@ -81,8 +67,6 @@ export class RunnerClient {
     });
     child.stdout!.pipe(log, { end: false });
     child.stderr!.pipe(log, { end: false });
-    // `close` comes after the stdio streams end, so every response line is read before the runner counts as gone. The
-    // log's last writes can still be pending then, so the runner counts as gone only once the log is written.
     const exited = new Promise<Exit>(resolve =>
       child.once('close', (code, signal) => log.end(() => resolve({ code, signal }))),
     );
@@ -93,7 +77,6 @@ export class RunnerClient {
     return new RunnerClient(child, args, protocol, exited);
   }
 
-  /** Sends one request and waits for its result. It rejects if the call does not complete within `timeoutMs`. */
   async call<M extends MethodName>(
     method: M,
     params: Params<M>,
@@ -149,7 +132,6 @@ export class RunnerClient {
     }
   }
 
-  /** Asks the runner to stop and checks that it exits with code 0. */
   async shutdown({ timeoutMs }: { timeoutMs: number }): Promise<void> {
     if (this.failure) {
       throw this.failure;
@@ -163,7 +145,6 @@ export class RunnerClient {
     }
   }
 
-  /** Stops the runner at once. Use it only on a path that already failed. */
   async kill(): Promise<void> {
     if (this.child.exitCode === null && this.child.signalCode === null) {
       this.child.kill('SIGKILL');

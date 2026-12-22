@@ -22,10 +22,6 @@ import { walletBalance, homeScreen, openCreatePaymentLink } from "../support/wal
 
 type StoredBurn = { recipient: string; phase: string; l2TxHash?: string; error?: string }
 
-// One onboarded creator funds a link; a visitor with no account takes its golden ticket. The tag
-// is reserved on the passkey and the wallet opens at once; Home then claims the link and funds the
-// registration in one batch on its own, the bell carrying it, and the running relayer finalizes the
-// burn and sweeps the address.
 test("golden ticket: the visitor enters on the passkey and the wallet claims and registers in the background", async ({
   browser,
   context,
@@ -59,14 +55,12 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     forwardBrowserProblems(visitor, "visitor")
     await visitor.goto(link)
     await expect(visitor.getByText("golden ticket")).toBeVisible({ timeout: 120_000 })
-    // The amount read here is what the signup's split is priced on.
     await expect(visitor.getByText("$20", { exact: true })).toBeVisible({ timeout: 120_000 })
     const receive = visitor.getByRole("button", { name: /Receive to zk.money/ })
     await expect(receive).toBeEnabled({ timeout: 60_000 })
     await expect(receive).toContainText("Private")
     await receive.click()
     await visitor.getByLabel("Your tag").fill(handle)
-    // The payment's split sits under the tag, so what the account costs is no surprise later.
     const kept = visitor.getByTestId("paylink-signup-balance-after")
     await expect(kept).toBeVisible({ timeout: 60_000 })
     await expect(kept).not.toContainText("Checking", { timeout: 60_000 })
@@ -75,24 +69,19 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     expect(keptAmount).toBeLessThan(20)
     await expect(visitor.getByTestId("paylink-signup-tag-price")).toHaveText("Free with ticket")
     await visitor.getByRole("button", { name: new RegExp(`^Claim @${handle} and `) }).click()
-    // The ticket path: the passkey sheet, never the deposit terms.
     await expect(visitor.getByTestId("phone-steps")).toBeVisible({ timeout: 60_000 })
     await expect(visitor.getByRole("heading", { name: "Get instant access" })).toHaveCount(0)
-    // Continue opens the browser's prompt with no second sheet between.
     await expect(visitor.getByRole("button", { name: "Create account", exact: true })).toHaveCount(
       0,
     )
     await continuePastPhoneSteps(visitor)
     await passReadyCard(visitor)
 
-    // The reservation is the wizard's last step: "All set!" (transient), then Home, with nothing
-    // to review and no deposit asked.
     await expect(homeScreen(visitor)).toBeVisible({
       timeout: 300_000,
     })
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)
 
-    // The ticket priced the name: waived, and bound to this link.
     const terms = (await storedRegistrationTerms(visitor)) as {
       feeWaived: boolean
       paylinkFunded?: boolean
@@ -104,7 +93,6 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       visitor.getByRole("heading", { name: /^(Activate account|Get instant access)$/ }),
     ).toHaveCount(0)
 
-    // The claim's burn goes out with no tap and no passkey: the escrow pays it.
     const record = await pendingRegistrationRecord(visitor)
     expect(record?.sipaAddress).toMatch(/^0x/)
     const sipa = record!.sipaAddress.toLowerCase()
@@ -123,8 +111,6 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       )
       .toMatch(/^0x/)
     expect(await visitor.getByRole("button", { name: "Claim", exact: true }).count()).toBe(0)
-    // The feed explains the balance: the slice that pays for the name shows as what left.
-    // The feed is on the Wallet page; the analytics question over Portfolio blocks a nav click.
     await visitor.evaluate(() => {
       history.pushState(null, "", "/wallet")
       dispatchEvent(new PopStateEvent("popstate"))
@@ -133,8 +119,6 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
       visitor.locator(".zkm-feed-row").filter({ hasText: "Registration" }),
     ).toContainText(/-\$\d/, { timeout: 120_000 })
 
-    // The relayer finalizes the burn and sweeps the address; the registration settles behind the
-    // bell, and nothing about it reads as a withdrawal.
     await expect
       .poll(
         async () => {
@@ -154,10 +138,8 @@ test("golden ticket: the visitor enters on the passkey and the wallet claims and
     expect(titles).toContain(`@${handle} is registered`)
     expect(titles.filter((t) => /withdraw/i.test(t))).toEqual([])
     await expect(visitor.getByTestId("secure-name-notice")).toHaveCount(0)
-    // The signup spent the link: Home offers no claim of it, however late it looks.
     await visitor.waitForTimeout(5_000)
     await expect(visitor.getByRole("dialog", { name: "Claim your payment" })).toHaveCount(0)
-    // The link's payment, less the slice that funded the name.
     await expect
       .poll(
         async () => {

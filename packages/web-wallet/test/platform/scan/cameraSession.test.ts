@@ -37,7 +37,6 @@ function fixture() {
   }
   video.cancelVideoFrameCallback = (handle) => void waiting.delete(handle)
   let presentedAt = 0
-  /** Presents a camera frame every `everyMs` for `ms`, letting each decode settle. */
   const present = async (ms: number, everyMs = 33) => {
     for (const end = presentedAt + ms; presentedAt < end; presentedAt += everyMs) {
       const callbacks = [...waiting.values()]
@@ -218,7 +217,6 @@ describe("CameraSession", () => {
     const camera = new CameraSession(f.options)
     await camera.start()
     await f.present(1_000)
-    // Frames every 33 ms from 0: the decodes take those at 0, 231, 462, 693 and 924.
     expect(f.decoder.decode).toHaveBeenCalledTimes(5)
     camera.stop()
   })

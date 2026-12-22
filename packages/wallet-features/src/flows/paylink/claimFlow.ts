@@ -1,4 +1,3 @@
-/** Home's claim sheet for one stashed link: its state, its commands, and the reads it runs. */
 import type { ErrorCode } from "@obsidion/core/errors"
 import { toFailure } from "@obsidion/core/errors"
 import {
@@ -54,28 +53,18 @@ import type { PaymentLink } from "../../paylink/types"
 import { failureCodeOf, retryableFailure } from "../../operations/operations"
 import copy from "../../paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 
-/** What the caller needs to run `claimLinkToL1` once the user confirms. */
 export interface ClaimToL1Choice {
   recipient: Address
   screener: AddressScreener
   walletName?: string
-  /** DAI, USDC and USDT pay through the stablecoin withdrawal executor; ETH through an escrow. */
   receiveAsset: WithdrawalReceiveAsset
-  /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
   quote?: SwapCommit
-  /** Another chain: the burn pays an Across escrow for the recipient there. */
   bridge?: BridgeOutChoice
-  /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip: bigint
 }
 
-/** What a claim's failure reads and shows through: the front's passkey policy and its errors. */
 type ClaimPlatform = Pick<WalletPlatform, "passkey" | "errors">
 
-/**
- * The session a claim sheet runs in: the page's claims of links, its clock and this tab's stash,
- * and the account once entered.
- */
 export type ClaimFlowSession = Session & {
   claims: Claims
   page: StashPage &
@@ -86,43 +75,27 @@ export type ClaimFlowSession = Session & {
     }
 }
 
-/** Home's claim sheet for one stashed link. */
 export interface ClaimState {
-  /** This tab's earlier read until a read here answers; null until seeded. */
   link: PaymentLink | null
-  /** `link` is only this tab's earlier read: its status may be stale, so nothing is offered off it. */
   seedOnly: boolean
-  /** The reads stopped: they answered, failed, or ran out of time. */
   readSettled: boolean
-  /** They stopped without reading the note, which only a read here supplies. */
   noteMissed: boolean
-  /** A claim this sheet started is at work. */
   claiming: boolean
   l1Open: boolean
-  /** The sheet gave up deciding whether the link funds the registration: the plain prompt shows. */
   detectExpired: boolean
 }
 
-/**
- * How long the sheet waits to learn whether the link funds a registration before the prompt. A slow
- * phone takes longer than 15 s: the voucher read queues behind Home's own reads, and the quote
- * follows it.
- */
 export const DETECT_BUDGET_MS = 60_000
 
-/** What the sheet's render knows that the flow reads at a command. */
 export interface ClaimInputs {
   requested: boolean
   onDone(): void
   claimDeps: SponsoredPaylinkDeps | undefined
   chainNow: number | undefined
-  /** The sheet is still deciding whether the link funds the account's registration. */
   detecting: boolean
-  /** What the sheet decided of that, for the hero: the flow publishes it as it reacts and ends. */
   funding: LinkFunding | null
 }
 
-/** What the flow calls out to, bound late for the suites that mock these modules. */
 export const CLAIM_IO = {
   chainSeconds: ((...a) => subscribeToChainSeconds(...a)) as typeof subscribeToChainSeconds,
   claim: runClaim,
@@ -131,11 +104,6 @@ export const CLAIM_IO = {
   release: ((...a) => releaseLinkDeposit(...a)) as typeof releaseLinkDeposit,
 }
 
-/**
- * A signup review's split: quoted live while the review offers the claim, else what the claim at
- * work or sent burns, off the tip and the withdrawal fee its terms committed. Terms from an older
- * build carry no fee, and the live one stands in.
- */
 export function reviewQuote(i: {
   quoting: boolean
   live: { tip?: bigint; fee?: bigint }
@@ -155,13 +123,11 @@ export function reviewQuote(i: {
     sweepFee: i.sweepFee,
     proverTip,
     withdrawalFee,
-    // A ticket waives the tag, and so does the signed waiver on a deposit the link pays.
     ticket: !terms?.paylinkDeposit || terms?.feeWaived === true,
   }
   return paylinkSignupQuote({ ...figures, funding: ticketSignupFunding(figures) })
 }
 
-/** A failure a later try may get past: a read that timed out behind other work. */
 export function retryable(e: unknown): boolean {
   return retryableFailure(failureCodeOf(e))
 }
@@ -169,13 +135,11 @@ export function retryable(e: unknown): boolean {
 const cancelled = (platform: Pick<ClaimPlatform, "passkey">, e: unknown) =>
   platform.passkey.isCancelled(e)
 
-/** Why a claim failed, as a code for its review; undefined for a cancel, which says nothing. */
 export function claimFailureReason(e: unknown, platform: ClaimPlatform): ErrorCode | undefined {
   if (cancelled(platform, e)) return undefined
   return toFailure(e).code
 }
 
-/** The error sheet for a failed claim. */
 export function showClaimFailure(e: unknown, platform: Pick<WalletPlatform, "errors">): void {
   const { code } = toFailure(e)
   if (code === "paylink.windowNotOpen" || code === "paylink.windowClosed") {
@@ -188,7 +152,6 @@ export function showClaimFailure(e: unknown, platform: Pick<WalletPlatform, "err
   }
 }
 
-/** Resolves to the claim tx hash. `saved`: the terms write the burn is priced off. */
 async function runClaim(
   deps: SponsoredPaylinkDeps,
   fragment: string,
@@ -204,13 +167,10 @@ async function runClaim(
       fundRegistration,
       dropRetryable: automatic,
     })
-    // A link that funds the name stays stashed: its review reports the claim and the registration
-    // until the funds land.
     if (!fundRegistration) clearClaimStash(tabStash, fragment)
     return txHash
   } catch (e) {
     if (e instanceof TxInFlightError) {
-      // The node has the claim: a reload must not re-offer Accept for a note this wallet spent.
       clearClaimStash(tabStash, fragment)
     } else if (!cancelled(platform, e)) {
       console.error("paylink claim failed", e)
@@ -220,10 +180,6 @@ async function runClaim(
   }
 }
 
-/**
- * The claim sheet of one stashed link. A read that does not answer within the reads' budget, on the
- * **Page**'s wall clock, settles as missed, unless a claim of the link holds the reads.
- */
 export function openClaimFlow(
   session: ClaimFlowSession,
   fragment: string,
@@ -244,12 +200,9 @@ export function openClaimFlow(
   const set = (patch: Partial<ClaimState>) => state.set({ ...state.get(), ...patch })
   let shown = false
   let handedOff = false
-  /** A claim this sheet started is at work. */
   let mine = false
   let stopWatch: (() => void) | undefined
-  /** When the sheet opened or the reads last moved: a budget later, they settle as missed. */
   let readSince = session.page.now()
-  /** The account, once built; none for a visitor. */
   let entered: ObsidionAccount | undefined
   const released = new Set<string>()
   const running = () => session.claims.state.get().running.has(fragment)
@@ -269,7 +222,6 @@ export function openClaimFlow(
     react()
   }
 
-  /** The chain time the flow follows itself, so a link that expires on a tick is acted on. */
   let ticked: number | undefined
   const chainNow = () => ticked ?? latest().chainNow
 
@@ -301,7 +253,6 @@ export function openClaimFlow(
     watch()
   }
 
-  /** What the link's registration asks of this sheet as the reads and the records move. */
   const react = () => {
     if (shown) session.claims.fund(latest().funding)
     const burns = session.withdrawals.list.get()
@@ -329,11 +280,9 @@ export function openClaimFlow(
     latest().onDone()
   }
   const onScreen = () => shown && !handedOff
-  // Home's own claim of the link started: the bell carries it from here, as a send's does.
   const followAuto = () => {
     if (running() && !mine && !latest().requested) handOff()
   }
-  /** Seconds until the claim is offered: none off this tab's earlier read or a missed note. */
   const offeredWait = (link: PaymentLink) => {
     const { seedOnly, noteMissed } = state.get()
     return seedOnly || noteMissed ? undefined : claimWaitSeconds(link.claimableFrom, chainNow())
@@ -347,7 +296,6 @@ export function openClaimFlow(
   return {
     state: state.readonly,
     start(signal: AbortSignal) {
-      // The claim funnel's top on Home: /link redirects a signed-in visitor here without it.
       void bestEffort(
         "unknown",
 
@@ -363,7 +311,6 @@ export function openClaimFlow(
             react()
           }),
         )
-      // A link can close on a chain tick with no store moving: each tick reacts.
       void bestEffort(
         "unknown",
 
@@ -380,12 +327,10 @@ export function openClaimFlow(
       try {
         link = seededLink(session.page, fragment)
       } catch {
-        // A fragment that doesn't decode has nothing to prompt for.
         clearClaimStash(tabStash, fragment)
         latest().onDone()
         return
       }
-      // Already claiming: the notification row owns it, unless the review was asked for.
       if (running() && !latest().requested) return latest().onDone()
       shown = true
       set({ link, seedOnly: readBefore(session.page, fragment) })
@@ -409,17 +354,11 @@ export function openClaimFlow(
         for (const stop of stops) stop()
       })
     },
-    /**
-     * Starts a tapped claim; false when nothing could start. `ticket`: the review of the signup the
-     * link funds, read again at the tap.
-     */
     claim(fundRegistration: boolean, saved: Promise<void>, ticket = fundRegistration) {
       const { link } = state.get()
       const burns = session.withdrawals.list.get()
       const address = entered?.getAddress().toString()
-      // An entered account's link may fund its registration: nothing is claimed before the burns load.
       if (!claimable(link) || (address !== undefined && !burns.hydrated)) return false
-      // Read again at the tap: the terms can lapse, and the burn go out elsewhere, after the render.
       if (
         ticket &&
         ticketSignupContinuation(session, fragment, address, burns.records)?.activation.state !==
@@ -439,14 +378,10 @@ export function openClaimFlow(
         .then(
           () => onScreen() && handOff(),
           (e: unknown) => {
-            // The claim reached the node and the bell follows it; offering Accept again would burn
-            // the note twice.
             if (e instanceof TxInFlightError) return onScreen() && handOff()
             const reason = claimFailureReason(e, platform)
-            // A closed prompt stops Home's own claim of the link too: the tap is the retry.
             if (reason === undefined) session.claims.decline(fragment)
             else session.claims.failed(fragment, reason)
-            // Failed after the hand-off: the reopened prompt is the retry, and its review says why.
             if (!onScreen()) return
             set({ claiming: false })
             if (reason !== undefined) showClaimFailure(e, platform)
@@ -460,8 +395,6 @@ export function openClaimFlow(
       if (!claimable(link)) return Promise.reject(new WalletError("invariant", copy.notClaimable))
       const deps = latest().claimDeps
       if (!deps) return Promise.reject(new WalletError("wallet.notReady"))
-      // Running like an ordinary claim, so a remount mid-burn shows nothing instead of Accept. The
-      // withdrawal record's own row reports the burn; the stash clears only once it mined.
       begin()
       return io
         .claimToL1(

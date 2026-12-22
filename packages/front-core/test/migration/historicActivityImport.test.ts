@@ -29,7 +29,6 @@ const ACTIVE = "0xactive"
 const OLD = "0xold"
 const ACCOUNT = "0xacc"
 
-/** A token as older builds saved it, with its display copy. */
 const token: TokenInTxService & { amount: number; price: number } = {
   name: "USDC",
   decimals: 6,
@@ -41,7 +40,6 @@ const token: TokenInTxService & { amount: number; price: number } = {
   hasUnknownAmount: false,
 }
 
-/** A row as a retired database holds it, in the legacy format. */
 const row = (overrides: Partial<TokenTransaction> & { queueId?: string }): TokenTransaction =>
   ({
     action: "send",
@@ -280,7 +278,6 @@ describe("importHistoricActivity", () => {
         withdrawal({ localId: "w2", skyMove }),
         withdrawal({ localId: "w3", phase: "submitting", skyMove }),
         withdrawal({ localId: "w4" }),
-        // Its move does not read: it is skipped, and the rest carried.
         withdrawal({ localId: "w5", skyMove }),
       ],
       savingsMoves: [

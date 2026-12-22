@@ -1,9 +1,3 @@
-/**
- * The deposit screen's registration target and the owed registration decide on one clock, the
- * **Page**'s wall clock: between a quote's deadline and the clock's next tick the screen still asks
- * for the deposit at the address it shows, and on the tick both stop. An address withheld until its
- * broadcast lands is still the target, withheld, never a case for the pending step's check.
- */
 import { describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -63,7 +57,6 @@ const rules: AdmissionRules = {
   formatUnits: unused,
 }
 
-/** The address's record on the deposit rail, holding the registration's broadcast job at `state`. */
 const rail = (state: BroadcastState) =>
   encodeRecord({
     sipaAddress: SIPA,
@@ -80,7 +73,6 @@ const rail = (state: BroadcastState) =>
     },
   })
 
-/** One owed registration whose quote lapsed a second ago, on a wall clock that last ticked before it. */
 async function world(over: Partial<PendingRegistrationRecord> = {}) {
   const root = openDatabase(memoryBackend())
   const db = root.scoped("webwallet.ns.")
@@ -167,7 +159,6 @@ describe("registrationDepositTarget", () => {
 
   it("keeps a paused registration the deposit sheet's, paused, with no ask", async () => {
     const { owed, target, unsubscribe } = await world({ terms: { deadline: DEADLINE } })
-    // The deployment's schedule is read only while a surface watches the target.
     const unwatch = target.subscribe(() => {})
     await vi.waitFor(() => expect(target.get()?.address).toMatchObject({ paused: true }))
     const owing = owed.get()

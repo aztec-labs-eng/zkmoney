@@ -12,26 +12,18 @@ import {
 
 import { DepositSIPAFactoryAbi, ISIPAFactoryAbi, SIPAAbi } from './artifacts.js';
 
-/** The shared factory ABI with the errors that every factory reverts with, so a read names its revert. */
 const SIPA_FACTORY_ABI = [...ISIPAFactoryAbi, ...DepositSIPAFactoryAbi.filter(item => item.type === 'error')];
 
-/** The args that a SIPA factory takes: the clone commits to them, and the factory's address and implementation fix
- *  the rest of the SIPA's create2 address. The factory's forwarding table gives the portal and the sweep tip for each
- *  token that the SIPA receives. */
 export interface SipaCloneArgs {
-  /** `keccak256(intentData)` — the single word the clone commits to. */
   intentHash: Hex;
   recoveryCommitment: Hex;
   resweepable: boolean;
 }
 
-/** The clone args plus the implementation of the factory, so the SIPA address can be computed without a call. Each
- *  factory deploys one implementation and never changes it, so a factory address alone fixes the implementation. */
 export interface SipaDeployArgs extends SipaCloneArgs {
   implementation: Address;
 }
 
-/** `ISIPAFactory.deploySIPA(...)` calldata. The factory deploys a clone of its own implementation. */
 export function encodeDeploySIPA(args: SipaCloneArgs): Hex {
   return encodeFunctionData({
     abi: ISIPAFactoryAbi,
@@ -40,7 +32,6 @@ export function encodeDeploySIPA(args: SipaCloneArgs): Hex {
   });
 }
 
-/** The implementation that the factory deployed in its constructor. Each SIPA of the factory is a clone of it. */
 export async function readSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
@@ -49,7 +40,6 @@ export async function readSIPAImplementation(publicClient: PublicClient, sipaFac
   } as any)) as Address;
 }
 
-/** The factory that a SIPA, or a SIPA implementation, is bound to. The factory is the SIPA's type. */
 export async function readSIPAFactoryOf(publicClient: PublicClient, sipa: Address): Promise<Address> {
   return (await publicClient.readContract({
     address: sipa,
@@ -58,7 +48,6 @@ export async function readSIPAFactoryOf(publicClient: PublicClient, sipa: Addres
   } as any)) as Address;
 }
 
-/** The forwarding table that `sipaFactory` pins. Every SIPA of the factory sweeps by its rows. */
 export async function readSIPAFactoryTable(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
@@ -67,7 +56,6 @@ export async function readSIPAFactoryTable(publicClient: PublicClient, sipaFacto
   } as any)) as Address;
 }
 
-/** True when `sipa` is a clone that `sipaFactory` deployed, or will deploy, from its implementation. */
 export async function readIsSIPA(publicClient: PublicClient, sipaFactory: Address, sipa: Address): Promise<boolean> {
   return (await publicClient.readContract({
     address: sipaFactory,
@@ -77,7 +65,6 @@ export async function readIsSIPA(publicClient: PublicClient, sipaFactory: Addres
   } as any)) as boolean;
 }
 
-/** The address that `sipaFactory` gives the SIPA of `args`, read on chain. */
 export async function predictSIPA(
   publicClient: PublicClient,
   sipaFactory: Address,
@@ -91,15 +78,8 @@ export async function predictSIPA(
   } as any)) as Address;
 }
 
-/** The SIPA args that `SIPAFactoryBase._args` encodes: `abi.encode(SIPABase.Args)`. */
 const SIPA_ARGS = [{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'bool' }] as const;
 
-/**
- * The address that `sipaFactory.predictSIPA(args)` returns, computed without a call. `args.implementation` must be the
- * factory's implementation. The factory deploys each SIPA as an OpenZeppelin clone with immutable args and a zero salt,
- * so the address is the create2 address of the clone code. Use it to test many candidate factories against an address.
- * It does not check that the recovery commitment fits the L2 field, which `predictSIPA` requires.
- */
 export function computeSIPAAddress(sipaFactory: Address, args: SipaDeployArgs): Address {
   const encoded = encodeAbiParameters(SIPA_ARGS, [args.intentHash, args.recoveryCommitment, args.resweepable]);
   const argsLength = (encoded.length - 2) / 2;

@@ -1,8 +1,3 @@
-/**
- * Paylink processor module
- * Provides type-specific processors for handling different paylink commitments
- */
-
 export { PaylinkProcessorFactory } from "./create/PaylinkProcessorFactory.js"
 export { BasePaylinkProcessor } from "./create/processors/BasePaylinkProcessor.js"
 export type {

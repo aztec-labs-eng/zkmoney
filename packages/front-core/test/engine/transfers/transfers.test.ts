@@ -30,7 +30,6 @@ const token = {
   decimals: 6,
   logo: "",
 }
-/** The token as older builds kept it on a row, with a display copy of the amount. */
 const legacyToken = { ...token, amount: 1.5, price: 1 }
 
 const pendingSend = (over: Partial<TokenTransaction> = {}): OnNetwork<TokenTransaction> => ({
@@ -126,7 +125,6 @@ describe("activity: rows by hash", () => {
     expect((await transfers.record(payout("0x01"), replaces)).inserted).toBe(false)
     const rows = await transfers.all()
     expect(rows.map((r) => r.action).sort()).toEqual([PaylinkActionEnum.CLAIM, "send"])
-    // A claim row stands for every transfer its transaction carries.
     expect((await transfers.record(payout("0x02"), { ...replaces, event: 1 })).inserted).toBe(false)
     expect((await transfers.record(scanned({ txHash: "0x01" }), { event: 1 })).inserted).toBe(true)
     expect(await ids(transfers)).toEqual(["0x01", "0x01:1", "0x02"])

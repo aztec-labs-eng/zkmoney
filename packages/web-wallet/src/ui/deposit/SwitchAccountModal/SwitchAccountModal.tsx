@@ -7,7 +7,6 @@ import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/deposit/SwitchAccountModal/SwitchAccountModal.copy"
 import styles from "./SwitchAccountModal.module.css"
 
-/** A saved wallet's account is not the one connected: switch in the wallet, or bridge from the connected one. */
 export function SwitchAccountModal({
   walletName,
   saved,

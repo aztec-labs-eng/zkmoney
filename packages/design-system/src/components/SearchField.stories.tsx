@@ -10,12 +10,10 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** The input over a list, as the network and token picker's. */
 export const Default: Story = {
   args: { "placeholder": "Search networks", "aria-label": "Search networks" },
 }
 
-/** The navigation's tag search: the 44px field, the domain trailing the input. */
 export const Navigation: Story = {
   args: {
     "size": "sm",
@@ -25,7 +23,6 @@ export const Navigation: Story = {
   },
 }
 
-/** A page's search: the large capsule with Paste while it is empty. */
 export const Large: Story = {
   decorators: [(Story) => <div style={{ width: 640 }}>{Story()}</div>],
   args: {
@@ -36,7 +33,6 @@ export const Large: Story = {
   },
 }
 
-/** Once it holds text, the close circle clears it. */
 export const LargeFilled: Story = {
   decorators: [(Story) => <div style={{ width: 640 }}>{Story()}</div>],
   args: {

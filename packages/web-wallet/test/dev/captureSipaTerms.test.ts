@@ -10,7 +10,6 @@ const { captureSipaPortalTerms, ORIGIN_PORTAL } = await import(
 
 const { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
 
-/** The demo deployment's deposit row. */
 const ROUTE = {
   forwardingTable: DEMO_OXIDE_TUPLE.forwardingTable as `0x${string}`,
   token: DEMO_L1_TOKEN,
@@ -25,7 +24,6 @@ beforeEach(() => {
 })
 
 it("gives the funding panel the processing observer's terms for every origin fixture", async () => {
-  // Before any retry click, so the failing lookup still fails for both.
   history.replaceState(null, "", "/?flowFixture=success&originFixture=failing")
   await expect(panel()).rejects.toThrow("portal lookup failed")
   await expect(captureSipaPortalTerms()).rejects.toThrow("portal lookup failed")

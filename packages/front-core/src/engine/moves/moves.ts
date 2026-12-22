@@ -13,41 +13,24 @@ import {
 } from "../store/persistentStore"
 import type { ReadonlyStore } from "../store/store"
 
-/**
- * The account's moves, one record each, changed only through `moveTransition`. A write without `w`
- * commits on its own; with one, it joins that transaction, so a move commits with its cursor.
- */
 export interface MoveStore {
   readonly ready: Promise<void>
-  /** Every saved move. */
   readonly view: ReadonlyStore<RecordSet<MoveRecord>>
   get(id: string, w?: Write): Promise<MoveRecord | undefined>
-  /** The record when `event` changed it. */
   apply(id: string, event: MoveEvent, w?: Write): Promise<MoveRecord | undefined>
-  /** Every move not settled, read once; rejects when the read fails. */
   open(): Promise<readonly MoveRecord[]>
 }
 
 const PREFIX = "acct/moves"
 const VERSION_KEY = "acct/meta/moves"
-/**
- * 2: a move may be a swap (`intoHoldingId`, `quote.out`). Every version 1 record reads as it is,
- * and a build that knows only version 1 refuses the store rather than misread a swap.
- * 3: a move's run and deposit are bound to its release (`releasedIn`). A version 1 or 2 record
- * searching L1 searches again from its burn, and one deposited is flagged to `rebind`.
- */
 const VERSION = 3
 
-/** What the first open needs to convert the retired moves an older build carried. */
 export interface SavedMovesSource {
-  /** The withdrawals store's open: the conversion reads each move's burn after its migration. */
   withdrawals: Promise<unknown>
-  /** The Sky holding the moves count in, read only when there are moves to convert. */
   sky: () => Promise<SkyHoldingRef | undefined>
 }
 
 export function createMoveStore(db: Database, saved?: SavedMovesSource): MoveStore {
-  // Read before the open's write, so the holding's read never holds the database's writes.
   const converted =
     saved &&
     (async () => {
@@ -77,10 +60,6 @@ export function createMoveStore(db: Database, saved?: SavedMovesSource): MoveSto
   }
 }
 
-/**
- * Marks recovered each retired move whose deposit an old version's refund to `to` in `txHash`
- * returned. A leaf index names a deposit only within its rollup's Inbox, so the amount must match.
- */
 export async function noteRefundedMoves(
   moves: Pick<MoveStore, "view" | "apply">,
   deposits: readonly { leafIndex: string; amount: string }[],

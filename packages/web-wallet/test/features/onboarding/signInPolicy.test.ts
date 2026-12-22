@@ -1,5 +1,4 @@
 // @vitest-environment node
-// How a sign-in on /enter ends when it does not enter: the card, its retry, and the cancels.
 import { describe, expect, it } from "vitest"
 import {
   saveTicketSignupAccount,
@@ -32,7 +31,6 @@ const open = signInSuite()
 const closed = () => new DOMException("closed", "NotAllowedError")
 const PLATFORM = { credentialId: "cred-alice", attachment: "platform" as const }
 const CROSS = { credentialId: "cred-alice", attachment: "cross-platform" }
-/** The screen, shown after an arrival probe that found no cached key, with no failure counted. */
 const toScreen = async (search = "") => {
   const opened = await open(search)
   opened.io.fire.mockClear()
@@ -197,7 +195,6 @@ describe("a cancel", () => {
     await seedDeviceKeys({ storageId: "storage-a", credentialId: "cred-alice" })
     await remember({ credentialId: "cred-alice" })
     const { flow, io, navigate, entered } = await toScreen()
-    // The save's write waits behind this one, so the cancel lands while it is pending.
     const held = deferred<void>()
     const writing = testCore().database.write(() => held.promise)
     io.enterWithPasskey.mockResolvedValueOnce(named())

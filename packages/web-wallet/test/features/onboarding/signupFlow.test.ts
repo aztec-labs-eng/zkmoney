@@ -1,4 +1,3 @@
-// The signup flow over a real session: its passkey attempts, its lifecycle and its exits.
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
   fixed,
@@ -172,7 +171,6 @@ describe("the signup's lifecycle", () => {
   it("takes the tap before boot once, in the start a replay keeps, and reports its landing once", async () => {
     openTestSession().page.preBoot.setCreate(true)
     const { flow, io } = await open()
-    // The first start is StrictMode's: aborted before its microtask runs.
     endFlow()
     const replay = new AbortController()
     flow.start(replay.signal)
@@ -359,7 +357,6 @@ describe("the pending step's exits", () => {
   }
 
   it("wakes the session to name a funded record's tag, then enters once", async () => {
-    // A ticket sign-up waits on the pending step while its link's claim funds it.
     const record = await account("0x01", {
       deadline: 9_999_999_999,
       proverTip: "0",
@@ -375,7 +372,6 @@ describe("the pending step's exits", () => {
     await vi.waitFor(() => expect(session.identity.get().value?.handle).toBe(record.tag))
     await setIdentity({ handle: record.tag, address: record.l2Address, claimedAt: 2 })
     await flush()
-    // No passkey record opened it here: the account is recovered on /enter.
     expect(navigate.mock.calls).toEqual([[`/enter?handle=${record.tag}`, { replace: true }]])
   })
 
@@ -474,7 +470,6 @@ describe("the pending step's exits", () => {
   })
 
   it("commits the speed a ticket signup's create tap goes ahead on, and none before it", async () => {
-    // The tag step warms the claim's prover and deployment: no service answers here.
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }))
     onTestFinished(() => void vi.unstubAllGlobals())
     stashTicketSignup(tabStash, { fragment: "frag", schedule: { fee: "1", minDeposit: "2" } })
@@ -491,7 +486,6 @@ describe("the pending step's exits", () => {
       withdrawalFee: "7",
     })
 
-    // A tap ahead of the quote settles on Standard.
     const standard = { tip: 0n, speed: "standard" as const, withdrawalFee: 7n, picks: 0 }
     const settle = vi.fn(() => standard)
     rerender({ ticketSpeed: { decision: undefined, settle } })
@@ -528,7 +522,6 @@ describe("the pending step's exits", () => {
     const { flow, io, rerender, session } = await open()
     const seen = { tip: 40n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
     const later = { tip: 90n, speed: "faster" as const, withdrawalFee: 7n, picks: 0 }
-    // No account in the session: the claim tap recovers the keys with a passkey first.
     const kit = { kit: true } as unknown as PaylinkKit
     rerender({ paylinkKit: kit, ticketSpeed: { decision: seen, settle: () => seen } })
     const account = { getAddress: () => ({ toString: () => record.l2Address }) }
@@ -627,7 +620,6 @@ describe("an activated signup's deposit sheet", () => {
     io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
     io.saveMadeAccount.mockResolvedValueOnce(made)
     io.claimTag.mockImplementationOnce(async () => {
-      // The claim files the account's record, which a link-funded signup's terms mark.
       if (linkFunded) await seedRegistration(pendingRecord({ terms: LINK_FUNDED }))
       return { kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` }
     })
@@ -699,7 +691,6 @@ describe("an open record that owes its deposit", () => {
     await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
     await seedRegistration(pendingRecord({ terms: LIVE }))
     const { flow, navigate } = await open()
-    // No passkey opened it here: sign-in brings its key back and lands on the sheet.
     await vi.waitFor(() =>
       expect(navigate).toHaveBeenCalledWith("/enter?handle=taga", { replace: true }),
     )

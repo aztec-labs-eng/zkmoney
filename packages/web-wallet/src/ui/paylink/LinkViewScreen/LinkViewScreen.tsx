@@ -24,10 +24,6 @@ import { useReloadAsked } from "@obsidion/wallet-features/flows/operations/useOp
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import copy from "@obsidion/wallet-features/paylink/LinkViewScreen/LinkViewScreen.copy"
 
-/**
- * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
- * link, so everything past this point reads the full fragment.
- */
 export function LinkViewScreen() {
   const session = useSession()
   const reload = useReloadAsked(session.page, useOpenSession())
@@ -102,12 +98,6 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
   )
 }
 
-/**
- * A full link. A signed-in browser claims on Home (ClaimLinkModal), the link's creator included — a
- * creator's recoveries live on the row's detail sheet. No account: the signup page with the amount
- * above it. A fragment that does not decode, or an email link while email-locked links are off,
- * stays here on its error card: nothing is stashed and no signup is offered.
- */
 function FullLinkView({ fragment }: { fragment: string }) {
   const navigate = useNavigate()
   const session = useSession()
@@ -116,7 +106,6 @@ function FullLinkView({ fragment }: { fragment: string }) {
       {
         session,
         fragment,
-        // Pinned to this mount: the signup wizard writing an identity must not unmount itself.
         visitor:
           enteredIdentity(
             session.identity.get(),

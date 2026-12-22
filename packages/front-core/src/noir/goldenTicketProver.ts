@@ -1,8 +1,3 @@
-/**
- * In-browser prover for the golden ticket circuit (`packages/contracts/circuits/golden_ticket`), on
- * `proveNoirCircuit`. Default verifier target on both sides; the account-service verifies with the
- * key pinned in `@obsidion/core`.
- */
 import type { GoldenTicketProver, PlatformTelemetry } from "../engine/page/page"
 import {
   proveNoirCircuit,
@@ -20,10 +15,6 @@ const goldenTicketCircuit = async (): Promise<NoirCircuit> => {
 
 type Telemetry = Pick<PlatformTelemetry, "onboardingEvent">
 
-/**
- * The page's golden ticket prover, over its witness wasm and its bb.js instance; each proof reports
- * on `telemetry`, timed on the page's `now`.
- */
 export function browserGoldenTicketProver(
   wasm: NoirWasm,
   backend: NoirBackend,
@@ -58,8 +49,6 @@ async function proveGoldenTicketInBrowser(
     status = "ok"
     return result
   } finally {
-    // Each phase's own duration; a failed proof reports the phases it finished. No device class:
-    // this event leaves the device before the consent answer.
     const between = (from?: number, to?: number) =>
       from === undefined || to === undefined ? undefined : to - from
     telemetry.onboardingEvent("golden_ticket_proof", {

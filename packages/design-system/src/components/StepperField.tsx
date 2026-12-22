@@ -3,22 +3,16 @@ import { TextField } from "./TextField"
 
 export interface StepperFieldProps {
   label: string
-  /** The figure as it reads, as "$1,000". */
   value: string
-  /** What was typed; the caller parses and formats it. */
   onChange: (text: string) => void
   onBlur?: () => void
   onDecrement: () => void
   onIncrement: () => void
-  /** Names the minus button, as "Less". */
   decrementLabel: string
-  /** Names the plus button, as "More". */
   incrementLabel: string
-  /** Disables the minus button, as at zero. */
   atMinimum?: boolean
 }
 
-/** A TextField holding an amount, with minus and plus buttons inside it, as the calculator's "Start with". */
 export function StepperField({
   label,
   value,
@@ -55,18 +49,12 @@ export function StepperField({
 
 export interface StepButtonProps {
   icon: "minus" | "plus"
-  /** The button's accessible name, as "More people". Unset, the circle only shows the glyph. */
   label?: string
   onClick?: () => void
   disabled?: boolean
-  /** "sm" is the 32px circle of a form's list, as Split a bill's. Default "md", the calculator's 40px. */
   size?: "sm" | "md"
 }
 
-/**
- * A stepper's round minus or plus, as the calculator's and Split a bill's count. With no `onClick`
- * it is the same circle drawn for a row it leads, as "Add a name or @tag".
- */
 export function StepButton({
   icon,
   label,

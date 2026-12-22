@@ -2,21 +2,14 @@ import type { ClientModule } from "@docusaurus/types"
 import { searchByWorker } from "@easyops-cn/docusaurus-search-local/dist/client/client/theme/searchByWorker"
 import { createTracker, ingestUrl, shownPercent, type Send } from "./metrics"
 
-// The browser half of src/metrics.ts: feeds the tracker and posts its pings. Only a built site
-// reports: the dev server has no search index.
 const live = typeof window !== "undefined" && process.env.NODE_ENV === "production"
 
-/** The search inputs of the navbar and of the search page. */
 const SEARCH_INPUT = 'input.navbar__search-input, input[type="search"][name="q"]'
-/** How long a search input must rest before its text counts as a search. */
 const SEARCH_SETTLE_MS = 1500
-/** A page that fits the screen never scrolls, so it is measured once it has settled. */
 const MEASURE_DELAY_MS = 1000
 
 const send: Send = (event, props) => {
   try {
-    // no-cors: the proxy names no origin for this site, and nothing reads the answer. text/plain is
-    // the one JSON-carrying type that mode allows. keepalive outlives a click that leaves the page.
     fetch(ingestUrl(window.location.hostname), {
       method: "POST",
       mode: "no-cors",
@@ -25,9 +18,7 @@ const send: Send = (event, props) => {
       headers: { "content-type": "text/plain" },
       body: JSON.stringify({ event, platform: "docs-web", app_version: "1", props }),
     }).catch(() => {})
-  } catch {
-    // A ping never breaks the page.
-  }
+  } catch {}
 }
 
 const tracker = createTracker(
@@ -36,7 +27,6 @@ const tracker = createTracker(
 )
 
 function measure() {
-  // A tab in the background shows nothing to anyone.
   if (document.visibilityState !== "visible") return
   const article = document.querySelector("article")
   if (!article) return
@@ -44,7 +34,6 @@ function measure() {
   tracker.shown(window.location.pathname, shownPercent(top, height, window.innerHeight))
 }
 
-/** Whether Back or Forward caused the route update now under way. */
 let viaHistory = false
 
 if (live) {

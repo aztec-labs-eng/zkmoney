@@ -1,12 +1,3 @@
-/**
- * Default `IPendingTxStore` implementation backed by a `Map`.
- *
- * Used when no persistent store is injected — tests, web/Node consumers,
- * admin paths. Same passive-eviction semantics and same `isExpired` formula
- * as the encrypted persistent variant (`PendingTxStore` in front-core):
- * records past the TTL ceiling are marked-not-deleted; `list()` and `get()`
- * filter them out; `listExpired()` exposes them.
- */
 
 import type {
   IPendingTxStore,
@@ -22,7 +13,6 @@ export class InMemoryPendingTxStore implements IPendingTxStore {
   private readonly listListeners = new Set<PendingTxListListener>()
 
   async load(): Promise<void> {
-    // No-op — fresh state per instance, data lost on restart by design.
   }
 
   async create(record: PendingTxRecord): Promise<void> {
@@ -103,8 +93,6 @@ export class InMemoryPendingTxStore implements IPendingTxStore {
       try {
         listener(txHash)
       } catch (err) {
-        // Swallow listener errors — one bad subscriber must not break the
-        // service. Log at warn level.
         // eslint-disable-next-line no-console
         console.warn("[InMemoryPendingTxStore] listener threw:", err)
       }
@@ -128,11 +116,6 @@ export class InMemoryPendingTxStore implements IPendingTxStore {
     }
   }
 
-  /**
-   * TTL formula — must match `PendingTxStore` in front-core:
-   *   ttl_anchor = min(record.expiresAtMs, record.submittedAt + MAX_TX_LIFETIME_MS)
-   *   expired-at-now <=> Date.now() > ttl_anchor + CLOCK_SKEW_MARGIN_MS
-   */
   private isExpired(record: PendingTxRecord): boolean {
     const ttlAnchor = Math.min(
       record.expiresAtMs,

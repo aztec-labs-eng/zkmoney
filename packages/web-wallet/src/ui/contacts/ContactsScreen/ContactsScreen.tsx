@@ -21,9 +21,6 @@ import styles from "./ContactsScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 import { listedContacts } from "@obsidion/wallet-features/contacts/contactsView"
 
-/** Every contact the user added or paid, filtered by kind, each with its privacy rating where every answer is known, under
- *  the recipient search. Add contact opens the add-contact sheet, or the deposit before the account
- *  is activated; a pasted address opens it on that address. */
 export function ContactsScreen() {
   const navigate = useNavigate()
   const [adding, setAdding] = useState<{ address?: Address }>()

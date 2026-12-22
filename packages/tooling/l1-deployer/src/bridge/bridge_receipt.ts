@@ -28,18 +28,11 @@ import type { OxideBridge, OxideDeployment } from './bridges_file.js';
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-// zk.money's record of one bridge: the bridge as Oxide's bridges file lists it, and the gadgets that zk.money's root
-// deployed for its Portal. It keeps the unit kind, the ID and the catalog path of Oxide's bridge record, so that the
-// forwarding tables, features and deployments that name a bridge keep their shape. Oxide deploys and verifies its own
-// half; this record pins the bridges file it read by SHA-256, and proves the creation of each gadget.
 export type BridgeBody = {
   ownerCalls?: OwnerCalls;
   workspace: string;
   sourceCommit: string;
   bridgesFile: { url: string; sha256: string; deploymentId: string };
-  // Oxide's deployment seed of the bridge, which the first revision of some bridges republished in this catalog. It is
-  // one of their fixed values, so each later revision keeps it (bridgeRevision). Nothing reads it, and a bridge whose
-  // first revision has none never has one.
   seed?: CatalogRef;
   l1ChainId: number;
   l1GenesisHash: string;
@@ -64,18 +57,15 @@ export type BridgeBody = {
   frozenNotesRefundVkSha256: string;
   frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  // The withdrawal executor's SUBSIDY(), which its constructor created.
   withdrawalSubsidy: string;
   withdrawalPriceFeed: string;
   plainWithdrawalExecutor: string;
   stablecoinWithdrawalExecutor: string;
   stablecoinWithdrawalSubsidy: string;
-  // The FPC funder and the ClaimFPC that it pays. A bridge without a ClaimFPC seed has neither.
   fpcFunder?: string;
   claimFpc?: { beneficiary: string; classId: string; salt: string; passwordHash: string };
   gadgetDeployment: {
     plainWithdrawalExecutor: DeploymentProof;
-    // The executor's creation transaction, with the runtime hash of the subsidy that it created.
     withdrawalSubsidy: DeploymentProof;
     stablecoinWithdrawalExecutor: DeploymentProof;
     stablecoinWithdrawalSubsidy: DeploymentProof;
@@ -86,8 +76,6 @@ export type BridgeBody = {
 type BridgeCandidate = Candidate<BridgeBody>;
 export type BridgeReceipt = UnitRecord<BridgeBody>;
 
-// A bridge's fixed values: its chain, everything that Oxide fixed for its Portal and token, and the seed of a bridge
-// that has one. An anchor leaves out a field that a body does not have.
 const fixedFields = [
   'seed',
   'l1ChainId',
@@ -110,7 +98,6 @@ const fixedFields = [
   'unprocessedDepositRefundVkSha256',
 ] as const satisfies readonly (keyof BridgeBody)[];
 
-// The gadgets and their configuration evidence, and the contracts of Oxide that a later bridges file can change.
 const gadgetFields = [
   'ownerCalls',
   'bridgesFile',
@@ -132,7 +119,6 @@ const gadgetFields = [
 const pick = (body: BridgeBody, fields: readonly (keyof BridgeBody)[]) =>
   Object.fromEntries(fields.map(field => [field, body[field]]));
 
-// The body fields of a bridge `id` in `environment`.
 function parseBridgeBody(value: unknown, environment: string, bridgeId: string): BridgeBody {
   const r = record(value, 'bridge record');
   const field = (name: string, pattern: RegExp) => stringField(r[name], name, pattern);
@@ -229,11 +215,6 @@ export function readBridge(store: Store, ref: unknown): BridgeReceipt {
   return readRecord(store, bridgeUnit, ref);
 }
 
-// The facts of a bridge that the completed root deployed gadgets for. `common` has the facts of the root, `oxide` the
-// deployment and the bridge that the bridges file lists, `evidence` the bridge evidence of prepare_root_inputs, and
-// `unit` the result of its bridge module. The constructor of the plain withdrawal executor creates its subsidy, so the
-// subsidy has the creation transaction of the executor and the runtime that Etherplan pinned for the child. `proofOf`
-// gives the creation proof of a contract.
 export function bridgeFacts(input: {
   common: {
     environment: string;
@@ -322,9 +303,6 @@ export function bridgeFacts(input: {
   };
 }
 
-// The revision that these facts give: the candidate and what a later revision keeps from the current one. A later
-// revision keeps the fixed values, and takes the gadgets and the bridges file of the new run. The facts of a run never
-// have a seed, so the candidate takes the seed of the current revision, if it has one, before its anchor is checked.
 function bridgeRevision(store: Store, bridgeId: string, body: BridgeBody) {
   const seed = readCurrent(store, bridgeUnit, bridgeId)?.record.seed;
   const candidate: BridgeCandidate = { ...body, ...(seed ? { seed } : {}), stage: 'verified', requires: {} };
@@ -340,14 +318,11 @@ function bridgeRevision(store: Store, bridgeId: string, body: BridgeBody) {
   return { candidate, options };
 }
 
-// Publishes the bridge's first revision, or a new one when only its gadgets changed. A rerun that verifies the
-// current facts again publishes nothing and returns the current reference.
 export function publishBridgeFacts(store: Store, bridgeId: string, body: BridgeBody): CatalogRef {
   const { candidate, options } = bridgeRevision(store, bridgeId, body);
   return publishRevision(store, bridgeUnit, bridgeId, candidate, options).ref;
 }
 
-// The current revision of the bridge when these facts would publish nothing.
 export function unchangedBridge(store: Store, bridgeId: string, body: BridgeBody): CatalogRef | undefined {
   const { candidate, options } = bridgeRevision(store, bridgeId, body);
   return unchangedRevision(store, bridgeUnit, bridgeId, candidate, options);

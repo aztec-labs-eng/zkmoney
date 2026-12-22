@@ -41,13 +41,10 @@ const TIMEOUT = 600_000;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
 
 const DEPOSIT_AMOUNT = 1_000n * 10n ** 18n;
-// Nonzero tips, so a tip dropped or applied at the wrong stage shows in the balances.
 const WITHDRAWAL_RELAYER_TIP = 30n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
 const ESCROW_FUNDING = DEPOSIT_AMOUNT - WITHDRAWAL_RELAYER_TIP - PROVER_TIP;
-/** Well above the relayer's gas break-even of a few DAI, so it clears `minPayout`. */
 const BRIDGE_TIP = 100n * 10n ** 18n;
-/** 0.995 USDC (6 decimals) per DAI wad, above the 1% swap floor. */
 const USDC_RATE = 995n * 10n ** 3n;
 const BURN_AMOUNT = ((ESCROW_FUNDING - BRIDGE_TIP) * USDC_RATE) / 10n ** 18n;
 const MAX_FEE = 200_000n;
@@ -81,7 +78,6 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
         ccipRead: false,
       });
 
-      // The portal's TestERC20 plays DAI.
       const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
       const dai = EthAddress.fromString(portal.token.address);
       const { contract: broadcaster } = await BroadcasterContract.deploy(wallet, await getBroadcasterArtifact()).send({
@@ -95,7 +91,6 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
         l1Client.account.address,
       ]);
       const usdt = `0x${'dd'.repeat(20)}` as Address;
-      // Only the HyperCore route uses the forwarder, so a placeholder does.
       const hyperEvmCctpForwarder = `0x${'cf'.repeat(20)}` as Address;
       const threePool = await deploy(l1Client, MockCurve3PoolAbi, MockCurve3PoolBytecode);
       const tokenMessenger = await deploy(l1Client, MockTokenMessengerV2Abi, MockTokenMessengerV2Bytecode);
@@ -142,7 +137,6 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
           modes: ['l1-operations'],
           signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_RELAYER_PRIVATE_KEY' },
           disableSubmission: false,
-          // An unfunded escrow quotes payout 0, below `minPayout`, so the relayer defers instead of submitting a no-op.
           allowUnprofitable: false,
           l1OperationsPollIntervalMs: L1_OPERATIONS_POLL_INTERVAL_MS,
           l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
@@ -184,7 +178,6 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
         );
 
         const bridgeOperation = bridge.l1Operation;
-        // The withdrawal broadcasts its own request, built after TEE signing; the bridge broadcast rides along.
         const { receipt, withdrawals } = await portal.prebuiltOps(bridge.operation).submit(alice, [bridge.broadcast]);
         const operationId = computeL1OperationId(bridgeOperation);
         const withdrawalId = finalizationRequestOf(
@@ -208,7 +201,6 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
         expect(discovered.payoutToken.equals(dai)).toBe(true);
         expect(discovered.calldata.equals(bridgeOperation.calldata)).toBe(true);
 
-        // The operation waits on the balance of the escrow, which the withdrawal funds.
         expect(discovered.condition).toEqual(bridgeOperation.condition);
         await retryUntil(
           async () => {

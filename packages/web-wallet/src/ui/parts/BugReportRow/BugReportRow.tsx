@@ -2,7 +2,6 @@ import { GlassRowCard, StatusBadge } from "@obsidion/web-ds"
 import copy from "./BugReportRow.copy"
 import styles from "./BugReportRow.module.css"
 
-/** One bug report: the words it was sent with, the line under them, and whether it is fixed. */
 export function BugReportRow({
   text,
   line,

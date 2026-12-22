@@ -17,7 +17,6 @@ const { refundedMoves } = await import("@obsidion/front-core/headless")
 
 const USER = `0x${"44".repeat(20)}` as Address
 
-/** A Sky escrow move into Savings, its burn mined; `over` sets any field. */
 const moveRecord = (over: Partial<MoveRecord> = {}): MoveRecord =>
   ({
     id: "m1",
@@ -39,7 +38,6 @@ const marks = (moves: MoveStore) => refundedMoves({ moves, page: { now: () => NO
 const moves = marks(createMoveStore(openDatabase(memoryBackend())))
 const PORTAL = `0x${"cc".repeat(20)}`
 
-/** A frozen portal holding `notes`, which refunds whatever a confirmed transaction named. */
 function frozenPortal(
   notes: Record<string, bigint>,
   kind: "note" | "frozen-deposit" = "note",
@@ -96,7 +94,6 @@ describe("the frozen-portal exit", () => {
         moveRecord({ id, phase: "burned", deposit: { inboxIndex: 5n, amount, at: 1 } })
       for (const record of [retired("a", 1n), retired("other", 7n)])
         await store.apply(record.id, { type: "migrated", record, at: 2 })
-      // Another rollup's Inbox can hold the same leaf index.
       const { runtime, channel } = frozenPortal({ a: 1n }, "frozen-deposit", "5")
       if (timeout) {
         const timedOut = new Error("timed out")
@@ -117,7 +114,6 @@ describe("the frozen-portal exit", () => {
   )
 
   it("keeps a run's progress when the Savings moves cannot be read", async () => {
-    // A store saved by a later build does not open.
     const damaged = marks(
       createMoveStore(openDatabase(memoryBackend(new Map([["acct/meta/moves", "9"]])))),
     )

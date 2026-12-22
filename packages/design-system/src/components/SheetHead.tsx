@@ -1,29 +1,17 @@
 import type { CSSProperties, ReactNode } from "react"
 
 export interface SheetHeadProps {
-  /** The sheet's title. A long one wraps under its first line. */
   title?: ReactNode
-  /** The control at the start, such as a back button. */
   back?: ReactNode
-  /** The control at the end, such as a close button. */
   close?: ReactNode
-  /** Beside the title on a start-aligned head, such as a pill. */
   aside?: ReactNode
-  /** `center` keeps the title centered between the two controls; `start` puts it after the first. */
   align?: "center" | "start"
-  /** The controls' height in px. Default 40. */
   controlSize?: number
-  /** The title's line height in px. Default 28. */
   lineHeight?: number
-  /** The title's id, for the sheet's `aria-labelledby`. */
   titleId?: string
   className?: string
 }
 
-/**
- * A sheet's top row: a control at each end and the title between them, the title's first line
- * centered on the controls however many lines it takes.
- */
 export function SheetHead({
   title,
   back,

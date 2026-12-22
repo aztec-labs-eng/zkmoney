@@ -1,16 +1,9 @@
-/**
- * Counts the "open this in your browser" card: its first display per page load per moment, and
- * each control tapped. Displays and taps, never people: the events carry no identifier, a reload
- * counts again, and leaving through the app's own menu sends nothing.
- */
 import { currentAppDropsOpenLink, currentUserAgentInfoSync } from "@obsidion/passkey-web"
 import type { Analytics } from "../lib/analytics"
 
-/** The surfaces that count the card; any other report context sends nothing. */
 export const IN_APP_CARD_SCREENS = ["enter", "onboarding"] as const
 export type InAppCardScreen = (typeof IN_APP_CARD_SCREENS)[number]
 
-/** Before any passkey request, or after one failed. */
 export type InAppCardWhen = "up_front" | "after_miss"
 export type InAppCardControl = "open_link" | "copy_link" | "update_link"
 export type InAppBrowser = "ios_x" | "ios_other" | "android_x" | "android_other"
@@ -26,10 +19,6 @@ export function inAppCardScreen(reportContext: string): InAppCardScreen | undefi
     : undefined
 }
 
-/**
- * The app whose browser this page is in. Read only where the card rendered, so any OS but iOS is
- * taken as Android; X is the app that drops the Open in browser link.
- */
 export function currentInAppBrowser(): InAppBrowser {
   const ios = currentUserAgentInfoSync().osFamily === "ios"
   const x = currentAppDropsOpenLink()
@@ -37,7 +26,6 @@ export function currentInAppBrowser(): InAppBrowser {
   return x ? "android_x" : "android_other"
 }
 
-/** The card's way out rendered. Once per page load per moment: a re-render or a second screen adds nothing. */
 export function inAppCardShown(analytics: Analytics, context: InAppCardContext): void {
   if (!analytics.firstInPage(`in_app_shown:${context.when}`)) return
   analytics.fireOnboardingEvent("onboarding_in_app_shown", {
@@ -47,7 +35,6 @@ export function inAppCardShown(analytics: Analytics, context: InAppCardContext):
   })
 }
 
-/** One of the card's controls was activated. Every activation counts; a tap is not a departure. */
 export function inAppCardTapped(
   analytics: Analytics,
   context: InAppCardContext,

@@ -1,7 +1,3 @@
-/**
- * Paylink lifecycle analytics: the consent-gated /paylink-events emitter.
- */
-
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { testDemo } from "../support/demo"
 import { Buffer } from "buffer"
@@ -24,7 +20,6 @@ const PAYLOAD = {
   paylink_ph: "ab".repeat(32),
 } as const
 
-/** A page load's analytics over modules imported now, which read the API URL afresh. */
 async function pageAnalytics() {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
@@ -36,7 +31,6 @@ describe("firePaylinkEvent", () => {
     const fetchSpy = vi.fn()
     vi.stubGlobal("fetch", fetchSpy)
 
-    // URL set, consent denied.
     vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
     vi.resetModules()
     let a = await pageAnalytics()
@@ -44,8 +38,6 @@ describe("firePaylinkEvent", () => {
     a.firePaylinkEvent(PAYLOAD)
     expect(fetchSpy).not.toHaveBeenCalled()
 
-    // Consent granted, URL unset. Stubbed empty rather than unstubbed: a developer's .env.local
-    // may supply the URL, which would make this pass locally for the wrong reason.
     vi.stubEnv("VITE_ZKMONEY_API_URL", "")
     vi.resetModules()
     a = await pageAnalytics()

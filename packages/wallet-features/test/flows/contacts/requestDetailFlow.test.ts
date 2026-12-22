@@ -1,4 +1,3 @@
-/** The request detail sheet: the row it loads once, and the cancel chain's close and races. */
 import { describe, expect, it, vi } from "vitest"
 import type { PaymentRequest } from "@obsidion/front-core/headless"
 import {

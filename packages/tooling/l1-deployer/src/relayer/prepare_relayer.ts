@@ -124,8 +124,6 @@ async function checkEntry(entry: Release, rollup: string, code: (address: string
   requireValue(call(portal, 'L2_TOKEN()(bytes32)') === String(entry.l2Token).toLowerCase(), `Portal ${portal} names another L2 token`);
   requireValue(call(portal, 'UNDERLYING()(address)') === underlying.toLowerCase(),
     `Portal ${portal} underlying differs from its release`);
-  // The relayer pays from the prover subsidy. The withdrawal executor pays its own withdrawal subsidy, so the relayer
-  // does not use that subsidy.
   const prover = field(entry.proverSubsidy, 'prover subsidy', address);
   if (!/^0x0{40}$/.test(prover)) {
     code(prover);
@@ -136,5 +134,4 @@ async function checkEntry(entry: Release, rollup: string, code: (address: string
   const node = deploymentAztecNode(nodeUrl);
   requireValue(await node.getContract(AztecAddress.fromStringUnsafe(broadcaster), 'checkpointed'),
     `Broadcaster ${broadcaster} is not checkpointed`);
-  // The app owns operation pricing; this preflight ensures the advertised payout asset is priceable.
 }

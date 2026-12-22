@@ -1,8 +1,3 @@
-/**
- * A reload at any point in a backup re-root keeps the session: the cached key's check needs the
- * session's record and the saved account to name the same address, and the re-root saves the two
- * in one write once the two-key account is built. A sign-out during it saves nothing.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createAccountRecord, loadRecords, STAGE_NOTHING, type Session } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
@@ -25,7 +20,6 @@ const dbs = testWalletDbs()
 const ACCOUNT_KEY = "acct/account/current"
 const IDENTITY_KEY = "acct/identity/current"
 const ONE_KEY = word(0x1a)
-// The first passkey the signed change names: a re-root refuses any other session.
 const ROOT = `${word(14).slice(2)}${word(15).slice(2)}`
 const CRED = "root-credential"
 const msk = Fr.random()
@@ -38,7 +32,6 @@ const twoKeyAccount = {
   getCompleteAddress: () => ({ toString: () => TWO_KEY }),
 } as unknown as ObsidionAccount
 
-/** The page's auth service as the wallet wires it, reading the committed account's record. */
 const service = () =>
   walletAuth(testAuth(), { deriveAccountAddress: derive } as never, () =>
     createAccountRecord({
@@ -47,7 +40,6 @@ const service = () =>
     }),
   )
 
-/** A one-key session as a sign-in leaves it: the key cached, the record, account and identity saved. */
 async function signedIn() {
   const auth = service()
   await auth.commitSecret({
@@ -73,7 +65,6 @@ async function signedIn() {
   return { auth, session }
 }
 
-/** A held step: `reached` resolves when the re-root gets there; it waits for `release`. */
 function gate() {
   let reach!: () => void
   let release!: () => void
@@ -82,7 +73,6 @@ function gate() {
   return { reached, release, pass: () => (reach(), released) }
 }
 
-/** The runtime's re-root over this session, with the account build and the commit held. */
 function reroot(session: Session) {
   const build = gate()
   const commit = gate()
@@ -101,7 +91,6 @@ function reroot(session: Session) {
     root: { credentialId: CRED, pubkeyHex: ROOT },
     switchAccount: () => {},
   })
-  // The session runs no Task, so its Savings never read; these tests hold no Savings move.
   deps.savings = () => "settled"
   const commitSigner = deps.commit
   deps.commit = async (provider) => {
@@ -112,7 +101,6 @@ function reroot(session: Session) {
   return { deps, build, commit, run }
 }
 
-/** What a reloaded page restores from what is saved: the session's address, if it kept one. */
 async function reload(): Promise<string | undefined> {
   const page = service()
   return (await page.sessionKeys()) ? page.sessionAddress() : undefined
@@ -120,7 +108,6 @@ async function reload(): Promise<string | undefined> {
 
 const identityAddress = async () => (await savedIdentity())?.address
 
-/** The keys of every write saved from now on. */
 function savedKeys(): string[] {
   const keys: string[] = []
   dbs.onApply = (_version, ops) => void keys.push(...ops.map(([key]) => key))
@@ -200,7 +187,6 @@ describe("a reload during a backup re-root", () => {
 describe("a sign-out during a backup re-root", () => {
   const signOutOf = (auth: WebAlphaAuthService) => signOut(testPage(auth), { localOnly: true })
 
-  /** What a re-root saves when a sign-out lands at `when`; the build and the commit run through. */
   async function savedAroundSignOut(when: "before" | "begun" | "derive" | "save" | "reads") {
     const { auth, session } = await signedIn()
     const { deps, build, commit, run } = reroot(session)
@@ -208,7 +194,6 @@ describe("a sign-out during a backup re-root", () => {
     commit.release()
     let signingOut: Promise<void> | undefined
     if (when === "before") await signOutOf(auth)
-    // A sign-out drops the key before its cleanup saves the cleared pointers.
     if (when === "begun") auth.lockOut()
     if (when === "derive") {
       const deriveSet = deps.derive

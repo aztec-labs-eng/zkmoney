@@ -38,8 +38,6 @@ describe("logout", () => {
     localStorage.clear()
     assign.mockClear()
     stopPxe.mockClear()
-    // Each test's page exit is a fresh page's, over a PXE whose shutdown the test scripts. Its own
-    // exit state keeps the test page's exit, and the last test's, from running beside it.
     const leaving = memoryStore<Leaving>("no")
     const { tasks, wake, stop } = openPageTasks({ ...page, leaving, stopPxe })
     Object.assign(page, { leaving, tasks, wake })

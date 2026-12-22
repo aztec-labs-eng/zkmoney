@@ -1,4 +1,3 @@
-/** Where the wallet's features come from at boot. No feature's data matters here. */
 import { describe, expect, it } from "vitest"
 import { loadWalletFeatures } from "../../src/config/walletFeatures"
 

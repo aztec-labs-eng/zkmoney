@@ -176,7 +176,6 @@ describe("escrowRecoverCall", () => {
       data: calls[0]!.callData,
     })
     expect(deploy.functionName).toBe("deploy")
-    // The deploy call clones exactly the escrow the recovery then calls.
     expect(predictAcrossBridgeEscrowAddressLocally(calls[0]!.target, deploy.args[0])).toBe(
       leg.escrow,
     )
@@ -193,7 +192,6 @@ describe("escrowRecoverCall", () => {
   })
 
   it("counts a refund in the bridge's input token's decimals, not the destination token's", () => {
-    // Across's USDC on BNB has 18 decimals; the refund comes back in mainnet USDC's 6.
     const refunded = { ...BRIDGE, swapOutputDecimals: 18, swapExecuteTxHash: NONCE }
     expect(escrowHeldDecimals(refunded)).toBe(6)
     expect(escrowHeldDecimals(BRIDGE)).toBe(18)

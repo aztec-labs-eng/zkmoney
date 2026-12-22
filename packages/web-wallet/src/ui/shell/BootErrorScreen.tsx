@@ -10,7 +10,6 @@ import { RESET_PATH } from "./ResetScreen"
 import { PreviewDraftRecovery } from "../../dev/PreviewDraftRecovery"
 import copy from "./BootErrorScreen.copy"
 
-/** Where the boot screen's spinner sat, so a boot that stops says so on the same screen. */
 export const BOOT_ERROR_LAYOUT = {
   display: "flex",
   flexDirection: "column",
@@ -23,16 +22,11 @@ export const BOOT_ERROR_LAYOUT = {
   margin: "0 auto",
 } as const
 
-/** Opens the reset page, which asks before it clears this browser's wallet data. */
 export const clearWalletData = {
   label: copy.clearData,
   run: () => void leavePage(RESET_PATH, true),
 }
 
-/**
- * A boot that stopped: why, a retry, and the ways out the endpoints allow. `walletOpen` is false for
- * a boot that failed before the wallet database opened; `session` is the session it opened, if any.
- */
 export function BootErrorScreen({
   stopped,
   onRetry,
@@ -50,7 +44,6 @@ export function BootErrorScreen({
     <div role="alert" data-testid="boot-error" data-kind={stopped?.kind} style={BOOT_ERROR_LAYOUT}>
       {stopped && (
         <>
-          {/* Both can carry a user's endpoint URL, which has no break point of its own. */}
           <span className="zkm-type-card-title" style={{ overflowWrap: "anywhere" }}>
             {stopped.title}
           </span>
@@ -79,10 +72,6 @@ export function BootErrorScreen({
   )
 }
 
-/**
- * The ways out of a boot the endpoints may have caused, since Settings is behind the boot: clear the
- * saved overrides, or open the editor (even with nothing saved, for a dead default node).
- */
 function BootRecovery({
   walletOpen,
   config,
@@ -95,7 +84,6 @@ function BootRecovery({
   const [clearError, setClearError] = useState<string>()
   const [editing, setEditing] = useState(false)
   const { endpoints } = config
-  // The boot reads only the node and the RPC, so clearing a custom enclave cannot fix it.
   const fromSettings = [endpoints.node, endpoints.l1Rpc].some(
     (e) => e.source === "settings" && !e.isDefault,
   )

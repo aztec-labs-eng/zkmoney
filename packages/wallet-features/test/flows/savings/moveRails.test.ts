@@ -25,7 +25,6 @@ import { liveMoveRails, moveRails } from "../../../src/flows/savings/movesSessio
 
 type Routes = Parameters<typeof moveRails>[2]
 
-/** Ports that count how many executor ports were built. */
 const countingRoutes = () => {
   const built = { executorPorts: 0 }
   const routes: Routes = {
@@ -38,7 +37,6 @@ const countingRoutes = () => {
   return { routes, built }
 }
 
-/** Each bound rail, with its holdings and the ones that take a move in. */
 const shown = (rails: readonly BoundRail[]) =>
   rails.map((rail: BoundRail) =>
     rail((r) => ({
@@ -48,7 +46,6 @@ const shown = (rails: readonly BoundRail[]) =>
     })),
   )
 
-/** The rails `listed` binds over `deployment` for an account that holds no vault. */
 const bind = (deployment: DeploymentHoldings, listed: readonly string[] | undefined) => {
   const { routes, built } = countingRoutes()
   const { holdings } = holdingCatalog(deployment, listed)
@@ -61,11 +58,6 @@ const bind = (deployment: DeploymentHoldings, listed: readonly string[] | undefi
 const pinned = (manifest: unknown, portal: string) =>
   pinnedHoldings(pinnedOxideDeployment(manifest, { portal }))
 
-/**
- * Staging's second deployment with a `Psm` vault on its own bridge; `skyConverter` adds the Sky
- * converter adapter to its executor. `named` has the profile name the vault as a savings portal
- * `psm` in place of the manifest's feature.
- */
 function withVault(skyConverter = false, named = false): DeploymentHoldings {
   const entry = staging.deployments[1]!
   const vault = {
@@ -198,7 +190,6 @@ describe("liveMoveRails", () => {
     ({ id: "m1", holdingId: VAULT, rail: "executor", direction: "in", phase } as MoveRecord)
   const loaded = <T>(records: T[]): RecordSet<T> => ({ records, loaded: true, failed: false })
 
-  /** The profile lists only Sky; the account's moves and share balances are stores. */
   const live = (moves: MoveRecord[], shares: bigint) => {
     const { routes, built } = countingRoutes()
     const movesStore = memoryStore(loaded(moves))
@@ -221,7 +212,6 @@ describe("liveMoveRails", () => {
   }
 
   const SKY_ONLY = [{ rail: "skyEscrow", holdings: [SKY], listed: [SKY] }]
-  // An unlisted vault's funds can leave, and a move in is refused (`move.exitOnly`).
   const EXIT_ONLY = [{ rail: "executor", holdings: [VAULT], listed: [] }, ...SKY_ONLY]
 
   it("binds an unlisted vault's rail, exit-only, while the account has an unfinished move on it", () => {
@@ -271,7 +261,6 @@ describe("liveMoveRails", () => {
   it("binds no executor rail and builds no executor port for an account with neither", () => {
     const { rails, built, balances } = live([move("claimed")], 0n)
     expect(shown(rails.get())).toEqual(SKY_ONLY)
-    // Shares on another account's scope are not this account's.
     const other = { scope: "sandbox:0xother", token: shareToken, atomic: 5n, updatedAt: 1 }
     balances.set(loaded([other as BalanceEntry]))
     expect(shown(rails.get())).toEqual(SKY_ONLY)

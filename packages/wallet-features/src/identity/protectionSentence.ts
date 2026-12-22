@@ -2,10 +2,6 @@ import type { ProtectionLevel } from "./protectionLevel"
 import { fmt } from "../fmt"
 import copy from "./protectionSentence.copy"
 
-/**
- * What the level means for this account, in one sentence: Settings' Account protection card and the
- * sign-up's passkey-ready card share it.
- */
 export function protectionSentence({
   level,
   passkeys,

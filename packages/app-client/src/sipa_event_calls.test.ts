@@ -12,7 +12,6 @@ import { type SipaEvent, type SipaNotifier, notifySipaRecipient, readSipaEvents 
 
 type NotifyMethod = SipaNotifier['methods']['notify_sipa_recipient'];
 
-/** The decoded `SIPA` event fields, as the wallet returns them. */
 interface SipaEventFields {
   ['shared_secret_salt']: bigint;
   resweepable: boolean;
@@ -24,21 +23,18 @@ const HI = (1n << 128n) - 2n;
 const LO = 0x1234n;
 const INTENT_HASH = '0xfffffffffffffffffffffffffffffffe00000000000000000000000000001234';
 
-/** Stands in for the `SIPA` event metadata of the caller's own bindings. */
 const SIPA_EVENT: EventMetadataDefinition = {
   eventSelector: EventSelector.fromField(new Fr(7n)),
   abiType: { kind: 'field' },
   fieldNames: ['shared_secret_salt', 'resweepable', 'intent_hash_hi', 'intent_hash_lo'],
 };
 
-/** A hand-written OxideToken slice. */
 function fakeToken() {
   const notify = vi.fn<NotifyMethod>(() => ({}) as ContractFunctionInteraction);
   const token: SipaNotifier = { methods: { ['notify_sipa_recipient']: notify } };
   return { token, notify };
 }
 
-/** A hand-written wallet that returns `events` and records each query. */
 function fakeWallet(events: SipaEventFields[]) {
   const queries: { metadata: EventMetadataDefinition; filter: PrivateEventFilter }[] = [];
   const wallet: Pick<Wallet, 'getPrivateEvents'> = {

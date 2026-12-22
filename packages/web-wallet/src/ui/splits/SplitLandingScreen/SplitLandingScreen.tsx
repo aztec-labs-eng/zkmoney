@@ -1,14 +1,3 @@
-/**
- * `/split#<fragment>` (the apex's `/s`): a split bill as a payer opens it. The payer picks their
- * share, or the open place when they are not on the list, then a way to pay it. Where the list
- * names nobody, they take the split's next open place without a pick. With an account they go on to
- * Home, where the share's pay sheet takes it from their balance, and a signup from here comes back
- * to it. Without one they pay by crypto wallet, at an address the requester hears of before it
- * shows, or by one of the requester's own ways, and say so.
- *
- * The split and the requester's pay details are read from the chain by the link's seed, so a
- * visitor with no account reads them before any PXE boots.
- */
 import { useMemo, useRef, useState, type ReactNode } from "react"
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom"
 import { bytesToHex, createPublicClient, hexToBytes, type Hex, type PublicClient } from "viem"
@@ -92,9 +81,7 @@ import styles from "./SplitLandingScreen.module.css"
 interface LandingProps {
   node: AztecNode
   chainIdentity?: ChainIdentity
-  /** What tells the requester of an address or a payment; tests and dev mocks replace it. */
   reports?: ShareReports
-  /** What resolves a share's deposit address; tests replace it. */
   resolveRequest?: typeof resolveAccountlessRequest
 }
 
@@ -103,10 +90,6 @@ export function SplitLandingScreen({
   account = false,
   ...props
 }: LandingProps & {
-  /**
-   * The split the page opens on (0x-hex seed), in place of the link's, as a visitor sees it, or
-   * with `account`, as the page's account does.
-   */
   seed?: Hex
   account?: boolean
 }) {
@@ -131,11 +114,8 @@ function SplitRead({ seed, ...props }: LandingProps & { seed: Hex; visitor: bool
     page.config.rpId,
   )
   if (link.kind === "loading") return <BootSplash />
-  // Not on chain yet: a link shared before its publish landed. It opens here once it does.
   if (link.kind === "missing") return <LinkNotReady kind="split" page={page} />
   if (link.kind === "failed") return <Notice text={copy.loadFailed} page={page} retry={retry} />
-  // A payer who signs up or signs in here starts the page afresh, now with an account. A signup
-  // saves its account before it leaves, so the page waits for it to leave.
   return (
     <SplitLanding
       key={entered && !hostsSignup(state) ? "account" : "visitor"}
@@ -148,7 +128,6 @@ function SplitRead({ seed, ...props }: LandingProps & { seed: Hex; visitor: bool
   )
 }
 
-/** Where each view sits in the payer's way through the link, so a move slides forward or back. */
 const STEP_ORDER: Record<string, number> = {
   pick: 0,
   places: 1,
@@ -158,7 +137,6 @@ const STEP_ORDER: Record<string, number> = {
   paid: 4,
 }
 
-/** The way the view `view` slid in: forward or back, as a modal's steps; none for the first. */
 function useStepDirection(view: string): "fwd" | "back" | undefined {
   const [shown, setShown] = useState<{ view: string; dir?: "fwd" | "back" }>({ view })
   if (shown.view === view) return shown.dir
@@ -169,11 +147,6 @@ function useStepDirection(view: string): "fwd" | "back" | undefined {
 
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
 
-/**
- * Swaps the views as a modal swaps its steps: the old view, put back as an inert ghost, leaves
- * sideways, then the card eases to the new view's height as the new view enters. Returns the ref
- * for the view's own element, a child of the card.
- */
 function useViewSwap(view: string, dir: "fwd" | "back" | undefined) {
   const step = useRef<HTMLDivElement | null>(null)
   const shown = useRef<{ view: string; node: HTMLDivElement | null }>({ view, node: null })
@@ -226,7 +199,6 @@ function useViewSwap(view: string, dir: "fwd" | "back" | undefined) {
   return step
 }
 
-/** A link that shows no split: unreadable, or not read yet. */
 function Notice({
   text,
   page,
@@ -249,7 +221,6 @@ function Notice({
   )
 }
 
-/** The amount and what it's for, over each step; the account step also names who pays whom. */
 function Hero({
   tag,
   title,
@@ -299,11 +270,8 @@ function SplitLanding({
   const here = `${pathname}${hash}`
   const countryName = useCountryName()
   const entry = entered?.handle ? normalizeTag(entered.handle) : null
-  // The requester on their own link goes to the split's own page, never the payer's.
   const own = entry !== null && entry === split.requester.tag
-  // An account it cannot read pays as a visitor does: the page cannot tell which share is theirs.
   const signedIn = !!entered && !own && !visitor
-  // With an account, a payer pays only for themselves: their tag picks their own share.
   const payer = signedIn && entry !== null ? entry : undefined
   const sending = useStore(reads.transfers)
   const paying = useStore(reads.paying)
@@ -315,12 +283,10 @@ function SplitLanding({
     if (entered === null && !visitor) analytics.reportLanding("split_link")
   })
   const [signup, setSignup] = useState(false)
-  // A payer not on the list picks which open place to take, when their amounts differ.
   const [placing, setPlacing] = useState(false)
   const toSheet = (share: number, claim?: Claim): LinkShareRoute => ({
     openLinkShare: linkShare(split, hexToBytes(seed), share, claim),
   })
-  // A share the payer picked stays behind Home, so Back returns to the list.
   const payShare = (share: number) => navigate("/", { state: toSheet(share) })
   const flow = useScreenFlow(
     { split, signedIn, ...(payer && { payer }), sent, payShare },
@@ -346,17 +312,14 @@ function SplitLanding({
     split,
     signedIn ? { ...(payer && { payer }), sent } : undefined,
   )
-  // A list that names nobody still owing opens on the amounts, with nothing to go back to.
   const opening = splitPicker(split, payer)
   const placesOnly = opening.choices.length === 0 && opening.places !== undefined
   const view = state.step === "pick" && (placing || placesOnly) ? "places" : state.step
   const dir = useStepDirection(view)
   const stepRef = useViewSwap(view, dir)
   const tag = split.requester.tag
-  // From the paid page, signing in or up carries the paid query, so the account opens Home bare.
   const returnTo = state.step === "paid" ? fromPaidPath(pathname, hash) : here
   const signIn = () => navigate("/enter", { state: { next: returnTo } })
-  // Signup comes back here, and the new account goes on to pay its share.
   const startSignup = () => {
     setSignup(true)
     const hosting: SplitSignupRoute = { next: returnTo, signup: true }
@@ -384,8 +347,6 @@ function SplitLanding({
     </>
   )
 
-  // The requester's own link opens the split's own page, where they see who has paid. A split this
-  // device does not hold yet, or splits that failed to load, open the requests list instead.
   if (own && !visitor) {
     const index = ownSplitIndex(ownSplits.records, split)
     if (index !== undefined) return <Navigate to={`/splits/${index}`} replace />
@@ -398,11 +359,7 @@ function SplitLanding({
         <Outlet />
       </InvitationChrome>
     )
-  // E2.Z2 is a sheet over Home, where the wallet is unlocked and ready to send. A share the list took
-  // without asking replaces the link, which would only send the payer on again.
   if (state.step === "pay") return <Navigate to="/" replace state={toSheet(state.share)} />
-  // A share this device said it paid another way is never asked for again. Right after signing in
-  // from its paid page Home opens bare; opened again, its sheet opens on its paid page.
   if (signedIn && state.step === "paid" && state.claim)
     return cameFromPaid(search) ? (
       <Navigate to="/" replace />
@@ -444,7 +401,6 @@ function SplitLanding({
         )
       case "route": {
         const { amount, caption } = shareHeading(split, state.share)
-        // Where the list names nobody, the link opened here, so there is nowhere to go back to.
         const opened = splitPicker(split, payer).place !== undefined
         return (
           <>
@@ -556,10 +512,6 @@ function SplitLanding({
   )
 }
 
-/**
- * S4: the bill, the shares to pick and who has paid. Where the list names nobody, a signed-in payer
- * goes on to pay the open place, and a visitor to its ways to pay, so the list never shows.
- */
 function Picker({
   split,
   payer,
@@ -572,11 +524,9 @@ function Picker({
   split: Split
   payer: string | undefined
   picked?: number
-  /** The payer's sends are still unknown, so nothing goes on to be paid. */
   checking: boolean
   flow: SplitLandingFlow
   foot: ReactNode
-  /** Opens the open places to pick one by amount, when their amounts differ. */
   onPlaces: () => void
 }) {
   const tag = split.requester.tag
@@ -655,7 +605,6 @@ function Picker({
   )
 }
 
-/** The bill's note over its line, as the list of names sets it. */
 function BillHeading({ title, caption }: { title: string; caption: string }) {
   return (
     <div className="ww-paylink-summary">
@@ -665,7 +614,6 @@ function BillHeading({ title, caption }: { title: string; caption: string }) {
   )
 }
 
-/** For a payer not on the list: the open places by amount, when they differ, each paid by its own button. */
 function Places({
   split,
   checking,
@@ -711,7 +659,6 @@ function Places({
   )
 }
 
-/** S5: zk.money first, as the way to take, then a crypto wallet and the requester's own ways. */
 function Ways({
   split,
   methods,

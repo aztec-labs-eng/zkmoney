@@ -1,5 +1,4 @@
 // @vitest-environment node
-// The prod `*.zk.money` viewer function (iac/modules/app-tier/function/tag-redirect.js.tftpl), run as CloudFront runs it.
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import vm from "node:vm"

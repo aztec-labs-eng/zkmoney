@@ -1,4 +1,3 @@
-/** How a sent broadcast's receipt reads to the ledger: included, still pending, or dropped. */
 import { describe, expect, it } from "vitest"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { broadcastState } from "../../../src/engine/deposits/broadcastState"

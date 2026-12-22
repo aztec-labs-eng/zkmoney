@@ -1,12 +1,4 @@
 // @vitest-environment node
-/**
- * A fresh-browser sign-in settles the passkey's public key before the anchors name the master key:
- * from the key the registry-named L1 accounts installed at registration when they name one within
- * the budget, otherwise from the passkey again, behind the gate. The address is derived under the
- * settled key, so under this suite's address-checking anchor a wrong key derives no anchored
- * address. A cancelled attempt stops before the adoption; nothing is written before the key is
- * settled and the anchor named.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { accountRecordEntries, type AccountRecord, type RecoverPasskeyResult } from "@obsidion/sdk"
 import {
@@ -39,7 +31,6 @@ const h = vi.hoisted(() => ({
   recordRecoveryMetadata: vi.fn(),
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
-  /** The installed-key read's name read; the resolver's goes through `identityReader`. */
   installedNameOf: vi.fn(),
   getCode: vi.fn(),
   readAuthKeys: vi.fn(),
@@ -81,7 +72,6 @@ const oxideGenerations = async () => ({
     },
   ],
 })
-/** The L1 reads the installed-key read takes. */
 const installedReader = {
   readNameOf: h.installedNameOf,
   getCode: h.getCode,
@@ -103,7 +93,6 @@ const { gateCancelled, isGateCancelled } = await import(
 )
 const { deriveBootstrapKey, MAX_PASSKEY_CANDIDATES, memoryStore, readInstalledPasskeyKey } =
   await import("@obsidion/front-core")
-// The real selection, spied so a test can see the stop signal the wait handed it.
 h.readInstalledPasskeyKey.mockImplementation(
   (...[masterKeys, pubkeyCandidates, deps]: Parameters<Page["readInstalledPasskeyKey"]>) =>
     readInstalledPasskeyKey(masterKeys, pubkeyCandidates, { ...deps, reader: installedReader }),
@@ -114,11 +103,9 @@ const sibling = Fr.random()
 const ADDR = `0x${"aa".repeat(32)}`
 const REAL = "ab".repeat(64)
 const WRONG = "cd".repeat(64)
-/** Another key of the real account, in its set beside the passkey's. */
 const OTHER = "ef".repeat(64)
 const NAME = `0x${"ab".repeat(32)}`
 const NAMELESS = `0x${"0".repeat(64)}`
-/** The L1 account the installed-key read predicts for a master key under the catalog's factory. */
 const accountOf = (candidate: Fr) =>
   predictAccountAddressLocally(FACTORY, deriveBootstrapKey(candidate).address)
 const account = {
@@ -126,7 +113,6 @@ const account = {
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
 }
 const createObsidionAccount = vi.fn(async () => account)
-/** The account address is a function of the master key AND the key set: only a set holding the real key derives it. */
 const deriveAccountAddress = vi.fn(async (candidate: Fr, passkeys: readonly string[]) => ({
   toString: () =>
     candidate.toString() === msk.toString() && passkeys.includes(REAL) ? ADDR : "0xother",
@@ -146,7 +132,6 @@ const pageFields = {
   recoveryLogs: (...key: Parameters<RecoveryLogs>) => recovery(...key),
 }
 const page = pageFields as never
-/** The recovery entries the chain holds for this suite's sign-ins. */
 let recovery: RecoveryLogs = recoveryLogsHolding()
 
 const anchoring: CandidateProbe = async (_msk, address) =>
@@ -158,7 +143,6 @@ const authKey = (pubkeyHex: string) => ({
   metadata: `0x${"07".repeat(16)}`,
 })
 
-/** The real master key's predicted account is named, deployed and holds `pubkeyHex`; the sibling's is nameless. */
 function installs(pubkeyHex: string) {
   h.installedNameOf.mockImplementation(async (_registry: string, at: string) =>
     at === accountOf(msk) ? NAME : NAMELESS,
@@ -167,7 +151,6 @@ function installs(pubkeyHex: string) {
   h.readAuthKeys.mockResolvedValue([authKey(pubkeyHex)])
 }
 
-/** A settled recovery for `pubkey`, as `settle` produces; `passkeys` is the set it was settled with. */
 function settled(pubkey: string, passkeys?: readonly string[]): RecoverPasskeyResult {
   return {
     authProvider: {
@@ -187,7 +170,6 @@ function settled(pubkey: string, passkeys?: readonly string[]): RecoverPasskeyRe
   }
 }
 
-/** What `beginRecovery` returns on a fresh browser: both keys, and a settle step to spy on. */
 function unsettled() {
   const settle = vi.fn(
     async (pubkey?: string, _attempt?: AbortSignal, passkeys?: readonly string[]) => {
@@ -209,7 +191,6 @@ function unsettled() {
   }
 }
 
-/** A gate that starts one attempt and answers the "again" call like the real hook. */
 function gateFor(again: (signal: AbortSignal) => Promise<void> = async () => {}) {
   const controller = new AbortController()
   const gate = vi.fn(async (options?: { again?: AbortSignal }) => {
@@ -243,10 +224,8 @@ const expectNothingAdopted = () => {
   expect(h.addWebauthnAccount).not.toHaveBeenCalled()
 }
 
-/** Every key of the sets the wallet was asked to derive under. */
 const keysDerivedUnder = () => new Set(deriveAccountAddress.mock.calls.flatMap(([, keys]) => keys))
 
-/** A promise and the functions that settle it. */
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (err: unknown) => void
@@ -261,7 +240,6 @@ type Registration = { listener: unknown; capture: boolean }
 const captureOf = (options: unknown) =>
   typeof options === "boolean" ? options : !!(options as { capture?: boolean } | undefined)?.capture
 
-/** The `abort` listeners added to `signal`, and whether each exact one was removed again. */
 function listenerLedger(signal: AbortSignal) {
   const added: Registration[] = []
   const removed: Registration[] = []
@@ -278,26 +256,18 @@ function listenerLedger(signal: AbortSignal) {
   const wasRemoved = (r: Registration) =>
     removed.some((x) => x.listener === r.listener && x.capture === r.capture)
   return {
-    /** Something listened, and every registration was removed by the same listener and flags. */
     released: () => added.length > 0 && added.every(wasRemoved),
   }
 }
 
-/** Lets pending continuations run, including the ones a late RPC answer schedules. */
 const drain = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 const stopHandedToRead = () => h.readInstalledPasskeyKey.mock.calls.at(-1)?.[2]?.stop as AbortSignal
 let warn: ReturnType<typeof vi.spyOn>
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
-/**
- * The suite's session, on a wall clock that stands still. A ticking one re-arms on whichever
- * `setTimeout` is in place when its tick comes due, so a tick inside a case that fakes the timers
- * leaves a timer that case counts as the wait's.
- */
 const openSession = (values: SessionValues = {}) =>
   openTestSession({ ...values, wallClock: memoryStore(Date.now()).readonly })
-/** What a sign-in reads beside its request: the account records and the session it starts in. */
 const signInDeps: WebSignIn = {
   accounts,
   get session() {
@@ -367,7 +337,6 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
   it("with no tiers given, the anchors are the sign-in's own, claim ledger included", async () => {
     h.beginRecovery.mockResolvedValue(unsettled())
     installs(REAL)
-    // The Registry names neither key, so the claim ledger is asked next, and holds no claim.
     const ledger = vi.fn(async () => Response.json({ nameHashes: [] }))
     vi.stubGlobal("fetch", ledger)
     const { gate } = gateFor()
@@ -391,7 +360,6 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
   it("no named account on L1: the passkey is asked again behind the gate, then the anchors decide", async () => {
     const begun = unsettled()
     h.beginRecovery.mockResolvedValue(begun)
-    // Code and keys at the predicted address mean nothing while the registry names no one there.
     h.getCode.mockResolvedValue("0x6080")
     h.readAuthKeys.mockResolvedValue([authKey(REAL)])
     const { gate, controller } = gateFor()
@@ -574,7 +542,6 @@ describe("a passkey L1 does not hold yet settles from the account record its bro
     fee: 0n,
     keys: keys.map(authKey) as AccountRecord["keys"],
   })
-  /** The chain holds `record` under the real master key only. */
   const recorded = async (record: AccountRecord): Promise<RecoveryLogs> =>
     recoveryLogsHolding(await accountRecordEntries(recoverySecret(msk), record))
 
@@ -613,7 +580,6 @@ describe("a passkey L1 does not hold yet settles from the account record its bro
     expect(JSON.stringify(warn.mock.calls)).not.toContain("10.0.0.1")
   })
 
-  /** Runs the fake clock a second at a time until `entering` settles; false if a minute passes first. */
   async function settlesWithinAMinute(entering: Promise<unknown>) {
     let settled = false
     void entering.then(
@@ -740,7 +706,6 @@ describe("a key read still running when the wait ends", () => {
     process.off("unhandledRejection", onUnhandled)
   })
 
-  /** The named, deployed account's key read hangs until the test answers it. */
   function pendingKeyRead() {
     const keys = deferred<ReturnType<typeof authKey>[]>()
     h.installedNameOf.mockResolvedValue(NAME)

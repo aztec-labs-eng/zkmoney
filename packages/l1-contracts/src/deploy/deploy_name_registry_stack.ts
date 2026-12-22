@@ -7,17 +7,6 @@ import { deployNameRegistry } from './deploy_name_registry.js';
 import { deployDepositSIPAFactory, deployRegistrationSIPAFactory } from './deploy_sipa_factory.js';
 import { deploySIPAResolver } from './deploy_sipa_resolver.js';
 
-/**
- * A fresh name-resolution stack: a new `NameRegistry`, its `NamePortal` on `aztecRegistry` and `accountFactory`, the
- * deposit and the registration SIPA factories on `forwardingTable`, the `AccountMetadataRegistry`, and the
- * `SIPAResolver` module bound to `verifier` and to the deposit factory, with the new registry pointed at the metadata
- * registry and the resolver. The registration factory registers accounts of `accountFactory` and notifies through the
- * new portal. The table's owner lists the factories in its rows after this returns.
- *
- * Each pointer write goes to the registry this function deploys, and it goes unconditionally. A caller that must keep
- * a registry which an earlier generation still reads cannot come through here, because it decides each pointer
- * itself. The deployment-env step is that caller.
- */
 export async function deployNameRegistryStack(
   walletClient: WalletClient,
   publicClient: PublicClient,

@@ -1,7 +1,4 @@
 /* eslint-disable no-console */
-/**
- * Simple logger utility
- */
 export const logger = {
   log: (...args: any[]) => {
     console.log(new Date().toISOString(), "[INFO]", ...args)

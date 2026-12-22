@@ -1,8 +1,3 @@
-/**
- * The account on a rollup a cutover left is opened once per node from the session's key pair: a
- * session signing with another key re-signs it, a failed re-sign keeps the account as it was, and
- * an account that is not the session's opens nothing.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { sandboxConfig } from "../support/seedBootConfig"
 import { IPHONE_BB_SETTINGS, offMacUserAgent, onMacUserAgent } from "../support/macUserAgent"
@@ -23,7 +18,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
   ObsidionWallet: { create: h.create },
 }))
-vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
+vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs }))
 
 const config = await sandboxConfig()
 const { openSourceRollupWallet } = await import("../../src/platform/sourceRollupWallet")
@@ -40,7 +35,6 @@ const auth = {
   accountRecord: h.accountRecord,
   providerFor: h.providerFor,
 } as never
-/** The session's wallet: the source rollup's reads its token immutables from it. */
 const active = { tokenImmutables: {} }
 const open = (node: string, account: never) =>
   openSourceRollupWallet(config, node, { account, wallet: active } as never, auth)
@@ -95,7 +89,6 @@ describe("the source rollup wallet", () => {
       code: "account.sessionChanged",
     })
     const first = await open(node, accountOn(alice.authProvider))
-    // A stale account handed in later is refused too, and the session's account stays.
     await expect(open(node, accountOn({}))).rejects.toMatchObject({
       code: "account.sessionChanged",
     })
@@ -107,7 +100,6 @@ describe("the source rollup wallet", () => {
 describe("the source rollup wallet's bb.js start", () => {
   afterEach(offMacUserAgent)
 
-  /** The options the source rollup's PXE prover starts bb.js on. */
   async function proverOptions() {
     const alice = session()
     await open(setup(alice), accountOn(alice.authProvider))

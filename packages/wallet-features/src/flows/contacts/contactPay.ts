@@ -1,10 +1,3 @@
-/**
- * Send + request rails to a saved contact. Send is a ClaimFPC-sponsored
- * `TokenService.sendTokenSponsored` — the same gasless rail as withdraw and paylink, so a first-ever
- * send folds the subscription (and account setup) into its own batch; the recipient discovers the
- * transfer from the chain (`Transfer.meta` carries tag / memo / request id). Request is an XMTP
- * announce, persisted to the requests store only on confirmed delivery.
- */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffort } from "@obsidion/core/errors"
@@ -35,31 +28,22 @@ import { payeeName } from "../../contactName"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
-/** The session a contact pay runs in: its sponsor's parts, the front's page and the account's requests. */
 export type ContactSession = Session & SponsorParts & { page: Page; requests: Requests }
 
 type ContactPayKit = AccountKit & { session: ContactSession; contacts: Contacts }
 
-/** The wallet token's logo, which a send's row keeps. */
 export type WalletAsset = { logo: string }
 
-/** The front-core reads a contact send makes, which its tests replace. */
 export interface ContactSendReads {
-  /** Watches the send's proof for the hash the node was handed. */
   trackSubmission: typeof trackSubmission
 }
 
 const READS: ContactSendReads = { trackSubmission }
 
-/** A page that reads a tag's Registry resolution through its one Query. */
 export type TagResolutionPage = {
   page: { chain: { tagResolution(tag: string): QueryEntry<RegistryTagResolution> } }
 }
 
-/**
- * Whether `tag` has upgraded, read from the cached manifest before the user enters an amount. A
- * failed read answers true: the commit-time resolution is the guard.
- */
 export async function recipientUpgraded(session: TagResolutionPage, tag: string): Promise<boolean> {
   const resolution = await bestEffort(
     "contact.unavailable",
@@ -70,7 +54,6 @@ export async function recipientUpgraded(session: TagResolutionPage, tag: string)
 
 async function resolveContact(session: Pick<ContactSession, "page">, tag: string) {
   const resolved = await resolveTagForCommit(session.page, tag)
-  // Still on a retired rollup, so funds sent now would not reach them.
   if (resolved.status === "staleRollup")
     throw new WalletError("contact.notUpgraded", undefined, { data: { tag } })
   if (resolved.status !== "resolved")
@@ -78,39 +61,21 @@ async function resolveContact(session: Pick<ContactSession, "page">, tag: string
   return resolved
 }
 
-/**
- * Send `amountDisplay` to the contact's registry-resolved L2 address and wait for the mine. The
- * recipient discovers it from the chain — the send carries the sender tag / memo / request id in
- * `Transfer.meta`.
- *
- * The operation is the send's record: it takes what the row shows before the proof, because the
- * screen can close mid-flight and the contact chat is where the user lands. Its three states are
- * the tx's own: no hash while proving, the real hash, saved before the node takes the tx, then
- * settled. The chat draws them as a spinner, one tick, two ticks.
- */
 export function sendToContact(
   session: ContactSession,
   args: {
     tag: string
     senderTag: string
     amountDisplay: string
-    /** The requester's L2 address, whole from a link or its first bytes from a Receive code. */
     requesterPin?: string
     note?: string
-    /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
-    /**
-     * Save the resolved tag as a contact. It is saved as `autoAdded` before the send's row shows, so
-     * the send shows its name, and becomes a contact for requests only once the send lands.
-     */
     saveContact?: boolean
     walletAsset: WalletAsset
   },
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads = READS,
 ): Promise<{ txHash: string; contactUnsaved?: boolean }> {
-  // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the
-  // operation that is this send's record (there is no txHash until the wallet reaches Mining).
   const operationId = nextOperationId("send")
   return runOperation(
     session,
@@ -137,7 +102,6 @@ async function sendToContactFlow(
     amountDisplay: string
     requesterPin?: string
     note?: string
-    /** Payment request this send fulfills; rides the on-chain `Transfer.meta`. */
     requestId?: string
     saveContact?: boolean
     walletAsset: WalletAsset
@@ -148,7 +112,6 @@ async function sendToContactFlow(
   onStage("resolving")
   const deps = { ...(await accountKitOf(session)), session, contacts: accountContacts(session) }
   const resolved = await resolveContact(session, args.tag)
-  // The tag must still name the account the request was made for, or the funds go to its new one.
   if (
     args.requesterPin &&
     !resolved.l2Address.toLowerCase().startsWith(args.requesterPin.toLowerCase())
@@ -163,7 +126,6 @@ async function sendToContactFlow(
       (await bestEffort("contact.unsaved", deps.contacts.mergeContact(unapproved))) === unapproved
   }
   return sendResolved(op, deps, args, resolved.l2Address, onStage, reads).catch(async (err) => {
-    // A send that may still land keeps the row; one that cannot takes back the row it added.
     if (added && !(err instanceof TxInFlightError)) {
       await bestEffort(
         "storage.unavailable",
@@ -207,14 +169,11 @@ async function sendResolved(
       to: l2Address,
       toTag: args.tag,
       ...(args.note ? { memo: args.note } : {}),
-      // Lets the feed hide the request this send pays while it is pending.
       ...(args.requestId ? { requestId: args.requestId } : {}),
     },
   })
   const submission = reads.trackSubmission(deps.session.page.prover.progress, operationId)
 
-  // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
-  // so there is no pre-mine handle to broadcast against.
   let result
   try {
     result = await deps.tokenService.sendTokenSponsored(
@@ -229,13 +188,10 @@ async function sendResolved(
         senderTag: args.senderTag,
         recipientTag: args.tag,
         memo: args.note,
-        // The operation is the send's record: one that did not save the hash sends nothing.
         onTxHash: op.sent,
       },
     )
   } catch (err) {
-    // Failed only if the send never reached the node or a receipt says so; past the submit boundary
-    // the operation stays sent for the chain to settle.
     const inFlight = await submission.survived(deps.wallet.node)
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (inFlight) throw new TxInFlightError(inFlight, err)
@@ -247,7 +203,6 @@ async function sendResolved(
   deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
   const txHash = result.txHash
   onStage("submitting")
-  // Paying someone makes them a contact whose requests show as a contact's.
   if (!args.saveContact) {
     void bestEffort("contact.unsaved", deps.contacts.approveContact(l2Address))
     return { txHash }
@@ -259,7 +214,6 @@ async function sendResolved(
   return saved ? { txHash } : { txHash, contactUnsaved: true }
 }
 
-/** A payment request to a contact, as its screen typed it. */
 export interface ContactRequest {
   tag: string
   requesterTag: string
@@ -267,12 +221,6 @@ export interface ContactRequest {
   note?: string
 }
 
-/**
- * Announce a payment request over XMTP and persist the outgoing row on delivery. It waits for the
- * account's services, then its client, until `signal`, the screen's, aborts, and once it has, it
- * rejects `aborted` without sending. The services come first because waiting for them asks for the
- * wallet, and the client builds only from a built account.
- */
 export async function requestFromContact(
   session: ContactSession,
   args: ContactRequest,
@@ -282,7 +230,6 @@ export async function requestFromContact(
   const broadcaster = new RequestBroadcaster(await messagingClient(session, signal))
   const resolved = await resolveContact(session, args.tag)
   const token = await tokenService.fetchTokenInformation()
-  // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
   const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
 
@@ -293,7 +240,6 @@ export async function requestFromContact(
       requesterTag: args.requesterTag,
       amountAtomic,
       token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-      // The wire value a receiver compares: another network's packet is dropped.
       networkId: wallet.networkId,
       note: args.note,
     },
@@ -343,11 +289,9 @@ type RunContactPayArgs =
       senderTag: string
       amountDisplay: string
       note?: string
-      /** The screen's: the request stops waiting for its client once it aborts. */
       signal: AbortSignal
     }
 
-/** Confirm-CTA body: send or request, then fulfill if this send closes a request. */
 export async function runContactPay(
   args: RunContactPayArgs,
   onStage: (stage: PayStage) => void,

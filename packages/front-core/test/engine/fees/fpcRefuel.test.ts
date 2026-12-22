@@ -46,21 +46,18 @@ const deployment = (rollupVersion: string, deployedAtBlock: string) =>
     bridges: [{ tuple: { rollupVersion, portal: "0xabc", deployedAtBlock } }],
   } as unknown as OxideDeployment)
 
-/** An L1 whose fee juice portal holds no deposit to the FPC. */
 const emptyL1 = {
   getBlockNumber: async () => HEAD,
   getBlock: async () => ({ number: HEAD - 64n }),
   getContractEvents: async () => [],
 }
 
-/** An L1 that answers nothing. */
 const downL1 = {
   getBlockNumber: () => Promise.reject(new Error("L1 down")),
   getBlock: () => Promise.reject(new Error("L1 down")),
   getContractEvents: () => Promise.reject(new Error("L1 down")),
 }
 
-/** A wallet on the rollup whose node holds `balance` fee juice for the FPC. */
 function emptyFpcWallet(balance = 0n) {
   const node = {
     getProtocolContractAddresses: async () => ({ feeJuice: AztecAddress.fromBigIntUnsafe(5n) }),

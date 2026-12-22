@@ -228,24 +228,12 @@ describe("TokenService (OxideToken)", () => {
   })
 
   describe("Staged TEE dispatch — gas estimation accuracy", () => {
-    // The staged path runs ONE wallet-side simulation per dispatch; the
-    // finalizer declares the publish_da emissions and the wallet prices them
-    // into the gas limits. These tests verify the staged estimate
-    // `getGasLimits(preSim.gasUsed, txsLimits, 0) + priceDeclaredEffectDeltas(declaredDeltas)`
-    // is BIT-IDENTICAL to what the pre-staging flow estimated (a second
-    // simulation of the finalized payload), and that the tx
-    // then lands under those limits. The wallet's own pre-submission guard
-    // (`assertProvenGasWithinLimits`) additionally pins estimate ≥ proven on
-    // every send in this suite — the last test proves that guard is live by
-    // under-declaring on purpose.
-
     interface StagedCapture {
       sim: TxSimulationResultWithAppOffset
       finalized: FinalizedPayload
       legacySim: TxSimulationResultWithAppOffset
     }
 
-    /** Builds the staged op exactly like TokenService does, exposing the sidecar. */
     async function prepareStagedOp(operations: Operation[], sender: BaseAccount) {
       const tokenC = await tokenService.getTokenContract()
       const buildOperationCall = (op: Operation, capsules: Capsule[]) =>
@@ -265,7 +253,6 @@ describe("TokenService (OxideToken)", () => {
       )
     }
 
-    /** A tipless plain withdrawal, with the finalization request its tx broadcasts. */
     async function withdrawOp(from: BaseAccount, amount: bigint): Promise<Operation> {
       const recipient = EthAddress.random()
       const { operation } = await planWithdrawal(
@@ -281,13 +268,6 @@ describe("TokenService (OxideToken)", () => {
       }
     }
 
-    /**
-     * Dispatches through the real staged path with a finalize spy that also
-     * runs the LEGACY estimate — a second simulation of the finalized
-     * payload — at the only moment it is still valid (before the tx is
-     * proven and mined, while PXE note state matches what the staged
-     * simulation saw).
-     */
     async function dispatchStagedWithCapture(operations: Operation[], sender: BaseAccount) {
       const { batchCall, sendOpts } = await prepareStagedOp(operations, sender)
 
@@ -326,15 +306,10 @@ describe("TokenService (OxideToken)", () => {
       expect(declared).toBeDefined()
       const staged = stagedSim.gasLimits.add(declared!)
       const legacy = getGasLimits(capture.legacySim.gasUsed, networkTxGasLimits, 0)
-      // The delta is load-bearing: publish_da is absent from the staged
-      // pre-simulation, so a zero delta would under-estimate.
       expect(declared!.daGas).toBeGreaterThan(0)
       expect(declared!.l2Gas).toBeGreaterThan(0)
-      // Gas conservation: single staged simulation + priced declaration
-      // reproduces the legacy double-simulation estimate exactly.
       expect(staged.daGas).toBe(legacy.gasLimits.daGas)
       expect(staged.l2Gas).toBe(legacy.gasLimits.l2Gas)
-      // Teardown is the same FPC leg in both shapes — conserved with no delta.
       expect(stagedSim.teardownGasLimits.daGas).toBe(legacy.teardownGasLimits.daGas)
       expect(stagedSim.teardownGasLimits.l2Gas).toBe(legacy.teardownGasLimits.l2Gas)
     }
@@ -389,9 +364,6 @@ describe("TokenService (OxideToken)", () => {
         deployerAccount,
       )
 
-      // Tamper: keep the real finalized payload but omit the gas delta, so
-      // the gas limits stay at the pre-simulation's estimate while the
-      // payload emits publish_da's logs on top.
       const tampered: PayloadFinalizer = async (sim) => {
         const finalized = await sendOpts.finalize(sim)
         return { payload: finalized.payload }
@@ -404,29 +376,14 @@ describe("TokenService (OxideToken)", () => {
         finalize: tampered,
         wait: NO_WAIT,
       }
-      // Two acceptable local failure modes, both pre-submission:
-      //   - the private kernel tail asserts gasUsed <= gasLimits in-circuit,
-      //     so proveTx throws "Circuit execution failed: The gas used
-      //     exceeds the gas limits";
-      //   - the wallet's own pre-submission guard throws the typed
-      //     ProvenGasExceedsLimitsError (defense-in-depth backstop, fires if
-      //     a proven tx ever materializes over-limit).
       await expect(batchCall.send(sendOptions)).rejects.toThrow(
         /gas used exceeds the gas limits|Proven tx gas exceeds the limits/i,
       )
 
-      // Failure happened BEFORE node submission — nothing landed on-chain.
       expect(await tokenService.getBalance(deployerAccount)).toBe(fromBefore)
     })
 
     describe("lazy deposit consume on first spend", () => {
-      // balance_of counts an UNSPENT deposit, so a balance delta alone
-      // can't prove the deposit was consumed. The contract spends deposits only to
-      // cover what existing notes don't (next_deposits stops once the spend
-      // amount is met), so each test drains the spender to zero notes, funds exactly
-      // one deposit, then asserts the first spend emits one DEPOSIT_EFFECT —
-      // recomputed from the captured simulation with the same collectAccountingEffects call
-      // the send path makes when building the TEE operation.
       async function drainPrivateBalance(account: BaseAccount) {
         const balance = await tokenService.getBalance(account)
         if (balance === 0n) return

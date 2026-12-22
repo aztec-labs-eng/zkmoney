@@ -1,10 +1,6 @@
 import { createServer, type Server } from "node:http"
 import type { L1Provider } from "./provider"
 
-/**
- * The provider behind a JSON-RPC URL, for tools that only take one (forge, a
- * node-side service): single and batch requests, nothing else. Node only.
- */
 export function serveHttp(provider: L1Provider, port: number, host = "127.0.0.1"): Promise<Server> {
   const answer = async (call: { id?: unknown; method: string; params?: unknown[] }) => {
     try {

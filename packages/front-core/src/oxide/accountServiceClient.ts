@@ -1,10 +1,3 @@
-/**
- * AccountServiceClient — drives Obsidion's account-service `/domain` routes. Every mutating route is
- * bootstrap-key gated: the client builds a service-namespaced preimage, `sha256`es it, and the
- * wallet's bootstrap key signs the digest into `BOOTSTRAP_SIGNATURE_HEADER`. `testMode` clients
- * (web on sandbox, where the server gate is a pass-through) send none.
- */
-
 import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
 import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
 import type { DrawnNameResponse, NameClaimResponse } from "@obsidion/core/types"
@@ -20,23 +13,15 @@ export interface DomainInfoResponse {
   chainId: string
   domainOwner: Hex
   domainOwnerPubKey: Hex
-  /**
-   * What a paylink must hold to buy the ticket schedule, and the schedule itself (base units),
-   * so a signup can price the registration slice before it spends a ticket. Null when tickets are
-   * not accepted.
-   */
   goldenTicket?: { threshold: string; schedule?: { fee: string; minDeposit: string } } | null
 }
 
-/** A golden ticket proof and its public claim; the server supplies threshold and token. */
 export interface GoldenTicketRedeemRequest {
   proof: Hex
   root: Hex
   blockNumber: number
   nullifier: Hex
-  /** Direct then email class ids the proof was made for; the server checks each is reviewed. */
   classIds?: [Hex, Hex]
-  /** testMode only: the bootstrap address the proof names. Ignored when a bootstrap provider is set. */
   owner?: Hex
 }
 
@@ -46,28 +31,17 @@ export interface GoldenTicketRedeemResponse {
 
 export interface PastUserClaimRequest {
   proof: Hex
-  /** The circuit's public inputs in ABI order: merkle_root, category, owner, nullifier. */
   publicInputs: [Hex, Hex, Hex, Hex]
 }
 
 export type PastUserClaimResponse = GoldenTicketRedeemResponse
 
-/**
- * Produces the bootstrap-key request-auth header for `/domain/sign` (backend `BootstrapKeyCredential`,
- * PR #1174). The wallet's own bootstrap key signs the request's `clientDataHash` directly — a RAW
- * secp256k1 signature over the 32-byte digest, no EIP-191/712 prefix — and the server recovers the
- * subject from it. This is a REQUEST-AUTH signature, distinct from the on-chain `consentSig`.
- */
 export interface BootstrapKeyProvider {
-  /** The bootstrap EOA address (lowercased) — the subject the server binds the claim to, sent as `keyId`. */
   readonly subject: string
-  /** Raw ECDSA (secp256k1) signature over the 32-byte `clientDataHash`. */
   signClientDataHash(clientDataHash: Uint8Array): Promise<Hex>
 }
 
 export { BOOTSTRAP_SIGNATURE_HEADER }
-
-// ── Request-auth preimages (byte-identical to the account-service routers) ─────
 
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
@@ -95,9 +69,7 @@ export const GOLDEN_TICKET_PREIMAGE = (nullifier: string, owner: string): string
 export const PAST_USER_PREIMAGE = (nullifier: string, owner: string): string =>
   `OBSIDION_ACCT_AUTH_V1:PAST_USER:${nullifier.toLowerCase()}:${owner.toLowerCase()}`
 
-/** How the global name gate sees a tag: blocklisted, held by a live reservation, or free. */
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
-/** A name can be both reserved and blocklisted; status keeps the existing primary result. */
 export type AvailabilityDetails = {
   status: AvailabilityStatus
   blocked: boolean
@@ -107,34 +79,21 @@ export type AvailabilityDetails = {
 
 const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
 
-/** A gated route was called on a read-only (detection) client. */
 const readOnlyCall = (path: string) =>
   new WalletError(
     "invariant",
     `AccountServiceClient is read-only — cannot call gated route ${path}`,
   )
 
-/**
- * An account-service refusal's `data`: its `status`, the body's `error` and `reason`, and the
- * `Retry-After` seconds as `retryAfterSec`. Undefined for any other error.
- */
 export function accountServiceRefusal(err: unknown): Readonly<Record<string, string>> | undefined {
   return err instanceof WalletError && err.code === "accountService.refused" ? err.data : undefined
 }
 
-/** The NameClaim attempts budget for this (device, name) is spent — the only terminal 429. */
 export function isClaimAttemptsExhausted(err: unknown): boolean {
   const data = accountServiceRefusal(err)
   return Number(data?.status) === 429 && data?.reason === "claim_attempts_exhausted"
 }
 
-/**
- * The machine-readable refusal reason a /domain/sign 409 carries. `claim_inflight` (our own
- * reservation is mid-sign) and `claim_superseded` (a concurrent request re-issued the reservation)
- * clear within seconds. `claim_conflict` (a still-live grant binds this device+name to a different
- * address) clears only when that grant's deadline lapses: no retry inside the window can succeed.
- * None of them means "the name is taken".
- */
 export function claimRefusalReason(err: unknown): string | undefined {
   const data = accountServiceRefusal(err)
   return Number(data?.status) === 409 ? data?.reason : undefined
@@ -144,42 +103,23 @@ export function isClaimConflict(err: unknown): boolean {
   return claimRefusalReason(err) === "claim_conflict"
 }
 
-/** The three refusals above that end on their own. Every other one is terminal to a retry. */
 const SELF_CLEARING_REFUSALS: readonly string[] = [
   "claim_conflict",
   "claim_inflight",
   "claim_superseded",
 ]
 
-/**
- * How long `withClaimRetry` waits a refusal out. Neither bound that ends one is readable from the
- * client: `claim_inflight` ends with the service's reservation lease and `claim_conflict` with the
- * issued grant's validity window, and no route or config profile publishes either. The budget is
- * sized for what actually races on this path (a concurrent sign, a superseded reservation) and
- * stops far short of the minutes an abandoned lease or a live grant can take. Past it the caller
- * tells the user to come back rather than holding a spinner open.
- */
 export const CLAIM_RETRY_BUDGET_MS = 30_000
 const CLAIM_RETRY_BASE_MS = 400
 const CLAIM_RETRY_MAX_GAP_MS = 6_000
 
 export interface ClaimRetryOptions {
-  /** Wall-clock budget across attempts. A request already in flight is never cut short. */
   budgetMs?: number
-  /** Fires once, with the reason, when the first refusal turns the call into a wait. */
   onWait?: (reason: string) => void
-  /** The page's wall time, ms epoch: the budget counts on it. */
   now: () => number
-  /** The page's seconds clock: each wait ends on its tick. */
   seconds: ReadonlyStore<number>
 }
 
-/**
- * Runs `attempt`, waiting out the self-clearing `/domain/sign` refusals with exponential backoff.
- * Anything else — a terminal refusal, a spent attempts budget, a network fault — propagates on the
- * first throw, so only a state the service itself calls wait-and-retry ever costs the caller a wait.
- * The refusal that ends the wait is what surfaces, so callers can still name what they waited for.
- */
 export async function withClaimRetry<T>(
   attempt: () => Promise<T>,
   opts: ClaimRetryOptions,
@@ -205,13 +145,11 @@ export async function withClaimRetry<T>(
   }
 }
 
-/** The name-policy 409: the name is reserved by another user. */
 export function isNameReserved(err: unknown): boolean {
   const data = accountServiceRefusal(err)
   return Number(data?.status) === 409 && data?.reason === "name_reserved"
 }
 
-/** The name-policy 403: the name is blocklisted and can never be claimed. */
 export function isNameBlocked(err: unknown): boolean {
   const data = accountServiceRefusal(err)
   return Number(data?.status) === 403 && data?.reason === "name_blocked"
@@ -233,22 +171,14 @@ export class AccountServiceClient {
     opts: {
       timeoutMs?: number
       testMode?: boolean
-      /** Bootstrap-key request auth for `/domain/sign` — the sole gate registration uses (PR #1174). */
       bootstrapProvider?: BootstrapKeyProvider
-      /** Single-use token from a `?grant=` link, waiving the blocklist for the one name it names. */
       grantToken?: string
     } & (
       | {
-          /**
-           * Detection mode: construction needs no credential provider, open routes work, and gated
-           * routes throw — even under testMode, so a test can't accidentally mutate through a client
-           * meant only to read.
-           */
           readOnly: true
         }
       | {
           readOnly?: false
-          /** The page's wall time, ms epoch: a gated request signs its timestamp. */
           now: () => number
         }
     ),
@@ -269,31 +199,18 @@ export class AccountServiceClient {
     this.now = opts.readOnly ? undefined : opts.now
   }
 
-  /** The subject gated calls must carry as `keyId`: the bootstrap key's address. */
   get subject(): string | undefined {
     return this.bootstrapProvider?.subject
   }
 
-  /** A gated request's signed timestamp, in seconds. A read-only client has no clock to sign with. */
   private timestamp(path: string): number {
     if (!this.now) throw readOnlyCall(path)
     return Math.floor(this.now() / 1000)
   }
 
-  /**
-   * POST /domain/sign — gated; returns the EIP-712 NameClaim plus the operator-signed terms when configured.
-   *
-   * Bootstrap-key gated (PR #1174): the bootstrap provider signs the request's `clientDataHash` and
-   * the recovered address is both the header signer and the `keyId` the server binds the claim to,
-   * so `keyId` is taken from the provider, not the caller. Under `testMode` (sandbox, the e2e) the
-   * signature gate is a pass-through that takes the declared `keyId` as the subject: the provider's
-   * subject when one is set, so a prior golden-ticket entitlement is priced for the same subject,
-   * else the caller's synthetic id.
-   */
   async signDomain(req: {
     nameHash: Hex
     userAddress: Hex
-    /** Synthetic keyId for testMode without a bootstrap provider; ignored when one is set. */
     keyId?: string
   }): Promise<NameClaimResponse> {
     if (this.readOnly) throw readOnlyCall("/domain/sign")
@@ -309,7 +226,6 @@ export class AccountServiceClient {
       return this.postBootstrapSigned("/domain/sign", preimage, body)
     }
 
-    // testMode without a bootstrap key: the caller's synthetic id (or a placeholder).
     const keyId = req.keyId ?? "test"
     return this.postGated("/domain/sign", {
       keyId,
@@ -319,15 +235,10 @@ export class AccountServiceClient {
     })
   }
 
-  /** GET /domain/info — open route. */
   async domainInfo(): Promise<DomainInfoResponse> {
     return this.exchange("/domain/info", { method: "GET" })
   }
 
-  /**
-   * POST /domain/golden-ticket — spend a paylink's golden ticket for the reduced schedule. The
-   * proof is bound to this client's bootstrap subject, which also signs the request.
-   */
   async redeemGoldenTicket(req: GoldenTicketRedeemRequest): Promise<GoldenTicketRedeemResponse> {
     if (this.readOnly) throw readOnlyCall("/domain/golden-ticket")
     const owner = (this.bootstrapProvider?.subject ?? req.owner)?.toLowerCase()
@@ -349,10 +260,6 @@ export class AccountServiceClient {
     return this.postBootstrapSigned("/domain/golden-ticket", preimage, body)
   }
 
-  /**
-   * POST /domain/eligibility/claim — spend a past-user proof for the earned schedule. The proof's
-   * public `owner` is this client's bootstrap subject, which also signs the request.
-   */
   async claimPastUser(req: PastUserClaimRequest): Promise<PastUserClaimResponse> {
     if (this.readOnly) throw readOnlyCall("/domain/eligibility/claim")
     const keyId = this.bootstrapProvider?.subject.toLowerCase()
@@ -376,7 +283,6 @@ export class AccountServiceClient {
     return this.postGated(path, body)
   }
 
-  /** GET /domain/invite — the caller's invite code, created on the first call. */
   async inviteCode(): Promise<string> {
     const { code } = await this.signedInvite<{ code?: unknown }>("/domain/invite", "CODE")
     if (typeof code !== "string" || !code)
@@ -387,12 +293,10 @@ export class AccountServiceClient {
     return code
   }
 
-  /** POST /domain/invite/attribute — names the code this signup came from. */
   async attributeInvite(code: string): Promise<void> {
     await this.signedInvite("/domain/invite/attribute", "ATTRIBUTE", code)
   }
 
-  /** GET /domain/invite/status — the caller's referrals, by credit state. */
   async inviteStatus(): Promise<InviteStatus> {
     return this.signedInvite("/domain/invite/status", "STATUS")
   }
@@ -413,18 +317,7 @@ export class AccountServiceClient {
     return this.exchange(path, { headers }, { search })
   }
 
-  /**
-   * POST /domain/reservation — gated, read-only: the name hashes this client's bootstrap key has
-   * claimed. `timeoutMs` bounds the whole exchange, the reply body included, and ends it with a
-   * `timeout` code, never an `AbortError`, which web sign-in reads as a closed passkey prompt.
-   * Anything but a well-formed list throws, so no failure can read as "no claims". Never retried
-   * and never sends the grant token, which only `/domain/sign` spends.
-   */
-  async claimedNames(req: {
-    timeoutMs: number
-    /** Synthetic keyId for testMode only; ignored when a bootstrap provider is set. */
-    keyId?: string
-  }): Promise<Hex[]> {
+  async claimedNames(req: { timeoutMs: number; keyId?: string }): Promise<Hex[]> {
     const path = "/domain/reservation"
     const timestamp = this.timestamp(path)
     let keyId: string
@@ -461,10 +354,6 @@ export class AccountServiceClient {
     return nameHashes as Hex[]
   }
 
-  /**
-   * GET /domain/available probes the global name policy. With a grant, POST keeps the bearer token
-   * out of the URL and checks revocation and binding without consuming it. `/domain/sign` decides the claim.
-   */
   async availableNameDetails(
     nameHash: Hex,
     grantToken?: string,
@@ -497,18 +386,10 @@ export class AccountServiceClient {
     }
   }
 
-  /**
-   * POST /domain/draw — open: a random free name under `ensDomain`, with the grant the later sign
-   * spends. It needs no credential, and a draw sent again only leaves an unspent grant to expire.
-   */
   async drawName(ensDomain: string): Promise<DrawnNameResponse> {
     return this.post("/domain/draw", { ensDomain })
   }
 
-  /**
-   * POST /domain/eligibility/grant — open; spends a past-user proof once for a grant on `nameHash`,
-   * before any passkey exists. The proof is the credential, its `owner` unused.
-   */
   async pastUserGrant(req: {
     proof: Hex
     publicInputs: readonly [Hex, Hex, Hex, Hex]
@@ -517,22 +398,14 @@ export class AccountServiceClient {
     return this.post("/domain/eligibility/grant", req)
   }
 
-  /**
-   * POST /domain/eligibility/link — open; the paylink the signer of the campaign message holds, the
-   * same one each time, spending nothing, and `spent` when a proof of that signature was spent
-   * before. The plain signature is the credential. A signer off the list is refused with 404
-   * `past_user_not_listed`.
-   */
   async pastUserLink(req: { signature: Hex }): Promise<{ link?: string; spent?: boolean }> {
     return this.post("/domain/eligibility/link", req)
   }
 
-  /** Existing status-only view for callers that do not need the simultaneous blocklist state. */
   async availableName(nameHash: Hex): Promise<AvailabilityStatus> {
     return (await this.availableNameDetails(nameHash)).status
   }
 
-  /** The testMode pass-through: the server's gate takes the declared `keyId` unsigned. */
   private async postGated<T>(path: string, body: unknown): Promise<T> {
     if (this.readOnly) throw readOnlyCall(path)
     return this.post(path, body)
@@ -550,11 +423,6 @@ export class AccountServiceClient {
     })
   }
 
-  /**
-   * One request and its reply body, bounded by `ms`. Past it the request aborts and the call throws
-   * a `timeout` code, never an `AbortError`, which web sign-in reads as a closed passkey prompt.
-   * A failed request is never sent again: whoever owns the read retries it.
-   */
   private async exchange<T>(
     path: string,
     init: RequestInit,
@@ -568,7 +436,6 @@ export class AccountServiceClient {
     return within(answered, `account-service ${path}`, { ms }).finally(() => controller.abort())
   }
 
-  /** A refusal throws `accountService.refused`; see `accountServiceRefusal` for its `data`. */
   private async parse<T>(res: Response): Promise<T> {
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({} as Record<string, unknown>))

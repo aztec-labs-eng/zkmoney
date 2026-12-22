@@ -1,25 +1,11 @@
-/**
- * Wallet state for the active rollup, in its own SQLite database (`wallet_<rollupVersion>`) on
- * OPFS. Reads are synchronous, served from an in-memory copy loaded when the store opens; the copy
- * leaves out the accounts' persistent stores (`isStoreKey`), which `opfsBackend` reads. Writes
- * update that copy at once and commit to the database in call order: `setItem` / `removeItem` move
- * on, `commit*` resolve once the write is saved and reject when it fails. A failed write is dropped,
- * so reads never show a value the database will not hold.
- *
- * The database takes an exclusive per-directory lock while it is open, so it opens in one document
- * at a time: the active tab's. Without OPFS (Safari Private Browsing) and in demo mode the database
- * is in memory and nothing persistent is touched.
- */
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
 import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
 import { isStoreKey } from "./storageKeys"
 
-/** One write: a value, or `null` for a removal. */
 export type WalletOp = readonly [key: string, value: string | null]
 
-/** The database surface the module uses; the test suite substitutes an in-memory one. */
 export interface WalletDb extends DatabaseBackend {
   readonly persistent: boolean
   load(): Promise<{ state: Map<string, string> }>
@@ -28,7 +14,6 @@ export interface WalletDb extends DatabaseBackend {
 
 export interface WalletDbBackend {
   open(version: string, persistent: boolean): Promise<WalletDb>
-  /** Rollup versions that have a persistent wallet database on this origin. */
   list(): Promise<string[]>
 }
 
@@ -48,12 +33,10 @@ const opfsDatabases: WalletDbBackend = {
   list: listWalletDatabases,
 }
 
-/** Another document holds this database. */
 export function isWalletOpenElsewhere(e: unknown): boolean {
   return e instanceof Error && e.name === "SqlitePoolBusyError"
 }
 
-/** `read`, at the entry's turn, adds the writes of what it reads to `ops`. */
 type Entry = {
   ops: WalletOp[]
   settled: Promise<void>
@@ -66,20 +49,16 @@ type StoreState = {
   version?: string
   opening?: Promise<void>
   openingTarget?: string
-  /** Opens and closes, chained; `lifecycleBusy` counts those not yet settled. */
   lifecycle: Promise<unknown>
   lifecycleBusy: number
-  /** Advances on every close, so late callbacks from a closed store touch nothing. */
   generation: number
   committed: Map<string, string>
   pending: Entry[]
   chain: Promise<unknown>
   lostWrite?: unknown
-  /** The open `batch`, whose writes join one transaction. */
   batch?: Entry
 }
 
-/** One store per page, shared by every instance of this module. */
 const STORE_STATE = Symbol.for("zk.money/wallet-store")
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const store: StoreState = ((globalThis as { [STORE_STATE]?: StoreState })[STORE_STATE] ??= {
@@ -99,7 +78,6 @@ const bootOrderError = () =>
       "tab, and closes when another tab takes over.",
   )
 
-/** Whether this origin holds a wallet database for any rollup. */
 export async function walletDatabasesExist(): Promise<boolean> {
   return (await store.backend.list()).length > 0
 }
@@ -109,10 +87,6 @@ function openDb(): WalletDb {
   return store.db
 }
 
-/**
- * Opens `wallet_<version>`; a call for the database already open or opening joins it, and a call
- * for another one waits its turn. It resolves once the store is fully ready.
- */
 export function openWalletStore(
   version: string,
   { persistent }: { persistent: boolean },
@@ -139,7 +113,6 @@ export function openWalletStore(
   return run
 }
 
-/** Opens and closes run one at a time, in call order, so neither can act on the other's handle. */
 function inLifecycle(task: () => Promise<void>): Promise<void> {
   store.lifecycleBusy++
   const run = store.lifecycle.then(task).finally(() => store.lifecycleBusy--)
@@ -147,14 +120,8 @@ function inLifecycle(task: () => Promise<void>): Promise<void> {
   return run
 }
 
-/** Seconds between attempts at an open that failed for a reason other than a held database. */
 const OPEN_BACKOFF_S = [1, 1, 2]
 
-/**
- * A document that was just left can still hold its OPFS handles for a moment after its lock is
- * gone, so an open that fails for any reason but a held database is tried again, briefly. A held
- * database fails at once: another tab holds it until that tab closes or is taken over.
- */
 async function openDatabase(version: string, persistent: boolean): Promise<WalletDb> {
   try {
     return await retry(
@@ -187,15 +154,12 @@ async function openNow(version: string, persistent: boolean): Promise<void> {
   }
 }
 
-/** Closes the store after any open or close before it; a later `openWalletStore` starts clean. */
 export function closeWalletStore(): Promise<void> {
-  // A later open must not join one queued before this close.
   store.opening = undefined
   store.openingTarget = undefined
   return inLifecycle(closeNow)
 }
 
-/** Queued writes land before the handle closes; nothing from this store reaches the next one. */
 async function closeNow(): Promise<void> {
   const db = store.db
   if (!db) return resetState()
@@ -215,7 +179,6 @@ function resetState(): void {
   store.generation++
 }
 
-/** Waits until no write is queued, including writes queued while waiting. */
 async function drainQueue(): Promise<void> {
   for (;;) {
     const chain = store.chain
@@ -236,14 +199,12 @@ function view(): Map<string, string | null> {
   return merged
 }
 
-/** The copy holds what code not yet on the database reads: never the persistent stores' keys. */
 function legacyKeys(state: Map<string, string>): Map<string, string> {
   for (const key of state.keys()) if (isStoreKey(key)) state.delete(key)
   return state
 }
 
 function enqueue(ops: readonly WalletOp[]): Promise<void> {
-  // A write inside a batch joins it, so the batch keeps call order and one outcome.
   if (store.batch) {
     store.batch.ops.push(...intercept(ops))
     return store.batch.settled
@@ -296,7 +257,6 @@ function commitEntry(entry: Entry): Promise<void> {
 const commitListeners = new Set<(ops: readonly WalletOp[]) => void>()
 
 function background(ops: readonly WalletOp[]): void {
-  // Inside a batch the batch's caller hears the outcome.
   if (store.batch) {
     store.batch.ops.push(...intercept(ops))
     return
@@ -318,12 +278,10 @@ export const walletStorage = {
     }
     return store.committed.get(key) ?? null
   },
-  /** Called with each transaction's writes once they are saved, all in one store `batch`. */
   onCommit(listener: (ops: readonly WalletOp[]) => void): () => void {
     commitListeners.add(listener)
     return () => commitListeners.delete(listener)
   },
-  /** The saved value, ignoring writes not yet committed. */
   getCommitted(key: string): string | null {
     openDb()
     return store.committed.get(key) ?? null
@@ -344,14 +302,9 @@ export const walletStorage = {
   commitRemove(key: string): Promise<void> {
     return enqueue([[key, null]])
   },
-  /** Several writes as one transaction: all land or none do. */
   commitTransaction(ops: readonly WalletOp[]): Promise<void> {
     return enqueue(ops)
   },
-  /**
-   * Removes every key under `prefix` as one transaction, listed at its turn in the queue: a write
-   * queued before it, to the persistent stores' keys too, is removed with the rest.
-   */
   commitRemoveUnder(prefix: string): Promise<void> {
     if (store.batch) {
       throw new WalletError("invariant", "walletStorage.commitRemoveUnder runs outside a batch")
@@ -367,16 +320,11 @@ export const walletStorage = {
     store.pending.push(entry)
     return commitEntry(entry)
   },
-  /** The entries under `prefix` once every write queued before the call has landed. */
   async rangeQueued(prefix: string, opts?: RangeOptions): Promise<[string, string][]> {
     const db = openDb()
     await store.chain
     return db.range(prefix, opts)
   },
-  /**
-   * Runs `write` synchronously and commits every write it makes as one transaction; a nested
-   * batch joins the outer one and settles with it. Reads inside and after see the writes at once.
-   */
   batch(write: () => void): Promise<void> {
     openDb()
     if (store.batch) {
@@ -385,7 +333,6 @@ export const walletStorage = {
     }
     let settle!: { resolve: () => void; reject: (e: unknown) => void }
     const settled = new Promise<void>((resolve, reject) => (settle = { resolve, reject }))
-    // A nested caller that never awaits must not surface as an unhandled rejection.
     void bestEffort("unknown", settled)
     const entry: Entry = { ops: [], settled }
     store.pending.push(entry)
@@ -409,7 +356,6 @@ export const walletStorage = {
     commitEntry(entry).then(settle.resolve, settle.reject)
     return settled
   },
-  /** Resolves once every queued write has committed; rejects if a background write was lost. */
   async flush(): Promise<void> {
     if (!store.db) return
     await drainQueue()
@@ -421,10 +367,6 @@ export const walletStorage = {
   },
 }
 
-/**
- * The open wallet database as a `DatabaseBackend`. Its commits join the queue `walletStorage`
- * writes through, so both land in call order.
- */
 export const opfsBackend: DatabaseBackend = {
   get: async (key) => openDb().get(key),
   getMany: async (keys) => openDb().getMany(keys),
@@ -433,10 +375,8 @@ export const opfsBackend: DatabaseBackend = {
   durable: walletStoreIsPersistent,
 }
 
-/** Reads of other databases in flight, by store generation and key. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const otherReads = new Map<string, Promise<string[]>>()
-/** Work on other databases runs one at a time, since each holds the databases it opens. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let otherWork: Promise<unknown> = Promise.resolve()
 
@@ -446,11 +386,6 @@ function onOtherDatabases<T>(work: () => Promise<T>): Promise<T> {
   return run
 }
 
-/**
- * Removes `keys` from every other rollup's database. Opens all of them before touching any, so a
- * failed open removes nothing. A failure after that keeps the removals already committed; a retry
- * finishes the rest.
- */
 export function removeFromOtherDatabases(keys: readonly string[]): Promise<void> {
   return onOtherDatabases(async () => {
     if (!walletStoreIsPersistent()) return
@@ -466,13 +401,6 @@ export function removeFromOtherDatabases(keys: readonly string[]): Promise<void>
   })
 }
 
-/**
- * Reads `key` from every other rollup's database: what this browser kept before the wallet moved to
- * another rollup. A database another document holds, one that fails to read, or one without the key
- * is skipped; with `strict`, the first two fail the read, so a caller that needs every copy never
- * reads a partial set as whole. A store that is not persistent has no other databases to read.
- * Overlapping reads of one key share a result, so neither finds a database the other holds.
- */
 export function readFromOtherDatabases(
   key: string,
   opts: { strict?: boolean } = {},
@@ -493,11 +421,6 @@ async function readOtherDatabases(key: string, strict: boolean): Promise<string[
   return (await readKeysFromOthers([key], strict)).map((entries) => entries.get(key)!)
 }
 
-/**
- * Reads `keys` from every other rollup's database, one map per database that holds any of them,
- * so values that belong together come from one database. Skips databases as
- * `readFromOtherDatabases` does.
- */
 export function readEntriesFromOtherDatabases(
   keys: readonly string[],
 ): Promise<Array<Map<string, string>>> {
@@ -522,17 +445,11 @@ async function readKeysFromOthers(
   return found.filter((entries) => entries.size > 0)
 }
 
-/** One other rollup's database, loaded whole. */
 export interface OtherDatabase {
   version: string
   state: ReadonlyMap<string, string>
 }
 
-/**
- * Reads every other rollup's database whole, handing each to `read` while it is open. A database
- * another document holds or one that fails to read is skipped, or with `strict` fails the read, as
- * `readFromOtherDatabases`. Reads run one at a time with the other work on those databases.
- */
 export function loadFromOtherDatabases<T>(
   read: (db: OtherDatabase) => T,
   opts: { strict?: boolean } = {},
@@ -545,10 +462,6 @@ export function loadFromOtherDatabases<T>(
   )
 }
 
-/**
- * Runs `visit` on each other rollup's database while it is open. A database another document holds,
- * or one that fails, is skipped, or with `strict` fails the call.
- */
 async function visitOtherDatabases<T>(
   visit: (version: string, db: WalletDb) => Promise<T>,
   opts: { strict?: boolean } = {},
@@ -580,23 +493,14 @@ async function visitOtherDatabases<T>(
   return results
 }
 
-/**
- * Browser-test access, compiled into the e2e build (`VITE_E2E_WALLET_HOOK`) and UI capture only.
- * Playwright reads and seeds wallet state through `window.__zkmWalletStorage`, whose `*Other`
- * methods reach another rollup's database; a pre-boot `window.__zkmWalletSeed` lands before any
- * read, and `window.__zkmWalletWrite` may replace a value as it is written (return `undefined` to
- * keep it).
- */
 type TestWindow = {
   __zkmWalletStorage?: {
     ready: Promise<void>
-    /** Every key the database holds, the persistent stores' included, once queued writes land. */
     keys(): Promise<string[]>
     read(key: string): Promise<string | null>
     write(key: string, value: string): Promise<void>
     remove(key: string): Promise<void>
     flush(): Promise<void>
-    /** Another rollup's database: write entries into it, or read it back. */
     seedOther(version: string, entries: Record<string, string>): Promise<void>
     readOther(version: string): Promise<Record<string, string>>
   }
@@ -621,7 +525,6 @@ async function withOther<T>(version: string, run: (db: WalletDb) => Promise<T>):
   }
 }
 
-/** The page's database, so a test's writes reach the stores that follow its commits. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let testDatabase: Database | undefined
 
@@ -650,7 +553,6 @@ function installTestHook(): { opened(): void } | undefined {
     write: (key, value) => commit(key, value),
     remove: (key) => commit(key, null),
     flush: () => walletStorage.flush(),
-    // In turn with the page's own reads of other databases, which hold each one while they run.
     seedOther: (version, entries) =>
       onOtherDatabases(() => withOther(version, (db) => db.apply(Object.entries(entries)))),
     readOther: (version) =>

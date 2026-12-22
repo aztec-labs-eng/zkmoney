@@ -6,7 +6,6 @@ import { splitLinkKey, splitShareRequestId } from "../../src/core/split/splitKey
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex")
 
 describe("splitLinkKey", () => {
-  // A changed derivation strands every split already published: no device finds it again.
   it("derives the seed every published split is under", () => {
     expect(hex(splitLinkKey(new Fr(0x1234n), 0).seed)).toBe("2a30e9f7355d52b68f56ae7e5f6afc61")
   })
@@ -24,7 +23,6 @@ describe("splitLinkKey", () => {
 describe("splitShareRequestId", () => {
   const { seed } = splitLinkKey(new Fr(0x1234n), 0)
 
-  // The payer's page and the requester's devices each derive it, so a change splits them apart.
   it("derives the id a payer's send carries for each share", () => {
     expect(splitShareRequestId(seed, 1)).toBe(
       "0x2f103a3bc419cf7053047877b3c98b0556f30d6028e75643ef9b5e78e33c6538",

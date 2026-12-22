@@ -1,8 +1,3 @@
-/**
- * Settings recovery for a deposit address the previous Aztec generation handed out. That
- * generation's bundle is loaded only when this browser's own retired databases lack the address.
- * The cutover's import carries settled deposits only, so the record is copied here in any phase.
- */
 import { WalletError } from "@obsidion/core/errors"
 import { isRetiredRollupSource } from "@obsidion/core/oxide"
 import type { OxideEnvTuple, SourceGenerationSession } from "@obsidion/core/types"
@@ -23,7 +18,6 @@ import type { Address, PublicClient } from "viem"
 import { readSourceHistory } from "../migration/sourceHistoryReplay"
 import { sourceResolverKeys } from "../migration/sourceSipaSources"
 
-/** What the lookup reads of the session: the account, its deposit records and its key. */
 export type PreviousVersionSession = Pick<
   Session,
   "sipaDeposits" | "wallet" | "account" | "identity"
@@ -32,20 +26,12 @@ export type PreviousVersionSession = Pick<
   auth: Pick<RegistrationSeedStores["auth"], "getSecretKey">
 }
 
-/**
- * Copies `sipa`'s record from the previous generation into this rollup's store, when it has one.
- * `sourceChain` opens the account's chain on a retired tuple. Each call searches the resolver
- * addresses at one band of daily nonces from `resolverFrom`, and the first, from 0, also searches
- * the registration addresses and the history. Returns where the next band starts when nothing was
- * found and nonces remain.
- */
 export async function findPreviousVersionDeposit(
   session: PreviousVersionSession,
   sipa: Address,
   sourceChain: OpenSourceChain,
   resolverFrom = 0,
 ): Promise<number | undefined> {
-  // The lookup's account: a switch during it never writes into another account's store.
   const { sipaDeposits, wallet, account, auth, identity } = session
   if (!account) throw new WalletError("recovery.signedOut")
   const { storage } = session.page.platform
@@ -85,16 +71,13 @@ async function fromSourceGeneration(
     publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   const spans: ResolverSearchSpan<SipaDepositFields>[] = []
-  // A search that fails on one deployment still lets the others find the address.
   let failure: unknown
   const keep = (e: unknown) => {
     failure ??= e
     return null
   }
   for (const tuple of sources) {
-    // Only a source the refund also reads, so a found address can be refunded.
     if (!isRetiredRollupSource(tuple, current)) continue
-    // A deployment without SIPAs, such as Sky savings, handed out no deposit address.
     if (!tuple.depositSIPAImplementation && !tuple.registrationSIPAImplementation) continue
     const chain = await sourceChain(active, current, tuple).catch(keep)
     if (chain?.kind !== "generation") continue
@@ -106,7 +89,6 @@ async function fromSourceGeneration(
       scanHead,
       sipa,
     }
-    // A call for a later band follows a first one that searched these already.
     if (resolverFrom === 0) {
       const registration = await registrationDeposit({ ...search, handle }).catch(keep)
       if (registration) return { record: registration }
@@ -119,7 +101,6 @@ async function fromSourceGeneration(
       }).catch(keep)
       const record = db && retiredSipaDeposit(db, sipa)
       if (record) return { record }
-      // A short read may have missed the address, so the next call reads the history again.
       if (db?.partial) keep(new Error(`The v5 history of ${tuple.portal} read short`))
     }
     const span = await resolverSpan(search).catch(keep)
@@ -131,7 +112,6 @@ async function fromSourceGeneration(
   return found
 }
 
-/** `sipa` as one of the account's registration addresses on `tuple`, announced on L2 or not. */
 async function registrationDeposit(o: {
   page: Pick<Page, "config" | "chain">
   session: SourceGenerationSession
@@ -157,7 +137,6 @@ async function registrationDeposit(o: {
   return retiredSipaDeposit(retiredDatabaseOf(tuple.rollupVersion, items), o.sipa)
 }
 
-/** `tuple`'s resolver addresses over every day of the deployment, or null where no resolver served. */
 async function resolverSpan(o: {
   page: Pick<Page, "config" | "chain">
   session: SourceGenerationSession

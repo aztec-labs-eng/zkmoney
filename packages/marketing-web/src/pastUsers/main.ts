@@ -7,7 +7,6 @@ const root = document.querySelector<HTMLElement>("[data-offer]")!
 const verify = root.querySelector<HTMLAnchorElement>("[data-verify]")!
 verify.href = walletHref(walletUrl(location.hostname), location.href, document.referrer)
 const inApp = xBrowser(navigator.userAgent)
-// The view waits for the first count, so each visit counts under the offer it saw.
 const offer = mountOffer({
   root,
   read: () => readCount(countUrl(location.hostname), fetch),

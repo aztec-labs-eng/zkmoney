@@ -11,7 +11,6 @@ import { rotationDepsRead, type BackupRotationWork } from "./backupRotationTask"
 
 const NO_DRIVES = memoryStore<ReadonlyMap<string, RotationDrive>>(new Map()).readonly
 
-/** The drive of `owner`'s record; undefined while the session drives none. */
 export function useRotationDrive(
   work: BackupRotationWork | null,
   owner: string,
@@ -19,10 +18,6 @@ export function useRotationDrive(
   return useStore(work?.drives ?? NO_DRIVES, (drives) => drives.get(owner.toLowerCase()))
 }
 
-/**
- * Whether the rotation flow's dependencies for `owner` are built, which reading them starts, and
- * what a failed one retries: the account's unlock when that failed, else their build.
- */
 export function useRotationDeps(
   work: BackupRotationWork | null,
   owner: string | undefined,

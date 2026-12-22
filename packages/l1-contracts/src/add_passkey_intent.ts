@@ -3,13 +3,8 @@ import { type Address, type Hex, encodeAbiParameters } from 'viem';
 import type { R1PublicKeyArg } from './account.js';
 import { RECORD_ABI, type UserRecordArg } from './account_metadata_registry.js';
 
-/**
- * Mirrors `AddPasskeyIntent`: one user operation of `owner` that adds `key`, writes `record` and notifies the
- * NamePortal.
- */
 export type AddPasskeyIntent = {
   rollupVersion: bigint;
-  /** The L2 note recipient of the deposit. */
   recipientCommitment: Hex;
   owner: Address;
   nonce: bigint;
@@ -24,7 +19,6 @@ export function encodeAddPasskeyIntentData(intent: AddPasskeyIntent): Hex {
   return encodeAbiParameters(INTENT_ABI, [intent]);
 }
 
-/** The sweep proofs: the account's signature of the user operation hash. */
 export function encodeAddPasskeyProofs(signature: Hex): Hex {
   return encodeAbiParameters([{ type: 'bytes' }], [signature]);
 }

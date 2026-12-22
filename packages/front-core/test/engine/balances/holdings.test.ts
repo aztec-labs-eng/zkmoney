@@ -125,7 +125,6 @@ describe("savingsHoldings", () => {
   })
 })
 
-/** Sky savings as `main`'s wallet read them on a manifest, pinned to `portal`. */
 interface MainCase {
   manifest: "staging" | "prod"
   variant?: keyof typeof main.variants
@@ -239,7 +238,6 @@ describe("the committed staging and production manifests", () => {
         weth: executor.contracts.wethAdapter,
       },
     })
-    // Staging's executor has no Sky converter, so a DAI-to-USDS vault cannot run there.
     const missing = ["fea-multistep-v6c", "skyConverterAdapter"].join(" ")
     expect(rejected).toEqual([
       {

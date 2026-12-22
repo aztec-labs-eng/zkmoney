@@ -1,4 +1,3 @@
-/** What the deposit screen shows, from its flow's state. */
 import {
   holdArrival,
   permittedAccount,
@@ -16,22 +15,18 @@ import type {
 } from "./depositScreenTransition"
 import type { ShownAddress } from "../../sipa/depositTarget"
 
-/** The sheet the deposit modal shows over its own steps. */
 export type EntrySheet = DepositSheet | { kind: "switch"; wait: AccountWait }
 
-/** The account step the wallet has not granted yet, over the sheet it was asked from. */
 export function selectSwitch(
   s: DepositScreenState,
   wallet: Pick<WalletView, "account" | "accounts">,
 ): AccountWait | undefined {
   const wait = s.waits.account
-  // Granted, the held step carries on; showing it for that render remounts the sheet under it.
   return wait && wallet.account && !permittedAccount(wallet.accounts, wait.saved.address)
     ? wait
     : undefined
 }
 
-/** The sheet on top of the deposit modal: a sent deposit, then the account switch, then the rest. */
 export function selectEntrySheet(
   s: DepositScreenState,
   wallet: Pick<WalletView, "account" | "accounts">,
@@ -41,10 +36,6 @@ export function selectEntrySheet(
   return wait ? { kind: "switch", wait } : s.sheet
 }
 
-/**
- * Whether a send that may still land holds new funding: the saved hold, else the one reported on
- * this page. Funds reaching its address end it, and its deposit shows until the user closes it.
- */
 export function selectDepositHold(
   s: Pick<DepositScreenState, "held" | "closedArrival">,
   saved: UnresolvedSendState,
@@ -64,7 +55,6 @@ export function selectDepositHold(
   }
 }
 
-/** A demo page's fixture address for the account's name, while the start holds no address back. */
 export function selectDemoAddress(
   demoDepositAddress: ((tag: string) => ShownAddress) | undefined,
   s: Pick<DepositScreenState, "start">,
@@ -77,12 +67,6 @@ export function selectDemoAddress(
     : undefined
 }
 
-/**
- * Whether the screen reads the pool for an address nobody was shown: nothing shows, none was
- * refused or failed, and no user flow or send that may still land holds new funding. The coin row
- * derives a fresh one. While a sent deposit's detail is open, the next address waits for the user
- * to come back to the sheet.
- */
 export const selectPoolRead = (
   s: Pick<DepositScreenState, "sheet" | "start">,
   handOut: { capped: boolean; failed: boolean },
@@ -98,11 +82,6 @@ export const selectPoolRead = (
   s.sheet?.kind !== "sent" &&
   hold.status === "none"
 
-/**
- * What the screen shows of its quote. A read on its way shows as pending, over a failure too, and a
- * failed read shows as failed even when an older quote is kept: nothing is funded on a fee that may
- * be out of date.
- */
 export function selectQuote(s: QueryState<DepositDisplayFacts>): {
   facts?: DepositDisplayFacts
   pending: boolean

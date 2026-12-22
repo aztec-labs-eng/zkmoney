@@ -13,28 +13,21 @@ const USER_PAYLOAD_TYPES = ['uint8', 'address', 'uint128', 'uint128', 'bytes32',
 const USER_PAYLOAD_BYTES = 101;
 const RECOVERY_COMMITMENT_BITS = 248n;
 
-/** The output token of a stablecoin withdrawal, numbered as the executor's routes. */
 export enum StablecoinWithdrawalRoute {
   USDC = 0,
   USDT = 1,
-  /** The portal's asset as is, on every chain. */
   DAI = 2,
 }
 
-/** The payload of a stablecoin withdrawal. With a memo of up to 57 bytes, it fits in one recovery chunk. */
 export interface StablecoinWithdrawalPayload {
   route: StablecoinWithdrawalRoute;
   recipient: EthAddress;
-  /** DAI to pay as ETH. 0 for no ETH. */
   daiForGas: bigint;
-  /** The least output token, in its decimals, that `recipient` gets. Not read for the DAI route. */
   minOut: bigint;
-  /** Opens to the account that signs `recover`. */
   recoveryCommitment: Hex;
   relayerTip: bigint;
 }
 
-/** Throws on a recovery commitment that `recover` could never open. */
 export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalPayload): Buffer {
   const commitment = BigInt(payload.recoveryCommitment);
   if (commitment === 0n || commitment >> RECOVERY_COMMITMENT_BITS !== 0n) {
@@ -85,7 +78,6 @@ export function assertStablecoinWithdrawalTip(
   }
 }
 
-/** The tokens left after the withdrawal fee. Throws if none are left, because the executor then reverts. */
 export function stablecoinWithdrawalNetAmount(amount: bigint, proverTip: bigint, withdrawalFee: bigint): bigint {
   const executorAmount = withdrawalExecutionAmount(amount, proverTip);
   if (executorAmount <= withdrawalFee) {
@@ -102,11 +94,6 @@ function assertStablecoinWithdrawalRecipient(recipient: EthAddress): void {
   }
 }
 
-/**
- * Build the executor call that routes a refund through the canonical stablecoin withdrawal executor: the
- * executor pays `relayerTip` to the relayer-named `tipRecipient` and the remainder to `recipient`.
- * The payload commits to no recovery account, because `recover` cannot reach a refund.
- */
 export function buildStablecoinExecutorCall(args: {
   executor: EthAddress;
   recipient: EthAddress;

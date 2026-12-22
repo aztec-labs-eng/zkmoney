@@ -1,4 +1,3 @@
-/** Receive's code Task over memory codes, run by a runtime on the test's fake clock. */
 import { afterEach, beforeEach, vi } from "vitest"
 import { createReceiveVisits, startRuntime } from "@obsidion/front-core/headless"
 import { later, sessions } from "../../../../front-core/test/engine/taskTable"
@@ -11,7 +10,6 @@ const TODAY = Math.floor(NOW / 86_400_000)
 export const at = (n: number): ReadyAddress => ({ address: addr(n), day: TODAY })
 const ends: (() => void)[] = []
 
-/** Fake timers at `NOW`, a quiet `console.warn`, and each test's runtimes and readers ended. */
 export function receiveClock() {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -25,10 +23,6 @@ export function receiveClock() {
   })
 }
 
-/**
- * The Task in a session's runtime, with its services ready, as a wallet's, or never ready, as a demo
- * page's. `show` reads the visit as Receive does, and returns how Receive leaves.
- */
 export function receiveWork(
   ready: Array<ReadyAddress | null>,
   {
@@ -63,7 +57,6 @@ export function receiveWork(
     work,
     runs,
     build,
-    /** The token's Service rebuilds: it is pending until `build`. */
     rebuild: () => token.lose(),
     wake: (task: typeof work.task) => runtime!.wake(task),
     show: () => {

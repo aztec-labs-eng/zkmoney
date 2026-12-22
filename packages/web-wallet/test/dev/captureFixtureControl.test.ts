@@ -52,7 +52,6 @@ it("clears: the bucket is empty until a capacity Check again, then full and newe
       token: `0x${"cd".repeat(20)}`,
     }),
   )
-  // A read clears a confirmed capacity blocker only when its fetchedAt is later than the blocker's.
   const read = async (next: Promise<PortalCapacityState>) => {
     const state = await next
     return state.status === "fresh"

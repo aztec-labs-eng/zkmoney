@@ -1,4 +1,3 @@
-/** Guards: no address while the claim is unsettled; no early spot; the right QR. */
 import { WalletError } from "@obsidion/core/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -17,7 +16,6 @@ import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
-/** The pool reads empty (the open's limit-0 read refuses), and the coin row derives. */
 const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
   if ((args[1] as { publishingLimit?: number } | undefined)?.publishingLimit === 0) {
     throw new WalletError("deposit.addressesPublishing")
@@ -27,20 +25,16 @@ const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
 const depositAddress = vi.fn<(...args: unknown[]) => Promise<DepositAddress>>(resolveDefault)
 const MANIFEST_TOKEN = vi.hoisted(() => "0x00000000000000000000000000000000000000bb" as Hex)
 
-// Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: { networkId: "0xnet" } }
 
 const navigate = vi.hoisted(() => vi.fn())
-// What the rail observes at the address.
 const held = vi.hoisted(() => vi.fn(async (): Promise<bigint> => 0n))
-// Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-// One instance, like the session's: the screen keys effects off its identity.
 const gateway = { depositAddress }
 vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken } = await import("../../support/depositTokens")
@@ -80,17 +74,11 @@ const { default: depositCopy } = await import(
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
-/**
- * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
- * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
- * opens the address sheet.
- */
 const { openTestSession } = await import("../../support/session")
 const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
 const { testPage } = await import("../../support/page")
 const deviceDb = testPage().database
 const { testAnalytics } = await import("../../support/analytics")
-// Both streams into one record, as the screen sends them.
 const fireEvent = vi.fn()
 const sends = [
   vi.spyOn(testAnalytics(), "fireEvent").mockImplementation(fireEvent),
@@ -100,7 +88,6 @@ afterAll(() => sends.forEach((send) => send.mockRestore()))
 const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
 let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(async () => {
-  // An account's session: a visitor's files no registration.
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
   const session = openTestSession({
     capacity: capacityFake,
@@ -115,7 +102,6 @@ beforeEach(async () => {
 })
 afterEach(closeTestSession)
 
-/** Home, saying whether Add money opened over it. */
 function Home() {
   const { state } = useLocation()
   return <i data-testid="home" data-add-money={asksAddMoney(state)} />
@@ -126,7 +112,6 @@ describe("DepositScreen — claiming gate", () => {
   let root: Root
 
   let seeded: PendingRegistrationRecord
-  /** Lays `patch` over the seeded record, as the writers would leave it. */
   const patch = (fields: Partial<PendingRegistrationRecord>) =>
     seedRegistration((seeded = { ...seeded, ...fields }))
   const saveTerms = (terms: RegistrationTerms) => patch({ terms })
@@ -158,7 +143,6 @@ describe("DepositScreen — claiming gate", () => {
     return { upsert: patch }
   }
 
-  /** The deposit modal, on the flow's first step, whose picks lead to the method step. */
   const render = () =>
     act(async () => {
       root.render(
@@ -170,7 +154,6 @@ describe("DepositScreen — claiming gate", () => {
       )
     })
 
-  /** Home's deposit sheet, as ActivationHome hosts it. */
   const renderSheet = (onClose = vi.fn()) =>
     act(async () => {
       root.render(
@@ -181,7 +164,6 @@ describe("DepositScreen — claiming gate", () => {
         </MemoryRouter>,
       )
     })
-  /** /deposit reached by URL, with Home and the pending step a route away. */
   const renderRoute = () =>
     act(async () => {
       root.render(
@@ -204,10 +186,8 @@ describe("DepositScreen — claiming gate", () => {
     if (row) await act(async () => row.click())
     else await openDepositSheet("TEST")
   }
-  // The funding sheet's amount field: the sheet is a step of the deposit flow's dialog.
   const fundSheet = () => document.querySelector("[aria-label='Amount to send']")
 
-  /** First visit opens the privacy disclaimer in front of the coin list. */
   const dismissDisclaimer = () =>
     act(async () => {
       const gotIt = [...container.querySelectorAll("button")].find(
@@ -239,8 +219,6 @@ describe("DepositScreen — claiming gate", () => {
     await seedPendingClaim()
     await render()
 
-    // The claim hold covers the connected-wallet rail too: nothing opens a picker or resolves an
-    // address while the name is still landing.
     expect(container.textContent).toContain("still being claimed")
     expect(container.querySelector("[data-testid='deposit-connect-link']")).toBeNull()
     expect(depositAddress).not.toHaveBeenCalled()
@@ -265,7 +243,6 @@ describe("DepositScreen — claiming gate", () => {
       `Deposit at least ${usd(PAID_ASK)} to activate your account.`,
     )
     expect(document.body.innerHTML).toContain(`0x${"5a".repeat(20)}`)
-    // The registration's address reports from its record's creation, never as a plain deposit's.
     expect(fireEvent.mock.calls.map(([e]) => e)).not.toContain("deposit_address_shown")
     expect(depositAddress).not.toHaveBeenCalled()
   })
@@ -283,7 +260,6 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("sends /deposit for an owed registration that needs a check straight to its pending step", async () => {
-    // A link's claim funds a ticket sign-up: only the pending step runs it.
     await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
     await saveTerms({ deadline: 0, paylinkFunded: true, paylinkId: "link-1" })
     await renderRoute()
@@ -362,7 +338,6 @@ describe("DepositScreen — claiming gate", () => {
 
   it("shows paused registrations on Home's sheet instead of sending them to the pending step", async () => {
     await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
-    // A claim signed without a schedule leaves the price to the deployment, which prices none.
     await saveTerms({ deadline: Math.floor(Date.now() / 1000) + 3600 })
     const session = openedTestSession()!
     const facts = session.registrationAsk
@@ -385,7 +360,6 @@ describe("DepositScreen — claiming gate", () => {
 
   it("holds Home's sheet while a transfer an earlier build saved may still land, and asks once it is gone", async () => {
     await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId, broadcast: false })
-    // That build's pay block saved its transfer's hash and dropped its send hold before the receipt.
     const txHash = ("0x" + "7e".repeat(32)) as Hex
     await patch({
       tagConfirmed: true,
@@ -401,7 +375,6 @@ describe("DepositScreen — claiming gate", () => {
     expect(byId("deposit-coin-continue")).toBeNull()
     expect(byId("deposit-address")).toBeNull()
 
-    // The chain shows the transfer never lands: the saved hash goes, as a failed submission leaves it.
     await act(async () => {
       await patch({ submittedFunding: undefined })
     })
@@ -419,7 +392,6 @@ describe("DepositScreen — claiming gate", () => {
 
     await openCoin()
 
-    // Desktop layout: the code sits in the sheet.
     const qr = container.querySelector("[aria-label='Deposit address QR code']")
     expect(qr?.innerHTML).toContain(
       `ethereum:${MANIFEST_TOKEN}@${defaultConfig.l1ChainId}/transfer?address=0xdeadbeef`,
@@ -428,7 +400,6 @@ describe("DepositScreen — claiming gate", () => {
 
   it("keeps a registration address short of its floor waiting instead of spotting it", async () => {
     await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
-    // The earned schedule's minimum is above the 0.1 cut, so its floor is the fee plus the minimum.
     const floor = RANDOM.fee + RANDOM.min
     await saveTerms({
       deadline: 0,
@@ -449,7 +420,6 @@ describe("DepositScreen — claiming gate", () => {
       expect(check).toHaveBeenCalled()
       expect(container.textContent).not.toContain("spotted")
       expect(fireEvent).not.toHaveBeenCalledWith("deposit_funded", expect.anything())
-      // At the floor the sweep accepts it, so the screen spots it.
       held.mockResolvedValue(floor)
       await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
       expect(fireEvent).toHaveBeenCalledWith("deposit_funded", {
@@ -466,7 +436,6 @@ describe("DepositScreen — claiming gate", () => {
   it("carries one connect click through to the funding sheet when the wallet lands", async () => {
     localStorage.clear()
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
-    // A pool hit gives the sheet an address to fund without a derivation.
     depositAddress.mockResolvedValueOnce({ address: "0xp001ed", name: "alice.oxide.eth" })
     await render()
     await openCoin()
@@ -474,11 +443,9 @@ describe("DepositScreen — claiming gate", () => {
     const connect = await backToMethod()
     await act(async () => connect!.click())
 
-    // The wallet picker is open and there is still nothing to fund from.
     await act(async () => wallet.set({ connecting: true }))
     expect(fundSheet()).toBeNull()
 
-    // The account arrives a render later; the held intent opens the sheet with no second click.
     await act(async () => wallet.connect(ACCOUNT))
     expect(fundSheet()).not.toBeNull()
   })

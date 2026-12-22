@@ -14,7 +14,6 @@ class BusyError extends Error {
   name = "SqlitePoolBusyError"
 }
 
-/** The database file every tab opens, with the pool lock upstream takes in `open()`. */
 class Database {
   holder?: FakeStore
 }
@@ -40,11 +39,8 @@ class FakeStore {
 }
 
 interface TabOptions {
-  /** Holds each `open()` until it resolves. */
   openGate?: () => Promise<void>
-  /** Holds `close()` until it resolves. */
   closeGate?: Promise<void>
-  /** A store in memory takes no pool lock. */
   memory?: boolean
 }
 
@@ -105,7 +101,6 @@ let locks: FakeLocks
 let db: Database
 
 beforeEach(() => {
-  // On a whole second, so the page clock's ticks fall on the bounds the tests advance by.
   vi.useFakeTimers({ now: 1_700_000_000_000 })
   locks = new FakeLocks()
   db = new Database()
@@ -319,7 +314,6 @@ describe("ActiveTabLifecycle", () => {
     await settle()
     expect(a.state().kind).toBe("displaced")
     expect(b.state().kind).toBe("ready")
-    // The old tab's late open finds the database taken and leaves it alone.
     opening.resolve()
     await settle()
     expect(a.stores).toHaveLength(0)

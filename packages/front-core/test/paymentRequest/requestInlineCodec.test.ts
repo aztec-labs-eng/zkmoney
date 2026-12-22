@@ -9,11 +9,6 @@ import {
 } from "../../src/index.js"
 import type { Failure } from "../../src/engine/errors"
 
-/* -------------------------------------------------------------------------- */
-/*  Fixtures                                                                  */
-/* -------------------------------------------------------------------------- */
-
-// Valid BN254 field elements (below the 0x3064… modulus), lowercase.
 const REQUEST_ID_HEX = `0x${"0a".repeat(32)}`
 const TOKEN_ADDRESS_HEX = `0x${"1b".repeat(32)}`
 const REQUESTER_ADDRESS_HEX = `0x${"2c".repeat(32)}`
@@ -68,7 +63,6 @@ function bigintTo32(v: bigint): Buffer {
   return Buffer.from(v.toString(16).padStart(64, "0"), "hex")
 }
 
-/** Hand-built fragment from raw CBOR map entries — bypasses the encoder. */
 function rawFragment(entries: [number, unknown][]): string {
   return Buffer.from(cborEncode(new Map<number, unknown>(entries)))
     .toString("base64")
@@ -77,7 +71,6 @@ function rawFragment(entries: [number, unknown][]): string {
     .replace(/=+$/, "")
 }
 
-/** Baseline v3 map entries; override/delete keys per test. */
 function v3Entries(): Map<number, unknown> {
   return new Map<number, unknown>([
     [1, 3],
@@ -89,8 +82,6 @@ function v3Entries(): Map<number, unknown> {
   ])
 }
 
-// A fragment exactly as the pre-v2 encoder produced it: FORMAT=1, keys 1–8, no
-// decimals key. Proves the current decoder still reads links already in the wild.
 function encodeV1Fragment(p: {
   requestId: string
   requesterTag: string
@@ -98,7 +89,7 @@ function encodeV1Fragment(p: {
   networkId: string
 }): string {
   return rawFragment([
-    [1, 1], // KEY_FORMAT = v1
+    [1, 1],
     [2, p.requestId],
     [3, p.requesterTag],
     [4, amountBytes(p.amountAtomic)],
@@ -158,8 +149,6 @@ describe("requestInlineCodec", () => {
   })
 
   describe("wire-format stability", () => {
-    // Encoding is deterministic (fixed key order, no timestamps) — a change to
-    // the key numbering or field packing shows up as a fragment diff here.
     it("encodes deterministically", () => {
       expect(encodeRequestInline(fullPacket())).toBe(encodeRequestInline(fullPacket()))
       expect(encodeRequestInline(minimalPacket())).toBe(encodeRequestInline(minimalPacket()))
@@ -208,7 +197,7 @@ describe("requestInlineCodec", () => {
       for (const bad of [
         Buffer.alloc(31, 1),
         Buffer.alloc(33, 1),
-        Buffer.alloc(32, 0), // zero
+        Buffer.alloc(32, 0),
         bigintTo32(BN254_FR_MODULUS),
       ]) {
         const entries = v3Entries()
@@ -474,7 +463,7 @@ describe("requestInlineCodec", () => {
 
     it("rejects a payload over the size cap", () => {
       const entries = v3Entries()
-      entries.set(6, "x".repeat(600)) // note blows past MAX_FRAGMENT_BYTES=512
+      entries.set(6, "x".repeat(600))
       expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(rejected)
     })
 

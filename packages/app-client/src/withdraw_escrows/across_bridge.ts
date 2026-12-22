@@ -19,7 +19,6 @@ import {
   swappedAtPeg,
 } from './escrow_withdrawal.js';
 
-/** `acrossInputToken` is USDC or USDT. */
 export type AcrossBridgeRoute = {
   acrossInputToken: EthAddress;
   destinationChainId: bigint;
@@ -27,7 +26,6 @@ export type AcrossBridgeRoute = {
   acrossOutputTokenDecimals: number;
 };
 
-/** For a route that is not here, build the `AcrossBridgeRoute` yourself. */
 export const ACROSS_EVM_DESTINATIONS = {
   USDT: {
     arbitrum: { chainId: 42_161n, address: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9', decimals: 6 },
@@ -49,7 +47,6 @@ export const ACROSS_EVM_DESTINATIONS = {
     arc: { chainId: 5_042n, address: '0x3600000000000000000000000000000000000000', decimals: 6 },
     avalanche: { chainId: 43_114n, address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', decimals: 6 },
     base: { chainId: 8_453n, address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
-    // Binance-Peg USDC (18 decimals). Circle does not issue USDC on BNB.
     bnb: { chainId: 56n, address: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', decimals: 18 },
     hyperEvm: { chainId: 999n, address: '0xb88339CB7199b77E23DB6E890353E22632Ba630f', decimals: 6 },
     ink: { chainId: 57_073n, address: '0x2D270e6886d130D724215A266106e6832161EAEd', decimals: 6 },
@@ -57,7 +54,6 @@ export const ACROSS_EVM_DESTINATIONS = {
     monad: { chainId: 143n, address: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', decimals: 6 },
     opMainnet: { chainId: 10n, address: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', decimals: 6 },
     polygon: { chainId: 137n, address: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', decimals: 6 },
-    // Bridged USDC.e. Circle does not issue USDC on Tempo.
     tempo: { chainId: 4_217n, address: '0x20C000000000000000000000b9537d11c60E8b50', decimals: 6 },
     unichain: { chainId: 130n, address: '0x078D782b760474a361dDA0AF3839290b0EF57AD6', decimals: 6 },
     worldChain: { chainId: 480n, address: '0x79A02482A880bCE3F13e09Da970dC34db4CD24d1', decimals: 6 },
@@ -90,22 +86,15 @@ export function acrossEvmDestination<TInputToken extends AcrossInputToken>(
 }
 
 const ACROSS_PCT_SCALE = 10n ** 18n;
-/**
- * The gas fee can rise in the hours between the quote and the execution. The margin also covers the percentage fees
- * on the extra that the 3pool can pay above 1:1.
- */
 const ACROSS_GAS_FEE_MARGIN = 2n;
 
 export type AcrossBridgeQuoteArgs = EscrowFundingArgs & Pick<AcrossBridgeOnWithdrawArgs, 'route'>;
 
 export type AcrossBridgeQuote = {
-  /** In Across input token units. */
   acrossFee: bigint;
-  /** In Across output token units, at the swap floor. */
   minReceived: bigint;
 };
 
-/** Throws if the escrow would revert, or if Across would not fill its deposit. */
 export function quoteAcrossBridge(args: AcrossBridgeQuoteArgs, fees: AcrossFees): AcrossBridgeQuote {
   const { route } = args;
   if (!Object.values(ACROSS_INPUT_TOKENS).some(token => token.equals(route.acrossInputToken))) {
@@ -132,20 +121,14 @@ export function quoteAcrossBridge(args: AcrossBridgeQuoteArgs, fees: AcrossFees)
 }
 
 export interface AcrossBridgeOnWithdrawArgs extends EscrowWithdrawalArgs {
-  /**
-   * `contracts.acrossBridgeEscrowFactory` of the deployment's `across` feature, or the `acrossBridgeEscrowFactory` key of a
-   * bridge in a deployment without features.
-   */
   acrossBridgeEscrowFactory: EthAddress;
   route: AcrossBridgeRoute;
   recipient: EthAddress;
-  /** From `quoteAcrossBridge`. */
   acrossFee: bigint;
 }
 
 export type AcrossBridgeOnWithdraw = EscrowWithdrawal<AcrossBridgeEscrowArgs>;
 
-/** Builds the withdrawal to a counterfactual `AcrossBridgeEscrow` and the L1 operation that bridges it, for one L2 tx. */
 export function buildAcrossBridgeOnWithdraw(args: AcrossBridgeOnWithdrawArgs): AcrossBridgeOnWithdraw {
   const { route } = args;
   checkedMinReceived(args);

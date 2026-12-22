@@ -1,12 +1,3 @@
-/**
- * Accounting export of the activity feed in Koinly's universal CSV format: one row per settled
- * movement of funds, oldest first. Received only is a deposit, sent only a withdrawal; no row is
- * both, so nothing reads as a trade. An outgoing fee is on top of the amount sent, an incoming one
- * comes out of the amount received.
- *
- * Every kind of stored record is mapped through an exhaustive table, so a new transaction action,
- * phase, intent or feed item kind fails the build until someone decides how it is reported.
- */
 import { formatUnits } from "viem"
 import { PaylinkActionEnum, displayTokenSymbol } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
@@ -26,7 +17,6 @@ import type { MoveDirection, MoveRecord } from "../../../engine/moves/moveTransi
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
 import { rescale } from "../../../utils/rescale"
 
-/** The wallet never names wrapped ether: it counts as ETH. */
 const unwrapped = (symbol: string): string => (symbol === "WETH" ? "ETH" : symbol)
 
 export const ACTIVITY_CSV_COLUMNS = [
@@ -61,11 +51,9 @@ export type ActivityCsvType =
   | "Savings deposit"
   | "Savings withdrawal"
 
-/** `name` is a zk.money name without its "@", an email, or the user's own label for an address. */
 interface Counterparty {
   name?: string
   address?: string
-  /** "Aztec", "Ethereum", or a bridge's origin chain. */
   network?: string
 }
 
@@ -86,7 +74,6 @@ export interface ActivityCsvRow {
   ethereumTxHash?: string
 }
 
-/** The Main account's token: what transfers, deposits, Savings moves and upgrades are reported in. */
 export interface ActivityCsvToken {
   symbol: string
   decimals: number
@@ -94,43 +81,30 @@ export interface ActivityCsvToken {
 
 export interface ActivityCsvSources {
   walletToken: ActivityCsvToken
-  /** Transfers; a listed link's funding transfer is left out, as the link reports it. */
   transactions: readonly Transaction[]
-  /** Created links, with their funding's state. */
   links?: readonly { link: PaylinkRecord; status: TransactionStatus }[]
   items: readonly ActivityItem[]
-  /** The direction of the move in or out of Savings each burn funds, by the burn's local id. */
   moveBurns: ReadonlyMap<string, MoveDirection>
-  /**
-   * Moves in or out of Savings with no stored burn: a fresh device rebuilds an executor move, but
-   * not its burn's record.
-   */
   unburnedMoves: readonly MoveRecord[]
   requests: readonly PaymentRequest[]
-  /** What paid the deposits from another chain. */
   bridgeIns: readonly BridgeInRecord[]
   chainName: (chainId: number) => string
-  /** Whether the profile reads deposits' funding for bridge fills. */
   readsFills: boolean
 }
 
 export interface SavingsCsvSources {
   walletToken: ActivityCsvToken
   moves: readonly MoveRecord[]
-  /** The moves' burns by local id. */
   burns: ReadonlyMap<string, WithdrawalRecord>
-  /** Each priced holding's asset decimals, by holding id: a vault's figures are in its asset. */
   prices: ReadonlyMap<string, Pick<HoldingPrice, "assetDecimals">>
 }
 
-/** Only settled transactions moved funds; pending ones may still fail. */
 const TRANSACTION_SETTLED: Record<TransactionStatus, boolean> = {
   success: true,
   pending: false,
   failed: false,
 }
 
-/** A withdrawal counts once funds left the escrow on Ethereum: paid out, or recovered after a failed swap. */
 const WITHDRAWAL_SETTLED: Record<WithdrawalPhase, boolean> = {
   done: true,
   recovered: true,
@@ -144,7 +118,6 @@ const WITHDRAWAL_SETTLED: Record<WithdrawalPhase, boolean> = {
   failed: false,
 }
 
-/** A deposit counts once credited. A recovered one went back out on Ethereum and never reached the balance. */
 const DEPOSIT_SETTLED: Record<SIPADepositPhase, boolean> = {
   claimed: true,
   resolved: false,
@@ -158,7 +131,6 @@ const DEPOSIT_SETTLED: Record<SIPADepositPhase, boolean> = {
   recovered: false,
 }
 
-/** An upgrade's batch has left the old version once its refund executed on L1. */
 const UPGRADE_SETTLED: Record<UpgradeBatchItem["state"], boolean> = {
   planned: false,
   sent: false,
@@ -168,7 +140,6 @@ const UPGRADE_SETTLED: Record<UpgradeBatchItem["state"], boolean> = {
 
 type TxRow = (tx: Transaction, token: ActivityCsvToken) => ActivityCsvRow
 
-/** null: the action moves no funds, or its movement is reported by another row. */
 const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
   send: (tx, token) => ({
     ...txBase(tx),
@@ -188,7 +159,6 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
       "senderL2Address" in tx ? tx.senderL2Address : undefined,
     ),
   }),
-  // Test-network funds with no value.
   faucet: null,
   [PaylinkActionEnum.PAY]: (tx, token) => ({
     ...txBase(tx),
@@ -206,7 +176,6 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
     type: "Payment link refunded",
     received: txMoney(tx, token),
   }),
-  // Status words, not movements: the funds move on the CLAIM and CLAIM_BACK rows.
   [PaylinkActionEnum.REFUNDED]: null,
   [PaylinkActionEnum.CLAIMED]: null,
   contract_call: null,
@@ -252,7 +221,6 @@ type ItemRows = (item: ActivityItem, ctx: ItemContext) => ActivityCsvRow[]
 interface ItemContext {
   walletToken: ActivityCsvToken
   migrationArrivals: ReadonlySet<string>
-  /** The deposit payments fulfilled requests count, by `paymentKey`. */
   requestPayments: ReadonlySet<string>
   bridgeIns: readonly BridgeInRecord[]
   chainName: (chainId: number) => string
@@ -263,13 +231,11 @@ interface ItemContext {
 const paymentKey = (address: string, inboxIndex: string | undefined) =>
   `${address.toLowerCase()}:${inboxIndex ?? ""}`
 
-/** Feed items by kind. Transfer kinds are reported from the stored transactions instead. */
 const ITEM_KIND: Record<ActivityItem["kind"], ItemRows> = {
   "bridge.withdrawal": (item, ctx) =>
     item.kind === "bridge.withdrawal" && WITHDRAWAL_SETTLED[item.record.phase]
       ? [withdrawalRow(item.record, ctx.moveBurns.get(item.record.localId))]
       : [],
-  // A past payment split out of its address's record is reported among that record's sweeps.
   "bridge.sipaDeposit": (item, ctx) =>
     item.kind === "bridge.sipaDeposit" && !item.payment ? depositRows(item.record, ctx) : [],
   "upgrade.batch": (item, ctx) =>
@@ -278,7 +244,6 @@ const ITEM_KIND: Record<ActivityItem["kind"], ItemRows> = {
       : [],
 }
 
-/** Every stored kind the export has a rule for; the tests pin each one. */
 export const ACTIVITY_CSV_COVERAGE = {
   transactionActions: Object.keys(TRANSACTION_ACTION),
   transactionStatuses: Object.keys(TRANSACTION_SETTLED),
@@ -326,12 +291,6 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
   return [...txRows, ...itemRows, ...moveRows].sort((a, b) => a.timestampMs - b.timestampMs)
 }
 
-/**
- * The Savings account's rows: each move as that side sees it, in the wallet token, once its deposit
- * is claimed where the funds land. In: what the vault took, the figure the earnings basis counts,
- * else its quote's, else what the move burned. Out: what landed on Main, with the rest of what the
- * vault paid as the fee. A vault's figures are unknown while its holding is unpriced.
- */
 export function buildSavingsCsvRows({
   walletToken: { symbol, decimals },
   moves,
@@ -340,13 +299,11 @@ export function buildSavingsCsvRows({
 }: SavingsCsvSources): ActivityCsvRow[] {
   return moves
     .flatMap((move): ActivityCsvRow[] => {
-      // A swap's funds stay in Savings.
       if (move.phase !== "claimed" || !move.deposit || move.intoHoldingId !== undefined) return []
       const burn =
         move.withdrawalLocalId === undefined ? undefined : burns.get(move.withdrawalLocalId)
       const landed = move.deposit.amount
       const price = prices.get(move.holdingId)
-      /** An amount of the vault's asset, in the wallet token's units. */
       const assets = (amount: bigint | undefined) =>
         amount === undefined || !price ? undefined : rescale(amount, price.assetDecimals, decimals)
       const paid = assets(move.assets)
@@ -404,7 +361,6 @@ function csvFile(rows: readonly ActivityCsvRow[]): string {
         [row.type, row.counterparty?.name, row.counterparty?.address, row.note]
           .filter(Boolean)
           .join(" · "),
-        // The Ethereum side is what an imported Ethereum wallet shares, so it matches the transfer.
         row.ethereumTxHash ?? row.aztecTxHash,
       ].map(cell),
     ),
@@ -417,7 +373,6 @@ export function activityCsvFileName(now: Date, account: "main" | "savings" = "ma
   return `zkmoney-${feed}-${now.toISOString().slice(0, 10)}.csv`
 }
 
-/** Quotes as RFC 4180 needs, and stops a spreadsheet reading text as a formula. */
 function cell(value: string | undefined): string {
   if (!value) return ""
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
@@ -440,7 +395,6 @@ function txMoney(tx: Transaction, walletToken: ActivityCsvToken): Money | undefi
   }
 }
 
-/** `nameOrAddress` is a stored party: a zk.money name, or an address where none was known. */
 function aztecCounterparty(nameOrAddress?: string, address?: string): Counterparty | undefined {
   const isAddress = !!nameOrAddress?.startsWith("0x")
   const name = isAddress ? undefined : nameOrAddress?.replace(/^@/, "")
@@ -450,22 +404,17 @@ function aztecCounterparty(nameOrAddress?: string, address?: string): Counterpar
   return { name, address: resolved, network: "Aztec" }
 }
 
-/** Undefined for a non-positive amount: a fee the chain shows as none is left blank, not 0. */
 function money(atomic: bigint, decimals: number, currency: string): Money | undefined {
   return atomic > 0n ? { amount: formatUnits(atomic, decimals), currency } : undefined
 }
 
 function withdrawalRow(record: WithdrawalRecord, move?: MoveDirection): ActivityCsvRow {
   const { grossAtomic: gross, netAtomic: net } = withdrawalAmounts(record)
-  // An unwrap counts in ETH, recovered or not: the wallet never names wrapped ether.
   const currency = record.executorUnwrap ? "ETH" : displayTokenSymbol(record.tokenSymbol)
   const decimals = record.tokenDecimals
-  // A recovery pays out of the escrow on Ethereum; a bridge-out lands on its own chain.
   const recovered = record.phase === "recovered" && record.recoveryTarget
   const paidTo = recovered || record.recipient
   const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
-  // Only a direct withdrawal arrives in the burned token, so only its difference is a fee. A
-  // released unwrap paid what its tips and fee leave, one for one.
   const unwrapped = record.executorUnwrap && record.phase === "done" ? net : undefined
   const received =
     unwrapped ??
@@ -483,10 +432,6 @@ function withdrawalRow(record: WithdrawalRecord, move?: MoveDirection): Activity
   }
 }
 
-/**
- * Main's side of a move with no burn record: the DAI it burned moving in, landed or recovered, or
- * the DAI that landed moving out.
- */
 function unburnedMoveRow(move: MoveRecord, { walletToken }: ItemContext): ActivityCsvRow[] {
   const { symbol, decimals } = walletToken
   if (move.phase === "recovered" && move.direction === "in")
@@ -522,7 +467,6 @@ function unburnedMoveRow(move: MoveRecord, { walletToken }: ItemContext): Activi
   ]
 }
 
-/** What a batch's refund took off the old version. The migration executor takes no fee. */
 function upgradeRow(batch: UpgradeBatchItem, token: ActivityCsvToken): ActivityCsvRow {
   return {
     timestampMs: batch.startTime,
@@ -533,11 +477,6 @@ function upgradeRow(batch: UpgradeBatchItem, token: ActivityCsvToken): ActivityC
   }
 }
 
-/**
- * The sweeps a deposit is reported from: every ledger entry, whatever the address's current phase,
- * since a re-used address is mid-sweep again while its earlier credits stand. A record claimed
- * before the ledger existed has its latest, in its own token with no gross, once it is settled.
- */
 function settledSweeps(record: SipaDeposit): readonly Partial<SIPASweep>[] {
   if (record.sweeps?.length) return record.sweeps
   if (!DEPOSIT_SETTLED[record.phase]) return []
@@ -552,7 +491,6 @@ function settledSweeps(record: SipaDeposit): readonly Partial<SIPASweep>[] {
   ]
 }
 
-/** One row per claimed sweep: a re-used address is credited once per sweep. */
 function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
   const address = record.sipaAddress.toLowerCase()
   const kind = (sweep: Partial<SIPASweep>): DepositKind =>
@@ -570,26 +508,22 @@ function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
     ? { address: funder, network: "Ethereum" }
     : undefined
   return settledSweeps(record).map((sweep, i) => {
-    // As in `creditOf`: a sweep that names no token credited the wallet token.
     const currency = unwrapped(sweep.tokenSymbol || ctx.walletToken.symbol)
     const decimals = sweep.tokenDecimals ?? ctx.walletToken.decimals
     const sentCurrency = sweep.fundingTokenSymbol ? unwrapped(sweep.fundingTokenSymbol) : currency
     const sentDecimals = sweep.fundingTokenDecimals ?? decimals
     const sent = sweep.grossAmount != null ? BigInt(sweep.grossAmount) : undefined
     const net = sweep.netAmount != null ? BigInt(sweep.netAmount) : undefined
-    // A sweep swapped into another token has no fee in one currency: it reports the net alone.
     const gross =
       sent !== undefined && net !== undefined && sentCurrency === currency
         ? rescale(sent, sentDecimals, decimals)
         : undefined
     return {
-      // Dated at the sweep, when the funds it settled left the address and were credited.
       timestampMs: sweep.settledAt ?? record.startTime,
       type: DEPOSIT_TYPE[kind(sweep)],
       received: money(gross ?? net ?? 0n, decimals, currency),
       fee: gross === undefined ? undefined : money(gross - net!, decimals, currency),
       counterparty,
-      // The funding transfer is the user's own transaction, and it belongs to the first sweep.
       ethereumTxHash: (i === 0 ? record.fundingTxHash : undefined) ?? sweep.sweepTxHash,
     }
   })

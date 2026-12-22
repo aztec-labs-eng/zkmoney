@@ -40,7 +40,6 @@ const CHROME_MAC =
 const SAFARI_IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
 
-/** What Client Hints add once the async read resolves. */
 const HINTED_MAC: PasskeyTelemetryEnvironment = {
   posture: "laptop",
   userAgent: parseUserAgent({
@@ -57,7 +56,6 @@ const HINTED_MAC_PROPS = {
   browser_major: 140,
 }
 
-/** Every object any tracker in this file sent through the default harness. */
 const everySent: PasskeyCeremonyProps[] = []
 
 function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
@@ -82,7 +80,6 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
       userAgent: parseUserAgent({ userAgent: CHROME_MAC }),
     }),
     pageHideTarget,
-    // Rows here are compared whole; the extension and lock reads are exercised by their own tests below.
     extension: () => undefined as never,
     nativeLock: () => undefined,
     ...options,
@@ -96,19 +93,14 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
 }
 
 type Step = {
-  /** Holds the call after it issues, until this settles. */
   hold?: Promise<unknown>
-  /** How long the request takes on the tracker's clock. */
   takes?: number
   answer?: PasskeyAnswerEvidence
-  /** Thrown after the answer, or with no answer. */
   error?: unknown
   credentialId?: string
-  /** Returned with an assertion's result, as the passkey's user handle. */
   userHandle?: Uint8Array
 }
 
-/** Each call signals `issued`, then plays the next step. */
 function scripted(hook: PasskeyRequestHook, advance: (ms: number) => void, steps: Step[]) {
   async function play(kind: "create" | "assert", request: object): Promise<never> {
     const step = steps.shift() ?? {}
@@ -153,7 +145,6 @@ const assertRequest = (over: Partial<PasskeyAssertRequest> = {}): PasskeyAssertR
   ...over,
 })
 
-/** A phone over QR answering a creation, and this device answering an assertion. */
 const QR_CREATE: PasskeyAnswerEvidence = {
   authenticatorAttachment: "cross-platform",
   backupEligible: true,
@@ -488,7 +479,6 @@ describe("one event per attempt", () => {
         browser_major: 140,
       },
       expect.objectContaining({ ceremony: "sign_in", reason: "phone_unreachable" }),
-      // The same refusal on another flow is its own reading, not a repeat.
       expect.objectContaining({ ceremony: "unlock", flow: "unlock" }),
       expect.objectContaining({ ceremony: "unlock", flow: "deposit" }),
     ])
@@ -563,8 +553,6 @@ describe("each run owns the requests it makes", () => {
         challengeForChained: () => new Uint8Array(32),
       }),
     )
-    // The user gives up on the creation and signs in instead; the phone answers the create anyway,
-    // and the driver chains its assertion while the sign-in is the newest attempt.
     creating.superseded()
     const signingIn = h.telemetry.begin({ ceremony: "sign_in", flow: "enter" })
     const dismissed = deferred()
@@ -609,8 +597,6 @@ describe("each run owns the requests it makes", () => {
         { hold: holdA.promise, answer: QR_CREATE, takes: 20_000 },
       ]),
     )
-    // The creation waits at its phone steps while the sign-in asks, so it is the older attempt
-    // that asks last.
     const a = h.telemetry.begin({ ceremony: "create" })
     const creating = a.run(async (own) => {
       await gate.promise
@@ -760,7 +746,6 @@ describe("the laptop sheet's note", () => {
     await h.telemetry.track({ ceremony: "sign_in" }, (own) => own(ceremony).assert(assertRequest()))
     late.resolve()
     await replaced
-    // A replaced attempt still reports its own success, under its own note.
     expect(h.sent).toEqual([
       expect.objectContaining({ ceremony: "sign_in" }),
       expect.objectContaining({ ceremony: "create", phone_reach: "no_hybrid" }),
@@ -994,7 +979,6 @@ describe("end causes", () => {
     attempt.superseded()
     attempt.userCancelled()
     attempt.end({ outcome: "refused", reason: "phone_unreachable" })
-    // A run started after all that is the next attempt of the same kind, and reports as one.
     expect(
       await attempt.run(async () => (await ceremony.assert(assertRequest())).credentialId),
     ).toBe("cred-1")
@@ -1224,8 +1208,6 @@ describe("the phone's platform-authenticator answer", () => {
   })
 
   it("never holds the Client Hints environment back while it hangs", async () => {
-    // An Android phone: the user agent alone gives no OS major and reads Brave as Chrome; only the
-    // async Client Hints read does. A probe that never settles must not delay either.
     const CHROME_ANDROID =
       "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36"
     const hinted: PasskeyTelemetryEnvironment = {
@@ -1561,10 +1543,6 @@ describe("pagehide", () => {
     }
   })
 
-  /**
-   * A laptop creation over a phone: the create is issued and held; once it answers, the driver
-   * chains an assertion for the key material.
-   */
   function heldCreation(h: ReturnType<typeof harness>) {
     const fake = new FakePasskeyCeremony({
       onRequest: h.telemetry.requestHook,
@@ -1612,7 +1590,6 @@ describe("pagehide", () => {
     expect(h.sent).toHaveLength(1)
     expect(h.sent[0]).toMatchObject({ attempt: "1" })
 
-    // The chained assertion was not counted: the next attempt is the page's second.
     await h.telemetry.track({ ceremony: "sign_in" }, () =>
       ceremony.assert(assertRequest({ credentialIds: [created.created.credentialId] })),
     )
@@ -1629,7 +1606,6 @@ describe("pagehide", () => {
       aaguid: GPM_AAGUID,
     })
     const ceremony = h.telemetry.wrap(fake)
-    // The laptop route opens its attempt at the phone steps, and asks only once the user is ready.
     const attempt = h.telemetry.begin({ ceremony: "create", flow: "onboarding" })
     h.pageHide()
     expect(h.sent).toEqual([
@@ -2046,7 +2022,6 @@ describe("over the browser ceremony", () => {
     const ceremony = h.telemetry.wrap(
       new BrowserPasskeyCeremony(timerClock, timing, h.telemetry.requestHook),
     )
-    // Flags: attested data and backup eligible; then the iCloud id.
     const authData = new Uint8Array(37 + 16)
     authData[32] = 0x40 | 0x08
     authData.set(hexToBytes(APPLE_ICLOUD_AAGUID.replace(/-/g, "")), 37)
@@ -2200,7 +2175,6 @@ describe("a browser that labels another device's answer as this one's", () => {
     })
   }
 
-  /** Safari's label on a phone or key answer inside the window: this laptop's own. */
   const MISLABELLED_ASSERT: PasskeyAnswerEvidence = {
     authenticatorAttachment: "platform",
     backupEligible: true,
@@ -2286,14 +2260,12 @@ describe("where the passkey was made", () => {
     chip: "unknown",
   }
   const handleMadeOn = (provenance?: UserHandleProvenance) => encodeUserHandle("@alice", provenance)
-  /** The shape the web wrote before provenance: the name, then sixteen random bytes. */
   const LEGACY = new Uint8Array([
     ...new TextEncoder().encode("@alice"),
     0x00,
     ...new Uint8Array(16).fill(0x5a),
   ])
 
-  /** One tracked attempt asserting once per step, then everything the tracker sent. */
   async function asserting(
     steps: Step[],
     context: PasskeyAttemptContext = { ceremony: "sign_in" },

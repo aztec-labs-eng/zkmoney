@@ -43,7 +43,6 @@ const GLYPH: Record<ActivityType, string> = {
   moves: "arrow-up-right",
 }
 
-/** What a feed entry reads from the wallet, handed down by the feature that renders it. */
 export interface EntrySource {
   vaults: VaultFaces
   config: WordsContext["config"]
@@ -70,7 +69,6 @@ function useWords(item: FeedItem, { vaults, config, ensNames }: EntrySource): En
   })
 }
 
-/** Each kind's button name, as the feed's rows have always named it. */
 const ARIA: Record<FeedItem["kind"], string> = {
   tx: rowCopy.aria.transaction,
   link: rowCopy.aria.transaction,
@@ -86,7 +84,6 @@ const ARIA: Record<FeedItem["kind"], string> = {
   registration: rowCopy.aria.registration,
 }
 
-/** The status of a deposit, withdrawal or move that needs recovering; its tile takes the warning badge. */
 const NEEDS_RECOVERY = "Needs recovery" satisfies StatusLabel
 
 function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type: ActivityType }) {
@@ -143,13 +140,11 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
   )
 }
 
-/** One entry of Main's feed, in the Activity page's row. */
 export function ActivityFeedEntry({ item, source }: { item: FeedItem; source: EntrySource }) {
   const words = useWords(item, source)
   return <Entry item={item} words={words} type={activityType(item) ?? "received"} />
 }
 
-/** One Savings move, as the Savings account sees it. */
 export function SavingsFeedEntry({
   item,
   vaults,
@@ -157,7 +152,6 @@ export function SavingsFeedEntry({
 }: {
   item: MoveItem
   vaults: VaultFaces
-  /** The amount without its sign, as the Savings page lists its moves; the line says which way. */
   unsigned?: boolean
 }) {
   const host = useActivityHost()
@@ -172,17 +166,11 @@ export function SavingsFeedEntry({
   )
 }
 
-/**
- * An unpaid request on the Requests page. At the compact width and on a phone its actions sit under
- * it; on a wider desktop they sit after the amount. A request to you offers View, which opens it to pay, beside Decline. Nothing has
- * moved yet, so the amount is unsigned and uncolored.
- */
 export function RequestFeedEntry({
   item,
   leaving = false,
 }: {
   item: Of<"request">
-  /** Just cancelled: the row dims and folds away (Requests). */
   leaving?: boolean
 }) {
   const row = useRequestRow(item)
@@ -190,7 +178,6 @@ export function RequestFeedEntry({
   const { open, link, tag, counterparty, status, amount, anyAmount } = row
   const compact = useCompactLayout()
   const { actions } = row
-  // A note names a sent request: a link's title, or what a request to a tag asked for.
   const note = item.role === "incoming" ? undefined : item.request.note?.trim()
   return (
     <ActivityFeedRow

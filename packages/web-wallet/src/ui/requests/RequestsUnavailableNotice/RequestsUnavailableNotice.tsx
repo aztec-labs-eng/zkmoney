@@ -2,10 +2,6 @@ import { Icon, TextLink } from "@obsidion/web-ds"
 import { reloadPage } from "../../../platform/storage/pageExit"
 import copy from "@obsidion/wallet-features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice.copy"
 
-/**
- * Requests sent to the user are hidden because the contacts could not be read. Nothing reads them
- * again before a reload.
- */
 export function RequestsUnavailableNotice({ reload = () => void reloadPage() }) {
   return (
     <p className="ww-requests-unavailable" role="status" data-testid="requests-unavailable">

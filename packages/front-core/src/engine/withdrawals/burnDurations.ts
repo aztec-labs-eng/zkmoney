@@ -2,7 +2,6 @@ import { migrateBurnDurations } from "../../storageMigrations/burnDurations"
 import type { Database } from "../store/database"
 import { persistentStore } from "../store/persistentStore"
 
-/** How long this device's recent burns took from confirm to mined, seconds, oldest first. */
 export interface BurnDurationSamples {
   id: typeof SAMPLES
   seconds: number[]
@@ -12,7 +11,6 @@ const SAMPLES = "samples"
 const MAX_SAMPLES = 10
 
 export interface BurnDurations {
-  /** Keeps a burn's duration, with the latest samples only. */
   add(seconds: number): Promise<void>
   samples(): Promise<number[]>
 }

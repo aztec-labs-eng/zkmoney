@@ -1,4 +1,3 @@
-/** A rotation sweep run as the relayer runs it, over a fake executor and subsidy. */
 import { describe, expect, it, vi } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { OperationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
@@ -49,7 +48,6 @@ interface SimulatedCall {
   args: readonly unknown[]
 }
 
-/** A chain with no price feed: a read of one fails the test. */
 function fakeClient(opts: { payout: bigint; legacy?: boolean; reverts?: boolean }) {
   const { payout, legacy = false, reverts = false } = opts
   const abi = legacy ? LegacyOperationExecutorAbi : OperationExecutorAbi

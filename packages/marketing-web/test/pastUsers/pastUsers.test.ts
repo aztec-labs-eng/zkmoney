@@ -67,7 +67,6 @@ describe("readCount", () => {
   it("reads a request that stalls past its deadline as unavailable", async () => {
     const deadline = new AbortController()
     vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal)
-    // Settles only when its signal aborts.
     const stalled = ((_: unknown, init?: RequestInit) =>
       new Promise((_, reject) => {
         const signal = init?.signal
@@ -137,7 +136,6 @@ describe("the offer", () => {
   const pending = () => new Promise<PaylinkCount>(() => undefined)
   const left = (remaining: number, total: number) => ({ state: "left", remaining, total } as const)
 
-  /** Each count in turn, then the last again. */
   const reads =
     (...counts: (PaylinkCount | Promise<PaylinkCount>)[]) =>
     async () =>

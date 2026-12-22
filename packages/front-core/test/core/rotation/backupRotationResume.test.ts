@@ -169,7 +169,6 @@ describe("resume: reconciliation before any precondition", () => {
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "funded" })
     expect(cancellable(parked, await landing(parked))).toBe(false)
-    // The settle Task fails the send, and the chain passes its expiry without it.
     await operations.resolveSent(deps.node)
     world.finalizedAt = 100
     const restarted = (await resumeRotation(deps, parked)).record
@@ -299,7 +298,6 @@ describe("resume: reconciliation before any precondition", () => {
     await payOp(sent, word(30))
     await store.put(signedRecord("funded", { fundings: [sent] }))
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
-    // The node no longer holds it, and the settle Task takes that word.
     world.receipts.delete(word(30))
     await operations.resolveSent(deps.node)
     const kept = await resumeRotation(deps, (await store.get(OWNER))!)
@@ -318,7 +316,6 @@ describe("resume: reconciliation before any precondition", () => {
     await payOp(sent, word(30))
     await operations.resolveSent(deps.node)
     await store.put(signedRecord("funded", { fundings: [sent] }))
-    // Past the expiry on the wallet's clock, not yet on the finalized tip.
     world.clock.t = 5001
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
     world.finalizedAt = 5001
@@ -330,7 +327,6 @@ describe("resume: reconciliation before any precondition", () => {
   it("returns a funded record to published once its funding reverted in a finalized block, and not before", async () => {
     const { deps, store, world, payOp } = harness()
     const sent = funding({ expiresAtMs: 5000 })
-    // Its flow failed it with its hash.
     await payOp(sent, word(30), { type: "failed", at: 6 })
     world.receipts.set(word(30), receipt(TxStatus.PROVEN, true))
     await store.put(signedRecord("funded", { fundings: [sent] }))
@@ -467,8 +463,6 @@ describe("resume: reconciliation before any precondition", () => {
 
   it("returns to the pay over a send whose expiry was saved but whose hash reached neither its row nor its Operation", async () => {
     const { deps, store, world, operations, fundingsNow, landing } = harness()
-    // The tab closed between the entry's expiry and the row's stamp, so the node never took the
-    // send, and the next life's boot sweep failed its proven Operation with no hash.
     const lost = funding({ session: "life-0" })
     await operations.begin({ operationId: lost.operationId, flow: "withdraw", summary: "" })
     await operations.apply(lost.operationId, { type: "proving", at: world.clock.t })
@@ -492,7 +486,6 @@ describe("resume: reconciliation before any precondition", () => {
       startTime: 1500,
       recipient: SIPA,
     })
-    // Ended past retention: the boot sweep removes it.
     await operations.sweep(0, world.clock.t + 31 * 86_400_000)
     await store.put(signedRecord("funded", { fundings: [settled] }))
     expect((await fundingsNow([settled]))[0]).toMatchObject({ state: "pending" })

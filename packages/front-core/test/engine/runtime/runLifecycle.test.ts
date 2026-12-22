@@ -18,12 +18,6 @@ import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
 import { transferScan, type TransferScan } from "../../../src/engine/transfers/transferScan"
 
-/**
- * What the transfer scan holds across its run lifecycle. An aborted or stopped run lets go of the
- * catch-up flag, its wakers and a waiting `refresh()` at once, even while its PXE read never
- * answers, and a run that was never started holds nothing past its first pass.
- */
-
 const TOKEN = { address: "0xtok", symbol: "DAI", decimals: 18 }
 const flush = () => vi.advanceTimersByTimeAsync(0)
 const hung = new Promise<never>(() => {})
@@ -97,7 +91,6 @@ function run(h: Harness, backend: MemoryBackend = memoryBackend()) {
   return runtime
 }
 
-/** Whether `promise` has settled once pending work and timers up to now have run. */
 async function settled(promise: Promise<unknown>): Promise<boolean> {
   let done = false
   void promise.then(
@@ -171,14 +164,12 @@ describe("transfer scan run lifecycle", () => {
     const backend = memoryBackend()
     const rt = run(h, backend)
     await flush()
-    // A fresh device: the first pass holds the activity skeleton while its read hangs.
     expect(h.catchingUp()).toBe(true)
     const woken = rt.wake(h.scan.task)
 
     end(h, rt)
     expect(h.catchingUp()).toBe(false)
     expect(await settled(woken)).toBe(true)
-    // Ended, not failed: no backoff is kept.
     expect([...backend.entries.keys()].filter((k) => k.startsWith("runtime/"))).toEqual([])
   })
 

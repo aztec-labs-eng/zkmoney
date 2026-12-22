@@ -9,20 +9,11 @@ import {
 import { signUpToBroadcast } from "../support/onboarding"
 import { continueToAddress, navigateTo } from "../support/wallet"
 
-/**
- * A sign-up stops once its broadcast has landed, unfunded, with Home's deposit sheet open. Closed
- * and entered again, from the shell's Deposit, from the home card or by /deposit's URL, the
- * registration opens that same sheet on Home at the address the broadcast published. No tag to
- * choose, no invite to unlock, no claim and no registration sheet.
- */
-
-/** The tag field, the invite field, the claim modal and the registration sheet: none is a way in. */
 const SKIPPED = ["choose-tag-field", "invite-tag-field", "claim-tag-modal", "registration-sheet"]
 
 const ENTRIES: [string, string, (page: Page) => Promise<void>][] = [
   ["Home's Deposit", "ren", (page) => navigateTo(page, "Deposit")],
   ["the home card", "reh", (page) => page.getByTestId("activation-deposit").click()],
-  // A URL, a deep link or a step back: the deposit page never shows an owed registration.
   ["/deposit by URL", "rdu", (page) => page.goto("/deposit").then(() => undefined)],
 ]
 
@@ -36,7 +27,6 @@ for (const [entry, caseId, enter] of ENTRIES) {
     forwardBrowserProblems(page, "sign-up device")
     const record = await signUpToBroadcast(page, suiteHandle(caseId))
 
-    // The sign-up leaves the sheet open over Home; close it to enter again.
     const sheet = page.getByRole("dialog")
     if ((await sheet.count()) > 0) {
       await sheet.getByRole("button", { name: "Close" }).first().click()

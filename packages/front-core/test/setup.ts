@@ -1,9 +1,6 @@
 import { vi } from "vitest"
 
-// Ensure proper DOM polyfills for jsdom
-// jsdom should provide these, but we ensure they exist and are proper constructors
 if (typeof global.window !== "undefined") {
-  // Ensure document has proper methods that React DOM expects
   if (global.window.document) {
     if (!global.window.document.activeElement) {
       Object.defineProperty(global.window.document, "activeElement", {
@@ -11,13 +8,11 @@ if (typeof global.window !== "undefined") {
         configurable: true,
       })
     }
-    // Ensure getSelection exists
     if (!global.window.document.getSelection) {
       global.window.document.getSelection = vi.fn(() => null)
     }
   }
 
-  // Add missing window methods without overwriting existing ones
   if (!global.window.dispatchEvent) {
     global.window.dispatchEvent = vi.fn()
   }
@@ -35,7 +30,6 @@ if (typeof global.window !== "undefined") {
   }
 }
 
-// Mock localStorage
 global.localStorage = {
   getItem: vi.fn(),
   setItem: vi.fn(),
@@ -45,7 +39,6 @@ global.localStorage = {
   key: vi.fn(),
 } as any
 
-// Mock console methods to reduce noise in tests
 global.console = {
   ...console,
   log: vi.fn(),

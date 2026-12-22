@@ -14,7 +14,6 @@ export function stepMinOut(quote: Quote, options: SwapStepOptions) {
   return 'minOut' in options ? options.minOut : subtractSlippage(quote.expectedOut, options.maxSlippageBps);
 }
 
-/** As bridges name an account: a left-padded EVM address, or the 32 bytes of a Solana key. */
 export function destinationBytes32(destination: BridgeDestination, address: string) {
   return destination.kind === 'evm' ? evmBytes32(address) : solanaBytes32(address);
 }
@@ -38,7 +37,6 @@ function evmBytes32(address: string) {
   return pad(address, { size: 32 });
 }
 
-/** Decodes a base58 Solana key into its 32 bytes. */
 function solanaBytes32(address: string) {
   let value = 0n;
   for (const char of address) {
@@ -48,7 +46,6 @@ function solanaBytes32(address: string) {
     }
     value = value * 58n + BigInt(digit);
   }
-  // Each leading '1' is a zero byte.
   const zeroBytes = address.length - address.replace(/^1+/, '').length;
   const digits = value === 0n ? '' : value.toString(16);
   const bytes = zeroBytes + Math.ceil(digits.length / 2);

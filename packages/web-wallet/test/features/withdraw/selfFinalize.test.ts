@@ -1,9 +1,3 @@
-/**
- * The web side of the self-finalize exit: who it refuses, how each classified builder failure is
- * worded, who takes the relayer tip, the phase-preserving record patch, and the two submission
- * channels — including that the desktop one asks for no address, because the burn already named
- * the recipient.
- */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
@@ -87,7 +81,6 @@ describe("selfFinalizeWithdrawal", () => {
     waitForReceipt: vi.fn(async () => true),
   }
   let store: Withdrawals
-  /** What the store holds for the burn while the receipt is awaited. */
   const seed = (held: WithdrawalRecord) => store.create({ ...held, networkId: "0xnet" })
 
   const deps = (
@@ -158,8 +151,6 @@ describe("selfFinalizeWithdrawal", () => {
   })
 
   it("takes the phase and the epoch the store holds when the receipt returns, not the snapshot", async () => {
-    // The tracker owns both, and it runs while the receipt is awaited: a release it confirmed must
-    // not rewind to `finalizing_l1`, and a demote it wrote must keep fencing.
     await seed(record({ phase: "done", reorgEpoch: 2 }))
     await selfFinalizeWithdrawal(record({ reorgEpoch: 1 }), deps())
     expect(await store.get(BURN_TX)).toMatchObject({
@@ -170,7 +161,6 @@ describe("selfFinalizeWithdrawal", () => {
   })
 
   it("words a revert as a lost race when the withdrawal has since been released", async () => {
-    // The portal reverts a finalize a relayer beat to the release.
     channel.waitForReceipt.mockResolvedValue(false)
     let reads = 0
     const d = deps({ isSpent: async () => reads++ > 0 })
@@ -180,7 +170,6 @@ describe("selfFinalizeWithdrawal", () => {
     expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
   })
 
-  /** A channel that estimates the release as the injected wallet's does, against `node`. */
   const estimating = (node: (method: string) => unknown) => {
     const l1 = createPublicClient({
       transport: custom({ request: async ({ method }) => node(method) }, { retryCount: 0 }),
@@ -193,7 +182,6 @@ describe("selfFinalizeWithdrawal", () => {
       },
     }
   }
-  // The node runs the release to estimate it, so a vault that refuses its route fails here.
   const refusing = estimating(() => {
     throw { code: 3, message: "execution reverted: custom error 0xd93c0665" }
   })
@@ -241,13 +229,11 @@ describe("selfFinalizeWithdrawal", () => {
 })
 
 const L1_CONFIG = { l1ChainId: 11155111, l1RpcUrl: "http://l1.test" }
-/** The session whose burns these are. */
 const session = {
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: () => Date.now() }),
   page: {
     pace,
     config: L1_CONFIG,
-    // The web's own exits, over the injected wallet and the desktop bridge this suite stubs.
     platform: {
       l1: browserL1Exits(L1_CONFIG as never, {} as never, pace, () => ({
         now: () => Date.now(),
@@ -263,7 +249,6 @@ const session = {
         }),
         portalDomain: sdk.portalDomain,
       }),
-      // Never read: each finalize here stops before its already-released check.
       l1Client: () => ({}),
     },
   } as never,
@@ -313,7 +298,6 @@ describe("finalizeWalletFor", () => {
 })
 
 describe("selfFinalize", () => {
-  // A link's burn has no recovery events to build the calldata from.
   it("leaves a paylink claim's burn to the relayer, before asking for the wallet", async () => {
     const opts = { session }
     await expect(selfFinalize(record({ source: "paylink" }), null, opts)).rejects.toMatchObject({
@@ -417,7 +401,6 @@ describe("finalizeChannel", () => {
     bridge.isDesktopL1SubmitActive.mockReturnValue(true)
     bridge.submitViaDesktopBridge.mockResolvedValue(L1_TX)
     const waitForTransactionReceipt = vi.fn(async () => ({ status: "success" }))
-    // No `destination` option exists to pass, and none is required.
     const channel = await finalizeChannel({
       config,
       record: record(),
@@ -425,7 +408,6 @@ describe("finalizeChannel", () => {
       opts: { session },
     })
 
-    // The helper page's account is unknown when the calldata is built, so the recipient is tipped.
     expect(channel.target).toBe(RECIPIENT)
     await expect(channel.sendTransaction(PORTAL, CALLDATA)).resolves.toBe(L1_TX)
     const params = bridge.submitViaDesktopBridge.mock.calls[0]![0]

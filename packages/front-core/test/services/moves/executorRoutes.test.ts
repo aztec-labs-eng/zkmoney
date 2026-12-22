@@ -31,7 +31,6 @@ describe("executorRoutes", () => {
     },
   })
 
-  /** A move of `direction` built on a fresh fake, and its record's fields `outcome` reads. */
   const moveOn = async (direction: MoveDirection) => {
     const l1 = fakeL1()
     const routes = routesOver(l1)
@@ -43,7 +42,6 @@ describe("executorRoutes", () => {
     const built = routes.build(route, { ...args, recovery: RECOVERY_KEYS }, quote)
     const move = { ...built, direction, recipientCommitment, withdrawalId: WITHDRAWAL }
     const source = sides(route, direction).source.portal
-    /** `move` once `withdrawalId`'s release, found in `tx`'s block, is its release. */
     const releasedIn = async (tx: { blockNumber: bigint }, withdrawalId = WITHDRAWAL) => {
       const at = { from: tx.blockNumber, to: tx.blockNumber }
       const release = await routes.release(route, direction, withdrawalId, at)
@@ -60,9 +58,6 @@ describe("executorRoutes", () => {
       phase: "burned" as const,
       startTime: 0,
     }
-    /**
-     * The call that recovers `withdrawalId` to `RECIPIENT`, as `move`'s recovery account signs it.
-     */
     const recover = (withdrawalId = WITHDRAWAL) => {
       if (!routes.recover) throw new Error("the executor rail recovers")
       return routes.recover(
@@ -77,7 +72,6 @@ describe("executorRoutes", () => {
     return { l1, routes, route, move, source, releasedIn, recover }
   }
 
-  // The portal logs the release after the executor ran the route, so the route's logs come first.
   it.each(["in", "out"] as const)(
     "reads a move %s's run from its release's tx: the vault's last event before its deposit there",
     async (direction) => {
@@ -105,7 +99,6 @@ describe("executorRoutes", () => {
     },
   )
 
-  // Anyone can deposit to the move's commitment on its destination portal (ZKM-1969).
   it("prices a move out's whole burn, the tip it pays in shares included", async () => {
     const routes = routesOver(fakeL1())
     const route = await routes.read(VAULT_HOLDING)
@@ -132,8 +125,6 @@ describe("executorRoutes", () => {
     })
   })
 
-  // Anyone can submit the release, in a tx of their own that logs a vault event and deposits to the
-  // move's commitment before the portal's call, and deposits again after its release.
   it.each(["in", "out"] as const)(
     "reads a move %s's run from its route's logs when another account wraps its release in its own",
     async (direction) => {
@@ -154,8 +145,6 @@ describe("executorRoutes", () => {
     },
   )
 
-  // `recover` takes any portal, so anyone can log `Recovered` for the move's withdrawal, even right
-  // after its release in the tx that submits it.
   it.each(["in", "out"] as const)(
     "reads a move %s's run, not a recovery another account forges right after its release",
     async (direction) => {
@@ -202,7 +191,6 @@ describe("executorRoutes", () => {
     },
   )
 
-  // A signed recovery is anyone's to submit, in a tx that first deposits to the move's commitment.
   it("reads a recovery another account submits after a deposit of its own to the commitment", async () => {
     const { l1, routes, route, move, releasedIn, recover } = await moveOn("in")
     const ahead = {

@@ -7,16 +7,10 @@ export interface WalletSendOptions {
   onTxHash?: (txHash: string, tx: { expiresAtMs: number }) => Promise<void>
 }
 
-/**
- * `ObsidionWallet.sendTx` across its submit boundary: the caller's `onTxHash` is awaited, then
- * Mining is reported in the page prover's turn, then `node()` stands for `aztecNode.sendTx`. A rejected `onTxHash` sends
- * nothing.
- */
 export async function sendLikeTheWallet(
   options: WalletSendOptions,
   txHash: string,
   node: () => void,
-  /** A create's link, which the sdk hands over before it signs. */
   prepared?: unknown,
 ): Promise<void> {
   if (prepared !== undefined)
@@ -28,7 +22,6 @@ export async function sendLikeTheWallet(
   })
 }
 
-/** The writes the wallet database saved, and a switch to refuse some. */
 export function watchWalletDb() {
   const saved: (readonly [string, string])[] = []
   const refused: (readonly [string, string])[] = []
@@ -43,9 +36,7 @@ export function watchWalletDb() {
     saved.push(...writes)
   }
   return {
-    /** Whether a saved write under a key containing `key` holds `text`. */
     holds: (key: string, text: string) => saved.some((write) => matches(write, [key, text])),
-    /** Fail every later write under a key containing `key` that holds `text`. */
     refuse(key: string, text: string) {
       refused.push([key, text])
     },

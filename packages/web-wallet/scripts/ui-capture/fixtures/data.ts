@@ -7,7 +7,6 @@ export const field = (byte: string) => `0x${byte.repeat(32)}`
 export const TOKEN = field("1b")
 export const ROLLUP = "0x00000000000000000000000000000000000000cafe"
 export const SIPA = "0x1111111111111111111111111111111111111111" as const
-/** The pool's next address, once `SIPA` may still receive an unresolved send. */
 export const SIPA_NEXT = "0x2222222222222222222222222222222222222222" as const
 export const TX_HASH = field("0a")
 export const TOKEN_INFO = { address: TOKEN, name: "DAI", symbol: "DAI", decimals: 18 }
@@ -29,10 +28,6 @@ export function requestPacket(kind = "request"): RequestInlinePacket {
   }
 }
 
-/**
- * The demo's direct link on the capture profile's rollup: the profile retires a link from another
- * rollup, and the demo's names rollup 1.
- */
 export function captureClaimFragment(rollupVersion: string): string {
   return encodePaylinkInline({
     ...decodePaylinkInline(demoClaimFragments().direct),
@@ -43,11 +38,9 @@ export function captureClaimFragment(rollupVersion: string): string {
 export function entryPath(kind: string, rollupVersion: string): string {
   if (kind === "visitor") return `/link#${captureClaimFragment(rollupVersion)}`
   if (kind === "visitor-email") return `/link#${demoClaimFragments().email}`
-  // Frozen v1 vector built with the codec test map; the current encoder intentionally writes only v3.
   if (kind === "request-legacy")
     return "/request#2QEDpQEBAmpyZXEtbGVnYWN5A2NhZGEEUAAAAAAAAAAAAAAAAAFuNgAIeCwweDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwY2FmZQ"
   if (kind === "request-invalid") return "/request#unreadable-capture-packet"
-  // A pay page for a tag the demo registry resolves and no contact holds.
   if (kind === "pay-standing") return "/pay/newfriend"
   if (kind === "pay") {
     const packet = {

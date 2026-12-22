@@ -1,13 +1,3 @@
-/**
- * Reproduction of the staging "first send without prior SIPA" failure: a fresh
- * account that only ever RECEIVED funds (no tx of its own) runs its first
- * ClaimFPC-sponsored TEE operation with the subscribe leg folded in — the exact
- * shape `PaylinkService.createSponsoredPaylink` produces when
- * `sponsor.subscribe` is set (post-#776 deferred onboarding).
- *
- * ONE tx: subscribe → [authorize_intents(pull), deposit, publish_da]. The
- * account is unsubscribed until this very tx.
- */
 import { beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -73,9 +63,6 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
     user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
     userSpendResolver = await user.makeSpendMetadataResolver()
 
-    // The user only ever RECEIVES funds — no tx of their own before the send.
-    // Funded by someone else's TRANSFER (foreign-tagged notes), the staging
-    // "someone sends them cash" shape — not a stored bridge deposit.
     const holder = sandbox.accounts[0]!
     const funding = await sandbox.tokenService.sendToken(
       user.getAddress(),
@@ -152,7 +139,6 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
         { caller: instance.address, action: pull },
         { chainId: user.getChainId(), version: user.getVersion() },
       )
-      // The account call authorizes the pull; the single assertion covers intent + subscribe.
       const authorizeCall = (
         await accountContract.methods.authorize_intents!(padIntentHashes([pullIntent])).request()
       ).calls[0]!

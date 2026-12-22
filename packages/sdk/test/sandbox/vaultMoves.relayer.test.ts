@@ -1,10 +1,3 @@
-/**
- * Requires `pnpm sandbox:up --no-ticker` with a vault holding (the default), the mock TEE and the
- * real oxide-relayer. Each move is one burn to the `MultiStepExecutor`, sponsored through a
- * ClaimFPC; the relayer releases it, and the route deposits into the other bridge's portal, where
- * the account claims it.
- * Run: pnpm --dir packages/sdk exec vitest run -c vitest.relayer.config.ts test/sandbox/vaultMoves.relayer.test.ts
- */
 import { expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -56,7 +49,6 @@ const l1 = createPublicClient({
   transport: fallback([http(process.env.L1_RPC_URL ?? "http://localhost:8545")]),
 })
 
-/** The sandbox's vault holdings, as core reads them from the manifest it serves. */
 async function sandboxVaults(): Promise<ExecutorHolding[]> {
   const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
   const response = await fetch(url)
@@ -101,7 +93,6 @@ it.each(vaults.map((h) => [h.id, h] as const))(
         toBytes(keccak256(toBytes(account.getAddress().toString()))),
         generatePrivateKey(),
       )
-      // The first sponsored burn subscribes the account; later ones ride the subscription.
       const sponsor = async (): Promise<ClaimSponsorContext> => {
         const base = {
           fpcAddress: fixture.fpcAddress,
@@ -149,7 +140,6 @@ it.each(vaults.map((h) => [h.id, h] as const))(
         sharedSecretSalt: Fr.fromString(funded.messageSecret),
       })
 
-      /** The burn's L2 gas and DA gas, read off its block and tx effect. */
       const burnGas = async (txHash: string) => {
         const hash = TxHash.fromString(txHash)
         const receipt = await node.getTxReceipt(hash)
@@ -161,7 +151,6 @@ it.each(vaults.map((h) => [h.id, h] as const))(
         return { l2, da }
       }
 
-      /** Burns `amount` into the route and claims the deposit it makes. */
       const move = async (direction: MoveDirection, amount: bigint) => {
         const moving = direction === "in"
         const [sourceTuple, destination] = moving ? [baseTuple, heldTuple] : [heldTuple, baseTuple]

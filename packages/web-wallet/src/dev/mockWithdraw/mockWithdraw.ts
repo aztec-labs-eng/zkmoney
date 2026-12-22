@@ -1,8 +1,3 @@
-/**
- * Dev `/dev/mock/withdraw/<name>`: any view of the withdraw flow on fakes, no address, quote or
- * funds needed. This module fakes the balance, the saved wallets, the bridge routes, the address
- * reads, the quotes and the speed offer, and seeds each view's records and start.
- */
 import { formatUnits, parseUnits } from "viem"
 import type { Address, Hex } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -45,12 +40,10 @@ import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE } from "../demoFixtures"
 import { playJourney, savedWallet, seedSavedWallets, type DemoMock } from "../demoMock"
 import type { WithdrawMockName } from "../../app/devRoutes"
 
-/** A view's start as a mock declares it: the prompt as a flag, and the records it seeds. */
 type PageClock = Pick<Page, "now" | "seconds">
 type Start = Omit<WithdrawStart, "signing"> & {
   signing?: boolean
   record?: WithdrawalRecord
-  /** States played in turn, `at` ms after the page opens. */
   journey?: { at: number; signing?: boolean; record?: WithdrawalRecord }[]
 }
 
@@ -64,26 +57,19 @@ const LOCAL_ID = "wdraw_mock"
 
 const dai = (amount: string) => parseUnits(amount, DEFAULT_DECIMALS)
 const BALANCE = dai("1240.5")
-/** Fast: 8 min for a 0.40 DAI tip; Standard: 30 min. */
 const TIP = dai("0.4")
 const STANDARD_ETA_SECONDS = 30 * 60
 const FAST_ETA_SECONDS = 8 * 60
-/** What every route takes besides the tip: $0.10, so Fast prices at $0.50. */
 const BASE_FEE = dai("0.1")
-/** What a swap loses to the pool: 500 DAI lands as 499.15 USDC. */
 const SWAP_COST = dai("0.85")
-/** What a gas share's second swap adds to the swap relayer's tip. */
 const GAS_SWAP_TIP = dai("0.12")
 const USD_PER_ETH = 3_000n
 
 type Speed = "ready" | "loading" | "none" | "failed"
 type Kind = "direct" | "swap" | "bridge"
 
-/** What the reads say about one address: its L1 activity, ether.fi's answer and the screening. */
 interface AddressReads {
-  /** Unset, the read never answers. */
   activity?: L1AddressActivity
-  /** What this wallet did with it, seeded as its records. */
   local?: "withdrew-before" | "linked-deposit"
   etherfi: EtherfiAddressVerdict["kind"] | "checking"
   screening: "compliant" | "blocked" | "error" | "screening"
@@ -122,15 +108,11 @@ const SAVED_ETHERFI = savedWallet(ETHERFI_CONTACT_NAME, ETHERFI, ETHERFI_PROVIDE
 
 interface MockDef {
   saved?: boolean
-  /** A saved ether.fi Cash address. */
   savedEtherfi?: boolean
   noBridge?: boolean
-  /** The recipient's reads; the fresh ones when unset. */
   reads?: keyof typeof READS
-  /** What ether.fi says about its own address; confirmed when unset. */
   etherfi?: EtherfiAddressVerdict["kind"]
   speed?: Speed
-  /** The private balance in DAI; 1,240.50 when unset. */
   balance?: string
   start?: (routes: BridgeOutChain[], l1ChainId: number, now: number) => Start
 }
@@ -188,7 +170,6 @@ const quoteFor = (amountOut: bigint, decimals: number, proverTip: bigint): Fresh
   proverTip,
 })
 
-/** Oxide's bridge-out quote: the escrow tip, the 1% swap floor, then Across's fee. */
 function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number): BridgeOutPriced {
   const relayerTip = dai("0.05")
   const acrossFee = parseUnits("0.05", ACROSS_INPUT_DECIMALS)
@@ -212,7 +193,6 @@ function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number):
   }
 }
 
-/** The withdrawal a status view shows: DAI direct, USDC with $5 of gas, or USDC on Base. */
 function sentPlan(kind: Kind, routes: BridgeOutChain[], l1ChainId: number): WithdrawSent {
   const base = { recipient: RECIPIENT, name: "Rainbow", proverTip: TIP, speed: "faster" as const }
   if (kind === "direct")
@@ -270,7 +250,6 @@ function sentPlan(kind: Kind, routes: BridgeOutChain[], l1ChainId: number): With
   }
 }
 
-/** The store's record for `sent` at `phase`, as the tracker would have written it. */
 function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase, now: number): WithdrawalRecord {
   const start = now - 4 * 60_000
   const { route } = plan
@@ -332,7 +311,6 @@ const status =
     }
   }
 
-/** 12.42 DAI to Rainbow on Ethereum with $5 of gas: confirm, prove, release, done. */
 const journey: MockDef["start"] = (routes, l1ChainId, now) => {
   const direct = sentPlan("direct", routes, l1ChainId)
   const sent: WithdrawSent = {
@@ -546,7 +524,6 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   },
 }
 
-/** Answers like the speed estimator after a short wait: Fast, none, never, or a failure. */
 function speedLoader(speed: Speed, clock: () => PageClock): LoadFasterWithdrawal {
   return async () => {
     if (speed === "loading") return new Promise(() => {})
@@ -575,10 +552,6 @@ function speedLoader(speed: Speed, clock: () => PageClock): LoadFasterWithdrawal
   }
 }
 
-/**
- * A route's quote at once: $0.10 plus the tip, $0.12 more with a gas share, and a swap that loses
- * 0.85 DAI at $3,000 an ETH.
- */
 export function mockSwapQuote({
   receiveAsset,
   amountAtomic,
@@ -626,7 +599,6 @@ export function mockSwapQuote({
   return { fee, estimate }
 }
 
-/** A bridge-out quote after a short wait on `clock`: $0.10 plus the tip off the amount. */
 export async function mockQuoteBridgeOut(
   args: {
     chainId: number
@@ -640,7 +612,6 @@ export async function mockQuoteBridgeOut(
   return bridgeQuote(args.amount, args.proverTip ?? 0n, bridgeOutDecimals(args.token, args.chainId))
 }
 
-/** What the reads say about `address`; the recipient's per the mock, the others' fixed. */
 function readsOf(def: MockDef) {
   const reads = new Map<string, AddressReads>([
     [RECIPIENT.toLowerCase(), READS[def.reads ?? "fresh"]],
@@ -652,7 +623,6 @@ function readsOf(def: MockDef) {
 
 const never = <T>() => new Promise<T>(() => {})
 
-/** The mock named `name` over the page `clock` returns once it exists; undefined for no such mock. */
 export function withdrawMock(
   name: string,
   config: WebWalletConfig,
@@ -722,7 +692,6 @@ export function withdrawMock(
   }
 }
 
-/** What this wallet did with the recipient: two withdrawals to it, or a deposit it funded. */
 async function seedLocal(session: Session, reads: AddressReads) {
   if (reads.local === "linked-deposit")
     await session.contacts?.upsertL1WalletContact({

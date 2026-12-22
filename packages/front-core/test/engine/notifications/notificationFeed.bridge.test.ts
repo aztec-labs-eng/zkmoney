@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A bridge-out stays live while the bridge delivers; a bridge-in rings only for its own ending. */
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { BridgeInRecord } from "../../../src/core/services/crossChain/types"
@@ -55,7 +54,6 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
 
 const ids = (s: NotificationSources) => deriveNotifications(s, new Map(), NOW).map((e) => e.id)
 
-/** Lists `s` with every derived id seen now, as the writer stamps them. */
 const select = (s: NotificationSources) =>
   selectNotifications(
     s,
@@ -73,7 +71,6 @@ describe("bridge entries", () => {
     ])
   })
 
-  // Another device's withdrawal is rebuilt from the chain at `l2_mined`, and the tracker walks it.
   it.each<[string, Partial<WithdrawalRecord>, string[]]>([
     ["before the tracker's first pass", { phase: "l2_mined" }, []],
     ["awaiting its proof, burned an hour ago", { phase: "awaiting_proven" }, ["inflight"]],
@@ -255,7 +252,6 @@ describe("a deposit's landing", () => {
     expect(target).not.toHaveProperty("landing")
   })
 
-  // A migration's exit to the deposit address makes its arrival the migration's.
   const exit = burn({ intent: "migration", recipient: addr("d3") })
   const arrived = { endTime: NOW - 1_000 }
   it.each([

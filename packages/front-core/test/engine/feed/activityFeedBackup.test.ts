@@ -1,4 +1,3 @@
-/** How the activity feed lists a backup passkey add: its funding, its deposit and its price. */
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
 import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
@@ -7,7 +6,6 @@ import type { FeedItem } from "../../../src/engine/feed/activityFeed"
 import { E18, HOUR, NOW, addr, burn, deposit, feedOf } from "../feedFixtures"
 
 describe("selectFeed: backup passkey adds", () => {
-  // Its sweep can wait far past the stuck clock, and a stuck row would offer nothing.
   it("keeps a backup passkey's stalled deposit behind its funding", () => {
     const stalled = deposit({
       sipaAddress: addr("06"),
@@ -34,7 +32,6 @@ describe("selectFeed: backup passkey adds", () => {
     expect(swept).toMatchObject({ kind: "deposit", intent: "backup", added: true })
   })
 
-  // The funding row carries a stopped add's recovery; the deposit alone must not claim the add.
   it("keeps a stopped backup add's deposit behind its funding, and marks it stopped alone", () => {
     const held = deposit({ sipaAddress: addr("07"), intent: "add-passkey", phase: "recoverable" })
     const funding = burn({ recipient: addr("07"), intent: "backup" })
@@ -43,7 +40,6 @@ describe("selectFeed: backup passkey adds", () => {
     expect(shown(held)).toEqual([])
     expect(shown({ ...held, phase: "failed" })).toEqual([])
     expect(shown(held, [])).toEqual([expect.objectContaining({ intent: "backup", stopped: true })])
-    // Paid again after its sweep: the change ran, so the reopened deposit surfaces as the add.
     const reopened = { ...held, sweepTxHash: `0x${"01".repeat(32)}` as Hex }
     expect(shown(reopened)).toEqual([expect.not.objectContaining({ stopped: true })])
   })
@@ -55,9 +51,7 @@ describe("selectFeed: backup passkey adds", () => {
     const item = (rotations: readonly BackupRotationRecord[]) =>
       feedOf({ withdrawals: [funding], rotations }).items.find((i) => i.kind === "withdrawal")
     expect(item([attempt("funded")])).not.toHaveProperty("added")
-    // A landed funding whose add still runs is pending until the add is done.
     expect(item([attempt("funded")])).toMatchObject({ running: true, pending: true })
-    // Its final approval is still in progress: the backup counts as added only once it is done.
     expect(item([attempt("rerooted")])).not.toHaveProperty("added")
     expect(item([attempt("rerooted")])).toMatchObject({ running: true, pending: true })
     expect(item([attempt("done")])).toMatchObject({ kind: "withdrawal", added: true })
@@ -93,7 +87,6 @@ describe("selectFeed: backup passkey adds", () => {
     const sweep = { inboxIndex: "1", sweepTxHash: `0x${"01".repeat(32)}`, ...credit }
     return deposit({ sipaAddress: addr("05"), intent: "add-passkey", ...credit, sweeps: [sweep] })
   }
-  // 1.30 sent, 1.10 released to the address.
   const backupFees = {
     relayerTip: (E18 / 20n).toString(),
     withdrawalFee: ((15n * E18) / 100n).toString(),
@@ -115,7 +108,6 @@ describe("selectFeed: backup passkey adds", () => {
   })
 
   it("lists a backup passkey funding rebuilt from chain as the add, priced at its fee", () => {
-    // A fresh device rebuilds the burn from the previous account's events, with no intent.
     const leftover = backupLeftover()
     const funding = burn({
       recipient: addr("05"),

@@ -12,10 +12,6 @@ export interface StoredRow {
   payload: Record<string, unknown>
 }
 
-/**
- * The real /events route behind the ingest gate on loopback, with the INSERT and the PostHog copy
- * captured instead of sent: lets a client or proxy suite post through the deployed path.
- */
 export async function eventsIngestServer(ingestKey: string) {
   const rows: StoredRow[] = []
   const captured: PosthogEvent[] = []
@@ -41,7 +37,6 @@ export async function eventsIngestServer(ingestKey: string) {
   const server = app.listen(0, "127.0.0.1")
   await new Promise<void>((resolve) => server.once("listening", resolve))
   return {
-    /** The usage upstream, as the proxy's route table names it. */
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/usage`,
     rows,
     captured,

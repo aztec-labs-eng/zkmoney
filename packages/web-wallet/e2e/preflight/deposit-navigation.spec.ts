@@ -1,8 +1,6 @@
 import { expect, test } from "../support/test"
 import { waitForDepositAddress } from "../support/wallet"
 
-// Native dialogs make the navigation inert. Exercise the helper without a chain so this race
-// fails before a shard spends minutes onboarding, funding, and reaching its first deposit.
 test("delayed deposit entry permits navigation home", async ({ page }) => {
   await page.setContent(`
     <nav><button onclick="document.body.dataset.home = 'true'">Home</button></nav>
@@ -27,7 +25,6 @@ test("delayed deposit entry permits navigation home", async ({ page }) => {
       node.addEventListener("click", onClick)
       return node
     }
-    // The deposit modal: one dialog whose steps swap in place.
     const address = () => {
       const close = el("button", { "aria-label": "Close" })
       close.addEventListener("click", () => close.parentElement!.remove())

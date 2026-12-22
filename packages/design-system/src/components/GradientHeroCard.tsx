@@ -1,20 +1,14 @@
 import type { CSSProperties, ReactNode } from "react"
 
 export interface GradientHeroCardProps {
-  /** Centered slot above the title (avatar, logo…). */
   avatar?: ReactNode
   title: ReactNode
   subtitle?: ReactNode
-  /** Dark strip attached under the gradient body (e.g. lock icon + "reserved"). */
   footer?: ReactNode
   className?: string
   style?: CSSProperties
 }
 
-/**
- * Campaign hero: brand-gradient panel with centered avatar / title / subtitle
- * and an optional dark footer strip attached below.
- */
 export function GradientHeroCard({
   avatar,
   title,

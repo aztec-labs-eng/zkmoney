@@ -7,7 +7,6 @@ export type LifiApiOptions = {
   baseUrl?: string;
 };
 
-/** `undefined` when no solver quotes. */
 export async function fetchLifiQuote(
   request: LifiQuoteRequest,
   options: LifiApiOptions = {},
@@ -70,17 +69,13 @@ export const INPUT_SETTLER_ABI = parseAbi([
   'function open((address user, uint256 nonce, uint256 originChainId, uint32 expires, uint32 fillDeadline, address inputOracle, uint256[2][] inputs, (bytes32 oracle, bytes32 settler, uint256 chainId, bytes32 token, uint256 amount, bytes32 recipient, bytes callbackData, bytes context)[] outputs) order)',
 ]);
 
-/** `StandardOrder`. */
 type LifiStandardOrder = {
   user: Address;
   nonce: bigint;
   originChainId: bigint;
-  /** Unix seconds. */
   expires: number;
-  /** Unix seconds. */
   fillDeadline: number;
   inputOracle: Address;
-  /** `[token as uint256, amount]` pairs. */
   inputs: readonly (readonly [bigint, bigint])[];
   outputs: readonly {
     oracle: Hex;
@@ -96,17 +91,14 @@ type LifiStandardOrder = {
 
 type LifiQuote = {
   quoteId: string;
-  /** Unix seconds. */
   validUntil: number;
   inputSettler: Address;
   order: LifiStandardOrder;
 };
 
 type LifiQuoteRequest = {
-  /** Gets the input back on failure. */
   user: Address;
   input: { chainId: number; token: Address; amount: bigint };
-  /** In the address format of the chain. */
   output: { kind: BridgeDestination['kind']; chainId: number; token: string; receiver: string };
 };
 

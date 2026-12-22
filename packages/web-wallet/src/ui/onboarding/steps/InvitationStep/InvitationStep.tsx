@@ -11,14 +11,6 @@ import { TagFieldStatus } from "../../../registration/TagFieldStatus/TagFieldSta
 
 export type { InviteNotice } from "../../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 
-/**
- * Invitation page content (ULT-667): heading, the tag input + "Activate account" control with the
- * validity check, the error states, and the log-in footer for returning users.
- *
- * With `header` it switches to the landing layout: that content sits where the heading would,
- * above a stacked tag field and a full-width CTA. Both layouts run the same check and hand the
- * same tag to `onUnlock`.
- */
 export function InvitationStep({
   tagField,
   onType,
@@ -31,31 +23,21 @@ export function InvitationStep({
   onUnlock,
   onLogIn,
 }: {
-  /** The tag field the signup flow keeps and probes. */
   tagField: TagField
   onType: (raw: string) => void
   busy: boolean
-  /** A claim-status failure or an already-claimed handle; renders under the input. */
   notice?: InviteNotice
-  /** Landing-layout content above the field — the paylink summary on /link. */
   header?: ReactNode
-  /**
-   * The user is picking a signup back up rather than starting one, so an existing reservation is
-   * no longer a reason to stop them: it may well be their own, and only the claim server can say.
-   */
   resuming?: boolean
   boundGrantOwner?: boolean
   onBoundGrant?: (handle: string) => void
   onUnlock: (handle: string) => void
-  /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
   onLogIn?: () => void
 }) {
   const { typed, status: availability, checking } = tagField
   const offer = tagSubmit(tagField, { resuming, boundGrantOwner })
   const { valid, recoverBoundGrant, allowBlocked, grantUnverified, submittable } = offer
   const [explained, setExplained] = useState(false)
-  // A tag that cannot be taken says why only when the button is tapped, so typing does not flash
-  // errors: the button looks off but still takes the tap.
   const dimmed = !submittable && !busy && !checking
   const type = (raw: string) => {
     setExplained(false)

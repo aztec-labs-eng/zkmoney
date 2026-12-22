@@ -14,8 +14,6 @@ export type ManagedProcess = {
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-// Bright ANSI colours remain legible in both dark and light CI log viewers. The label hash keeps
-// a suite's colour stable across runs without coupling the runner to any CI provider.
 const labelColors = [91, 92, 93, 94, 95, 96] as const
 
 function logPrefix(label: string) {
@@ -73,9 +71,6 @@ export class ProcessManager {
 
     const done = new Promise<number>((resolve, reject) => {
       child.once("error", reject)
-      // A completed launcher can leave a background service holding its inherited stdout pipe.
-      // The command is done when it exits; waiting for every descendant to close that pipe can
-      // strand the runner after a successful setup. Log capture closes independently above.
       child.once("exit", (code) => resolve(code ?? 1))
     })
     done.catch(() => {})

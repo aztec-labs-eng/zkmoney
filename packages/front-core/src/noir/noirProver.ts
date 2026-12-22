@@ -1,4 +1,3 @@
-/** Proves a plain Noir circuit in the browser, on bb.js UltraHonk. */
 import initACVM, {
   compressWitness,
   executeCircuit,
@@ -17,30 +16,20 @@ export interface NoirCircuit {
   abi: unknown
 }
 
-/** Starts the witness wasm. The page keeps one start; a worker starts it per proof. */
 export const initNoirWasm = (): Promise<void> =>
   Promise.all([initACVM(), initABI()]).then(() => undefined)
 
-/** The witness wasm a proof waits for. */
 export type NoirWasm = () => Promise<void>
 
-/**
- * bb.js's instance a proof runs on, which its front starts with its own options: the page's
- * instance, which its PXE prover shares, or a worker's. Every call gives the instance the first
- * call started, and the prover never destroys it.
- */
 export type NoirBackend = () => Promise<Barretenberg>
 
-/** A proof's laps, each reported with the ms since the proof started. */
 export type NoirProofLap = "wasm" | "witness" | "backend" | "proof"
 type OnLap = (lap: NoirProofLap, ms: number) => void
 
-/** Starts the witness wasm and the proving backend, so a later proof finds both ready. */
 export function warmNoirProver(wasm: NoirWasm, backend: NoirBackend): Promise<void> {
   return Promise.all([wasm(), backend()]).then(() => undefined)
 }
 
-/** A failed assert as the circuit's own message, when its ABI names one; else the error as thrown. */
 function circuitError(circuit: NoirCircuit, err: unknown): unknown {
   const payload = (err as ExecutionError | undefined)?.rawAssertionPayload
   if (!payload) return err
@@ -54,7 +43,6 @@ function circuitError(circuit: NoirCircuit, err: unknown): unknown {
   }
 }
 
-/** `now` times the proof's laps: the page's clock, or a worker's own. */
 export async function proveNoirCircuit(
   circuit: NoirCircuit,
   inputs: Record<string, unknown>,

@@ -8,7 +8,6 @@ import {
 import type { SavingsState } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyFacts"
 import { OWNER, PLAN, TWO_KEY, signedRecord, word } from "../../support/backupAdd"
 
-/** The root key the support record's change was built on. */
 const ROOT = `${word(14).slice(2)}${word(15).slice(2)}`
 const ROOT_RECORD: RecoveryMetadata = {
   credentialId: "root-credential",

@@ -1,7 +1,3 @@
-/**
- * The upgrade's sheets: Move your funds (Figma 388:30582), the working beat (409:36603, 409:36710),
- * Leave upgrade? (389:31506) and the error (409:37782).
- */
 import { DestructiveActionButton, GradientSpinner, PrimaryGradientButton } from "@obsidion/web-ds"
 import stopBadge from "../../assets/cutover/stop-badge.png"
 import type { useSubmit } from "../parts/hooks"
@@ -30,7 +26,6 @@ export interface MoveFigures {
   savings: string
 }
 
-/** 2 · Sign: what the upgrade moves, and the passkey that starts it. */
 export function MoveFundsSheet({
   figures,
   approvals,
@@ -38,9 +33,7 @@ export function MoveFundsSheet({
   onConfirm,
   onClose,
 }: {
-  /** Absent when the upgrade moves no funds and only updates the account. */
   figures?: MoveFigures
-  /** Passkey confirmations still to give. */
   approvals?: number
   disabled?: boolean
   onConfirm: () => void
@@ -82,19 +75,13 @@ export function MoveFundsSheet({
   )
 }
 
-/**
- * The beat over a proving run. The browser opens a passkey prompt only from a tap, so a run that
- * waits for its next approval shows "Use passkey".
- */
 export function WorkingSheet({
   ask,
   signing,
   onSign,
   onCancel,
 }: {
-  /** The approval the run waits to be tapped for. */
   ask?: { number: number; total: number } | null
-  /** The browser's passkey prompt is open. */
   signing?: boolean
   onSign: () => void
   onCancel: () => void
@@ -133,7 +120,6 @@ export function WorkingSheet({
   )
 }
 
-/** Leave upgrade?: the safe choice first, the stop under it. */
 export function LeaveSheet({ onStay, onStop }: { onStay: () => void; onStop: () => void }) {
   return (
     <CutoverSheet
@@ -155,7 +141,6 @@ export function LeaveSheet({ onStay, onStop }: { onStay: () => void; onStop: () 
   )
 }
 
-/** S3: what stopped the upgrade, with Retry and support, or the report of a run that cannot go on. */
 export function ErrorSheet({
   what,
   reference,
@@ -165,9 +150,7 @@ export function ErrorSheet({
   onClose,
 }: {
   what: string
-  /** The run's id, for support. */
   reference: string
-  /** A hard halt: the sheet sends the run's report in place of a retry. */
   report?: { status: ReturnType<typeof useSubmit>["status"]; onSend: () => void }
   onRetry: () => void
   onSupport: () => void

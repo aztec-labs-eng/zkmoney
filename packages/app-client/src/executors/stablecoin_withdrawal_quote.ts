@@ -1,4 +1,3 @@
-// Bindings-free: external clients (the zk.money wallet) import this module without the Noir contract bindings.
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { StablecoinWithdrawalExecutorAbi } from '@obsidion/l1-contracts/artifacts.js';
@@ -31,7 +30,6 @@ export { MAINNET_WETH };
 
 const WETH_WITHDRAWAL_ABI = parseAbi(['event Withdrawal(address indexed src, uint256 wad)']);
 
-/** `IExecutor.Flow.Withdrawal`. */
 const WITHDRAWAL_FLOW = 0;
 
 const SIMULATION_COMMITMENT =
@@ -46,33 +44,20 @@ const BALANCE_SLOT_MARKER = 1n << 128n;
 const BALANCE_PROBE_HOLDER = '0x1111111111111111111111111111111111111111';
 
 export interface StablecoinWithdrawalQuoteArgs {
-  /** The deployment's `StablecoinWithdrawalExecutor` and the asset that it pays. */
   executor: Pick<StablecoinWithdrawalExecutor, 'address' | 'asset'>;
   recipient: EthAddress;
   amount: bigint;
   proverTip: bigint;
   relayerTip: bigint;
-  /** As {@link StablecoinWithdrawalArgs.outputToken}. Omit it for the portal's asset as is. */
   outputToken?: EthAddress;
-  /** As {@link StablecoinWithdrawalArgs.daiForGas}. */
   daiForGas?: bigint;
 }
 
 export interface StablecoinWithdrawalQuote {
-  /** What `recipient` gets in `outputToken`, in its decimals. Use it to set `minOut`. */
   amountOut: bigint;
-  /** The ETH that the gas share pays, in wei. 0 when the swap price is more than 2% under the ETH/USD feed now. */
   gasOut: bigint;
 }
 
-/**
- * What `recipient` gets if the withdrawal is finalized now, from a simulated `execute`.
- *
- * A gas share that the executor skips now is quoted as paid, so a `minOut` from the quote stays valid when the share
- * pays at finalization. If it is skipped at finalization, `recipient` gets more.
- *
- * Throws when the simulated `execute` reverts.
- */
 export async function quoteStablecoinWithdrawal(
   client: Pick<PublicClient, 'readContract' | 'simulateBlocks'>,
   args: StablecoinWithdrawalQuoteArgs,
@@ -167,7 +152,6 @@ async function simulateExecute(
   return { amountOut, gasOut };
 }
 
-/** The storage slot of the `balanceOf` mapping of `token`, found with a probe that marks each candidate slot. */
 export async function findBalanceOfSlot(client: Pick<PublicClient, 'readContract'>, token: Address): Promise<bigint> {
   const stateDiff = Array.from({ length: BALANCE_SLOT_CANDIDATES }, (_, slot) => ({
     slot: mappingSlot(BALANCE_PROBE_HOLDER, BigInt(slot)),
@@ -189,7 +173,6 @@ export async function findBalanceOfSlot(client: Pick<PublicClient, 'readContract
   return slot;
 }
 
-/** The storage slot of `key` in a Solidity `mapping(address => …)` at `slot`. */
 function mappingSlot(key: Address, slot: bigint): Hex {
   return keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [key, slot]));
 }

@@ -14,12 +14,9 @@ import { DEVICE_KEYS, deviceState } from "../../../src/platform/storage/deviceKe
 const A = "0x00000000000000000000000000000000000000aA"
 const B = "0x00000000000000000000000000000000000000bB"
 const NOW = 1_700_000_000_000
-/** A request link's payment. */
 const LINK = paymentOf({ requestId: `0x${"0a".repeat(32)}`, requesterTag: "alice" }, false)
-/** A bare `/pay/alice` page: each load builds another request id. */
 const PAGE = (id: string) => paymentOf({ requestId: id, requesterTag: "alice" }, true)
 
-/** A page over `entries`; `durable` says whether its database outlives the page. */
 async function page(entries = new Map<string, string>(), durable = true) {
   const db = openDatabase({ ...memoryBackend(entries), durable: () => durable })
   const device = deviceState(db, () => durable)
@@ -71,7 +68,6 @@ describe("unresolved request payments", () => {
     expect(held(device, PAGE("0x02"), B, NOW + PAY_PAGE_HOLD_MS - 1)).toBe(true)
     expect(held(device, PAGE("0x02"), B, NOW + PAY_PAGE_HOLD_MS)).toBe(false)
     expect(held(device, paymentOf({ requestId: "0x02", requesterTag: "bob" }, true))).toBe(false)
-    // A lapsed hold refuses nothing, and the next save drops it.
     const later = NOW + PAY_PAGE_HOLD_MS
     await holdPayment(db, "mainnet", PAGE("0x03"), { submission: "s2" }, later)
     expect(paymentHeld(device.get(), "mainnet", PAGE("0x03"), [B], later)?.submission).toBe("s2")
@@ -88,7 +84,6 @@ describe("unresolved request payments", () => {
     const { db, device } = await page(new Map([[DEVICE_KEYS.unresolvedPayments, saved]]))
     expect(held(device, LINK, A)).toBe(true)
     expect(held(device, LINK, B)).toBe(false)
-    // The reload resolved B, but the link still carries the address A that was paid.
     expect(paymentHeld(device.get(), "mainnet", LINK, [B, A], NOW)).toBeDefined()
     await clearPayment(db, "mainnet", [LINK, B, A])
     expect(held(device, LINK, A)).toBe(false)

@@ -1,22 +1,12 @@
-// hermes-check: skipped until S9 -- ZKM-2271
-/**
- * View model for the About limits sheet; its words live in `limitsCopy`. The sheet explains three separate controls: the per-transaction
- * product maximum, the deposit capacity every user shares, and the account's sponsored-transaction
- * allowance. Every value is supplied by its owner; a value that was not read stays unknown rather
- * than falling back to a default.
- */
 import type { AllowanceUsage } from "@obsidion/front-core/headless"
 import { formatPeriod } from "../allowance/allowanceView"
 import { capacityAmount } from "./fundingCapacity"
 import * as copy from "./limitsCopy"
 
-/** Product maximum for one kind of transaction, as the product-limit policy defines it. */
 export interface OperationLimitFact {
-  /** Decimal USD string. Deposits count the value sent, withdrawals the balance debit; both include fees. */
   maximumUsd: string
 }
 
-/** An investing asset's maximum per deposit, in its own units, such as "3 ETH". */
 export interface AssetLimitFact {
   symbol: string
   deposit: string
@@ -27,47 +17,30 @@ export interface ProductLimitFacts {
   send?: OperationLimitFact
   deposit?: OperationLimitFact
   withdrawal?: OperationLimitFact
-  /**
-   * The investing assets the account sees: a deposit or a withdrawal of one counts in its units,
-   * not in dollars.
-   */
   assets?: readonly AssetLimitFact[]
 }
 
 export type CapacityReadState = "loading" | "fresh" | "stale" | "unavailable" | "unsupported"
 
-/** One read of the shared deposit capacity, in the settlement token's base units. */
 export interface CapacityObservation {
   available: bigint
   ceiling: bigint
   ratePerSecond: bigint
   decimals: number
   tokenSymbol: string
-  /** Epoch ms. */
   observedAt: number
 }
 
 export interface CapacityFacts {
   state: CapacityReadState
-  /** Shown only for a fresh or stale read. */
   observation?: CapacityObservation
-  /** The available figure in the funding panel's words; the view formats `observation` without it. */
   label?: string
-  /** The funding panel's sentence for a current read, such as low or no capacity. */
   notice?: string
-  /** The funding panel offers Check again for this current read. */
   offerRetry?: boolean
 }
 
-/** `general`: no capacity source is connected, so only the explanation is shown. */
 export type CapacityViewState = CapacityReadState | "general"
 
-/**
- * `maxTx` and `refillPeriodSeconds` are the rail's configured allowance and renewal period.
- * `renewal-unknown`: none stored on a renewing rail; the read cannot tell whether the next eligible
- * action starts a new allowance. `spent`: none stored on a rail that never renews. `usage`: what
- * spent the current allowance, when it could be read.
- */
 export type SponsorshipFacts =
   | { state: "loading" | "unavailable" | "unsupported" | "no-account" }
   | { state: "not-subscribed"; maxTx: number; renews?: boolean; refillPeriodSeconds?: number }
@@ -96,7 +69,6 @@ export interface AboutLimitsFacts {
 }
 
 export interface AboutLimitsFormat {
-  /** Clock time of a capacity read. */
   time: (ms: number) => string
 }
 
@@ -104,7 +76,6 @@ const DEFAULT_FORMAT: AboutLimitsFormat = {
   time: (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
 }
 
-/** The status icons the sheet draws, by name; each front draws a name with its own icon set. */
 export type LimitsStatusIcon =
   | "hourglass"
   | "check-circle"
@@ -116,13 +87,11 @@ export type LimitsStatusIcon =
 export interface LimitsRow {
   label: string
   value: string
-  /** The row dates a read that can be checked again from it. */
   recheck?: boolean
 }
 
 export interface LimitsSectionView<S extends string> {
   state: S
-  /** Live-region text. It holds the state only, so a clock change is not announced. */
   status?: { text: string; icon: LimitsStatusIcon }
   rows: LimitsRow[]
   notes: string[]
@@ -196,7 +165,6 @@ function capacityView(
     }
   }
   const read = capacity.state === "fresh" || capacity.state === "stale"
-  // A read state without its values is shown as a failed read, never as zero capacity.
   const state = read && !capacity.observation ? "unavailable" : capacity.state
   const observation = read ? capacity.observation : undefined
   const rows = observation
@@ -237,8 +205,6 @@ function capacityView(
   }
 }
 
-// The contract renews only a used-up allowance, on the first eligible action once the period has
-// passed; while uses remain, each action spends one.
 function renewsRow(renews: boolean | undefined, refillPeriodSeconds: number | undefined) {
   const value =
     renews === undefined
@@ -284,7 +250,6 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
     case "no-account":
       return section(copy.SPONSORSHIP_STATUS.noAccount, "info-circle")
     case "not-subscribed": {
-      // The first sponsored batch opens the allowance and spends one of its uses.
       const { maxTx, renews, refillPeriodSeconds } = sponsorship
       return section(undefined, "info-circle", [
         { label: copy.SPONSORSHIP_ROW.firstAllowance, value: String(maxTx) },
@@ -302,7 +267,6 @@ function sponsorshipView(sponsorship: SponsorshipFacts): AboutLimitsView["sponso
       ])
     }
     case "renewal-unknown": {
-      // A stored zero on a renewing rail never holds an action back: the chain decides.
       const { maxTx, refillPeriodSeconds } = sponsorship
       return section(
         copy.SPONSORSHIP_STATUS.renewalUnknown,
@@ -334,5 +298,4 @@ export function aboutLimitsView(
   }
 }
 
-/** The section a caller opens the sheet on: the per-transaction limit, capacity or sponsorship. */
 export type LimitsTopic = "limit" | "capacity" | "sponsorship"

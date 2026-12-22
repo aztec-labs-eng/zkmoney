@@ -1,8 +1,3 @@
-/**
- * Accepted-token fixtures for tests that mock front-core's `engine/deposits/depositTokens`: the mainnet shape (the DAI row and
- * the USDC and USDT that swap into it) and a one-row table. `mockLoadDepositFacts` keeps the module's pure helpers and
- * answers its table reads from a fixture.
- */
 import type { Address } from "viem"
 import type { DepositDisplayFacts, DepositTokenOption, DepositTokens } from "@obsidion/front-core"
 
@@ -25,7 +20,6 @@ export function tokenOption(
   }
 }
 
-/** The DAI row and the mainnet stablecoins its SIPA swaps into DAI; `dai` stands in for its address. */
 export function mainnetTokens(dai: Address = MAINNET_DAI): DepositTokens {
   const settlement = tokenOption("DAI", dai)
   const options = [
@@ -39,10 +33,6 @@ export function mainnetTokens(dai: Address = MAINNET_DAI): DepositTokens {
 export const ROW_DAI = "0x00000000000000000000000000000000000000da" as Address
 export const ROW_USDC = "0x00000000000000000000000000000000000000c6" as Address
 
-/**
- * A two-row table off mainnet: DAI and USDC each settle on their own row, so neither swaps. `settles` is the default
- * pick: the pinned bridge's token for a deposit, the fee token for a registration.
- */
 export function twoRowTokens(settles: "DAI" | "USDC" = "DAI"): DepositTokens {
   const dai = tokenOption("DAI", ROW_DAI)
   const usdc = tokenOption("USDC", ROW_USDC, 6)
@@ -51,41 +41,31 @@ export function twoRowTokens(settles: "DAI" | "USDC" = "DAI"): DepositTokens {
 
 export const ROW_SUSDS = "0x000000000000000000000000000000000000005d" as Address
 
-/** A Sky table: Main's DAI row and the sUSDS row Savings binds, which a SIPA accepts but no deposit surface offers. */
 export function savingsRowTokens(): DepositTokens {
   const dai = tokenOption("DAI", ROW_DAI)
   return { options: [tokenOption("sUSDS", ROW_SUSDS), dai], offered: [dai], settlement: dai }
 }
 
-/** A Sky table whose profile pins the sUSDS row, so the default pick is one Main does not offer; `offered` as given. */
 export function pinnedSavingsRowTokens(offersDai = true): DepositTokens {
   const susds = tokenOption("sUSDS", ROW_SUSDS)
   const dai = tokenOption("DAI", ROW_DAI)
   return { options: [susds, dai], offered: offersDai ? [dai] : [], settlement: susds }
 }
 
-/** A registration on a two-row table whose fee token is USDC: only the fee token's row is listed. */
 export function usdcFeeTokens(): DepositTokens {
   const usdc = tokenOption("USDC", ROW_USDC, 6)
   return { options: [usdc], offered: [usdc], settlement: usdc }
 }
 
-/** A one-row table of `token`. */
 export function singleToken(token: Address, symbol = "DAI", decimals = 18): DepositTokens {
   const settlement = tokenOption(symbol, token, decimals)
   return { options: [settlement], offered: [settlement], settlement }
 }
 
-/**
- * A `vi.mock` factory body for front-core's `engine/deposits/depositTokens`: the real pure helpers, with the table
- * reads answered from `tokens()` and `facts()`. The page's read stays loading while `tokens()` is undefined, unless
- * `read` says it failed. A `vi.mock` of that file takes `(importOriginal) => mockLoadDepositFacts(importOriginal, () => t)`.
- */
 export async function mockLoadDepositFacts(
   importOriginal: () => Promise<unknown>,
   tokens: () => DepositTokens | undefined,
   facts?: () => Promise<DepositDisplayFacts>,
-  /** Whether the page's read of unread tokens fails, and what a read after a failed one calls; it never fails unless given. */
   read?: () => { failed: boolean; retry: () => void },
 ) {
   const actual = (await importOriginal()) as typeof import("@obsidion/front-core")

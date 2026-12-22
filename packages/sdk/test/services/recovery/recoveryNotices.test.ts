@@ -32,7 +32,6 @@ import {
 type Classes = Parameters<typeof recoveryPayloads>[1]
 type Node = Parameters<typeof recoveryPayloads>[0]
 
-/** What a reader holding `secret` opens of the logs under its tag. */
 async function readOpened<T>(
   node: Node,
   classes: Classes,
@@ -73,7 +72,6 @@ const record = (sequence: bigint, keyCount: number): AccountRecord => ({
   })),
 })
 
-/** The node's log index for the Noticeboard's bundled address, paged as the node pages it. */
 async function nodeWith(entries: RecoveryEntry[]) {
   const [address] = await classOnlyAddresses(bundledNoticeboard, DEFAULT_CONTRACTS.noticeboard)
   const byTag = new Map<string, LogResult[]>()

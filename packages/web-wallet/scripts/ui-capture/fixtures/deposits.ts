@@ -8,18 +8,15 @@ import { WalletError } from "@obsidion/core/errors"
 export * from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 
 const address = { address: SIPA, name: "demo.sandbox.oxide" }
-/** The helper's submission id for a send to `target`: 32 hex characters, the same for every approval of that send. */
 const submissionFor = (target: string) => target.slice(2, 34).toLowerCase()
 
 export const fundDeposit: typeof actual.fundDeposit = async (params, deps) => {
   if (!fixtureState()) return actual.fundDeposit(params, deps)
   if (desktopState()) {
-    // The helper approved the send, then no hash arrived: the browser wallet may still send it.
     const feeDisplay = formatUnits(DEMO_DEPOSIT_FEE, 18)
     await params.preflight({ feeDisplay })
     params.onStage?.("awaiting-browser")
     await pause()
-    // The helper page's recheck, then its approval, in the real bridge's order.
     await params.preflight({ feeDisplay })
     await params.beforeApprove?.(submissionFor(params.target.address))
     sendUnresolved(params.target.address)

@@ -1,10 +1,8 @@
-/** How a bank number is typed: its separators appear as its groups fill, and its pattern shows. */
 import { expect, it } from "vitest"
 import { bankEntry, bankFieldText, typeBankField } from "../../../src/flows/payDetails/bankEntry"
 
 const sortCode = bankEntry("sortCode", "gb", "GB")!
 
-/** Types `keys` one at a time at the end of the field, as a person does. */
 const type = (entry: NonNullable<ReturnType<typeof bankEntry>>, keys: string, from = "") =>
   [...keys].reduce((was, key) => typeBankField(entry, was, was + key, was.length + 1).text, from)
 

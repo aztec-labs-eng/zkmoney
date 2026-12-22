@@ -10,21 +10,16 @@ import type { SkyHoldingRef } from "../../storageMigrations/savingsMoves"
 import type { BalanceEntry } from "./balances"
 import type { RecordSet } from "../store/persistentStore"
 
-/** One line of the account's holdings: the holding its moves go through, for its L2 token. */
 export type HoldingLine = Holding & {
-  /** The profile does not list it: it takes moves out only. */
   exitOnly: boolean
-  /** Every deployment holding on the line's token: the moves of each changed its shares. */
   holdingIds: readonly string[]
 }
 
-/** Whether the deployment's executor can start moves of a holding. */
 export const startsMoves = (holding: Holding): boolean =>
   holding.rail === "executor" || holding.executorView !== undefined
 
 const tokenKey = (token: string) => token.toLowerCase()
 
-/** The shares `scope`'s balance reads hold of `token`; undefined until one is read. */
 export function heldShares(
   balances: RecordSet<BalanceEntry>,
   scope: string,
@@ -34,11 +29,6 @@ export function heldShares(
     ?.atomic
 }
 
-/**
- * The holdings the account sees, one line per L2 token: the catalog's in profile order, then, in
- * manifest order, every other deployment holding `scope` holds shares of, as exit-only, so funds
- * the profile stops listing can still leave.
- */
 export function selectHoldings(
   catalog: HoldingCatalog,
   deployment: DeploymentHoldings,
@@ -60,7 +50,6 @@ export function selectHoldings(
   return [...lines.values()]
 }
 
-/** The holdings Savings prices, one per share token: the listed ones, then the deployment's. */
 export function savingsHoldings(
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,
@@ -71,16 +60,11 @@ export function savingsHoldings(
   )
 }
 
-/** The first holding Savings prices, for a reader that takes one. */
 export const savingsHolding = (
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,
 ): Holding | undefined => savingsHoldings(deployment, listed)[0]
 
-/**
- * The holding a retired Savings move counts in. Those moves ran through a Sky escrow, so it is the
- * first holding on that rail.
- */
 export function savingsHoldingRef(
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,

@@ -1,7 +1,3 @@
-/**
- * Operating on a retired deployment's l2Token, such as a paylink refund. Its co-signer seals to that token's
- * own portal domain, and its token service is pinned to its address.
- */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -19,13 +15,10 @@ import {
 } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 
-/** The nodes the profile names for retired portals' rollups, by lower-case portal. */
 type SourceNodes = { sourceRollupNodes?: ReadonlyMap<string, string> }
 
-/** The chain a retired token's co-signer is read from. */
 export type TeeSigners = { teeSignerOfToken(token: string): Promise<RegisteredTeeSigner> }
 
-/** The retired deployment whose l2Token is `tokenAddress`, or null when none in the manifest has it. */
 export async function findHistoricTuple(
   config: Pick<PageChainConfig, "oxideProfile" | "network" | "l1Chain" | "l1RpcUrl"> & SourceNodes,
   tokenAddress: string,
@@ -39,10 +32,6 @@ export async function findHistoricTuple(
   return historic.find((t) => t.l2Token.toLowerCase() === tokenAddress.toLowerCase()) ?? null
 }
 
-/**
- * Whether the probe reads `historic`. Another generation's live portal is left to that generation's
- * app until it freezes: this build reads such a source only to refund it.
- */
 export async function isReadableSource(
   {
     config,
@@ -60,7 +49,6 @@ export async function isReadableSource(
   return portalContract(chain.l1Client(), historic.portal as Address).isFrozen()
 }
 
-/** Token service + TEE signer for a retired tuple. A dead historic enclave fails loudly here. */
 export async function historicTokenContext(
   chain: TeeSigners,
   wallet: ObsidionWallet,

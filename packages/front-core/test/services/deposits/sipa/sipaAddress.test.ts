@@ -1,13 +1,4 @@
 // @vitest-environment node
-/**
- * Offline SIPA CREATE2 (ERC-1167 clone-with-immutable-args) — two pins:
- *  1. the derivation matches an independent viem reconstruction of the OZ 5.6.1
- *     clone init code (a different code path from the Buffer assembly under test),
- *  2. (LIVE_OXIDE=1) the derivation matches the deployed `Registry.predictSIPA`
- *     on Sepolia, using that factory's own `implementationFor` and the
- *     deposit intentHash — deployer = the Registry. The local-Solidity equivalent
- *     runs in `sipaAddress.l1.test.ts`.
- */
 
 import { describe, expect, it } from "vitest"
 import {
@@ -37,7 +28,6 @@ const INPUTS = {
   resweepable: false,
 }
 
-/** Independent viem reconstruction of the OZ `Clones._cloneCodeWithImmutableArgs` init code. */
 function cloneInitCode(implementation: EthAddress, args: Hex): Hex {
   const argsByteLength = (args.length - 2) / 2
   return encodePacked(
@@ -96,14 +86,6 @@ describe("computeLegacySIPAAddress (ERC-1167 clone)", () => {
     ).not.toBe(base)
   })
 
-  /**
-   * Two sandbox generations of one rollup version, from a real portal roll: same factory, same
-   * rollup version, same intent — only the implementation differs, and the two SIPAs are different
-   * addresses. `SIPAFactory` keeps one forward pointer per rollup version and the later blessing
-   * overwrites it, so a retired generation's SIPA is reachable only through the implementation that
-   * generation published. GENERATION_A's address is the one that held the deposit; deriving the
-   * same note against GENERATION_C's implementation reads an address nothing was ever sent to.
-   */
   it("puts one rollup version's two generations at different addresses", () => {
     const rolled = {
       ...INPUTS,

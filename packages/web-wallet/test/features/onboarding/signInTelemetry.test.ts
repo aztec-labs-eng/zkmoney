@@ -1,5 +1,4 @@
 // @vitest-environment node
-// One `passkey_ceremony` per sign-in, read from what the sign-in returned or threw.
 import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/front-core"
@@ -45,7 +44,6 @@ beforeEach(async () => {
     wallClock: () => Date.now(),
     capabilities: () => new Promise(() => {}),
     pageHideTarget: pageHide,
-    // The wallet tracker's reading of its record error (test/lib/passkeyTelemetry.test.ts).
     extraPredicates: [
       {
         test: (e) => e instanceof WalletError && e.code === "passkey.storedAddressMismatch",
@@ -59,7 +57,6 @@ beforeEach(async () => {
 type Options = { own?: PasskeyRequestScope; signal: AbortSignal }
 type Opened = Awaited<ReturnType<typeof open>>
 
-/** The flow at `/enter?<search>` over this test's tracker, once its arrival settled. */
 async function arrive(search = "", prepare: (opened: Opened) => void = () => {}) {
   const opened = await open(search, { start: false })
   prepare(opened)
@@ -79,15 +76,12 @@ async function arrive(search = "", prepare: (opened: Opened) => void = () => {})
   await flush()
   return { ...opened, flow }
 }
-/** The screen with @alice read off L1, so Login is the pinned sign-in. */
 const found = () => arrive("handle=alice", ({ io }) => io.lookup.mockResolvedValue(resolved()))
-/** A sign-in whose one request is answered at once, then ends in `outcome`. */
 const answered = (opened: Opened, outcome: () => unknown) =>
   opened.io.enterWithPasskey.mockImplementationOnce(async (...args: unknown[]) => {
     await harness.answered("assert", (args[3] as Options).own)
     return outcome()
   })
-/** A sign-in that asks once and waits for the test. */
 const held = (opened: Opened) => {
   const entry: { request?: HeldRequest } = {}
   opened.io.enterWithPasskey.mockImplementationOnce(async (...args: unknown[]) => {

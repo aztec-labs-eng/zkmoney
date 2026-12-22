@@ -19,5 +19,4 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** A bank account's details, each with its copy button. */
 export const Default: Story = {}

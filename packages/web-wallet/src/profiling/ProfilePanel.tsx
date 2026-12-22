@@ -1,20 +1,3 @@
-/**
- * Profiling panel — canvas waterfall over the recorded spans.
- *
- * Shows every instrumented wallet / PXE / simulator / oracle / node / RPC / WASM span as a
- * horizontal bar on a scrollable time axis. Nesting comes from each span's explicit `parentId`
- * (async-context tracking), not from timing containment.
- *
- * Interaction:
- *   - Click a bar or a label triangle: expand / collapse the subtree
- *   - Drag: pan; wheel: scroll; ctrl+wheel or shift+drag: zoom
- *   - Hover: tooltip with timing detail
- *   - Min-duration slider: hide short spans
- *
- * Deliberately styled standalone rather than through `@obsidion/web-ds`: it is a debug overlay that
- * must read the same in every build, and it must not shift when the design system moves.
- */
-
 import { useState, useCallback, useRef, useMemo } from "react"
 import { createPortal } from "react-dom"
 import {
@@ -29,8 +12,6 @@ import { useDomEffect } from "../ui/parts/useDomEffect"
 import { useScreenFlow } from "../ui/parts/useScreenFlow"
 import { fmt } from "../lib/fmt"
 import copy from "./ProfilePanel.copy"
-
-// ─── Constants ───────────────────────────────────────────────────────────────
 
 const ROW_H = 22
 const ROW_GAP = 1
@@ -54,10 +35,7 @@ const CATEGORY_COLORS: Record<Category, string> = {
   tee: "#f06292",
 }
 
-/** Format milliseconds as a human-readable duration. */
 const fmtMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms.toFixed(1)}ms`)
-
-// ─── Shared chrome ───────────────────────────────────────────────────────────
 
 const PANEL_CSS = `
 .zkp-root { font-family: monospace; color: rgba(255,255,255,0.65); }
@@ -82,12 +60,9 @@ const PANEL_CSS = `
 .zkp-table td.name { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 `
 
-/** Injected once so the pill and the full-screen page share one stylesheet. */
 function PanelStyles() {
   return <style>{PANEL_CSS}</style>
 }
-
-// ─── Tree model ──────────────────────────────────────────────────────────────
 
 interface TreeNode {
   id: string
@@ -96,14 +71,6 @@ interface TreeNode {
   depth: number
 }
 
-/**
- * Build a tree from flat records using explicit parent IDs.
- *
- * Each record's `parentId` comes from async-context tracking and reflects the real causal chain —
- * a parallel call to the same method produces a sibling, not a coincidentally-nested child.
- * Records whose `parentId` is absent from the set (the parent was filtered out, or the recording
- * started mid-operation) become roots.
- */
 function buildTree(records: ProfileRecord[]): TreeNode[] {
   if (records.length === 0) return []
 
@@ -131,8 +98,6 @@ function buildTree(records: ProfileRecord[]): TreeNode[] {
   return roots
 }
 
-// ─── Layout ──────────────────────────────────────────────────────────────────
-
 interface LayoutItem {
   record: ProfileRecord
   nodeId: string
@@ -141,13 +106,6 @@ interface LayoutItem {
   hasChildren: boolean
 }
 
-/**
- * Flatten the tree into row assignments, respecting the expanded set.
- *
- * Children are grouped into temporal clusters (overlapping children form a group), each rendered
- * in chronological order: all-leaf groups are lane-packed for compactness, mixed groups render
- * each child in time order.
- */
 function layoutTree(
   roots: TreeNode[],
   expanded: Set<string>,
@@ -236,21 +194,12 @@ function layoutTree(
   return { items, expandableIds }
 }
 
-// ─── Waterfall chart ─────────────────────────────────────────────────────────
-
 interface HoverInfo {
   item: LayoutItem
   x: number
   y: number
 }
 
-/**
- * Waterfall chart with virtual rendering.
- *
- * The canvases are always viewport-sized, so they never approach the browser's ~16k px per-side
- * limit. Panning and zooming translate the drawing offsets instead of resizing the canvas, which
- * leaves zoom depth and row count effectively unbounded.
- */
 const CHART_HEIGHT = 600
 
 function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDuration: number }) {
@@ -268,13 +217,11 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
     clientY0: number
     scrollLeft0: number
     scrollTop0: number
-    dragStartX: number // canvas-space x where the drag started
+    dragStartX: number
     shiftKey: boolean
     moved: boolean
   } | null>(null)
   const [dragX, setDragX] = useState<{ x0: number; x1: number } | null>(null)
-
-  // ── Data pipeline ──────────────────────────────────────────────────────────
 
   const filtered = useMemo(
     () => report.records.filter((r) => r.duration >= minDuration),
@@ -301,7 +248,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
       setExpanded((prev) => {
         const next = new Set(prev)
         if (next.has(nodeId)) {
-          // Collapse this node and every descendant.
           next.delete(nodeId)
           const removeDesc = (id: string) => {
             for (const child of childrenMap.get(id) ?? []) {
@@ -326,13 +272,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
   const layoutRef = useRef(layout)
   layoutRef.current = layout
 
-  // ── Dimensions ─────────────────────────────────────────────────────────────
-  //
-  // virtualContentH: total logical height of all rows (not the canvas height)
-  // virtualContentW: total logical width at the current zoom (not the canvas width)
-  // chartViewportW:  visible chart area width (canvas width)
-  // CHART_HEIGHT:    visible chart area height (canvas height)
-
   const numRows = layout.length > 0 ? Math.max(...layout.map((l) => l.row)) + 1 : 1
   const virtualContentH = numRows * ROW_STEP + 4
   const totalMs = report.durationMs
@@ -340,8 +279,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
   const virtualContentW = chartViewportW * zoom
   const maxScrollLeft = Math.max(0, virtualContentW - chartViewportW)
   const maxScrollTop = Math.max(0, virtualContentH - CHART_HEIGHT)
-
-  // ── Resize observer ────────────────────────────────────────────────────────
 
   useDomEffect(() => {
     const el = outerRef.current
@@ -351,11 +288,8 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
     return () => ro.disconnect()
   }, [])
 
-  // Clamp scroll offsets when content or viewport changes.
   if (scrollLeft > maxScrollLeft) setScrollLeft(maxScrollLeft)
   if (scrollTop > maxScrollTop) setScrollTop(maxScrollTop)
-
-  // ── Zoom with scroll-center preservation ───────────────────────────────────
 
   const doZoom = useCallback(
     (nextZoom: number) => {
@@ -369,8 +303,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
     },
     [scrollLeft, virtualContentW, chartViewportW],
   )
-
-  // ── Draw label canvas (virtualized: vertical scroll offset applied) ───────
 
   useDomEffect(() => {
     const canvas = labelCanvasRef.current
@@ -412,7 +344,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
       const labelX = 4 + indent
       const cy = y + ROW_H / 2
 
-      // Expand/collapse triangle — bright so it reads as clickable.
       if (item.hasChildren) {
         const isExp = expanded.has(item.nodeId)
         ctx.fillStyle = isExp ? "rgba(212,255,40,0.85)" : "rgba(255,255,255,0.75)"
@@ -446,8 +377,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
     }
   }, [layout, numRows, expanded, scrollTop])
 
-  // ── Draw chart canvas (virtualized: viewport-sized, drawing translated) ──
-
   useDomEffect(() => {
     const canvas = chartCanvasRef.current
     if (!canvas) return
@@ -461,7 +390,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
     ctx.clearRect(0, 0, chartViewportW, CHART_HEIGHT)
     ctx.font = FONT
 
-    // Map ms to virtual x, then subtract scrollLeft for canvas x.
     const msToX = (ms: number) => (ms / totalMs) * virtualContentW - scrollLeft
 
     const firstRow = Math.floor(scrollTop / ROW_STEP)
@@ -473,7 +401,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
       ctx.fillRect(0, y, chartViewportW, ROW_STEP)
     }
 
-    // Grid lines + time labels, within the visible time window only.
     const visibleMsStart = (scrollLeft / virtualContentW) * totalMs
     const visibleMsEnd = ((scrollLeft + chartViewportW) / virtualContentW) * totalMs
     const visibleMs = visibleMsEnd - visibleMsStart
@@ -554,15 +481,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
     scrollTop,
   ])
 
-  // ── Hit test helpers ───────────────────────────────────────────────────────
-  //
-  // Coordinate systems:
-  //   client:  browser viewport coordinates (from mouse events)
-  //   canvas:  chart canvas coordinates (0..chartViewportW × CHART_HEIGHT)
-  //   virtual: full logical chart coordinates (0..virtualContentW × virtualContentH)
-  //
-  // canvas_x = virtual_x - scrollLeft; canvas_y = virtual_y - scrollTop
-
   const toVirtualX = useCallback(
     (e: React.MouseEvent): number => {
       const canvas = chartCanvasRef.current
@@ -614,8 +532,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
     [scrollTop],
   )
 
-  // ── Event handlers ─────────────────────────────────────────────────────────
-
   const onLabelClick = useCallback(
     (e: React.MouseEvent) => {
       const item = labelHitTest(e)
@@ -663,7 +579,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragRef.current.moved = true
 
         if (dragRef.current.shiftKey) {
-          // Shift+drag: zoom selection, painted in canvas coordinates.
           if (dragRef.current.moved) {
             const rect = canvas.getBoundingClientRect()
             const x0Canvas = dragRef.current.dragStartX - scrollLeft
@@ -705,7 +620,7 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
         return
       }
 
-      if (!shiftKey) return // plain drag (pan) — nothing to finalize
+      if (!shiftKey) return
 
       const lo = Math.min(dragStartX, endVirtualX)
       const hi = Math.max(dragStartX, endVirtualX)
@@ -730,7 +645,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
     setHover(null)
   }, [])
 
-  // Wheel: horizontal → pan, vertical → scroll. Ctrl/Cmd+wheel → zoom at the cursor.
   const onChartWheel = useCallback(
     (e: React.WheelEvent) => {
       if (e.ctrlKey || e.metaKey) {
@@ -743,7 +657,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
 
         const newZoom = Math.max(1, Math.min(MAX_ZOOM, zoom * factor))
         const newVirtualW = chartViewportW * newZoom
-        // Keep the point under the cursor stationary.
         const newScrollLeft = cursorRatio * newVirtualW - cursorCanvasX
         setZoom(newZoom)
         setScrollLeft(Math.max(0, Math.min(newVirtualW - chartViewportW, newScrollLeft)))
@@ -755,11 +668,8 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
     [zoom, chartViewportW, virtualContentW, scrollLeft, maxScrollLeft, maxScrollTop],
   )
 
-  // ── Render ─────────────────────────────────────────────────────────────────
-
   return (
     <div ref={outerRef} className="zkp-root" style={{ userSelect: "none" }}>
-      {/* Toolbar */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
         <span style={{ fontSize: 9, color: "rgba(255,255,255,0.4)", flexGrow: 1 }}>
           {zoom > 1
@@ -801,7 +711,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
         )}
       </div>
 
-      {/* Chart: fixed viewport with virtual rendering — no native scrollbars. */}
       <div style={{ display: "flex", position: "relative", height: CHART_HEIGHT }}>
         <div style={{ width: LABEL_W, flexShrink: 0, height: CHART_HEIGHT, overflow: "hidden" }}>
           <canvas
@@ -838,7 +747,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
         </div>
       </div>
 
-      {/* Legend */}
       <div
         style={{
           display: "flex",
@@ -860,8 +768,6 @@ function WaterfallChart({ report, minDuration }: { report: ProfileReport; minDur
     </div>
   )
 }
-
-// ─── Tooltip ─────────────────────────────────────────────────────────────────
 
 function SpanTooltip({ info, totalMs }: { info: HoverInfo; totalMs: number }) {
   const { record } = info.item
@@ -902,9 +808,6 @@ function SpanTooltip({ info, totalMs }: { info: HoverInfo; totalMs: number }) {
   )
 }
 
-// ─── Summary table ───────────────────────────────────────────────────────────
-
-/** Aggregate records by name within a category. */
 function aggregateByName(records: ProfileRecord[], category: Category) {
   const agg = new Map<string, { count: number; totalMs: number; maxMs: number }>()
   for (const r of records) {
@@ -1021,8 +924,6 @@ function SummaryTable({ report, minDuration }: { report: ProfileReport; minDurat
   )
 }
 
-// ─── Full-screen profile page ────────────────────────────────────────────────
-
 function ProfilePage({
   profiler,
   report,
@@ -1054,7 +955,6 @@ function ProfilePage({
         flexDirection: "column",
       }}
     >
-      {/* Header */}
       <div
         style={{
           display: "flex",
@@ -1093,7 +993,6 @@ function ProfilePage({
         </button>
       </div>
 
-      {/* Body */}
       <div style={{ flex: 1, overflow: "auto", padding: 16 }}>
         <WaterfallChart report={report} minDuration={minDuration} />
         <SummaryTable report={report} minDuration={minDuration} />
@@ -1103,7 +1002,6 @@ function ProfilePage({
   )
 }
 
-/** Tier attribution, and the loud warning when a report has no parent links to draw. */
 function EnvChips({ report }: { report: ProfileReport }) {
   const chip = (text: string, warn = false) => (
     <span
@@ -1129,8 +1027,6 @@ function EnvChips({ report }: { report: ProfileReport }) {
     </>
   )
 }
-
-// ─── Main panel — compact pill ──────────────────────────────────────────────
 
 export function ProfilePanel() {
   const [profiler] = useState(

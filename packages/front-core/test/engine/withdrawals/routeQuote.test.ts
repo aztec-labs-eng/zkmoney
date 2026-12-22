@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** A route's fee: the direct route off the executor alone, the floor it sets, and when it settles. */
 import { describe, expect, it } from "vitest"
 import { formatUnits, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -11,9 +10,7 @@ import {
 import { settledFloor, withdrawalFeeDisplay } from "../../../src/engine/withdrawals/swapQuotes"
 
 const TIP = 3n * 10n ** 18n
-/** The source executor's withdrawal fee. */
 const FEE = 10n ** 17n
-/** What every route takes before its own tips: the executor's fee and the release's relayer tip. */
 const RELEASE = FEE + WITHDRAW_RELAYER_TIP
 const fee = (swapRelayerTip = TIP) => ({
   withdrawalFee: FEE,
@@ -96,7 +93,6 @@ describe("simulateSwapForTuple", () => {
   it("refuses an ETH payout where the executor has no swap adapters", async () => {
     const page = {
       chain: {
-        // A bridge-out's adapters, but no Uniswap V3 or WETH one.
         multiStepExecutor: async () => ({
           id: "fea-multistep",
           address: `0x${"e0".repeat(20)}`,

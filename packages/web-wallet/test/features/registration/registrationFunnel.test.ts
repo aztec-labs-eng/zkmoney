@@ -14,7 +14,6 @@ import {
 import { ONBOARDING_EVENT_PROPS } from "../../../../backend/zkmoney-api/src/routes/events"
 import { pendingRecord, SIPA } from "../../support/registrationFixtures"
 
-/** A store that reports its commits to a recorded funnel. */
 async function funnel() {
   const fired: [string, Record<string, unknown>?][] = []
   const db = openDatabase(memoryBackend())

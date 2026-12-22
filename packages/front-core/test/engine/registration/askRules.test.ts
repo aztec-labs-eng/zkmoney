@@ -1,4 +1,3 @@
-/** A front's build-time asks: its figure for each kind when it parses, core's constant otherwise. */
 import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
 import { frontAskRules, type AskOverride } from "../../../src/engine/registration/askRules"

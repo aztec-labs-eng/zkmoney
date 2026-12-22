@@ -1,8 +1,3 @@
-/**
- * Activate's re-sign of a lapsed quote: the Registry decides first, so a name this account now holds
- * stays its own and one someone else holds closes the record. The renewal resolves only once a
- * re-issued claim's fresh terms are saved, so Home never opens the deposit sheet on a lapsed quote.
- */
 import { describe, expect, it } from "vitest"
 import type { Address, PublicClient } from "viem"
 import { WalletError } from "@obsidion/core/errors"
@@ -49,13 +44,11 @@ const record = {
   terms: { deadline: DEADLINE, fee: "1", minDeposit: "5" },
 } as unknown as PendingRegistrationRecord
 
-/** A record whose predecessor spent the account's broadcast rail: a re-sign only renews its claim. */
 const spent = {
   ...record,
   replaced: { sipaAddress: `0x${"c4".repeat(20)}`, refunded: false, broadcastSpent: true },
 } as PendingRegistrationRecord
 
-/** What the account's keys sign with, over a claim server that re-issues the claim until RENEWED. */
 const reissuing = async () =>
   ({
     masterSecret: { toString: () => `0x${"ab".repeat(32)}` },
@@ -67,10 +60,6 @@ const unread = async (): Promise<OxideSignDeps> => {
   throw new Error("the claim server's config is unavailable")
 }
 
-/**
- * A page whose Registry names `owner` for the tag, over real registration and identity Stores. The
- * renewal's own writes land a macrotask late, as a database write may.
- */
 async function world(owner: string, rec = record, signDeps: () => Promise<OxideSignDeps> = unread) {
   const root = openDatabase(memoryBackend())
   const prefix = "webwallet.ns."

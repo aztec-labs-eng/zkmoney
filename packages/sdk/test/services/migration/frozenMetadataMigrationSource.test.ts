@@ -33,7 +33,6 @@ const note = (id: string, amount = AMOUNTS[id]!): Candidate => ({
   kind: "note",
 })
 
-/** A frozen source on the migration route, whose subsidy floor is `floor`. */
 function fixture(
   candidates: Candidate[] = [note("small"), note("medium"), note("large")],
   floor = 1n,
@@ -89,7 +88,6 @@ function fixture(
   return { runtime, saved, make }
 }
 
-/** Runs selection to exhaustion, as successive recoveries do; returns the batches and what is left. */
 function partition(
   amounts: bigint[],
   need: bigint,
@@ -267,7 +265,6 @@ describe("a frozen source on the migration route", () => {
     expect(f.saved.get("remaining-0")!.abandoned).toBeUndefined()
     expect(f.saved.has("remaining-1")).toBe(false)
     expect(await source.remainingSent()).toBe(true)
-    // Its refund ran, so the source holds nothing: the run still has the batch to follow.
     vi.mocked(f.runtime.candidates).mockResolvedValue({
       maxNotesPerBatch: 2,
       maxBatchAmount: 1000n * TIP,
@@ -332,7 +329,6 @@ describe("frozen migration quote", () => {
   })
 
   it("quotes every batch a run takes and leaves what none can afford stranded", async () => {
-    // Two notes per batch: dust rides along with the large note; the rest is below the floor.
     const f = fixture([note("large"), note("d1", 1n), note("d2", 1n), note("d3", 1n)], 15n * TIP)
     expect(await f.make().quote()).toEqual({
       movable: AMOUNTS.large! + 1n,

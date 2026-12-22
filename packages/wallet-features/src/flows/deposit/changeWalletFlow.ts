@@ -2,7 +2,6 @@ import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 import type { L1Wallet } from "@obsidion/front-core/headless"
 
 export interface ChangeWalletState {
-  /** The wallet's account dialog is up. */
   waiting: boolean
 }
 
@@ -21,9 +20,7 @@ export function changeWalletTransition(
 }
 
 export interface ChangeWalletInputs {
-  /** The latest render's wallet commands. */
   l1: { switchAccount: () => Promise<boolean | void> }
-  /** `changed` when the wallet was asked for another account or another wallet. */
   onPicked: (changed?: boolean) => void
 }
 
@@ -31,11 +28,9 @@ export interface ChangeWalletFlow {
   state: ReadonlyStore<ChangeWalletState>
   start(signal: AbortSignal): void
   switchAccount(): Promise<void>
-  /** Drops the connected wallet and opens the connect picker for another. */
   connectAnother(): void
 }
 
-/** Asks the wallet for another account. A picker closed while the dialog is up ignores its answer. */
 export function openChangeWalletFlow(
   { l1Wallet }: { l1Wallet: Pick<L1Wallet, "connectAnother"> },
   latest: () => ChangeWalletInputs,
@@ -57,7 +52,6 @@ export function openChangeWalletFlow(
       if (switched !== false) latest().onPicked(true)
     },
     connectAnother() {
-      // The wait outlives this picker, which closes at once: the screen under it follows the wallet.
       void l1Wallet.connectAnother()
       latest().onPicked(true)
     },

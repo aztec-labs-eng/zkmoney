@@ -4,34 +4,24 @@ import { PickerMenu, type PickerChoices } from "../PickerMenu/PickerMenu"
 import copy from "./TransferWidget.copy"
 import styles from "./TransferWidget.module.css"
 
-/** The token on one side, under it its chain or a vault's rate. Pressable where it can change. */
 export interface TransferAsset {
   icon: ReactNode
   symbol: string
   detail: string
   onPick?: () => void
-  /** The choices, under the chip while they are open. */
   menu?: PickerChoices
-  /** Closes `menu` from a press outside the chip, or Escape. */
   onDismiss?: () => void
-  /** Replaces the chip's `transfer-asset` test id. */
   testId?: string
 }
 
 export interface TransferSide {
-  /** "From" or "To", then who: a wallet and its address, or a zk.money name. */
   label: string
   who: string
-  /** Beside `who`: a way to change it. */
   action?: ReactNode
-  /** Makes `who` a button that changes it, in place of `action`. */
   onPickWho?: () => void
   whoTestId?: string
-  /** The figure, or the field that sets it. */
   amount: ReactNode
-  /** The figure follows from the other side: marked "≈", outside any field's value. */
   approx?: boolean
-  /** Under the figure: a balance with MAX, or the fee. */
   note?: ReactNode
   asset: TransferAsset
   testId?: string
@@ -77,10 +67,6 @@ function AssetChip({ asset }: { asset: TransferAsset }) {
   )
 }
 
-/**
- * One From/To amount widget for every move across an address or chain. Bridging in, the picker sits
- * on the From side; moving out, From is the private balance and the picker sits on the To side.
- */
 export function TransferWidget({ from, to }: { from: TransferSide; to: TransferSide }) {
   return (
     <div className={styles.transfer}>
@@ -116,12 +102,10 @@ export function TransferWidget({ from, to }: { from: TransferSide; to: TransferS
           </span>
           <div className={styles.row}>
             <span className={styles.amount}>
-              {/* One wrapper either way: a field keeps its focus while its "≈" comes and goes. */}
               <span className={side.approx ? styles.approx : styles.exact}>
                 {side.approx && <span aria-hidden>{copy.approx}</span>}
                 {side.amount}
               </span>
-              {/* An empty note keeps its line, so a note arriving does not move the card. */}
               <small>{side.note || "\u00a0"}</small>
             </span>
             <AssetChip asset={side.asset} />

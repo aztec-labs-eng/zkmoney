@@ -1,5 +1,3 @@
-// Guards: one submit; no claim before the amount, fee or limit allow it. A failed claim reads by its
-// code alone.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -41,8 +39,6 @@ vi.mock("../../../../src/ui/parts/screening", () => ({
 }))
 vi.mock("../../../../src/session/useL1Wallet", () => ({ useL1Wallet: () => ({}) }))
 vi.mock("../../../../src/session/savedL1Wallets", () => ({ useSavedL1Wallets: () => [] }))
-// A priced direct route with no swap. `route` switches it to the two states where the fee is
-// missing — still being read, and reported as unreadable.
 const DIRECT_FEE = vi.hoisted(() => 350_000_000_000_000_000n)
 const route = vi.hoisted(() => ({ state: "ready" as "ready" | "pending" | "unavailable" }))
 const FEE_COPY = "The fee can't be read right now. Check your connection and try again."
@@ -210,7 +206,6 @@ describe("external-wallet claim modal", () => {
 })
 
 describe("external-wallet claim — the per-withdrawal limit", () => {
-  // The burn spends the whole escrow, so the link's amount is the withdrawal the limit counts.
   const REFUSAL = `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`
   const ONE_UNIT_OVER = `${LIMIT}.000000000000000001`
   const notice = () => container.querySelector('[data-testid="limit-notice"]')?.textContent
@@ -251,7 +246,6 @@ describe("external-wallet claim — the direct route's fee", () => {
     await review()
 
     expect(container.textContent).toContain(FEE_COPY)
-    // Not a wait any more, and nothing the sheet can price: the CTA stays shut.
     expect(button("Connecting…")).toBeUndefined()
     expect(button("Confirm and claim").disabled).toBe(true)
   })
@@ -269,10 +263,6 @@ describe("external-wallet claim to another network", () => {
     },
   ]
 
-  /**
-   * Across's routes and quotes in place of the page's, 24.5 USDC landing for the 25 claimed, and
-   * an account that accepted no terms.
-   */
   beforeEach(() => {
     const session = openedTestSession()!
     const query = testQuery()
@@ -302,7 +292,6 @@ describe("external-wallet claim to another network", () => {
     })
   })
 
-  /** At the review of a claim to Base, its quote read. */
   async function reviewOnBase() {
     render()
     await act(async () => {})

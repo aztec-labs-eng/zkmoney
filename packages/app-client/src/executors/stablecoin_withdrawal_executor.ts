@@ -17,7 +17,6 @@ import type { WithdrawOperation } from '@oxide/oxide-client/l2_operations.js';
 import { type FinalizationRequestBroadcastParams, finalizationRequestCallFor } from '../withdrawal_finalization_request.js';
 import type { WithdrawalExecutor } from './plain_withdrawal_executor.js';
 
-/** Reads the fee that `executor` takes from each withdrawal */
 export function readStablecoinWithdrawalFee(
   client: Pick<PublicClient, 'readContract'>,
   executor: EthAddress,
@@ -29,11 +28,6 @@ export function readStablecoinWithdrawalFee(
   });
 }
 
-/**
- * Reads the fee that `executor` takes from each withdrawal and the asset that it pays. `subsidy` is the withdrawal
- * subsidy of `executor`. The executor does not name its subsidy, so the caller takes both addresses from the
- * deployment manifest.
- */
 export async function readStablecoinWithdrawalExecutor(
   client: Pick<PublicClient, 'readContract'>,
   executor: EthAddress,
@@ -46,17 +40,11 @@ export async function readStablecoinWithdrawalExecutor(
   return { address: executor, fee, asset: EthAddress.fromString(asset), subsidy };
 }
 
-/**
- * A stablecoin withdrawal executor, the fee that it takes from each withdrawal, the asset that it pays and its
- * withdrawal subsidy.
- */
 export interface StablecoinWithdrawalExecutor extends WithdrawalExecutor {
   asset: EthAddress;
-  /** Forwards a relayed withdrawal to the portal and pays the relayer's gas. The finalization request targets it. */
   subsidy: EthAddress;
 }
 
-/** The mainnet stablecoins that a stablecoin withdrawal from the DAI portal can pay. */
 export const STABLECOIN_OUTPUT_TOKENS = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT] as const;
 
 const STABLECOIN_ROUTES: readonly [EthAddress, StablecoinWithdrawalRoute][] = [
@@ -65,10 +53,6 @@ const STABLECOIN_ROUTES: readonly [EthAddress, StablecoinWithdrawalRoute][] = [
   [MAINNET_USDT, StablecoinWithdrawalRoute.USDT],
 ];
 
-/**
- * The route that pays `outputToken`, the portal's asset if it is omitted. Throws if the executor cannot pay it: only an
- * executor that pays mainnet DAI swaps to an output token or to ETH.
- */
 export function stablecoinWithdrawalRoute(
   executor: Pick<StablecoinWithdrawalExecutor, 'asset'>,
   outputToken: EthAddress | undefined,
@@ -89,44 +73,20 @@ export function stablecoinWithdrawalRoute(
   return route;
 }
 
-/** The most `daiForGas` of one withdrawal. */
 export const MAX_DAI_FOR_GAS = 50n * 10n ** 18n;
 
 export interface StablecoinWithdrawalArgs {
   from: AztecAddress;
-  /** The deployment's `StablecoinWithdrawalExecutor`. */
   executor: StablecoinWithdrawalExecutor;
   recipient: EthAddress;
-  /** The executor pays it to the relayer that finalizes the withdrawal on L1. 0 for self-relay. */
   relayerTip: bigint;
   amount: bigint;
   proverTip: bigint;
-  /**
-   * One of {@link STABLECOIN_OUTPUT_TOKENS}, only from an executor that pays mainnet DAI. Omit it to get the portal's
-   * asset as is, on any chain.
-   */
   outputToken?: EthAddress;
-  /**
-   * Required for USDC and USDT. Omit it for DAI. The least `outputToken`, in its decimals, that `recipient` gets from
-   * the amount after the prover tip, the fee, `relayerTip` and `daiForGas`. If the swap gives less, the withdrawal waits
-   * for `recover`.
-   */
   minOut?: bigint;
-  /**
-   * DAI to pay as ETH, so that a new `recipient` can pay for gas. Only from an executor that pays mainnet DAI. At most
-   * {@link MAX_DAI_FOR_GAS}, 0 if omitted. ETH is not guaranteed: if the swap price is more than 2% under the ETH/USD
-   * feed, `recipient` gets this DAI in `outputToken`. If `recipient` rejects ETH, or if the feed price is not valid or
-   * not recent, the withdrawal waits for `recover`.
-   */
   daiForGas?: bigint;
-  /** Signs `recover` if the payout fails. ERC-1271 if it has code, else `personal_sign`. */
   recoveryAccount: EthAddress;
-  /**
-   * Random if omitted. Use a new salt for each withdrawal. `recover` needs it and nothing on chain shows it, so derive it
-   * from the wallet keys or keep it in `recoveryMemo`.
-   */
   recoverySalt?: Fr;
-  /** Its `target` is ignored: the finalization request targets the executor's subsidy. */
   finalizationRequestBroadcastParams?: FinalizationRequestBroadcastParams;
   recoveryMemo?: Buffer;
   authwitNonce?: Fr;
@@ -134,16 +94,9 @@ export interface StablecoinWithdrawalArgs {
 
 export interface StablecoinWithdrawal {
   operation: WithdrawOperation;
-  /** Keep it: `recover` needs it. */
   recoverySalt: Fr;
 }
 
-/**
- * A withdrawal through the stablecoin withdrawal executor. `recipient` gets the portal's asset as is, or on mainnet USDC or
- * USDT, optionally with ETH for gas. If the payout fails, the withdrawal waits until `recoveryAccount` signs `recover`,
- * which pays the asset to an address that it picks. Throws on input that the executor rejects, or that leaves a swap
- * with no price protection, because nobody could then finalize the withdrawal.
- */
 export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): StablecoinWithdrawal {
   const minOut = args.minOut ?? 0n;
   const daiForGas = args.daiForGas ?? 0n;

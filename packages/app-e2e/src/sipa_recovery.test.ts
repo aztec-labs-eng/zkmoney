@@ -326,7 +326,6 @@ describe('sipa recovery', () => {
   });
 
   async function deploySipaStack(): Promise<void> {
-    // Recovery never reaches a portal, so the factory's table has no rows.
     const forwardingTable = await deployForwardingTable(deployerWallet, publicClient, {
       owner: deployer.address,
       rollupVersion: ROLLUP_VERSION,
@@ -376,7 +375,6 @@ describe('sipa recovery', () => {
     return sipa;
   }
 
-  // A SIPA has no `receive`, so the only way to give a clone a balance is to set it directly.
   async function deployEthFundedSipa(label: string): Promise<Address> {
     const sipa = await deploySipa(label);
     await deployerWallet.request({

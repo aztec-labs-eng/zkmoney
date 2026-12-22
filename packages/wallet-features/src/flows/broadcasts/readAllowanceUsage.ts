@@ -1,7 +1,3 @@
-/**
- * What spent the account's current sponsored allowance: its own batches or deposit-address
- * broadcasts. Undefined while the account holds no allowance note; a failed read throws.
- */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { readClaimFpcSubscriptionNotes } from "@obsidion/sdk"
@@ -14,17 +10,13 @@ import {
 } from "@obsidion/front-core/headless"
 import { broadcastTxHashes } from "./slotExecutor"
 
-/** The chain reads the split makes, which its tests replace. */
 export interface AllowanceUsageReads {
-  /** The payer's allowance notes on the rail. */
   readClaimFpcSubscriptionNotes: typeof readClaimFpcSubscriptionNotes
-  /** The deposit-address broadcasts an account sent from a block on. */
   broadcastTxHashes: typeof broadcastTxHashes
 }
 
 const READS: AllowanceUsageReads = { readClaimFpcSubscriptionNotes, broadcastTxHashes }
 
-/** The split of `read`'s allowance, on the instance and rail that read used. */
 export async function readAllowanceUsage(
   deps: ClaimSponsorDeps & { session: Parameters<typeof broadcastTxHashes>[0] },
   read: AllowanceRead,
@@ -36,8 +28,6 @@ export async function readAllowanceUsage(
     DEFAULT_CONTRACTS.claimFpc,
     fpcAddress,
   )
-  // The notes are the payer's; the broadcasts that spent them are the payer's own before a
-  // rotation and the acting account's after it.
   const payer = AztecAddress.fromStringUnsafe(read.payer)
   const notes = await reads.readClaimFpcSubscriptionNotes(
     deps.wallet,

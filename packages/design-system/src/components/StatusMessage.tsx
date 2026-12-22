@@ -2,15 +2,12 @@ import { ProgressSpinner } from "./Effects"
 import { Icon } from "./Icon"
 
 export interface StatusMessageProps {
-  /** `"spinner"` for a wait that ends on its own; an icon name for a disc in its place. */
   lead: "spinner" | string
   title: string
   body: string
-  /** A pill under the words that turns while the page keeps looking, as "Still checking". */
   checking?: string
 }
 
-/** A page's one message, centered: a spinner or an icon disc over a title and a line under it. */
 export function StatusMessage({ lead, title, body, checking }: StatusMessageProps) {
   return (
     <div className="zkm-status-message" role="status">

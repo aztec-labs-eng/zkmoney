@@ -1,4 +1,3 @@
-/** What the activity host does for the rows it serves when an action fails. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -86,7 +85,6 @@ it("opens the error sheet with request.undeclined's words when a decline fails",
 describe("sharing a link", () => {
   const LINK = "https://zk.money/r/abc"
   let copied: string[]
-  /** The browser's share sheet, its clipboard, and the legacy copy, which always refuses here. */
   const browser = (share: (() => Promise<void>) | undefined, clipboard: "works" | "refuses") => {
     copied = []
     if (share) Object.defineProperty(navigator, "share", { configurable: true, value: share })
@@ -106,7 +104,6 @@ describe("sharing a link", () => {
     Reflect.deleteProperty(navigator, "clipboard")
     Reflect.deleteProperty(document, "execCommand")
   })
-  /** Shares, and lets the share and any copy settle. */
   const share = async () => {
     await act(async () => host.shareLink(LINK, "Pay me"))
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))

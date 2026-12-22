@@ -52,7 +52,6 @@ describe("splitCodec", () => {
     expect(decodeSplit(encodeSplit(bare))).toEqual(expected)
   })
 
-  // The people list is capped so the largest split still fits one sponsored publish.
   it("fits the largest split the form allows in one link record", () => {
     const largest = split({
       note: "n".repeat(TRANSFER_MEMO_MAX_BYTES),

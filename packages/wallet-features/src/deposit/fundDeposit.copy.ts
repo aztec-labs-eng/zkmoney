@@ -1,4 +1,3 @@
-/** The desktop helper page's summary of a transfer that funds a deposit address. */
 export default {
   title: "Fund your zk.money deposit",
   amount: "Amount",

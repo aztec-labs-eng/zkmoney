@@ -9,7 +9,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Wallet's Requests and Paylinks: the two-line Paylinks sets both tiles' height. */
 export const RequestsAndPaylinks: Story = {
   args: {
     children: (

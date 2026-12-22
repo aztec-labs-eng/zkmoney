@@ -30,13 +30,8 @@ const STATES = [
 type FixtureState = (typeof STATES)[number]
 const KEY = "ui-capture.flow-state"
 
-/**
- * The capture fixtures' view of the demo switch, over the URL and tab stash the entry's own reads.
- * The fixtures replace modules that take no page, so they cannot be handed the entry's.
- */
 export const captureDemo = createDemoMode()
 
-/** Explicit capture-only control; a normal demo keeps its existing service behavior. */
 export function fixtureState(): FixtureState | null {
   if (!captureDemo.active()) return null
   const requested = new URLSearchParams(location.search).get("flowFixture")
@@ -51,23 +46,16 @@ export function fixtureState(): FixtureState | null {
   return value as FixtureState
 }
 
-/** The seeded page, for the hooks the capture driver calls from outside the app. */
 let seeded: Page | undefined
 export const captureOn = (page: Page) => void (seeded = page)
-/** The seeded page's committed session, as a test opens it. */
 export const captureSession = (page = seeded!) => page.switchTo(activeNamespace(page.device))
 
 export const pause = (ms = 900) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 const attempts = new Map<string, number>()
 
-/** The operation `inOperation` runs; user flows are single-flight, so there is at most one. */
 let current: { operationId: string; operations: Session["operations"]; prover: Prover } | undefined
 let operationSequence = 0
 
-/**
- * Run a faked flow as its real one runs: inside one operation, so the hand-off, the bell and the
- * panel rows render as in production. `operation` marks it proving and sent along the way.
- */
 export function inOperation<T>(
   session: Pick<Session, "operations" | "page">,
   flow: OperationFlow,
@@ -94,17 +82,12 @@ export function inOperation<T>(
 
 interface OperationOptions {
   operationId?: string
-  /** The hash the flow's record holds once sent. */
   txHash?: string
-  /** Persist a prepared result after the cancellation boundary, before any signing event. */
   onPrepared?: () => void | Promise<void>
-  /** Saves the hash on the flow's records; without it the operation alone takes it. */
   onTxHash?: (txHash: string) => Promise<void>
-  /** The session of a flow that runs its own operation, whose prover hears the signature. */
   session?: Pick<Session, "page">
 }
 
-/** A pending fixture deliberately never settles; closing its context releases its timers. */
 export async function operation(
   name: string,
   onStage?: (stage: "proving" | "submitting") => void,

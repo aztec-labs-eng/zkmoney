@@ -8,7 +8,6 @@ import levels from "@obsidion/wallet-features/identity/protectionLevels.copy"
 import { useProtection } from "../useProtection"
 import copy from "@obsidion/wallet-features/backupPasskey/PasskeysRow/PasskeysRow.copy"
 
-/** Settings' Passkeys row: a saved add's badge, else the account's protection. */
 export function PasskeysRow({ onClick }: { onClick: () => void }) {
   const session = useSession()
   const addBadge = selectAddBadge(useBackupRotation(session), useStore(session.operations.view))

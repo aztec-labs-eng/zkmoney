@@ -1,5 +1,4 @@
 // @vitest-environment node
-// What the registration deposit's detail shows, over the record and what reached the address.
 import { describe, expect, it } from "vitest"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { PendingRegistrationRecord, RegistrationStage } from "@obsidion/front-core/headless"
@@ -34,7 +33,6 @@ const short = BigInt(RANDOM.fee) + 1n
 
 describe("the deposit detail", () => {
   it.each<[RegistrationStage, boolean]>([
-    // stage, publishing
     ["reserved", false],
     ["funding", false],
     ["received", true],

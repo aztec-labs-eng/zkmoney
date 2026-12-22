@@ -1,8 +1,3 @@
-/**
- * The desktop bridge client's send check: a launcher without `recheck` is refused before anything is
- * created, each helper check runs the caller's recheck once within its budget, and every exit after
- * an approval reports that a send may still land.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import { errorCatalog, errorCopy } from "@obsidion/wallet-features/errorCatalog"
@@ -24,10 +19,6 @@ const params = {
 }
 
 type Status = { state: string; check?: number; txHash?: string; message?: string }
-/**
- * A scripted status read: a status body, a network failure, a read that never answers, or a request
- * the launcher no longer knows.
- */
 type Poll = Status | "reject" | "hang" | "gone"
 let statuses: Poll[]
 let posts: { url: string; body: Record<string, unknown> }[]
@@ -55,7 +46,6 @@ function launcher(capabilities?: unknown) {
   }
 }
 
-/** Runs the poll loop to completion on fake timers. */
 async function settle<T>(promise: Promise<T>): Promise<T> {
   const outcome = promise.then(
     (value) => ({ value }),
@@ -69,7 +59,6 @@ async function settle<T>(promise: Promise<T>): Promise<T> {
 
 const answers = () => posts.filter((p) => p.url === ANSWER).map((p) => p.body)
 
-/** The page's clock over the fake timers, from a whole second so each poll waits exactly 2 s. */
 let clock: { now: () => number; seconds: ReturnType<typeof createClock> }
 const submit = (transfer: Parameters<typeof submitViaDesktopBridge>[0]) =>
   submitViaDesktopBridge(transfer, clock)
@@ -178,7 +167,6 @@ describe("submitViaDesktopBridge with a recheck", () => {
       { state: "checking", check: 1 },
       { state: "checking", check: 1 },
       { state: "authorized", check: 1 },
-      // The wallet prompt was declined and the helper asked again.
       { state: "checking", check: 2 },
       { state: "submitted", check: 2, txHash: HASH },
     ]
@@ -216,7 +204,6 @@ describe("submitViaDesktopBridge with a recheck", () => {
     await expect(settle(submit({ ...params, recheck }))).rejects.toBe(refusal)
     expect(recheck).toHaveBeenCalledOnce()
     expect(answers()).toEqual([{ check: 1, ok: false, message: "x".repeat(500) }])
-    // Create, one status read, one answer: nothing after the refusal.
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
@@ -249,12 +236,10 @@ describe("submitViaDesktopBridge with a recheck", () => {
       { check: 1, ok: true },
       { check: 2, ok: false, message: errorCatalog["deposit.capacityChanged"].words },
     ])
-    // The second poll answered check 2; nothing waited for the deadline.
     expect(endedAfter).toBe(4_000)
   })
 
   it("reports an approved send as unresolved when the helper reports an error", async () => {
-    // A failed approval post still counts: the launcher may have recorded it.
     failAnswers = true
     statuses = [
       { state: "checking", check: 1 },
@@ -304,7 +289,6 @@ describe("submitViaDesktopBridge with a recheck", () => {
   it("refuses a check whose recheck would leave no time to watch for the send", async () => {
     let finish = () => {}
     const recheck = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)))
-    // Seen at 2 s with 5 s left: the recheck gets 1 s, then the send is refused.
     statuses = [{ state: "checking", check: 1 }]
     const error = await settle(submit({ ...params, recheck, timeoutMs: 7_000 })).catch(
       (e: unknown) => e,
@@ -382,7 +366,6 @@ describe("submitViaDesktopBridge with a recheck", () => {
     let ahead = 0
     const now = () => Date.now() + ahead
     clock = { now, seconds: createClock(1_000, now) }
-    // The page's clock passes the window while the system's stands still.
     const recheck = vi.fn(async () => {
       ahead = 15_000
     })
@@ -398,7 +381,6 @@ describe("submitViaDesktopBridge with a recheck", () => {
     let ahead = 0
     const now = () => Date.now() + ahead
     clock = { now, seconds: createClock(1_000, now) }
-    // The page's clock passes the window while the approval is recorded.
     const beforeApprove = vi.fn(async () => {
       ahead = 15_000
     })

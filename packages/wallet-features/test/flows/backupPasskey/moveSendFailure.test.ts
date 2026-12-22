@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** What the rotation flow reads of a move send's failure, converted where the send is made. */
 import { toFailure, WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { PreauthorizationMismatchError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"

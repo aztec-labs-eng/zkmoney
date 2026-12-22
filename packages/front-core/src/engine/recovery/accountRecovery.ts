@@ -1,9 +1,3 @@
-/**
- * The recovery entries a transaction writes when it changes what L1 will hold, so a cleared browser
- * can get back in before the sweep: the account record, sealed under the master secret; a backup's
- * pointer, sealed under its PRF output when it was made; and, when a passkey's authenticator stores
- * nothing, the tag's credential list.
- */
 import {
   accountRecordEntries,
   backupKeyEntry,
@@ -25,23 +19,12 @@ import type { Page } from "../page/page"
 import type { ReadonlyStore } from "../store/store"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 
-/** The master secret's bytes, which the account record's tag and key derive from. */
 export const recoverySecret = (masterSecret: FieldLike): Uint8Array =>
   hexToBytes(pad(masterSecret.toString() as Hex, { size: 32 }))
 
-/**
- * A snapshot's sequence: the account nonce its key set takes effect at, then the time it was built.
- * A registration installs its keys before the account's first operation, at nonce 0. A rotation runs
- * only on a registered account, so its set outranks every registration snapshot even when its
- * device's clock runs behind, and two rotations order by the nonces the chain gave them.
- */
 const snapshotSequence = (nonce: bigint, builtAt: number): bigint =>
   (nonce << 64n) | BigInt(builtAt)
 
-/**
- * The account record as a snapshot, then the backup's stored `pointer`, then the credential list
- * for `nameHash` when `listed` names a raw credential id.
- */
 export async function accountRecoveryEntries(input: {
   masterSecret: FieldLike
   record: AccountRecord
@@ -56,7 +39,6 @@ export async function accountRecoveryEntries(input: {
   ]
 }
 
-/** Where the device's record of the passkey holding `key` says it lives, as its creation reported. */
 export function devicePasskeyFacts(
   page: Pick<Page, "platform">,
   device: ReadonlyStore<{ passkeyMap: string | null }>,
@@ -74,13 +56,6 @@ export function devicePasskeyFacts(
   }
 }
 
-/**
- * The entries for a registration `record` whose broadcast installs `keys`. The record's start
- * orders its snapshots: a rebuild of the same registration writes an equal one, and the later write
- * wins. Its terms go with it, so a restored sign-up quotes what it was signed on: the hold's end, the
- * signed schedule when it priced the committed fee, and the link that funds the deposit. Each key
- * carries where its passkey lives, as `facts` reads the device's record of it.
- */
 export function registrationRecoveryEntries(input: {
   masterSecret: FieldLike
   record: Pick<
@@ -97,7 +72,6 @@ export function registrationRecoveryEntries(input: {
   env: Pick<AccountRecord, "factory" | "rollupVersion">
   keys: readonly AuthKeyEntry[]
   facts: (key: AuthKeyEntry["key"]) => PasskeyFacts | undefined
-  /** The shared secret salt the record's deposit address was derived under. */
   salt: Hex
 }): Promise<RecoveryEntry[]> {
   const { record, env } = input
@@ -143,14 +117,6 @@ export function registrationRecoveryEntries(input: {
   })
 }
 
-/**
- * The entries a backup rotation's broadcast writes: the account record with the two-key set and no
- * pending registration, the backup's pointer, and the tag's credential list when the backup's
- * authenticator stores nothing. Without a `tag` only the pointer is written. The nonce the rotation
- * moves the account to orders its snapshot after the registration's and every earlier rotation's.
- * The backup's key carries where it lives as its creation reported it, and each earlier key as
- * `facts` reads the device's record of it.
- */
 export async function rotationRecoveryEntries(input: {
   masterSecret: FieldLike
   record: Pick<BackupRotationRecord, "createdAt" | "backup">
@@ -193,12 +159,6 @@ export async function rotationRecoveryEntries(input: {
   })
 }
 
-/**
- * Whether the backup's authenticator may store nothing. A record an older build saved carries no
- * flag, and then, as the identity map's migration reads it, a Ledger may, and so may a security key
- * or a passkey that can't sync whose browser withheld the provider id. Remove the fallback with
- * that migration.
- */
 const storesNothing = ({
   nonDiscoverable,
   prfAaguid,

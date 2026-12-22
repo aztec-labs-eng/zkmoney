@@ -9,7 +9,6 @@ const RATE_TIMEOUT_MS = 2_500
 
 type L1 = Pick<PublicClient, "getBlockNumber" | "readContract">
 
-/** A vault's live yearly rate, at `RATE_SCALE`; undefined before it is a window old. */
 export async function vaultYearlyRate(l1: L1, vault: `0x${string}`): Promise<bigint | undefined> {
   const block = await l1.getBlockNumber({ cacheTime: 0 })
   if (block <= RATE_WINDOW_BLOCKS) return undefined
@@ -34,11 +33,6 @@ export async function vaultYearlyRate(l1: L1, vault: `0x${string}`): Promise<big
   return yearlyRate(now, then)
 }
 
-/**
- * The rate the wallet's landing advertises: the highest live rate among the holdings the profile
- * lists, picked from the pinned deployment as the wallet picks them. The browser gets only the
- * public profile, manifest and L1 RPC; an unreadable or young vault is skipped.
- */
 export async function readSavingsRate(
   hostname: string,
   deps: {
@@ -68,8 +62,6 @@ export async function readSavingsRate(
     version.holdings,
   ).holdings
   const vaults = [...new Set(listed.map(({ held }) => held.underlying as `0x${string}`))]
-  // The deployed site's keyed RPC comes first. Public fallbacks need archive reads; Cloudflare
-  // serves them browser-side, while several public nodes reject the historical call.
   const rpcUrls = [
     import.meta.env.VITE_L1_RPC_URL,
     "https://cloudflare-eth.com",

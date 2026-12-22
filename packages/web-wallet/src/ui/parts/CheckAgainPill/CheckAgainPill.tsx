@@ -6,14 +6,12 @@ import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { useScreenFlow } from "../useScreenFlow"
 import copy from "./CheckAgainPill.copy"
 
-/** Reads a figure again: spins while the read is out, then says it checked. */
 export function CheckAgainPill({
   clock,
   checking,
   onClick,
   testId,
 }: {
-  /** The page's clock, which times the spin and the "Checked" note. */
   clock: Pick<Page, "now" | "seconds">
   checking: boolean
   onClick: () => void

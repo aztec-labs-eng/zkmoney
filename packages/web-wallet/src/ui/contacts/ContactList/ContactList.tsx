@@ -26,10 +26,8 @@ import { PrivacyRatedModal } from "../../parts/PrivacyBadge/PrivacyBadge"
 import { contactRating } from "../contactKinds"
 import { ContactKindAvatar } from "../ContactKindAvatar/ContactKindAvatar"
 
-/** Every saved Ethereum address, so each row can be rated. */
 const ALL_WALLETS = Number.POSITIVE_INFINITY
 
-/** Each saved wallet's privacy and the friends still on an older version, for a list of contacts. */
 export function useContactListFacts(): {
   rated: Map<string, WalletPrivacy>
   notUpgraded: ReadonlySet<string>
@@ -43,7 +41,6 @@ export function useContactListFacts(): {
   return { rated, notUpgraded }
 }
 
-/** Contacts as rows, each with its privacy rating, which opens the explainer, or its stale badge. */
 export function ContactList({
   label,
   contacts,
@@ -56,14 +53,11 @@ export function ContactList({
   contacts: readonly DirectoryRow[]
   notUpgraded: ReadonlySet<string>
   rated: ReadonlyMap<string, WalletPrivacy>
-  /** Defaults to the contact's page. */
   onOpen?: (contact: DirectoryRow) => void
-  /** Whether a row is a saved contact, which colors its avatar. Defaults to every row. */
   isSaved?: (contact: DirectoryRow) => boolean
 }) {
   const navigate = useNavigate()
   const open = onOpen ?? ((c: DirectoryRow) => navigate(`/contacts/${encodeURIComponent(c.id)}`))
-  // The explainer a row's rating opened, with a friend's note for a zk.money friend.
   const [explained, setExplained] = useState<"friend" | "wallet">()
   return (
     <>

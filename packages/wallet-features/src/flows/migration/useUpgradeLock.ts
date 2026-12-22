@@ -6,7 +6,6 @@ import {
   type UpgradeLockSession,
 } from "./upgradeLock"
 
-/** The account's upgrade lock, re-read whenever it may change. The demo is never locked. */
 export function useUpgradeLock(
   session: UpgradeLockSession,
   account: string | undefined,

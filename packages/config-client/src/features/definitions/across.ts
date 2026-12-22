@@ -10,15 +10,9 @@ import {
 type Erc20Token = { symbol: string; label?: string; address: string; comingSoon?: true }
 type NativeToken = { symbol: string; label?: string; native: true; comingSoon?: true }
 
-/**
- * An ERC-20 by `address`, or the chain's gas token by `native`. One strict object, not a union of
- * two: a key a later build adds then fails as an unknown key, which a served document drops,
- * rather than as a union no branch matched, which turns the whole feature off.
- */
 const inToken = z
   .strictObject({
     symbol: assetSymbol,
-    /** The label shown in place of `symbol`, which still picks the icon and the landing. */
     label: tokenLabel.optional(),
     address: l1Address.optional(),
     native: z.literal(true).optional(),
@@ -29,7 +23,6 @@ const inToken = z
   })
   .transform((t) => t as Erc20Token | NativeToken)
 
-/** A bridge-out's route swaps DAI to these on L1 before bridging; nothing else can leave. */
 export const ACROSS_OUT_SYMBOLS = ["USDC", "USDT"] as const
 
 const outToken = z.strictObject({
@@ -41,9 +34,7 @@ const outToken = z.strictObject({
 
 const acrossSchema = z.strictObject({
   apiUrl: httpUrl,
-  /** Across's MulticallHandler on the L1. Without it no deposit that carries a message quotes. */
   multicallHandler: l1Address.optional(),
-  /** Across's SpokePool on the L1: only its fills name a deposit's depositor. */
   spokePool: l1Address.optional(),
   chains: z.array(
     z.strictObject({
@@ -51,14 +42,8 @@ const acrossSchema = z.strictObject({
       name: nonEmpty,
       etaMinutes: z.int().positive(),
       rpcUrl: httpUrl,
-      /** Tokens a wallet on this chain can bridge in. */
       in: z.array(inToken),
-      /** Tokens a withdrawal can land here. */
       out: z.array(outToken).optional(),
-      /**
-       * Across's SpokePool and periphery here: the only contracts a bridge-in call and its
-       * approvals may name. Without them the chain quotes nothing.
-       */
       contracts: z.array(l1Address).min(1).optional(),
     }),
   ),
@@ -92,7 +77,6 @@ function checkChains(
   return issues
 }
 
-/** The Across escrow's deployment, which profiles may still bind. The wallet doesn't read it. */
 const EXIT_ROLE = {
   project: "across",
   contracts: ["acrossBridgeEscrowFactory"],
@@ -135,7 +119,6 @@ export const acrossFeature = defineFeature({
   }),
 })
 
-/** The Across bridge a features document offers: the `across` entry. */
 export type AcrossBridge = FeatureEntry<typeof acrossFeature>
 export type AcrossChain = AcrossBridge["chains"][number]
 export type BridgeToken = AcrossChain["in"][number]

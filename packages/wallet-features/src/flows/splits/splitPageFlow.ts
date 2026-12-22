@@ -1,7 +1,3 @@
-/**
- * The split page's screen flow: its link, a payment made another way confirmed, the split
- * cancelled, and a share's request sent to its payer's wallet again.
- */
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 import type { SplitFailure } from "./splitForm"
@@ -13,18 +9,14 @@ import {
   type SplitSession,
 } from "./splits"
 
-/** The sheet over the page: a share's payment to confirm, or the split to cancel. */
 export type SplitPageSheet = { kind: "confirm"; share: number } | { kind: "cancel" }
 
-/** What failed last: a confirm, the cancel, or sending a share again, with its error's code. */
 export interface SplitPageFailure extends SplitFailure {
   kind: "confirm" | "cancel" | "resend"
 }
 
 export interface SplitPageState {
-  /** The link every payer opens, once its key is read. */
   url?: string
-  /** The tagged shares whose request didn't reach their payer's wallet. */
   unsent: readonly number[]
   sheet?: SplitPageSheet
   busy: boolean
@@ -64,7 +56,6 @@ export interface SplitPageFlow {
   openConfirm(share: number): void
   openCancel(): void
   close(): void
-  /** The open sheet's share was paid another way. */
   confirm(): Promise<void>
   cancel(): Promise<void>
   resend(share: number): Promise<void>

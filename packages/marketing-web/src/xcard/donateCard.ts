@@ -1,11 +1,3 @@
-/**
- * The donation card X shows as a Player Card: the total a link has raised, read again every minute
- * while the page is visible, and a Donate button that opens zk.money in a new tab, where the donor's
- * passkey confirms it. The total counts up as it lands, and each new donation pulses it. Framed by
- * another site, such as X, a new tab keeps that site's sandbox, which the wallet refuses to load in,
- * so there the card points to the post's link, and an amount copies its wallet link to paste
- * into a browser.
- */
 import type { DonationLink } from "@obsidion/sdk/donation"
 import copy from "./donateCard.copy"
 import {
@@ -21,7 +13,6 @@ import type { CardSource } from "./cardSource"
 
 export const REFRESH_MS = 60_000
 const COUNT_MS = 1_200
-/** How long a new donation's chip stays. */
 const CHIP_MS = 1_800
 
 interface Shown {
@@ -31,18 +22,11 @@ interface Shown {
 
 export interface DonateCardOptions {
   root: HTMLElement
-  /** The link the page's query names; undefined when it names none. */
   link: DonationLink | undefined
-  /** `?amount=`, in whole dollars. */
   amount?: number
   walletOrigin: string
   source: (link: DonationLink) => Promise<CardSource>
-  /**
-   * Opens a URL in a new tab; false when the browser refused, so the link's own target opens it.
-   * Unset in an app's own browser, where a new tab only adds a step: Donate opens the wallet in place.
-   */
   openTab?: (url: string) => boolean
-  /** Copies text to the clipboard; set only where the card can't open the wallet. */
   copyText?: (text: string) => Promise<boolean>
   every: (ms: number, run: () => void) => void
   reducedMotion: () => boolean
@@ -74,20 +58,15 @@ const tabLink = (className: string, label: string, href: string) =>
 
 export function mountDonateCard(options: DonateCardOptions): void {
   const { root, link, walletOrigin, frame, reducedMotion: still } = options
-  /** `failed`: the last read of the total failed. */
   let total: "waiting" | "failed" | "live" = "waiting"
-  /** A preset's dollars, or the Other field's text. */
   let choice: number | string =
     options.amount === undefined || PRESETS.includes(options.amount)
       ? options.amount ?? DEFAULT_PRESET
       : String(options.amount)
-  /** The amount sent to zk.money, once Donate opened it. */
   let opened: number | undefined
-  /** The wallet link last copied, or the one the clipboard refused, which is then shown to copy by hand. */
   let copied: { url: string; ok: boolean } | undefined
   let source: CardSource | undefined
   let reading = false
-  /** The total on screen, which only ever goes up. */
   let shown: Shown | undefined
 
   const title = el("div", "title", link ? copy.donateTo(link.title) : copy.brand)
@@ -135,7 +114,6 @@ export function mountDonateCard(options: DonateCardOptions): void {
     if (!totals.contains(row)) totals.replaceChildren(el("div", "raised", copy.raised), row, count)
   }
 
-  /** The total counts up to `to`; a higher one pulses, with the difference beside it. */
   const show = (from: Shown | undefined, to: Shown) => {
     const text = formatDollars(to.dollars)
     amount.setAttribute("aria-label", text)
@@ -173,7 +151,6 @@ export function mountDonateCard(options: DonateCardOptions): void {
     }
     anchor.addEventListener("click", (event) => {
       if (openTab(url)) event.preventDefault()
-      // After the click's default action, which needs the link in the document.
       setTimeout(() => {
         opened = dollars
         showActions()
@@ -254,7 +231,6 @@ export function mountDonateCard(options: DonateCardOptions): void {
     return el("div", "amounts", ...presets, pill(copy.other, ""))
   }
 
-  // The SDK keeps only https terms.
   const footer = () =>
     el(
       "div",
@@ -304,7 +280,6 @@ export function mountDonateCard(options: DonateCardOptions): void {
       const next = await source.total()
       const from = shown
       const to = { dollars: wholeDollars(next.total, source.decimals), count: next.count }
-      // The source only ever adds, so a lower read is a glitch and the card never counts down.
       const lower =
         from &&
         (to.dollars < from.dollars || (to.dollars === from.dollars && to.count <= from.count))

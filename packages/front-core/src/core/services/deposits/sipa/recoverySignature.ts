@@ -1,13 +1,3 @@
-/**
- * Recovery signatures — the EIP-191 signatures a legacy SIPA's `recoverERC20` verifies:
- * `ECDSA.recover(toEthSignedMessageHash(keccak256(abi.encode(contract, chainId, target, token,
- * nonce))), sig) == recoveryAddress`. The signer is the derived recovery key; any EOA can
- * submit the signed transaction, and the contract's `usedNonces` mapping makes each nonce
- * single-use.
- *
- * Pure compute — signing only; submission goes through an L1 wallet channel.
- */
-
 import { toBufferBE } from "@aztec-labs/foundation/bigint-buffer"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -26,9 +16,7 @@ function assertNonce(nonce: Buffer) {
   }
 }
 
-/** Inner digest of `recoverERC20`: `keccak256(abi.encode(contract, chainId, target, token, nonce))`. */
 export function buildRecoverErc20Digest(args: {
-  /** The SIPA or escrow being recovered. */
   contract: EthAddress
   chainId: bigint
   target: EthAddress
@@ -47,12 +35,6 @@ export function buildRecoverErc20Digest(args: {
   )
 }
 
-/**
- * Sign an inner recovery digest with the derived recovery key. Applies the
- * EIP-191 prefix (`toEthSignedMessageHash`) internally so callers can never
- * sign the raw digest by mistake. Returns the 65-byte `r ‖ s ‖ v` layout
- * OpenZeppelin's `ECDSA.recover(bytes)` expects (low-s, v ∈ {27, 28}).
- */
 export function signSipaRecovery(innerDigest: Buffer, recoveryPrivateKey: bigint): `0x${string}` {
   if (innerDigest.length !== 32) {
     throw new WalletError(
@@ -61,8 +43,6 @@ export function signSipaRecovery(innerDigest: Buffer, recoveryPrivateKey: bigint
     )
   }
   const prefixed = keccak256(Buffer.concat([ETH_SIGNED_MESSAGE_PREFIX, innerDigest]))
-  // Plain Uint8Arrays: noble type-checks its byte inputs, and a polyfilled
-  // Buffer (e.g. jsdom) can fail its cross-realm instanceof check.
   const signature = secp256k1.sign(
     Uint8Array.from(prefixed),
     Uint8Array.from(toBufferBE(recoveryPrivateKey, 32)),

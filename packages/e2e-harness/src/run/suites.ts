@@ -32,9 +32,7 @@ function suiteCommand(suite: Suite, report: string) {
   ]
 }
 
-/** Longest suite first, so the long pole does not start last. */
 export function longestFirst(suites: Suite[], seconds: Record<string, number>): Suite[] {
-  // An unmeasured suite sorts first: its duration is unknown, and starting it late is the worse bet.
   const weight = (suite: Suite) => seconds[suite.id] ?? Number.MAX_SAFE_INTEGER
   return [...suites].sort((a, b) => weight(b) - weight(a))
 }

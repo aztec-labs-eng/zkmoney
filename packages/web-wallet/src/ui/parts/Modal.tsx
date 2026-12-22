@@ -29,7 +29,6 @@ const SuspensionContext = createContext<{
   register: (modal: ModalLifecycle) => () => void
 } | null>(null)
 
-/** Body-portaled dialogs need native sheets to release both the top layer and background inertness. */
 export function ModalSuspension({
   suspended,
   children,
@@ -49,7 +48,6 @@ export function ModalSuspension({
   }, [])
   useDomLayoutEffect(() => {
     active.current = suspended
-    // Close from the top down; reopen in original show order so nested sheets stay on top.
     const stack = [...modals.current]
     if (suspended) stack.reverse().forEach((modal) => modal.suspend())
     else stack.forEach((modal) => modal.resume())
@@ -58,7 +56,6 @@ export function ModalSuspension({
   return <SuspensionContext.Provider value={value}>{children}</SuspensionContext.Provider>
 }
 
-/** Opens a sheet in the current mode; `aria-modal` follows, since a non-modal sheet leaves the page reachable. */
 function present(dialog: HTMLDialogElement, layers: DialogLayers) {
   const nonModal = layers.nonModal.get()
   dialog.setAttribute("aria-modal", String(!nonModal))
@@ -66,10 +63,6 @@ function present(dialog: HTMLDialogElement, layers: DialogLayers) {
   else dialog.showModal()
 }
 
-/**
- * Reopens a sheet that stays on screen, landing every animation the reopen restarted at its end.
- * A looping one keeps looping: `finish()` throws on an infinite animation.
- */
 function inPlace(dialog: HTMLDialogElement, open: () => void) {
   open()
   for (const animation of dialog.getAnimations?.({ subtree: true }) ?? []) {
@@ -80,7 +73,6 @@ function inPlace(dialog: HTMLDialogElement, open: () => void) {
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-/** React autofocus runs while the native dialog is hidden; explicit targets are focused after show. */
 function focusDialog(dialog: HTMLDialogElement, options?: FocusOptions) {
   const requested = dialog.querySelector<HTMLElement>("[data-autofocus], .ww-autofocus input")
   if (requested && requested.closest("dialog") === dialog && !requested.matches(":disabled")) {
@@ -91,10 +83,6 @@ function focusDialog(dialog: HTMLDialogElement, options?: FocusOptions) {
   ;(card ?? dialog).focus(options)
 }
 
-/**
- * The field is focused at once, so iOS still opens its keyboard, without scrolling; once the open
- * animation has ended it is scrolled into view where the sheet landed.
- */
 function focusDialogAfterOpen(dialog: HTMLDialogElement) {
   const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
   if (!card?.getAnimations?.().length) return focusDialog(dialog)
@@ -115,10 +103,6 @@ function focusDialogAfterOpen(dialog: HTMLDialogElement) {
   )
 }
 
-/**
- * Plays an unmounted sheet's exit on an inert copy of it in the top layer. A popover, not a modal
- * dialog, so focus stays where the real close put it.
- */
 function playClosing(dialog: HTMLDialogElement) {
   if (reducedMotion() || typeof dialog.showPopover !== "function") return
   const ghost = dialog.cloneNode(true) as HTMLDialogElement
@@ -127,11 +111,8 @@ function playClosing(dialog: HTMLDialogElement) {
     if (el.scrollTop > 0) scrolled.push([i, el.scrollTop])
   })
   const shown = new Set(document.querySelectorAll("dialog.ww-modal-overlay[open]"))
-  // Once the commit is through, before paint; the node is still in the page after a StrictMode
-  // remount or a reopen.
   queueMicrotask(() => {
     if (dialog.isConnected) return
-    // A sheet that replaced this one plays its own entrance.
     if ([...document.querySelectorAll("dialog.ww-modal-overlay[open]")].some((d) => !shown.has(d)))
       return
     const nodes = ghost.querySelectorAll("*")
@@ -148,7 +129,6 @@ function playClosing(dialog: HTMLDialogElement) {
       card.style.display = ""
       delete card.dataset.phase
     })
-    // On the body: a page's own rules must not reach it.
     document.body.appendChild(ghost)
     ghost.showPopover()
     for (const [i, top] of scrolled) nodes[i].scrollTop = top
@@ -163,7 +143,6 @@ function playClosing(dialog: HTMLDialogElement) {
   })
 }
 
-/** Native modal dialogs make the background inert and keep nested sheets in focus order. */
 function useDialogFocus() {
   const layers = useDialogLayers()
   const suspension = useContext(SuspensionContext)
@@ -190,9 +169,7 @@ function useDialogFocus() {
         cleanupCloseEvents.current += 1
         dialog.close()
       }
-      // Native close restores prior focus; preserve a destination that already took focus.
       if (destination?.isConnected) destination.focus({ preventScroll: true })
-      // Dialog shims may leave focus in the closing surface instead of restoring the opener.
       else if (
         opener.current instanceof HTMLElement &&
         opener.current.isConnected &&
@@ -201,8 +178,6 @@ function useDialogFocus() {
         opener.current.focus({ preventScroll: true })
     }
   }, [])
-  // Earlier cleanups, and the layout effect that starts the menu's close, return focus to their
-  // openers before this capture.
   useDomEffect(() => {
     const dialog = overlay.current
     if (!dialog?.isConnected || closing.current) return
@@ -211,7 +186,6 @@ function useDialogFocus() {
     let returnFocus: HTMLElement | null = null
     let lowered = false
     const lifecycle: ModalLifecycle = {
-      // Drops an open sheet out of the top layer but leaves it on screen under the body portal.
       suspend() {
         paused.current = true
         if (!dialog.open) return
@@ -221,8 +195,6 @@ function useDialogFocus() {
         dialog.close()
         dialog.setAttribute("aria-modal", "false")
         inPlace(dialog, () => dialog.show())
-        // show() focuses the sheet's card; the dialog that suspends it records the focused element as the one to
-        // return to when it closes, which is the control that opened it.
         returnFocus?.focus({ preventScroll: true })
         lowered = true
       },
@@ -243,8 +215,6 @@ function useDialogFocus() {
         returnFocus = null
       },
     }
-    // Reopens an open sheet in the current mode; the close it queues is not a dismissal. Sheets
-    // subscribe in show order and are told in that order, so reopened modals stack as they did.
     const remove = layers.nonModal.subscribe(() => {
       if (!dialog.open) return
       const focused = document.activeElement
@@ -275,7 +245,6 @@ function useDialogFocus() {
 const FrameContext = createContext(false)
 export const useModalFrame = () => useContext(FrameContext)
 
-/** A persistent overlay for sequences that replace their card between steps. */
 export function ModalFrame({
   label,
   role = "dialog",
@@ -289,11 +258,9 @@ export function ModalFrame({
   label?: string
   role?: "dialog" | "alertdialog"
   onClose?: () => void
-  /** False keeps the sheet open on a click outside it; the close button and Escape still close. */
   closeOnBackdrop?: boolean
   overlayClassName?: string
   frameRef?: RefObject<HTMLDialogElement | null>
-  /** Every animation that ends inside the frame, bubbled. */
   onAnimationEnd?: AnimationEventHandler<HTMLElement>
   children: ReactNode
 }) {
@@ -308,11 +275,9 @@ export function ModalFrame({
     [overlay, frameRef],
   )
   useKeyboardInset(overlay)
-  /** Where the last press on the overlay started, and whether a field had the keyboard up then. */
   const press = useRef<{ target: EventTarget; typing: boolean } | null>(null)
   useDomLayoutEffect(() => {
     const dialog = overlay.current
-    // Native dismissal may change the step while keeping this frame mounted.
     if (
       !suspended &&
       !paused.current &&
@@ -324,7 +289,6 @@ export function ModalFrame({
       present(dialog, layers)
       focusDialog(dialog)
     }
-    // A replaced sequence card can remove the focused control without replacing the dialog.
     if (dialog?.open && document.activeElement === document.body) {
       const card = dialog.querySelector<HTMLElement>(":scope > .ww-modal")
       ;(card ?? dialog).focus({ preventScroll: true })
@@ -381,7 +345,6 @@ export function ModalFrame({
         onClose={(e) => {
           e.stopPropagation()
           if (e.target !== e.currentTarget) return
-          // Cleanup queues a close event, which can arrive after StrictMode reopens this node.
           if (cleanupCloseEvents.current > 0) {
             cleanupCloseEvents.current -= 1
             return
@@ -394,10 +357,7 @@ export function ModalFrame({
             focusDialog(dialog)
           }
         }}
-        // A top sheet must not trigger an underlying panel’s document outside-click listener.
         onMouseDown={(e) => e.stopPropagation()}
-        // Read as the press starts: on a phone the press itself drops the keyboard, the sheet slides
-        // down, and its click lands beside the sheet, even for a press made on it.
         onPointerDown={(e) => {
           press.current = { target: e.target, typing: typingIn(e.currentTarget) }
         }}
@@ -406,13 +366,10 @@ export function ModalFrame({
           const started = press.current
           press.current = null
           const dialog = e.currentTarget
-          // A press beside the sheet closes it, keyboard or not.
           if (!started?.typing || started.target === dialog) {
             if (closeOnBackdrop) onClose?.()
             return
           }
-          // A press on the sheet that the keyboard's drop moved off it: a control still gets it,
-          // anywhere else it only puts the keyboard away.
           const control =
             started.target instanceof Element ? started.target.closest("button, a[href]") : null
           if (control instanceof HTMLElement && dialog.contains(control)) return control.click()
@@ -431,33 +388,26 @@ export function ModalFrame({
   )
 }
 
-/** The steps host a `Modal` renders into; null outside one and inside a step's own content. */
 type StepsHost = {
   className?: string
   dir?: StepDir
   setClose: (close: (() => void) | undefined) => void
-  /** A step's own card changed under the host, so the host swaps it in. */
   sync: () => void
 }
 const StepsContext = createContext<StepsHost | null>(null)
 
-/** The flow card's easing (`--flow-ease`); outside a flow card, the same curve. */
 const EASE = "var(--flow-ease, cubic-bezier(0.16, 1, 0.3, 1))"
 const HEIGHT_TRANSITION = `height 0.2s ${EASE}`
-/** A step swap's resize length: the card's `--flow-resize` (`ui/parts/flow/flow.module.css`), else 264ms. */
 const resizeMs = (el: HTMLElement) => {
   const value = getComputedStyle(el).getPropertyValue("--flow-resize").trim()
   const n = parseFloat(value)
   if (!Number.isFinite(n)) return 264
   return value.endsWith("ms") ? n : value.endsWith("s") ? n * 1000 : n
 }
-/** How far into a card's resize the next step starts entering. */
 const ENTER_AT = 0.5
-/** The card's own motion, and its step's: the animations on its children. */
 const own = (card: Element) => (target: Element) => target === card
 const steps = (card: Element) => (target: Element) => target.parentElement === card
 
-/** A card's layout size, unrounded, so a height set from it is the one the card takes unset. */
 const layoutSize = (el: HTMLElement) => {
   const style = getComputedStyle(el)
   return { w: parseFloat(style.width), h: parseFloat(style.height) }
@@ -465,32 +415,20 @@ const layoutSize = (el: HTMLElement) => {
 
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
 
-/**
- * Eases the overlay's card between sizes. A step swap runs in three phases, named on the card as
- * `data-phase`: the old card, put back as an inert ghost taking the new card's `data-dir`, plays
- * `leave`; the new card, its step hidden, resizes from the old size (`resize`); then its step plays
- * `enter`. Content that changes in place eases the card's height. Reduced motion swaps at once.
- */
 function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: boolean, auto = true) {
   const card = useRef<HTMLElement | null>(null)
   const size = useRef<{ w: number; h: number } | null>(null)
   const detach = useRef<(() => void) | null>(null)
   const stop = useRef<(() => void) | null>(null)
-  /** Swaps in the card React rendered, when it is not the one shown. */
   const sync = useCallback(() => {
     function animate(el: HTMLElement): void {
       if (stop.current) return
       const prev = size.current?.h ?? null
       el.style.height = ""
-      // Layout size, so the card's own open transform does not skew it.
       const measured = layoutSize(el)
       const next = measured.h || 0
-      // A closed dialog lays out nothing, so the card opens at its first real height.
       size.current = next ? measured : null
       if (prev === null || !next || Math.abs(next - prev) <= 1) return
-      // While a field is typed into, the keyboard is what resizes the card. The ease clips the card
-      // and lets it scroll again after, which on iOS throws its scroll back to the top and the
-      // field under the keyboard.
       if (typingIn(el)) return
       if (reducedMotion()) return
       el.dataset.resizing = ""
@@ -500,8 +438,6 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       el.style.transition = HEIGHT_TRANSITION
       el.style.height = `${next}px`
       let cancelEnd = () => {}
-      // Content replaced mid-ease turns the card to its new height from where it is. Landing on
-      // the old height first would clip the new content, then move it under a press.
       const turn = new MutationObserver(() => {
         const at = layoutSize(el)
         clear()
@@ -517,7 +453,6 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
         delete el.dataset.resizing
         stop.current = null
       }
-      // A change the observer does not see is caught up from where the card landed.
       const done = () => {
         clear()
         if (el === card.current) animate(el)
@@ -526,10 +461,6 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       turn.observe(el, { childList: true, subtree: true, characterData: true })
       stop.current = clear
     }
-    /**
-     * A flow's first card, when it opens on the picker: the step rises as the dialog opens. The
-     * dialog shows after this layout pass, so the wait starts with the card's first animation.
-     */
     function open(next: HTMLElement) {
       next.dataset.phase = "open"
       const done = () => {
@@ -561,7 +492,6 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
         next.style.height = ""
         next.style.overflow = ""
       }
-      // The card keeps its measured height until the step has entered; a change meanwhile eases after.
       const finish = () => {
         delete next.dataset.phase
         enterDelay("")
@@ -575,7 +505,6 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       const enter = (height: number) => {
         next.style.transition = ""
         next.style.width = ""
-        // Clips the step to the card while the card's shadow stays.
         next.style.overflow = "hidden"
         next.style.height = `${height}px`
         next.dataset.phase = "enter"
@@ -596,14 +525,12 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
         next.style.transition = `height ${ms}ms ${EASE}, width ${ms}ms ${EASE}`
         next.style.width = `${to.w}px`
         next.style.height = `${to.h}px`
-        // The step starts entering part way through the resize; the card settles once both end.
         enterDelay(`${ms * ENTER_AT}ms`)
         next.dataset.phase = "enter"
         cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), finish)
       }
       if (next.dataset.dir) prev.dataset.dir = next.dataset.dir
       else delete prev.dataset.dir
-      // A finished entrance left its own inline `none`; the leave needs the rule's animation.
       for (const child of Array.from(prev.children)) (child as HTMLElement).style.animation = ""
       prev.setAttribute("inert", "")
       prev.setAttribute("aria-hidden", "true")
@@ -622,7 +549,6 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       }
     }
     if (!enabled) return
-    // A leaving ghost is inert; the live card is the one React rendered.
     const next =
       dialog.current?.querySelector<HTMLElement>(":scope > .ww-modal:not([inert])") ?? null
     if (next === card.current) return
@@ -635,7 +561,6 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     if (!next) return
     if (prev && from && !prev.isConnected && !reducedMotion()) swap(prev, next, from)
     else {
-      // A first card plays the dialog's open animation, which a sideways direction would cancel.
       if (!prev && next.dataset.dir !== "up") delete next.dataset.dir
       animate(next)
       if (!prev && next.dataset.dir === "up" && !reducedMotion()) open(next)
@@ -647,7 +572,6 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     observer.observe(next)
     detach.current = () => observer.disconnect()
   }, [dialog, enabled])
-  /** Forgets the card in view: the overlay closed, so the next card is a first one. */
   const reset = useCallback(() => {
     detach.current?.()
     detach.current = null
@@ -662,25 +586,15 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
   return { sync, reset }
 }
 
-/** The page's sheet overlay, as a sequence hosted on it sees it. */
 type SheetHost = {
-  /** The overlay, once it is open. */
   node: HTMLDialogElement | null
   setClose: StepsHost["setClose"]
   sync: () => void
-  /** Counts a mounted sequence, and returns its release. */
   mount: () => () => void
-  /** Names the overlay after the sequence it shows, until that sequence goes. */
   setLabel: (label: string | undefined) => void
 }
 const HostContext = createContext<SheetHost | null>(null)
 
-/**
- * The page's one sheet overlay. A hosted sequence anywhere under it renders its cards into it, so
- * the overlay stays up while one screen's sheet gives way to another's, and the cards swap as steps.
- * `pending` is the card shown while a sheet is asked for and no sequence has mounted one. `label`
- * names the overlay until a hosted sequence names it after itself.
- */
 export function ModalHost({
   label,
   pending,
@@ -732,7 +646,6 @@ export function ModalHost({
   )
 }
 
-/** A sequence's cards, rendered into the page's overlay. */
 function Hosted({
   host,
   label,
@@ -742,11 +655,8 @@ function Hosted({
   children,
 }: {
   host: SheetHost
-  /** The overlay's name while this sequence shows; without it, the host's own. */
   label?: string
-  /** The sequence's cards are `Modal` steps; without it they are cards of their own, as under `ModalFrame`. */
   steps?: StepsHost
-  /** What a card of the sequence's own puts on itself to swap as a step. */
   card?: HostedCard
   onClose?: () => void
   children: ReactNode
@@ -776,13 +686,8 @@ function Hosted({
 
 type HostedCard = { className?: string; dir?: StepDir }
 const CardContext = createContext<HostedCard | null>(null)
-/** The class and `data-dir` a card of a `HostedFrame` takes, so the page's overlay swaps it as a step. */
 export const useHostedCard = () => useContext(CardContext)
 
-/**
- * A sheet sequence whose cards are its own, as under `ModalFrame`, on the page's overlay where
- * there is one.
- */
 export function HostedFrame({
   label,
   className,
@@ -791,9 +696,7 @@ export function HostedFrame({
   children,
 }: {
   label?: string
-  /** Added to each card on the page's overlay. */
   className?: string
-  /** The direction the current card swapped in from. */
   dir?: StepDir
   onClose?: () => void
   children: ReactNode
@@ -813,15 +716,10 @@ export function HostedFrame({
   )
 }
 
-/**
- * One overlay for a flow whose steps are sheets: a `Modal` rendered directly inside becomes the
- * overlay's card, so steps swap in place. The current step's onClose is the overlay's.
- */
 export function ModalSteps({
   hosted = false,
   ...props
 }: StepsProps & {
-  /** On the page's overlay, where there is one: its steps swap with whatever sheet was up. */
   hosted?: boolean
 }) {
   const host = useContext(HostContext)
@@ -830,9 +728,7 @@ export function ModalSteps({
 
 type StepsProps = {
   label: string
-  /** Added to every step's card. */
   className?: string
-  /** The direction the current step swapped in from. */
   dir?: StepDir
   animateHeight?: boolean
   onAnimationEnd?: AnimationEventHandler<HTMLElement>
@@ -890,12 +786,6 @@ function OwnSteps({
 
 type ModalProps = Parameters<typeof ModalCard>[0]
 
-/**
- * Shared flow sheet. Callers omit onClose while an operation must finish through its own controls.
- * Create and bare variants keep caller-owned content and existing specialized scroll containers.
- * A sheet given a `step` outside `ModalSteps` is its own steps: when the step changes, its content
- * swaps as the deposit and withdrawal flows' steps do.
- */
 export function Modal(props: ModalProps) {
   const steps = useContext(StepsContext)
   if (steps || props.step === undefined) return <ModalCard {...props} />
@@ -928,12 +818,10 @@ function ModalCard({
   label?: string
   onBack?: () => void
   onClose?: () => void
-  /** As `ModalFrame`'s; ignored inside `ModalSteps`, whose frame closes on a click outside. */
   closeOnBackdrop?: boolean
   className?: string
   variant?: "create" | "bare" | "page"
   role?: "dialog" | "alertdialog"
-  /** The sheet's own step: inside `ModalSteps`, a new step is a new card, swapped in by depth. */
   step?: string
   stepDepth?: number
   children: ReactNode
@@ -943,7 +831,6 @@ function ModalCard({
   useDomLayoutEffect(() => {
     steps?.setClose(onClose)
   })
-  // A new step is a new card, keyed below; the host sees it only when told.
   useDomLayoutEffect(() => {
     steps?.sync()
   }, [steps, step])
@@ -993,7 +880,6 @@ function ModalCard({
   )
 }
 
-/** Large centered modal with a fixed header and footer. */
 export function PageModal({
   title,
   onClose,

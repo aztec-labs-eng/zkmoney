@@ -1,7 +1,3 @@
-/**
- * One session's allowance: each reader that opens reads it again over the last count, and readers
- * open together share one read.
- */
 import { describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
@@ -175,7 +171,6 @@ describe("sponsoredAllowance", () => {
       expect(usageOf(allowance)).toEqual({ yours: 3, depositAddresses: 3 })
     })
 
-    /** A reader opens, leaves while its split is out, and the next reader opens on a held count. */
     function reopened() {
       const splits = [
         deferred<AllowanceUsage | undefined>(),
@@ -257,7 +252,6 @@ describe("sponsoredAllowance", () => {
       await flush()
       expect(split).toHaveBeenCalledTimes(2)
       expect(usageOf(allowance)).toEqual({ yours: 4, depositAddresses: 1 })
-      // A reader that opens later reads the count and its split again.
       off()
       listen(allowance)
       await flush()

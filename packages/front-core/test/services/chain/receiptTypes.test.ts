@@ -54,7 +54,7 @@ describe("isRevertedInclusion", () => {
 describe("hasBlockMoved", () => {
   it("is true when both block numbers are defined and differ", () => {
     expect(hasBlockMoved({ blockNumber: 42 }, { blockNumber: 43 })).toBe(true)
-    expect(hasBlockMoved({ blockNumber: 43 }, { blockNumber: 42 })).toBe(true) // symmetric
+    expect(hasBlockMoved({ blockNumber: 43 }, { blockNumber: 42 })).toBe(true)
   })
 
   it("is true on a same-height re-inclusion — same number, different hash", () => {

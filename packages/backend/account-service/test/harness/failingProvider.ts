@@ -6,14 +6,8 @@ import { vi } from "vitest"
 import { createL1PublicClient } from "../../src/clients.js"
 import { withServer } from "./withServer.js"
 
-/** A made-up provider API key. A log that holds it holds the keyed provider URL. */
 export const PROVIDER_KEY = "TEST-ONLY-PROVIDER-KEY-1965"
 
-/**
- * The error `read` throws through an L1 client whose keyed provider URL rate-limits every request.
- * viem quotes that URL in the error's message and in each error of its cause chain; a failure that
- * did not would let every no-key assertion pass on its own.
- */
 export async function failedProviderRead(
   read: (client: PublicClient) => Promise<unknown>,
 ): Promise<Error> {
@@ -36,7 +30,6 @@ export async function failedProviderRead(
   return failure
 }
 
-/** Everything `run` writes through console, formatted as Node prints it. */
 export async function consoleOutput(run: () => Promise<unknown>): Promise<string> {
   const lines: string[] = []
   const spies = (["error", "warn", "log", "info"] as const).map((level) =>

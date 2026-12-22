@@ -71,7 +71,6 @@ const OXIDE_MANIFEST = {
 
 const PROFILE_URL = "https://cdn.example/profiles/v6/current.json"
 
-/** The profile and its manifest. */
 const fakeFetch = (async (input: string | URL) => {
   const url = String(input)
   if (url === PROFILE_URL) return Response.json(PROFILE)
@@ -79,7 +78,6 @@ const fakeFetch = (async (input: string | URL) => {
   return new Response("", { status: 404 })
 }) as typeof globalThis.fetch
 
-/** An L1 at `head` with one $5 donation in each block of `donations`, recording each Transfer range. */
 function fakeL1(state: { head: bigint; donations: bigint[] }) {
   const ranges: [bigint, bigint][] = []
   const l1 = {

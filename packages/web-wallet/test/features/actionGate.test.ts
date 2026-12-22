@@ -41,7 +41,6 @@ beforeEach(async () => {
 afterEach(closeTestSession)
 
 describe("starting an action from a press", () => {
-  // The wallet's mount reads the account's upgrade runs once a page; until then every press waits.
   beforeEach(async () => {
     const { checkUpgradeLock } = await import(
       "@obsidion/wallet-features/flows/migration/upgradeLock"
@@ -65,7 +64,6 @@ describe("starting an action from a press", () => {
     return Object.assign(run, { leave: () => act(() => root.unmount()) })
   }
 
-  /** The account's L1 metadata record, as read; `undefined` while it is unread. */
   function recordNames(state: "current" | "other" | "none" | undefined) {
     const read = state
       ? { status: "ready" as const, value: state, refreshing: false }

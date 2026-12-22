@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { composeWireNameHash, matchWireNameHash } from "../../src/core/services/wireDomain"
 
-// `cast namehash "alice.oxidestaging.eth"` — the byte-exact wire node.
 const ALICE_OXIDESTAGING = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a1334e3bdd706cd"
 
 describe("composeWireNameHash", () => {

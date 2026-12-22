@@ -1,9 +1,3 @@
-/**
- * Divergence guard between `computeFpcPasswordHash` and PasswordFPC's `get_password_hash`. The
- * pinned value below was read out of a PasswordFPC's public storage after a real deploy, so a
- * change to either packing — the TS side here or `FieldCompressedString` in the contract — breaks
- * this test rather than silently producing an FPC nobody can pay through.
- */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { GasSettings } from "@aztec-labs/stdlib/gas"
@@ -51,7 +45,6 @@ describe("PasswordFPCBootstrapPaymentMethod", () => {
     expect((await method.getAsset()).toString()).toBe(fpc.toString())
     expect(method.getGasSettings()).toBe(gasSettings)
 
-    // A call here would land ahead of the deployment and close setup before the claim could run.
     const payload = await method.getExecutionPayload()
     expect(payload.calls).toEqual([])
     expect(payload.feePayer?.toString()).toBe(fpc.toString())

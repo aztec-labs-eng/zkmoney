@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * The send-from-wallet sheet's Send over a wallet Store the test writes and a fake transfer: the
- * chain switch it folds in, and where each stop before a transfer leaves the sheet.
- */
 import { describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { WalletError } from "@obsidion/core/errors"
@@ -44,7 +40,6 @@ const token = {
   settlesIn: TOKEN,
   swapped: false,
 } as DepositTokenOption
-/** 2 DAI to receive at a 0.25 fee, within every limit. */
 const admission = admitDeposit(
   { token, depositFeeAtomic: 25n * 10n ** 16n, minimumAtomic: 10n ** 18n },
   {
@@ -54,7 +49,6 @@ const admission = admitDeposit(
 )
 const balance = { raw: 10n ** 18n, value: 1, decimals: 18, symbol: "DAI", display: "1" }
 const SENT = `0x${"12".repeat(32)}` as Hex
-/** What a transfer the wallet sent resolves with. */
 const FUNDED = { txHash: SENT, address: `0x${"5e".repeat(20)}` as Hex, name: "alice.oxide.eth" }
 
 function world(fundDeposit: FundDeps["fundDeposit"], chainId = 1, payee?: string) {
@@ -77,7 +71,6 @@ function world(fundDeposit: FundDeps["fundDeposit"], chainId = 1, payee?: string
     onSendUnresolved: vi.fn(),
     onFeeChanged: vi.fn(),
   }
-  // Half a second past a whole second: the page's seconds clock reads the whole second before it.
   let clock = 1_000_500
   const seconds = memoryStore(1_000_000)
   const inputs = (): FundInputs => ({
@@ -126,7 +119,6 @@ function world(fundDeposit: FundDeps["fundDeposit"], chainId = 1, payee?: string
   }
 }
 
-/** Lets the flow's awaits settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("Send on the wrong chain", () => {

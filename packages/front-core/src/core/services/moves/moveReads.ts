@@ -1,5 +1,3 @@
-// The L1 reads every rail's port makes the same way: a move's release and the deposits a tx made on
-// its portals, a token's figures, and the L1 clock.
 import { isWithdrawalSpent, readPortalDeposits, readWithdrawalRelease } from "@obsidion/sdk"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { erc20Abi } from "viem"
@@ -13,17 +11,11 @@ export type MoveReadsL1 = Pick<
   "getBlock" | "getBlockNumber" | "getContractEvents" | "readContract"
 >
 
-/** The portal a move in `direction` burns from, and the one its route deposits into. */
 export const movePortals = (route: MoveRoute, direction: MoveDirection) =>
   direction === "in"
     ? { source: route.base.portal, destination: route.held.portal }
     : { source: route.held.portal, destination: route.base.portal }
 
-/**
- * The last deposit to `recipientCommitment` on `portal` that `at`'s tx logged before `at`, and
- * after the log at `after` when given, with its log index and its block's time: the route's own,
- * which its rail places in its run.
- */
 export async function depositBefore(
   l1: MoveReadsL1,
   portal: Address,

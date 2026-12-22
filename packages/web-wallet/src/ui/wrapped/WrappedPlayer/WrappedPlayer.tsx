@@ -21,12 +21,6 @@ import styles from "./WrappedPlayer.module.css"
 
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
 
-/**
- * The 2026 Wrapped video (Paper Pi5: iJMV and iJVY on a desktop, iK7V and iK8H on a phone), in a
- * dialog over Accounts on a desktop and on the whole screen of a phone. The press that opened it
- * lets it start with sound. With reduced motion it opens paused on the video's 2026 frame, and Play
- * starts it from the beginning. Share on X and Close sit under it, and closing keeps the pill.
- */
 export function WrappedPlayer({
   campaign,
   onClose,
@@ -37,20 +31,16 @@ export function WrappedPlayer({
   const analytics = useAnalytics()
   const { code } = useInvite(useSession())
   const video = useRef<HTMLVideoElement>(null)
-  /** The depths this opening has reported. */
   const watched = useRef(new Set<WatchedDepth>())
-  /** Paused on the 2026 frame until the first Play. */
   const [still, setStill] = useState(reducedMotion)
   const [playing, setPlaying] = useState(false)
   const [ended, setEnded] = useState(false)
   const [muted, setMuted] = useState(false)
   const [failed, setFailed] = useState(false)
-  /** Each Play after a failed load mounts a fresh video and plays it. */
   const [attempt, setAttempt] = useState(0)
   const [at, setAt] = useState(0)
   const [length, setLength] = useState(0)
 
-  // Before paint, while the press that opened it still counts as the gesture that allows sound.
   useDomLayoutEffect(() => {
     if (!still && video.current) void bestEffort("unknown", video.current.play())
   }, [still, attempt])
@@ -65,7 +55,6 @@ export function WrappedPlayer({
     const el = video.current
     if (!el) return
     if (still || ended) el.currentTime = 0
-    // Off the still, the effect above plays it.
     if (still) setStill(false)
     else void bestEffort("unknown", el.play())
   }

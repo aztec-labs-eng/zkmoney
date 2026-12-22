@@ -31,10 +31,6 @@ import { useSession } from "../../../session/session"
 import { SplitRow } from "../../splits/SplitRow/SplitRow"
 import styles from "./RequestsScreen.module.css"
 
-/**
- * Unpaid requests in one place, in two groups: Received holds those made to you, with requests
- * from people outside your contacts behind their own entry; Sent holds the ones you made.
- */
 const EMPTY_ICON = "arrows-down-up"
 
 export function RequestsScreen() {
@@ -52,12 +48,9 @@ function Requests() {
   const others = useNonContactInbox().requests.length
   const session = useSession()
   const splits = useSplits(session).records
-  // The second clock runs only while a cancelled request's row is still going.
   const now = useStore(session.page.seconds, (s) => (feed.cancelled.length > 0 ? s : 0))
   const { sent, received, leaving } = selectRequestRows(feed, now)
-  // A split's unpaid shares list as one entry, which opens the split.
   const receivedListed = withSplitEntries(received, splits)
-  // A split being cancelled dims while its cancel publishes, then folds away.
   const sentListed = useCancellingSplits(session, withSplitEntries(sent, splits), splits)
   const sentCount = sent.length - leaving.size
   const { hydrated } = feed

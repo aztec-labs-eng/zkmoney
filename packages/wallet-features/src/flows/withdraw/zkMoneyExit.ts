@@ -1,8 +1,3 @@
-/**
- * "Pay from zk.money": the account claims its name on this version with the zero-fee record update,
- * then its sponsored broadcasts send every old-version refund to an address the user names, private
- * and with no ETH. The relayer that runs each refund takes a flat tip from it.
- */
 import type { Address, Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -27,29 +22,20 @@ import {
 
 export type ZkMoneyExitStage = "preparing" | "sending"
 
-/** A source's raw amount in USD: a Savings source refunds shares. */
 export type SourceUsd = (source: WithdrawableSource, amount: bigint) => bigint
 
-/** Main's and Savings' amounts, each in its own units. */
 export interface AccountAmounts {
   main: bigint
   savings: bigint
 }
 
 export interface ZkMoneyQuote {
-  /** What the refunds move, before tips. A refund no larger than its tip stays behind. */
   moving: AccountAmounts
-  /** What the relayers take from them. */
   tips: AccountAmounts
 }
 
 export interface ZkMoneyExit {
-  /** What the refunds move and what the relayers take, leaving out refunds already on their way. */
   fee(reads: readonly { ws: WithdrawableSource; read: FrozenExitRead }[]): Promise<ZkMoneyQuote>
-  /**
-   * Claims the name if it is not claimed, then broadcasts every refund to `to`, saving each one as
-   * sent. Resolves once Ethereum ran every refund, with what was sent and what is left, in USD.
-   */
   run(
     sources: readonly WithdrawableSource[],
     to: Address,
@@ -59,7 +45,6 @@ export interface ZkMoneyExit {
 }
 
 const POLL_MS = 5_000
-/** How long the screen waits for the relayers. Activity follows a withdrawal after that. */
 const CONFIRM_TIMEOUT_MS = 30 * 60 * 1000
 
 async function openSource(ws: WithdrawableSource) {
@@ -69,7 +54,6 @@ async function openSource(ws: WithdrawableSource) {
   return session.source
 }
 
-/** Drives this version's registration run to its end: the name record and recurring sponsorship. */
 async function register(
   ws: WithdrawableSource,
   run: typeof runMetadataMigration,
@@ -89,10 +73,8 @@ async function register(
     )
 }
 
-/** What a run reads: the records' page, and its clock. */
 export type ZkMoneyExitPage = OldVersionPage & { now: () => number; seconds: ReadonlyStore<number> }
 
-/** The refunds on their way. Throws while this browser's records don't read, which may hold some. */
 async function inFlight(page: OldVersionPage) {
   const records = getOldVersionWithdrawalStore(page.platform.storage.account)
   await records.load()
@@ -116,10 +98,6 @@ async function settled(
   }
 }
 
-/**
- * `pace`: the page's, which the wait for each refund to settle reads on. `run` drives the name
- * claim's registration run; a test passes a fake in its place.
- */
 export function zkMoneyExit(
   moves: RefundedMoves,
   page: ZkMoneyExitPage,
@@ -164,7 +142,6 @@ export function zkMoneyExit(
       let left = 0n
       setProducingOldVersionWithdrawal(base.id)
       try {
-        // Main first, then Savings, which pays out its own token.
         for (const ws of [
           ...sources.filter((s) => !s.savings),
           ...sources.filter((s) => s.savings),
@@ -196,11 +173,9 @@ export function zkMoneyExit(
         }
       } finally {
         setProducingOldVersionWithdrawal(undefined)
-        // A stopped run sends no more, so its record can end once its refunds do.
         if (sent) await records.update(base.id, (record) => ({ ...record, allSent: true }))
       }
       if (!sent) throw new WalletError("withdraw.nothingToSend")
-      // Every refund is broadcast, so closing the app now loses nothing.
       onStage("sending")
       const done = await settled(page, moves, base.id, pace)
       const hash = done.refunds.at(-1)?.l1TxHash as Hex | undefined

@@ -13,14 +13,8 @@ const COPY = {
   recovery: { ...copy.recovery, to: "/enter" },
 }
 
-/**
- * What the user is owed after a lost name race: the retraction that clears the identity is silent,
- * and the next navigation would otherwise land them on /claim as if they had never been here. Reads
- * the closed record, so it survives the reload; dismissing it is the acknowledgement.
- */
 export function LostRegistrationNoticeCard() {
   const navigate = useNavigate()
-  // A race lost mid-session closes the record under the user: it surfaces without a reload.
   const { registrations } = useSession()
   const notice = useStore(
     registrations.view,

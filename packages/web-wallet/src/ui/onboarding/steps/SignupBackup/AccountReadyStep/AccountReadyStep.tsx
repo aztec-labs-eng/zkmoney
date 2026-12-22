@@ -8,7 +8,6 @@ import { OnboardingCard } from "../../../OnboardingCard"
 import styles from "../passkeyList.module.css"
 import { signupPasskeyRow } from "../signupPasskeyRow"
 
-/** A4: the account opens with either passkey: its protection, then both passkeys, as one list. */
 export function AccountReadyStep({
   root,
   backup,
@@ -20,7 +19,6 @@ export function AccountReadyStep({
   root: SignupPasskey
   backup: SignupPasskey
   busy: boolean
-  /** The main path's label: funding the account, or a ticket's claim. */
   continueLabel: string
   onContinue: () => void
   onClose?: () => void

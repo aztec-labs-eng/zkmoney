@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The backup rotation record's one Transition, from the add's insert to the re-root. */
 import { describe, expect, it } from "vitest"
 import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
 import {
@@ -22,14 +21,12 @@ import {
 const AT = 500
 const SWEEP = { index: "3", blockNumber: 90, blockHash: word(60), credited: "1400" }
 
-/** `step` for attempt `attemptId`, at `at`. */
 const on = (
   record: BackupRotationRecord | undefined,
   step: RotationStep,
   { attemptId = "attempt-1", at = AT } = {},
 ) => rotationTransition(record, { ...step, attemptId, at } as RotationEvent)
 
-/** `record` as another write left it: a funding entry the step never read. */
 const moved = (record: BackupRotationRecord): BackupRotationRecord => ({
   ...record,
   fundings: [
@@ -211,7 +208,6 @@ describe("the publish and the funding", () => {
     const other = addr(98)
     expect(on(record, { type: "publishSent", sipa: other })).toBeUndefined()
     expect(on(record, { ...landing, sipa: other })).toBeUndefined()
-    // A change restarted meanwhile has no deposit address to publish.
     expect(on(rotationRecord(), { type: "publishSent", sipa: undefined })).toBeUndefined()
   })
 
@@ -266,7 +262,6 @@ describe("the publish and the funding", () => {
     const never = on(published, unsent)
     expect(never?.phase).toBe("published")
     expect(never?.fundings).toEqual([unsentFunding()])
-    // Its Operation still runs or holds the hash, as the event joins it: it may land.
     expect(on(published, { ...unsent, sent: true })).toBeUndefined()
     const mined = signedRecord("published", { fundings: [{ ...seeded, outcome: "mined" }] })
     expect(on(mined, unsent)).toBeUndefined()

@@ -30,11 +30,6 @@ import { useScreenFlow } from "../../parts/useScreenFlow"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationRefundAction/RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 
-/**
- * The way off an address the earned quote cannot use. A funded one is recovered first, then
- * restarted; an `unfunded` one (nothing ever reached it) is replaced outright. One that
- * `holdsFunds` again is recovered again, whatever was refunded before.
- */
 export function RegistrationRefundAction({
   record,
   onRestart,
@@ -44,7 +39,6 @@ export function RegistrationRefundAction({
   record: PendingRegistrationRecord
   onRestart: (keys: OnboardingKeys) => Promise<void>
   unfunded?: boolean
-  /** The live registration-token balance is not zero. */
   holdsFunds?: boolean
 }) {
   const session = useSession()

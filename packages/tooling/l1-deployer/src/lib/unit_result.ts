@@ -2,8 +2,6 @@ import type { StateResource } from 'etherplan';
 
 import { address, bytes32, record, requireValue, run, stringField } from './commands.js';
 
-// What the completed deployment root holds for one unit: each resource of the unit's module instance, by its kind
-// and by its name in the module, with the record that Etherplan wrote when the apply of the root completed.
 export type UnitResult = Record<string, Record<string, StateResource>>;
 
 export function unitResource(unit: UnitResult, kind: 'contract' | 'external' | 'call', name: string): StateResource {
@@ -12,7 +10,6 @@ export function unitResource(unit: UnitResult, kind: 'contract' | 'external' | '
   return resource;
 }
 
-// The creation of a contract: its transaction and block, and the hash of the runtime that the transaction left.
 export type DeploymentProof = { blockNumber: string; transactionHash: string; blockHash: string; codeHash: string };
 
 export function deploymentProof(value: unknown, name: string): DeploymentProof {
@@ -25,7 +22,6 @@ export function deploymentProof(value: unknown, name: string): DeploymentProof {
   };
 }
 
-// The creation proof of a contract of the root result. Etherplan verified the proof before it wrote the result.
 export function recordedDeploymentProof(contract: StateResource, name: string): DeploymentProof {
   const proof = deploymentProof(contract.creationProof, `${name} creation proof`);
   requireValue(
@@ -35,8 +31,6 @@ export function recordedDeploymentProof(contract: StateResource, name: string): 
   return proof;
 }
 
-// The recorded creation proof, read again on the chain. A proof enters a new record only while its block is
-// canonical and the contract has the proven code.
 export function liveDeploymentProof(rpc: string, contract: StateResource, name: string): DeploymentProof {
   const proof = recordedDeploymentProof(contract, name);
   const cast = (args: string[]) =>
@@ -72,7 +66,6 @@ export function parseOwnerCalls(value: unknown): OwnerCalls {
   );
 }
 
-// Call records are available only from a settled root. Recheck ownership before publishing their receipts.
 export function settledOwnerCalls(unit: UnitResult, rpc: string, owner: string): OwnerCalls {
   const checked = new Set<string>();
   for (const call of Object.values(unit.call ?? {})) {

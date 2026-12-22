@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** What each tracker sheet shows for its screen: its rows, its line, its ask and its Close. */
 import { describe, expect, it } from "vitest"
 import {
   delayedLine,
@@ -40,7 +39,6 @@ const closed: BackupFailure = {
   leftover: false,
 }
 const finish = { approving: false, declined: false, paused: false, linkExpiring: false }
-/** Step 4 while the move runs, with `progress` over it. */
 const moving = (progress: Partial<Tracked["progress"]>, over: Partial<Finish> = {}): Finish => {
   const tracked = at(4, "moving")
   return {
@@ -54,14 +52,12 @@ const moving = (progress: Partial<Tracked["progress"]>, over: Partial<Finish> = 
 const c7 = moving({}, { ask: "retry", declined: true, failure: closed })
 const pausedMove = moving({}, { ask: "retry", paused: true })
 
-/** The add's four steps as a finish sheet shows them, where it shows them. */
 function trackerOf(screen: Finish) {
   const sheet = finishSheet(screen)
   const steps: FinishSteps = "steps" in sheet ? sheet.steps : {}
   if (steps.rows) throw new Error("the sheet shows the move's rows")
   return trackerSteps(screen, steps.line, steps.prompt)
 }
-/** The move's rows, where the finish sheet shows them. */
 function rowsOf(screen: Finish) {
   const sheet = finishSheet(screen)
   if (!("steps" in sheet) || !sheet.steps.rows) throw new Error(`no rows on ${sheet.kind}`)
@@ -144,10 +140,8 @@ describe("step 4's sheet", () => {
     const { rows } = rowsOf(asking)
     expect(rows.map((row) => row.kind)).toEqual(["links", "main", "savings"])
     expect(rows.map((row) => row.line)).toEqual([undefined, "confirming", undefined])
-    // The tap's send is out: the row prepares it.
     const lines = rowsOf({ ...asking, approving: true }).rows.map((row) => row.line)
     expect(lines).toEqual([undefined, "confirming", "preparing"])
-    // Before the rows are read the add's four steps stand, and the delayed sheet holds its own.
     expect(trackerOf(moving({ moved }, { ask: "approve" })).rows).toHaveLength(4)
     expect(finishSheet(moving({ rows: read, moved }, { delay: "uses" })).kind).toBe("delayed")
   })
@@ -170,7 +164,6 @@ describe("step 4's sheet", () => {
       closes: false,
       left: 3,
     })
-    // A transfer approved and sent no longer counts, though no block holds it yet.
     const sent = moving({ rows: toCome, moved: { included: 0, total: 2 }, out: 1 })
     expect(working(sent)).toMatchObject({ closes: false, left: 1 })
     const links = [
@@ -179,7 +172,6 @@ describe("step 4's sheet", () => {
     ] as const
     const waiting = moving({ rows: links, refunds: { landed: 0, total: 2 } })
     expect(working(waiting)).toMatchObject({ closes: false, left: "several" })
-    // A paylink's expiry can be a long wait, so the sheet says it may be closed.
     const expiring = working({ ...waiting, linkExpiring: true })
     expect(expiring.closes).toBe(true)
     expect(rowsOf({ ...waiting, linkExpiring: true }).rows.map((row) => row.line)).toEqual([
@@ -209,7 +201,6 @@ describe("step 4's sheet", () => {
     const paused = rowsOf({ ...held, paused: true })
     expect(paused.warning).toBeDefined()
     expect(paused.rows.some((row) => row.state === "current")).toBe(false)
-    // A failure wins over the pause's own line.
     expect(rowsOf({ ...held, paused: true, failure: unknown }).warning).toBe(
       failedLine(unknown).detail,
     )
@@ -227,11 +218,9 @@ describe("step 4's sheet", () => {
       { kind: "main", state: "next" },
       { kind: "savings", state: "todo" },
     ] as const
-    // B10: the add's four rows with the move current, and Close since nothing is left to approve.
     const automatic = moving({ rows, automatic: true, asks: 0 })
     expect(finishSheet(automatic).kind).toBe("automatic")
     expect(current(automatic)).toBe(3)
-    // A send the approval does not cover asks for its own, as before.
     const asks = moving({ rows, automatic: true, asks: 1 }, { ask: "approve" })
     expect(finishSheet(asks).kind).toBe("approve")
   })
@@ -254,7 +243,6 @@ describe("the sign, pay and done sheets", () => {
   })
 
   it("prices a send already going out with the tip its plan saved", () => {
-    // Opened after the tap: the sheet has no speed choice, and the burn carries 2.4 DAI.
     const tip = (4n * DAI) / 10n
     const plan = {
       address: "0x2b",
@@ -269,7 +257,6 @@ describe("the sign, pay and done sheets", () => {
     expect(opened).toBe(tip)
     expect(payFigures(plan, opened).funding).toBe(2n * DAI + tip)
     expect(payFigures(plan, opened).cost.total).toBe(240n)
-    // A send this sheet priced keeps the speed it chose.
     expect(pricedTip({ sending: true, chose: true, plan, chosen: 0n })).toBe(0n)
   })
 

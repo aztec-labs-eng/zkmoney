@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** The deposit form's L1 balance polls only while subscribed. */
 import { describe, expect, it } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import { memoryStore, queries, type L1TokenBalance, l1Balances } from "@obsidion/front-core"

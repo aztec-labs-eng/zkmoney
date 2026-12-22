@@ -20,10 +20,8 @@ import {
 } from "../engine/registration/registrationRecord"
 import type { SipaDeposits } from "../engine/deposits/sipaDeposits"
 
-/** The blob older builds kept the records in, keyed by L1 account. */
 export const PENDING_REGISTRATION_STORAGE_KEY = "@obsidion/pending-registration/records"
 
-/** Device-wide keys older builds kept beside the records, on the page's database. */
 const SIDE = {
   replaced: "webwallet.registration.replaced",
   confirmed: "webwallet.registration.confirmed",
@@ -49,7 +47,6 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 const unreadable = (detail: string) => new WalletError("unknown", `registrations: ${detail}`)
 
-/** A saved record as this store keeps it. Anything else fails the open. */
 function carried(value: unknown): PendingRegistrationRecord {
   if (!isObject(value)) throw unreadable("a saved record is not one")
   const strings = ["account", "tag", "nameHash", "l2Address", "sipaAddress", "depositToken"]
@@ -65,13 +62,11 @@ function carried(value: unknown): PendingRegistrationRecord {
     throw unreadable(`the saved record at ${String(value.sipaAddress)} is not one`)
   const { nextAttemptAt, ...record } = value
   void nextAttemptAt
-  // A record an older build saw funded keeps that as its first funding.
   if (typeof record.fundedAt === "number" && record.firstFundedAt === undefined)
     record.firstFundedAt = record.fundedAt
   return record as unknown as PendingRegistrationRecord
 }
 
-/** The L2 address of the namespace's saved account. */
 export async function ownAddress(raw: string | undefined): Promise<string | undefined> {
   const saved = sideValue(raw)
   const complete = isObject(saved) ? saved.completeAddress : undefined
@@ -87,7 +82,6 @@ function parsed(raw: string, what: string): unknown {
   }
 }
 
-/** A side key's value as older builds' readers took it: one that does not parse reads as absent. */
 function sideValue(raw: string | undefined): unknown {
   try {
     return raw === undefined ? undefined : JSON.parse(raw)
@@ -99,7 +93,6 @@ function sideValue(raw: string | undefined): unknown {
 const newestFirst = (records: Iterable<PendingRegistrationRecord>) =>
   [...records].sort((a, b) => b.startTime - a.startTime)
 
-/** Whether an older build confirmed the tag and never owed the address's broadcast. */
 function confirmedUnpublished(
   record: PendingRegistrationRecord,
   deposit: Awaited<ReturnType<SipaDeposits["get"]>>,
@@ -113,11 +106,6 @@ function confirmedUnpublished(
   )
 }
 
-/**
- * Version 1 carries every legacy record, then folds the side keys that name one of them onto it.
- * A record an older build confirmed and never published gets its broadcast owed. Corrupt records
- * fail the open, which keeps the saved bytes.
- */
 export async function migrateRegistrations(
   from: number | undefined,
   w: Write,
@@ -142,8 +130,6 @@ export async function migrateRegistrations(
       records.set(registrationId(record.sipaAddress), record)
     }
   }
-  // The archive is device-wide: a record is this namespace's when a live one names its account,
-  // or when it registers the namespace's own address.
   const accounts = new Set([...records.values()].map((r) => r.account.toLowerCase()))
   const address = await ownAddress(await w.get(ACCOUNT_STORAGE_KEY))
   const ours = (r: PendingRegistrationRecord) =>

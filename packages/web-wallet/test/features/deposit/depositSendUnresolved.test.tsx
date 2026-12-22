@@ -1,4 +1,3 @@
-/** Guards: a hold is saved before approval, or refused; no reused address; no repeat payment. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -14,12 +13,10 @@ const FIRST = `0x${"a1".repeat(20)}`
 const SECOND = `0x${"b2".repeat(20)}`
 const THIRD = `0x${"c3".repeat(20)}`
 
-// Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 const pool = vi.hoisted(() => ({ next: [] as string[] }))
 const gateway = {
-  // An open with nothing queued stays resolving.
   depositAddress: vi.fn(() => {
     const address = pool.next.shift()
     return address
@@ -105,7 +102,6 @@ vi.mock("../../../src/ui/deposit/DepositFromWalletModal/DepositFromWalletModal",
 }))
 
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
-/** Whether Deposit's modal is open, as Add money's router state holds it in the app. */
 const depositing = memoryStore(false)
 function DepositOver() {
   const open = useStore(depositing)
@@ -141,7 +137,6 @@ beforeEach(
       sipaAddresses: gateway,
     }).registrations.ready,
 )
-/** The address as discovery recorded it: its own casing, not the pool's. */
 const FIRST_RECORDED = FIRST.toUpperCase().replace("0X", "0x")
 afterEach(closeTestSession)
 
@@ -149,9 +144,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   let container: HTMLDivElement
   let root: Root
   const byTestId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-  /** The sheets open over the screen, the address sheet included. */
   const openSheets = () => [...document.querySelectorAll<HTMLElement>("dialog[aria-modal='true']")]
-  /** Closes the sheet on top, as Escape does. */
   const closeTop = () =>
     act(async () => {
       openSheets()
@@ -160,7 +153,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     })
   const buttonContaining = (text: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
-  /** The deposit modal, opened as Deposit opens it. */
   const render = async () => {
     depositing.set(true)
     await act(async () => {
@@ -174,9 +166,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     })
     for (let i = 0; i < 3; i++) await act(async () => {})
   }
-  /** Deposit pressed: the modal opens on its first step, whose picks lead to the method step. */
   const startDeposit = () => act(async () => depositing.set(true))
-  /** The method step's wallet row: back from the open sheet, else from the first step again. */
   const toWalletMethod = async () => {
     const row = await backToMethod()
     if (row) return row
@@ -185,7 +175,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await pickL1Coin("TEST")
     return backToMethod()
   }
-  /** Unmounts, reopens the wallet database from what it saved, and mounts again, as a page reload does. */
   const reload = async () => {
     await act(async () => root.unmount())
     await closeWalletStore()
@@ -201,28 +190,19 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("fund-sheet")!.dataset.address).toBe(address)
   }
   const addressSheet = depositAddressSheet
-  /** Opens the address sheet for the one coin the sandbox lists. */
   const openAddress = () => openDepositSheet("TEST")
-  /**
-   * Fakes the timers before the screen renders: its capacity starts the Page clock, which then keeps the timer it
-   * started with. Time still passes as it does for real, so every other wait goes on.
-   */
   const fakeTimers = () =>
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true })
-  /** Copies in the address sheet and waits out the copied feedback, so the sheet waits for funds. */
   const copyAndWait = async () => {
     await act(async () => byTestId("deposit-copy")!.click())
-    // The copied note ends on the first Page clock second past its two.
     await act(async () => void (await vi.advanceTimersByTimeAsync(COPIED_MS + 1_000)))
     expect(addressSheet()!.textContent).toContain("Waiting for your TEST")
   }
-  /** Presses one of the funding sheet's buttons by its exact label. */
   const click = (label: string) =>
     act(async () => {
       ;[...container.querySelectorAll("button")].find((b) => b.textContent === label)!.click()
       await approvals.pending
     })
-  /** Opens the funding sheet on the pooled address, approves a send, and ends it without a hash. */
   const sendUnresolved = async () => {
     await openSheet()
     await click("approve")
@@ -231,14 +211,12 @@ describe("DepositScreen after an unresolved desktop send", () => {
   }
   const markerKey = async () =>
     `${activeNamespace(testCore().device).prefix}acct/unresolved-send/send`
-  /** Another send's hold, saved after this screen mounted. */
   const holdOther = (send: { address: string; at: number; submission: string }) =>
     act(() =>
       openTestSession({ capacity: capacityFake }).unresolvedSends.apply({ type: "held", send }),
     )
 
   beforeEach(async () => {
-    // Copy hands the sheet to the waiting state only when the clipboard took the address.
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
     vi.clearAllMocks()
     vi.restoreAllMocks()
@@ -247,7 +225,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     approvals.pending = Promise.resolve()
     await closeWalletStore()
     await openSaved()
-    // The session reads the database just opened.
     closeTestSession()
     await openTestSession({
       capacity: capacityFake,
@@ -255,7 +232,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
       contractService: {},
       sipaAddresses: gateway,
     }).registrations.ready
-    // Discovery records every published address before anything is sent to it.
     await seedSipaDeposit({
       sipaAddress: FIRST_RECORDED as `0x${string}`,
       phase: "broadcast",
@@ -288,7 +264,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
 
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
     expect(byTestId("fund-sheet")).toBeNull()
-    // The old address is never shown again, and no new one is taken from the pool.
     expect(byTestId("deposit-address")).toBeNull()
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
 
@@ -327,7 +302,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
 
     expect(addressSheet()).toBeNull()
     expect(openSheets()).toHaveLength(1)
-    // Closing the detail closes the modal; Deposit opens it again on a fresh address.
     pool.next.push(THIRD)
     await closeTop()
     await startDeposit()
@@ -343,7 +317,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await reload()
     expect(byTestId("deposit-send-unresolved")).not.toBeNull()
 
-    // The late transfer lands and discovery records it funded.
     await patchSipaDeposit(FIRST, { phase: "funded", amountAtomic: "24000000000000000000" })
     await render()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
@@ -381,7 +354,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(approvals.errors).toHaveLength(1)
     expect(approvals.errors[0]).toMatchObject({ code: "deposit.holdUnsaved" })
     dbs.onApply = undefined
-    // Nothing was approved, so nothing is held.
     await reload()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
   })
@@ -398,7 +370,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
       ...other,
       id: "send",
     })
-    // Deposit, closed and opened again, waits on that send.
     await act(async () => depositing.set(false))
     await startDeposit()
     expect(byTestId("deposit-send-unresolved")!.textContent).toContain(shortL1Addr(SECOND))
@@ -447,7 +418,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(gateway.depositAddress).toHaveBeenCalledTimes(1)
     await closeTop()
     expect(gateway.depositAddress).toHaveBeenCalledTimes(2)
-    // Closing the detail closes the modal; Deposit opens it again on a fresh address.
     pool.next.push(THIRD)
     await startDeposit()
     await openAddress()
@@ -486,7 +456,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
       }),
     )
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    // Home's deposit sheet, where an owed registration's deposit is asked for.
     await act(async () => {
       root.render(
         <MemoryRouter>
@@ -501,7 +470,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
       expect(byTestId("deposit-coin-continue")?.hasAttribute("disabled")).toBe(false),
     )
     await act(async () => byTestId("deposit-coin-continue")!.click())
-    // The registration's landing sends from a wallet straight to its own address.
     await act(async () => byTestId("deposit-pay-with-wallet")!.click())
     expect(byTestId("fund-sheet")!.dataset.address).toBe(SECOND)
     const opening = Date.now()

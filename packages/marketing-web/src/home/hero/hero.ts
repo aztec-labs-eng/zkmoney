@@ -1,7 +1,3 @@
-/**
- * Starts the hero's portal once the page has loaded. Under reduced motion, without WebGL or if
- * three.js fails to load, the still of its first frame stays.
- */
 const ROTATE_MS = 3000
 
 export function mountHero(stage: HTMLElement, reduceMotion: boolean) {
@@ -28,7 +24,6 @@ function webgl() {
   }
 }
 
-/** Cycles the hero's visual subheading. The accessible copy stays a single static line. */
 function mountRotator(root: HTMLElement | null | undefined, reduceMotion: boolean) {
   if (!root || reduceMotion) return
   const line = root.querySelector<HTMLElement>(".hero__rotator-line")

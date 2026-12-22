@@ -1,6 +1,3 @@
-// Server-side admin operations for the OidcKeyRegistry contract.
-// Only the backend should instantiate this — handles deployment, JWK/AUD management.
-
 import type { Account } from "@aztec-labs/aztec.js/account"
 import { BatchCall, type SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import type { ContractService, OidcKeyRegistryContract } from "@obsidion/contracts"
@@ -72,8 +69,6 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
         count: jwkIds.length,
       })
     } catch (error) {
-      // Rethrow: the caller must see a failed write and abort the run — especially once fees
-      // are paid via the PasswordFPC.
       console.error("Error updating issuer JWK set:", error)
       throw error
     }
@@ -91,12 +86,10 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     }
   }
 
-  /** @deprecated OIDC JWK rotation replaces an issuer set; prefer setIssuerJwks. */
   public async addJWK(jwkId: bigint, issuer: string, options?: SendInteractionOptions) {
     await this.setIssuerJwks(issuer, [jwkId], options)
   }
 
-  /** @deprecated OIDC JWK rotation invalidates/replaces an issuer set, not a single key. */
   public async removeJWK(
     _jwkId: bigint,
     issuer: string,
@@ -105,8 +98,6 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     await this.setIssuerJwks(issuer, [], options)
   }
 
-  // Throws on failure — a swallowed error here reports an aud as registered when it is not,
-  // and every claim carrying it then reverts on-chain.
   public async addAudToContract(aud: string, options?: SendInteractionOptions) {
     console.log("addAudToContract...")
     const audHash = processAud(aud)
@@ -121,7 +112,6 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     }
 
     const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
-    // send() waits for mining; the wait override covers testnet inclusion times.
     await registry.methods.add_aud(BigInt(audHash)).send({ ...sendOptions, wait: { timeout: 180 } })
 
     const { result: nowAllowed } = await registry.methods
@@ -133,7 +123,6 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
     console.log("Aud added to contract")
   }
 
-  // Throws on failure, same contract as addAudToContract.
   public async removeAudFromContract(aud: string, options?: SendInteractionOptions) {
     const registry = await this.getOidcKeyRegistry()
     const audHash = processAud(aud)
@@ -199,8 +188,6 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
       return
     }
 
-    // Aztec account entrypoint allows max 5 function calls per tx (including fee payment).
-    // So we can fit at most 4 calls per batch.
     const MAX_CALLS_PER_BATCH = 4
     console.log(
       `Batch adding ${auds.length} AUDs and ${totalJwks} JWKs across ${issuerEntries.length} issuers...`,

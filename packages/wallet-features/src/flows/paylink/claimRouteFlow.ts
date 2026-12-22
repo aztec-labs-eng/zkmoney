@@ -1,4 +1,3 @@
-/** The claim-to-wallet modal's route choice and the bridge quote it keeps while re-pricing. */
 import {
   liveStore,
   memoryStore,
@@ -25,12 +24,7 @@ export interface ClaimRouteFlow {
   state: ReadonlyStore<ClaimRouteState>
   start(signal: AbortSignal): void
   choose(route: ClaimRoute): void
-  /** The quote for `ask`; while subscribed, each priced answer becomes the flow's `priced`. */
   quote(ask: BridgeOutAsk): ReadonlyStore<QueryState<BridgeOutAnswer>>
-  /**
-   * The quote a confirm burns: `ask` priced again now, kept as `priced`. Undefined when it lands
-   * worse than `reviewed`, so the review shows it instead.
-   */
   sendable(
     ask: BridgeOutAsk,
     reviewed: BridgeOutPriced,

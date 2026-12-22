@@ -105,7 +105,6 @@ describe("readSkyEscrowOutcome", () => {
     expect(await read([ran(ESCROW, 9n)])).toEqual(ranAt(9n))
   })
 
-  // Anyone can fund and run the escrow before its release; the run after the release is the move's.
   it("reads only the first run logged after the release, in its block by log index", async () => {
     const release = releasedAt(7n, 1)
     const stranger = [ran(ESCROW, 6n), ran(ESCROW, 7n), recovered(7n, DAI, OTHER_ESCROW)]
@@ -116,7 +115,6 @@ describe("readSkyEscrowOutcome", () => {
     expect(await read(stranger, release)).toBeUndefined()
   })
 
-  // Anyone can submit the release, in a tx of their own that runs the escrow before it.
   it("reads nothing of a run logged before the release in its block, its tx included", async () => {
     const release = releasedAt(7n, 1)
     expect(await read([ran(ESCROW, 7n)], release)).toBeUndefined()
@@ -136,7 +134,6 @@ describe("readSkyEscrowOutcome", () => {
     expect(await read([recovered(5n)], releasedAt(6n))).toBeUndefined()
   })
 
-  // Anyone can fund and run the escrow once its user took the release's DAI back (ZKM-1967).
   it("reads a recovery after the release over a stranger's later run", async () => {
     expect(await read([recovered(7n), ran(ESCROW, 8n)], releasedAt(6n))).toMatchObject({
       kind: "recovered",

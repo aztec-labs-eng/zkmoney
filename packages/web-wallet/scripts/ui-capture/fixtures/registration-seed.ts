@@ -44,7 +44,6 @@ export async function seedRegistration(session: Session, kind: string) {
   await putRegistration(session, {
     ...record,
     terms: {
-      // The reservation's end: the claim server's seven-day hold.
       deadline: Math.floor(Date.now() / 1000) + (kind === "expired" ? -60 : 7 * 86_400),
       fee,
       minDeposit: String(REGISTRATION_SCHEDULE_DEFAULTS.standard.min),
@@ -53,7 +52,6 @@ export async function seedRegistration(session: Session, kind: string) {
   })
 }
 
-/** Saves a fixture record as is, past the transition: the screens read it like any other. */
 export function putRegistration(
   session: Session,
   record: PendingRegistrationRecord,

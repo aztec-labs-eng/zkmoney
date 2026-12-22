@@ -6,7 +6,6 @@ export default {
   sendFailed: "Couldn't send the request",
   notActive: "Your code shows once your name is active.",
   amount: "Amount",
-  /** A link anyone pays may leave the amount to them. */
   amountOptional: "Amount (optional)",
   unit: "USD",
   note: "Note",
@@ -15,7 +14,6 @@ export default {
   notePlaceholder: "What's it for?",
   split: "Split this amount with friends",
   otherWays: "Other ways to pay",
-  /** Under Other ways to pay with none saved; `app` is the app Add a pay app opens on. */
   noWays: "Add a bank account, {app}, and more",
   edit: "Edit",
   add: "Add",

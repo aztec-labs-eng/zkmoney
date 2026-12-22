@@ -36,7 +36,6 @@ const funds = (overrides: Partial<WithdrawalRecord> = {}) =>
 
 const groupOf = (...records: WithdrawalRecord[]) => withdrawalGroupsOf(records)[0]
 
-/** A gas leg in one phase and, when named, a funds leg in another. */
 const pair = (gasPhase: WithdrawalPhase, fundsPhase?: WithdrawalPhase) =>
   groupOf(gas({ phase: gasPhase }), ...(fundsPhase ? [funds({ phase: fundsPhase })] : []))
 
@@ -121,7 +120,6 @@ describe("withdrawalGroupAmount", () => {
     [["2", "0.005"], "2.005"],
     [["1.5", "0.5"], "2"],
     [["12.5"], "12.5"],
-    // A funds leg sent again counts once, as its latest try.
     [["1", "5", "5"], "6"],
   ])("adds gas and funds of %j exactly as %s", ([gasAmount, ...fundsTries], sum) => {
     const legs = [gas({ amount: gasAmount }), ...fundsTries.map((amount) => funds({ amount }))]

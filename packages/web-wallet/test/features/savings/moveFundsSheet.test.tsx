@@ -1,7 +1,3 @@
-/**
- * Guards the move sheet decides: no move past the balance, the fee or the limit, MAX leaves no
- * dust, and no move in before its quote and terms.
- */
 import { testErrors } from "../../support/errors"
 import { act, type ReactNode } from "react"
 import type { Address } from "viem"
@@ -44,7 +40,6 @@ vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/passkey-web")>()),
   isPasskeyCancelled: () => false,
 }))
-// A small per-burn maximum and Main's dollar limit, so both are reachable in a test.
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
 vi.mock("../../../../wallet-features/src/flows/token/useTxAmountCap", () => ({
   useTxAmountCap: () => limits.cap,
@@ -138,7 +133,6 @@ const setPosition = (
     hydrated: true,
     sharesReadAt: NO_READS,
   })
-/** `state.quote`'s figures as the rail's quote: what lands, and the value the burn is worth. */
 const railQuote = (q: {
   value: bigint
   net: bigint
@@ -158,9 +152,7 @@ const moveQuote = (_holding: string, direction: string, amount: bigint) => ({
   read: async () => railQuote(await state.quote(direction, amount)),
   refresh: () => {},
 })
-/** The move in a test holds open, as the account's burn would: its operation, and its cancel. */
 let building: ((operationId: string, signal?: AbortSignal) => Promise<never>) | undefined
-/** The holding each move named, in order. */
 let movedHoldings: string[] = []
 const moveCommands = {
   add: (holding: string, amount: bigint, operationId: string, _q?: MoveQuote, s?: AbortSignal) => {
@@ -176,9 +168,7 @@ const moveCommands = {
 let host: HTMLDivElement
 let root: Root
 let session: Session
-/** The page a test opens with: `words` stands in for it until the test ends. */
 let page: Session["page"]
-/** The profile's words for each line, in place of the session's. */
 const words = (holdingCopy: Record<string, typeof WORDS>) =>
   Object.defineProperty(session, "page", {
     configurable: true,
@@ -243,7 +233,6 @@ const change = () => host.querySelector<HTMLButtonElement>('[data-testid="move-c
 const termsBox = () =>
   host.querySelector<HTMLInputElement>('[data-testid="savings-terms"] input[type="checkbox"]')
 const accept = () => act(() => termsBox()!.click())
-// The debounce, then the quote and the quote of the way back, each a tick of microtasks.
 const settle = () =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(500)
@@ -285,7 +274,6 @@ describe("MoveFundsSheet", () => {
   })
 
   it("moves out in shares worth the typed dollars, and every share for MAX", async () => {
-    // A position worth $714.287899…: MAX shows the cents, rounded down, and takes every share.
     setPosition({
       shares: 700n * ONE,
       value: 714287899390558444472n,
@@ -303,7 +291,6 @@ describe("MoveFundsSheet", () => {
     expect(host.textContent).not.toContain("Use up to 2 decimal places")
     expect(state.quote).toHaveBeenLastCalledWith("out", 700n * ONE)
     expect(button("Review").disabled).toBe(false)
-    // An edited amount takes the shares its dollars are worth.
     type("21")
     await settle()
     expect(state.quote).toHaveBeenLastCalledWith(
@@ -313,7 +300,6 @@ describe("MoveFundsSheet", () => {
   })
 
   it("sizes a move out of a vault of a 6-decimal asset in dollars", async () => {
-    // 100 shares worth 105.50 USDC.
     setPosition({
       shares: 100n * ONE,
       value: 105_500_000n,
@@ -337,7 +323,6 @@ describe("MoveFundsSheet", () => {
     act(() => button(copy.max).click())
     await settle()
     expect(input().value).toBe("50.12")
-    // The way back is quoted after it, so this is not the last call.
     expect(state.quote).toHaveBeenCalledWith("in", state.balance)
     act(() => button("Review").click())
     accept()
@@ -357,7 +342,6 @@ describe("MoveFundsSheet", () => {
     const vaultLine = (id: string, byte: string) =>
       ({ id, rail: "executor", held: { portal: `0x${byte.repeat(20)}` } } as HoldingLine)
     const [A, B, C] = [vaultLine("fea-a", "aa"), vaultLine("fea-b", "bb"), vaultLine("fea-c", "cc")]
-    /** Each vault's rate, which its card shows: B's alone is 7.2%. */
     const position = (rate: bigint): SavingsPosition => ({
       shares: 100n * ONE,
       value: 105n * ONE,
@@ -380,15 +364,12 @@ describe("MoveFundsSheet", () => {
       ...figures(held, position(rate)),
       price: price as SavingsLineFigures["price"],
     })
-    /** What every swap lands: a figure whose cents round up but floor down. */
     const LANDS = (99_435n * ONE) / 1000n
-    /** The switches quoted, each `from>to`. */
     let swapsQuoted: string[] = []
     const swapQuote = (from: string, to: string, amount: bigint) => {
       swapsQuoted.push(`${from}>${to}`)
       return { read: async () => railQuote({ value: amount, net: LANDS }), refresh: () => {} }
     }
-    /** A session where the profile gives words to the vaults in `worded`. */
     const open = (worded: readonly HoldingLine[]) => {
       session = openTestSession({
         balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
@@ -598,7 +579,6 @@ describe("MoveFundsSheet", () => {
       const list = () => host.querySelector('[role="listbox"]')
       beforeEach(() => {
         withVault(0n)
-        // The vault's fee is $3, the first line's $2, so the figures say which one was quoted.
         session = openTestSession({
           balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
           savingsLine: line.readonly,
@@ -671,7 +651,6 @@ describe("MoveFundsSheet", () => {
       act(() => button("Review").click())
       accept()
       expect(button("Confirm move").disabled).toBe(false)
-      // The vault becomes the first listed line, the one a move in with nothing picked goes through.
       const [first] = line.get().lines
       line.set({ ...line.get(), lines: [figures(VAULT, first!.position), first!] })
       await settle()
@@ -747,11 +726,9 @@ describe("MoveFundsSheet", () => {
 
 describe("sheetQuote", () => {
   it("shows a vault's 6-decimal asset in dollars beside the DAI it moves", () => {
-    // In: 800 DAI burned, 799.37 USDC converted for the vault.
     expect(
       sheetQuote("in", 800n * ONE, railQuote({ value: 760n * ONE, net: 799_370_000n }), 6),
     ).toMatchObject({ value: 800n * ONE, net: (79_937n * ONE) / 100n, fee: (63n * ONE) / 100n })
-    // Out: 760 shares redeem 798 USDC, converted to 797.50 DAI.
     expect(
       sheetQuote(
         "out",
@@ -765,7 +742,6 @@ describe("sheetQuote", () => {
 
 describe("vaultSwapSheetQuote", () => {
   it("takes the shares' worth as what leaves and the destination's 6-decimal intake as what lands", () => {
-    // $798 of shares swap into a vault that takes in 797.50 USDC.
     const quote = railQuote({ value: 760n * ONE, net: 797_500_000n })
     expect(vaultSwapSheetQuote(760n * ONE, 798n * ONE, quote, 6)).toMatchObject({
       value: 798n * ONE,

@@ -30,33 +30,22 @@ type NeedValues = {
 
 export interface PaylinkSweep {
   task: Task
-  /** Undefined before a pass ends; false while the latest pass failed or deferred a link. */
   rescanned: ReadonlyStore<boolean | undefined>
-  /** A recheck asked for is in flight: an open link's recovery waits for its answer. */
   checking: ReadonlyStore<boolean>
-  /** Runs a pass now, as when a sent link's detail opens; `checking` until it ends. */
   recheck(): void
 }
 
-/** A visitor's: it made no links, so nothing is rescanned or checked. */
 export const noSweep = (): Omit<PaylinkSweep, "task"> => ({
   rescanned: memoryStore<boolean | undefined>(undefined).readonly,
   checking: memoryStore(false).readonly,
   recheck() {},
 })
 
-/** One pass over the sent links: the rebuild from chain, then the claim sweep. */
 export interface SweepPass {
-  /** Whether the rebuild read every link the account made. */
   rescan(signal: AbortSignal): Promise<boolean>
-  /** Writes nothing once `signal` aborts. */
   reconcile(signal: AbortSignal): Promise<void>
 }
 
-/**
- * Creator-side link upkeep: rebuilds the sent links this browser never had, then sweeps them
- * against the chain's nullifiers, flipping a claimed one. A failed rebuild still sweeps.
- */
 export function paylinkSweep(
   needs: SweepNeeds,
   open: (values: NeedValues) => SweepPass,
@@ -95,16 +84,12 @@ export interface ChainPassDeps {
   paylinks: Paylinks
   operations: Pick<Operations, "view">
   db: Database
-  /** The cached master secret; undefined while the account is locked, which skips the rebuild. */
   secretKey(): Promise<PaylinkRescanDeps["masterSecret"] | undefined>
-  /** The custom node endpoint the rebuilt rows are scoped to, if any. */
   endpointScope(): string | undefined
-  /** A rebuilt link's URL: each front serves links from its own origin. */
   linkFor: PaylinkRescanDeps["linkFor"]
   now: () => number
 }
 
-/** The pass over the account's own funding transfers and the paylink contracts. */
 export const chainPass =
   (deps: ChainPassDeps) =>
   (values: NeedValues): SweepPass => {

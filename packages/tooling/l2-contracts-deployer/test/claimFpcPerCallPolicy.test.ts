@@ -1,12 +1,3 @@
-/**
- * The rails' policy entries, built from the real artifacts and the real gas derivation.
- *
- * The per-call shape is off the shipped path (`CLAIM_FPC_POLICY_MODE` is `"open"`), so nothing else
- * would notice it rotting — a renamed contract function, a gas-model drift, or a duplicate leaf
- * would surface only when someone flips the constant, at deploy time, against a real chain. The
- * strict registration rail IS shipped, and what makes it strict is exactly its one leaf and its
- * one-shot allowance, so those are pinned here too.
- */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { FunctionSelector, loadContractArtifact } from "@aztec-labs/stdlib/abi"
@@ -50,7 +41,6 @@ const REGISTRY = "0x00000000000000000000000000000000000eeee1" as Hex
 const NAME_PORTAL = "0x00000000000000000000000000000000000eeee4" as Hex
 const FACTORY = "0x00000000000000000000000000000000000eeee2" as Hex
 const IMPLEMENTATION = "0x00000000000000000000000000000000000eeee3" as Hex
-/** An uncompressed secp256k1 public key; the config only splits it into field halves. */
 const DOMAIN_OWNER_PUB_KEY =
   ("0x04ba5734d8f7091719471e7f7ed6b9df170dc70cc661ca05e688601ad984f068b0" +
     "d67351e5f06073092499336ab0839ef8a521afd334e53807205fa2f08eec74f4") as Hex
@@ -63,7 +53,6 @@ async function claimFpcArtifact() {
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
 }
 
-/** The shipped rails (or `rails`) built against synthetic L1 pins — only the factory read touches L1. */
 async function buildConfig(rails?: RailSpec[], maxFeePerGas = FEE) {
   return buildClaimFpcConfig({
     maxFeePerGas,
@@ -103,12 +92,10 @@ describe("ClaimFPC per-call policy entries", () => {
   it("prices every sponsorable call from the artifacts and the gas inventory", async () => {
     const entries = await buildClaimFpcPerCallEntries(await surface(), FEE)
 
-    // Committed calls only: nothing open, and every budget derived.
     expect(entries.every((e) => e.kind === KIND_BY_ADDRESS || e.kind === KIND_BY_CLASS)).toBe(true)
     expect(entries.some((e) => e.kind === KIND_BY_ANY)).toBe(false)
     expect(entries.every((e) => e.max_fee > 0n)).toBe(true)
 
-    // The oxide-bound entries name the addresses the deploy pinned, so a roll invalidates them.
     const byAddressTargets = entries
       .filter((e) => e.kind === KIND_BY_ADDRESS)
       .map((e) => e.target.toString())
@@ -116,7 +103,6 @@ describe("ClaimFPC per-call policy entries", () => {
       new Set([TOKEN.toField().toString(), BROADCASTER.toField().toString()]),
     )
 
-    // And they form a valid policy: distinct leaves, u128 budgets, one root.
     const policy = await buildClaimFpcPolicy(entries)
     expect(policy.witnesses).toHaveLength(entries.length)
   }, 30_000)
@@ -139,13 +125,10 @@ describe("ClaimFPC per-call policy entries", () => {
 
 describe("ClaimFPC shipped rails", () => {
   it("bounds the registration rail by its allowance, not its call set", async () => {
-    // One batch ever, of whatever the registration flow needs — the cheap NameClaim is paid for by
-    // the single use, not by freezing the call set.
     const spec = railSpec(CLAIM_FPC_RAIL_REGISTRATION_BROADCAST)
     expect(spec.maxTx).toBe(1)
     expect(spec.refillPeriod).toBe(0n)
 
-    // Same single leaf as every other shipped rail; only the allowance separates them.
     const entries = await buildClaimFpcRailEntries(
       spec,
       await surface(),
@@ -161,13 +144,10 @@ describe("ClaimFPC shipped rails", () => {
     expect(spec.refillPeriod).toBe(86400n)
     expect(spec.maxTx).toBeGreaterThan(1)
 
-    // One leaf, and it already reaches `gift_voucher`: BY_ANY does not exempt the FPC's own calls.
     const artifact = await claimFpcArtifact()
     const entries = await buildClaimFpcRailEntries(spec, await surface(), artifact, FEE)
     expect(entries.map((e) => e.kind)).toEqual([KIND_BY_ANY])
 
-    // A per-call deployment has no BY_ANY leaf, so it commits the gift explicitly, at the gift's
-    // own measured marginal rather than the flat per-batch caps.
     const perCall = await buildClaimFpcRailEntries(
       { ...spec, policy: "per-call" },
       await surface(),
@@ -192,7 +172,6 @@ describe("ClaimFPC shipped rails", () => {
     expect(spec.refillPeriod).toBe(0n)
     expect(spec.maxTx).toBe(1)
 
-    // A voucher is one of the gifter's own transactions handed over: same leaves, same budgets.
     const entries = await buildClaimFpcRailEntries(
       spec,
       await surface(),
@@ -209,8 +188,6 @@ describe("ClaimFPC shipped rails", () => {
   })
 
   it("admits the open rail on the portal's message and the strict one on a NameClaim", () => {
-    // A NameClaim says nothing about whether the user paid for their tag, so it buys only the
-    // one-shot broadcast. Everything the product sponsors waits for the registration message.
     expect(railSpec(CLAIM_FPC_RAIL_REGISTERED).gate).toBe("registration")
     expect(railSpec(CLAIM_FPC_RAIL_REGISTRATION_BROADCAST).gate).toBe("nameClaim")
   })
@@ -238,7 +215,6 @@ describe("ClaimFPC built config", () => {
     expect(config.rails[railId]!.gate_selector.toString()).toBe(
       (await gateSelector(artifact, "registration")).toField().toString(),
     )
-    // The two gates are different functions, so the two rails cannot be confused for each other.
     expect(config.rails[0]!.gate_selector.toString()).toBe(
       (await gateSelector(artifact, "nameClaim")).toField().toString(),
     )
@@ -288,7 +264,6 @@ describe("ClaimFPC built config", () => {
     "1e15",
     "0x10",
     (2n ** 128n).toString(),
-    // Fits the batch caps alone, but the circuit adds its own overhead to that budget in a u128.
     (
       (2n ** 128n - 1n) /
       BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS + CLAIM_FPC_MAX_BATCH_L2_GAS)
@@ -298,7 +273,6 @@ describe("ClaimFPC built config", () => {
   })
 
   it("refuses a rail with no gate that refills", async () => {
-    // A refill would grow one gifted note into the rail's whole allowance in a stranger's hands.
     const voucher = railSpec(CLAIM_FPC_RAIL_VOUCHER)
     await expect(buildConfig([{ ...voucher, refillPeriod: 86400n }])).rejects.toThrow(/no gate/)
     await expect(buildConfig([voucher])).resolves.toBeDefined()

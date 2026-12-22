@@ -1,10 +1,3 @@
-/**
- * Cuts the forward of a one-key account's balance into chunks one sponsored transfer can prove. The
- * token spends its largest notes first and deposits for the rest, and one sponsored proof reaches at
- * most 18 of each, so a chunk is proven when the next 18 largest notes and, with a known deposit set,
- * the 18 smallest deposits cover it. Which deposits a chunk spends is only known from the next read,
- * so a plan over deposits is an upper bound and each chunk is re-cut from the live shape.
- */
 import { SPEND_LADDER, SPONSORED_SPEND_RECURSIONS, type SpendShape } from "@obsidion/sdk"
 import { WalletError } from "../../engine/errors"
 
@@ -13,7 +6,6 @@ export const MOVE_NOTES_PER_CHUNK =
 export const MOVE_DEPOSITS_PER_CHUNK =
   SPEND_LADDER.initialDeposits + SPONSORED_SPEND_RECURSIONS * SPEND_LADDER.recursiveDeposits
 
-/** The unspent deposits behind `depositTotal`: exact when their amounts sum to it. */
 export type MoveDeposits = { kind: "exact"; amounts: bigint[] } | { kind: "unknown" }
 
 export function moveDeposits(
@@ -25,36 +17,28 @@ export function moveDeposits(
   return sum === shape.depositTotal ? { kind: "exact", amounts: [...amounts] } : { kind: "unknown" }
 }
 
-/** The deposit set before it is read: exact and empty while the shape holds nothing in deposits. */
 export function unreadDeposits(shape: Pick<SpendShape, "depositTotal">): MoveDeposits {
   return shape.depositTotal === 0n ? { kind: "exact", amounts: [] } : { kind: "unknown" }
 }
 
 export interface MoveChunk {
   amount: bigint
-  /** The planner can prove the transfer's envelope covers it; an unproven chunk is one attempt. */
   proven: boolean
 }
 
 export interface MovePlan {
   chunks: MoveChunk[]
-  /** The chunk count: exact where no deposit is spent or one chunk takes everything, else "up to". */
   m: number
   bound: "exact" | "upper"
 }
 
-/** Whether a one-transfer funding of `amount` fits one chunk of the shape. */
-export type ChunkFit =
-  | { kind: "fits" }
-  /** The largest proven chunk, for the self-send that consolidates the balance. */
-  | { kind: "short"; chunk: bigint }
+export type ChunkFit = { kind: "fits" } | { kind: "short"; chunk: bigint }
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const sum = (amounts: readonly bigint[]) => amounts.reduce((total, amount) => total + amount, 0n)
 const descending = (a: bigint, b: bigint) => (a > b ? -1 : a < b ? 1 : 0)
 const ascending = (a: bigint, b: bigint) => (a < b ? -1 : a > b ? 1 : 0)
 
-/** The largest chunk the selection provably covers: the next notes plus, with an exact set, the smallest deposits. */
 export function provableChunk(
   cap: bigint,
   notes: readonly bigint[],
@@ -68,11 +52,6 @@ export function provableChunk(
   return min(cap, fromNotes + fromDeposits)
 }
 
-/**
- * A proven chunk covers the funding, or, with an unread deposit set, the deposits' total covers what
- * the notes leave: the token spends them for the rest, one attempt. Short names the chunk the notes
- * alone prove, so the self-send that consolidates them needs no deposit.
- */
 export function fundingFits(
   amount: bigint,
   cap: bigint,
@@ -86,7 +65,6 @@ export function fundingFits(
   return { kind: "short", chunk }
 }
 
-/** The shape once transfers of `amounts` land on it, such as paylink refunds, each as one note. */
 export function withNotes(shape: SpendShape, amounts: readonly bigint[]): SpendShape {
   const added = amounts.filter((amount) => amount > 0n)
   return {
@@ -96,13 +74,6 @@ export function withNotes(shape: SpendShape, amounts: readonly bigint[]): SpendS
   }
 }
 
-/**
- * The chunks that move `shape.balance`, each cut over what the previous ones leave: notes largest
- * first, then deposits smallest first, the change of a chunk back as a note. With an unknown set the
- * notes are cut while they cover a chunk, until the rest fits one transfer as `fundingFits` judges
- * it: then the notes and the deposits behind them go as one unproven attempt. Past that, each
- * remainder is one unproven attempt of the cap.
- */
 export function planMove(shape: SpendShape, cap: bigint, deposits: MoveDeposits): MovePlan {
   if (cap <= 0n) throw new WalletError("invariant", "planMove: the chunk cap must be positive")
   const notes = [...shape.notes].sort(descending)
@@ -128,7 +99,6 @@ export function planMove(shape: SpendShape, cap: bigint, deposits: MoveDeposits)
       chunks.push({ amount, proven: true })
       if (spend(notes, pool, amount)) spentDeposits = true
     } else if (!pool) {
-      // Nothing left to prove with: deposits of an unknown set carry the rest, one attempt at a time.
       chunks.push({ amount: min(cap, remaining), proven: false })
       notes.length = 0
       spentDeposits = true
@@ -144,10 +114,6 @@ export function planMove(shape: SpendShape, cap: bigint, deposits: MoveDeposits)
   }
 }
 
-/**
- * The shape once one transfer of `amount` leaves it, as the token spends: its largest notes first,
- * then the deposits behind them, the change back as a note.
- */
 export function spentShape(shape: SpendShape, amount: bigint): SpendShape {
   const notes = [...shape.notes].sort(descending)
   const taken = notes.reduce((t, note, i) => (i < MOVE_NOTES_PER_CHUNK ? t + note : t), 0n)
@@ -160,7 +126,6 @@ export function spentShape(shape: SpendShape, amount: bigint): SpendShape {
   }
 }
 
-/** Takes `amount` out of the pools as the token would and returns a note for the change. Answers whether deposits were spent. */
 function spend(notes: bigint[], deposits: bigint[] | undefined, amount: bigint): boolean {
   let need = amount
   let taken = 0

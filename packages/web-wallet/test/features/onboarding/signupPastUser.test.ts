@@ -1,4 +1,3 @@
-// The signup flow for a past user: the route its tag takes, and the paylink its check handed out.
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { clearClaimStash, peekClaimStash, stashClaimLink } from "@obsidion/front-core"
 import type { PastUserVerified } from "@obsidion/wallet-features/registration/pastUser"
@@ -22,11 +21,6 @@ const UNCLAIMED = {
   tokenAddress: "0xtoken",
 }
 
-/**
- * A past user's signup whose check handed out `fragment`, with `uses` as the link's voucher count.
- * It claims `first`, or keeps the drawn tag with `keep`. Returns the claim's link deposit, the link
- * the tab held when the claim ran, and the grant spy.
- */
 async function claimAsPastUser(fragment: string | undefined, uses = 1, keep = false) {
   await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
   const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
@@ -67,7 +61,6 @@ describe("a past user's own tag", () => {
   it("is free until a grant spends the proof, and after that only on its tag", async () => {
     const { flow, session } = await open()
     onTestFinished(() => session.pastUser.setVerified(undefined))
-    // A grant held for a drawn tag spent nothing.
     session.pastUser.setVerified({ ...verified, tag: "drawn" })
     await flow.pickOwnTag("second")
     expect(flow.state.get().route).toBe("past_user")

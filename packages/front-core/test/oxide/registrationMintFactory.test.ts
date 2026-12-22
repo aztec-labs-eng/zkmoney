@@ -24,12 +24,10 @@ const TUPLE = {
   sipaRecoveryProtocol: "account",
 } as unknown as OxideEnvTuple
 
-/** A chain whose registry names `CONTROLLER`, which sweeps from `accepted`. */
 const chain = (accepted: Address) => ({
   readContract: async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
     if (functionName === "registrationController") return CONTROLLER
     if (functionName === "isRegistrationFactory") return args?.[0] === accepted
-    // The factory's registration implementation.
     return "0x00000000000000000000000000000000000000b2"
   },
 })
@@ -57,7 +55,6 @@ const deriveOn = (accepted: Address, mints?: true) =>
 
 describe("createRegistrationSipaDeriver against the live controller", () => {
   it("mints no address while the controller sweeps from another factory than the manifest's", async () => {
-    // Nov 11: the registry moved to the new controller 26 minutes before the manifest followed.
     await expect(deriveOn(RETIRED_FACTORY, true)).rejects.toMatchObject({
       code: "registration.deploymentMoving",
     })

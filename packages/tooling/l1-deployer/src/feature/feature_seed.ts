@@ -7,25 +7,18 @@ import { environmentName, rollupVersionPattern } from '../lib/environment.js';
 import { seedName } from '../lib/seed_name.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
-// A feature is a set of contracts that serve one or more bridges, or every Portal of the L2, such as a withdrawal
-// executor or an escrow factory.
-// Its Etherplan module is etherplan/modules/features/<project>. The seed names that project, the L2, the bridges the
-// contracts bind (role -> bridge ID), and the other variables of the project.
 export type FeatureSeed = {
   project: string;
   rollupVersion: string;
   bridges: Record<string, string>;
   variables: Record<string, string | number | boolean>;
 };
-// The seed file of a feature. It binds each role to a bridge key of the deployment (role -> key), and the run gives
-// the bridge ID of each key.
 export type FeatureSeedFile = FeatureSeed;
 
 export const featureProjectPattern = /^[a-z][a-z0-9-]*$/;
 export const bridgeRolePattern = /^[a-z][a-zA-Z0-9]{0,31}$/;
 const variablePattern = /^[a-z][a-zA-Z0-9]*$/;
 
-// Reserved bridge binding names in a published feature seed.
 export const bridgeVariableSuffixes = [
   'Portal',
   'PortalCodeHash',
@@ -35,15 +28,12 @@ export const bridgeVariableSuffixes = [
   'FpcBeneficiary',
 ] as const;
 
-// The root supplies these shared inputs. A seed must not set them.
 export const reservedVariables = ['chainId', 'mixer', 'owner', 'rollupVersion', 'rollup', 'registry'] as const;
 
 export function featureModuleDirectory(project: string): string {
   return path.join(root, 'etherplan/modules/features', project);
 }
 
-// The name of a contract that the constructor of `contract` created, after its getter: `<id><Getter>`. A getter in
-// capitals, such as SUBSIDY, becomes Subsidy.
 export function createdContractName(contract: string, getter: string): string {
   const name = /^[A-Z0-9_]+$/.test(getter)
     ? getter
@@ -55,8 +45,6 @@ export function createdContractName(contract: string, getter: string): string {
   return `${contract}${name}`;
 }
 
-// The Etherplan pin variables of a contract that the feature project deploys with a pinned runtime: `<id>CodeHash`
-// for the contract, and `<id><Getter>CodeHash` for each contract that its constructor creates.
 export function pinVariable(contract: string, getter?: string): string {
   return `${getter === undefined ? contract : createdContractName(contract, getter)}CodeHash`;
 }
@@ -110,12 +98,10 @@ export function parseFeatureSeed(value: unknown): FeatureSeed {
   };
 }
 
-// The directory of zk.money's checked-in feature seeds. Only tests set OXIDE_SEEDS_DIR.
 function featureSeedsDirectory(): string {
   return process.env.OXIDE_SEEDS_DIR || path.join(root, 'environments/deployments/seeds');
 }
 
-// The path of the seed file of one feature in one environment.
 function featureSeedPath(environment: unknown, featureId: unknown): string {
   return path.join(
     featureSeedsDirectory(),
@@ -125,7 +111,6 @@ function featureSeedPath(environment: unknown, featureId: unknown): string {
   );
 }
 
-// The inputs declared by a module's .ethp files. Root preparation rejects undeclared seed variables.
 export function declaredVariables(directory: string): Set<string> {
   const names = new Set<string>();
   for (const file of readdirSync(directory).filter(name => name.endsWith('.ethp'))) {
@@ -142,7 +127,6 @@ export const migrationSubsidyConfigVariables = [
   'minMigratedAmount',
 ] as const;
 
-// Validate the migration subsidy settings before the root plans its owner-signed configuration calls.
 export function parseMigrationSubsidyConfig(variables: FeatureSeed['variables']): Record<string, string> {
   return Object.fromEntries(
     migrationSubsidyConfigVariables.map(name => {
@@ -154,12 +138,10 @@ export function parseMigrationSubsidyConfig(variables: FeatureSeed['variables'])
   );
 }
 
-// The seed file of one feature.
 export function readFeatureSeedFile(environment: unknown, featureId: unknown): FeatureSeedFile {
   return parseFeatureSeedFile(parseJson(readFileSync(featureSeedPath(environment, featureId)), 'feature seed'));
 }
 
-// A feature seed file. A role names a bridge key, such as a row of an app, not a bridge ID.
 export function parseFeatureSeedFile(value: unknown): FeatureSeedFile {
   const file = record(value, 'feature seed');
   const keys = record(file.bridges, 'feature bridges');
@@ -169,13 +151,11 @@ export function parseFeatureSeedFile(value: unknown): FeatureSeedFile {
       `feature bridge ${role} must name a bridge key, not ${String(key)}`,
     );
   }
-  // Parse with a stand-in bridge ID for each key, so that the checks stay those of a published seed.
   const stands = Object.fromEntries(Object.entries(keys).map(([role, key]) => [role, `brg-${key as string}`]));
   const seed = parseFeatureSeed({ ...file, bridges: stands });
   return { ...seed, bridges: Object.fromEntries(Object.keys(seed.bridges).map(role => [role, keys[role] as string])) };
 }
 
-// The seed that a feature deploys: its seed file with the bridge of each key.
 export function withFeatureBridges(file: FeatureSeedFile, bridges: Record<string, string>): FeatureSeed {
   const ids = Object.entries(file.bridges).map(([role, key]) => {
     requireValue(

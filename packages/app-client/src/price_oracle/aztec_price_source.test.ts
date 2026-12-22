@@ -7,7 +7,6 @@ import { USD_DECIMALS } from './price_oracle.js';
 
 const USD = 10n ** BigInt(USD_DECIMALS);
 const SEPOLIA_CHAIN_ID = 11_155_111n;
-/** AZTEC per ETH in the pool. Its `sqrtPriceX96` is the square root of it times 2**96. */
 const AZTEC_PER_ETH = 10_000n;
 const AZTEC_SQRT_PRICE_X96 = 100n * 2n ** 96n;
 

@@ -8,18 +8,7 @@ import {
 } from "react-router-dom"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 
-/**
- * Taps the pre-boot screen takes for the wallet. "Create Account" waits for the landing the wallet
- * then shows, which runs it once. A route change is the wallet's router's to make: at once when it
- * is up, else as it starts. A site's call to action taps for the visitor through the first URL's
- * `?flow=`: `create` is "Create Account", then "Add passkey" on the Home it lands on;
- * `tag` opens the own-tag sheet, with `&tag=` as the text it opens on.
- */
 export interface PreBoot {
-  /**
-   * `create`: "Create Account" waits for the wallet. `passkey`: "Add passkey" waits for the drawn
-   * tag's Home. `ownTag`: the own-tag sheet waits for the landing. `left`: the screen navigated away.
-   */
   readonly taps: ReadonlyStore<{
     create: boolean
     passkey: boolean
@@ -27,23 +16,16 @@ export interface PreBoot {
     left: boolean
   }>
   setCreate(on: boolean): void
-  /** Takes the tap, so it runs once. */
   takeCreate(): boolean
-  /** Takes the "Add passkey" tap, so the passkey sheet opens once. */
   takePasskey(): boolean
-  /** Takes the own-tag tap, so the sheet opens once, with the link's `tag` as typed. */
   takeOwnTag(): { tag?: string } | undefined
-  /** The pre-boot screen's router: its links and navigations become the wallet's. */
   readonly navigator: Navigator
-  /** Before the wallet's router first reads the URL. */
   applyNavigation(): void
-  /** Inside the wallet's router: from here on the pre-boot screen navigates through it. */
   bind(navigate: NavigateFunction): () => void
 }
 
 const pathOf = (to: To) => (typeof to === "string" ? to : createPath(to))
 
-/** The routes the pre-boot landing stands in for. */
 const LANDING = ["/", "/claim"]
 
 export function createPreBoot(search = ""): PreBoot {
@@ -60,7 +42,6 @@ export function createPreBoot(search = ""): PreBoot {
   let appNavigate: NavigateFunction | undefined
   const leaveTo = (to: To, replace: boolean) => {
     const path = pathOf(to)
-    // The landing linking to itself stays up; the wallet still takes the route.
     if (!(LANDING.includes(location.pathname) && LANDING.includes(path)))
       taps.update((t) => ({ ...t, left: true }))
     if (appNavigate) appNavigate(path, { replace })
@@ -105,7 +86,6 @@ export function createPreBoot(search = ""): PreBoot {
   }
 }
 
-/** Inside the wallet's router: hands the pre-boot screen the wallet's navigation. */
 export function PreBootRouterBridge({ preBoot }: { preBoot: PreBoot }): null {
   const navigate = useNavigate()
   useLayoutEffect(() => preBoot.bind(navigate), [preBoot, navigate])

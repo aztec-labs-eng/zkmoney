@@ -1,7 +1,3 @@
-/**
- * A link is shared short when it carries a seed: on the zk.money apex for its network once the apex
- * routes short links, and on the front's own origins before then.
- */
 import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import type { LinkOrigins } from "@obsidion/front-core/headless"
@@ -14,7 +10,6 @@ import {
 } from "../../src/flows/shortLinks"
 
 const SEED = Uint8Array.from({ length: 16 }, (_, i) => i)
-/** Paylinks the SDK's codec encoded, one carrying `SEED` and one without a seed. */
 const SEEDED =
   "2QEDqAECAgAEWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwUBB1ggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0IBwNYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCdhAUAABAgMEBQYHCAkKCwwNDg8"
 const UNSEEDED =

@@ -8,11 +8,6 @@ import { encodeRecord } from "../engine/store/persistentStore"
 
 export const BURN_DURATIONS_KEY = "burnDurations"
 
-/**
- * Version 1 carries the list's valid samples to `key`. A list that does not parse carries none, as
- * older builds read it: a lost sample only widens the next landing window. The list stays for one
- * release.
- */
 export async function migrateBurnDurations(
   from: number | undefined,
   w: Write,
@@ -26,7 +21,7 @@ export async function migrateBurnDurations(
   try {
     parsed = JSON.parse(raw)
   } catch {
-    return // the decode boundary: an unreadable list carries no samples
+    return
   }
   if (!Array.isArray(parsed)) return
   const seconds = parsed.filter((s): s is number => Number.isFinite(s) && s > 0)

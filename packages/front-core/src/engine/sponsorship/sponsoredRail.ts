@@ -1,11 +1,3 @@
-/**
- * Whether the sponsored rail can carry a subscribe for this account yet, and why not when it cannot.
- *
- * This answers readiness, not billability: it asks whether this account can ride the sponsored rail
- * at all, and it supplies no operation calls, so it cannot say that any particular batch will be
- * paid for. The route gate uses it to hold flows that would only be refused on chain, and the
- * upgrade to tell an account still being set up on this version.
- */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
@@ -23,11 +15,6 @@ import type { ReadonlyStore } from "../store/store"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
 import type { RegistrationPending } from "./registrationRail"
 
-/**
- * Why this account cannot ride the sponsored rail yet, or false when it can: it holds a subscription
- * note, or its registration message is ready. A read that cannot answer is `read-error`, which
- * blocks the route and is re-asked on the same timer, so an outage never reads as ready.
- */
 export async function sponsoredRailPending(
   deps: ClaimSponsorDeps,
 ): Promise<RegistrationPending | false> {
@@ -44,30 +31,17 @@ export async function sponsoredRailPending(
   }
 }
 
-/** Why the account last could not ride the sponsored rail; false when it can, undefined unread. */
 export type RailPending = RegistrationPending | false | undefined
 
-/** The `sponsoredRail` query; a visitor's is never read. */
 export type RailQuery = ReadonlyStore<QueryState<RegistrationPending | false>>
 
-/** The last answer of the `sponsoredRail` query. */
 export const railPendingOf = (s: QueryState<RegistrationPending | false>): RailPending =>
   s.status === "ready" ? s.value : undefined
 
 const RAIL_RECHECK_MS = 12_000
 
-/**
- * The read runs a ClaimFPC utility, which syncs its notes on the PXE's one queue: the balance first,
- * and the deposit replay that settles it, for a bounded while.
- */
 const RAIL_AFTER: After = { firstBalance: true, depositsReplayed: 10_000 }
 
-/**
- * The one reader of whether the account can ride the sponsored rail: the route gate and the upgrade
- * subscribe to it. It reads once the balance has settled, or its waits run out. Asked again
- * while pending and subscribed, so a held screen opens on its own; a message the rollup has yet to
- * import is waited on through the node, then asked again.
- */
 export function sponsoredRail(
   needs: {
     wallet: Service<ObsidionWallet>

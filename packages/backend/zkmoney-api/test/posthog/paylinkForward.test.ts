@@ -40,13 +40,11 @@ const row = (patch: Partial<Row>): Row => ({
   ...patch,
 })
 
-// A stateful stand-in for the two tables the job touches, routed by statement.
 let table: Row[] = []
 let cursor = "0"
 let attempts = 0
 let lastError: string | null = null
 let lockGranted = true
-/** Runs between the job's read and its cursor write, as another writer would. */
 let beforeCursorWrite: (() => void) | undefined
 let failCursorWrite = false
 
@@ -80,7 +78,6 @@ const query = vi.fn(async (sql: string, params: unknown[] = []) => {
 const release = vi.fn()
 const pool = { connect: async () => ({ query, release }) } as unknown as Pool
 
-/** Every post the job made, acknowledged or not. */
 const posts: { events: PosthogEvent[]; options?: PosthogSendOptions }[] = []
 let acks: boolean[] = []
 const posthog = {
@@ -113,7 +110,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  // The advisory lock is session-scoped: every run that took it gives it back.
   const took = query.mock.calls.some((c) => (c[0] as string).includes("pg_try_advisory_lock"))
   const gave = query.mock.calls.some((c) => (c[0] as string).includes("pg_advisory_unlock"))
   if (took && lockGranted) expect(gave).toBe(true)
@@ -148,16 +144,13 @@ describe("forwardPaylinkEvents", () => {
 
     expect(count).toBe(1)
     const [{ events, options }] = posts
-    // Every paylink row is at least a day old: PostHog's historical path.
     expect(options).toEqual({ historical: true })
     const [event] = events
     expect(event.event).toBe("paylink_funnel")
     expect(event.uuid).toBe(paylinkEventUuid(PEPPER, "1"))
-    // The PostHog id is the second HMAC — never the stored pid, and deterministic for the funnel join.
     expect(event.distinctId).toBe(
       createHmac("sha256", PEPPER).update("a".repeat(32)).digest("hex").slice(0, 32),
     )
-    // Hour 14:00 truncates to the day.
     expect(event.timestamp).toBe("2026-08-18T00:00:00.000Z")
     expect(event.properties).toEqual({
       stage: "created",
@@ -175,7 +168,7 @@ describe("forwardPaylinkEvents", () => {
       row({ id: "2", stage: "claimed", claim_delta_s: "3600" }),
       row({ id: "3", stage: "claimed", claim_delta_s: "90000" }),
       row({ id: "4", stage: "claimed", claim_delta_s: "-3600" }),
-      row({ id: "5", stage: "claimed", claim_delta_s: null }), // orphan claim: no bucket
+      row({ id: "5", stage: "claimed", claim_delta_s: null }),
     ]
     await forwardPaylinkEvents(pool, posthog, PEPPER)
 
@@ -199,10 +192,8 @@ describe("forwardPaylinkEvents", () => {
     const blocked = logged().filter((l) => l.includes("posthog.paylink.batch_blocked"))
     expect(blocked).toHaveLength(2)
     expect(JSON.parse(blocked[1])).toMatchObject({ rows: 2, attempts: 2, environment: "staging" })
-    // Counts only: no row content reaches the logs.
     expect(logged().join("\n")).not.toContain("a".repeat(32))
 
-    // PostHog recovers: the same rows go out under the same uuids, and the cursor moves past them.
     expect(await forwardPaylinkEvents(pool, posthog, PEPPER)).toBe(2)
     expect(posts).toHaveLength(3)
     const identities = posts.map((p) => p.events.map((e) => e.uuid))
@@ -221,7 +212,6 @@ describe("forwardPaylinkEvents", () => {
 
     failCursorWrite = false
     expect(await forwardPaylinkEvents(pool, posthog, PEPPER)).toBe(1)
-    // PostHog deduplicates the second copy: uuid, event, timestamp and distinct id all match.
     const [first, second] = posts.map((p) => p.events[0])
     expect(second).toEqual(first)
     expect(cursor).toBe("1")
@@ -246,12 +236,12 @@ describe("forwardPaylinkEvents", () => {
 
   it("exports only declared app_version shapes — hex shapes (SHA or address) never leave", async () => {
     table = [
-      row({ id: "1", app_version: "f".repeat(40) }), // shape-indistinguishable from an address
-      row({ id: "2", app_version: "12345678901234567890" }), // digit blob
-      row({ id: "3", app_version: "1" }), // the campaign's declared version
-      row({ id: "4", app_version: "0.0.1+29409840" }), // the app's release, its build number dropped
-      row({ id: "5", app_version: "0.0.1+12345678901234567" }), // a build number past 16 digits
-      row({ id: "6", app_version: "2.10.3" }), // a later release, with no change to the server
+      row({ id: "1", app_version: "f".repeat(40) }),
+      row({ id: "2", app_version: "12345678901234567890" }),
+      row({ id: "3", app_version: "1" }),
+      row({ id: "4", app_version: "0.0.1+29409840" }),
+      row({ id: "5", app_version: "0.0.1+12345678901234567" }),
+      row({ id: "6", app_version: "2.10.3" }),
     ]
     await forwardPaylinkEvents(pool, posthog, PEPPER)
 

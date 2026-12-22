@@ -1,4 +1,3 @@
-// The `holdings` commands over the engine's fakes: what each returns and leaves in the stores.
 import { createPace } from "@obsidion/core/cadence"
 import type { SkyEscrowHolding } from "@obsidion/core/oxide"
 import {
@@ -49,10 +48,8 @@ const HOLDING: SkyEscrowHolding = {
 }
 const SKY = HOLDING.id
 const TO = `0x${"0d".repeat(20)}` as Address
-/** One DAI: the executor's tips take whole DAI. */
 const DAI = 10n ** 18n
 
-/** An account whose burn is mined, yet reports as a send whose outcome it never read. */
 const unsure = (account: MovesAccount): MovesAccount => ({
   ...account,
   burn: async (...burn) => {
@@ -60,10 +57,6 @@ const unsure = (account: MovesAccount): MovesAccount => ({
   },
 })
 
-/**
- * A session over the fakes, on the rails a sandbox session binds. `older` seeds a Sky escrow move
- * an older build started before the session opens.
- */
 async function world(
   listed: readonly string[] = [SKY],
   wrap = (a: MovesAccount) => a,
@@ -71,12 +64,10 @@ async function world(
 ) {
   const l1 = fakeL1(L1_START)
   const now = () => L1_START.timeMs
-  // Signalled: a task's pass waits for the test's wake, never a timer.
   const pace = createPace({ signalled: true })
   const db = openDatabase(memoryBackend())
   const withdrawals = createWithdrawals({ db, now })
   const routes = fakeEscrowRoutes(l1)
-  // The fake account claims only the deposits whose commitment the fake L1 stubbed.
   const executor: ReturnType<typeof executorRoutes> = {
     ...executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
     commitment: async (secret, recipient) => l1.commitment(secret, recipient),
@@ -92,7 +83,6 @@ async function world(
     db,
     withdrawals,
     ports: {
-      // As `holdingRails` binds them: Sky on the executor, then its escrow rail for older moves.
       rails: memoryStore([
         bindRail({ routes: executor, holdings: [SKY_VIEW], listed: new Set(listed) }),
         bindRail({ routes, holdings: [SKY_HOLDING], listed: new Set(listed) }),
@@ -108,7 +98,6 @@ async function world(
   onTestFinished(() => session.close())
   const withdrawalId = async (move: MoveRecord) =>
     move.withdrawalId ?? (await withdrawals.get(move.withdrawalLocalId ?? ""))?.withdrawalId
-  /** Runs the move's route as a relayer would, then lets the session's tasks see it. */
   const relay = async (move: MoveRecord, assets: bigint, deposited: bigint) => {
     const spent = await withdrawalId(move)
     if (!spent) throw new Error(`move ${move.id} has no withdrawal id`)

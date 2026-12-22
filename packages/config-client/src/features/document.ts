@@ -12,11 +12,6 @@ import type {
 } from "./define.js"
 import { FEATURES } from "./registry.js"
 
-/**
- * The wallet features built on top of the deployment one profile pins, served at
- * `features/<generation>/current.json` beside it. A feature never overrides a profile value, except `v5Snapshot`'s node for a retired version.
- */
-
 export const FEATURES_DOCUMENT_SCHEMA_VERSION = "1"
 
 const FEATURE_ID = /^[a-z][a-zA-Z0-9]{0,63}$/
@@ -24,11 +19,8 @@ const FEATURE_ID = /^[a-z][a-zA-Z0-9]{0,63}$/
 const envelopeFields = {
   profileId,
   network: z.enum(PROFILE_NETWORKS),
-  /** Stamped at publish; the committed sources omit it. */
   publishedAt: isoInstant.optional(),
-  /** Every feature is off once it has passed. */
   expiresAt: isoInstant.optional(),
-  /** Commit the document was published from; stamped at publish. */
   gitSha: fullGitSha.optional(),
   features: z.record(z.string().regex(FEATURE_ID, "feature id: camelCase"), z.unknown()),
 }
@@ -36,7 +28,6 @@ const strictEnvelope = z.strictObject({
   schemaVersion: z.literal(FEATURES_DOCUMENT_SCHEMA_VERSION),
   ...envelopeFields,
 })
-// Served: unknown envelope keys are dropped, and the marker is read before the shape.
 const servedEnvelope = z.object({ schemaVersion: nonEmpty, ...envelopeFields })
 
 type Envelope = Omit<z.infer<typeof strictEnvelope>, "features">
@@ -54,7 +45,6 @@ export type FeaturesDocumentErrorCode =
   | "IDENTITY_MISMATCH"
   | "EXPIRED"
 
-/** Any of these turns every feature off; the core still boots. */
 export class FeaturesDocumentError extends Error {
   constructor(readonly code: FeaturesDocumentErrorCode, message: string) {
     super(message)
@@ -84,7 +74,6 @@ function parsePart<S extends z.ZodType>(
   return retried.success ? { value: retried.data } : { error: retried.error }
 }
 
-/** Every network but sandbox serves real users, so every URL a feature names must be https. */
 function insecureUrls(value: unknown, path: (string | number)[]): FeatureIssue[] {
   if (typeof value === "string")
     return /^http:\/\//i.test(value) ? [{ message: "must be https", path }] : []
@@ -139,7 +128,6 @@ function envelopeIssues(envelope: Envelope): FeatureIssue[] {
     : []
 }
 
-/** Strict, for the authoring gates: every violation and every unknown feature id fails. */
 export function parseFeaturesDocument<R extends FeatureRegistry = typeof FEATURES>(
   data: unknown,
   registry: R = FEATURES as unknown as R,
@@ -174,22 +162,15 @@ export interface RejectedFeature {
 export interface ServedFeatures<R extends FeatureRegistry = typeof FEATURES> {
   document: Envelope
   features: FeaturesOf<R>
-  /** Features this build knows whose entries it could not read; each is off. */
   rejected: RejectedFeature[]
 }
 
 export interface ServedFeaturesOptions<R extends FeatureRegistry> {
-  /** What the build was built against. */
   expected: { profileId: string; network: ProfileNetwork }
   now?: () => Date
   registry?: R
 }
 
-/**
- * The client's rulebook, for a fetched or baked document. A feature id this build does not know is
- * skipped, unknown keys are dropped, and an entry that still fails turns only that feature off.
- * Anything wrong with the envelope throws, and the caller runs with every feature off.
- */
 export function parseServedFeatures<R extends FeatureRegistry = typeof FEATURES>(
   data: unknown,
   options: ServedFeaturesOptions<R>,

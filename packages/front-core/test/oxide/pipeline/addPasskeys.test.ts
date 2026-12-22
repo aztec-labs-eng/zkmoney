@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * Add-passkey SIPAs (a backup passkey rotation's funding): their event reads as a registration
- * until the clone of a blessed implementation is swept, and a stray deposit is filed by the factory.
- */
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import type { WalletError } from "@obsidion/core/errors"
@@ -25,7 +21,6 @@ const ADD_PASSKEY_HASH = `0x${"88".repeat(32)}` as Hex
 const EARLIER_IMPL = "0x0000000000000000000000000000000000000c04" as Address
 const FORGER = "0x00000000000000000000000000000000000000ff" as Address
 
-/** One add-passkey event, and the addresses it can resolve to. */
 async function addPasskey(w: PipelineWorld, earlierBlessed = false) {
   if (earlierBlessed) {
     w.l1.bless(4, EARLIER_IMPL, 0n)
@@ -51,7 +46,6 @@ const swept = (w: PipelineWorld, sipa: { address: Address; commitment: Hex }, in
   return w.sweep(sipa, index)
 }
 
-/** The factory's bless logs cannot be read. */
 const blessedListDown = (w: PipelineWorld) => {
   const factory = (params: unknown) =>
     String((params as { address?: string }[])[0]?.address).toLowerCase() === FACTORY.toLowerCase()
@@ -87,7 +81,6 @@ describe("add-passkey SIPAs", () => {
     swept(w, clone)
     await w.scan({ historyStartBlock: async () => 600_000n })
     const factoryReads = () => w.l1.calls.filter((c) => c.method === "eth_getLogs").length
-    // Deposits, outflows, fundings, and the factory's blesses.
     expect(factoryReads()).toBe(4)
 
     const plain = await pipelineWorld()
@@ -149,7 +142,6 @@ describe("add-passkey SIPAs", () => {
     blessedListDown(w)
 
     expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
-    // One whole-history read, then its chunks: one list read.
     const reads = w.l1.calls.filter((c) => c.method === "eth_getLogs" && c.range?.[0] === 0n)
     expect(reads).toHaveLength(1)
     for (const address of [a.registration.address, b.address])
@@ -226,7 +218,6 @@ describe("add-passkey SIPAs", () => {
 
     const { scanned, claimed } = await w.pass()
 
-    // The event's clone is new and the recorded one was sweeping: both were in flight.
     expect(scanned.active).toBe(2)
     expect(claimed).toMatchObject({ claimed: 2, failed: 0 })
     expect(await w.get(earlier.address)).toMatchObject({
@@ -391,7 +382,6 @@ describe("add-passkey SIPAs", () => {
 })
 
 describe("strays", () => {
-  /** A deposit to the event's commitment from a clone no plan tracks. */
   async function stray(w: PipelineWorld, opts: { forger?: boolean } = {}) {
     const op = await addPasskey(w)
     w.pay(op.earlier.address, ONE)
@@ -473,7 +463,6 @@ describe("strays", () => {
   it("claims an adopted stray from its clone's own implementation while the blessed list stays unread", async () => {
     const w = await pipelineWorld()
     const { earlier } = await addPasskey(w)
-    // As adoption files it: the factory's intent, no origin.
     await w.saved(earlier, { phase: "broadcast", intent: "add-passkey", amountAtomic: "0" })
     w.l1.cloneImplementation.set(earlier.address.toLowerCase(), EARLIER_IMPL)
     blessedListDown(w)

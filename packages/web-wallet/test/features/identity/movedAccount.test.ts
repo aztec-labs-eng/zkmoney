@@ -1,4 +1,3 @@
-/** The move check: the one shape a backup add leaves, and nothing else, moves a record's account. */
 import { testErrors } from "../../support/errors"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { deriveBootstrapKey, type OxideIdentityDeps } from "@obsidion/front-core"
@@ -24,7 +23,6 @@ const CURRENT_FACTORY = `0x${"11".repeat(20)}` as Address
 const RETIRED_FACTORY = `0x${"19".repeat(20)}` as Address
 const REGISTRY = `0x${"22".repeat(20)}` as Address
 const METADATA = `0x${"23".repeat(20)}` as Address
-/** The account each generation's factory predicts for the held key. */
 const ACCOUNT = predictAccountAddressLocally(CURRENT_FACTORY, BOOTSTRAP)
 const RETIRED_ACCOUNT = predictAccountAddressLocally(RETIRED_FACTORY, BOOTSTRAP)
 const OLD = `0x${"aa".repeat(32)}`
@@ -42,7 +40,6 @@ const generation = (accountFactory: Address, rollupVersion: string) => ({
   rollupVersion,
 })
 
-/** The chain the identity resolver reads: which accounts hold a name, and what the user record says. */
 function chain(
   over: { named?: Address[]; record?: { l2Address: string; rollupVersion: bigint } } = {},
 ) {
@@ -59,7 +56,6 @@ function chain(
   }
 }
 
-/** The deployment as the sign-in loads it: the current rollup and one retired one, both admissible. */
 const generations = (reader: ReturnType<typeof chain>): OxideIdentityDeps => ({
   reader: reader as unknown as OxideIdentityDeps["reader"],
   registry: REGISTRY,
@@ -77,7 +73,6 @@ const listing = (keys: string[], authKeyCount = keys.length) => ({
   authKeyCount,
 })
 
-/** The address exists under the two-key set alone; the key alone derives the old one. */
 const derive = async (_msk: Fr, keys: readonly string[]) =>
   keys.length === 2 && keys.includes(ROOT) ? NEW : OLD
 

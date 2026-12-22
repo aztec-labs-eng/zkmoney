@@ -1,9 +1,3 @@
-/**
- * Wiring helpers that assemble the real collaborators the registration session and
- * resume tick consume: the a1 environment from the resolved OxideEnvTuple, and the
- * L1 reads backed by a viem PublicClient + @obsidion/l1-contracts.
- */
-
 import type { Address, Hex, PublicClient } from "viem"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -61,12 +55,6 @@ import {
   registrationCommitment,
 } from "./oxideRegistrationData"
 
-/**
- * The operator EOA to record into `UserRecord.resolverOperator` at signup, read from the live
- * AccountMetadataRegistry: the manifest's operator, once its record serves the manifest's
- * forwarding table. Same selection the SIPA discovery path uses, so signup and discovery always
- * agree on the operator.
- */
 export async function fetchSignupResolverOperator(
   scans: DeploymentScans,
   tuple: OxideEnvTuple,
@@ -74,7 +62,6 @@ export async function fetchSignupResolverOperator(
   return (await fetchSignupResolverRecord(scans, tuple)).owner as Address
 }
 
-/** The resolver operator record {@link fetchSignupResolverOperator} selects. */
 export async function fetchSignupResolverRecord(
   scans: DeploymentScans,
   tuple: OxideEnvTuple,
@@ -101,41 +88,22 @@ export async function fetchSignupResolverRecord(
   return record
 }
 
-/**
- * The a1 account factory to predict against. Oxide owns the factory on every network and their
- * manifest tuple is the only source — L1-format + non-zero validated, failing closed rather than
- * predicting a garbage account from an absent field or mainnet's zero placeholder (which their
- * manifest ships until their ERC-4337 stack lands there).
- */
 export function resolveOxideAccountFactory(deps: { tuple: OxideEnvTuple }): Address {
   return requireNonZeroL1Address(deps.tuple.accountFactory, "accountFactory") as Address
 }
 
-/**
- * `namePortalRecipient` for a deployment where no L2 contract gates on the name message. The
- * controller skips `NamePortal.notify` on the zero word, so nothing is emitted.
- */
 export const NO_NAME_PORTAL_RECIPIENT: Hex = `0x${"00".repeat(32)}`
 
-/**
- * Map a resolved OxideEnvTuple into the a1 registration env. The a1 inputs
- * (registry / entryPoint / ensDomain, plus the resolved factory) are required —
- * a missing field means this deployment isn't a1-capable. The factory is supplied
- * (from `resolveOxideAccountFactory`) so it arrives validated, not raw off the tuple.
- */
 export function oxideEnvFromTuple(
   tuple: OxideEnvTuple,
   opts: {
     resolverOperator: Address
     l1ChainId: number
     accountFactory: Address
-    /** {@link OxideRegistrationEnv.namePortalRecipient} — not a tuple field; the caller names the
-     *  L2 contract that gates on the message, or the zero word for none. */
     namePortalRecipient: Hex
   },
 ): OxideRegistrationEnv {
   const { registry, entryPoint, ensDomain } = tuple
-  // Registrations settle on the fee token's row.
   const feeToken = sipaIntentToken(tuple, "registration", tuple.token)
   if (!registry || !opts.accountFactory || !ensDomain || !feeToken) {
     throw new WalletError(
@@ -144,8 +112,6 @@ export function oxideEnvFromTuple(
         "deposit registration requires a dev.json-shaped deployment",
     )
   }
-  // rollupVersion binds the name to a specific rollup (it feeds SP-B's SIPA derivation), so a
-  // missing/blank value must fail hard rather than coerce to BigInt("") === 0n and record a 0.
   if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
     throw new WalletError(
       "config.invalid",
@@ -156,7 +122,6 @@ export function oxideEnvFromTuple(
   return {
     registry: registry as Address,
     factory: opts.accountFactory,
-    // Retained for the minimal migration relay (updateUserL2Address); registration itself is bundler-free.
     entryPoint: entryPoint as Address | undefined,
     ensDomain,
     resolverOperator: opts.resolverOperator,
@@ -167,20 +132,11 @@ export function oxideEnvFromTuple(
   }
 }
 
-/**
- * A stable (day, nonce) for a registration SIPA, derived from its nameHash. Unlike a plain
- * self-broadcast (fresh nonce per view), a registration SIPA must re-derive to the SAME address on
- * resume — the sender may already hold it — so the derivation is deterministic in the name.
- */
 function registrationDayNonce(nameHash: Hex): { day: number; nonce: number } {
   const n = BigInt(nameHash)
   return { day: Number((n / BigInt(MAX_NONCE)) % 100_000n), nonce: Number(n % BigInt(MAX_NONCE)) }
 }
 
-/**
- * The salt of a registration address shown before the self-SIPA key: the resolver ECDH over the
- * wallet's stealth key. Recovery replays it for an address no record holds.
- */
 export function legacyRegistrationSalt(
   masterSecret: FieldLike,
   resolverPublicKey: SipaK1Point,
@@ -191,11 +147,6 @@ export function legacyRegistrationSalt(
   return deriveSharedSecret(resolverPublicKey, scalar, day, nonce).toString() as Hex
 }
 
-/**
- * The salt and recipient commitment of each registration address this wallet may have handed out for
- * `nameHash`: the self-SIPA key's, then one per resolver key. Neither commits to the fee, so a sweep's
- * portal deposit is found from these alone. The same resolution as the deriver's.
- */
 export async function registrationCommitments(
   masterSecret: FieldLike,
   nameHash: Hex,
@@ -211,7 +162,6 @@ export async function registrationCommitments(
   ]
   const found = await Promise.all(
     salts.map(async (salt) => {
-      // The recovery account shapes only the recovery commitment, which is not read here.
       const resolution = await selfResolver.resolve(
         recipient,
         day,
@@ -228,12 +178,6 @@ export async function registrationCommitments(
   return [...new Map(found.map((f) => [f.salt, f])).values()]
 }
 
-/**
- * Refuses a manifest whose SIPA factory the live controller does not sweep from. While a redeploy
- * moves the controller before the manifest, every address derived here would revert its sweep with
- * `CallerNotSIPA` and hold its deposit until recovered. The registry names the live controller; the
- * manifest's own pin is stale in exactly that window.
- */
 async function acceptedFactory(
   publicClient: PublicClient,
   tuple: OxideEnvTuple,
@@ -248,23 +192,14 @@ async function acceptedFactory(
     )
 }
 
-/**
- * The registration SIPA deriver: it self-resolves from the wallet's own keys and commits the SIPA to
- * `keccak256(registrationData)`, deriving non-resweepable (a registration is one-shot). The user
- * record names `env.resolverOperator`, the operator `fetchSignupResolverOperator` selected.
- */
 export function createRegistrationSipaDeriver(deps: {
   publicClient: PublicClient
   env: OxideRegistrationEnv
   tuple: OxideEnvTuple
-  /** The SIPA factory's address prediction; a test passes a fake. */
   predict?: typeof predictSIPA
-  /** It derives addresses a deposit will be asked for, so it first checks that the live controller
-   *  sweeps from the manifest's factory. Re-deriving or recovering a committed address never asks. */
   mints?: true
 }): RegistrationSipaDeriver {
   const predict = deps.predict ?? predictSIPA
-  // The NameRegistry's controller takes only the per-type factory's registration SIPAs.
   if (isIntentGeneration(deps.tuple)) {
     throw new WalletError(
       "config.invalid",
@@ -276,7 +211,6 @@ export function createRegistrationSipaDeriver(deps: {
     deps.tuple.forwardingTable,
     "forwardingTable",
   ) as Address
-  // One read serves every derivation this deriver makes.
   let implementationRead: Promise<Address> | undefined
   const registrationImplementation = () => {
     const read = (implementationRead ??= (
@@ -310,16 +244,11 @@ export function createRegistrationSipaDeriver(deps: {
         resolverOperator: deps.env.resolverOperator,
       },
       fee: input.fee,
-      // The remainder recipient the SIPA base bridges the post-fee deposit to: the owner's stealth
-      // recipient commitment, the same value the broadcast SIPA event commits to.
       recipientCommitment: resolution.recipientHash.toString() as Hex,
       namePortalRecipient: deps.env.namePortalRecipient,
     }
     const registrationData = encodeRegistrationData(intent)
     const recordData = encodeUserRecord(intent.owner, intent.nameHash, intent.record)
-    // The registration SIPA is the registration intent: a RegistrationSIPA clone whose single
-    // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
-    // (predictSIPA), delegating to the registration implementation and non-resweepable.
     const registration = registrationCommitment(intent)
     const implementation = await registrationImplementation()
     const sipaArgs: SipaDeployArgs = {
@@ -342,8 +271,6 @@ export function createRegistrationSipaDeriver(deps: {
       recordData,
       registration,
       stealthScalar: stealth.scalar,
-      // The event-delivery pair the new broadcast passes so the token delivers the recipient
-      // their `SIPA` event with this same recipient commitment.
       recipient: input.l2Address,
       sharedSecretSalt: resolution.messageSecret.toString() as Hex,
     }
@@ -367,28 +294,12 @@ const REGISTRATION_IMMUTABLES_ABI = [
   },
 ] as const
 
-/**
- * The detection tick's deposit reads. The address's balance, sweeps and funding come from its record
- * in the deposit rail's store, which the rail's observation keeps current; nothing here reads them
- * from L1. The `floor` is the bar a registration sweep accepts: the schedule (the signed terms when
- * held, else the immutable one read from the chain), so a deposit the sweep would refuse never reads
- * funded. The schedule and the implementation's sweep fee are each read once and cached;
- * a failed read drops its cache, and until it lands the floor stays unknown. The floor is a
- * progress signal — the Registry read is the authoritative confirmation.
- */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
-  /** The forwarding-table row a registration sweep pays. */
   registrationRoute: SipaRoute
-  /** NameRegistry. Deployments older than the RegistrationController keep the schedule immutables here. */
   registry: Address
-  /** The blessed RegistrationController, which holds the schedule immutables on deployments that
-   *  have one. */
   registrationController?: Address
-  /** This account's signed-terms amounts when the wallet holds them (the record has no bearer
-   *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
-  /** The rail's records, one per SIPA, the registration address's among them. */
   store: Pick<SipaDeposits, "get">
 }): RegistrationDepositReader {
   const recordOf = (sipa: Address) => deps.store.get(sipa)
@@ -429,7 +340,6 @@ export function createRegistrationDepositReader(deps: {
         ? [{ amount: BigInt(record.heldBalance ?? "0"), txHash: record.fundingTxHash }]
         : []
     },
-    // In fee-token units, the largest across the accepted tokens: what the rail last observed.
     readBalance: async (sipa) => {
       const record = await recordOf(sipa)
       if (record?.heldBalance === undefined)
@@ -462,7 +372,6 @@ export function createRegistrationDepositReader(deps: {
   }
 }
 
-/** Wrap a viem L1 PublicClient in the reads the registration flow needs. */
 export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
   const client = publicClient as Parameters<typeof predictAccountAddress>[0]
   return {
@@ -472,7 +381,6 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
     readUserAddress: (registry, nameHash) => readUserAddress(client, registry, nameHash),
     readNameOf: (registry, account) => readNameOf(client, registry, account),
     readAccountMetadataRegistry: (registry) => readAccountMetadataRegistry(client, registry),
-    // getUserRecord reverts on an account with no record, so the presence check gates it.
     readUserRecord: async (accountMetadataRegistry, account) =>
       (await hasUserRecord(client, accountMetadataRegistry, account))
         ? await getUserRecord(client, accountMetadataRegistry, account)
@@ -498,11 +406,6 @@ export function createOxideL1Reader(publicClient: PublicClient): OxideL1Reader {
   }
 }
 
-/**
- * `OxideAccount.authKeyCount`, then either the whole array (when it fits) or the first `max` by
- * index. The count travels back so the caller can tell a full read from a truncated one; a whole
- * array that grew past `max` between the two reads is reported by its own length and capped.
- */
 async function readAuthKeysBounded(
   publicClient: PublicClient,
   account: Address,

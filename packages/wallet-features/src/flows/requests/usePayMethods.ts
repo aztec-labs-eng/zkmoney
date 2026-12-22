@@ -10,7 +10,6 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { linkPayMethods } from "./payMethods"
 
-/** The requester's ways a link names (`ref`), read by its seed; none until the record is read. */
 export function usePayMethods(
   page: { payDetailsOf: (seed: string) => ReadonlyStore<QueryState<FoundPayDetails | null>> },
   ref: PayDetailsRef | undefined,

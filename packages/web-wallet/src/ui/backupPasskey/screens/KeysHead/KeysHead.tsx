@@ -2,7 +2,6 @@ import { GradientText, Icon } from "@obsidion/web-ds"
 import { AccountProtection } from "../../AccountProtection/AccountProtection"
 import copy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 
-/** The sheet's title and the account's protection, which this browser's record already tells. */
 export function KeysHead({ passkeys }: { passkeys?: number }) {
   return (
     <>

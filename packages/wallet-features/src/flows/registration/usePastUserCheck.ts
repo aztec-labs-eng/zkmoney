@@ -3,7 +3,6 @@ import { useStore } from "@obsidion/front-core/react"
 import { useMemo } from "react"
 import type { PastUser } from "../../registration/pastUser"
 
-/** The page's check as the signed-in account sees it. */
 export function usePastUserCheck({
   pastUser,
   identity,

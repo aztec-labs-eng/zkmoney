@@ -1,7 +1,3 @@
-/**
- * A contact visit's flow: once the book loads, it keeps what the book held for the visit's contact,
- * and asks the Registry for one it held nobody for.
- */
 import {
   memoryStore,
   type Contact,
@@ -21,15 +17,11 @@ import {
 type Book = ReadonlyStore<RecordSet<StoredContact>>
 
 export interface ContactLookupDeps {
-  /** The account's contact book. */
   book: Book
-  /** The contact the route names, by id or tag. */
   idOrTag: string
-  /** The Registry's answer for the contact: null when it names nobody to show. */
   lookUp(): Promise<Contact | null>
 }
 
-/** The flow's services from the session it runs in. */
 export function contactLookupFlowDeps(
   session: Parameters<typeof lookUpUnsavedContact>[0] & Pick<Session, "identity">,
   book: Book,
@@ -48,7 +40,6 @@ export function openContactLookupFlow(deps: ContactLookupDeps) {
   const dispatch = (event: ContactLookupEvent) => state.set(contactLookupTransition(s(), event))
 
   const lookUp = (signal: AbortSignal) => {
-    // The book held the contact, or an earlier start already has the Registry's answer.
     if (s().first !== null || s().unsaved !== undefined) return
     dispatch({ type: "lookingUp" })
     deps.lookUp().then(

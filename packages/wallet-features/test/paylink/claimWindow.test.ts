@@ -1,4 +1,3 @@
-/** The claim countdown's format, its label and the clock it ticks on. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   createClock,
@@ -58,7 +57,6 @@ describe("countdownClock", () => {
 })
 
 describe("selectClaimCountdown", () => {
-  /** Twelve-second slots from zero. */
   const GRID: QueryState<ArrivalGrid> = {
     status: "ready",
     value: { l1GenesisTime: 0, slotDuration: 12 } as ArrivalGrid,

@@ -1,16 +1,8 @@
-/**
- * The browser's CRS downloads, answered from the local CRS cache: a port of aztec-packages'
- * `barretenberg/acir_tests/headless-test/src/local_crs.ts` (AztecProtocol/aztec-packages#25767). bb.js in a page
- * downloads its points from the CDN; here it gets the same points bb on node reads, from `~/.bb-crs` (or
- * `CRS_PATH`), which the E2E world fills for its own prover. A file the cache cannot answer fails the request with
- * the reason logged, rather than falling through to the network.
- */
 import fs from "node:fs"
 import os from "node:os"
 import { join } from "node:path"
 import type { Route } from "@playwright/test"
 
-/** The hosts bb.js downloads the CRS from in a browser: the CDN and its fallback. */
 export const CRS_URL = /^https:\/\/crs\.aztec-(cdn\.foundation|labs\.com)\/([^?#]+)/
 
 const crsPath = () => process.env.CRS_PATH ?? join(os.homedir(), ".bb-crs")
@@ -42,11 +34,6 @@ function readRange(path: string, start: number, length: number): Buffer {
   return out
 }
 
-/**
- * The compressed BN254 G1 points in bytes [start, end), from whichever form the cache holds: the compressed file,
- * or the uncompressed one, compressed here. A compressed point is x, big-endian, with bit 255 set to the low bit
- * of y; points are whole, so the range is aligned to them.
- */
 function bn254G1Compressed(dir: string, start: number, end: number): Buffer {
   const compressed = join(dir, "bn254_g1_compressed.dat")
   if (fileSize(compressed) >= end) return readRange(compressed, start, end - start)
@@ -68,7 +55,6 @@ function bn254G1Compressed(dir: string, start: number, end: number): Buffer {
   return out
 }
 
-/** The CDN file's bytes [start, end), or to its end when `end` is undefined. */
 function crsBytes(file: string, start: number, end: number | undefined): Buffer {
   const dir = crsPath()
   const whole = (path: string) => readRange(path, start, (end ?? fileSize(path)) - start)
@@ -104,7 +90,6 @@ async function answer(route: Route, file: string): Promise<void> {
   })
 }
 
-/** Answers a request `CRS_URL` matched from the local cache, or fails it with the reason. */
 export async function fulfillLocalCrs(route: Route): Promise<void> {
   const file = route.request().url().match(CRS_URL)![2]!
   try {

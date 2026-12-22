@@ -1,4 +1,3 @@
-/** A bridge-in sheet's flow over a fake provider, wallet client and origin chain, for its tests. */
 import { vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { createPace } from "@obsidion/core/cadence"
@@ -44,7 +43,6 @@ export const APPROVE = `0x${"01".repeat(32)}` as Hex
 export const DEPOSIT = `0x${"02".repeat(32)}` as Hex
 export const NONCE = 7
 
-/** Across's shape: 0.5 USDC of fee, the rest lands as USDC. */
 export const priced = async (request: BridgeInQuoteRequest): Promise<BridgeInQuote> => {
   const input = request.inputAmount ?? request.outputAmount! + 500_000n
   const output = request.outputAmount ?? input - 500_000n
@@ -75,7 +73,6 @@ export const request = (amount: { inputAmount: bigint } | { outputAmount: bigint
     ...amount,
   } as BridgeInQuoteRequest)
 
-/** The portal's answer for a quote: at most 25 USDC is credited per deposit. */
 export const admit = (quote: BridgeInQuote) =>
   admitDeposit(
     {
@@ -91,17 +88,13 @@ export const admit = (quote: BridgeInQuote) =>
   )
 export const DEPOSIT_FEE = { shown: "0.4", row: L1_DAI }
 
-/** What a test's fakes hold now: the provider, the wallet's sends, and the approval's fate. */
 export interface BridgeInFakes {
   provider: (r: BridgeInQuoteRequest) => Promise<BridgeInQuote>
   sent: { to: string; data: string }[]
   approval: "success" | "reverted"
   waited: string[]
-  /** What the wallet answers for the bridge call in place of its hash, when set. */
   answer?: Promise<Hex>
-  /** What the wallet answers for the first approval in place of its hash, when set. */
   approvalAnswer?: Promise<Hex>
-  /** The depositor's allowance the origin chain shows; none when unset. */
   allowance?: bigint
 }
 
@@ -112,7 +105,6 @@ export function bridgeInWorld(
     allowances,
   }: {
     markSent?: BridgeIns["markSent"]
-    /** Another page's allowance reads, to share their cache. */
     allowances?: BridgeInDeps["allowance"]
   } = {},
 ) {
@@ -160,7 +152,6 @@ export function bridgeInWorld(
       },
     } as never,
   }))
-  /** The origin chain's allowance reads; each poll of a watched one waits for `pace.wake()`. */
   const readContract = vi.fn(
     async (_: { address: Address; functionName: string; args: unknown[] }) =>
       fakes().allowance ?? 0n,
@@ -207,14 +198,12 @@ export function bridgeInWorld(
     readContract,
     pace,
     allowance,
-    /** How many reads of the saved bridge-ins are still subscribed. */
     listening: () => listening,
   }
 }
 
 export type BridgeInWorld = ReturnType<typeof bridgeInWorld>
 
-/** The session's bridge-in tracker over `store` and `origin`; the call wakes one pass. */
 export function bridgeInTracking(runtimes: Runtime[], store: BridgeIns, origin: OriginChain) {
   const tracked = bridgeInTracker({ store, provider: () => undefined, origin, now: () => 2_000 })
   const runtime = startRuntime([tracked], {
@@ -229,7 +218,6 @@ export function bridgeInTracking(runtimes: Runtime[], store: BridgeIns, origin: 
   return () => runtime.wake(tracked)
 }
 
-/** Reviews `r` as the lookup reads it, then sends the review. */
 export async function reviewAndSend(
   { flow }: BridgeInWorld,
   r: BridgeInQuoteRequest,

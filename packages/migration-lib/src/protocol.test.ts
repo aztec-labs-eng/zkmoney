@@ -21,7 +21,6 @@ interface Golden {
   responses: { method: MethodName; line: string }[];
 }
 
-// Every branch carries a copy of these fixtures. A change that breaks one breaks every listed source of its version.
 function readGolden(version: ProtocolVersion): Golden {
   const url = new URL(`./fixtures/protocol_v${version}.golden.json`, import.meta.url);
   return JSON.parse(readFileSync(url, 'utf8')) as Golden;

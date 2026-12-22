@@ -1,8 +1,3 @@
-/**
- * Retention wiring: the boot timer invokes every sweep, one failure never starves the other, and
- * FREEZE suppresses it. Sweep deletion logic for domain claims / name reservations lives with
- * their own stores' suites.
- */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { PgClaimStore } from "../../src/stores/PgClaimStore.js"
@@ -16,7 +11,6 @@ afterEach(() => {
 })
 
 describe("createApp — retention timer", () => {
-  /** Spies on every sweep the timer owns; it must reach all of them. */
   function spySweeps() {
     return {
       claim: vi.spyOn(PgClaimStore.prototype, "cleanupExpired").mockResolvedValue(0),

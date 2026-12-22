@@ -15,11 +15,6 @@ import { makePaylinkSpendMetadataResolver } from "../claim/paylinkSpendMetadata.
 
 const log = createLogger("wallet-sdk:frozen-escrows")
 
-/**
- * A link's escrow as a refund owner, or undefined when the fallback secret or keys don't derive it.
- * Its address commits to no passkey, so the creator signs the refund with the fallback key: no
- * prompt.
- */
 export async function paylinkRefundOwner(
   instance: ContractInstanceWithAddress,
   keys: PaylinkKeyMaterial,
@@ -43,17 +38,8 @@ export async function paylinkRefundOwner(
   return owner
 }
 
-/**
- * The account's payment link escrows on a source rollup, registered in its wallet. Links come from the
- * funding transfers the account sent, whose created lane the master secret recovers, and from `hints`
- * for links with no lane (bring-your-own keys). A link whose own material does not rebuild its escrow
- * is skipped, as the rescan skips one: no retry can refund it. A failed read throws, so a scan is never
- * partial. A link neither one names is not found.
- */
 export async function discoverFrozenEscrows(o: {
-  /** Bound to the source rollup's wallet and the account. */
   paylinkService: Pick<PaylinkService, "recoverPaylinkFromTransfer">
-  /** The source rollup's wallet and contracts, which rebuild and register each escrow. */
   escrows: { wallet: ObsidionWallet; contractService: ContractService }
   events: Pick<TransferEventSource, "headBlock" | "listIncoming">
   account: AztecAddress
@@ -62,10 +48,8 @@ export async function discoverFrozenEscrows(o: {
 }): Promise<FrozenEscrow[]> {
   const me = o.account.toString().toLowerCase()
   const head = await o.events.headBlock()
-  // What the escrow address derives from.
   const escrowKey = (link: CreatedPaylinkParams) =>
     [link.secret, link.fallbackKeyHash, link.classId].map(String).join(":")
-  // Every copy of each link, its lane first: a bad copy must not hide a good one.
   const copies = new Map<string, CreatedPaylinkParams[]>()
   const add = (link: CreatedPaylinkParams) =>
     copies.set(escrowKey(link), [...(copies.get(escrowKey(link)) ?? []), link])
@@ -89,14 +73,12 @@ export async function discoverFrozenEscrows(o: {
   return escrows
 }
 
-/** The link's escrow, registered, or undefined when the link's own material can never register it. */
 async function frozenEscrow(
   deps: { wallet: ObsidionWallet; contractService: ContractService },
   link: CreatedPaylinkParams,
 ): Promise<FrozenEscrow | undefined> {
   const classes = await deps.contractService.getKnownClassIds(link.paylinkType as ContractName)
   if (!classes.includes(link.classId.toString())) return
-  // PXE refuses a zero or off-curve tag secret.
   const tag = link.escrowTagSecret
   if (tag && (tag.isZero() || !tag.isOnCurve())) return
   const { instance, keys } = await registerEscrow(deps, link)
@@ -104,8 +86,6 @@ async function frozenEscrow(
   if (!owner) return
   return {
     owner,
-    // Each frozen note spends with the transaction that created it, which a later transfer to the
-    // escrow does not share with the link's deposit.
     resolveSpendMetadata: makePaylinkSpendMetadataResolver(instance, undefined, keys),
   }
 }

@@ -15,7 +15,6 @@ const text = (state: SipaProcessingState) => {
   return [copy.headline, copy.funds, ...copy.lines].filter(Boolean).join(" ")
 }
 
-/** Wording that would promise the deposit goes through, name a cause for an earlier failure, or reset daily. */
 const PROMISES =
   /automatic(ally)? (processed|swept)|will be (processed|swept)|midnight|tomorrow|reserved|guarantee/i
 
@@ -32,7 +31,6 @@ describe("processingCopy", () => {
           observedAt: AT,
         },
       })
-    // 2,000 needed with 500 available at the source-default rate of ~34.72 per minute is 43.2 min.
     expect(at({ status: "estimate", seconds: 2_592n })).toContain(
       "Estimated capacity in about 44 min, if no one else uses it.",
     )

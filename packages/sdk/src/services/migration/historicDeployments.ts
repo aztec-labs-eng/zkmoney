@@ -8,7 +8,6 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
 
-/** The pinned entry's pointer plus the network, so the canonical entry passes the boot-time mainnet gate. */
 export interface PinnedManifestArgs {
   manifestUrl: string
   portal: string
@@ -17,25 +16,16 @@ export interface PinnedManifestArgs {
   fetchImpl?: typeof fetch
 }
 
-/**
- * Finds the retired oxide deployments an account's funds may still sit on: explicitly selected profile history whose
- * underlying matches Main or another product. Products on the pinned rollup are destinations, not history. No
- * selected sources means no historical L1 reads.
- */
 export async function detectHistoricDeployments(
   args: PinnedManifestArgs & {
     publicClient: PublicClient
-    /** Lowercase source portals selected by supported profile history. */
     sourcePortals?: ReadonlySet<string>
-    /** Sources another generation's manifest publishes; kept only when explicitly selected. */
     otherSources?: readonly OxideEnvTuple[]
-    /** Other live entries on the pinned rollup, such as the Sky sUSDS one. */
     products?: readonly OxideEnvTuple[]
   },
 ): Promise<{
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
-  /** Each historic deployment's destination by lowercase portal: `current` or a product. */
   destinations: ReadonlyMap<string, OxideEnvTuple>
 }> {
   const fetchImpl = args.fetchImpl ?? fetch

@@ -1,7 +1,3 @@
-/**
- * Bridge-ins are followed in the background: the tracker asks the provider about every pending
- * record and saves where it ends, whether or not a view is open.
- */
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
@@ -55,14 +51,11 @@ const record = (
   ...over,
 })
 
-/** Saves `saved` as the store holds it. */
 const save = (store: BridgeIns, saved: BridgeInRecord) => store.rebuild(saved)
 
-/** The record sent as `hash`. */
 const sentAs = async (store: BridgeIns, hash: Hex) =>
   (await store.all()).find((r) => bridgeInSentAs(r, hash))
 
-/** A bridge-in about to be signed, its call `CALL`, its quote expiring at `expiresAt`. */
 const signing = (over: Partial<BridgeInStart> = {}, expiresAt?: number): BridgeInStart => ({
   originChainId: 8453,
   depositor: DEPOSITOR,
@@ -207,7 +200,6 @@ describe("bridgeInTracker task", () => {
     expect((await sentAs(store, TX_1))?.status).toBe("pending")
     chain.state.fail = undefined
     chain.mine([{ hash: TX_1, status: "reverted" }])
-    // A failed pass backs off before the next.
     await vi.advanceTimersByTimeAsync(10_000)
     expect(await sentAs(store, TX_1)).toMatchObject({ status: "failed", endTime: 50 })
     expect(h.provider.status).toHaveBeenCalledTimes(2)
@@ -224,7 +216,6 @@ describe("bridgeInTracker task", () => {
     const h = harness(async (_, hash) => (hash === SPED_UP ? filled : undefined), store, chain)
     const { id } = (await sentAs(store, TX_1))!
     await vi.advanceTimersByTimeAsync(0)
-    // The tracker learns the call's nonce while it waits.
     expect(await sentAs(store, TX_1)).toMatchObject({ status: "pending", nonce: 3 })
 
     chain.mine([{ hash: SPED_UP, nonce: 3, ...CALL }], 40)
@@ -263,7 +254,6 @@ describe("bridgeInTracker task", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(reads()).toBe(1)
     expect((await sentAs(store, TX_1))?.status).toBe("pending")
-    // The first retry waits the base backoff, the next twice that.
     await vi.advanceTimersByTimeAsync(10_000)
     expect(reads()).toBe(2)
     await vi.advanceTimersByTimeAsync(19_999)
@@ -406,7 +396,6 @@ describe("readSigning", () => {
       at: 9,
     })
     expect(await read(chain, { nonceHint: 0, quoteExpiresAt: 2_000 })).toBeUndefined()
-    // A minute past expiry, the call may still be propagating.
     expect(await read(chain, { nonceHint: 0, quoteExpiresAt: GRACE - 58_000 })).toBeUndefined()
     chain.mine([{ hash: SPED_UP, nonce: 0, ...CALL }])
     expect(await read(chain, { nonceHint: 0, quoteExpiresAt: 1_999 })).toMatchObject({
@@ -450,12 +439,10 @@ describe("readBridgeIn", () => {
     const chain = fakeChain()
     chain.history(2)
     chain.send(TX_1, 2)
-    // Other senders' blocks go by.
     chain.mine([{ from: `0x${"99".repeat(20)}`, nonce: 0 }], 10_000)
     const { record: known, status } = await read(chain)
     expect(status).toEqual({ status: "pending" })
     expect(known.nonce).toBe(2)
-    // A known nonce is not read again: one count a pass.
     chain.origin.nonce.mockClear()
     await read(chain, { call: CALL, nonce: 2 })
     expect(chain.origin.nonce).not.toHaveBeenCalled()
@@ -478,7 +465,6 @@ describe("readBridgeIn", () => {
     const { record: moved, status } = await read(chain, { call: CALL, replacedHashes: [TX_2] })
     expect(moved).toMatchObject({ originTxHash: SPED_UP, nonce: 5, replacedHashes: [TX_2, TX_1] })
     expect(status).toEqual({ status: "pending" })
-    // Found by bisecting from the head, not by walking every block.
     expect(chain.origin.minedCount.mock.calls.length).toBeLessThan(40)
     expect(chain.origin.minedIn).toHaveBeenCalledTimes(1)
   })
@@ -488,7 +474,6 @@ describe("readBridgeIn", () => {
     chain.send(TX_1, 0)
     chain.mine([{ hash: CANCEL, nonce: 0, to: DEPOSITOR, input: "0x" }])
     expect((await read(chain)).status).toEqual({ status: "failed" })
-    // Another call's data to the same contract is not a resend.
     const other = fakeChain()
     other.mine([{ hash: CANCEL, nonce: 0, input: "0xdead" }])
     expect((await read(other, { call: CALL, nonce: 0 })).status).toEqual({ status: "failed" })
@@ -501,12 +486,10 @@ describe("readBridgeIn", () => {
     expect(found.record).toMatchObject({ originTxHash: SPED_UP, nonce: 0 })
     expect(found.record).not.toHaveProperty("nonceHint")
 
-    // The hint was off: another call at it says nothing about ours.
     const off = fakeChain()
     off.mine([{ hash: CANCEL, nonce: 0, to: DEPOSITOR, input: "0x" }])
     const missed = await read(off, { call: CALL, nonceHint: 0 })
     expect(missed.status).toEqual({ status: "pending" })
-    // With no expiry to end the search, the hint is dropped.
     expect(missed.record).not.toHaveProperty("nonceHint")
   })
 
@@ -526,7 +509,6 @@ describe("readBridgeIn", () => {
     chain.mine([{ hash: TX_2, nonce: 1, input: "0xdead" }])
     chain.state.time = 1_000 + GRACE
     const over = { call: CALL, nonceHint: 0, quoteExpiresAt: 1_000 }
-    // Not yet past expiry and its grace: the hint is kept for the next read.
     const early = await read(chain, over)
     expect(early.status).toEqual({ status: "pending" })
     expect(early.record.nonceHint).toBe(0)
@@ -538,7 +520,6 @@ describe("readBridgeIn", () => {
     const chain = fakeChain()
     chain.history(2)
     chain.state.time = 5_000
-    // Unknown to the RPC, its nonce learned on an earlier read and still unused.
     expect(
       (await read(chain, { call: CALL, nonce: 2, quoteExpiresAt: 4_999 - GRACE })).status,
     ).toEqual({
@@ -550,14 +531,12 @@ describe("readBridgeIn", () => {
       status: "pending",
     })
     expect((await read(chain, { call: CALL, nonce: 2 })).status).toEqual({ status: "pending" })
-    // The RPC still holds it: it either mines and reverts, or is dropped.
     chain.send(TX_1, 2)
     expect(
       (await read(chain, { call: CALL, nonce: 2, quoteExpiresAt: 4_999 - GRACE })).status,
     ).toEqual({
       status: "pending",
     })
-    // A send-time hint the chain has not reached counts the same.
     const hinted = fakeChain()
     hinted.history(2)
     hinted.state.time = 5_000

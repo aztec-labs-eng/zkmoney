@@ -29,7 +29,6 @@ export interface LoadedFeatures {
   raw: string
 }
 
-/** Strict: every feature this build reads, and no other. The file is named `<profileId>.json`. */
 export function loadFeaturesFile(path: string): LoadedFeatures {
   const abs = resolve(path)
   let raw: string
@@ -71,7 +70,6 @@ export interface ProfileTarget {
   network: Network
 }
 
-/** The profile's live version: what the document builds on once published. */
 export async function fetchProfileTarget(
   document: FeaturesDocument,
   profileUrl: string,
@@ -86,7 +84,6 @@ export async function fetchProfileTarget(
   return { version: resolveVersion(profile).version, network: profile.network as Network }
 }
 
-/** Every bound Oxide role must resolve in the profile's pinned deployment; any failure refuses. */
 export async function checkOxideRoles(
   document: FeaturesDocument,
   { version, network }: ProfileTarget,

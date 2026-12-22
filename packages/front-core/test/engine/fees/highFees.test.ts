@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Home's fee reads poll only while a notice subscribes. */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { GasFees } from "@aztec-labs/stdlib/gas"
@@ -20,10 +19,8 @@ import { highFees } from "../../../src/engine/fees/highFees"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** The fee-per-gas the current ClaimFPC's published policy declares. */
 const FPC_FEE = 10n ** 15n
 
-/** A profile whose ClaimFPC record publishes `policyManifest`. */
 function contractsPublishing(policyManifest: unknown): ContractService {
   return {
     getContractRecord: async () => ({ address: undefined, meta: { policyManifest } }),
@@ -41,7 +38,6 @@ async function manifestAt(maxFeePerGas: bigint) {
   )
 }
 
-/** The real wallet over a node whose L2 min fee is `feePerL2Gas`, with no block yet. */
 function walletAt(feePerL2Gas: bigint): ObsidionWallet {
   const info = { l1ChainId: 1, rollupVersion: 1, txsLimits: { gas: { daGas: 1e6, l2Gas: 1e7 } } }
   const node = {
@@ -71,7 +67,6 @@ describe("highFees", () => {
       sponsoredFeesAboveCap: async () => (reads++, true),
     } as unknown as ObsidionWallet
     const contracts = contractsPublishing(await manifestAt(FPC_FEE))
-    // The first parse hashes the policy tree across many ticks; the poll counts loads, not that.
     await loadClaimFpcMaxFeePerGas(contracts)
     const { fees, pace } = feesOver(wallet, contracts)
     const cap = fees.aboveCap

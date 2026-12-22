@@ -15,10 +15,6 @@ import type { QueryFactory } from "../runtime/query"
 import type { TrackerRails } from "./withdrawalTracker"
 import type { Address, Hex, PublicClient } from "viem"
 
-/**
- * The tracker's L1 readers over `tuple`, and the page's bridge-out providers; null when the tuple
- * lacks the oxide-rails coordinates, where withdrawals are unavailable.
- */
 export function trackerRails(
   client: PublicClient,
   tuple: OxideEnvTuple,
@@ -34,9 +30,7 @@ export function trackerRails(
     wiring && {
       finalizationReader: readerFor(wiring),
       deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
-      // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
       readerForDeployment: readerFor,
-      // The swap leg watches the escrow itself; the factory comes off each record.
       swapEscrowReader: new L1SwapEscrowReader(publicClient, {
         dai: requireTupleField(tuple, "token") as Address,
       }),
@@ -48,7 +42,6 @@ export function trackerRails(
   )
 }
 
-/** The page's reads of executor immutables, each read once. */
 export function withdrawalReads(client: () => PublicClient, query: QueryFactory) {
   const executors = query<[Address, WithdrawalExecutorKind], WithdrawalExecutor>(
     "withdrawalExecutor",

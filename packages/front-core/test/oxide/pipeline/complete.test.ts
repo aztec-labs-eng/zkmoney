@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** `complete`: a pass that read everything it should, which is what replays the account's deposits. */
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address, Hex } from "viem"
@@ -13,7 +12,6 @@ const OTHER = AztecAddress.fromBigIntUnsafe(0x9999n)
 const setCursor = (w: PipelineWorld, block: bigint) =>
   w.db.write(async (tx) => tx.put(sipaCursorKey(PORTAL, RECIPIENT.toString()), String(block)))
 
-/** One announced address, paid and swept. */
 async function swept(w: PipelineWorld) {
   const sipa = await w.announced(1)
   w.pay(sipa.address, ONE)
@@ -21,7 +19,6 @@ async function swept(w: PipelineWorld) {
   return sipa
 }
 
-/** A deposit to `sipa`'s commitment from a clone no plan tracks. */
 function stray(w: PipelineWorld, sipa: { commitment: Hex }) {
   w.pay(STRAY_CLONE, ONE)
   w.l1.sweep({

@@ -1,5 +1,4 @@
 // @vitest-environment node
-/** Whether a ticket signup's tag reads free: off the ticket, the signed waiver, or the marker. */
 import { describe, expect, it } from "vitest"
 import type { RegistrationTerms, TicketSignupStash } from "@obsidion/front-core/headless"
 import { ticketTagWaived } from "../../../src/flows/paylink/ticketContinuation"
@@ -26,7 +25,6 @@ describe("a ticket signup's tag waiver", () => {
 
   it("follows the signed terms over a past user's marker once they price the name", () => {
     expect(ticketTagWaived(pastUser, signed(false))).toBe(false)
-    // Terms with no signed price yet leave the marker's expectation.
     expect(ticketTagWaived(pastUser, { deadline: 1 })).toBe(true)
   })
 })

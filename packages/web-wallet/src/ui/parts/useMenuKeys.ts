@@ -1,18 +1,11 @@
 import { useState, type KeyboardEvent, type RefObject } from "react"
 import { useDomEffect } from "./useDomEffect"
 
-/** The menu's options: its enabled buttons, leaving out a button inside another. */
 const optionsIn = (menu: HTMLElement | null | undefined): HTMLButtonElement[] =>
   [...(menu?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])].filter(
     (button) => !button.parentElement?.closest("button"),
   )
 
-/**
- * The keys of an input that opens a menu under it. Up and Down move a highlight through the menu's
- * options, and Enter picks the highlighted one or, with none, calls `onEnter`. Escape calls
- * `onClear` while the input holds text and is left to the page otherwise, so a sheet still closes.
- * Any other key drops the highlight, since typing changes the options.
- */
 export function useMenuKeys(
   menu: RefObject<HTMLElement | null>,
   { value, onEnter, onClear }: { value: string; onEnter?: () => void; onClear: () => void },

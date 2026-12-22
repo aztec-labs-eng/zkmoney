@@ -24,7 +24,6 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Hover or tap the info icon beside Cost for the breakdown. */
 export const CostAndTime: Story = {
   args: {
     facts: [
@@ -46,7 +45,6 @@ export const CostAndTime: Story = {
   },
 }
 
-/** B8: what moves to the new account, its parts open under the row; the chevron folds them. */
 export const MovingBreakdown: Story = {
   args: {
     facts: [
@@ -72,7 +70,6 @@ export const CantCancel: Story = {
   args: { facts: [{ label: "Can I cancel?", value: "Not after paying" }] },
 }
 
-/** A holding over facts that read as sentences. */
 export const HoldingFacts: Story = {
   args: {
     layout: "columns",
@@ -103,7 +100,6 @@ export const HoldingFacts: Story = {
   },
 }
 
-/** A fee with what it includes, over what the move costs in all. */
 export const FeeWithTotal: Story = {
   args: {
     facts: [
