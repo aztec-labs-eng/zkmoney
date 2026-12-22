@@ -15,11 +15,10 @@ import { TWO_KEY, testRotations } from "../../support/backupAdd"
 const TUPLE = {
   portal: "0x00000000000000000000000000000000000000a0",
   token: "0x00000000000000000000000000000000000000d4",
-  depositSubsidy: "0x000000000000000000000000000000000000005b",
   sipaFactory: "0x00000000000000000000000000000000000000fa",
   l2Token: `0x${"01".repeat(32)}`,
   rollupVersion: "1",
-} as OxideEnvTuple
+} as unknown as OxideEnvTuple
 const ADDRESS = `0x${"e1".repeat(20)}` as Address
 const IMPLEMENTATION = `0x${"1c".repeat(20)}` as Address
 const RECIPIENT_HASH = `0x${"02".repeat(32)}` as const
