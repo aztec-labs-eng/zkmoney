@@ -57,6 +57,7 @@ const ESCROW_C = '0x3333333333333333333333333333333333333333' as Address;
 const ESCROW_D = '0x5555555555555555555555555555555555555555' as Address;
 const FACTORY = '0x4444444444444444444444444444444444444444' as Address;
 const BRIDGE_FACTORY = '0x6666666666666666666666666666666666666666' as Address;
+const NOT_A_TOKEN = '0x8888888888888888888888888888888888888888' as Address;
 const FOREIGN_FACTORY = '0x7777777777777777777777777777777777777777' as Address;
 const RECOVERY = `0x${'88'.repeat(32)}` as Hex;
 const SENDER = '0x000000000000000000000000000000000000dEaD';
@@ -337,6 +338,27 @@ describe('updateTrackedOperations', () => {
     });
 
     expect(stats.get('v1')).toEqual({ ...IDLE, unexecuted: 1, oldestUnexecutedAgeSeconds: 3_000 });
+    expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
+      [ESCROW_A, 'tip below gas cost'],
+      [ESCROW_B, 'runs'],
+    ]);
+  });
+
+  it('prices the other tokens when the decimals of one token cannot be read', async () => {
+    const store = memoryStore({
+      rows: [
+        { ...row(ESCROW_A), fundedAt: NOW - 4_000 },
+        { ...row(ESCROW_B), token: NOT_A_TOKEN, fundedAt: NOW - 3_000 },
+      ],
+    });
+
+    await run({
+      node: fakeNode({ logs: [], txs: {} }),
+      store,
+      balances: { [ESCROW_A]: 100n, [ESCROW_B]: 100n },
+      usdPerEth: USD_PER_ETH,
+    });
+
     expect(store.state.rows.map(r => [r.recipient, r.simulation])).toEqual([
       [ESCROW_A, 'tip below gas cost'],
       [ESCROW_B, 'runs'],
@@ -994,6 +1016,9 @@ function fakeClient(balances: Reads, simulations: Record<Hex, Error>, usdPerEth?
     readContract: ({ address, functionName }: { address: Address; functionName: string }) => {
       if (address === TOKEN) {
         return Promise.resolve(18);
+      }
+      if (address === NOT_A_TOKEN) {
+        return Promise.reject(new Error('no decimals'));
       }
       expect(address).toBe(ETH_USD_FEED_BY_CHAIN_ID['11155111']);
       return usdPerEth === undefined ? Promise.reject(new Error('no price feed')) : Promise.resolve(feed[functionName]);

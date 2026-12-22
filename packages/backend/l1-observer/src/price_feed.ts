@@ -8,7 +8,10 @@ const PRICE_FEED_ABI = parseAbi([
   'function decimals() view returns (uint8)',
 ]);
 
-/** The base units of each token that one ETH buys, with each token at one USD. */
+/**
+ * The base units of each token that one ETH buys, with each token at one USD. A token whose decimals cannot be read has
+ * no entry.
+ */
 export async function readTokenWeiPerEth(
   client: PublicClient,
   { chainId, tokens }: { chainId: number; tokens: Address[] },
@@ -21,12 +24,19 @@ export async function readTokenWeiPerEth(
   const [[, answer, , updatedAt], feedDecimals, tokenDecimals] = await Promise.all([
     client.readContract({ address: feed, abi: PRICE_FEED_ABI, functionName: 'latestRoundData' }),
     client.readContract({ address: feed, abi: PRICE_FEED_ABI, functionName: 'decimals' }),
-    Promise.all(tokens.map(address => client.readContract({ address, abi: erc20Abi, functionName: 'decimals' }))),
+    Promise.allSettled(
+      tokens.map(address => client.readContract({ address, abi: erc20Abi, functionName: 'decimals' })),
+    ),
   ]);
   if (answer <= 0n || updatedAt > nowSeconds || nowSeconds - updatedAt > MAX_PRICE_AGE_SECONDS) {
     throw new Error(`the price feed ${feed} answer is not positive or is stale`);
   }
   return new Map(
-    tokens.map((token, index) => [token, (answer * 10n ** BigInt(tokenDecimals[index])) / 10n ** BigInt(feedDecimals)]),
+    tokens.flatMap((token, index) => {
+      const decimals = tokenDecimals[index];
+      return decimals.status === 'fulfilled'
+        ? [[token, (answer * 10n ** BigInt(decimals.value)) / 10n ** BigInt(feedDecimals)] as const]
+        : [];
+    }),
   );
 }

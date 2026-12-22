@@ -522,6 +522,12 @@ async function readPricing(client: PublicClient, chainId: number, tokens: Addres
       client.estimateMaxPriorityFeePerGas(),
     ]);
     const tokenWeiPerEth = await readTokenWeiPerEth(client, { chainId, tokens }, block.timestamp);
+    const unpriced = tokens.filter(token => !tokenWeiPerEth.has(token));
+    if (unpriced.length > 0) {
+      log.warn(`no price for ${unpriced.join(', ')}; every stuck escrow in it with a nonzero tip that runs counts`, {
+        event: 'tracked_operation_pricing_failed',
+      });
+    }
     const cappedPriorityFee = priorityFee < MAX_PRIORITY_FEE_WEI ? priorityFee : MAX_PRIORITY_FEE_WEI;
     return { gasPrice: (block.baseFeePerGas ?? 0n) + cappedPriorityFee, tokenWeiPerEth };
   } catch (error) {
