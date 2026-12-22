@@ -5075,6 +5075,26 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-secondary);
   word-break: break-all;
 }
+/* A detail value with a description under it, such as a recipient's name over its address. */
+.ww-sheet__fact .ww-sheet__stack {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  min-width: 0;
+}
+.ww-sheet__stack > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-sheet__stack small {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
 .ww-logout {
   display: flex;
   flex-direction: column;
