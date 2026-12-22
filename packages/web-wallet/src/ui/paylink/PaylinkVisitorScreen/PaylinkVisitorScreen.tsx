@@ -18,7 +18,9 @@ import { useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
 import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
 import { useAnalytics } from "../../../lib/analytics"
-import { shortL1Addr, usdFigure } from "../../parts/format"
+import { usdFigure } from "../../parts/format"
+import { AddressLink } from "../../parts/AddressLink/AddressLink"
+import { useL1Links } from "../../parts/detailRows"
 import { BalanceSkeleton } from "../../parts/Skeletons"
 import type { EntryOpener } from "../../shell/NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../../shell/NotificationsBell/NotificationsBell"
@@ -39,7 +41,7 @@ import {
 } from "@obsidion/wallet-features/flows/paylink/ticketThresholdUnits"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import copy from "@obsidion/wallet-features/paylink/PaylinkVisitorScreen/PaylinkVisitorScreen.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import { ClaimProgressModal, hasClaimReceipt } from "../ClaimProgressModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
@@ -402,6 +404,7 @@ function VisitorSummary({
 }) {
   const closed = link.status === "unclaimed" ? undefined : claimWindowCopy.closed[link.status]
   const { contacts } = useContactDirectory()
+  const { recipientUrl } = useL1Links()
   return (
     <>
       <span className="ww-invite-modal-badge">
@@ -432,9 +435,11 @@ function VisitorSummary({
       {(withdrawal || closed || noVoucher) && (
         <p className="ww-paylink-summary__caption">
           {withdrawal
-            ? fmt(copy.withdrawnTo, {
+            ? fmtNodes(copy.withdrawnTo, {
                 status: withdrawalStatus(withdrawal).label,
-                recipient: shortL1Addr(withdrawal.recipient),
+                recipient: (
+                  <AddressLink address={withdrawal.recipient} url={recipientUrl(withdrawal)} />
+                ),
               })
             : closed
             ? closed.caption

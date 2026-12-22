@@ -47,6 +47,7 @@ import {
 } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { shortL1Addr } from "../parts/format"
+import { AddressLink } from "../parts/AddressLink/AddressLink"
 import { Modal } from "../parts/Modal"
 import { useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -131,7 +132,7 @@ export function SwapExitModal({
   const analytics = useAnalytics()
   const session = useSession()
   const { config, demo } = session.page
-  const { l1TxUrl } = l1Links({ config, demo })
+  const { l1TxUrl, l1AddressUrl, recipientUrl } = l1Links({ config, demo })
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { copied, copy } = useCopy(session.page)
@@ -169,6 +170,15 @@ export function SwapExitModal({
     moved && savingsMoveDestination(moved) === "savings" ? exitCopy.savings : exitCopy.mainAccount
   const pays = moved && moveRecoveryPays(moved, move?.price)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
+  const escrowAddress = moveEscrow ?? swap?.swapEscrow
+  // Linked on the chain it receives on: a bridge-out's destination, else Ethereum.
+  const recipientLink = swap && (
+    <AddressLink
+      address={swap.recipient}
+      label={swap.recipientAlias ?? truncateMiddle(swap.recipient, 12)}
+      url={recipientUrl(swap)}
+    />
+  )
   const escrow = swap && { bridgeRefund: isBridgeRefund(swap), recoverable: !!escrowLeg(swap) }
   const held = pays ? pays.symbol : swap && escrow ? escrowHeldSymbol(swap, escrow) : "DAI"
 
@@ -403,18 +413,18 @@ export function SwapExitModal({
                 label={exitCopy.waiting}
                 value={waitedLabel(now - enteredAt)}
               />
-              {(moveEscrow ?? swap?.swapEscrow) && (
+              {escrowAddress && (
                 <ConfirmationSheetDetailRow
                   label={exitCopy.escrow}
-                  value={shortL1Addr(moveEscrow ?? swap!.swapEscrow!)}
+                  value={<AddressLink address={escrowAddress} url={l1AddressUrl(escrowAddress)} />}
                 />
               )}
               {swap ? (
                 <ConfirmationSheetDetailRow
                   label={exitCopy.recipient}
-                  value={fmt(exitCopy.recipientValue, {
+                  value={fmtNodes(exitCopy.recipientValue, {
                     output: String(withdrawalOutput(swap)),
-                    recipient: swap.recipientAlias ?? truncateMiddle(swap.recipient, 12),
+                    recipient: recipientLink,
                   })}
                 />
               ) : (
@@ -542,21 +552,25 @@ export function SwapExitModal({
                 }}
               >
                 {action === "execute" && bridgedOut
-                  ? fmt(exitCopy.bridged, {
+                  ? fmtNodes(exitCopy.bridged, {
                       output: String(swap!.swapOutput),
-                      recipient: swap!.recipientAlias ?? truncateMiddle(swap!.recipient, 12),
+                      recipient: recipientLink,
                       chain: bridgedOut.chainName,
                     })
                   : action === "execute" && swap
-                  ? fmt(exitCopy.swapped, {
+                  ? fmtNodes(exitCopy.swapped, {
                       output: payoutTokens(swap),
-                      recipient: swap.recipientAlias ?? truncateMiddle(swap.recipient, 12),
+                      recipient: recipientLink,
                     })
                   : action === "execute"
                   ? fmt(exitCopy.moveSentTo, { to: moveTo })
-                  : fmt(exitCopy.recovered, {
+                  : fmtNodes(exitCopy.recovered, {
                       amount: recoveredAmount ?? amount,
-                      address: target ? shortL1Addr(target) : exitCopy.chosenAddress,
+                      address: target ? (
+                        <AddressLink address={target} url={l1AddressUrl(target)} />
+                      ) : (
+                        exitCopy.chosenAddress
+                      ),
                     })}
               </p>
             </div>

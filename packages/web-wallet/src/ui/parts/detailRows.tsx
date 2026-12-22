@@ -15,10 +15,17 @@ import { useCopy } from "./hooks"
 export const whenLabel = (ms: number, now: number) =>
   `${formatDateLabel(ms, now)}, ${formatTimeLabel(ms)}`
 
+/** A withdrawal's recipient: on its bridge-out's destination chain, else on the L1. */
+export interface RecipientOnChain {
+  recipient: string
+  bridgeOut?: { chainId: number }
+}
+
 /**
  * The L1's explorer links, undefined on an L1 with no public explorer: the row then shows the bare
  * hash or address. Demo mode runs on the local chain, which has no explorer, so it borrows one: the
- * links are there to show the UI, not to resolve.
+ * links are there to show the UI, not to resolve. `recipientUrl` opens a withdrawal's recipient on
+ * the chain it receives on, so a bridge-out's opens its destination chain's explorer.
  */
 export function l1Links({
   config: { l1ChainId },
@@ -31,6 +38,8 @@ export function l1Links({
   return {
     l1TxUrl: (hash: string) => etherscanTx(chainId, hash) ?? undefined,
     l1AddressUrl: (address: string) => etherscanAddress(chainId, address) ?? undefined,
+    recipientUrl: ({ recipient, bridgeOut }: RecipientOnChain) =>
+      etherscanAddress(bridgeOut?.chainId ?? chainId, recipient) ?? undefined,
   }
 }
 

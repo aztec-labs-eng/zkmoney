@@ -9,7 +9,9 @@ import {
 import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1Links, whenLabel } from "../parts/detailRows"
-import { shortAddr, tokenAmount, usdFigure, shortL1Addr } from "../parts/format"
+import { shortAddr, tokenAmount, usdFigure } from "../parts/format"
+import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
+import { L1AddressLabel } from "../parts/L1AddressLabel"
 import { Modal } from "../parts/Modal"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
 import { withdrawalStatus } from "../withdraw/WithdrawalDetailModal"
@@ -42,7 +44,7 @@ export function ClaimProgressModal({
   memo?: string
   onClose: () => void
 }) {
-  const { l1TxUrl } = useL1Links()
+  const { l1TxUrl, recipientUrl } = useL1Links()
   const title = SETTLED_TITLE[record.phase]
   if (!title) return null
   const status = withdrawalStatus(record)
@@ -65,7 +67,11 @@ export function ClaimProgressModal({
     delivered && swap?.estimate
       ? `${tokenAmount(swap.estimate.outDisplay)} ${asset.symbol}`
       : heldInEscrow ?? usdFigure(withdrawalAmounts(record).netDisplay)
-  const destination = recovered && record.recoveryTarget ? record.recoveryTarget : record.recipient
+  // A recovery pays an L1 address; else the money lands with the recipient, on a bridge-out's
+  // destination chain.
+  const recoveredTo = recovered ? record.recoveryTarget : undefined
+  const bridgeOut = recoveredTo ? undefined : record.bridgeOut
+  const destination = { recipient: recoveredTo ?? record.recipient, bridgeOut }
   const l1Hash = delivered
     ? record.swapExecuteTxHash ?? record.finalizeTxHash
     : recovered
@@ -107,7 +113,9 @@ export function ClaimProgressModal({
           )}
           <div className="ww-deposit__fact">
             <span>{recovered ? copy.recoveredTo : copy.to}</span>
-            <b>{shortL1Addr(destination)}</b>
+            <b>
+              <L1AddressLabel address={destination.recipient} href={recipientUrl(destination)} />
+            </b>
           </div>
           <div className="ww-deposit__fact">
             <span>{copy.token}</span>
@@ -119,8 +127,17 @@ export function ClaimProgressModal({
           <div className="ww-deposit__fact">
             <span>{copy.network}</span>
             <b>
-              <img src={ethIcon} alt="" width={16} height={16} />
-              {chainsCopy.ethereum}
+              {bridgeOut ? (
+                <>
+                  <ChainIcon chainId={bridgeOut.chainId} name={bridgeOut.chainName} size={16} />
+                  {bridgeOut.chainName}
+                </>
+              ) : (
+                <>
+                  <img src={ethIcon} alt="" width={16} height={16} />
+                  {chainsCopy.ethereum}
+                </>
+              )}
             </b>
           </div>
           <div className="ww-deposit__fact">

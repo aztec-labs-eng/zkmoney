@@ -29,6 +29,7 @@ import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { l1Links } from "../../parts/detailRows"
+import { AddressLink } from "../../parts/AddressLink/AddressLink"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import { Blockie, L1AddressText } from "../../parts/L1AddressText"
@@ -265,7 +266,7 @@ export function WithdrawFlow({
   const { page } = session
   const acrossTerms = useAcrossTerms(session)
   const { config, demo } = page
-  const { l1AddressUrl } = l1Links({ config, demo })
+  const { l1AddressUrl, recipientUrl } = l1Links({ config, demo })
   const statuses = [
     useStore(session.wallet, serviceStatus),
     useStore(session.account ?? NO_SERVICE, serviceStatus),
@@ -1476,6 +1477,17 @@ export function WithdrawFlow({
     const { plan: p, chain } = sent
     const bridge = p.route.kind === "bridge"
     const to = p.name ?? shortL1Addr(p.recipient)
+    // Linked on the chain it receives on: a bridge's destination, else Ethereum.
+    const toLink = (
+      <AddressLink
+        address={p.recipient}
+        label={to}
+        url={recipientUrl({
+          recipient: p.recipient,
+          bridgeOut: p.route.kind === "bridge" ? p.route.choice.chain : undefined,
+        })}
+      />
+    )
     const { donation } = s
     // A verified link's title names the payee; any other donation names its address, marked unverified.
     const payee = donation?.verified ? donation.title : to
@@ -1505,7 +1517,7 @@ export function WithdrawFlow({
     const sentDai = fmt(copy.review.send, {
       amount: shownAmount(p.amountAtomic, DEFAULT_DECIMALS, "DAI"),
     })
-    const line = fmt(copy.status.line, { amount: sentDai, name: to })
+    const line = fmtNodes(copy.status.line, { amount: sentDai, name: toLink })
     const sentLabel = bridgeTokenLabel(
       page.config,
       "out",
@@ -1538,14 +1550,14 @@ export function WithdrawFlow({
         : undefined
     const doneLine = (amount: string) =>
       !gasFigure
-        ? fmt(copy.done.body, { amount, name: to, chain })
+        ? fmtNodes(copy.done.body, { amount, name: toLink, chain })
         : delivered === undefined
-        ? fmt(copy.done.bodyGas, { amount, name: to, chain, gas: gasFigure })
+        ? fmtNodes(copy.done.bodyGas, { amount, name: toLink, chain, gas: gasFigure })
         : delivered === "0"
-        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: sentLabel })
-        : fmt(copy.done.bodyGasDelivered, {
+        ? fmtNodes(copy.done.bodyGasSkipped, { amount, name: toLink, chain, coin: sentLabel })
+        : fmtNodes(copy.done.bodyGasDelivered, {
             amount,
-            name: to,
+            name: toLink,
             chain,
             gas: shownAmount(BigInt(delivered), 18, "ETH"),
           })
@@ -1570,8 +1582,8 @@ export function WithdrawFlow({
           ? fmt(copy.status.donating, { title: payee })
           : fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
         line: gasFigure
-          ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
-          : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
+          ? fmtNodes(copy.status.onItsWayGas, { amount: estimate, name: toLink, gas: gasFigure })
+          : fmtNodes(copy.status.onItsWay, { amount: estimate, name: toLink }),
         note: donationLine ?? copy.status.note,
         button: { label: sendCopy.arrived.close, onClick: flow.close },
       },
