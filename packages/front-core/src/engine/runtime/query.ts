@@ -304,7 +304,7 @@ export function queries({ pace, visible, now }: QueryDeps): QueryFactory {
                 ? now() + Math.min(backoff.baseMs * 2 ** (failures - 1), backoff.maxMs)
                 : now()
             const held = state.get()
-            const ended = gaveUp ? { gaveUp } : {}
+            const ended: { gaveUp?: true } = gaveUp ? { gaveUp } : {}
             state.set(
               held.status === "ready"
                 ? { ...held, refreshing: false, error, ...ended }
