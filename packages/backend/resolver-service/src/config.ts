@@ -1,7 +1,6 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
+import { OPERATOR_PRIVATE_KEY_BYTES } from '@obsidion/l1-contracts/resolver_shared_secret.js';
 
 import { type Hex, hexToBytes, isHex } from 'viem';
 
@@ -26,9 +25,15 @@ export type ProxyKind = 'none' | 'apigw' | 'cloudfront';
 
 export type ResolverConfig = {
   mode: ResolverMode;
-  /** Circuit `resolverPrivateKey` (32 bytes). The matching public key must be registered on-chain. */
-  resolverPrivateKey: Uint8Array;
-  resolverPublicKey: Secp256k1Point;
+  /**
+   * The operator's MLKEM1024-P384 private keys (32 bytes each): the key whose public key its entry publishes,
+   * then its retired keys, newest first. Handovers sealed before a key rotation open with a retired key.
+   */
+  operatorPrivateKeys: Uint8Array[];
+  /** The address the AccountMetadataRegistry keys this operator's entry by, which records and handovers name. */
+  operatorAddress: EthAddress;
+  /** The first L1 block searched for `ResolverSharedSecretSealed`: at or before the AccountMetadataRegistry's deployment. */
+  handoverFromBlock: bigint;
   /** NameRegistry — the root every record read goes through. */
   nameRegistryAddress: EthAddress;
   /** The Resolver module this gateway answers for, and the only `sender` an EIP-3668 callback may name. Configured
@@ -78,12 +83,15 @@ function optionalEnv(name: string): string | undefined {
   return value === '' ? undefined : value;
 }
 
-function requireHex32(name: string): Hex {
-  const value = requireEnv(name);
-  if (!isHex(value) || hexToBytes(value).length !== 32) {
-    throw new Error(`${name} must be a 32-byte hex string`);
+/** The comma-separated private keys of `name`, current first. */
+function requirePrivateKeys(name: string): Uint8Array[] {
+  const keys = requireEnv(name)
+    .split(',')
+    .map(key => key.trim());
+  if (!keys.every(key => isHex(key) && hexToBytes(key as Hex).length === OPERATOR_PRIVATE_KEY_BYTES)) {
+    throw new Error(`${name} must list ${OPERATOR_PRIVATE_KEY_BYTES}-byte hex keys, separated by commas`);
   }
-  return value;
+  return keys.map(key => hexToBytes(key as Hex));
 }
 
 function loadMode(): ResolverMode {
@@ -111,11 +119,10 @@ function loadProxyKind(mode: ResolverMode): ProxyKind {
 export function loadConfig(): ResolverConfig {
   const mode = loadMode();
 
-  const resolverPrivateKey = hexToBytes(requireHex32('OXIDE_RESOLVER_PRIVATE_KEY'));
-  if (!secp256k1.privateKeyVerify(resolverPrivateKey)) {
-    throw new Error('OXIDE_RESOLVER_PRIVATE_KEY is not a valid secp256k1 scalar');
+  const handoverFromBlock = optionalEnv('OXIDE_RESOLVER_HANDOVER_FROM_BLOCK') ?? '0';
+  if (!/^(0|[1-9][0-9]*)$/.test(handoverFromBlock)) {
+    throw new Error('OXIDE_RESOLVER_HANDOVER_FROM_BLOCK must be a block number');
   }
-  const resolverPublicKey = Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(resolverPrivateKey, false));
 
   // Required: with no token, every name is undepositable.
   const depositTokens = requireEnv('OXIDE_RESOLVER_DEPOSIT_TOKENS')
@@ -154,8 +161,9 @@ export function loadConfig(): ResolverConfig {
 
   return {
     mode,
-    resolverPrivateKey,
-    resolverPublicKey,
+    operatorPrivateKeys: requirePrivateKeys('OXIDE_RESOLVER_PRIVATE_KEY'),
+    operatorAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATOR_ADDRESS')),
+    handoverFromBlock: BigInt(handoverFromBlock),
     nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
     resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),

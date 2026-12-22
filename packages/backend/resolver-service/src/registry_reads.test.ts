@@ -110,6 +110,12 @@ describe('readRegistration', () => {
   const NAME_REGISTRY = '0x00000000000000000000000000000000000000e1' as Address;
   const METADATA_REGISTRY = '0x00000000000000000000000000000000000000e2' as Address;
   const OWNER = '0x00000000000000000000000000000000000000e3' as Address;
+  const RECORD = {
+    l2Address: `0x${'11'.repeat(32)}`,
+    rollupVersion: 5n,
+    sharedSecretCommitment: `0x${'22'.repeat(32)}`,
+    resolverOperator: '0x00000000000000000000000000000000000000e4',
+  };
 
   function registry(owners: Record<Hex, Address>, recordHolders: Address[]) {
     const readContract = ({ functionName, args }: { functionName: string; args?: [Hex] }) => {
@@ -120,11 +126,21 @@ describe('readRegistration', () => {
           return Promise.resolve(METADATA_REGISTRY);
         case 'hasUserRecord':
           return Promise.resolve(recordHolders.includes(args![0] as Address));
+        case 'getUserRecord':
+          return Promise.resolve(RECORD);
       }
       throw new Error(`unexpected read ${functionName}`);
     };
     return { readContract } as unknown as PublicClient;
   }
+
+  it('returns the owner, its record and the metadata registry that holds it', async () => {
+    await expect(readRegistration(registry({ [zeroHash]: OWNER }, [OWNER]), NAME_REGISTRY, zeroHash)).resolves.toEqual({
+      registry: METADATA_REGISTRY,
+      userAddress: OWNER,
+      user: RECORD,
+    });
+  });
 
   it('returns the reason for a name that has no owner', async () => {
     await expect(readRegistration(registry({}, [OWNER]), NAME_REGISTRY, zeroHash)).resolves.toBe(
