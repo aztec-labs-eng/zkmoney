@@ -38,6 +38,7 @@
 /* The wallet's fills that keep their color in every theme: see the design system's zkm-on-brand. */
 :is(
     .ww-banner--activate,
+    .ww-banner--upgrade,
     .ww-activation__hero,
     .ww-verify__connect-icon,
     .ww-invite__unlock,
