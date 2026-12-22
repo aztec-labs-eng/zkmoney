@@ -1,10 +1,16 @@
 // @vitest-environment node
 /**
- * Backup rotations as version 1 saved them, carried to version 2 at open: each send's state and hash
- * go to its Operation, written in the same step for a send still in flight.
+ * Backup rotations as older versions saved them, carried at open. Version 2 moves each send's state
+ * and hash to its Operation, written in the same step for a send still in flight. Version 3 parks a
+ * rotation whose account records hold the resolver public key.
  */
 import { describe, expect, it } from "vitest"
-import { createBackupRotations, fundingLocalId } from "../../src/engine/backup/backupRotations"
+import {
+  createBackupRotations,
+  fundingLocalId,
+  type BackupRotationRecord,
+  type StoredUserRecord,
+} from "../../src/engine/backup/backupRotations"
 import { WalletError } from "../../src/engine/errors"
 import { createOperations } from "../../src/engine/operations/operations"
 import { openDatabase } from "../../src/engine/store/database"
@@ -16,6 +22,7 @@ import { OWNER, signedRecord, word } from "../__test-helpers__/backupRotation"
 const KEY = `acct/backupRotations/${OWNER.toLowerCase()}`
 const DAY = 86_400_000
 const EXPIRES = 90_000_000
+const NOW = 7_000
 
 /** Funding `n` as version 1 saved it. */
 const v1Funding = (n: number, outcome: string, over: object = {}) => ({
@@ -47,7 +54,7 @@ const v1 = (rotation: object, more: [string, string][] = []) =>
 async function opened(entries: Map<string, string>) {
   const db = openDatabase(memoryBackend(entries))
   const operations = createOperations({ db, now: () => 0 })
-  const rotations = createBackupRotations({ db, after: operations.ready })
+  const rotations = createBackupRotations({ db, after: operations.ready, now: () => NOW })
   // A refused row fails `ready`. The tests that refuse a row assert it through `rotations.get`.
   await Promise.allSettled([rotations.ready])
   return { rotations, ops: () => loadRecords(operations.view) }
@@ -249,7 +256,7 @@ describe("the backup rotations' version 1", () => {
     await expect(ops()).resolves.toEqual([])
   })
 
-  it("refuses a version 1 row once the store is on version 2", async () => {
+  it("refuses a version 1 row once the store is on version 3", async () => {
     const entries = new Map<string, string>()
     await opened(entries)
     entries.set(
@@ -276,5 +283,73 @@ describe("the backup rotations' version 1", () => {
       },
     ])
     expect(await ops()).toEqual([sent(`legacy-${word(0x64)}`, "withdraw", word(0x64), 1_004)])
+  })
+})
+
+/** `record` with its rotation's account records mapped by `each`. */
+function withRecords(
+  record: BackupRotationRecord,
+  each: (saved: StoredUserRecord) => object,
+): BackupRotationRecord {
+  const rotation = record.rotation!
+  const intent = { ...rotation.intent, record: each(rotation.intent.record) }
+  return {
+    ...record,
+    rotation: { ...rotation, intent, builtOver: each(rotation.builtOver) },
+  } as BackupRotationRecord
+}
+
+/** `record` as builds before the shared secret commitment saved it. */
+const keyed = (record: BackupRotationRecord) =>
+  withRecords(record, ({ sharedSecretCommitment: _, ...kept }) => ({
+    ...kept,
+    publicKey: { x: "11", y: "12" },
+  }))
+
+/** The entries of a database where `value` was saved by each older layout. */
+const SAVED_AS = {
+  "the blob": (value: object) =>
+    new Map([[BACKUP_ROTATION_KEY, JSON.stringify({ [OWNER.toLowerCase()]: value })]]),
+  "version 1": (value: object) => v1(value),
+  "version 2": (value: object) =>
+    new Map([
+      ["acct/meta/backupRotations", "2"],
+      [KEY, encodeRecord(value)],
+    ]),
+}
+
+describe("a rotation whose account records hold the resolver public key", () => {
+  it.each([
+    ["a signed add", "version 2", signedRecord("signed"), "signed"],
+    [
+      "an add held for another reason",
+      "version 2",
+      signedRecord("attention", { attention: "stranded", suspended: "funded", heldAt: 5 }),
+      "funded",
+    ],
+    ["an add", "version 1", signedRecord("rerooted"), "rerooted"],
+    ["an add", "the blob", signedRecord("published"), "published"],
+  ] as const)(
+    "parks %s saved by %s at corrupt, with a zero commitment in each record",
+    async (_, savedAs, record, suspended) => {
+      const { rotations } = await opened(SAVED_AS[savedAs](keyed(record)))
+      expect(await rotations.get(OWNER)).toEqual({
+        ...withRecords(record, (saved) => ({ ...saved, sharedSecretCommitment: word(0) })),
+        phase: "attention",
+        attention: "corrupt",
+        suspended,
+        heldAt: NOW,
+        updatedAt: NOW,
+      })
+    },
+  )
+
+  it("leaves a version 2 row that holds the shared secret commitment as saved", async () => {
+    const record = signedRecord("signed")
+    const entries = SAVED_AS["version 2"](record)
+    const raw = entries.get(KEY)
+    const { rotations } = await opened(entries)
+    expect(await rotations.get(OWNER)).toEqual(record)
+    expect(entries.get(KEY)).toBe(raw)
   })
 })
