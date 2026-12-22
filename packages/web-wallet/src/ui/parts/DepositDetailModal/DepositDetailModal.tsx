@@ -41,7 +41,17 @@ import { tokenFigure, usdFigure } from "../format"
 import { coinFigure } from "@obsidion/wallet-features/format"
 import { L1AddressLabel } from "../L1AddressLabel"
 import { Hops } from "../MoveReview/MoveReview"
-import { depositAttribution, depositGrossFigure, depositHeadline } from "../activityView"
+import {
+  depositAttribution,
+  depositGrossFigure,
+  depositHeadline,
+  depositRowStatusLabel,
+} from "../activityView"
+import {
+  bridgeInNet,
+  depositNet,
+  type ArrivingNet,
+} from "@obsidion/wallet-features/flows/deposit/arrivingNet"
 import { DepositFact } from "../DepositFact"
 import { DepositHashFact } from "../DepositHashFact"
 import { DepositStatusValue } from "../DepositStatusValue"
@@ -63,12 +73,15 @@ const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
   failed: "failed",
 }
 
-export function depositStatus(record: SipaDeposit): {
+export function depositStatus(
+  record: SipaDeposit,
+  net?: ArrivingNet,
+): {
   label: string
   badge: StatusBadgeStyle
 } {
   return {
-    label: DEPOSIT_PHASE_COPY[shownSipaPhase(record)].status,
+    label: depositRowStatusLabel(record, net) ?? DEPOSIT_PHASE_COPY[shownSipaPhase(record)].status,
     badge: PHASE_BADGE[record.phase],
   }
 }
@@ -123,7 +136,11 @@ export function DepositDetailModal({
   const amounts = depositAmounts(record, rowDecimals)
   // A deposit that never credits L2 was charged no fee and receives nothing.
   const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
-  const status = depositStatus(record)
+  // On its way, it reads as its Activity row does: off the fee stored, else the one quoted.
+  const status = depositStatus(
+    record,
+    bridgeIn ? bridgeInNet(bridgeIn.record, record) : depositNet(record),
+  )
   const { fundingTxHash } = depositAttribution(record, readsFills)
   const { title, address } = depositHeadline(record, readsFills)
   const unread = fundingUnread(record, readsFills)

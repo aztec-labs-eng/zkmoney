@@ -260,6 +260,17 @@ describe("the asset filter", () => {
     kind: "withdrawal",
     record: { phase: "done", deployment: { l2Token: L2.toUpperCase().replace("0X", "0x") } },
   })
+  const bridging = item("bridging", at(11, 8, 9), {
+    kind: "bridgeIn",
+    direction: "in",
+    pending: true,
+    record: { status: "pending", outputToken: WETH },
+  })
+  const paying = item("paying", at(11, 8, 8), {
+    kind: "bridgeIn",
+    record: { status: "filled", outputToken: WETH },
+    pays: { payee: "leo" },
+  })
   const WBTC = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
   const btc = { id: "btc", held: { underlying: WBTC, l2Token: `0x${"b7".repeat(32)}` } } as never
   const bought = item("bought", at(11, 7), {
@@ -275,7 +286,12 @@ describe("the asset filter", () => {
 
   it("lists what moves the asset, under the Wallet, with its chip", () => {
     const filters = { ...NO_FILTERS, asset: "eth" }
-    expect(listed(filters).items.map((i) => i.id)).toEqual(["wrapped", "unwrapped"])
+    const bridged = [...main, wrapped, bridging, paying, unwrapped, bought]
+    expect(selectActivity(feed, bridged, filters, now, read).items.map((i) => i.id)).toEqual([
+      "wrapped",
+      "bridging",
+      "unwrapped",
+    ])
     expect(activeFilters(filters)).toEqual([{ kind: "asset", value: "eth" }])
   })
 
@@ -361,6 +377,19 @@ describe("the asset filter", () => {
 
     it("lists Main's settled items but what moves an investing asset", () => {
       expect(selectWalletPreview(home, read)).toEqual(settled)
+    })
+
+    it("leaves a bridge-in of an investing asset's token off, on its way or landed", () => {
+      const landed = { ...bridging, id: "landed", pending: false } as FeedItem
+      const filled = {
+        ...landed,
+        record: { status: "filled", outputToken: WETH },
+      } as unknown as FeedItem
+      const preview = selectWalletPreview(
+        { items: [...items, bridging, filled], hydrated: true },
+        read,
+      )
+      expect(preview).toEqual(settled)
     })
 
     it("keeps a delisted asset's activity under Investments, held or not", () => {

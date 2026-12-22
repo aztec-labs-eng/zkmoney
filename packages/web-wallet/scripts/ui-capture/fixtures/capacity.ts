@@ -14,6 +14,7 @@ import { DEMO_L1_CHAIN_ID } from "../../../src/dev/demoProfile"
 import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
 import { captureDemo } from "./control"
 import { ORIGIN_PORTAL } from "./processing-origin"
+import { ETH_ROW_CAP, investFixture, PORTAL as ETH_PORTAL, WETH } from "./invest-seed"
 export * from "@obsidion/front-core"
 
 const STATES = ["fits", "low", "short", "empty", "unavailable", "clock-ahead", "clears"] as const
@@ -63,9 +64,13 @@ function originAvailable(): bigint {
   throw new Error(`Unknown origin capacity fixture: ${value}`)
 }
 
+/** The ETH row's bucket, in ETH: what each DAI state leaves, at 1 ETH a 1,000 DAI. */
+const ethAvailable = (dai: bigint) => dai / 1_000n
+
 function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
   const state = capacityState()
   if (state === "unavailable") return Promise.reject(new Error("capture: capacity read failed"))
+  const eth = key.token.toLowerCase() === WETH.toLowerCase()
   // A device clock two hours ahead makes every block look two hours old.
   const skew = state === "clock-ahead" ? 2 * 3600 : 0
   return Promise.resolve({
@@ -75,18 +80,22 @@ function read(key: PortalCapacityKey): Promise<PortalCapacitySnapshot> {
     decimals: 18,
     blockNumber: BigInt(Math.floor(Date.now() / 12_000)),
     blockTimestamp: BigInt(Math.floor(Date.now() / 1000) - skew),
-    rateAtomicPerSecond: (100_000n * DAI) / 86_400n,
-    globalLimitAtomic: 100_000n * DAI,
+    rateAtomicPerSecond: (eth ? 100n * DAI : 100_000n * DAI) / 86_400n,
+    globalLimitAtomic: eth ? 100n * DAI : 100_000n * DAI,
     // A deposit's original portal (`?originFixture=`) reports its own amount, so it never looks like the active one.
     availableAtomic:
       key.portal.toLowerCase() === ORIGIN_PORTAL
         ? originAvailable()
         : state === "clears"
         ? checkedAgain
-          ? AVAILABLE.fits
+          ? eth
+            ? ethAvailable(AVAILABLE.fits)
+            : AVAILABLE.fits
           : 0n
+        : eth
+        ? ethAvailable(AVAILABLE[state])
         : AVAILABLE[state],
-    txAmountCapAtomic: DEMO_TX_AMOUNT_CAP,
+    txAmountCapAtomic: eth ? ETH_ROW_CAP : DEMO_TX_AMOUNT_CAP,
   })
 }
 
@@ -111,9 +120,14 @@ export const depositCapacityStore: typeof actual.depositCapacityStore = (page, k
   return store
 }
 
-/** The demo tuple has no chain id; the demo profile's L1 chain stands in. */
+/**
+ * The demo tuple has no chain id; the demo profile's L1 chain stands in. Under the invest fixture
+ * the ETH row has its own portal and token, as a real deployment's bucket does.
+ */
 export const activeCapacityKey: typeof actual.activeCapacityKey = async (page, rowToken) => {
   if (!captureDemo.active()) return actual.activeCapacityKey(page, rowToken)
+  if (investFixture() && rowToken?.toLowerCase() === WETH.toLowerCase())
+    return portalCapacityKey({ chainId: DEMO_L1_CHAIN_ID, portal: ETH_PORTAL, token: WETH })
   return portalCapacityKey({
     chainId: DEMO_L1_CHAIN_ID,
     portal: DEMO_OXIDE_TUPLE.portal,

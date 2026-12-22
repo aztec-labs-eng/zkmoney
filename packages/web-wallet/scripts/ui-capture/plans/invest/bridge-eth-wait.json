@@ -1,0 +1,153 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/dev/mock/deposit/bridge-in?network=base&coin=ETH",
+  "ready": {
+    "selector": "[role=\"dialog\"]"
+  },
+  "timeout": 60000,
+  "steps": [
+    {
+      "action": "fill",
+      "selector": "[data-testid=\"bridge-in-amount\"]",
+      "value": "0.1"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"bridge-in-review\"]:not([disabled])"
+    },
+    {
+      "action": "wait",
+      "ms": 500
+    },
+    {
+      "action": "screenshot",
+      "file": "ready.png",
+      "state": "ETH from Base, read ready"
+    },
+    {
+      "action": "goto",
+      "path": "/dev/mock/deposit/bridge-in?network=base&coin=ETH&investRead=pending"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[role=\"dialog\"]"
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid=\"bridge-in-amount\"]",
+      "value": "0.1"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"bridge-in-receive\"][aria-busy=\"true\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"bridge-in-fee\"] [aria-busy=\"true\"]"
+    },
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "screenshot",
+      "file": "pending-1.png",
+      "state": "ETH from Base, read pending, frame 1"
+    },
+    {
+      "action": "wait",
+      "ms": 300
+    },
+    {
+      "action": "screenshot",
+      "file": "pending-2.png",
+      "state": "ETH from Base, read pending, frame 2"
+    },
+    {
+      "action": "wait",
+      "ms": 300
+    },
+    {
+      "action": "screenshot",
+      "file": "pending-3.png",
+      "state": "ETH from Base, read pending, frame 3"
+    },
+    {
+      "action": "wait",
+      "ms": 300
+    },
+    {
+      "action": "screenshot",
+      "file": "pending-4.png",
+      "state": "ETH from Base, read pending, frame 4"
+    },
+    {
+      "action": "wait",
+      "ms": 300
+    },
+    {
+      "action": "goto",
+      "path": "/dev/mock/deposit/bridge-in?network=base&coin=ETH&investRead=failed"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[role=\"dialog\"]"
+    },
+    {
+      "action": "fill",
+      "selector": "[data-testid=\"bridge-in-amount\"]",
+      "value": "0.1"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"bridge-in-receive\"][aria-busy=\"true\"]"
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"bridge-in-fee\"] [aria-busy=\"true\"]"
+    },
+    {
+      "action": "wait",
+      "ms": 1000
+    },
+    {
+      "action": "screenshot",
+      "file": "failed-1.png",
+      "state": "ETH from Base, read failed, frame 1"
+    },
+    {
+      "action": "wait",
+      "ms": 300
+    },
+    {
+      "action": "screenshot",
+      "file": "failed-2.png",
+      "state": "ETH from Base, read failed, frame 2"
+    },
+    {
+      "action": "wait",
+      "ms": 300
+    },
+    {
+      "action": "screenshot",
+      "file": "failed-3.png",
+      "state": "ETH from Base, read failed, frame 3"
+    },
+    {
+      "action": "wait",
+      "ms": 300
+    },
+    {
+      "action": "screenshot",
+      "file": "failed-4.png",
+      "state": "ETH from Base, read failed, frame 4"
+    },
+    {
+      "action": "wait",
+      "ms": 300
+    }
+  ],
+  "finalScreenshot": false
+}

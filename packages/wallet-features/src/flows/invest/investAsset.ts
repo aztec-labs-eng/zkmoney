@@ -4,6 +4,7 @@ import {
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
   type ArrivalGrid,
+  type BridgeInRecord,
   type FeedItem,
   type InvestLineFigures,
   type QueryState,
@@ -11,15 +12,21 @@ import {
   type SpotAsset,
 } from "@obsidion/front-core/headless"
 import { lineFigure, worthMove, type DayMove, type LineFigure } from "./investView"
+import { bridgeInNet, depositNet, type ArrivingNet } from "../deposit/arrivingNet"
 import { selectFigure, type FigureSync } from "../../balanceFigure"
 
 type AssetTokens = Pick<SpotAsset, "held">
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase()
 
-/** Whether a feed item moves `asset`: a deposit that settles in its token, or a withdrawal that burns it. */
+/**
+ * Whether a feed item moves `asset`: a deposit that settles in its token, a bridge-in on its way
+ * that lands it, or a withdrawal that burns it.
+ */
 export function movesAsset(item: FeedItem, asset: AssetTokens): boolean {
   if (item.kind === "deposit") return same(depositSettlesIn(item.record), asset.held.underlying)
+  if (item.kind === "bridgeIn")
+    return !item.pays && same(item.record.outputToken, asset.held.underlying)
   if (item.kind === "withdrawal") return same(item.record.deployment?.l2Token, asset.held.l2Token)
   return false
 }
@@ -63,8 +70,11 @@ export const landingAsset = (
 export interface AssetArriving {
   /** In the asset's base units. */
   units: bigint
-  /** When the earliest of its deposits was funded, ms epoch. */
-  since: number
+  /**
+   * When the earliest of its deposits was funded, ms epoch. Undefined while a bridge-in is still on
+   * its way to its deposit address: nothing times its arrival before the address is funded.
+   */
+  since: number | undefined
 }
 
 /** `atomic` of a token with `from` decimals, in an asset's `to` decimals. */
@@ -79,22 +89,52 @@ export const depositUnits = (
 
 /**
  * The deposits still on their way that settle in `asset`; undefined when none is. A deposit waiting
- * on its owner's recovery, or one whose address was never funded, is not on its way.
+ * on its owner's recovery, or one whose address was never funded, is not on its way. A bridge-in of
+ * the asset's token is, pending or filled, until its address shows the funds, as the feed shows it.
  */
 export function selectArriving(
   records: readonly SipaDeposit[],
   asset: Pick<SpotAsset, "held" | "decimals">,
+  bridgeIns: readonly BridgeInRecord[] = [],
 ): AssetArriving | undefined {
   let units = 0n
   let since = Infinity
-  for (const record of records) {
-    if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") continue
-    if (isUnfundedSipaDeposit(record)) continue
-    if (!same(depositSettlesIn(record), asset.held.underlying)) continue
-    units += depositUnits(record, asset.decimals)
-    since = Math.min(since, record.startTime)
+  let bridging = false
+  // Each counts its net, its gross where its sweep swaps it. One with no fee stored yet is not
+  // counted: the page says money is on its way only once it knows exactly how much.
+  const count = (net: ArrivingNet | undefined, gross: bigint, decimals: number): boolean => {
+    if (net === "unknown") return false
+    units += rescale(net ?? gross, decimals, asset.decimals)
+    return true
   }
-  return since === Infinity ? undefined : { units, since }
+  const funded = new Set<string>()
+  // A funded address's bridge-in carries the fee its review quoted, until the scan stores one.
+  const bridged = new Map(bridgeIns.map((b) => [b.recipient.toLowerCase(), b]))
+  for (const record of records) {
+    if (isUnfundedSipaDeposit(record)) continue
+    funded.add(record.sipaAddress.toLowerCase())
+    if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") continue
+    if (!same(depositSettlesIn(record), asset.held.underlying)) continue
+    const bridge = bridged.get(record.sipaAddress.toLowerCase())
+    const counted = count(
+      bridge ? bridgeInNet(bridge, record) : depositNet(record),
+      BigInt(record.amountAtomic),
+      record.tokenDecimals ?? asset.decimals,
+    )
+    if (counted) since = Math.min(since, record.startTime)
+  }
+  for (const bridge of bridgeIns) {
+    if (bridge.pays || (bridge.status !== "pending" && bridge.status !== "filled")) continue
+    if (!same(bridge.outputToken, asset.held.underlying)) continue
+    if (funded.has(bridge.recipient.toLowerCase())) continue
+    if (count(bridgeInNet(bridge, undefined), BigInt(bridge.outputAmount), bridge.outputDecimals))
+      bridging = true
+  }
+  if (!bridging && since === Infinity) return undefined
+  return {
+    units,
+    since: bridging || since === Infinity ? undefined : since,
+  }
 }
 
 /** When a deposit funded at `since` should credit the balance, ms epoch, from the slot grid. */
@@ -137,8 +177,11 @@ export interface AssetPage {
    * shows why. `none` leaves it out.
    */
   withdraw: "on" | "off" | "none"
-  /** A deposit on its way: when it arrives, ms epoch, or undefined to say only that it is coming. */
-  arriving: { at: number | undefined } | undefined
+  /**
+   * A deposit on its way: when it arrives, ms epoch, or undefined to say only that it is coming.
+   * `more`: what arrives beside what is held, which the card names in place of when.
+   */
+  arriving: { at: number | undefined; more?: bigint } | undefined
 }
 
 /**
@@ -167,7 +210,10 @@ export function selectAssetPage({
   const waiting = !held && arriving !== undefined
   const figure: AssetFigure | undefined =
     waiting && !hidden
-      ? { kind: "arriving", units: arriving.units }
+      ? {
+          kind: "arriving",
+          units: arriving.units,
+        }
       : lineFigure(line, hidden, sync)
   return {
     figure,
@@ -177,6 +223,9 @@ export function selectAssetPage({
         ? worthMove(value, change.value)
         : undefined,
     withdraw: held ? "on" : waiting ? "off" : "none",
-    arriving: arriving && { at: arrivalAhead(grid, arriving.since, now) },
+    arriving: arriving && {
+      at: arriving.since === undefined ? undefined : arrivalAhead(grid, arriving.since, now),
+      ...(held && { more: arriving.units }),
+    },
   }
 }
