@@ -669,6 +669,14 @@ export function PaySheet({
             onPick={setPickedGas}
           />
         )}
+        {address && !network && offer && !gasOffer && !!pickedGas && (
+          <Callout
+            tone="warn"
+            title={copy.address.gasUnavailable.title}
+            body={copy.address.gasUnavailable.body}
+            announce
+          />
+        )}
         {quoted.failure && (
           <FailureMessage
             failure={quoted.failure}
@@ -686,6 +694,8 @@ export function PaySheet({
           <FailureMessage
             failure={arriving.failure}
             reports={engine.reports}
+            // USDC and USDT need the price whatever the ETH, so None helps DAI alone.
+            words={!swapped && gas > 0n ? copy.address.gasUnpriced : undefined}
             onRetry={arriving.retry}
           />
         )}

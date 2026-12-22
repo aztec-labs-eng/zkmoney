@@ -44,6 +44,13 @@ export const copy = {
     swapBelowFee: "Enter more to cover the network fee",
     /** Under the button when the fee and fast tip leave nothing to swap. */
     swapBelowFeeWithTip: "Enter more to cover the fees",
+    /** When the page can't price the ETH for network fees of a DAI withdrawal. */
+    gasUnpriced: "Couldn't get the ETH price. Try again, or choose None to send without ETH.",
+    /** When the ETH picked for network fees is no longer offered, as after a failed address read. */
+    gasUnavailable: {
+      title: "Can't add ETH right now",
+      body: "This withdrawal will arrive without ETH for network fees.",
+    },
   },
   link: {
     title: "Send a paylink",
