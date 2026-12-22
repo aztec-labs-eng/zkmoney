@@ -221,9 +221,10 @@ describe("quoteExecutorBridgeOut", () => {
 
   it("prices a route whose pool pays the burn's conversion floor", async () => {
     acrossFees()
-    const { tip, minReceived } = await quote(fakeChain(floor))
+    const { tip, minReceived, minDeposit } = await quote(fakeChain(floor))
     expect(tip.relayerTip).toBeGreaterThan(0n)
     expect(minReceived).toBeGreaterThan(0n)
+    expect(minDeposit).toBe(1_000_000n)
   })
 
   it("refuses a route whose pool pays under the burn's conversion floor", async () => {

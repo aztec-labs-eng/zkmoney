@@ -180,7 +180,7 @@ export async function quoteExecutorBridgeOut(
   const priced = funding(tip.relayerTip)
   const pricedFees = await fetchAcrossFees(priced, api)
   const { acrossFee, minReceived } = quoteAcrossBridge(priced, pricedFees)
-  return { acrossFee, minReceived, tip }
+  return { acrossFee, minReceived, minDeposit: pricedFees.minDeposit, tip }
 }
 
 /**
@@ -291,7 +291,11 @@ function compileExecutorBridgeOut(
   const across = acrossBridgeRoute(terms.token, terms.chainId)
   if (!across) throw new Error(`Across has no ${terms.token} route to chain ${terms.chainId}`)
   const { executor, token: dai } = deployment
-  const { makerPsm, curve, across: acrossAdapter } = adapters({
+  const {
+    makerPsm,
+    curve,
+    across: acrossAdapter,
+  } = adapters({
     chainId: 1n,
     configs: {
       makerPsm: { address: executorAdapter(executor, "makerPsm") },

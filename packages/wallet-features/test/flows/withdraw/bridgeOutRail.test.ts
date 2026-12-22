@@ -124,6 +124,7 @@ describe("planBridgeLeg on the executor", () => {
     const quote: BridgeOutPriced = {
       acrossFee: 500_000n,
       minReceived: 97_000_000n,
+      minDeposit: 0n,
       tip: { relayerTip: 2n * 10n ** 18n } as BridgeOutPriced["tip"],
       withdrawalFee: WITHDRAWAL_FEES.dai,
       withdrawalRelayerTip: 0n,

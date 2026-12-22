@@ -208,6 +208,7 @@ describe("submitBridgeOut", () => {
     const quote: BridgeOutPriced = {
       acrossFee: 500_000n,
       minReceived: 97_000_000n,
+      minDeposit: 0n,
       tip: { relayerTip: RELAYER_TIP } as BridgeOutPriced["tip"],
       withdrawalFee: 10n ** 17n,
       withdrawalRelayerTip: 0n,
