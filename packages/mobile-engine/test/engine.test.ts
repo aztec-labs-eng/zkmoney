@@ -32,6 +32,7 @@ import {
   createEngine,
   PAGE_LOSS_TITLE,
   PASSKEY_UNVERIFIED_TITLE,
+  PROTOCOL,
   type BootedWallet,
   type Engine,
   type EngineDeps,
@@ -271,7 +272,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 56, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: PROTOCOL, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -507,6 +508,24 @@ describe("engine account", () => {
     const page = (open = running(holding(account()), undefined, undefined, undefined, undefined, {
       ...BROWSER,
       multiPasskey: false,
+    }))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request(method, JSON.stringify(params))).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  it.each([
+    ["savePayWay", { draft: { kind: "app", app: "paypal", handle: "a@example.com" } }],
+    ["removePayWay", { id: 1 }],
+    ["bankFormats", { country: "GB" }],
+    ["storeSubscribe", { id: "s", store: "payWays" }],
+  ])("refuses %s in a page without split bills", async (method, params) => {
+    const page = (open = running(holding(account()), undefined, undefined, undefined, undefined, {
+      ...BROWSER,
+      splitBill: false,
     }))
     await page.settled()
     await page.request("signIn", SIGN_IN)

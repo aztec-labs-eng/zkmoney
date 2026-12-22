@@ -5,10 +5,11 @@ import {
   type EngineNative,
   type KeptMiss,
   type UnlockMethod,
+  PROTOCOL,
 } from "../../../src/logic/engineClient/engineClient.ts"
 
 const LOADING = {
-  protocol: 56,
+  protocol: PROTOCOL,
   build: "b",
   network: "sandbox",
   wallet: "loading",

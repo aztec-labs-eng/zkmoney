@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { PaymentRunningStep } from "@obsidion/mobile-engine/protocol"
-import type { WalletState } from "../../../src/logic/engineClient/engineClient.ts"
+import { PROTOCOL, type WalletState } from "../../../src/logic/engineClient/engineClient.ts"
 import type { EnginePayment } from "../../../src/logic/payment/payment.ts"
 import { asksConsent } from "../../../src/logic/consent/consent.ts"
 
 const SIGNED_IN: WalletState = {
-  protocol: 56,
+  protocol: PROTOCOL,
   build: "b",
   network: "testnet",
   wallet: "ready",
