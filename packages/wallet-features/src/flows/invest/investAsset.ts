@@ -177,8 +177,11 @@ export interface AssetPage {
    * shows why. `none` leaves it out.
    */
   withdraw: "on" | "off" | "none"
-  /** A deposit on its way: when it arrives, ms epoch, or undefined to say only that it is coming. */
-  arriving: { at: number | undefined } | undefined
+  /**
+   * A deposit on its way: when it arrives, ms epoch, or undefined to say only that it is coming.
+   * `more`: what arrives beside what is held, which the card names in place of when.
+   */
+  arriving: { at: number | undefined; more?: bigint } | undefined
 }
 
 /**
@@ -222,6 +225,7 @@ export function selectAssetPage({
     withdraw: held ? "on" : waiting ? "off" : "none",
     arriving: arriving && {
       at: arriving.since === undefined ? undefined : arrivalAhead(grid, arriving.since, now),
+      ...(held && { more: arriving.units }),
     },
   }
 }

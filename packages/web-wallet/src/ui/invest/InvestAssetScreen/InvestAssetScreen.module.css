@@ -9,9 +9,11 @@
 .waiting :global(.zkm-balance-hero__whole) {
   color: var(--text-secondary);
 }
+/* Its lines follow the card's alignment: centered on phones, at the start on desktop. */
 .caption {
   display: flex;
   flex-direction: column;
+  align-items: inherit;
   gap: var(--space-4);
 }
 .arriving {

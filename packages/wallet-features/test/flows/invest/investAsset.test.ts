@@ -234,9 +234,13 @@ describe("selectAssetPage", () => {
       { withdraw: "off", arriving: { at: undefined } },
     ],
     [
-      "held and more arriving: Withdraw on, the arrival",
+      "held and more arriving: Withdraw on, what arrives beside it",
       { arriving },
-      { figure: { kind: "worth" }, withdraw: "on", arriving: { at: arrivalAt(GRID, SINCE) } },
+      {
+        figure: { kind: "worth" },
+        withdraw: "on",
+        arriving: { at: arrivalAt(GRID, SINCE), more: arriving.units },
+      },
     ],
     [
       "none held, none arriving: no Withdraw",

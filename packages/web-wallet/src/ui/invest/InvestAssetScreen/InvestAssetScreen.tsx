@@ -152,7 +152,13 @@ function AssetPage({
   const move = hero.move
   const arrivingLine =
     hero.arriving &&
-    (hero.arriving.at === undefined
+    (hero.arriving.more !== undefined
+      ? hidden
+        ? copy.arrivingSoon
+        : fmt(copy.arrivingMore, {
+            amount: assetFigure(hero.arriving.more, asset.decimals, symbol),
+          })
+      : hero.arriving.at === undefined
       ? copy.arrivingSoon
       : fmt(copy.arriving, { time: formatTimeLabel(hero.arriving.at) }))
   return (
