@@ -94,7 +94,7 @@ const ADAPTER_EXTERNALS: Readonly<Record<string, MultiStepExternal>> = {
 /**
  * The feature's contracts, less each adapter bound to {@link ABSENT_EXTERNAL}. The wallet reads
  * an adapter in the manifest as a route it can run, so one that would call the placeholder stays
- * out, and a withdrawal that needs it takes its escrow instead.
+ * out, and the wallet offers no route that needs it.
  */
 export function liveContracts(
   contracts: Readonly<Record<string, Address>>,
@@ -176,6 +176,45 @@ export async function deployMultiStep(params: {
   return multiStepFeature(liveContracts(contracts, externals), { ...externals, ...sky })
 }
 
+/** The project's contracts, each with the externals its constructor binds, in order. */
+export const MULTI_STEP_CONTRACTS: Readonly<
+  Record<string, { abi: Abi; bytecode: Hex; binds: readonly (MultiStepExternal | "skyDaiUsds")[] }>
+> = {
+  multiStepExecutor: { abi: MultiStepExecutorAbi, bytecode: MultiStepExecutorBytecode, binds: [] },
+  curveAdapter: { abi: CurveAdapterAbi, bytecode: CurveAdapterBytecode, binds: [] },
+  makerPsmAdapter: { abi: MakerPsmAdapterAbi, bytecode: MakerPsmAdapterBytecode, binds: [] },
+  erc4626Adapter: { abi: ERC4626AdapterAbi, bytecode: ERC4626AdapterBytecode, binds: [] },
+  portalDepositAdapter: {
+    abi: PortalDepositAdapterAbi,
+    bytecode: PortalDepositAdapterBytecode,
+    binds: [],
+  },
+  lifiIntentAdapter: { abi: LifiIntentAdapterAbi, bytecode: LifiIntentAdapterBytecode, binds: [] },
+  userOpAdapter: { abi: UserOpAdapterAbi, bytecode: UserOpAdapterBytecode, binds: [] },
+  checkAdapter: { abi: CheckAdapterAbi, bytecode: CheckAdapterBytecode, binds: [] },
+  uniswapV3Adapter: {
+    abi: UniswapV3AdapterAbi,
+    bytecode: UniswapV3AdapterBytecode,
+    binds: ["uniswapUniversalRouter"],
+  },
+  wethAdapter: { abi: WethAdapterAbi, bytecode: WethAdapterBytecode, binds: ["weth"] },
+  acrossAdapter: {
+    abi: AcrossAdapterAbi,
+    bytecode: AcrossAdapterBytecode,
+    binds: ["acrossSpokePool"],
+  },
+  cctpAdapter: {
+    abi: CctpAdapterAbi,
+    bytecode: CctpAdapterBytecode,
+    binds: ["cctpTokenMessenger", "usdc"],
+  },
+  skyConverterAdapter: {
+    abi: SkyConverterAdapterAbi,
+    bytecode: SkyConverterAdapterBytecode,
+    binds: ["skyDaiUsds"],
+  },
+}
+
 /**
  * The project's contracts with its constructor arguments, deployed one by one: the E2E world's in-process L1 runs
  * no Etherplan. Its externals are mainnet's, so it takes an L1 that holds mainnet's contracts.
@@ -186,31 +225,14 @@ export async function deployMultiStepContracts(params: {
   skyDaiUsds: Address
 }): Promise<SandboxFeature> {
   const { client, externals } = params
-  const deploy = async (abi: Abi, bytecode: Hex, args: readonly unknown[] = []) =>
-    (await deployL1Contract(client, abi, bytecode, args)).address.toString() as Address
-  const contracts: Record<string, Address> = {
-    multiStepExecutor: await deploy(MultiStepExecutorAbi, MultiStepExecutorBytecode),
-    curveAdapter: await deploy(CurveAdapterAbi, CurveAdapterBytecode),
-    makerPsmAdapter: await deploy(MakerPsmAdapterAbi, MakerPsmAdapterBytecode),
-    erc4626Adapter: await deploy(ERC4626AdapterAbi, ERC4626AdapterBytecode),
-    portalDepositAdapter: await deploy(PortalDepositAdapterAbi, PortalDepositAdapterBytecode),
-    lifiIntentAdapter: await deploy(LifiIntentAdapterAbi, LifiIntentAdapterBytecode),
-    userOpAdapter: await deploy(UserOpAdapterAbi, UserOpAdapterBytecode),
-    checkAdapter: await deploy(CheckAdapterAbi, CheckAdapterBytecode),
-    uniswapV3Adapter: await deploy(UniswapV3AdapterAbi, UniswapV3AdapterBytecode, [
-      externals.uniswapUniversalRouter,
-    ]),
-    wethAdapter: await deploy(WethAdapterAbi, WethAdapterBytecode, [externals.weth]),
-    acrossAdapter: await deploy(AcrossAdapterAbi, AcrossAdapterBytecode, [
-      externals.acrossSpokePool,
-    ]),
-    cctpAdapter: await deploy(CctpAdapterAbi, CctpAdapterBytecode, [
-      externals.cctpTokenMessenger,
-      externals.usdc,
-    ]),
-    skyConverterAdapter: await deploy(SkyConverterAdapterAbi, SkyConverterAdapterBytecode, [
-      params.skyDaiUsds,
-    ]),
+  const bound = { ...externals, skyDaiUsds: params.skyDaiUsds }
+  const contracts: Record<string, Address> = {}
+  // One at a time: each deployment takes the client's next nonce.
+  for (const [id, { abi, bytecode, binds }] of Object.entries(MULTI_STEP_CONTRACTS)) {
+    const args = binds.map((external) => bound[external])
+    contracts[id] = (
+      await deployL1Contract(client, abi, bytecode, args)
+    ).address.toString() as Address
   }
   const [variables, sky] = await Promise.all([
     externalVariables(client, externals),
