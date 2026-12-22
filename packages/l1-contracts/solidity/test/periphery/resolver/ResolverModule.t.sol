@@ -75,10 +75,11 @@ contract ResolverPointerTest is RegistriesTestBase {
     vm.expectRevert(abi.encodeWithSelector(Errors.AccountMetadataRegistry__UserRecordNotFound.selector, userAddr));
     resolver.resolve(name, data);
 
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
     vm.prank(resolverOperatorAddr);
-    fresh.setResolverOperator(_resolverOperatorFixture());
+    fresh.setResolverOperator(entry, _publicKey());
     vm.prank(userAddr);
-    fresh.setUserRecord(userAddr, _recordFixture());
+    fresh.setUserRecord(userAddr, _recordFixture(), _handover());
 
     _expectOffchainLookup(resolver);
     resolver.resolve(name, data);

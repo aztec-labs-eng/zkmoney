@@ -15,12 +15,12 @@ import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
-import {ZkMoneyConstants} from "@periphery/ZkMoneyConstants.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
 import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
 import {SIPAFactories, SIPAFactoriesLib} from "@test/helpers/SIPAFactories.sol";
+import {HandoverFixtures} from "@test/helpers/HandoverFixtures.sol";
 
 abstract contract RegistriesTestBase is Test {
   bytes32 internal constant NAME_CLAIM_TYPEHASH =
@@ -30,28 +30,18 @@ abstract contract RegistriesTestBase is Test {
 
   bytes4 internal constant ADDR_SELECTOR = 0x3b3b57de;
 
-  uint256 internal constant SECP256K1_N = (uint256(ZkMoneyConstants.K1_N_HI) << 128)
-    | uint256(ZkMoneyConstants.K1_N_LO);
-  uint256 internal constant SECP256K1_P = (uint256(ZkMoneyConstants.K1_P_HI) << 128)
-    | uint256(ZkMoneyConstants.K1_P_LO);
+  uint256 internal constant HANDOVER_BYTES = HandoverFixtures.HANDOVER_BYTES;
+  uint256 internal constant PUBLIC_KEY_BYTES = HandoverFixtures.PUBLIC_KEY_BYTES;
 
   uint256 internal constant ROLLUP_VERSION = 7;
 
   bytes32 internal constant NAME_HASH = keccak256("namehash(alice.oxide.eth)");
   bytes32 internal constant USER_L2_ADDRESS =
     bytes32(0x0ead00000000000000000000000000000000000000000000000000000000bee0);
-  uint256 internal constant USER_PUBLIC_KEY_X = 0x88e2ddeb04657dbd0edadf9c1f98da3b3895faa1f00527934dd35d17542ffe9b;
-  uint256 internal constant USER_PUBLIC_KEY_Y = 0x1e7640d7737e24e36d208effb77e86affe670a9a497aa7fb52bf4e687a17fff4;
+  bytes32 internal constant USER_SHARED_SECRET_COMMITMENT = keccak256("alice-shared-secret-commitment");
 
   bytes32 internal constant NAME_HASH_2 = keccak256("namehash(bob.oxide.eth)");
 
-  uint256 internal constant G_X = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798;
-  uint256 internal constant G_Y = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8;
-
-  uint256 internal constant RESOLVER_OPERATOR_PUBLIC_KEY_X =
-    0xbb50e2d89a4ed70663d080659fe0ad4b9bc3e06c17a227433966cb59ceee020d;
-  uint256 internal constant RESOLVER_OPERATOR_PUBLIC_KEY_Y =
-    0xecddbf6e00192011648d13b1c00af770c0c1bb609d4d3a5c98a43772e0e18ef4;
   bytes32 internal constant RESOLVER_OPERATOR_L2_ADDRESS = keccak256("resolverOperator-l2-address");
   string internal constant RESOLVER_OPERATOR_URL = "https://gateway.example.com/resolve";
 
@@ -165,13 +155,30 @@ abstract contract RegistriesTestBase is Test {
   function _recordFixture() internal view returns (AccountMetadataRegistry.UserRecord memory record) {
     record.l2Address = USER_L2_ADDRESS;
     record.rollupVersion = ROLLUP_VERSION;
-    record.publicKey = AccountMetadataRegistry.K1Point(USER_PUBLIC_KEY_X, USER_PUBLIC_KEY_Y);
+    record.sharedSecretCommitment = USER_SHARED_SECRET_COMMITMENT;
     record.resolverOperator = resolverOperatorAddr;
   }
 
   function _recordFixture2() internal view returns (AccountMetadataRegistry.UserRecord memory record) {
     record = _recordFixture();
     record.l2Address = keccak256("bob-l2-address");
+    record.sharedSecretCommitment = keccak256("bob-shared-secret-commitment");
+  }
+
+  function _handover(string memory tag) internal pure returns (bytes memory) {
+    return HandoverFixtures.handover(tag);
+  }
+
+  function _handover() internal pure returns (bytes memory) {
+    return _handover("handover");
+  }
+
+  function _publicKey(string memory tag) internal pure returns (bytes memory) {
+    return HandoverFixtures.publicKey(tag);
+  }
+
+  function _publicKey() internal pure returns (bytes memory) {
+    return _publicKey("public-key");
   }
 
   function _claimName(bytes32 nameHash, address owner) internal {
@@ -181,8 +188,14 @@ abstract contract RegistriesTestBase is Test {
   }
 
   function _setUserRecord(address user, AccountMetadataRegistry.UserRecord memory record) internal {
+    _setUserRecord(user, record, _handover());
+  }
+
+  function _setUserRecord(address user, AccountMetadataRegistry.UserRecord memory record, bytes memory handover)
+    internal
+  {
     vm.prank(registrationControllerAddr);
-    metadataRegistry.setUserRecord(user, record);
+    metadataRegistry.setUserRecord(user, record, handover);
   }
 
   function _registerUser(address account, bytes32 nameHash, AccountMetadataRegistry.UserRecord memory record) internal {
@@ -199,15 +212,15 @@ abstract contract RegistriesTestBase is Test {
     view
     returns (AccountMetadataRegistry.ResolverOperator memory resolverOperator)
   {
-    resolverOperator.publicKey =
-      AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y);
+    resolverOperator.publicKeyHash = sha256(_publicKey());
     resolverOperator.l2Address = RESOLVER_OPERATOR_L2_ADDRESS;
     resolverOperator.url = RESOLVER_OPERATOR_URL;
     resolverOperator.oxidePortal = address(forwardingTable);
   }
 
   function _registerDefaultResolverOperator() internal {
+    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
     vm.prank(resolverOperatorAddr);
-    metadataRegistry.setResolverOperator(_resolverOperatorFixture());
+    metadataRegistry.setResolverOperator(entry, _publicKey());
   }
 }

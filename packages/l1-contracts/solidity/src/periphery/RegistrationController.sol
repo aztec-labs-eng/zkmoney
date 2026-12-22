@@ -71,7 +71,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
 
     NAME_REGISTRY.claimName(registration.nameHash, registration.owner, domainAuth);
     AccountMetadataRegistry(NAME_REGISTRY.accountMetadataRegistry())
-      .setUserRecord(registration.owner, registration.record);
+      .setUserRecord(registration.owner, registration.record, registration.handover);
   }
 
   function _checkPayment(Registration calldata registration, SignedTerms calldata terms) internal {

@@ -6,7 +6,7 @@ import {Resolver} from "@periphery/Resolver.sol";
 
 contract RegistryWithTrailingDepositFeeStore {
   struct ResolverOperatorWithDepositFeeStore {
-    AccountMetadataRegistry.K1Point publicKey;
+    bytes32 publicKeyHash;
     bytes32 l2Address;
     string url;
     address forwardingTable;
@@ -46,7 +46,7 @@ contract PreservedMetadataRegistryTest is RegistriesTestBase {
     preserved.setResolverOperator(
       resolverOperatorAddr,
       RegistryWithTrailingDepositFeeStore.ResolverOperatorWithDepositFeeStore({
-        publicKey: AccountMetadataRegistry.K1Point(RESOLVER_OPERATOR_PUBLIC_KEY_X, RESOLVER_OPERATOR_PUBLIC_KEY_Y),
+        publicKeyHash: sha256(_publicKey()),
         l2Address: RESOLVER_OPERATOR_L2_ADDRESS,
         url: RESOLVER_OPERATOR_URL,
         forwardingTable: address(forwardingTable),
