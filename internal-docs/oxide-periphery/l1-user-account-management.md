@@ -54,7 +54,7 @@ This contract is replaceable, in the case that we need to change what metadata i
 
 Write methods for users:
 
-- `setUserRecord(user, record, handover)`, which writes the whole record. A write that creates the record or changes its shared secret commitment or its operator takes the shared secret sealed to the operator, the handover. Any other write takes an empty handover, or a handover that re-seals the same shared secret, for example to the operator's new key. Each write with a handover emits it in `ResolverSharedSecretSealed`.
+- `setUserRecord(user, record, handover)`, which writes the whole record. A write that creates the record or changes its shared secret commitment or its operator takes the shared secret sealed to the operator, the handover. Any other write takes an empty handover, or a handover that re-seals the same shared secret, for example to the operator's new key. The registry does not check the handover: the wallet sends it, and the gateway checks it when it opens it. Each write with a handover emits it in `ResolverSharedSecretSealed`.
 - `updateL2Address(user, l2Address, rollupVersion)`, which writes the L2 address and its rollup version.
 - `updateResolution(user, operator, sharedSecretCommitment, handover)`, which moves the account to another operator with a new shared secret and its handover.
 
@@ -64,7 +64,7 @@ Retired deployments recover resolver senders from `ResolverOperatorUpdated` even
 
 Write methods for resolver operators:
 
-- `setResolverOperator(entry, publicKey)`, which writes the caller's whole operator entry, keyed by `msg.sender`. The entry stores the SHA-256 of the operator's public key, and `ResolverOperatorUpdated` carries the key itself, which wallets seal shared secrets to.
+- `setResolverOperator(entry, publicKey)`, which writes the caller's whole operator entry, keyed by `msg.sender`. The entry stores the SHA-256 of the operator's public key, and `ResolverOperatorUpdated` carries the key itself, which wallets seal shared secrets to. The registry checks neither: the wallet checks the key against the hash before it seals.
 
 ## Resolver
 
