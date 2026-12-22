@@ -3465,6 +3465,11 @@ dialog.ww-modal-overlay[data-closing] {
   align-items: center;
   gap: 24px;
 }
+/* A plain warning sheet keeps 40px between its blocks; its action, and what follows a QR code,
+   sit 24px under them. */
+.ww-deposit-warning:not(.ww-deposit-sheet) > :is(.ww-deposit-warning__actions, .ww-qr-card + *) {
+  margin-top: -16px;
+}
 .ww-deposit-warning__again {
   display: flex;
   align-items: center;
