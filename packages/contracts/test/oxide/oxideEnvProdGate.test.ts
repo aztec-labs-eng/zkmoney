@@ -35,6 +35,7 @@ describe("the mainnet gate on the pinned v4 entry", () => {
     for (const [field, value] of [
       ["nameRegistry", ZERO_L1],
       ["plainWithdrawalExecutor", ZERO_L1],
+      ["stablecoinWithdrawalExecutor", ZERO_L1],
       ["l2Broadcaster", "0x" + "0".repeat(64)],
       ["resolverGatewayUrl", "not a url"],
       ["swapEscrowFactoryV2", ZERO_L1],
@@ -48,13 +49,11 @@ describe("the mainnet gate on the pinned v4 entry", () => {
     }
   })
 
-  it("rejects an entry that predates withdraw and execute only under the gate", () => {
-    const legacy = clone(fixture)
-    delete entry(legacy).plainWithdrawalExecutor
-    expect(() => extractPinnedOxideEnvTuple(legacy, { portal: PORTAL }, gate)).toThrow(
-      /plainWithdrawalExecutor/,
-    )
-    expect(() => extractPinnedOxideEnvTuple(legacy, { portal: PORTAL })).not.toThrow()
+  it("accepts an entry whose burns all pay its MultiStepExecutor", () => {
+    const lean = clone(fixture)
+    delete entry(lean).plainWithdrawalExecutor
+    delete entry(lean).stablecoinWithdrawalExecutor
+    expect(() => extractPinnedOxideEnvTuple(lean, { portal: PORTAL }, gate)).not.toThrow()
   })
 
   it("accepts an entry without swapEscrowFactoryV2", () => {

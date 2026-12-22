@@ -35,6 +35,7 @@ type TupleNonAddress =
   | "features"
   | "l2TokenImmutables"
   | "priorSipaGenerations"
+  | "priorWithdrawalExecutors"
 
 const OXIDE_CHAIN = {
   portal: "L1",

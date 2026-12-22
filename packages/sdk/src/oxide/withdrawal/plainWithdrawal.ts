@@ -21,11 +21,14 @@ import type { Operation } from "../token/l2_operations.js"
 
 export type { WithdrawOperation }
 
-/** What a TEE batch needs to check its plain withdrawals: the executor they pay, the plain or the stablecoin one. */
+/** What a TEE batch needs to check its withdrawals: the executor they pay. */
 export interface PlainWithdrawalContext {
   executor: EthAddress
-  /** The executor's `FEE()`, taken from each withdrawal. */
-  fee: bigint
+  /**
+   * The `FEE()` a plain or stablecoin executor takes from each withdrawal. Absent for a
+   * `MultiStepExecutor`, whose route pays its own fee.
+   */
+  fee?: bigint
 }
 
 /** The stablecoin withdrawal executor's packed payload; the plain executor's is 64 bytes. */
@@ -64,28 +67,28 @@ export function declaredWithdrawals(operations: Operation[]): WithdrawOperation[
 }
 
 /**
- * Throw unless every withdrawal broadcasts its finalization request, so a relayer can finalize it, and a
- * plain withdrawal leaves the executor its relayer tip after the fee. The executor call reverts on L1 otherwise, and
- * nobody can release the burn.
+ * Throw unless every withdrawal pays the executor `plainWithdrawal` names and broadcasts its finalization request, so
+ * a relayer can finalize it, and one through a fee-taking executor leaves it the relayer tip after the fee. The
+ * executor call reverts on L1 otherwise, and nobody can release the burn.
  */
 export function assertWalletWithdrawals(
   withdrawals: WithdrawOperation[],
   plainWithdrawal: PlainWithdrawalContext | undefined,
 ): void {
-  if (withdrawals.length > 0 && !plainWithdrawal) {
-    throw new Error("A withdrawal needs the deployment's plain withdrawal executor")
-  }
   for (const withdrawal of withdrawals) {
+    if (!plainWithdrawal || !withdrawal.executor.equals(plainWithdrawal.executor)) {
+      throw new Error("A withdrawal pays an executor its batch does not name")
+    }
     if (!withdrawal.buildFinalizationRequestCall) {
       throw new Error("A wallet withdrawal must broadcast its finalization request")
     }
-    if (withdrawal.executor.equals(plainWithdrawal!.executor)) {
+    if (plainWithdrawal.fee !== undefined) {
       const { relayerTip } = decodeWalletWithdrawalPayload(withdrawal.userPayload)
       const assertTip =
         withdrawal.userPayload.length === STABLECOIN_PAYLOAD_BYTES
           ? assertStablecoinWithdrawalTip
           : assertPlainWithdrawalTip
-      assertTip(withdrawal.amount, withdrawal.proverTip, relayerTip, plainWithdrawal!.fee)
+      assertTip(withdrawal.amount, withdrawal.proverTip, relayerTip, plainWithdrawal.fee)
     }
   }
 }

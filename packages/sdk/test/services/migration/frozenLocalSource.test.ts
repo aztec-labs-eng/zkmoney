@@ -19,6 +19,7 @@ const SOURCE = addr("51")
 const DESTINATION = addr("de")
 const DAI = addr("da")
 const NO_FEATURE = "the destination publishes no migration feature for it"
+const NOTHING_SELECTED = "Invalid frozen refund selection"
 const migrationFeature = {
   id: "fea-migration-dai",
   project: "migration",
@@ -27,7 +28,11 @@ const migrationFeature = {
   variables: { sourcePortal: SOURCE, payoutToken: DAI },
 }
 
-async function options(withdrawal: boolean, features: unknown[]) {
+async function options(
+  withdrawal: boolean,
+  features: unknown[],
+  executors: object = { plainWithdrawalExecutor: addr("9a") },
+) {
   const provider = new SoftwareWebauthnKey(new Uint8Array(32).fill(1)).provider()
   const contractName = DEFAULT_CONTRACTS.obsidionAccountAlpha
   const manager = await ObsidionAccountContractManager.create(
@@ -67,7 +72,7 @@ async function options(withdrawal: boolean, features: unknown[]) {
       owner: addr("0a"),
       teeSigner: {},
       source: {
-        tuple: { portal: SOURCE, plainWithdrawalExecutor: addr("9a") },
+        tuple: { portal: SOURCE, ...executors },
         tokenService: { getTokenContract },
       },
       destination: {
@@ -91,6 +96,34 @@ describe("createLocalMetadataMigrationSource", () => {
 
     expect(opened).toBeInstanceOf(FrozenWithdrawalSource)
     expect((opened as FrozenWithdrawalSource).runtime.migration).toBeUndefined()
+  })
+
+  it.each([
+    ["its plain withdrawal executor", { plainWithdrawalExecutor: addr("9a") }, NOTHING_SELECTED],
+    [
+      "its MultiStepExecutor",
+      {
+        features: [
+          {
+            id: "fea-multistep",
+            project: "multistep",
+            bridges: {},
+            contracts: { multiStepExecutor: addr("e7") },
+            variables: {},
+          },
+        ],
+      },
+      NOTHING_SELECTED,
+    ],
+    ["neither", {}, "has no withdrawal executor"],
+  ])("refunds to an address through %s", async (_, executors, refusal) => {
+    const { options: opened } = await options(true, [], executors)
+    const source = (await createLocalMetadataMigrationSource(opened)) as FrozenWithdrawalSource
+
+    // The executor call is built, or refused, before the selection is read.
+    await expect(source.runtime.build({ kind: "note", ids: [] }, addr("12"), 0n)).rejects.toThrow(
+      refusal,
+    )
   })
 
   it("refuses an upgrade with no migration feature before it builds the runtime", async () => {

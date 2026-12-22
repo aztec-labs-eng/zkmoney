@@ -1,6 +1,5 @@
 // hermes-check: skipped until S9 -- ZKM-2271
 import { WalletError } from "@obsidion/core/errors"
-import type { OxideEnvTuple } from "@obsidion/core/types"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import { stablecoinSwapsOffered, type SwapEscrowOutput } from "@obsidion/sdk"
 import { tokenName } from "../token/tokenName"
@@ -29,15 +28,15 @@ export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] 
 export const DEFAULT_WITHDRAWAL_RECEIVE_ASSET: WithdrawalReceiveAsset = "USDC"
 
 /**
- * The choices to actually offer. USDC and USDT need a stablecoin withdrawal executor that swaps, which only one paying
- * mainnet DAI does. ETH needs `ethPayout`: a deployment whose `MultiStepExecutor` runs the swap. Fail closed instead —
+ * The choices to actually offer. USDC and USDT need a deployment that swaps, which only one paying mainnet DAI does.
+ * ETH needs `ethPayout`: a deployment whose `MultiStepExecutor` runs the swap. Fail closed instead —
  * DAI always works.
  *
  * A bearer cash-out gets no ETH. Its recovery opens to the destination, which may be an address nobody can sign for,
  * and an ETH release misses its fixed floor whenever ETH rises past the buffer before the release (ZKM-2827).
  */
 export function withdrawalReceiveAssets(
-  tuple: Partial<Pick<OxideEnvTuple, "chainId" | "stablecoinWithdrawalExecutor" | "token">>,
+  tuple: Parameters<typeof stablecoinSwapsOffered>[0],
   { bearer = false, ethPayout = false }: { bearer?: boolean; ethPayout?: boolean } = {},
 ): readonly WithdrawalReceiveAssetOption[] {
   return WITHDRAWAL_RECEIVE_ASSETS.filter((o) => {

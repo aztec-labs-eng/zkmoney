@@ -252,8 +252,9 @@ describe("donationTally", () => {
 })
 
 describe("donationSource", () => {
-  it("reads the tuple's token, portal, first block and the executors that are addresses", () => {
+  it("reads the tuple's token, portal, first block and its executors, retired ones included", () => {
     const multiStep = `0x${"e7".repeat(20)}`
+    const RETIRED = `0x${"e6".repeat(20)}`
     expect(
       donationSource(
         {
@@ -262,9 +263,15 @@ describe("donationSource", () => {
           deployedAtBlock: "1000",
           plainWithdrawalExecutor: PLAIN,
           stablecoinWithdrawalExecutor: "not-an-address",
+          priorWithdrawalExecutors: [RETIRED],
         },
         multiStep,
       ),
-    ).toEqual({ token: TOKEN, payers: [PLAIN, multiStep], portal: PORTAL, fromBlock: 1_000n })
+    ).toEqual({
+      token: TOKEN,
+      payers: [PLAIN, multiStep, RETIRED],
+      portal: PORTAL,
+      fromBlock: 1_000n,
+    })
   })
 })

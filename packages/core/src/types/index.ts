@@ -265,11 +265,12 @@ export interface OxideEnvTuple {
   feeToken?: string
   /** Pays the relayer of a v5 deployment's refund. Only the v5 source generation reads it. */
   withdrawalSubsidy?: string
-  /** The Portal's default executor, which an escrow leg's burn and a refund pay; it pays the relayer tip and
-   *  forwards the rest to the recipient named in the user payload. */
+  /** The Portal's plain executor, which an escrow leg's burn and a refund pay; it pays the relayer tip and
+   *  forwards the rest to the recipient named in the user payload. Absent where the `MultiStepExecutor` pays every
+   *  burn. */
   plainWithdrawalExecutor?: string
-  /** The Portal's second executor, which reads the packed stablecoin payload. Absent until the bridge revision
-   *  deploys it. */
+  /** The Portal's stablecoin executor, which reads the packed stablecoin payload. Absent where the
+   *  `MultiStepExecutor` pays every burn. */
   stablecoinWithdrawalExecutor?: string
   /** L2 Broadcaster the wallet broadcasts L1 operations through. */
   l2Broadcaster?: string
@@ -301,6 +302,8 @@ export interface OxideEnvTuple {
   fpcBeneficiarySalt?: string
   /** The deployment's fee jar (`fees.jar`): what a withdrawal's protocol fee pays. */
   feeJar?: string
+  /** The withdrawal executors earlier publishes of this bridge listed, whose past releases still count. */
+  priorWithdrawalExecutors?: readonly string[]
   /** The SIPA contract sets earlier publishes of this entry served, newest first. */
   priorSipaGenerations?: readonly SipaGeneration[]
 }

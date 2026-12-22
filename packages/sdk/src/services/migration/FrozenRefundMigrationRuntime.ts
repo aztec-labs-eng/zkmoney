@@ -18,12 +18,13 @@ import { assertRefundOwner, signMigrationOf } from "@oxide/oxide-client/sign_mig
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
 import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { buildMultiStepPayoutCall } from "@obsidion/l1-contracts/multi_step/index.js"
 import { buildPlainExecutorCall } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
 import { buildMigrationOperation } from "@obsidion/app-client/migration_operation.js"
 import type { RefundOwner } from "@oxide/oxide-lib/migration_signature.js"
 import { keccak256, toHex, type Address, type PublicClient } from "viem"
-import type { OxideDeployment } from "@obsidion/core/oxide"
+import { deploymentMultiStepExecutor, type OxideDeployment } from "@obsidion/core/oxide"
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
@@ -79,11 +80,13 @@ interface Options {
   escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
   teeSigner: RegisteredTeeSigner
   /**
-   * The source deployment's plain withdrawal executor; it pays the tip and forwards the rest. It is
-   * part of the identity on both routes, so adding, changing or removing the migration route does
-   * not change the identity; the migration route names its own executor.
+   * The source deployment's executor for a refund to an address: its plain withdrawal executor, or
+   * its `MultiStepExecutor` with `multiStep`. It pays the tip and forwards the rest. It is part of
+   * the identity on both routes, so adding, changing or removing the migration route does not
+   * change the identity; the migration route names its own executor.
    */
   executor: EthAddress
+  multiStep?: boolean
   /** Paid the relayer tip: the destination's operation executor, which forwards it to the relayer. */
   tipRecipient: EthAddress
   /**
@@ -536,8 +539,8 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
 
   /**
    * The executor call, chosen by the recipient's kind on every call. A commitment refunds through
-   * the migration route's executor with no tip. An address refunds through the source's plain
-   * withdrawal executor with `relayerTip` paid to `tipRecipient`, whether or not a route exists,
+   * the migration route's executor with no tip. An address refunds through the source's own
+   * executor with `relayerTip` paid to `tipRecipient`, whether or not a route exists,
    * so a self-refund to the user's own L1 address works on a source the upgrade migrates.
    */
   private executorCall(recipient: FrozenRefundRecipient, relayerTip: bigint) {
@@ -554,10 +557,9 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       })
     }
     if (o.executor.isZero())
-      throw new Error(
-        "This source has no plain withdrawal executor, so it cannot refund to an address",
-      )
-    return buildPlainExecutorCall({
+      throw new Error("This source has no withdrawal executor, so it cannot refund to an address")
+    const buildCall = o.multiStep ? buildMultiStepPayoutCall : buildPlainExecutorCall
+    return buildCall({
       executor: o.executor,
       recipient: EthAddress.fromString(recipient),
       relayerTip,
@@ -762,6 +764,11 @@ export async function createLocalMetadataMigrationSource(
     throw new Error(
       "A frozen source moves funds only through the destination's migration executor, and the destination publishes no migration feature for it",
     )
+  const { plainWithdrawalExecutor } = tuple
+  const multiStepExecutor = plainWithdrawalExecutor
+    ? undefined
+    : deploymentMultiStepExecutor(tuple.features ?? [])?.address
+  const executor = plainWithdrawalExecutor ?? multiStepExecutor
   const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }
   const info = await chain.wallet.node.getNodeInfo()
   const destination = new OxidePortalContract(client, options.destination.portal)
@@ -783,9 +790,8 @@ export async function createLocalMetadataMigrationSource(
       depositDescriptors: options.depositDescriptors,
       escrows: options.escrows,
       teeSigner: options.teeSigner,
-      executor: tuple.plainWithdrawalExecutor
-        ? EthAddress.fromString(tuple.plainWithdrawalExecutor)
-        : EthAddress.ZERO,
+      executor: executor ? EthAddress.fromString(executor) : EthAddress.ZERO,
+      multiStep: multiStepExecutor !== undefined,
       tipRecipient: EthAddress.fromString(
         options.tipRecipient ?? options.destination.operationExecutor,
       ),

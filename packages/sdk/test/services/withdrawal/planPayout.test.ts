@@ -115,15 +115,13 @@ describe("planPayout of a vault move", () => {
     return { operation, executor: MULTI_STEP }
   }
 
-  it("burns to the executor under the move's own route and memo", async () => {
+  it("burns to the executor under the move's own route and memo, on a deployment with no other", async () => {
     const multiStep = await vaultMove()
-    const options = { tuple, l1: l1(), multiStep }
+    const lean = { ...tuple, plainWithdrawalExecutor: undefined }
+    const options = { tuple: lean, l1: l1(), multiStep }
     const payout = await planPayout(wallet, service, token, { from, recipient, amount }, options)
     expect(payout.executor).toEqual(recipient)
-    expect(payout.plainWithdrawal).toEqual({
-      executor: EthAddress.fromString(tuple.plainWithdrawalExecutor!),
-      fee: FEE,
-    })
+    expect(payout.plainWithdrawal).toEqual({ executor: recipient })
     expect(payout.userPayload).toEqual(multiStep.operation.userPayload)
     expect(payout.memo).toEqual(MEMO)
     expect(payout.finalizationRequest.broadcaster.address).toEqual(BROADCASTER)

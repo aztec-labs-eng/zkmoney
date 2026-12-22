@@ -38,8 +38,12 @@ describe("resolveWithdrawalWiring", () => {
     expect(resolveWithdrawalWiring(makeTuple({ portal: "" }))).toBeNull()
   })
 
-  it("returns null when the plain withdrawal executor is absent", () => {
-    expect(resolveWithdrawalWiring(makeTuple({ plainWithdrawalExecutor: undefined }))).toBeNull()
+  it("wires a deployment without a plain withdrawal executor", () => {
+    expect(resolveWithdrawalWiring(makeTuple({ plainWithdrawalExecutor: undefined }))).toEqual({
+      portal: PORTAL,
+      l2Token: L2_TOKEN,
+      plainWithdrawalExecutor: undefined,
+    })
   })
 
   it("returns null when the l2Token is absent", () => {

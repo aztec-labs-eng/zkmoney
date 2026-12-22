@@ -239,7 +239,7 @@ test("table rows answer by portal, by fee token and by intent", () => {
 
 test("the mainnet tuple read gates the pinned bridge's siblings too", async () => {
   const manifest = twoBridges()
-  delete manifest.deployments[0].bridges[1].plainWithdrawalExecutor
+  manifest.deployments[0].bridges[1].plainWithdrawalExecutor = `0x${"0".repeat(40)}`
 
   await assert.rejects(
     loadOxideManifestTuple({
@@ -250,6 +250,37 @@ test("the mainnet tuple read gates the pinned bridge's siblings too", async () =
       fetchImpl: async () => ({ ok: true, status: 200, json: async () => manifest }),
     }),
     /plainWithdrawalExecutor/,
+  )
+})
+
+test("a bridge lists the withdrawal executors its own past publishes named", () => {
+  const manifest = twoBridges()
+  const executor = (byte) => `0x${byte.repeat(20)}`
+  manifest.deployments[0].revisions = [
+    { updatedAt: "2026-09-01T00:00:00.000Z", nameRegistry: executor("99") },
+    {
+      updatedAt: "2026-09-02T00:00:00.000Z",
+      bridges: [
+        { bridgeId: "brg-dai-v6", stablecoinWithdrawalExecutor: executor("d1") },
+        { bridgeId: "brg-usdc-v6", plainWithdrawalExecutor: executor("d2") },
+      ],
+    },
+    {
+      updatedAt: "2026-09-03T00:00:00.000Z",
+      bridges: [
+        {
+          bridgeId: "brg-dai-v6",
+          plainWithdrawalExecutor: executor("d3"),
+          stablecoinWithdrawalExecutor: executor("00"),
+        },
+      ],
+    },
+  ]
+  const { deployment } = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL })
+
+  assert.deepEqual(
+    deployment.bridges.map((b) => b.tuple.priorWithdrawalExecutors),
+    [[executor("d1"), executor("d3")], [executor("d2")]],
   )
 })
 
@@ -421,9 +452,7 @@ test("the manifest's deployments skip one that fails the mainnet gate when asked
   manifest.deployments.push({
     ...shared,
     label: "v6.0.1",
-    bridges: [
-      { ...bridge("eur", USDC, `0x${"3e".repeat(20)}`, "c3"), plainWithdrawalExecutor: undefined },
-    ],
+    bridges: [{ ...bridge("eur", USDC, `0x${"3e".repeat(20)}`, "c3"), l2Token: l2("00") }],
   })
   const gate = { requireProdSchema: true }
 

@@ -65,6 +65,7 @@ describe("executor kinds", () => {
       "ASSET",
       "DAI_USDS",
       "PORTAL",
+      "SUBSIDY",
       "SUSDS",
       "USDS",
       "execute",
