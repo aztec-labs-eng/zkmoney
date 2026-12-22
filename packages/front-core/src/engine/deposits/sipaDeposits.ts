@@ -288,8 +288,11 @@ export interface SipaDeposit {
    */
   fundingTxHash?: Hash
   fundingFromAddress?: Address
-  /** The first sweep was read for who sent its ETH, found or not: it is never read again. */
-  ethSenderRead?: true
+  /**
+   * Who sent the ETH the first sweep wrapped; null when it was read and nobody could be named. Kept
+   * apart from `fundingFromAddress`, which a token sent to the same address claims.
+   */
+  ethSender?: Address | null
   /**
    * Ticker of the token the sweep takes: what the funder sent, or the balance the sweep picks
    * when several accepted tokens were sent. `tokenSymbol` is the credited token once swept.

@@ -68,7 +68,9 @@ export const selectDepositFunders = (
     ...new Set(
       [
         ...records.flatMap((d) =>
-          d.funding !== "bridge" && d.fundingFromAddress ? [d.fundingFromAddress] : [],
+          [d.funding === "bridge" ? undefined : d.fundingFromAddress, d.ethSender].filter(
+            (a) => !!a,
+          ),
         ),
         ...bridgeIns.records.flatMap((r) =>
           !r.pays && (r.status === "pending" || r.status === "filled") ? [r.depositor] : [],

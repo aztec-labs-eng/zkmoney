@@ -11,6 +11,7 @@ import { memoryStore } from "../../../src/engine/store/store"
 import { readEthSender } from "../../../src/oxide/sipaFunding"
 import type { SipaRow } from "../../../src/oxide/sipaRows"
 import {
+  DAI,
   DAI_ROW,
   FUNDER,
   pipelineWorld,
@@ -36,32 +37,43 @@ afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.stop()
 })
 
-/** An address its owner paid ETH `gap` blocks before the sweep that wrapped it, claimed. */
-async function claimedEth({
-  gap = 2n,
-  via,
-  dust,
-}: { gap?: bigint; via?: Address; dust?: bigint } = {}) {
+async function ethWorld() {
   const w = await pipelineWorld([DAI_ROW, WETH_ROW])
   w.l1.token(WETH, "WETH", 18)
-  const sipa = await w.announced(1)
-  const block = w.l1.head - 40n
+  return w
+}
+
+/** The `n`th address, whose owner paid it ETH `gap` blocks before the sweep that wrapped it. */
+async function sweptEth(
+  w: PipelineWorld,
+  { n = 1, gap = 2n, via, dust }: { n?: number; gap?: bigint; via?: Address; dust?: bigint } = {},
+) {
+  const sipa = await w.announced(n)
+  const block = w.l1.head - 40n + BigInt(n)
   const paid = w.l1.transfer(zeroAddress, FUNDER, sipa.address, ONE, block - gap, via)
   if (dust) w.l1.transfer(zeroAddress, STRANGER, sipa.address, dust, block - 1n)
   w.l1.setBalance(sipa.address, zeroAddress, 0n)
   const wad = ONE + (dust ?? 0n)
   w.l1.setBalance(sipa.address, WETH, wad)
-  const { tx } = w.sweep(sipa, 7n, { t: WETH, row: WETH_ROW, block })
+  const { tx } = w.sweep(sipa, 6n + BigInt(n), { t: WETH, row: WETH_ROW, block })
   w.l1.emit(WETH, WETH_ABI, "Deposit", { dst: sipa.address, wad }, { tx, block })
+  return { sipa, paid, sweep: tx }
+}
+
+/** One such address, claimed. */
+async function claimedEth(opts: Parameters<typeof sweptEth>[1] = {}) {
+  const w = await ethWorld()
+  const swept = await sweptEth(w, opts)
   await w.pass()
-  return { w, sipa, paid }
+  return { w, ...swept }
 }
 
 /** Runs the task once per call, over the records the pipeline saved. */
-async function senders(w: PipelineWorld) {
+async function senders(w: PipelineWorld, l1ChainId = 1) {
   await loadRecords(w.store.view)
   const task = ethSender({
     deposits: w.store,
+    l1ChainId,
     read: (sipa, sweepTxHash) => readEthSender(w.l1.client, sipa, sweepTxHash),
   })
   const runtime = startRuntime([task], {
@@ -113,7 +125,7 @@ describe("ethSender", () => {
 
     await wake()
 
-    expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed", ethSenderRead: true })
+    expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed", ethSender: null })
     expect((await w.get(sipa.address))?.fundingFromAddress).toBeUndefined()
     expect(w.l1.calls.length).toBe(asked)
   })
@@ -123,12 +135,56 @@ describe("ethSender", () => {
     const wake = await senders(w)
     w.l1.failing = (c) => c.method === "eth_getTransactionReceipt"
     await wake()
-    expect((await w.get(sipa.address))?.ethSenderRead).toBeUndefined()
+    expect((await w.get(sipa.address))?.ethSender).toBeUndefined()
 
     w.l1.failing = () => false
     await wake()
 
     expect((await w.get(sipa.address))?.fundingFromAddress).toBe(getAddress(FUNDER))
+  })
+
+  it.each([1, 2])("names one deposit while address %s's read keeps failing", async (broken) => {
+    const w = await ethWorld()
+    const swept = [await sweptEth(w, { n: 1 }), await sweptEth(w, { n: 2 })]
+    await w.pass()
+    const failing = swept[broken - 1]!
+    const other = swept[2 - broken]!
+    w.l1.failing = (c) =>
+      c.method === "eth_getTransactionReceipt" && JSON.stringify(c.params).includes(failing.sweep)
+    const wake = await senders(w)
+
+    await wake()
+    await wake()
+
+    expect((await w.get(other.sipa.address))?.ethSender).toBe(getAddress(FUNDER))
+    expect((await w.get(failing.sipa.address))?.ethSender).toBeUndefined()
+  })
+
+  it("names the sender beside the one a token sent to the same address named", async () => {
+    const w = await ethWorld()
+    const { sipa } = await sweptEth(w)
+    w.l1.setBalance(STRANGER, DAI, 1n)
+    w.l1.transfer(DAI, STRANGER, sipa.address, 1n, w.l1.head - 20n)
+    await w.pass()
+
+    await (
+      await senders(w)
+    )()
+
+    expect(await w.get(sipa.address)).toMatchObject({
+      fundingFromAddress: getAddress(STRANGER),
+      ethSender: getAddress(FUNDER),
+    })
+  })
+
+  it("reads nothing for a deposit made on another L1", async () => {
+    const { w } = await claimedEth()
+    const wake = await senders(w, 11155111)
+    const asked = w.l1.calls.length
+
+    await wake()
+
+    expect(w.l1.calls.length).toBe(asked)
   })
 
   it("keeps the wallet and transaction this device's own funding stamped", async () => {
@@ -146,7 +202,7 @@ describe("ethSender", () => {
     })
   })
 
-  it("reads nothing for a deposit whose token transfer named its sender", async () => {
+  it("reads nothing for a deposit swept to a token other than WETH", async () => {
     const w = await pipelineWorld()
     const sipa = await w.announced(1)
     w.pay(sipa.address, ONE)

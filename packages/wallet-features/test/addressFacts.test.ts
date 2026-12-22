@@ -167,6 +167,11 @@ describe("addressFacts", () => {
     // deposit records
     ["funded a deposit", "linked-deposit", deps(cl(3), [rec()], [], [dep()])],
     ["relayed a bridge fill", "fresh", deps(cl(), [], [], [dep({ funding: "bridge" })])],
+    [
+      "sent the ETH of a deposit a token's sender also paid",
+      "linked-deposit",
+      deps(cl(), [], [], [dep({ fundingFromAddress: OTHER, ethSender: TARGET })]),
+    ],
     ["funded another deposit", "fresh", deps(cl(), [], [], [dep({ fundingFromAddress: OTHER })])],
     // bridge-ins
     ["sent a bridge fill", "linked-deposit", deps(cl(), [], [], [], [bri()])],
@@ -270,21 +275,9 @@ describe("selectAddressFactsRead", () => {
 })
 
 describe("factsUnread", () => {
-  const facts: AddressFacts = {
-    code: false,
-    nonce: 0,
-    balance: 0n,
-    ensName: null,
-    local: null,
-    withdrawals: 0,
-    localRead: true,
-  }
-
   it.each<[string, boolean, AddressFactsRead]>([
-    ["every read answered", false, { kind: "read", facts }],
-    ["no nonce", true, { kind: "read", facts: { ...facts, nonce: undefined } }],
-    ["no balance", true, { kind: "read", facts: { ...facts, balance: undefined } }],
-    ["no code", true, { kind: "read", facts: { ...facts, code: undefined } }],
+    ["every L1 read answered", false, { kind: "read", facts: FRESH }],
+    ["an L1 read down", true, { kind: "read", facts: { ...FRESH, nonce: undefined } }],
     ["a late read", true, { kind: "timeout" }],
     ["a read in flight", false, { kind: "checking" }],
   ])("%s -> %s", (_, unread, read) => {

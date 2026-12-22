@@ -1,26 +1,29 @@
 import type { Address, Hash } from "viem"
+import { MAINNET_WETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { within, task, type Task } from "../runtime/runtime"
 import { derived } from "../store/store"
 import type { SipaDeposit, SipaDeposits } from "./sipaDeposits"
 
 export interface EthSenderDeps {
   deposits: Pick<SipaDeposits, "view" | "apply">
+  /** The L1 `read` reads: a deposit made on another is never due. */
+  l1ChainId: number
   /** Who sent `sipa` the ETH its sweep took; undefined when nobody can be named. Throws when a read fails. */
   read(sipa: Address, sweepTxHash: Hash): Promise<{ from: Address; txHash: Hash } | undefined>
 }
 
 /**
- * Swept deposits with no sender. The scan names a token's off its `Transfer`, and a bridge-in names
- * a fill's, so what is left was paid in ETH.
+ * Deposits whose first sweep credited WETH and is unread: ETH is wrapped into it, and only the
+ * sweep's receipt tells the two apart. A `fundingFromAddress` settles nothing, since a token sent to
+ * the same address sets it.
  */
-const unsent = (deposits: readonly SipaDeposit[]) =>
+const unread = (deposits: readonly SipaDeposit[], l1ChainId: number) =>
   deposits.filter(
     (d) =>
-      !!d.sweeps?.length &&
-      !d.fundingFromAddress &&
-      !d.ethSenderRead &&
+      d.ethSender === undefined &&
+      d.l1ChainId === l1ChainId &&
       !d.direct &&
-      d.funding !== "bridge",
+      d.sweeps?.[0]?.tokenAddress?.toLowerCase() === MAINNET_WETH.toString().toLowerCase(),
   )
 
 /**
@@ -37,12 +40,12 @@ export function ethSender(deps: EthSenderDeps): Task {
     needs: {},
     when: derived(
       [deps.deposits.view],
-      ({ records, loaded }) => loaded && unsent(records).length > 0,
+      ({ records, loaded }) => loaded && unread(records, deps.l1ChainId).length > 0,
     ),
     every: 30_000,
     backoff: { baseMs: 30_000, maxMs: 600_000 },
     async run({ signal }) {
-      const [deposit] = unsent(deps.deposits.view.get().records).sort(
+      const [deposit] = unread(deps.deposits.view.get().records, deps.l1ChainId).sort(
         (a, b) => lastTried(a) - lastTried(b) || b.startTime - a.startTime,
       )
       if (!deposit) return

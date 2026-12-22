@@ -1133,6 +1133,7 @@ export function sessionFront(
   }
   const ethSenders = ethSender({
     deposits: sipaDeposits,
+    l1ChainId: page.config.l1ChainId,
     read: (sipa, sweepTxHash) => readEthSender(page.chain.l1Client(), sipa, sweepTxHash),
   })
   /** What the account's other ways to pay and its split bills read; null for a visitor. */

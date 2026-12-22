@@ -527,10 +527,10 @@ export function sipaDepositTransition(
     }
     case "ethSenderRead": {
       const { sender } = event
-      if (!sender || record.fundingFromAddress) return { ...record, ethSenderRead: true }
+      const read = { ...record, ethSender: sender?.from ?? null }
+      if (!sender || record.fundingFromAddress) return read
       return {
-        ...record,
-        ethSenderRead: true,
+        ...read,
         fundingFromAddress: sender.from,
         // What this device's own funding stamped stays.
         fundingTxHash: record.fundingTxHash ?? sender.txHash,
