@@ -3614,9 +3614,9 @@ dialog.ww-modal-overlay[data-closing] {
   gap: 24px;
   border-radius: 24px;
 }
-/* The bridge sheets' from/to cards need the width for a token and its chain on one line. */
+/* The bridge and withdraw sheets' from/to cards need the width for a token and its chain on one line. */
 @media (min-width: 641px) {
-  .ww-deposit-warning.ww-bridge-sheet {
+  .ww-deposit-warning:is(.ww-bridge-sheet, .ww-withdraw-sheet) {
     width: min(560px, calc(100vw - 32px));
     padding-inline: 40px;
   }

@@ -572,7 +572,7 @@ export function WithdrawFlow({
       label={label}
       onBack={backable ? back : undefined}
       onClose={flow.close}
-      className={className}
+      className={className ? `ww-withdraw-sheet ${className}` : "ww-withdraw-sheet"}
     >
       {children}
     </FlowCard>
