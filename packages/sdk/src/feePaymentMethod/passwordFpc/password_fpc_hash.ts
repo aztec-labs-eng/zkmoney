@@ -10,9 +10,6 @@ export const FPC_PASSWORD_MAX_LENGTH = 31
  * `FieldCompressedString` packs a `str<31>` into one field: the 31 characters zero-filled to the
  * declared width and read big-endian, which leaves the field's top byte clear. The hash is a
  * poseidon2 over that single field.
- *
- * The FPC's bootstrap constructor takes this hash rather than the password, because the caller
- * derives the contract address from the initializer arguments before the contract exists.
  */
 export async function computeFpcPasswordHash(password: string): Promise<Fr> {
   if (password.length > FPC_PASSWORD_MAX_LENGTH) {
