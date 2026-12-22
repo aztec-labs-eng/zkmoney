@@ -7,18 +7,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { readBridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
 import { root } from '../lib/commands.js';
 import { seedName } from '../lib/seed_name.js';
 import { readAccounts } from '../names/accounts.js';
 import { nameCoreInputs } from '../names/name_core.js';
 import { hex, portal, sipaFactories } from './fixtures.js';
-import { depositConfigs, fees, owner, sweepFees, sweepGasCeilings, units } from './name_fixtures.js';
+import { fees, owner, sweepFees, units } from './name_fixtures.js';
 
 test("a row added to a live name-core's table is not a prerequisite of its repoints, which already ran", async t => {
   const f = units();
   const accounts = readAccounts(f.store, f.accountsRef);
-  const seed = { ...fees, sweepGasCeilings, sweepFees, depositConfigs };
+  const seed = { ...fees, sweepFees };
   const seedFile = path.join(
     root,
     'environments/deployments/seeds/v6-staging/name-cores',
@@ -110,7 +109,6 @@ console.log(responses[key]);
         dai: {
           id: 'brg-dai-v1',
           oxide: { txAmountCap: '5166000000000000000000' },
-          gadgets: readBridgeGadgets('v6-staging', 'brg-dai-v6c'),
           variables: { underlyingAddress: seed.feeTokenAddress, portal },
         },
       } as unknown as Parameters<typeof nameCoreInputs>[5],
@@ -122,7 +120,6 @@ console.log(responses[key]);
           addPasskeySIPAFactory: pin(factories.add_passkey),
         },
         forwardingTable: hex('a', 40),
-        depositSubsidies: {},
       },
     );
     const written = Object.keys(prepared.forwardingRows);

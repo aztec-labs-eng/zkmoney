@@ -5,8 +5,6 @@ import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DAI, USDC, USDT, NATIVE_ETH, WETH, WBTC, CBBTC} from "@periphery/MainnetAddresses.sol";
 import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
-import {LITE_PSM_USDC_POCKET} from "@periphery/StablecoinWithdrawalExecutor.sol";
-import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
@@ -20,7 +18,6 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
-import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
@@ -29,10 +26,11 @@ import {
   DEPOSIT_SWEEP_TIP,
   REGISTRATION_SWEEP_TIP
 } from "@test/helpers/ForwardingTableFixture.sol";
-import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 
 contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   using SafeERC20 for IERC20;
+
+  address internal constant LITE_PSM_USDC_POCKET = 0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341;
 
   uint256 internal constant AMOUNT_6DEC = 2500e6;
   uint256 internal constant AMOUNT_18DEC = 2500e18;
@@ -281,7 +279,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   }
 
   function test_GivenTheQuoteInDai_WhenRegistered_ThenThePathIsExact() external {
-    (bytes32 nameHash, address owner) = _register(DAI, REGISTRATION_QUOTE_18DEC, "quote.dai", address(0));
+    (bytes32 nameHash, address owner) = _register(DAI, REGISTRATION_QUOTE_18DEC, "quote.dai");
 
     assertEq(nameRegistry.ownerOf(nameHash), owner);
     assertEq(DAI.balanceOf(TABLE_BENEFICIARY), REGISTRATION_FEE - REGISTRATION_SWEEP_TIP);
@@ -325,7 +323,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   }
 
   function _assertQuoteRegisters(IERC20 _token, uint256 _amount, string memory _salt) internal {
-    (bytes32 nameHash, address owner) = _register(_token, _amount, _salt, address(0));
+    (bytes32 nameHash, address owner) = _register(_token, _amount, _salt);
 
     assertEq(nameRegistry.ownerOf(nameHash), owner);
     assertEq(DAI.balanceOf(TABLE_BENEFICIARY), REGISTRATION_FEE - REGISTRATION_SWEEP_TIP, "the funder is paid in DAI");
@@ -356,7 +354,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     );
   }
 
-  function _register(IERC20 _token, uint256 _amount, string memory _salt, address _sm)
+  function _register(IERC20 _token, uint256 _amount, string memory _salt)
     internal
     returns (bytes32 nameHash, address owner)
   {
@@ -365,17 +363,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     nameHash = keccak256(bytes(_salt));
     (bytes memory data, address sipa, bytes memory proofs) = _prepareRegistration(_salt);
     deal(address(_token), sipa, _amount);
-    if (_sm == address(0)) {
-      SIPABase(sipa).sweep(address(_token), relayer, data, proofs);
-    } else {
-      RelayerTransaction.send(
-        relayer,
-        DepositSubsidy(_sm),
-        abi.encodeCall(
-          DepositSubsidy.sweepForSubsidy, (ISIPA(sipa), address(_token), address(operationExecutor), data, proofs)
-        )
-      );
-    }
+    SIPABase(sipa).sweep(address(_token), relayer, data, proofs);
   }
 
   function _frontRunThreePool() internal {
