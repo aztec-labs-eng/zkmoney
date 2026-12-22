@@ -57,8 +57,8 @@ export async function readTagForCommit(
 export async function verifyTag(
   page: RegistryPage,
   tag: string,
-): Promise<{ l2Address?: string; xmtpAddress?: string } | null> {
+): Promise<{ l2Address: string } | null> {
   const r = await readTagForCommit(page, tag)
   if (r.status !== "resolved") return null
-  return { l2Address: r.l2Address, xmtpAddress: r.xmtpAddress ?? undefined }
+  return { l2Address: r.l2Address }
 }

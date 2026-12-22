@@ -69,7 +69,7 @@ describe("RegistryTagResolver.resolveTag", () => {
       l2Address: L2_ADDRESS,
       rollupId: "4",
       sipaStealthPublicKey: STEALTH,
-      xmtpAddress: BOOTSTRAP,
+      bootstrapOwner: BOOTSTRAP,
     })
   })
 

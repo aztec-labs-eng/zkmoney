@@ -1,17 +1,11 @@
 /**
- * U10 — web inbox adapters + chain-native ingest. Pure-module tests: the scanner and receivers run
- * against fakes for the event source / registry, and against the real web store adapters over
- * in-memory storage.
+ * The scans' contact ports: the transfer scan runs against fakes for the event source and the
+ * Registry, and against the real contact book over memory.
  */
 
 import { describe, expect, it } from "vitest"
-import { AztecPaymentRequestCodec, type AztecPaymentRequestContent } from "@obsidion/sdk"
 import {
-  RequestBroadcaster,
-  RequestReceiver,
   createContacts,
-  createRequests,
-  memoryStore,
   transferEvents,
   type TransferEvents,
   WalletError,
@@ -27,24 +21,14 @@ import {
   isPaymentContactEntry,
   type Contact,
   type IStorageAdapter,
+  type PaymentRequest,
   type ScannedTransferEvent,
   createTagForwardResolver,
 } from "@obsidion/front-core/headless"
-import {
-  createContactsByL2,
-  createRequestSenderPolicy,
-  createRequestStoreWrites,
-} from "../../../src/flows/contacts/inboxPorts"
+import { admitsRequester, createContactsByL2 } from "../../../src/flows/contacts/contactPorts"
 
 const testContacts = () =>
   createContacts({ db: openDatabase(memoryBackend()), now: () => Date.now() })
-
-const memRequests = () =>
-  createRequests({
-    milestones: { reached: () => true },
-    db: openDatabase(memoryBackend()),
-    payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
-  })
 
 const TX_HASH = `0x${"ab".repeat(32)}`
 const SENDER_L2 = `0x${"11".repeat(32)}`
@@ -220,171 +204,32 @@ describe("createContactsByL2", () => {
   })
 })
 
-describe("createRequestStoreWrites", () => {
-  it("dates an incoming request by its send time, never later than now", async () => {
-    const now = 1_700_000_000_000
-    const requests = memRequests()
-    const receiver = new RequestReceiver(createRequestStoreWrites(requests, () => now))
-    const content = {
-      kind: "request" as const,
-      requestId: "req-sent",
-      requesterTag: "alice",
-      amountAtomic: "1",
-      decimals: 6,
-      token: TOKEN,
-      networkId: "aztec-dev",
-    }
-    await receiver.process({ content, sentAt: now - 3_600_000 })
-    await receiver.process({ content: { ...content, requestId: "req-future" }, sentAt: now + 1 })
-    const byId = new Map(requests.view.get().map((r) => [r.id, r.createdAt]))
-    expect(byId.get("req-sent")).toBe(now - 3_600_000)
-    expect(byId.get("req-future")).toBe(now)
-  })
-
-  it("lands an incoming request in the requests store and applies a decline", async () => {
-    const requests = memRequests()
-    const receiver = new RequestReceiver(createRequestStoreWrites(requests, Date.now))
-    const announce = {
-      kind: "request" as const,
-      requestId: "req-1",
-      requesterTag: "alice",
-      amountAtomic: "5000000",
-      decimals: 6,
-      token: TOKEN,
-      tokenSymbol: "DAI",
-      networkId: "aztec-dev",
-      note: "lunch",
-    }
-    expect((await receiver.process({ content: announce })).status).toBe("accepted")
-    // Duplicate delivery is a no-op.
-    expect((await receiver.process({ content: announce })).status).toBe("duplicate")
-
-    const rows = requests.view.get()
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({
-      id: "req-1",
-      contactTag: "alice",
-      asset: "DAI",
-      direction: "incoming",
-      status: "pending",
-      kind: "contact",
-      tokenAddress: TOKEN,
-      amountAtomic: "5000000",
-      tokenDecimals: 6,
-      note: "lunch",
-      networkId: "aztec-dev",
-    })
-
-    const declined = {
-      kind: "request-declined" as const,
-      requestId: "req-1",
-      networkId: "aztec-dev",
-    }
-    expect((await receiver.process({ content: declined })).status).toBe("accepted")
-    const [row] = requests.view.get()
-    expect(row.status).toBe("declined")
-  })
-
-  it("records a split payer's claim, dated no later than now, and the address they were shown", async () => {
-    const now = 1_000_000
-    const requests = memRequests()
-    const receiver = new RequestReceiver(createRequestStoreWrites(requests, () => now))
-    const requestId = `0x${"0c".repeat(32)}`
-    await requests.add({
-      id: requestId,
-      contactTag: "",
-      amountAtomic: "1000000000000000000",
-      tokenDecimals: 18,
-      asset: "DAI",
-      direction: "outgoing",
-      status: "pending",
-      createdAt: 0,
-      kind: "link",
-      split: { index: 0, share: 2 },
-    })
-    const common = { requestId, networkId: "aztec-dev" }
-    const sipaAddress = `0x${"ab".repeat(20)}`
-    await receiver.process({
-      content: { kind: "request-paid-another-way", ...common, method: 4 },
-      sentAt: now + 60_000,
-    })
-    await receiver.process({ content: { kind: "request-deposit-address", ...common, sipaAddress } })
-    expect(await requests.get(requestId)).toMatchObject({
-      claimedPaid: { method: 4, at: now },
-      sipaAddress,
-    })
-  })
-
-  it("lands a split share's request as a share, and a plain request as a plain one", async () => {
-    const sent: AztecPaymentRequestContent[] = []
-    const broadcaster = new RequestBroadcaster({
-      canMessage: async ([peer]) => ({ [peer]: true }),
-      sendRequest: async (_peer, content) => String(sent.push(content)),
-    })
-    const codec = new AztecPaymentRequestCodec()
-    const requests = memRequests()
-    const receiver = new RequestReceiver(createRequestStoreWrites(requests, Date.now))
-    const announce = {
-      recipientXmtpAddress: "0xpeer",
-      requesterTag: "alice",
-      amountAtomic: "31000000",
-      token: { address: TOKEN, symbol: "DAI", decimals: 6 },
-      networkId: "aztec-dev",
-      note: "Dinner at Taberna",
-    }
-    await broadcaster.announce({ ...announce, requestId: `0x${"0d".repeat(32)}`, splitShare: true })
-    await broadcaster.announce({ ...announce, requestId: `0x${"0e".repeat(32)}` })
-    for (const content of sent)
-      await receiver.process({ content: codec.decode(codec.encode(content)) })
-    expect((await requests.get(`0x${"0d".repeat(32)}`))?.splitShare).toBe(true)
-    expect(await requests.get(`0x${"0e".repeat(32)}`)).not.toHaveProperty("splitShare")
-  })
-})
-
-describe("createRequestSenderPolicy", () => {
+describe("admitsRequester", () => {
   const contacts = (entries: Contact[]) => ({ all: async () => entries })
   const ada: Contact = { name: "Ada", address: SENDER_L2, tag: "ada" }
 
   it("admits only tagged L2 contacts once they are blocked", async () => {
     const pending: Contact = {
       name: "kai",
-      address: "xmtp-handle",
+      address: `0x${"44".repeat(20)}`,
       addressKind: "pending-handshake",
       tag: "kai",
     }
-    const policy = createRequestSenderPolicy(contacts([ada, pending]), () => false)
-    expect(await policy.admitsRequester("ADA")).toBe(true)
-    expect(await policy.admitsRequester("kai")).toBe(false)
-    expect(await policy.admitsRequester("mina")).toBe(false)
+    const admits = (tag: string) => admitsRequester(contacts([ada, pending]), false, tag)
+    expect(await admits("ADA")).toBe(true)
+    expect(await admits("kai")).toBe(false)
+    expect(await admits("mina")).toBe(false)
   })
 })
 
 describe("requests from someone who paid the user", () => {
-  const announce = {
-    kind: "request" as const,
-    requestId: "req-alice",
-    requesterTag: "alice",
-    amountAtomic: "5000000",
-    decimals: 6,
-    token: TOKEN,
-    networkId: "aztec-dev",
-  }
-  const packet = { content: announce, senderXmtpAddresses: ["0xpeer"] }
-
   /**
-   * Contact book, request store and receiver over one storage, after alice sent 0.01 unasked, or
+   * Contact book over one storage, after alice sent 0.01 unasked, or
    * with alice as a row the wallet added (`autoAdded`), as an earlier build saved a sender.
    */
   async function afterTransfer(allowNonContacts: boolean, autoAdded = false) {
     const storage = memStorage()
     const contacts = testContacts()
-    const requests = memRequests()
-    const receiver = new RequestReceiver(
-      createRequestStoreWrites(requests, Date.now),
-      undefined,
-      { resolveXmtpBinding: async () => "0xpeer" },
-      createRequestSenderPolicy(contacts, () => allowNonContacts),
-    )
     if (autoAdded) {
       await contacts.mergeContact({
         name: "alice",
@@ -400,42 +245,40 @@ describe("requests from someone who paid the user", () => {
       await scannerOver(txStorage, createContactsByL2(contacts), events).pass(scanContext)
       expect((await contacts.all()).find((c) => c.tag === "alice")).not.toHaveProperty("autoAdded")
     }
-    /** Whether Activity and the inbox read the stored request as from a non-contact. */
+    /** Whether Activity reads a request from alice as from a non-contact. */
     const listedAsNonContact = async () => {
       const rows = (await contacts.all()).filter(isPaymentContactEntry)
-      const request = (await requests.get(announce.requestId))!
+      const request = { direction: "incoming", contactTag: "alice" } as PaymentRequest
       return isFromNonContact(request, approvedContactTags(rows.map(contactRowFromEntry)))
     }
-    return { contacts, receiver, listedAsNonContact }
+    const admitted = () => admitsRequester(contacts, allowNonContacts, "alice")
+    return { contacts, admitted, listedAsNonContact }
   }
 
   it("are admitted even while non-contacts are blocked, and listed as from a contact", async () => {
-    const { receiver, listedAsNonContact } = await afterTransfer(false)
-    expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
+    const { admitted, listedAsNonContact } = await afterTransfer(false)
+    expect(await admitted()).toBe(true)
     expect(await listedAsNonContact()).toBe(false)
   })
 
   it("from a sender an earlier build added are refused while blocked, and admitted once paying a request saves the sender", async () => {
-    const { contacts, receiver, listedAsNonContact } = await afterTransfer(false, true)
-    expect(await receiver.process(packet)).toEqual({
-      status: "ignored",
-      reason: "sender-not-admitted",
-    })
+    const { contacts, admitted, listedAsNonContact } = await afterTransfer(false, true)
+    expect(await admitted()).toBe(false)
 
     // The save contactPay makes when the user pays a request from this sender.
     await contacts.addEntry({ name: "alice", address: SENDER_L2, verified: true, tag: "alice" })
-    expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
+    expect(await admitted()).toBe(true)
     expect(await listedAsNonContact()).toBe(false)
   })
 
   it("from a sender an earlier build added are listed as from a non-contact while allowed", async () => {
-    const { receiver, listedAsNonContact } = await afterTransfer(true, true)
-    expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
+    const { admitted, listedAsNonContact } = await afterTransfer(true, true)
+    expect(await admitted()).toBe(true)
     expect(await listedAsNonContact()).toBe(true)
   })
 
   it("promotes an auto-added sender on a synced outgoing send without a recipientTag or registry read", async () => {
-    const { contacts, receiver, listedAsNonContact } = await afterTransfer(false, true)
+    const { contacts, admitted, listedAsNonContact } = await afterTransfer(false, true)
     const [existing] = await contacts.all()
     await contacts.modifyEntry({ ...existing, name: "Ally" }, { address: SENDER_L2 })
     const txStorage = await freshTxStorage(memStorage())
@@ -456,7 +299,7 @@ describe("requests from someone who paid the user", () => {
     const alice = (await contacts.all()).find((c) => c.tag === "alice")
     expect(alice).toMatchObject({ name: "Ally", address: SENDER_L2, verified: true })
     expect(alice?.autoAdded).toBeUndefined()
-    expect(await receiver.process(packet)).toEqual({ status: "accepted", kind: "request" })
+    expect(await admitted()).toBe(true)
     expect(await listedAsNonContact()).toBe(false)
   })
 
@@ -508,7 +351,7 @@ describe("createTagForwardResolver", () => {
       l2Address: SENDER_L2,
       rollupId: "aztec-dev",
       sipaStealthPublicKey: { x: 1n, y: 2n },
-      xmtpAddress: "0x00000000000000000000000000000000000000b0",
+      bootstrapOwner: "0x00000000000000000000000000000000000000b0",
     }))
     expect(await resolved.resolveL2("alice", "aztec-dev")).toEqual({ l2Address: SENDER_L2 })
 

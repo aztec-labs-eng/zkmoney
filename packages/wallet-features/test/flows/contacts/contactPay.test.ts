@@ -1,53 +1,57 @@
 /**
- * A request to a contact over in-memory fakes: the account's services are ready from the start, the
- * contact lookup answers when the test says, the client keeps every peer it sends to, and the
- * requests Store is the real one over memory.
+ * Asking a contact for funds and declining a request, over the real requests and Operations Stores
+ * in memory. The contact lookup answers when the test says, and the send fails before its proof
+ * because the session holds no secret to seal the posts with.
  */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
+  createOperations,
   createRequests,
   fixed,
+  loadRecords,
   memoryBackend,
   memoryStore,
   openDatabase,
+  type StoredRequest,
 } from "@obsidion/front-core/headless"
 import { requestFromContact, type ContactSession } from "../../../src/flows/contacts/contactPay"
+import { declineRequestById, retryRequestById } from "../../../src/flows/contacts/requestActions"
+import { requestPostState } from "../../../src/flows/requests/requestPosts"
 
 const NOW = 1_700_000_000_000
-const ALICE_XMTP = `0x${"44".repeat(20)}`
-const TOKEN = `0x${"33".repeat(32)}`
+const ALICE = `0x${"04".repeat(32)}`
+const TOKEN = `0x${"03".repeat(32)}`
 
 const asked = { tag: "alice", requesterTag: "bob", amountDisplay: "12.5", note: "Dinner" }
 
 /** A signed-in session whose contact lookup waits until `found`. */
 function world() {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
   let lookingUp!: () => void
   const lookup = new Promise<void>((resolve) => (lookingUp = resolve))
   let found!: () => void
-  const answer = new Promise<{ status: "resolved"; xmtpAddress: string }>(
-    (resolve) => (found = () => resolve({ status: "resolved", xmtpAddress: ALICE_XMTP })),
+  const answer = new Promise<{ status: "resolved"; l2Address: string }>(
+    (resolve) => (found = () => resolve({ status: "resolved", l2Address: ALICE })),
   )
-  const sent: string[] = []
+  const db = openDatabase(memoryBackend())
+  const operations = createOperations({ db, now: () => NOW })
   const requests = createRequests({
     milestones: { reached: () => true },
-    db: openDatabase(memoryBackend()),
+    db,
     payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
   })
   const session = {
+    db,
+    operations,
+    requests,
     wallet: fixed("wallet", { networkId: "aztec-dev" }),
     contractService: fixed("contractService", {}),
     account: fixed("account", {}),
     token: fixed("token", {
       fetchTokenInformation: async () => ({ address: TOKEN, symbol: "USDC", decimals: 6 }),
     }),
-    xmtpClient: fixed("xmtpClient", {
-      canMessage: async (addresses: string[]) =>
-        Object.fromEntries(addresses.map((address) => [address, true])),
-      async sendRequest(peer: string) {
-        sent.push(peer)
-        return "sent-1"
-      },
-    }),
+    identity: memoryStore({ value: { handle: "bob" } }),
+    auth: { getSecretKey: async () => undefined },
     page: {
       chain: {
         resolveTag: () => {
@@ -55,37 +59,81 @@ function world() {
           return answer
         },
       },
+      platform: { passkey: { isCancelled: () => false }, telemetry: { event: () => {} } },
+      prover: { runUserFlow: (run: () => Promise<unknown>) => run() },
       now: () => NOW,
     },
-    requests,
   } as unknown as ContactSession
-  return { session, sent, requests, lookup, found }
+  const operationRecords = () => loadRecords(operations.view)
+  /** Resolves once operation `id` failed. */
+  const failed = (id: string) =>
+    vi.waitFor(async () =>
+      expect((await operationRecords()).find((o) => o.operationId === id)?.state).toBe("failed"),
+    )
+  return { session, requests, lookup, found, operationRecords, failed }
 }
 
 describe("requestFromContact", () => {
-  it("sends the request once the contact lookup answers, and keeps its row", async () => {
+  it("keeps a request that failed to go out, to send again under the same id", async () => {
     const w = world()
     const done = requestFromContact(w.session, asked, new AbortController().signal)
     await w.lookup
     w.found()
-    await done
+    const { id } = await done
 
-    expect(w.sent).toEqual([ALICE_XMTP])
-    expect(await w.requests.all()).toMatchObject([
-      { contactTag: "alice", direction: "outgoing", status: "pending", note: "Dinner" },
-    ])
+    const [row] = await w.requests.all()
+    expect(row).toMatchObject({ id, contactTag: "alice", status: "pending", note: "Dinner" })
+    await w.failed(row!.operationId!)
+    expect(requestPostState(row!, await w.operationRecords())).toBe("failed")
+
+    await retryRequestById(w.session, id)
+    expect(await w.requests.all()).toHaveLength(1)
   })
 
-  it("sends nothing and keeps no row when the screen goes during the contact lookup", async () => {
+  it("keeps no row when the contact lookup finds no account", async () => {
     const w = world()
-    const screen = new AbortController()
-    const done = requestFromContact(w.session, asked, screen.signal)
-    await w.lookup
-    screen.abort()
-    w.found()
-
-    await expect(done).rejects.toMatchObject({ code: "aborted" })
-    expect(w.sent).toEqual([])
+    w.session.page.chain.resolveTag = async () => ({ status: "notFound" })
+    await expect(
+      requestFromContact(w.session, asked, new AbortController().signal),
+    ).rejects.toMatchObject({ code: "contact.unregistered" })
     expect(await w.requests.all()).toEqual([])
+  })
+})
+
+describe("declineRequestById", () => {
+  it("leaves a request open when its decline never went out", async () => {
+    const w = world()
+    const row: StoredRequest = {
+      id: `0x${"0c".repeat(32)}`,
+      contactTag: "alice",
+      requesterAddress: ALICE,
+      asset: "USDC",
+      direction: "incoming",
+      status: "pending",
+      createdAt: 0,
+      kind: "contact",
+      amountAtomic: "1",
+      tokenDecimals: 6,
+      tokenAddress: TOKEN,
+      networkId: "aztec-dev",
+    }
+    await w.requests.addIncoming([row])
+    expect(await declineRequestById(w.session, row.id)).toBe(true)
+    await w.failed(`request-decline_${row.id}`)
+    expect((await w.requests.all())[0]?.status).toBe("pending")
+  })
+})
+
+describe("requestPostState", () => {
+  const row = { id: "r", direction: "outgoing", status: "pending", operationId: "op" } as const
+  const inState = (state: "local" | "sent" | "failed") => [{ operationId: "op", state }]
+
+  it("offers a retry only for a request that never reached the chain", () => {
+    expect(requestPostState(row, inState("local"))).toBe("sending")
+    expect(requestPostState(row, inState("sent"))).toBeUndefined()
+    expect(requestPostState(row, [])).toBe("failed")
+    expect(requestPostState({ ...row, payerAddress: ALICE }, inState("failed"))).toBeUndefined()
+    expect(requestPostState({ ...row, status: "cancelled" }, inState("failed"))).toBeUndefined()
+    expect(requestPostState({ ...row, operationId: undefined }, [])).toBeUndefined()
   })
 })

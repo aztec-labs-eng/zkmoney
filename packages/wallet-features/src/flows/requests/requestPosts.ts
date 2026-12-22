@@ -146,6 +146,7 @@ export async function sendRequest(session: PostSession, row: StoredRequest): Pro
     throw new WalletError("wallet.notReady", "no name or token yet")
   const { tokenAddress, networkId } = row
   const address = await addressOf(session, row.contactTag)
+  await session.requests.ready
   const operationId = requestOperationId(row.id)
   await beginPublish(
     session,

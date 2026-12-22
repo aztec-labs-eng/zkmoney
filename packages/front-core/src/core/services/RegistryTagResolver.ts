@@ -44,11 +44,8 @@ export type RegistryTagResolution =
       rollupId: string
       /** secp256k1 SIPA deposit key (K1Point x‖y) — NOT the Aztec tagging key. */
       sipaStealthPublicKey: { x: bigint; y: bigint }
-      /**
-       * The recipient's messaging address: their account's bootstrap EOA, which their wallet
-       * associates with its XMTP inbox. `canMessage` is false until that wallet has started once.
-       */
-      xmtpAddress: string
+      /** The bootstrap EOA of the tag's account. */
+      bootstrapOwner: string
     }
   | { status: "notFound" }
   | { status: "staleRollup" }
@@ -90,7 +87,7 @@ export class RegistryTagResolver {
       l2Address: record.l2Address,
       rollupId: record.rollupVersion.toString(),
       sipaStealthPublicKey: record.sipaStealthPublicKey,
-      xmtpAddress: record.bootstrapOwner,
+      bootstrapOwner: record.bootstrapOwner,
     }
   }
 

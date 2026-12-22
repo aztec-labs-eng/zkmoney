@@ -33,6 +33,7 @@
     "build": "pnpm build:backend",
     "sandbox:up": "./packages/tooling/sandbox-env/scripts/dev-env/sandbox-up.sh",
     "sandbox:down": "./packages/tooling/sandbox-env/scripts/dev-env/sandbox-down.sh",
+    "demo:testnet": "VITE_NETWORK=testnet VITE_CONFIG_PROFILE_URL=https://cdn.dev.zk.money/profiles/v6/current.json VITE_CONFIG_EXPECTED_PROFILE_ID=dev-v6 VITE_NODE_URL=${VITE_NODE_URL:-https://aztec-testnet.drpc.org} pnpm --filter @obsidion/web-wallet dev --port 5173 --strictPort",
     "e2e:shared": "pnpm --filter @obsidion/e2e-harness run shared",
     "fund:sipa": "pnpm --filter @obsidion/sandbox-env oxide:sandbox:fund-sipa",
     "deployctl": "packages/tooling/deployctl/bin/deployctl"

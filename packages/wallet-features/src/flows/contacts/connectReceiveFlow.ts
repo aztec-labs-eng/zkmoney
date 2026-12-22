@@ -1,10 +1,9 @@
 /**
  * The connect landing's flow: it takes the tab's connect stash once, previews its packet, and adds
  * the contact only on the user's explicit "Add contact" (AE10). The stash is the web's, so it reaches
- * it as a dep, and the connect-back goes out on the account's messaging client.
+ * it as a dep.
  */
 import { toFailure, WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import {
   accountContacts,
   decodeInline,
@@ -62,8 +61,6 @@ export function connectReceiveFlowDeps(
     confirm: (preview) =>
       confirmConnect(preview, {
         mergeContact: (entry) => accountContacts(session).mergeContact(entry),
-        connectBackVersion: CONNECT_BACK_VERSION,
-        ownTag: own()?.handle,
       }),
     platform: session.page.platform,
   }

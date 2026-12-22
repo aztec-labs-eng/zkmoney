@@ -28,10 +28,7 @@ const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 export interface RegistryUserRecord {
   /** The recipient's L1 OxideAccount address (resolved from `nameHash`). */
   account: Address
-  /**
-   * The account's bootstrap EOA (`OxideAccount.bootstrapOwner()`). The wallet associates this
-   * address with its XMTP inbox, so it is the recipient's messaging address.
-   */
+  /** The account's bootstrap EOA (`OxideAccount.bootstrapOwner()`). */
   bootstrapOwner: Address
   /** The recipient's Aztec L2 account address (32-byte field element as hex). */
   l2Address: Hex
