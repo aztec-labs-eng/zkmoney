@@ -57,8 +57,8 @@ const auth = {
 }
 const account = { getAddress: () => USER, getAuthProvider: () => authProvider }
 
-/** `get_policy`'s return: 7 fields of config and 2 of status, then the terms, evaluator first. */
-const policyFields = [...Array(9).fill(Fr.ZERO), EVALUATOR.toField(), ...Array(11).fill(Fr.ZERO)]
+/** `get_policy`'s return: 6 fields of config and 2 of status, then the terms, evaluator first. */
+const policyFields = [...Array(8).fill(Fr.ZERO), EVALUATOR.toField(), ...Array(11).fill(Fr.ZERO)]
 
 /** A wallet whose PXE and node hold every contract, zkPassport's registry included. */
 function fakeWallet() {

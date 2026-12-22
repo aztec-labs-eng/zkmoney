@@ -32,9 +32,9 @@ const alpha3 = (code: number) =>
   String.fromCharCode((code >> 16) & 0xff, (code >> 8) & 0xff, code & 0xff)
 
 /**
- * Decodes `get_requirements`. The evaluator checked the words when it created the policy. Word 0
- * is a header of one byte a value, lowest first: age, sanctions, face match, methods and the two
- * country counts. The other words hold the country codes, the included ones first.
+ * Decodes `get_requirements`. The evaluator checks the words before the credentials contract stores
+ * them. Word 0 is a header of one byte a value, lowest first: age, sanctions, face match, methods
+ * and the two country counts. The other words hold the country codes, the included ones first.
  */
 export function decodeRequirements(words: readonly bigint[]): PolicyRequirements {
   const header = (index: number) => Number((words[0]! >> BigInt(8 * index)) & 0xffn)

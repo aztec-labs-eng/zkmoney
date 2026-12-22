@@ -34,7 +34,7 @@ export const VERIFIED_DEPLOYMENT = pinnedOxideDeployment(
               tiers: [
                 {
                   tier: 0,
-                  credentials: `0x${"c1".repeat(32)}`,
+                  credentials: `0x${"0c".repeat(32)}`,
                   policyId: "0",
                   depositLimit: "50000000000000000000000",
                 },

@@ -7,7 +7,6 @@ import { browserZkPassport } from "../../src/platform/zkPassport"
 
 const ACCOUNT = `0x${"0b".repeat(32)}`
 const OTHER = `0x${"0c".repeat(32)}`
-const KEYS = { privateKey: new Uint8Array(32).fill(1), publicKey: new Uint8Array(33).fill(2) }
 
 const opened = vi.hoisted(() => ({
   options: [] as Record<string, unknown>[],
@@ -17,9 +16,16 @@ const opened = vi.hoisted(() => ({
 // The SDK's own query builder, with no bridge behind the request.
 vi.mock("@zkpassport/sdk", async (load) => {
   const sdk = await load<typeof import("@zkpassport/sdk")>()
+  type KeyPair = { privateKey: Uint8Array; publicKey: Uint8Array }
   class ZKPassport {
+    private keys?: KeyPair
     async request(options: Record<string, unknown>) {
-      opened.options.push(options)
+      const fresh = opened.options.push(options)
+      const keys = (options.keyPairOverride as KeyPair | undefined) ?? {
+        privateKey: new Uint8Array(32).fill(fresh),
+        publicKey: new Uint8Array(33).fill(fresh),
+      }
+      this.keys = keys
       const builder = sdk.createOfflineQuery()
       const done = builder.done.bind(builder)
       const on = () => {}
@@ -27,7 +33,8 @@ vi.mock("@zkpassport/sdk", async (load) => {
         done: () => {
           opened.queries.push(done().query as Record<string, unknown>)
           return {
-            url: "https://zkpassport.id/r",
+            // As the SDK's, the link names the request by its public key.
+            url: `https://zkpassport.id/r?p=${keys.publicKey.join("")}`,
             requestId: "request",
             onRequestReceived: on,
             onGeneratingProof: on,
@@ -38,7 +45,7 @@ vi.mock("@zkpassport/sdk", async (load) => {
         },
       })
     }
-    getRequestKeyPair = () => KEYS
+    getRequestKeyPair = () => this.keys
     cancelRequest = () => {}
   }
   return { ...sdk, ZKPassport }
@@ -59,13 +66,13 @@ const POLICY: CredentialPolicy = {
   },
 }
 
-const open = (policy = POLICY, resume?: string, account = ACCOUNT) =>
+const open = (policy = POLICY, resume?: string, account = ACCOUNT, devMode = true) =>
   browserZkPassport(Network.TESTNET).open(
     {
       account,
       policy,
       domain: "zk.money",
-      devMode: true,
+      devMode,
       name: "zk.money",
       purpose: "verify",
       resume,
@@ -113,13 +120,13 @@ describe("browserZkPassport", () => {
       {
         minimumAge: 0,
         sanctions: "none",
-        faceMatch: "none",
+        faceMatch: "strict",
         methods: ["governmentSigned"],
         includedCountries: [],
         excludedCountries: [],
       },
       [1],
-      { bind },
+      { bind, facematch: { mode: "strict" } },
     ],
   ] satisfies [CredentialPolicy["requirements"], number[], object][])(
     "asks for exactly what the policy requires",
@@ -130,12 +137,30 @@ describe("browserZkPassport", () => {
     },
   )
 
+  it("asks for a proof that the evaluator still takes when the credential is issued", async () => {
+    await open()
+    // The evaluator refuses a proof a day old.
+    expect(opened.options[0]!.validity).toBeLessThan(24 * 60 * 60)
+  })
+
+  it.each([
+    ["none", true],
+    ["regular", false],
+  ] as const)(
+    "refuses a policy with face match %s, dev mode %s, before a request opens",
+    async (faceMatch, devMode) => {
+      const requirements = { ...POLICY.requirements, faceMatch }
+      await expect(
+        open({ ...POLICY, requirements }, undefined, ACCOUNT, devMode),
+      ).rejects.toMatchObject({ code: "config.invalid" })
+      expect(opened.options).toEqual([])
+    },
+  )
+
   it("takes an open request up again only for the same account, policy and terms", async () => {
-    const { resume } = await open()
-    const resumed = async (policy?: CredentialPolicy, account?: string) => {
-      await open(policy, resume, account)
-      return "keyPairOverride" in opened.options.at(-1)!
-    }
+    const { url, resume } = await open()
+    const resumed = async (policy?: CredentialPolicy, account?: string) =>
+      (await open(policy, resume, account)).url === url
     expect(await resumed()).toBe(true)
     expect(await resumed(POLICY, OTHER)).toBe(false)
     for (const changed of [

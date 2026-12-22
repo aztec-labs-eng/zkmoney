@@ -7,7 +7,6 @@ import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Capsule } from "@aztec-labs/stdlib/tx"
 import { getZkPassportRegistryArtifact } from "@obsidion/contracts"
-import { WalletError } from "@obsidion/core/errors"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import {
@@ -55,9 +54,20 @@ export interface CredentialPolicy {
   requirements: PolicyRequirements
 }
 
+export type CredentialPolicyUnusableReason = "paused" | "retired" | "unknown-schema"
+
+/** No proof can get a credential for the policy now. A new scan does not help. */
+export class CredentialPolicyUnusableError extends Error {
+  constructor(readonly reason: CredentialPolicyUnusableReason, message: string) {
+    super(message)
+    this.name = "CredentialPolicyUnusableError"
+  }
+}
+
 /**
  * What a proof for `policyId` must carry and show. Reads public state only, as `account`: a public
- * read needs a sender.
+ * read needs a sender. Throws {@link CredentialPolicyUnusableError} when `issue` would refuse every
+ * proof, so the user scans no ID for nothing.
  */
 export async function readCredentialPolicy(
   wallet: ObsidionWallet,
@@ -67,17 +77,24 @@ export async function readCredentialPolicy(
 ): Promise<CredentialPolicy> {
   const contract = await credentialsContract(wallet, credentials)
   const id = BigInt(policyId)
-  const [{ evaluator, termsVersion }, { result: scope }] = await Promise.all([
-    currentTerms(contract, id, account),
-    contract.methods.policy_scope!(id).simulate({ from: account }),
-  ])
+  const [{ evaluator, termsVersion, retired }, { result: scope }, { result: paused }] =
+    await Promise.all([
+      currentTerms(contract, id, account),
+      contract.methods.policy_scope!(id).simulate({ from: account }),
+      contract.methods.paused!().simulate({ from: account }),
+    ])
+  if (paused) throw new CredentialPolicyUnusableError("paused", `${credentials} is paused`)
+  if (retired) throw new CredentialPolicyUnusableError("retired", `policy ${policyId} is retired`)
   const evaluatorContract = await policyEvaluatorContract(wallet, evaluator)
   const [{ result: schema }, { result: words }] = await Promise.all([
     evaluatorContract.methods.schema_version!().simulate({ from: account }),
     contract.methods.get_requirements!(id, termsVersion).simulate({ from: account }),
   ])
   if (Number(schema) !== REQUIREMENTS_SCHEMA)
-    throw new WalletError("config.invalid", `unknown policy requirements schema ${schema}`)
+    throw new CredentialPolicyUnusableError(
+      "unknown-schema",
+      `unknown policy requirements schema ${schema}`,
+    )
   return {
     credentials: credentials.toString(),
     policyId,
@@ -87,14 +104,18 @@ export async function readCredentialPolicy(
   }
 }
 
-/** The evaluator and the version of the terms that `policyId` has now. */
+/** The terms that `policyId` has now, and whether it is retired. */
 async function currentTerms(contract: Contract, policyId: bigint, account: AztecAddress) {
   const { result } = await contract.methods.get_policy!(policyId).simulate({ from: account })
   const { status, terms } = result as {
-    status: { terms_version: bigint | number }
+    status: { terms_version: bigint | number; retired_at: bigint | number }
     terms: { evaluator: AztecAddress }
   }
-  return { evaluator: terms.evaluator, termsVersion: Number(status.terms_version) }
+  return {
+    evaluator: terms.evaluator,
+    termsVersion: Number(status.terms_version),
+    retired: Number(status.retired_at) !== 0,
+  }
 }
 
 /** A zkPassport proof as the capsules `issue` reads: `getAztecVerifierParameters` of zkPassport's SDK. */

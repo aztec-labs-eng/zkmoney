@@ -17,6 +17,9 @@ const AZTEC_NETWORKS: Partial<Record<Network, "aztec" | "aztec_testnet">> = {
   [Network.TESTNET]: "aztec_testnet",
 }
 
+/** How old a proof can be, seconds. The evaluator refuses one a day old; this leaves time to issue. */
+const PROOF_VALIDITY = 12 * 60 * 60
+
 interface KeyPair {
   privateKey: Uint8Array
   publicKey: Uint8Array
@@ -63,6 +66,10 @@ export function browserZkPassport(network: Network): PlatformZkPassport {
       const chain = AZTEC_NETWORKS[network]
       if (!chain)
         throw new WalletError("verified.scanFailed", `no zkPassport registry on ${network}`)
+      // The SDK makes a salted identifier only with a strict face match, or a regular one in dev mode.
+      const { faceMatch } = policy.requirements
+      if (faceMatch !== "strict" && !(devMode && faceMatch === "regular"))
+        throw new WalletError("config.invalid", `no salted identifier with face match ${faceMatch}`)
       const { ZKPassport, NullifierType, VerificationMethod, VerificationTier } = await import(
         "@zkpassport/sdk"
       )
@@ -80,6 +87,7 @@ export function browserZkPassport(network: Network): PlatformZkPassport {
           purpose,
           devMode,
           scope: policy.scope,
+          validity: PROOF_VALIDITY,
           mode: "compressed",
           uniqueIdentifierType: NullifierType.SALTED,
           allowedVerificationMethods: policy.requirements.methods.map((m) => accepted[m]),
