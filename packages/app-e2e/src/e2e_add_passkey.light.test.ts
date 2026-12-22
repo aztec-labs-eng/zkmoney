@@ -59,7 +59,7 @@ import { DOMAIN_OWNER, waitForOperation, waitForOperationStatus } from './test_u
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
-import { RESOLVER_OPERATOR_PUBLIC_KEY } from './test_utils/resolver/name_resolution.js';
+import { standInSharedSecret } from './test_utils/resolver/name_resolution.js';
 import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 import { privateR1KeyToPublicKey } from './utils.js';
 
@@ -195,13 +195,19 @@ describe('e2e_add_passkey', () => {
     });
     expect(await getAuthKeys(publicClient, owner)).toHaveLength(1);
 
+    const { sharedSecretCommitment, handover } = await standInSharedSecret({
+      chainId: BigInt(l1Client.chain.id),
+      registry: accountMetadataRegistry,
+      account: owner,
+      operator: l1Client.account.address,
+    });
     record = {
       l2Address: accountA.address.toString() as Hex,
       rollupVersion: BigInt(rollupVersion),
-      publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
+      sharedSecretCommitment,
       resolverOperator: l1Client.account.address,
     };
-    await setUserRecord(l1Client, publicClient, accountMetadataRegistry, owner, record);
+    await setUserRecord(l1Client, publicClient, accountMetadataRegistry, owner, record, handover);
   }
 
   /**

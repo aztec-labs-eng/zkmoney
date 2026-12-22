@@ -165,6 +165,9 @@ importers:
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
+      '@obsidion/front-core':
+        specifier: workspace:*
+        version: link:../front-core
       '@obsidion/l1-contracts':
         specifier: workspace:*
         version: link:../l1-contracts
@@ -183,9 +186,6 @@ importers:
       '@obsidion/oxide-relayer':
         specifier: workspace:*
         version: link:../backend/oxide-relayer
-      '@obsidion/resolver-lib':
-        specifier: workspace:*
-        version: link:../resolver-lib
       '@obsidion/resolver-proof':
         specifier: workspace:*
         version: link:../resolver-proof

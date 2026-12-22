@@ -17,32 +17,19 @@ import {
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   encodeRegistrationRecord,
+  registrationConsentDigest,
 } from '@obsidion/l1-contracts/intent.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { claimName, signDomainAuth, updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
 import { buildR1InstallUserOp } from '@obsidion/l1-contracts/r1_install.js';
 import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import { buildSipaDeployAndSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
-import {
-  type Address,
-  type Hex,
-  type PublicClient,
-  bytesToHex,
-  encodeAbiParameters,
-  keccak256,
-  toBytes,
-  zeroHash,
-} from 'viem';
+import { type Address, type Hex, type PublicClient, bytesToHex, keccak256, toBytes, zeroHash } from 'viem';
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import { hashToScalar, privateR1KeyToPublicKey } from '../../utils.js';
+import { sealSharedSecret } from '../resolver/name_resolution.js';
 
-/** The registry only accepts on-curve public keys, and no suite resolves these names, so a record carries the
- * secp256k1 generator. */
-export const SECP256K1_G = {
-  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
-  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
-};
 const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
 
 /** Hands out the NameRegistry's domain nonces. A nonce is spent registry-wide, so every claim takes the next one. */
@@ -70,6 +57,10 @@ export interface RegistrationFixture {
   /** The P-256 key the sweep installs on that account. */
   r1Key: R1PublicKeyArg;
   nameHash: Hex;
+  /** The record the sweep writes, which commits to the account's resolver shared secret. */
+  record: UserRecordArg;
+  /** The account's resolver shared secret sealed to the record's operator, which the sweep posts beside the record. */
+  handover: Hex;
   intentData: Hex;
   intentHash: Hex;
   proofs: Hex;
@@ -79,8 +70,9 @@ export interface RegistrationFixture {
 }
 
 /**
- * Builds a registration: the identity record (owner, name, metadata record), the authorizations that the sweep
- * reveals, the SIPA address that all of it commits to, and the sweep through `depositSubsidy`.
+ * Builds a registration: the identity record (owner, name, metadata record), the account's resolver shared secret sealed to the
+ * record's operator, the authorizations that the sweep reveals, the SIPA address that the record commits to, and the
+ * sweep through `depositSubsidy`.
  */
 export async function prepareRegistrationSipa(
   publicClient: PublicClient,
@@ -90,6 +82,12 @@ export async function prepareRegistrationSipa(
     domainOwner: PrivateKeyAccount;
     nonce: bigint;
     resolverOperator: Address;
+    /** The public key of `resolverOperator`'s entry, which the account's resolver shared secret is sealed to. */
+    operatorPublicKey: Uint8Array;
+    /** The account's resolver shared secret. Defaults to a random one. */
+    resolverSharedSecret?: Fr;
+    /** The key the account bootstraps from. Defaults to a random one. */
+    bootstrap?: PrivateKeyAccount;
     depositSubsidy: Address;
     operationExecutor: Address;
     token: Address;
@@ -105,13 +103,23 @@ export async function prepareRegistrationSipa(
   },
 ): Promise<RegistrationFixture> {
   const { contracts, rollupVersion } = args;
-  const bootstrap = privateKeyToAccount(generatePrivateKey());
+  const bootstrap = args.bootstrap ?? privateKeyToAccount(generatePrivateKey());
   const owner = predictAccountAddressLocally(contracts.accountFactory, bootstrap.address);
   const nameHash = keccak256(toBytes(args.name));
+  const { sharedSecretCommitment, handover } = await sealSharedSecret(
+    args.operatorPublicKey,
+    args.resolverSharedSecret ?? Fr.random(),
+    {
+      chainId: BigInt(args.chainId),
+      registry: contracts.accountMetadataRegistry,
+      account: owner,
+      operator: args.resolverOperator,
+    },
+  );
   const record: UserRecordArg = {
     l2Address: args.recipient.toString() as Hex,
     rollupVersion,
-    publicKey: SECP256K1_G,
+    sharedSecretCommitment,
     resolverOperator: args.resolverOperator,
   };
 
@@ -137,15 +145,16 @@ export async function prepareRegistrationSipa(
     resweepable: false,
   });
 
-  // Consent covers the record slice, bound to this chain, this metadata registry, and the settling address. One
-  // signature authorizes one address. The owner account validates it through ERC-1271, so the bootstrap key signs
-  // the account's ERC-7739 PersonalSign wrapper of the digest.
+  // Consent covers the record slice and the handover, bound to this chain, this metadata registry, and the settling
+  // address. One signature authorizes one address. The owner account validates it through ERC-1271, so the bootstrap
+  // key signs the account's ERC-7739 PersonalSign wrapper of the digest.
   const recordData = encodeRegistrationRecord(owner, nameHash, record);
-  const consentDigest = keccak256(
-    encodeAbiParameters(
-      [{ type: 'bytes' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }],
-      [recordData, BigInt(args.chainId), contracts.accountMetadataRegistry, sipa],
-    ),
+  const consentDigest = registrationConsentDigest(
+    recordData,
+    handover,
+    BigInt(args.chainId),
+    contracts.accountMetadataRegistry,
+    sipa,
   );
   const consentSig = await bootstrap.sign({ hash: accountPersonalSignHash(owner, args.chainId, consentDigest) });
 
@@ -180,6 +189,7 @@ export async function prepareRegistrationSipa(
     domainAuth,
     signedTerms: EMPTY_SIGNED_TERMS,
     r1Install,
+    handover,
   });
 
   const operation = buildSipaDeployAndSweepOperation({
@@ -192,7 +202,20 @@ export async function prepareRegistrationSipa(
     condition: L1OperationCondition.immediate(),
   });
 
-  return { bootstrap, owner, r1Key, nameHash, intentData, intentHash, proofs, sipa, sharedSecretSalt, operation };
+  return {
+    bootstrap,
+    owner,
+    r1Key,
+    nameHash,
+    record,
+    handover,
+    intentData,
+    intentHash,
+    proofs,
+    sipa,
+    sharedSecretSalt,
+    operation,
+  };
 }
 
 /**

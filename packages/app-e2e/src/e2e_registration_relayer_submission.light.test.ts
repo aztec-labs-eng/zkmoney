@@ -11,6 +11,16 @@ import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
 import { fetchSipaEvents, notifySipaRecipient } from '@obsidion/app-client/sipa_events.js';
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
+import {
+  RESOLVER_SLOTS,
+  type ResolverDeployment,
+  createResolverWindow,
+  deriveBootstrapKey,
+  deriveResolverSharedSecret,
+  deriveResolverSharedSecretCommitment,
+  deriveSelfSipaKey,
+  resolverPaymentFields,
+} from '@obsidion/front-core/headless';
 import { ErrorsAbi } from '@obsidion/l1-contracts/abis/Errors.js';
 import { ForwardingTableAbi } from '@obsidion/l1-contracts/abis/ForwardingTable.js';
 import { ISIPAFactoryAbi } from '@obsidion/l1-contracts/abis/ISIPAFactory.js';
@@ -18,26 +28,60 @@ import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
 import { getAuthKeys, getBootstrapOwner } from '@obsidion/l1-contracts/account.js';
 import { getUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
 import { deployDepositSubsidy, defaultSweepGasCeilings } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
-import { REGISTRATION_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
+import { DEPOSIT_SWEEP_FEE, REGISTRATION_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { deployRegistrationController } from '@obsidion/l1-contracts/deploy/deploy_registration_controller.js';
+import { deployResolverVerifierAndZkTranscriptLib } from '@obsidion/l1-contracts/deploy/deploy_resolver_verifier.js';
+import { deploySIPAResolver } from '@obsidion/l1-contracts/deploy/deploy_sipa_resolver.js';
+import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
 import {
   L1OperationCondition,
   computeL1OperationId,
   encodeL1OperationCalldata,
 } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { readAccountMetadataRegistry, readNameOf, readUserAddress, updateRegistrationController } from '@obsidion/l1-contracts/name_registry.js';
+import {
+  readAccountMetadataRegistry,
+  readNameOf,
+  readUserAddress,
+  updateRegistrationController,
+  updateResolver,
+} from '@obsidion/l1-contracts/name_registry.js';
 import { R1_INSTALL_GAS, readR1InstallGas } from '@obsidion/l1-contracts/r1_install.js';
 import { setRegistrationFactory } from '@obsidion/l1-contracts/registration_controller.js';
+import { type OperatorKeyPair, generateOperatorKeyPair } from '@obsidion/l1-contracts/resolver_shared_secret.js';
+import {
+  readLatestResolverSharedSecretHandover,
+  readOperatorPublicKey,
+} from '@obsidion/l1-contracts/resolver_shared_secret_events.js';
 import { getSipaSweeps } from '@obsidion/l1-contracts/sipa.js';
 import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
+import { deriveRecoveryCommitment } from '@obsidion/l1-contracts/sipa_recovery_commitment.js';
+import { callResolve } from '@obsidion/l1-contracts/sipa_resolver.js';
 import { buildSipaSweepOperation } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation } from '@obsidion/oxide-relayer/index.js';
-import { deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
-import { type Address, type Hex, type PublicClient, createPublicClient, getAddress, http, zeroAddress } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
+import { type RunningGatewayService, runGateway } from '@obsidion/resolver-service/index.js';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  createPublicClient,
+  decodeAbiParameters,
+  encodeFunctionData,
+  getAddress,
+  hexToBytes,
+  http,
+  parseAbiParameters,
+  toHex,
+  zeroAddress,
+} from 'viem';
+import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
+import { packetToBytes } from 'viem/ens';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { buildDepositSweepOperation } from './test_utils/deposit/deposit_l1.js';
 import {
   DomainNonces,
   type RegistrationFixture,
@@ -50,6 +94,7 @@ import { expectContractCode, expectNoContractCode, getL1PrivateKey, waitForL1 } 
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RelayerHarness, relayerDeploymentFor } from './test_utils/relayer_harness.js';
+import { ADDR_RESOLVER_ABI, SECONDS_PER_DAY } from './test_utils/resolver/name_resolution.js';
 import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
@@ -64,12 +109,16 @@ const REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
 /// The forwarding table's beneficiary, which takes every registration fee; a plain EOA stands in for the FPC funder.
 const FEE_BENEFICIARY = '0x00000000000000000000000000000000000d8190' as Address;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_REGISTRATION_RELAYER_PRIVATE_KEY';
-const RESOLVER_URL = 'http://resolver.local.invalid';
+/// What a payer sends to the address that the name resolves to.
+const PAYMENT = 10n * 10n ** 18n;
 
 /// `SIPA.sweep` plus the periphery's error library, so a reverting simulation names the error it reverted with.
 const SWEEP_ABI = [...SIPAAbi, ...ErrorsAbi] as const;
 
-/** The registration-by-deposit flow end to end over the real relayer. */
+/**
+ * The registration-by-deposit flow end to end over the real relayer, and a payment to the registered name: the resolver
+ * gateway opens the account's sealed resolver shared secret, and the wallet finds and sweeps the payment from the same shared secret.
+ */
 describe('e2e_registration_relayer_submission', () => {
   const logger = getLogger();
   const relayerPrivateKey = getL1PrivateKey(9);
@@ -90,6 +139,13 @@ describe('e2e_registration_relayer_submission', () => {
   let depositSubsidy: EthAddress;
   let operationExecutor: EthAddress;
   let resolverOperator: EthAddress;
+  /** The resolver operator's MLKEM1024-P384 key pair. Its entry publishes the public key. */
+  let operatorKey: OperatorKeyPair;
+  let depositSIPAImplementation: EthAddress;
+  /** The resolver module on the real resolution verifier, which the NameRegistry names and the gateway answers for. */
+  let sipaResolver: Address;
+  let gateway: RunningGatewayService;
+  let readL1RpcUrl: string;
   let recoveryCommitment: Fr;
   let rollupVersion: bigint;
   const domainNonces = new DomainNonces();
@@ -103,7 +159,7 @@ describe('e2e_registration_relayer_submission', () => {
     rollupVersion = BigInt(deployL1ContractsValues.rollupVersion);
     recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.random());
     expect(domainOwner.address).toBe(l1Client.account.address);
-    const readL1RpcUrl = getL1RpcUrl(rollupSetup);
+    readL1RpcUrl = getL1RpcUrl(rollupSetup);
     publicClient = createPublicClient({ chain: l1Client.chain, transport: http(readL1RpcUrl), ccipRead: false });
 
     await deployMulticall3(l1Client, logger);
@@ -119,8 +175,39 @@ describe('e2e_registration_relayer_submission', () => {
     registrationSIPAFactory = rollupSetup.registrationSIPAFactory.toString() as Address;
     accountMetadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
 
-    // The factories' table lists this suite's portal for the registration factory. A SIPA of the factory sweeps
-    // through it.
+    // Names resolve through a resolver module that verifies the gateway's proofs with the real resolution verifier.
+    const { verifier } = await deployResolverVerifierAndZkTranscriptLib(l1Client, publicClient);
+    sipaResolver = await deploySIPAResolver(
+      l1Client,
+      publicClient,
+      nameRegistry,
+      rollupSetup.depositSIPAFactory.toString() as Address,
+      verifier,
+    );
+    await updateResolver(l1Client, publicClient, nameRegistry, sipaResolver);
+
+    // The deployer is the resolver operator. Its gateway holds the operator's private key and opens each account's
+    // handover with it.
+    operatorKey = await generateOperatorKeyPair();
+    gateway = await runGateway({
+      mode: 'local',
+      operatorPrivateKey: operatorKey.privateKey,
+      operatorAddress: EthAddress.fromString(l1Client.account.address),
+      nameRegistryAddress: rollupSetup.nameRegistry,
+      resolverAddress: EthAddress.fromString(sipaResolver),
+      l1RpcUrl: readL1RpcUrl,
+      depositTokens: [EthAddress.fromString(portal.token.address)],
+      httpHost: '127.0.0.1',
+      httpPort: 0,
+      proxyKind: 'none',
+      dataDir: await mkdtemp(join(tmpdir(), 'resolver-gateway-')),
+      requestsPerHour: 100,
+      // One gateway runs, so its rate limiter and its handover cache stay in its process.
+      redisUrl: 'memory:',
+    });
+
+    // The factories' table lists this suite's portal for the deposit and the registration factory. A SIPA of either
+    // factory sweeps through it.
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
       depositSIPAFactory: rollupSetup.depositSIPAFactory,
@@ -128,9 +215,11 @@ describe('e2e_registration_relayer_submission', () => {
       forwardingTable: rollupSetup.forwardingTable,
       portal: portal.portal.address,
       token: portal.token.address,
-      resolverUrl: RESOLVER_URL,
+      resolverUrl: `http://127.0.0.1:${gateway.gateway.port}/{sender}/{data}.json`,
+      operatorPublicKey: operatorKey.publicKey,
     });
     resolverOperator = periphery.resolverOperator;
+    depositSIPAImplementation = periphery.depositSIPAImplementation;
     await waitForL1(
       l1Client,
       await l1Client.writeContract({
@@ -195,17 +284,29 @@ describe('e2e_registration_relayer_submission', () => {
 
   afterAll(async () => {
     await relayer?.stop();
+    await gateway?.stop();
     await rollupSetup?.teardown();
   });
 
-  /** A registration of `name` under this suite's controller terms, swept through its deposit subsidy. */
-  const prepareRegistration = (args: { name: string }): Promise<RegistrationFixture> =>
+  /**
+   * A registration of `name` under this suite's controller terms, swept through its deposit subsidy. The account's
+   * resolver shared secret is sealed to `operatorPublicKey`, by default the key of the operator's entry.
+   */
+  const prepareRegistration = (args: {
+    name: string;
+    bootstrap?: PrivateKeyAccount;
+    resolverSharedSecret?: Fr;
+    operatorPublicKey?: Uint8Array;
+  }): Promise<RegistrationFixture> =>
     prepareRegistrationSipa(publicClient, {
       chainId: rollupSetup.context.deployL1ContractsValues.l1Client.chain.id,
       contracts: { nameRegistry, accountMetadataRegistry, registrationSIPAFactory, accountFactory },
       domainOwner,
       nonce: domainNonces.take(),
       resolverOperator: resolverOperator.toString() as Address,
+      operatorPublicKey: args.operatorPublicKey ?? operatorKey.publicKey,
+      resolverSharedSecret: args.resolverSharedSecret,
+      bootstrap: args.bootstrap,
       depositSubsidy: depositSubsidy.toString() as Address,
       operationExecutor: operationExecutor.toString() as Address,
       token: portal.token.address,
@@ -240,6 +341,19 @@ describe('e2e_registration_relayer_submission', () => {
     return await broadcast(fixture);
   };
 
+  /** The one sweep of `sipa`, once the relayer has run it. */
+  const sweepOf = (sipa: Address, label: string) =>
+    retryUntil(
+      async () => {
+        relayer.assertHealthy();
+        const sweeps = await getSipaSweeps(publicClient, sipa);
+        return sweeps.length === 1 ? sweeps[0] : undefined;
+      },
+      label,
+      180,
+      1,
+    );
+
   it('mirrors the registration SIPA r1 install gas constants', async () => {
     const implementation = await readSIPAImplementation(publicClient, registrationSIPAFactory);
     expect(await readR1InstallGas(publicClient, implementation)).toEqual(R1_INSTALL_GAS);
@@ -252,9 +366,9 @@ describe('e2e_registration_relayer_submission', () => {
 
       const fixture = await prepareRegistration({ name: 'namehash(alice.oxide.eth)' });
 
-      // A registration bundle is one deposit subsidy call with the record, its signatures and the r1 install. It fits
-      // the 2k tier.
-      expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_2k');
+      // A registration bundle is one deposit subsidy call with the record, its signatures, the r1 install and the sealed
+      // resolver shared secret. It fits the 4k tier.
+      expect(encodeL1OperationCalldata(fixture.operation.calldata).tier.method).toBe('broadcast_l1_operation_4k');
 
       await expectNoContractCode(l1Client, fixture.owner);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
@@ -403,6 +517,148 @@ describe('e2e_registration_relayer_submission', () => {
       expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(feeBefore + REGISTRATION_FUNDER_CUT);
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
       expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'resolves a name registered with a handover through the gateway, and the wallet finds and sweeps the payment',
+    async () => {
+      const { l1Client } = rollupSetup.context.deployL1ContractsValues;
+      const { accounts, wallet } = rollupSetup.context;
+      const recipient = accounts[1];
+      const operator = getAddress(resolverOperator.toString());
+      const range = async () => ({ fromBlock: 0n, toBlock: await publicClient.getBlockNumber() });
+
+      // The wallet derives the account from its master secret: the bootstrap key fixes the account's address, and the
+      // resolver shared secret for the account's operator is sealed to the key that the operator's entry publishes.
+      const msk = Fr.random();
+      const resolverSharedSecret = deriveResolverSharedSecret(msk, operator);
+      const publicKey = await readOperatorPublicKey(publicClient, accountMetadataRegistry, operator, await range());
+      const fixture = await prepareRegistration({
+        name: 'dave.oxide.eth',
+        bootstrap: deriveBootstrapKey(msk),
+        resolverSharedSecret,
+        operatorPublicKey: hexToBytes(publicKey),
+      });
+      expect(fixture.record.sharedSecretCommitment).toBe(
+        await deriveResolverSharedSecretCommitment(msk, operator, fixture.owner),
+      );
+      await fundAndBroadcast(fixture);
+      await sweepOf(fixture.sipa, 'registration SIPA sweep');
+
+      // The sweep wrote the record with the shared secret's commitment and posted the handover beside it.
+      expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(fixture.owner);
+      expect(await getUserRecord(publicClient, accountMetadataRegistry, fixture.owner)).toMatchObject({
+        l2Address: recipient.toString(),
+        sharedSecretCommitment: fixture.record.sharedSecretCommitment,
+      });
+      const handover = await readLatestResolverSharedSecretHandover(
+        publicClient,
+        accountMetadataRegistry,
+        fixture.owner,
+        operator,
+        await range(),
+      );
+      expect(handover?.toLowerCase()).toBe(fixture.handover.toLowerCase());
+
+      // A payer resolves the name with CCIP-Read. The gateway opens the handover, proves the salt of the account's
+      // first nonce of the day, and the resolver verifies the proof against the record before it predicts the address.
+      const day = Number((await publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
+      const payer = createPublicClient({ chain: l1Client.chain, transport: http(readL1RpcUrl) });
+      const resolveData = encodeFunctionData({
+        abi: ADDR_RESOLVER_ABI,
+        functionName: 'addr',
+        args: [fixture.nameHash],
+      });
+      const [resolved] = decodeAbiParameters(
+        parseAbiParameters('address'),
+        await callResolve(payer, sipaResolver, toHex(packetToBytes('dave.oxide.eth')), resolveData),
+      );
+      await expectNoContractCode(l1Client, resolved);
+      await waitForL1(l1Client, await portal.token.write.transfer([resolved, PAYMENT]));
+
+      // The wallet derives the addresses that the resolver can hand out from the same shared secret, and finds the paid one.
+      const deployment: ResolverDeployment = {
+        portal: portal.portal.address.toString() as Address,
+        sipaFactory: rollupSetup.depositSIPAFactory.toString() as Address,
+        protocol: 'factory',
+        forwardingTable: rollupSetup.forwardingTable.toString() as Address,
+        implementation: depositSIPAImplementation.toString() as Address,
+        rollupVersion,
+        recoveryAccount: fixture.owner,
+        accountFactory,
+        tokens: [
+          {
+            address: portal.token.address,
+            symbol: await portal.token.read.symbol(),
+            decimals: await portal.token.read.decimals(),
+          },
+        ],
+        resolverOperator: operator,
+      };
+      const keys = {
+        resolverSharedSecret: (owner: Address) => deriveResolverSharedSecret(msk, owner),
+        selfSipaKey: deriveSelfSipaKey(msk),
+        recipient,
+      };
+      const now = Number((await publicClient.getBlock()).timestamp) * 1000;
+      const candidates = await createResolverWindow(RESOLVER_SLOTS)(keys, [deployment], [], now, new Set(), 2);
+      const context = { recipient, l1ChainId: l1Client.chain.id, networkId: 'e2e', now };
+      const payments = [];
+      for (const candidate of candidates) {
+        const balance = await portal.token.read.balanceOf([candidate.sipaAddress]);
+        const fields = resolverPaymentFields(
+          candidate,
+          new Map([[portal.token.address.toLowerCase(), balance]]),
+          context,
+        );
+        if (fields) {
+          payments.push({ candidate, fields });
+        }
+      }
+      expect(payments).toHaveLength(1);
+      const [{ candidate, fields }] = payments;
+      expect(getAddress(candidate.sipaAddress)).toBe(getAddress(resolved));
+      expect({ day: candidate.day, nonce: candidate.nonce }).toEqual({ day, nonce: 0 });
+      expect(fields).toMatchObject({ phase: 'sweeping', amountAtomic: PAYMENT.toString() });
+
+      // The wallet broadcasts the address's sweep with its salt, and the relayer sweeps the payment into the portal.
+      const { origin } = candidate;
+      if (origin.protocol !== 'factory') {
+        throw new Error(`The wallet derived a ${origin.protocol} address`);
+      }
+      const { intentHash } = origin;
+      const operation = buildDepositSweepOperation(
+        {
+          token: portal.token.address,
+          depositSIPAFactory: rollupSetup.depositSIPAFactory.toString() as Address,
+          depositSIPAImplementation: depositSIPAImplementation.toString() as Address,
+          depositSubsidy: depositSubsidy.toString() as Address,
+          operationExecutor: operationExecutor.toString() as Address,
+        },
+        {
+          sipa: candidate.sipaAddress,
+          intentHash,
+          intentData: encodeDepositIntentData(candidate.recipientHash as Hex),
+        },
+        { recoveryCommitment: Fr.fromHexString(origin.recoveryCommitment) },
+      );
+      const portalBalance = await portal.token.read.balanceOf([portal.portal.address.toString() as Address]);
+      await new BatchCall(wallet, [
+        notifySipaRecipient(portal.contract, recipient, {
+          sharedSecretSalt: Fr.fromHexString(candidate.messageSecret),
+          resweepable: true,
+          intentHash,
+        }),
+        broadcastL1Operation(broadcaster, operation),
+      ]).send({ from: recipient });
+      const sweep = await sweepOf(candidate.sipaAddress, 'resolved SIPA sweep');
+      expect(sweep.amount).toBe(PAYMENT - DEPOSIT_SWEEP_FEE);
+      expect(await portal.token.read.balanceOf([candidate.sipaAddress])).toBe(0n);
+      expect(await portal.token.read.balanceOf([portal.portal.address.toString() as Address])).toBe(
+        portalBalance + sweep.amount,
+      );
     },
     TIMEOUT,
   );
