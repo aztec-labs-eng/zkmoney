@@ -68,7 +68,9 @@ export const selectDepositFunders = (
     ...new Set(
       [
         ...records.flatMap((d) =>
-          d.funding !== "bridge" && d.fundingFromAddress ? [d.fundingFromAddress] : [],
+          [d.funding === "bridge" ? undefined : d.fundingFromAddress, d.ethSender].filter(
+            (a) => !!a,
+          ),
         ),
         ...bridgeIns.records.flatMap((r) =>
           !r.pays && (r.status === "pending" || r.status === "filled") ? [r.depositor] : [],
@@ -156,6 +158,13 @@ export function selectAddressFactsRead(
   return { kind: "checking" }
 }
 
+const l1Answered = ({ code, nonce, balance }: AddressFacts): boolean =>
+  code !== undefined && nonce !== undefined && balance !== undefined
+
+/** Whether an L1 read ran late or did not answer, so the facts leave something out. */
+export const factsUnread = (read: AddressFactsRead): boolean =>
+  read.kind === "timeout" || (read.kind === "read" && !l1Answered(read.facts))
+
 /** Whether the address reads as fresh, or what speaks against it. */
 export type FreshAddressVerdict =
   | "fresh" // zero nonce, zero balance, no code, no local history
@@ -174,10 +183,5 @@ export function verdictFromFacts(facts: AddressFacts): FreshAddressVerdict {
   if (facts.code) return "contract"
   if (facts.local) return facts.local.kind
   if ((facts.nonce ?? 0) > 0 || (facts.balance ?? 0n) > 0n) return "history"
-  const answered =
-    facts.code !== undefined &&
-    facts.nonce !== undefined &&
-    facts.balance !== undefined &&
-    facts.localRead
-  return answered ? "fresh" : "unknown"
+  return l1Answered(facts) && facts.localRead ? "fresh" : "unknown"
 }

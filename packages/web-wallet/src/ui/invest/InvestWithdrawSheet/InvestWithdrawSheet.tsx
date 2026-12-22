@@ -39,6 +39,7 @@ import { useScreenedAddress } from "../../parts/screening"
 import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { Warning } from "../../parts/Warning"
+import { RecipientPrivacy } from "./RecipientPrivacy/RecipientPrivacy"
 
 const QUOTE_DEBOUNCE_MS = 400
 const SCREEN_DEBOUNCE_MS = 300
@@ -248,6 +249,7 @@ export function InvestWithdrawSheet({
                 </span>
               )}
             </div>
+            {recipient && <RecipientPrivacy address={recipient} cleared={screened.cleared} />}
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>{copy.amountLabel}</span>
               <span>

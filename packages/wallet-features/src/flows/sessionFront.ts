@@ -15,6 +15,7 @@ import {
   createRequests,
   selectContactDirectory,
   createTagForwardResolver,
+  ethSender,
   createXmtpCatchUp,
   backupAddEndingReports,
   claimReversalReports,
@@ -109,6 +110,7 @@ import {
   type RegistrationSeedStores,
   type TokenServices,
   type WithdrawalSpeedupEstimator,
+  readEthSender,
 } from "@obsidion/front-core/headless"
 import {
   PaylinkService,
@@ -1129,6 +1131,11 @@ export function sessionFront(
       now: page.now,
     }),
   }
+  const ethSenders = ethSender({
+    deposits: sipaDeposits,
+    l1ChainId: page.config.l1ChainId,
+    read: (sipa, sweepTxHash) => readEthSender(page.chain.l1Client(), sipa, sweepTxHash),
+  })
   /** What the account's other ways to pay and its split bills read; null for a visitor. */
   const requesting = signedIn && {
     ...session,
@@ -1144,7 +1151,7 @@ export function sessionFront(
     ...tagged("fees", [fees.refuels]),
     ...tagged("registration", registration.tasks),
     ...tagged("sipa", [
-      ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
+      ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim, ethSenders] : []),
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
