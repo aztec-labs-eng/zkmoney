@@ -19,7 +19,6 @@ const TOKEN = '0x0000000000000000000000000000000000000006';
 const OTHER_TOKEN = '0x0000000000000000000000000000000000000016';
 const BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
-const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
 const PROVER_SUBSIDY = '0x000000000000000000000000000000000000000a';
 const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
@@ -39,7 +38,6 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     enclaveUrl: ENCLAVE_URL,
     l2Broadcaster: BROADCASTER,
     proverSubsidy: PROVER_SUBSIDY,
-    plainWithdrawalExecutor: PLAIN_WITHDRAWAL_EXECUTOR,
     operationExecutor: OPERATION_EXECUTOR,
     fpcFunder: FPC_FUNDER,
     ...overrides,
@@ -50,16 +48,7 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
 const SELECTION_FIELDS = ['portal', 'rollupVersion', 'withdrawalProtocol'];
 
 /** The fields that each bridge of a deployment has. The other fields are shared by the deployment. */
-const BRIDGE_FIELDS = [
-  'bridgeId',
-  'portal',
-  'l2Token',
-  'token',
-  'proverSubsidy',
-  'plainWithdrawalExecutor',
-  'fpcFunder',
-  'fpcBeneficiary',
-];
+const BRIDGE_FIELDS = ['bridgeId', 'portal', 'l2Token', 'token', 'proverSubsidy', 'fpcFunder', 'fpcBeneficiary'];
 
 /** A schema v5 deployment with one bridge for each entry. The shared fields come from the first entry. */
 function deployment(...entries: Record<string, unknown>[]): Record<string, unknown> {
@@ -108,14 +97,6 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
     expect(publicConfig.fpcFunder?.toString()).toBe(FPC_FUNDER);
   });
-
-  it.each([undefined, 'not an address'])(
-    'does not require or interpret withdrawal executor addresses (%s)',
-    async executor => {
-      const result = await resolve(document(entry({ plainWithdrawalExecutor: executor })));
-      expect(result.current.publicConfig.portal.toString()).toBe(PORTAL);
-    },
-  );
 
   it('throws when the pinned portal is absent, listing the available deployments', async () => {
     await expect(resolve(document(entry()), OTHER_PORTAL)).rejects.toThrow(
