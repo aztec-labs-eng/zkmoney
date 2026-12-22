@@ -46,14 +46,12 @@ the vault redeeming shares for DAI instead of taking DAI in.
 3. **The escrow deposits into Sky.** The escrow, deployed and run in one transaction by whoever runs
    it, puts the DAI into Sky's savings vault and receives sUSDS shares. It then deposits those
    shares into the sUSDS portal, with a message to Aztec naming your Savings account as the
-   recipient. The escrow holds nothing afterwards.
+   recipient. The escrow holds nothing afterward.
 4. **Your wallet claims the shares.** Once Ethereum's message settles on Aztec, usually about 40
    minutes after you signed, your wallet claims the deposit into Savings. The shares arrive as a
    private note that only you can see or spend.
 
-Nobody along the way learns who owns the funds: the withdrawal, the escrow and the deposit are
-linked to a fresh address derived from your wallet, not to your account. See
-[Privacy](/docs/privacy).
+Ethereum shows the vault, the amount and the shares bought or sold, but not your tag or total balance. See [Privacy](/docs/privacy).
 
 ### Where the yield comes from
 
@@ -88,7 +86,8 @@ treasury holdings, and Sky's governance sets the rate. zk.money takes nothing fr
    [User Risks](https://docs.sky.money/legal/skybase-international/user-risks) for the Sky
    Savings Rate, or Morpho's [Terms of Use](https://morpho.org/terms-of-use) and
    [Risks](https://docs.morpho.org/learn/resources/risks/) for Steakhouse Prime. Tick the box to
-   confirm you have read them. The sheet asks on every move into Savings.
+   confirm you have read them. The sheet asks on your first move into each vault on this device,
+   and again when the vault's terms change.
 4. **Confirm with your passkey.** Keep the tab open until the move is sent. After that the move runs
    on its own, and the activity list shows where it stands.
 

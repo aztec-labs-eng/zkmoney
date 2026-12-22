@@ -3,9 +3,14 @@ export default {
   to: "To",
   runSwap: "Run swap now",
   runMove: "Run move now",
+  releaseMove: "Release move now",
+  runRelease: "Release it now",
   moveRun:
     "No relayer has run this move. You can run it yourself: the money goes on to {to}, the tip this move set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
-  moveRecoverInstead: "Or send the DAI to an Ethereum address instead of moving it.",
+  /** A move on the multi-step executor, whose route runs in its release. */
+  moveRelease:
+    "No relayer has released this move. You can release it yourself: the funds go on to {to}, the tip this move set aside for whoever releases it comes to you, and you pay the gas. If a relayer releases it first, your transaction fails.",
+  moveRecoverInstead: "Or send the {symbol} to an Ethereum address instead of moving it.",
   moveSent: "Move sent on",
   moveSentTo: "Sent on to {to}. It shows there once it is claimed.",
   // {symbol} is DAI or the vault's share token.
@@ -15,6 +20,7 @@ export default {
   run: {
     move: "move",
     swap: "swap",
+    release: "release",
   },
   stages: {
     execute: {
@@ -30,6 +36,25 @@ export default {
   swapRun:
     "No relayer has run this swap. You can run it yourself: the recipient is paid in the token you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
   swapRecoverInstead: "Or send the DAI to an Ethereum address instead of swapping it.",
+  /** A withdrawal on the multi-step executor, whose release runs its swap or bridge. */
+  releaseRun: {
+    swap: "No relayer has released this withdrawal. You can release it yourself: the DAI is swapped into ETH and paid to the recipient, the tip this withdrawal set aside for whoever releases it comes back to your wallet, and you pay only the gas. If a relayer releases it first, your transaction fails.",
+    bridge:
+      "No relayer has released this withdrawal. You can release it yourself: the DAI is converted to {output} and bridged to {chain}, the tip this withdrawal set aside for whoever releases it comes back to your wallet, and you pay only the gas. If a relayer releases it first, your transaction fails.",
+  },
+  /** The desktop helper page picks its account after the calldata is built, so the release tips the recipient. */
+  desktopReleaseRun: {
+    swap: "No relayer has released this withdrawal. You can release it yourself: the DAI is swapped into ETH and paid to the recipient, and you pay the gas. The tip this withdrawal set aside for whoever releases it goes to the recipient too. If a relayer releases it first, your transaction fails.",
+    bridge:
+      "No relayer has released this withdrawal. You can release it yourself: the DAI is converted to {output} and bridged to {chain}, and you pay the gas. The tip this withdrawal set aside for whoever releases it goes to the recipient's address on Ethereum. If a relayer releases it first, your transaction fails.",
+  },
+  releaseUnchecked:
+    "The wallet couldn't check whether this release can complete. You can still send it, but if it can't, the transaction fails and you lose the gas.",
+  releaseRecoverInstead:
+    "Or send the DAI to an Ethereum address instead of releasing the withdrawal.",
+  /** A withdrawal a relayer or another device released or recovered while its sheet was open. */
+  releaseGone:
+    "This withdrawal changed while this sheet was open, so there is nothing left to send. Close the sheet to see where it is now.",
   savings: "Savings",
   mainAccount: "Main Account",
   moveFunds: "the move's money",
@@ -38,6 +63,7 @@ export default {
   failed: {
     move: "Move failed",
     swap: "Swap failed",
+    release: "Release failed",
     recovery: "Recovery failed",
   },
   title: {
@@ -46,6 +72,9 @@ export default {
     swapComplete: "Swap complete",
     withdrawalRecovered: "Withdrawal recovered",
     swapStuck: "Swap taking too long",
+    withdrawalStuck: "Withdrawal taking too long",
+    withdrawalReleased: "Withdrawal released",
+    withdrawalUpdated: "Withdrawal updated",
     recover: "Recover withdrawal",
   },
   close: "Close",
@@ -72,8 +101,10 @@ export default {
   copied: "copied",
   copyLink: "copy link",
   swapped: "Swapped to {output} and sent to {recipient}.",
+  bridged:
+    "Converted to {output} and bridged to {recipient} on {chain}. It arrives once the bridge fills the deposit.",
   recovered: "{amount} sent to {address}.",
   chosenAddress: "the address you chose",
-  transactionId: "Ethereum ID",
+  l1Tx: "Ethereum Tx",
   done: "Done",
 } as const

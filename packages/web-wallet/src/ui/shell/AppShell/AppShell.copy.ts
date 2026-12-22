@@ -9,11 +9,13 @@ export default {
     // Proposed copy, pending review.
     requestsCount: "{count} waiting on you",
     savings: "Savings",
-    invest: "Invest",
+    // Proposed copy, pending review: the account renamed from Invest.
+    invest: "Investments",
     activity: "Activity",
     contacts: "Contacts",
     settings: "Settings",
     comingSoon: "Coming soon",
+    new: "New",
     feedback: "Give feedback",
   },
   identity: {

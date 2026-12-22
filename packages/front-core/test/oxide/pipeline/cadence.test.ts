@@ -9,7 +9,17 @@ import {
   sipaCursorKey,
   type SipaDeposit,
 } from "../../../src/engine/deposits/sipaDeposits"
-import { DAI, FEE, PORTAL, pipelineWorld, RECIPIENT, type PipelineWorld } from "./world"
+import type { Address } from "viem"
+import {
+  DAI,
+  FEE,
+  PORTAL,
+  pipelineWorld,
+  RECIPIENT,
+  TABLE,
+  USDC,
+  type PipelineWorld,
+} from "./world"
 
 const ONE = 10n ** 18n
 const HOUR = 3_600_000
@@ -41,7 +51,7 @@ describe("the overdue republish", () => {
         kind: "deposit",
         source: { type: "slot" },
         state: "queued",
-        republishSince: w.l2.block,
+        republishSince: w.l2.block + 1,
       },
     })
     await w.store.apply(sipa.address, { type: "broadcastLanded" })
@@ -89,7 +99,7 @@ describe("the overdue republish", () => {
 
     await w.scan()
 
-    expect((await w.get(sipa.address))?.broadcast).toMatchObject({ republishSince: w.l2.block })
+    expect((await w.get(sipa.address))?.broadcast).toMatchObject({ republishSince: w.l2.block + 1 })
   })
 
   it("asks again on the next pass when the L2 head does not read", async () => {
@@ -118,6 +128,50 @@ describe("the overdue republish", () => {
     const record = await w.get(sipa.address)
     expect(record?.republishAskedAt).toBeUndefined()
     expect(record?.broadcast).toBeUndefined()
+  })
+})
+
+describe("a token the landed broadcast does not route", () => {
+  const OTHER_TABLE = "0x00000000000000000000000000000000000000d2" as Address
+  /** The origin a pass files for address 1, which every world derives alike. */
+  async function scannedOrigin(): Promise<NonNullable<SipaDeposit["origin"]>> {
+    const w = await pipelineWorld()
+    await setCursor(w, w.l1.head - 1n)
+    const sipa = await observed(w, 1)
+    await w.scan()
+    return (await w.get(sipa.address))!.origin!
+  }
+
+  const USDC_ONE = 10n ** 6n
+  it.each<[string, Address[] | undefined, Address, Address[], boolean]>([
+    ["republishes on the first pass", [USDC], TABLE, [DAI], true],
+    ["republishes a missed token held beside a routed one", [DAI], TABLE, [DAI, USDC], true],
+    ["leaves a token the broadcast routes to the relayer", [DAI, USDC], TABLE, [DAI], false],
+    ["leaves an address whose routes are unknown to the relayer", undefined, TABLE, [DAI], false],
+    ["leaves an address of another table to the relayer", [USDC], OTHER_TABLE, [DAI], false],
+  ])("%s", async (_name, tokens, table, held, republished) => {
+    const origin = { ...(await scannedOrigin()), forwardingTable: table } as SipaDeposit["origin"]
+    const w = await pipelineWorld()
+    await setCursor(w, w.l1.head - 1n)
+    const sipa = await observed(w, 1, { phase: "sweeping", startTime: Date.now() - 60_000, origin })
+    // Its broadcast landed, naming `tokens`. An older build's send named none.
+    const owed = { kind: "deposit", source: { type: "slot" } } as const
+    await w.store.apply(sipa.address, { type: "broadcastOwed", address: sipa.address, owed, at: 1 })
+    await w.store.apply(sipa.address, { type: "broadcastProving", operationId: "op" })
+    if (tokens) await w.store.apply(sipa.address, { type: "broadcastSent", tokens })
+    await w.store.apply(sipa.address, { type: "broadcastLanded" })
+    // No funding log to date it: the record's own clock stands, inside the hour.
+    for (const t of held) w.l1.setBalance(sipa.address, t, t === USDC ? USDC_ONE : ONE)
+
+    expect(await w.scan()).toMatchObject({ republished: republished ? 1 : 0 })
+    expect(await w.get(sipa.address)).toMatchObject({
+      origin: { forwardingTable: table },
+      // A republish lands only after the head it was owed at, so the broadcast that landed there
+      // never counts for it.
+      broadcast: republished
+        ? { state: "queued", republishSince: w.l2.block + 1 }
+        : { state: "landed" },
+    })
   })
 })
 

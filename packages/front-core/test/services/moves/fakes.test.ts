@@ -12,9 +12,9 @@ import {
   fakeEscrowRoutes,
   fakeL1,
   frontAccount,
+  olderEscrowBurn,
   RECOVERY_KEYS,
   SKY_HOLDING,
-  SUSDS_PORTAL,
   VAULT_HOLDING,
   VAULT_PORTAL,
 } from "./fixtures"
@@ -31,53 +31,26 @@ describe("fakeEscrowRoutes keeps the MoveRoutes contract", () => {
     amount: 100n,
     token: { address: DAI, symbol: "DAI", decimals: 18 },
     keys: RECOVERY_KEYS,
-    escrowTip: (quote) => quote.escrowTip,
+    olderBurn: olderEscrowBurn,
     recoveredToken: (route, direction) => sides(route, direction).source.token,
   })
 })
 
-describe("fakeAccount keeps the MovesAccount contract", () => {
-  movesAccountContract({
-    l1: () => fakeL1(),
-    routes: fakeEscrowRoutes,
-    account: (l1) => fakeAccount(l1, { [DAI_PORTAL]: 500n }, () => BURNED_AT_MS),
-    holding: SKY_HOLDING,
-    amount: 100n,
-    claimable: async (l1, account) => {
-      const secret = account.salts(NONCE, SKY_HOLDING.rail).recipient
-      const made = await l1.deposit(SUSDS_PORTAL, l1.commitment(secret, account.address), 98n)
-      return { ...made.deposit, secret }
-    },
-    burnedAt: async () => BURNED_AT_MS,
-    unindex: async (l1, txHash) => {
-      l1.unread.add(txHash)
-      return async () => void l1.unread.delete(txHash)
-    },
-    withhold: async (l1, messageKey) => {
-      l1.inTransit.add(messageKey)
-      return async () => void l1.inTransit.delete(messageKey)
-    },
-    unprove: async (l1, txHash) => {
-      l1.unproven.add(txHash)
-      return async () => void l1.unproven.delete(txHash)
-    },
-  })
-})
-
 describe("frontAccount keeps the MovesAccount contract", () => {
+  const amount = 1_000n * 10n ** 18n
   movesAccountContract({
     l1: () => fakeL1(),
-    routes: fakeEscrowRoutes,
+    routes: (l1) => executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
     account: (l1) => {
       const now = () => BURNED_AT_MS
       const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()), now })
-      return frontAccount(fakeAccount(l1, { [DAI_PORTAL]: 500n }, now), withdrawals, now)
+      return frontAccount(fakeAccount(l1, { [DAI_PORTAL]: 2n * amount }, now), withdrawals, now)
     },
-    holding: SKY_HOLDING,
-    amount: 100n,
+    holding: VAULT_HOLDING,
+    amount,
     claimable: async (l1, account) => {
-      const secret = account.salts(NONCE, SKY_HOLDING.rail).recipient
-      const made = await l1.deposit(SUSDS_PORTAL, l1.commitment(secret, account.address), 98n)
+      const secret = account.salts(NONCE, VAULT_HOLDING.rail).recipient
+      const made = await l1.deposit(VAULT_PORTAL, l1.commitment(secret, account.address), 98n)
       return { ...made.deposit, secret }
     },
     burnedAt: async () => BURNED_AT_MS,

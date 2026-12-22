@@ -19,6 +19,8 @@ const FIELDS: Record<Field, true> = {
   currentTxAmountCap: true,
   activeWithdrawalExecutor: true,
   holdings: true,
+  spotHoldings: true,
+  spotAssets: true,
   savingsPrice: true,
   savingsPrices: true,
 }
@@ -32,10 +34,11 @@ const PLAIN = new Set([
   "ensName",
   "teeSignerOfToken",
   "resolveTag",
+  "multiStepExecutor",
 ])
 
 /** Members that are services: each ask builds one over its fake. */
-const SERVICES = new Set(["withdrawalRails", "swapSimulator", "connectFleetSigner"])
+const SERVICES = new Set(["withdrawalRails", "connectFleetSigner"])
 
 /** Page reads over fakes of their reads: each read calls its fake again, an undefined answer as null. */
 export const fakeReads = (fakes: Record<string, (...args: never[]) => unknown>) => {

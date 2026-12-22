@@ -443,6 +443,13 @@ export type ErrorCode =
   /** A deposit address's token balance got no answer from the node, as opposed to `recovery.notErc20`. */
   | "recovery.tokenUnread"
   | "recovery.noDepositAnyVersion"
+  /**
+   * The previous version's resolver search stopped short of every nonce. `data.searched` is how
+   * many nonces of each day it checked, and where it resumes.
+   */
+  | "recovery.searchIncomplete"
+  /** The current version's resolver search stopped short of every nonce, as `recovery.searchIncomplete`. */
+  | "recovery.currentSearchIncomplete"
   | "recovery.previousVersionUnreadable"
   /** The recovery signs with a passkey the recovery account has not installed. */
   | "recovery.passkeyNotInstalled"
@@ -450,6 +457,8 @@ export type ErrorCode =
   | "recovery.deployUnknown"
   /** The deposit address holds none of the token a recovery would move. */
   | "recovery.depositEmpty"
+  /** The node refused the recovery as it would revert, so nothing was sent; `cause` says why. */
+  | "recovery.rejected"
   /** A recovery's read of a deposit address failed; its cause says why. */
   | "recovery.depositUnread"
   /** A previous version's deposit is looked up only while signed in. */
@@ -670,7 +679,10 @@ export type ErrorCode =
   | "holding.unknownBridge"
   /** A contract a holding feature needs is missing, malformed or zero; `detail` names it. */
   | "holding.unusableAddress"
-  /** The wallet reads no holding of the feature's kind or conversion; `detail` names it. */
+  /**
+   * The wallet reads no holding of the feature's kind or conversion, or no spot holding of the
+   * entry's id, token or price; `detail` names it.
+   */
   | "holding.unsupported"
   /** A vault feature's deployment has no one usable executor feature; `detail` names why. */
   | "holding.noExecutor"
@@ -682,6 +694,8 @@ export type ErrorCode =
   | "holding.noRoute"
   /** The move cannot be recovered: its rail or front cannot, or its route already ran. */
   | "move.noRecovery"
+  /** A move's burn is not proven on L1 yet, so neither its release nor its recovery can be built. */
+  | "move.notProven"
   /** The wallet does not list the holding, so it takes no move in; its funds can still leave. */
   | "move.exitOnly"
   /** The two holdings are not on one rail that swaps between its holdings; Sky's does not. */
@@ -719,6 +733,8 @@ export type ErrorCode =
   | "prover.assertionFailed"
   /** The node did not answer a request; the transport error rides as `cause`. */
   | "node.unreachable"
+  /** The published list of fixed bug reports could not be read, or did not parse. */
+  | "bugReport.fixesUnread"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   /** The browser refused the memory the page asked for. */

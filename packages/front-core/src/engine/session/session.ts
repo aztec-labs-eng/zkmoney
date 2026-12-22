@@ -39,8 +39,10 @@ import { createXmtpCursors } from "../messaging/xmtpCursors"
 import { createXmtpInbox } from "../messaging/xmtpInbox"
 import { createMoveStore } from "../moves/moves"
 import type { SavingsMoveTimings } from "../moves/savingsMoveTiming"
+import { createTermsAcceptances } from "../terms/termsAcceptances"
 import { bestEffort } from "../errors"
 import { createNotifications } from "../notifications/notifications"
+import { createBugReports } from "../bugReports/bugReports"
 import { createOperations, operationIndex } from "../operations/operations"
 import type { Leaving, Page } from "../page/page"
 import { createPaylinks } from "../paylinks/paylinks"
@@ -84,12 +86,17 @@ export interface SignInDeps {
 
 /** What the session's core reads of its page; the front's `SessionParts.page` holds more. */
 export interface CorePage extends Pick<Page, "now" | "pace"> {
-  config: { network: Network; holdings: readonly string[] | undefined }
+  config: {
+    network: Network
+    holdings: readonly string[] | undefined
+    /** The investing assets the wallet shows, in order. */
+    invest: readonly string[] | undefined
+  }
   /** The timing every Savings move shares. */
   savingsMoveTiming: SavingsMoveTimings
   /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
-  chain: Pick<ChainReads, "holdings" | "savingsPrices"> & {
+  chain: Pick<ChainReads, "holdings" | "savingsPrices" | "spotHoldings" | "spotAssets"> & {
     /** The withdrawal tracker's L1 readers; null where the pinned tuple has no withdrawal rails. */
     withdrawalRails(): Service<TrackerRails | null>
   }
@@ -294,6 +301,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     identity,
     unresolvedSends,
     notifications: createNotifications({ db, now }),
+    bugReports: createBugReports({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount({ db, operations }),
     rotationMarks: createRotationMarks({ db }),
     accountRecord,
@@ -310,6 +318,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     owedClaims: createOwedClaims({ db }),
     withdrawFunnel: createWithdrawFunnel({ db }),
     burnDurations: createBurnDurations({ db }),
+    termsAcceptances: createTermsAcceptances({ db }),
     balanceStore,
   }
   return {
@@ -425,6 +434,8 @@ export function openSession(deps: SessionDeps): Session {
     savedPreviousAccount: core.savedPreviousAccount,
     /** The accounts a passkey rotation moved the identity onto here, each with the one it left. */
     rotationMarks: core.rotationMarks,
+    /** The bug reports this device sent, and which the team fixed. */
+    bugReports: core.bugReports,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
       return core.sipaProcessingObserver()
@@ -465,6 +476,8 @@ export function openSession(deps: SessionDeps): Session {
     withdrawFunnel: core.withdrawFunnel,
     /** How long this device's recent burns took to mine. */
     burnDurations: core.burnDurations,
+    /** The third-party terms this account accepted: Savings vaults' and Across's. */
+    termsAcceptances: core.termsAcceptances,
     /** The account's last balance reads; a visitor has none. */
     balanceStore: core.balanceStore,
     /** Main's token once it is built; null before, and for a visitor. */

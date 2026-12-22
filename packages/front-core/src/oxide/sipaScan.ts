@@ -78,11 +78,13 @@ import {
   sipaRowByL2Token,
   sipaRowCredit,
   sipaRowFundingTokens,
+  sipaRowSweepTokens,
   sipaSweepRow,
   type SipaRow,
 } from "./sipaRows"
 import {
   firstFunding,
+  isNativeEth,
   NATIVE_ETH,
   inRowUnits,
   readSipaFunding,
@@ -587,7 +589,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     if (chainTime !== undefined) result.chainTime = Number(chainTime) * 1000
     await adoptStrays(deps, run, planned, strays)
     // A funded window address is recorded now; the next pass reads its history. Nobody else
-    // publishes it, so it owes its broadcast, unless it holds only ETH, which no sweep moves.
+    // publishes it, so it owes its broadcast, unless it holds only ETH that no route sweeps.
     for (const candidate of candidates) {
       const balances = held.get(candidate.sipaAddress.toLowerCase())
       if (!balances || deps.store.get(candidate.sipaAddress)) continue
@@ -1670,8 +1672,12 @@ async function scanOne(due: DueScan): Promise<void> {
 
   // What the address holds now in tokens its intent settles, swept or not: what the registration
   // tick and the screens read.
-  const held = heldBalance(observed.balances, sipaIntentRows(deps.rows, intent)).toString()
-  observe(deps, sipaAddress, { heldBalance: held })
+  const rows = sipaIntentRows(deps.rows, intent)
+  const held = heldBalance(observed.balances, rows).toString()
+  observe(deps, sipaAddress, {
+    heldBalance: held,
+    heldBalances: heldByToken(observed.balances, rows),
+  })
 
   if (sweeps.length === 0 && (deps.store.get(sipaAddress) ?? record)?.direct) {
     // A direct deposit's key holds nothing and nothing sweeps it: until its deposit is seen, the
@@ -1714,7 +1720,7 @@ async function scanOne(due: DueScan): Promise<void> {
       const read = terms[i]
       const fee = bigMax(read?.status === "fulfilled" ? read.value.fee : 0n, registrationFee)
       const txAmountCap = read?.status === "fulfilled" ? read.value.cap : 0n
-      return [row.token, ...row.swapped].map((token) => ({
+      return sipaRowSweepTokens(row).map((token) => ({
         token,
         settlesIn: row.token,
         fee,
@@ -1724,7 +1730,11 @@ async function scanOne(due: DueScan): Promise<void> {
     // `sweepable` covers the per-transaction window alone. The portal meters a global rate-limited
     // cap besides, which this sync does not read (`createSipaProcessingObserver` explains it), so a
     // balance inside the window can still be refused. An unpriced row's routes have no window.
-    const { token: fundedWith, status: funding } = await readSipaFunding(deps.publicClient, {
+    const {
+      token: fundedWith,
+      status: funding,
+      sweepableTokens,
+    } = await readSipaFunding(deps.publicClient, {
       sipa: sipaAddress,
       routes,
       accepted,
@@ -1807,9 +1817,9 @@ async function scanOne(due: DueScan): Promise<void> {
       deps.store.apply(sipaAddress, { type: "broadcastRepublish", sinceBlock, at: run.now })
     } else if (funding.balance > 0n) {
       observe(deps, sipaAddress, { phase: "sweeping", ...funded, ...scanned })
-      await republishIfOverdue(deps, run, sipaAddress)
+      await republishIfOverdue(deps, run, sipaAddress, sweepableTokens)
     } else {
-      // No sweep moves ETH, so any at a never-swept address is the user's to recover. The sweep
+      // ETH no route sweeps, at a never-swept address, is the user's to recover. The sweep
       // window is only the recent blocks, so a claimed deposit reads as unswept here too. A failed
       // read throws: falling through would heal a `recoverable` ETH record to `recovered`.
       const stored = deps.store.get(sipaAddress) ?? record
@@ -2046,26 +2056,56 @@ function covered(due: DueScan, pending: SIPAPendingSweep[] = []): SipaObservatio
   return patch
 }
 
-/** The L2 block a broadcast owed again must land from; undefined, for a later pass, if unread. */
+/**
+ * The L2 block a broadcast owed again must land from: the one after the head, so the broadcast the
+ * address already has never counts for it. Undefined, for a later pass, if unread.
+ */
 async function republishFrom(run: SyncRunContext): Promise<number | undefined> {
   const block = await bestEffort("unknown", run.l2Head())
   if (block === undefined) run.incomplete()
-  return block
+  return block === undefined ? undefined : block + 1
 }
 
 /**
  * Owes a funded SIPA's broadcast again when the relayer has left it unswept past
- * `SWEEP_OVERDUE_MS`: it dropped the operation (after 14 days) or never had it.
+ * `SWEEP_OVERDUE_MS`: it dropped the operation (after 14 days) or never had it. Funds in a token
+ * its landed broadcast routes no sweep of are overdue at once, whatever else the address holds:
+ * the relayer never rewrites an operation, so a token the table gained since waits for a new
+ * broadcast.
  */
-async function republishIfOverdue(deps: PassDeps, run: SyncRunContext, sipa: Address) {
+async function republishIfOverdue(
+  deps: PassDeps,
+  run: SyncRunContext,
+  sipa: Address,
+  sweepableTokens: readonly Address[],
+) {
   const record = deps.store.get(sipa)
-  if (deps.republishes === false || !record || run.now - record.startTime < SWEEP_OVERDUE_MS) return
+  if (deps.republishes === false || !record) return
+  const missing = sweepableTokens.some((token) => uncovered(record, token, deps.tuple))
+  if (!missing && run.now - record.startTime < SWEEP_OVERDUE_MS) return
   if (record.republishAskedAt && run.now - record.republishAskedAt < REPUBLISH_INTERVAL_MS) return
   const sinceBlock = await republishFrom(run)
   if (sinceBlock === undefined) return
   // Once per interval whatever it owes: an address with nothing to rebuild owes nothing each time.
   deps.store.apply(sipa, { type: "republishDue", at: run.now })
   deps.store.apply(sipa, { type: "broadcastRepublish", sinceBlock, at: run.now })
+}
+
+/**
+ * Whether `record`'s landed broadcast is known to route no sweep of `token`. Only an address on the
+ * pinned table counts: its broadcast rebuilds from the rows the scan priced. An unknown set is not
+ * uncovered: the relayer sweeps most addresses within seconds.
+ */
+function uncovered(record: SipaDeposit, token: Address, tuple: OxideEnvTuple): boolean {
+  const { broadcast, origin } = record
+  return (
+    broadcast?.state === "landed" &&
+    !!broadcast.tokens &&
+    !broadcast.tokens.includes(token.toLowerCase() as Address) &&
+    !!origin &&
+    origin.protocol !== "legacy-eoa" &&
+    origin.forwardingTable.toLowerCase() === tuple.forwardingTable?.toLowerCase()
+  )
 }
 
 /** The L1 block time of the latest transfer into a SIPA, ms epoch. */
@@ -2111,6 +2151,24 @@ function heldBalance(balances: ReadonlyMap<string, bigint>, rows: readonly SipaR
     }
   }
   return best.held
+}
+
+/** What `balances` hold of each token `rows` accept, by lowercased token; tokens holding none are left out. */
+function heldByToken(
+  balances: ReadonlyMap<string, bigint>,
+  rows: readonly SipaRow[],
+): Record<string, string> {
+  const held: Record<string, string> = {}
+  for (const row of rows) {
+    for (const token of [row.token, ...row.swapped]) {
+      const key = token.address.toLowerCase()
+      // The balance reader keeps ether under the zero address, where a row names it by the route's marker.
+      const balance =
+        balances.get(key) ?? (isNativeEth(key) ? balances.get(NATIVE_ETH.address) : undefined) ?? 0n
+      if (balance > 0n) held[key] = balance.toString()
+    }
+  }
+  return held
 }
 
 /** The row a record's stored fee was priced on: its funds' row, or before any funds, the default one. */

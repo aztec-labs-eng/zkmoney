@@ -1,0 +1,25 @@
+/* The sheet spaces its parts 40px apart; the check sits closer to the title it leads. */
+.mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: -16px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent-green) 16%, transparent);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+}
+
+.hint {
+  margin: 0;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+}

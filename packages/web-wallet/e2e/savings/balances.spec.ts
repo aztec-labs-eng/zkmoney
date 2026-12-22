@@ -150,9 +150,11 @@ async function move(
   const sheet = page.getByRole("dialog", { name: "Move money" })
   await sheet.getByRole("textbox", { name: "Amount to move" }).fill(typed)
   await sheet.getByRole("button", { name: "Review" }).click()
-  if (direction === "in")
-    await sheet.getByLabel("Confirm you have read and accept the terms").check()
   const confirm = sheet.getByRole("button", { name: "Confirm move" })
+  await expect(confirm).toBeVisible()
+  // A vault asks for its terms until a move into it is confirmed, then skips the box.
+  const terms = sheet.getByLabel("Confirm you have read and accept the terms")
+  if (direction === "in" && (await terms.isVisible())) await terms.check()
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   // A fee rise after the review sends nothing and shows the new fees to confirm, as a user would.
   const feesRose = page.getByRole("status").filter({ hasText: "Fees went up since your review" })
@@ -165,7 +167,7 @@ async function move(
     expect(requotes, "the move's fees kept rising after each confirm").toBeLessThan(MAX_REQUOTES)
   }
 
-  // The relayer releases the burn and runs the escrow; the settle pass claims the deposit.
+  // The relayer releases the burn, which runs the move on the executor; the settle pass claims the deposit.
   await navigateTo(page, "Accounts")
   const mine = pacedMiner()
   const samples = await watchFigures(page, CLAIM_WATCH_MS, async () => {

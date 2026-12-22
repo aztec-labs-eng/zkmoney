@@ -1,0 +1,34 @@
+/* Words that wait on a read: a bar one line high where they will sit, swept as a figure is. */
+.wordsWait {
+  display: inline-block;
+  width: 10em;
+  max-width: 100%;
+  height: 1lh;
+  vertical-align: top;
+  border-radius: 8px;
+  background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.6) 50%,
+      transparent 100%
+    ),
+    linear-gradient(rgba(var(--ink-rgb), 0.08), rgba(var(--ink-rgb), 0.08));
+  background-size: 55% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  animation: sweep 1.4s linear infinite;
+}
+
+@keyframes sweep {
+  from {
+    background-position: -123% 0;
+  }
+  to {
+    background-position: 223% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wordsWait {
+    animation: none;
+  }
+}

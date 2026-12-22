@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react"
-import { useLocation, useNavigate } from "react-router-dom"
+import { useNavigate } from "react-router-dom"
 import { formatUnits, type Address } from "viem"
 import {
   bestEffort,
@@ -21,13 +21,20 @@ import {
   depositValuation,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { ContactRow, Icon, RowChevron, SecondaryPage, Spinner, TextLink } from "@obsidion/web-ds"
+import { Icon, Spinner, TextLink } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
-import { useBack, writeClipboard } from "../../parts/hooks"
+import type { InvestCoin } from "@obsidion/wallet-features/flows/deposit/investDeposit"
+import { coinPicked } from "@obsidion/wallet-features/flows/deposit/addMoney"
+import {
+  useBridgeInvested,
+  useInvestCoins,
+} from "@obsidion/wallet-features/flows/deposit/useInvestCoins"
+import { InvestDepositSheet } from "../InvestDepositSheet/InvestDepositSheet"
+import { writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
 import {
   useRegistrationEscalated,
@@ -55,6 +62,8 @@ import { CornerButton } from "../../parts/flow/CornerButton/CornerButton"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { depositUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { sentDepositRecord } from "@obsidion/wallet-features/deposit/sentDepositRecord"
 import { AddressLimitsDetail } from "../AddressLimits"
 import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "@obsidion/wallet-features/limits/limitsCopy"
@@ -65,14 +74,10 @@ import { useTargetCapacity } from "@obsidion/wallet-features/flows/deposit/useTa
 import { fundingCapacityView } from "@obsidion/wallet-features/limits/fundingCapacity"
 import { pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import { ChangeWalletPicker, ConnectedTrailing } from "../ChangeWalletPicker/ChangeWalletPicker"
+import { ChangeWalletPicker } from "../ChangeWalletPicker/ChangeWalletPicker"
 import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPrivacyDisclaimer"
-import { MethodOption } from "../../parts/MethodOption/MethodOption"
-import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
-import { IconStack } from "../../parts/IconStack/IconStack"
-import { ChainStack } from "../../parts/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
@@ -102,7 +107,6 @@ import { depositScreenStart } from "@obsidion/wallet-features/flows/deposit/depo
 import {
   selectDemoAddress,
   selectDepositHold,
-  selectEntry,
   selectEntrySheet,
   selectQuote,
   selectSwitch,
@@ -153,23 +157,13 @@ const defaultCoin = (tokens: DepositTokens) =>
  * Deposit: pick a coin, then a sheet hands out a single-use SIPA address for THIS wallet's
  * `<tag>.<ensDomain>` to copy or scan, or funds it from a connected wallet. Anything sent there is
  * discovered and credited automatically by the SIPA sync loop mounted in WalletGate; the screen
- * watches the address itself so the sheet can say when funds are spotted. With `onClose` it is a
- * modal over Home instead of a page: the coin pick, then the same address sheet. An owed
- * registration's address takes the place of a fresh deposit address.
+ * watches the address itself so the sheet can say when funds are spotted. With `onClose` it is
+ * Home's sheet: the coin pick, then the same address sheet. With `over` it is the deposit modal over
+ * the page that opened it. An owed registration's address takes the place of a fresh deposit address.
  */
-export function DepositScreen(props: {
-  onClose?: () => void
-  /**
-   * Only the deposit modal, over the page that opened it, from the saved wallet `saved` when set:
-   * the network and coin, then how to send. Closing it calls `onClose`.
-   */
-  over?: { saved?: SavedL1Wallet; onClose: () => void }
-  /** Where the screen and its sheets open on their first showing. */
-  start?: DepositStart
-}) {
+export function DepositScreen(props: DepositScreenProps) {
   const session = useSession()
   const owed = useStore(session.owedRegistration) !== null
-  const back = useBack("/")
   // Unknown while the withdrawals load: the screen waits rather than offer a plain deposit.
   const open = useOpenRegistration(session)
   const known = open === null || open.stage !== undefined
@@ -182,18 +176,24 @@ export function DepositScreen(props: {
   const status = (
     <DepositTokensStatus failed={failed || (!!tokens && !tokens.offered.length)} onRetry={retry} />
   )
-  const close = props.onClose ?? props.over?.onClose
-  if (close) return <DepositCoinModal title={title} status={status} onClose={close} />
   return (
-    <SecondaryPage
-      title={title}
-      back={{ label: depositCopy.back, onClick: back }}
-      width="form"
-      className="ww-deposit"
-    >
-      {status}
-    </SecondaryPage>
+    <DepositCoinModal title={title} status={status} onClose={props.onClose ?? props.over.onClose} />
   )
+}
+
+type DepositScreenProps = (
+  | { onClose: () => void; over?: undefined }
+  | {
+      onClose?: undefined
+      /**
+       * The deposit modal, over the page that opened it, from the saved wallet `saved` when set:
+       * the network and coin, then how to send. Closing it calls `onClose`.
+       */
+      over: { saved?: SavedL1Wallet; onClose: () => void }
+    }
+) & {
+  /** Where the screen and its sheets open on their first showing. */
+  start?: DepositStart
 }
 
 function DepositScreenBody({
@@ -201,18 +201,14 @@ function DepositScreenBody({
   over,
   tokens,
   start: given,
-}: {
-  onClose?: () => void
-  over?: { saved?: SavedL1Wallet; onClose: () => void }
-  tokens: DepositTokens
-  start?: DepositStart
-}) {
+}: DepositScreenProps & { tokens: DepositTokens }) {
   const start = given ?? (over && { entry: { saved: over.saved } })
   const demoMode = useDemoMode()
   const analytics = useAnalytics()
   const navigate = useNavigate()
-  const back = useBack("/")
   const session = useSession()
+  const assetUnits = useAssetUnits(session)
+  const [investing, setInvesting] = useState<InvestCoin>()
   const handle = useStore(session.identity).value?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and
   // publishing a deposit address for a name that may be lost must not happen at all.
@@ -228,10 +224,6 @@ function DepositScreenBody({
   const l1 = useL1Wallet({ expectedChainId: l1ChainId, rpcUrl: l1RpcUrl })
   // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
   const bridgeMode = isDesktopL1SubmitActive()
-  // `startDeposit` in router state opens the deposit flow at its first step.
-  const location = useLocation()
-  const startDeposit = !!(location.state as { startDeposit?: boolean } | null)?.startDeposit
-  const startKey = startDeposit && !onClose ? location.key : undefined
   useOpened(() =>
     analytics.fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined),
   )
@@ -277,7 +269,7 @@ function DepositScreenBody({
   const bridging = openSheetKind?.kind === "bridge"
   const sent = openSheetKind?.kind === "sent" ? openSheetKind : undefined
   const { carried, holdError, token } = screen
-  const entry = selectEntry(screen, startKey)
+  const { entry } = screen
   const step = screen.awaiting ? "awaiting" : "address"
 
   const target = useStore(steps.target)
@@ -342,6 +334,9 @@ function DepositScreenBody({
     [holds, steps],
   )
   const coins = tokens.offered
+  const investCoins = useInvestCoins(session, tokens, coins, owed || claiming)
+  // A bridge-in to an investing asset lands as the coin its deposit address asks for.
+  const investLandings = useBridgeInvested(session, investCoins, owed || claiming)
   const settlement = settlementOf(tokens, token)
   const flow = screen.picking
   const closeFlow = () => (onClose ? onClose() : steps.pick("closed"))
@@ -388,15 +383,6 @@ function DepositScreenBody({
     (saved?: SavedL1Wallet) => beginWallet("bridge", saved),
     [beginWallet],
   )
-  /** Connects a new wallet, then opens the deposit modal to pick what it sends. */
-  const connectThenPick = () => {
-    if (bridgeMode) {
-      steps.entry({ intent: "wallet" })
-      return beginFunding()
-    }
-    steps.awaitConnect({ kind: "pick" })
-    l1.connectAnother()
-  }
   // A target's sweep takes its own fee, not the plain deposit fee. Priced in the settlement token,
   // which a stablecoin matches one to one.
   const depositFee = target
@@ -589,8 +575,6 @@ function DepositScreenBody({
   // close the picker ahead of its account: wagmi stores the connection before RainbowKit closes it,
   // and the L1 wallet hears of the close after RainbowKit's render.
   const latestScreen: DepositScreenInputs = {
-    startKey,
-    clearStart: () => navigate(".", { replace: true, state: null }),
     bridgeMode,
     resume: (kind, saved) =>
       kind === "pick" ? steps.entry({ intent: "wallet" }) : beginWallet(kind, saved),
@@ -684,7 +668,6 @@ function DepositScreenBody({
     ((await handOut.handOut()) ? (handOut.state.get().address?.address as Address) : undefined)
   // The desktop launcher signs Ethereum sends only, through its helper page.
   const canBridge = !!bridge && !!bridgeIn && !owed && !bridgeMode
-  const bridgeChains = canBridge && bridge ? bridge.chains : []
   const tagLabel = handle ? `@${handle}` : depositCopy.tagFallback
   const walletLabel = l1.account
     ? fmt(depositCopy.fromWallet, {
@@ -900,6 +883,7 @@ function DepositScreenBody({
         session={session}
         readsFills={readsBridgeFills(config)}
         record={record}
+        unit={depositUnit(assetUnits, record)}
         onClose={onDone}
       />
     ) : (
@@ -929,6 +913,7 @@ function DepositScreenBody({
           session={session}
           readsFills={readsBridgeFills(config)}
           record={arrivedShown}
+          unit={depositUnit(assetUnits, arrivedShown)}
           onClose={() => {
             steps.arrivalClosed(arrivedShown.sipaAddress)
             void clearHold({ address: arrivedShown.sipaAddress })
@@ -956,6 +941,7 @@ function DepositScreenBody({
             session={session}
             readsFills={readsBridgeFills(config)}
             record={sentRecord}
+            unit={depositUnit(assetUnits, sentRecord)}
             onClose={() => {
               steps.shut("sent")
               // A registration's deposit is in flight: asking for it again risks a second payment.
@@ -988,6 +974,7 @@ function DepositScreenBody({
         l1ChainId={l1ChainId}
         l1ChainName={chainName}
         coins={coins}
+        invested={investLandings}
         carried={carried}
         onCarry={steps.carry}
         recipient={bridgeRecipient}
@@ -1190,16 +1177,26 @@ function DepositScreenBody({
     return undefined
   }
 
-  const isConnected = (address: string) => address.toLowerCase() === l1.account?.toLowerCase()
-
   const flowModal = entry && (
     <DepositFlow
       l1ChainId={l1ChainId}
       chainName={chainName}
       coins={coins}
+      investCoins={investCoins.map(({ coin }) => coin)}
+      onInvestCoin={(coin) => {
+        setInvesting(investCoins.find((c) => c.coin.symbol === coin.symbol))
+        closeEntry()
+      }}
+      onCoinPicked={(chainId, symbol) =>
+        analytics.fireEvent(
+          "deposit_coin_picked",
+          coinPicked({ chainId, symbol }, l1ChainId, investCoins),
+        )
+      }
       token={token}
       onPickToken={steps.pickToken}
-      routes={canBridge && bridge ? bridgeRoutes(bridge, coins) : []}
+      onConnect={bridgeMode || l1.account ? undefined : () => void l1.connect()}
+      routes={canBridge && bridge ? bridgeRoutes(bridge, coins, { invested: investLandings }) : []}
       steps={opening?.steps}
       startChainId={opening?.origin?.chainId}
       startSymbol={opening?.origin?.symbol}
@@ -1270,95 +1267,19 @@ function DepositScreenBody({
     />
   )
 
-  if (over)
-    return (
-      <>
-        {/* However the flow ends, the page that opened it takes back. */}
-        {flowModal || <Opened fire={over.onClose} />}
-        {otherSheets}
-      </>
-    )
+  const investSheet = investing && (
+    <InvestDepositSheet
+      asset={investing.asset}
+      coin={investing.coin}
+      onClose={() => setInvesting(undefined)}
+    />
+  )
 
   return (
-    <SecondaryPage
-      title={depositCopy.landing.title}
-      back={{ label: depositCopy.back, onClick: back }}
-      width="wide"
-      className="ww-move-landing"
-    >
-      {claimingBlock || holdBlock || (
-        <section className="ww-move-landing__wallets">
-          <div className="ww-move-landing__intro">
-            <div className="ww-method-banners">
-              {bridgeChains.length > 0 && (
-                <MethodOption
-                  banner
-                  title={depositCopy.landing.bridgeTitle}
-                  body={depositCopy.landing.bridgeBody}
-                  testId="deposit-bridge-in"
-                  onOpen={() => steps.entry({ intent: "bridge" })}
-                >
-                  <span className="ww-deposit-banner__icons">
-                    <ChainStack
-                      chains={[{ chainId: l1ChainId, name: chainName }, ...bridgeChains]}
-                      size={26}
-                      label={fmt(depositCopy.landing.networks, {
-                        count: bridgeChains.length + 1,
-                      })}
-                    />
-                  </span>
-                </MethodOption>
-              )}
-              <MethodOption
-                banner
-                title={depositCopy.landing.addressTitle}
-                body={fmt(depositCopy.landing.addressBody, { chain: chainName })}
-                testId="deposit-show-address"
-                onOpen={() => steps.entry({ intent: "address" })}
-              >
-                <span className="ww-deposit-banner__icons">
-                  <IconStack>
-                    <ChainIcon chainId={l1ChainId} name={chainName} size={26} />
-                  </IconStack>
-                  {depositCopy.landing.moreSoon}
-                </span>
-              </MethodOption>
-            </div>
-          </div>
-          <span className="ww-move-landing__wallets-head">{depositCopy.landing.savedWallets}</span>
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet"
-            data-testid="deposit-new-address"
-            onClick={connectThenPick}
-          >
-            <span className="ww-move-landing__plus">
-              <Icon name="wallet" size={20} />
-            </span>
-            <span>
-              <b>{depositCopy.landing.connect}</b>
-              {!bridgeMode && <small>{depositCopy.landing.bridgeFrom}</small>}
-            </span>
-            <RowChevron />
-          </button>
-          {!bridgeMode && savedWallets.length > 0 && (
-            <div className="ww-move-landing__list">
-              {savedWallets.map((wallet) => (
-                <ContactRow
-                  key={wallet.address}
-                  name={wallet.name}
-                  tag={shortL1Addr(wallet.address)}
-                  isL1
-                  trailing={isConnected(wallet.address) ? <ConnectedTrailing /> : undefined}
-                  onClick={() => steps.entry({ intent: "wallet", saved: wallet })}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-      {flowModal}
+    <>
+      {/* However the flow ends, the page that opened it takes back. */}
+      {flowModal || investSheet || <Opened fire={over.onClose} />}
       {otherSheets}
-    </SecondaryPage>
+    </>
   )
 }

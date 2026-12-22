@@ -17,7 +17,7 @@ import {
 } from "@obsidion/front-core"
 import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/parts/format"
-import { defaultConfig, pageRoot } from "../../support/page"
+import { closeTestSession, defaultConfig, pageRoot } from "../../support/page"
 import copy from "@obsidion/wallet-features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { openTestSession } from "../../support/session"
@@ -104,7 +104,11 @@ vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
 import { MoveFundsSheet } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
 import { sheetQuote, vaultSwapSheetQuote } from "@obsidion/wallet-features/flows/savings/movePrice"
 
-const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
+const LINE = {
+  id: "fea-sky",
+  rail: "executor",
+  held: { portal: `0x${"5d".repeat(20)}` },
+} as HoldingLine
 const TERMS = ["https://vault.example/terms", "https://vault.example/risks"]
 const WORDS = {
   rateName: "Vault Rate",
@@ -221,6 +225,7 @@ beforeEach(() => {
 afterEach(() => {
   Object.defineProperty(session, "page", { configurable: true, value: page })
   act(() => root.unmount())
+  closeTestSession()
   host.remove()
   vi.useRealTimers()
 })
@@ -350,7 +355,7 @@ describe("MoveFundsSheet", () => {
 
   describe("with funds in vaults it can swap between", () => {
     const vaultLine = (id: string, byte: string) =>
-      ({ id, held: { portal: `0x${byte.repeat(20)}` } } as HoldingLine)
+      ({ id, rail: "executor", held: { portal: `0x${byte.repeat(20)}` } } as HoldingLine)
     const [A, B, C] = [vaultLine("fea-a", "aa"), vaultLine("fea-b", "bb"), vaultLine("fea-c", "cc")]
     /** Each vault's rate, which its card shows: B's alone is 7.2%. */
     const position = (rate: bigint): SavingsPosition => ({
@@ -912,5 +917,17 @@ describe("MoveFundsSheet, confirm step", () => {
     await review()
     expect(termsBox()!.checked).toBe(false)
     expect(button("Confirm move").disabled).toBe(true)
+  })
+
+  it("skips the terms on a later move into a vault once a move into it was confirmed", async () => {
+    await review()
+    accept()
+    await act(async () => button("Confirm move").click())
+    act(() => root.unmount())
+    root = pageRoot(host)
+    await review()
+    expect(termsBox()).toBeNull()
+    expect(host.querySelector('[data-testid="savings-terms"]')).not.toBeNull()
+    expect(button("Confirm move").disabled).toBe(false)
   })
 })

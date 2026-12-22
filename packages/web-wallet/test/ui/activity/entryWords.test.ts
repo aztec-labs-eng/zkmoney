@@ -1,4 +1,5 @@
 // @vitest-environment node
+import rowCopy from "../../../src/ui/parts/ActivityRow.copy"
 import { describe, expect, it } from "vitest"
 import type { FeedItem, MoveItem } from "@obsidion/front-core"
 import {
@@ -29,6 +30,8 @@ const ctx = (eta?: { remaining: boolean; seconds: number }): WordsContext =>
       movePrice: () => undefined,
       savingsEta: () => eta,
       depositDecimals: () => 18,
+      depositUnit: () => undefined,
+      withdrawalUnit: () => undefined,
       upgradePricing: {},
     },
     config: {},
@@ -113,6 +116,63 @@ describe("entryWords", () => {
       offer: { action: "recover" },
     })
     expect(row(recovery)[2]).toBe("$8,400.00")
+  })
+
+  it("shows a deposit with no fee stored yet at its gross, In progress, and at its net, Arriving, once one is", () => {
+    const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+    const funded = (fee?: bigint) =>
+      item({
+        kind: "deposit",
+        direction: "in",
+        pending: true,
+        intent: "deposit",
+        record: {
+          phase: "sweeping",
+          walletAddress: WALLET,
+          amountAtomic: String(120n * DOLLAR),
+          tokenAddress: DAI,
+          tokenDecimals: 18,
+          tokenSymbol: "DAI",
+          ...(fee !== undefined && { fee: String(fee) }),
+        },
+      })
+    expect(entryWords(funded(DOLLAR / 2n), ctx())).toMatchObject({
+      amount: "+$119.50",
+      label: rowCopy.status.arriving,
+    })
+    expect(entryWords(funded(), ctx())).toMatchObject({
+      amount: "$120.00",
+      label: rowCopy.status.inProgress,
+    })
+  })
+
+  it("credits an ether bridge-in on its way at its net off the fee its review quoted, and its gross, In progress, with none", () => {
+    const bridging = (sweepFee?: bigint) =>
+      item({
+        kind: "bridgeIn",
+        direction: "in",
+        pending: true,
+        record: {
+          status: "filled",
+          originChainId: 8453,
+          symbol: "ETH",
+          inputAmount: String(DOLLAR / 10n),
+          inputDecimals: 18,
+          outputToken: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+          outputSymbol: "WETH",
+          outputAmount: String((DOLLAR * 998n) / 10_000n),
+          outputDecimals: 18,
+          ...(sweepFee !== undefined && { sweepFee: String(sweepFee) }),
+        },
+      })
+    expect(entryWords(bridging(27n * 10n ** 13n), ctx())).toMatchObject({
+      amount: "+0.09953 ETH",
+      label: rowCopy.status.arriving,
+    })
+    expect(entryWords(bridging(), ctx())).toMatchObject({
+      amount: "0.0998 ETH",
+      label: rowCopy.status.inProgress,
+    })
   })
 
   it("titles a send to a bare address by the short address", () => {

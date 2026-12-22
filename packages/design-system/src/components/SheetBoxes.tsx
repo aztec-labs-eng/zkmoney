@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { useEffect, useId, useRef, useState } from "react"
-import { Icon } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 
 export interface FactHint {
   /** Accessible name of the info button. */
@@ -17,6 +17,8 @@ export interface Fact {
   value: ReactNode
   /** Breakdown behind an info icon beside the label. */
   hint?: FactHint
+  /** Beside the label in place of a hint, such as a flow's own info button. */
+  info?: ReactNode
   /** A line under the fact, across the box, as what a fee includes. */
   note?: ReactNode
   /** What the value is made of, in a box under the row that its chevron folds; open at first. */
@@ -190,6 +192,7 @@ export function FactBox({ facts, head, layout = "split", summary }: FactBoxProps
           <dt className="zkm-fact-box__label">
             {fact.label}
             {fact.hint && <FactHintButton hint={fact.hint} />}
+            {fact.info}
           </dt>
           <dd className="zkm-fact-box__value">{fact.value}</dd>
           {fact.note !== undefined && <dd className="zkm-fact-box__note">{fact.note}</dd>}
@@ -225,19 +228,41 @@ export interface InfoBoxProps {
   /** note = something to know; alert = something went wrong and needs another try; success = a
    *  check that passed, such as a pasted address. */
   tone?: "note" | "alert" | "success"
+  /** Replaces the tone's icon, as a clock for something still to happen. */
+  icon?: IconName
+  /** A small button at the end of the box, for the one thing the note lets you do. */
+  action?: { title: string; onClick: () => void; disabled?: boolean }
+  /** "status" for a note that appears in answer to something, so a screen reader says it. */
+  role?: "note" | "status"
+  testId?: string
 }
 
-/** A boxed note under a sheet's lead: calm blue-gray, pink when something went wrong, or green
+/** A boxed note under a sheet's lead: indigo, pink when something went wrong, or green
  *  for a check that passed. */
-export function InfoBox({ title, children, tone = "note" }: InfoBoxProps) {
+export function InfoBox({
+  title,
+  children,
+  tone = "note",
+  icon,
+  action,
+  role = "note",
+  testId,
+}: InfoBoxProps) {
+  const toneClass = tone === "note" ? "" : ` zkm-info-box--${tone}`
   return (
     <div
-      className={tone === "note" ? "zkm-info-box" : `zkm-info-box zkm-info-box--${tone}`}
-      role="note"
+      className={`zkm-info-box${toneClass}${action ? " zkm-info-box--action" : ""}`}
+      role={role}
+      data-testid={testId}
     >
       <Icon
         name={
-          tone === "alert" ? "alert-fill" : tone === "success" ? "check-circle" : "information-fill"
+          icon ??
+          (tone === "alert"
+            ? "alert-fill"
+            : tone === "success"
+            ? "check-circle"
+            : "information-line")
         }
         size={16}
         className="zkm-info-box__icon"
@@ -246,6 +271,16 @@ export function InfoBox({ title, children, tone = "note" }: InfoBoxProps) {
         {title && <div className="zkm-info-box__title">{title}</div>}
         <div className="zkm-info-box__body">{children}</div>
       </div>
+      {action && (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--neutral zkm-info-box__action"
+          disabled={action.disabled}
+          onClick={action.onClick}
+        >
+          {action.title}
+        </button>
+      )}
     </div>
   )
 }
@@ -298,7 +333,12 @@ export function ChoiceCard({
           disabled={disabled}
           onChange={() => onChange(value)}
         />
-        <span className="zkm-choice-card__radio" aria-hidden />
+        <span
+          className={["zkm-choice-card__radio zkm-radio", checked && "zkm-radio--on"]
+            .filter(Boolean)
+            .join(" ")}
+          aria-hidden
+        />
         <span className="zkm-choice-card__text">
           <span className="zkm-choice-card__title-row">
             <span className="zkm-choice-card__label">{label}</span>

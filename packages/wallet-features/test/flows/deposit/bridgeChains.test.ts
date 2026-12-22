@@ -50,17 +50,25 @@ describe("firstDepositNetwork", () => {
 
   it("opens a wallet's flow on the wallet's chain over the remembered one", () => {
     expect(first({ intent: "wallet", walletChainId: 42161, lastNetwork: 8453 })).toBe(42161)
-    expect(first({ intent: "wallet", walletChainId: L1, lastNetwork: 8453 })).toBe(L1)
+    expect(first({ intent: "wallet", walletChainId: 10, lastNetwork: 8453 })).toBe(8453)
+    expect(first({ walletChainId: 42161 })).toBe(L1)
   })
 
-  it("falls back to the remembered, then the preferred chain when the wallet's is not offered", () => {
-    expect(first({ intent: "wallet", walletChainId: 10, lastNetwork: 42161 })).toBe(42161)
-    expect(first({ intent: "wallet", walletChainId: 10 })).toBe(8453)
+  it("opens on the remembered chain, else on the L1, with or without a way picked", () => {
+    expect(first({ lastNetwork: 42161 })).toBe(42161)
+    expect(first({})).toBe(L1)
+    expect(first({ intent: "wallet", lastNetwork: 8453 })).toBe(8453)
+    expect(first({ intent: "wallet" })).toBe(L1)
   })
 
-  it("keeps an address on the L1 and a bridge off it, whatever the wallet's chain", () => {
-    expect(first({ intent: "address", walletChainId: 8453, lastNetwork: 8453 })).toBe(L1)
-    expect(first({ intent: "bridge", walletChainId: 42161, lastNetwork: L1 })).toBe(8453)
+  it("opens on the L1 when the remembered chain is no longer offered", () => {
+    expect(first({ intent: "wallet", lastNetwork: 10 })).toBe(L1)
+  })
+
+  it("keeps an address on the L1 and a bridge off it", () => {
+    expect(first({ intent: "address", lastNetwork: 8453 })).toBe(L1)
+    expect(first({ intent: "bridge", lastNetwork: L1 })).toBe(8453)
+    expect(first({ intent: "bridge", lastNetwork: 42161 })).toBe(42161)
   })
 })
 
@@ -105,21 +113,37 @@ const coin = (symbol: string, swapped = false) => ({ symbol, swapped } as Deposi
 
 describe("bridgeLanding", () => {
   const coins = [coin("DAI"), coin("USDC", true), coin("USDT", true)]
+  /** ETH's investing landing: the native coin its deposit address asks for. */
+  const eth = coin("ETH")
+  const invested = [eth]
+  const token = (symbol: string) => ({ symbol, address: `0x${"0a".repeat(20)}` })
+  const native = (symbol: string) => ({ symbol })
 
-  it("lands USDC and USDT as themselves, and any other token as USDC", () => {
-    expect(bridgeLanding(coins, "USDC")).toBe(coins[1])
-    expect(bridgeLanding(coins, "USDT")).toBe(coins[2])
-    expect(bridgeLanding(coins, "DAI")).toBe(coins[1])
-    expect(bridgeLanding(coins, "ETH")).toBe(coins[1])
-    expect(bridgeLanding(coins, "WBTC")).toBe(coins[1])
-    expect(bridgeLanding(coins.slice(0, 2), "USDT")).toBe(coins[1])
+  it.each([
+    ["USDC as itself", coins, token("USDC"), coins[1]],
+    ["USDT as itself", coins, token("USDT"), coins[2]],
+    ["DAI as USDC", coins, token("DAI"), coins[1]],
+    ["WBTC as USDC", coins, token("WBTC"), coins[1]],
+    ["USDT as USDC where the table offers no USDT", coins.slice(0, 2), token("USDT"), coins[1]],
+    ["a chain's own ETH as the ETH investing coin", coins, native("ETH"), eth],
+    ["a contract named ETH, such as a chain's WETH, as USDC", coins, token("ETH"), coins[1]],
+    [
+      "a chain's own ETH as USDC while no investing asset takes it",
+      coins,
+      native("ETH"),
+      coins[1],
+      [] as DepositTokenOption[],
+    ],
+  ])("lands %s", (_, offered, origin, landing, investedCoins = invested) => {
+    expect(bridgeLanding(offered, origin, investedCoins)).toBe(landing)
   })
 
-  it("lands nothing where the table offers no USDC for a token Across swaps", () => {
-    expect(bridgeLanding([coin("DAI")], "DAI")).toBeUndefined()
-    expect(bridgeLanding([coin("DAI")], "ETH")).toBeUndefined()
-    expect(bridgeLanding([coin("DAI")], "USDT")).toBeUndefined()
-    expect(bridgeLanding(coins, undefined)).toBeUndefined()
+  it.each([
+    ["DAI with no USDC", [coin("DAI")], token("DAI"), invested],
+    ["USDT with no USDC", [coin("DAI")], token("USDT"), invested],
+    ["no token", coins, undefined, invested],
+  ])("lands nothing for %s", (_, offered, origin, investedCoins) => {
+    expect(bridgeLanding(offered, origin, investedCoins)).toBeUndefined()
   })
 })
 
@@ -146,11 +170,26 @@ describe("bridgeCredit", () => {
 
   it("credits a DAI origin's USDC landing as approximate DAI", () => {
     const coins = [dai, usdc]
-    expect(bridgeCredit(coins, bridgeLanding(coins, "DAI"))).toEqual({ coin: dai, approx: true })
+    expect(bridgeCredit(coins, bridgeLanding(coins, { symbol: "DAI", address: DAI }))).toEqual({
+      coin: dai,
+      approx: true,
+    })
   })
 
   it("names a landing that is its own row token, as exact", () => {
     expect(bridgeCredit([dai, usdc], dai)).toEqual({ coin: dai, approx: false })
+  })
+
+  it("names ether, which the sweep wraps 1:1 into its WETH row, as exact", () => {
+    const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+    const weth: DepositTokenOption = { ...dai, symbol: "WETH", address: WETH, settlesIn: WETH }
+    const ether: DepositTokenOption = {
+      ...weth,
+      symbol: "ETH",
+      address: "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE",
+      swapped: true,
+    }
+    expect(bridgeCredit([weth], ether)).toEqual({ coin: weth, approx: false })
   })
 
   it("names the landing where its row token is not offered", () => {
@@ -178,7 +217,7 @@ describe("bridgeRoutes", () => {
   }
 
   it("lists the chains with a token to bridge now, in profile order, every token with a landing", () => {
-    const routes = bridgeRoutes(bridge, [coin("USDC")])
+    const routes = bridgeRoutes(bridge, [coin("USDC")], { invested: [coin("ETH")] })
     expect(routes.map((r) => r.chain.name)).toEqual(["Base", "Arbitrum"])
     expect(routes[1]!.tokens.map((t) => t.symbol)).toEqual(["ETH", "USDC"])
   })
@@ -194,6 +233,18 @@ describe("bridgeRoutes", () => {
     const routes = bridgeRoutes(bridge, [coin("USDC")], { sameToken: true })
     expect(routes.map((r) => r.chain.name)).toEqual(["Base", "Arbitrum"])
     expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC"])
+  })
+
+  it.each([
+    [
+      "lists ETH beside the stablecoins with its investing landing",
+      [coin("ETH")],
+      ["USDC", "ETH", "USDT"],
+    ],
+    ["still lists ETH with no investing landing, which lands as USDC", [], ["USDC", "ETH", "USDT"]],
+  ])("%s", (_, invested, symbols) => {
+    const routes = bridgeRoutes(bridge, [coin("USDC")], { invested })
+    expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(symbols)
   })
 })
 
@@ -364,6 +415,14 @@ describe("bridgeRefusedFee", () => {
     fee: 0n,
     outputAmount: 3000n * 10n ** 18n,
   } as BridgeInQuote
+  const ethRate = { inputAmount: 10n ** 18n, fee: 0n, outputAmount: 10n ** 18n } as BridgeInQuote
+  /** An ETH landing: 18 decimals, its deposit fee in ETH. */
+  const eth = {
+    refused: { amount: 10n ** 15n, fee: 10n ** 15n },
+    inDecimals: 18,
+    depositFee: "0.0003",
+    landing: "ETH",
+  }
 
   it.each([
     ["a dollar coin's whole fee in dollars", {}, "$3.71"],
@@ -381,6 +440,16 @@ describe("bridgeRefusedFee", () => {
       "another coin's bridge fee in that coin without a quote",
       { dollars: false, inDecimals: 18, typed: 10n ** 15n, symbol: "ETH" },
       "0.0011 ETH",
+    ],
+    [
+      "an ETH landing's whole fee in ETH at the last quote's rate",
+      { dollars: false, typed: 10n ** 15n, symbol: "ETH", rate: ethRate, ...eth },
+      "0.0013 ETH",
+    ],
+    [
+      "an ETH landing's exact output fee in ETH",
+      { dollars: false, exactOutput: true, output: 10n ** 15n, symbol: "ETH", ...eth },
+      "0.0013 ETH",
     ],
     ["nothing without a refusal", { refused: undefined }, undefined],
     ["nothing for a zero amount", { refused: { amount: 0n, fee: 1n } }, undefined],
@@ -408,6 +477,19 @@ describe("bridgeDepositFee", () => {
 
   it("asks to land the target plus the deposit fee", () => {
     expect(needed(2_220_000_000_000_000_000n)).toBe(2_620_000_000_000_000_000n)
+  })
+
+  it("reaches Investments in ETH's own decimals, less its deposit fee in ETH", () => {
+    const { atomic, arriving: arrivingEth } = bridgeDepositFee(
+      { symbol: "ETH", decimals: 18 },
+      "0.00027",
+    )
+    expect(atomic).toBe(270_000_000_000_000n)
+    expect(arrivingEth(99_828_613_074_422_562n)).toEqual({
+      atomic: 99_558_613_074_422_562n,
+      amount: "0.09955",
+      symbol: "ETH",
+    })
   })
 })
 

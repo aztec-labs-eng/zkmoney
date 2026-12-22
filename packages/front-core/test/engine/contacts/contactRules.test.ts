@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
   addEntry,
-  addOrMergeContact,
-  approveAutoAdded,
+  mergeContact,
+  approveContact,
+  approveContacts,
   contactIds,
   importContacts,
   isValidContact,
@@ -10,6 +11,7 @@ import {
   removeEntry,
   updateL1WalletContact,
   upsertL1WalletContact,
+  upsertL1WalletContacts,
   type Contact,
   type StoredContact,
 } from "../../../src/engine/contacts/contacts"
@@ -93,7 +95,7 @@ describe("adding a person the wallet added", () => {
   })
 })
 
-describe("addOrMergeContact", () => {
+describe("mergeContact", () => {
   it.each<[string, StoredContact[], Contact, Partial<StoredContact>[], "entry" | "held"]>([
     ["adds a new contact and returns it", stored(), l2(), [{ tag: ALICE }], "entry"],
     [
@@ -132,14 +134,14 @@ describe("addOrMergeContact", () => {
       "held",
     ],
   ])("%s", (_, book, entry, after, returned) => {
-    const [next, result] = addOrMergeContact(book, entry, ids(book))
+    const [next, result] = mergeContact(book, entry, ids(book))
     expect(fields(next, after)).toEqual(after)
     if (returned === "entry") expect(result).toBe(entry)
     else expect(result).toEqual(next[0])
   })
 })
 
-describe("approveAutoAdded", () => {
+describe("approveContact", () => {
   it.each<[string, StoredContact[], string, boolean]>([
     [
       "approves the wallet's L2 row at the address, in any case",
@@ -150,9 +152,24 @@ describe("approveAutoAdded", () => {
     ["finds none at another address", stored(l2({ autoAdded: true })), B, false],
     ["finds none for a contact the user added", stored(l2()), A, false],
   ])("%s", (_, book, address, approved) => {
-    const [next, result] = approveAutoAdded(book, address)
+    const [next, result] = approveContact(book, address)
     expect(result !== undefined).toBe(approved)
     expect(next[0].autoAdded).toBe(approved ? undefined : book[0].autoAdded)
+  })
+})
+
+describe("approveContacts", () => {
+  it("approves matching autoAdded L2 rows case-insensitively and ignores non-L2 or empty targets", () => {
+    const book = stored(
+      l2({ address: A, autoAdded: true }),
+      l2({ name: "bob", tag: "bob", address: B }),
+      { name: "Wallet", address: A, addressKind: "ethereum-l1", autoAdded: true },
+      { name: "Pending", address: A, addressKind: "pending-handshake", autoAdded: true },
+    )
+    expect(approveContacts(book, [])[1]).toBe(0)
+    const [next, count] = approveContacts(book, [A.toUpperCase(), B])
+    expect(count).toBe(1)
+    expect(next.map((c) => c.autoAdded)).toEqual([undefined, undefined, true, true])
   })
 })
 
@@ -210,6 +227,26 @@ describe("merging L1 wallets", () => {
       1,
     )
     expect(next[0].name).toBe(LABEL)
+  })
+})
+
+describe("upsertL1WalletContacts", () => {
+  it("skips live and tombstoned replaced addresses and counts what it applied", () => {
+    const [REPLACED, TOMB_REPLACED, TOMB] = ["33", "44", "55"].map((h) => "0x" + h.repeat(20))
+    const book = stored(l1("metamask", { replacedAddresses: [REPLACED] }), {
+      ...l1("rainbow", { deletedAt: 5, replacedAddresses: [TOMB_REPLACED] }),
+      address: TOMB,
+    })
+    const inputs = [L1, REPLACED, TOMB_REPLACED].map((address) => ({
+      name: "External Wallet",
+      address,
+      provider: "manual",
+      provenance: "saved-recipient" as const,
+      lastUsedAt: 10,
+    }))
+    const [next, applied] = upsertL1WalletContacts(book, inputs, 100, ids(book))
+    expect(applied).toBe(1)
+    expect(next.map((c) => c.address)).toEqual([L1, TOMB])
   })
 })
 

@@ -1,0 +1,73 @@
+/* The page an unknown path serves. It follows the visitor's color scheme: the dark `.wl` chrome of
+   src/waitlist/waitlist.css, or the light one of its general list. The 404 itself is the design
+   system's, shared with the wallet, so this page maps its tokens onto the site's. */
+@import "../home/shared/base.css";
+@import "../../../design-system/src/notFound/notFound.css";
+
+.nf {
+  --font-display: var(--font);
+  --text-primary: var(--night-ink);
+  --text-secondary: var(--night-muted);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--night);
+  color: var(--night-ink);
+}
+
+.nf-top {
+  display: flex;
+  align-items: center;
+  height: 72px;
+  padding-inline: var(--gutter);
+}
+
+.nf-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 24px;
+  letter-spacing: -0.6px;
+  text-decoration: none;
+}
+
+.nf-brand img {
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--border-card);
+}
+
+.nf-main {
+  display: flex;
+  flex-grow: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px var(--gutter) 96px;
+}
+
+@media (prefers-color-scheme: light) {
+  .nf {
+    --text-primary: var(--ink);
+    --text-secondary: var(--muted);
+    background: var(--surface-soft);
+    color: var(--ink);
+  }
+
+  .nf-brand img {
+    box-shadow: 0 0 0 1px var(--line);
+  }
+}
+
+@media (min-width: 900px) {
+  .nf-top {
+    height: 96px;
+    padding-inline: 48px;
+  }
+}
+
+@media (max-height: 500px) {
+  .nf-main {
+    padding-bottom: 32px;
+  }
+}

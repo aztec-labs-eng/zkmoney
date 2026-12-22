@@ -14,6 +14,64 @@
     "xmtpEnv": "dev",
     "rollupVersion": "679261766"
   },
+  "portals": {
+    "main": ["0xa9604F4C0f27937D9e8D2534308F104b8f625afd"],
+    "savings": [
+      {
+        "id": "fea-sky-0468b991",
+        "portal": "0x7D4e1F7358277717958b248c86A42B8f469ce8D3",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "DaiUsds"
+      }
+    ],
+    "invest": [
+      {
+        "id": "eth",
+        "portal": "0x87Aae1283F63105739e2026F222c1ac9427A3Dc2",
+        "price": {
+          "kind": "defillama",
+          "coin": "ethereum:0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+        },
+        "market": { "kind": "coinmarketcap", "id": 1027 }
+      },
+      {
+        "id": "tsta",
+        "portal": "0xECD9027001Fe2D7213dc975e702DbCeF5645e984",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "Curve",
+        "price": {
+          "kind": "defillama",
+          "coin": "ethereum:0x8aD3c73F833d3F9A523aB01476625F269aEB7Cf0"
+        },
+        "maxSlippageBps": 300,
+        "pool": "0x5BDF8F913023afE0B248582C247f90406dF3463a"
+      },
+      {
+        "id": "tstb",
+        "portal": "0x4Fab8606a7b35eDeb1f64bc1097585dC35ed2cF2",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "Curve",
+        "price": {
+          "kind": "defillama",
+          "coin": "ethereum:0x9d275685dc284C8eB1C79f6ABA7a63Dc75ec890a"
+        },
+        "maxSlippageBps": 300,
+        "pool": "0x5BDF8F913023afE0B248582C247f90406dF3463a"
+      },
+      {
+        "id": "tstc",
+        "portal": "0x7b086f7353DceB1aA386F41fA0A7efe8a6Ed8bc9",
+        "base": "0xa9604F4C0f27937D9e8D2534308F104b8f625afd",
+        "conversion": "Curve",
+        "price": {
+          "kind": "defillama",
+          "coin": "ethereum:0xc845b2894dbddd03858fd2d643b4ef725fe0849d"
+        },
+        "maxSlippageBps": 300,
+        "pool": "0x5BDF8F913023afE0B248582C247f90406dF3463a"
+      }
+    ]
+  },
   "holdingCopy": {
     "fea-sky-0468b991": {
       "rateName": "Sky Savings Rate",
@@ -31,6 +89,38 @@
           "url": "https://docs.sky.money/legal/skybase-international/user-risks"
         }
       ]
+    }
+  },
+  "invest": ["eth", "tsta", "tstb", "tstc"],
+  "investCopy": {
+    "eth": {
+      "name": "Ether",
+      "symbol": "ETH",
+      "about": "Ether is Ethereum's native coin. It pays network fees on Ethereum.",
+      "description": "Ethereum is the decentralized world computer. Ether is the native coin that powers the network. Hold it privately here, on zk.money.\n\nDigital assets such as Ether (ETH) are subject to price volatility.",
+      "priceFrom": "DefiLlama",
+      "risk": "The price can go up or down"
+    },
+    "tsta": {
+      "name": "Tesla",
+      "symbol": "TSLA",
+      "about": "A Testnet token (TSTA) that stands for one share of Tesla.",
+      "priceFrom": "DefiLlama, from Tesla xStock (TSLAx)",
+      "risk": "The price can go up or down"
+    },
+    "tstb": {
+      "name": "Apple",
+      "symbol": "AAPL",
+      "about": "A Testnet token (TSTB) that stands for one share of Apple.",
+      "priceFrom": "DefiLlama, from Apple xStock (AAPLx)",
+      "risk": "The price can go up or down"
+    },
+    "tstc": {
+      "name": "Nvidia",
+      "symbol": "NVDA",
+      "about": "A Testnet token (TSTC) that stands for one share of Nvidia.",
+      "priceFrom": "DefiLlama, from Nvidia xStock (NVDAx)",
+      "risk": "The price can go up or down"
     }
   },
   "oxidePeriphery": {

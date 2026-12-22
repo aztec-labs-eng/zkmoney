@@ -29,12 +29,14 @@ import {
   type UpgradeRun,
 } from "@obsidion/front-core"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
+import type { ArrivingNet } from "@obsidion/wallet-features/flows/deposit/arrivingNet"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { upgradeStepLabel } from "@obsidion/wallet-features/migration/upgradeStep"
 import { PAYLINK_ROW_STATUS, PAYLINK_ROW_TITLE } from "@obsidion/wallet-features/paylink/paylinkRow"
 import { fmt } from "../../lib/fmt"
 import copy from "./ActivityRow.copy"
 import { rowTimestamp, tokenAmount, usdFigure } from "./format"
+import { assetFigure } from "@obsidion/wallet-features/format"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 
@@ -129,16 +131,23 @@ export function depositHeadline(
 }
 
 /**
- * A deposit's gross: ETH sent by mistake in ETH, the stables in dollars. The detail sheet shows
- * every ETH digit; a row trims them, or a long figure squeezes out the row's label.
+ * A deposit's gross: ETH sent by mistake in ETH, an investing asset in its `unit`, the stables in
+ * dollars. The detail sheet shows every digit of a coin; a row trims them, or a long figure
+ * squeezes out the row's label.
  */
 export function depositGrossFigure(
   record: SipaDeposit,
   precision: "full" | "row" = "full",
   /** The row token's, which the record's amounts are in. */
   decimals?: number,
+  /** The symbol the row token counts in, when it is an investing asset's. */
+  unit?: string,
 ): string {
-  const { grossDisplay } = depositAmounts(record, decimals)
+  const { grossAtomic, grossDisplay } = depositAmounts(record, decimals)
+  if (unit)
+    return precision === "row"
+      ? assetFigure(grossAtomic, decimals ?? DEFAULT_DECIMALS, unit)
+      : `${grossDisplay} ${unit}`
   if (!isNativeEth(record.tokenAddress)) return usdFigure(grossDisplay)
   return `${precision === "row" ? tokenAmount(grossDisplay) : grossDisplay} ETH`
 }
@@ -154,24 +163,61 @@ export function depositRowAmount(
   exitable: boolean,
   /** The row token's, which the record's amounts are in. */
   decimals?: number,
+  /** The symbol the row token counts in, when it is an investing asset's. */
+  unit?: string,
+  /**
+   * What a deposit on its way credits where the record stores no fee: the net off the fee its
+   * bridge-in quoted, or `unknown`, when the row shows its gross.
+   */
+  net?: ArrivingNet,
 ): string {
   const amounts = depositAmounts(record, decimals)
-  const gross = depositGrossFigure(record, "row", decimals)
+  const gross = depositGrossFigure(record, "row", decimals, unit)
   if (neverCreditsL2(record.phase)) return gross
+  const credit = (atomic: bigint) =>
+    unit
+      ? `+${assetFigure(atomic, decimals ?? DEFAULT_DECIMALS, unit)}`
+      : `+${usdFigure(formatUnits(atomic, decimals ?? DEFAULT_DECIMALS))}`
   // An exact net needs a stored fee or a stored net; crediting a record with neither hands the user the fee.
   if ((amounts.feeKnown || record.netAmount != null) && amounts.netAtomic > 0n)
-    return `+${usdFigure(formatUnits(amounts.netAtomic, decimals ?? DEFAULT_DECIMALS))}`
+    return credit(amounts.netAtomic)
+  if (typeof net === "bigint" && !exitable && amounts.grossAtomic > 0n) return credit(net)
   // A gross of zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable || amounts.grossAtomic > 0n ? gross : DETECTING_AMOUNT
 }
 
 /**
- * The badge under a deposit row's amount, from `DEPOSIT_PHASE_COPY` so the row, the detail sheet
- * and the bell read the same word. A claimed deposit carries no badge.
+ * The badge under a deposit row's amount, which its detail sheet reads too. On its way in it is
+ * {@link arrivingRowLabel} of its `net`; else the phase's word from `DEPOSIT_PHASE_COPY`. A claimed
+ * deposit carries no badge.
  */
-export function depositRowStatusLabel(record: SipaDeposit): StatusLabel | undefined {
+export function depositRowStatusLabel(
+  record: SipaDeposit,
+  net?: ArrivingNet,
+): StatusLabel | undefined {
+  if (depositOnItsWay(record)) return arrivingRowLabel(net)
   return DEPOSIT_PHASE_COPY[shownSipaPhase(record)].pill as StatusLabel | undefined
 }
+
+/**
+ * The badge for a deposit on its way in, whose `net` its row shows: Arriving at its exact net, In
+ * progress while no fee is stored and the row shows its gross.
+ */
+export function arrivingRowLabel(net: ArrivingNet | undefined): StatusLabel {
+  return net === "unknown" ? copy.status.inProgress : copy.status.arriving
+}
+
+/** Whether `record` is between its funds leaving the sender and reaching Aztec. */
+export function depositOnItsWay(record: SipaDeposit): boolean {
+  return ON_ITS_WAY.has(shownSipaPhase(record))
+}
+
+const ON_ITS_WAY: ReadonlySet<ReturnType<typeof shownSipaPhase>> = new Set([
+  "funding",
+  "funded",
+  "broadcast",
+  "sweeping",
+])
 
 /** An upgrade's row status (`upgradeRunStep`), which the row draws a badge for. */
 export function upgradeRowStatusLabel(run: UpgradeRun): StatusLabel | undefined {
@@ -263,7 +309,7 @@ export function txRowView(item: TxItem, now: number): ActivityRowView {
     counterparty,
     contact: item.contact,
     counterpartyTag: item.counterpartyTag,
-    avatarIcon: link ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
+    avatarIcon: link ? "link" : tx.status === "pending" ? "clock" : undefined,
     timestamp: rowTimestamp(tx.timestamp, now),
     timestampMs: tx.timestamp,
     amount: `${item.direction === "out" ? "-" : "+"}${usdCents(item.amount)}`,

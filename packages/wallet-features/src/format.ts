@@ -32,6 +32,15 @@ export function usdAtomicFloor(atomic: bigint, decimals: number = DEFAULT_DECIMA
   return usdFromCents(toCents(atomic, decimals, false))
 }
 
+/**
+ * `$0.10` from base units with the cents truncated, or `<$0.01` for a charge under a cent, so a
+ * charge never reads as free.
+ */
+export function usdCharge(atomic: bigint, decimals: number = DEFAULT_DECIMALS): string {
+  const cents = toCents(atomic, decimals, false)
+  return atomic > 0n && cents === 0n ? "<$0.01" : usdFromCents(cents)
+}
+
 /** `$12,480`: whole dollars from base units, the cents dropped. */
 export function usdWhole(atomic: bigint, decimals: number): string {
   return `$${(atomic / 10n ** BigInt(decimals)).toLocaleString("en-US")}`
@@ -65,9 +74,44 @@ export function usdFigure(display: string): string {
 
 const FINE: ReadonlySet<string> = new Set(["ETH", "WETH", "BTC", "WBTC", "CBBTC", "TBTC"])
 
+/** Whether a coin's amounts read in its own units: an ETH or BTC coin, never a stablecoin. */
+export const countsInOwnUnits = (symbol: string): boolean => FINE.has(symbol.toUpperCase())
+
 /** The decimals a coin's amounts show: 5 for ETH and BTC coins, 2 for stablecoins. */
 export function displayDecimals(symbol: string): number {
-  return FINE.has(symbol.toUpperCase()) ? 5 : 2
+  return countsInOwnUnits(symbol) ? 5 : 2
+}
+
+/**
+ * `0.04213 ETH`: `units` floored to the decimals the coin shows, or to `places.max`, so a figure
+ * never states more than there is, and padded to `places.min`. Units too few to show read as less
+ * than the smallest figure, never as none.
+ */
+export function assetFigure(
+  units: bigint,
+  decimals: number,
+  symbol: string,
+  places: { min?: number; max?: number } = {},
+): string {
+  return `${assetAmount(units, decimals, symbol, places)} ${symbol}`
+}
+
+/** {@link assetFigure} without the symbol: `0.04213`. */
+export function assetAmount(
+  units: bigint,
+  decimals: number,
+  symbol: string,
+  places: { min?: number; max?: number } = {},
+): string {
+  const most = Math.min(places.max ?? displayDecimals(symbol), decimals)
+  const scale = 10n ** BigInt(most)
+  const shown = units / 10n ** BigInt(decimals - most)
+  if (units > 0n && shown === 0n) return `<0.${"1".padStart(most, "0")}`
+  const fraction = String(shown % scale)
+    .padStart(most, "0")
+    .replace(/0+$/, "")
+    .padEnd(Math.min(places.min ?? 0, most), "0")
+  return `${shown / scale}${fraction ? `.${fraction}` : ""}`
 }
 
 /** What a bridge token is shown as: its label, else its symbol. */

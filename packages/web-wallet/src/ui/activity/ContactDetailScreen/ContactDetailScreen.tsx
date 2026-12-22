@@ -31,7 +31,6 @@ import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ActionPill,
-  avatarColors,
   BackButton,
   DateDivider,
   DropdownMenu,
@@ -65,6 +64,8 @@ import { useFeed } from "../useFeed"
 import { MessagingBanner } from "../../contacts/MessagingBanner/MessagingBanner"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
+import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
+import { chatUnit, depositUnit } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../parts/activityView"
@@ -134,6 +135,7 @@ export function ContactDetailScreen() {
 function ContactDetail() {
   const analytics = useAnalytics()
   const session = useSession()
+  const assetUnits = useAssetUnits(session)
   const navigate = useNavigate()
   const openDeposit = useOpenDeposit()
   const activationFirst = useActivationFirst()
@@ -221,8 +223,8 @@ function ContactDetail() {
     (a, b) => a.today === b.today && sameChat(a.items, b.items),
   )
   const messages = useMemo(
-    () => thread.items.map((item) => chatMessageOf(item, thread.today)),
-    [thread],
+    () => thread.items.map((item) => chatMessageOf(item, thread.today, chatUnit(assetUnits, item))),
+    [thread, assetUnits],
   )
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const withdrawOpen = useActionVerdict(session, "withdraw", demo) === "open"
@@ -448,7 +450,7 @@ function ContactDetail() {
       const state = remindStateOf(m.id, requests.find((r) => r.id === m.id)?.remindedAt)
       return [
         {
-          label: copy.actions.cancel,
+          label: copy.actions.cancelRequest,
           onClick: () => setRequestDetail({ id: m.id, step: "confirm" }),
         },
         {
@@ -600,10 +602,13 @@ function ContactDetail() {
                 contact={{ addressKind: chat.addressKind, provider: entry.l1Wallet?.provider }}
                 name={isL1 ? header.title : l2ContactLabel(entry) ?? handle}
                 size={36}
+                saved={saved}
               />
             }
             name={name}
-            badge={saved ? (compact ? copy.kindShort : copy.kind)[kind] : undefined}
+            badge={
+              saved && kind !== "friend" ? (compact ? copy.kindShort : copy.kind)[kind] : undefined
+            }
             subtitle={subtitle}
           />
         </span>
@@ -764,7 +769,7 @@ function ContactDetail() {
                 person={{
                   name: l2ContactLabel(entry) ?? handle,
                   handle: `@${handle}`,
-                  colors: avatarColors(handle),
+                  saved,
                 }}
                 amount={
                   <input
@@ -935,6 +940,7 @@ function ContactDetail() {
           requestId={requestDetail.id}
           initialStep={requestDetail.step}
           tag={handle}
+          saved={saved}
           onClose={() => setRequestDetail(undefined)}
         />
       )}
@@ -968,6 +974,7 @@ function ContactDetail() {
           session={session}
           readsFills={readsBridgeFills(session.page.config)}
           record={depositDetail.record}
+          unit={depositUnit(assetUnits, depositDetail.record)}
           onClose={() => setDepositDetail(undefined)}
         />
       )}

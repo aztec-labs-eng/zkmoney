@@ -276,6 +276,11 @@ export interface SipaDeposit {
    */
   heldBalance?: string
   /**
+   * What the rail last observed at the SIPA of each accepted token it holds, by lowercased token,
+   * raw units of that token. Read with `heldBalance` and the sweeps, so the three agree.
+   */
+  heldBalances?: Record<string, string>
+  /**
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
    * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is
    * only ever the log's. A bridge fill's is its relayer: `depositFunder` reads who sent a deposit.
@@ -305,6 +310,14 @@ export interface SipaDeposit {
   /** The address's broadcast, owed by this wallet until it lands. */
   broadcast?: SipaBroadcast
 }
+
+/**
+ * The L1 token a deposit settles in, in lowercase: the row token its address swaps or wraps the
+ * funds into, else the token sent. It names the account the deposit lands in.
+ */
+export const depositSettlesIn = (
+  record: Pick<SipaDeposit, "rowToken" | "tokenAddress">,
+): string | undefined => (record.rowToken ?? record.tokenAddress)?.toLowerCase()
 
 /**
  * `registration`: a name's deposit address. `deposit`: an address handed to the user. `pool`: one
@@ -357,6 +370,11 @@ export interface SipaBroadcast {
   /** The last attempt's failure. */
   failure?: Failure
   wait?: SipaBroadcastWait
+  /**
+   * The lowercase tokens the last broadcast sent routes a sweep of. Unset when it is unknown: a
+   * broadcast sent before the wallet recorded them, or one sent elsewhere.
+   */
+  tokens?: Address[]
 }
 
 /** A record's broadcast with its lowercase address: what an executor runs. */

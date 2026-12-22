@@ -118,7 +118,7 @@
   line-height: 1.5;
 }
 :global(.zkm-two-party-card).chatRequestCardError {
-  --field-edge: var(--accent-pink);
+  --field-state-edge: var(--accent-pink);
 }
 .chatCatchup {
   display: flex;
@@ -136,7 +136,7 @@
   gap: 4px;
   padding: 14px 16px;
   border-radius: 16px;
-  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  border: 1px solid var(--border-hairline);
   background: rgba(var(--ink-rgb), 0.06);
   font-size: 14px;
   color: var(--text-secondary);

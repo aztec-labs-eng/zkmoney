@@ -11,6 +11,7 @@ import {
   l1Transport,
   loadDepositTokens,
   readSipaDeployed,
+  readSipaTokenFunding,
   recordedSweepRow,
   selfSweepDeposit,
   sipaAddressFromArgs,
@@ -33,8 +34,8 @@ import {
 import {
   readDepositSIPAImplementation,
   sipaRowKey,
-  readSipaFundingStatus,
   readSipaPortalTerms,
+  SipaRouteMissingError,
 } from "@obsidion/sdk"
 import copy from "../../sipa/selfSweep.copy"
 
@@ -93,6 +94,26 @@ export async function sweepChannel(params: {
   })
 }
 
+/** A sweep with no route for its token: named by the record's `symbol` where it holds one. */
+const noRouteError = (symbol: string | undefined, cause?: unknown) =>
+  symbol
+    ? new WalletError("sweep.noRoute", undefined, { cause, data: { symbol } })
+    : new WalletError("sweep.noRouteUnnamed", undefined, { cause })
+
+/**
+ * The portal terms a sweep on `route` pays and is capped by. A table with no row for the route's
+ * token reads as no route; any other failure passes through.
+ */
+export function readSweepTerms(
+  client: PublicClient,
+  route: Parameters<typeof readSipaPortalTerms>[1],
+  symbol: string | undefined,
+) {
+  return readSipaPortalTerms(client, route).catch((err: unknown) => {
+    throw err instanceof SipaRouteMissingError ? noRouteError(symbol, err) : err
+  })
+}
+
 /** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
 export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Promise<Hex> {
   const { config, chain } = opts.session.page
@@ -114,20 +135,16 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
         tokenMetadata(opts.session.page, t).then((m) => m.decimals),
       )
     : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
-  if (!row) {
-    throw record.tokenSymbol
-      ? new WalletError("sweep.noRoute", undefined, { data: { symbol: record.tokenSymbol } })
-      : new WalletError("sweep.noRouteUnnamed")
-  }
+  if (!row) throw noRouteError(record.tokenSymbol)
   const [implementation, terms] = await Promise.all([
     record.origin
       ? Promise.resolve(record.origin.implementation)
       : readDepositSIPAImplementation(publicClient, tuple),
-    readSipaPortalTerms(publicClient, {
-      forwardingTable: route.forwardingTable,
-      rowKey: route.rowKey,
-      token: row.rowToken,
-    }),
+    readSweepTerms(
+      publicClient,
+      { forwardingTable: route.forwardingTable, rowKey: route.rowKey, token: row.rowToken },
+      record.tokenSymbol,
+    ),
   ])
   const cap = terms.txAmountCap
   const channel = await sweepChannel({
@@ -146,11 +163,12 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
     implementation,
     txAmountCap: cap,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
-    // A swapped token's balance is measured against its row token's fee.
+    // A swapped token's balance is measured against its row token's fee; ether with the row token it is forwarded with.
     readFunding: (sipa, token) =>
-      readSipaFundingStatus(publicClient, {
+      readSipaTokenFunding(publicClient, {
         sipa,
         token,
+        settlesIn: row.rowToken,
         fee: terms.depositFee,
         txAmountCap: cap,
         balanceScale: row.balanceScale,

@@ -11,7 +11,12 @@ export default {
     earning: "Earning {apy} combined",
     subtitle: "Earns interest on your money",
   },
-  invest: { title: "Invest", subtitle: "Ether, bitcoin and gold" },
+  // Proposed copy, pending review: the account renamed from Invest, and what it holds.
+  invest: {
+    title: "Investments",
+    subtitle: "Assets, more coming soon",
+  },
+  newBadge: "New",
   comingSoon: "Coming soon",
   explore: "Explore",
   promos: {
@@ -20,5 +25,7 @@ export default {
     split: { title: "Split a bill", body: "One paylink per friend." },
     savings: { title: "Grow your savings", body: "Earn up to {apy} a year." },
     receive: { title: "Receive", body: "Share your QR code." },
+    // Proposed copy, pending review.
+    eth: { title: "Make ETH private", body: "Now in Investments." },
   },
 } as const

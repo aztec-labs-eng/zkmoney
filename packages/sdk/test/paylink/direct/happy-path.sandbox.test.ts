@@ -274,7 +274,11 @@ describe("PaylinkDirect: deposit flows", () => {
       ...profileStepsFor(paylinkService, profile),
     })
 
-    const balanceBefore = await tokenService.getBalance(senderAccount)
+    // The deposit was awaited on the node, so the wallet's PXE may not hold its block yet.
+    const { value: balanceBefore } = await wallet.atAnchor(
+      () => tokenService.getBalance(senderAccount),
+      { fresh: true },
+    )
 
     const refundResult = await paylinkService.refundPaylink(paylinkParams, {
       profile,
@@ -415,7 +419,11 @@ describe("PaylinkDirect: deposit flows", () => {
       ...profileStepsFor(paylinkService, profile),
     })
 
-    const balanceBefore = await tokenService.getBalance(senderAccount)
+    // The deposit was awaited on the node, so the wallet's PXE may not hold its block yet.
+    const { value: balanceBefore } = await wallet.atAnchor(
+      () => tokenService.getBalance(senderAccount),
+      { fresh: true },
+    )
 
     const refundResult = await paylinkService.refundPaylink(paylinkParams, {
       profile,

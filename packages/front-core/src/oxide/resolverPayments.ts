@@ -17,6 +17,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import type { Address, Hex, PublicClient } from "viem"
+import { MAX_NONCE } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildDepositIntent,
@@ -36,20 +37,23 @@ import { logger } from "../utils/logger"
 import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa_address.js"
 import type { SipaDeposit, SipaDepositFields } from "../engine/deposits/sipaDeposits"
-import { NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
+import { isNativeEth, NATIVE_ETH, type SipaFundingToken } from "./sipaFunding"
 
 /**
- * Unused nonces watched past the highest one in use. Every resolve takes a nonce, paid or not (a
- * sender's wallet can resolve the name several times before it sends), so the window has to reach
- * past a few unpaid ones.
+ * Nonces per day the window reads, every one of them whether or not a later one was paid. Every
+ * resolve takes a nonce, paid or not, and a lookup is free, so any number of unpaid ones can come
+ * before a payment. Settings recovery searches the nonces past it.
  */
-export const RESOLVER_NONCE_LOOKAHEAD = 15
-
-/** Nonces per day the window ever reaches; bounds derivation and the call size. */
 export const RESOLVER_MAX_NONCES_PER_DAY = 60
 
 /** Chain days the window reads, today included. A payment older than that has no record. */
 export const RESOLVER_LOOKBACK_DAYS = 24
+
+/**
+ * Window addresses one scan pass reads the balances of, at most: one deployment's look-back at the
+ * per-day bound. It keeps each pass's balance reads fixed however many deployments the window spans.
+ */
+export const RESOLVER_READS_PER_PASS = RESOLVER_LOOKBACK_DAYS * RESOLVER_MAX_NONCES_PER_DAY
 
 /** The oxide gateway resolves every name to a resweepable address. */
 const RESOLVER_RESWEEPABLE = true
@@ -246,13 +250,16 @@ export interface SipaSlots<D extends SipaDeployment> {
   perDay: number
 }
 
-/** The resolver's: an ECDH salt, nonces counting up from 0. */
+/**
+ * The resolver's: an ECDH salt, nonces counting up from 0. Lookups spend nonces unpaid, so a day's
+ * window is every nonce up to the bound, not a few past the last one paid.
+ */
 export const RESOLVER_SLOTS: SipaSlots<ResolverDeployment> = {
   salt: (d, keys, day, nonce) =>
     deriveSharedSecret(d.resolverPublicKey, keys.stealthScalar, day, nonce),
   nonce: (slot) => slot,
   resweepable: RESOLVER_RESWEEPABLE,
-  lookahead: RESOLVER_NONCE_LOOKAHEAD,
+  lookahead: RESOLVER_MAX_NONCES_PER_DAY,
   perDay: RESOLVER_MAX_NONCES_PER_DAY,
 }
 
@@ -409,6 +416,30 @@ export function createResolverWindow<D extends SipaDeployment>(
 }
 
 /**
+ * Picks the window addresses each scan pass reads, at most `budget`: those never read first, then
+ * those read longest ago, each group in window order. A window over budget is read in turns, so each
+ * address is read within `ceil(size / budget)` passes.
+ */
+export function createResolverPassReads(
+  budget = RESOLVER_READS_PER_PASS,
+): (candidates: readonly ResolverCandidate[]) => ResolverCandidate[] {
+  const readAt = new Map<string, number>()
+  let pass = 0
+  return (candidates) => {
+    pass += 1
+    const keyed = candidates.map((c) => ({ c, key: c.sipaAddress.toLowerCase() }))
+    const live = new Set(keyed.map(({ key }) => key))
+    for (const key of readAt.keys()) if (!live.has(key)) readAt.delete(key)
+    const picked = keyed
+      .map((entry, i) => ({ ...entry, i, at: readAt.get(entry.key) ?? 0 }))
+      .sort((a, b) => a.at - b.at || a.i - b.i)
+      .slice(0, budget)
+    for (const { key } of picked) readAt.set(key, pass)
+    return picked.sort((a, b) => a.i - b.i).map(({ c }) => c)
+  }
+}
+
+/**
  * The address `sipa` among those `slots` hands out on `deployments`, searched offline from chain
  * day `fromDay` to `toDay`, past the slots in `records` and the account's `SIPA` event `salts`.
  */
@@ -480,6 +511,82 @@ export function resolverCandidateFields(
 }
 
 /**
+ * Candidates one pass of a resolver address search derives, over every deployment, day and resolver
+ * key: about a minute of derivation on a laptop. A deployment's days run to the chain head, so a
+ * pass covers fewer nonces of each day as they grow.
+ */
+export const RESOLVER_SEARCH_PASS = 18_432
+
+/** One deployment's share of a resolver address search. */
+export interface ResolverSearchSpan<R> {
+  /** Chain days times resolver keys: the candidates each daily nonce adds. */
+  slots: number
+  /** The record of the address among nonces `from` to `to - 1` of each day and key, else null. */
+  search(nonces: { from: number; to: number }): Promise<R | null>
+}
+
+/**
+ * One pass of a search for an address among every nonce a resolver may hand out in a day, up to
+ * `MAX_NONCE`. It searches the daily nonces from `from` that fit `RESOLVER_SEARCH_PASS`
+ * candidates, and at least one. It returns the record, else where the next pass starts, else null
+ * once no nonce is left or no deployment has a resolver key. A deployment whose search fails still
+ * lets the others find the address, and its failure is thrown only when none does.
+ */
+export async function searchResolverNonces<R>(
+  spans: readonly ResolverSearchSpan<R>[],
+  from: number,
+): Promise<{ record: R } | { next: number } | null> {
+  const slots = spans.reduce((sum, span) => sum + span.slots, 0)
+  if (!slots) return null
+  const to = Math.min(MAX_NONCE, from + Math.max(1, Math.floor(RESOLVER_SEARCH_PASS / slots)))
+  let failure: { error: unknown } | undefined
+  for (const span of spans) {
+    if (!span.slots) continue
+    const record = await span.search({ from, to }).catch((error: unknown) => {
+      failure ??= { error }
+      return null
+    })
+    if (record) return { record }
+  }
+  if (failure) throw failure.error
+  return to < MAX_NONCE ? { next: to } : null
+}
+
+/**
+ * `deployment`'s share of a search for the resolver address `sipa`, over chain days `fromDay` to
+ * `toDay`. Its one resolver key hands out one address a day at each nonce.
+ */
+export function resolverSearchSpan(
+  keys: ResolverPaymentKeys,
+  deployment: ResolverDeployment,
+  sipa: Address,
+  fromDay: number,
+  toDay: number,
+): ResolverSearchSpan<ResolverCandidate> {
+  const target = sipa.toLowerCase()
+  return {
+    slots: Math.max(0, toDay - fromDay + 1),
+    async search({ from, to }) {
+      for (let nonce = from; nonce < to; nonce++) {
+        for (let day = toDay; day >= fromDay; day--) {
+          const salt = RESOLVER_SLOTS.salt(deployment, keys, day, nonce)
+          const candidate = await deriveCandidate(
+            deployment,
+            keys,
+            day,
+            nonce,
+            salt,
+            RESOLVER_SLOTS.resweepable,
+          )
+          if (candidate.sipaAddress.toLowerCase() === target) return candidate
+        }
+      }
+      return null
+    },
+  }
+}
+
+/**
  * The record a resolver payment opens: the address holds one of its deployment's tokens, else ETH.
  * Undefined while it holds nothing.
  */
@@ -502,13 +609,17 @@ export function resolverPaymentFields(
   }
 }
 
-/** The first of the deployment's tokens the address holds, else its ETH. */
+/**
+ * The first of the deployment's tokens the address holds, else its ETH. A route that sweeps ETH lists
+ * it by its marker, but `balances` keys ETH by the zero address alone.
+ */
 function holding(
   candidate: ResolverCandidate,
   balances: ReadonlyMap<string, bigint>,
 ): { token: SipaFundingToken; balance: bigint } | undefined {
   for (const token of [...candidate.deployment.tokens, NATIVE_ETH]) {
-    const balance = balances.get(token.address.toLowerCase()) ?? 0n
+    const key = isNativeEth(token.address) ? NATIVE_ETH.address : token.address.toLowerCase()
+    const balance = balances.get(key) ?? 0n
     if (balance > 0n) return { token, balance }
   }
   return undefined

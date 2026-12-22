@@ -14,6 +14,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { fmt } from "../fmt"
 import { formatDateLabel, formatTimeLabel } from "../dateLabels"
+import { assetFigure } from "../format"
 import { usdCents } from "../money"
 import copy from "./contactChat.copy"
 
@@ -24,7 +25,10 @@ export interface ChatMessage {
   dateLabel: string
   /** "11:15". */
   time: string
-  /** Signed dollars, as "+$25.23", or the copy for an amount not read yet. */
+  /**
+   * Signed dollars, as "+$25.23", an investing asset's units, as "+0.5 ETH", or the copy for an
+   * amount not read yet.
+   */
   amount: string
   role: ChatRole
   status?: ChatItem["status"]
@@ -44,7 +48,10 @@ export function chatContactOf(entry: Contact): ChatContact {
   return { tag: entry.tag ?? entry.name, addressKind: "aztec-l2" }
 }
 
-export function chatMessageOf(item: ChatItem, now: number): ChatMessage {
+/** `unit` is the symbol the bubble counts in when it moves an investing asset. */
+export function chatMessageOf(item: ChatItem, now: number, unit?: string): ChatMessage {
+  const figure = ({ atomic, decimals }: { atomic: bigint; decimals: number }) =>
+    unit ? assetFigure(atomic, decimals, unit) : usdCents({ atomic, decimals })
   return {
     id: item.id,
     dateLabel: formatDateLabel(item.ts, now),
@@ -52,7 +59,7 @@ export function chatMessageOf(item: ChatItem, now: number): ChatMessage {
     amount:
       item.amount === "detecting"
         ? copy.detecting
-        : `${item.amount.sign}${usdCents(item.amount.money)}`,
+        : `${item.amount.sign}${figure(item.amount.money)}`,
     role: item.role,
     status: item.status,
     memo: item.memo,

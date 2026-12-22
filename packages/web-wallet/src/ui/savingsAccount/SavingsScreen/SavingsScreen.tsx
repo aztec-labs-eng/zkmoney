@@ -14,6 +14,7 @@ import {
   SkeletonBlock,
   VaultCard,
   type HomeQuickAction,
+  RowGroup,
 } from "@obsidion/web-ds"
 import type { MoveDirection } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -30,10 +31,13 @@ import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLi
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useAccountTotals } from "../../portfolio/accountTotals"
 import { SAVINGS_CALCULATOR_PATH } from "../EarningsCalculatorScreen/EarningsCalculatorScreen"
-import { COIN, holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
+import { COIN, holdingFace, holdingWorth } from "../../savings/HoldingLineRow/HoldingLineRow"
+import type { FigureState, FigureSync } from "@obsidion/wallet-features/balanceFigure"
+import { holdingSync } from "@obsidion/wallet-features/flows/savings/holdingSync"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import {
   moveInLine,
+  moveLine,
   selectHoldingRows,
   selectVaultSwappable,
   type HoldingRowView,
@@ -52,11 +56,12 @@ import {
 import { SavingsFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces } from "../../savings/vaultFaces"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
-import { HIDDEN_BALANCE, usdAtomicFloor } from "../../parts/format"
+import { HIDDEN_BALANCE, splitCents, usdAtomicFloor } from "../../parts/format"
 import { ACTIVITY_PATH } from "../../shell/navPaths"
 import { fmt } from "../../../lib/fmt"
 import copy from "./SavingsScreen.copy"
 import styles from "./SavingsScreen.module.css"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 
 /** Rows the activity section shows before its "View all". */
 const PREVIEW_ROWS = 3
@@ -65,12 +70,6 @@ const PREVIEW_ROWS = 3
 const TICKING_DIGITS = 2
 
 type Sheet = MoveDirection | { vault: string } | { move: MoveDirection; holdingId: string }
-
-/** A dollar figure split at its cents, as the hero sets them. */
-const splitCents = (text: string) => {
-  const dot = text.lastIndexOf(".")
-  return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
-}
 
 /** The Savings account: its worth, its actions, each vault, its moves, and the calculator. */
 export function SavingsScreen() {
@@ -90,6 +89,7 @@ function SavingsHero({
   arriving,
   held,
   heldValue,
+  state,
   hidden,
   actions,
   children,
@@ -98,6 +98,8 @@ function SavingsHero({
   arriving: bigint
   held: boolean
   heldValue: bigint | undefined
+  /** How far the figure can be trusted, as Savings' total says. */
+  state: FigureState
   hidden: boolean
   actions: HomeQuickAction[]
   children: ReactNode
@@ -110,7 +112,7 @@ function SavingsHero({
     : estimate.value + arriving
   const figure = (() => {
     if (hidden) return { amount: HIDDEN_BALANCE }
-    if (value === undefined) return { amount: "" }
+    if (value === undefined || state === "unknown") return { amount: "" }
     if (!estimate.ticking || held) return splitCents(usdAtomicFloor(value))
     const { whole, ticking } = splitTicking(value, TICKING_DIGITS)
     const { amount, fraction } = splitCents(whole)
@@ -119,7 +121,8 @@ function SavingsHero({
   return (
     <BalanceHeroCard
       {...figure}
-      loading={!hidden && value === undefined}
+      loading={!hidden && state === "unknown"}
+      busy={!hidden && state === "provisional"}
       amountTestId="savings-balance"
       caption={copy.total}
       actions={actions}
@@ -133,21 +136,25 @@ function SavingsHero({
 function SavingsVaultCard({
   row,
   hidden,
+  sync,
   onOpen,
 }: {
   row: HoldingRowView<HoldingWords>
   hidden: boolean
+  sync: FigureSync
   onOpen: () => void
 }) {
   const face = holdingFace(row)
+  const worth = holdingWorth(row, hidden, sync, copy.unvalued)
   const empty = !row.held && (row.value ?? 0n) === 0n
-  const note = hidden
-    ? undefined
-    : empty
-    ? copy.empty
-    : row.earned !== undefined && row.earned > 0n
-    ? fmt(copy.earnedSoFar, { amount: usdAtomicFloor(row.earned) })
-    : undefined
+  const note =
+    hidden || worth.value === undefined
+      ? undefined
+      : empty
+      ? copy.empty
+      : row.earned !== undefined && row.earned > 0n
+      ? fmt(copy.earnedSoFar, { amount: usdAtomicFloor(row.earned) })
+      : undefined
   return (
     <VaultCard
       icon={<CoinIcon token={{ icon: face.icon }} size={COIN} />}
@@ -155,13 +162,8 @@ function SavingsVaultCard({
       badge={row.isNew ? <ComingSoonPill size="sm" label={copy.new} /> : undefined}
       subtitle={face.subtitle}
       rate={face.rate && <RatePill size="sm" label={face.rate} />}
-      value={
-        hidden
-          ? HIDDEN_BALANCE
-          : row.value === undefined
-          ? copy.unvalued
-          : usdAtomicFloor(row.value)
-      }
+      value={worth.value}
+      valueBusy={worth.busy}
       note={note}
       noteTone={empty ? "muted" : "positive"}
       ariaLabel={fmt(copy.openVault, { name: face.title })}
@@ -184,6 +186,7 @@ function Savings() {
   ).press
   const { database, device, page, vaultSwapTargets } = session
   const hidden = useStore(device, (s) => s.hideBalances)
+  const balance = useStore(session.balances.view)
   const savings = useSavings(session)
   const savingsOffered = useSavingsAvailable(session)
   const { feed } = useActivityHost()
@@ -194,9 +197,12 @@ function Savings() {
     selectVaultSwappable(savings, targets),
   )
   const rows = selectHoldingRows(savings, page.config.holdingCopy, feed.arriving.vaultSwapping)
-  // A move in needs a vault the profile still lists; with none, only a move out can go.
+  // A move in needs a vault the profile still lists; with none, only a move out can go. Neither goes
+  // through a vault the executor cannot move.
   const canAdd = savingsOffered && (savings.lines.length === 0 || moveInLine(savings) !== undefined)
+  const canMoveOut = savings.lines.length === 0 || moveLine(savings, "out") !== undefined
   const [sheet, setSheet] = useState<Sheet | null>(null)
+  const phone = usePhoneLayout()
   const openMove = (direction: MoveDirection) => guard("savings", () => setSheet(direction))
   const openVaultMove = (move: MoveDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
@@ -209,15 +215,25 @@ function Savings() {
 
   const actions: HomeQuickAction[] = [
     ...(canAdd
-      ? [{ title: copy.actions.add, icon: "arrow-down-line", onClick: () => openMove("in") }]
+      ? [
+          {
+            title: copy.actions.add,
+            icon: phone ? "arrow-down-left-bold" : "arrow-down-left",
+            onClick: () => openMove("in"),
+          },
+        ]
       : []),
     // Shown and enabled with nothing held too, as Wallet's Withdraw at a zero balance: its sheet
     // opens with nothing available, and Review stays off.
-    {
-      title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
-      icon: "arrow-left-right-fill",
-      onClick: () => openMove("out"),
-    },
+    ...(canMoveOut
+      ? [
+          {
+            title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
+            icon: phone ? "arrow-up-right-bold" : "arrow-up-right",
+            onClick: () => openMove("out"),
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -236,7 +252,8 @@ function Savings() {
           savings={savings}
           arriving={feed.arriving.savings}
           held={totals.savingsHeld}
-          heldValue={totals.savings}
+          heldValue={totals.savings.value}
+          state={totals.savings.state}
           hidden={hidden}
           actions={actions}
         >
@@ -256,14 +273,21 @@ function Savings() {
                     key={row.id}
                     row={row}
                     hidden={hidden}
+                    sync={holdingSync(savings, row.id, balance)}
                     onOpen={() => setSheet({ vault: row.id })}
                   />
                 ))
-              : !savings.hydrated && (
-                  <Shimmer active>
-                    <SkeletonBlock width="100%" height={178} radius={16} />
+              : !savings.hydrated &&
+                Array.from({ length: Math.max(1, savings.lines.length) }, (_, index) => (
+                  <Shimmer key={index} active>
+                    <VaultCard
+                      icon={<SkeletonBlock width={COIN} height={COIN} radius={COIN / 2} />}
+                      title={<SkeletonBlock width={56} height={19} />}
+                      subtitle={<SkeletonBlock width={140} height={17} />}
+                      value={<SkeletonBlock width={140} height={38} />}
+                    />
                   </Shimmer>
-                )}
+                ))}
           </div>
         </Section>
         {(!hydrated || items.length > 0) && (
@@ -282,18 +306,18 @@ function Savings() {
             {!hydrated ? (
               <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
             ) : (
-              <div className={styles.rows}>
+              <RowGroup>
                 {items.slice(0, PREVIEW_ROWS).map((item) => (
                   <SavingsFeedEntry key={item.id} item={item} vaults={vaultNames} unsigned />
                 ))}
-              </div>
+              </RowGroup>
             )}
           </Section>
         )}
         <div className={styles.calculator}>
           <MenuList ariaLabel={copy.calculator.title}>
             <MenuListRow
-              icon="line-chart-line"
+              icon="chart-line-up"
               title={copy.calculator.title}
               subtitle={copy.calculator.subtitle}
               onClick={() => navigate(SAVINGS_CALCULATOR_PATH)}

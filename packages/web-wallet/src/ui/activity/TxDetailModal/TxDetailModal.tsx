@@ -1,8 +1,7 @@
 /**
- * Transaction detail modal: counterparty
- * avatar, Type / Amount / Note / Date / Tx hash (Aztec Scan link) / Status card, and for creator
- * paylink rows the share section: tap-to-copy claim URL and Share (Web Share API only — hidden when
- * the browser has no share sheet).
+ * Transaction detail modal: counterparty avatar, Type / Amount / Note / Date / tx hash (Aztec Scan
+ * link) / Status card, and for creator paylink rows the share section: tap-to-copy claim URL and
+ * Share (Web Share API only — hidden when the browser has no share sheet).
  *
  * On a creator paylink row the status is the link's own lifecycle, in the words the feed row uses,
  * read from the stored row (front-core's paylinkStatusFor). Opening the sheet wakes the session's
@@ -33,7 +32,6 @@ import {
   Icon,
   PrimaryGradientButton,
   StatusBadge,
-  avatarColors,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { PayModalChrome } from "../../parts/PayModalChrome"
@@ -204,7 +202,7 @@ export function TxDetailModal({
     explorerUrl && row.txHash ? (
       <a className="ww-txd__hash" href={explorerUrl} target="_blank" rel="noreferrer">
         {truncateMiddle(row.txHash, 12)}
-        <Icon name="share-box" size={14} color="currentColor" />
+        <Icon name="arrow-square-out" size={14} color="currentColor" />
       </a>
     ) : (
       copy.noValue
@@ -253,8 +251,8 @@ export function TxDetailModal({
           ) : (
             <GradientInitialAvatar
               name={avatarName}
-              colors={avatarColors(row.contact?.id ?? avatarName)}
               size={52}
+              tone={row.contact && row.contact.addressKind !== "ethereum-l1" ? "friend" : "other"}
             />
           )
         }
@@ -314,7 +312,7 @@ export function TxDetailModal({
                 <PrimaryGradientButton
                   title={copy.share}
                   buttonStyle="secondary"
-                  leadingIcon="share"
+                  leadingIcon="arrow-square-out"
                   onClick={() => {
                     // A dismissed share sheet rejects too.
                     void bestEffort(

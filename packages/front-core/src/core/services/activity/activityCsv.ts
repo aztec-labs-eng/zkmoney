@@ -22,9 +22,12 @@ import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
 import type { HoldingPrice } from "../holdings/holdingFigures"
 import type { SipaDeposit, SIPASweep } from "../../../engine/deposits/sipaDeposits"
-import type { MoveRecord } from "../../../engine/moves/moveTransition"
+import type { MoveDirection, MoveRecord } from "../../../engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
 import { rescale } from "../../../utils/rescale"
+
+/** The wallet never names wrapped ether: it counts as ETH. */
+const unwrapped = (symbol: string): string => (symbol === "WETH" ? "ETH" : symbol)
 
 export const ACTIVITY_CSV_COLUMNS = [
   "Date",
@@ -96,6 +99,13 @@ export interface ActivityCsvSources {
   /** Created links, with their funding's state. */
   links?: readonly { link: PaylinkRecord; status: TransactionStatus }[]
   items: readonly ActivityItem[]
+  /** The direction of the move in or out of Savings each burn funds, by the burn's local id. */
+  moveBurns: ReadonlyMap<string, MoveDirection>
+  /**
+   * Moves in or out of Savings with no stored burn: a fresh device rebuilds an executor move, but
+   * not its burn's record.
+   */
+  unburnedMoves: readonly MoveRecord[]
   requests: readonly PaymentRequest[]
   /** What paid the deposits from another chain. */
   bridgeIns: readonly BridgeInRecord[]
@@ -220,9 +230,10 @@ const WITHDRAWAL_TYPE: Record<WithdrawalKind, ActivityCsvType> = {
   "savings-out": "Savings withdrawal",
 }
 
-function withdrawalKind(record: WithdrawalRecord): WithdrawalKind {
+function withdrawalKind(record: WithdrawalRecord, move?: MoveDirection): WithdrawalKind {
   if (record.intent) return record.intent
   if (record.skyMove) return `savings-${record.skyMove.direction}`
+  if (move) return `savings-${move}`
   return record.source ?? "balance"
 }
 
@@ -246,6 +257,7 @@ interface ItemContext {
   bridgeIns: readonly BridgeInRecord[]
   chainName: (chainId: number) => string
   readsFills: boolean
+  moveBurns: ReadonlyMap<string, MoveDirection>
 }
 
 const paymentKey = (address: string, inboxIndex: string | undefined) =>
@@ -253,9 +265,9 @@ const paymentKey = (address: string, inboxIndex: string | undefined) =>
 
 /** Feed items by kind. Transfer kinds are reported from the stored transactions instead. */
 const ITEM_KIND: Record<ActivityItem["kind"], ItemRows> = {
-  "bridge.withdrawal": (item) =>
+  "bridge.withdrawal": (item, ctx) =>
     item.kind === "bridge.withdrawal" && WITHDRAWAL_SETTLED[item.record.phase]
-      ? [withdrawalRow(item.record)]
+      ? [withdrawalRow(item.record, ctx.moveBurns.get(item.record.localId))]
       : [],
   // A past payment split out of its address's record is reported among that record's sweeps.
   "bridge.sipaDeposit": (item, ctx) =>
@@ -298,6 +310,7 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
     bridgeIns: sources.bridgeIns,
     chainName: sources.chainName,
     readsFills: sources.readsFills,
+    moveBurns: sources.moveBurns,
   }
   const funded = fundingKeys((sources.links ?? []).map(({ link }) => link))
   const transfers = sources.transactions.filter((tx) => !isLinkFunding(tx, funded))
@@ -309,7 +322,8 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
     return row && TRANSACTION_SETTLED[tx.status] ? [row(tx, sources.walletToken)] : []
   })
   const itemRows = sources.items.flatMap((item) => ITEM_KIND[item.kind](item, ctx))
-  return [...txRows, ...itemRows].sort((a, b) => a.timestampMs - b.timestampMs)
+  const moveRows = sources.unburnedMoves.flatMap((move) => unburnedMoveRow(move, ctx))
+  return [...txRows, ...itemRows, ...moveRows].sort((a, b) => a.timestampMs - b.timestampMs)
 }
 
 /**
@@ -441,28 +455,71 @@ function money(atomic: bigint, decimals: number, currency: string): Money | unde
   return atomic > 0n ? { amount: formatUnits(atomic, decimals), currency } : undefined
 }
 
-function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
-  const gross = withdrawalAmounts(record).grossAtomic
-  const currency = displayTokenSymbol(record.tokenSymbol)
+function withdrawalRow(record: WithdrawalRecord, move?: MoveDirection): ActivityCsvRow {
+  const { grossAtomic: gross, netAtomic: net } = withdrawalAmounts(record)
+  // An unwrap counts in ETH, recovered or not: the wallet never names wrapped ether.
+  const currency = record.executorUnwrap ? "ETH" : displayTokenSymbol(record.tokenSymbol)
   const decimals = record.tokenDecimals
   // A recovery pays out of the escrow on Ethereum; a bridge-out lands on its own chain.
   const recovered = record.phase === "recovered" && record.recoveryTarget
   const paidTo = recovered || record.recipient
   const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
-  // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
+  // Only a direct withdrawal arrives in the burned token, so only its difference is a fee. A
+  // released unwrap paid what its tips and fee leave, one for one.
+  const unwrapped = record.executorUnwrap && record.phase === "done" ? net : undefined
   const received =
-    record.receivedAmount != null && !withdrawalOutput(record)
+    unwrapped ??
+    (record.receivedAmount != null && !withdrawalOutput(record)
       ? BigInt(record.receivedAmount)
-      : undefined
+      : undefined)
   return {
     timestampMs: record.endTime ?? record.startTime,
-    type: WITHDRAWAL_TYPE[withdrawalKind(record)],
+    type: WITHDRAWAL_TYPE[withdrawalKind(record, move)],
     sent: money(received ?? gross, decimals, currency),
     fee: received === undefined ? undefined : money(gross - received, decimals, currency),
     counterparty: { name: record.recipientAlias, address: paidTo, network },
     aztecTxHash: record.l2TxHash,
     ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
   }
+}
+
+/**
+ * Main's side of a move with no burn record: the DAI it burned moving in, landed or recovered, or
+ * the DAI that landed moving out.
+ */
+function unburnedMoveRow(move: MoveRecord, { walletToken }: ItemContext): ActivityCsvRow[] {
+  const { symbol, decimals } = walletToken
+  if (move.phase === "recovered" && move.direction === "in")
+    return [
+      {
+        timestampMs: move.endTime ?? move.startTime,
+        type: "Savings deposit",
+        sent: money(move.amount, decimals, symbol),
+        counterparty: { address: move.recoveredTo, network: "Ethereum" },
+        aztecTxHash: move.replayedFrom,
+        ethereumTxHash: move.l1?.recoveryTx,
+      },
+    ]
+  if (move.phase !== "claimed" || !move.deposit) return []
+  const hashes = {
+    aztecTxHash: move.replayedFrom,
+    ethereumTxHash: move.l1?.depositTx ?? move.l1?.releaseTx,
+  }
+  return [
+    move.direction === "in"
+      ? {
+          timestampMs: move.startTime,
+          type: "Savings deposit",
+          sent: money(move.amount, decimals, symbol),
+          ...hashes,
+        }
+      : {
+          timestampMs: move.deposit.at,
+          type: "Savings withdrawal",
+          received: money(move.deposit.amount, decimals, symbol),
+          ...hashes,
+        },
+  ]
 }
 
 /** What a batch's refund took off the old version. The migration executor takes no fee. */
@@ -514,9 +571,9 @@ function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
     : undefined
   return settledSweeps(record).map((sweep, i) => {
     // As in `creditOf`: a sweep that names no token credited the wallet token.
-    const currency = sweep.tokenSymbol || ctx.walletToken.symbol
+    const currency = unwrapped(sweep.tokenSymbol || ctx.walletToken.symbol)
     const decimals = sweep.tokenDecimals ?? ctx.walletToken.decimals
-    const sentCurrency = sweep.fundingTokenSymbol ?? currency
+    const sentCurrency = sweep.fundingTokenSymbol ? unwrapped(sweep.fundingTokenSymbol) : currency
     const sentDecimals = sweep.fundingTokenDecimals ?? decimals
     const sent = sweep.grossAmount != null ? BigInt(sweep.grossAmount) : undefined
     const net = sweep.netAmount != null ? BigInt(sweep.netAmount) : undefined

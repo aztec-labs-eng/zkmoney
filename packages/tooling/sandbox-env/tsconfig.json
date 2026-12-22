@@ -19,7 +19,6 @@
     "mock-oxide-tee/index.ts",
     "scripts/deployContracts.ts",
     "scripts/e2e-world/*.ts",
-    "scripts/executeSandboxSwapEscrow.ts",
     "scripts/fundSandboxOxideDeposit.ts",
     "scripts/freezeSandboxPortal.ts",
     "scripts/holdings/*.ts",
@@ -28,10 +27,12 @@
     "scripts/lib/sandboxFork.ts",
     "scripts/lib/sandboxHoldings.ts",
     "scripts/lib/sandboxMultiStep.ts",
+    "scripts/lib/sandboxWeth.ts",
     "scripts/registerSandboxEnclave.ts",
     "scripts/sandboxVaultKnobs.ts",
     "scripts/transferAnvil.ts",
     "test/holdings/*.ts",
-    "test/sandboxHoldings.test.ts"
+    "test/sandboxHoldings.test.ts",
+    "test/sandboxWeth.test.ts"
   ]
 }
