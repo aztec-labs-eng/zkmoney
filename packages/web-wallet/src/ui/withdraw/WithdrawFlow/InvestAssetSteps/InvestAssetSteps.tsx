@@ -152,6 +152,7 @@ export function InvestAssetSteps({
           testId: "withdraw-to",
           inputTestId: "withdraw-receive",
           value: quoted ? floorTo(quoted.receives, w.decimals, displayDecimals(symbol)) : "",
+          viewOnly: true,
           fee: selectFeeNote({
             typed: !!w.atomic,
             fee: quoted && w.fee.value,

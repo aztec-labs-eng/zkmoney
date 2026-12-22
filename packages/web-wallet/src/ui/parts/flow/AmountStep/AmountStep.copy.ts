@@ -5,7 +5,7 @@ export default {
   receiveAmount: "Amount to receive",
   balance: "Balance:",
   max: "Max",
-  /** A read-only amount not known yet. */
+  /** A view-only amount not known yet. */
   noFigure: "--",
   belowFee: "The amount isn't enough to cover the fee ({fee}).",
 } as const

@@ -1186,10 +1186,11 @@ export function WithdrawFlow({
             ? fmt(amountCopy.belowFee, { fee: dollars(v.floorFeeAtomic) })
             : undefined
         }
+        // What the amount or address already rules out shows under To, above the speeds.
         notices={
           <>
-            <SpeedCards choice={speedChoice} outcome={speedOutcome} />
             {blockers}
+            <SpeedCards choice={speedChoice} outcome={speedOutcome} />
           </>
         }
         button={{
