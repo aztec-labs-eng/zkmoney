@@ -45,6 +45,7 @@ const glyphs = {
   "arrow-circle-up": redesignIcons["arrow-circle-up"],
   "at": icons.at,
   "plus": icons.plus,
+  "minus": icons.minus,
   "plus-bold": redesignIcons["plus-bold"],
   "share-box": icons["share-box"],
   "reply": icons.reply,
