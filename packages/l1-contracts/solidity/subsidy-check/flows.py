@@ -84,11 +84,18 @@ TWO_PASSKEY_CEILING_GAPS: dict[str, str] = {
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtTwoPasskeys": "OX-2566",
     "v6-prod/dai/registration/daiRegistrationSweepUsdtTwoPasskeys": "OX-2566",
 }
+# The one-passkey registration flows that the v6-prod cap of 12.5 DAI does not pay at the target, each with the Linear
+# issue that fixes it. A registration posts the account's 1,714-byte sealed resolver shared secret in its calldata and in an
+# event, which puts a USDT first sweep about 7,000 gas above the cap.
+HANDOVER_CAP_GAPS: dict[str, str] = {
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "ZKM-2808",
+}
 # Flows that are not live at their target, each with the Linear issue that fixes it. Its corner test asserts the
 # shortfall, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
     **WITHDRAWAL_PRICING_GAPS,
     **TWO_PASSKEY_CEILING_GAPS,
+    **HANDOVER_CAP_GAPS,
 }
 # The registration flows, whose UserOp needs EntryPoint to have more gas than 3/2 of the relay's gas (AA95), so the
 # relayer doubles its gas limit, and its cover becomes about twice the gas that the relay uses. The relayer defers them

@@ -62,7 +62,7 @@ contract AddPasskeySIPA is SIPABase {
     Execution[] memory batch = new Execution[](3);
     batch[0] = Execution(intent.owner, 0, abi.encodeCall(OxideAccount.addAuthKey, (intent.key, intent.metadata)));
     batch[1] = Execution(
-      address(registry), 0, abi.encodeCall(AccountMetadataRegistry.setUserRecord, (intent.owner, intent.record))
+      address(registry), 0, abi.encodeCall(AccountMetadataRegistry.setUserRecord, (intent.owner, intent.record, ""))
     );
     batch[2] = Execution(
       address(NAME_PORTAL),

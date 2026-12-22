@@ -25,6 +25,7 @@ contract RegistrationRouter {
     DomainAuth domainAuth;
     SignedTerms signedTerms;
     R1Install r1Install;
+    bytes handover;
   }
 
   function register(RegisterParams calldata p) external returns (address sipa) {
@@ -38,7 +39,7 @@ contract RegistrationRouter {
         p.token,
         msg.sender,
         p.registrationData,
-        abi.encode(p.consentSig, p.bootstrap, p.domainAuth, p.signedTerms, p.r1Install)
+        abi.encode(p.consentSig, p.bootstrap, p.domainAuth, p.signedTerms, p.r1Install, p.handover)
       );
   }
 }
