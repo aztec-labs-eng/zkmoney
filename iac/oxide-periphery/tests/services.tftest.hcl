@@ -397,3 +397,57 @@ run "an_oxide_environment_is_not_a_target" {
   }
   expect_failures = [var.environment]
 }
+
+# Applies the gateway's certificates first: the mocks give computed attributes values only at apply, and the
+# certificates' validation records key on theirs.
+run "a_gateway_release_issues_its_certificates" {
+  command = apply
+  variables {
+    environment = "dev"
+  }
+  plan_options {
+    target = [
+      module.oxide_periphery.module.resolver[0].aws_acm_certificate.origin,
+      module.oxide_periphery.module.resolver[0].aws_acm_certificate.viewer,
+    ]
+  }
+  override_data {
+    target = data.aws_ssm_parameters_by_path.release
+    values = {
+      names  = ["/obsidion/dev/facts/oxide-periphery/dev/release/resolver"]
+      values = ["{\"gateway\":{\"deposit_token_addresses\":[\"0x4444444444444444444444444444444444444444\"],\"image_digest\":\"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"name_registry_address\":\"0x1111111111111111111111111111111111111111\",\"operator_address\":\"0x3333333333333333333333333333333333333333\",\"resolver_address\":\"0x2222222222222222222222222222222222222222\"},\"operator_id\":\"op-a\"}"]
+    }
+  }
+  override_resource {
+    target = module.oxide_periphery.module.resolver[0].aws_acm_certificate.origin
+    values = { arn = "arn:aws:acm:eu-west-2:537528034684:certificate/origin", domain_validation_options = [{ domain_name = "origin-op-a.dev.zk.money", resource_record_name = "_x.origin-op-a.dev.zk.money", resource_record_type = "CNAME", resource_record_value = "_x.acm-validations.aws" }] }
+  }
+  override_resource {
+    target = module.oxide_periphery.module.resolver[0].aws_acm_certificate.viewer
+    values = { arn = "arn:aws:acm:us-east-1:537528034684:certificate/viewer", domain_validation_options = [{ domain_name = "op-a.dev.zk.money", resource_record_name = "_x.op-a.dev.zk.money", resource_record_type = "CNAME", resource_record_value = "_x.acm-validations.aws" }] }
+  }
+}
+
+# A gateway release runs the handover indexer beside the gateway: its function, the log group Lambda writes to and its
+# error alarm.
+run "a_gateway_release_runs_the_handover_indexer" {
+  command = plan
+  variables {
+    environment = "dev"
+  }
+  override_data {
+    target = data.aws_ssm_parameters_by_path.release
+    values = {
+      names  = ["/obsidion/dev/facts/oxide-periphery/dev/release/resolver"]
+      values = ["{\"gateway\":{\"deposit_token_addresses\":[\"0x4444444444444444444444444444444444444444\"],\"image_digest\":\"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"name_registry_address\":\"0x1111111111111111111111111111111111111111\",\"operator_address\":\"0x3333333333333333333333333333333333333333\",\"resolver_address\":\"0x2222222222222222222222222222222222222222\"},\"operator_id\":\"op-a\"}"]
+    }
+  }
+  assert {
+    condition     = endswith(output.resolver.indexer_function_name, "-indexer") && output.resolver.log_groups.indexer == "/aws/lambda/${output.resolver.indexer_function_name}"
+    error_message = "The indexer's log group is not the one its function writes to."
+  }
+  assert {
+    condition     = contains(output.resolver.alarm_names, "zkmoney-resolver-dev-op-a-indexer-errors")
+    error_message = "The indexer has no error alarm."
+  }
+}

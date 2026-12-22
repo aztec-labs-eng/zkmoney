@@ -97,7 +97,8 @@ variable "otel_collector" {
   type        = object({ metrics_endpoint_url = string, security_group_id = string })
 }
 
-# The gateway's release. Null creates the foundation only: the gateway needs the image and the deployed contracts.
+# The gateway's release, which the handover indexer shares. Null creates the foundation only: the gateway needs the
+# image and the deployed contracts.
 variable "gateway" {
   type = object({
     image_digest            = string
