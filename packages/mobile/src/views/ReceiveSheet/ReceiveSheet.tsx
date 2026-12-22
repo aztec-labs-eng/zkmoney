@@ -1,5 +1,6 @@
 import { StyleSheet, View } from "react-native"
 import { Disc, ListRow, Sheet, SheetHead, size, space } from "@obsidion/mobile-ds"
+import splitCopy from "@obsidion/wallet-features/splits/SplitFormScreen/SplitFormScreen.copy"
 import { copy } from "./ReceiveSheet.copy"
 
 interface Props {
@@ -7,15 +8,18 @@ interface Props {
   onAsk(): void
   /** Opens the request link and its QR code, which anyone can pay. */
   onRequestLink(): void
+  /** Opens Split a bill, where the build splits bills. */
+  onSplit?(): void
   /** Adds money from another wallet or an exchange, through a deposit address. */
   onAddMoney(): void
   onClose(): void
 }
 
 /**
- * Receive's three ways in: request money from a zk.money user, share a request link, or add money.
+ * Receive's ways in: request money from a zk.money user, share a request link, split a bill where
+ * the build splits bills, or add money.
  */
-export function ReceiveSheet({ onAsk, onRequestLink, onAddMoney, onClose }: Props) {
+export function ReceiveSheet({ onAsk, onRequestLink, onSplit, onAddMoney, onClose }: Props) {
   return (
     <Sheet onClose={onClose}>
       <SheetHead title={copy.title} />
@@ -32,6 +36,14 @@ export function ReceiveSheet({ onAsk, onRequestLink, onAddMoney, onClose }: Prop
           subtitle={copy.link.line}
           onPress={onRequestLink}
         />
+        {onSplit && (
+          <ListRow
+            leading={<Disc icon="users" shape="tile" size={size.optionMark} />}
+            title={splitCopy.title}
+            subtitle={copy.split.line}
+            onPress={onSplit}
+          />
+        )}
         <ListRow
           leading={<Disc icon="plus" shape="tile" size={size.optionMark} />}
           title={copy.addMoney.title}
