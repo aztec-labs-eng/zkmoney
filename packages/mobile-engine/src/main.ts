@@ -47,6 +47,7 @@ async function openPage() {
   // A page without the multi-passkey flow reads, makes and signs with no phone key, and creates no
   // backup passkey.
   const multiPasskey = multiPasskeyOf(import.meta.env)
+  const splitBill = splitBillOf(import.meta.env)
   const phoneKey = multiPasskey ? nativePhoneKey(window) : undefined
   // The app hands back the account the last page reloaded onto, once. Only a key's add reloads onto
   // one.
@@ -70,6 +71,7 @@ async function openPage() {
           payment,
           usage,
           origin,
+          splitBill,
         },
         { prove, storeKey },
       ),
@@ -82,7 +84,7 @@ async function openPage() {
     postStores: nativeStores(window),
     ceremony: nativeCeremony(window),
     multiPasskey,
-    splitBill: splitBillOf(import.meta.env),
+    splitBill,
     phoneKey,
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),

@@ -22,6 +22,7 @@ const arriving = { kind: "deposit", pending: true }
 const landed = { kind: "deposit", pending: false }
 const unpaidLink = { kind: "request", pending: true, paid: false }
 const paidLink = { kind: "request", pending: false, paid: true }
+const split = { kind: "split", pending: true, index: 0 }
 
 const account = (atomic: string, items: object[], complete = true, balanceComplete = complete) =>
   ({
@@ -106,6 +107,11 @@ test("a request no one has paid is no money: the account stays unfunded and isn'
   assert.equal(funded(account("0", [unpaidLink, arriving])), false)
   assert.equal(unfunded(account("0", [paidLink])), false)
   assert.equal(funded(account("0", [paidLink])), true)
+})
+
+test("a split no one has paid brings no funds either, as its share requests aren't", () => {
+  assert.equal(unfunded(account("0", [split])), true)
+  assert.equal(funded(account("0", [split])), false)
 })
 
 test("follows a deposit on its way until the balance holds it, and none still waiting", () => {

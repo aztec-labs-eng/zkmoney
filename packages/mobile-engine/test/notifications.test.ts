@@ -9,11 +9,16 @@ import {
   type NotificationSources,
   type OperationRecord,
   type PaymentRequest,
+  type ReadonlyStore,
   type SipaDeposit,
+  type SplitRecord,
   type TokenTransaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
-import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import {
+  notificationText,
+  type ClaimSources,
+} from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { bell } from "@obsidion/wallet-features/notifications/notifications"
 import { describe, expect, it, vi } from "vitest"
 import { notificationItem, openNotifications } from "../src/app/notifications"
@@ -389,6 +394,57 @@ describe("openNotifications", () => {
     )
     off()
     list.close()
+  })
+
+  it("lists a payer's word that they paid a split's share, naming them, in a page that opens splits", async () => {
+    const db = openDatabase(memoryBackend())
+    const notifications = createNotifications({ db, now: () => NOW })
+    const operations = createOperations({ db, now: () => NOW })
+    await Promise.all([notifications.ready, operations.ready])
+    const claimed: PaymentRequest = {
+      id: `0x${"56".repeat(32)}`,
+      contactTag: "",
+      asset: "USDC",
+      direction: "outgoing",
+      kind: "link",
+      status: "pending",
+      createdAt: NOW - 1_000,
+      amountAtomic: "10000000",
+      tokenDecimals: 6,
+      split: { index: 2, share: 0 },
+      claimedPaid: { method: 0, at: NOW - 500 },
+    }
+    const seconds = memoryStore(NOW)
+    const sources = { ...SOURCES, requests: [claimed] }
+    const session = {
+      bell: bell(memoryStore(sources), memoryStore({ settled: true }), notifications, seconds),
+      notifications,
+      operations,
+      db,
+    }
+    const dinner = { index: 2, shares: [{ payer: { name: "Cara" } }] } as unknown as SplitRecord
+    const opened = (claims?: ReadonlyStore<ClaimSources>) =>
+      openNotifications(
+        session,
+        { now: () => NOW, seconds: seconds.readonly },
+        memoryStore<readonly ContactAsk[]>([]).readonly,
+        memoryStore<readonly string[] | undefined>([]).readonly,
+        undefined,
+        claims,
+      )
+    const list = opened(memoryStore({ methods: [], splits: [dinner], contacts: [] }).readonly)
+    const without = opened()
+    const off = list.list.subscribe(() => {})
+    await notifications.observe([{ id: `claimed-paid:${claimed.id}` }], [], NOW, true)
+    await vi.waitFor(() =>
+      expect(list.list.get().items).toMatchObject([
+        { opens: { split: 2 }, title: expect.stringContaining("Cara") },
+      ]),
+    )
+    expect(without.list.get().items).toEqual([])
+    off()
+    list.close()
+    without.close()
   })
 
   it("marks a tapped entry read on the spot, keeps it listed, and marks a live one read as it opens", async () => {
