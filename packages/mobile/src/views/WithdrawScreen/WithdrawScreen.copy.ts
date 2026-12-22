@@ -11,6 +11,8 @@ export const copy = {
   l1Wallet: "{network} wallet",
   l1Wallets: "Saved wallets",
   private: "Your side stays private",
+  /** An Ethereum address with no code and no ETH. */
+  fresh: "Fresh address",
   firstTime: "First time sending here. Check the address before you send.",
   /**
    * When the network fee to the address can't be read: `offline` when the network didn't answer.

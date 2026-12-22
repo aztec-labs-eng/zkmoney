@@ -22,7 +22,6 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { sentences } from "../../logic/fill/fill"
 import { isEthAddress, shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
-import withdrawCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { useWithdrawNetworks } from "../WithdrawRoute/WithdrawRoute"
 import { copy } from "./WithdrawScreen.copy"
@@ -128,7 +127,7 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
                 copy.send,
                 recipientLabel,
                 copy.field,
-                freshAddress && withdrawCopy.gas.noEth,
+                freshAddress && copy.fresh,
               )}
               disabled={!quote?.valid}
               onPress={() => onSend(address)}
@@ -146,7 +145,7 @@ export function WithdrawScreen({ engine, l1Wallets, onBack, onSend, onL1Wallet }
                 </View>
                 <View style={styles.badges}>
                   <StatusBadge label={copy.private} tone="paid" icon="shield-check" />
-                  {freshAddress && <StatusBadge label={withdrawCopy.gas.noEth} tone="cancelled" />}
+                  {freshAddress && <StatusBadge label={copy.fresh} tone="cancelled" />}
                 </View>
               </Card>
             </Pressable>
