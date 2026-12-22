@@ -61,6 +61,12 @@ export async function seedAwsParams(args: string[]): Promise<void> {
     else throw new Error(usage);
   }
   if (!environmentInput || environmentInput.startsWith('--') || (kindArg && !unitId)) throw new Error(usage);
+  for (const entry of rotated) {
+    // Accounts seal their resolver shared secrets to this key, and no wallet re-seals them to a new one.
+    if (entry.kind === 'mlkem1024-p384-key') {
+      throw new Error(`${entry.name} is never rotated: the accounts sealed to it would stop resolving`);
+    }
+  }
   const environment: string = environmentInput;
   const unit = unitId ? unitKinds[unitKind(unitId, kindArg)] : undefined;
   checkAccount(environment);

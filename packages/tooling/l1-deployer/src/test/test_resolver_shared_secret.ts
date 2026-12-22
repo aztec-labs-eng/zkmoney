@@ -10,6 +10,7 @@ import { type Address, type Hex, bytesToHex, concat, hexToBytes, numberToBytes, 
 import { repoRoot } from '../lib/commands.js';
 import { generateOperatorKey, operatorKey } from '../resolver/operator_key.js';
 import { resolverSharedSecretCommitment, sealResolverSharedSecret } from '../resolver/resolver_shared_secret.js';
+import { seedAwsParams } from '../seed_aws_params.js';
 
 // The vectors of @obsidion/l1-contracts/resolver_shared_secret.js, the module the wallet seals with and the gateway opens with.
 const vectors = JSON.parse(
@@ -75,5 +76,12 @@ test("the names smoke commits to and seals a shared secret as the wallet does, a
   await assert.rejects(
     sealResolverSharedSecret('0x1234', sharedSecret, context),
     /an operator public key is 1665 bytes, got 2/,
+  );
+});
+
+test('seed_aws_params refuses to rotate the operator key before it reads AWS', async () => {
+  await assert.rejects(
+    seedAwsParams(['v6-staging', '--unit', 'resolver-1', '--rotate', 'RESOLVER_PRIVATE_KEY']),
+    /RESOLVER_PRIVATE_KEY is never rotated/,
   );
 });

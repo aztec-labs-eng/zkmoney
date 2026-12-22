@@ -38,7 +38,7 @@ Every command that handles the key needs Node 24.22 or later, which has native M
 
 ### Generate the key
 
-The resolver bring-up generates the key. `bootstrap_resolver_foundation` runs `seed_aws_params`, which writes a new private key to `circuit-key` and prints the SHA-256 of its public key. The operator job of `deploy-oxide-periphery.yml` then publishes the key: `set_operator_entry` derives the public key from `RESOLVER_PRIVATE_KEY` and writes it with the entry.
+The resolver bring-up generates the key. `bootstrap_resolver_foundation` runs `seed_aws_params`, which writes a new private key to `circuit-key` when the secret is empty and prints the SHA-256 of its public key. It keeps a key that is already there, and refuses `--rotate` for it. The operator job of `deploy-oxide-periphery.yml` then publishes the key: `set_operator_entry` derives the public key from `RESOLVER_PRIVATE_KEY` and writes it with the entry.
 
 To generate a key outside AWS, for a local gateway or to supply one yourself, run:
 
