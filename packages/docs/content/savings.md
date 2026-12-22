@@ -43,9 +43,9 @@ move you signed. See [Services and risks](/docs/trust).
 
 ## What it costs
 
-Each move pays an L1 fee for its Ethereum transactions, and a move into Savings also pays the
-standard withdrawal fee. zk.money shows the total before you confirm. Moving in and back out pays
-twice, so Savings suits money you plan to leave for a while.
+Each move pays an L1 fee for its Ethereum transaction, and no withdrawal fee. zk.money shows the
+total before you confirm. Moving in and back out pays twice, so Savings suits money you plan to
+leave for a while.
 
 ## Risks and timing
 

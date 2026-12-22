@@ -442,7 +442,7 @@ A developer can run the same tests locally with one script.
 - The tests replace the governance vote with a switch by the Registry owner.
 - The direct migration path runs only from sources that speak protocol 2. Today this is only the current-code source.
 - A record update pays the relayer nothing, so a relayer with the profit floor off runs it, as on mainnet. The ClaimFPC is not in this repository, so the tests do not cover the sponsored transaction of the record update or the rail that its notification opens. A test contract consumes the notification in place of the gate of that rail.
-- The tests finalize only plain withdrawals that were in flight at the freeze. Any caller can finalize a Sky-executor withdrawal or run an escrow's second step, but only with data that the user keeps. A Sky escrow cannot run its second step after the freeze, because it deposits into the frozen portal. Only its recovery account can then recover the funds.
+- The tests finalize only plain withdrawals that were in flight at the freeze. A savings move cannot run its route after the freeze, because the route deposits into the frozen portal. Only its recovery account can then recover the funds.
 - A balance below the migration fees stays in the source. The tests do not cover an externally funded refund of it.
 - Intra-rollup sources, on the destination's own rollup, are not covered. Adding one needs a protocol version with an attach mode and a live withdrawal through the source enclave interface.
 - The test tokens are plain ERC20s.
