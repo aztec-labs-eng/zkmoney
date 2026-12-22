@@ -199,7 +199,7 @@
   --border-modal: var(--palette-neutral-700); /* a dialog's 1px edge */
   --border-sheet-card: transparent; /* a card or field on a sheet: none, its fill sets it off */
   --border-strong: transparent; /* the account pill's outline: none, its fill sets it off */
-  --hero-action-disabled-edge: var(--border-strong); /* a hero card's disabled action tile */
+  --hero-action-disabled-edge: var(--palette-neutral-700); /* a hero card's disabled action tile */
   --hero-action-disabled-ink: var(--brand-disabled-text); /* its icon and caption */
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
