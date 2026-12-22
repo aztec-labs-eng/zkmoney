@@ -92,7 +92,7 @@ function fixture() {
   const record = {
     l2Address: field(12),
     rollupVersion: 60001n,
-    publicKey: resolver.userPublicKey,
+    sharedSecretCommitment: field(15),
     resolverOperator: addr(13),
   }
   const passkey = { qx: field(20), qy: field(21) }

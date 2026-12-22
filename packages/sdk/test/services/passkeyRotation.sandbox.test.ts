@@ -12,7 +12,6 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
-import { secp256k1 } from "@noble/curves/secp256k1"
 import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   CANONICAL_ENTRY_POINT_V08,
@@ -108,6 +107,7 @@ import {
 } from "../../src/services/passkeyRotation.js"
 import { readSweepRouteLiveness } from "../../src/services/sipa/sipaIntents.js"
 import { deployCanonicalEntryPoint } from "../../src/sandbox/entryPoint.js"
+import { standInHandover } from "../utils/oxide/handover.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT } from "../utils/index.js"
 import { readSweepEvents } from "../utils/oxide/sipaSweeps.js"
 import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
@@ -231,11 +231,11 @@ async function namedAccount(): Promise<NamedAccount> {
     { waitForReceipt: true },
   )
   const [oneKey, twoKey] = await Promise.all([AztecAddress.random(), AztecAddress.random()])
-  const point = secp256k1.ProjectivePoint.BASE.multiply(BigInt(owner)).toAffine()
+  const { sharedSecretCommitment, handover } = standInHandover(owner)
   const record: UserRecordArg = {
     l2Address: oneKey.toString() as Hex,
     rollupVersion,
-    publicKey: { x: point.x, y: point.y },
+    sharedSecretCommitment,
     resolverOperator: relayer,
   }
   const nameHash = keccak256(stringToHex(`backup-${owner}`))
@@ -260,7 +260,14 @@ async function namedAccount(): Promise<NamedAccount> {
       deadline: 9_999_999_999n,
     }),
   )
-  await setUserRecord(asDomainOwner, publicClient, l1.accountMetadataRegistry, owner, record)
+  await setUserRecord(
+    asDomainOwner,
+    publicClient,
+    l1.accountMetadataRegistry,
+    owner,
+    record,
+    handover,
+  )
   await updateRegistrationController(
     relayerWallet,
     publicClient,
@@ -290,7 +297,7 @@ async function namedAccount(): Promise<NamedAccount> {
     twoKey,
     truth: {
       derive: (keys: readonly R1PublicKeyArg[]) => (keys.length === 1 ? oneKey : twoKey),
-      publicKey: record.publicKey,
+      sharedSecretCommitment: () => sharedSecretCommitment,
     },
   }
 }
@@ -1140,7 +1147,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
       const { account, prepared } = four
 
       // The controller rewrites the record between the build and the sweep; the nonce stands.
-      const rewritten: UserRecordArg = { ...account.record, resolverOperator: domainOwner.address }
+      const rewritten: UserRecordArg = {
+        ...account.record,
+        l2Address: (await AztecAddress.random()).toString() as Hex,
+      }
       await updateRegistrationController(
         relayerWallet,
         publicClient,

@@ -508,6 +508,7 @@ describe("buildRegistrationSweepCall", () => {
     ],
     signature: `0x${"dd".repeat(65)}` as Hex,
   }
+  const handover = `0x01${"5e".repeat(1713)}` as Hex
   const args = {
     sipaFactory,
     sipa: SIPA,
@@ -518,10 +519,12 @@ describe("buildRegistrationSweepCall", () => {
     domainAuth,
     signedTerms: EMPTY_SIGNED_TERMS,
     r1Install,
+    handover,
     token,
     relayer,
   }
-  // The registration intent is the revealed intentData; the consent/domain/terms pack as proofs.
+  // The registration intent is the revealed intentData; the consent/domain/terms and the handover
+  // pack as proofs.
   const expectedSweep = (): SweepArgs => ({
     token,
     relayer,
@@ -532,6 +535,7 @@ describe("buildRegistrationSweepCall", () => {
       domainAuth,
       signedTerms: EMPTY_SIGNED_TERMS,
       r1Install,
+      handover,
     }),
   })
 

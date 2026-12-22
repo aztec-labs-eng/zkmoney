@@ -446,7 +446,6 @@ export function buildSipaBroadcast(
 /** Re-exported so a caller names the intent/auth shapes the builders take from one import site. */
 export type { RegistrationIntent, DomainAuthArg }
 export type { RegistrationProofs, R1InstallArg } from "@obsidion/l1-contracts/intent.js"
-export type { K1PointArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 /** Re-exported so an out-of-workspace caller (the web wallet's registration broadcast) can assemble a
  *  registration intent's `proofs` without importing the vendored package directly. */
 export { encodeRegistrationProofs } from "@obsidion/l1-contracts/intent.js"

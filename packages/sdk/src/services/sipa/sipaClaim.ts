@@ -514,9 +514,10 @@ export function buildSipaSweepCall(params: {
  * The registration self-sweep call: the SAME deploy-and-sweep a relayer runs for a RegistrationSIPA
  * (the register-deploy-and-sweep inside `RegistrationSIPA._execute`), submitted by the user as their
  * own relayer. Mirrors {@link buildSipaSweepCall} for a plain deposit, but reveals the registration
- * record as `intentData` and packs the consent/domain/terms as `proofs`. Naming the user's own L1
- * address as `relayer` returns the deposit fee to them; the on-chain registration fee still comes out
- * of the deposit — bypassing the relayer changes who submits, not what is charged.
+ * record as `intentData` and packs the consent/domain/terms and the handover as `proofs`.
+ * Naming the user's own L1 address as `relayer` returns the deposit fee to them; the on-chain
+ * registration fee still comes out of the deposit — bypassing the relayer changes who submits, not
+ * what is charged.
  */
 export function buildRegistrationSweepCall(params: {
   /** Whether the SIPA already has code (`getCode` non-empty). */
@@ -535,6 +536,8 @@ export function buildRegistrationSweepCall(params: {
   signedTerms: SignedTermsArg
   /** The passkey install the sweep bundles through the EntryPoint. */
   r1Install: R1InstallArg
+  /** The account's sealed resolver shared secret, which the registry emits with the record. */
+  handover: Hex
   token: Address
   /** Credited the deposit fee — the user's own L1 address for a self-sweep. */
   relayer: Address

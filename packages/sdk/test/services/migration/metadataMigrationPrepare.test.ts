@@ -25,7 +25,7 @@ function fixture(options: object = {}) {
     record: {
       l2Address: `0x${"11".repeat(32)}`,
       rollupVersion: 7n,
-      publicKey: { x: 1n, y: 2n },
+      sharedSecretCommitment: `0x${"5e".repeat(32)}`,
       resolverOperator: "0x00000000000000000000000000000000000000a5",
     },
     destination: {

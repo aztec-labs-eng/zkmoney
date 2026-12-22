@@ -42,7 +42,7 @@ const stored = (over: Partial<BackupRotationStored> = {}): BackupRotationStored 
     record: {
       l2Address: word(0x2b),
       rollupVersion: "6",
-      publicKey: { x: "11", y: "12" },
+      sharedSecretCommitment: word(11),
       resolverOperator: addr(13),
     },
     namePortalRecipient: word(0x2b),
@@ -54,7 +54,7 @@ const stored = (over: Partial<BackupRotationStored> = {}): BackupRotationStored 
   builtOver: {
     l2Address: word(10),
     rollupVersion: "6",
-    publicKey: { x: "11", y: "12" },
+    sharedSecretCommitment: word(11),
     resolverOperator: addr(13),
   },
   expectedKeys: [{ key: { qx: word(14), qy: word(15) }, metadata: "0x" }],
@@ -179,7 +179,7 @@ function damaged(): unknown[] {
       rotation: stored({
         intent: {
           ...stored().intent,
-          record: { ...stored().intent.record, publicKey: { x: "eleven", y: "12" } },
+          record: { ...stored().intent.record, sharedSecretCommitment: "0x11" },
         },
       }),
     },
@@ -668,7 +668,7 @@ describe("the stored rotation", () => {
     const persisted = persistedRotation(stored())
     expect(persisted.nonce).toBe(7n)
     expect(persisted.intent.rollupVersion).toBe(6n)
-    expect(persisted.builtOver.publicKey).toEqual({ x: 11n, y: 12n })
+    expect(persisted.builtOver.sharedSecretCommitment).toBe(word(11))
     expect(persisted.sharedSecretSalt).toBeInstanceOf(Fr)
     expect(persisted.sharedSecretSalt.toString()).toBe(word(9))
     expect(persisted.deployArgs.rollupVersion).toBe(6n)
