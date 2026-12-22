@@ -34,8 +34,9 @@ import { investMailingListLink } from "../mailingList"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
-import { useOpened } from "../../parts/useScreenFlow"
+import { Opened, useOpened } from "../../parts/useScreenFlow"
 import { INVEST_PATH } from "../../shell/navPaths"
+import { useInvestNew } from "../useInvestNew"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
 import { WorthAndMove } from "../../parts/WorthAndMove/WorthAndMove"
 import copy from "@obsidion/wallet-features/invest/InvestScreen/InvestScreen.copy"
@@ -74,6 +75,7 @@ export function InvestScreen({
   const symbolOf = ({ asset }: InvestLineFigures) => assetSymbol(page.config.investCopy, asset.id)
   const nameOf = (line: InvestLineFigures) =>
     page.config.investCopy[line.asset.id]?.name ?? symbolOf(line)
+  const { seen } = useInvestNew(true)
   useOpened(() => analytics.fireEvent("invest_opened"))
 
   if (!investOpen(page.config.invest, invest))
@@ -106,6 +108,7 @@ export function InvestScreen({
   ]
   return (
     <>
+      <Opened fire={seen} />
       <div
         className={styles.page}
         data-testid="invest"
