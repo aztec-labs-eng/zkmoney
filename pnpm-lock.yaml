@@ -543,9 +543,6 @@ importers:
       '@obsidion/l1-contracts':
         specifier: workspace:*
         version: link:../../l1-contracts
-      '@obsidion/resolver-lib':
-        specifier: workspace:*
-        version: link:../../resolver-lib
       '@obsidion/resolver-proof':
         specifier: workspace:*
         version: link:../../resolver-proof
