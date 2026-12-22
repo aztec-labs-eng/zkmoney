@@ -1713,10 +1713,11 @@ async function finishEvent(
 async function scanOne(due: DueScan): Promise<void> {
   const { deps, result, run, sipaAddress, fallback, record, phase } = due
   const { intent, observed } = due
-  // History is dated by chain. A direct deposit's announcement writes its record before its deposit
-  // is seen, so that record is history until its first deposit is ledgered.
+  // History is dated by chain, also when its record came first: an adopted stray's is written before
+  // its history is read, and a direct deposit's before its first deposit is ledgered.
   const discovered =
-    due.discovered || !!(record?.replayed && record.direct && !record.sweeps?.length)
+    due.discovered ||
+    !!(record?.replayed && !record.sweeps?.length && (record.direct || !record.observedFrom))
 
   // Funding attribution: the token-level sender of the first Transfer into the SIPA. Read only
   // until it is stamped. Isolated: attribution is auxiliary and must not fail the claim path.

@@ -188,21 +188,25 @@ describe("verified deposits on one token", () => {
     const { w, verified } = await announcedPair()
     await w.scan()
     w.l1.head += 1_000n
-    w.pay(verified.address, 3n * ONE + FEE, DAI, w.l1.head - 510n)
-    w.sweep(verified, 7n, { block: w.l1.head - 500n, parts: [ONE, ONE, ONE] })
+    const block = w.l1.head - 500n
+    w.pay(verified.address, 3n * ONE + FEE, DAI, block - 10n)
+    w.sweep(verified, 7n, { block, parts: [ONE, ONE, ONE] })
 
     await w.scan({ discover: false })
+    expect(await w.get(verified.address)).toMatchObject({
+      verified: { authorizations: [] },
+      origin: { protocol: "factory", sipaFactory: VERIFIED_FACTORY },
+    })
     await w.pass()
 
     expect(await w.get(verified.address)).toMatchObject({
       phase: "claimed",
-      verified: { authorizations: [] },
-      origin: { protocol: "factory", sipaFactory: VERIFIED_FACTORY },
+      endTime: Number(w.l1.timeOf(block)) * 1000,
     })
-    expect(claimedAmounts(w)).toEqual([
-      [L2_TOKEN, ONE],
-      [L2_TOKEN, ONE],
-      [L2_TOKEN, ONE],
+    expect(w.l2.claims.map(({ inboxIndex, amount }) => [inboxIndex, amount])).toEqual([
+      [7n, ONE],
+      [8n, ONE],
+      [9n, ONE],
     ])
   })
 
