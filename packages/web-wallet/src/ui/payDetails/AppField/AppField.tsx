@@ -1,13 +1,12 @@
 import { useRef, useState } from "react"
 import { Icon, IconCircle, LogoTile } from "@obsidion/web-ds"
-import { PAY_APP_IDS, type PayApp } from "@obsidion/front-core"
+import type { PayApp } from "@obsidion/front-core"
+import { PAY_APPS } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import waysCopy from "@obsidion/wallet-features/payDetails/payWays.copy"
 import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
 import { PickerMenu } from "../../parts/PickerMenu/PickerMenu"
 import { payAppLogo } from "../../parts/payAppLogos"
 import styles from "./AppField.module.css"
-
-const APPS = [...PAY_APP_IDS].sort((a, b) => waysCopy.apps[a].localeCompare(waysCopy.apps[b]))
 
 /** An app, or a way the user names themselves. */
 export type AppChoice = PayApp | "other"
@@ -61,7 +60,7 @@ export function AppField({
             searchLabel={copy.searchMethods}
             focusSearch={false}
             items={[
-              ...APPS.map((app) => ({
+              ...PAY_APPS.map((app) => ({
                 id: app,
                 icon: <LogoTile name={waysCopy.apps[app]} src={payAppLogo(app)} />,
                 title: waysCopy.apps[app],
