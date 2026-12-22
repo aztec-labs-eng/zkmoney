@@ -177,7 +177,7 @@ describe("a pay saved while it was in flight, once the version 2 step carried it
       ),
     )
     const operations = createOperations({ db, now: () => NOW })
-    const rotations = createBackupRotations({ db, after: operations.ready })
+    const rotations = createBackupRotations({ db, after: operations.ready, now: () => NOW })
     await rotations.ready
     return { record: (await rotations.get(OWNER))!, ops: await loadRecords(operations.view) }
   }

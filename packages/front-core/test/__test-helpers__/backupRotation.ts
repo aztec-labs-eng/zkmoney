@@ -145,7 +145,7 @@ export function seededRotations(
   db: Database,
   onUnreadable?: (row: UnreadableRotationRead) => void,
 ): SeededRotations {
-  const store = createBackupRotations({ db, ...(onUnreadable && { onUnreadable }) })
+  const store = createBackupRotations({ db, now: () => 0, ...(onUnreadable && { onUnreadable }) })
   const row = async (owner: string, raw?: string) => {
     // Read first, as the store reads before its own writes, so its view holds the records.
     await loadRecords(store.view)
