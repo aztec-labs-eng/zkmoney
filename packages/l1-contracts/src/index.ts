@@ -163,7 +163,7 @@ export {
   userRecordStateHash,
 } from './account_metadata_registry.js';
 export type { UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
-export { readLatestResolverSharedSecretHandover, readOperatorPublicKey } from './resolver_shared_secret_events.js';
+export { readLatestResolverSharedSecretHandover } from './resolver_shared_secret_events.js';
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
 export {
   computeSIPAAddress,

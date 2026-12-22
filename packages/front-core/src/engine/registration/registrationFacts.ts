@@ -53,6 +53,7 @@ export interface RegistrationPageChain
       | "broadcasterArtifact"
       | "l1MulticallClient"
       | "nodeGenerations"
+      | "scans"
     > {}
 
 /**

@@ -147,7 +147,10 @@ export async function manualRegistrationSweep(
       client: publicClient,
       reader: createOxideL1Reader(publicClient),
       derive: createRegistrationSipaDeriver({ publicClient, env, tuple }),
-      seal: createResolverSharedSecretSealer({ publicClient, tuple }),
+      seal: createResolverSharedSecretSealer({
+        publicClient,
+        operatorRecords: (registry) => chain.scans.operatorRecords(registry, tuple).read(),
+      }),
       claim: (...args) =>
         requireNameClaim(
           {

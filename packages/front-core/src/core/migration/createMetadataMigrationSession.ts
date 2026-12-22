@@ -184,6 +184,10 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     resolverOperator: o.current.resolverOperator,
     resolverGatewayUrl: o.current.resolverGatewayUrl,
   })
+  const seal = createResolverSharedSecretSealer({
+    publicClient: o.client,
+    operatorRecords: async () => records,
+  })
   const selfResolver = new SipaSelfResolver(selfSipaResolverKeys(o.secretKey))
   const owner = await accountOwner(o)
   const context = {
@@ -265,11 +269,7 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
       ),
       resolverOperator: resolver.owner,
     },
-    sealResolverSharedSecret: (context) =>
-      createResolverSharedSecretSealer({ publicClient: o.client, tuple: metadataCurrent })(
-        o.secretKey,
-        context,
-      ),
+    sealResolverSharedSecret: (context) => seal(o.secretKey, context),
     registrationKeyProof: (nameHash: Hex) => registrationKeyProof(o.secretKey, nameHash),
     nameClaim: async () => {
       const claim = await readNameClaimLog(o.client, destination.nameRegistry, owner)

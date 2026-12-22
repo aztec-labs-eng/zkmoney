@@ -172,7 +172,10 @@ export async function registrationSessionDeps(
       tuple,
       mints: true,
     }),
-    sealResolverSharedSecret: createResolverSharedSecretSealer({ publicClient, tuple }),
+    sealResolverSharedSecret: createResolverSharedSecretSealer({
+      publicClient,
+      operatorRecords: (registry) => page.chain.scans.operatorRecords(registry, tuple).read(),
+    }),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(own.accountRecord),
@@ -228,7 +231,10 @@ export async function buildRetrySignDeps(
       env,
       tuple,
     }),
-    sealResolverSharedSecret: createResolverSharedSecretSealer({ publicClient, tuple }),
+    sealResolverSharedSecret: createResolverSharedSecretSealer({
+      publicClient,
+      operatorRecords: (registry) => page.chain.scans.operatorRecords(registry, tuple).read(),
+    }),
     seedSipaDeposit: makeRegistrationDepositSeeder(deposits, {
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,

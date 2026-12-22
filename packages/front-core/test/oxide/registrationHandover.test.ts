@@ -1,7 +1,8 @@
 // @vitest-environment node
 /**
- * The resolver shared secret a registration hands its operator: sealed to the key the operator published on
- * L1, bound to the account and the registry the consent names, and posted in the sweep's proofs.
+ * The resolver shared secret a registration hands its operator: sealed to the key the operator-records
+ * Query holds once the operator's entry holds its hash, bound to the account and the registry the
+ * consent names, and posted in the sweep's proofs.
  */
 import { readFile } from "node:fs/promises"
 import { describe, expect, it } from "vitest"
@@ -14,6 +15,7 @@ import {
   recoverAddress,
   sha256,
 } from "viem"
+import type { SipaResolverOperatorRecord } from "@obsidion/sdk"
 import { accountPersonalSignHash } from "@obsidion/l1-contracts/account.js"
 import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { decodeRegistrationProofs } from "@obsidion/l1-contracts/intent.js"
@@ -45,36 +47,37 @@ const operator = readFile(
   "utf8",
 ).then((raw) => JSON.parse(raw) as { operatorPrivateKey: Hex; operatorPublicKey: Hex })
 
-/** A registry whose entry for `RESOLVER` hashes `published`, the key its latest event carries. */
-function registryClient(published: Hex, entryKey: Hex = published): PublicClient {
-  const entry = {
-    publicKeyHash: sha256(entryKey),
-    l2Address: `0x${"0e".repeat(32)}`,
-    url: "https://resolver.test/{sender}/{data}.json",
-    oxidePortal: "0x00000000000000000000000000000000000000d1",
-  }
+const ENTRY = {
+  l2Address: `0x${"0e".repeat(32)}` as Hex,
+  url: "https://resolver.test/{sender}/{data}.json",
+  oxidePortal: "0x00000000000000000000000000000000000000d1" as Address,
+}
+
+/** A registry whose entry for `RESOLVER` holds the hash of `entryKey`. */
+function registryClient(entryKey: Hex): PublicClient {
   return {
-    getBlockNumber: async () => 200n,
     readContract: async ({ functionName, args }: { functionName: string; args: [Address] }) => {
       if (functionName !== "resolverOperators" || args[0] !== RESOLVER)
         throw new Error(`unexpected read: ${functionName}`)
-      return [entry.publicKeyHash, entry.l2Address, entry.url, entry.oxidePortal]
-    },
-    getContractEvents: async ({ eventName }: { eventName: string }) => {
-      if (eventName !== "ResolverOperatorUpdated") throw new Error(`unexpected scan: ${eventName}`)
-      const args = { resolverOperator: RESOLVER, entry, publicKey: published }
-      return [{ args, blockNumber: 150n, logIndex: 0, removed: false }]
+      return [sha256(entryKey), ENTRY.l2Address, ENTRY.url, ENTRY.oxidePortal]
     },
   } as unknown as PublicClient
 }
 
-const TUPLE = { deployedAtBlock: "100", portal: "0x00000000000000000000000000000000000000d2" }
+/** `RESOLVER`'s record as the operator-records Query holds it, with `publicKey`. */
+const recordOf = (publicKey: Hex): SipaResolverOperatorRecord => ({
+  owner: RESOLVER,
+  l2Address: ENTRY.l2Address,
+  url: ENTRY.url,
+  forwardingTable: ENTRY.oxidePortal,
+  publicKey,
+})
 
-async function register(client: PublicClient) {
+async function register(client: PublicClient, records: SipaResolverOperatorRecord[]) {
   const { deps } = sessionDeps({
     sealResolverSharedSecret: createResolverSharedSecretSealer({
       publicClient: client,
-      tuple: TUPLE,
+      operatorRecords: async (registry) => (registry === AMR ? records : []),
     }),
   })
   const out = await startOxideRegistrationSession(deps)
@@ -92,7 +95,7 @@ describe("a registration's sealed resolver shared secret", () => {
 
   it("rides the sweep's proofs and opens, under the account and the registry, to the wallet's shared secret", async () => {
     const { operatorPrivateKey, operatorPublicKey } = await operator
-    const payload = await register(registryClient(operatorPublicKey))
+    const payload = await register(registryClient(operatorPublicKey), [recordOf(operatorPublicKey)])
     const call = buildRegistrationSelfSweepCall(payload, {
       deployed: true,
       relayer: OWNER,
@@ -127,6 +130,8 @@ describe("a registration's sealed resolver shared secret", () => {
   it("is not sealed to a key whose hash the operator's entry does not hold", async () => {
     const { operatorPublicKey } = await operator
     const other = `0x${"cd".repeat(1665)}` as Hex
-    await expect(register(registryClient(operatorPublicKey, other))).rejects.toBeInstanceOf(Error)
+    await expect(
+      register(registryClient(other), [recordOf(operatorPublicKey)]),
+    ).rejects.toBeInstanceOf(Error)
   })
 })
