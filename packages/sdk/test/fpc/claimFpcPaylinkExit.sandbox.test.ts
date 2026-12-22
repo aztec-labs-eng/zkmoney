@@ -626,16 +626,15 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       )
 
       // Batched: one voucher tx claims, burns the slice and publishes the address it burns to.
+      const mergedClaim =
+        "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]"
       const params = await createLink(true)
       const batchedCalls = await publish(batched)
-      const merged = await withRecordedSends(
-        holder,
-        "sponsor[paylink_direct.claim_with_withdrawal,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
-        () =>
-          svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
-            voucher: { railId: voucherRail.railId, withdraw: burnTo(batched) },
-            broadcasts: batchedCalls,
-          }),
+      const merged = await withRecordedSends(holder, mergedClaim, () =>
+        svc.claimSponsoredPaylink(params, sponsorOn(voucherRail), {
+          voucher: { railId: voucherRail.railId, withdraw: burnTo(batched) },
+          broadcasts: batchedCalls,
+        }),
       )
 
       // A backup passkey lengthens the registration's operation, which stays in the 4k tier. Its credential id is
@@ -650,17 +649,12 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
       const broadcastNames = await Promise.all(
         backupCalls.map(async (call) => (await call.request()).calls[0]!.name),
       )
-      expect(broadcastNames).toContain("broadcast_l1_operation_4k")
-      await withRecordedSends(
-        holder,
-        `sponsor[paylink_direct.claim_with_withdrawal,${broadcastNames
-          .map((n) => (n.startsWith("broadcast") ? `broadcaster.${n}` : `oxide_token.${n}`))
-          .join(",")},oxide_token.publish_da]`,
-        async () =>
-          svc.claimSponsoredPaylink(await createLink(true), sponsorOn(voucherRail), {
-            voucher: { railId: voucherRail.railId, withdraw: burnTo(withBackup) },
-            broadcasts: backupCalls,
-          }),
+      expect(broadcastNames).toEqual(["notify_sipa_recipient", "broadcast_l1_operation_4k"])
+      await withRecordedSends(holder, mergedClaim, async () =>
+        svc.claimSponsoredPaylink(await createLink(true), sponsorOn(voucherRail), {
+          voucher: { railId: voucherRail.railId, withdraw: burnTo(withBackup) },
+          broadcasts: backupCalls,
+        }),
       )
 
       expect(await freshTokens.getBalance()).toBe(3n * (PAYLINK_AMOUNT - SLICE))

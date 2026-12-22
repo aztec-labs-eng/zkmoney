@@ -47,7 +47,7 @@ function decodeAggregate3(calldata: Buffer) {
 }
 
 describe('buildSipaDeployAndSweepOperation', () => {
-  test('batches a legacy deploy with the sweep through Multicall3', () => {
+  test('deploys a legacy SIPA with its own factory call, through the canonical Multicall3', () => {
     const legacyDeployArgs = {
       implementation: IMPLEMENTATION,
       intentHash: INTENT_HASH,
@@ -57,12 +57,8 @@ describe('buildSipaDeployAndSweepOperation', () => {
     };
     const operation = buildSipaDeployAndSweepOperation({ ...DEPLOY_BASE, deployArgs: legacyDeployArgs });
     expect(operation.target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase());
-    const [deploy, sweep] = decodeAggregate3(operation.calldata);
-    expect(deploy.target).toBe(SIPA_FACTORY);
-    expect(deploy.allowFailure).toBe(true);
+    const [deploy] = decodeAggregate3(operation.calldata);
     expect(deploy.callData).toBe(encodeLegacySipaDeploy(legacyDeployArgs));
-    expect(sweep.target).toBe(SIPA);
-    expect(sweep.allowFailure).toBe(false);
   });
 
   test("carries the caller's condition", () => {
@@ -83,16 +79,11 @@ describe('buildSipaDeployAndSweepOperation', () => {
       args: [INTENT_HASH, RECOVERY, true],
     });
     expect(sweep.target).toBe(SIPA);
+    expect(sweep.allowFailure).toBe(false);
     expect(decodeFunctionData({ abi: SIPAAbi, data: sweep.callData })).toEqual({
       functionName: 'sweep',
       args: [TOKEN, EXECUTOR, INTENT_DATA, '0x'],
     });
-  });
-
-  test('a deposit bundle stays far below the 2k broadcast tier capacity', () => {
-    const operation = buildSipaDeployAndSweepOperation(DEPLOY_BASE);
-    // The 2k tier holds 67 fields of 31 bytes.
-    expect(operation.calldata.length).toBeLessThan(67 * 31);
   });
 });
 

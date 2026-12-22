@@ -98,12 +98,9 @@ describe("planFrozenSelfRefunds", () => {
 })
 
 describe("estimateFrozenSelfRefundCost", () => {
-  it("prices each refund's gas at the gas price and the chain's ETH/USD feed", async () => {
-    const client = {
-      multicall: vi.fn(async () => [[1n, 2000n * 10n ** 8n, 0n, 100n, 1n], 8, 100n]),
-      getGasPrice: vi.fn(async () => 10n ** 9n),
-    }
-    const cost = await estimateFrozenSelfRefundCost(client as never, 1n, [
+  it("prices each refund's gas at the gas price and the ETH/USD price", async () => {
+    const client = { getGasPrice: async () => 10n ** 9n }
+    const cost = await estimateFrozenSelfRefundCost(client as never, 2000n * 10n ** 8n, [
       "note",
       "note",
       "frozen-deposit",

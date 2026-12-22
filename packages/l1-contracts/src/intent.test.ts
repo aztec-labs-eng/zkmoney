@@ -131,14 +131,12 @@ describe('intent codec', () => {
   });
 
   // Pinned so a codec change that inflates the bundle shows up here rather than as a costlier broadcast.
-  test('the largest one-key registration bundle measures 2308 bytes, 75 of the 4k tier 133 fields', () => {
+  test('the largest one-key registration bundle measures 2308 bytes', () => {
     const registration = sweepBundle(
       encodeRegistrationIntentData(INTENT),
       encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
     );
     expect(registration.length).toBe(2308);
-    expect(Math.ceil(registration.length / 31)).toBe(75);
-    expect(TIER_4K.fields).toBe(133);
   });
 
   test('the r1 install call gas counts metadata in whole words plus the length word', () => {

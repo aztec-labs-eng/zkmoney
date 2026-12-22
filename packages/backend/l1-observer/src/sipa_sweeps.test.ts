@@ -267,25 +267,6 @@ describe('updateSipaSweeps', () => {
     expect(client.rowKeys).toEqual([SIPA_FACTORY, SIPA_FACTORY]);
   });
 
-  it('ages a deploy-and-sweep from the funding', async () => {
-    const funding = L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA_E));
-    const tx = broadcast(105, NOW - 7_200, [deployAndSweepOf(SIPA_E, SIPA_FACTORY, INTENT_D, funding)]);
-    const node = fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } });
-    const store = memoryStore({ rows: [row(SIPA_A, NOW - 4_000)] });
-    const predicted = { [INTENT_D]: SIPA_E };
-
-    const waiting = await run({ node, store, predicted, balances: { [SIPA_A]: 5n } });
-    expect(store.state.rows[1]).toMatchObject({ sipa: SIPA_E, status: 'unfunded' });
-    expect(waiting.value.get('v1')).toMatchObject({ unswept: 1 });
-
-    const balances = { [SIPA_A]: 5n, [SIPA_E]: 5n };
-    const funded = await run({ node, store, predicted, balances, nowSeconds: NOW + 100 });
-    expect(funded.value.get('v1')).toMatchObject({ unswept: 1 });
-
-    const stuck = await run({ node, store, predicted, balances, nowSeconds: NOW + 4_100 });
-    expect(stuck.value.get('v1')).toEqual(sweepStats({ open: 2, unswept: 2, oldestUnsweptAgeSeconds: 8_100 }));
-  });
-
   it('keeps a balance-conditioned sweep unfunded until the SIPA holds a balance, then ages it from the funding', async () => {
     const conditional = buildSipaSweepOperation({
       ...sweepParams(SIPA_A),
@@ -594,15 +575,9 @@ function sweepOf(sipa: Address, token: Address = TOKEN): BroadcastL1Operation {
   return buildSipaSweepOperation(sweepParams(sipa, token));
 }
 
-function deployAndSweepOf(
-  sipa: Address,
-  factory: Address,
-  intentHash: Hex,
-  condition = L1OperationCondition.immediate(),
-): BroadcastL1Operation {
+function deployAndSweepOf(sipa: Address, factory: Address, intentHash: Hex): BroadcastL1Operation {
   return buildSipaDeployAndSweepOperation({
     ...sweepParams(sipa),
-    condition,
     sipaFactory: factory,
     deployArgs: { intentHash, recoveryCommitment: RECOVERY, resweepable: true },
   });

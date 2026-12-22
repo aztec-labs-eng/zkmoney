@@ -16,7 +16,7 @@ import { bestEffort, savingsValue, refundedMoves, type L1ExitStage } from "@obsi
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { l1PublicClient } from "../../../config/oxideTuple"
-import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
+import type { PageFacts, PageReads } from "@obsidion/wallet-features/flows/pageChain"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../parts/format"
 import { useScreenedAddress } from "../../parts/screening"
@@ -97,11 +97,14 @@ async function scanSources(
 }
 
 /** The own-wallet route's gas, in USD: every refund it sends. */
-async function refundGasUsd({ config }: PageFacts, reads: readonly SourceRead[]) {
+async function refundGasUsd(
+  page: Pick<PageFacts, "config"> & Pick<PageReads, "ethUsd">,
+  reads: readonly SourceRead[],
+) {
   const kinds = reads.flatMap(({ read }) => planFrozenSelfRefunds(read).map((batch) => batch.kind))
   if (!kinds.length) return undefined
-  const chainId = BigInt(config.l1ChainId)
-  return (await estimateFrozenSelfRefundCost(l1PublicClient(config), chainId, kinds)).usd
+  const usdPerEth = await page.ethUsd.read()
+  return (await estimateFrozenSelfRefundCost(l1PublicClient(page.config), usdPerEth, kinds)).usd
 }
 
 /** `pace`: the page's, which the zk.money route's settle wait reads on. */

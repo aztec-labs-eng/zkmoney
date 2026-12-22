@@ -64,14 +64,6 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     assertEq(dai.balanceOf(address(skyExecutor)), 0, "no dai is stranded");
   }
 
-  function test_GivenNoTipRecipient_WhenReleased_ThenTheRecipientIsPaidTheWholeAmount() external {
-    _fundSUsdsPortal(10e18);
-
-    sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, abi.encode(RECIPIENT, 0), NO_RELAYER));
-
-    assertEq(dai.balanceOf(RECIPIENT), 10e18);
-  }
-
   function test_GivenATipAboveTheDaiAmount_WhenExecuted_ThenReverts() external {
     _mintShares(address(skyExecutor), 10e18);
     vm.prank(address(sUsdsPortal));

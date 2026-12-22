@@ -5,7 +5,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
-import type { Address } from "viem"
+import { keccak256, type Address } from "viem"
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { Network } from "@obsidion/core/constants"
 import { deploymentOfTuples, type OxideDeploymentTable } from "@obsidion/core/oxide"
@@ -63,24 +63,23 @@ function twoRows(feeToken: string): OxideDeploymentTable {
 }
 
 const {
-  assertFactoryDeploysSipa,
   buildSipaSweepBroadcasts,
   sendTx,
   getCode,
+  predictSipa,
   broadcasterArtifact,
   sipaDeploymentTable,
 } = vi.hoisted(() => ({
-  assertFactoryDeploysSipa: vi.fn(),
   buildSipaSweepBroadcasts: vi.fn(),
   sendTx: vi.fn(),
   getCode: vi.fn(),
+  predictSipa: vi.fn(),
   broadcasterArtifact: vi.fn(async (..._args: unknown[]) => ({})),
   sipaDeploymentTable: vi.fn(),
 }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  assertFactoryDeploysSipa,
   buildSipaSweepBroadcasts,
   buildClaimSponsorPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
@@ -94,13 +93,14 @@ import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { createRegistrationBroadcaster } from "@obsidion/front-core"
 
+const OTHER_SIPA = `0x${"9e".repeat(20)}`
 const PAYLOAD = {
   sipaAddress: `0x${"9f".repeat(20)}`,
   recipient: `0x${"01".repeat(32)}`,
   sharedSecretSalt: "0x02",
   sipaArgs: {
     resweepable: false,
-    intentHash: `0x${"33".repeat(32)}`,
+    intentHash: keccak256("0x"),
     forwardingTable: FORWARDING_TABLE,
   },
   registrationData: "0x",
@@ -113,8 +113,11 @@ const PAYLOAD = {
 }
 
 const tuples = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () => TUPLE }
-/** The L1 the broadcast reads the SIPA's code on. */
-const L1 = { getCode }
+/** The L1 the broadcast reads the SIPA's code and its predicted address on. */
+const L1 = {
+  getCode,
+  readContract: ({ address }: { address: Address }) => predictSipa(address),
+}
 /** The page's sponsors, riding the broadcast rail with no subscribe leg. */
 const sponsors = {
   context: async () => ({
@@ -172,7 +175,11 @@ describe("createRegistrationBroadcaster funding tokens", () => {
     // The broadcast caches its fresh claim in the account's session.
     await seedDeviceKeys({ storageId: "a1" })
     openTestSession()
-    assertFactoryDeploysSipa.mockReset().mockResolvedValue(undefined)
+    predictSipa
+      .mockReset()
+      .mockImplementation(async (factory: Address) =>
+        factory === TUPLE.sipaFactory ? PAYLOAD.sipaAddress : OTHER_SIPA,
+      )
     buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
     sendTx.mockReset().mockResolvedValue({ receipt: { txHash: { toString: () => "0x01" } } })
     getCode.mockReset().mockResolvedValue(undefined)
@@ -184,25 +191,10 @@ describe("createRegistrationBroadcaster funding tokens", () => {
     await broadcastTokens(Network.SANDBOX)
     expect(getCode).toHaveBeenCalledWith({ address: PAYLOAD.sipaAddress })
     expect(buildSipaSweepBroadcasts.mock.calls[0][2].deployed).toBe(true)
-    expect(assertFactoryDeploysSipa).not.toHaveBeenCalled()
-  })
-
-  it("publishes the registration intent once the factory is known to deploy the payload's SIPA", async () => {
-    await broadcastTokens(Network.SANDBOX)
-    expect(assertFactoryDeploysSipa).toHaveBeenCalledWith(
-      L1,
-      expect.objectContaining({
-        sipaFactory: TUPLE.sipaFactory,
-        deployArgs: PAYLOAD.sipaArgs,
-        intentData: PAYLOAD.registrationData,
-        sipa: PAYLOAD.sipaAddress,
-      }),
-    )
-    expect(buildSipaSweepBroadcasts).toHaveBeenCalledTimes(1)
   })
 
   it("does not publish when the factory would deploy another SIPA", async () => {
-    assertFactoryDeploysSipa.mockRejectedValue(new Error("would deploy"))
+    predictSipa.mockResolvedValue(OTHER_SIPA)
     // The PXE is readied beside the L1 checks, so the wallet answers that half.
     const broadcast = broadcaster(Network.SANDBOX)
     await expect(broadcast(PAYLOAD as never)).rejects.toThrow("would deploy")

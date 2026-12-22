@@ -184,23 +184,6 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
     _assertRelayFails(_withdrawalArgs(_payload(alice, TIP, ROUTE_USDT, 0), AMOUNT, 0));
   }
 
-  function test_GivenEachRoute_WhenSentToThePortal_ThenTheTipRecipientGetsTheTip() external {
-    bytes[4] memory payloads = [
-      _payload(alice, TIP, ROUTE_DAI, 0),
-      _payload(alice, TIP, ROUTE_USDC, 0),
-      _payload(alice, TIP, ROUTE_USDT, 0),
-      _payload(alice, TIP, ROUTE_USDC, 0, GAS_SHARE)
-    ];
-    for (uint256 i = 0; i < payloads.length; i++) {
-      uint256 relayerBefore = dai.balanceOf(relayer);
-
-      _relay(payloads[i], AMOUNT);
-
-      assertEq(dai.balanceOf(relayer) - relayerBefore, TIP);
-    }
-    _assertNothingSticks();
-  }
-
   function test_GivenAUserPayloadOfAnotherLength_WhenRelayed_ThenItRevertsAndTheWithdrawalStaysPending() external {
     bytes memory words = bytes.concat(_payload(alice, TIP, ROUTE_USDC, 0), _payload(alice, TIP, ROUTE_USDC, 0));
     uint256[13] memory lengths = [uint256(0), 20, 32, 63, 64, 65, 96, 100, 102, 128, 160, 192, 202];

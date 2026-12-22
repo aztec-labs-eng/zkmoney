@@ -22,7 +22,6 @@ import { buildPlainExecutorCall } from "@obsidion/l1-contracts/plain_withdrawal_
 import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
 import { buildMigrationOperation } from "@obsidion/app-client/migration_operation.js"
 import type { RefundOwner } from "@oxide/oxide-lib/migration_signature.js"
-import { readEthUsd } from "../../oxide/tip/tipQuote.js"
 import { keccak256, toHex, type Address, type PublicClient } from "viem"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "@obsidion/core/types"
@@ -858,18 +857,15 @@ const REFUND_TX_GAS: Record<FrozenRefundKind, bigint> = {
 }
 
 /**
- * What sending refunds of `kinds` costs their sender, in wei and 18-decimal USD, at the current gas price and the
- * chain's ETH/USD feed.
+ * What sending refunds of `kinds` costs their sender, in wei and 18-decimal USD, at the current gas price. `usdPerEth`
+ * is `readEthUsd`'s price.
  */
 export async function estimateFrozenSelfRefundCost(
   client: PublicClient,
-  chainId: bigint,
+  usdPerEth: bigint,
   kinds: readonly FrozenRefundKind[],
 ) {
-  const [gasPrice, usdPerEth] = await Promise.all([
-    client.getGasPrice(),
-    readEthUsd(client, chainId),
-  ])
+  const gasPrice = await client.getGasPrice()
   const wei = kinds.reduce((sum, kind) => sum + REFUND_TX_GAS[kind] * gasPrice, 0n)
   return { wei, usd: weiToUSD(wei, usdPerEth) }
 }
