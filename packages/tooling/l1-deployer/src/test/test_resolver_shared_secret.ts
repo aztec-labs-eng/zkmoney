@@ -8,7 +8,7 @@ import * as HPKE from 'hpke';
 import { type Address, type Hex, bytesToHex, concat, hexToBytes, numberToBytes, sha256 } from 'viem';
 
 import { repoRoot } from '../lib/commands.js';
-import { generateOperatorKey, operatorKey, parseRetiredKeys } from '../resolver/operator_key.js';
+import { generateOperatorKey, operatorKey } from '../resolver/operator_key.js';
 import { resolverSharedSecretCommitment, sealResolverSharedSecret } from '../resolver/resolver_shared_secret.js';
 
 // The vectors of @obsidion/l1-contracts/resolver_shared_secret.js, the module the wallet seals with and the gateway opens with.
@@ -60,15 +60,6 @@ test('an operator private key is 32 bytes of 0x-hex', async () => {
   const key = vectors.operatorPrivateKey;
   for (const value of ['', '0x', key.slice(0, -2), `${key}00`, key.slice(2)]) {
     await assert.rejects(operatorKey(value), /an operator private key is 32 bytes of 0x-hex/);
-  }
-});
-
-test('retired operator keys are a JSON array of private keys', () => {
-  const key = vectors.operatorPrivateKey;
-  assert.deepEqual(parseRetiredKeys('[]'), []);
-  assert.deepEqual(parseRetiredKeys(JSON.stringify([`0x${key.slice(2).toUpperCase()}`])), [key]);
-  for (const value of ['', '{}', JSON.stringify(key), JSON.stringify(['0x12']), JSON.stringify([key, 1])]) {
-    assert.throws(() => parseRetiredKeys(value), /retired operator keys must be/);
   }
 });
 

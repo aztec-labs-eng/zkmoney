@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { claimFpcPasswordBytes } from './bridge/derive_claim_fpc_address.js';
-import { generateOperatorKey, operatorPrivateKeyPattern, parseRetiredKeys } from './resolver/operator_key.js';
+import { generateOperatorKey, operatorPrivateKeyPattern } from './resolver/operator_key.js';
 import {
   type Entry,
   type Section,
@@ -28,7 +28,6 @@ import {
   entryFor,
   inParameterStore,
   parameterPath,
-  resolve,
   secretName,
   unitKind,
   unitKinds,
@@ -111,8 +110,6 @@ export async function seedAwsParams(args: string[]): Promise<void> {
         const key = await generateOperatorKey();
         return [key.privateKey, `public key SHA-256 ${key.publicKeyHash}`];
       }
-      case 'mlkem1024-p384-retired-keys':
-        return ['[]', 'no retired keys'];
       case 'ethereum-keystore': {
         const password = randomBytes(32).toString('base64url');
         const wallet = newWallet<{ path: string; address: string }>([scratch, 'keystore'], {
@@ -227,7 +224,6 @@ export async function seedAwsParams(args: string[]): Promise<void> {
     if (entry.kind === 'mlkem1024-p384-key' && !operatorPrivateKeyPattern.test(value)) {
       throw new Error(`${entry.name} must be a 32-byte 0x-hex MLKEM1024-P384 key`);
     }
-    if (entry.kind === 'mlkem1024-p384-retired-keys') parseRetiredKeys(value);
     if (entry.section === 'secrets' && entry.fields) {
       let object: Record<string, unknown>;
       try {
@@ -244,18 +240,6 @@ export async function seedAwsParams(args: string[]): Promise<void> {
         throw new Error(`${entry.name} has missing or empty fields`);
       }
     }
-  }
-
-  // A rotated operator key joins the front of the unit's retired keys before its slot takes the new one, so the
-  // gateway still opens the shared secrets sealed to it.
-  function retire(entry: Entry): void {
-    const retired = entries.find(other => other.unit === entry.unit && other.kind === 'mlkem1024-p384-retired-keys');
-    if (!retired) throw new Error(`${entry.name} has no retired keys to keep its current value in`);
-    const read = (from: Entry) => resolve(environment, unitId, [from.name]).get(from.name)!.value;
-    const current = read(entry).toLowerCase();
-    const kept = existing(retired) ? parseRetiredKeys(read(retired)).filter(key => key !== current) : [];
-    write(retired, JSON.stringify([current, ...kept]), true);
-    console.log(`retire the current ${entry.name} into ${retired.name}`);
   }
 
   const missing: string[] = [];
@@ -277,10 +261,6 @@ export async function seedAwsParams(args: string[]): Promise<void> {
         continue;
       }
       validate(entry, value);
-      if (rotate && entry.kind === 'mlkem1024-p384-retired-keys' && !supplied(entry)) {
-        throw new Error(`Rotating ${entry.name} needs its new value; rotate the operator key to retire it`);
-      }
-      if (rotate && hasValue && entry.kind === 'mlkem1024-p384-key') retire(entry);
       write(entry, value, hasValue);
       console.log(`${rotate ? 'rotate' : 'create'} ${entry.name}${note ? `; ${note}` : ''}`);
     }
