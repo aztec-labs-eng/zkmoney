@@ -28,7 +28,7 @@ import {
   skyEscrowExecutors,
   skyEscrowMoveBurns,
   skyEscrowRoutes,
-  TxInFlightError,
+  inFlightError,
   WalletError,
   bestEffort,
   savingsHolding,
@@ -370,8 +370,7 @@ function browserAccount(
         },
       })
       // Sent, not yet mined: the chain settles it, and the move follows its record.
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!result) throw new TxInFlightError(record.l2TxHash ?? "", "burn sent, not yet mined")
+      if (!result) throw inFlightError(record.l2TxHash ?? "", "burn sent, not yet mined")
       noteSponsoredMine(kit, sponsor)
       return { txHash: result.txHash, blockNumber: result.blockNumber }
     })

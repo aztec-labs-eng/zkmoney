@@ -68,7 +68,8 @@ import {
   type TokenInTxService,
   trackSubmission,
   trackWithdrawalSubmission,
-  TxInFlightError,
+  inFlightError,
+  isTxInFlight,
   upsertSavedL1WalletContact,
   type PlatformTelemetry,
   type WalletPlatform,
@@ -532,8 +533,8 @@ async function dropCancelledLink(
 
 /**
  * The error a rejected sponsored call surfaces. Past the submit boundary the transaction may still
- * land, so the operation stays sent for the chain to settle and the caller gets a
- * `TxInFlightError` to report as such; otherwise the transport error stands.
+ * land, so the operation stays sent for the chain to settle and the caller gets an
+ * `operation.inFlight` error to report as such; otherwise the transport error stands.
  */
 export async function paylinkFailure(
   stores: LinkStores,
@@ -543,7 +544,7 @@ export async function paylinkFailure(
   node: Parameters<SubmissionTracker["survived"]>[0],
 ): Promise<unknown> {
   const inFlight = await submission.survived(node)
-  if (inFlight) return new TxInFlightError(inFlight, error)
+  if (inFlight) return inFlightError(inFlight, error)
   await dropCancelledLink(stores, operationId, error)
   return error
 }
@@ -1067,8 +1068,7 @@ async function claimSponsoredLinkFlow(
       const broadcast = burn ? await burn.recover(err) : null
       if (!broadcast) throw err
       await publish?.inFlight(broadcast)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new TxInFlightError(broadcast, err)
+      throw inFlightError(broadcast, err)
     }
     await publish?.landed()
     await burn?.mined(txHash)
@@ -1080,7 +1080,7 @@ async function claimSponsoredLinkFlow(
       markLinkClaimed(stores, params, deps.account.getAddress().toString()),
     )
   } catch (e) {
-    if (e instanceof TxInFlightError) throw e
+    if (isTxInFlight(e)) throw e
     const failure = await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
     throw failure === e ? claimWindowFailure(e) : failure
   } finally {

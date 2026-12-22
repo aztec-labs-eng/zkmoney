@@ -2,7 +2,7 @@ import { Modal } from "../../parts/Modal"
 import { useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { exceedsBalance, parseEscrowAmount, TxInFlightError, UNREAD } from "@obsidion/front-core"
+import { exceedsBalance, parseEscrowAmount, isTxInFlight, UNREAD } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -171,7 +171,7 @@ export function NewLinkScreen() {
       }
       // Reached the node: the chain settles the operation. A failure here would put a retry under a
       // link that may well exist.
-      if (e instanceof TxInFlightError) {
+      if (isTxInFlight(e)) {
         outcome.finish()
         return
       }

@@ -11,7 +11,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { PaylinkActionEnum, encodePaylinkInline, type PaylinkParams } from "@obsidion/sdk"
 import {
-  TxInFlightError,
+  isTxInFlight,
   linkIdFor,
   linkedActivity,
   operationRows,
@@ -205,9 +205,9 @@ describe("paylink activity rows", () => {
       submission,
       {} as never,
     )
-    expect(surfaced).toBeInstanceOf(TxInFlightError)
+    expect(surfaced).toSatisfy(isTxInFlight)
     expect(surfaced).toMatchObject({
-      txHash: TX_HASH,
+      data: { txHash: TX_HASH },
       message: rejection.message,
       cause: rejection,
     })

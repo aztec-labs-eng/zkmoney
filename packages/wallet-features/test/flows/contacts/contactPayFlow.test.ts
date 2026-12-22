@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   memoryStore,
-  TxInFlightError,
+  inFlightError,
   WalletError,
   type Contact,
 } from "@obsidion/front-core/headless"
@@ -367,7 +367,7 @@ describe("a submit", () => {
   it("leaves an in-flight send to the chain: it stays on the hand-off and reports nothing", async () => {
     const w = await opened(world())
     const { done, paying } = await submitted(w)
-    paying.reject(new TxInFlightError("0xabc", new Error("timeout")))
+    paying.reject(inFlightError("0xabc", new Error("timeout")))
     await done
     expect(w.flow.state.get().phase).toBe("working")
     expect(w.reported).toEqual([])

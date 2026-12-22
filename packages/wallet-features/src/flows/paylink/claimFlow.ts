@@ -17,7 +17,7 @@ import {
   type Session,
   subscribeToChainSeconds,
   type WalletPlatform,
-  TxInFlightError,
+  isTxInFlight,
   WalletError,
   ticketSignupFunding,
 } from "@obsidion/front-core/headless"
@@ -209,7 +209,7 @@ async function runClaim(
     if (!fundRegistration) clearClaimStash(tabStash, fragment)
     return txHash
   } catch (e) {
-    if (e instanceof TxInFlightError) {
+    if (isTxInFlight(e)) {
       // The node has the claim: a reload must not re-offer Accept for a note this wallet spent.
       clearClaimStash(tabStash, fragment)
     } else if (!cancelled(platform, e)) {
@@ -441,7 +441,7 @@ export function openClaimFlow(
           (e: unknown) => {
             // The claim reached the node and the bell follows it; offering Accept again would burn
             // the note twice.
-            if (e instanceof TxInFlightError) return onScreen() && handOff()
+            if (isTxInFlight(e)) return onScreen() && handOff()
             const reason = claimFailureReason(e, platform)
             // A closed prompt stops Home's own claim of the link too: the tap is the retry.
             if (reason === undefined) session.claims.decline(fragment)

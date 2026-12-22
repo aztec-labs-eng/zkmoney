@@ -4,7 +4,7 @@
  * notice say is read off the same records.
  */
 import { beforeEach, describe, expect, it } from "vitest"
-import { TxInFlightError, WalletError } from "@obsidion/core/errors"
+import { inFlightError, isTxInFlight, WalletError } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
 import {
   createOperations,
@@ -256,10 +256,10 @@ describe("runOperation", () => {
       { operationId: "op-l", flow: "send", summary: "$1" },
       async () => {
         await store.apply("op-l", { type: "sent", txHash: hash })
-        throw new TxInFlightError(hash, new Error("socket closed"))
+        throw inFlightError(hash, new Error("socket closed"))
       },
     )
-    await expect(lost).rejects.toBeInstanceOf(TxInFlightError)
+    await expect(lost).rejects.toSatisfy(isTxInFlight)
     expect(operationRecord("op-l")?.state).toBe("sent")
     expect(store.live.get().has("op-l")).toBe(false)
   })
@@ -276,10 +276,10 @@ describe("runOperation", () => {
           stage(ProvingStage.Mining, "op-w", hash),
         )
         submission.stop()
-        throw new TxInFlightError(hash, new Error("socket closed"))
+        throw inFlightError(hash, new Error("socket closed"))
       },
     )
-    await expect(lost).rejects.toBeInstanceOf(TxInFlightError)
+    await expect(lost).rejects.toSatisfy(isTxInFlight)
     expect(operationRecord("op-w")).toMatchObject({ state: "sent", txHash: hash })
     expect(store.live.get().has("op-w")).toBe(false)
   })

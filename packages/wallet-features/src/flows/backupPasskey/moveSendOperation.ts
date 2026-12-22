@@ -1,5 +1,5 @@
 import {
-  TxInFlightError,
+  inFlightError,
   trackSubmission,
   type MoveAttempt,
   type SubmissionTracker,
@@ -44,8 +44,7 @@ export function runMoveSend(
       })
     } catch (err) {
       const inFlight = await submission.survived(node)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (inFlight) throw new TxInFlightError(inFlight, err)
+      if (inFlight) throw inFlightError(inFlight, err)
       throw err
     } finally {
       submission.stop()

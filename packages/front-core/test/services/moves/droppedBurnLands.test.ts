@@ -2,7 +2,7 @@
 // A move whose burn a node answers dropped, as one does for any tx it does not hold: the device
 // that made it keeps the move moving, and claims its deposit once the burn lands.
 import { describe, expect, it } from "vitest"
-import { TxInFlightError } from "@obsidion/core/errors"
+import { isTxInFlight } from "@obsidion/core/errors"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Hex } from "viem"
 import { CLOCK_SKEW_MARGIN_MS } from "@obsidion/core/constants"
@@ -60,7 +60,7 @@ const MOVES = {
 /** A move whose burn went out and was left in flight, and the tracker over a node that drops it. */
 async function sentMove(kind: keyof typeof MOVES = "in") {
   const world = await moveWorld({ burns: "inFlight", ...MOVES[kind].world })
-  await expect(MOVES[kind].send(world)).rejects.toThrow(TxInFlightError)
+  await expect(MOVES[kind].send(world)).rejects.toSatisfy(isTxInFlight)
   const [record] = await world.moves.open()
   if (!record) throw new Error("no move")
   const [burn] = (await world.account.moveBurns(MOVES[kind].source, record.rail)).burns

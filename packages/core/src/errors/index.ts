@@ -20,6 +20,8 @@ export type ErrorCode =
   | "withdrawal.stepUnfinished"
   | "operation.running"
   | "operation.sent"
+  /** A send that failed with its tx possibly at the node; `data.txHash` names it. */
+  | "operation.inFlight"
   | "sponsorship.paused"
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"
@@ -822,13 +824,15 @@ export class WalletError extends Error {
 /**
  * The transaction reached the node but its outcome is unknown. Flows throw this in place of the
  * transport error so callers report the row as pending and let the chain settle it; reporting a
- * failure here is what invites a second payment.
+ * failure here is what invites a second payment. `detail` is the transport error's own text, which
+ * the classifiers that read messages still see.
  */
-export class TxInFlightError extends Error {
-  constructor(readonly txHash: string, cause: unknown) {
-    super(diagnosticText(cause), { cause })
-    this.name = "TxInFlightError"
-  }
+export const inFlightError = (txHash: string, cause: unknown): WalletError =>
+  new WalletError("operation.inFlight", diagnosticText(cause), { cause, data: { txHash } })
+
+/** Whether `e` is a send that may still land, and so is pending and not failed. */
+export function isTxInFlight(e: unknown): e is WalletError & { data: { txHash: string } } {
+  return e instanceof WalletError && e.code === "operation.inFlight"
 }
 
 /**

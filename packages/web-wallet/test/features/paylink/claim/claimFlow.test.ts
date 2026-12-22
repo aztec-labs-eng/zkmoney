@@ -13,7 +13,7 @@ import {
   peekClaimStash,
   type RegistrationTerms,
   stashClaimLink,
-  TxInFlightError,
+  inFlightError,
   WalletError,
 } from "@obsidion/front-core"
 import {
@@ -388,7 +388,7 @@ describe("Home's claim sheet", () => {
     const h = await sheet()
     await h.reads.answer(fresh())
     h.flow.claim(false, Promise.resolve())
-    h.claim.end(new TxInFlightError("0xclaim", new Error("lost")))
+    h.claim.end(inFlightError("0xclaim", new Error("lost")))
     await vi.waitFor(() => expect(h.inputs.onDone).toHaveBeenCalledOnce())
     expect(h.claims().reasons.size).toBe(0)
   })

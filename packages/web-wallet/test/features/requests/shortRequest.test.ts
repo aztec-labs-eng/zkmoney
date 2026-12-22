@@ -6,12 +6,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import {
-  TxInFlightError,
-  type Money,
-  type Session,
-  type ClaimSponsorDeps,
-} from "@obsidion/front-core"
+import { isTxInFlight, type Money, type Session, type ClaimSponsorDeps } from "@obsidion/front-core"
 import {
   RAIL_REGISTERED,
   bundledLinkLocator,
@@ -221,7 +216,7 @@ describe("announceLink", () => {
     ).toBe(true)
   })
 
-  it("throws TxInFlightError when a send that failed may still land", async () => {
+  it("throws operation.inFlight when a send that failed may still land", async () => {
     session.subscriptionChecks = checksHolding(true)
     const refused = new Error("node timeout")
     const { wallet } = fakeWallet(
@@ -236,8 +231,8 @@ describe("announceLink", () => {
       [bytes],
       handle(),
     ).catch((e: unknown) => e)
-    expect(thrown).toBeInstanceOf(TxInFlightError)
-    expect(thrown).toMatchObject({ txHash: TX, cause: refused })
+    expect(thrown).toSatisfy(isTxInFlight)
+    expect(thrown).toMatchObject({ data: { txHash: TX }, cause: refused })
   })
 
   it("rethrows a send that failed before it went out", async () => {

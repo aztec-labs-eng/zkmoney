@@ -11,7 +11,7 @@ import {
   lapTimer,
   memoryStore,
   typedAmountBucket,
-  TxInFlightError,
+  isTxInFlight,
   WalletError,
   type Contact,
   type Navigate,
@@ -324,7 +324,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         }
         // Reached the node, outcome unknown: the chain settles the operation. No error modal —
         // there is no error to report yet.
-        if (e instanceof TxInFlightError) {
+        if (isTxInFlight(e)) {
           outcome.finish()
           fireSendSubmitted({ in_flight: true })
           return

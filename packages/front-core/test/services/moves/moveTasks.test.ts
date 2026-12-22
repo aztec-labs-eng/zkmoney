@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createPace } from "@obsidion/core/cadence"
-import { TxInFlightError } from "@obsidion/core/errors"
+import { isTxInFlight } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
 import { recoverableRails, selectMoveRecoverable } from "../../../src/core/services/moves/openMoves"
@@ -123,7 +123,7 @@ describe("the moves' tasks", () => {
     "replay again once this device sees the burn of a move an older build ended %s land",
     async (ended) => {
       const world = await moveWorld({ burns: "inFlight" })
-      await expect(world.service.add(SKY_HOLDING.id, 100n, "op-1")).rejects.toThrow(TxInFlightError)
+      await expect(world.service.add(SKY_HOLDING.id, 100n, "op-1")).rejects.toSatisfy(isTxInFlight)
       const [move] = await world.moves.open()
       if (!move) throw new Error("no move")
       const [burn] = (await world.account.moveBurns(SKY_HOLDING.base, "skyEscrow")).burns

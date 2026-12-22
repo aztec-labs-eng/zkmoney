@@ -7,7 +7,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
-  TxInFlightError,
+  inFlightError,
   type MoveRecord,
   type MovesAccount,
 } from "@obsidion/front-core/headless"
@@ -49,7 +49,7 @@ const TO = `0x${"0d".repeat(20)}` as Address
 const unsure = (account: MovesAccount): MovesAccount => ({
   ...account,
   burn: async (...burn) => {
-    throw new TxInFlightError((await account.burn(...burn)).txHash, "no receipt")
+    throw inFlightError((await account.burn(...burn)).txHash, "no receipt")
   },
 })
 

@@ -5,7 +5,8 @@ import {
   loadRecords,
   requestLinkOperationId,
   trackSubmission,
-  TxInFlightError,
+  inFlightError,
+  isTxInFlight,
   noteSubscribed,
   type ClaimSponsorDeps,
 } from "@obsidion/front-core/headless"
@@ -139,8 +140,7 @@ export async function announceLink(
     })
   } catch (e) {
     const inFlight = await submission.survived(wallet.node)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (inFlight) throw new TxInFlightError(inFlight, e)
+    if (inFlight) throw inFlightError(inFlight, e)
     throw e
   } finally {
     submission.stop()
@@ -193,7 +193,7 @@ export async function publishCode(
       },
     )
   } catch (e) {
-    if (!(e instanceof TxInFlightError)) throw e
+    if (!isTxInFlight(e)) throw e
     await chainOutcome(operations, operationId)
   }
 }

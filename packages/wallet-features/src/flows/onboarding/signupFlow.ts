@@ -54,7 +54,7 @@ import {
   type Task,
   type TelemetryProps,
   type TicketDeviceKeys,
-  TxInFlightError,
+  isTxInFlight,
   valueOf,
   WalletError,
   type WalletPlatform,
@@ -1773,7 +1773,7 @@ export function openSignupFlow<P extends CreateTypes>(
       await io.claimLink(paying, fragment, undefined, { fundRegistration: true })
     } catch (err) {
       // The node has the batch: offering the link again would spend it twice.
-      if (err instanceof TxInFlightError) clearClaimStash(platform.storage.tabStash, fragment)
+      if (isTxInFlight(err)) clearClaimStash(platform.storage.tabStash, fragment)
       throw err
     } finally {
       claims.end(fragment)
