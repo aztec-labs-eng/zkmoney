@@ -309,7 +309,7 @@ export type ErrorCode =
   | "withdraw.escrowRan"
   /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
   | "withdraw.recoveryAccountMismatch"
-  /** A gas share would go to an address with code, which the stablecoin withdrawal subsidy refuses to pay for. */
+  /** A gas share would go to an address with code, which can refuse the ETH. */
   | "withdraw.gasShareToContract"
   /** A swapped payout has no fee quote, so nothing prices its swap. */
   | "withdraw.swapFeeUnavailable"

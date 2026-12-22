@@ -36,7 +36,6 @@ const REGISTRY = `0x${"66".repeat(20)}` as Address
 const SIPA_FACTORY = `0x${"77".repeat(20)}` as Address
 const PORTAL = `0x${"cc".repeat(20)}` as Address
 const FORWARDING_TABLE = `0x${"fb".repeat(20)}` as Address
-const SUBSIDY = `0x${"aa".repeat(20)}` as Address
 const COMMITMENT = `0x${"1f".repeat(32)}` as Hex
 const RECOVERY_ADDRESS = `0x${"bb".repeat(20)}` as Address
 const IMPL = `0x${"ee".repeat(20)}` as Address
@@ -108,7 +107,6 @@ const tuple = {
   registry: REGISTRY,
   sipaFactory: SIPA_FACTORY,
   forwardingTable: FORWARDING_TABLE,
-  depositSubsidy: SUBSIDY,
 } satisfies OxideEnvTuple
 
 describe("sweepManifestFrom", () => {
@@ -117,10 +115,8 @@ describe("sweepManifestFrom", () => {
     expect(() => sweepManifestFrom(thin)).toThrow(/deposit factory/)
   })
 
-  // The self-sweep claims no deposit subsidy, so a deployment that omits it still sweeps.
-  it("builds without the deposit subsidy", () => {
-    const { depositSubsidy: _dropped, ...thin } = tuple
-    expect(sweepManifestFrom(thin)).toEqual(manifest)
+  it("maps the deployment's factory, table and rollup version", () => {
+    expect(sweepManifestFrom(tuple)).toEqual(manifest)
   })
 
   it("refuses a non-numeric rollupVersion the CREATE2 derivation binds to", () => {

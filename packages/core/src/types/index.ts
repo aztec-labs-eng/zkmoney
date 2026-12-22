@@ -224,7 +224,7 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /** SIPA stealth-deposit surface; `forwardingTable`, `depositSubsidy` and `l2Broadcaster` roll per deployment.
+  /** SIPA stealth-deposit surface; `forwardingTable` and `l2Broadcaster` roll per deployment.
    *  `sipaFactory` is the intent factory, which deploys every SIPA type; a later deployment has a factory per type
    *  instead. */
   sipaFactory?: string
@@ -263,19 +263,15 @@ export interface OxideEnvTuple {
   forwardingTable?: string
   /** The L1 token registrations and metadata updates settle in. */
   feeToken?: string
-  depositSubsidy?: string
-  /** Pays a relayer that finalizes a withdrawal or refund through the plain withdrawal executor. */
+  /** Pays the relayer of a v5 deployment's refund. Only the v5 source generation reads it. */
   withdrawalSubsidy?: string
-  proverSubsidy?: string
-  /** The Portal's default executor, which an escrow leg's burn and a refund pay; it pays the relayer tip and
-   *  forwards the rest to the recipient named in the user payload. */
+  /** The Portal's plain executor, which an escrow leg's burn and a refund pay; it pays the relayer tip and
+   *  forwards the rest to the recipient named in the user payload. Absent where the `MultiStepExecutor` pays every
+   *  burn. */
   plainWithdrawalExecutor?: string
-  /** The Portal's second executor, which reads the packed stablecoin payload. Absent until the bridge revision
-   *  deploys it. */
+  /** The Portal's stablecoin executor, which reads the packed stablecoin payload. Absent where the
+   *  `MultiStepExecutor` pays every burn. */
   stablecoinWithdrawalExecutor?: string
-  /** Relays a withdrawal through {@link stablecoinWithdrawalExecutor} to the Portal and pays the relayer's gas: the
-   *  executor's finalization requests target it. */
-  stablecoinWithdrawalSubsidy?: string
   /** L2 Broadcaster the wallet broadcasts L1 operations through. */
   l2Broadcaster?: string
   frozenNotesRefundVerifier?: string
@@ -306,13 +302,15 @@ export interface OxideEnvTuple {
   fpcBeneficiarySalt?: string
   /** The deployment's fee jar (`fees.jar`): what a withdrawal's protocol fee pays. */
   feeJar?: string
+  /** The withdrawal executors earlier publishes of this bridge listed, whose past releases still count. */
+  priorWithdrawalExecutors?: readonly string[]
   /** The SIPA contract sets earlier publishes of this entry served, newest first. */
   priorSipaGenerations?: readonly SipaGeneration[]
 }
 
 /**
  * One SIPA contract set of a deployment. An address derived under it stays this set's: it deploys
- * through this factory and sweeps for this subsidy, whatever the deployment serves later.
+ * through this factory, whatever the deployment serves later.
  */
 export interface SipaGeneration {
   /** The intent factory. A set of per-type factories has none. */
@@ -325,8 +323,6 @@ export interface SipaGeneration {
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
   addPasskeySIPAImplementation?: string
-  /** The entry's bridge's subsidy. */
-  depositSubsidy?: string
 }
 
 /**

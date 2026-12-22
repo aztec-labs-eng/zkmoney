@@ -129,7 +129,10 @@ export interface DonationSource {
   fromBlock: bigint
 }
 
-/** `multiStepExecutor` is the deployment's, which its tuple does not name. */
+/**
+ * What a donation total on `tuple` reads, retired executors included: they paid the donations of their time.
+ * `multiStepExecutor` is the deployment's, which its tuple does not name.
+ */
 export function donationSource(
   tuple: Pick<
     OxideEnvTuple,
@@ -138,6 +141,7 @@ export function donationSource(
     | "deployedAtBlock"
     | "plainWithdrawalExecutor"
     | "stablecoinWithdrawalExecutor"
+    | "priorWithdrawalExecutors"
   >,
   multiStepExecutor?: string,
 ): DonationSource {
@@ -147,6 +151,7 @@ export function donationSource(
     tuple.plainWithdrawalExecutor,
     tuple.stablecoinWithdrawalExecutor,
     multiStepExecutor,
+    ...(tuple.priorWithdrawalExecutors ?? []),
   ].filter((payer): payer is Address => payer !== undefined && isAddress(payer))
   return {
     token: getAddress(tuple.token),

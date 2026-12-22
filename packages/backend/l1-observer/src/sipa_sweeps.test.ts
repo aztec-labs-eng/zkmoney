@@ -20,7 +20,6 @@ import {
   type PublicClient,
   TimeoutError,
   getAddress,
-  keccak256,
 } from 'viem';
 
 import type { ObserverNode } from './aztec_node.js';
@@ -31,7 +30,7 @@ import {
   emptySipaSweepState,
 } from './sipa_sweep_store.js';
 import { type SipaSweepStats, updateSipaSweeps } from './sipa_sweeps.js';
-import { DEPOSIT_SUBSIDY, SIPA_FACTORY, TOKEN, ZERO_ADDRESS, blockData, entry, manifestOf } from './test_helpers.js';
+import { SIPA_FACTORY, TOKEN, ZERO_ADDRESS, blockData, entry, manifestOf } from './test_helpers.js';
 
 const NOW = 1_700_000_000;
 const HEAD = 110;
@@ -265,45 +264,7 @@ describe('updateSipaSweeps', () => {
       [SIPA_D, TOKEN],
     ]);
     expect(client.feeReads).toEqual([FORWARDING_TABLE, FORWARDING_TABLE]);
-  });
-
-  it('opens a row for a subsidized deploy-and-sweep of an entry, with the SIPA the deposit subsidy derives', async () => {
-    const tx = broadcast(105, NOW - 60, [
-      subsidizedDeployAndSweepOf(DEPOSIT_SUBSIDY, SIPA_FACTORY),
-      subsidizedDeployAndSweepOf(EXECUTOR, SIPA_FACTORY),
-      subsidizedDeployAndSweepOf(DEPOSIT_SUBSIDY, OTHER_FACTORY),
-    ]);
-    const store = memoryStore();
-
-    const { client } = await run({
-      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
-      store,
-      balances: { [SIPA_E]: 1n },
-      predicted: { [keccak256('0x')]: SIPA_E },
-    });
-
-    expect(store.state.rows.map(r => [r.sipa, r.token])).toEqual([[SIPA_E, TOKEN]]);
-    expect(client.feeReads).toEqual([FORWARDING_TABLE]);
-    expect(client.rowKeys).toEqual([SIPA_FACTORY]);
-  });
-
-  it('ages a subsidized deploy-and-sweep from the funding', async () => {
-    const funding = L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA_E));
-    const tx = broadcast(105, NOW - 7_200, [subsidizedDeployAndSweepOf(DEPOSIT_SUBSIDY, SIPA_FACTORY, funding)]);
-    const node = fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } });
-    const store = memoryStore({ rows: [row(SIPA_A, NOW - 4_000)] });
-    const predicted = { [keccak256('0x')]: SIPA_E };
-
-    const waiting = await run({ node, store, predicted, balances: { [SIPA_A]: 5n } });
-    expect(store.state.rows[1]).toMatchObject({ sipa: SIPA_E, status: 'unfunded' });
-    expect(waiting.value.get('v1')).toMatchObject({ unswept: 1 });
-
-    const balances = { [SIPA_A]: 5n, [SIPA_E]: 5n };
-    const funded = await run({ node, store, predicted, balances, nowSeconds: NOW + 100 });
-    expect(funded.value.get('v1')).toMatchObject({ unswept: 1 });
-
-    const stuck = await run({ node, store, predicted, balances, nowSeconds: NOW + 4_100 });
-    expect(stuck.value.get('v1')).toEqual(sweepStats({ open: 2, unswept: 2, oldestUnsweptAgeSeconds: 8_100 }));
+    expect(client.rowKeys).toEqual([SIPA_FACTORY, SIPA_FACTORY]);
   });
 
   it('keeps a balance-conditioned sweep unfunded until the SIPA holds a balance, then ages it from the funding', async () => {
@@ -627,20 +588,6 @@ function sweepStats(counts: Partial<SipaSweepStats>): SipaSweepStats {
   return { ...zero, ...counts };
 }
 
-function subsidizedDeployAndSweepOf(
-  depositSubsidy: Address,
-  sipaFactory: Address,
-  condition = L1OperationCondition.immediate(),
-): BroadcastL1Operation {
-  return buildSipaDeployAndSweepOperation({
-    ...sweepParams(SIPA_E),
-    condition,
-    depositSubsidy,
-    sipaFactory,
-    deployArgs: { intentHash: keccak256('0x'), recoveryCommitment: RECOVERY, resweepable: true },
-  });
-}
-
 function broadcast(blockNumber: number, timestamp: number, operations: BroadcastL1Operation[]) {
   const txHash = TxHash.random();
   return {
@@ -766,9 +713,6 @@ function fakeClient(args: {
           const factory = blessedBy(call.address);
           return factory === undefined ? reverted('SIPA_FACTORY') : Promise.resolve(factory);
         }
-        case '$sweepGasCeilings':
-          expect(call.address).toBe(DEPOSIT_SUBSIDY);
-          return Promise.resolve([call.args![0] === SIPA_FACTORY, 278_000n]);
         case 'isSIPA':
           return Promise.resolve((args.blessed?.[call.address] ?? []).includes(call.args![0] as Address));
         default: {

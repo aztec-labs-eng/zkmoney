@@ -1,6 +1,6 @@
 /**
  * A backup passkey rotation against the sandbox L1: named accounts on a fresh oxide stack with their
- * own deposit subsidy and executor, no PXE. The sweep that installs the key, the direct run that
+ * own executor, no PXE. The sweep that installs the key, the direct run that
  * leaves the sweep nothing to do, the consumed nonce that makes a conflict, and the revert that keeps
  * the funds when the record check fails.
  *
@@ -11,7 +11,6 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec-labs/aztec.js/node"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
-import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -22,22 +21,14 @@ import {
   type PackedUserOperation,
 } from "@obsidion/l1-contracts/entrypoint.js"
 import {
-  DepositSubsidyAbi,
   EntryPointAbi,
   ErrorsAbi,
   OperationExecutorAbi,
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
   OxideAccountAbi,
 } from "@obsidion/l1-contracts/artifacts.js"
 import { OxidePortalEventsAbi } from "@oxide/l1-contracts/events.js"
 import { ADD_PASSKEY_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/deploy_forwarding_table.js"
-import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
-import {
-  defaultSweepGasCeilings,
-  deployDepositSubsidy,
-  deployOperationExecutor,
-} from "@obsidion/l1-contracts/deploy/index.js"
+import { deployOperationExecutor } from "@obsidion/l1-contracts/deploy/index.js"
 import {
   claimName,
   signDomainAuth,
@@ -61,20 +52,18 @@ import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_c
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import {
   BaseError,
-  ContractFunctionRevertedError,
   concatHex,
   createPublicClient,
   decodeErrorResult,
   createWalletClient,
   decodeEventLog,
   decodeFunctionData,
-  decodeFunctionResult,
   encodeAbiParameters,
-  encodeFunctionData,
   erc20Abi,
   hexToBytes,
   http,
   keccak256,
+  multicall3Abi,
   parseAbiParameters,
   parseGwei,
   slice,
@@ -106,7 +95,6 @@ import {
   type PreparedBackupRotation,
   type RotationLocalTruth,
 } from "../../src/services/passkeyRotation.js"
-import { readSweepRouteLiveness } from "../../src/services/sipa/sipaIntents.js"
 import { deployCanonicalEntryPoint } from "../../src/sandbox/entryPoint.js"
 import { L1_RPC_URL, SANDBOX_URL, TIMEOUT } from "../utils/index.js"
 import { readSweepEvents } from "../utils/oxide/sipaSweeps.js"
@@ -122,22 +110,11 @@ import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSi
 
 const ONE_ETH = 10n ** 18n
 const TIP = ADD_PASSKEY_SWEEP_FEE
-const MIN_CREDITED = ONE_ETH
-const SUBSIDY_CAP = 10_000n * ONE_ETH
-const SUBSIDY_FUNDS = 10_000n * ONE_ETH
-/** A deployment lists add-passkey at a zero ceiling, so its subsidy pays nothing; this one meters it. */
-const ADD_PASSKEY_SWEEP_GAS_CEILING = 820_000n
-/** A subsidy that pays: a profit the add-passkey fee caps, a cap that never binds, a credit floor. */
-const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED }
 /**
- * The gas price the quotes and the priced sweep run at, so the relayer's gas cost is a real number against the
- * tip. Mainnet's target: the subsidy's profit is capped by the sweep fee, so the gas it leaves the relayer to cover
- * has to fit in that fee, which holds here and not at ten times the price. Passed per call, never set on anvil:
- * other sandbox files run against the same chain at the same time.
+ * The gas price the sweep simulation runs at: mainnet's target. Passed per call, never set on anvil: other sandbox
+ * files run against the same chain at the same time.
  */
 const QUOTE_GAS_PRICE = parseGwei("5")
-/** The subsidy's ETH/USD answer, 8 decimals. */
-const ETH_USD = 3000_00000000n
 const SETUP_TIMEOUT = 900_000
 /** A reverting call mined on purpose; skips gas estimation, which would refuse it. */
 const FORCED_GAS = 3_000_000n
@@ -151,7 +128,6 @@ let domainOwner: ReturnType<typeof privateKeyToAccount>
 let asDomainOwner: WalletClient
 let l1: DeploymentResultWithNitro
 let rollupVersion: bigint
-let depositSubsidy: Address
 let operationExecutor: Address
 let tuple: BackupRotationTuple
 let deployBlock: bigint
@@ -174,37 +150,12 @@ async function requireSandbox(): Promise<void> {
   }
 }
 
-async function configureSubsidy(config: {
-  profit: bigint
-  max: bigint
-  minCredited: bigint
-}): Promise<void> {
-  const hash = await relayerWallet.writeContract({
-    address: depositSubsidy,
-    abi: DepositSubsidyAbi,
-    functionName: "setDepositConfig",
-    args: [config.profit, config.max, config.minCredited],
-    account: relayerWallet.account!,
-    chain: foundry,
-  })
-  expect((await publicClient.waitForTransactionReceipt({ hash })).status).toBe("success")
-}
-
 const tokenBalance = (holder: Address) =>
   publicClient.readContract({
     address: l1.testToken,
     abi: erc20Abi,
     functionName: "balanceOf",
     args: [holder],
-  })
-
-const liveness = () =>
-  readSweepRouteLiveness(publicClient, {
-    forwardingTable: l1.forwardingTable,
-    token: l1.testToken,
-    depositSubsidy,
-    intent: SipaIntent.AddPasskey,
-    rowKey: l1.addPasskeySIPAFactory,
   })
 
 interface NamedAccount {
@@ -379,17 +330,13 @@ const operationCall = (operation: BroadcastL1Operation) => ({
  * sends the node's estimate as the gas limit; anvil's has come in under a sweep's real use, so the
  * stand-in adds a margin and logs the gap. A revert is replayed at its block and named.
  */
-async function executeSweep(
-  operation: BroadcastL1Operation,
-  gasPrice?: bigint,
-): Promise<TransactionReceipt> {
+async function executeSweep(operation: BroadcastL1Operation): Promise<TransactionReceipt> {
   const data = encodeOperationExecute("gas-to-cover", operationCall(operation), 0n)
   const estimate = await publicClient.estimateGas({ account: relayer, to: operationExecutor, data })
   const hash = await relayerWallet.sendTransaction({
     to: operationExecutor,
     data,
     gas: (estimate * 3n) / 2n,
-    ...(gasPrice === undefined ? {} : { gasPrice }),
     account: relayerWallet.account!,
     chain: foundry,
   })
@@ -410,7 +357,7 @@ async function executeSweep(
         if (!raw) return (err as Error).message
         try {
           const decoded = decodeErrorResult({
-            abi: [...ErrorsAbi, ...DepositSubsidyAbi, ...EntryPointAbi, ...OperationExecutorAbi],
+            abi: [...ErrorsAbi, ...multicall3Abi, ...EntryPointAbi, ...OperationExecutorAbi],
             data: raw as Hex,
           })
           return `${decoded.errorName}(${(decoded.args ?? []).map(String).join(", ")})`
@@ -423,33 +370,24 @@ async function executeSweep(
   return receipt
 }
 
-/** The subsidy's revert for the sweep as it stands, by name. */
+/** The SIPA's revert for the sweep as it stands, by name. Multicall3 hides it unless the call may fail. */
 async function sweepRevert(operation: BroadcastL1Operation): Promise<string> {
-  const { args } = decodeFunctionData({ abi: DepositSubsidyAbi, data: toHex(operation.calldata) })
-  try {
-    await publicClient.simulateContract({
-      address: depositSubsidy,
-      abi: [...DepositSubsidyAbi, ...ErrorsAbi],
-      functionName: "deployAndSweepForSubsidy",
-      args: args as never,
-      account: relayer,
-    })
-    return "no revert"
-  } catch (err) {
-    const reverted =
-      err instanceof BaseError
-        ? (err.walk(
-            (e) => e instanceof ContractFunctionRevertedError,
-          ) as ContractFunctionRevertedError | null)
-        : null
-    return reverted?.data?.errorName ?? (err as Error).message
-  }
+  const { args } = decodeFunctionData({ abi: multicall3Abi, data: toHex(operation.calldata) })
+  const { result } = await publicClient.simulateContract({
+    address: operation.target.toString() as Address,
+    abi: multicall3Abi,
+    functionName: "aggregate3",
+    args: [args[0].map((call) => ({ ...call, allowFailure: true }))],
+    account: relayer,
+  })
+  const { success, returnData } = result.at(-1)!
+  return success ? "no revert" : decodeErrorResult({ abi: ErrorsAbi, data: returnData }).errorName
 }
 
 /** The sweep sent anyway and mined as a revert. */
 async function forcedSweep(operation: BroadcastL1Operation): Promise<TransactionReceipt> {
   const hash = await relayerWallet.sendTransaction({
-    to: depositSubsidy,
+    to: operation.target.toString() as Address,
     data: toHex(operation.calldata),
     gas: FORCED_GAS,
     account: relayerWallet.account!,
@@ -578,36 +516,14 @@ beforeAll(async () => {
     },
   )
 
-  const feed = await deployL1Contract(extended, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
-    8,
-    ETH_USD,
-  ])
   operationExecutor = (await deployOperationExecutor(extended)).toString() as Address
-  depositSubsidy = (
-    await deployDepositSubsidy(
-      extended,
-      EthAddress.fromString(relayer),
-      EthAddress.fromString(l1.tokenPortal),
-      EthAddress.fromString(operationExecutor),
-      feed.address,
-      [
-        ...defaultSweepGasCeilings({
-          depositSIPAFactory: l1.depositSIPAFactory,
-          registrationSIPAFactory: l1.registrationSIPAFactory,
-        }),
-        { sipaFactory: l1.addPasskeySIPAFactory, gas: ADD_PASSKEY_SWEEP_GAS_CEILING },
-      ],
-    )
-  ).toString() as Address
   tuple = {
     rollupVersion,
     metadataRegistry: l1.accountMetadataRegistry,
     generation: l1.generation,
     forwardingTable: l1.forwardingTable,
     namePortal: l1.namePortal,
-    portal: l1.tokenPortal,
     token: l1.testToken,
-    depositSubsidy,
     operationExecutor,
   }
 }, SETUP_TIMEOUT)
@@ -616,31 +532,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
   let one: Rotation
   let oneBefore: Awaited<ReturnType<typeof readAccountState>>
   let oneApplied: TransactionReceipt
-
-  it(
-    "finds the route live on its row alone, whatever the subsidy pays or holds",
-    async () => {
-      await configureSubsidy({ profit: 0n, max: 0n, minCredited: 0n })
-      expect(await liveness()).toMatchObject({
-        live: true,
-        row: { sweepTip: TIP, beneficiaryFee: 0n },
-        config: { targetRelayerProfit: 0n, maxSubsidyPerOperation: 0n, minCreditedAmount: 0n },
-        balance: 0n,
-      })
-      // The subsidy stays empty until the test that meters its payment funds it.
-      await configureSubsidy(LIVE_SUBSIDY)
-      expect(await liveness()).toMatchObject({
-        live: true,
-        config: {
-          targetRelayerProfit: TIP,
-          maxSubsidyPerOperation: SUBSIDY_CAP,
-          minCreditedAmount: MIN_CREDITED,
-        },
-        balance: 0n,
-      })
-    },
-    TIMEOUT,
-  )
 
   it(
     "prepares a one-key account's rotation, sizes its funding, and verifies the signed record",
@@ -679,7 +570,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "runs the sweep paying the tip alone: an empty subsidy pays nothing",
+    "simulates the sweep paying the tip",
     async () => {
       await mintTestTokens(
         relayerWallet,
@@ -695,19 +586,12 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "sweeps with nothing from the subsidy: the key is installed, the record repointed, the two-key address credited, the relayer paid the tip",
+    "sweeps: the key is installed, the record repointed, the two-key address credited, the relayer paid the tip",
     async () => {
       const { account, prepared, add } = one
-      // As prod runs the add: the subsidy pays no profit, caps at zero, and holds nothing.
-      await configureSubsidy({ profit: 0n, max: 0n, minCredited: 0n })
-      expect(await tokenBalance(depositSubsidy)).toBe(0n)
       const relayerBefore = await tokenBalance(relayer)
 
-      try {
-        oneApplied = await executeSweep(one.operation)
-      } finally {
-        await configureSubsidy(LIVE_SUBSIDY)
-      }
+      oneApplied = await executeSweep(one.operation)
       expect(oneApplied.status).toBe("success")
 
       const keys = await getAuthKeys(publicClient, account.owner)
@@ -741,87 +625,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
       })
       expect(pinned).toEqual(oneBefore)
       expect((await verify(one)).verdict).toBe("verified")
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "a funded subsidy pays a relayer transaction its gas, less at most a fifth for refunds, and nothing below the credit floor",
-    async () => {
-      const rotation = await rotationFor(await namedAccount())
-      const { sipa } = rotation.prepared.rotation
-      await mintTestTokens(relayerWallet, publicClient, l1.testToken, sipa, rotation.held)
-      await mintTestTokens(relayerWallet, publicClient, l1.testToken, depositSubsidy, SUBSIDY_FUNDS)
-      const call = operationCall(rotation.operation)
-      // The subsidy pays only a code-free EOA's call to the executor, at the call's gas price. The
-      // executor returns the fee plus the subsidy.
-      const payoutAt = async (gasPrice: bigint) =>
-        (
-          await publicClient.simulateContract({
-            address: operationExecutor,
-            abi: OperationExecutorAbi,
-            functionName: "execute",
-            args: [call.target, call.calldata, call.payoutToken, 0n, 0n, 0n],
-            account: relayer,
-            gasPrice,
-          })
-        ).result
-      const reimbursement = async () => (await payoutAt(QUOTE_GAS_PRICE)) - TIP
-      try {
-        await configureSubsidy({ ...LIVE_SUBSIDY, minCredited: rotation.credited + 1n })
-        expect(await reimbursement()).toBe(0n)
-        await configureSubsidy({ ...LIVE_SUBSIDY, minCredited: rotation.credited })
-        expect(await reimbursement()).toBeGreaterThan(0n)
-        expect(await simulate(rotation)).toBeGreaterThan(TIP)
-
-        const subsidyBefore = await tokenBalance(depositSubsidy)
-        const receipt = await executeSweep(rotation.operation, QUOTE_GAS_PRICE)
-        const paid = subsidyBefore - (await tokenBalance(depositSubsidy))
-        const read = <T>(functionName: string, args: unknown[] = []) =>
-          publicClient.readContract({
-            address: depositSubsidy,
-            abi: DepositSubsidyAbi,
-            functionName,
-            args,
-            blockNumber: receipt.blockNumber,
-          } as never) as Promise<T>
-        const [[, ceiling], allowance] = await Promise.all([
-          read<readonly [boolean, bigint]>("$sweepGasCeilings", [l1.addPasskeySIPAFactory]),
-          read<bigint>("SWEEP_GAS_DEPLOY_ALLOWANCE"),
-        ])
-        // The subsidy for `gas`, priced as the sweep's own block priced it. The profit equals the fee,
-        // so it is the gas cost alone.
-        const quoteFor = async (gas: bigint) => {
-          const { data } = await publicClient.call({
-            to: depositSubsidy,
-            data: encodeFunctionData({
-              abi: DepositSubsidyAbi,
-              functionName: "quoteSubsidy",
-              args: [TIP, gas],
-            }),
-            account: relayer,
-            gasPrice: receipt.effectiveGasPrice,
-            blockNumber: receipt.blockNumber,
-          })
-          return decodeFunctionResult({
-            abi: DepositSubsidyAbi,
-            functionName: "quoteSubsidy",
-            data: data!,
-          })
-        }
-        console.log(
-          `[rotation] meter: used=${receipt.gasUsed} ceiling=${ceiling + allowance} paid=${paid}`,
-        )
-        expect(receipt.gasUsed).toBeLessThan(ceiling + allowance)
-        expect(paid).toBeGreaterThan(0n)
-        // Never more than the transaction cost: the subsidy prices no gas the EVM refunds.
-        expect(paid).toBeLessThanOrEqual(await quoteFor(receipt.gasUsed))
-        // Never less than four fifths of it: the subsidy subtracts at most the EVM's refund cap.
-        expect(paid).toBeGreaterThanOrEqual(await quoteFor((receipt.gasUsed * 4n) / 5n))
-        expect(await getAuthKeys(publicClient, rotation.account.owner)).toHaveLength(2)
-      } finally {
-        await configureSubsidy(LIVE_SUBSIDY)
-      }
     },
     TIMEOUT,
   )

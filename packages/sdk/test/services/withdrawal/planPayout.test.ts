@@ -115,15 +115,13 @@ describe("planPayout of a vault move", () => {
     return { operation, executor: MULTI_STEP }
   }
 
-  it("burns to the executor under the move's own route and memo", async () => {
+  it("burns to the executor under the move's own route and memo, on a deployment with no other", async () => {
     const multiStep = await vaultMove()
-    const options = { tuple, l1: l1(), multiStep }
+    const lean = { ...tuple, plainWithdrawalExecutor: undefined }
+    const options = { tuple: lean, l1: l1(), multiStep }
     const payout = await planPayout(wallet, service, token, { from, recipient, amount }, options)
     expect(payout.executor).toEqual(recipient)
-    expect(payout.plainWithdrawal).toEqual({
-      executor: EthAddress.fromString(tuple.plainWithdrawalExecutor!),
-      fee: FEE,
-    })
+    expect(payout.plainWithdrawal).toEqual({ executor: recipient })
     expect(payout.userPayload).toEqual(multiStep.operation.userPayload)
     expect(payout.memo).toEqual(MEMO)
     expect(payout.finalizationRequest.broadcaster.address).toEqual(BROADCASTER)
@@ -262,12 +260,7 @@ describe("planPayout of a swapped payout on the executor", () => {
 
 describe("planPayout of a stablecoin payout", () => {
   const STABLECOIN = getAddress(`0x${"5c".repeat(20)}`)
-  const SUBSIDY = getAddress(`0x${"5d".repeat(20)}`)
-  const stablecoinTuple = {
-    ...tuple,
-    stablecoinWithdrawalExecutor: STABLECOIN,
-    stablecoinWithdrawalSubsidy: SUBSIDY,
-  } as OxideEnvTuple
+  const stablecoinTuple = { ...tuple, stablecoinWithdrawalExecutor: STABLECOIN } as OxideEnvTuple
   const recipient = EthAddress.fromString(`0x${"66".repeat(20)}`)
   /** An L1 whose stablecoin executor takes `FEE` and pays the portal's token. */
   const stablecoinL1 = {
@@ -281,7 +274,7 @@ describe("planPayout of a stablecoin payout", () => {
     ...over,
   })
 
-  it("pays the recipient DAI through the stablecoin executor, whose subsidy the request targets", async () => {
+  it("pays the recipient DAI through the stablecoin executor", async () => {
     const burn = { from, recipient, amount }
     const payout = await planPayout(wallet, service, token, burn, options())
     expect(payout.executor).toEqual(EthAddress.fromString(STABLECOIN))
@@ -291,7 +284,6 @@ describe("planPayout of a stablecoin payout", () => {
     })
     // The email proof binds this payload without planning the burn.
     expect(payout.userPayload).toEqual(stablecoinUserPayload(recipient))
-    expect(payout.finalizationRequest.target).toEqual(EthAddress.fromString(SUBSIDY))
     expect(payout.finalizationRequest.portal).toEqual(EthAddress.fromString(tuple.portal))
     expect(payout.memo).toEqual(Buffer.alloc(0))
 
@@ -385,12 +377,11 @@ describe("planPayout of a stablecoin payout", () => {
     expect(decodeWithdrawalMemo(planned.memo)).toEqual({ stablecoin: { nonce: payout.nonce } })
   })
 
-  it("refuses a deployment without the executor or its subsidy, and a multi-step route beside it", async () => {
+  it("refuses a deployment without the executor, and a multi-step route beside it", async () => {
     const burn = { from, recipient, amount }
-    const { stablecoinWithdrawalSubsidy: _subsidy, ...noSubsidy } = stablecoinTuple
-    await expect(
-      planPayout(wallet, service, token, burn, options({ tuple: noSubsidy })),
-    ).rejects.toThrow(/stablecoin withdrawal executor, subsidy/)
+    await expect(planPayout(wallet, service, token, burn, options({ tuple }))).rejects.toThrow(
+      /no stablecoin withdrawal executor/,
+    )
     const multiStep = { operation: {}, executor: MULTI_STEP } as WithdrawalOptions["multiStep"]
     await expect(
       planPayout(wallet, service, token, burn, options({ multiStep })),

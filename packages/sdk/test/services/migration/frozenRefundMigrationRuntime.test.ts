@@ -98,27 +98,14 @@ describe("planFrozenSelfRefunds", () => {
 })
 
 describe("estimateFrozenSelfRefundCost", () => {
-  it("prices each refund at the subsidy's modeled gas, the gas price and its feed", async () => {
-    const gas: Record<string, bigint> = {
-      FROZEN_NOTES_REFUND_TX_GAS: 2_350_000n,
-      FROZEN_DEPOSITS_REFUND_TX_GAS: 2_245_000n,
-    }
-    const client = {
-      readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
-        functionName === "PRICE_FEED"
-          ? "0x00000000000000000000000000000000000000fe"
-          : gas[functionName],
-      ),
-      multicall: vi.fn(async () => [[1n, 2000n * 10n ** 8n, 0n, 100n, 1n], 8, 100n]),
-      getGasPrice: vi.fn(async () => 10n ** 9n),
-    }
-    const cost = await estimateFrozenSelfRefundCost(
-      client as never,
-      "0x00000000000000000000000000000000000000aa",
-      ["note", "note", "frozen-deposit"],
-    )
-    expect(cost.wei).toBe((2n * 2_350_000n + 2_245_000n) * 10n ** 9n)
-    // 0.006945 ETH at $2,000.
-    expect(cost.usd).toBe(1389n * 10n ** 16n)
+  it("prices each refund's gas at the gas price and the ETH/USD price", async () => {
+    const client = { getGasPrice: async () => 10n ** 9n }
+    const cost = await estimateFrozenSelfRefundCost(client as never, 2000n * 10n ** 8n, [
+      "note",
+      "note",
+      "frozen-deposit",
+    ])
+    // 0.003035 ETH at $2,000.
+    expect(cost).toBe(607n * 10n ** 16n)
   })
 })

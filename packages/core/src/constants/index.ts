@@ -595,6 +595,9 @@ export * from "./registration.js"
 // The protocol constants that only zk.money's code reads, mirrored in Solidity and Noir.
 export * from "./zkMoneyConstants.js"
 
+// The price feeds that value L1 gas in USD.
+export * from "./ethUsdFeed.js"
+
 /** The L1 assets a swap-on-withdraw can deliver in place of DAI. */
 export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
 

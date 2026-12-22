@@ -435,7 +435,7 @@ export function WithdrawFlow({
     l1Name: chainsCopy.ethereum,
     routes: etherfiCash ? etherfiRoutes(routes) : routes,
     ethCoins,
-    // The subsidy pays no gas share to an address with code, so a failed code read offers none.
+    // An address with code can refuse the gas share, so a failed code read offers none.
     gasOffered: gasReady && !etherfiCash && facts?.code === false && !s.donation,
     contract,
     hasEth: (privacy?.balance ?? 0n) > 0n,

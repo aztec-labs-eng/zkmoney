@@ -272,7 +272,7 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(opts.withdrawal.swap).toBeUndefined()
   })
 
-  it("refuses a gas share to an address with code, which the subsidy will not pay, before signing", async () => {
+  it("refuses a gas share to an address with code before signing", async () => {
     getCode.mockResolvedValueOnce("0x6080")
     const d = deps()
     await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toMatchObject({

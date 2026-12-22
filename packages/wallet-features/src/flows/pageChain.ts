@@ -159,8 +159,6 @@ export interface PageChain extends PageChainCore, ChainReads {
   paylinkTuple(token: string): QueryEntry<OxideEnvTuple>
   /** The portal the withdrawal executor at `address` serves. */
   executorPortalAt(address: Address): QueryEntry<Address>
-  /** The withdrawal subsidy the executor at `address` created. */
-  executorSubsidyAt(address: Address): QueryEntry<Address>
   /** The bridge-out `provider`, one per page; null where the profile does not configure it. */
   bridgeOut(provider: BridgeOutProviderId): BridgeOutTracking | null
   /**

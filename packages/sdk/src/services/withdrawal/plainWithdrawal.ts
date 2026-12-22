@@ -46,7 +46,6 @@ export type WithdrawalDeployment = Pick<
   | "l2Token"
   | "plainWithdrawalExecutor"
   | "stablecoinWithdrawalExecutor"
-  | "stablecoinWithdrawalSubsidy"
   | "l2Broadcaster"
   | "feeJar"
 >
@@ -72,8 +71,7 @@ export interface WithdrawalOptions {
   /** A burn to its recipient, in the burned token, through the deployment's `MultiStepExecutor`. */
   executorPayout?: ExecutorRail
   /**
-   * A burn to its recipient through the deployment's stablecoin withdrawal executor, whose subsidy relays the
-   * finalization request. Without it or `executorPayout`, a burn to its recipient pays the plain executor.
+   * A burn to its recipient through the deployment's stablecoin withdrawal executor. Without it or `executorPayout`, a burn to its recipient pays the plain executor.
    */
   stablecoin?: StablecoinPayout
 }
@@ -108,7 +106,7 @@ const OUTPUT_TOKENS = { USDC: MAINNET_USDC, USDT: MAINNET_USDT } as const
 export interface PlannedPayout {
   /** The executor the burn pays. */
   executor: EthAddress
-  /** The executor whose payload the batch checks, and its fee. */
+  /** `executor`, and the fee it takes when it is not a `MultiStepExecutor`: what the batch checks the burn against. */
   plainWithdrawal: PlainWithdrawalContext
   /** The user payload the burn commits to: the recipient it pays and the relayer tip. */
   userPayload: Buffer
@@ -165,7 +163,7 @@ export interface PlannedBurn {
 
 /**
  * Plan a burn of `amount` from `from` to `recipient`, and the finalization request the same tx broadcasts. A
- * stablecoin payout settles into the deployment's stablecoin withdrawal executor, whose subsidy the request targets.
+ * stablecoin payout settles into the deployment's stablecoin withdrawal executor.
  * A vault move, or an executor bridge-out, unwrap, ETH swap or swapped payout, pays the `MultiStepExecutor`
  * `recipient` names, and an executor payout pays the same executor, whose route pays `recipient`. Any other burn
  * settles into the plain withdrawal executor.
@@ -188,21 +186,8 @@ export async function planPayout(
   if (options.stablecoin) {
     return planStablecoinPayout(wallet, service, tuple, burn, options, options.stablecoin)
   }
-  if (!tuple.plainWithdrawalExecutor || !tuple.l2Broadcaster) {
-    throw new Error("The withdrawal deployment has no plain withdrawal executor or broadcaster")
-  }
+  if (!tuple.l2Broadcaster) throw new Error("The withdrawal deployment has no broadcaster")
   if (options.multiStep) assertMultiStepBurn(burn, options.multiStep, tuple.feeJar)
-  const executor = EthAddress.fromString(tuple.plainWithdrawalExecutor)
-  const dai = EthAddress.fromString(tuple.token)
-  const [broadcaster, fee] = await Promise.all([
-    registerBroadcaster(wallet, service, tuple.l2Broadcaster),
-    readPlainWithdrawalFee(options.l1, executor),
-  ])
-
-  const portal = EthAddress.fromString(tuple.portal)
-  const finalizationRequest = { broadcaster, portal, payoutToken: dai }
-  const plainWithdrawal = { executor, fee }
-
   if (options.executorPayout) assertPayoutDeployment(options.executorPayout, tuple)
   const operation =
     options.multiStep?.operation ??
@@ -211,16 +196,24 @@ export async function planPayout(
   if (operation) {
     return {
       executor: operation.executor,
-      plainWithdrawal,
+      plainWithdrawal: { executor: operation.executor },
       userPayload: operation.userPayload,
-      finalizationRequest,
+      finalizationRequest: await finalizationRequestOf(wallet, service, tuple, tuple.l2Broadcaster),
       memo: operation.recoveryMemo ?? Buffer.alloc(0),
     }
   }
 
+  if (!tuple.plainWithdrawalExecutor) {
+    throw new Error("The withdrawal deployment has no plain withdrawal executor")
+  }
+  const executor = EthAddress.fromString(tuple.plainWithdrawalExecutor)
+  const [finalizationRequest, fee] = await Promise.all([
+    finalizationRequestOf(wallet, service, tuple, tuple.l2Broadcaster),
+    readPlainWithdrawalFee(options.l1, executor),
+  ])
   return {
     executor,
-    plainWithdrawal,
+    plainWithdrawal: { executor, fee },
     userPayload: plainUserPayload(burn.recipient),
     finalizationRequest,
     memo: Buffer.alloc(0),
@@ -236,27 +229,19 @@ async function planStablecoinPayout(
   options: WithdrawalOptions,
   payout: StablecoinPayout,
 ): Promise<PlannedPayout> {
-  const { stablecoinWithdrawalExecutor, stablecoinWithdrawalSubsidy, l2Broadcaster } = tuple
-  if (!stablecoinWithdrawalExecutor || !stablecoinWithdrawalSubsidy || !l2Broadcaster) {
+  const { stablecoinWithdrawalExecutor, l2Broadcaster } = tuple
+  if (!stablecoinWithdrawalExecutor || !l2Broadcaster) {
     throw new Error(
-      "The withdrawal deployment has no stablecoin withdrawal executor, subsidy or broadcaster",
+      "The withdrawal deployment has no stablecoin withdrawal executor or broadcaster",
     )
   }
-  const [broadcaster, executor] = await Promise.all([
-    registerBroadcaster(wallet, service, l2Broadcaster),
+  const [finalizationRequest, executor] = await Promise.all([
+    finalizationRequestOf(wallet, service, tuple, l2Broadcaster),
     readStablecoinWithdrawalExecutor(
       options.l1,
       EthAddress.fromString(stablecoinWithdrawalExecutor),
-      EthAddress.fromString(stablecoinWithdrawalSubsidy),
     ),
   ])
-  // The request targets the executor's subsidy, as buildStablecoinWithdrawal's own request does.
-  const finalizationRequest = {
-    broadcaster,
-    portal: EthAddress.fromString(tuple.portal),
-    target: executor.subsidy,
-    payoutToken: EthAddress.fromString(tuple.token),
-  }
   const swapped = isSwappedPayout(payout)
     ? {
         ...(payout.route === "DAI" ? {} : { outputToken: OUTPUT_TOKENS[payout.route] }),
@@ -376,6 +361,20 @@ function assertPayoutDeployment(
     !same(deployment.feeJar, feeJar)
   ) {
     throw new WalletError("invariant", "the executor payout is for another deployment")
+  }
+}
+
+/** Where a burn on `tuple` broadcasts its finalization request. */
+async function finalizationRequestOf(
+  wallet: ObsidionWallet,
+  service: ContractService,
+  tuple: Pick<WithdrawalDeployment, "portal" | "token">,
+  l2Broadcaster: string,
+): Promise<FinalizationRequestBroadcastParams> {
+  return {
+    broadcaster: await registerBroadcaster(wallet, service, l2Broadcaster),
+    portal: EthAddress.fromString(tuple.portal),
+    payoutToken: EthAddress.fromString(tuple.token),
   }
 }
 

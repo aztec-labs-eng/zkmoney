@@ -11,8 +11,10 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import type { MultiStepExecutor } from "@obsidion/core/oxide"
+import { deploymentMultiStepExecutor, type MultiStepExecutor } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { buildMultiStepWithdrawal } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
+import { MAINNET_CHAIN_ID, MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   decodeMultiStepPayload,
   withdrawalRoute,
@@ -151,6 +153,28 @@ export function executorPayoutAdapters(
   const converts = output === "DAI" ? [] : [output === "USDC" ? "makerPsm" : "curve"]
   const sells = gasShare ? [output === "USDC" ? "curve" : "makerPsm", "uniswapV3", "weth"] : []
   return [...converts, ...sells]
+}
+
+const SWAPPED_PAYOUT_ADAPTERS = (["USDC", "USDT"] as const).flatMap((output) =>
+  executorPayoutAdapters(output, true),
+)
+
+/**
+ * Whether a deployment pays out USDC, USDT and a gas share: it pays mainnet DAI on mainnet, where
+ * alone the swaps run, and its stablecoin withdrawal executor or its `MultiStepExecutor` runs them.
+ */
+export function stablecoinSwapsOffered({
+  chainId,
+  token,
+  stablecoinWithdrawalExecutor,
+  features = [],
+}: Partial<
+  Pick<OxideEnvTuple, "chainId" | "token" | "stablecoinWithdrawalExecutor" | "features">
+>): boolean {
+  if (chainId !== MAINNET_CHAIN_ID.toString() || token === undefined) return false
+  if (!EthAddress.fromString(token).equals(MAINNET_DAI)) return false
+  const adapters = deploymentMultiStepExecutor(features)?.adapters
+  return !!stablecoinWithdrawalExecutor || SWAPPED_PAYOUT_ADAPTERS.every((kind) => adapters?.[kind])
 }
 
 export interface SwappedExecutorPayoutArgs {

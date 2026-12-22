@@ -1,12 +1,12 @@
 /**
  * The rotation over a scripted L1: a history of account snapshots the fake client serves by block
- * number, tag or hash, with the factory, the registry and the subsidy answering as deployed ones do.
+ * number, tag or hash, with the factory, and the registry answering as deployed ones do.
  */
 import { describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { DepositSubsidyAbi, ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { ForwardingTableAbi, SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
@@ -23,12 +23,15 @@ import { MAX_ADD_PASSKEY_CALL_GAS } from "@obsidion/app-client/add_passkey.js"
 import { USER_OP_VERIFICATION_GAS } from "@obsidion/app-client/record_update.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { encodeDeploySIPA } from "@obsidion/l1-contracts/sipa_factory.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { MULTICALL3_ADDRESS } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
 import {
   ContractFunctionRevertedError,
   decodeFunctionData,
   hexToBytes,
   keccak256,
+  multicall3Abi,
   toHex,
   type Address,
   type Hex,
@@ -74,7 +77,6 @@ const NAME_PORTAL = addr("4a4e")
 const NAME_REGISTRY = addr("4a4e6")
 const PORTAL = addr("90")
 const TOKEN = addr("70")
-const SUBSIDY = addr("5b5")
 const EXECUTOR = addr("e0")
 const IMPL = addr("1491")
 const OTHER_IMPL = addr("1492")
@@ -114,9 +116,7 @@ const TUPLE: BackupRotationTuple = {
   generation: { addPasskeySIPAFactory: FACTORY },
   forwardingTable: TABLE,
   namePortal: NAME_PORTAL,
-  portal: PORTAL,
   token: TOKEN,
-  depositSubsidy: SUBSIDY,
   operationExecutor: EXECUTOR,
 }
 const TRUTH: RotationLocalTruth = {
@@ -149,10 +149,6 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
     /** The first block the account, registry and entry point have code at. */
     deployedAt: 0,
     implementation: IMPL as Address,
-    listed: true,
-    config: [TIP, 10_000n * ONE_ETH, ONE_ETH] as [bigint, bigint, bigint],
-    subsidyBalance: 1000n * ONE_ETH,
-    subsidyPortal: PORTAL as Address,
     row: [PORTAL, BENEFICIARY, 0n, TIP] as [Address, Address, bigint, bigint] | undefined,
     withdrawalFee: ONE_ETH / 10n,
     /** What `eth_estimateGas` answers for the add's account call. */
@@ -219,10 +215,6 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
             resweepable,
           }).toString()
         }
-        case "$sweepGasCeilings":
-          return [state.listed && sameAddress(String(args[0]), FACTORY), 278_000n]
-        case "$depositConfig":
-          return state.config
         case "rowFor":
           if (!sameAddress(String(args[1]), FACTORY)) {
             throw new Error(`rowFor asked for row key ${String(args[1])}`)
@@ -234,10 +226,6 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
             })
           }
           return state.row
-        case "balanceOf":
-          return state.subsidyBalance
-        case "PORTAL":
-          return state.subsidyPortal
         case "FEE":
           return state.withdrawalFee
         default:
@@ -966,49 +954,39 @@ describe("verifyWebAuthnUserOpSignature", () => {
 })
 
 describe("buildBackupSweep", () => {
-  it("builds the subsidy's deploy-and-sweep, paid in the token, conditioned on the SIPA's balance", async () => {
+  it("builds the deploy-and-sweep, paid in the token, conditioned on the SIPA's balance", async () => {
     const { chain, prepared, signature } = await preparedAndSigned()
 
     const operation = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE)
 
-    expect(operation.target.toString().toLowerCase()).toBe(SUBSIDY)
+    expect(operation.target.toString().toLowerCase()).toBe(MULTICALL3_ADDRESS.toLowerCase())
     expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN)
     expect(operation.condition.token.toString().toLowerCase()).toBe(TOKEN)
     expect(operation.condition.recipient.toString().toLowerCase()).toBe(
       prepared.rotation.sipa.toLowerCase(),
     )
-    const call = decodeFunctionData({ abi: DepositSubsidyAbi, data: toHex(operation.calldata) })
-    expect(call.functionName).toBe("deployAndSweepForSubsidy")
-    const [factory, recovery, resweepable, token, relayer, intentData, proofs] =
-      call.args as readonly unknown[] as [Address, Hex, boolean, Address, Address, Hex, Hex]
-    expect([factory, token, relayer].map((a) => a.toLowerCase())).toEqual([
-      FACTORY,
-      TOKEN,
-      EXECUTOR,
-    ])
-    expect(recovery).toBe(prepared.rotation.deployArgs.recoveryCommitment)
-    expect(resweepable).toBe(false)
+    const batch = decodeFunctionData({ abi: multicall3Abi, data: toHex(operation.calldata) })
+    const [deploy, sweep] = batch.args[0] as readonly { target: Address; callData: Hex }[]
+    const { intentHash, recoveryCommitment } = prepared.rotation.deployArgs
+    expect(deploy).toMatchObject({
+      target: expect.stringMatching(new RegExp(FACTORY, "i")),
+      callData: encodeDeploySIPA({ intentHash, recoveryCommitment, resweepable: false }),
+    })
+    expect(sweep!.target.toLowerCase()).toBe(prepared.rotation.sipa.toLowerCase())
+    const { args } = decodeFunctionData({ abi: SIPAAbi, data: sweep!.callData })
+    const [token, relayer, intentData, proofs] = args as readonly [Address, Address, Hex, Hex]
+    expect([token, relayer].map((a) => a.toLowerCase())).toEqual([TOKEN, EXECUTOR])
     expect(intentData).toBe(encodeAddPasskeyIntentData(prepared.rotation.intent))
     expect(proofs).toBe(encodeAddPasskeyProofs(signature))
   })
 
-  it("refuses a subsidy that serves another portal, as a fault rather than the chain's refusal", async () => {
+  it("refuses a factory that would deploy another address, as a fault rather than the chain's refusal", async () => {
     const { chain, prepared, signature } = await preparedAndSigned()
-    chain.state.subsidyPortal = OTHER_IMPL
+    chain.state.implementation = OTHER_IMPL
     const refusal = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE).catch(
       (e: unknown) => e,
     )
-    expect(String(refusal)).toMatch(/would not sweep/)
-    expect(backupSweepRefused(refusal)).toBe(false)
-  })
-
-  it("refuses a subsidy that does not list the factory, as a fault", async () => {
-    const { chain, prepared, signature } = await preparedAndSigned()
-    chain.state.listed = false
-    const refusal = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE).catch(
-      (e: unknown) => e,
-    )
-    expect(String(refusal)).toMatch(/does not list factory/)
+    expect(String(refusal)).toMatch(/would deploy/)
     expect(backupSweepRefused(refusal)).toBe(false)
   })
 })
@@ -1024,7 +1002,7 @@ describe("backupSweepRefused", () => {
 describe("fundingAmount", () => {
   const args = { tuple: TUPLE, withdrawalFee: ONE_ETH / 10n, proverTip: 3n * 10n ** 16n }
 
-  it("adds every charge on the way to L2 to one unit of credit, whatever the subsidy's minimum", async () => {
+  it("adds every charge on the way to L2 to one unit of credit", async () => {
     const chain = fakeChain()
     chain.state.row = [PORTAL, BENEFICIARY, 2n * 10n ** 16n, TIP]
 
@@ -1051,17 +1029,9 @@ describe("fundingAmount", () => {
     }
     const noRow = fakeChain()
     noRow.state.row = undefined
-    expect(await dead(noRow)).toBe("the forwarding table has no row for the token and intent")
+    expect(await dead(noRow)).toBe("the forwarding table has no row for the token")
     const untipped = fakeChain()
     untipped.state.row = [PORTAL, BENEFICIARY, 0n, 0n]
     expect(await dead(untipped)).toBe("the row's tip is zero, so no relayer is paid")
-  })
-
-  it("prices the add without a funded subsidy: the sweep tip pays the relayer", async () => {
-    const chain = fakeChain()
-    chain.state.config = [0n, 0n, ONE_ETH]
-    chain.state.subsidyBalance = 0n
-    const funding = await fundingAmount(chain.client, args)
-    expect(funding.breakdown.sweepTip).toBe(TIP)
   })
 })
