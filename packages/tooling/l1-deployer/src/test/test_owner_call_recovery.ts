@@ -8,48 +8,46 @@ import { prepareOwnerCallInputs } from '../deployment/owner_call_inputs.js';
 const owner = `0x${'1'.repeat(40)}`;
 const address = `0x${'2'.repeat(40)}`;
 const call = {
-  id: 'call:config',
+  id: 'call:pricing',
   kind: 'call',
   address,
-  method: 'setConfig',
+  method: 'setFlowPricing',
   abi: [],
-  check: { functionName: '$config', args: [] },
-  before: { expected: ['0', '0', '0'] },
+  check: { functionName: '$flowPricing', args: [0] },
+  before: { expected: ['0', '0'] },
 } as unknown as PreparedResource;
 const spec = {
-  modules: { instances: [{ path: ['migration', { key: 'migdai' }], resources: { call: { setConfig: call.id } } }] },
+  modules: { instances: [{ path: ['bridge', { key: 'dai' }], resources: { call: { setFlowPricing0: call.id } } }] },
 } as unknown as ParsedSpec;
 function fixture(options: { absent?: boolean; wrongOwner?: boolean } = {}) {
-  const variables = { portalOwner: owner, migrationFeatures: { migdai: { previousConfig: ['0', '0', '0'] } } };
+  const variables = { portalOwner: owner, bridges: { dai: { flowPricing: { flow0: { previous: ['0', '0'] } } } } };
   const client = {
     getBlockNumber: async () => 1n,
     getCode: async () => (options.absent ? '0x' : '0x1234'),
     readContract: async ({ functionName }: { functionName: string }) =>
-      functionName === 'owner' ? (options.wrongOwner ? address : owner) : [10n, 20n, 30n],
+      functionName === 'owner' ? (options.wrongOwner ? address : owner) : [10n, 20n],
   } as unknown as PublicClient;
   return { variables, client };
 }
 
-test('owner call preparation reads the live migration config and verifies the owner', async () => {
+test('owner call preparation reads live pricing and verifies the owner', async () => {
   const { variables, client } = fixture();
   await prepareOwnerCallInputs(variables, spec, [call], client, null);
-  assert.deepEqual(variables.migrationFeatures.migdai.previousConfig, ['10', '20', '30']);
+  assert.deepEqual(variables.bridges.dai.flowPricing.flow0.previous, ['10', '20']);
   const invalid = fixture({ wrongOwner: true });
   await assert.rejects(prepareOwnerCallInputs(invalid.variables, spec, [call], invalid.client, null), /owner differs/);
   const fresh = fixture({ absent: true });
   await prepareOwnerCallInputs(fresh.variables, spec, [call], fresh.client, null);
-  assert.deepEqual(fresh.variables.migrationFeatures.migdai.previousConfig, ['0', '0', '0']);
+  assert.deepEqual(fresh.variables.bridges.dai.flowPricing.flow0.previous, ['0', '0']);
 });
 
-test('an interrupted owner call keeps its saved before value when the live config has changed', async () => {
+test('an interrupted owner call keeps its saved before value when live pricing has changed', async () => {
   const { variables, client } = fixture();
-  const unfinished = { resources: [{ ...call, before: { expected: ['3', '4', '5'] } }] } as unknown as Plan;
+  const unfinished = { resources: [{ ...call, before: { expected: ['3', '4'] } }] } as unknown as Plan;
   await prepareOwnerCallInputs(variables, spec, [call], client, unfinished);
-  assert.deepEqual(variables.migrationFeatures.migdai.previousConfig, ['3', '4', '5']);
+  assert.deepEqual(variables.bridges.dai.flowPricing.flow0.previous, ['3', '4']);
   const other = fixture();
-  const unrelated = {
-    resources: [{ ...call, address: owner, before: { expected: ['3', '4', '5'] } }],
-  } as unknown as Plan;
+  const unrelated = { resources: [{ ...call, address: owner, before: { expected: ['3', '4'] } }] } as unknown as Plan;
   await prepareOwnerCallInputs(other.variables, spec, [call], other.client, unrelated);
-  assert.deepEqual(other.variables.migrationFeatures.migdai.previousConfig, ['10', '20', '30']);
+  assert.deepEqual(other.variables.bridges.dai.flowPricing.flow0.previous, ['10', '20']);
 });

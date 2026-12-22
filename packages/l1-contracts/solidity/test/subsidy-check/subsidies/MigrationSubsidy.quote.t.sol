@@ -1,99 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
-import {ZkMoneyConstants} from "@periphery/ZkMoneyConstants.sol";
-import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {MigrationSubsidy} from "@periphery/migration/MigrationSubsidy.sol";
-import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {MigrationSubsidyHarness, PotToken, PortalStub} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
+import {MigrationSubsidySetup, SubsidyMath} from "@test/subsidy-check/subsidies/SubsidySetup.sol";
 
-contract PotToken {
-  uint8 internal immutable DECIMALS;
-  address internal pot;
-  uint256 internal potBalance;
-
-  constructor(uint8 _decimals) {
-    DECIMALS = _decimals;
-  }
-
-  function decimals() external view returns (uint8) {
-    return DECIMALS;
-  }
-
-  function set(address _pot, uint256 _potBalance) external {
-    pot = _pot;
-    potBalance = _potBalance;
-  }
-
-  function balanceOf(address _account) external view returns (uint256) {
-    return _account == pot ? potBalance : 0;
-  }
-}
-
-contract PortalStub {
-  IERC20 public immutable UNDERLYING;
-
-  constructor(IERC20 _underlying) {
-    UNDERLYING = _underlying;
-  }
-}
-
-contract MigrationSubsidyHarness is MigrationSubsidy {
-  constructor(address _owner, IERC20 _token, address _sourcePortal, address _executor, AggregatorV3Interface _feed)
-    MigrationSubsidy(_owner, _token, _sourcePortal, address(0xD0), _executor, bytes32(0), _feed)
-  {}
-
-  function exposedQuote(uint256 _gas, uint256 _tokenPerEth) external view returns (uint256) {
-    return _quoteSubsidy(_gas, _tokenPerEth);
-  }
-
-  function exposedCappedGasPrice() external view returns (uint256) {
-    return _cappedGasPrice();
-  }
-
-  function exposedTokenWeiPerEth() external view returns (uint256) {
-    return _tokenWeiPerEth();
-  }
-}
-
-library SubsidyMath {
-  uint256 internal constant WAD = 1e18;
-  uint256 internal constant MAX_PRIORITY_FEE_WEI = ZkMoneyConstants.MAX_PRIORITY_FEE_WEI;
-
-  function required(uint256 _cover, uint256 _gasPrice, uint256 _tokenPerEth) internal pure returns (uint256) {
-    return Math.mulDiv(_cover * _gasPrice, _tokenPerEth, WAD, Math.Rounding.Ceil);
-  }
-
-  function cost(uint256 _gas, uint256 _gasPrice, uint256 _tokenPerEth) internal pure returns (uint256) {
-    return Math.mulDiv(_gas * _gasPrice, _tokenPerEth, WAD);
-  }
-
-  function pricedGasPrice(uint256 _baseFee, uint256 _txGasPrice) internal pure returns (uint256) {
-    return Math.min(_txGasPrice, _baseFee + MAX_PRIORITY_FEE_WEI);
-  }
-}
-
-contract MigrationSubsidyQuoteTest is Test {
-  address internal constant OWNER = address(0xA11CE);
-  address internal constant EXECUTOR = address(0xE1);
+contract MigrationSubsidyQuoteTest is MigrationSubsidySetup {
   uint256 internal constant WAD = 1e18;
   uint256 internal constant GWEI = 1e9;
   uint256 internal constant MAX_COVER = 2 ** 24;
   uint256 internal constant MAX_TOKEN_PER_ETH = 2 ** 96;
   uint256 internal constant SLACK = 2 ** 126;
   uint256 internal constant ETH_2000 = 2000e18;
-
-  PotToken internal token;
-  MockV3Aggregator internal feed;
-  MigrationSubsidyHarness internal subsidy;
-
-  function setUp() external {
-    feed = new MockV3Aggregator(8, 2000e8);
-    (subsidy, token) = _subsidyWithDecimals(18);
-    _fundPot(type(uint128).max);
-  }
 
   function testFuzz_GivenAnyInput_ThenTheSubsidyIsAtMostTheGasCostPlusTheProfitTheCapAndThePot(
     uint256 _gas,
@@ -270,7 +189,7 @@ contract MigrationSubsidyQuoteTest is Test {
   ) external {
     uint8 decimals = uint8(bound(_decimals, 0, 36));
     (MigrationSubsidyHarness other,) = _subsidyWithDecimals(decimals);
-    feed.setAnswer(int256(uint256(_usdPerEth)));
+    feed.set(int256(uint256(_usdPerEth)), block.timestamp);
     assertEq(
       other.exposedTokenWeiPerEth(),
       Math.mulDiv(_usdPerEth, 10 ** decimals, 1e8),
@@ -280,34 +199,16 @@ contract MigrationSubsidyQuoteTest is Test {
 
   function test_GivenASixDecimalToken_ThenTheQuotePaysTheGasInTheUnitsOfTheToken() external {
     (MigrationSubsidyHarness other, PotToken sixDecimals) = _subsidyWithDecimals(6);
-    sixDecimals.set(address(other), type(uint128).max);
+    sixDecimals.set(address(other), type(uint128).max, 1);
     vm.prank(OWNER);
     other.setConfig(0, type(uint128).max, 0);
+    feed.set(2000e8, block.timestamp);
     _setPrices(GWEI, GWEI);
     assertEq(
       other.exposedQuote(125_000, other.exposedTokenWeiPerEth()),
       250_000,
       "125,000 gas at 1 gwei and ETH at $2,000 is $0.25: 250,000 units"
     );
-  }
-
-  function _configure(uint128 _targetRelayerProfit, uint128 _maxSubsidy) internal {
-    vm.prank(OWNER);
-    subsidy.setConfig(_targetRelayerProfit, _maxSubsidy, 0);
-  }
-
-  function _fundPot(uint256 _pot) internal {
-    token.set(address(subsidy), _pot);
-  }
-
-  function _setPrices(uint256 _baseFee, uint256 _txGasPrice) internal {
-    vm.fee(_baseFee);
-    vm.txGasPrice(_txGasPrice);
-  }
-
-  function _boundGasPrices(uint256 _baseFee, uint256 _tip) internal pure returns (uint256 baseFee, uint256 gasPrice) {
-    baseFee = bound(_baseFee, 0, type(uint64).max - SubsidyMath.MAX_PRIORITY_FEE_WEI);
-    gasPrice = baseFee + bound(_tip, baseFee == 0 ? 1 : 0, SubsidyMath.MAX_PRIORITY_FEE_WEI);
   }
 
   function _subsidyWithDecimals(uint8 _decimals) internal returns (MigrationSubsidyHarness other, PotToken otherToken) {

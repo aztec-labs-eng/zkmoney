@@ -35,11 +35,12 @@ format() {
   fi
 }
 
-# What CI checks besides the tests: the formatting, and that ZkMoneyConstants still matches the Oxide constants it
-# copies.
+# What CI checks besides the tests: the formatting, the subsidy check, and that ZkMoneyConstants still matches the
+# Oxide constants it copies.
 check() {
   deps
   forge fmt --check
+  subsidy-check/check.sh
   node ../scripts/check-constants.mjs
 }
 

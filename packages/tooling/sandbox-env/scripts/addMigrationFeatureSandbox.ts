@@ -16,9 +16,9 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { deployMigrationExecutor } from "@obsidion/l1-contracts/deploy/deploy_migration_executor.js"
 import { findMigrationFeature, type DeploymentFeature } from "@obsidion/l1-contracts/migration.js"
 import {
+  DepositSubsidyAbi,
   MigrationSubsidyAbi,
   MintableTokenAbi,
-  StablecoinWithdrawalExecutorAbi,
 } from "@obsidion/l1-contracts/artifacts.js"
 import {
   formatUnits,
@@ -86,8 +86,8 @@ source portal is sUSDS. The source and destination portals must have the same un
   --min <amount>                 setConfig minMigratedAmount, in fee-token units (default: 1)
   --redeploy                     Deploy a new executor also when the manifest lists one for the
                                  source portal (default: use the listed one)
-  --price-feed <address>         ETH/USD feed of the subsidy (default: the PRICE_FEED of the
-                                 destination deployment's stablecoin withdrawal executor)
+  --price-feed <address>         ETH/USD feed of the subsidy (default: the destination deposit
+                                 subsidy's PRICE_FEED)
   --manifestPath <path>          Sandbox manifest (default: ${SANDBOX_MANIFEST_PATH})
 
 Env: L1_RPC_URL (default ${DEFAULT_L1_RPC_URL}), L1_PRIVATE_KEY (default: Anvil account #0, the
@@ -212,14 +212,10 @@ async function main(): Promise<void> {
       ? requireAddress(values["price-feed"], "--price-feed")
       : await client.readContract({
           address: requireAddress(
-            entries.flatMap((d) =>
-              d.label === entry.label && d.stablecoinWithdrawalExecutor
-                ? [String(d.stablecoinWithdrawalExecutor)]
-                : [],
-            )[0],
-            `deployment ${label} stablecoinWithdrawalExecutor`,
+            String(entry.depositSubsidy),
+            `bridge ${bridgeId} depositSubsidy`,
           ),
-          abi: StablecoinWithdrawalExecutorAbi,
+          abi: DepositSubsidyAbi,
           functionName: "PRICE_FEED",
         })
     const deployed = await deployMigrationExecutor(client, {

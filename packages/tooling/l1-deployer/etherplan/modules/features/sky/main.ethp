@@ -32,6 +32,11 @@ resource "external" "skyDaiUsds" {
   code_hash = var.skyDaiUsdsCodeHash
 }
 
+resource "external" "withdrawalPriceFeed" {
+  address = var.withdrawalPriceFeedAddress
+  code_hash = var.withdrawalPriceFeedCodeHash
+}
+
 # The DAI Portal of another deployment
 
 resource "external" "daiPortal" {
@@ -51,16 +56,21 @@ resource "check" "daiPortalState" {
   ROLLUP_VERSION = var.rollupVersion
 }
 
-# Withdrawal executor
+# Withdrawal executor: its constructor creates its PlainWithdrawalSubsidy with its first CREATE.
 
 resource "contract" "skyWithdrawalExecutor" {
   artifact = "../../../../../../l1-contracts/solidity/out/SkyWithdrawalExecutor.sol/SkyWithdrawalExecutor.json"
   source = "src/periphery/experiments/sky/SkyWithdrawalExecutor.sol"
   name = "SkyWithdrawalExecutor"
   salt = derive
+  code_hash = var.skyWithdrawalExecutorCodeHash
+  creation_proof_mode = "pinned_runtime"
+  created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.skyWithdrawalExecutorSubsidyCodeHash }]
   args = [
     var.sUsdsPortal,
     [externals.skyDai.address, externals.skyUsds.address, externals.skySUsds.address, externals.skyDaiUsds.address],
+    var.owner,
+    externals.withdrawalPriceFeed.address,
   ]
 }
 

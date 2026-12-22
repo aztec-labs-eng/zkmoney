@@ -247,6 +247,7 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
       features: {} as Record<string, FeaturePins>,
       nameCores: {} as Record<string, FeaturePins>,
       forwardingTables: {} as Record<string, string>,
+      depositSubsidies: {} as Record<string, string>,
       fees: null as { thresholdSetter: string; feePool: string } | null,
     };
     const prepared = await rootInputs(selection, bindings, bucket);
@@ -265,6 +266,7 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
     bindings.features = measured.features;
     bindings.nameCores = measured.nameCores;
     bindings.forwardingTables = moduleContractAddresses(spec, resources, 'forwardingTable', 'forwardingTable');
+    bindings.depositSubsidies = moduleContractAddresses(spec, resources, 'nameRow', 'depositSubsidy');
     // The jar's releaser depends on the setter and the FeePool of the fees.
     bindings.fees = {
       thresholdSetter: moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main!,

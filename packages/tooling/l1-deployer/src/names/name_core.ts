@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Address, createPublicClient, http } from 'viem';
+import { type Address, createPublicClient, http, parseAbi } from 'viem';
 
+import { type BridgeGadgets, readBridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
 import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
 import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
+import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeaturePins } from '../feature/feature_pins.js';
 import { pinVariable } from '../feature/feature_seed.js';
 import {
@@ -23,7 +25,7 @@ import {
   requireValue,
   stringField,
 } from '../lib/commands.js';
-import { environmentChain, environmentName } from '../lib/environment.js';
+import { environmentChain, environmentName, requireSameL2 } from '../lib/environment.js';
 import { type CatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { seedName } from '../lib/seed_name.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
@@ -50,6 +52,7 @@ import { liveCall, liveCodeHash, replacedContracts, zeroAddress } from './common
 import { bridgeRole, resolveRowBridges, rowKeys } from './row_bridges.js';
 import {
   type SipaFactories,
+  type SipaType,
   sipaFactoryContracts,
   sipaImplementationContracts,
   sipaTypes,
@@ -70,32 +73,72 @@ type Json = Record<string, unknown>;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
 // The name-core seed: the registration fee token and the registration terms, which the controller takes as
-// constructor inputs, and the sweep fees of each SIPA type by row, which name-core writes on the forwarding table for
-// its factories. The rows of the sweep fees are the rows of the app. `droppedRegistrationFactories` lists the
-// registration factories that leave the controller's whitelist; drop one only after none of its SIPAs is pending.
+// constructor inputs, the sweep gas ceiling of each SIPA type, which name-core sets on every deposit subsidy, and the
+// sweep fees of each SIPA type by row, which name-core writes on the forwarding table for its factories, and the config
+// of each row's deposit subsidy. The rows of the sweep fees are the rows of the app, and the deposit configs list each
+// of them. `droppedRegistrationFactories` lists the registration factories that leave the controller's whitelist; drop
+// one only after none of its SIPAs is pending.
 export type NameCoreSeed = {
   feeTokenAddress: string;
   feeTokenCodeHash: string;
   registrationMin: string;
   registrationFee: string;
+  sweepGasCeilings: SweepGasCeilings;
   sweepFees: SweepFees;
+  depositConfigs: DepositConfigs;
   droppedRegistrationFactories: string[];
 };
+
+// The config that name-core sets on a row's deposit subsidy: the relayer profit that it targets, the most that it pays
+// for one operation, and the smallest amount that a deposit credits. A maxSubsidyPerOperation of "0" pays nothing.
+export type DepositConfig = { targetRelayerProfit: string; maxSubsidyPerOperation: string; minCreditedAmount: string };
+export type DepositConfigs = Record<string, DepositConfig>;
+
+// The sweep gas ceilings, by SIPA type.
+export type SweepGasCeilings = Partial<Record<SipaType, string>>;
 
 const seedFields = [
   'feeTokenAddress',
   'feeTokenCodeHash',
   'registrationMin',
   'registrationFee',
+  'sweepGasCeilings',
   'sweepFees',
+  'depositConfigs',
   'droppedRegistrationFactories',
 ];
 const optionalSeedFields = ['droppedRegistrationFactories'];
+const depositConfigFields = ['targetRelayerProfit', 'maxSubsidyPerOperation', 'minCreditedAmount'] as const;
 
 function positive(value: unknown, name: string): string {
   const text = stringField(value, name, decimal);
   requireValue(BigInt(text) > 0n, `${name} must be positive`);
   return text;
+}
+
+// A ceiling of 0 stops the subsidy of a SIPA type. Deposits and registrations must keep a subsidy.
+const subsidizedTypes: readonly SipaType[] = ['deposit', 'registration'];
+
+// Every deposit subsidy lists each SIPA factory, so a checked-in seed sets the ceiling of each SIPA type. A revision
+// recorded earlier may lack one.
+function parseSweepGasCeilings(value: unknown, recorded: boolean): SweepGasCeilings {
+  const ceilings = record(value, 'sweep gas ceilings');
+  requireValue(Object.keys(ceilings).length > 0, 'sweep gas ceilings must list a SIPA type');
+  for (const name of Object.keys(ceilings))
+    requireValue((sipaTypes as string[]).includes(name), `sweep gas ceilings list an unknown SIPA type: ${name}`);
+  if (!recorded)
+    for (const type of sipaTypes) requireValue(type in ceilings, `sweep gas ceilings must list ${type}`);
+  return Object.fromEntries(
+    sipaTypes
+      .filter(type => type in ceilings)
+      .map(type => {
+        const field = `${type} sweep gas ceiling`;
+        return [
+          type,
+          subsidizedTypes.includes(type) ? positive(ceilings[type], field) : stringField(ceilings[type], field, decimal),
+        ];
+      }),
+  );
 }
 
 function addressList(value: unknown, name: string): string[] {
@@ -107,8 +150,37 @@ function addressList(value: unknown, name: string): string[] {
   return list;
 }
 
-// A recorded seed is the seed of an earlier revision: it can lack the sweep fees and hold fields that a checked-in seed
-// must not have. Only a checked-in seed must hold exactly the fields above.
+// A deposit config for each row of the sweep fees. Each value is a uint128 of the DepositSubsidy.
+function parseDepositConfigs(value: unknown, sweepFees: SweepFees): DepositConfigs {
+  const configs = record(value, 'deposit configs');
+  const rows = Object.keys(configs).sort();
+  requireValue(
+    JSON.stringify(rows) === JSON.stringify(sweepFeeRows(sweepFees)),
+    `the deposit configs list rows (${rows.join(', ')}) other than the rows of the sweep fees ` +
+      `(${sweepFeeRows(sweepFees).join(', ')})`,
+  );
+  return Object.fromEntries(
+    Object.entries(configs).map(([key, value]) => {
+      const config = record(value, `row ${key} deposit config`);
+      requireValue(
+        Object.keys(config).length === depositConfigFields.length &&
+          depositConfigFields.every(field => field in config),
+        `row ${key} deposit config must contain only ${depositConfigFields.join(', ')}`,
+      );
+      const fields = depositConfigFields.map(field => {
+        const text = stringField(config[field], `row ${key} ${field}`, decimal);
+        requireValue(BigInt(text) < 2n ** 128n, `row ${key} ${field} must fit uint128`);
+        return [field, text];
+      });
+      return [key, Object.fromEntries(fields) as DepositConfig];
+    }),
+  );
+}
+
+// A revision recorded before the seed held the sweep gas ceilings, the sweep fees or the deposit configs has none; a
+// checked-in seed must hold them.
+const recordedOptionalFields = ['sweepGasCeilings', 'sweepFees', 'depositConfigs'];
+
 export function parseNameCoreSeedDocument(value: unknown, { recorded = false, local = false } = {}): NameCoreSeed {
   const document = record(value, 'name-core seed');
   requireValue(
@@ -116,18 +188,22 @@ export function parseNameCoreSeedDocument(value: unknown, { recorded = false, lo
     'name-core seed must contain only deployment',
   );
   const d = record(document.deployment, 'name-core seed deployment');
-  const optional = recorded ? [...optionalSeedFields, 'sweepFees'] : optionalSeedFields;
+  const required = seedFields.filter(
+    key => !optionalSeedFields.includes(key) && !(recorded && recordedOptionalFields.includes(key) && !(key in d)),
+  );
   requireValue(
-    (recorded || Object.keys(d).every(key => seedFields.includes(key))) &&
-      seedFields.every(key => key in d || optional.includes(key)),
+    Object.keys(d).every(key => seedFields.includes(key)) && required.every(key => key in d),
     'name-core seed deployment has missing or unexpected fields',
   );
+  const sweepFees = 'sweepFees' in d ? parseSweepFees(d.sweepFees) : {};
   const seed: NameCoreSeed = {
     feeTokenAddress: stringField(d.feeTokenAddress, 'fee token', address).toLowerCase(),
     feeTokenCodeHash: stringField(d.feeTokenCodeHash, 'fee token code hash', bytes32).toLowerCase(),
     registrationMin: positive(d.registrationMin, 'registration minimum'),
     registrationFee: positive(d.registrationFee, 'registration fee'),
-    sweepFees: 'sweepFees' in d ? parseSweepFees(d.sweepFees) : {},
+    sweepGasCeilings: 'sweepGasCeilings' in d ? parseSweepGasCeilings(d.sweepGasCeilings, recorded) : {},
+    sweepFees,
+    depositConfigs: 'depositConfigs' in d ? parseDepositConfigs(d.depositConfigs, sweepFees) : {},
     droppedRegistrationFactories: addressList(d.droppedRegistrationFactories, 'dropped registration factories'),
   };
   // A registration deposits its minimum less the registration fee into the Portal, so that amount must be positive.
@@ -190,6 +266,9 @@ const sipaContracts = [
 
 export type NameCoreBody = Json & {
   owner: string;
+  // The deposit subsidy of each row whose bridge enables subsidies. Each pays only the sweeps that the channel's
+  // OperationExecutor relays.
+  depositSubsidies: Record<string, string>;
   // The registration factories that the controller allows: its whitelist. A revision that the earlier name-core code
   // recorded has none.
   registrationFactories?: string[];
@@ -222,9 +301,11 @@ function optionalList(value: unknown, name: string): string[] | undefined {
 }
 
 // The replaceable name contracts and the SIPA factories. They are bound to their accounts: every contract here points
-// at that NameRegistry. Each SIPA factory pins the forwarding table, so name-core follows the table, and writes a row on
-// it for each token, with the fees of its own factories, so it binds the bridge of each row. The table address is fixed
-// for the table's ID, so any revision of that table serves. A move to another table is a new set of factories.
+// at that NameRegistry. Name-core holds the deposit subsidy of each row, so it binds the bridge of each row, and the
+// subsidies take the channel's OperationExecutor as a constructor input, so it binds a channel on the bridges' L2: a
+// new channel is a new set of subsidies. Each SIPA factory pins the forwarding table, so name-core follows the table,
+// and writes a row on it for each token, with the fees of its own factories. The table address is fixed for the
+// table's ID, so any revision of that table serves. A move to another table is a new set of factories.
 export const nameCoreUnit: UnitSpec<NameCoreBody> = {
   kind: 'nameCore',
   stages: ['deployed'],
@@ -235,14 +316,22 @@ export const nameCoreUnit: UnitSpec<NameCoreBody> = {
   parseBody: (r, { requires }) => {
     requireDependency(requires, 'accounts', 'accounts', 'identity');
     for (const key of rowKeys(requires)) requireDependency(requires, bridgeRole(key), 'bridge', 'identity');
+    if (requires.channel) requireDependency(requires, 'channel', 'channel', 'identity');
     // A revision that the earlier name-core code recorded links its table with an exact pin.
     requireValue(
       requires.forwardingTable === undefined || requires.forwardingTable.kind === 'forwardingTable',
       'requires.forwardingTable must be a dependency on a forwarding table',
     );
+    const subsidies = record(r.depositSubsidies ?? {}, 'deposit subsidies');
     return {
       ...r,
       owner: stringField(r.owner, 'name-core owner', address),
+      depositSubsidies: Object.fromEntries(
+        Object.entries(subsidies).map(([key, at]) => [
+          key,
+          stringField(at, `row ${key} deposit subsidy`, address).toLowerCase(),
+        ]),
+      ),
       registrationFactories: optionalList(r.registrationFactories, 'registration factories'),
       tableRows: r.tableRows === undefined ? undefined : parseTableRows(r.tableRows, 'forwarding-table rows'),
       contracts: parseContracts(r.contracts),
@@ -427,6 +516,13 @@ export function handoverFrom(
   return { calls, registrationFactories: owner.registrationFactories };
 }
 
+// The config that name-core sets on the deposit subsidy of row `key`, from the name-core seed.
+function depositConfig(seed: NameCoreSeed, key: string): string[] {
+  const config = seed.depositConfigs[key];
+  requireValue(config, `the name-core seed has no deposit config for row ${key}`);
+  return depositConfigFields.map(field => config[field]);
+}
+
 // The SIPA factories of name-core's root pins.
 function pinnedSipaFactories(pins: FeaturePins): SipaFactories {
   return Object.fromEntries(
@@ -499,11 +595,11 @@ async function forwardingRowWrites(
   return { rows, last: previous };
 }
 
-// The name-core bindings of the root: the runtime pins of its SIPA factories and the address of its forwarding table. A
-// first preparation of the root has none: it measures the pins on a fork.
-export type NameCoreBindings = { pins: FeaturePins; forwardingTable: string };
+// The name-core bindings of the root: the runtime pins of its SIPA factories, the address of its forwarding table and
+// the address of each row's deposit subsidy. A first preparation of the root has none: it measures the pins on a fork.
+export type NameCoreBindings = { pins: FeaturePins; forwardingTable: string; depositSubsidies: Record<string, string> };
 
-// Root names inputs use producer keys. No fresh accounts, table or bridge receipt is required. The rows of
+// Root names inputs use producer keys. No fresh accounts, table, channel or bridge receipt is required. The rows of
 // the seed's sweep fees are bridges of the root.
 export async function nameCoreInputs(
   environment: string,
@@ -533,6 +629,7 @@ export async function nameCoreInputs(
           bridge: bridge.id,
           token: bridge.variables.underlyingAddress.toLowerCase(),
           portal: bridge.variables.portal.toLowerCase(),
+          gadgets: bridge.gadgets,
         },
       ];
     }),
@@ -626,8 +723,48 @@ export async function nameCoreInputs(
     previousRegistrationController: calls.setRegistrationController ?? zeroAddress,
     previousResolver: calls.setResolver ?? zeroAddress,
   };
+  // A row's subsidy holds the config and ceilings that a recorded revision set only while it is the recorded contract:
+  // a redeployed subsidy starts with neither. A ceiling also holds only for the factory that it was set for.
+  const sameSubsidy = (key: string) =>
+    bindings !== undefined && current?.record.depositSubsidies[key] === bindings.depositSubsidies[key];
+  const previousCeiling = (key: string, type: SipaType): [boolean, string] => {
+    const recorded = calls[`setSweepGasCeiling_${key}_${type}`];
+    const factory = current?.record.contracts[sipaFactoryContracts[type]];
+    return sameSubsidy(key) && Array.isArray(recorded) && factory !== undefined && factory === factories?.[type]
+      ? [true, String(recorded[1])]
+      : [false, '0'];
+  };
+  const nameRows = Object.fromEntries(
+    Object.entries(rows)
+      .filter(([, row]) => row.gadgets.withdrawalSubsidyEnabled)
+      .map(([key, row]) => [
+        key,
+        {
+          nameCore: 'main',
+          channel: 'main',
+          bridge: key,
+          constructorPortal: row.portal,
+          mixer,
+          owner,
+          token: row.token,
+          priceFeedAddress: row.gadgets.withdrawalPriceFeedAddress,
+          priceFeedCodeHash: row.gadgets.withdrawalPriceFeedCodeHash,
+          depositConfig: depositConfig(seed, key),
+          previousDepositConfig: (sameSubsidy(key) && calls[`setDepositConfig_${key}`]) || ['0', '0', '0'],
+          sweepGasCeilings: Object.fromEntries(
+            sipaTypes
+              .filter(type => seed.sweepGasCeilings[type] !== undefined)
+              .map(type => [
+                type.replaceAll('_', ''),
+                { type, gas: seed.sweepGasCeilings[type]!, previous: previousCeiling(key, type) },
+              ]),
+          ),
+        },
+      ]),
+  );
   return {
     variables,
+    nameRows,
     forwardingRows: writes.rows,
     evidence: {
       id,
@@ -648,21 +785,30 @@ export async function nameCoreInputs(
   };
 }
 
+const depositSubsidyAbi = parseAbi([
+  'function $depositConfig() view returns (uint256, uint256, uint256)',
+  'function $sweepGasCeilings(address sipaFactory) view returns (bool listed, uint248 gas)',
+]);
+
 type Resolved = {
   accounts: AccountsReceipt;
   table: ForwardingTableReceipt;
-  rows: Record<string, { bridge: string; portal: string; token: string }>;
+  channel: ChannelReceipt;
+  rows: Record<string, { bridge: string; portal: string; token: string; gadgets: BridgeGadgets }>;
   requires: Requires;
 };
 
-// The accounts, the forwarding table and the bridge of each row that a name-core revision binds. The table must be on the
-// bridges' L2, because the factories route through the table.
+// The accounts, the forwarding table, the bridge of each row and the channel that a name-core revision binds, with the
+// gadgets seed of each row's bridge. The table and the channel must be on the bridges' L2, because the factories route
+// through the table and the deposit subsidies pay only the channel executor's relays.
 function resolveNameCore(
   store: Store,
-  refs: { accounts: CatalogRef; forwardingTable: CatalogRef; bridges: Record<string, CatalogRef> },
+  environment: string,
+  refs: { accounts: CatalogRef; forwardingTable: CatalogRef; bridges: Record<string, CatalogRef>; channel: CatalogRef },
 ): Resolved {
   const accounts = readAccounts(store, refs.accounts);
   const table = readForwardingTable(store, refs.forwardingTable);
+  const channel = readRecord(store, channelUnit, refs.channel) as ChannelReceipt;
   const resolved = resolveRowBridges(store, refs.bridges);
   requireValue(
     accounts.l1ChainId === resolved.l1ChainId &&
@@ -672,23 +818,28 @@ function resolveNameCore(
   requireValue(table.rollupVersion === resolved.rollupVersion, 'the forwarding table is on another L2 than the bridges');
   const rows: Resolved['rows'] = {};
   for (const [key, { bridge, token }] of Object.entries(resolved.bridges)) {
-    rows[key] = { bridge: bridge.id, portal: bridge.portal.toLowerCase(), token };
+    requireSameL2(channel, bridge, 'channel is on another L2 than the bridges');
+    const gadgets = readBridgeGadgets(environment, bridge.id);
+    rows[key] = { bridge: bridge.id, portal: bridge.portal.toLowerCase(), token, gadgets };
   }
   return {
     accounts,
     table,
+    channel,
     rows,
     requires: {
       accounts: dependency('identity', refs.accounts, accounts),
       forwardingTable: dependency('identity', refs.forwardingTable, table),
       ...resolved.requires,
+      channel: dependency('identity', refs.channel, channel),
     },
   };
 }
 
 // Publishes the name-core of the completed root. `evidence` is the name-core evidence of prepare_root_inputs. The
-// accounts, forwarding-table and bridge references are the revisions that this run published. `unit` is the result of the
-// name-core module.
+// accounts, forwarding-table, bridge and channel references are the revisions that this run published. `unit` is the
+// result of the name-core module, and `row` gives the result of the name-row module of a row that has a deposit
+// subsidy.
 export async function publishNameCore(input: {
   bucket: string;
   environment: string;
@@ -697,7 +848,9 @@ export async function publishNameCore(input: {
   accounts: CatalogRef;
   forwardingTable: CatalogRef;
   bridges: Record<string, CatalogRef>;
+  channel: CatalogRef;
   unit: UnitResult;
+  row: (key: string) => UnitResult;
 }): Promise<CatalogRef> {
   const { bucket, environment, evidence } = input;
   const id = parseUnitId('nameCore', evidence.id);
@@ -714,10 +867,11 @@ export async function publishNameCore(input: {
       return [key, ref];
     }),
   );
-  const resolved = resolveNameCore(store, {
+  const resolved = resolveNameCore(store, environment, {
     accounts: input.accounts,
     forwardingTable: input.forwardingTable,
     bridges: rowRefs,
+    channel: input.channel,
   });
   const { accounts, table } = resolved;
   const current = readCurrent(store, nameCoreUnit, id);
@@ -764,7 +918,21 @@ export async function publishNameCore(input: {
   );
   const linked = (actual: string, expectedValue: string, what: string) =>
     requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} does not match the deployed contracts`);
-  const calls: Json = { setRegistrationController: controller, setResolver: contracts.resolver };
+  // The deposit subsidy of each row that has one, with the settings that the name-core seed gives.
+  const subsidized = Object.entries(resolved.rows).filter(([, row]) => row.gadgets.withdrawalSubsidyEnabled);
+  const depositSubsidies: Record<string, string> = {};
+  const subsidyCalls: Json = {};
+  for (const [key] of subsidized) {
+    depositSubsidies[key] = unitResource(input.row(key), 'contract', 'depositSubsidy').address.toLowerCase();
+    subsidyCalls[`setDepositConfig_${key}`] = depositConfig(seed.seed, key);
+    for (const [type, gas] of Object.entries(seed.seed.sweepGasCeilings))
+      subsidyCalls[`setSweepGasCeiling_${key}_${type}`] = [true, gas];
+  }
+  const calls: Json = {
+    ...subsidyCalls,
+    setRegistrationController: controller,
+    setResolver: contracts.resolver,
+  };
   const previous = current?.record;
   // A new SIPA factory retires the one it replaces, with its implementation. They stay on chain, so their SIPAs still
   // sweep. A first factory for a SIPA type replaces nothing.
@@ -794,6 +962,7 @@ export async function publishNameCore(input: {
     requires: resolved.requires,
     sourceCommit: input.sourceCommit,
     owner: stringField(evidence.owner, 'owner', address),
+    depositSubsidies,
     tableRows,
     seed: seed.seed,
     seedSha256: seed.sha256,
@@ -810,8 +979,8 @@ export async function publishNameCore(input: {
     ),
     observed: record(evidence.observed, 'preflight observations'),
   };
-  // A name-core that would publish nothing keeps its current revision. The links of a new revision are read on the chain
-  // first.
+  // A name-core that would publish nothing keeps its current revision. The links and the subsidy settings of a new
+  // revision are read on the chain first.
   const unchanged = unchangedRevision(store, nameCoreUnit, id, receipt, { expected });
   if (unchanged) return unchanged;
   for (const type of sipaTypes)
@@ -857,12 +1026,40 @@ export async function publishNameCore(input: {
     linked(cast(rpc, controller, 'isRegistrationFactory(address)(bool)', [factory]), 'true', `whitelisted ${factory}`);
   for (const factory of dropped)
     linked(cast(rpc, controller, 'isRegistrationFactory(address)(bool)', [factory]), 'false', `dropped ${factory}`);
+  const client = createPublicClient({ transport: http(rpc) });
   // The table routes each row to its bridge's Portal, with the fees of name-core's factories.
-  const missing = await planRowWrites(createPublicClient({ transport: http(rpc) }), table.table as Address, tableRows);
+  const missing = await planRowWrites(client, table.table as Address, tableRows);
   requireValue(
     missing.length === 0,
     `the forwarding table lacks rows ${missing.map(write => write.key).join(', ')} of the run`,
   );
+  for (const [key, row] of subsidized) {
+    const subsidy = depositSubsidies[key]!;
+    linked(cast(rpc, subsidy, 'PORTAL()(address)'), row.portal, `row ${key} deposit subsidy Portal`);
+    linked(
+      cast(rpc, subsidy, 'EXECUTOR()(address)'),
+      resolved.channel.executor.address,
+      `row ${key} deposit subsidy executor`,
+    );
+    const config = await client.readContract({
+      address: subsidy as Address,
+      abi: depositSubsidyAbi,
+      functionName: '$depositConfig',
+    });
+    requireValue(
+      JSON.stringify(config.map(value => value.toString())) === JSON.stringify(depositConfig(seed.seed, key)),
+      `row ${key} deposit config differs from the name-core seed`,
+    );
+    for (const [type, gas] of Object.entries(seed.seed.sweepGasCeilings)) {
+      const [listed, ceiling] = await client.readContract({
+        address: subsidy as Address,
+        abi: depositSubsidyAbi,
+        functionName: '$sweepGasCeilings',
+        args: [deployed[type as SipaType] as Address],
+      });
+      requireValue(listed && ceiling.toString() === gas, `row ${key} ${type} sweep gas ceiling differs from the name-core seed`);
+    }
+  }
   return publishRevision(store, nameCoreUnit, id, receipt, { expected }).ref;
 }
 

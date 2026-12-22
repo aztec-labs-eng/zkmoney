@@ -24,6 +24,8 @@ auto_detect_solc = false
 bytecode_hash = "none"
 remappings = [
   "@core/=../../../vendor/oxide/l1-contracts/src/core/",
+  # Oxide keeps ProverSubsidy and the Errors library it reads.
+  "@periphery/ProverSubsidy.sol=../../../vendor/oxide/l1-contracts/src/periphery/ProverSubsidy.sol",
   "@periphery/=src/periphery/",
   "../../../vendor/oxide/l1-contracts/:@periphery/=../../../vendor/oxide/l1-contracts/src/periphery/",
   "@generated/=../../../vendor/oxide/l1-contracts/src/generated/",
@@ -57,7 +59,9 @@ remappings = [
 fs_permissions = [
   { access = "read", path = "./test/fixtures" },
   { access = "read", path = "../../../vendor/oxide/l1-contracts/test/fixtures" },
-  { access = "read", path = "../../../vendor/oxide/environments" }
+  { access = "read", path = "./subsidy-check" },
+  { access = "read", path = "../../../vendor/oxide/environments" },
+  { access = "read", path = "../../tooling/l1-deployer/environments" }
 ]
 
 [fmt]
@@ -66,5 +70,5 @@ tab_width = 2
 wrap_comments = true
 number_underscore = "thousands"
 override_spacing = false
-# ZkMoneyConstants keeps the format of Oxide's generated constants mirror.
+# ZkMoneyConstants keeps the format of Oxide's generated constants mirror, which subsidy-check/flows.py reads.
 ignore = ["**/generated/**/*.sol", "**/pinned/**/*.sol", "src/periphery/ZkMoneyConstants.sol"]

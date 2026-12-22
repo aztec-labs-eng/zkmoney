@@ -152,6 +152,24 @@ library Errors {
 
   error SwapOnDepositLib__InsufficientOutput(uint256 amountOut, uint256 minAmountOut);
 
+  error DepositSubsidy__NotASIPA(address sipaFactory, address sipa);
+  error DepositSubsidy__SIPABoundToAnotherPortal(address sipa);
+  error DepositSubsidy__FeedWithoutCode();
+  error DepositSubsidy__UnexpectedFeedDecimals(uint8 decimals);
+  error DepositSubsidy__FactoryNotListed(address sipaFactory);
+
+  error PlainWithdrawalSubsidy__UnauthorizedExecutor();
+  error PlainWithdrawalSubsidy__ZeroTipRecipient();
+  error PlainWithdrawalSubsidy__FeedWithoutCode();
+  error PlainWithdrawalSubsidy__UnexpectedFeedDecimals(uint8 decimals);
+  error PlainWithdrawalSubsidy__ZeroExecutor();
+
+  error StablecoinWithdrawalSubsidy__FeedWithoutCode();
+  error StablecoinWithdrawalSubsidy__UnexpectedFeedDecimals(uint8 decimals);
+  error StablecoinWithdrawalSubsidy__ZeroExecutor();
+  error StablecoinWithdrawalSubsidy__NotOperationExecutor(address caller);
+  error StablecoinWithdrawalSubsidy__UnexpectedExecutor(address executor);
+
   error MigrationExecutor__PortalWithoutCode(address portal);
   error MigrationExecutor__SamePortal();
   error MigrationExecutor__UnderlyingMismatch();

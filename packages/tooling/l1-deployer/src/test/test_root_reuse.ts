@@ -33,18 +33,6 @@ const redesigned = (id: string) =>
 const resourceId = (module: string, key: string, name: string) =>
   `module2_${module.length}_${module}_k${key.length}_${key}_${name}`;
 
-// The withdrawal subsidies of oxide's earlier root, which neither root has: the stablecoin withdrawal subsidy and the
-// pricing calls of each bridge, and the price feed of the Sky withdrawal executor.
-const withdrawalSubsidies = [
-  ...bridgeKeys.flatMap(key => [
-    `contract:${resourceId('bridge', key, 'stablecoinWithdrawalSubsidy')}`,
-    ...['setFlowPricing0', 'setFlowPricing1', 'setFlowPricing2', 'setFlowPricing3', 'setStablecoinPricing'].map(
-      name => `call:${resourceId('bridge', key, name)}`,
-    ),
-  ]),
-  `external:${resourceId('sky', 'sky', 'withdrawalPriceFeed')}`,
-];
-
 // Loads a root with the inputs that it declares, after `changed`.
 async function loadRoot(main: string, changed: Json = {}) {
   const declared = new Set(
@@ -93,7 +81,7 @@ function withListedPortals(value: unknown): unknown {
   return key === undefined ? value : ((inputs.bridges as Record<string, Json>)[key]!.portal as string);
 }
 
-test("zk.money's root and oxide's slim root hold oxide's earlier root without its withdrawal subsidies, under its logical IDs", async () => {
+test("zk.money's root and oxide's slim root hold every resource of oxide's earlier root, under its logical IDs", async () => {
   const zk = new Set((await rootIds(path.join(root, 'etherplan/deployment/main.ethp'))).ids);
   const slim = new Set((await rootIds(path.join(oxideRoot, 'etherplan/deployment/main.ethp'))).ids);
   const earlier = new Set(oxide.ids.map(item => item.id).filter(id => !redesigned(id)));
@@ -103,7 +91,7 @@ test("zk.money's root and oxide's slim root hold oxide's earlier root without it
     bridgeKeys.map(key => `external:${resourceId('bridge', key, 'portal')}`).sort(),
   );
   assert.deepEqual([...slim].filter(id => !earlier.has(id)), []);
-  assert.deepEqual([...earlier].filter(id => !zk.has(id) && !slim.has(id)).sort(), withdrawalSubsidies.sort());
+  assert.deepEqual([...earlier].filter(id => !zk.has(id) && !slim.has(id)), []);
   // Both roots read each bridge's underlying token; every other resource is in exactly one root.
   assert.deepEqual(
     [...zk].filter(id => slim.has(id)).sort(),
@@ -123,13 +111,6 @@ test("every contract of zk.money's root keeps the salt and the constructor argum
   );
   const args = (id: string, list: unknown) =>
     executors.has(id) ? (list as unknown[]).map((arg, index) => (index === 2 ? null : arg)) : list;
-  // The owner and the price feed of the subsidy that each of these executors created in oxide's earlier root. They were
-  // its last two arguments.
-  const subsidyArgs = new Set([
-    ...bridgeKeys.map(key => resourceId('bridge', key, 'plainWithdrawalExecutor')),
-    resourceId('sky', 'sky', 'skyWithdrawalExecutor'),
-  ]);
-  const earlierArgs = (id: string, list: unknown) => (subsidyArgs.has(id) ? (list as unknown[]).slice(0, -2) : list);
   for (const [id, contract] of Object.entries(zk.contracts)) {
     const earlier = oxide.contracts[id];
     assert.ok(earlier, `${id} is not a contract of oxide's root`);
@@ -137,7 +118,7 @@ test("every contract of zk.money's root keeps the salt and the constructor argum
     assert.equal(contract.salt, earlier.salt, `${id} salt`);
     assert.deepEqual(
       withListedPortals(args(id, contract.args)),
-      withListedPortals(args(id, earlierArgs(id, earlier.args))),
+      withListedPortals(args(id, earlier.args)),
       `${id} arguments`,
     );
   }

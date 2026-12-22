@@ -7,6 +7,8 @@ import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {TransientSlot} from "@oz/utils/TransientSlot.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
+import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IDaiUsds} from "@periphery/interfaces/IDaiUsds.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
 import {SkyErrors} from "@periphery/experiments/sky/SkyErrors.sol";
@@ -27,10 +29,11 @@ contract SkyWithdrawalExecutor is IExecutor {
   IERC20 public immutable USDS;
   IERC4626 public immutable SUSDS;
   IDaiUsds public immutable DAI_USDS;
+  PlainWithdrawalSubsidy public immutable SUBSIDY;
 
   event SharesSettlement(IExecutor.Flow indexed flow, address indexed recipient, uint256 shares);
 
-  constructor(IOxidePortal _portal, SkyRoute memory _route) {
+  constructor(IOxidePortal _portal, SkyRoute memory _route, address _subsidyOwner, AggregatorV3Interface _priceFeed) {
     require(address(_portal).code.length > 0, SkyErrors.SkyWithdrawalExecutor__InvalidPortal());
     require(address(_route.dai) != address(0), SkyErrors.SkyWithdrawalExecutor__ZeroSkyRoute());
     require(address(_route.usds) != address(0), SkyErrors.SkyWithdrawalExecutor__ZeroSkyRoute());
@@ -46,6 +49,9 @@ contract SkyWithdrawalExecutor is IExecutor {
     USDS = _route.usds;
     SUSDS = _route.sUsds;
     DAI_USDS = _route.daiUsds;
+    // solhint-disable-next-line oxide/no-comments
+    // TODO: replace PlainWithdrawalSubsidy with the Sky withdrawal subsidy contract once it exists.
+    SUBSIDY = new PlainWithdrawalSubsidy(_subsidyOwner, _route.dai, address(this), _priceFeed);
 
     _route.usds.forceApprove(address(_route.daiUsds), type(uint256).max);
   }
@@ -63,8 +69,10 @@ contract SkyWithdrawalExecutor is IExecutor {
 
     address sharesCaller = SHARES_CALLER_SLOT.asAddress().tload();
     if (sharesCaller != address(0)) {
-      // solhint-disable-next-line oxide/no-comments
-      // The recipient called `withdrawInShares`, so skip the conversion and pay all the shares, without a tip.
+      // solhint-disable oxide/no-comments
+      // The recipient called `withdrawInShares`, so skip the conversion and pay all the shares.
+      // This pays no tip and claims no subsidy.
+      // solhint-enable oxide/no-comments
       require(sharesCaller == recipient, SkyErrors.SkyWithdrawalExecutor__CallerNotRecipient());
       IERC20(address(SUSDS)).safeTransfer(recipient, _amount);
       emit SharesSettlement(_flow, recipient, _amount);
@@ -79,6 +87,10 @@ contract SkyWithdrawalExecutor is IExecutor {
       ASSET.safeTransfer(tipRecipient, relayerTip);
     }
     ASSET.safeTransfer(recipient, daiAmount - relayerTip);
+
+    if (tipRecipient != address(0)) {
+      SUBSIDY.paySubsidy(_flow, tipRecipient);
+    }
   }
 
   // solhint-disable oxide/no-comments

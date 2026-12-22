@@ -4,6 +4,11 @@
     "feeTokenCodeHash": "0x8737209271c7a6df5dc78bacb29c960c0c80b1c47a1731c51724c146941de299",
     "registrationMin": "750000",
     "registrationFee": "500000",
+    "sweepGasCeilings": {
+      "deposit": "278000",
+      "registration": "855000",
+      "add_passkey": "820000"
+    },
     "sweepFees": {
       "deposit": {
         "dai": {
@@ -22,6 +27,13 @@
           "sweepTip": "350000",
           "beneficiaryFee": "0"
         }
+      }
+    },
+    "depositConfigs": {
+      "dai": {
+        "targetRelayerProfit": "0",
+        "maxSubsidyPerOperation": "0",
+        "minCreditedAmount": "0"
       }
     }
   }

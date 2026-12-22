@@ -12,6 +12,8 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IExecutor} from "@core/interfaces/IExecutor.sol";
+import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {SkyEscrowFactory} from "@periphery/experiments/sky/SkyEscrowFactory.sol";
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
@@ -130,6 +132,7 @@ abstract contract SkyTestBase is SkyHelpers {
 
   OxidePortal internal sUsdsPortal;
   SkyWithdrawalExecutor internal skyExecutor;
+  PlainWithdrawalSubsidy internal skySubsidy;
   SkyEscrowFactory internal escrowFactory;
 
   function setUp() public virtual override {
@@ -147,7 +150,8 @@ abstract contract SkyTestBase is SkyHelpers {
 
     sUsdsPortal = _newPortal(address(sUsds), SUSDS_L2_TOKEN);
 
-    skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _skyRoute());
+    skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _skyRoute(), OWNER, ethUsdFeed);
+    skySubsidy = skyExecutor.SUBSIDY();
     escrowFactory = new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, skyExecutor);
   }
 
@@ -182,6 +186,19 @@ abstract contract SkyTestBase is SkyHelpers {
     returns (IOxidePortal.WithdrawArgs memory)
   {
     return _withdrawArgs(portal, address(plainWithdrawalExecutor), _amount, _userPayload, _relayerPayload);
+  }
+
+  function _configureSkySubsidy(uint256 _maxSubsidy) internal {
+    vm.startPrank(OWNER);
+    for (uint256 flow = 0; flow < 4; flow++) {
+      skySubsidy.setFlowPricing(
+        IExecutor.Flow(flow), PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: _maxSubsidy})
+      );
+    }
+    vm.stopPrank();
+    dai.mint(address(skySubsidy), 100 * _maxSubsidy);
+    vm.fee(10 gwei);
+    vm.txGasPrice(10 gwei);
   }
 }
 

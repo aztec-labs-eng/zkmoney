@@ -389,18 +389,20 @@ export async function deploySandboxOxidePortalStack(
     readSIPAImplementations(publicClient, { depositSIPAFactory, registrationSIPAFactory }),
     readSIPAImplementation(publicClient, addPasskeySIPAFactory),
   ])
-  // The stablecoin executor checks a gas share's swap against an ETH/USD feed: 8 decimals, $3000.
+  // The plain executor's subsidy and the stablecoin executor's gas swap price ETH off this feed: 8 decimals, $3000.
   const { address: priceFeed } = await deployL1Contract(
     extendedClient,
     MockV3AggregatorAbi,
     MockV3AggregatorBytecode,
     [8, 3000_00000000n],
   )
-  const plainWithdrawalExecutor = await deployPlainWithdrawalExecutor(
+  const { executor: plainWithdrawalExecutor } = await deployPlainWithdrawalExecutor(
     extendedClient,
     portal.address,
     HARNESS_WITHDRAWAL_FEE,
     EthAddress.fromString(HARNESS_FEE_BENEFICIARY),
+    owner,
+    priceFeed,
   )
   const stablecoinWithdrawalExecutor = await deployStablecoinWithdrawalExecutor(
     extendedClient,

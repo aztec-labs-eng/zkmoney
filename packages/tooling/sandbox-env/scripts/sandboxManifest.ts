@@ -47,10 +47,13 @@ export type SandboxBridgeOutputs = {
   portal: string
   l2Token: string
   deployedAtBlock?: string
+  depositSubsidy: string
+  withdrawalSubsidy: string
   proverSubsidy: string
   plainWithdrawalExecutor: string
-  /** The Portal's second executor, which the fee token's bridge has. */
+  /** The Portal's second executor and the subsidy that relays its withdrawals: the fee token's bridge has them. */
   stablecoinWithdrawalExecutor?: string
+  stablecoinWithdrawalSubsidy?: string
   /** The bridge's FPC funder and first-prover gadget, where a root deployed them. */
   fpcFunder?: string
   firstProverProofSubmitter?: string
@@ -120,9 +123,12 @@ export type OxideSandboxOutputs = {
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
   addPasskeySIPAImplementation?: string
+  depositSubsidy: string
+  withdrawalSubsidy: string
   proverSubsidy: string
   plainWithdrawalExecutor: string
   stablecoinWithdrawalExecutor?: string
+  stablecoinWithdrawalSubsidy?: string
   fpcFunder?: string
   firstProverProofSubmitter?: string
   operationExecutor: string
@@ -172,10 +178,15 @@ const optional = (key: string, value: string | undefined): Record<string, string
 
 const isZero = (value: unknown): boolean => typeof value !== "string" || /^(0x)?0*$/i.test(value)
 
-function requireContract(
-  bridge: SandboxBridgeOutputs,
-  key: "proverSubsidy" | "plainWithdrawalExecutor" | "stablecoinWithdrawalExecutor",
-): string {
+type BridgeContract =
+  | "depositSubsidy"
+  | "withdrawalSubsidy"
+  | "proverSubsidy"
+  | "plainWithdrawalExecutor"
+  | "stablecoinWithdrawalExecutor"
+  | "stablecoinWithdrawalSubsidy"
+
+function requireContract(bridge: SandboxBridgeOutputs, key: BridgeContract): string {
   const address = bridge[key]
   if (address === undefined || isZero(address)) {
     throw new Error(
@@ -183,6 +194,20 @@ function requireContract(
     )
   }
   return address
+}
+
+/** A bridge's stablecoin withdrawal executor and subsidy, which come as a pair. */
+function stablecoinContracts(bridge: SandboxBridgeOutputs): Record<string, string> {
+  if (
+    bridge.stablecoinWithdrawalExecutor === undefined &&
+    bridge.stablecoinWithdrawalSubsidy === undefined
+  ) {
+    return {}
+  }
+  return {
+    stablecoinWithdrawalExecutor: requireContract(bridge, "stablecoinWithdrawalExecutor"),
+    stablecoinWithdrawalSubsidy: requireContract(bridge, "stablecoinWithdrawalSubsidy"),
+  }
 }
 
 /** The ID of the bridge on row `key` of the deployment `label`. */
@@ -193,9 +218,12 @@ const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs =>
   token: outputs.token,
   portal: outputs.portal,
   l2Token: outputs.l2Token,
+  depositSubsidy: outputs.depositSubsidy,
+  withdrawalSubsidy: outputs.withdrawalSubsidy,
   proverSubsidy: outputs.proverSubsidy,
   plainWithdrawalExecutor: outputs.plainWithdrawalExecutor,
   stablecoinWithdrawalExecutor: outputs.stablecoinWithdrawalExecutor,
+  stablecoinWithdrawalSubsidy: outputs.stablecoinWithdrawalSubsidy,
   fpcFunder: outputs.fpcFunder,
   firstProverProofSubmitter: outputs.firstProverProofSubmitter,
 })
@@ -303,13 +331,11 @@ export function sandboxDeployment(
       frozenNotesRefundVkSha256: bareHex(meta.frozenNotesRefundVkSha256, 64),
       frozenDepositsRefundVkSha256: bareHex(meta.frozenDepositsRefundVkSha256, 64),
       unprocessedDepositRefundVkSha256: bareHex(meta.unprocessedDepositRefundVkSha256, 64),
+      depositSubsidy: requireContract(bridge, "depositSubsidy"),
+      withdrawalSubsidy: requireContract(bridge, "withdrawalSubsidy"),
       proverSubsidy: requireContract(bridge, "proverSubsidy"),
       plainWithdrawalExecutor: requireContract(bridge, "plainWithdrawalExecutor"),
-      ...(bridge.stablecoinWithdrawalExecutor === undefined
-        ? {}
-        : {
-            stablecoinWithdrawalExecutor: requireContract(bridge, "stablecoinWithdrawalExecutor"),
-          }),
+      ...stablecoinContracts(bridge),
       ...optional("firstProverProofSubmitter", bridge.firstProverProofSubmitter),
       ...optional("fpcFunder", bridge.fpcFunder),
       fpcBeneficiary: meta.fpcBeneficiary,

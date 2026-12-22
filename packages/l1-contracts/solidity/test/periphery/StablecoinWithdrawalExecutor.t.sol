@@ -16,6 +16,7 @@ contract StablecoinWithdrawalExecutorTest is Test {
   AggregatorV3Interface internal priceFeed;
   StablecoinWithdrawalExecutor internal executor;
   address internal constant PORTAL = address(0xA11CE);
+  address internal constant SUBSIDY = address(0x5B51D);
   address internal constant RECIPIENT = address(0xBEEF);
   address internal constant TIP_RECIPIENT = address(0xCAFE);
   address internal constant BENEFICIARY = address(0xFEE);
@@ -76,10 +77,10 @@ contract StablecoinWithdrawalExecutorTest is Test {
     executor.execute(WITHDRAWAL, 1 ether, hex"00", abi.encodePacked(address(0)));
   }
 
-  function testRejectsNonCanonicalRelayerPayload() external {
+  function testRejectsRelayerPayloadThatNamesASubsidy() external {
     vm.prank(PORTAL);
     vm.expectRevert(Errors.StablecoinWithdrawalExecutor__InvalidRelayerPayload.selector);
-    executor.execute(WITHDRAWAL, 1 ether, _daiPayload(RECIPIENT, 0), abi.encodePacked(TIP_RECIPIENT, RECIPIENT));
+    executor.execute(WITHDRAWAL, 1 ether, _daiPayload(RECIPIENT, 0), abi.encodePacked(TIP_RECIPIENT, SUBSIDY));
   }
 
   function testRejectsTipWithoutRecipient() external {

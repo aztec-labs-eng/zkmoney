@@ -41,6 +41,7 @@ export async function deploySkyBridge(params: {
   /** The deployment's DAI. */
   dai: Address
   daiPortal: Address
+  priceFeed: EthAddress
   /** Publishes the L2 token and deploys the Portal of `underlying` from the deployment's factory. */
   deployPortal: (underlying: Address) => Promise<{ portal: EthAddress; l2Token: string }>
   /** Sky contracts already on the L1, bound in place of the mocks. */
@@ -61,7 +62,7 @@ export async function deploySkyBridge(params: {
   const skyWithdrawalExecutor = await deploy(
     SkyWithdrawalExecutorAbi,
     SkyWithdrawalExecutorBytecode,
-    [portalAddress, route],
+    [portalAddress, route, owner, params.priceFeed.toString()],
   )
   const proverSubsidy = await deployProverSubsidy(client, params.owner, portal)
   const skyEscrowFactory = await deploy(SkyEscrowFactoryAbi, SkyEscrowFactoryBytecode, [

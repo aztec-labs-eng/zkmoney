@@ -63,7 +63,8 @@ contract SkyEscrowTest is SkyTestBase {
   }
 
   function test_GivenAnExecutorOfAnotherPortal_WhenTheFactoryIsBuilt_ThenReverts() external {
-    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(_newPortal(address(sUsds), SUSDS_L2_TOKEN), _skyRoute());
+    SkyWithdrawalExecutor other =
+      new SkyWithdrawalExecutor(_newPortal(address(sUsds), SUSDS_L2_TOKEN), _skyRoute(), OWNER, ethUsdFeed);
     vm.expectRevert(SkyErrors.SkyEscrow__ExecutorPortalMismatch.selector);
     new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, other);
   }
@@ -71,7 +72,7 @@ contract SkyEscrowTest is SkyTestBase {
   function test_GivenAnExecutorThatPaysAnotherToken_WhenTheFactoryIsBuilt_ThenReverts() external {
     SkyRoute memory otherRoute = _skyRoute();
     otherRoute.dai = new TestERC20("Other DAI", "ODAI", address(this));
-    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(sUsdsPortal, otherRoute);
+    SkyWithdrawalExecutor other = new SkyWithdrawalExecutor(sUsdsPortal, otherRoute, OWNER, ethUsdFeed);
     vm.expectRevert(SkyErrors.SkyEscrow__ExecutorAssetMismatch.selector);
     new SkyEscrowFactory(_skyRoute(), portal, sUsdsPortal, other);
   }
@@ -455,7 +456,7 @@ contract SkyEscrowTest is SkyTestBase {
 
   function test_GivenAFullSUsdsPortalBucket_WhenAStakeRuns_ThenItRevertsUntilTheBucketRefills() external {
     OxidePortal cappedSUsdsPortal = _cappedPortal(address(sUsds), bytes32(uint256(0xCA95)));
-    SkyWithdrawalExecutor cappedExecutor = new SkyWithdrawalExecutor(cappedSUsdsPortal, _skyRoute());
+    SkyWithdrawalExecutor cappedExecutor = new SkyWithdrawalExecutor(cappedSUsdsPortal, _skyRoute(), OWNER, ethUsdFeed);
     SkyEscrowFactory factory = new SkyEscrowFactory(_skyRoute(), portal, cappedSUsdsPortal, cappedExecutor);
     uint256 filled = _mintShares(address(this), 90e18);
     sUsds.approve(address(cappedSUsdsPortal), filled);

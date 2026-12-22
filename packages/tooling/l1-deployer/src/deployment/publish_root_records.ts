@@ -77,6 +77,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       oxide: { deployment: oxide, bridge: oxideBridge(oxide, id) },
       evidence: bridge,
       unit: unit('bridge', key),
+      rpc,
     };
     // A bridge with a revision is compared with it first. Its facts then come from the root result, with no proof
     // read again on the chain. The run verifies and publishes only a bridge that differs.
@@ -129,7 +130,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     });
   }
 
-  // The preparation gives a name-core only with accounts and its forwarding table.
+  // The preparation gives a name-core only with accounts, a channel and its forwarding table.
   const coreTable = selection.core ? tableRefs[stringField(selection.core.forwardingTable, 'table key')] : undefined;
   const coreRef = selection.core
     ? await publishNameCore({
@@ -140,7 +141,9 @@ export async function publishRootRecords(args: string[]): Promise<void> {
         accounts: accountsRef!,
         forwardingTable: coreTable!,
         bridges: bridgeRefs,
+        channel: channelRef!,
         unit: unit('nameCore', 'main'),
+        row: key => unit('nameRow', key),
       })
     : undefined;
 

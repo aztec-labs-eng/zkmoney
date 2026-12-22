@@ -1,5 +1,14 @@
+export {
+  DEPOSIT_SWEEP_GAS_CEILING,
+  REGISTRATION_SWEEP_GAS_CEILING,
+  type SweepGasCeilingArg,
+  defaultSweepGasCeilings,
+  deployDepositSubsidy,
+  setSweepGasCeiling,
+} from './deploy_deposit_subsidy.js';
 export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
 export { deployStablecoinWithdrawalExecutor } from './deploy_stablecoin_withdrawal_executor.js';
+export { deployStablecoinWithdrawalSubsidy } from './deploy_stablecoin_withdrawal_subsidy.js';
 export { type DeployMigrationExecutorArgs, deployMigrationExecutor } from './deploy_migration_executor.js';
 
 // Periphery: name registry + stealth-deposit resolver.

@@ -1,0 +1,75 @@
+# Name-row module: the deposit subsidy of one row of a forwarding table, with its config and its sweep gas ceilings.
+# The subsidy pays the sweeps that the channel's OperationExecutor relays into the Portal of the row. The module takes
+# the mixer and the owner of its name-core.
+
+mixer = var.mixer
+
+resource "external" "priceFeed" {
+  address = var.priceFeedAddress
+  code_hash = var.priceFeedCodeHash
+}
+
+# The constructor reads the token from the Portal. The subsidy starts with no ceilings, so it lists no factory and
+# pays nothing until the ceiling calls run.
+
+resource "contract" "depositSubsidy" {
+  artifact = "../../../../../l1-contracts/solidity/out/DepositSubsidy.sol/DepositSubsidy.json"
+  source = "src/periphery/DepositSubsidy.sol"
+  name = "DepositSubsidy"
+  salt = derive
+  after = [var.portal]
+  args = [
+    var.owner,
+    var.constructorPortal,
+    var.operationExecutor,
+    externals.priceFeed.address,
+    [],
+  ]
+}
+
+resource "check" "depositSubsidyState" {
+  target = contracts.depositSubsidy
+  owner = var.owner
+  PORTAL = var.portal
+  TOKEN = var.token
+  EXECUTOR = var.operationExecutor
+  PRICE_FEED = externals.priceFeed.address
+}
+
+resource "call" "setDepositConfig" {
+  signer_role = "nameOwner"
+  target = contracts.depositSubsidy
+  method = "setDepositConfig"
+  args = var.depositConfig
+  owner_only = true
+}
+
+resource "check" "setDepositConfigResult" {
+  target = calls.setDepositConfig
+  getter = "$depositConfig"
+  before = var.previousDepositConfig
+  equals = var.depositConfig
+}
+
+# One call for each SIPA factory. The subsidy accepts the SIPAs of a factory only when it lists it, so a ceiling of 0
+# lists the factory with no subsidy.
+
+module "ceiling" {
+  source = "./ceiling"
+  for_each = var.sweepGasCeilings
+  depositSubsidy = contracts.depositSubsidy.address
+  factory = each.value.type == "deposit" ? var.depositSIPAFactory : each.value.type == "registration" ? var.registrationSIPAFactory : var.addPasskeySIPAFactory
+  gas = each.value.gas
+  previous = each.value.previous
+}
+
+# Each constructor input below is stored and not called.
+
+execution_assumptions = [
+  {
+    consumer = contracts.depositSubsidy
+    location = "args[2]"
+    reference = var.operationExecutor
+    reason = "DepositSubsidy.sol: the constructor stores EXECUTOR."
+  },
+]

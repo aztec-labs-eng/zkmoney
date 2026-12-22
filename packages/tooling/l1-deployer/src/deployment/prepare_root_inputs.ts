@@ -220,10 +220,11 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const file = rootBridgesFile(environment, bindings);
   const root = rootCommonInputs(parsed, file);
   const { common } = root;
+  // The bridges' withdrawal executors pay the jar of the fees, as the forwarding tables do.
   const { jar } = feesJar(environment, feesId, common);
   const bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>> = {};
   for (const [key, id] of Object.entries(bridgeIds)) {
-    bridges[key] = await bridgeInputs(environment, id, common, root.bridges[key]!, store);
+    bridges[key] = await bridgeInputs(environment, id, common, root.bridges[key]!, store, jar);
   }
   const operationExecutorCodeHash = operationExecutorRuntimeHash();
   const previousChannel = channelId ? readCurrent(store, channelUnit, channelId) : undefined;
@@ -264,7 +265,10 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   let names: Awaited<ReturnType<typeof nameCoreInputs>> | null = null;
   if (core) {
     const tableKey = stringField(core.forwardingTable, 'name-core forwarding-table key');
-    requireValue(accounts && tables[tableKey], 'name-core needs selected accounts and forwarding table');
+    requireValue(
+      accounts && channelId && tables[tableKey],
+      'name-core needs selected accounts, channel and forwarding table',
+    );
     const nameCorePins = record(bindings.nameCores ?? {}, 'name-core pins');
     const tableAddresses = record(bindings.forwardingTables ?? {}, 'forwarding-table addresses');
     names = await nameCoreInputs(
@@ -280,6 +284,12 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         : {
             pins: record(nameCorePins.main ?? {}, 'name-core pins') as FeaturePins,
             forwardingTable: stringField(tableAddresses[tableKey], 'forwarding-table address', address),
+            depositSubsidies: Object.fromEntries(
+              Object.entries(record(bindings.depositSubsidies, 'deposit-subsidy addresses')).map(([key, at]) => [
+                key,
+                stringField(at, `row ${key} deposit-subsidy address`, address),
+              ]),
+            ),
           },
     );
     bridges[names.variables.feeTokenBridge]!.variables.fpcInputToken = names.variables.feeTokenAddress;
@@ -293,6 +303,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.variables])),
     forwardingRows: names?.forwardingRows ?? {},
     nameCores: names ? { main: names.variables } : {},
+    nameRows: names?.nameRows ?? {},
     acrossFeatures: {},
     cctpFeatures: {},
     swapFeatures: {},
@@ -342,12 +353,13 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
 }
 
 // The address of one contract in each instance of a root module, by module key: the forwarding table, at which
-// name-core reads the rows that its factories need, and the fee-jar setter and the FeePool of the fees, which give the
-// jar's releaser.
+// name-core reads the rows that its factories need, the deposit subsidy of each name row, which keeps its recorded
+// config and ceilings only while its address is the recorded one, and the fee-jar setter and the FeePool of the fees,
+// which give the jar's releaser.
 export function moduleContractAddresses(
   spec: ParsedSpec,
   resources: PreparedResource[],
-  module: 'forwardingTable' | 'fees',
+  module: 'forwardingTable' | 'nameRow' | 'fees',
   contract: string,
 ): Record<string, string> {
   const addresses: Record<string, string> = {};

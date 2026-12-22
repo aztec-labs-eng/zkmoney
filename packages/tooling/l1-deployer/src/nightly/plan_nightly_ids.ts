@@ -1,9 +1,10 @@
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { keccak256 } from 'viem';
+import { type Hex, encodeDeployData, getContractAddress, keccak256, stringToHex } from 'viem';
 
 import { bridgesFileUrl, oxideDeployment, readBridgesFile } from '../bridge/bridges_file.js';
+import { create2Factory, readArtifact } from '../bridge/withdrawal_executor_pins.js';
 import { entryUnit } from '../composer/compose_deployment.js';
 import { publicReleasePrefix, readPublic } from '../composer/publish_deployment_manifest.js';
 import { readFeatureSeedFile } from '../feature/feature_seed.js';
@@ -11,7 +12,6 @@ import { type FeesSeed, readFeesSeed } from '../fees/fees.js';
 import { readForwardingTable, readForwardingTableSeed } from '../forwarding_table/forwarding_table.js';
 import { broadcasterArtifact, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
-import { create2Address, initcode, readArtifact } from '../lib/l1_artifact.js';
 import { targetDocument } from '../lib/targets.js';
 import { etherplanMixer, maxUnitIdLength, parseUnitId, unitIdPattern } from '../lib/unit_id.js';
 import { type Store, canonicalSha256, readCurrent, s3Store } from '../lib/unit_record.js';
@@ -233,15 +233,20 @@ export function planNightlyIds(
   };
 }
 
+function initcode(file: string, args: unknown[] = []): Hex {
+  const artifact = readArtifact(file);
+  return encodeDeployData({ abi: artifact.abi, bytecode: artifact.bytecode, args } as never);
+}
+
 const executorArtifact = 'OperationExecutor.sol/OperationExecutor.json';
 const tableArtifact = 'ForwardingTable.sol/ForwardingTable.json';
 
 // The address of a forwarding table under its ID, from this build's initcode: the label of the module's salt is
 // forwarding-table, and Etherplan deploys through its CREATE2 factory.
 function tableAddress(environment: string, id: string, owner: string, rollupVersion: string, beneficiary: string) {
-  const mixer = `${etherplanMixer(environment, 'forwardingTable', id)}:forwarding-table`;
+  const salt = keccak256(stringToHex(`${etherplanMixer(environment, 'forwardingTable', id)}:forwarding-table`));
   const code = initcode(tableArtifact, [{ owner, rollupVersion: BigInt(rollupVersion), beneficiary, rows: [] }]);
-  return create2Address(mixer, code).toLowerCase();
+  return getContractAddress({ opcode: 'CREATE2', from: create2Factory, salt, bytecode: code }).toLowerCase();
 }
 
 // The class ID of the Broadcaster that @obsidion/contracts pins.

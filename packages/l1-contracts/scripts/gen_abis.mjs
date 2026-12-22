@@ -33,6 +33,12 @@ const TARGETS = {
   IFPCFunder: { root: FOUNDRY_OUT, rel: 'IFPCFunder.sol/IFPCFunder.json' },
   // Every custom error of the periphery contracts, so a client can decode a revert by name.
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
+  DepositSubsidy: { root: FOUNDRY_OUT, rel: 'DepositSubsidy.sol/DepositSubsidy.json' },
+  PlainWithdrawalSubsidy: { root: FOUNDRY_OUT, rel: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json' },
+  StablecoinWithdrawalSubsidy: {
+    root: FOUNDRY_OUT,
+    rel: 'StablecoinWithdrawalSubsidy.sol/StablecoinWithdrawalSubsidy.json',
+  },
   MigrationExecutor: { root: FOUNDRY_OUT, rel: 'MigrationExecutor.sol/MigrationExecutor.json' },
   MultiStepExecutor: { root: FOUNDRY_OUT, rel: 'MultiStepExecutor.sol/MultiStepExecutor.json' },
   // The adapters that `MultiStepExecutor` steps call.
@@ -83,8 +89,8 @@ const TARGETS = {
   MockOperation: { root: FOUNDRY_OUT, rel: 'MockOperation.sol/MockOperation.json' },
   // Test-only operation target — runs its paid work in a try/catch; e2e checks the relayer's gas estimate with it.
   MockCatchingOperation: { root: FOUNDRY_OUT, rel: 'MockCatchingOperation.sol/MockCatchingOperation.json' },
-  // Test-only operation target — pays more on its first call in a block, as a payout that depends on the sUSDS drip
-  // does; the relayer's anvil quote test runs it.
+  // Test-only operation target — pays more on its first call in a block, as a subsidy pays for the sUSDS drip; the
+  // relayer's anvil quote test runs it.
   MockOncePerBlockOperation: {
     root: FOUNDRY_OUT,
     rel: 'MockOncePerBlockOperation.sol/MockOncePerBlockOperation.json',
@@ -138,7 +144,7 @@ const TARGETS = {
   // version through the old `rollupVersion()` getter.
   MockLegacyDepositPool: { root: FOUNDRY_OUT, rel: 'MockLegacyDepositPool.sol/MockLegacyDepositPool.json' },
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
-  // Chainlink feed stub — `MigrationSubsidy` requires a feed with code, so tests deploy this.
+  // Chainlink feed stub — the subsidy contracts require a feed with code, so tests deploy this.
   MockV3Aggregator: { root: FOUNDRY_OUT, rel: 'MockV3Aggregator.sol/MockV3Aggregator.json' },
   // Mintable ERC20 with set decimals, for example a 6-decimal stand-in for USDC or USDT.
   MintableToken: { root: FOUNDRY_OUT, rel: 'MintableToken.sol/MintableToken.json' },

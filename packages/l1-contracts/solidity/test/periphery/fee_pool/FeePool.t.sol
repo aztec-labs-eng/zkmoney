@@ -58,7 +58,7 @@ contract FeePoolTest is Test {
 
   address internal owner = makeAddr("owner");
   address internal fpcFunder = makeAddr("fpcFunder");
-  address internal secondSpender = makeAddr("secondSpender");
+  address internal subsidyManager = makeAddr("subsidyManager");
   address internal nextSpender = makeAddr("nextSpender");
 
   HookedToken internal token;
@@ -179,19 +179,19 @@ contract FeePoolTest is Test {
 
   function test_availableLeavesTheProtectedReserves() public {
     _append(fpcFunder, 10 ether, NO_CAP);
-    _append(secondSpender, 15 ether, NO_CAP);
+    _append(subsidyManager, 15 ether, NO_CAP);
 
     _fund(50 ether);
     assertEq(pool.available(fpcFunder), 50 ether);
-    assertEq(pool.available(secondSpender), 40 ether);
+    assertEq(pool.available(subsidyManager), 40 ether);
 
     _setBalance(22 ether);
     assertEq(pool.available(fpcFunder), 22 ether);
-    assertEq(pool.available(secondSpender), 12 ether);
+    assertEq(pool.available(subsidyManager), 12 ether);
 
     _setBalance(8 ether);
     assertEq(pool.available(fpcFunder), 8 ether);
-    assertEq(pool.available(secondSpender), 0);
+    assertEq(pool.available(subsidyManager), 0);
   }
 
   function test_pullPaysTheToken() public {
@@ -210,14 +210,14 @@ contract FeePoolTest is Test {
 
   function test_pullMaxTakesTheUnprotectedBalance() public {
     _append(fpcFunder, 10 ether, NO_CAP);
-    _append(secondSpender, 15 ether, NO_CAP);
+    _append(subsidyManager, 15 ether, NO_CAP);
     _fund(22 ether);
 
-    vm.prank(secondSpender);
+    vm.prank(subsidyManager);
     uint256 amount = pool.pull(type(uint256).max);
 
     assertEq(amount, 12 ether);
-    assertEq(token.balanceOf(secondSpender), 12 ether);
+    assertEq(token.balanceOf(subsidyManager), 12 ether);
     assertEq(pool.balance(), 10 ether, "the protected reserve stays in the pool");
   }
 
@@ -231,11 +231,11 @@ contract FeePoolTest is Test {
 
   function test_pullRevertsAboveAvailable() public {
     _append(fpcFunder, 10 ether, NO_CAP);
-    _append(secondSpender, 15 ether, NO_CAP);
+    _append(subsidyManager, 15 ether, NO_CAP);
     _fund(22 ether);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.FeePool__AmountAboveAvailable.selector, 13 ether, 12 ether));
-    vm.prank(secondSpender);
+    vm.prank(subsidyManager);
     pool.pull(13 ether);
   }
 
@@ -353,23 +353,23 @@ contract FeePoolTest is Test {
 
   function test_expiredReserveCountsUntilTheSpenderIsReleased() public {
     _appendUntil(fpcFunder, 10 ether, NO_CAP, uint64(block.timestamp + ACTIVE_FOR));
-    _append(secondSpender, 0, NO_CAP);
+    _append(subsidyManager, 0, NO_CAP);
     _fund(10 ether);
 
     skip(ACTIVE_FOR + 1);
-    assertEq(pool.available(secondSpender), 0, "an expired spender that is not released still holds its reserve");
+    assertEq(pool.available(subsidyManager), 0, "an expired spender that is not released still holds its reserve");
 
     vm.expectEmit();
     emit IFeePool.Released(fpcFunder);
     vm.prank(makeAddr("anyone"));
     pool.release(fpcFunder);
 
-    assertEq(pool.available(secondSpender), 10 ether);
+    assertEq(pool.available(subsidyManager), 10 ether);
   }
 
   function test_renounceFreesTheReserve() public {
     _append(fpcFunder, 10 ether, NO_CAP);
-    _append(secondSpender, 0, NO_CAP);
+    _append(subsidyManager, 0, NO_CAP);
     _fund(10 ether);
 
     vm.expectEmit();
@@ -377,8 +377,8 @@ contract FeePoolTest is Test {
     vm.prank(fpcFunder);
     pool.renounce();
 
-    _assertOrder(_list(secondSpender));
-    assertEq(pool.available(secondSpender), 10 ether);
+    _assertOrder(_list(subsidyManager));
+    assertEq(pool.available(subsidyManager), 10 ether);
   }
 
   function test_renounceDoesNothingForAnUnlistedSpender() public {
@@ -398,7 +398,7 @@ contract FeePoolTest is Test {
 
   function test_appendDropsTheExpiredSpenders() public {
     _appendUntil(fpcFunder, 10 ether, NO_CAP, uint64(block.timestamp + ACTIVE_FOR));
-    _append(secondSpender, 15 ether, NO_CAP);
+    _append(subsidyManager, 15 ether, NO_CAP);
     _append(nextSpender, 0, NO_CAP);
     skip(ACTIVE_FOR + 1);
 
@@ -407,7 +407,7 @@ contract FeePoolTest is Test {
     address lastSpender = makeAddr("lastSpender");
     _append(lastSpender, 0, NO_CAP);
 
-    _assertOrder(_list(secondSpender, nextSpender, lastSpender));
+    _assertOrder(_list(subsidyManager, nextSpender, lastSpender));
     assertEq(_spender(0).protectedReserves, 0);
     assertEq(_spender(1).protectedReserves, 15 ether);
     assertEq(_spender(2).protectedReserves, 15 ether);
@@ -415,15 +415,15 @@ contract FeePoolTest is Test {
 
   function test_renounceDropsTheExpiredSpenders() public {
     _appendUntil(fpcFunder, 10 ether, NO_CAP, uint64(block.timestamp + ACTIVE_FOR));
-    _append(secondSpender, 15 ether, NO_CAP);
+    _append(subsidyManager, 15 ether, NO_CAP);
     _append(nextSpender, 0, NO_CAP);
     skip(ACTIVE_FOR + 1);
 
     vm.expectEmit();
     emit IFeePool.Released(fpcFunder);
     vm.expectEmit();
-    emit IFeePool.Renounced(secondSpender);
-    vm.prank(secondSpender);
+    emit IFeePool.Renounced(subsidyManager);
+    vm.prank(subsidyManager);
     pool.renounce();
 
     _assertOrder(_list(nextSpender));
@@ -432,7 +432,7 @@ contract FeePoolTest is Test {
 
   function test_renounceByAnExpiredSpenderEmitsOnlyRenounced() public {
     _appendUntil(fpcFunder, 10 ether, NO_CAP, uint64(block.timestamp + ACTIVE_FOR));
-    _append(secondSpender, 0, NO_CAP);
+    _append(subsidyManager, 0, NO_CAP);
     skip(ACTIVE_FOR + 1);
 
     vm.recordLogs();
@@ -442,7 +442,7 @@ contract FeePoolTest is Test {
     Vm.Log[] memory logs = vm.getRecordedLogs();
     assertEq(logs.length, 1);
     assertEq(logs[0].topics[0], IFeePool.Renounced.selector);
-    _assertOrder(_list(secondSpender));
+    _assertOrder(_list(subsidyManager));
     assertEq(_spender(0).protectedReserves, 0);
   }
 
@@ -460,15 +460,15 @@ contract FeePoolTest is Test {
 
   function test_releaseDropsTheExpiredSpenders() public {
     _appendUntil(fpcFunder, 10 ether, NO_CAP, uint64(block.timestamp + ACTIVE_FOR));
-    _append(secondSpender, 15 ether, NO_CAP);
+    _append(subsidyManager, 15 ether, NO_CAP);
     _append(nextSpender, 0, NO_CAP);
     skip(IDLE_TIMEOUT + 1);
 
     vm.expectEmit();
     emit IFeePool.Released(fpcFunder);
     vm.expectEmit();
-    emit IFeePool.Released(secondSpender);
-    pool.release(secondSpender);
+    emit IFeePool.Released(subsidyManager);
+    pool.release(subsidyManager);
 
     _assertOrder(_list(nextSpender));
     assertEq(_spender(0).protectedReserves, 0);
@@ -487,7 +487,7 @@ contract FeePoolTest is Test {
 
   function test_anyoneReleasesAnIdleSpender() public {
     _append(fpcFunder, 10 ether, NO_CAP);
-    _append(secondSpender, 0, NO_CAP);
+    _append(subsidyManager, 0, NO_CAP);
     _fund(10 ether);
 
     skip(IDLE_TIMEOUT);
@@ -500,9 +500,9 @@ contract FeePoolTest is Test {
     vm.prank(makeAddr("anyone"));
     pool.release(fpcFunder);
 
-    _assertOrder(_list(secondSpender));
+    _assertOrder(_list(subsidyManager));
     assertEq(pool.balance(), 10 ether, "the funds stay in the pool");
-    assertEq(pool.available(secondSpender), 10 ether);
+    assertEq(pool.available(subsidyManager), 10 ether);
   }
 
   function test_theIdleTimerStartsAfterTheIdleDelay() public {
@@ -561,7 +561,7 @@ contract FeePoolTest is Test {
     assertFalse(pool.isListed(fpcFunder));
 
     _append(fpcFunder, 0, NO_CAP);
-    _append(secondSpender, 0, NO_CAP);
+    _append(subsidyManager, 0, NO_CAP);
     assertTrue(pool.isListed(fpcFunder));
 
     vm.prank(fpcFunder);
@@ -569,18 +569,18 @@ contract FeePoolTest is Test {
     assertFalse(pool.isListed(fpcFunder));
 
     skip(IDLE_TIMEOUT + 1);
-    pool.release(secondSpender);
-    assertFalse(pool.isListed(secondSpender));
+    pool.release(subsidyManager);
+    assertFalse(pool.isListed(subsidyManager));
   }
 
   function test_renounceUpdatesTheProtectedReservesOfLaterSpenders() public {
     _append(fpcFunder, 10 ether, NO_CAP);
-    _append(secondSpender, 15 ether, NO_CAP);
+    _append(subsidyManager, 15 ether, NO_CAP);
     _append(nextSpender, 0, NO_CAP);
     assertEq(_spender(1).protectedReserves, 10 ether);
     assertEq(_spender(2).protectedReserves, 25 ether);
 
-    vm.prank(secondSpender);
+    vm.prank(subsidyManager);
     pool.renounce();
 
     _assertOrder(_list(fpcFunder, nextSpender));
@@ -594,18 +594,18 @@ contract FeePoolTest is Test {
 
   function test_renewalAfterExpiryGoesToTheTail() public {
     _appendUntil(fpcFunder, 10 ether, NO_CAP, uint64(block.timestamp + ACTIVE_FOR));
-    _append(secondSpender, 15 ether, NO_CAP);
+    _append(subsidyManager, 15 ether, NO_CAP);
     skip(ACTIVE_FOR + 1);
 
     vm.expectEmit();
     emit IFeePool.Released(fpcFunder);
     _appendUntil(fpcFunder, 10 ether, NO_CAP, NO_EXPIRY);
-    _assertOrder(_list(secondSpender, fpcFunder));
+    _assertOrder(_list(subsidyManager, fpcFunder));
     assertEq(_spender(1).protectedReserves, 15 ether);
 
     _fund(20 ether);
-    assertEq(pool.available(secondSpender), 20 ether);
-    assertEq(pool.available(fpcFunder), 5 ether, "the renewed spender comes after the second spender");
+    assertEq(pool.available(subsidyManager), 20 ether);
+    assertEq(pool.available(fpcFunder), 5 ether, "the renewed spender comes after the subsidy manager");
   }
 
   function testFuzz_pullNeverTouchesTheProtectedReserves(
@@ -617,10 +617,10 @@ contract FeePoolTest is Test {
     bool _middleExpired
   ) public {
     _append(fpcFunder, _firstReserve, NO_CAP);
-    _appendUntil(secondSpender, _middleReserve, NO_CAP, uint64(block.timestamp + ACTIVE_FOR));
+    _appendUntil(subsidyManager, _middleReserve, NO_CAP, uint64(block.timestamp + ACTIVE_FOR));
     _append(nextSpender, 0, NO_CAP);
     if (_middleRenounced) {
-      vm.prank(secondSpender);
+      vm.prank(subsidyManager);
       pool.renounce();
     }
     if (_middleExpired) {

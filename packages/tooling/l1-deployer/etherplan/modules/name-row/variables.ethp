@@ -1,0 +1,62 @@
+variable "mixer" {
+  type = string
+  description = "The mixer of the name-core that the row belongs to."
+}
+
+variable "owner" {
+  type = address
+}
+
+# The Portal of the row: an output of its portal module.
+variable "portal" {
+  type = address
+}
+
+variable "constructorPortal" {
+  type = address
+}
+
+# The channel's OperationExecutor: an output of the channel module.
+variable "operationExecutor" {
+  type = address
+}
+
+# The SIPA factories of the name-core: outputs of its module.
+variable "depositSIPAFactory" {
+  type = address
+}
+
+variable "registrationSIPAFactory" {
+  type = address
+}
+
+variable "addPasskeySIPAFactory" {
+  type = address
+}
+
+variable "token" {
+  type = address
+  description = "The underlying token of the row's Portal."
+}
+
+variable "priceFeedAddress" {
+  type = address
+}
+
+variable "priceFeedCodeHash" {
+  type = bytes32
+}
+
+variable "depositConfig" {
+  type = list(string)
+  description = "The target relayer profit, the maximum subsidy for each operation and the minimum credited amount."
+}
+
+variable "previousDepositConfig" {
+  type = list(string)
+}
+
+variable "sweepGasCeilings" {
+  type = any
+  description = "One field for each SIPA type. Each field holds the type, the gas and the previous listing and gas."
+}

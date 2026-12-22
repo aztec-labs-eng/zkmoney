@@ -1,5 +1,11 @@
 export {
+  DepositSubsidyAbi,
+  DepositSubsidyBytecode,
   IFPCFunderAbi,
+  PlainWithdrawalSubsidyAbi,
+  PlainWithdrawalSubsidyBytecode,
+  StablecoinWithdrawalSubsidyAbi,
+  StablecoinWithdrawalSubsidyBytecode,
   PlainWithdrawalExecutorAbi,
   PlainWithdrawalExecutorBytecode,
   StablecoinWithdrawalExecutorAbi,
@@ -10,8 +16,10 @@ export {
   MigrationSubsidyBytecode,
 } from './artifacts.js';
 export {
+  deployDepositSubsidy,
   deployPlainWithdrawalExecutor,
   deployStablecoinWithdrawalExecutor,
+  deployStablecoinWithdrawalSubsidy,
   type DeployMigrationExecutorArgs,
   deployMigrationExecutor,
 } from './deploy/index.js';
@@ -90,13 +98,17 @@ export {
   addForwardingTableFactories,
   addForwardingTableRow,
   defaultForwardingTableFees,
+  defaultSweepGasCeilings,
   DEPOSIT_SWEEP_FEE,
+  DEPOSIT_SWEEP_GAS_CEILING,
   REGISTRATION_SWEEP_FEE,
+  REGISTRATION_SWEEP_GAS_CEILING,
   deployForwardingTable,
   deployDepositSIPAFactory,
   deployRegistrationSIPAFactory,
   deployAddPasskeySIPAFactory,
   readSIPAImplementations,
+  setSweepGasCeiling,
   sipaFactoryList,
   deployNamePortal,
   deploySIPAResolver,
@@ -112,6 +124,7 @@ export type {
   LinkReferences,
   SIPAFactories,
   SIPAImplementations,
+  SweepGasCeilingArg,
 } from './deploy/index.js';
 export {
   readMetadataStateHash,

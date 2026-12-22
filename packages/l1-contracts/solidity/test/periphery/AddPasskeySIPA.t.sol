@@ -3,11 +3,16 @@ pragma solidity >=0.8.27;
 
 import {console2} from "forge-std/console2.sol";
 
-import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
+import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
+import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
+import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {IERC20 as IPayoutToken} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {AddPasskeySIPA, AddPasskeyIntent} from "@periphery/AddPasskeySIPA.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
@@ -18,8 +23,6 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {DAI, USDC, LITE_PSM_USDC} from "@periphery/MainnetAddresses.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {Inbox} from "@aztec/core/messagebridge/Inbox.sol";
-import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
@@ -36,7 +39,7 @@ import {
   ModePayload
 } from "@openzeppelin/contracts/account/utils/draft-ERC7579Utils.sol";
 
-abstract contract AddPasskeySIPAFixture is RegistrationTestBase {
+abstract contract AddPasskeySIPAFixture is SweepGasFixture {
   uint256 internal constant CURRENT_PASSKEY = 12_345;
   uint256 internal constant NEW_PASSKEY = 67_890;
   bytes32 internal constant NEW_L2_ADDRESS = bytes32(uint256(0xB0B));
@@ -65,10 +68,6 @@ abstract contract AddPasskeySIPAFixture is RegistrationTestBase {
     account.addAuthKey(_passkey(CURRENT_PASSKEY), "");
     destination.setUserRecord(address(account), _currentRecord());
     vm.stopPrank();
-  }
-
-  function _setupInbox() internal override {
-    wiredInbox = IInbox(address(new Inbox(address(rollup), IERC20(address(underlying)), ROLLUP_VERSION, 512)));
   }
 
   function _passkey(uint256 privateKey) internal pure returns (OxideAccount.R1Key memory) {
@@ -369,7 +368,30 @@ contract AddPasskeySIPAStableSettleTest is AddPasskeySIPAFixture {
   }
 }
 
-contract AddPasskeySIPACallGasTest is AddPasskeySIPAFixture {
+abstract contract AddPasskeySIPASubsidyFixture is AddPasskeySIPAFixture {
+  DepositSubsidy internal manager;
+  AddPasskeySIPA internal sipa;
+  bytes internal data;
+  bytes internal proofs;
+
+  function setUp() public virtual override {
+    super.setUp();
+    manager = new DepositSubsidy(
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))),
+      SweepGasCeilings.initial(sipaFactories)
+    );
+    underlying.mint(address(manager), 1000 ether);
+    vm.prank(OWNER);
+    manager.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
+    vm.fee(PRICED_BASEFEE);
+    vm.txGasPrice(PRICED_BASEFEE);
+  }
+}
+
+contract AddPasskeySIPACallGasTest is AddPasskeySIPASubsidyFixture {
   uint256 internal constant MAX_ADD_PASSKEY_CALL_GAS = 4_000_000;
   uint256 internal constant MAX_SIMULATION_GAS = 15_000_000;
 
@@ -405,12 +427,15 @@ contract AddPasskeySIPACallGasTest is AddPasskeySIPAFixture {
     assertLe(callGas, MAX_ADD_PASSKEY_CALL_GAS, "the call gas of an add is more than MAX_ADD_PASSKEY_CALL_GAS");
     intent.accountGasLimits = bytes32((VERIFICATION_GAS << 128) | callGas);
 
-    (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs) = _fundAdd(intent);
+    (sipa, data, proofs) = _fundAdd(intent);
     bytes memory relay = abi.encodeCall(
       OperationExecutor.execute,
       (
-        address(sipa),
-        abi.encodeCall(ISIPA.sweep, (address(underlying), address(operationExecutor), data, proofs)),
+        address(manager),
+        abi.encodeCall(
+          DepositSubsidy.sweepForSubsidy,
+          (ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
+        ),
         IPayoutToken(address(underlying)),
         0,
         0,

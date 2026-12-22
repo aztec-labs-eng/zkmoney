@@ -46,11 +46,13 @@ export class PortalFactory {
     const { portal, token } = bridge;
     const { fee, beneficiary } = withdrawalFee;
 
-    const plainWithdrawalExecutorAddress = await deployPlainWithdrawalExecutor(
+    const { executor: plainWithdrawalExecutorAddress } = await deployPlainWithdrawalExecutor(
       l1Client,
       portal.address,
       fee,
       beneficiary,
+      EthAddress.fromString(l1Client.account.address),
+      this.rollupSetup.priceFeed,
     );
     const stablecoinWithdrawalExecutorAddress = await deployStablecoinWithdrawalExecutor(
       l1Client,

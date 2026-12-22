@@ -2,6 +2,11 @@ variable "mixer" {
   type = string
 }
 
+# The owner of the withdrawal subsidy that the Sky withdrawal executor creates.
+variable "owner" {
+  type = address
+}
+
 variable "rollupVersion" {
   type = string
 }
@@ -56,8 +61,27 @@ variable "skyDaiUsdsCodeHash" {
   type = bytes32
 }
 
+# The ETH/USD feed of the withdrawal subsidy that the Sky withdrawal executor creates.
+variable "withdrawalPriceFeedAddress" {
+  type = address
+}
+
+variable "withdrawalPriceFeedCodeHash" {
+  type = bytes32
+}
+
 # The root measures these runtime pins on a temporary L1 fork or retains them from completed state.
 # Final preparation rejects an unmatched default pin.
+variable "skyWithdrawalExecutorCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "skyWithdrawalExecutorSubsidyCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
 variable "skyEscrowFactoryCodeHash" {
   type = bytes32
   default = "0x0000000000000000000000000000000000000000000000000000000000000000"
