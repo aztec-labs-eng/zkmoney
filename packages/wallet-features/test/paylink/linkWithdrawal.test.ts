@@ -1,7 +1,11 @@
 /** Which withdrawal record is this browser's own cash-out of a link. */
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "@obsidion/front-core/headless"
-import { selectLinkWithdrawal, withdrawalDestination } from "../../src/paylink/linkWithdrawal"
+import {
+  claimReceiptChain,
+  selectLinkWithdrawal,
+  withdrawalDestination,
+} from "../../src/paylink/linkWithdrawal"
 
 const rec = (extra: Partial<WithdrawalRecord>) =>
   ({ paylinkId: "link", phase: "done", ...extra } as WithdrawalRecord)
@@ -38,5 +42,27 @@ describe("withdrawalDestination", () => {
         rec({ phase: "recovered", recipient: "0xr", recoveryTarget: "0xt", bridgeOut }),
       ),
     ).toEqual({ recipient: "0xt" })
+  })
+})
+
+describe("claimReceiptChain", () => {
+  const bridgeOut = {
+    chainId: 8453,
+    chainName: "Base",
+    fillTxHash: "0xfill",
+  } as unknown as WithdrawalRecord["bridgeOut"]
+  const hashes = { l1TxHash: "0xl1", recoveryTxHash: "0xrec", swapExecuteTxHash: "0xswap" } as const
+
+  it.each([
+    ["a filled bridge-out", { phase: "done", bridgeOut, ...hashes }, bridgeOut, "0xfill"],
+    ["a swap", { phase: "done", ...hashes }, undefined, "0xswap"],
+    ["a stalled bridge-out", { phase: "recoverable", bridgeOut, ...hashes }, undefined, "0xl1"],
+    ["a recovery", { phase: "recovered", ...hashes }, undefined, "0xrec"],
+    ["an unhashed refund", { phase: "recovered", l1TxHash: "0xl1" }, undefined, "0xl1"],
+  ] as const)("names where %s left the funds, and its transaction", (_, extra, chain, hash) => {
+    const receipt = claimReceiptChain(rec(extra))
+    expect(receipt.fundsOn).toBe(chain)
+    expect(receipt.txHash).toBe(hash)
+    expect(receipt.fillOn).toBe(hash === "0xfill" ? bridgeOut : undefined)
   })
 })

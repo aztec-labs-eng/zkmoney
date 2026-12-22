@@ -25,3 +25,24 @@ export function withdrawalDestination(
     ? { recipient: recoveredTo }
     : { recipient: record.recipient, bridgeOut: record.bridgeOut }
 }
+
+/** A claim receipt's network and transaction. `fundsOn` and `fillOn` are absent for the L1. */
+export function claimReceiptChain(record: WithdrawalRecord): {
+  fundsOn?: WithdrawalRecord["bridgeOut"]
+  txHash?: string
+  fillOn?: WithdrawalRecord["bridgeOut"]
+} {
+  const { bridgeOut } = withdrawalDestination(record)
+  const delivered = record.phase === "done"
+  // A stalled bridge-out's funds wait on the L1.
+  const fundsOn = record.phase === "recoverable" ? undefined : bridgeOut
+  if (delivered && bridgeOut?.fillTxHash) {
+    return { fundsOn, txHash: bridgeOut.fillTxHash, fillOn: bridgeOut }
+  }
+  const exit = delivered
+    ? record.swapExecuteTxHash
+    : record.phase === "recovered"
+    ? record.recoveryTxHash
+    : undefined
+  return { fundsOn, txHash: exit ?? record.finalizeTxHash ?? record.l1TxHash }
+}

@@ -26,3 +26,12 @@ describe.each(PROFILES)("%s", (profile) => {
     expect(chainTxUrl(chainId, "0xdef")).toMatch(/^https:\/\/.+\/tx\/0xdef$/)
   })
 })
+
+it.each([
+  [1, "https://etherscan.io"],
+  [8453, "https://basescan.org"],
+  [42161, "https://arbiscan.io"],
+])("opens chain %i on its own explorer", (chainId, origin) => {
+  expect(chainAddressUrl(chainId, "0xabc")).toBe(`${origin}/address/0xabc`)
+  expect(chainTxUrl(chainId, "0xdef")).toBe(`${origin}/tx/0xdef`)
+})

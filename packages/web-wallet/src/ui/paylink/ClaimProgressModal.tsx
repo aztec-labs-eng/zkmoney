@@ -18,7 +18,10 @@ import { Modal } from "../parts/Modal"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
 import { withdrawalStatus } from "../withdraw/WithdrawalDetailModal"
 import { withdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
-import { withdrawalDestination } from "@obsidion/wallet-features/paylink/linkWithdrawal"
+import {
+  claimReceiptChain,
+  withdrawalDestination,
+} from "@obsidion/wallet-features/paylink/linkWithdrawal"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import copy from "@obsidion/wallet-features/paylink/ClaimProgressModal/ClaimProgressModal.copy"
@@ -71,26 +74,13 @@ export function ClaimProgressModal({
       ? `${tokenAmount(swap.estimate.outDisplay)} ${asset.symbol}`
       : heldInEscrow ?? usdFigure(withdrawalAmounts(record).netDisplay)
   const destination = withdrawalDestination(record)
-  const { bridgeOut } = destination
-  // A delivered bridge-out's last tx is its fill, on the destination chain; every other one is on L1.
-  const fillHash = delivered ? bridgeOut?.fillTxHash : undefined
-  const txHash =
-    fillHash ??
-    (delivered
-      ? record.swapExecuteTxHash ?? record.finalizeTxHash ?? record.l1TxHash
-      : recovered
-      ? record.recoveryTxHash ?? record.finalizeTxHash
-      : record.finalizeTxHash)
-  const txUrl =
-    fillHash && bridgeOut
-      ? chainTxUrl(bridgeOut.chainId, fillHash)
-      : txHash
-      ? l1TxUrl(txHash)
-      : undefined
-  const viewTx =
-    fillHash && bridgeOut
-      ? fmt(copy.viewOnChain, { chain: bridgeOut.chainName })
-      : copy.viewOnEtherscan
+  const { fundsOn, txHash, fillOn } = claimReceiptChain(record)
+  const txUrl = fillOn
+    ? chainTxUrl(fillOn.chainId, fillOn.fillTxHash!)
+    : txHash
+    ? l1TxUrl(txHash)
+    : undefined
+  const viewTx = fillOn ? fmt(copy.viewOnChain, { chain: fillOn.chainName }) : copy.viewOnEtherscan
 
   return (
     <Modal
@@ -140,10 +130,10 @@ export function ClaimProgressModal({
           <div className="ww-deposit__fact">
             <span>{copy.network}</span>
             <b>
-              {bridgeOut ? (
+              {fundsOn ? (
                 <>
-                  <ChainIcon chainId={bridgeOut.chainId} name={bridgeOut.chainName} size={16} />
-                  {bridgeOut.chainName}
+                  <ChainIcon chainId={fundsOn.chainId} name={fundsOn.chainName} size={16} />
+                  {fundsOn.chainName}
                 </>
               ) : (
                 <>
