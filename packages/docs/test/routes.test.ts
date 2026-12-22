@@ -20,6 +20,7 @@ const EXPECTED_ROUTES = [
   ...(FAQ_LIVE ? ["/docs/faq"] : []),
   "/docs/get-started",
   "/docs/passkeys",
+  "/docs/passkey-troubleshooting",
   "/docs/deposit",
   "/docs/send-and-receive",
   "/docs/withdraw",
@@ -52,6 +53,7 @@ const EXPECTED_NAV = [
     labels: [
       "Get started",
       "Passkeys",
+      "Passkey troubleshooting",
       "Deposit",
       "Send and receive",
       "Withdraw",

@@ -1,6 +1,6 @@
 # How the desktop app works
 
-zk.money Desktop serves the wallet from your computer. Chrome still recognizes the wallet's web address, so you can use your existing passkey.
+The desktop app serves the wallet from your computer. Chrome still recognizes the wallet's web address, so you can use your existing passkey.
 
 ## How Chrome recognizes the wallet
 
@@ -14,10 +14,10 @@ When you [run the desktop app](/docs/desktop), the launcher:
 
 Your device, password manager or security key still approves each signature. The wallet uses a separate [secret key](/docs/passkeys#signing-and-secret-keys) to read your balance.
 
-## What still goes online?
+## Connections the app still makes
 
 The wallet files come from the installer. The app checks for the current contract configuration at startup. It can use its [bundled copy](/docs/desktop#configuration) if the service is unreachable.
 
-The wallet still contacts network providers and enclaves. The local server forwards address checks to Predicate through `wallet.zk.money`. If that connection fails, the wallet won't start a deposit or withdrawal that needs a check. See [Privacy](/docs/privacy) for what each service sees.
+The wallet still contacts network providers and Oxide enclaves. The local server forwards address checks to Predicate through `wallet.zk.money`. If that connection fails, the wallet won't start a deposit or withdrawal that needs a check. See [Privacy](/docs/privacy) for what each service sees.
 
 When you quit, the local server stops. The app keeps the Chrome profile and certificate for your next visit.

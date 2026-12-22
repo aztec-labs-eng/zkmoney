@@ -1,6 +1,6 @@
 # Run the desktop app
 
-You'll need Google Chrome and access to your zk.money passkey. The passkey can be on your computer, your phone or a security key.
+This page covers how to download, verify and install the desktop app, and how to fix common problems. You'll need Google Chrome and access to your zk.money passkey. The passkey can be on your computer, your phone or a security key.
 
 <span id="installers"></span>
 
@@ -21,34 +21,34 @@ Choose the file for your computer. Only install the app from an [official zk.mon
 
 Before you open the installer, download [SHA256SUMS](https://github.com/aztec-labs-eng/zkmoney/releases/latest/download/SHA256SUMS) from the same release. Save both files in **Downloads**. The list gives a fingerprint for each file so you can check that yours matches the release.
 
-**macOS** (Terminal):
+On macOS (Terminal):
 
 ```sh
 cd ~/Downloads
 shasum -a 256 zkmoney-desktop-mac-*.dmg
 ```
 
-**Windows** (PowerShell):
+On Windows (PowerShell):
 
 ```powershell
 cd ~\Downloads
 Get-FileHash .\zkmoney-desktop-windows-setup.exe -Algorithm SHA256
 ```
 
-**Linux** (terminal):
+On Linux (terminal):
 
 ```sh
 cd ~/Downloads
 sha256sum zkmoney-desktop-linux-x86_64.AppImage
 ```
 
-Open `SHA256SUMS` and compare the entire fingerprint. If it don't match, delete the installer and download both files again from the same official release.
+Open `SHA256SUMS` and compare the entire fingerprint. If they don't match, delete the installer and download both files again from the same official release.
 
 ## Install and sign in
 
-1. **Install zk.money Desktop.** On macOS, open the `.dmg` and drag the app to **Applications**. On Windows, run the `.exe`. On Linux, allow the AppImage to run as a program in its file permissions.
-2. **Open zk.money Desktop.** It starts Chrome in a separate profile. If Chrome isn't installed, install [Google Chrome](https://www.google.com/chrome/) and try again.
-3. **Sign in** with the same passkey you use on the website. If Chrome doesn't offer it, follow the steps below.
+1. Install the app. On macOS, open the `.dmg` and drag the app to **Applications**. On Windows, run the `.exe`. On Linux, allow the AppImage to run as a program in its file permissions.
+2. Open the app. It starts Chrome in a separate profile. If Chrome isn't installed, install [Google Chrome](https://www.google.com/chrome/) and try again.
+3. Sign in with the same passkey you use on the website. If Chrome doesn't offer it, follow the steps below.
 
 If an action needs approval from an Ethereum wallet such as MetaMask, the app opens a page in your usual browser. Check the details there. After you approve, close that tab and return to the app.
 
@@ -58,13 +58,13 @@ To quit, close the wallet window. To update, [download the latest installer](#in
 
 The app's Chrome profile starts without extensions and signed out of Google.
 
-- **Phone.** Choose the QR code option and scan it with the phone that holds your passkey.
-- **Security key.** Plug it in and follow Chrome's prompt.
-- **Apple Passwords on Mac.** Allow Chrome to use Apple Passwords when prompted, then confirm with Touch ID. If it opens the wrong wallet, see [Mac passkeys](/docs/passkeys#mac-wrong-key).
-- **Google Password Manager.** Sign in to Chrome in the app's profile with the Google account that holds the passkey. On Mac, choose **Chrome > Settings > You and Google**.
-- **1Password.** Use the QR code with your phone or the [1Password extension](/docs/passkeys#1password-extension) in the app's Chrome profile.
+- Phone: choose the QR code option and scan it with the phone that holds your passkey.
+- Security key: plug it in and follow Chrome's prompt.
+- Apple Passwords on Mac: allow Chrome to use Apple Passwords when prompted, then confirm with Touch ID. If it opens the wrong wallet, see [Mac passkeys](/docs/passkey-troubleshooting#mac-wrong-key).
+- Google Password Manager: sign in to Chrome in the app's profile with the Google account that holds the passkey. On Mac, choose **Chrome > Settings > You and Google**.
+- 1Password: use the QR code with your phone or the [1Password extension](/docs/passkey-troubleshooting#1password-extension) in the app's Chrome profile.
 
-If Chrome still doesn't offer your passkey, see [Problems at sign-in](/docs/passkeys#sign-in-problems). If Chrome accepts it but your account doesn't appear, check that you have the latest release for the right network. See [No wallet for this passkey](/docs/passkeys#no-wallet-found).
+If Chrome still doesn't offer your passkey, see [Problems at sign-in](/docs/passkey-troubleshooting#sign-in-problems). If Chrome accepts it but your account doesn't appear, check that you have the latest release for the right network. See [No wallet for this passkey](/docs/passkey-troubleshooting#no-wallet-found).
 
 ## Where your wallet data lives
 
@@ -78,11 +78,11 @@ Signing in restores your account and balance. It doesn't copy contacts or pendin
 
 ## Change a network service
 
-If your Ethereum provider, Aztec node or enclave stops responding, open **Settings > Advanced > Endpoints** and replace it with an alternative URL. If the wallet can't start, select **Change endpoints** on the error screen instead. Network providers can see [what your wallet looks up](/docs/privacy).
+If your Ethereum provider, Aztec node or Oxide enclave stops responding, open **Settings > Advanced > Endpoints** and replace it with an alternative URL. If the wallet can't start, select **Change endpoints** on the error screen instead. Network providers can see [what your wallet looks up](/docs/privacy).
 
 <span id="configuration"></span>
 
-### If the configuration won't load
+## If the configuration won't load
 
 The configuration tells the wallet which contracts to use. If zk.money's configuration service is unreachable, the app tries the copy that came with your installer. If it can't use that copy, or the service rejects the request, the app opens **Endpoint Settings**.
 

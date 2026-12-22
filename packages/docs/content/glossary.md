@@ -8,9 +8,9 @@ Short definitions of the terms used across these docs.
 zk.money account, held privately on the [Aztec Network](#aztec-network). Only you can see it and
 spend it.
 
-<span id="deposit-address"></span> <span id="curve"></span> **_Deposit address._** A fresh Ethereum
-address spun up for money coming into your private balance. Your wallet automatically makes a new
-deposit address each time.
+<span id="deposit-address"></span> <span id="curve"></span> **_Deposit address._** A new Ethereum
+address that receives money for your private balance. Your wallet makes a new deposit address each
+time.
 
 <span id="passkey"></span> **_Passkey._** Your passkey is a signing key stored locally on your
 device or in your password manager. It is needed to read your balance and activity, and to approve
@@ -23,13 +23,13 @@ money until it expires. If nobody claims it, you can cancel the paylink before i
 money comes back to you. Treat paylinks like cash.
 
 <span id="payment-request"></span> **_Request link._** A link that asks for a specific amount. You
-share it, and whoever opens it can send you money easily.
+share it, and whoever opens it can pay you that amount.
 
 <span id="tag"></span> **_Tag._** The public name people use to send you money, like `bob.zk.money`.
 Your tag is public, but it does not show your balance or activity.
 
 <span id="zkmoney"></span> **_zk.money._** The name of the web wallet and desktop app. zk.money is
-fully non-custodial, open source and private by default.
+non-custodial, open source and private by default.
 
 ## Fees
 
@@ -41,8 +41,8 @@ Ethereum. Today, Aztec Network fees are covered for you through the
 that pays network fees for zk.money users. Fees on deposits and withdrawals top up the fee-paying
 contract.
 
-<span id="tip"></span> **_Tip._** A fee that pays network operators for sending Ethereum
-transactions. This is the role of a [relayer](#oxide-relayer). If you do the job yourself, you keep
+<span id="tip"></span> **_Tip._** A fee that pays network operators, such as a
+[relayer](#oxide-relayer), for sending Ethereum transactions. If you do the job yourself, you keep
 the tip. Fast withdrawals also have a separate prover tip to speed up the transaction.
 
 ## The system

@@ -388,6 +388,21 @@ html[data-theme="light"]
   text-transform: uppercase;
 }
 
+/* A FAQ contents group label, styled as the sidebar's group titles. */
+.markdown .dlw-faq-group {
+  margin: 1.5em 0 0.5em;
+  color: var(--ifm-color-primary);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+html[data-theme="light"] .markdown .dlw-faq-group {
+  color: var(--accent-indigo-text);
+}
+
 .dlw-images {
   overflow-x: auto;
   margin: 0 0 1em;

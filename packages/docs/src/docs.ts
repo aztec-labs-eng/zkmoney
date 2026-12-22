@@ -41,6 +41,7 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
       : []),
     page("get-started", "Get started", "Using zk.money"),
     page("passkeys", "Passkeys", "Using zk.money"),
+    page("passkey-troubleshooting", "Passkey troubleshooting", "Using zk.money"),
     page("deposit", "Deposit", "Using zk.money"),
     page("send-and-receive", "Send and receive", "Using zk.money"),
     page("withdraw", "Withdraw", "Using zk.money"),
@@ -96,7 +97,14 @@ function desktopPage(id: string, label: string): DocPage {
 
 /** A sidebar entry: a page by its doc id. */
 export type NavItem = { type: "doc"; id: string; label: string }
-type NavSection = { type: "category"; label: string; collapsible: false; items: NavItem[] }
+/** A sidebar section. Its heading opens its first page. */
+type NavSection = {
+  type: "category"
+  label: string
+  collapsible: false
+  link: { type: "doc"; id: string }
+  items: NavItem[]
+}
 export type NavGroup = { group: string; items: (NavItem | NavSection)[] }
 
 /** The sidebar, derived from the page table: one group per `nav.group`, in table order. */
@@ -111,7 +119,14 @@ export function docNav(pages: DocPage[]): NavGroup[] {
     const last = items.at(-1)
     if (!section) items.push(item)
     else if (last?.type === "category" && last.label === section) last.items.push(item)
-    else items.push({ type: "category", label: section, collapsible: false, items: [item] })
+    else
+      items.push({
+        type: "category",
+        label: section,
+        collapsible: false,
+        link: { type: "doc", id },
+        items: [item],
+      })
   }
   return [...groups.values()]
 }

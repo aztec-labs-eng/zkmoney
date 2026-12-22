@@ -4,11 +4,11 @@ Your balance and payments inside zk.money are private by default. Deposits and w
 
 ## Create an account or sign in
 
-**Your tag is public.** Anyone who knows or guesses it can look up your Ethereum account, Aztec wallet and messaging addresses, but not your balance.
+Your tag is public. Anyone who knows or guesses it can look up your Ethereum account, Aztec Network and messaging addresses, but not your balance.
 
-**Registration.** The deposit that registers your tag publicly links the sending address and amount to your account. Ethereum and the account service both record a hash of your tag alongside your account address. The service also records who invited you, if anyone.
+The deposit that registers your tag publicly links the sending address and amount to your account. Ethereum and the account service both record a hash of your tag alongside your account address. The service also records who invited you, if anyone.
 
-**Backup passkey.** When you [add a backup later](/docs/passkeys#backup-new-address), the public record for your tag connects your old and new Aztec addresses.
+When you [add a backup passkey later](/docs/passkeys#backup-new-address), the public record for your tag connects your old and new Aztec Network addresses.
 
 <span id="deposits"></span>
 
@@ -27,32 +27,32 @@ Use a new [deposit address](/docs/deposit) each time.
 
 ## Send and receive inside zk.money
 
-**Send to a tag.** Only the recipient sees your tag, Aztec address and the amount. Nothing else is public.
+When you send to a tag, only the recipient sees your tag, Aztec Network address and the amount. Nothing else is public.
 
-**Ask a contact.** The contact receives your tag, token, amount and any note or expiry in an encrypted XMTP message.
+When you ask a contact, the contact receives your tag, token, amount and any note or expiry in an encrypted XMTP message.
 
-**Share a request link or QR code.** Anyone with a copy sees your tag and any amount, note or deposit address you included.
+When you share a request link or QR code, anyone with a copy sees your tag and any amount, note or deposit address you included.
 
-**Split a bill.** Anyone with the link sees the names or tags, each person's share, who's marked as paid and any note.
+When you split a bill, anyone with the link sees the names or tags, each person's share, who is marked as paid and any note.
 
 If you include other ways to send money, treat your saved bank details, app handles and wallet addresses as shared with anyone who has the request or split link.
 
 ## Share a paylink
 
-**Anyone with the link** can see the amount, claim window and note, and claim the money while the link is open. The secret after `#` stays out of the browser's page request. Forwarding the link shares it.
+Anyone with the link can see the amount, claim window and note, and claim the money while the link is open. The secret after `#` stays out of the browser's page request. Forwarding the link shares it.
 
-**When you claim**, the sender sees the link was claimed. Claiming to zk.money doesn't publish a payout address. Claiming to Ethereum lets the sender and other link holders match the public amount and destination to that paylink.
+When you claim, the sender sees the link was claimed. Claiming to zk.money doesn't publish a payout address. Claiming to Ethereum lets the sender and other link holders match the public amount and destination to that paylink.
 
 ## Withdraw
 
-Your wallet publishes the amount and payout instructions on Aztec for relayers. Ethereum shows the amount, token, destination and time, but not your tag.
+Your wallet publishes the amount and payout instructions on the Aztec Network for relayers. Ethereum shows the amount, token, destination and time, but not your tag.
 
 A [new address](/docs/withdraw#fresh-address) avoids a link to earlier activity. Someone watching a deposit and withdrawal of similar amounts close together could still connect them.
 
 ## Move money between balances
 
 - **Savings.** When you enter, leave or switch vaults, Ethereum shows the vaults, amount and shares bought or sold, not your total balance or tag.
-- **Upgrades.** When you [move from v5 to v6](/docs/upgrades), Ethereum shows each batch amount and your tag points to your new Aztec address. If you withdraw instead, the destination is public. Submitting the refund yourself also reveals your Ethereum wallet address.
+- **Upgrades.** When you [move from v5 to v6](/docs/upgrades), Ethereum shows each batch amount and your tag points to your new Aztec Network address. If you withdraw instead, the destination is public. Submitting the refund yourself also reveals your Ethereum wallet address.
 
 ## What services see
 

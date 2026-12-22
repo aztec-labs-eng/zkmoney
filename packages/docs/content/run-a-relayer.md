@@ -1,23 +1,25 @@
 # How to run a relayer
 
 A relayer sends the Ethereum transactions that users do not want to send themselves, so a user needs
-no ETH. It finishes deposits to stealth addresses, finalizes withdrawals and claims prover tips.
+no ETH. It sweeps deposit addresses, finalizes withdrawals and claims prover tips. This page
+explains what a relayer does and how to run one.
 
-The relayer and stealth deposits are zk.money periphery. They are not part of the Oxide protocol.
-Their code is in the zk.money repository: the relayer in `packages/backend/oxide-relayer`, and the
-deposit addresses, resolver and executors with the zk.money contracts. The relayer image is
+The relayer and deposit addresses belong to zk.money. They are not part of the Oxide protocol. Their
+code is in the zk.money repository. The relayer is in `packages/backend/oxide-relayer`, and the
+deposit addresses, resolver and executors are with the zk.money contracts. The relayer image is
 published as [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). External
 operators run it.
 
-A relayer has no special role. It reads public L2 data and public contracts, and calls an enclave as
-any user can. Each transaction that it sends would also succeed from a user. It cannot change a
-recipient, an amount or a committed tip: the portal checks the message, and the executor reads the
-user payload that the message commits to. If no relayer acts, the user can finish the operation.
+A relayer has no special role. It reads public L2 data and public contracts, and calls an Oxide
+enclave as any user can. Each transaction that it sends would also succeed from a user. It cannot
+change a recipient, an amount or a committed tip. The portal checks the message, and the executor
+reads the user payload that the message commits to. If no relayer acts, the user can finish the
+operation.
 
 ## L1 operations
 
-Users publish work for relayers as **L1 operations** on the `Broadcaster` contract on Aztec. An
-operation is a `target` contract, its `calldata`, a `payoutToken` and a condition:
+Users publish work for relayers as L1 operations on the `Broadcaster` contract on the Aztec Network.
+An operation is a `target` contract, its `calldata`, a `payoutToken` and a condition:
 
 | Condition         | The operation is ready when                                           |
 | ----------------- | --------------------------------------------------------------------- |
@@ -54,8 +56,8 @@ Withdrawals:  wallet --(MessageInOutbox condition met)--> relayer --(finalizatio
 A zk.money name such as `alice.zk.money` resolves through ENS and CCIP-Read to a fresh,
 counterfactual L1 address: a SIPA (segregated incoming payment address). The resolver's gateway
 returns the address with a proof, and the L1 resolver contract checks the proof before it returns
-the address. Nothing on L1 links the address to the Aztec recipient. The sender makes a normal
-ERC-20 transfer to it.
+the address. Nothing on L1 links the address to the recipient on the Aztec Network. The sender makes
+a normal ERC-20 transfer to it.
 
 1. The recipient's wallet derives the same addresses and checks them for funds. When one holds a
    token, the wallet broadcasts a sweep operation with a `Balance` condition.
@@ -69,12 +71,13 @@ If no relayer sweeps the address, the recipient can sweep it or recover the toke
 
 A wallet that wants a relayer to finalize a withdrawal broadcasts a finalization request in the
 initiation transaction, with the `MessageInOutbox` condition. The request holds the withdrawal
-fields, the enclave's initiation signature and the user payload. The relayer:
+fields, the Oxide enclave's initiation signature and the user payload. The relayer:
 
 1. Rebuilds the withdrawal message hash from the request and drops the request if the initiation
    transaction did not sign and send that message.
 2. Waits until the message is in the outbox of a proven checkpoint.
-3. Gets the outbox witness and the enclave's finalization signature over that checkpoint's archive.
+3. Gets the outbox witness and the Oxide enclave's finalization signature over that checkpoint's
+   archive.
 4. Calls `withdraw` on the portal.
 
 The relayer's tip is in the user payload. The executor pays it to the address that the relayer names
@@ -117,13 +120,13 @@ release of the relayer lists the manifest entries that it serves.
 
 ### Requirements
 
-|            |                                                                                                            |
-| ---------- | ---------------------------------------------------------------------------------------------------------- |
-| L1 RPC     | An Ethereum RPC that answers `eth_simulateV1` with validation on. The relayer checks this at startup.      |
-| Aztec node | A node of the rollup of the portal that you pin. The relayer checks the rollup version at startup.         |
-| L1 signer  | An EOA with ETH for gas. Give each relayer its own key.                                                    |
-| Storage    | A durable directory for the SQLite state, mounted at `/data`                                               |
-| Network    | The enclave of each served deployment, the Chainlink ETH/USD feed and the sanctions list must be reachable |
+|            |                                                                                                                  |
+| ---------- | ---------------------------------------------------------------------------------------------------------------- |
+| L1 RPC     | An Ethereum RPC that answers `eth_simulateV1` with validation on. The relayer checks this at startup.            |
+| Aztec node | A node of the rollup of the portal that you pin. The relayer checks the rollup version at startup.               |
+| L1 signer  | An EOA with ETH for gas. Give each relayer its own key.                                                          |
+| Storage    | A durable directory for the SQLite state, mounted at `/data`                                                     |
+| Network    | The Oxide enclave of each served deployment, the Chainlink ETH/USD feed and the sanctions list must be reachable |
 
 ### The deployment manifest
 

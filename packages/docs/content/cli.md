@@ -2,7 +2,7 @@
 
 The `zkmoney` command lets you check your balance, send money and manage paylinks from a terminal.
 
-**The CLI is experimental. It uses mainnet by default, so you can move real money.**
+The CLI is experimental and uses mainnet by default, so its commands move real money.
 
 ## Install
 

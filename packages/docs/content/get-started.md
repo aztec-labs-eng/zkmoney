@@ -5,15 +5,16 @@ Your zk.money account has two parts: a passkey and a tag, like `bob.zk.money`.
 ## Passkey
 
 A passkey is a credential that your device or password manager holds. You unlock it with your face,
-your fingerprint, a PIN or a security key. It proves the wallet is yours. It unlocks a signing key
-for your funds and a secret key for your privacy; see
+your fingerprint, a PIN or a security key. It proves the wallet is yours. It approves your payments
+and lets you read your balance. See
 [Signing key and secret key](/docs/passkeys#signing-and-secret-keys).
 
 Most password managers and security keys can hold your passkey. See
 [Supported passkey managers](/docs/passkeys#which-passkeys-work).
 
 If you lose your passkey and have no [backup passkey](/docs/passkeys#backup-passkeys), you lose the
-wallet. There is no escrow and no reset.
+wallet. As a fully non-custodial wallet, there is no escrow of your keys and no ability to reset
+access.
 
 ## Your tag
 
@@ -23,12 +24,6 @@ taken.
 
 Anyone who knows your tag can look up your wallet address on Ethereum, but not your balance. See
 [Privacy](/docs/privacy) for what the deposit that registers your tag reveals.
-
-## <span id="reserved-names"></span>Reserved names
-
-A small number of names are reserved, and the sign-up flow will not issue them. To claim a reserved
-name, message [@zk_money](https://x.com/zk_money) on X from the account whose handle exactly matches
-it. If it matches, you will be sent a claim link. Every other tag is first come, first served.
 
 ## Sign up
 
@@ -40,8 +35,7 @@ You need a passkey manager and a first deposit in USDC, USDT or DAI on Ethereum.
    phone through a QR code, or on a security key. See
    [Reaching your passkey](/docs/passkeys#reaching-your-passkey).
 3. Add a [backup passkey](/docs/passkeys#backup-passkeys). It is optional, and free at this step.
-4. Keep zk.money open while it publishes your deposit address. Relayers need it to move your
-   deposit.
+4. Keep zk.money open until your deposit address is published.
 5. Send your first deposit and pay the Ethereum network fee. A random tag needs $1, and a tag you
    choose needs $5. Most of it becomes your opening balance. The deposit screen shows the breakdown
    before you send. See [Fees](/docs/fees).
@@ -57,24 +51,22 @@ your own tag for free.
   address again.
 - **About an hour passed.** zk.money holds your tag for about an hour. After that, someone else can
   claim it. Start again.
-- **The tag is taken or reserved.** Choose another, or see [Reserved names](#reserved-names).
+- **The tag is taken or reserved.** Choose another.
 - **zk.money refused your passkey.** Use the passkey you started sign-up with. For other errors, see
-  [Problems at sign-up](/docs/passkeys#sign-up-problems).
+  [Problems at sign-up](/docs/passkey-troubleshooting#sign-up-problems).
 
-For problems signing in, see [Problems at sign-in](/docs/passkeys#sign-in-problems).
+For problems signing in, see [Problems at sign-in](/docs/passkey-troubleshooting#sign-in-problems).
 
 ## Keeping access to your wallet
 
-Keeping your passkey is keeping your wallet. No one can restore it for you.
-
-- **Add a backup passkey.** Keep it somewhere other than your first passkey. This matters most when
+- Add a backup passkey. Keep it somewhere other than your first passkey. This matters most when
   your passkey is on a security key, which holds its only copy. A backup is free during sign-up.
   Adding one later costs a network fee and moves your account to a new address, but your tag stays
   the same. See [Backup passkeys](/docs/passkeys#backup-passkeys).
-- **Check your protection.** **Settings** > **Passkeys** rates your account Poor, Good or Excellent.
+- Check your protection. **Settings** > **Passkeys** rates your account Poor, Good or Excellent.
   A backup passkey makes it Excellent.
-- **Sync your passkey** to more than one device, and keep your passkey provider account safe.
-- **Test signing in on a second device** before you put in a large amount.
+- Sync your passkey to more than one device, and keep your passkey provider account safe.
+- Test signing in on a second device before you put in a large amount.
 
-Until your tag is active, a different browser may not find your wallet; see
-["No wallet for this passkey"](/docs/passkeys#no-wallet-found).
+Until your tag is active, a different browser may not find your wallet. See
+["No wallet for this passkey"](/docs/passkey-troubleshooting#no-wallet-found).

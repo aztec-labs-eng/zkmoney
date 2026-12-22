@@ -1,9 +1,9 @@
 # Withdraw
 
-A withdrawal moves funds from a zk.money balance to an address on Ethereum or on another network.
-The review shows every fee and the estimated time before the user confirms.
+You can withdraw funds from a zk.money balance to an address on Ethereum or on another network.
+The review shows every fee and the estimated time before you confirm.
 
-Ethereum shows each withdrawal's amount, token, destination and time, but not the user's tag. See
+Ethereum shows each withdrawal's amount, token, destination and time, but not your tag. See
 [Privacy](/docs/privacy).
 
 ## Withdraw to Ethereum
@@ -14,8 +14,8 @@ Ethereum shows each withdrawal's amount, token, destination and time, but not th
 4. Choose how much ETH to add for the address's network fees.
 5. Choose a speed and confirm with the passkey.
 
-<span id="fresh-address"></span>Using a fresh address is good hygiene to avoid linking withdrawals.
-Use each new address once. Fresh addresses need ETH so it's a good idea to send some with the
+<span id="fresh-address"></span>Withdraw to a fresh address, and use it once, so withdrawals are
+not linked to each other. A fresh address has no ETH for network fees, so add some with the
 withdrawal.
 
 [Predicate](/docs/glossary#predicate) screens every address first. A blocked address stops the
@@ -44,15 +44,15 @@ Funds leave the Aztec Network as DAI. A withdrawal that swaps to another token, 
 to another network passes through a [swap escrow](/docs/glossary#swap-escrow) on Ethereum. A relayer
 runs the escrow and earns a tip.
 
-If no relayer runs the escrow after the usual wait, **Activity** offers **Run swap manually**. The
-user then runs it from an Ethereum wallet, pays the gas and keeps the tip. (Note: this links the
-wallet you use to the withdrawal, only use when necessary.)
+If no relayer runs the escrow after the usual wait, **Activity** offers **Run swap manually**. You
+then run it from an Ethereum wallet, pay the gas and keep the tip. This links that wallet to
+the withdrawal, so use it only when necessary.
 
 ## <span id="faster-withdrawals"></span>Faster withdrawals
 
 A withdrawal waits for the Aztec Network to prove the block that holds it. **Standard** adds no tip.
-**Fast** adds a prover tip so the block is proven sooner, reducing the time of the withdrawal.
-zk.money offers Fast only when it can guarantee that time can be saved.
+**Fast** adds a prover tip so the block is proven sooner and the withdrawal arrives earlier.
+zk.money offers Fast only when it will save time.
 
 ## What it costs
 
@@ -68,14 +68,14 @@ Each withdrawal, fees included, must stay below $5,000. See [Limits](/docs/limit
 
 ## Troubleshooting failed withdrawals
 
-In each case below, the funds still belong to the user.
+In each case below, the funds still belong to you.
 
 - Predicate blocked the address or did not answer. zk.money stops the withdrawal before any funds
   move.
 - The fee does not load. Check the connection and try again.
 - No relayer released the withdrawal. After the usual wait, **Activity** offers **Finalize
-  manually**. The user sends the release from an Ethereum wallet and keeps the tip.
-- No [Oxide enclave](/docs/glossary#enclave) is running. Withdrawals wait until one is, or the user
-  can [run their own](/docs/exit#own-enclave).
+  manually**. You send the release from an Ethereum wallet and keep the tip.
+- No [Oxide enclave](/docs/glossary#enclave) is running. Withdrawals wait until one is, or you
+  can [run your own](/docs/exit#own-enclave).
 
 Report any other problem from **Settings** > **Report a bug**.
