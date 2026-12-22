@@ -119,9 +119,7 @@ const held = new Map<string, bigint>()
 const L1 = {
   getCode,
   readContract: async ({ address, functionName }: { address: Address; functionName: string }) =>
-    functionName === "balanceOf"
-      ? held.get(address.toLowerCase()) ?? 0n
-      : predictSipa(address),
+    functionName === "balanceOf" ? held.get(address.toLowerCase()) ?? 0n : predictSipa(address),
 }
 /** The page's sponsors, riding the broadcast rail with no subscribe leg. */
 const sponsors = {
