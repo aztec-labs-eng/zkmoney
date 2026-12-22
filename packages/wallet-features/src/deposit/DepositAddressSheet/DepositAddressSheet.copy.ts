@@ -56,6 +56,6 @@ export default {
     lapsed: "This address has stopped taking deposits. Don't send funds to it.",
     next: "Get a new address",
     /** While the address is prepared, which takes longer than a plain one. */
-    waiting: "This can take a few minutes. You'll copy it into your exchange or wallet next.",
+    waiting: "This takes about 1-2 minutes. You'll copy it into your exchange or wallet next.",
   },
 } as const

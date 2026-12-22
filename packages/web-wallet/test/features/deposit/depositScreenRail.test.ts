@@ -7,13 +7,12 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { WalletError } from "@obsidion/core/errors"
-import { pinnedOxideDeployment, type SipaIntentName } from "@obsidion/core/oxide"
+import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { HeldCredential } from "@obsidion/sdk"
 import {
   createProver,
   derived,
   memoryStore,
-  selectVerifiedRoutes,
   VERIFIED_DEPOSIT_MARGIN_SECONDS,
   verifiedSipaSet,
   type DepositDisplayFacts,
@@ -40,67 +39,21 @@ import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarge
 import { selectCredential } from "@obsidion/wallet-features/verified/credential"
 import { testPlatform } from "../../support/page"
 import { testQuery } from "../../support/query"
+import {
+  VERIFIED_DEPLOYMENT,
+  VERIFIED_PROFILE,
+  VERIFIED_ROUTES,
+  VERIFIED_TOKEN,
+} from "../../support/verifiedDeployment"
 
 const L2 = `0x${"cd".repeat(32)}` as Hex
 const coin = (symbol: string, n: number, settlesIn?: Address): DepositTokenOption => {
   const address = `0x${n.toString(16).repeat(40)}` as Address
   return { address, symbol, decimals: 18, settlesIn: settlesIn ?? address, swapped: !!settlesIn }
 }
-const DAI = coin("DAI", 0xd)
+const DAI = { ...coin("DAI", 0xd), address: VERIFIED_TOKEN, settlesIn: VERIFIED_TOKEN }
 /** A coin the DAI row swaps in: its SIPA settles it as DAI. */
 const USDC = coin("USDC", 0xc, DAI.address)
-const FEATURE = "fea-verified"
-const PORTAL = `0x${"a9".repeat(20)}`
-const PROFILE = { oxide: { verified: FEATURE }, domain: "zk.money" }
-/** A deployment whose DAI bridge takes verified deposits. */
-const DEPLOYMENT = pinnedOxideDeployment(
-  {
-    schemaVersion: "5",
-    deployments: [
-      {
-        label: "sandbox",
-        deployedAt: "2026-12-01T00:00:00.000Z",
-        updatedAt: "2026-12-01T00:00:00.000Z",
-        chainId: "31337",
-        rollupVersion: "1",
-        enclaveUrl: "http://localhost:5071/rpc",
-        forwardingTable: `0x${"fb".repeat(20)}`,
-        bridges: [
-          {
-            key: "dai",
-            bridgeId: "brg-dai",
-            token: DAI.address,
-            portal: PORTAL,
-            l2Token: `0x${"d0".repeat(32)}`,
-            verification: {
-              depositAuth: `0x${"d1".repeat(32)}`,
-              tiers: [
-                {
-                  tier: 0,
-                  credentials: `0x${"c1".repeat(32)}`,
-                  policyId: 0,
-                  depositLimit: "50000000000000000000000",
-                },
-              ],
-            },
-          },
-        ],
-        features: {
-          [FEATURE]: {
-            project: "verified",
-            bridges: { dai: "brg-dai" },
-            contracts: {
-              depositSIPAFactory: `0x${"5f".repeat(20)}`,
-              depositSIPAFactoryImplementation: `0x${"5e".repeat(20)}`,
-            },
-          },
-        },
-      },
-    ],
-  },
-  { portal: PORTAL },
-)
-const ROUTES = selectVerifiedRoutes(DEPLOYMENT.deployment, PROFILE)!
 const VERIFIED = `0x${"e1".repeat(20)}` as Hex
 const PLAIN = `0x${"e2".repeat(20)}` as Hex
 const deadline = Math.floor(Date.now() / 1000) + 5 * 86_400
@@ -122,7 +75,9 @@ const pooled = (step: "authorizing" | "publishing" | "ready", shown = false) =>
     slot: {
       day: Math.floor(Date.now() / 86_400_000),
       nonce: 1,
-      deployment: sipaPoolDeployment(verifiedSipaSet(ROUTES.bridge.tuple, ROUTES)),
+      deployment: sipaPoolDeployment(
+        verifiedSipaSet(VERIFIED_ROUTES.bridge.tuple, VERIFIED_ROUTES),
+      ),
     },
     verified: {
       authorizations: [
@@ -157,8 +112,8 @@ function verifiedRail() {
   )
   const verified: DepositScreenVerified = {
     addresses: { depositAddress },
-    deployment: memoryStore(ready(DEPLOYMENT)).readonly,
-    profile: PROFILE,
+    deployment: memoryStore(ready(VERIFIED_DEPLOYMENT)).readonly,
+    profile: VERIFIED_PROFILE,
     credential: credential.readonly,
     standing: selectCredential,
     fill: {

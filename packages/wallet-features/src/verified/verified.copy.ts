@@ -25,7 +25,7 @@ export default {
     issuing: "Verifying your ID",
     done: "Your ID is verified",
     doneNote:
-      "Your deposit limit is now higher. Your deposit address can take a few minutes to get ready.",
+      "Your deposit limit is now higher. Your deposit address takes about 1-2 minutes to get ready.",
     finish: "Done",
     retry: "Try again",
   },
