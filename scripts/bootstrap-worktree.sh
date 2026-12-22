@@ -45,15 +45,17 @@ if [ -n "${OXIDE_PAT:-}" ]; then
   [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$auth"
   oxide_git=(env GIT_CONFIG_COUNT=2
     GIT_CONFIG_KEY_0=url.https://github.com/aztec-labs-eng/.insteadOf GIT_CONFIG_VALUE_0=git@github.com:aztec-labs-eng/
-    GIT_CONFIG_KEY_1=http.https://github.com/aztec-labs-eng/oxide.git.extraheader
+    GIT_CONFIG_KEY_1=http.https://github.com/aztec-labs-eng/.extraheader
     GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $auth")
 fi
 export -n OXIDE_PAT GH_TOKEN GITHUB_TOKEN
 
-# The submodule must exist before install: pnpm links vendor/oxide workspace members only if they are on disk, and the
-# root `prepare` that checks it out runs after linking.
+# The submodules must exist before install: pnpm links the vendor/oxide and vendor/aztec-relay workspace members only
+# if they are on disk, and the root `prepare` that checks them out runs after linking. aztec-relay's own submodules
+# (its ci3 and its copy of Oxide) stay out: its packages build against vendor/oxide.
 step "submodules"
-${oxide_git[@]+"${oxide_git[@]}"} git submodule update --init --recursive
+${oxide_git[@]+"${oxide_git[@]}"} git submodule update --init --recursive vendor/oxide ci3
+${oxide_git[@]+"${oxide_git[@]}"} git submodule update --init vendor/aztec-relay
 step "pnpm install"
 pnpm install --frozen-lockfile
 

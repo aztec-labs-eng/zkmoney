@@ -87,3 +87,13 @@ packages:
   # Oxide's deployer, for sandbox-env's local bridges only (`run_local_bridges --prebuilt`). Nothing on zk.money's
   # deploy path imports it.
   - vendor/oxide/deployer
+  # aztec-relay's request encoding (relay-lib), its L1 ABIs (l1-contracts) and its Oxide withdrawal arguments (oxide),
+  # which the wallet's relay requests share with the relayers. `@obsidion/aztec-relay-build` builds them, and root
+  # graph builds skip their own build scripts.
+  - vendor/aztec-relay/yarn-project/relay-lib
+  - vendor/aztec-relay/yarn-project/l1-contracts
+  - vendor/aztec-relay/yarn-project/oxide
+  # aztec-relay's relayer and the RelayLedger bindings it reads, for the local sandbox and @obsidion/app-e2e only.
+  # `@obsidion/aztec-relay-build`'s `build:relayer` builds them. aztec-relay's e2e suite stays out.
+  - vendor/aztec-relay/yarn-project/noir-contracts.js
+  - vendor/aztec-relay/yarn-project/relayer
