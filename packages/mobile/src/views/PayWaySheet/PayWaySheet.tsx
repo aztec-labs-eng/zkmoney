@@ -12,10 +12,12 @@ import {
   Sheet,
   SheetHead,
   Text,
+  TextButton,
   size,
   space,
 } from "@obsidion/mobile-ds"
 import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
+import landingCopy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { useEngineReply } from "../../hooks/useEngineReply"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { failureWords } from "../../logic/failure/failure"
@@ -56,6 +58,8 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
       ? { ...draft, format: formats[0]?.id ?? "" }
       : draft
 
+  // A sheet closed mid-save would hide a failure, so no step closes until the save settles.
+  const close = busy ? undefined : onClose
   const go = (next: Step) => {
     setFailure(undefined)
     setStep(next)
@@ -100,7 +104,7 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
 
   if (step === "choose" || !draft)
     return (
-      <Sheet onClose={onClose}>
+      <Sheet onClose={close}>
         <SheetHead title={copy.addWay} />
         <View style={styles.rows}>
           <ListRow
@@ -131,15 +135,13 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
 
   if (step === "country")
     return (
-      <Sheet onClose={onClose}>
-        <SheetHead title={copy.country} onBack={() => go("form")} onClose={onClose} />
+      <Sheet onClose={close}>
+        <SheetHead title={copy.country} onBack={() => go("form")} onClose={close} />
         <Picker
           items={(ways?.countries ?? []).map(({ code, name }) => ({ id: code, name }))}
           search={copy.pickCountry}
           onPick={(code) => {
-            // The same country again asks for its formats again, as after a failed read.
-            if (draft.kind === "bank" && code === draft.country) bankFormats.retry()
-            else if (draft.kind === "bank") edit({ ...draft, country: code })
+            if (draft.kind === "bank") edit({ ...draft, country: code })
             go("form")
           }}
         />
@@ -148,8 +150,8 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
 
   if (step === "app")
     return (
-      <Sheet onClose={onClose}>
-        <SheetHead title={copy.app} onBack={() => go("form")} onClose={onClose} />
+      <Sheet onClose={close}>
+        <SheetHead title={copy.app} onBack={() => go("form")} onClose={close} />
         <Picker
           items={(ways?.apps ?? []).map(({ id: app, name }) => ({ id: app, name }))}
           search={copy.searchMethods}
@@ -170,7 +172,7 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
     const removing = step === "remove"
     // A swipe down closes the whole sheet, so the page's sheet goes with it.
     return (
-      <Sheet onClose={busy ? undefined : onClose}>
+      <Sheet onClose={close}>
         <SheetHead title={removing ? copy.removeTitle : copy.updateTitle} />
         <Text tone="secondary" align="center">
           {removing ? copy.removeBody : copy.updateBody}
@@ -208,11 +210,11 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
   const title = saved ? saved.title : draft.kind === "bank" ? copy.addBank : copy.addAppTitle
   const format = shown?.kind === "bank" ? formats.find((f) => f.id === shown.format) : undefined
   return (
-    <Sheet onClose={busy ? undefined : onClose}>
+    <Sheet onClose={close}>
       <SheetHead
         title={title}
-        onClose={busy ? undefined : onClose}
-        {...(!saved && { onBack: () => go("choose") })}
+        onClose={close}
+        {...(!saved && !busy && { onBack: () => go("choose") })}
       />
       <View style={styles.rows}>
         {draft.kind === "bank" ? (
@@ -227,6 +229,12 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
               />
             )}
             {problem("country") && <Text tone="bad">{problem("country")}</Text>}
+            {bankFormats.failure && (
+              <View style={styles.rows}>
+                <Text tone="bad">{failureWords(bankFormats.failure, failureCopy)}</Text>
+                <TextButton label={landingCopy.tryAgain} tone="link" onPress={bankFormats.retry} />
+              </View>
+            )}
             {formats.length > 1 && (
               <View style={styles.rows}>
                 <Text variant="field" tone="secondary">
