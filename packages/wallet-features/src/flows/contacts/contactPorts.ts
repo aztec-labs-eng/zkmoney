@@ -1,25 +1,14 @@
-/**
- * Web implementations of the front-core receiver ports (stage-3 inbox): sender-tag resolution over
- * the Registry (always a fresh manifest — the contact cache never vouches for a sender) and
- * store writes over the web stores (requests, contacts). Transfer receive is
- * chain-native (the `transferScan` task), not an XMTP port.
- */
+/** What the chain scans read and write of the contact book. */
 
 import { bestEffort } from "@obsidion/core/errors"
 import {
   approvedContactTags,
   contactRowFromEntry,
-  incomingRequestToRow,
   isPaymentContactEntry,
   tagVouched,
   type Contact,
   type Contacts,
   type ContactsByL2,
-  type IncomingRequestInput,
-  type RequestSenderPolicy,
-  type Requests,
-  type RequestStoreWrites,
-  type RequestTagBindingResolver,
 } from "@obsidion/front-core/headless"
 
 /** The book, read once. */
@@ -79,45 +68,13 @@ export function createContactsByL2(
   }
 }
 
-/**
- * Sender lookup for the request receiver: a tag's Registry bootstrap address, always over a fresh
- * manifest. Tag not resolvable → null (skip); transport throw propagates so the receiver defers.
- */
-export function createRequestBindingResolver(
-  verify: (tag: string) => Promise<{ xmtpAddress?: string } | null>,
-): RequestTagBindingResolver {
-  return {
-    async resolveXmtpBinding(tag: string): Promise<string | null> {
-      const record = await verify(tag)
-      return record?.xmtpAddress ?? null
-    },
-  }
-}
-
-/** With the Settings toggle off, only contacts the user added may send requests. */
-export function createRequestSenderPolicy(
+/** Whether the user takes requests from `tag`: with the Settings toggle off, only contacts they added. */
+export async function admitsRequester(
   contacts: ContactReads,
-  allowNonContacts: () => boolean,
-): RequestSenderPolicy {
-  return {
-    async admitsRequester(tag: string): Promise<boolean> {
-      if (allowNonContacts()) return true
-      const rows = (await contacts.all()).filter(isPaymentContactEntry).map(contactRowFromEntry)
-      return approvedContactTags(rows).has(tag.toLowerCase())
-    },
-  }
-}
-
-/** Receiver writes over the requests store, via the shared row mapping and within its budgets. */
-export function createRequestStoreWrites(store: Requests, now: () => number): RequestStoreWrites {
-  return {
-    findById: async (requestId: string) => (await store.get(requestId)) ?? null,
-    addIncomingRequest: (input: IncomingRequestInput) =>
-      store.addIncoming(incomingRequestToRow(input, now())),
-    decline: (requestId) => store.decline(requestId),
-    // Dated by its send time, never ahead of this device's clock.
-    claimPaidAnotherWay: (requestId, method, sentAt) =>
-      store.claimPaidAnotherWay(requestId, method, Math.min(sentAt ?? now(), now())),
-    setDepositAddress: (requestId, sipaAddress) => store.setDepositAddress(requestId, sipaAddress),
-  }
+  allowNonContacts: boolean,
+  tag: string,
+): Promise<boolean> {
+  if (allowNonContacts) return true
+  const rows = (await contacts.all()).filter(isPaymentContactEntry).map(contactRowFromEntry)
+  return approvedContactTags(rows).has(tag.toLowerCase())
 }

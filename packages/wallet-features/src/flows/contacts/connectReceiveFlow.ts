@@ -29,7 +29,6 @@ import {
   type ConnectReceiveEvent,
   type ConnectReceiveState,
 } from "./connectReceiveTransition"
-import { messagingClient } from "./inbox"
 import { readTagForCommit } from "./registryResolution"
 
 export interface ConnectReceiveDeps {
@@ -47,7 +46,7 @@ export interface ConnectReceiveWeb {
 
 /** The flow's services from the session it runs in. */
 export function connectReceiveFlowDeps(
-  session: Pick<Session, "contacts" | "identity" | "xmtpClient"> & { page: Page },
+  session: Pick<Session, "contacts" | "identity"> & { page: Page },
   web: ConnectReceiveWeb,
 ): ConnectReceiveDeps {
   const own = () => session.identity.get().value
@@ -63,10 +62,6 @@ export function connectReceiveFlowDeps(
     confirm: (preview) =>
       confirmConnect(preview, {
         mergeContact: (entry) => accountContacts(session).mergeContact(entry),
-        // Goes once the client is built; a session that runs no messaging sends none.
-        sendConnectBack: session.xmtpClient
-          ? async (peer, content) => (await messagingClient(session)).sendConnectBack(peer, content)
-          : undefined,
         connectBackVersion: CONNECT_BACK_VERSION,
         ownTag: own()?.handle,
       }),

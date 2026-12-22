@@ -2,11 +2,10 @@
  * Send + request rails to a saved contact. Send is a ClaimFPC-sponsored
  * `TokenService.sendTokenSponsored` — the same gasless rail as withdraw and paylink, so a first-ever
  * send folds the subscription (and account setup) into its own batch; the recipient discovers the
- * transfer from the chain (`Transfer.meta` carries tag / memo / request id). Request is an XMTP
- * announce, persisted to the requests store only on confirmed delivery.
+ * transfer from the chain (`Transfer.meta` carries tag / memo / request id). A request is an
+ * encrypted post on chain (`requestPosts`).
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffort } from "@obsidion/core/errors"
 import { RAIL_REGISTERED, nextOperationId } from "@obsidion/sdk"
 import {
@@ -21,22 +20,25 @@ import {
   type QueryEntry,
   type RegistryTagResolution,
   type Requests,
+  type StoredRequest,
   type Session,
   type SponsorParts,
-  RequestBroadcaster,
   noteSubscribed,
 } from "@obsidion/front-core/headless"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { messagingClient } from "./inbox"
 import { resolveTagForCommit } from "./registryResolution"
+import { newOutgoingRequest } from "./requestFlow"
+import { sendRequest, type PostSession } from "../requests/requestPosts"
 import { payeeName } from "../../contactName"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
 /** The session a contact pay runs in: its sponsor's parts, the front's page and the account's requests. */
-export type ContactSession = Session & SponsorParts & { page: Page; requests: Requests }
+export type ContactSession = PostSession &
+  Session &
+  SponsorParts & { page: Page; requests: Requests }
 
 type ContactPayKit = AccountKit & { session: ContactSession; contacts: Contacts }
 
@@ -268,54 +270,29 @@ export interface ContactRequest {
 }
 
 /**
- * Announce a payment request over XMTP and persist the outgoing row on delivery. It waits for the
- * account's services, then its client, until `signal`, the screen's, aborts, and once it has, it
- * rejects `aborted` without sending. The services come first because waiting for them asks for the
- * wallet, and the client builds only from a built account.
+ * Asks a contact for funds. It waits for the account's services until `signal`, the screen's, aborts,
+ * and once it has, it rejects `aborted` without sending. It resolves once the request is saved; its
+ * row shows how the send goes on.
  */
 export async function requestFromContact(
   session: ContactSession,
   args: ContactRequest,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<StoredRequest> {
   const { tokenService, wallet } = await accountKitOf(session, signal)
-  const broadcaster = new RequestBroadcaster(await messagingClient(session, signal))
-  const resolved = await resolveContact(session, args.tag)
   const token = await tokenService.fetchTokenInformation()
-  // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
-  const requestId = Fr.random().toString()
-  const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
-
-  const status = await broadcaster.announce(
-    {
-      recipientXmtpAddress: resolved.xmtpAddress,
-      requestId,
-      requesterTag: args.requesterTag,
-      amountAtomic,
-      token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-      // The wire value a receiver compares: another network's packet is dropped.
-      networkId: wallet.networkId,
-      note: args.note,
-    },
-    signal,
+  if (signal.aborted) throw new WalletError("aborted", "the request's screen closed")
+  const row = newOutgoingRequest(
+    args.tag,
+    args.amountDisplay,
+    token.decimals,
+    session.page.now(),
+    args.note,
   )
-  if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
-  if (status.status === "failed") throw new WalletError(status.failure.code, status.failure.detail)
-
-  await session.requests.add({
-    id: requestId,
-    contactTag: args.tag,
-    asset: token.symbol,
-    direction: "outgoing",
-    status: "pending",
-    note: args.note,
-    createdAt: session.page.now(),
-    kind: "contact",
-    tokenAddress: token.address,
-    amountAtomic,
-    tokenDecimals: token.decimals,
-    networkId: wallet.networkId,
-  })
+  if (!row) throw new WalletError("request.invalidAmount")
+  const request = { ...row, tokenAddress: token.address, networkId: wallet.networkId }
+  await sendRequest(session, request)
+  return request
 }
 
 export type ContactPayRequest = {
@@ -343,7 +320,7 @@ type RunContactPayArgs =
       senderTag: string
       amountDisplay: string
       note?: string
-      /** The screen's: the request stops waiting for its client once it aborts. */
+      /** The screen's: the request stops waiting for the wallet once it aborts. */
       signal: AbortSignal
     }
 

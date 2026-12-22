@@ -5,8 +5,8 @@
  */
 
 import type { PaylinkActionEnum } from "@obsidion/core/constants"
-import type { Transfers } from "../engine/transfers/transfers"
-import type { TokenInTxService } from "../types/tokens"
+import type { Transfers } from "./transfers"
+import type { TokenInTxService } from "../../types/tokens"
 
 /**
  * Forward tag resolution: `senderTag → L2 address`, always a fresh registry read. Returns `null`

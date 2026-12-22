@@ -1,4 +1,6 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { WalletError } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
@@ -93,26 +95,29 @@ export async function beginPublish(
   }
 }
 
+/** What a sponsored send tells its Operation: its hash, saved before the node takes the tx. */
+type SponsoredOp = Pick<OperationHandle, "operationId" | "sent">
+
 /**
- * Publish payloads signed by a link's key: one sponsored call each, in one tx, no passkey. The
- * payer's FPC subscription pays, folded into this tx when the account has none yet.
+ * Sends `interactions` in one tx, with no passkey. The account's FPC subscription pays, folded into
+ * this tx when the account has none yet. `scopes` are the other keys the calls read notes of.
  */
-export async function announceLink(
+export async function sendSponsored(
   deps: AnnounceDeps,
-  kind: LinkKind,
-  key: LinkKey,
-  payloads: readonly Uint8Array[],
-  op: OperationHandle,
-) {
+  interactions: readonly ContractFunctionInteraction[],
+  op: SponsoredOp,
+  scopes: readonly AztecAddress[] = [],
+): Promise<void> {
   const { operationId } = op
-  const { wallet, account, contractService } = deps
+  const { wallet, account } = deps
   const user = account.getAddress()
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
   const paying = sponsoredAccounts(sponsor, user)
-  const announces = await linkAnnounceInteractions(wallet, contractService, kind, key, payloads)
-  const innerCalls = (await Promise.all(announces.map((a) => a.request()))).flatMap((r) => r.calls)
-  // The locator matches the rail's `ByAny` entry: no class witness.
+  const innerCalls = (await Promise.all(interactions.map((i) => i.request()))).flatMap(
+    (r) => r.calls,
+  )
+  // Each call here matches the rail's `ByAny` entry: no class witness.
   const common = {
     fpcAddress,
     fpcArtifact,
@@ -131,7 +136,7 @@ export async function announceLink(
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: paying.scopes,
+      additionalScopes: [...paying.scopes, ...scopes],
       fee: claimFpcSponsoredFee(policy, innerCalls),
       operationId,
       // The operation is this tx's only record: one that did not save the hash sends nothing.
@@ -146,6 +151,22 @@ export async function announceLink(
     submission.stop()
   }
   if (subscribe) noteSubscribed({ session: deps.session, account }, fpcAddress, railId)
+}
+
+/** Publish payloads signed by a link's key: one sponsored call each, in one tx. */
+export async function announceLink(
+  deps: AnnounceDeps,
+  kind: LinkKind,
+  key: LinkKey,
+  payloads: readonly Uint8Array[],
+  op: SponsoredOp,
+): Promise<void> {
+  const { wallet, contractService } = deps
+  await sendSponsored(
+    deps,
+    await linkAnnounceInteractions(wallet, contractService, kind, key, payloads),
+    op,
+  )
 }
 
 /** Resolves once the chain settles a sent operation; rejects once it fails. */
