@@ -1,7 +1,5 @@
 import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, hexToBytes, parseAbiParameters } from 'viem';
 
-import { assertRecoveryCommitment } from '../escrow.js';
-
 export type MultiStepCall = {
   target: Address;
   data: Hex;
@@ -23,7 +21,10 @@ export type MultiStepPayload = {
 };
 
 export function encodeMultiStepPayload(payload: MultiStepPayload): Buffer {
-  assertRecoveryCommitment(payload.recoveryCommitment);
+  // A zero commitment opens to no account, so nobody could recover the funds.
+  if (BigInt(payload.recoveryCommitment) === 0n) {
+    throw new Error('recoveryCommitment must be nonzero');
+  }
   return encodeBytes(payload);
 }
 

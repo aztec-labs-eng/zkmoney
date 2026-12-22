@@ -1,12 +1,7 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import {
-  assertPlainWithdrawalTip,
-  decodePlainWithdrawalPayload,
-  encodePlainWithdrawalPayload,
-  plainWithdrawalNetAmount,
-} from './plain_withdrawal_executor.js';
+import { decodePlainWithdrawalPayload, encodePlainWithdrawalPayload } from './plain_withdrawal_executor.js';
 import { describe, expect, it } from 'vitest';
 
 describe('plain withdrawal codec', () => {
@@ -44,34 +39,5 @@ describe('plain withdrawal codec', () => {
   it('rejects a zero recipient in decoded data', () => {
     const payload = Buffer.alloc(64);
     expect(() => decodePlainWithdrawalPayload(payload)).toThrow(/must not be zero/);
-  });
-
-  it('accepts a tip equal to the executor amount', () => {
-    expect(() => assertPlainWithdrawalTip(100n, 10n, 90n, 0n)).not.toThrow();
-  });
-
-  it('rejects a tip above the executor amount', () => {
-    expect(() => assertPlainWithdrawalTip(100n, 10n, 91n, 0n)).toThrow(/exceeds/);
-  });
-
-  it('accepts a tip equal to the amount after the fee', () => {
-    expect(() => assertPlainWithdrawalTip(100n, 10n, 85n, 5n)).not.toThrow();
-  });
-
-  it('rejects a tip above the amount after the fee', () => {
-    expect(() => assertPlainWithdrawalTip(100n, 10n, 86n, 5n)).toThrow(/exceeds/);
-  });
-
-  it('rejects a prover tip above the amount', () => {
-    expect(() => assertPlainWithdrawalTip(10n, 11n, 0n, 0n)).toThrow(/prover tip/);
-  });
-
-  it('subtracts the fee from the executor amount', () => {
-    expect(plainWithdrawalNetAmount(100n, 10n, 5n)).toBe(85n);
-  });
-
-  it('rejects an executor amount that the fee takes whole', () => {
-    expect(() => plainWithdrawalNetAmount(100n, 10n, 90n)).toThrow(/not above the fee/);
-    expect(() => plainWithdrawalNetAmount(100n, 100n, 0n)).toThrow(/not above the fee/);
   });
 });

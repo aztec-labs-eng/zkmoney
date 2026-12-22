@@ -25,15 +25,8 @@ export const fees = {
   registrationMin: '100',
   registrationFee: '20',
 };
-export const sweepGasCeilings = { deposit: '290000', registration: '810000', add_passkey: '820000' };
 export const tip = (sweepTip: string, beneficiaryFee = '0') => ({ sweepTip, beneficiaryFee });
 export const sweepFees = { deposit: { dai: tip('1') }, registration: { dai: tip('2') } };
-export const depositConfig = (maxSubsidyPerOperation: string) => ({
-  targetRelayerProfit: '3',
-  maxSubsidyPerOperation,
-  minCreditedAmount: '4',
-});
-export const depositConfigs = { dai: depositConfig('5') };
 
 // Accounts, a DAI bridge, a channel, a forwarding table and a name-core on them, each with a current revision.
 export function units() {
@@ -77,12 +70,10 @@ export function units() {
       ...Object.fromEntries(
         Object.entries(bridges).map(([key, ref]) => [`bridge:${key}`, dependsOn(store, 'identity', ref)]),
       ),
-      channel: dependsOn(store, 'identity', channelRef),
     },
     owner,
-    depositSubsidies: {},
     tableRows: tableRowsOf(Object.fromEntries(Object.keys(bridges).map(key => [key, { id: `brg-${key}-v1` }]))),
-    seed: { ...fees, sweepGasCeilings, sweepFees },
+    seed: { ...fees, sweepFees },
     registrationFactories: [sipaFactories.registration],
     contracts: {
       ...sipaContracts,

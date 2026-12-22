@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Abi, type Hex, concat, createPublicClient, encodeDeployData, http, keccak256, toHex } from 'viem';
+import { concat } from 'viem';
 import { privateKeyToAddress } from 'viem/accounts';
 
 import type { BridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
@@ -16,7 +16,6 @@ import {
   address,
   bytes32,
   contractPins,
-  l1Artifacts,
   parseJson,
   record,
   requireIgnoredOutput,
@@ -25,13 +24,13 @@ import {
   run,
   stringField,
 } from '../lib/commands.js';
+import { create2Address, create2Factory, create2Salt, initcode } from '../lib/l1_artifact.js';
 import { registryL2 } from '../lib/l2.js';
 import { etherplanMixer } from '../lib/unit_id.js';
 import type { Store } from '../lib/unit_record.js';
 import { accountsInputsFor } from '../names/accounts.js';
 import { ethpvars, liveCodeHash, writeJson } from '../names/common.js';
 import { nameCoreInputs } from '../names/name_core.js';
-import { prepareOwnerCallInputs } from './owner_call_inputs.js';
 import { anvilKey, measureRootPins } from './prepare_root_bindings.js';
 import {
   commonVariables,
@@ -41,9 +40,7 @@ import {
 } from './prepare_root_inputs.js';
 
 const environment = 'local';
-// The CREATE2 factory of every Anvil chain, which deploys the local price feed at one address per chain.
-const create2Factory = '0x4e59b44847b379578588920ca78fbf26c0b4956c';
-// The local ETH/USD feed of the withdrawal executors: $3,000 with 8 decimals.
+// The local ETH/USD feed, which the fees read: $3,000 with 8 decimals.
 const priceFeedAnswer = 3_000n * 10n ** 8n;
 
 type UnitIds = {
@@ -118,29 +115,21 @@ function emptyStore(): Store {
 
 // Deploys a contract of the forge output through the CREATE2 factory, once for each chain and arguments.
 function deployOnce(rpc: string, name: string, args: unknown[]): string {
-  const file = path.join(l1Artifacts, `${name}.sol`, `${name}.json`);
-  const artifact = record(parseJson(readFileSync(file), file), file);
-  const initcode = encodeDeployData({
-    abi: artifact.abi as Abi,
-    bytecode: stringField(record(artifact.bytecode, `${name} bytecode`).object, `${name} init code`) as Hex,
-    args,
-  });
-  const salt = keccak256(toHex(`oxide/${environment}/${name}`));
-  const predicted = /0x[a-fA-F0-9]{40}(?![a-fA-F0-9])/.exec(
-    run('cast', ['create2', '--deployer', create2Factory, '--salt', salt, '--init-code', initcode]).stdout,
-  )?.[0];
-  const at = stringField(predicted, `${name} address`, address);
+  const code = initcode(`${name}.sol/${name}.json`, args);
+  const mixer = `oxide/${environment}/${name}`;
+  const at = create2Address(mixer, code).toLowerCase();
   if (run('cast', ['code', at, '--rpc-url', rpc]).stdout.trim() === '0x') {
-    run('cast', ['send', create2Factory, concat([salt, initcode]), '--private-key', anvilKey, '--rpc-url', rpc]);
+    const data = concat([create2Salt(mixer), code]);
+    run('cast', ['send', create2Factory, data, '--private-key', anvilKey, '--rpc-url', rpc]);
   }
   requireValue(run('cast', ['code', at, '--rpc-url', rpc]).stdout.trim() !== '0x', `${name} was not deployed`);
-  return at.toLowerCase();
+  return at;
 }
 
 // The local environment of the chain: a profile with its L1 and Registry, and the app seeds of its bridges. The name
 // core lists every bridge on the forwarding table, and the bridge `feeKey` pays name fees. The name-core seed takes
-// v6-dev's terms and sweep gas ceilings, fees for tokens with 18 decimals, and a deposit config of 0 for each row,
-// unless the overrides give its terms, and it takes that bridge's token as its fee token.
+// v6-dev's terms, unless the overrides give them, and fees for tokens with 18 decimals, and it takes that bridge's token
+// as its fee token.
 function writeLocalEnvironment(
   directory: string,
   ids: UnitIds,
@@ -183,11 +172,6 @@ function writeLocalEnvironment(
         registration: { [feeKey]: fees('500000000000000000') },
         add_passkey: { [feeKey]: fees('350000000000000000') },
       },
-      depositConfigs: Object.fromEntries(
-        Object.keys(bridges)
-          .sort()
-          .map(key => [key, { targetRelayerProfit: '0', maxSubsidyPerOperation: '0', minCreditedAmount: '0' }]),
-      ),
       ...(overrides.registrationMin && { registrationMin: overrides.registrationMin }),
       ...(overrides.registrationFee && { registrationFee: overrides.registrationFee }),
     },
@@ -348,20 +332,9 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   const { jar } = feesJar(environment, ids.fees, common);
   // The transaction cap of Oxide's local bridges: that of the v6-prod bridges, for a token with 18 decimals.
   const txAmountCap = '5166000000000000000000';
-  // The local gadgets take no fee and pay no subsidy.
   const gadgets: BridgeGadgets = {
-    withdrawalSubsidyEnabled: false,
     withdrawalPriceFeedAddress: priceFeed,
     withdrawalPriceFeedCodeHash: liveCodeHash(priceFeed, rpc),
-    withdrawalFee: '0',
-    pricing: {
-      withdrawalSubsidyStartPriceWei: '0',
-      stablecoinWithdrawalSubsidyStartPriceWei: '0',
-      refundSubsidyStartPriceWei: '0',
-      maxSubsidyPerWithdrawal: '0',
-      maxSubsidyPerStablecoinWithdrawal: '0',
-      maxSubsidyPerRefund: '0',
-    },
   };
   const bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>> = {};
   for (const key of keys) {
@@ -387,9 +360,8 @@ export async function runLocalRoot(args: string[]): Promise<void> {
       frozenNotesRefundVkSha256: '0'.repeat(64),
       frozenDepositsRefundVkSha256: '0'.repeat(64),
       unprocessedDepositRefundVkSha256: '0'.repeat(64),
-      published: {},
     };
-    bridges[key] = await bridgeInputs(environment, id, common, oxide, store, jar, gadgets, claimFpc);
+    bridges[key] = await bridgeInputs(environment, id, common, oxide, store, gadgets, claimFpc);
   }
   // A local run publishes nothing, so it may run from a checkout with changes.
   const head = run('git', ['rev-parse', 'HEAD']).stdout.trim();
@@ -424,13 +396,8 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     forwardingTables: { main: table.variables },
     forwardingRows: names.forwardingRows,
     nameCores: { main: names.variables },
-    nameRows: names.nameRows,
-    acrossFeatures: {},
-    cctpFeatures: {},
-    swapFeatures: {},
     migrationFeatures: {},
     multistepFeatures: {},
-    skyFeatures: {},
     fees: { main: fees.variables },
   });
   const vars = path.join(out, 'root.ethpvars');
@@ -449,19 +416,8 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     pins: rootPins.nameCores.main ?? {},
     forwardingTable: moduleContractAddresses(unpinned.spec, unpinned.resources, 'forwardingTable', 'forwardingTable')
       .main!,
-    depositSubsidies: moduleContractAddresses(unpinned.spec, unpinned.resources, 'nameRow', 'depositSubsidy'),
   });
-  const variables = rootVariables(names, fees);
-  writeFileSync(vars, ethpvars(variables), { mode: 0o600 });
-  const prepared = await rootResources(vars);
-  await prepareOwnerCallInputs(
-    variables,
-    prepared.spec,
-    prepared.resources,
-    createPublicClient({ transport: http(rpc) }),
-    null,
-  );
-  writeFileSync(vars, ethpvars(variables), { mode: 0o600 });
+  writeFileSync(vars, ethpvars(rootVariables(names, fees)), { mode: 0o600 });
 
   // The local workspace has no backend; its state stays in etherplan/deployment/.etherplan/<workspace>.
   delete process.env.ETHERPLAN_REQUIRE_BACKEND;

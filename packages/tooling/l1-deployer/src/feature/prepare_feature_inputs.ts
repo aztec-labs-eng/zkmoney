@@ -30,7 +30,7 @@ export function featureInputs(
   parseUnitId('feature', id);
   const file = readFeatureSeedFile(environment, id);
   requireValue(
-    ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky'].includes(file.project),
+    ['migration', 'multistep'].includes(file.project),
     `feature ${id} has no root module`,
   );
   const directory = featureModuleDirectory(file.project);
@@ -108,30 +108,14 @@ export function featureInputs(
       configure.minMigratedAmount,
     ];
     variables.previousConfig = ['0', '0', '0'];
-  } else if (seed.project === 'sky') {
-    requireValue(
-      file.bridges.sUsds && Object.keys(file.bridges).every(role => role === 'sUsds' || role === 'dai'),
-      'Sky must bind sUsds and may bind dai',
-    );
-    variables.sUsdsBridge = file.bridges.sUsds;
-    variables.daiBridge = file.bridges.dai ?? null;
-    if (file.bridges.dai) {
-      requireValue(
-        String(seed.variables.skyDaiAddress).toLowerCase() ===
-          bridges[file.bridges.dai]!.variables.underlyingAddress.toLowerCase(),
-        'Sky DAI token differs from its bound bridge',
-      );
-      variables.daiPortal = null;
-      variables.daiPortalCodeHash = null;
-    }
-  } else if (seed.project === 'multistep') {
+  } else {
     requireValue(Object.keys(file.bridges).length === 0, 'multistep binds no bridge');
     const converter = seed.variables.skyDaiUsdsAddress;
     variables.skyDaiUsds =
       converter === undefined ? null : { address: converter, codeHash: seed.variables.skyDaiUsdsCodeHash };
     delete variables.skyDaiUsdsAddress;
     delete variables.skyDaiUsdsCodeHash;
-  } else requireValue(Object.keys(file.bridges).join(',') === 'dai', `${seed.project} must bind the dai bridge`);
+  }
   return {
     project: seed.project,
     variables,

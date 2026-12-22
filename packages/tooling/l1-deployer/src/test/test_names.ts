@@ -6,7 +6,6 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
-import { readBridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { feesUnit } from '../fees/fees.js';
 import {
@@ -15,7 +14,7 @@ import {
   parseForwardingTableSeedDocument,
   resolveForwardingTable,
 } from '../forwarding_table/forwarding_table.js';
-import { repoRoot, root } from '../lib/commands.js';
+import { root } from '../lib/commands.js';
 import { seedName } from '../lib/seed_name.js';
 import { type Requires, publishRevision, readRecord, requireAnchor } from '../lib/unit_record.js';
 import { type AccountsBody, type AccountsReceipt, accountsUnit, readAccounts } from '../names/accounts.js';
@@ -23,10 +22,12 @@ import { requirePermanentContracts } from '../names/common.js';
 import {
   handoverFrom,
   nameCoreInputs,
+  nameCoreSeed,
   nameCoreSipaFactories,
   nameCoreUnit,
   parseNameCoreSeedDocument,
   planRegistrationFactories,
+  readNameCore,
   requireSeedRows,
   targetTableRows,
 } from '../names/name_core.js';
@@ -42,7 +43,7 @@ import {
   portal,
   sipaFactories,
 } from './fixtures.js';
-import { depositConfig, depositConfigs, fees, owner, sweepFees, sweepGasCeilings, tip, units } from './name_fixtures.js';
+import { fees, owner, sweepFees, tip, units } from './name_fixtures.js';
 
 type Json = Record<string, unknown>;
 
@@ -56,8 +57,7 @@ function bridgeAt(store: ReturnType<typeof memoryStore>, id: string, bridgePorta
 test('a new name-core on retained pipeline accounts uses the recorded services as its before values', async t => {
   const f = units();
   const accounts = readAccounts(f.store, f.accountsRef);
-  // A cap of 0 is a deposit subsidy that pays nothing.
-  const seed = { ...fees, sweepGasCeilings, sweepFees, depositConfigs: { dai: depositConfig('0') } };
+  const seed = { ...fees, sweepFees };
   const seedFile = path.join(
     root,
     'environments/deployments/seeds/v6-staging/name-cores',
@@ -79,7 +79,6 @@ test('a new name-core on retained pipeline accounts uses the recorded services a
     t.mock.restoreAll();
     syncBuiltinESMExports();
   });
-  const gadgets = readBridgeGadgets('v6-staging', 'brg-susds-v6b');
   const previous = f.nameCoreCandidate().contracts;
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-name-core-handover-'));
   const environment = { PATH: process.env.PATH, ETH_RPC_URL: process.env.ETH_RPC_URL };
@@ -127,7 +126,6 @@ console.log(responses[key]);
       dai: {
         id: 'brg-dai-v1',
         oxide: { txAmountCap: '5166000000000000000000' },
-        gadgets,
         variables: { underlyingAddress: seed.feeTokenAddress, portal },
       },
     } as unknown as Parameters<typeof nameCoreInputs>[5],
@@ -141,51 +139,19 @@ console.log(responses[key]);
   const prepared = await prepare();
   assert.equal(prepared.variables.previousRegistrationController, previous.registrationController.toLowerCase());
   assert.equal(prepared.variables.previousResolver, previous.resolver.toLowerCase());
-  assert.deepEqual((prepared.nameRows as Record<string, Json>).dai!.depositConfig, ['3', '0', '4']);
 });
 
-
-test('the name-core seed holds the fee token, the registration terms, the sweep gas ceilings and the sweep fees', () => {
-  const terms = { ...fees, sweepFees, depositConfigs };
-  const seed = { ...terms, sweepGasCeilings };
+test('the name-core seed holds the fee token, the registration terms and the sweep fees', () => {
+  const seed = { ...fees, sweepFees };
   const lists = { droppedRegistrationFactories: [] };
   assert.deepEqual(parseNameCoreSeedDocument({ deployment: seed }), { ...seed, ...lists });
   assert.throws(() => parseNameCoreSeedDocument({ deployment: fees }), /missing or unexpected/);
-  // A revision recorded before the seed held the ceilings, the sweep fees and the deposit configs still parses.
+  // A recorded seed can lack the sweep fees.
   assert.deepEqual(parseNameCoreSeedDocument({ deployment: fees }, { recorded: true }), {
     ...fees,
-    sweepGasCeilings: {},
     sweepFees: {},
-    depositConfigs: {},
     ...lists,
   });
-  assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: { ...sweepGasCeilings, userOp: '1' } } }),
-    /unknown SIPA type: userOp/,
-  );
-  // Every deposit subsidy lists each SIPA factory, so the seed sets the ceiling of each type.
-  const { add_passkey: _, ...withoutAddPasskey } = sweepGasCeilings;
-  assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: withoutAddPasskey } }),
-    /sweep gas ceilings must list add_passkey/,
-  );
-  // A ceiling of 0 stops the add-passkey subsidy. Deposits and registrations keep theirs.
-  const unsubsidized = { ...sweepGasCeilings, add_passkey: '0' };
-  assert.deepEqual(parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: unsubsidized } }), {
-    ...terms,
-    sweepGasCeilings: unsubsidized,
-    ...lists,
-  });
-  assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: { ...sweepGasCeilings, deposit: '0' } } }),
-    /deposit sweep gas ceiling must be positive/,
-  );
-  assert.throws(
-    () =>
-      parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: { ...sweepGasCeilings, registration: '0' } } }),
-    /registration sweep gas ceiling must be positive/,
-  );
-  assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: {} } }), /must list a SIPA type/);
   // The sweep fees list each SIPA type by row.
   assert.throws(
     () => parseNameCoreSeedDocument({ deployment: { ...seed, sweepFees: { ...sweepFees, updateMetadata: { dai: tip('1') } } } }),
@@ -221,47 +187,45 @@ test('the name-core seed holds the fee token, the registration terms, the sweep 
   assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...seed, registrationMin: '0' } }), /must be positive/);
 });
 
-test("the name-core seed gives each row's deposit config, and a cap of 0 pays nothing", () => {
-  const parse = (configs: unknown) =>
-    parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings, sweepFees, depositConfigs: configs } });
-  const unsubsidized = { dai: depositConfig('0') };
-  assert.deepEqual(parse(unsubsidized).depositConfigs, unsubsidized);
-  // The configs list each row of the sweep fees, and no other row.
-  for (const configs of [{}, { ...depositConfigs, susds: depositConfig('5') }])
-    assert.throws(
-      () => parse(configs),
-      /the deposit configs list rows \(.*\) other than the rows of the sweep fees \(dai\)/,
-    );
-  // A config has the three uint128 values of the DepositSubsidy.
-  const { minCreditedAmount: _, ...partial } = depositConfig('5');
-  for (const config of [partial, { ...depositConfig('5'), extra: '1' }])
-    assert.throws(
-      () => parse({ dai: config }),
-      /row dai deposit config must contain only targetRelayerProfit, maxSubsidyPerOperation, minCreditedAmount/,
-    );
-  assert.throws(
-    () => parse({ dai: depositConfig((2n ** 128n).toString()) }),
-    /maxSubsidyPerOperation must fit uint128/,
-  );
-  assert.throws(() => parse({ dai: depositConfig('-1') }), /maxSubsidyPerOperation/);
-});
-
-test('every checked-in name-core seed has the sweep gas ceilings that the forge tests measure', () => {
-  const measured = readFileSync(path.join(repoRoot, 'packages/l1-contracts/solidity/test/helpers/SweepGasCeilings.sol'), 'utf8');
-  const ceiling = (name: string) =>
-    measured.match(new RegExp(`SWEEP_GAS_${name.toUpperCase()}_CEILING = ([0-9_]+);`))?.[1]?.replaceAll('_', '');
+test('every checked-in name-core seed parses', () => {
   const seeds = path.join(root, 'environments/deployments/seeds');
   const files = readdirSync(seeds)
     .map(environment => path.join(seeds, environment, 'name-cores'))
     .filter(directory => existsSync(directory))
     .flatMap(directory => readdirSync(directory).map(file => path.join(directory, file)));
   assert.ok(files.length > 0);
-  // A ceiling of 0 stops the subsidy, so it is not a measured ceiling.
   for (const file of files)
-    for (const [name, gas] of Object.entries(
-      parseNameCoreSeedDocument(JSON.parse(readFileSync(file, 'utf8'))).sweepGasCeilings,
-    ))
-      if (gas !== '0') assert.equal(gas, ceiling(name), `${path.relative(seeds, file)} ${name}`);
+    assert.doesNotThrow(
+      () => parseNameCoreSeedDocument(JSON.parse(readFileSync(file, 'utf8'))),
+      path.relative(seeds, file),
+    );
+});
+
+test('a name-core whose record holds deposit subsidies reads, and moves to a revision without them', () => {
+  const f = units();
+  const { requires, ...candidate } = f.nameCoreCandidate();
+  // The fields that an earlier revision recorded, in its seed too.
+  const legacySeed = {
+    ...candidate.seed,
+    sweepGasCeilings: { deposit: '278000', registration: '855000' },
+    depositConfigs: { dai: { targetRelayerProfit: '3', maxSubsidyPerOperation: '5', minCreditedAmount: '4' } },
+  };
+  const ref = f.store.addRecord(nameCoreUnit, 'nc-v1', {
+    ...candidate,
+    requires: { ...requires, channel: dependsOn(f.store, 'identity', f.channelRef) },
+    depositSubsidies: { dai: hex('6', 40) },
+    seed: legacySeed,
+    calls: { setDepositConfig_dai: ['3', '5', '4'], setSweepGasCeiling_dai_deposit: [true, '278000'] },
+  });
+  const seed = { ...fees, sweepFees, droppedRegistrationFactories: [] };
+  assert.deepEqual(nameCoreSeed(readNameCore(f.store, ref)), seed);
+  // A checked-in seed must not hold these fields.
+  assert.throws(() => parseNameCoreSeedDocument({ deployment: legacySeed }), /missing or unexpected/);
+  const next = publishRevision(f.store, nameCoreUnit, 'nc-v1', { ...candidate, requires });
+  assert.equal(next.published, true);
+  assert.deepEqual(next.record.previous, ref);
+  assert.equal('depositSubsidies' in next.record, false);
+  assert.equal(next.record.requires.channel, undefined);
 });
 
 test('accounts keep their owner for life', () => {
@@ -286,7 +250,6 @@ test('a name-core run reads only the fields it needs from its previous revision'
       requires: {
         accounts: dependsOn(f.store, 'identity', f.accountsRef),
         forwardingTable: dependsOn(f.store, 'exact', f.tableRef),
-        channel: dependsOn(f.store, 'identity', f.channelRef),
       },
       forwardingTable: hex('7', 39) + 'a',
       sipaFactoryGeneration: 0,
@@ -315,7 +278,7 @@ test('name-core stays on its accounts and owner, and binds the bridge of each ro
     }),
   );
   assert.equal(moved.published, true);
-  assert.deepEqual(Object.keys(moved.record.requires), ['accounts', 'forwardingTable', 'bridge:dai', 'channel']);
+  assert.deepEqual(Object.keys(moved.record.requires), ['accounts', 'forwardingTable', 'bridge:dai']);
   assert.equal(moved.record.requires['bridge:dai']?.pin, 'identity');
   // Its SIPA factories pin the table, which is fixed for its ID, so any revision of the table serves.
   assert.equal(moved.record.requires.forwardingTable?.pin, 'identity');
@@ -326,7 +289,7 @@ test('name-core stays on its accounts and owner, and binds the bridge of each ro
       f.store,
       nameCoreUnit,
       'nc-v1',
-      f.nameCoreCandidate(f.accountsRef, { depositSubsidies: { susds: hex('6', 40) } }, { dai: f.bridge.ref, susds: susds.ref }),
+      f.nameCoreCandidate(f.accountsRef, {}, { dai: f.bridge.ref, susds: susds.ref }),
     ).published,
     true,
   );
@@ -501,18 +464,6 @@ test('an operator stays on its accounts and operator address, and follows name-c
   );
 });
 
-test('a name-core binds a channel, and its operator serves that channel', () => {
-  const f = units();
-  const nameCore = f.store.read(f.nameCoreRef.path) as { requires: Requires };
-  assert.equal(nameCore.requires.channel?.id, 'chn-v1');
-  assert.equal(nameCore.requires.channel?.pin, 'identity');
-  const sameL2 = addChannel(f.store, 'chn-v3');
-  assert.throws(
-    () => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, f.tableRef, sameL2),
-    /name-core is bound to another channel/,
-  );
-});
-
 test('a channel ID stays on one L2', () => {
   const f = units();
   assert.throws(
@@ -583,7 +534,7 @@ test("name-core lists its factory of each SIPA type on each row, with the seed's
 });
 
 test('the name-core seed rows are the bridges of the run, and any row can charge a beneficiary fee', () => {
-  const seed = parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings, sweepFees, depositConfigs } });
+  const seed = parseNameCoreSeedDocument({ deployment: { ...fees, sweepFees } });
   const dai = { token: fees.feeTokenAddress };
   requireSeedRows(seed, { dai });
   assert.throws(

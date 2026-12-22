@@ -32,65 +32,41 @@ import {
 type Json = Record<string, unknown>;
 
 test('a feature seed names its project, its L2, the bridges it binds and its other variables', () => {
-  const seed = parseFeatureSeed(featureSeed({ sUsds: 'brg-susds-v1', dai: 'brg-dai-v1' }));
-  assert.deepEqual(Object.keys(seed.bridges), ['dai', 'sUsds']);
-  assert.equal(seed.variables.skyDaiAddress, hex('d', 40));
-  const base = featureSeed({ sUsds: 'brg-susds-v1' });
+  const seed = parseFeatureSeed(featureSeed({ destination: 'brg-susds-v1', base: 'brg-dai-v1' }));
+  assert.deepEqual(Object.keys(seed.bridges), ['base', 'destination']);
+  assert.equal(seed.variables.payoutToken, hex('d', 40));
+  const base = featureSeed({ destination: 'brg-susds-v1' });
   for (const [change, message] of [
     [{ extra: 1 }, /must contain project, rollupVersion, bridges, and variables/],
-    [{ project: 'Sky' }, /feature project/],
+    [{ project: 'Migration' }, /feature project/],
     [{ rollupVersion: 'v1' }, /feature rollup version/],
     [{ bridges: { 'S-usds': 'brg-susds-v1' } }, /invalid feature bridge role/],
-    [{ bridges: { sUsds: 'BRG' } }, /feature bridge sUsds/],
+    [{ bridges: { destination: 'BRG' } }, /feature bridge destination/],
     [{ bridges: { a: 'brg-v1', b: 'brg-v1' } }, /binds a bridge under two roles/],
     [{ variables: { owner: hex('1', 40) } }, /feature variable owner is set by the deployer/],
-    [{ variables: { sUsdsPortal: hex('1', 40) } }, /feature variable sUsdsPortal is set by the deployer/],
-    [{ variables: { skyDaiAddress: 'PENDING_DAI' } }, /is not reviewed/],
-    [{ variables: { skyDaiAddress: { a: 1 } } }, /must be a string, a safe integer, or a boolean/],
+    [{ variables: { destinationPortal: hex('1', 40) } }, /feature variable destinationPortal is set by the deployer/],
+    [{ variables: { payoutToken: 'PENDING_DAI' } }, /is not reviewed/],
+    [{ variables: { payoutToken: { a: 1 } } }, /must be a string, a safe integer, or a boolean/],
   ] as [Json, RegExp][]) {
     assert.throws(() => parseFeatureSeed({ ...base, ...change }), message);
   }
-  // A seed that does not bind the DAI bridge sets the DAI Portal of another environment itself.
-  const external = parseFeatureSeed(featureSeed({ sUsds: 'brg-susds-v1' }, { daiPortal: hex('1', 40) }));
-  assert.equal(external.variables.daiPortal, hex('1', 40));
+  // A seed that binds no source bridge sets the source Portal itself.
+  const external = parseFeatureSeed(featureSeed({ destination: 'brg-susds-v1' }, { sourcePortal: hex('1', 40) }));
+  assert.equal(external.variables.sourcePortal, hex('1', 40));
 });
 
 test('pin variables follow the contract ID and the getter of each created contract', () => {
-  assert.equal(pinVariable('skyWithdrawalExecutor'), 'skyWithdrawalExecutorCodeHash');
-  assert.equal(pinVariable('skyWithdrawalExecutor', 'SUBSIDY'), 'skyWithdrawalExecutorSubsidyCodeHash');
-  assert.equal(pinVariable('skyEscrowFactory', 'IMPLEMENTATION'), 'skyEscrowFactoryImplementationCodeHash');
+  assert.equal(pinVariable('migrationExecutor'), 'migrationExecutorCodeHash');
+  assert.equal(pinVariable('migrationExecutor', 'SUBSIDY'), 'migrationExecutorSubsidyCodeHash');
+  assert.equal(pinVariable('depositFactory', 'IMPLEMENTATION'), 'depositFactoryImplementationCodeHash');
   assert.equal(pinVariable('accountFactory', 'implementation'), 'accountFactoryImplementationCodeHash');
   assert.equal(pinVariable('factory', 'ESCROW_IMPLEMENTATION'), 'factoryEscrowImplementationCodeHash');
 });
 
-test('the Sky module declares the pin variables of its pinned contracts', () => {
-  const declared = declaredVariables(featureModuleDirectory('sky'));
-  for (const name of [
-    'skyWithdrawalExecutorCodeHash',
-    'skyWithdrawalExecutorSubsidyCodeHash',
-    'skyEscrowFactoryCodeHash',
-    'skyEscrowFactoryImplementationCodeHash',
-    'sUsdsPortal',
-    'daiPortal',
-  ])
+test('the migration module declares the pin variables of its pinned contracts', () => {
+  const declared = declaredVariables(featureModuleDirectory('migration'));
+  for (const name of ['migrationExecutorCodeHash', 'migrationExecutorSubsidyCodeHash', 'sourcePortal'])
     assert.ok(declared.has(name), name);
-});
-
-test('the swap module declares the pin variables of its pinned contract and the DAI bridge role', () => {
-  const declared = declaredVariables(featureModuleDirectory('swap'));
-  for (const name of ['swapEscrowFactoryCodeHash', 'swapEscrowFactoryImplementationCodeHash', 'daiUnderlying'])
-    assert.ok(declared.has(name), name);
-});
-
-test('the bridge-on-withdraw modules declare the pin variables of their pinned contract and the DAI bridge role', () => {
-  for (const [project, factory] of [
-    ['cctp', 'cctpBridgeEscrowFactory'],
-    ['across', 'acrossBridgeEscrowFactory'],
-  ] as const) {
-    const declared = declaredVariables(featureModuleDirectory(project));
-    for (const name of [`${factory}CodeHash`, `${factory}ImplementationCodeHash`, 'daiUnderlying'])
-      assert.ok(declared.has(name), `${project}: ${name}`);
-  }
 });
 
 test('the multistep module deploys the Sky converter adapter wherever its seed supplies the converter', async () => {
@@ -175,31 +151,33 @@ test('every checked-in feature seed parses and sets only variables its module or
 });
 
 test('a feature seed file binds bridge keys, and the run gives the bridge of each key', () => {
-  const file = readFeatureSeedFile('v6-prod', 'fea-sky-v6');
-  assert.deepEqual(file.bridges, { dai: 'dai', sUsds: 'susds' });
-  const keys = { dai: 'brg-dai-v6', susds: 'brg-susds-v6' };
-  assert.deepEqual(withFeatureBridges(file, keys).bridges, { dai: 'brg-dai-v6', sUsds: 'brg-susds-v6' });
-  assert.deepEqual(withFeatureBridges(file, keys).variables, file.variables);
-  assert.throws(() => withFeatureBridges(file, { dai: 'brg-dai-v6' }), /binds bridge key susds as sUsds/);
+  const file = readFeatureSeedFile('v6-prod', 'fea-migsusds-v6');
+  assert.deepEqual(file.bridges, { destination: 'susds' });
+  const bound = withFeatureBridges(file, { dai: 'brg-dai-v6', susds: 'brg-susds-v6' });
+  assert.deepEqual(bound.bridges, { destination: 'brg-susds-v6' });
+  assert.deepEqual(bound.variables, file.variables);
+  assert.throws(() => withFeatureBridges(file, { dai: 'brg-dai-v6' }), /binds bridge key susds as destination/);
   // A key that names an Object property is an ordinary key.
-  const inherited = { ...file, bridges: { dai: 'constructor' } };
-  assert.deepEqual(withFeatureBridges(inherited, { constructor: 'brg-dai-v6' }).bridges, { dai: 'brg-dai-v6' });
+  const inherited = { ...file, bridges: { destination: 'constructor' } };
+  assert.deepEqual(withFeatureBridges(inherited, { constructor: 'brg-dai-v6' }).bridges, {
+    destination: 'brg-dai-v6',
+  });
   assert.throws(
     () => withFeatureBridges(inherited, {}),
-    /binds bridge key constructor as dai, and the run gives no bridge/,
+    /binds bridge key constructor as destination, and the run gives no bridge/,
   );
 });
 
 test('a feature ID stays on its project, its L2 and the bridges it binds', () => {
   const store = memoryStore();
   const susds = addBridge(store, 'brg-susds-v1');
-  const bridges = { sUsds: { id: 'brg-susds-v1', ref: susds.ref } };
-  addFeature(store, 'fea-sky-v1', bridges);
-  const current = readCurrent(store, featureUnit, 'fea-sky-v1')!;
+  const bridges = { destination: { id: 'brg-susds-v1', ref: susds.ref } };
+  addFeature(store, 'fea-mig-v1', bridges);
+  const current = readCurrent(store, featureUnit, 'fea-mig-v1')!;
   // New contracts publish a new revision of the same ID.
-  const redeployed = featureCandidate(store, 'fea-sky-v1', bridges, {
+  const redeployed = featureCandidate(store, 'fea-mig-v1', bridges, {
     contracts: {
-      skyWithdrawalExecutor: {
+      migrationExecutor: {
         address: hex('7', 40),
         codeHash: hex('7', 64),
         deployment: {
@@ -212,16 +190,16 @@ test('a feature ID stays on its project, its L2 and the bridges it binds', () =>
       },
     },
   });
-  assert.ok(planRevision(store, featureUnit, 'fea-sky-v1', redeployed as never).value);
+  assert.ok(planRevision(store, featureUnit, 'fea-mig-v1', redeployed as never).value);
   // Another L2 or another bridge needs a new feature ID.
-  const moved = featureCandidate(store, 'fea-sky-v1', bridges, { rollup: hex('8', 40) });
+  const moved = featureCandidate(store, 'fea-mig-v1', bridges, { rollup: hex('8', 40) });
   assert.throws(() => requireAnchor(featureUnit, current, moved as never, (moved as Json).requires as never), /rollup/);
   const other = addBridge(store, 'brg-susds-v2');
-  const rebound = featureCandidate(store, 'fea-sky-v1', { sUsds: { id: 'brg-susds-v2', ref: other.ref } });
-  assert.throws(() => planRevision(store, featureUnit, 'fea-sky-v1', rebound as never), /fixed for fea-sky-v1/);
+  const rebound = featureCandidate(store, 'fea-mig-v1', { destination: { id: 'brg-susds-v2', ref: other.ref } });
+  assert.throws(() => planRevision(store, featureUnit, 'fea-mig-v1', rebound as never), /fixed for fea-mig-v1/);
   // A record binds exactly the bridges its seed names.
   assert.throws(
-    () => store.addRecord(featureUnit, 'fea-sky-v2', featureCandidate(store, 'fea-sky-v2', bridges, { requires: {} })),
+    () => store.addRecord(featureUnit, 'fea-mig-v2', featureCandidate(store, 'fea-mig-v2', bridges, { requires: {} })),
     /exactly the bridges its seed binds/,
   );
 });
@@ -229,22 +207,22 @@ test('a feature ID stays on its project, its L2 and the bridges it binds', () =>
 test('feature receipts accept environment workspaces and preserve legacy evidence without a new revision', () => {
   const store = memoryStore();
   const bridge = addBridge(store, 'brg-susds-v1');
-  const bridges = { sUsds: { id: 'brg-susds-v1', ref: bridge.ref } };
-  const legacy = addFeature(store, 'fea-sky-v1', bridges);
-  const candidate = featureCandidate(store, 'fea-sky-v1', bridges, { workspace: 'v6-staging' });
-  assert.equal(planRevision(store, featureUnit, 'fea-sky-v1', candidate as never).value, undefined);
-  assert.equal(readCurrent(store, featureUnit, 'fea-sky-v1')!.ref.sha256, legacy.sha256);
+  const bridges = { destination: { id: 'brg-susds-v1', ref: bridge.ref } };
+  const legacy = addFeature(store, 'fea-mig-v1', bridges);
+  const candidate = featureCandidate(store, 'fea-mig-v1', bridges, { workspace: 'v6-staging' });
+  assert.equal(planRevision(store, featureUnit, 'fea-mig-v1', candidate as never).value, undefined);
+  assert.equal(readCurrent(store, featureUnit, 'fea-mig-v1')!.ref.sha256, legacy.sha256);
   const ownerCalls = { setConfig: { address: hex('7', 40), transactions: [hex('8', 64)] } };
   store.addRecord(
     featureUnit,
-    'fea-sky-v2',
-    featureCandidate(store, 'fea-sky-v2', bridges, { workspace: 'v6-staging', ownerCalls }),
+    'fea-mig-v2',
+    featureCandidate(store, 'fea-mig-v2', bridges, { workspace: 'v6-staging', ownerCalls }),
   );
-  assert.equal(readCurrent(store, featureUnit, 'fea-sky-v2')!.record.workspace, 'v6-staging');
-  assert.deepEqual(readCurrent(store, featureUnit, 'fea-sky-v2')!.record.ownerCalls, ownerCalls);
+  assert.equal(readCurrent(store, featureUnit, 'fea-mig-v2')!.record.workspace, 'v6-staging');
+  assert.deepEqual(readCurrent(store, featureUnit, 'fea-mig-v2')!.record.ownerCalls, ownerCalls);
   for (const workspace of ['devnext', 'v6-staging__fea-other']) {
     assert.throws(
-      () => store.addRecord(featureUnit, 'fea-sky-v3', featureCandidate(store, 'fea-sky-v3', bridges, { workspace })),
+      () => store.addRecord(featureUnit, 'fea-mig-v3', featureCandidate(store, 'fea-mig-v3', bridges, { workspace })),
       /workspace differs from feature identity/,
     );
   }
@@ -261,13 +239,13 @@ test('a feature record takes each contract of the root result with its creation 
   };
   const unit = (executor: object) =>
     ({
-      external: { skyDai: { address: hex('8', 40), transactions: [] } },
-      contract: { skyWithdrawalExecutor: { transactions: [], ...executor } },
+      external: { payoutToken: { address: hex('8', 40), transactions: [] } },
+      contract: { migrationExecutor: { transactions: [], ...executor } },
       call: {},
     }) as unknown as UnitResult;
   const contracts = verifiedContracts(unit({ address: hex('5', 40), creationProof: proof }));
-  assert.equal(contracts.skyWithdrawalExecutor!.codeHash, hex('3', 64));
-  assert.deepEqual(contracts.skyWithdrawalExecutor!.created, [
+  assert.equal(contracts.migrationExecutor!.codeHash, hex('3', 64));
+  assert.deepEqual(contracts.migrationExecutor!.created, [
     { getter: 'SUBSIDY', address: hex('6', 40), codeHash: hex('4', 64) },
   ]);
   assert.throws(() => verifiedContracts(unit({ address: hex('5', 40) })), /creation proof/);

@@ -4,9 +4,8 @@ import net from 'node:net';
 import path from 'node:path';
 
 import { address, bytes32, l1Artifacts, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
+import { create2Factory } from '../lib/l1_artifact.js';
 
-// Etherplan's bundled atomic CREATE2 factory; Anvil predeploys the same runtime at the same address.
-const create2Factory = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
 const create2FactoryCodeHash = '0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989';
 // Anvil's first well-known development account; it signs only on the throwaway local chain.
 const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';

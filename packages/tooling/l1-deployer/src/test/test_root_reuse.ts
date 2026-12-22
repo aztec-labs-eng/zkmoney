@@ -33,6 +33,23 @@ const redesigned = (id: string) =>
 const resourceId = (module: string, key: string, name: string) =>
   `module2_${module.length}_${module}_k${key.length}_${key}_${name}`;
 
+// The withdrawal gadgets of oxide's earlier root, which neither root has: the withdrawal executors, the stablecoin
+// withdrawal subsidy and the pricing calls of each bridge, and the escrow features with the contracts they bind.
+const withdrawalGadgets = [
+  ...bridgeKeys.flatMap(key => [
+    ...['plainWithdrawalExecutor', 'stablecoinWithdrawalExecutor'].map(
+      name => `contract:${resourceId('bridge', key, name)}`,
+    ),
+    `contract:${resourceId('bridge', key, 'stablecoinWithdrawalSubsidy')}`,
+    ...['setFlowPricing0', 'setFlowPricing1', 'setFlowPricing2', 'setFlowPricing3', 'setStablecoinPricing'].map(
+      name => `call:${resourceId('bridge', key, name)}`,
+    ),
+  ]),
+  ...oxide.ids
+    .map(item => item.id)
+    .filter(id => ['swap', 'across', 'cctp', 'sky'].some(name => id.includes(resourceId(name, name, '')))),
+];
+
 // Loads a root with the inputs that it declares, after `changed`.
 async function loadRoot(main: string, changed: Json = {}) {
   const declared = new Set(
@@ -81,7 +98,7 @@ function withListedPortals(value: unknown): unknown {
   return key === undefined ? value : ((inputs.bridges as Record<string, Json>)[key]!.portal as string);
 }
 
-test("zk.money's root and oxide's slim root hold every resource of oxide's earlier root, under its logical IDs", async () => {
+test("zk.money's root and oxide's slim root hold oxide's earlier root without its withdrawal gadgets, under its logical IDs", async () => {
   const zk = new Set((await rootIds(path.join(root, 'etherplan/deployment/main.ethp'))).ids);
   const slim = new Set((await rootIds(path.join(oxideRoot, 'etherplan/deployment/main.ethp'))).ids);
   const earlier = new Set(oxide.ids.map(item => item.id).filter(id => !redesigned(id)));
@@ -91,7 +108,7 @@ test("zk.money's root and oxide's slim root hold every resource of oxide's earli
     bridgeKeys.map(key => `external:${resourceId('bridge', key, 'portal')}`).sort(),
   );
   assert.deepEqual([...slim].filter(id => !earlier.has(id)), []);
-  assert.deepEqual([...earlier].filter(id => !zk.has(id) && !slim.has(id)), []);
+  assert.deepEqual([...earlier].filter(id => !zk.has(id) && !slim.has(id)).sort(), withdrawalGadgets.sort());
   // Both roots read each bridge's underlying token; every other resource is in exactly one root.
   assert.deepEqual(
     [...zk].filter(id => slim.has(id)).sort(),
@@ -102,25 +119,12 @@ test("zk.money's root and oxide's slim root hold every resource of oxide's earli
 test("every contract of zk.money's root keeps the salt and the constructor arguments of oxide's earlier root", async () => {
   const zk = await rootIds(path.join(root, 'etherplan/deployment/main.ethp'));
   assert.ok(Object.keys(zk.contracts).length > 0);
-  // The withdrawal executors pay the jar of the fees, which oxide's earlier root did not have, so only their
-  // beneficiary, the third argument, differs.
-  const executors = new Set(
-    bridgeKeys.flatMap(key =>
-      ['plainWithdrawalExecutor', 'stablecoinWithdrawalExecutor'].map(name => resourceId('bridge', key, name)),
-    ),
-  );
-  const args = (id: string, list: unknown) =>
-    executors.has(id) ? (list as unknown[]).map((arg, index) => (index === 2 ? null : arg)) : list;
   for (const [id, contract] of Object.entries(zk.contracts)) {
     const earlier = oxide.contracts[id];
     assert.ok(earlier, `${id} is not a contract of oxide's root`);
     assert.deepEqual(contract.saltDerivation, earlier.saltDerivation, `${id} salt derivation`);
     assert.equal(contract.salt, earlier.salt, `${id} salt`);
-    assert.deepEqual(
-      withListedPortals(args(id, contract.args)),
-      withListedPortals(args(id, earlier.args)),
-      `${id} arguments`,
-    );
+    assert.deepEqual(withListedPortals(contract.args), withListedPortals(earlier.args), `${id} arguments`);
   }
 });
 
@@ -175,8 +179,7 @@ test('the forwarding table pays the jar of the fees, which pays the FeePool', as
   assert.ok(row.after?.includes(`call:${tableId('setBeneficiary')}`));
 });
 
-test('a bridge without a ClaimFPC deploys no FPC funder, and its withdrawal executors still pay the jar', async () => {
-  const fees = (inputs.fees as Record<string, Json>).main!;
+test('a bridge without a ClaimFPC deploys no FPC funder', async () => {
   const bridges = inputs.bridges as Record<string, Json>;
   const spec = await loadRoot(path.join(root, 'etherplan/deployment/main.ethp'), {
     bridges: { ...bridges, susds: { ...bridges.susds, fpcBeneficiary: null } },
@@ -185,17 +188,4 @@ test('a bridge without a ClaimFPC deploys no FPC funder, and its withdrawal exec
   assert.ok(contracts.has(resourceId('bridge', 'dai', 'fpcFunder')));
   // Nothing in the root names the funder: its contract, its checks and its output are gone.
   assert.ok(!JSON.stringify(spec).includes(resourceId('bridge', 'susds', 'fpcFunder')));
-  for (const name of ['plainWithdrawalExecutor', 'stablecoinWithdrawalExecutor'])
-    assert.equal(spec.contracts.find(item => item.id === resourceId('bridge', 'susds', name))?.args?.[2], fees.feeJar);
-});
-
-test("each bridge's withdrawal executors pay the jar of the fees once the factory has created it", async () => {
-  const fees = (inputs.fees as Record<string, Json>).main!;
-  const spec = await loadRoot(path.join(root, 'etherplan/deployment/main.ethp'));
-  for (const key of bridgeKeys)
-    for (const name of ['plainWithdrawalExecutor', 'stablecoinWithdrawalExecutor']) {
-      const executor = spec.contracts.find(item => item.id === resourceId('bridge', key, name));
-      assert.equal(executor?.args?.[2], fees.feeJar, `${key} ${name}`);
-      assert.ok(executor?.after?.includes(`call:${resourceId('fees', 'main', 'deployFeeJar')}`));
-    }
 });

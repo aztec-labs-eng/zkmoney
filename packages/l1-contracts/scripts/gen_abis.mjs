@@ -22,23 +22,9 @@ const FOUNDRY_OUT = join(ROOT, 'solidity', 'out');
 const TARGETS = {
   MetadataV2Registry: { root: FOUNDRY_OUT, rel: 'MetadataV2.sol/MetadataV2Registry.json' },
   MetadataV2Controller: { root: FOUNDRY_OUT, rel: 'MetadataV2.sol/MetadataV2Controller.json' },
-  PlainWithdrawalExecutor: {
-    root: FOUNDRY_OUT,
-    rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
-  },
-  StablecoinWithdrawalExecutor: {
-    root: FOUNDRY_OUT,
-    rel: 'StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json',
-  },
   IFPCFunder: { root: FOUNDRY_OUT, rel: 'IFPCFunder.sol/IFPCFunder.json' },
   // Every custom error of the periphery contracts, so a client can decode a revert by name.
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
-  DepositSubsidy: { root: FOUNDRY_OUT, rel: 'DepositSubsidy.sol/DepositSubsidy.json' },
-  PlainWithdrawalSubsidy: { root: FOUNDRY_OUT, rel: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json' },
-  StablecoinWithdrawalSubsidy: {
-    root: FOUNDRY_OUT,
-    rel: 'StablecoinWithdrawalSubsidy.sol/StablecoinWithdrawalSubsidy.json',
-  },
   MigrationExecutor: { root: FOUNDRY_OUT, rel: 'MigrationExecutor.sol/MigrationExecutor.json' },
   MultiStepExecutor: { root: FOUNDRY_OUT, rel: 'MultiStepExecutor.sol/MultiStepExecutor.json' },
   // The adapters that `MultiStepExecutor` steps call.
@@ -89,8 +75,8 @@ const TARGETS = {
   MockOperation: { root: FOUNDRY_OUT, rel: 'MockOperation.sol/MockOperation.json' },
   // Test-only operation target — runs its paid work in a try/catch; e2e checks the relayer's gas estimate with it.
   MockCatchingOperation: { root: FOUNDRY_OUT, rel: 'MockCatchingOperation.sol/MockCatchingOperation.json' },
-  // Test-only operation target — pays more on its first call in a block, as a subsidy pays for the sUSDS drip; the
-  // relayer's anvil quote test runs it.
+  // Test-only operation target — pays more on its first call in a block, as a payout that depends on the sUSDS drip
+  // does; the relayer's anvil quote test runs it.
   MockOncePerBlockOperation: {
     root: FOUNDRY_OUT,
     rel: 'MockOncePerBlockOperation.sol/MockOncePerBlockOperation.json',
@@ -102,29 +88,9 @@ const TARGETS = {
   FeePool: { root: FOUNDRY_OUT, rel: 'FeePool.sol/FeePool.json' },
   // Test-only UniversalRouter stand-in — e2e etches it at the funder's pinned router address.
   MockSwapRouter: { root: FOUNDRY_OUT, rel: 'MockSwapRouter.sol/MockSwapRouter.json' },
-  // Abstract: only the ABI is used.
-  EscrowBase: { root: FOUNDRY_OUT, rel: 'EscrowBase.sol/EscrowBase.json' },
-  // Swap-on-withdraw feature (disposable — purge these with `src/swap_on_withdraw.ts`). MockUniversalRouter is the
-  // feature's route-honoring test router; MockCurve3Pool stands in for the 3pool the DAI hops go through;
-  // MockUniswapV2Pair and MockWETH9 stand in for the DAI/WETH pair and WETH of the DAI-for-gas swap.
-  SwapEscrow: { root: FOUNDRY_OUT, rel: 'SwapEscrow.sol/SwapEscrow.json' },
-  SwapEscrowFactory: { root: FOUNDRY_OUT, rel: 'SwapEscrowFactory.sol/SwapEscrowFactory.json' },
-  MockUniversalRouter: { root: FOUNDRY_OUT, rel: 'MockUniversalRouter.sol/MockUniversalRouter.json' },
+  // Test-only stand-ins for Curve's 3pool and for WETH.
   MockCurve3Pool: { root: FOUNDRY_OUT, rel: 'MockCurve3Pool.sol/MockCurve3Pool.json' },
-  MockUniswapV2Pair: { root: FOUNDRY_OUT, rel: 'MockUniswapV2Pair.sol/MockUniswapV2Pair.json' },
   MockWETH9: { root: FOUNDRY_OUT, rel: 'MockWETH9.sol/MockWETH9.json' },
-  // CCTP bridge-on-withdraw feature (disposable — purge these with `src/cctp_bridge_on_withdraw.ts`).
-  CCTPBridgeEscrow: { root: FOUNDRY_OUT, rel: 'CCTPBridgeEscrow.sol/CCTPBridgeEscrow.json' },
-  CCTPBridgeEscrowFactory: { root: FOUNDRY_OUT, rel: 'CCTPBridgeEscrowFactory.sol/CCTPBridgeEscrowFactory.json' },
-  MockTokenMessengerV2: { root: FOUNDRY_OUT, rel: 'MockTokenMessengerV2.sol/MockTokenMessengerV2.json' },
-  // Across bridge-on-withdraw feature (disposable — purge these with `src/across_bridge_on_withdraw.ts`).
-  AcrossBridgeEscrow: { root: FOUNDRY_OUT, rel: 'AcrossBridgeEscrow.sol/AcrossBridgeEscrow.json' },
-  AcrossBridgeEscrowFactory: { root: FOUNDRY_OUT, rel: 'AcrossBridgeEscrowFactory.sol/AcrossBridgeEscrowFactory.json' },
-  MockAcrossSpokePool: { root: FOUNDRY_OUT, rel: 'MockAcrossSpokePool.sol/MockAcrossSpokePool.json' },
-  // Sky savings experiment.
-  SkyWithdrawalExecutor: { root: FOUNDRY_OUT, rel: 'SkyWithdrawalExecutor.sol/SkyWithdrawalExecutor.json' },
-  SkyEscrow: { root: FOUNDRY_OUT, rel: 'SkyEscrow.sol/SkyEscrow.json' },
-  SkyEscrowFactory: { root: FOUNDRY_OUT, rel: 'SkyEscrowFactory.sol/SkyEscrowFactory.json' },
   MockDaiUsds: { root: FOUNDRY_OUT, rel: 'MockDaiUsds.sol/MockDaiUsds.json' },
   MockSUsds: { root: FOUNDRY_OUT, rel: 'MockSUsds.sol/MockSUsds.json' },
   // ERC-4337 account that is a user's stable identity, plus the CREATE2 factory that deploys it.
@@ -132,8 +98,6 @@ const TARGETS = {
   OxideAccountFactory: { root: FOUNDRY_OUT, rel: 'OxideAccountFactory.sol/OxideAccountFactory.json' },
   // Canonical ERC-4337 EntryPoint v0.8 (test-only) — deployed in e2e to drive UserOps end-to-end.
   EntryPoint: { root: FOUNDRY_OUT, rel: 'EntryPoint.sol/EntryPoint.json' },
-  // Test-only paymaster — sponsors a zero-balance account's UserOp (signature-gated) in e2e.
-  OxidePaymaster: { root: FOUNDRY_OUT, rel: 'OxidePaymaster.sol/OxidePaymaster.json' },
   // The deploy flow uses the pinned resolver verifier (the one the deployed SIPAResolver accepts proofs from — see
   // noir-projects/resolver_circuit/repin.sh), not the build-local src/generated/ResolverVerifier.sol.
   ResolverVerifier: { root: FOUNDRY_OUT, rel: 'PinnedResolverVerifier.sol/HonkVerifier.json' },
@@ -144,7 +108,7 @@ const TARGETS = {
   // version through the old `rollupVersion()` getter.
   MockLegacyDepositPool: { root: FOUNDRY_OUT, rel: 'MockLegacyDepositPool.sol/MockLegacyDepositPool.json' },
   MockVerifier: { root: FOUNDRY_OUT, rel: 'MockVerifier.sol/MockVerifier.json' },
-  // Chainlink feed stub — the subsidy contracts require a feed with code, so tests deploy this.
+  // Chainlink feed stub — `MigrationSubsidy` requires a feed with code, so tests deploy this.
   MockV3Aggregator: { root: FOUNDRY_OUT, rel: 'MockV3Aggregator.sol/MockV3Aggregator.json' },
   // Mintable ERC20 with set decimals, for example a 6-decimal stand-in for USDC or USDT.
   MintableToken: { root: FOUNDRY_OUT, rel: 'MintableToken.sol/MintableToken.json' },
