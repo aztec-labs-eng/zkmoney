@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 import type { ResolverConfig } from "./config.js"
 import type { GatewayDeps } from "./gateway.js"
 import { type HandoverCache, MemoryHandoverCache } from "./handover_cache.js"
-import { importOperatorKeys, openAccountSharedSecret } from "./handover.js"
+import { importOperatorKey, openAccountSharedSecret } from "./handover.js"
 import {
   ACCOUNT,
   METADATA_REGISTRY,
@@ -25,7 +25,7 @@ const FROM_BLOCK = 0n
 
 function sharedSecretDeps(
   logs: SealedLog[],
-  operatorKeys: CryptoKey[],
+  operatorKey: CryptoKey,
   handovers: HandoverCache = new MemoryHandoverCache(),
 ) {
   const client = sealedLogsClient(logs)
@@ -37,7 +37,7 @@ function sharedSecretDeps(
     } as ResolverConfig,
     publicClient: client as unknown as PublicClient,
     handovers,
-    operatorKeys,
+    operatorKey,
     log: { warn: (message: string) => warnings.push(message) } as unknown as GatewayDeps["log"],
   }
   return { deps, queries: client.queries, warnings }
@@ -56,20 +56,15 @@ function registration(sharedSecretCommitment: `0x${string}`) {
   }
 }
 
-describe("importOperatorKeys", () => {
-  it("imports each key as a native, non-extractable key", async () => {
-    const keys = await Promise.all([operatorKey(), operatorKey()])
-    expect(
-      keys.map(({ privateKey }) => [privateKey instanceof CryptoKey, privateKey.extractable]),
-    ).toEqual([
-      [true, false],
-      [true, false],
-    ])
+describe("importOperatorKey", () => {
+  it("imports the key as a native, non-extractable key", async () => {
+    const { privateKey } = await operatorKey()
+    expect([privateKey instanceof CryptoKey, privateKey.extractable]).toEqual([true, false])
   })
 
   it("refuses a key that the runtime does not hold natively", async () => {
     await expect(
-      importOperatorKeys([new Uint8Array(32).fill(1)], BROWSER_MLKEM1024_P384),
+      importOperatorKey(new Uint8Array(32).fill(1), BROWSER_MLKEM1024_P384),
     ).rejects.toThrow(/no native MLKEM1024-P384/)
   })
 })
@@ -81,7 +76,7 @@ describe("openAccountSharedSecret", () => {
     const { sharedSecret, sharedSecretCommitment } = await accountSharedSecret()
     const { deps, queries } = sharedSecretDeps(
       [await sealed(key, older.sharedSecret), await sealed(key, sharedSecret)],
-      [key.privateKey],
+      key.privateKey,
     )
 
     const opened = [
@@ -90,18 +85,6 @@ describe("openAccountSharedSecret", () => {
     ]
     expect(opened.map(String)).toEqual([sharedSecret.toString(), sharedSecret.toString()])
     expect(queries).toEqual([{ fromBlock: FROM_BLOCK, toBlock: 2n }])
-  })
-
-  it("opens a handover sealed to a retired key", async () => {
-    const [current, retired] = await Promise.all([operatorKey(), operatorKey()])
-    const { sharedSecret, sharedSecretCommitment } = await accountSharedSecret()
-    const { deps } = sharedSecretDeps(
-      [await sealed(retired, sharedSecret)],
-      [current.privateKey, retired.privateKey],
-    )
-    expect(
-      (await openAccountSharedSecret(deps, registration(sharedSecretCommitment))).toString(),
-    ).toBe(sharedSecret.toString())
   })
 
   it("reads L1 when the cache fails", async () => {
@@ -114,7 +97,7 @@ describe("openAccountSharedSecret", () => {
     }
     const { deps, warnings } = sharedSecretDeps(
       [await sealed(key, sharedSecret)],
-      [key.privateKey],
+      key.privateKey,
       down,
     )
     expect(
@@ -132,14 +115,14 @@ describe("openAccountSharedSecret", () => {
     [
       "a handover sealed to another key",
       async () => [await sealed(await operatorKey(), (await accountSharedSecret()).sharedSecret)],
-      /no key of resolver operator .* opens the handover/,
+      /the key of resolver operator .* does not open the handover/,
     ],
     [
       "a handover sealed under another chain",
       async (key) => [
         await sealed(key, (await accountSharedSecret()).sharedSecret, { chainId: 1n }),
       ],
-      /no key of resolver operator .* opens the handover/,
+      /the key of resolver operator .* does not open the handover/,
     ],
     [
       "a shared secret that does not match the record",
@@ -150,7 +133,7 @@ describe("openAccountSharedSecret", () => {
     const key = await operatorKey()
     const { sharedSecret, sharedSecretCommitment } = await accountSharedSecret()
     const logs = await earlier(key)
-    const { deps } = sharedSecretDeps(logs, [key.privateKey])
+    const { deps } = sharedSecretDeps(logs, key.privateKey)
 
     await expect(
       openAccountSharedSecret(deps, registration(sharedSecretCommitment)),

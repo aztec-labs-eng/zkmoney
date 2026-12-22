@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { OPERATOR_PRIVATE_KEY_BYTES } from '@obsidion/l1-contracts/resolver_shared_secret.js';
 
-import { type Hex, hexToBytes, isHex } from 'viem';
+import { hexToBytes, isHex } from 'viem';
 
 import { MEMORY_RATE_LIMITER_URL } from './memory_rate_limiter.js';
 
@@ -25,11 +25,8 @@ export type ProxyKind = 'none' | 'apigw' | 'cloudfront';
 
 export type ResolverConfig = {
   mode: ResolverMode;
-  /**
-   * The operator's MLKEM1024-P384 private keys (32 bytes each): the key whose public key its entry publishes,
-   * then its retired keys, newest first. Handovers sealed before a key rotation open with a retired key.
-   */
-  operatorPrivateKeys: Uint8Array[];
+  /** The operator's MLKEM1024-P384 private key (32 bytes), whose public key its entry publishes. */
+  operatorPrivateKey: Uint8Array;
   /** The address the AccountMetadataRegistry keys this operator's entry by, which records and handovers name. */
   operatorAddress: EthAddress;
   /** The first L1 block searched for `ResolverSharedSecretSealed`: at or before the AccountMetadataRegistry's deployment. */
@@ -83,15 +80,12 @@ function optionalEnv(name: string): string | undefined {
   return value === '' ? undefined : value;
 }
 
-/** The comma-separated private keys of `name`, current first. */
-function requirePrivateKeys(name: string): Uint8Array[] {
-  const keys = requireEnv(name)
-    .split(',')
-    .map(key => key.trim());
-  if (!keys.every(key => isHex(key) && hexToBytes(key as Hex).length === OPERATOR_PRIVATE_KEY_BYTES)) {
-    throw new Error(`${name} must list ${OPERATOR_PRIVATE_KEY_BYTES}-byte hex keys, separated by commas`);
+function requirePrivateKey(name: string): Uint8Array {
+  const key = requireEnv(name);
+  if (!isHex(key) || hexToBytes(key).length !== OPERATOR_PRIVATE_KEY_BYTES) {
+    throw new Error(`${name} must be a ${OPERATOR_PRIVATE_KEY_BYTES}-byte hex key`);
   }
-  return keys.map(key => hexToBytes(key as Hex));
+  return hexToBytes(key);
 }
 
 function loadMode(): ResolverMode {
@@ -161,7 +155,7 @@ export function loadConfig(): ResolverConfig {
 
   return {
     mode,
-    operatorPrivateKeys: requirePrivateKeys('OXIDE_RESOLVER_PRIVATE_KEY'),
+    operatorPrivateKey: requirePrivateKey('OXIDE_RESOLVER_PRIVATE_KEY'),
     operatorAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATOR_ADDRESS')),
     handoverFromBlock: BigInt(handoverFromBlock),
     nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),

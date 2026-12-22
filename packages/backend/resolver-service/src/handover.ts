@@ -14,33 +14,29 @@ import type { GatewayDeps } from "./gateway.js"
 import type { NameRegistration } from "./registry_reads.js"
 
 /**
- * Imports the operator's private keys as native, non-extractable keys. It refuses a runtime without native
+ * Imports the operator's private key as a native, non-extractable key. It refuses a runtime without native
  * MLKEM1024-P384, where the import yields a JS key.
  */
-export async function importOperatorKeys(
-  privateKeys: Uint8Array[],
+export async function importOperatorKey(
+  privateKey: Uint8Array,
   kem?: Parameters<typeof importOperatorPrivateKey>[1],
-): Promise<CryptoKey[]> {
-  return Promise.all(
-    privateKeys.map(async (privateKey) => {
-      const key = await importOperatorPrivateKey(privateKey, kem)
-      if (!(key instanceof CryptoKey)) {
-        throw new Error(
-          `Node ${process.version} has no native MLKEM1024-P384; the gateway needs Node 24.22 or later`,
-        )
-      }
-      return key
-    }),
-  )
+): Promise<CryptoKey> {
+  const key = await importOperatorPrivateKey(privateKey, kem)
+  if (!(key instanceof CryptoKey)) {
+    throw new Error(
+      `Node ${process.version} has no native MLKEM1024-P384; the gateway needs Node 24.22 or later`,
+    )
+  }
+  return key
 }
 
 /**
  * The resolver shared secret that the name's account sealed to this operator. It reads the account's latest handover to the
- * operator, from the cache or else from L1, opens it with the operator's current key or a retired one, and checks it
+ * operator, from the cache or else from L1, opens it with the operator's key, and checks it
  * against the shared secret commitment of the account's record. Only a handover that passes enters the cache.
  */
 export async function openAccountSharedSecret(
-  deps: Pick<GatewayDeps, "config" | "publicClient" | "handovers" | "operatorKeys" | "log">,
+  deps: Pick<GatewayDeps, "config" | "publicClient" | "handovers" | "operatorKey" | "log">,
   { registry, userAddress: account, user }: NameRegistration,
 ): Promise<Fr> {
   const { config, publicClient, handovers, log } = deps
@@ -56,7 +52,7 @@ export async function openAccountSharedSecret(
     }),
   ])
   const handover = cached ?? (await readHandover(deps, registry, account, operator))
-  const sharedSecret = await openWithAnyKey(deps.operatorKeys, handover, {
+  const sharedSecret = await openWithKey(deps.operatorKey, handover, {
     chainId: BigInt(chainId),
     registry,
     account,
@@ -104,20 +100,17 @@ async function readHandover(
   return hexToBytes(handover)
 }
 
-/** The shared secret in the handover, opened with the first of `keys` that it was sealed to. */
-async function openWithAnyKey(
-  keys: CryptoKey[],
+/** The shared secret in the handover, opened with the operator's key. */
+async function openWithKey(
+  key: CryptoKey,
   handover: Uint8Array,
   context: ResolverSharedSecretContext,
 ): Promise<Fr> {
-  for (const key of keys) {
-    try {
-      return await openResolverSharedSecret(key, handover, context)
-    } catch {
-      // Sealed to another key, or not a handover.
-    }
+  try {
+    return await openResolverSharedSecret(key, handover, context)
+  } catch {
+    throw new Error(
+      `the key of resolver operator ${context.operator} does not open the handover of ${context.account}`,
+    )
   }
-  throw new Error(
-    `no key of resolver operator ${context.operator} opens the handover of ${context.account}`,
-  )
 }

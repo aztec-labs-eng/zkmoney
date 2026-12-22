@@ -194,7 +194,7 @@ async function startStubbedGateway(opts: {
     rateLimiter,
     publicClient,
     depositSIPAFactory: DEPOSIT_SIPA_FACTORY as Address,
-    operatorKeys: [],
+    operatorKey: (await operatorKey()).privateKey,
     handovers: new MemoryHandoverCache(),
   };
   const gateway = await startGateway(config, services, {
@@ -504,7 +504,7 @@ describe('computeResolveResponse', () => {
         },
         getBlock: () => Promise.resolve({ timestamp: 0n }),
       },
-      operatorKeys: [key.privateKey],
+      operatorKey: key.privateKey,
       handovers: new MemoryHandoverCache(),
       log: { info: () => {}, warn: () => {} },
     } as unknown as GatewayDeps;

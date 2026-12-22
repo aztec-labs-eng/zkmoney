@@ -9,7 +9,7 @@ import { createHandoverCache } from './handover_cache.js';
 import { createRateLimiter } from './memory_rate_limiter.js';
 import { readDepositSIPAFactory } from './registry_reads.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
-import { importOperatorKeys } from './handover.js';
+import { importOperatorKey } from './handover.js';
 
 /** The CCIP gateway with its nonce store, rate limiter and handover cache. */
 export type RunningGatewayService = {
@@ -22,7 +22,7 @@ export async function runGateway(
   telemetry?: ResolverTelemetry,
 ): Promise<RunningGatewayService> {
   // First, so a runtime without native MLKEM1024-P384 refuses to boot before it opens anything.
-  const operatorKeys = await importOperatorKeys(config.operatorPrivateKeys);
+  const operatorKey = await importOperatorKey(config.operatorPrivateKey);
   const store = await createStore(config);
   try {
     const rateLimiter = await createRateLimiter(config.requestsPerHour, config.redisUrl, config.dbSchema);
@@ -32,7 +32,7 @@ export async function runGateway(
       .then(depositSIPAFactory =>
         startGateway(
           config,
-          { store, rateLimiter, publicClient, depositSIPAFactory, operatorKeys, handovers },
+          { store, rateLimiter, publicClient, depositSIPAFactory, operatorKey, handovers },
           { telemetry },
         ),
       )
