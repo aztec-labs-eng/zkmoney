@@ -19,7 +19,11 @@ const ONE = 10n ** 18n
 /** 100 shares of a vault of an 18-decimal asset, worth $105. */
 const POSITION = { shares: 100n * ONE, value: 105n * ONE, assetDecimals: 18 } as SavingsPosition
 const figures = (id: string, position: SavingsPosition | null): SavingsLineFigures =>
-  ({ line: { id } as HoldingLine, shares: position?.shares, position } as SavingsLineFigures)
+  ({
+    line: { id, rail: "executor" } as HoldingLine,
+    shares: position?.shares,
+    position,
+  } as SavingsLineFigures)
 const VAULT = figures("fea-sky", POSITION)
 const SAVINGS: SavingsLine = { lines: [VAULT], hydrated: true, sharesReadAt: new Map() }
 /** `VAULT` with its price read: one share redeems 1.05 of its asset. */

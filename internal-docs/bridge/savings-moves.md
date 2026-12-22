@@ -47,7 +47,7 @@ A swap moves a holding's shares straight into another holding in one burn, witho
 
 ## Savings on the executor
 
-When the deployment's executor has the `erc4626`, `skyConverter` and `portalDeposit` adapters, the Sky holding gets an `executorView`: Savings as a USDS vault with the `DaiUsds` conversion. Every new move and swap of Savings runs there: the escrow rail starts none, and only finishes the moves older builds started. Without the view, a move of Savings is refused with `holding.noRoute`, and a swap to or from it with `move.noVaultSwap`.
+When the deployment's executor has the `erc4626`, `skyConverter` and `portalDeposit` adapters, the Sky holding gets an `executorView`: Savings as a USDS vault with the `DaiUsds` conversion. Every new move and swap of Savings runs there: the escrow rail starts none, and only finishes the moves older builds started. Without the view, Savings shows its balance and older moves but offers no Add or Move out, and a move of Savings is refused with `holding.noRoute`, and a swap to or from it with `move.noVaultSwap`.
 
 Both rails burn zk-sUSDS, so a fresh device tells their moves apart by the burn's recovery memo and where it pays: an escrow move names a listed Sky factory and is replayed by the escrow rail, while an executor move names a vault move, pays the executor and is replayed by the executor rail.
 
