@@ -265,6 +265,20 @@ describe("PgClaimStore.cleanupExpired", () => {
     expect(rows.rows.map((r) => r.key_id)).toEqual(["live"])
   })
 
+  it("holds the batch bound when the join rescans the batch", async () => {
+    const t0 = 2_000_000
+    await store.reserve(params({ keyId: "expired-1", freshNonce: 1n, nowSeconds: t0 }))
+    // Statistics of a one-row table make Postgres 16 scan the batch once per row of the table.
+    await pool.query("ANALYZE domain_claims")
+    for (const nonce of [2n, 3n, 4n, 5n]) {
+      await store.reserve(params({ keyId: `expired-${nonce}`, freshNonce: nonce, nowSeconds: t0 }))
+    }
+    await pool.query("UPDATE domain_claims SET created_at = now() - interval '48 hours'")
+
+    expect(await store.cleanupExpired(2)).toBe(2)
+    expect((await pool.query("SELECT 1 FROM domain_claims")).rowCount).toBe(3)
+  })
+
   it("never sweeps a freshly-created row, however far behind the chain clock runs", async () => {
     // A lagging L1 head signs deadlines deep in the DB clock's past; wall-clock row age is what
     // keeps the grant alive.
