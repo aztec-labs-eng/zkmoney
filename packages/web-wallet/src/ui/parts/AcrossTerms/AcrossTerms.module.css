@@ -1,0 +1,10 @@
+/* What is Across?'s body: left-aligned under the sheet's centered title, as longer text in a sheet is. */
+.about {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+.about p {
+  font-size: 14px;
+}

@@ -86,7 +86,7 @@ function scale(amount: bigint, fromDecimals: number, toDecimals: number): bigint
 }
 
 /** Seconds from the L1 deposit until an unfilled deposit refunds. */
-const ACROSS_FILL_DEADLINE_OFFSET = 6 * 3600;
+export const ACROSS_FILL_DEADLINE_OFFSET = 6 * 3600;
 
 /** Covers a gas rise before finalization, and the fee on input above the quoted amount. */
 const ACROSS_GAS_FEE_MARGIN = 2n;

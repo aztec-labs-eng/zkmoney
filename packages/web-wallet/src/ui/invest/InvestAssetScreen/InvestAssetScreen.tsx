@@ -48,6 +48,7 @@ import { fmt } from "../../../lib/fmt"
 import { HIDDEN_BALANCE, splitCents } from "../../parts/format"
 import { Opened } from "../../parts/useScreenFlow"
 import { INVEST_PATH } from "../../shell/navPaths"
+import { useInvestNew } from "../useInvestNew"
 import { InvestSheets, useInvestActions } from "../InvestSheets/InvestSheets"
 import { PriceChart } from "../PriceChart/PriceChart"
 import styles from "./InvestAssetScreen.module.css"
@@ -72,6 +73,7 @@ export function InvestAssetScreen({
   const invest = useInvest(session)
   const { page } = session
   const line = invest.lines.find((l) => l.asset.id === assetId)
+  const { seen } = useInvestNew(true)
   // A closed Investments, or a line read and not there, sends the link to Investments.
   if (!investOpen(page.config.invest, invest) || (!line && (invest.hydrated || invest.failed)))
     return <Navigate to={INVEST_PATH} replace />
@@ -87,7 +89,10 @@ export function InvestAssetScreen({
     <>
       <Opened
         key={line.asset.id}
-        fire={() => analytics.fireEvent("invest_asset_opened", { asset: line.asset.id })}
+        fire={() => {
+          analytics.fireEvent("invest_asset_opened", { asset: line.asset.id })
+          seen()
+        }}
       />
       <AssetPage line={line} openMigrationDialog={openMigrationDialog} activity={activity} />
     </>
@@ -255,7 +260,7 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
       ? chartPointView(chart, point, timeframe, today)
       : undefined
   return (
-    <div className={styles.card}>
+    <div className={`${styles.card} ${styles.market}`}>
       <div className={styles.priceHead}>
         <div className={styles.priceSide}>
           <p className={styles.strong}>{fmt(copy.unit, { symbol })}</p>
@@ -298,37 +303,39 @@ function AssetPrice({ asset, symbol }: { asset: SpotAsset; symbol: string }) {
           )}
         </div>
       </div>
-      <div className={styles.chart}>
-        {chart === "failed" ? (
-          <p className={styles.note} role="status" data-testid="invest-chart-failed">
-            {copy.chartFailed}
-          </p>
-        ) : chart === undefined ? (
-          <Shimmer active>
-            <SkeletonBlock width="100%" height={180} radius={12} />
-          </Shimmer>
-        ) : (
-          <PriceChart
-            prices={chart.prices}
-            tone={chart.direction}
-            label={fmt(copy.chart, { symbol, timeframe })}
-            point={point}
-            pointText={pointed && [pointed.price, pointed.when].join(", ")}
-            onPoint={setPoint}
+      <div className={styles.chartGroup}>
+        <div className={styles.chart}>
+          {chart === "failed" ? (
+            <p className={styles.note} role="status" data-testid="invest-chart-failed">
+              {copy.chartFailed}
+            </p>
+          ) : chart === undefined ? (
+            <Shimmer active>
+              <SkeletonBlock width="100%" height={180} radius={12} />
+            </Shimmer>
+          ) : (
+            <PriceChart
+              prices={chart.prices}
+              tone={chart.direction}
+              label={fmt(copy.chart, { symbol, timeframe })}
+              point={point}
+              pointText={pointed && [pointed.price, pointed.when].join(", ")}
+              onPoint={setPoint}
+            />
+          )}
+        </div>
+        <div className={styles.range}>
+          <SegmentedControl
+            variant="pills"
+            options={TIMEFRAMES}
+            value={timeframe}
+            onChange={(next) => {
+              setPoint(undefined)
+              setTimeframe(next)
+            }}
+            ariaLabel={copy.timeframes}
           />
-        )}
-      </div>
-      <div className={styles.range}>
-        <SegmentedControl
-          variant="pills"
-          options={TIMEFRAMES}
-          value={timeframe}
-          onChange={(next) => {
-            setPoint(undefined)
-            setTimeframe(next)
-          }}
-          ariaLabel={copy.timeframes}
-        />
+        </div>
       </div>
     </div>
   )
@@ -359,7 +366,7 @@ function AboutAsset({
     { label: copy.market.supply, value: market.totalSupply },
   ]
   return (
-    <section className={`${styles.card} ${styles.about}`} data-testid="invest-about">
+    <section className={styles.card} data-testid="invest-about">
       <h2 className={styles.title}>{fmt(copy.about, { name })}</h2>
       <div className={styles.aboutBody}>
         {about && <p className={styles.aboutText}>{about}</p>}

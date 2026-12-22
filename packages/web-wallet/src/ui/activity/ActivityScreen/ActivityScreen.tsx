@@ -34,9 +34,10 @@ import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDete
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
+import { ActivityUnreadNotice } from "../ActivityUnreadNotice/ActivityUnreadNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
-import { useSpotAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
+import { investOpen, useInvestingAssets } from "@obsidion/wallet-features/flows/invest/useInvest"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -50,6 +51,7 @@ import {
   dayOf,
   groupByDay,
   NO_FILTERS,
+  openingFilters,
   removeFilter,
   selectActivity,
   type ActiveFilter,
@@ -104,8 +106,8 @@ function dayLabel(day: string, today: string): string {
 }
 
 /**
- * Activity: the feed under date labels, the way to Requests, and filters. `?account=savings` opens
- * on Savings, which Savings' "View all" links to.
+ * Activity: the feed under date labels, the way to Requests, and filters. `?account=wallet` and
+ * `?account=savings` open on an account, which its "View all" links to.
  */
 export function ActivityScreen() {
   const { transfers, reads } = useSession()
@@ -135,14 +137,11 @@ function Activity({ pages }: { pages: TransferPages }) {
   const phone = usePhoneLayout()
   const [params, setParams] = useSearchParams()
   const savingsShown = useSavingsAvailable(walletSession)
-  const [filters, setFilters] = useState<Filters>(() =>
-    params.get("account") === "savings"
-      ? { ...NO_FILTERS, account: "savings" }
-      : params.get("asset")
-      ? { ...NO_FILTERS, asset: params.get("asset")! }
-      : NO_FILTERS,
+  const investShown = useStore(walletSession.investLine, (line) =>
+    investOpen(session.config.invest, line),
   )
-  const assets = useSpotAssets(walletSession)
+  const [filters, setFilters] = useState<Filters>(() => openingFilters(params))
+  const assets = useInvestingAssets(walletSession)
   const [draft, setDraft] = useState<FilterDraft | null>(null)
   const panelId = useId()
   const titleId = useId()
@@ -155,6 +154,8 @@ function Activity({ pages }: { pages: TransferPages }) {
   const list = selectActivity(feed, pagedItems(feed.items, page), filters, now, assets)
   const onSavings = list.account === "savings"
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
+  const assetsRead = list.account === "main" ? list.assets : undefined
+  const shown = hydrated && !assetsRead
   const total = onSavings ? feed.savings.items.length : feed.items.length
   // Requests from contacts only: the count leaves out sent requests and the non-contact inbox.
   const open = selectRequests(feed).received.length
@@ -236,6 +237,7 @@ function Activity({ pages }: { pages: TransferPages }) {
       onChange={setDraft}
       vaults={vaults}
       savings={savingsShown || filters.account === "savings"}
+      investments={investShown || filters.account === "investments"}
       today={today}
       onApply={() => apply(draft.filters)}
       titleId={titleId}
@@ -352,8 +354,11 @@ function Activity({ pages }: { pages: TransferPages }) {
           ariaLabel={copy.applied}
         />
       )}
-      {!hydrated && <ActivityFeedSkeleton />}
-      {hydrated &&
+      {(!hydrated || assetsRead === "pending") && <ActivityFeedSkeleton />}
+      {hydrated && assetsRead === "failed" && (
+        <ActivityUnreadNotice retry={session.chain.spotHoldings.refresh} />
+      )}
+      {shown &&
         days.map(({ day, rows }) => (
           <Section key={day}>
             <SectionHeader title={dayLabel(day, today)} tone="muted" as="h3" />
@@ -361,10 +366,10 @@ function Activity({ pages }: { pages: TransferPages }) {
           </Section>
         ))}
       {/* Keyed by the page, so each page watches the end afresh. */}
-      {!onSavings && hydrated && !page.complete && (
+      {!onSavings && shown && !page.complete && (
         <PageEnd key={page.records.length} onReach={pages.more} />
       )}
-      {hydrated && list.items.length === 0 && (
+      {shown && list.items.length === 0 && (
         <EmptyState body={applied.length > 0 ? copy.noMatch : copy.empty} />
       )}
     </div>

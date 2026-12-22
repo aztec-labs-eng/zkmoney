@@ -12,6 +12,9 @@ import { stablecoinUserPayload } from "../../../src/services/withdrawal/plainWit
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import type { WithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
+import { buildExecutorBridgeOut } from "../../../src/oxide/withdrawal/executorBridgeOut.js"
+import { buildExecutorSwap } from "../../../src/oxide/withdrawal/executorSwap.js"
+import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
 
 const PORTAL = getAddress(`0x${"0a".repeat(20)}`)
 const EXECUTOR = getAddress(`0x${"e0".repeat(20)}`)
@@ -155,6 +158,147 @@ describe("readRecoveredWithdrawals", () => {
     })
     expect(scan).toEqual({ withdrawals: [], unread: [] })
     expect(reads).toBe(0)
+  })
+
+  const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
+  const NONCE = `0x${"ab".repeat(32)}` as const
+  const ON_EXECUTOR = {
+    executor: {
+      id: "fea-multistep",
+      address: EXECUTOR,
+      adapters: {
+        makerPsm: at(0xa1),
+        curve: at(0xa2),
+        across: at(0xa3),
+        uniswapV3: at(0xa4),
+        weth: at(0xa5),
+      },
+    },
+    portal: PORTAL,
+    token: MAINNET_DAI.toString() as Address,
+    feeJar: at(0x6a),
+  }
+  const BURN = {
+    from: AztecAddress.ZERO,
+    amount: 100n * 10n ** 18n,
+    proverTip: 0n,
+    relayerTip: 10n ** 18n,
+    fee: 10n ** 17n,
+    recovery: { salt: new Fr(3n), account: at(0x7e) },
+    nonce: NONCE,
+    recipient: at(0x5e),
+  }
+
+  it.each([
+    {
+      kind: "a bridge-out",
+      operation: () =>
+        buildExecutorBridgeOut(ON_EXECUTOR, {
+          ...BURN,
+          token: "USDC",
+          chainId: 8453,
+          acrossFee: 120_000n,
+          conversionMinOut: 98_000_000n,
+        }).operation,
+      route: {
+        executorBridge: {
+          token: "USDC",
+          chainId: 8453,
+          recipient: at(0x5e),
+          acrossFee: 120_000n,
+          minReceived: 98_000_000n - 120_000n,
+          refundTo: at(0x7e),
+          nonce: NONCE,
+        },
+      },
+    },
+    {
+      kind: "a swap to ETH",
+      operation: () =>
+        buildExecutorSwap(ON_EXECUTOR, { ...BURN, minOut: 3n * 10n ** 16n }).operation,
+      route: {
+        executorSwap: {
+          recipient: at(0x5e),
+          minOut: 3n * 10n ** 16n,
+          wethAdapter: at(0xa5),
+          nonce: NONCE,
+        },
+      },
+    },
+  ])(
+    "reads $kind on the deployment's executor off its route, without reading terms",
+    async ({ operation: build, route }) => {
+      const [burn] = recovered.withdrawals
+      const operation = build()
+      const onExecutor = {
+        withdrawals: [
+          {
+            ...burn!,
+            finalizationData: { ...burn!.finalizationData, userPayload: operation.userPayload },
+            memo: operation.recoveryMemo,
+          },
+        ],
+        failures: [],
+      } as unknown as typeof recovered
+      const readExecutor = async (): Promise<WithdrawalExecutor> => {
+        throw new Error("no PORTAL on a MultiStepExecutor")
+      }
+      const scan = (multiStepExecutor?: Address) =>
+        readRecoveredWithdrawals(onExecutor, {
+          node,
+          portal: PORTAL,
+          readExecutor,
+          multiStepExecutor,
+          feeJar: ON_EXECUTOR.feeJar,
+        })
+
+      const { withdrawals } = await scan(EXECUTOR)
+      expect(withdrawals).toMatchObject([
+        {
+          executor: EXECUTOR,
+          l1Recipient: EXECUTOR,
+          withdrawalFee: 10n ** 17n,
+          relayerTip: 10n ** 18n,
+          ...route,
+        },
+      ])
+      for (const other of [undefined, at(0xe1)]) {
+        expect(await scan(other)).toEqual({ withdrawals: [], unread: [] })
+      }
+    },
+  )
+
+  it("reads no bridge-out whose fee pays another address than the deployment's fee jar", async () => {
+    const [burn] = recovered.withdrawals
+    const { operation } = buildExecutorBridgeOut(ON_EXECUTOR, {
+      ...BURN,
+      token: "USDC",
+      chainId: 8453,
+      acrossFee: 120_000n,
+      conversionMinOut: 98_000_000n,
+    })
+    const onExecutor = {
+      withdrawals: [
+        {
+          ...burn!,
+          finalizationData: { ...burn!.finalizationData, userPayload: operation.userPayload },
+          memo: operation.recoveryMemo,
+        },
+      ],
+      failures: [],
+    } as unknown as typeof recovered
+    const readExecutor = async (): Promise<WithdrawalExecutor> => {
+      throw new Error("no PORTAL on a MultiStepExecutor")
+    }
+    expect(
+      await readRecoveredWithdrawals(onExecutor, {
+        node,
+        portal: PORTAL,
+        readExecutor,
+        multiStepExecutor: EXECUTOR,
+        feeJar: at(0x99),
+      }),
+    ).toEqual({ withdrawals: [], unread: [] })
   })
 
   it("reads an unwrap on the deployment's MultiStepExecutor off its route, and no other's", async () => {

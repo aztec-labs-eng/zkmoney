@@ -38,8 +38,8 @@ network fee, and $0.15 tops up the [fee-paying contract](/docs/glossary#fee-payi
 and USDT deposits also reflect the Maker LitePSM or Curve swap rate to DAI.
 
 Each deposit must be at least $1 and below $5,000, within the shared daily deposit limit. See
-[Limits](/docs/limits). Send only USDC, USDT or DAI to the deposit address, and only on Ethereum.
-Anything else sent there may not be recoverable.
+[Limits](/docs/limits). Send only USDC, USDT, DAI or ETH to the deposit address, and only on Ethereum.
+ETH lands in [Investments](/docs/investments). Anything else sent there may not be recoverable.
 
 ## How it works
 

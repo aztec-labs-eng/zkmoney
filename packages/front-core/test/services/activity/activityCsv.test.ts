@@ -199,6 +199,72 @@ describe("withdrawals", () => {
     expect(only({ items: [withdrawal(extra)] })?.type).toBe(type)
   })
 
+  it.each([
+    ["in", "Savings deposit"],
+    ["out", "Savings withdrawal"],
+  ] as const)("reports a burn funding a move %s by the move's direction", (direction, type) => {
+    const moveBurns = new Map([["wdraw_1", direction]])
+    expect(only({ items: [withdrawal()], moveBurns })?.type).toBe(type)
+  })
+
+  describe("a move with no stored burn", () => {
+    const type: Record<"in" | "out", ActivityCsvRow["type"]> = {
+      in: "Savings deposit",
+      out: "Savings withdrawal",
+    }
+    const moved = (extra: Partial<MoveRecord>) =>
+      ({
+        direction: "in",
+        amount: parseUnits("10", 18),
+        phase: "claimed",
+        startTime: T0,
+        replayedFrom: "0xl2",
+        deposit: { inboxIndex: 3n, amount: parseUnits("9.5", 18), at: T0 + 1000 },
+        l1: { releaseTx: "0xrun" },
+        ...extra,
+      } as MoveRecord)
+
+    it("reports a move in as Main sending what it burned", () => {
+      expect(only({ unburnedMoves: [moved({})] })).toMatchObject({
+        timestampMs: T0,
+        type: type.in,
+        sent: { amount: "10", currency: "DAI" },
+        aztecTxHash: "0xl2",
+        ethereumTxHash: "0xrun",
+      })
+    })
+
+    it("reports a move out as Main receiving what landed", () => {
+      expect(only({ unburnedMoves: [moved({ direction: "out" })] })).toMatchObject({
+        timestampMs: T0 + 1000,
+        type: type.out,
+        received: { amount: "9.5", currency: "DAI" },
+      })
+    })
+
+    it("reports none before its deposit is claimed", () => {
+      expect(only({ unburnedMoves: [moved({ phase: "released" })] })).toBeUndefined()
+    })
+
+    it("reports a move in recovered to L1 as Main sending what it burned to that address", () => {
+      const recovered = {
+        phase: "recovered",
+        deposit: undefined,
+        endTime: T0 + 2000,
+        recoveredTo: "0xrecovered",
+        l1: { recoveryTx: "0xrecovery" },
+      } as Partial<MoveRecord>
+      expect(only({ unburnedMoves: [moved(recovered)] })).toMatchObject({
+        timestampMs: T0 + 2000,
+        type: type.in,
+        sent: { amount: "10", currency: "DAI" },
+        counterparty: { address: "0xrecovered", network: "Ethereum" },
+        ethereumTxHash: "0xrecovery",
+      })
+      expect(only({ unburnedMoves: [moved({ ...recovered, direction: "out" })] })).toBeUndefined()
+    })
+  })
+
   it("counts a released unwrap in ETH, as what its tip and fee leave of the burn", () => {
     const unwrap = withdrawal({
       tokenSymbol: "WETH",

@@ -22,7 +22,7 @@ each party can and cannot do. You may also choose to run your own
 
 If you lose every passkey, no one can restore your account. [Add a backup passkey](/docs/passkeys#backup-passkeys) while you can still sign in.
 
-Every deposit, payment, and withdrawal will initially be restricted to be below $5,000.
+Every deposit, payment, and withdrawal will initially be restricted to be below $5,000. ETH in [Investments](/docs/investments) has its own cap instead: at most 3 ETH per deposit and per withdrawal. See [Limits](/docs/limits).
 
 Each deposit gets a new address. An address you already shared keeps working, but use each one
 only once, so the payments into your wallet cannot be linked to each other.

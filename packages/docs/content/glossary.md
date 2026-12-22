@@ -49,8 +49,9 @@ pairing it with its token contract on the Aztec Network is reserved to the owner
 factory.
 
 <span id="oxide-portal"></span>
-**Oxide portal on Ethereum.** Holds the DAI on Ethereum while the Aztec side holds your private
-claim on it.
+**Oxide portal on Ethereum.** Holds one token on Ethereum while the Aztec side holds your private
+claim on it. The Wallet portal holds DAI, and the [Investments](/docs/investments) portal holds ETH
+as WETH. Each [Savings](/docs/savings) vault has its own portal for its vault shares.
 
 <span id="oxide-relayer"></span>
 **Oxide relayer.** Moves a deposit from its arrival address into the network, and finishes a

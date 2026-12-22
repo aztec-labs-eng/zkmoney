@@ -21,6 +21,7 @@ const quote: BridgeOutPriced = {
   minDeposit: 0n,
   tip: { relayerTip: 2n * 10n ** 18n } as BridgeOutPriced["tip"],
   withdrawalFee: 3n * 10n ** 17n,
+  withdrawalRelayerTip: 10n ** 17n,
   proverTip: 0n,
 }
 
@@ -38,7 +39,7 @@ describe("bridgeLeg", () => {
       factory: address("fa"),
       executor: address("e0"),
     })
-    expect(leg.escrow.withdrawalFee).toBe(quote.withdrawalFee)
+    expect(leg.options.escrow?.withdrawalFee).toBe(quote.withdrawalFee)
     expect(leg.record.withdrawalFee).toBe(quote.withdrawalFee.toString())
     expect(leg.record.bridgeOut?.minReceived).toBe(quote.minReceived.toString())
   })

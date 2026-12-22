@@ -146,7 +146,7 @@ export interface BridgeIns {
   get(id: string): Promise<BridgeInRecord | undefined>
   /** Saves a `signing` record; resolves once it is durable. */
   start(start: BridgeInStart): Promise<BridgeInRecord>
-  /** Saves the hash the wallet returned; the record when it changed. */
+  /** Saves the bridge call's hash; the record when it changed. */
   markSent(id: string, originTxHash: Hex): Promise<BridgeInRecord | undefined>
   /**
    * Saves a bridge-in rebuilt from the chain over the record its fill paid or sent as its hash,
