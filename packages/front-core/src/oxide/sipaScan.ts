@@ -529,8 +529,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       seen.add(key)
       const pins = localByKey.get(key) ?? []
       // A record this wallet derived names its factory and pins the event. A deposit event with
-      // none may be of either factory: its plain and its verified address are both read, and the
-      // chain decides which gets a record.
+      // none may be of either factory: its plain and its verified address are both read.
       const pinned = pins.some((pin) => !deps.store.get(pin)?.replayed)
       if (!verified || kinds[i] !== "deposit" || pinned) {
         await planPins(event, pins, setOf)
