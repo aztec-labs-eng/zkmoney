@@ -1,10 +1,14 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
+  allowanceCovers,
+  decodeRequestInline,
+  deriveAllowanceState,
   loadRecords,
+  readSponsoredAllowance,
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
@@ -18,6 +22,7 @@ import {
   buildClaimSubscribePayload,
   bytesToBase64Url,
   claimFpcSponsoredFee,
+  type ClaimSponsorContext,
   type ContractClasses,
   findLinkPayloads,
   linkAnnounceInteractions,
@@ -35,6 +40,7 @@ import {
   type RunSession,
 } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
+import { giftVouchers, voucherSponsor } from "./requestVouchers"
 import type {
   Money,
   Operations,
@@ -108,10 +114,23 @@ export async function sendSponsored(
   op: SponsoredOp,
   scopes: readonly AztecAddress[] = [],
 ): Promise<void> {
+  const { wallet, account, session } = deps
+  const sponsor = await session.page.sponsors.context(deps, RAIL_REGISTERED)
+  const { page } = session
+  await sendSponsoredBy({ wallet, page }, sponsor, account.getAddress(), interactions, op, scopes)
+  if (sponsor.subscribe) noteSubscribed({ session, account }, sponsor.fpcAddress, sponsor.railId)
+}
+
+/** Sends `interactions` in one tx from `user`, which `sponsor` pays for. */
+export async function sendSponsoredBy(
+  { wallet, page }: Pick<AnnounceDeps, "wallet"> & { page: Pick<Page, "prover"> },
+  sponsor: ClaimSponsorContext,
+  user: AztecAddress,
+  interactions: readonly ContractFunctionInteraction[],
+  op: SponsoredOp,
+  scopes: readonly AztecAddress[] = [],
+): Promise<void> {
   const { operationId } = op
-  const { wallet, account } = deps
-  const user = account.getAddress()
-  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
   const paying = sponsoredAccounts(sponsor, user)
   const innerCalls = (await Promise.all(interactions.map((i) => i.request()))).flatMap(
@@ -130,7 +149,7 @@ export async function sendSponsored(
   const payload = subscribe
     ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
     : await buildClaimSponsorPayload(common)
-  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
+  const submission = trackSubmission(page.prover.progress, operationId)
   try {
     // The acting account tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
     await wallet.sendTx(payload, {
@@ -150,7 +169,6 @@ export async function sendSponsored(
   } finally {
     submission.stop()
   }
-  if (subscribe) noteSubscribed({ session: deps.session, account }, fpcAddress, railId)
 }
 
 /** Publish payloads signed by a link's key: one sponsored call each, in one tx. */
@@ -170,7 +188,7 @@ export async function announceLink(
 }
 
 /** Resolves once the chain settles a sent operation; rejects once it fails. */
-function chainOutcome(operations: Operations, operationId: string): Promise<void> {
+export function chainOutcome(operations: Operations, operationId: string): Promise<void> {
   const { view } = operations
   return new Promise((resolve, reject) => {
     const check = () => {
@@ -190,7 +208,24 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
 export const requestLinkSummary = (amount: Money) =>
   amount.atomic > 0n ? `${requestAmountLabel(amount)} request link` : "Request link for any amount"
 
-/** Publish a code as an operation the bell lists; resolves once the chain includes it. */
+/**
+ * What gives the payer of the link that carries `bytes` a voucher; undefined for a link that lists no
+ * other way to pay, a deployment with no vouchers, or an allowance too low for the link and a voucher.
+ */
+async function linkVoucher(deps: AnnounceDeps, bytes: Uint8Array) {
+  const { requestId, payDetails } = decodeRequestInline(bytesToBase64Url(bytes))
+  if (!payDetails?.methods.length) return undefined
+  const voucher = await voucherSponsor(deps.session.page, deps)
+  if (!voucher) return undefined
+  const { allowance } = await readSponsoredAllowance(deps)
+  if (!allowanceCovers(deriveAllowanceState(allowance), 2)) return undefined
+  return giftVouchers(deps, voucher, [requestId])
+}
+
+/**
+ * Publish a code as an operation the bell lists; resolves once the chain includes it. A link that
+ * lists other ways to pay goes out with a voucher for its payer, or without one when that fails.
+ */
 export async function publishCode(
   session: RunSession & { page: Pick<Page, "platform"> },
   deps: AnnounceDeps,
@@ -210,7 +245,16 @@ export async function publishCode(
       async (op) => {
         // No screen waits on it, so the bell reports how it ends.
         await operations.apply(operationId, { type: "handedOff", at: session.page.now() })
-        await announceLink(deps, LinkKind.Request, key, [bytes], op)
+        const gift = await bestEffort("paylink.voucherUnread", linkVoucher(deps, bytes))
+        const { wallet, contractService } = deps
+        const announce = await linkAnnounceInteractions(
+          wallet,
+          contractService,
+          LinkKind.Request,
+          key,
+          [bytes],
+        )
+        await sendSponsored(deps, [...announce, ...(gift?.calls ?? [])], op, gift?.scopes)
       },
     )
   } catch (e) {

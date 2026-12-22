@@ -99,7 +99,6 @@ export type ErrorCode =
   | "contact.unavailable"
   | "contact.unregistered"
   | "contact.requestMismatch"
-  | "contact.cannotReceive"
   /** The contact's tag is still on a retired rollup, so nothing reaches them yet; `data.tag` names it. */
   | "contact.notUpgraded"
   /** Another contact holds the address, tag, email or wallet. */

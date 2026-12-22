@@ -1,5 +1,5 @@
-// Guard: a failed contacts read shows unavailable, not empty, and a failed decline opens the error
-// sheet once.
+// Guard: a failed contacts read shows unavailable, not empty, and declines that can't begin open
+// the error sheet once.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type StoredRequest } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/requests/NonContactRequestsScreen/NonContactRequestsScreen.copy"
+import { declineOperationId } from "@obsidion/wallet-features/flows/requests/requestPosts"
 import { NonContactRequestsScreen } from "../../../src/ui/requests/NonContactRequestsScreen"
 import { errorMessage } from "../../../src/errors/catalog"
 import type { ErrorModalPayload } from "../../../src/errors/errorModal"
@@ -69,16 +70,18 @@ describe("declining a request from someone outside the contact book", () => {
   })
   afterEach(() => unsubscribe())
 
-  /** Three pending requests; a decline of one `failing` names rejects. */
+  /** Three pending requests; the decline of one `failing` names can't be saved. */
   async function open(failing: readonly string[]) {
     const session = openTestSession({ wallet: { networkId: "0xnet" } })
     await session.registrations.ready
     await session.requests.add(pending("r1", "mina"))
     await session.requests.add(pending("r2", "nora"))
     await session.requests.add(pending("r3", "olga"))
-    const declined = session.requests.decline.bind(session.requests)
-    vi.spyOn(session.requests, "decline").mockImplementation((id) =>
-      failing.includes(id) ? Promise.reject(new Error("disk full")) : declined(id),
+    const begin = session.operations.begin.bind(session.operations)
+    vi.spyOn(session.operations, "begin").mockImplementation((input, ...rest) =>
+      failing.some((id) => input.operationId === declineOperationId(id))
+        ? Promise.reject(new Error("disk full"))
+        : begin(input, ...rest),
     )
     await act(async () =>
       root.render(
@@ -99,22 +102,22 @@ describe("declining a request from someone outside the contact book", () => {
     })
   const undeclined = () => errorMessage(new WalletError("request.undeclined"))
 
-  it("opens the error sheet when a decline fails", async () => {
+  it("opens the error sheet when a decline can't begin", async () => {
     await open(["r1", "r2", "r3"])
     const decline = await button(copy.decline)
     await act(async () => decline.click())
     await vi.waitFor(() => expect(sheets.map((s) => s.message)).toEqual([undeclined()]))
   })
 
-  it("declines the rest, then opens one sheet, when Decline all's declines fail", async () => {
+  it("begins the rest, then opens one sheet, when some of Decline all's declines can't begin", async () => {
     const session = await open(["r1", "r2"])
     const declineAll = await button(copy.declineAll)
     await act(async () => declineAll.click())
     // The button comes back once the loop has run past every request.
     await vi.waitFor(() => expect(declineAll.disabled).toBe(false))
     expect(sheets.map((s) => s.message)).toEqual([undeclined()])
-    expect((await session.requests.get("r3"))?.status).toBe("declined")
-    expect((await session.requests.get("r1"))?.status).toBe("pending")
-    expect((await session.requests.get("r2"))?.status).toBe("pending")
+    expect(session.operations.view.get().records.map((r) => r.operationId)).toEqual([
+      declineOperationId("r3"),
+    ])
   })
 })

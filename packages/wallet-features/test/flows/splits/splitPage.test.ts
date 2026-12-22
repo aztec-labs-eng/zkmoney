@@ -113,6 +113,19 @@ it("puts a share its payer says is paid first among those owing, with the way th
   ])
 })
 
+it("shows a declined share as declined, and still to pay", () => {
+  const requests = [
+    ...sources.requests.filter((r) => r.id !== "r1"),
+    request(1, { status: "declined" }),
+  ]
+  const view = splitPageView(record, { ...sources, requests })
+  expect(view.owing.map((row) => [row.share, row.status])).toEqual([
+    [2, "claimed"],
+    [1, "declined"],
+  ])
+  expect(view.everyonePaid).toBe(false)
+})
+
 it("lists an open place its payer says is paid among those owing, out of the open places", () => {
   const requests = [
     ...sources.requests.filter((r) => r.id !== "r5"),

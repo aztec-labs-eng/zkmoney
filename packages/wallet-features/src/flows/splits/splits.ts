@@ -1,8 +1,9 @@
 /**
  * The account's split bills. A split is one link record under a key the master secret derives from
  * the split's index, and one outgoing request per share. Saving one publishes it in one sponsored tx
- * with no passkey; each change to a share's state publishes its next version, so every payer
- * holding the link sees who has paid. A new device counts the splits back up from the chain.
+ * with no passkey, which also tells each tagged payer of their share; each change to a share's state
+ * publishes its next version, so every payer holding the link sees who has paid. A new device counts
+ * the splits back up from the chain.
  */
 import { hexToBytes, type Hex } from "viem"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
@@ -25,30 +26,46 @@ import {
   type Session,
   type Split,
   type SplitPayer,
+  type SplitRecord,
   type Splits,
   type Task,
   type Write,
 } from "@obsidion/front-core/headless"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { bundledLinkLocator, linkRecordPayloads, LinkKind, type LinkKey } from "@obsidion/sdk"
+import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
+import {
+  bundledLinkLocator,
+  fillerPost,
+  linkAnnounceInteractions,
+  linkRecordPayloads,
+  LinkKind,
+  MAX_SPONSORED_CALLS,
+  NOTICEBOARD_POSTS_PER_CALL,
+  noticeboardPostInteractions,
+  type LinkKey,
+} from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { runBegunOperation, type BegunOptions } from "../../operations/operations"
+import {
+  runBegunOperation,
+  type BegunOptions,
+  type OperationInput,
+} from "../../operations/operations"
 import { CODE_ADDRESS_MAX_AGE_MS } from "../../receive/receiveCode"
 import { fmt } from "../../fmt"
 import copy from "../../splits/splits.copy"
-import { requestBroadcaster } from "../contacts/inbox"
 import { payAmount } from "../requests/payMethods"
 import { verifyTag } from "../contacts/registryResolution"
-import { resolveXmtpAddress } from "../contacts/requestActions"
-import { announceOutgoingRequest } from "../contacts/requestFlow"
 import type { SipaAddresses } from "../deposit/sipaAddresses"
 import { payDetailsRef, type PayDetailsSession } from "../payDetails/payDetails"
-import { announceLink, beginPublish, BY_TASK } from "../requests/shortRequest"
+import { openPosts, type PostSession } from "../requests/requestPosts"
+import { giftVouchers, voucherSponsor } from "../requests/requestVouchers"
+import { beginPublish, BY_TASK, sendSponsored } from "../requests/shortRequest"
 import { shortSplitUrl } from "../shortLinks"
 
 /** What the split flows read of the session. */
 export type SplitSession = PayDetailsSession &
-  Pick<Session, "db" | "identity" | "token" | "network" | "sipaDeposits" | "xmtpClient"> & {
+  PostSession &
+  Pick<Session, "token" | "network" | "sipaDeposits"> & {
     page: Page
     splits: Splits | null
     requests: Requests
@@ -72,8 +89,6 @@ export interface CreatedSplit {
   index: number
   /** The link every payer opens. */
   url: string
-  /** The tagged shares whose request did not reach their payer's wallet. */
-  unsent: readonly number[]
 }
 
 /** Every chain read of the split indexes stops after this many, so a pass has a fixed budget. */
@@ -114,31 +129,199 @@ const publishing = (operationId: string, split: Split, flow: "split" | "split-up
 
 /** A saved version of a split, and the Operation that publishes it. */
 interface Saved {
+  index: number
   key: LinkKey
   version: number
   split: Split
   operationId: string
+  /** The chain holds no version yet, so the payers have heard nothing. */
+  first: boolean
+}
+
+/** A sponsored tx that follows a split's record: posts to tagged payers, or vouchers for the rest. */
+export interface FollowUp {
+  operationId: string
+  kind: "posts" | "vouchers"
+  shares: readonly number[]
+}
+
+/** Every tx that can follow split `index`'s record. The ids stay the same, so a failed one runs again. */
+function followUps(split: Split, index: number): FollowUp[] {
+  const shares = [...split.shares.keys()]
+  const tagged = shares.filter((share) => "tag" in split.shares[share]!.payer)
+  const others = split.payDetails?.methods.length
+    ? shares.filter((share) => !tagged.includes(share))
+    : []
+  const txs: FollowUp[] = []
+  if (tagged.length)
+    txs.push({ operationId: `split-shares_${index}`, kind: "posts", shares: tagged })
+  for (let at = 0; at < others.length; at += MAX_SPONSORED_CALLS)
+    txs.push({
+      operationId: `split-vouchers_${index}_${at / MAX_SPONSORED_CALLS}`,
+      kind: "vouchers",
+      shares: others.slice(at, at + MAX_SPONSORED_CALLS),
+    })
+  return txs
+}
+
+/**
+ * How split `index` first goes out: the tagged shares whose posts fit in the tx of its record, which
+ * takes `recordCalls` calls, and the txs that follow it.
+ */
+export function planFirstPublish(
+  split: Split,
+  index: number,
+  recordCalls: number,
+): { posts: readonly number[]; after: readonly FollowUp[] } {
+  const after = followUps(split, index)
+  const posts = after.find((tx) => tx.kind === "posts")?.shares ?? []
+  const postCalls = Math.ceil(posts.length / NOTICEBOARD_POSTS_PER_CALL)
+  return recordCalls + postCalls <= MAX_SPONSORED_CALLS
+    ? { posts, after: after.filter((tx) => tx.kind !== "posts") }
+    : { posts: [], after }
+}
+
+/** The calls that tell the payers of tagged `shares`, in 8 posts or 16 so nobody can count them. */
+async function shareCalls(
+  session: SplitSession,
+  kit: SignerKit,
+  { key, split }: Pick<Saved, "key" | "split">,
+  shares: readonly number[],
+): Promise<ContractFunctionInteraction[]> {
+  if (shares.length === 0) return []
+  const posts = await openPosts(session, kit)
+  const padded = Math.ceil(shares.length / NOTICEBOARD_POSTS_PER_CALL) * NOTICEBOARD_POSTS_PER_CALL
+  return noticeboardPostInteractions(
+    kit.wallet,
+    kit.contractService,
+    await Promise.all(
+      Array.from({ length: padded }, async (_, i) => {
+        const share = shares[i]
+        const payer = share === undefined ? undefined : split.shares[share]!.payer
+        if (share === undefined || !payer || !("tag" in payer)) return fillerPost()
+        const found = await verifyTag(session.page, payer.tag)
+        // A tag that lost its account since the split was saved has nobody to tell.
+        if (!found) return fillerPost()
+        return posts.to(found.l2Address, { type: "splitShare", splitSeed: key.seed, share })
+      }),
+    ),
+  )
+}
+
+/** A follow-up's Operation: the bell lists requests to people, and never lists vouchers. */
+const following = (
+  { operationId, kind, shares }: FollowUp,
+  split: Split,
+  options?: BegunOptions,
+): OperationInput & BegunOptions => ({
+  operationId,
+  flow: kind === "posts" ? "request" : "split-update",
+  summary: fmt(copy.sharesSummary, {
+    total: payAmount(
+      split.token.decimals,
+      shares.reduce((sum, share) => sum + split.shares[share]!.amountAtomic, 0n),
+    ),
+    count: shares.length,
+  }),
+  ...((options?.background || kind === "vouchers") && { background: true }),
+})
+
+/** Sends a follow-up whose Operation has begun. `splitsPublish` sends a failed one again. */
+function sendFollowUp(
+  session: SplitSession,
+  kit: SignerKit,
+  saved: Pick<Saved, "key" | "split">,
+  tx: FollowUp,
+  options?: BegunOptions,
+): Promise<void> {
+  const { background = false } = following(tx, saved.split, options)
+  return runBegunOperation(
+    session,
+    flowCancelled(session.page.platform),
+    tx.operationId,
+    async (op) => {
+      const deps = { session, ...kit }
+      if (tx.kind === "posts")
+        return sendSponsored(deps, await shareCalls(session, kit, saved, tx.shares), op)
+      const voucher = await voucherSponsor(session.page, kit)
+      if (!voucher) return
+      const ids = tx.shares.map((share) => splitShareRequestId(saved.key.seed, share))
+      const { calls, scopes } = await giftVouchers(deps, voucher, ids)
+      await sendSponsored(deps, calls, op, scopes)
+    },
+    { background },
+  )
 }
 
 /**
  * Publishes a saved version of a split as the Operation its save began, `background` when a Task
- * began it. Resolves once it is sent, and throws when it fails: `splitsPublish` publishes a failed
- * one again.
+ * began it. The first one also tells the tagged payers of their shares. Resolves once it is sent, and
+ * throws when it fails: `splitsPublish` publishes a failed one again.
+ *
+ * The follow-ups begin in the write that saves the record's hash, so a tab that closes before they
+ * go out leaves them failed, for `splitsPublish` to send. They wait for the record to land, because
+ * a payer's wallet drops a share whose split it can't read.
  */
-function publish(
+async function publish(
   session: SplitSession,
   kit: SignerKit,
-  { key, version, split, operationId }: Saved,
+  saved: Saved,
   options?: BegunOptions,
 ): Promise<void> {
+  const { index, key, version, split, operationId, first } = saved
+  const { operations, page, db } = session
   const payloads = linkRecordPayloads({ version, bytes: encodeSplit(split) })
-  return runBegunOperation(
-    session,
-    flowCancelled(session.page.platform),
-    operationId,
-    (op) => announceLink({ session, ...kit }, LinkKind.Split, key, payloads, op),
-    options,
-  )
+  const plan =
+    first && !split.cancelled
+      ? planFirstPublish(split, index, payloads.length)
+      : { posts: [], after: [] }
+  const begun: FollowUp[] = []
+  const sent = async (txHash: string) => {
+    const records = await loadRecords(operations.view)
+    const done = new Set(records.filter((r) => r.state !== "failed").map((r) => r.operationId))
+    await db.write(async (w) => {
+      if (!(await operations.apply(operationId, { type: "sent", txHash }, w)))
+        throw new WalletError("invariant", "operation: no record for its sent")
+      for (const tx of plan.after) {
+        if (done.has(tx.operationId)) continue
+        const at = page.now()
+        begun.push(tx)
+        await operations.begin(following(tx, split, options), at, w)
+        await operations.apply(tx.operationId, { type: "handedOff", at }, w)
+      }
+    })
+  }
+  try {
+    await runBegunOperation(
+      session,
+      flowCancelled(page.platform),
+      operationId,
+      async () => {
+        const { wallet, contractService } = kit
+        const calls = [
+          ...(await linkAnnounceInteractions(
+            wallet,
+            contractService,
+            LinkKind.Split,
+            key,
+            payloads,
+          )),
+          ...(await shareCalls(session, kit, saved, plan.posts)),
+        ]
+        await sendSponsored({ session, ...kit }, calls, { operationId, sent })
+      },
+      options,
+    )
+  } catch (error) {
+    const failed = { type: "failed", cause: "interrupted", at: page.now(), quiet: true } as const
+    for (const tx of begun) {
+      await bestEffort("storage.unavailable", operations.apply(tx.operationId, failed))
+      operations.release(tx.operationId)
+    }
+    throw error
+  }
+  for (const tx of begun)
+    await bestEffort("request.undelivered", sendFollowUp(session, kit, saved, tx, options))
 }
 
 const operationIdOf = (index: number, version: number) =>
@@ -160,37 +343,10 @@ async function nextIndex(session: SplitSession, kit: SignerKit): Promise<number>
   throw new WalletError("unknown", "too many splits to count")
 }
 
-/** Sends each tagged share's request to its payer's wallet; returns the shares it did not reach. */
-async function announceShares(
-  session: SplitSession,
-  networkId: string,
-  rows: ReturnType<typeof splitShareRows>,
-  token: Split["token"],
-): Promise<number[]> {
-  const broadcaster = requestBroadcaster(session)
-  const unsent: number[] = []
-  for (const [share, row] of rows.entries()) {
-    if (row.kind !== "contact") continue
-    const delivered =
-      !!broadcaster &&
-      !!row.requesterTag &&
-      (await announceOutgoingRequest(row, {
-        broadcaster,
-        resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
-        requesterTag: row.requesterTag,
-        networkId,
-        token,
-      }))
-    if (!delivered) unsent.push(share)
-  }
-  return unsent
-}
-
 /**
  * Saves a new split under the account's next index: the split and its share requests in one write,
- * then its publish as an Operation, then each tagged share's request to its payer. An open place
- * is paid at the split's own deposit address, when the account has one ready. A tag with no
- * account refuses the split before anything is saved.
+ * then its publish as an Operation. An open place is paid at the split's own deposit address, when
+ * the account has one ready. A tag with no account refuses the split before anything is saved.
  */
 export async function createSplit(session: SplitSession, input: NewSplit): Promise<CreatedSplit> {
   const store = storeOf(session)
@@ -234,19 +390,17 @@ export async function createSplit(session: SplitSession, input: NewSplit): Promi
   const key = await keyAt(session, index)
   const version = 1
   const operationId = operationIdOf(index, version)
-  const networkId = kit.wallet.networkId
-  const rows = splitShareRows(split, index, key.seed, networkId)
+  const rows = splitShareRows(split, index, key.seed, kit.wallet.networkId)
   await beginPublish(session, publishing(operationId, split, "split"), async (w) => {
     const saved = await store.apply({ type: "saved", index, version, operationId, ...split }, w)
     for (const row of rows) await session.requests.add(row, w)
     return saved
   })
-  void bestEffort("unknown", publish(session, kit, { key, version, split, operationId }))
-  const unsent = await announceShares(session, networkId, rows, split.token)
+  const saved = { index, key, version, split, operationId, first: true }
+  void bestEffort("unknown", publish(session, kit, saved))
   return {
     index,
     url: shortSplitUrl(session.page.platform.links, key.seed, session.network),
-    unsent,
   }
 }
 
@@ -286,7 +440,7 @@ async function adopt(
 /**
  * Split `index`'s next version: `change` applied to the newest this device or the chain holds,
  * one version past both, so readers never keep an older one. `ahead` is the chain's version when it
- * is newer than this device's. It reads the chain and writes nothing.
+ * is newer than this device's, and `first` whether it has none. It reads the chain and writes nothing.
  */
 async function nextVersion(
   session: SplitSession,
@@ -301,7 +455,8 @@ async function nextVersion(
   const ahead = found && found.version > held.version ? found : undefined
   const split = change(splitOf(ahead ?? held))
   const version = Math.max(found?.version ?? 0, held.version) + 1
-  return { index, key, version, split, operationId: operationIdOf(index, version), ahead }
+  const operationId = operationIdOf(index, version)
+  return { index, key, version, split, operationId, ahead, first: !found }
 }
 
 type NextVersion = Awaited<ReturnType<typeof nextVersion>>
@@ -405,22 +560,18 @@ export async function cancelSplit(session: SplitSession, index: number): Promise
   void bestEffort("unknown", publish(session, kit, await saveCancel(session, kit, index)))
 }
 
-/** Sends tagged share `share` of split `index` to its payer's wallet again. */
-export async function sendShareAgain(
+/** Sends split `record`'s failed follow-up again, unless nobody it is for owes any more. */
+async function sendFollowUpAgain(
   session: SplitSession,
-  index: number,
-  share: number,
-): Promise<boolean> {
-  const held = storeOf(session)
-    .view.get()
-    .records.find((r) => r.index === index)
-  if (!held) return false
-  const { seed } = await keyAt(session, index)
-  const row = await session.requests.get(splitShareRequestId(seed, share))
-  if (!row) return false
-  const kit = await signerKitOf(session)
-  const unsent = await announceShares(session, kit.wallet.networkId, [row], held.token)
-  return unsent.length === 0
+  kit: SignerKit,
+  record: SplitRecord,
+  tx: FollowUp,
+): Promise<void> {
+  const split = splitOf(record)
+  if (tx.shares.every((share) => split.shares[share]!.state !== "owed")) return
+  const saved = { key: await keyAt(session, record.index), split }
+  await beginPublish(session, following(tx, split, BY_TASK), async () => true, BY_TASK)
+  await sendFollowUp(session, kit, saved, tx, BY_TASK)
 }
 
 /** Cancels split `index`'s share requests still owed, once its cancel landed. */
@@ -448,8 +599,9 @@ const BACKOFF = { baseMs: 60_000, maxMs: 3_600_000 }
  * seen, a split another device made since, and what another device did to a held one.
  * `splitsPublish` publishes a split's next version whenever a share's request reads paid, or unpaid
  * after a reorg, so payers see it. It also publishes again a version whose publish failed, a tab
- * that closed before it was sent included, and a cancelled split stays cancelled. Its publishes
- * are background. It tries every split in a pass, then backs off when any of them failed.
+ * that closed before it was sent included, and a cancelled split stays cancelled. Once the split is
+ * published, it sends again a follow-up that failed. Its sends are background. It tries every split
+ * in a pass, then backs off when any of them failed.
  */
 export function splitTasks(session: SplitSession): Task[] {
   const store = session.splits
@@ -507,7 +659,18 @@ export function splitTasks(session: SplitSession): Task[] {
           continue
         }
         const changed = !cancelled && !!splitWithRequestStates(record, index, requests)
-        if (!unpublished && !changed) continue
+        if (!unpublished && !changed) {
+          if (publishing === "local" || publishing === "sent") continue
+          for (const tx of followUps(splitOf(record), index)) {
+            if (state.get(tx.operationId) !== "failed") continue
+            const done = await bestEffort(
+              "request.undelivered",
+              sendFollowUpAgain(session, kit, record, tx).then(() => true),
+            )
+            if (!done) unsent++
+          }
+          continue
+        }
         const sent = cancelled
           ? saveCancel(session, kit, index, BY_TASK).then((next) =>
               publish(session, kit, next, BY_TASK),

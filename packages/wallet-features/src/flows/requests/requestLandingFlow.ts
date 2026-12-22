@@ -41,7 +41,7 @@ import {
   type SignedInLanding,
   type SignedInLandingEvent,
 } from "./requestLandingTransition"
-import { reportPaidAnotherWay, type RequestReport } from "./requestReports"
+import type { RequestReports } from "./requestReports"
 
 /** The registry's identity refusals: final, so the payer gets no retry. */
 const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])
@@ -261,14 +261,12 @@ export interface AccountlessRequestDeps extends LandingDeps {
   acceptedTokens?: () => Promise<readonly Address[]>
 }
 
-/** What a payer tells the requester; a test or a demo replaces the messaging client's. */
-export interface RequestReports {
-  paidAnotherWay(report: RequestReport, method: number): Promise<void>
-}
+export type { RequestReports }
 
 export interface AccountlessLandingDeps extends AccountlessRequestDeps {
   page: AccountlessRequestDeps["page"] & Page
-  reports?: RequestReports
+  /** What tells the requester of a payment made another way. */
+  reports: RequestReports
   /** What this device told requesters it paid: the page's unless a test replaces it. */
   claims?: PaidClaims
 }
@@ -286,8 +284,6 @@ export interface AccountlessRequestFlow {
   back(): void
   /** The payer paid by the way on screen: the requester hears so, and confirms it. */
   sent(): void
-  /** Says again that the payer paid, for a requester who may not have heard. */
-  remind(): void
 }
 
 /** The packet's payee, token and amount, or why the payer can't pay it. */
@@ -354,13 +350,10 @@ export async function resolvePanel({
  * An accountless payer's landing. Each attempt resolves once: a replayed start shares the
  * attempt's resolve, and only the latest attempt's answer reaches the panel. A payer who paid by one
  * of the requester's own ways says so, and the requester confirms it. The claim stays on this device,
- * so the link opens on it again, and Remind says it again.
+ * so the link opens on it again.
  */
 export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): AccountlessRequestFlow {
-  const { page, packet } = deps
-  const reports: RequestReports = deps.reports ?? {
-    paidAnotherWay: (report, method) => reportPaidAnotherWay(page, report, method),
-  }
+  const { page, packet, reports } = deps
   const claims = deps.claims ?? page.paidClaims
   const state = memoryStore<AccountlessPanel>({ kind: "loading" })
   const dispatch = (event: AccountlessPanelEvent) =>
@@ -371,10 +364,8 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
   let shown: AbortSignal | undefined
   /** Tells the requester the payer paid by `method`, and keeps the claim on this device. */
   const claim = async (method: number): Promise<Claim> => {
-    const { requestId, requesterTag, networkId } = packet
-    // A Receive code names no network: it is the payer page's own, the rollup the tab verified.
-    const network = networkId || (await deps.rollupAddress())
-    await reports.paidAnotherWay({ requestId, requesterTag, networkId: network }, method)
+    const { requestId, requesterTag } = packet
+    await reports.paidAnotherWay({ requestId, requesterTag }, method)
     const at = page.now()
     await bestEffort("unknown", claims.save({ requestId, method, at }))
     return { method, at }
@@ -415,16 +406,6 @@ export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): Accoun
       void claim(now.method).then(
         (said) => !signal?.aborted && dispatchWay({ type: "reported", claim: said }),
         (error: unknown) => !signal?.aborted && dispatchWay({ type: "reportFailed", error }),
-      )
-    },
-    remind() {
-      const now = way.get()
-      if (now.step !== "sent" || now.remind?.kind === "sending") return
-      const signal = shown
-      dispatchWay({ type: "reminding" })
-      void claim(now.claim.method).then(
-        (said) => !signal?.aborted && dispatchWay({ type: "reminded", claim: said }),
-        (error: unknown) => !signal?.aborted && dispatchWay({ type: "remindFailed", error }),
       )
     },
   }

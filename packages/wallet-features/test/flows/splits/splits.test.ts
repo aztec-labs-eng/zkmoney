@@ -2,12 +2,16 @@
 /**
  * A split share's paid state has one owner, its request: a confirm writes only the request, and
  * `splitsPublish` publishes the share from it. A cancel closes the split's requests once it lands.
- * A version another device published reaches this device's requests before it publishes again.
+ * A version another device published reaches this device's requests before it publishes again. The
+ * first publish tells the tagged payers of their shares, and so does a second try of it.
  */
 import { afterEach, expect, it, vi } from "vitest"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import {
   createOperations,
+  createProver,
   createRequests,
   createSplits,
   encodeSplit,
@@ -20,13 +24,24 @@ import {
   startRuntime,
   type Split,
 } from "@obsidion/front-core/headless"
-import { bundledLinkLocator, linkRecordPayloads, LinkKind, sealLinkPayload } from "@obsidion/sdk"
+import {
+  bundledLinkLocator,
+  bundledNoticeboard,
+  getHardcodedArtifact,
+  linkRecordPayloads,
+  LinkKind,
+  loadClaimFpcPolicy,
+  RAIL_REGISTERED,
+  sealLinkPayload,
+} from "@obsidion/sdk"
 import {
   cancelSplit,
   confirmSharePaid,
+  planFirstPublish,
   splitTasks,
   type SplitSession,
 } from "../../../src/flows/splits/splits"
+import { messageAccount } from "../../../../sdk/test/utils/noticeboard/fakeNoticeboard"
 import { later, sessions } from "../../../../front-core/test/engine/taskTable"
 
 const NET = "0xnet"
@@ -341,3 +356,138 @@ it("reads a split another device made, past more owed splits than one pass re-re
 
   await eventually(() => expect(splits.view.get().records.map((r) => r.index)).toContain(70))
 })
+
+it("sends the tagged shares with the split's record, and each other payer's voucher after it", () => {
+  const share = (payer: Split["shares"][number]["payer"]) =>
+    ({ payer, amountAtomic: 1n, state: "owed" } as const)
+  const split = (tagged: number, others: number): Split => ({
+    ...SPLIT,
+    shares: [
+      ...Array.from({ length: tagged }, (_, i) => share({ tag: `payer${i}` })),
+      ...Array.from({ length: others }, () => share({ open: true })),
+    ],
+  })
+  const indexes = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i)
+  expect(planFirstPublish(split(9, 7), 3, 3)).toEqual({ posts: indexes(0, 9), after: [] })
+  // Four calls of record and two of posts are past the five one tx holds.
+  expect(planFirstPublish(split(9, 7), 3, 4)).toEqual({
+    posts: [],
+    after: [{ operationId: "split-shares_3", kind: "posts", shares: indexes(0, 9) }],
+  })
+  const withWays = {
+    ...split(9, 7),
+    payDetails: { methods: [1] } as unknown as NonNullable<Split["payDetails"]>,
+  }
+  expect(planFirstPublish(withWays, 3, 1)).toEqual({
+    posts: indexes(0, 9),
+    after: [
+      { operationId: "split-vouchers_3_0", kind: "vouchers", shares: indexes(9, 5) },
+      { operationId: "split-vouchers_3_1", kind: "vouchers", shares: indexes(14, 2) },
+    ],
+  })
+})
+
+/** The policy of a rail that sponsors any call. */
+async function anyCall() {
+  const root = "0x132c3179e1b98a786a84be2824a607a50271804d108870905f64b3e80fb5e141"
+  const zero = "0x" + "00".repeat(32)
+  const entries = [{ kind: 4, target: zero, selector: zero, maxFee: "20160000000000000000" }]
+  const rails = [{ name: RAIL_REGISTERED, gate: "nameClaim", policy: { root, entries } }]
+  const { rail } = await loadClaimFpcPolicy(
+    {
+      getContractRecord: async () => ({
+        meta: { policyManifest: { version: 2, depth: 6, rails } },
+      }),
+    } as never,
+    RAIL_REGISTERED,
+  )
+  return rail.policy
+}
+
+/** Gives `session` a wallet that sends, a sponsor and a Registry; returns how many calls each tx held. */
+async function sending(session: SplitSession, node: Node): Promise<number[]> {
+  const sent: number[] = []
+  const wallet = later<unknown>("wallet")
+  const contractService = later<unknown>("contractService")
+  const account = later<unknown>("account")
+  wallet.ready({
+    node,
+    networkId: NET,
+    pxe: {
+      getContractArtifact: async () => ({}),
+      getContractInstance: async () => ({ originalContractClassId: Fr.ONE }),
+    },
+    sendTx: async (
+      payload: { extraHashedArgs: unknown[] },
+      { onTxHash }: { onTxHash(txHash: string): Promise<void> },
+    ) => {
+      await onTxHash("0x" + "02".repeat(32))
+      sent.push(payload.extraHashedArgs.length)
+    },
+  })
+  const classes = (name: string) =>
+    name === DEFAULT_CONTRACTS.noticeboard ? bundledNoticeboard : bundledLinkLocator
+  contractService.ready({
+    getConfiguredClassId: () => undefined,
+    getKnownClassIds: (name: never) => classes(name).getKnownClassIds(name),
+    getArtifactForClass: (id: never, name: never) => classes(name).getArtifactForClass(id, name),
+  })
+  account.ready(await messageAccount())
+  const ada = (await messageAccount()).getAddress().toString()
+  Object.assign(session, {
+    wallet: wallet.service,
+    contractService: contractService.service,
+    account: account.service,
+    transfers: { all: async () => [] },
+  })
+  Object.assign(session.page, {
+    prover: createProver({ now: () => 0 }),
+    chain: { resolveTag: async () => ({ status: "resolved", l2Address: ada }) },
+    sponsors: {
+      context: async () => ({
+        fpcAddress: AztecAddress.fromStringUnsafe("0x" + "0a".repeat(32)),
+        fpcArtifact: await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc),
+        railId: 0,
+        gate: "nameClaim",
+        policy: await anyCall(),
+      }),
+    },
+  })
+  return sent
+}
+
+it.each([
+  {
+    what: "its record failed and nothing is on chain",
+    chain: noSplits,
+    failed: "split_0_1",
+    calls: 2,
+  },
+  {
+    what: "its record landed and a later version failed",
+    chain: chainWith(SPLIT, 1),
+    failed: "split_0_1",
+    calls: 1,
+  },
+  {
+    what: "its record landed and the shares alone failed",
+    chain: chainWith(SPLIT, 1),
+    failed: "split-shares_0",
+    calls: 1,
+  },
+])(
+  "tells the payers again only when they heard nothing: $what",
+  async ({ chain, failed, calls }) => {
+    const { session, operations } = await seeded(chain)
+    const sent = await sending(session, chain)
+    await operations.begin({ operationId: failed, flow: "split", summary: "Split" }, 0)
+    await operations.apply(failed, { type: "handedOff", at: 0 })
+    operations.release(failed)
+    await reload(operations)
+    run(session, "splitsPublish")
+
+    await eventually(() => expect(sent).toEqual([calls]))
+    await settled()
+    expect(sent).toEqual([calls])
+  },
+)

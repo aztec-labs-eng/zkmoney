@@ -15,8 +15,11 @@ import {
 /** Who a row names: a tag, a name, the wallet address that paid an open place, or nobody yet. */
 export type ShareWho = { tag: string } | { name: string } | { address: string } | { open: true }
 
-/** `claimed`: its payer said they paid another way, and the requester has yet to confirm it. */
-export type ShareStatus = "paid" | "paidOutside" | "claimed" | "owed"
+/**
+ * `claimed`: its payer said they paid another way, and the requester has yet to confirm it.
+ * `declined`: its payer won't pay it.
+ */
+export type ShareStatus = "paid" | "paidOutside" | "claimed" | "declined" | "owed"
 
 export interface SplitShareRow {
   share: number
@@ -114,6 +117,8 @@ const statusOf = (request: PaymentRequest): ShareStatus =>
       : "paid"
     : request.claimedPaid
     ? "claimed"
+    : request.status === "declined"
+    ? "declined"
     : "owed"
 
 /**

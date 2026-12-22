@@ -98,3 +98,59 @@ test("a person is asked, declines one request and pays the other, then gets a sh
   await navigateTo(payer.page, "Requests")
   await appears(payer.page.getByTestId("requests").getByText("Cabin"))
 })
+
+test("a payer with no account says they paid a share their own way, and the requester confirms it", async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(2 * FLOW_TIMEOUT)
+  const { page } = await person(browser, baseURL, "vr")
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+
+  await navigateTo(page, "Portfolio")
+  await page.getByRole("button", { name: /^Split a bill/ }).click()
+  await page.getByLabel("Bill total").fill("20")
+  await page.getByLabel("Note (optional)").fill("Museum")
+  await page.getByLabel("Add a name or @tag").fill("Sam")
+  await page.getByRole("button", { name: "Add", exact: true }).first().click()
+  await page.getByRole("button", { name: "Continue" }).click()
+  await page.getByRole("button", { name: "Add a way to pay" }).click()
+  await page.getByRole("button", { name: "Something else" }).click()
+  await page.getByLabel("Email or PayPal.Me link").fill("e2e@example.com")
+  await page.getByRole("button", { name: "Add payment method" }).click()
+  await page.getByRole("button", { name: "Create link" }).click()
+  await page.getByRole("button", { name: "Copy link" }).click()
+  const link = new URL(await page.evaluate(() => navigator.clipboard.readText()))
+
+  // The payer's browser holds the link and nothing else.
+  const visitor = await (await browser.newContext({ baseURL })).newPage()
+  forwardBrowserProblems(visitor, "visitor")
+  await expect
+    .poll(
+      async () => {
+        await mineBlocks(1)
+        await visitor.goto(`${link.pathname}${link.hash}`)
+        return visitor
+          .getByText("Sam", { exact: true })
+          .waitFor({ timeout: 15_000 })
+          .then(
+            () => true,
+            () => false,
+          )
+      },
+      { timeout: 300_000 },
+    )
+    .toBe(true)
+  await visitor.getByText("Sam", { exact: true }).click()
+  await visitor.getByRole("button", { name: "Continue" }).click()
+  await visitor.getByRole("button", { name: /PayPal/ }).click()
+  // The voucher follows the split in a transaction of its own.
+  await mineBlocks(2)
+  await visitor.getByRole("button", { name: "I’ve sent it" }).click()
+  await appears(visitor.getByText(/Waiting for .* to confirm/))
+
+  await appears(page.getByText("Says they paid by PayPal"))
+  await page.getByRole("button", { name: "Confirm", exact: true }).click()
+  await page.getByRole("button", { name: "Yes, it arrived" }).click()
+  await expect(page.getByText(/Confirmed by you/)).toBeVisible({ timeout: 60_000 })
+})

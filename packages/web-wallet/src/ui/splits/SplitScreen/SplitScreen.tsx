@@ -53,12 +53,11 @@ export function SplitScreen() {
   const session = useSession()
   const { contacts } = useContactDirectory()
   const routed = useLocation().state as SplitLocationState | null
-  const unsent = routed?.unsent ?? []
   const back = routed?.created ? () => navigate(REQUESTS_PATH, { replace: true }) : historyBack
   const { record, view, loaded } = useSplitPage(session, index)
   const flow = useScreenFlow(
     { cancelled: () => navigate(REQUESTS_PATH, { replace: true }) },
-    (latest) => openSplitPageFlow({ session, index, unsent }, latest),
+    (latest) => openSplitPageFlow({ session, index }, latest),
   )
   const s = useStore(flow.state)
   const today = useStore(session.page.wallClock, localDay)
@@ -68,7 +67,6 @@ export function SplitScreen() {
           errorCopy(new WalletError(s.failed.code, undefined, { data: s.failed.data }))) ||
         line
       : undefined
-  const resendFailed = failedLine("resend", copy.notSent)
   const { copied, copy: copyLink, share } = useLinkSharing(session.page, s.url, copy.shareTitle)
   const phone = usePhoneLayout()
   const [full, setFull] = useState(false)
@@ -152,14 +150,10 @@ export function SplitScreen() {
             ? fmt(copy.saysPaid, { method: payWayInline(method) })
             : fmt(copy.saysPaidAmount, { amount: usd(row.amount), method: payWayInline(method) })
           : copy.saysPaidAnotherWay
-        : s.unsent.includes(row.share)
-        ? copy.notSent
-        : line(tagLine(row.who), copy.hasntPaid)
+        : line(tagLine(row.who), row.status === "declined" ? copy.declined : copy.hasntPaid)
     const trailing =
       row.status === "claimed" ? (
         chip(copy.confirm, () => flow.openConfirm(row.share))
-      ) : s.unsent.includes(row.share) ? (
-        chip(copy.sendAgain, () => void flow.resend(row.share))
       ) : view.even ? undefined : (
         <span className={styles.owed}>{usd(row.amount)}</span>
       )
@@ -242,7 +236,6 @@ export function SplitScreen() {
                   ))}
             </div>
           </section>
-          {resendFailed && <span className="ww-receive__error">{resendFailed}</span>}
           {view.cancelled ? (
             <InfoBox>{copy.cancelled}</InfoBox>
           ) : view.everyonePaid ? (

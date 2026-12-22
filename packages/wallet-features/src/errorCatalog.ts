@@ -150,7 +150,6 @@ export const errorCatalog = {
     report: "user_not_registered",
   },
   "contact.requestMismatch": { ...failure, words: copy["contact.requestMismatch"] },
-  "contact.cannotReceive": { ...failure, words: copy["contact.cannotReceive"] },
   "contact.notUpgraded": { ...failure, report: null },
   "contact.duplicate": failure,
   "contact.nameTaken": failure,

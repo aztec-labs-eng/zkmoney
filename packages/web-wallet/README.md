@@ -12,6 +12,15 @@ rails, the browser platform seams, and the Playwright e2e.
 
 The [`run` skill](../../.claude/skills/run/SKILL.md) brings up the sandbox and this app. Its [wallet flows](../../.claude/skills/run/wallet-flows.md#the-web-wallet-e2e-suite) cover the Playwright e2e suite.
 
+## Try requests and splits on testnet
+
+Run `pnpm demo:testnet` from the repo root, then open http://localhost:5173. It serves the wallet
+against the dev testnet tier and a public Aztec node. Set `VITE_NODE_URL` to use another node.
+
+A passkey made on localhost is a new account, so register a name first: it takes a Sepolia deposit.
+To try both sides, sign in as a second account in another browser profile. A request or a share
+shows up within about a minute of its transaction.
+
 ## Pointing it at another network
 
 Every network-dependent value resolves once in `src/config/env.ts` — `resolveBootConfig()` runs

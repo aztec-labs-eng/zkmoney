@@ -61,7 +61,6 @@ export default {
   "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this request, so the payment was cancelled.",
-  "contact.cannotReceive": "This contact can't receive requests yet",
   "contact.unsaved": "This contact wasn't saved. Try again.",
   "contact.changed": "Contact details changed. Check the result and try again.",
   "contact.unverified": "Couldn't verify this contact. Try adding it again.",
