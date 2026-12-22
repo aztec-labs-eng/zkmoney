@@ -98,7 +98,8 @@ test("Total value waits for the Wallet, and can still climb while either account
   assert.equal(totalValue(WALLET, climbing)?.complete, false)
   assert.equal(totalValue({ ...WALLET, complete: false }, SAVINGS)?.complete, false)
   assert.deepEqual(totalValue(WALLET, { earning: "Earn up to 4.8%" }), {
-    ...WALLET,
+    atomic: "123456",
+    decimals: 2,
     complete: false,
   })
 })
@@ -116,6 +117,7 @@ const investing = (invest: Partial<EngineInvest>) =>
     tag: "maya",
     invest: {
       available: true,
+      complete: true,
       failed: false,
       total: TOTAL,
       lines: [ETH_LINE],
@@ -129,12 +131,16 @@ test("Accounts lists Invest only once the page has an asset to show", () => {
   assert.deepEqual(investAccount(investing({})), { value: TOTAL, note: "Ether" })
 })
 
-test("Total value adds Invest beside Savings, and climbs while Invest has no figure", () => {
+test("Total value adds Invest beside Savings, and keeps the rest while Invest has no figure", () => {
   const invest = { value: { atomic: "10000", decimals: 2, complete: true } }
   assert.deepEqual(totalValue(WALLET, SAVINGS, invest), {
     atomic: "134555",
     decimals: 2,
     complete: true,
   })
-  assert.deepEqual(totalValue(WALLET, undefined, {}), { ...WALLET, complete: false })
+  assert.deepEqual(totalValue(WALLET, SAVINGS, {}), {
+    atomic: "124555",
+    decimals: 2,
+    complete: false,
+  })
 })

@@ -74,7 +74,8 @@ export interface InvestDeposits {
 
 /**
  * The account's Invest deposit sheet. Each `deposit` replaces the last one's flow, which hands out
- * the account's deposit address and watches what it takes in of the asset.
+ * the account's deposit address and watches what it takes in of the asset. One still reading when a
+ * newer one is asked for fails as `aborted`.
  */
 export function openInvestDeposits(
   session: Session,
@@ -90,6 +91,9 @@ export function openInvestDeposits(
     async deposit({ id }) {
       if (registrationDepositOwed(session))
         throw new WalletError("invariant", "the account owes its registration deposit")
+      // Taken before the reads, so the last request asked wins, not the last to finish reading.
+      open?.abort()
+      const opened = (open = new AbortController())
       const asset = (await spotAssets.read()).find((a) => a.id === id)
       if (!asset) throw new WalletError("invariant", `no investing asset ${id}`)
       const coin = investDepositCoin(await tokens.read(), asset)
@@ -98,6 +102,8 @@ export function openInvestDeposits(
         loadDepositDisplayFacts(session.page, coin),
         arrivalMinutes(session),
       ])
+      if (opened.signal.aborted)
+        throw new WalletError("aborted", `the deposit into ${id} was replaced or closed`)
       const symbol = assetSymbol(words, id)
       const held: InvestDepositFacts = {
         id,
@@ -106,8 +112,6 @@ export function openInvestDeposits(
         coins: [coin.address, asset.held.underlying],
         facts,
       }
-      open?.abort()
-      const opened = (open = new AbortController())
       const flow = openInvestDepositFlow(session, asset, held.coins)
       const view = derived(
         [flow.state, flow.handOut.state, session.sipaDeposits.view] as const,

@@ -86,6 +86,8 @@ describe("selectInvestView", () => {
       selectInvestView(line(), ready(new Map()), READ, first, ["eth"], WORDS, undefined, SETTLED)
     expect(view(false).available).toBe(false)
     expect(view(true).available).toBe(true)
+    // Open on its listed asset, with the units still unread.
+    expect(view(true).complete).toBe(false)
   })
 
   it("opens Invest for a delisted asset the account holds, and gives it no words", () => {
@@ -113,6 +115,7 @@ describe("selectInvestView", () => {
         SETTLED,
       )
     const final = view(READ)
+    expect(final.complete).toBe(true)
     expect(final.total).toEqual({ atomic: worth, decimals: 18, complete: true })
     expect(final.lines[0]).toMatchObject({
       id: "eth",

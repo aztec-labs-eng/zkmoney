@@ -32,6 +32,7 @@ import { followProtection } from "../../logic/protection/protectionReads"
 import type { ShowingWork } from "../../logic/payment/showingWork"
 import type { ActivityFilter } from "../../logic/activity/activity"
 import { funded, noMoneyYet, signedUpAccount, testNetworkName } from "../../logic/receive/receive"
+import { investGone } from "../../logic/invest/invest"
 import type { MoveDirection } from "../../logic/savings/savingsMove"
 import { screenFor } from "../../logic/screen/screen"
 import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
@@ -807,6 +808,10 @@ export function Root({
   const vaultLine = vaultSheet && account?.savings?.lines.find((line) => line.id === vaultSheet.id)
   /** The investing asset whose page is open, as Invest lists it now. */
   const investShown = account?.invest?.lines.find((line) => line.id === investAsset)
+  // An asset that leaves Invest takes its page with it, as on the web.
+  useWhenTrue(tab === "investAsset" && investGone(account?.invest, investAsset), () =>
+    setTab("invest"),
+  )
   /**
    * Opens an investing asset's deposit page over the page it was picked on. An account claiming
    * its @tag or owing its registration uses Add money.

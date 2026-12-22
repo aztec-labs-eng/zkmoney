@@ -68,6 +68,8 @@ export interface EngineInvestLine {
 export interface EngineInvest {
   /** Invest has an asset to show and the first balance is read. Until then the app shows it coming. */
   available: boolean
+  /** The assets and the units of each listed one are read: until then one `lines` lacks may show. */
+  complete: boolean
   /** The assets' read failed, with none read before. */
   failed: boolean
   /**

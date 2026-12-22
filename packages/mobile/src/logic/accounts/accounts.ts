@@ -51,8 +51,9 @@ export function investAccount(account: WalletAccount | undefined): InvestAccount
 
 /**
  * Total value on Accounts: each account's figure added up as it shows, floored to the cent, so the
- * total is the sum of the rows. Absent until the Wallet's balance is read, and still climbing while
- * an account Accounts lists, Savings or Invest, has no figure.
+ * total is the sum of the rows. Absent until the Wallet's balance is read. An account Accounts
+ * lists with no figure, Savings or Invest, counts as nothing and leaves the total climbing, as the
+ * web's does.
  */
 export function totalValue(
   wallet: Figure | undefined,
@@ -63,9 +64,8 @@ export function totalValue(
   let total = cents(wallet.atomic, wallet.decimals)
   let complete = wallet.complete
   for (const { value } of listed) {
-    if (!value) return { ...wallet, complete: false }
-    total += cents(value.atomic, value.decimals)
-    complete &&= value.complete
+    if (value) total += cents(value.atomic, value.decimals)
+    complete &&= !!value?.complete
   }
   return { atomic: String(total), decimals: 2, complete }
 }

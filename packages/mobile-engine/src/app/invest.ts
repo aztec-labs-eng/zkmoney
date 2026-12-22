@@ -189,6 +189,7 @@ export function selectInvestView(
   const total = selectInvestFigure(line, balances)
   return {
     available: firstBalance && investOpen(listed, line),
+    complete: line.hydrated,
     failed: line.failed,
     ...(total.value !== undefined && { total: figureOf(total.value, total.state === "final") }),
     lines: line.lines.map((figures) => {

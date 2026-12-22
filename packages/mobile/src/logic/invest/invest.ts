@@ -1,4 +1,11 @@
-import type { InvestDepositView } from "@obsidion/mobile-engine/protocol"
+import type { EngineInvest, InvestDepositView } from "@obsidion/mobile-engine/protocol"
+
+/**
+ * Whether Invest no longer lists the asset `id`, as once a delisted one is withdrawn whole. False
+ * while the assets are unread, when a missing one may still show.
+ */
+export const investGone = (invest: EngineInvest | undefined, id: string | undefined): boolean =>
+  !!invest && (invest.complete || invest.failed) && !invest.lines.some((line) => line.id === id)
 
 /**
  * What the Invest deposit page shows: the address to copy, then to send to, the deposit on its

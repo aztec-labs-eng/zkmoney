@@ -113,7 +113,7 @@ const SHORT_REQUEST_LINK = "https://wallet.test/request#c"
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NO_SAVINGS: EngineSavings = { shown: false, complete: true, lines: [] }
-const NO_INVEST: EngineInvest = { available: false, failed: false, lines: [] }
+const NO_INVEST: EngineInvest = { available: false, complete: true, failed: false, lines: [] }
 const NOTHING_ARRIVING = { main: 0n, savings: 0n, savingsInto: new Map(), vaultSwapping: new Map() }
 const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
 
