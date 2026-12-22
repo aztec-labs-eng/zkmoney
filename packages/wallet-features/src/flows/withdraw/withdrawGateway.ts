@@ -18,7 +18,6 @@ import type { Address, Hex, PublicClient } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
-  EXECUTOR_SWAP_ADAPTERS,
   RAIL_REGISTERED,
   buildExecutorSwap,
   createWithdrawEventSource,
@@ -56,7 +55,7 @@ import {
   within,
   WalletError,
   accountKitOf,
-  executorRail,
+  requireEthPayoutRail,
   type AccountKit,
   type ExecutorRail,
   type MultiStepExecutorReads,
@@ -667,8 +666,7 @@ export async function planPayoutLeg(
 ): Promise<PlannedLeg | undefined> {
   if (receiveAsset === "ETH") {
     const tuple = source ?? (await reads.oxideTuple.read())
-    const rail = await executorRail(reads, tuple, EXECUTOR_SWAP_ADAPTERS)
-    if (!rail) throw new WalletError("config.invalid", "No ETH payout for this deployment")
+    const rail = await requireEthPayoutRail(reads, tuple)
     if (!commit) throw new WalletError("withdraw.swapFeeUnavailable", receiveAsset)
     const [account, deployment] = await Promise.all([
       recoverer(tuple),
@@ -772,8 +770,8 @@ async function submitSponsoredWithdrawalFlow(
  * Screens `recipient` at the commit point, before any record or burn exists: oxide's relayer
  * enforces the same policy at batching time, where a blocked recipient means a burned-but-never-
  * finalized withdrawal. A screener throw (verdict unknown) also aborts: fail closed. For a swap
- * or an unwrap the burn pays an escrow or the executor, so this screen on the address the funds
- * end at is the only meaningful one.
+ * or an unwrap the burn pays an executor, so this screen on the address the funds end at
+ * is the only meaningful one.
  */
 export async function assertRecipientAllowed(
   screener: AddressScreener,

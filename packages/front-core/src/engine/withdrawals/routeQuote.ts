@@ -3,10 +3,8 @@ import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
 import type { QueryState } from "../runtime/query"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  EXECUTOR_SWAP_ADAPTERS,
   stablecoinPayoutDecimals,
   quoteExecutorSwap,
   quoteStablecoinPayout,
@@ -15,7 +13,11 @@ import {
   type WithdrawalExecutor,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { executorRail, type ExecutorRail, type MultiStepExecutorReads } from "./executorRail"
+import {
+  requireEthPayoutRail,
+  type ExecutorRail,
+  type MultiStepExecutorReads,
+} from "./executorRail"
 import { withdrawalExecutor, type ExecutorReads } from "./withdrawalFee"
 
 /** The DAI a route takes off the burn, priced live. */
@@ -126,9 +128,7 @@ export async function simulateSwapForTuple(
 ): Promise<SwapQuote> {
   const { output } = args
   if (output !== "ETH") return quoteStablecoinRoute({ ...args, output }, tuple, page)
-  const rail = await executorRail(page.chain, tuple, EXECUTOR_SWAP_ADAPTERS)
-  if (!rail) throw new WalletError("config.invalid", "No ETH payout for this deployment")
-  return quoteEthOnExecutor(args, rail, page)
+  return quoteEthOnExecutor(args, await requireEthPayoutRail(page.chain, tuple), page)
 }
 
 /**

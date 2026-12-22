@@ -2,6 +2,7 @@ import { Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { stablecoinSwapsOffered } from "@obsidion/sdk"
 import type { PageChainConfig } from "../page/pageChain"
+import type { QueryState } from "../runtime/query"
 
 /** What a withdrawal route's availability reads of the page config. */
 export type SwapRouteConfig = Pick<PageChainConfig, "network" | "swapRouteShowcase">
@@ -18,14 +19,16 @@ export const swapManifestRead = (config: SwapRouteConfig) =>
   !config.swapRouteShowcase && networkHasSwapStack(config.network)
 
 /**
- * Whether this deployment can withdraw as ETH: the burn runs a swap on the deployment's executor, so
- * the network must carry a swap stack and the manifest must name the fee jar the route pays.
- * `undefined` until the manifest answers; one that cannot be read fails closed.
+ * Whether a deployment can withdraw as ETH, where `served` reads whether it has an `ethPayoutRail`.
+ * `undefined` until that answers; a failed read fails closed.
  */
-export function ethPayoutAvailable(config: SwapRouteConfig, tuple: TupleRead): boolean | undefined {
+export function ethPayoutAvailable(
+  config: SwapRouteConfig,
+  served: QueryState<boolean>,
+): boolean | undefined {
   if (config.swapRouteShowcase) return true
   if (!networkHasSwapStack(config.network)) return false
-  return tuple === undefined ? undefined : !!tuple?.feeJar?.trim()
+  return served.status === "pending" ? undefined : served.status === "ready" && served.value
 }
 
 /**

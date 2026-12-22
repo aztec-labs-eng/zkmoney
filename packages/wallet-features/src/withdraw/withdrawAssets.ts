@@ -30,23 +30,19 @@ export const DEFAULT_WITHDRAWAL_RECEIVE_ASSET: WithdrawalReceiveAsset = "USDC"
 
 /**
  * The choices to actually offer. USDC and USDT need a stablecoin withdrawal executor that swaps, which only one paying
- * mainnet DAI does. ETH needs the `MultiStepExecutor`, which serves only the `pinned` deployment's bridges, so a burn
- * from a historic deployment gets none. Fail closed instead — DAI always works.
+ * mainnet DAI does. ETH needs `ethPayout`: a deployment whose `MultiStepExecutor` runs the swap. Fail closed instead —
+ * DAI always works.
  *
  * A bearer cash-out gets no ETH. Its recovery opens to the destination, which may be an address nobody can sign for,
  * and an ETH release misses its fixed floor whenever ETH rises past the buffer before the release (ZKM-2827).
  */
 export function withdrawalReceiveAssets(
-  tuple: Partial<
-    Pick<OxideEnvTuple, "chainId" | "portal" | "stablecoinWithdrawalExecutor" | "token">
-  >,
-  { bearer = false, pinned }: { bearer?: boolean; pinned?: Pick<OxideEnvTuple, "portal"> } = {},
+  tuple: Partial<Pick<OxideEnvTuple, "chainId" | "stablecoinWithdrawalExecutor" | "token">>,
+  { bearer = false, ethPayout = false }: { bearer?: boolean; ethPayout?: boolean } = {},
 ): readonly WithdrawalReceiveAssetOption[] {
-  const onExecutor =
-    pinned !== undefined && tuple.portal?.toLowerCase() === pinned.portal.toLowerCase()
   return WITHDRAWAL_RECEIVE_ASSETS.filter((o) => {
     if (o.direct) return true
-    if (o.id === "ETH") return !bearer && onExecutor
+    if (o.id === "ETH") return !bearer && ethPayout
     return stablecoinSwapsOffered(tuple)
   })
 }

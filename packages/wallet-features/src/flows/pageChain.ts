@@ -31,6 +31,7 @@ import {
 import {
   createChainReads,
   etherfiDeps,
+  ethPayoutRail,
   l1PublicClient,
   l1Transport,
   type BridgeOutTracking,
@@ -465,6 +466,10 @@ export function createPageReads(
       bridgeOut: dev.bridgeOut,
       quote: loaders.bridgeOutQuote,
       routes: loaders.bridgeOutRoutes,
+    }),
+    /** Whether a burn from a deployment can pay out ETH. */
+    ethPayout: query<[OxideEnvTuple], boolean>("ethPayout", {
+      load: async (tuple) => (await ethPayoutRail(chain, tuple)) !== undefined,
     }),
     l1AddressActivity: loaders.l1AddressActivity
       ? query<[Address], L1AddressActivity>("l1AddressActivity", {
