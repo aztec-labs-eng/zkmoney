@@ -122,6 +122,8 @@ For each request it:
 
 The gateway stores no shared secret: its key is its only secret.
 
+An operator keeps its key while any account is sealed to it. No wallet re-seals a shared secret to a new key yet, so after a key change the gateway could not open those accounts' handovers, and their names would stop resolving.
+
 ## The wallet
 
 - **Derives** the shared secret from the MSK for the account's operator.
@@ -135,3 +137,4 @@ Scans of deployments without a shared secret commitment keep deriving their salt
 
 - Moving accounts from deployments without a shared secret commitment.
 - Holding the operator's key in KMS.
+- Re-sealing accounts to an operator's new key, which an operator needs before it changes its key.
