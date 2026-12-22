@@ -117,7 +117,6 @@ export function selectInvestWithdrawLines(input: {
   typedError: string | undefined
   problem: InvestWithdrawProblem | undefined
   quoted: InvestWithdrawQuote | undefined
-  units: bigint | undefined
   cap: bigint | undefined
   figures: ReturnType<typeof investFigures>
 }) {
@@ -139,7 +138,7 @@ export function selectInvestWithdrawLines(input: {
   const problemLine =
     input.typedError ??
     (problem?.kind === "overspent"
-      ? fmt(copy.overspent, { available: figure(input.units) })
+      ? copy.overspent
       : problem?.kind === "limit"
       ? fmt(copy.limit, { limit: figure(input.cap) })
       : problem?.kind === "fee"

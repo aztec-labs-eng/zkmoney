@@ -24,7 +24,7 @@ export default {
   available: "Available:",
   max: "Max",
   noFigure: "--",
-  overspent: "You have {available}. Enter a lower amount.",
+  overspent: "You don't have enough money for this. Enter a lower amount.",
   limit: "One withdrawal takes up to {limit}. Enter a lower amount.",
   feeNotCovered: "Enter more than the {fee} fee.",
   feeOverAmount: "Enter more than the fee.",

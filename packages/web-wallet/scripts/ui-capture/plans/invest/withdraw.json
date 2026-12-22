@@ -74,7 +74,7 @@
     {
       "action": "screenshot",
       "file": "amount-eth.png",
-      "state": "The amount step with ETH as From: Fast coming soon and Standard picked, the fee in ETH and To locked to ETH on Ethereum"
+      "state": "The amount step with ETH as From: Fast not available and Standard picked, the fee in ETH and To locked to ETH on Ethereum"
     },
     {
       "action": "click",

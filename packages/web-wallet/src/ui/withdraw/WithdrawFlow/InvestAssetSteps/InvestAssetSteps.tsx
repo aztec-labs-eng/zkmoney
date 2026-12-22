@@ -174,11 +174,7 @@ export function InvestAssetSteps({
                 {sheetCopy.address.retry}
               </TextLink>
             )}
-            <SpeedCards
-              choice={{ ...STANDARD, eta: standardEta }}
-              outcome={UNTIPPED}
-              unavailable={copy.source.fastSoon}
-            />
+            <SpeedCards choice={{ ...STANDARD, eta: standardEta }} outcome={UNTIPPED} />
             <p className="ww-sheet__note" data-testid="withdraw-invest-locked">
               {fmt(copy.source.locked, { symbol, coin })}
             </p>

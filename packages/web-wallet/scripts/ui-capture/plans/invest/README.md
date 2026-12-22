@@ -8,8 +8,8 @@ row, hovers the ETH row, taps it into the Ether page, opens the bell again and t
 deposit into Wallet. `bell-long.json` opens the bell with a dollar amount long enough to wrap.
 `deposit.json` opens Add money's deposit address, where Ether follows the stablecoins, and picks it.
 `withdraw.json` opens Withdraw on a typed address, opens the amount step's From picker with Wallet
-and ETH from Investments, picks ETH, types 0.25 with To locked to ETH on Ethereum and Fast coming
-soon, and reaches the review; then it opens the Ether page's withdraw sheet and reaches its review.
+and ETH from Investments, picks ETH, types 0.25 with To locked to ETH on Ethereum and Fast not
+available, and reaches the review; then it opens the Ether page's withdraw sheet and reaches its review.
 `break.json` walks Accounts, Investments, the Ether page held (top, chart, About, lower) and
 arriving, and the bell, for the narrow, large-text check: Run each at a phone and a desktop size:
 

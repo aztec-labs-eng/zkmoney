@@ -144,7 +144,6 @@ export function useInvestWithdraw({
     typedError,
     problem,
     quoted,
-    units,
     cap: asset?.txAmountCap,
     figures,
   })

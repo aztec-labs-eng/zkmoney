@@ -26,16 +26,7 @@ interface Card {
  * height. Both are off while the first offer loads; without an offer Fast is off and Standard is
  * chosen; a tip that cannot be paid leaves Fast off, saying why under its tip.
  */
-export function SpeedCards({
-  choice,
-  outcome,
-  unavailable = copy.unavailable,
-}: {
-  choice: SpeedChoice
-  outcome: SpeedOutcome
-  /** What Fast says while no offer stands. */
-  unavailable?: string
-}) {
+export function SpeedCards({ choice, outcome }: { choice: SpeedChoice; outcome: SpeedOutcome }) {
   const { offer, loading, settled } = choice
   const standard = (seconds: number) => [etaLabel(seconds), copy.onceConfirmed]
   const standardLines = choice.eta && standard(choice.eta.standardSeconds)
@@ -53,7 +44,7 @@ export function SpeedCards({
     ]
   } else if (!offer) {
     cards = [
-      { id: "faster", title: copy.fast, lines: [unavailable], disabled: true },
+      { id: "faster", title: copy.fast, lines: [copy.unavailable], disabled: true },
       { id: "standard", title: copy.standard, lines: standardLines ?? [] },
     ]
     selected = "standard"

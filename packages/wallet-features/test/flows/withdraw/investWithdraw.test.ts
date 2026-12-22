@@ -112,7 +112,6 @@ describe("selectInvestWithdrawLines", () => {
       typedError: undefined,
       problem: undefined,
       quoted: undefined,
-      units: 5n,
       cap: 9n,
       figures,
       ...over,
@@ -162,11 +161,7 @@ describe("selectInvestWithdrawLines", () => {
   it.each<[string, Partial<Parameters<typeof selectInvestWithdrawLines>[0]>, string | undefined]>([
     ["nothing for an amount that fits", {}, undefined],
     ["the typed amount's error first", { typedError: "Bad", problem: { kind: "limit" } }, "Bad"],
-    [
-      "the balance when overspent",
-      { problem: { kind: "overspent" } },
-      fmt(copy.overspent, { available: "5 ETH" }),
-    ],
+    ["the balance when overspent", { problem: { kind: "overspent" } }, copy.overspent],
     [
       "the limit per withdrawal",
       { problem: { kind: "limit" } },
