@@ -1,8 +1,9 @@
 // @vitest-environment node
 /**
  * Backup rotations as older versions saved them, carried at open. Version 2 moves each send's state
- * and hash to its Operation, written in the same step for a send still in flight. Version 3 parks a
- * rotation whose account records hold the resolver public key.
+ * and hash to its Operation, written in the same step for a send still in flight. Version 3 gives a
+ * rotation whose account records hold the resolver public key the zero commitment, and parks it
+ * when it has not finished.
  */
 import { describe, expect, it } from "vitest"
 import {
@@ -341,6 +342,21 @@ describe("a rotation whose account records hold the resolver public key", () => 
         heldAt: NOW,
         updatedAt: NOW,
       })
+    },
+  )
+
+  it.each([
+    ["a done add", "version 2", signedRecord("done")],
+    ["a recovered add", "version 2", signedRecord("recovered")],
+    ["a done add", "version 1", signedRecord("done")],
+    ["a recovered add", "the blob", signedRecord("recovered")],
+  ] as const)(
+    "gives %s saved by %s a zero commitment in each record, and keeps its phase",
+    async (_, savedAs, record) => {
+      const { rotations } = await opened(SAVED_AS[savedAs](keyed(record)))
+      expect(await rotations.get(OWNER)).toEqual(
+        withRecords(record, (saved) => ({ ...saved, sharedSecretCommitment: word(0) })),
+      )
     },
   )
 
