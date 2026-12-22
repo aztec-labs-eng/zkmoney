@@ -65,6 +65,8 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
     setStep(next)
   }
   const edit = (next: EnginePayWayDraft) => {
+    // The save holds the draft it was given, and closes the sheet: a later edit would be lost.
+    if (busy) return
     setDraft(next)
     setProblems({})
   }
@@ -216,7 +218,7 @@ export function PayWaySheet({ engine, id, onClose }: Props) {
         onClose={close}
         {...(!saved && !busy && { onBack: () => go("choose") })}
       />
-      <View style={styles.rows}>
+      <View style={styles.rows} pointerEvents={busy ? "none" : "auto"}>
         {draft.kind === "bank" ? (
           <>
             {!saved && (
