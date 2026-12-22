@@ -98,11 +98,11 @@ Outside the boundary rule, recorded here so every patch is in one place.
 
 Outside the boundary rule, recorded here so every patch is in one place.
 
-- **What**: adds `defaultZKPassportRegistryAddress(chainId, rollupVersion)` and `registerDefaultZKPassportRegistry(wallet, node, artifact?)`, which find zkPassport's registry from the node's L1 chain id and rollup version as Noir's `default_registry` does, and throw on TXE and a local network. The code is upstream's build output, unchanged, in a new `dist/default-registry.js` that re-exports the package and becomes its entry; their declarations are added to `dist/index.d.ts`. `dist/index.js` is one minified line, so a patch that edited it would carry the whole file.
+- **What**: adds `defaultZKPassportRegistryAddress(chainId, rollupVersion)` and `registerDefaultZKPassportRegistry(wallet, node, artifact?)`, which find zkPassport's registry from the node's L1 chain id and rollup version as Noir's `default_registry` does, and throw on TXE and a local network. The code is in a new `dist/default-registry.js` that re-exports the package and becomes its entry; their declarations are added to `dist/index.d.ts`. `dist/index.js` is one minified line, so a patch that edited it would carry the whole file.
 - **Why**: `ZkPassportCredentials.issue` checks a proof against zkPassport's registry, which the sdk registers in the PXE first (`buildCredentialIssue`). The registry's address per network is zkPassport's, and no published version exports it.
-- **Test**: none in this tree. The address table mirrors `REGISTRY_DEPLOYMENTS` in zkpassport-packages' `noir/verifier/src/verify.nr`, which is not in this tree; upstream's `test/deployments.test.ts` holds the two together.
-- **Upstream**: `zkpassport/zkpassport-packages` branch `mv/aztec-default-registry`, commit `0e2f8c9f`.
-- **Removal**: delete the patch and its `patchedDependencies` entry when a published `@zkpassport/aztec` has these two exports, and depend on that version.
+- **Test**: none in this tree. The address table mirrors `REGISTRY_DEPLOYMENTS` in zkpassport-packages' `noir/verifier/src/verify.nr`, which is not in this tree. Upstream takes the address from `@zkpassport/registry`, and its `test/register.test.ts` holds that to the same Noir table.
+- **Upstream**: zkpassport/zkpassport-packages#597, which exports only `registerDefaultZKPassportRegistry`, the one that the sdk calls.
+- **Removal**: delete the patch and its `patchedDependencies` entry when a published `@zkpassport/aztec` exports `registerDefaultZKPassportRegistry`, and depend on that version.
 
 ## The E2E world's copy of an `@oxide/*` seam
 
