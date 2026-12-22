@@ -337,8 +337,10 @@
   flex-shrink: 1;
   min-height: 0;
 }
+/* The scroll bar's room is kept whether a list overflows or not, so its rows never narrow when the bar appears. */
 .pane {
   box-sizing: border-box;
   padding: 20px 20px 12px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
