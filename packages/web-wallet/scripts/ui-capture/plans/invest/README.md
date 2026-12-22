@@ -19,7 +19,9 @@ Activity and its detail, the Ether page and the bell: at their net with their fe
 none, where Activity shows their gross and the Ether page leaves them out. `net-held-known.json` and
 `net-held-unknown.json` show the Ether page with 0.3 ETH held and that bridge-in on its way, with
 its fee quoted, then with none. `net-hero-known.json` shows the Ether page with nothing held and
-both on their way, fees stored, for the hero's loader and its Withdraw off. `net-deposit-detail-known.json` and `net-deposit-detail-unknown.json` open the 0.5 ETH deposit's detail from Activity, with its fee stored, then with none. `break.json` walks
+both on their way, fees stored, for the hero's loader and its Withdraw off. `net-deposit-detail-known.json` and `net-deposit-detail-unknown.json` open the 0.5 ETH deposit's detail from Activity, with its fee stored, then with none. `withdraw.json` opens Withdraw on a typed address, opens the amount step's From picker with Wallet
+and ETH from Investments, picks ETH, types 0.25 with To locked to ETH on Ethereum and Fast not
+available, and reaches the review; then it opens the Ether page's withdraw sheet and reaches its review. `break.json` walks
 Accounts, Investments, the Ether page held (top, chart, About, lower) and arriving, and the bell,
 for the narrow, large-text check: Run each at a phone and a desktop size:
 
@@ -38,6 +40,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-held-known.json --vie
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-held-unknown.json --viewport 402x879 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-hero-known.json --viewport 402x879,1280x832 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/activity.json --viewport 402x879,1280x832 --theme light
+pnpm ui:capture --plan scripts/ui-capture/plans/invest/withdraw.json --viewport 402x879,1280x832 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/break.json --viewport 320x700 --theme light --text-scale 1.3
 ```
 
@@ -56,6 +59,8 @@ and the status sheet.
 
 `fixtures/invest.ts` stands in for the deployment's investing line and assets,
 `fixtures/asset-units.ts` for the units they count in, `fixtures/invest-coins.ts` for Add money's
-investing coins, and `fixtures/invest-tokens.ts` lists the coin Ether deposits take. The selectors,
+investing coins, and `fixtures/invest-tokens.ts` lists the coin Ether deposits take,
+`fixtures/invest-withdraw.ts` prices a withdrawal as ETH from fixed fees, and
+`fixtures/invest-lines.ts` lists the From picker's investing assets. The selectors,
 stores and views are the wallet's own. These captures show what Investments draws; they deposit and
 withdraw nothing.

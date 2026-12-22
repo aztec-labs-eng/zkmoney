@@ -148,6 +148,18 @@ import {
 import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
+import { selectFeeNote } from "@obsidion/wallet-features/fees/feeNote"
+import { InvestAmount, InvestAssetSteps } from "./InvestAssetSteps/InvestAssetSteps"
+import { useInvestLines } from "@obsidion/wallet-features/flows/withdraw/useInvestLines"
+import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import {
+  selectInvestSources,
+  selectWithdrawSource,
+  withdrawSourceDestination,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawSource"
+import { assetFigure } from "@obsidion/wallet-features/format"
+import { useInvestWithdraw } from "../useInvestWithdraw"
+import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import brandCopy from "../../parts/brand/brand.copy"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
@@ -217,6 +229,12 @@ const RING_PHASE: Record<WithdrawView, RingPhase> = {
   done: "arrived",
   failed: "failed",
 }
+
+/** The From picker's row for Wallet's balance; an investing asset's row is its id. */
+const WALLET_SOURCE = "wallet"
+
+/** How deep each step of an investing asset's withdrawal sits past the amount. */
+const INVEST_DEPTH = { form: 0, review: 1, working: 2 } as const
 
 const same = (a?: string | null, b?: string | null) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase()
@@ -301,6 +319,9 @@ export function WithdrawFlow({
   const [opened, setOpened] = useState(0)
   const [query, setQuery] = useState<string>(start?.query ?? entry.recipient ?? "")
   const [typedName, setTypedName] = useState(start?.name ?? entry.name ?? "")
+  // The investing asset picked as From, and whether the From picker is open.
+  const [picked, setPicked] = useState<string>()
+  const [sourceOpen, setSourceOpen] = useState(false)
   // The address an ether.fi verdict named the empty field for; a cleared field stays cleared.
   const [namedFor, setNamedFor] = useState<Address | null>(null)
 
@@ -358,6 +379,19 @@ export function WithdrawFlow({
   const etherfiRead = etherfiCheck.kind
   const privacy = facts && ratePrivacy(facts, etherfiContact)
   const etherfiCash = !s.donation && (etherfiContact || isEtherfiCash(etherfiRead))
+  const investLines = useInvestLines(session)
+  const payee = { donation: !!s.donation, etherfiCash }
+  const investSources = selectInvestSources(investLines, payee)
+  const source = selectWithdrawSource(investLines, picked, payee)
+  const investLine = source.kind === "invest" ? source.line : undefined
+  const locked = withdrawSourceDestination(source, l1ChainId)
+  const investShown = !!locked && step === "amount"
+  // Read only while the investing asset's steps show; another asset, or none, starts an empty form.
+  const investWithdrawal = useInvestWithdraw({
+    line: investShown ? investLine : undefined,
+    address: investShown ? recipient ?? "" : "",
+    onClose,
+  })
   if (
     step === "address" &&
     etherfiCash &&
@@ -526,9 +560,12 @@ export function WithdrawFlow({
       : undefined
   const walletPill = walletId && <WalletPill wallet={walletId.name} address={walletId.address} />
 
+  // Switching From keeps the amount step in place; only an asset's review and burn are steps of
+  // their own.
   const { showPicker, key, dir } = useFlowSteps({
-    key: step,
-    depth: s.history.length,
+    key:
+      investShown && investWithdrawal.phase !== "form" ? `invest-${investWithdrawal.phase}` : step,
+    depth: s.history.length + (investShown ? INVEST_DEPTH[investWithdrawal.phase] : 0),
     picking: picking || walletPicking,
   })
   const back = () => {
@@ -1002,6 +1039,99 @@ export function WithdrawFlow({
     )
   }
 
+  const sourceSymbol = (id: string) => assetSymbol(config.investCopy, id)
+  /** Whose balance From is, whichever account it draws on. */
+  const fromWho = handle ? fmt(copy.amount.handle, { handle }) : copy.amount.balanceLabel
+  /** The From chip: Wallet's DAI or the picked asset, with the picker while an asset is held. */
+  const fromAsset = (): TransferAsset => {
+    const base: TransferAsset =
+      investLine && locked
+        ? {
+            icon: (
+              <CoinIcon token={{ icon: receiveAssetIcon(locked.coin) }} size={32} badge="brand" />
+            ),
+            symbol: sourceSymbol(investLine.asset.id),
+            detail: copy.source.invest,
+          }
+        : mainTransferAsset()
+    if (investSources.length === 0 && !investLine) return base
+    const pick = (id: string) => {
+      setSourceOpen(false)
+      setPicked(id === WALLET_SOURCE ? undefined : id)
+    }
+    return {
+      ...base,
+      testId: "withdraw-source",
+      onPick: () => setSourceOpen((open) => !open),
+      onDismiss: () => setSourceOpen(false),
+      menu: sourceOpen
+        ? {
+            label: copy.source.menu,
+            selected: investLine?.asset.id ?? WALLET_SOURCE,
+            onPick: pick,
+            focusSearch: false,
+            items: [
+              {
+                id: WALLET_SOURCE,
+                icon: (
+                  <CoinIcon token={{ icon: receiveAssetIcon("DAI") }} size={32} badge="brand" />
+                ),
+                title: copy.source.wallet,
+                detail: coinFigure(
+                  floorAtomic(v.balanceAtomic, DEFAULT_DECIMALS, displayDecimals("DAI")),
+                  DEFAULT_DECIMALS,
+                  "DAI",
+                ),
+                testId: "withdraw-source-wallet",
+              },
+              ...investSources.map((line) => {
+                const symbol = sourceSymbol(line.asset.id)
+                const leaves = line.exit.coin
+                return {
+                  id: line.asset.id,
+                  icon: (
+                    <CoinIcon token={{ icon: receiveAssetIcon(leaves) }} size={32} badge="brand" />
+                  ),
+                  title: copy.source.invest,
+                  tag: symbol,
+                  detail: assetFigure(line.units, line.asset.decimals, symbol),
+                  testId: `withdraw-source-${line.asset.id}`,
+                }
+              }),
+            ],
+          }
+        : undefined,
+    }
+  }
+
+  const investStep = (destination: NonNullable<typeof locked>) => {
+    // Ethereum, the first network, is where an investing asset leaves.
+    const network = networks[0]!
+    const steps = {
+      coin: destination.coin,
+      // Only Wallet's standard ETA: its offer and tip are DAI's.
+      standardEta: faster.eta,
+      withdrawal: investWithdrawal,
+      from: fromAsset(),
+      fromWho,
+      to: { who, name: name ?? short4, address: recipient ?? "" },
+      pill: walletId,
+      network,
+      onPickWho: walletId ? openWalletPicker : undefined,
+    }
+    // The amount takes Wallet's amount card, so switching From updates the step in place.
+    if (investWithdrawal.phase === "form")
+      return card(copy.title, <InvestAmount {...steps} />, s.history.length > 1, styles.amountStep)
+    return (
+      <InvestAssetSteps
+        {...steps}
+        onBack={s.history.length > 1 ? back : undefined}
+        onClose={flow.close}
+        className={styles.amountStep}
+      />
+    )
+  }
+
   const amountStep = () =>
     card(
       copy.title,
@@ -1010,7 +1140,7 @@ export function WithdrawFlow({
         pill={walletId}
         subtitle={fmt(copy.amount.subtitle, { name: who })}
         send={{
-          who: handle ? fmt(copy.amount.handle, { handle }) : copy.amount.balanceLabel,
+          who: fromWho,
           testId: "withdraw-from",
           inputTestId: "withdraw-amount",
           ariaLabel: copy.amount.amount,
@@ -1032,7 +1162,7 @@ export function WithdrawFlow({
             loading: !wallet.readThisSession,
           },
           max: { disabled: !v.canMax, onClick: flow.max },
-          asset: mainTransferAsset(),
+          asset: fromAsset(),
         }}
         receive={{
           who,
@@ -1048,19 +1178,17 @@ export function WithdrawFlow({
               ? floorTo(receivedAtomic, toDecimals, displayDecimals(coin))
               : "",
           onChange: (next) => flow.typed(next, "to"),
-          // Below a bridge's floor the floor is the fee; a quote that failed says so; a re-price
-          // shows the last fee faded, never an endless shimmer.
-          fee: !hasAmount
-            ? "none"
-            : !onL1 && v.bridgeBelow && v.bridgeFloorAtomic !== undefined
-            ? { figure: dollars(v.bridgeFloorAtomic) }
-            : v.pricing && (v.feeAtomic ?? v.staleFeeAtomic) !== undefined
-            ? { figure: dollars(v.feeAtomic ?? v.staleFeeAtomic), stale: true }
-            : feeFigure !== undefined
-            ? { figure: feeFigure }
-            : v.bridgeFailed || quoteFailed
-            ? { error: copy.amount.quoteFailed }
-            : "unknown",
+          // Below a bridge's floor the floor is the fee.
+          fee:
+            hasAmount && !onL1 && v.bridgeBelow && v.bridgeFloorAtomic !== undefined
+              ? { figure: dollars(v.bridgeFloorAtomic) }
+              : selectFeeNote({
+                  typed: hasAmount,
+                  fee: feeFigure,
+                  lastFee: v.staleFeeAtomic !== undefined ? dollars(v.staleFeeAtomic) : undefined,
+                  pricing: v.pricing,
+                  failed: v.bridgeFailed || quoteFailed ? copy.amount.quoteFailed : undefined,
+                }),
           asset: {
             icon: <CoinIcon token={coinLogo} size={32} badge={coinBadge} />,
             symbol: coinLabel,
@@ -1073,10 +1201,11 @@ export function WithdrawFlow({
             ? fmt(amountCopy.belowFee, { fee: dollars(v.floorFeeAtomic) })
             : undefined
         }
+        // What the amount or address already rules out shows under To, above the speeds.
         notices={
           <>
-            <SpeedCards choice={speedChoice} outcome={speedOutcome} />
             {blockers}
+            <SpeedCards choice={speedChoice} outcome={speedOutcome} />
           </>
         }
         button={{
@@ -1519,6 +1648,7 @@ export function WithdrawFlow({
     if (step === "status") return statusStep()
     if (step === "review") return reviewStep()
     if (step === "gas") return gasStepView()
+    if (investShown && locked) return investStep(locked)
     if (step === "amount") return amountStep()
     if (step === "etherfi") return etherfiStep()
     return addressStep()

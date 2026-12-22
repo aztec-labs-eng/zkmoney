@@ -11,7 +11,7 @@ import type {
 import { assetFigure } from "../../format"
 import { arrivalAhead, depositUnits, movesAsset, rescale } from "./investAsset"
 import { bridgeInNet, depositNet, type ArrivingNet } from "../deposit/arrivingNet"
-import { unitsUsd } from "./investView"
+import { unitsUsd } from "../token/unitsUsd"
 
 /** The fewest and most decimals an activity amount shows. */
 const PLACES = { min: 2, max: 4 }

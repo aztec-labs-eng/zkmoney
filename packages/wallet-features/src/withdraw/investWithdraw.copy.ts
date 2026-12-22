@@ -14,7 +14,8 @@ export default {
     paste: "Paste",
     clear: "Clear",
     invalid: "Enter a wallet address on Ethereum.",
-    checking: "Checking the address…",
+    /** Why Continue waits, once it is pressed while the address is checked. */
+    checking: "We're still checking this address.",
     blocked: "This address can't receive withdrawals.",
     unchecked: "We couldn't check this address.",
     retry: "Try again",
@@ -24,16 +25,20 @@ export default {
   available: "Available:",
   max: "Max",
   noFigure: "--",
-  overspent: "You have {available}. Enter a lower amount.",
+  overspent: "You don't have enough money for this. Enter a lower amount.",
   limit: "One withdrawal takes up to {limit}. Enter a lower amount.",
   feeNotCovered: "Enter more than the {fee} fee.",
   feeOverAmount: "Enter more than the fee.",
   unquoted: "We couldn't price this withdrawal. Check that the address can receive ETH.",
   fee: "Fee",
+  /** The rows the review's fee info lists. Proposed copy, pending review. */
+  feeBreakdown: {
+    network: "Network fee",
+    protocol: "Protocol fee",
+  },
   /** An amount of the asset beside what it is worth in dollars. */
   priced: "{amount} ({usd})",
   receives: "You receive",
-  arrival: "ETH arrives in one Ethereum transaction, once the network confirms your withdrawal.",
   review: "Review",
   from: "From",
   // Proposed copy, pending review: the account renamed from Invest.

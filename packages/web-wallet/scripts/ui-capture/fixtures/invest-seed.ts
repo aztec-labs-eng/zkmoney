@@ -79,6 +79,8 @@ export const INVEST_ASSET = {
     token: WETH,
     underlying: WETH,
     l2Token: L2_TOKEN,
+    // Wrapped ether's bridge: the withdraw flow offers it as From.
+    tuple: { bridgeKey: "weth" },
   },
   price: { kind: "defillama", coin: `ethereum:${WETH}` },
   market: { kind: "coinmarketcap", id: 1027 },
@@ -239,6 +241,23 @@ export async function seedInvest(session: Session, kind: InvestFixture): Promise
     // The fee its review quoted, unless `?feeKnown=no` seeds it as rebuilt from its fill.
     ...(feeKnown() && { sweepFee: SWEEP_FEE.toString() }),
   })
+}
+
+/** The fixture's network fee and protocol fee for a withdrawal as ETH. */
+const WITHDRAW_NETWORK_FEE = 4n * 10n ** 14n
+const WITHDRAW_PROTOCOL_FEE = 10n ** 14n
+
+/** A withdrawal as ETH priced from the fixture's fees, with no L1 to simulate its release. */
+export function investWithdrawQuote(amount: bigint) {
+  const fees = WITHDRAW_NETWORK_FEE + WITHDRAW_PROTOCOL_FEE
+  if (amount <= fees) throw new WalletError("move.tipsExceedAmount", `${amount} under ${fees}`)
+  return {
+    amount,
+    networkFee: WITHDRAW_NETWORK_FEE,
+    relayerFloor: WITHDRAW_NETWORK_FEE,
+    protocolFee: WITHDRAW_PROTOCOL_FEE,
+    receives: amount - fees,
+  }
 }
 
 /** The WETH row's sweep fee. */

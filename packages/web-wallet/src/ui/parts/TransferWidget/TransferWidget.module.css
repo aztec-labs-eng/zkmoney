@@ -118,6 +118,19 @@
 .open {
   z-index: 2;
 }
+/* The chip's menu hangs 6px under the chip, as wide as the card's content: the row's width, read
+   as a container unit, with its right edge on the chip's. */
+.open .row {
+  container-type: inline-size;
+}
+.open .slot {
+  position: relative;
+}
+.slot > .menu {
+  left: auto;
+  right: 0;
+  width: 100cqw;
+}
 .chip,
 :global(.zkm-btn-reset).chip {
   display: flex;
@@ -129,6 +142,10 @@
   padding: 8px;
   border-radius: 12px;
   background: rgba(var(--ink-rgb), 0.05);
+}
+/* An open chip keeps its hovered background while its menu shows. */
+:global(.zkm-btn-reset).chip[aria-expanded="true"] {
+  background: rgba(var(--ink-rgb), 0.1);
 }
 .chipText {
   display: flex;

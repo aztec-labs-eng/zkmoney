@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import type { FeeNote } from "@obsidion/wallet-features/fees/feeNote"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import flowCopy from "../flow.copy"
 import flowStyles from "../flow.module.css"
@@ -7,12 +8,6 @@ import { TransferWidget, type TransferAsset } from "../../TransferWidget/Transfe
 import { WalletPill } from "../WalletPill/WalletPill"
 import copy from "./AmountStep.copy"
 import styles from "./AmountStep.module.css"
-
-/**
- * The note under To: nothing before an amount, a dash before any fee, the last fee faded while the
- * next is quoted, or why no fee came.
- */
-export type FeeNote = "none" | "unknown" | { figure: string; stale?: boolean } | { error: string }
 
 interface AmountField {
   who: string
