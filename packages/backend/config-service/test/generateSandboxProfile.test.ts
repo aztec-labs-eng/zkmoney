@@ -14,13 +14,17 @@ import {
   OIDC_KEY_REGISTRY,
   PASSWORD_FPC,
   POLICY_MANIFEST,
+  MULTI_STEP,
   PORTAL,
+  SKY_PORTAL,
   SPONSOR_FPC,
+  SUSDS,
   build,
   classIdOf,
   envelopeDoc,
   liveVersion,
   manifestDoc,
+  skyManifest,
 } from "./sandboxProfileFixtures.ts"
 
 describe("sandbox profile document", () => {
@@ -330,32 +334,6 @@ describe("sandbox endpoints", () => {
 })
 
 describe("assets", () => {
-  const SKY_PORTAL = "0x7777777777777777777777777777777777777777"
-  const SUSDS = "0x8888888888888888888888888888888888888888"
-  const SKY_FACTORY = "0x9999999999999999999999999999999999999999"
-  /** One schema 5 deployment: the sUSDS bridge, then the envelope's DAI bridge. */
-  const twoBridges = () => {
-    const { portal, token, l2Token, ...shared } = manifestDoc().deployments[0]
-    return {
-      schemaVersion: "5",
-      deployments: [
-        {
-          ...shared,
-          features: {
-            "fea-sky-v4": {
-              project: "sky",
-              bridges: { sUsds: "brg-susds-v4" },
-              contracts: { skyEscrowFactory: SKY_FACTORY },
-            },
-          },
-          bridges: [
-            { portal: SKY_PORTAL, token: SUSDS, l2Token: L2("b"), gitSha: "d".repeat(40) },
-            { portal, token, l2Token },
-          ],
-        },
-      ],
-    }
-  }
   const readSymbol = vi.fn(async (token: string) => (token === SUSDS ? "sUSDS" : "?"))
 
   it("lists the pinned DAI deployment", async () => {
@@ -363,55 +341,25 @@ describe("assets", () => {
   })
 
   it("lists every bridge of the pinned deployment by its token's symbol, and its features' contracts", async () => {
-    const version = liveVersion(await build({ manifest: twoBridges(), readSymbol }))
+    const version = liveVersion(await build({ manifest: skyManifest(), readSymbol }))
     expect(version.oxide.portal).toBe(PORTAL)
     expect(version.assets).toEqual([
       { symbol: "DAI", portal: PORTAL },
       { symbol: "sUSDS", portal: SKY_PORTAL, expectedGitSha: "d".repeat(40) },
     ])
-    expect(version.contracts.skyEscrowFactory).toEqual({ address: SKY_FACTORY })
+    expect(version.contracts.multiStepExecutor).toEqual({
+      address: MULTI_STEP.contracts.multiStepExecutor,
+    })
   })
 
-  it("lists a usable Sky feature as a holding, whatever id the deployer gave it", async () => {
-    const manifest = twoBridges()
-    const [deployment] = manifest.deployments
-    const [sky, dai] = deployment!.bridges
-    deployment!.bridges = [
-      { ...sky!, bridgeId: "brg-susds-v4" },
-      { ...dai!, bridgeId: "brg-dai-v4" },
-    ] as typeof deployment.bridges
-    deployment!.features["savings"] = {
-      project: "sky",
-      bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
-      contracts: {
-        skyEscrowFactory: SKY_FACTORY,
-        skyWithdrawalExecutor: "0x5555555555555555555555555555555555555555",
-      },
-    } as (typeof deployment.features)[string]
-    expect(liveVersion(await build({ manifest, readSymbol })).holdings).toEqual(["savings"])
+  it("lists the sUSDS bridge as Sky savings over Main's, under the deployment's label", async () => {
+    const version = liveVersion(await build({ manifest: skyManifest(), readSymbol }))
+    expect(version.portals).toEqual({
+      main: [PORTAL],
+      savings: [{ id: "fea-sky-v4", portal: SKY_PORTAL, base: PORTAL, conversion: "DaiUsds" }],
+    })
+    expect(version.holdings).toEqual(["fea-sky-v4"])
   })
-
-  /** {@link twoBridges} with its Sky feature usable, under the id `fea-sky-<label>`. */
-  const skyListed = () => {
-    const manifest = twoBridges()
-    const [deployment] = manifest.deployments
-    const [sky, dai] = deployment!.bridges
-    deployment!.bridges = [
-      { ...sky!, bridgeId: "brg-susds-v4" },
-      { ...dai!, bridgeId: "brg-dai-v4" },
-    ] as typeof deployment.bridges
-    deployment!.features = {
-      [`fea-sky-${deployment!.label}`]: {
-        project: "sky",
-        bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
-        contracts: {
-          skyEscrowFactory: SKY_FACTORY,
-          skyWithdrawalExecutor: "0x5555555555555555555555555555555555555555",
-        },
-      },
-    } as typeof deployment.features
-    return { manifest, id: `fea-sky-${deployment!.label}` }
-  }
 
   const FACTS = {
     yieldFrom: "Yield",
@@ -422,36 +370,39 @@ describe("assets", () => {
   }
 
   it("names each listed holding with its words, found by its id without the label", async () => {
-    const { manifest, id } = skyListed()
     const words = { rateName: "Sky Savings Rate", new: true, ...FACTS }
     const holdingCopy = { "fea-sky": words, "fea-vault-other": { rateName: "Other", ...FACTS } }
-    const version = liveVersion(await build({ manifest, readSymbol, holdingCopy }))
-    expect(version.holdingCopy).toEqual({ [id]: words })
+    const version = liveVersion(await build({ manifest: skyManifest(), readSymbol, holdingCopy }))
+    expect(version.holdingCopy).toEqual({ "fea-sky-v4": words })
   })
 
   it("refuses a listed holding without words", async () => {
-    const { manifest, id } = skyListed()
     await expect(
       build({
-        manifest,
+        manifest: skyManifest(),
         readSymbol,
         holdingCopy: { "fea-vault-other": { rateName: "Other", ...FACTS } },
       }),
-    ).rejects.toThrow(id)
+    ).rejects.toThrow(/fea-sky-v4 has no words/)
   })
 
-  it("lists no holding without a usable Sky feature, and warns of the one it leaves out", async () => {
+  it("lists no Sky savings without its bridge, or the adapters its moves need, and warns of those", async () => {
     expect(liveVersion(await build()).holdings).toBeUndefined()
+    const manifest = skyManifest()
+    const { multiStepExecutor } = MULTI_STEP.contracts
+    manifest.deployments[0]!.features["fea-multistep-v4"] = {
+      ...MULTI_STEP,
+      contracts: { multiStepExecutor },
+    }
     const warn = vi.fn()
-    const version = liveVersion(await build({ manifest: twoBridges(), readSymbol, warn }))
+    const version = liveVersion(await build({ manifest, readSymbol, warn }))
     expect(version.holdings).toBeUndefined()
-    expect(warn.mock.calls.flat().some((m) => /fea-sky-v4.*holding\.missingRole/.test(m))).toBe(
-      true,
-    )
+    expect(version.portals).toEqual({ main: [PORTAL], savings: [] })
+    expect(warn.mock.calls.flat().some((m) => /fea-sky-v4.*holding\.unusable/.test(m))).toBe(true)
   })
 
   it("leaves out the bridges of another deployment", async () => {
-    const manifest = twoBridges()
+    const manifest = skyManifest()
     const [deployment] = manifest.deployments
     const [sky, dai] = deployment!.bridges
     manifest.deployments = [
@@ -464,12 +415,12 @@ describe("assets", () => {
   })
 
   it("refuses other bridges it cannot name", async () => {
-    await expect(build({ manifest: twoBridges() })).rejects.toThrow(/symbols/)
+    await expect(build({ manifest: skyManifest() })).rejects.toThrow(/symbols/)
   })
 
-  /** {@link twoBridges} with a fee token, and the Sky bridge paid in it over its sUSDS underlying. */
+  /** {@link skyManifest} with a fee token, and the Sky bridge paid in it over its sUSDS underlying. */
   const legacySky = () => {
-    const manifest = twoBridges()
+    const manifest = skyManifest()
     const [deployment] = manifest.deployments
     const [sky, dai] = deployment!.bridges
     deployment!.feeToken = dai!.token

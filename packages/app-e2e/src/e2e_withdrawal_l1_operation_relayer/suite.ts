@@ -119,7 +119,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
     );
 
     it.each(modes)(
-      'finalizes a %s withdrawal through the stablecoin withdrawal executor and pays its fee',
+      'finalizes a %s withdrawal and pays its fee',
       async mode => {
         const { portal, broadcaster, pinned } = await deploy(mode, { withdrawalFee: WITHDRAWAL_FEE });
         const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster, pinned);
@@ -130,7 +130,6 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
             amount: DEPOSIT_AMOUNT,
             processorTip: PROCESSOR_TIP,
             proverTip: PROVER_TIP,
-            executor: 'stablecoin',
           });
           await relayer.waitForOperation(operationId, row => row.status === 'executed');
 

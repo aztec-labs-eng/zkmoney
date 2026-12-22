@@ -2,14 +2,9 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import {
-  readForkSky,
-  skyVariables,
-  wardDevAccounts,
-  wardOnFork,
-} from "../scripts/lib/sandboxFork.js"
+import { readForkSky, wardDevAccounts, wardOnFork } from "../scripts/lib/sandboxFork.js"
 
-/** The mainnet Sky seeds: zk.money's feature seed, and oxide's bridge seed at its pin. */
+/** A mainnet seed: zk.money's of a feature, or oxide's of a bridge at its pin. */
 const seed = (path: string) =>
   JSON.parse(
     readFileSync(
@@ -32,17 +27,14 @@ const l1 = (has: (address: Address) => boolean) => ({
 })
 
 describe("readForkSky", () => {
-  it("takes the contracts oxide's mainnet Sky feature binds, under oxide's variable names", async () => {
-    const sky = await readForkSky(l1(() => true))
-    const { variables } = seed("features/fea-sky-v6.json")
-    expect(skyVariables(sky!)).toEqual({
-      skyDaiAddress: variables.skyDaiAddress,
-      skyUsdsAddress: variables.skyUsdsAddress,
-      skyDaiUsdsAddress: variables.skyDaiUsdsAddress,
-    })
-    expect(sky!.sUsds.toLowerCase()).toBe(
-      seed("bridges/brg-susds-v6.json").deployment.underlyingAddress,
-    )
+  it("takes the converter mainnet's executor binds, and the tokens of mainnet's bridges", async () => {
+    const sky = (await readForkSky(l1(() => true)))!
+    const underlying = (id: string) => seed(`bridges/${id}.json`).deployment.underlyingAddress
+    expect([sky.daiUsds, sky.dai, sky.sUsds].map((address) => address.toLowerCase())).toEqual([
+      seed("features/fea-multistep-v6.json").variables.skyDaiUsdsAddress,
+      underlying("brg-dai-v6"),
+      underlying("brg-susds-v6"),
+    ])
   })
 
   it("refuses a fork from before Sky launched", async () => {

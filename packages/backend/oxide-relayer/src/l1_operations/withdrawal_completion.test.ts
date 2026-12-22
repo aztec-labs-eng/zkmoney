@@ -56,13 +56,13 @@ async function completionFor(withdrawals: WithdrawalFinalizationData[], witness:
   return { completion, fixture, getL2ToL1MembershipWitness };
 }
 
-function operation(args: { txHash: string; calldata: Buffer; target?: EthAddress }): PendingL1Operation {
+function operation(args: { txHash: string; calldata: Buffer }): PendingL1Operation {
   return {
     operationId: `0x${'ab'.repeat(32)}`,
     broadcaster: AztecAddress.ZERO,
     l2TxHash: args.txHash,
     l2BlockNumber: 1n,
-    target: args.target ?? portalDomain.l1Portal,
+    target: portalDomain.l1Portal,
     payoutToken: EthAddress.random(),
     calldata: args.calldata,
     condition: L1OperationCondition.messageInOutbox(),
@@ -82,15 +82,6 @@ describe('WithdrawalCompletion.outboxStatus', () => {
       status: 'ready',
     });
     expect(getL2ToL1MembershipWitness).toHaveBeenCalledWith(fixture.txHash, fixture.effect.l2ToL1Msgs[1], 1);
-  });
-
-  it('is ready for a request that targets a forwarder, because the withdrawal message names the portal', async () => {
-    const withdrawals = [plainWithdrawalFinalizationData(executor)];
-    const { completion, fixture } = await completionFor(withdrawals, {});
-    const calldata = encodeFinalizationData(withdrawals[0]);
-    const forwarded = operation({ txHash: fixture.txHash.toString(), calldata, target: EthAddress.random() });
-
-    await expect(completion.outboxStatus(forwarded)).resolves.toEqual({ status: 'ready' });
   });
 
   it('waits while the message has no witness', async () => {

@@ -48,10 +48,7 @@ import {
   decodeExecutorRelayerPayload,
   encodeExecutorRelayerPayload,
 } from '@obsidion/l1-contracts/executor.js';
-import {
-  buildPlainExecutorCall,
-  decodePlainWithdrawalPayload,
-} from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
+import { buildMultiStepPayoutCall, decodeMultiStepPayload } from '@obsidion/l1-contracts/multi_step/index.js';
 import type { Params, ProtocolVersion, RecoveryKind, Result } from '@obsidion/migration-lib/protocol.js';
 import type { RunnerHandlers } from '@obsidion/migration-lib/runner_server.js';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -212,7 +209,6 @@ export class SourceRunner {
         portal: lower(portal.portal.address.toString()),
         underlying: lower(portal.token.address),
         l2Token: bytes32(portal.contract.address),
-        plainWithdrawalExecutor: lower(portal.plainWithdrawalExecutor.address.toString()),
       });
     }
     return {
@@ -473,7 +469,7 @@ export class SourceRunner {
   /**
    * Builds the recovery of one scenario with this release's builders and real proofs, reading the frozen chain as
    * `capture` set up. Without `executorCall`, a refund pays `relayerTip` to `tipRecipient` and the rest to `recipient`
-   * through the plain withdrawal executor. With `executorCall`, a refund names that executor and user payload, and its
+   * through the multi-step executor. With `executorCall`, a refund names that executor and user payload, and its
    * relayer payload names `tipRecipient`. Frozen notes that one proof cannot hold take one refund for each group of
    * notes.
    */
@@ -504,15 +500,15 @@ export class SourceRunner {
         `Scenario ${id} is a withdrawal. Its initiation committed to its executor, so it takes no executorCall.`,
       );
     }
-    // The host names the executor and its user payload, or the refund pays `recipient` through the plain executor.
+    // The host names the executor and its user payload, or the refund pays `recipient` through the portal's.
     const executorCall: ExecutorCall = requested
       ? {
           executor: EthAddress.fromString(requested.executor),
           userPayload: Buffer.from(requested.userPayload.slice(2), 'hex'),
           relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: EthAddress.fromString(tipRecipient) }),
         }
-      : buildPlainExecutorCall({
-          executor: portal.plainWithdrawalExecutor.address,
+      : buildMultiStepPayoutCall({
+          executor: portal.multiStepExecutor,
           recipient: EthAddress.fromString(recipient!),
           relayerTip: BigInt(relayerTip!),
           tipRecipient: EthAddress.fromString(tipRecipient),
@@ -674,12 +670,12 @@ export class SourceRunner {
           const withdrawalId = new Buffer32(
             sha256(Buffer.concat([withdrawal.txHash.toBuffer(), messageHash.toBuffer()])),
           );
-          const { recipient, relayerTip } = decodePlainWithdrawalPayload(withdrawal.finalizationData.userPayload);
+          const { remainderRecipient, relayerTip } = decodeMultiStepPayload(withdrawal.finalizationData.userPayload);
           found.push({
             portal: label,
             withdrawal,
             amount: toOutboxWithdrawal(withdrawal.finalizationData).amount,
-            recipient,
+            recipient: EthAddress.fromString(remainderRecipient),
             relayerTip,
             finalized: await portal.portal.isWithdrawalSpent(withdrawalId),
           });
@@ -701,10 +697,10 @@ export class SourceRunner {
 
   /**
    * Reads back what the calldata commits to, so the host can check it against what it asked for. The refund must name
-   * the executor and the user payload of `executorCall`. On the plain path, it also reports the recipient and the tip
-   * of the plain executor's payload.
+   * the executor and the user payload of `executorCall`. On the payout path, it also reports the recipient and the tip
+   * of the multi-step executor's payload.
    */
-  private describeRefund(calldata: Hex, scenario: SeededScenario, executorCall: ExecutorCall, plain: boolean) {
+  private describeRefund(calldata: Hex, scenario: SeededScenario, executorCall: ExecutorCall, payout: boolean) {
     const { functionName, args } = decodeFunctionData({ abi: OxidePortalAbi, data: calldata });
     const expected: Record<RecoveryKind, string> = {
       'frozen-notes': 'refundFrozenNotes',
@@ -717,8 +713,8 @@ export class SourceRunner {
     }
     const [refund] = args as unknown as [{ executor: Hex; userPayload: Hex; relayerPayload: Hex; amount: bigint }];
     const executor = EthAddress.fromString(refund.executor);
-    if (plain && !executor.equals(scenario.portal.plainWithdrawalExecutor.address)) {
-      throw new Error(`Scenario ${scenario.id} routes to executor ${executor}, not the plain withdrawal executor`);
+    if (payout && !executor.equals(scenario.portal.multiStepExecutor)) {
+      throw new Error(`Scenario ${scenario.id} routes to executor ${executor}, not the portal's multi-step executor`);
     }
     if (!executor.equals(executorCall.executor)) {
       throw new Error(`Scenario ${scenario.id} routes to executor ${executor}, not ${executorCall.executor}`);
@@ -735,11 +731,11 @@ export class SourceRunner {
       userPayload: lower(refund.userPayload),
       tipRecipient: lower(tipRecipient.toString()),
     };
-    if (!plain) {
+    if (!payout) {
       return described;
     }
-    const { recipient, relayerTip } = decodePlainWithdrawalPayload(toBuffer(refund.userPayload));
-    return { ...described, recipient: lower(recipient.toString()), relayerTip: String(relayerTip) };
+    const { remainderRecipient, relayerTip } = decodeMultiStepPayload(toBuffer(refund.userPayload));
+    return { ...described, recipient: lower(remainderRecipient), relayerTip: String(relayerTip) };
   }
 
   /** Stops the node JSON-RPC server, and then the node. */

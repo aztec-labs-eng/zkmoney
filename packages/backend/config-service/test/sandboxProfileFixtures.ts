@@ -126,3 +126,44 @@ export function build(overrides: Partial<Parameters<typeof buildSandboxProfile>[
     ...overrides,
   })
 }
+
+export const SKY_PORTAL = "0x7777777777777777777777777777777777777777"
+export const SUSDS = "0x8888888888888888888888888888888888888888"
+const EXECUTOR = "0x5555555555555555555555555555555555555555"
+const ADAPTER = "0x9999999999999999999999999999999999999999"
+/** The `multistep` feature with every adapter a Sky move runs through. */
+export const MULTI_STEP = {
+  project: "multistep",
+  bridges: {},
+  contracts: {
+    multiStepExecutor: EXECUTOR,
+    erc4626Adapter: ADAPTER,
+    portalDepositAdapter: ADAPTER,
+    skyConverterAdapter: ADAPTER,
+  },
+}
+
+/** One schema 5 deployment: Sky's sUSDS bridge, any `more`, then the envelope's DAI bridge. */
+export function skyManifest(more: Record<string, unknown>[] = []) {
+  const { portal, token, l2Token, ...shared } = manifestDoc().deployments[0]
+  return {
+    schemaVersion: "5",
+    deployments: [
+      {
+        ...shared,
+        features: { "fea-multistep-v4": MULTI_STEP } as Record<string, object>,
+        bridges: [
+          {
+            bridgeId: "brg-susds-v4",
+            portal: SKY_PORTAL,
+            token: SUSDS,
+            l2Token: L2("b"),
+            gitSha: "d".repeat(40),
+          },
+          ...more,
+          { bridgeId: "brg-dai-v4", portal, token, l2Token },
+        ],
+      },
+    ],
+  }
+}

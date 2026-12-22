@@ -4,6 +4,7 @@ import {
   GOLDEN_TICKET_BRIDGE_REMAINDER,
   goldenTicketQuote,
   WITHDRAW_RELAYER_TIP,
+  WITHDRAWAL_FEES,
 } from "@obsidion/core/constants"
 import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
@@ -72,8 +73,7 @@ describe("accountServiceSandboxEnv", () => {
       { fee: sandboxSweepFee, min: 0n },
       {
         bridgeRemainder: GOLDEN_TICKET_BRIDGE_REMAINDER,
-        // The devnext figure, which OXIDE_SANDBOX_WITHDRAWAL_FEE can charge.
-        withdrawalFee: 100_000_000_000_000_000n,
+        withdrawalFee: WITHDRAWAL_FEES.dai!,
         relayerTip: WITHDRAW_RELAYER_TIP,
         proverTip: 0n,
       },

@@ -1,9 +1,7 @@
 // The `holdings` commands over the engine's fakes: what each returns and leaves in the stores.
 import { createPace } from "@obsidion/core/cadence"
-import type { SkyEscrowHolding } from "@obsidion/core/oxide"
 import {
   bindRail,
-  createMoveStore,
   createWithdrawals,
   executorRoutes,
   memoryBackend,
@@ -18,37 +16,25 @@ import { describe, expect, it, onTestFinished } from "vitest"
 import {
   DAI_PORTAL,
   fakeAccount,
-  fakeEscrowRoutes,
   fakeL1,
   FEED,
   frontAccount,
   SKY_HOLDING,
-  SKY_VIEW,
   SUSDS,
   SUSDS_PORTAL,
 } from "../../../../front-core/test/services/moves/fixtures"
-import { L1_START, olderSkyMove } from "../../../../front-core/test/services/moves/moveWorld"
+import { L1_START } from "../../../../front-core/test/services/moves/moveWorld"
 import {
   listHoldings,
-  listMoves,
   moveState,
   readBalances,
-  recoverMove,
   settledMove,
   startMove,
   startVaultSwap,
 } from "../../scripts/holdings/commands"
 import { startSession } from "../../scripts/holdings/session"
 
-const HOLDING: SkyEscrowHolding = {
-  ...SKY_HOLDING,
-  kind: "yield",
-  l2Token: SKY_HOLDING.held.l2Token,
-  terms: "erc4626",
-  conversion: "DaiUsds",
-}
-const SKY = HOLDING.id
-const TO = `0x${"0d".repeat(20)}` as Address
+const SKY = SKY_HOLDING.id
 /** One DAI: the executor's tips take whole DAI. */
 const DAI = 10n ** 18n
 
@@ -60,59 +46,43 @@ const unsure = (account: MovesAccount): MovesAccount => ({
   },
 })
 
-/**
- * A session over the fakes, on the rails a sandbox session binds. `older` seeds a Sky escrow move
- * an older build started before the session opens.
- */
-async function world(
-  listed: readonly string[] = [SKY],
-  wrap = (a: MovesAccount) => a,
-  { older = false } = {},
-) {
+/** A session over the fakes, on the rail a sandbox session binds. */
+async function world(listed: readonly string[] = [SKY], wrap = (a: MovesAccount) => a) {
   const l1 = fakeL1(L1_START)
   const now = () => L1_START.timeMs
   // Signalled: a task's pass waits for the test's wake, never a timer.
   const pace = createPace({ signalled: true })
   const db = openDatabase(memoryBackend())
   const withdrawals = createWithdrawals({ db, now })
-  const routes = fakeEscrowRoutes(l1)
   // The fake account claims only the deposits whose commitment the fake L1 stubbed.
-  const executor: ReturnType<typeof executorRoutes> = {
+  const routes: ReturnType<typeof executorRoutes> = {
     ...executorRoutes({ l1: l1.client, eth: { feed: FEED } }),
     commitment: async (secret, recipient) => l1.commitment(secret, recipient),
   }
   const account = fakeAccount(l1, { [DAI_PORTAL]: 1_000n * DAI, [SUSDS_PORTAL]: 500n * DAI }, now)
-  const clock = { now: L1_START.timeMs }
-  const seeded = older
-    ? await olderSkyMove({ l1, account, moves: createMoveStore(db), withdrawals, clock })
-    : undefined
   const session = await startSession({
     now,
     pace,
     db,
     withdrawals,
     ports: {
-      // As `holdingRails` binds them: Sky on the executor, then its escrow rail for older moves.
-      rails: memoryStore([
-        bindRail({ routes: executor, holdings: [SKY_VIEW], listed: new Set(listed) }),
-        bindRail({ routes, holdings: [SKY_HOLDING], listed: new Set(listed) }),
-      ]).readonly,
+      rails: memoryStore([bindRail({ routes, holdings: [SKY_HOLDING], listed: new Set(listed) })])
+        .readonly,
       account: wrap(frontAccount(account, withdrawals, now)),
     },
     tasks: [],
-    served: { main: HOLDING.base, holdings: { holdings: [HOLDING], rejected: [] }, listed },
+    served: { main: SKY_HOLDING.base, holdings: { holdings: [SKY_HOLDING], rejected: [] }, listed },
     scope: "sandbox:account",
     l1: l1.client,
     token: routes.token,
   })
   onTestFinished(() => session.close())
-  const withdrawalId = async (move: MoveRecord) =>
-    move.withdrawalId ?? (await withdrawals.get(move.withdrawalLocalId ?? ""))?.withdrawalId
   /** Runs the move's route as a relayer would, then lets the session's tasks see it. */
   const relay = async (move: MoveRecord, assets: bigint, deposited: bigint) => {
-    const spent = await withdrawalId(move)
+    const spent =
+      move.withdrawalId ?? (await withdrawals.get(move.withdrawalLocalId ?? ""))?.withdrawalId
     if (!spent) throw new Error(`move ${move.id} has no withdrawal id`)
-    const source = move.direction === "in" ? HOLDING.base : HOLDING.held
+    const source = move.direction === "in" ? SKY_HOLDING.base : SKY_HOLDING.held
     await l1.executorRun(move.direction, move.recipientCommitment, {
       assets: [assets],
       deposited,
@@ -121,7 +91,7 @@ async function world(
     })
     pace.wake()
   }
-  return { l1, session, relay, withdrawalId, older: seeded }
+  return { session, relay }
 }
 
 describe("the holdings commands", () => {
@@ -213,32 +183,5 @@ describe("the holdings commands", () => {
     release()
     await closed
     expect(reading).toBe(0)
-  })
-
-  it("lists an older build's move with where it stands, and recovers its stalled escrow", async () => {
-    const {
-      session,
-      l1,
-      withdrawalId,
-      older: move,
-    } = await world([SKY], undefined, {
-      older: true,
-    })
-    if (!move) throw new Error("no older move")
-    expect(await listMoves(session)).toMatchObject([
-      { move: { id: move.id }, state: { kind: "pending" } },
-    ])
-
-    const spent = await withdrawalId(move)
-    if (!spent) throw new Error("the burn has no withdrawal id")
-    await l1.release(HOLDING.base.portal as Address, spent)
-    await l1.fund(l1.escrowFor(move.nonce), 97n)
-    const txHash = await recoverMove(session, move.id, TO)
-    expect(await settledMove(session, move.id)).toMatchObject({
-      phase: "recovered",
-      recoveredTo: TO,
-      l1: { recoveryTx: txHash },
-    })
-    expect(await listMoves(session)).toMatchObject([{ state: { kind: "recovered" } }])
   })
 })

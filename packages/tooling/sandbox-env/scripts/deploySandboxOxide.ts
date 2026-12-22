@@ -13,7 +13,6 @@ import {
   sandboxDeployment,
   sandboxManifest,
   sandboxTuple,
-  skyOutputs,
 } from "./sandboxManifest.js"
 import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
@@ -60,15 +59,22 @@ import {
   type getSponsoredFeePaymentMethod,
 } from "@obsidion/sdk"
 import { createAztecDeploymentWallet } from "./sandboxDeploymentWallet.js"
-import { deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
-import { readForkSky, skyVariables, wardDevAccounts } from "./lib/sandboxFork.js"
+import { SKY_ROW, deploySkyBridge, type SkyBridge } from "./lib/sandboxSky.js"
+import { readForkSky, wardDevAccounts } from "./lib/sandboxFork.js"
 import { deployVaults, readSandboxVaults, type SandboxVault } from "./lib/sandboxHoldings.js"
 import {
   deployMultiStep,
   deployMultiStepContracts,
+  deploySandboxMultiStep,
   mainnetExternals,
 } from "./lib/sandboxMultiStep.js"
-import { MULTI_STEP_KEY, vaultFeature, vaultFeatureKey } from "./lib/holdingFeatures.js"
+import {
+  MULTI_STEP_KEY,
+  multiStepFeature,
+  vaultFeature,
+  vaultFeatureKey,
+} from "./lib/holdingFeatures.js"
+import { deployMockPriceFeed } from "./lib/sandboxPriceFeed.js"
 import { WETH_DEPOSIT_SWEEP_TIP, WETH_ROW, deployWethBridge } from "./lib/sandboxWeth.js"
 import {
   ACCOUNT_SERVICE_ENV_PATH,
@@ -81,8 +87,6 @@ import {
 } from "./sandboxPaths.js"
 export { createAztecDeploymentWallet }
 import {
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
   NamePortalAbi,
   MintableTokenAbi,
   MintableTokenBytecode,
@@ -94,23 +98,11 @@ import {
   MockNitroValidatorBytecode,
 } from "@oxide/l1-contracts/artifacts.js"
 import {
-  MockCurve3PoolAbi,
-  MockCurve3PoolBytecode,
-  MockUniswapV2PairAbi,
-  MockUniswapV2PairBytecode,
-  MockUniversalRouterAbi,
-  MockUniversalRouterBytecode,
-  MockWETH9Abi,
-  MockWETH9Bytecode,
-  deploySwapEscrowFactory,
-} from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import {
   ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   type SIPAFactories,
   addForwardingTableRow,
-  defaultSweepGasCeilings,
   deployAccountMetadataRegistry,
   deployAddPasskeySIPAFactory,
   deployDepositSIPAFactory,
@@ -118,16 +110,11 @@ import {
   deployNameRegistry,
   deployOxideAccountFactory,
   deployOperationExecutor,
-  deployOxidePaymaster,
-  deployPlainWithdrawalExecutor,
   deployRegistrationSIPAFactory,
-  deployStablecoinWithdrawalExecutor,
-  deployStablecoinWithdrawalSubsidy,
   deployNamePortal,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
   deploySIPAResolver,
-  deployDepositSubsidy,
   readSIPAImplementations,
 } from "@obsidion/l1-contracts/deploy/index.js"
 import { readSIPAImplementation } from "@obsidion/l1-contracts/sipa_factory.js"
@@ -140,7 +127,6 @@ import {
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
 } from "@oxide/l1-contracts/deploy/index.js"
-import { fundPaymaster } from "@obsidion/l1-contracts/paymaster.js"
 import {
   readResolverOperator,
   setResolverOperator,
@@ -166,7 +152,6 @@ import {
   erc20Abi,
   getContract,
   http,
-  parseEther,
   type Address,
   type Hex,
   type PublicClient,
@@ -184,16 +169,11 @@ const DEFAULT_ENTRY_POINT = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108"
 const DEFAULT_RELAYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const DEFAULT_DOMAIN_OWNER_KEY =
   "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a"
-const DEFAULT_PAYMASTER_SIGNER_KEY =
-  "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a"
-const DEFAULT_BUNDLER_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
 /**
  * Stand-in FPC funder: the forwarding table's beneficiary, which the registration fee pays. Anvil account 1, unused by
  * any other sandbox role.
  */
 const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-/** The plain withdrawal executor's `FEE()`: 0.1 DAI, the devnext figure. */
-const DEFAULT_WITHDRAWAL_FEE = "100000000000000000"
 const feeBeneficiary = () =>
   env("OXIDE_SANDBOX_FEE_BENEFICIARY", DEFAULT_FEE_BENEFICIARY) as Address
 /** Anvil mines just after accepting a tx; a receipt missed on the first check would wait viem's default 4s poll. */
@@ -283,7 +263,6 @@ const REQUIRED: RequiredSpec[] = [
   { env: "OXIDE_SANDBOX_TOKEN", field: "token", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_REGISTRY", field: "nameRegistry", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_ACCOUNT_FACTORY", field: "accountFactory", pattern: L1_ADDRESS },
-  { env: "OXIDE_SANDBOX_PAYMASTER", field: "paymaster", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_DEPOSIT_SIPA_FACTORY", field: "depositSIPAFactory", pattern: L1_ADDRESS },
   {
     env: "OXIDE_SANDBOX_REGISTRATION_SIPA_FACTORY",
@@ -302,22 +281,10 @@ const REQUIRED: RequiredSpec[] = [
   },
   { env: "OXIDE_SANDBOX_PORTAL", field: "portal", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_FORWARDING_TABLE", field: "forwardingTable", pattern: L1_ADDRESS },
-  { env: "OXIDE_SANDBOX_DEPOSIT_SUBSIDY", field: "depositSubsidy", pattern: L1_ADDRESS },
-  { env: "OXIDE_SANDBOX_WITHDRAWAL_SUBSIDY", field: "withdrawalSubsidy", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_PROVER_SUBSIDY", field: "proverSubsidy", pattern: L1_ADDRESS },
   {
-    env: "OXIDE_SANDBOX_PLAIN_WITHDRAWAL_EXECUTOR",
-    field: "plainWithdrawalExecutor",
-    pattern: L1_ADDRESS,
-  },
-  {
-    env: "OXIDE_SANDBOX_STABLECOIN_WITHDRAWAL_EXECUTOR",
-    field: "stablecoinWithdrawalExecutor",
-    pattern: L1_ADDRESS,
-  },
-  {
-    env: "OXIDE_SANDBOX_STABLECOIN_WITHDRAWAL_SUBSIDY",
-    field: "stablecoinWithdrawalSubsidy",
+    env: "OXIDE_SANDBOX_MULTI_STEP_EXECUTOR",
+    field: "multiStepExecutor",
     pattern: L1_ADDRESS,
   },
   { env: "OXIDE_SANDBOX_L2_TOKEN", field: "l2Token", pattern: L2_ADDRESS },
@@ -355,9 +322,8 @@ const REQUIRED: RequiredSpec[] = [
 
 export type { OxideSandboxOutputs }
 
-/** The forwarding-table row keys. DAI is the fee token's row. */
+/** The fee token's forwarding-table row key. */
 const DAI_ROW = "dai"
-const SKY_ROW = "susds"
 /** The sUSDS row's deposit fee to the beneficiary, in sUSDS units: 0.01 sUSDS. */
 const SKY_DEPOSIT_BENEFICIARY_FEE = () =>
   BigInt(env("OXIDE_SANDBOX_SKY_BENEFICIARY_FEE", String(10n ** 16n)))
@@ -382,6 +348,15 @@ function addSkyRow(
     ],
   })
 }
+
+const skyBridgeOutputs = (sky: SkyBridge): SandboxBridgeOutputs => ({
+  key: SKY_ROW,
+  token: sky.sUsds,
+  portal: sky.portal,
+  l2Token: sky.l2Token,
+  deployedAtBlock: sky.deployedAtBlock,
+  proverSubsidy: sky.proverSubsidy,
+})
 
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
@@ -531,7 +506,6 @@ function envOutputs(): OxideSandboxOutputs {
     token: req("OXIDE_SANDBOX_TOKEN"),
     registry: req("OXIDE_SANDBOX_REGISTRY"),
     accountFactory: req("OXIDE_SANDBOX_ACCOUNT_FACTORY"),
-    paymaster: req("OXIDE_SANDBOX_PAYMASTER"),
     depositSIPAFactory: req("OXIDE_SANDBOX_DEPOSIT_SIPA_FACTORY"),
     registrationSIPAFactory: req("OXIDE_SANDBOX_REGISTRATION_SIPA_FACTORY"),
     addPasskeySIPAFactory: req("OXIDE_SANDBOX_ADD_PASSKEY_SIPA_FACTORY"),
@@ -539,19 +513,19 @@ function envOutputs(): OxideSandboxOutputs {
     portal: req("OXIDE_SANDBOX_PORTAL"),
     forwardingTable: req("OXIDE_SANDBOX_FORWARDING_TABLE"),
     feeToken: req("OXIDE_SANDBOX_TOKEN"),
-    depositSubsidy: req("OXIDE_SANDBOX_DEPOSIT_SUBSIDY"),
-    withdrawalSubsidy: req("OXIDE_SANDBOX_WITHDRAWAL_SUBSIDY"),
     proverSubsidy: req("OXIDE_SANDBOX_PROVER_SUBSIDY"),
-    plainWithdrawalExecutor: req("OXIDE_SANDBOX_PLAIN_WITHDRAWAL_EXECUTOR"),
-    stablecoinWithdrawalExecutor: req("OXIDE_SANDBOX_STABLECOIN_WITHDRAWAL_EXECUTOR"),
-    stablecoinWithdrawalSubsidy: req("OXIDE_SANDBOX_STABLECOIN_WITHDRAWAL_SUBSIDY"),
+    features: {
+      [MULTI_STEP_KEY]: multiStepFeature(
+        { multiStepExecutor: req("OXIDE_SANDBOX_MULTI_STEP_EXECUTOR") as Address },
+        {},
+      ),
+    },
     l2Token: req("OXIDE_SANDBOX_L2_TOKEN"),
     l2Broadcaster: req("OXIDE_SANDBOX_L2_BROADCASTER"),
     operationExecutor: req("OXIDE_SANDBOX_OPERATION_EXECUTOR"),
     registrationController: requiredNonZero(spec("OXIDE_SANDBOX_REGISTRATION_CONTROLLER")),
     sipaResolver: requiredNonZero(spec("OXIDE_SANDBOX_SIPA_RESOLVER")),
     accountMetadataRegistry: requiredNonZero(spec("OXIDE_SANDBOX_ACCOUNT_METADATA_REGISTRY")),
-    swapEscrowFactoryV2: optionalAddress("OXIDE_SANDBOX_SWAP_ESCROW_FACTORY_V2"),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     namePortal: optionalAddress("OXIDE_SANDBOX_NAME_PORTAL"),
@@ -654,22 +628,10 @@ export async function deployPortalWithToken(params: {
   return { portal, l2Token: l2Token.address }
 }
 
-// Chainlink-shaped ETH/USD feed stub: 8 decimals, $3,000 fixed answer. The subsidies price via
-// PRICE_FEED.decimals() + latestRoundData(), so these set deterministic sandbox subsidy economics.
-async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<EthAddress> {
-  const { address } = await deployL1Contract(
-    client,
-    MockV3AggregatorAbi,
-    MockV3AggregatorBytecode,
-    [8, 3000_00000000n],
-  )
-  return address
-}
-
 const MAINNET_ETH_USD_FEED = "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" as Address
 
 /**
- * Etch the Mock Chainlink ETH/USD feed at the mainnet address - it's used by swap on withdraw.
+ * Etch the mock Chainlink ETH/USD feed at the mainnet address, where the relayer reads it.
  */
 async function etchRelayerPriceFeed(
   publicClient: ReturnType<typeof createPublicClient>,
@@ -694,175 +656,6 @@ async function etchRelayerPriceFeed(
       params: [MAINNET_ETH_USD_FEED, word(slot), word(value)] as never,
     })
   }
-}
-
-// USDC and USDT have mainnet's 6 decimals: the escrow's stable min-out assumes them, so 18-dp mocks
-// would let any rate through.
-const STABLE_DECIMALS = 6
-const ONE_STABLE = 10n ** BigInt(STABLE_DECIMALS)
-// The mocks price output per 1e18 input units. Per DAI in: 0.99 stablecoins (off parity so a rate
-// mixup shows in amounts) and 1/3000 ETH (the price-feed stub's $3,000).
-const SWAP_STABLE_RATE = (99n * ONE_STABLE) / 100n
-/** The escrow's ETH/USD feed answer, 8-decimal Chainlink scale — the $3,000 SWAP_ETH_RATE assumes. */
-const SWAP_ETH_USD_PRICE = 3000_00000000n
-const SWAP_ETH_RATE = 10n ** 18n / 3000n
-// The ETH route's router hop sells USDC, so its rate is per USDC rather than per DAI.
-const SWAP_ROUTER_WETH_RATE = (SWAP_ETH_RATE * ONE_TOKEN) / ONE_STABLE
-const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_STABLE
-// Sized off the deployment's own ceiling: 100 ETH covered only 300k DAI of cumulative ETH-route
-// volume, below CAPS_GLOBAL_LIMIT, so the router ran dry before the portal ever refused a deposit.
-const SWAP_ROUTER_ETH_LIQUIDITY = (CAPS_GLOBAL_LIMIT * SWAP_ETH_RATE) / ONE_TOKEN
-// The DAI/WETH pair the escrow's gas swap sells into, priced at the feed's $3,000.
-const SWAP_PAIR_WETH_RESERVE = 100n * ONE_TOKEN
-const SWAP_PAIR_DAI_RESERVE = 3000n * SWAP_PAIR_WETH_RESERVE
-
-/**
- * Swap-on-withdraw stack: mock output tokens + a pre-funded MockUniversalRouter stand in for
- * Uniswap, so every escrow route executes on sandbox — USDC/USDT pay 6-dp mock ERC20s, the ETH
- * route pays raw anvil ETH through the router's UNWRAP_WETH branch. The gas swap sells DAI into a
- * pre-funded MockUniswapV2Pair that pays MockWETH9, which the escrow unwraps. The factory's CREATE2
- * escrows commit to these exact addresses.
- */
-async function deploySwapOnWithdrawStack(
-  client: ExtendedViemWalletClient,
-  publicClient: ReturnType<typeof createPublicClient>,
-  dai: Address,
-): Promise<string> {
-  const deployToken = async (name: string, symbol: string): Promise<Address> => {
-    const { address } = await deployL1Contract(client, MintableTokenAbi, MintableTokenBytecode, [
-      name,
-      symbol,
-      STABLE_DECIMALS,
-    ])
-    return address.toString() as Address
-  }
-  const usdc = await deployToken("Mock USDC", "mUSDC")
-  const usdt = await deployToken("Mock USDT", "mUSDT")
-  const { address: wethAddress } = await deployL1Contract(
-    client,
-    MockWETH9Abi,
-    MockWETH9Bytecode,
-    [],
-  )
-  const weth = wethAddress.toString() as Address
-  const { address: pairAddress } = await deployL1Contract(
-    client,
-    MockUniswapV2PairAbi,
-    MockUniswapV2PairBytecode,
-    [dai, weth],
-  )
-  const daiWethPair = pairAddress.toString() as Address
-  const { address: routerAddress } = await deployL1Contract(
-    client,
-    MockUniversalRouterAbi,
-    MockUniversalRouterBytecode,
-    [],
-  )
-  const router = routerAddress.toString() as Address
-  // The stable routes settle through Curve rather than the router, and the escrow prices its ETH
-  // route off a feed, so both are part of the address the escrow commits to.
-  const { address: threePoolAddress } = await deployL1Contract(
-    client,
-    MockCurve3PoolAbi,
-    MockCurve3PoolBytecode,
-    [],
-  )
-  const threePool = threePoolAddress.toString() as Address
-  const { address: ethUsdFeedAddress } = await deployL1Contract(
-    client,
-    MockV3AggregatorAbi,
-    MockV3AggregatorBytecode,
-    [8, SWAP_ETH_USD_PRICE],
-  )
-  const ethUsdFeed = ethUsdFeedAddress.toString() as Address
-
-  const waitFor = async (hash: Hex) => {
-    const receipt = await publicClient.waitForTransactionReceipt({ hash })
-    if (receipt.status !== "success") throw new Error(`swap stack setup tx ${hash} reverted`)
-  }
-  for (const token of [usdc, usdt]) {
-    for (const holder of [router, threePool]) {
-      await waitFor(
-        await client.writeContract({
-          address: token,
-          abi: MintableTokenAbi,
-          functionName: "mint",
-          args: [holder, SWAP_ROUTER_TOKEN_LIQUIDITY],
-        }),
-      )
-    }
-  }
-  await waitFor(
-    await client.writeContract({
-      address: threePool,
-      abi: MockCurve3PoolAbi,
-      functionName: "setCoins",
-      args: [dai, usdc, usdt],
-    }),
-  )
-  for (const tokenOut of [usdc, usdt]) {
-    await waitFor(
-      await client.writeContract({
-        address: threePool,
-        abi: MockCurve3PoolAbi,
-        functionName: "setRate",
-        args: [tokenOut, SWAP_STABLE_RATE],
-      }),
-    )
-  }
-  for (const [tokenOut, rate] of [
-    [usdc, SWAP_STABLE_RATE],
-    [usdt, SWAP_STABLE_RATE],
-    [weth, SWAP_ROUTER_WETH_RATE],
-  ] as const) {
-    await waitFor(
-      await client.writeContract({
-        address: router,
-        abi: MockUniversalRouterAbi,
-        functionName: "setRate",
-        args: [tokenOut, rate],
-      }),
-    )
-  }
-  await waitFor(await client.sendTransaction({ to: router, value: SWAP_ROUTER_ETH_LIQUIDITY }))
-  await waitFor(
-    await client.writeContract({
-      address: dai,
-      abi: MintableTokenAbi,
-      functionName: "mint",
-      args: [daiWethPair, SWAP_PAIR_DAI_RESERVE],
-    }),
-  )
-  await waitFor(
-    await client.writeContract({
-      address: weth,
-      abi: MockWETH9Abi,
-      functionName: "deposit",
-      value: SWAP_PAIR_WETH_RESERVE,
-    }),
-  )
-  await waitFor(
-    await client.writeContract({
-      address: weth,
-      abi: MockWETH9Abi,
-      functionName: "transfer",
-      args: [daiWethPair, SWAP_PAIR_WETH_RESERVE],
-    }),
-  )
-  await waitFor(
-    await client.writeContract({
-      address: daiWethPair,
-      abi: MockUniswapV2PairAbi,
-      functionName: "sync",
-    }),
-  )
-
-  // The vendored viem's PublicClient is structurally incompatible with the workspace one.
-  return await deploySwapEscrowFactory(
-    client,
-    publicClient as Parameters<typeof deploySwapEscrowFactory>[1],
-    { dai, usdc, usdt, weth, router, threePool, ethUsdFeed, daiWethPair },
-  )
 }
 
 export async function ensureSandboxResolver(params: {
@@ -979,8 +772,6 @@ export async function ensureSponsoredFpcPublished(params: {
 async function deploySharedContracts(c: {
   l1RpcUrl: string
   relayerKey: Hex
-  paymasterSignerKey: Hex
-  bundlerKey: Hex
   domainOwnerKey: Hex
   /** The Aztec L1 Registry, which the NamePortal resolves a rollup version's Inbox through. */
   aztecRegistry: Address
@@ -998,16 +789,8 @@ async function deploySharedContracts(c: {
   const extendedClient = createExtendedL1Client([c.l1RpcUrl], c.relayerKey, foundry)
   const owner = EthAddress.fromString(deployer.address)
 
-  const entryPoint = await deployCanonicalEntryPoint(walletClient, publicClient)
+  await deployCanonicalEntryPoint(walletClient, publicClient)
   const accountFactory = await deployOxideAccountFactory(walletClient, publicClient)
-  const paymaster = await deployOxidePaymaster(
-    walletClient,
-    publicClient,
-    entryPoint,
-    privateKeyToAccount(c.paymasterSignerKey).address,
-    privateKeyToAccount(c.bundlerKey).address,
-  )
-  await fundPaymaster(walletClient, publicClient, paymaster, parseEther("1"))
   const { verifier, zkTranscriptLib } = await deployResolverVerifierAndZkTranscriptLib(
     walletClient,
     publicClient,
@@ -1060,7 +843,6 @@ async function deploySharedContracts(c: {
     registry,
     accountMetadataRegistry,
     accountFactory,
-    paymaster,
     resolverProofVerifier: verifier,
     zkTranscriptLib,
     nitroValidator: nitroValidator.toString(),
@@ -1235,7 +1017,6 @@ const BUILT_OXIDE_TOKEN = resolve(
 const OLD_PATH_KNOBS = [
   "OXIDE_SANDBOX_DEPOSIT_FEE",
   "OXIDE_SANDBOX_REGISTRATION_SWEEP_FEE",
-  "OXIDE_SANDBOX_WITHDRAWAL_FEE",
   "OXIDE_SANDBOX_FEE_BENEFICIARY",
 ]
 
@@ -1290,12 +1071,10 @@ function runRootCli(
 /**
  * Deploys the sandbox on the roots a deployed network runs: Oxide's run_local_bridges deploys the DAI bridge, and
  * zk.money's run_local_root the app on it, with the sandbox's registration terms and domain owner. The sandbox adds
- * what neither root deploys: the ERC-4337 EntryPoint and paymaster, a DepositSubsidy for each Portal, the
- * swap-on-withdraw stack, the L2 Broadcaster and the SponsoredFPC, and Sky savings and WETH, whose Portals come from
- * the bridges' PortalFactory and whose rows join the root's table. The subsidies stay unfunded, as on every deployed
- * network, and nothing reads them. It deploys no vault: a vault's moves run through the whole multistep feature, which
- * oxide#1678 moved into zk.money's root, and run_local_root deploys no feature yet. With WETH it deploys that feature's
- * executor and WethAdapter alone, which a withdrawal as ETH runs through.
+ * what neither root deploys: the ERC-4337 EntryPoint, the L2 Broadcaster and the SponsoredFPC, and Sky savings and
+ * WETH, whose Portals come from the bridges' PortalFactory and whose rows join the root's table. run_local_root
+ * deploys no feature yet, so the sandbox deploys the multistep feature's executor, which every withdrawal runs
+ * through, with the adapters that Sky's moves and a withdrawal as ETH run through. It deploys no vault.
  */
 export async function deploySandboxOnRoots(params: {
   l1RpcUrl: string
@@ -1316,11 +1095,6 @@ export async function deploySandboxOnRoots(params: {
   }
   checkRegistrationPricing()
   const relayerKey = env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY) as Hex
-  const paymasterSignerKey = env(
-    "OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY",
-    DEFAULT_PAYMASTER_SIGNER_KEY,
-  ) as Hex
-  const bundlerKey = env("OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY", DEFAULT_BUNDLER_KEY) as Hex
   const domainOwnerKey = env(
     "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
     DEFAULT_DOMAIN_OWNER_KEY,
@@ -1378,29 +1152,9 @@ export async function deploySandboxOnRoots(params: {
   }
   const forwardingTable = root.forwardingTable.forwardingTable as Address
 
-  console.log("Deploying the ERC-4337 EntryPoint and paymaster...")
-  const entryPoint = await deployCanonicalEntryPoint(walletClient, publicClient)
-  const paymaster = await deployOxidePaymaster(
-    walletClient,
-    publicClient,
-    entryPoint,
-    privateKeyToAccount(paymasterSignerKey).address,
-    privateKeyToAccount(bundlerKey).address,
-  )
-  await fundPaymaster(walletClient, publicClient, paymaster, parseEther("1"))
+  console.log("Deploying the ERC-4337 EntryPoint...")
+  await deployCanonicalEntryPoint(walletClient, publicClient)
   await etchRelayerPriceFeed(publicClient, priceFeed)
-  // One per row, as on the old path.
-  const depositSubsidyOf = (bridgePortal: EthAddress) =>
-    deployDepositSubsidy(
-      extendedClient,
-      owner,
-      bridgePortal,
-      operationExecutor,
-      priceFeed,
-      defaultSweepGasCeilings(factories),
-    )
-  const depositSubsidy = await depositSubsidyOf(portal)
-  const swapEscrowFactoryV2 = await deploySwapOnWithdrawStack(extendedClient, publicClient, token)
 
   const {
     node: deployNode,
@@ -1440,59 +1194,29 @@ export async function deploySandboxOnRoots(params: {
       })
       return { portal: deployed.portal.address, l2Token: deployed.l2Token.toString() }
     }
-    // The roots' executors charge no withdrawal fee, and neither does the one the sandbox adds.
-    const plainExecutorOf = (bridgePortal: EthAddress) =>
-      deployPlainWithdrawalExecutor(
-        extendedClient,
-        bridgePortal,
-        0n,
-        EthAddress.ZERO,
-        owner,
-        priceFeed,
-      )
 
     const sky: SkyBridge | undefined = params.sky
       ? await deploySkyBridge({
           client: extendedClient,
           owner,
           dai: token,
-          daiPortal: portal.toString() as Address,
-          priceFeed,
           deployPortal,
         })
       : undefined
-    const skyRows: Pick<OxideSandboxOutputs, "bridges" | "features"> = {}
+    const bridges: SandboxBridgeOutputs[] = []
     if (sky) {
       await addSkyRow(walletClient, publicClient, forwardingTable, sky, {
         depositSIPAFactory: factories.depositSIPAFactory,
         sweepTip: DEPOSIT_SWEEP_FEE,
       })
-      const plain = await plainExecutorOf(EthAddress.fromString(sky.portal))
-      Object.assign(
-        skyRows,
-        skyOutputs({
-          daiRow: DAI_ROW,
-          bridge: {
-            key: SKY_ROW,
-            token: sky.sUsds,
-            portal: sky.portal,
-            l2Token: sky.l2Token,
-            deployedAtBlock: sky.deployedAtBlock,
-            depositSubsidy: (await depositSubsidyOf(EthAddress.fromString(sky.portal))).toString(),
-            withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
-            proverSubsidy: sky.proverSubsidy,
-            plainWithdrawalExecutor: plain.executor.toString(),
-          },
-          skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
-          skyEscrowFactory: sky.skyEscrowFactory,
-        }),
-      )
+      bridges.push(skyBridgeOutputs(sky))
     }
     // WETH's row takes deposit SIPAs alone, with no beneficiary fee. Its bridge has the periphery every bridge has; a
     // withdrawal as ETH names the deployment's executor in its burn, which a Portal pays as it pays any executor.
-    const wethRows: Pick<OxideSandboxOutputs, "bridges" | "features"> = {}
-    if (params.weth) {
-      const weth = await deployWethBridge({ client: extendedClient, owner, deployPortal })
+    const weth = params.weth
+      ? await deployWethBridge({ client: extendedClient, owner, deployPortal })
+      : undefined
+    if (weth) {
       await addForwardingTableRow(walletClient, publicClient, forwardingTable, {
         token: weth.weth,
         portal: weth.portal,
@@ -1504,34 +1228,29 @@ export async function deploySandboxOnRoots(params: {
           },
         ],
       })
-      const wethPortal = EthAddress.fromString(weth.portal)
-      const plain = await plainExecutorOf(wethPortal)
-      wethRows.bridges = [
-        {
-          key: WETH_ROW,
-          token: weth.weth,
-          portal: weth.portal,
-          l2Token: weth.l2Token,
-          deployedAtBlock: weth.deployedAtBlock,
-          depositSubsidy: (await depositSubsidyOf(wethPortal)).toString(),
-          withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
-          proverSubsidy: weth.proverSubsidy,
-          plainWithdrawalExecutor: plain.executor.toString(),
-        },
-      ]
-      wethRows.features = { [MULTI_STEP_KEY]: weth.multiStep }
+      bridges.push({
+        key: WETH_ROW,
+        token: weth.weth,
+        portal: weth.portal,
+        l2Token: weth.l2Token,
+        deployedAtBlock: weth.deployedAtBlock,
+        proverSubsidy: weth.proverSubsidy,
+      })
     }
-    const bridges = [...(skyRows.bridges ?? []), ...(wethRows.bridges ?? [])]
-    const features = { ...skyRows.features, ...wethRows.features }
+    const features = {
+      [MULTI_STEP_KEY]: await deploySandboxMultiStep(extendedClient, {
+        skyDaiUsds: sky?.daiUsds,
+        weth: weth?.weth,
+      }),
+    }
     return {
       bridgeKey: DAI_ROW,
       ...(bridges.length > 0 ? { bridges } : {}),
-      ...(Object.keys(features).length > 0 ? { features } : {}),
+      features,
       token,
       registry: root.accounts.nameRegistry,
       accountMetadataRegistry: root.accounts.accountMetadataRegistry,
       accountFactory: root.accounts.accountFactory,
-      paymaster,
       ...factories,
       sipaResolver: root.nameCore.resolver!,
       resolverProofVerifier: root.nameCore.resolverVerifier!,
@@ -1549,16 +1268,10 @@ export async function deploySandboxOnRoots(params: {
       depositSIPAImplementation: root.nameCore["depositSIPAFactory.IMPLEMENTATION"],
       registrationSIPAImplementation: root.nameCore["registrationSIPAFactory.IMPLEMENTATION"],
       addPasskeySIPAImplementation: root.nameCore["addPasskeySIPAFactory.IMPLEMENTATION"],
-      depositSubsidy: depositSubsidy.toString(),
-      withdrawalSubsidy: dai["plainWithdrawalExecutor.SUBSIDY"]!,
       proverSubsidy: dai.proverSubsidy!,
-      plainWithdrawalExecutor: dai.plainWithdrawalExecutor!,
-      stablecoinWithdrawalExecutor: dai.stablecoinWithdrawalExecutor,
-      stablecoinWithdrawalSubsidy: dai.stablecoinWithdrawalSubsidy,
       fpcFunder: dai.fpcFunder,
       firstProverProofSubmitter: dai.firstProverProofSubmitter,
       operationExecutor: operationExecutor.toString(),
-      swapEscrowFactoryV2,
       l2Token: dai.l2Token!,
       l2Broadcaster: l2Broadcaster.address.toString(),
       rollupVersion: String(nodeInfo.rollupVersion),
@@ -1600,11 +1313,6 @@ export async function deployLocalOxideSandbox(params: {
     "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
     DEFAULT_DOMAIN_OWNER_KEY,
   ) as Hex
-  const paymasterSignerKey = env(
-    "OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY",
-    DEFAULT_PAYMASTER_SIGNER_KEY,
-  ) as Hex
-  const bundlerKey = env("OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY", DEFAULT_BUNDLER_KEY) as Hex
 
   const publicClient = anvilPublicClient(params.l1RpcUrl)
   const deployer = privateKeyToAccount(relayerKey)
@@ -1633,8 +1341,6 @@ export async function deployLocalOxideSandbox(params: {
     (await deploySharedContracts({
       l1RpcUrl: params.l1RpcUrl,
       relayerKey,
-      paymasterSignerKey,
-      bundlerKey,
       domainOwnerKey,
       aztecRegistry: l1.registryAddress.toString() as Address,
       feeToken: forkedSky?.dai,
@@ -1743,8 +1449,6 @@ export async function deployLocalOxideSandbox(params: {
           client: extendedClient,
           owner,
           dai: token as Address,
-          daiPortal: portalContract.address.toString() as Address,
-          priceFeed,
           deployPortal: async (underlying) => {
             const deployed = await deployPortal(underlying)
             return { portal: deployed.portal.address, l2Token: deployed.l2Token.toString() }
@@ -1842,50 +1546,7 @@ export async function deployLocalOxideSandbox(params: {
     // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
     // manifest entry at boot.
     const operationExecutor = await deployOperationExecutor(extendedClient)
-    // One per row, unfunded as on every deployed network.
-    const depositSubsidyOf = (portal: EthAddress) =>
-      deployDepositSubsidy(
-        extendedClient,
-        owner,
-        portal,
-        operationExecutor,
-        priceFeed,
-        defaultSweepGasCeilings(factories),
-      )
-    const depositSubsidy = await depositSubsidyOf(portalContract.address)
-    // The deployed bridges' fee by default, paid to the stand-in FPC funder.
-    // OXIDE_SANDBOX_WITHDRAWAL_FEE=0 deploys a fee-free executor.
-    const withdrawalFee = BigInt(env("OXIDE_SANDBOX_WITHDRAWAL_FEE", DEFAULT_WITHDRAWAL_FEE))
-    const { executor: plainWithdrawalExecutor, withdrawalSubsidy } =
-      await deployPlainWithdrawalExecutor(
-        extendedClient,
-        portalContract.address,
-        withdrawalFee,
-        withdrawalFee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
-        owner,
-        priceFeed,
-      )
-    // The Portal's second executor, which the wallet's direct withdrawals pay without a MultiStepExecutor.
-    const stablecoinWithdrawalExecutor = await deployStablecoinWithdrawalExecutor(
-      extendedClient,
-      portalContract.address,
-      withdrawalFee,
-      withdrawalFee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
-      priceFeed,
-    )
-    const stablecoinWithdrawalSubsidy = await deployStablecoinWithdrawalSubsidy(
-      extendedClient,
-      owner,
-      stablecoinWithdrawalExecutor,
-      operationExecutor,
-      priceFeed,
-    )
     const proverSubsidy = await deployProverSubsidy(extendedClient, owner, portalContract.address)
-    const swapEscrowFactoryV2 = await deploySwapOnWithdrawStack(
-      extendedClient,
-      publicClient,
-      token as Address,
-    )
 
     console.log("Deploying the L2 Broadcaster...")
     const { contract: l2Broadcaster } = await BroadcasterContract.deploy(
@@ -1896,62 +1557,18 @@ export async function deployLocalOxideSandbox(params: {
       fee: { paymentMethod },
     })
 
-    // Every bridge deploys its own plain executor. The Sky executor serves the sUSDS Portal beside it, as a feature.
-    const sUsdsPlain =
-      sky &&
-      (await deployPlainWithdrawalExecutor(
-        extendedClient,
-        EthAddress.fromString(sky.portal),
-        withdrawalFee,
-        withdrawalFee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
-        owner,
-        priceFeed,
-      ))
-    const skyRows: Pick<OxideSandboxOutputs, "bridges" | "features"> =
-      sky && sUsdsPlain
-        ? skyOutputs({
-            daiRow: DAI_ROW,
-            bridge: {
-              key: SKY_ROW,
-              token: sky.sUsds,
-              portal: sky.portal,
-              l2Token: sky.l2Token,
-              deployedAtBlock: sky.deployedAtBlock,
-              depositSubsidy: (
-                await depositSubsidyOf(EthAddress.fromString(sky.portal))
-              ).toString(),
-              withdrawalSubsidy: sUsdsPlain.withdrawalSubsidy.toString(),
-              proverSubsidy: sky.proverSubsidy,
-              plainWithdrawalExecutor: sUsdsPlain.executor.toString(),
-            },
-            skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
-            skyEscrowFactory: sky.skyEscrowFactory,
-            variables: forkedSky && skyVariables(forkedSky),
-          })
-        : {}
     // Each vault's bridge has its own periphery, as every bridge does; its moves run through the
     // deployment's executor.
     const vaultBridges: SandboxBridgeOutputs[] = []
     for (const vault of vaults) {
       const portal = EthAddress.fromString(vault.portal)
-      const plain = await deployPlainWithdrawalExecutor(
-        extendedClient,
-        portal,
-        withdrawalFee,
-        withdrawalFee > 0n ? EthAddress.fromString(feeBeneficiary()) : EthAddress.ZERO,
-        owner,
-        priceFeed,
-      )
       vaultBridges.push({
         key: vault.tag,
         token: vault.token,
         portal: vault.portal,
         l2Token: vault.l2Token,
         deployedAtBlock: vault.deployedAtBlock,
-        depositSubsidy: (await depositSubsidyOf(portal)).toString(),
-        withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
         proverSubsidy: (await deployProverSubsidy(extendedClient, owner, portal)).toString(),
-        plainWithdrawalExecutor: plain.executor.toString(),
       })
     }
     const vaultFeatures = Object.fromEntries(
@@ -1960,8 +1577,8 @@ export async function deployLocalOxideSandbox(params: {
         vaultFeature({ base: DAI_ROW, held: vault.tag, conversion: vault.conversion }),
       ]),
     )
-    // With no vault, an L1 that holds mainnet's contracts still gets the executor its Sky moves and ETH payouts
-    // run through, deployed contract by contract: the E2E world's in-process L1 runs no Etherplan.
+    // Without a vault the executor is deployed contract by contract, as the E2E world's in-process L1 runs no
+    // Etherplan. An L1 that holds mainnet's contracts gets every adapter, and another the ones Sky's moves run through.
     const multiStep =
       vaults.length > 0
         ? await deployMultiStep({
@@ -1971,32 +1588,29 @@ export async function deployLocalOxideSandbox(params: {
             deployer: deployer.address,
             stateRoot: ETHERPLAN_STATE_DIR,
             externals: forkedSky && mainnetExternals(),
-            skyDaiUsds: forkedSky?.daiUsds,
+            skyDaiUsds: (sky ?? forkedSky)?.daiUsds,
           })
         : forkedSky
         ? await deployMultiStepContracts({
             client: extendedClient,
-            externals: mainnetExternals(),
-            skyDaiUsds: forkedSky.daiUsds,
+            bound: { ...mainnetExternals(), skyDaiUsds: forkedSky.daiUsds },
           })
-        : undefined
+        : await deploySandboxMultiStep(extendedClient, { skyDaiUsds: sky?.daiUsds })
 
-    const bridges = [...(skyRows.bridges ?? []), ...vaultBridges]
+    const bridges = [...(sky ? [skyBridgeOutputs(sky)] : []), ...vaultBridges]
     const features = {
-      ...skyRows.features,
-      ...(multiStep ? { [MULTI_STEP_KEY]: multiStep } : {}),
+      [MULTI_STEP_KEY]: multiStep,
       ...vaultFeatures,
     }
 
     return {
       bridgeKey: DAI_ROW,
       ...(bridges.length > 0 ? { bridges } : {}),
-      ...(Object.keys(features).length > 0 ? { features } : {}),
+      features,
       token: shared.token,
       registry: shared.registry,
       accountMetadataRegistry,
       accountFactory: shared.accountFactory,
-      paymaster: shared.paymaster,
       ...factories,
       sipaResolver,
       resolverProofVerifier: shared.resolverProofVerifier,
@@ -2014,14 +1628,8 @@ export async function deployLocalOxideSandbox(params: {
       depositSIPAImplementation,
       registrationSIPAImplementation,
       addPasskeySIPAImplementation,
-      depositSubsidy: depositSubsidy.toString(),
-      withdrawalSubsidy: withdrawalSubsidy.toString(),
       proverSubsidy: proverSubsidy.toString(),
-      plainWithdrawalExecutor: plainWithdrawalExecutor.toString(),
-      stablecoinWithdrawalExecutor: stablecoinWithdrawalExecutor.toString(),
-      stablecoinWithdrawalSubsidy: stablecoinWithdrawalSubsidy.toString(),
       operationExecutor: operationExecutor.toString(),
-      swapEscrowFactoryV2,
       l2Token: l2Token.toString(),
       l2Broadcaster: l2Broadcaster.address.toString(),
       rollupVersion: String(nodeInfo.rollupVersion),
