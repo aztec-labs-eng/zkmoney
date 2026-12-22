@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Fetch the private oxide submodule with a PAT, and emit OXIDE_SHA for the
-# cache keys that pin against the vendored tree.
+# Fetch the private oxide and aztec-relay submodules with a PAT, and emit OXIDE_SHA for the
+# cache keys that pin against the vendored tree. aztec-relay's own submodules stay out: its
+# packages build against vendor/oxide.
 #
 # Usage: OXIDE_PAT=<token> init-oxide-submodule.sh
 
@@ -23,6 +24,7 @@ echo "::add-mask::${auth}"
     GIT_CONFIG_KEY_1=http.https://github.com/aztec-labs-eng/.extraheader \
     GIT_CONFIG_VALUE_1="AUTHORIZATION: basic ${auth}"
   git submodule update --init --recursive vendor/oxide
+  git submodule update --init vendor/aztec-relay
 )
 
 echo "OXIDE_SHA=$(git -C vendor/oxide rev-parse HEAD)" >> "${GITHUB_ENV}"
