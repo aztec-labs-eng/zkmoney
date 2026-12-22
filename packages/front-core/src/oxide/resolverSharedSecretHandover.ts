@@ -38,9 +38,9 @@ export function createResolverSharedSecretSealer(deps: {
     ])
     const operator = context.operator.toLowerCase()
     const record = records.find((r) => r.owner.toLowerCase() === operator)
-    if (!record) throw new WalletError("unknown", `${context.operator} has no public key`)
+    if (!record) throw new WalletError("resolver.operatorKeyMissing", context.operator)
     if (sha256(record.publicKey).toLowerCase() !== entry.publicKeyHash.toLowerCase())
-      throw new WalletError("unknown", `${context.operator} holds another public key`)
+      throw new WalletError("resolver.operatorKeyChanged", context.operator)
     return sealResolverSharedSecret(
       hexToBytes(record.publicKey),
       deriveResolverSharedSecret(masterSecret, context.operator),
