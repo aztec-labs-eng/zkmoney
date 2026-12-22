@@ -148,6 +148,16 @@ export function selectQuoteRail(
 }
 
 /**
+ * Whether the limit to show is still unread: the rail is not chosen yet, or it is the verified one,
+ * whose `ceiling` has not been read. The published limit would be wrong for either.
+ */
+export const selectLimitPending = (
+  rail: DepositRail,
+  quoteRail: DepositQuoteRail,
+  ceiling: bigint | undefined,
+): boolean => rail.kind === "unknown" || (quoteRail === "verified" && ceiling === undefined)
+
+/**
  * Whether `recipient` takes deposits at `now`, ms, on the rail a funding was priced on: a hand-out
  * made meanwhile may be on the other rail, whose fee and ceiling differ.
  */
@@ -161,14 +171,9 @@ export const selectRecipientTakes = (
   return recordRail(record) === rail && takesDeposits(record, now)
 }
 
-/** Why the sheet has no address yet while the verified rail prepares one; unset otherwise. */
-export function selectVerifiedWaiting(rail: DepositRail): string | undefined {
-  if (rail.kind !== "verified") return undefined
-  const { kind } = rail.ready
-  return kind === "authorizing" || kind === "publishing"
-    ? sheetCopy.verified.waiting[kind]
-    : undefined
-}
+/** What the sheet says while the verified rail prepares its address; unset otherwise. */
+export const selectVerifiedWaiting = (rail: DepositRail): string | undefined =>
+  rail.kind === "verified" && rail.ready.kind !== "ready" ? sheetCopy.verified.waiting : undefined
 
 /**
  * What the sheet says of verified `address` at `now`, ms. While it takes deposits: the most one

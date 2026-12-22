@@ -224,12 +224,9 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
   /** The addresses this device sent funds to. */
   const paid = memoryStore<ReadonlySet<string>>(new Set())
   const fillRun = verifiedFillRunStore()
-  const { since, requested, request } = verifiedFillRequests({
+  const { since, request } = verifiedFillRequests({
     issued: issuedSince(operations.view, now()),
-    run: fillRun.readonly,
     now,
-    wakeFill: () => void runtime.wake(fill),
-    wakeAddresses: () => void runtime.wake(task),
   })
   const fill = verifiedFill({
     ...deps,
@@ -260,7 +257,6 @@ export function openPage(backend: MemoryBackend, world: ReturnType<typeof chain>
       now(),
       {
         since: since.get(),
-        requested: requested.get(),
         run: fillRun.get(),
         standing: selectCredential(await credential.read(), Math.floor(now() / 1000)),
         operations: operations.view.get(),

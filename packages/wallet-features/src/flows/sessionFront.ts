@@ -992,10 +992,7 @@ export function sessionFront(
   const verifiedRun = verifiedFillRunStore()
   const verifiedRequests = verifiedFillRequests({
     issued: issuedSince(session.operations.view, page.now()),
-    run: verifiedRun.readonly,
     now: page.now,
-    wakeFill: () => void (verifiedPoolFill && wake(verifiedPoolFill)),
-    wakeAddresses: () => void (verifiedTask && wake(verifiedTask)),
   })
   /** Fills the verified pool and first authorizes what it derives. */
   const verifiedPoolFill =

@@ -235,18 +235,16 @@ export function openDepositScreenFlow(
           verified.deployment,
           verified.credential,
           verified.fill.since,
-          verified.fill.requested,
           verified.fill.run,
           verified.operations,
           verified.paid,
         ],
-        (deployment, credential, since, requested, run, operations, paid) => ({
+        (deployment, credential, since, run, operations, paid) => ({
           deployment,
           profile: verified.profile,
           credential,
           standing: verified.standing,
           since,
-          requested,
           run,
           operations,
           paid,
@@ -445,6 +443,35 @@ export function openDepositScreenFlow(
     })
   }
 
+  /**
+   * A held plain address gives way once the rail is the verified one, copied or not: the screen shows
+   * the verified address when one is ready, else its wait. It stays only while money moves to it:
+   * funds were seen, a send may still land, or a bridge-in is open. The fund sheet opens again on the
+   * verified address.
+   */
+  const upgradePlain = () => {
+    const { address, running } = handOut.state.get()
+    if (!address || running || rail.get().kind !== "verified") return
+    const all = records.get()
+    if (recordRail(selectSipaDeposit(all, address.address)) === "verified") return
+    const s = state.get()
+    const { hold } = selectDepositHold(s, unresolvedSendState(holds.get()), all.records)
+    if (s.funded !== undefined || hold.status !== "none" || s.sheet?.kind === "bridge") return
+    const funding = s.sheet?.kind === "fund"
+    dropHandOff()
+    batch(() => {
+      dispatch({ type: "awaiting", on: false })
+      handOut.drop()
+      const next = handOut.handOut(funding || s.sheet?.kind === "address" ? undefined : 0)
+      if (!funding) return
+      dispatch({ type: "open", sheet: { kind: "address" } })
+      void next.then((ok) => {
+        if (ok && state.get().sheet?.kind === "address")
+          dispatch({ type: "open", sheet: { kind: "fund" } })
+      })
+    })
+  }
+
   return {
     state: state.readonly,
     target,
@@ -462,6 +489,7 @@ export function openDepositScreenFlow(
       follow()
       followQuote()
       readPool()
+      upgradePlain()
       const offs = [
         state.subscribe(followQuote),
         owed.subscribe(followQuote),
@@ -476,6 +504,7 @@ export function openDepositScreenFlow(
         passedAt.subscribe(() => look(true)),
         owed.subscribe(follow),
         ...[state, handOut.state, railReads].map((store) => store.subscribe(dropStrayVerified)),
+        ...[state, handOut.state, rail, holds].map((store) => store.subscribe(upgradePlain)),
         ...[state, handOut.state, target, records, holds, prover, identity, registrations.view].map(
           (store) => store.subscribe(readPool),
         ),
