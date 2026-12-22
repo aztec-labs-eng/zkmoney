@@ -9,7 +9,13 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { BroadcasterContract, bootstrapKeyProof, getBroadcasterArtifact } from "@obsidion/sdk"
+import {
+  BroadcasterContract,
+  bootstrapKeyProof,
+  getBroadcasterArtifact,
+  readSipaResolverOperatorEvents,
+  sipaResolverOperatorsOf,
+} from "@obsidion/sdk"
 import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { getBootstrapOwner } from "@obsidion/l1-contracts/account.js"
 import { setResolverOperator } from "@obsidion/l1-contracts/account_metadata_registry.js"
@@ -479,7 +485,13 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
         sealResolverSharedSecret: (context) =>
           createResolverSharedSecretSealer({
             publicClient,
-            tuple: { deployedAtBlock: "0", portal: sandbox.withdrawal.tuple!.portal },
+            operatorRecords: async (registry) =>
+              sipaResolverOperatorsOf(
+                await readSipaResolverOperatorEvents(publicClient, registry, {
+                  fromBlock: 0n,
+                  toBlock: await publicClient.getBlockNumber(),
+                }),
+              ),
           })(secret, context),
         bootstrap: { ...commonFpc, railId: bootstrapRail.railId, policy: bootstrapRail.policy },
         nameClaim: async () => nameClaimGate(witness),
