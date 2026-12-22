@@ -13,4 +13,13 @@ interface ISIPAFactory {
   function predictSIPA(bytes32 intentHash, bytes32 recoveryCommitment, bool resweepable) external view returns (address);
 
   function deploySIPA(bytes32 intentHash, bytes32 recoveryCommitment, bool resweepable) external returns (address);
+
+  function deployAndSweep(
+    bytes32 recoveryCommitment,
+    bool resweepable,
+    address token,
+    address relayer,
+    bytes calldata intentData,
+    bytes calldata proofs
+  ) external returns (address sipa);
 }
