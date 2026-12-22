@@ -4975,6 +4975,31 @@ details[open] .ww-withdraw__warning-chevron {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A row that connects a wallet (Paper MYO-0): a 40px brand tile with the 40px row's title and description. */
+.zkm-btn-reset.ww-deposit__connect.ww-connect-wallet,
+.ww-verify__connect.ww-connect-wallet {
+  gap: 16px;
+  padding: 16px;
+}
+.ww-connect-wallet .zkm-btn-reset.ww-verify__connect-main {
+  gap: 16px;
+}
+.ww-connect-wallet :is(.ww-deposit__connect-icon, .ww-verify__connect-icon) {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-8);
+}
+.ww-connect-wallet :is(.ww-deposit__connect-text, .ww-verify__connect-text) {
+  gap: var(--row-40-text-gap);
+}
+.ww-connect-wallet :is(.ww-deposit__connect-text, .ww-verify__connect-text) b {
+  font-size: var(--row-40-title-size);
+  line-height: var(--row-40-title-line-height);
+}
+.ww-connect-wallet :is(.ww-deposit__connect-text, .ww-verify__connect-text) > span {
+  font-size: var(--row-40-subtitle-size);
+  line-height: var(--row-40-subtitle-line-height);
+}
 .ww-withdraw__saved-title {
   font-size: 12px;
   font-weight: 500;
