@@ -37,7 +37,9 @@ export const DEFAULT_WITHDRAWAL_RECEIVE_ASSET: WithdrawalReceiveAsset = "USDC"
  * and an ETH release misses its fixed floor whenever ETH rises past the buffer before the release (ZKM-2827).
  */
 export function withdrawalReceiveAssets(
-  tuple: Partial<Pick<OxideEnvTuple, "portal" | "stablecoinWithdrawalExecutor" | "token">>,
+  tuple: Partial<
+    Pick<OxideEnvTuple, "chainId" | "portal" | "stablecoinWithdrawalExecutor" | "token">
+  >,
   { bearer = false, pinned }: { bearer?: boolean; pinned?: Pick<OxideEnvTuple, "portal"> } = {},
 ): readonly WithdrawalReceiveAssetOption[] {
   const onExecutor =
