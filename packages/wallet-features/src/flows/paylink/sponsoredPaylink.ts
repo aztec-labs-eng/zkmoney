@@ -1469,9 +1469,8 @@ async function seedRegistrationBurn(
  * Sponsored `claim_to_l1`: the escrow burns to `recipient` through the portal and
  * the result is tracked as a withdrawal — the record is seeded pre-sign, marked mined, and armed on
  * the chain watcher exactly like a balance withdrawal, swap route included (a non-DAI output burns
- * to the planned escrow with the deploy broadcast riding the burn). No paylink queue row is
- * written; the withdrawal record is the activity row. A create row this device made is still
- * marked claimed. Like a cash-out, it runs under the link's one burn operation. A burn the escrow's
+ * to the executor that swaps it). No paylink queue row is written; the withdrawal record is the
+ * activity row. A create row this device made is still marked claimed. Like a cash-out, it runs under the link's one burn operation. A burn the escrow's
  * time gate refuses fails as its window code.
  */
 export function claimLinkToL1(
@@ -1486,7 +1485,7 @@ export function claimLinkToL1(
   quote?: SwapCommit,
   /** Paid to the first prover of the burn's checkpoint. */
   proverTip = 0n,
-  /** Land on another chain: the burn pays an Across escrow instead of a swap. */
+  /** Land on another chain: the burn's route bridges over Across instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
@@ -1584,7 +1583,7 @@ async function claimLinkToL1Flow(
       : new WalletError("withdraw.addressBlocked")
   }
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
-  // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
+  // The route is sized off the note; the burn refuses to sign if the note holds anything else.
   const bridgeLeg =
     bridge &&
     (await planBridgeLeg(input.session.page, tuple, {

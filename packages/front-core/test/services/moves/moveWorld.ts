@@ -246,13 +246,13 @@ export async function olderSkyMove(
   return mined
 }
 
+/** What `heldMove` moves in: all the account's DAI, enough to cover the executor's tips. */
+export const HELD_AMOUNT = 1_000n * 10n ** 18n
+
 /**
  * A move into a vault this tab confirmed a minute after it took over, whose burn waits behind a
  * background proof until `free` runs. `adding` is the confirm's flow.
  */
-/** What `heldMove` moves in: all the account's DAI, enough to cover the executor's tips. */
-export const HELD_AMOUNT = 1_000n * 10n ** 18n
-
 export async function heldMove() {
   let free!: () => void
   const world = await moveWorld({

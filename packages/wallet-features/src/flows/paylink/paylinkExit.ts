@@ -120,9 +120,9 @@ export function cashOutNet(
 export const cashOutSummary = (chain = "Ethereum") => `Paylink to ${chain}`
 
 /**
- * Burn the link's escrow to `recipient`, swap route included (an ETH output burns to the planned
- * escrow with the deploy broadcast riding the burn). Returns the persisted record, already mined on
- * L2 and armed with the chain watcher; the L1 release is oxide's relayer, as for every withdrawal.
+ * Burn the link's escrow to `recipient`, or to the executor whose route pays them. Returns the
+ * persisted record, already mined on L2 and armed with the chain watcher; the L1 release is oxide's
+ * relayer, as for every withdrawal.
  * The link has one burn operation, so a cash-out while one runs or after one was sent is refused.
  */
 export function cashOutLink(
@@ -133,7 +133,7 @@ export function cashOutLink(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
-  /** Land on another chain: the burn pays an Across escrow instead of a swap. */
+  /** Land on another chain: the burn's route bridges over Across instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   return runLinkBurn(
@@ -207,8 +207,8 @@ async function cashOutLinkFlow(
     historicTeeSigner(deps.session.page.chain, tuple),
     deps.session.page.chain.tokenImmutablesOf(tuple.l2Token).read(),
   ])
-  // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
-  // A bearer has no passkey secret; its destination wallet owns escrow recovery.
+  // The route is sized off the note; the burn refuses to sign if the note holds anything else.
+  // A bearer has no passkey secret; its destination wallet owns the route's recovery.
   // A bridge leg's refund is the destination's to recover too, salted from the link's secret.
   const bridgeLeg =
     bridge &&
