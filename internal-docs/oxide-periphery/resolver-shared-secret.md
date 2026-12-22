@@ -25,7 +25,7 @@ resolverSharedSecret = deriveScalar(msk, "oxide:resolver-shared-secret:" + opera
 
 `poseidon2` is `poseidon2HashWithSeparator` in TypeScript and `poseidon2_hash_with_separator` in Noir. `account` is the account's L1 address as a field. `day` and `nonce` keep their meaning: the UTC day of the resolution, and the gateway's counter for the account on that day, below `MAX_NONCE`.
 
-The separators are u32s, the first four bytes of the SHA-256 of their names, read big-endian. Core and `zk_money_constants` both define them:
+The separators are u32s, the first four bytes of the SHA-256 of their names, read big-endian. `@obsidion/core/constants` and the resolver circuit both define them, and a test pins the two copies:
 
 | Separator | Name hashed | Value |
 | --- | --- | --- |
