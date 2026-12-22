@@ -3,11 +3,29 @@ import type { FrozenDepositDescriptor, SourceSavingsMove } from "@obsidion/core/
 import { chunkedContractEvents } from "@obsidion/sdk"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import type { Address, GetContractEventsReturnType, Hex, PublicClient } from "viem"
-import { readSkyFactoryPortals } from "../core/services/moves/skyFactoryPortals"
+import {
+  parseAbi,
+  type Address,
+  type GetContractEventsReturnType,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { WalletError } from "../engine/errors"
 import { deriveSkyEscrowSalts, type FieldLike } from "./oxideAccountKeys"
 import { logger } from "../utils/logger"
+
+const FACTORY_ABI = parseAbi([
+  "function DAI_PORTAL() view returns (address)",
+  "function SUSDS_PORTAL() view returns (address)",
+])
+
+/** The portals the moves of `factory` deposited into: `base` moving out, `savings` moving in. */
+async function factoryPortals(client: Pick<PublicClient, "readContract">, factory: Address) {
+  const read = (functionName: "DAI_PORTAL" | "SUSDS_PORTAL") =>
+    client.readContract({ address: factory, abi: FACTORY_ABI, functionName })
+  const [base, savings] = await Promise.all([read("DAI_PORTAL"), read("SUSDS_PORTAL")])
+  return { base, savings }
+}
 
 /** Find Savings deposits from verified withdrawal memos, without device-local move records. */
 export async function refundableSavingsDeposits(o: {
@@ -21,16 +39,16 @@ export async function refundableSavingsDeposits(o: {
   /** A move whose commitment this secret and recipient do not reproduce. It is skipped. */
   onUnverified?: (move: SourceSavingsMove) => void
 }): Promise<FrozenDepositDescriptor[]> {
-  const factories = new Map<string, ReturnType<typeof readSkyFactoryPortals>>()
+  const factories = new Map<string, ReturnType<typeof factoryPortals>>()
   const descriptors = new Map<string, FrozenDepositDescriptor>()
   for (const move of o.moves) {
     let portals = factories.get(move.factory.toLowerCase())
     if (!portals) {
-      portals = readSkyFactoryPortals(o.publicClient, move.factory as Address)
+      portals = factoryPortals(o.publicClient, move.factory as Address)
       factories.set(move.factory.toLowerCase(), portals)
     }
     const factory = await portals
-    const destination = move.direction === "in" ? factory.sUsdsPortal : factory.daiPortal
+    const destination = move.direction === "in" ? factory.savings : factory.base
     if (destination.toLowerCase() !== o.portal.toLowerCase()) continue
     const salt = deriveSkyEscrowSalts(o.masterSecret, move.nonce as Hex).recipient
     const commitment = await computeRecipientCommitment(

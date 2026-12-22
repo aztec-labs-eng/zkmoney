@@ -100,7 +100,6 @@ function featuresSummary(document: FeaturesDocument): DocumentSummary {
       ...(across
         ? ([
             [row.acrossChains, across.chains.map((chain) => chain.name).join(", ") || row.none],
-            [row.acrossExit, across.oxide.exit ?? row.notBound],
           ] as [string, string][])
         : []),
     ],

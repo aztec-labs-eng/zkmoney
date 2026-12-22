@@ -62,6 +62,8 @@ import { computeStealthRecipientHash } from "../../../src/oxide/token/contentHas
 import {
   aztecL1WiringFromNodeInfo,
   deploySandboxOxidePortalStack,
+  HARNESS_FEE_BENEFICIARY,
+  HARNESS_WITHDRAWAL_FEE,
   mintTestTokens,
   type PortalCapsOpts,
   type PublishL2Token,
@@ -390,7 +392,7 @@ export type OxideTokenSandbox = {
   /** Each account's secret key, in the same order. */
   secretKeys: Fr[]
   tokenService: TokenService
-  /** A burn to its recipient, as the wallet sends one: DAI through the stablecoin executor. */
+  /** A burn to its recipient, as the wallet sends one: DAI through the `MultiStepExecutor`. */
   withdrawal: WithdrawalOptions
   tokenContract: OxideTokenContract
   /** The TEE signer the wallet signs with, registered for the token's portal. */
@@ -719,16 +721,26 @@ async function finishSandbox(core: SandboxCore): Promise<OxideTokenSandbox> {
     secretKeys: setup.secretKeys,
     tokenService,
     withdrawal: {
-      l1: oxideStack.publicClient,
       tuple: {
         portal: oxideStack.l1Deployment.tokenPortal,
         token: oxideStack.l1Deployment.testToken,
         l2Token: tokenContract.address.toString(),
-        plainWithdrawalExecutor: oxideStack.l1Deployment.plainWithdrawalExecutor,
-        stablecoinWithdrawalExecutor: oxideStack.l1Deployment.stablecoinWithdrawalExecutor,
         l2Broadcaster: core.broadcaster.toString(),
+        feeJar: HARNESS_FEE_BENEFICIARY,
       },
-      stablecoin: { route: "DAI" },
+      executorPayout: {
+        deployment: {
+          executor: {
+            id: "fea-multistep-harness",
+            address: oxideStack.l1Deployment.multiStepExecutor,
+            adapters: {},
+          },
+          portal: oxideStack.l1Deployment.tokenPortal,
+          token: oxideStack.l1Deployment.testToken,
+          feeJar: HARNESS_FEE_BENEFICIARY,
+        },
+        fee: HARNESS_WITHDRAWAL_FEE,
+      },
     },
     tokenContract,
     teeSigner,

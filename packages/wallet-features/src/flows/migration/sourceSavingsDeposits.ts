@@ -2,16 +2,16 @@ import type { OxideEnvTuple, SourceSavingsMove } from "@obsidion/core/types"
 import {
   deploymentScanRange,
   refundableSavingsDeposits,
-  skyRoute,
   type FieldLike,
   type Page,
   type SourceChain,
 } from "@obsidion/front-core/headless"
-import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
-import { portalContract } from "@obsidion/front-core/headless"
 
-/** Recover the deposits of Savings moves between the retired rollup's tokens. */
+/**
+ * Recover the deposits of Savings moves between the retired rollup's tokens. Only another Aztec
+ * generation's session reads its moves' burns.
+ */
 export async function sourceSavingsDeposits(o: {
   page: Pick<Page, "config" | "chain">
   chain: SourceChain
@@ -22,56 +22,18 @@ export async function sourceSavingsDeposits(o: {
   scanHead: bigint
   onUnverified?: (move: SourceSavingsMove) => void
 }) {
+  if (o.chain.kind !== "generation") return []
+  const { session } = o.chain
   const moves: SourceSavingsMove[] = []
   for (const tuple of o.sourceTuples) {
     if (tuple.rollupVersion !== o.tuple.rollupVersion) continue
-    if (o.chain.kind === "generation") {
-      moves.push(...(await o.chain.session.savingsMoves({ tuple })))
-    } else {
-      const source = createWithdrawEventSource({
-        wallet: o.chain.wallet,
-        portal: await portalContract(o.publicClient, tuple.portal as Address).getPortalDomain(),
-        accountAddress: o.chain.account.getAddress().toString(),
-        readExecutor: (address) =>
-          readWithdrawalExecutor(
-            o.publicClient,
-            address,
-            o.sourceTuples.some((source) =>
-              source.features?.some(
-                (feature) =>
-                  feature.project === "sky" &&
-                  feature.contracts.skyWithdrawalExecutor?.toLowerCase() === address.toLowerCase(),
-              ),
-            )
-              ? "sky"
-              : "plain",
-          ),
-      })
-      const events = await source.listWithdrawals(1, (await source.headBlock()) + 1)
-      moves.push(
-        ...events.flatMap(({ sky }) =>
-          sky
-            ? [
-                {
-                  direction: sky.route === skyRoute("in") ? ("in" as const) : ("out" as const),
-                  factory: sky.factory,
-                  nonce: sky.nonce,
-                  recipientCommitment: sky.recipientCommitment,
-                },
-              ]
-            : [],
-        ),
-      )
-    }
+    moves.push(...(await session.savingsMoves({ tuple })))
   }
   const range = await deploymentScanRange(o.publicClient, o.tuple, o.scanHead)
   return refundableSavingsDeposits({
     publicClient: o.publicClient,
     portal: o.tuple.portal as Address,
-    recipient:
-      o.chain.kind === "generation"
-        ? o.chain.session.address
-        : o.chain.account.getAddress().toString(),
+    recipient: session.address,
     masterSecret: o.masterSecret,
     moves,
     fromBlock: range.fromBlock,

@@ -3,26 +3,19 @@ import { bytesToHex } from "viem"
 import { bestEffort, WalletError } from "../../../engine/errors"
 import { liveStore } from "../../../engine/store/liveStore"
 import { selectMoveState } from "../../../engine/moves/moveState"
-import type {
-  MoveDirection,
-  MoveQuote,
-  MoveRail,
-  MoveRecord,
-} from "../../../engine/moves/moveTransition"
+import type { MoveDirection, MoveQuote, MoveRecord } from "../../../engine/moves/moveTransition"
 import { service, type Service } from "../../../engine/runtime/service"
 import type { ReadonlyStore } from "../../../engine/store/store"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals/withdrawals"
-import { moveAtHead, onRail, withInto, type MovesDeps } from "./settleMoves"
-import {
-  startingRail,
-  type BoundRail,
-  type MovePorts,
-  type MoveRoute,
-  type RailPorts,
-  type RouteHolding,
-  type StartingRail,
-  type StartingRoutes,
-  type VaultSwapRoutes,
+import { moveAtHead, withInto, type MovesDeps } from "./settleMoves"
+import type {
+  BoundRail,
+  MovePorts,
+  MoveRoute,
+  MoveRoutes,
+  RailPorts,
+  RouteHolding,
+  VaultSwapRoutes,
 } from "./types"
 
 /**
@@ -66,16 +59,14 @@ export interface Moves<Watch = never> {
   ): Promise<MoveRecord>
   /**
    * Sends the move's funds back to `to` on L1; resolves to the mined recovery's hash. Refused with
-   * `move.noRecovery` before the move's release: its escrow holds nothing of the move yet. Reads
-   * the move up to the L1 head before it sends and before it records: a move whose route ran takes
-   * the run's phase, and the recovery is refused with `move.escrowRan`. A mined recovery whose
-   * second read fails resolves unrecorded, and the settle pass records what L1 shows.
+   * `move.noRecovery` until the release is late, and once it was sent: the recovery makes the
+   * release, in place of the route. Reads the move up to the L1 head before it sends.
    */
   recover(moveId: string, to: Address, watch?: Watch): Promise<Hash>
   /**
-   * Runs the move's route as its relayer would; resolves to the mined run's hash. On the executor
-   * the route runs in the release, so this sends the release; refused with `move.notProven`
-   * until the burn's epoch is proven on L1.
+   * Sends the move's release, which runs its route, as its relayer would; resolves to the mined
+   * release's hash. Refused with `move.notProven` until the burn's epoch is proven on L1, and with
+   * `move.released` once the release was sent.
    */
   run(moveId: string, watch?: Watch): Promise<Hash>
 }
@@ -119,27 +110,8 @@ export function boundRails(
   })
 }
 
-/** The rails whose port can send a move's funds back before its route runs. */
-export const recoverableRails = (rails: readonly BoundRail[]): ReadonlySet<MoveRail> =>
-  new Set(
-    rails.flatMap((bound) =>
-      bound(({ routes }) => (routes.recover === undefined ? [] : [routes.rail])),
-    ),
-  )
-
-/** The rails whose route anyone can run, or whose release, which runs it, anyone can send. */
-export const runnableRails = (rails: readonly BoundRail[]): ReadonlySet<MoveRail> =>
-  new Set(
-    rails.flatMap((bound) =>
-      bound(({ routes }) =>
-        routes.run === undefined && routes.releaseCall === undefined ? [] : [routes.rail],
-      ),
-    ),
-  )
-
 /**
- * The holdings each holding can swap into: served by its rail, when the rail swaps, listed,
- * and not itself. What `Moves.vaultSwap` accepts.
+ * The holdings each holding can swap into: served by its rail, listed, and not itself. What `Moves.vaultSwap` accepts.
  */
 export const vaultSwapTargets = (
   rails: readonly BoundRail[],
@@ -147,9 +119,7 @@ export const vaultSwapTargets = (
   new Map(
     rails.flatMap((bound) =>
       bound((rail) => {
-        const { routes, listed } = rail
-        if (routes.vaultSwap === undefined) return []
-        const holdings = rail.holdings
+        const { holdings, listed } = rail
         const into = holdings.filter((h) => listed.has(h.id)).map((h) => h.id)
         return holdings.map((h): [string, readonly string[]] => [
           h.id,
@@ -158,12 +128,6 @@ export const vaultSwapTargets = (
       }),
     ),
   )
-
-/** Whether the move's rail can send its funds back, and its route has not run. */
-export const selectMoveRecoverable = (
-  move: Pick<MoveRecord, "rail" | "phase">,
-  rails: ReadonlySet<MoveRail>,
-): boolean => BEFORE_RELEASE.has(move.phase) && rails.has(move.rail)
 
 /**
  * Runs `use` with the rail that swaps `fromId` into `toId`, and both holdings in its port's
@@ -175,54 +139,28 @@ export async function withVaultSwap<T>(
   fromId: string,
   toId: string,
   use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-    rail: StartingRail<H, R, Q>,
-    vaultSwaps: VaultSwapRoutes<H, R, Q>,
+    rail: RailPorts<H, R, Q>,
+    vaultSwaps: VaultSwapRoutes<R, Q>,
     from: H,
     into: H,
   ) => Promise<T>,
 ): Promise<T> {
   for (const bound of ports.rails.get()) {
-    const run = bound((bare) => {
-      const rail = startingRail(bare)
-      const holdings = rail?.holdings ?? []
-      const from = holdings.find((h) => h.id === fromId)
-      const into = holdings.find((h) => h.id === toId)
-      const vaultSwaps = rail?.routes.vaultSwap
-      if (!rail || !from || !into || !vaultSwaps || toId === fromId) return undefined
-      return () => use(rail, vaultSwaps, from, into)
+    const run = bound((rail) => {
+      const from = rail.holdings.find((h) => h.id === fromId)
+      const into = rail.holdings.find((h) => h.id === toId)
+      if (!from || !into || toId === fromId) return undefined
+      return () => use(rail, rail.routes.vaultSwap, from, into)
     })
     if (run) return run()
   }
   throw new WalletError("move.noVaultSwap", `${fromId} to ${toId}`)
 }
 
-/**
- * Runs `use` with the rail that starts moves of the holding `holdingId` in and out, in its port's
- * types, and it.
- */
+/** Runs `use` with the rail that serves the holding `holdingId`, in its port's types, and it. */
 export async function withHolding<T>(
   ports: MovePorts,
   holdingId: string,
-  use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-    rail: StartingRail<H, R, Q>,
-    holding: H,
-  ) => Promise<T>,
-): Promise<T> {
-  for (const bound of ports.rails.get()) {
-    const run = bound((bare) => {
-      const rail = startingRail(bare)
-      const holding = rail?.holdings.find((h) => h.id === holdingId)
-      return rail && holding && (() => use(rail, holding))
-    })
-    if (run) return run()
-  }
-  throw new WalletError("holding.noRoute", `no rail starts moves of ${holdingId}`)
-}
-
-/** Runs `use` with the rail `move` runs on and its holding, as `withHolding` does. */
-async function withMove<T>(
-  ports: MovePorts,
-  move: Pick<MoveRecord, "id" | "holdingId" | "rail">,
   use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
     rail: RailPorts<H, R, Q>,
     holding: H,
@@ -230,13 +168,12 @@ async function withMove<T>(
 ): Promise<T> {
   for (const bound of ports.rails.get()) {
     const run = bound((rail) => {
-      if (rail.routes.rail !== move.rail) return undefined
-      const holding = rail.holdings.find((h) => h.id === move.holdingId)
+      const holding = rail.holdings.find((h) => h.id === holdingId)
       return holding && (() => use(rail, holding))
     })
     if (run) return run()
   }
-  throw new WalletError("holding.noRoute", `no ${move.rail} holding ${move.holdingId}`)
+  throw new WalletError("holding.noRoute", `no rail serves ${holdingId}`)
 }
 
 /** Whether a rail serves a holding `holdingId`. */
@@ -269,14 +206,14 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
    * into `into.holding`.
    */
   async function move<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-    routes: StartingRoutes<H, R, Q>,
+    routes: MoveRoutes<H, R, Q>,
     holding: H,
     direction: MoveDirection,
     amount: bigint,
     operationId: string,
     reviewed: MoveQuote | undefined,
     signal: AbortSignal | undefined,
-    into?: { holding: H; vaultSwaps: VaultSwapRoutes<H, R, Q> },
+    into?: { holding: H; vaultSwaps: VaultSwapRoutes<R, Q> },
   ): Promise<MoveRecord> {
     const [route, intoRoute] = await Promise.all([
       routes.read(holding),
@@ -294,17 +231,16 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
       )
     }
     const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-    const salts = account.salts(nonce, holding.rail)
+    const salts = account.salts(nonce)
     const recipientCommitment = await routes.commitment(salts.recipient, account.address)
     const recovery = { salt: salts.recovery, account: account.recoveryAccount }
     const args = { direction, amount, from: account.address, nonce, recipientCommitment, recovery }
-    const { target, withdrawal, releaseTip, ...rail } = to
+    const { target, withdrawal, releaseTip } = to
       ? to.vaultSwaps.build(route, to.route, args, quote)
       : routes.build(route, args, quote)
     const startTime = deps.now()
     const id = newWithdrawalLocalId(startTime)
     const record = {
-      ...rail,
       id,
       holdingId: holding.id,
       direction,
@@ -368,13 +304,9 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
     async recover(moveId, to, watch) {
       const record = await deps.moves.get(moveId)
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
-      return withMove(ports, record, async (rail, holding) => {
-        const { routes } = rail
-        const holdings = rail.holdings
-        const { recover } = routes
-        if (!recover || !onRail(record, routes.rail) || !BEFORE_RELEASE.has(record.phase)) {
-          throw new WalletError("move.noRecovery", `${moveId}: ${record.rail}, ${record.phase}`)
-        }
+      return withHolding(ports, record.holdingId, async ({ routes, holdings }, holding) => {
+        if (!BEFORE_RELEASE.has(record.phase))
+          throw new WalletError("move.noRecovery", `${moveId}: ${record.phase}`)
         const own = { holding, routes, route: await routes.read(holding) }
         // Recovery pays the source's shares: a swap's destination it cannot read leaves it that.
         const at =
@@ -386,55 +318,30 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
           (await routes.withdrawalSpent(at.route, record.direction, withdrawalId))
         // The command has no run to abort its reads.
         const { signal } = new AbortController()
-        const atHead = async (move: typeof record) =>
+        const atHead = async (move: MoveRecord) =>
           moveAtHead(deps, at, move, await routes.head(), signal)
-        const salts = account.salts(record.nonce, record.rail)
+        const salts = account.salts(record.nonce)
         const keys = { salt: salts.recovery, account: account.recoveryAccount, ...account.recovery }
-        const recovered = async (txHash: Hash) => {
-          // The check may have saved the same recovery from L1 first; the transition keeps one.
+        // A route that cannot run reverts its release, so the withdrawal waits unspent and the
+        // recovery releases it. It is offered once the release is late; a relayer that releases
+        // first reverts it.
+        const current = await atHead(record)
+        const state = selectMoveState(current, burn, deps.now())
+        const waited = state.kind === "delayed"
+        if (!BEFORE_RELEASE.has(current.phase) || !waited || (await spent()))
+          throw new WalletError("move.noRecovery", `${moveId}: ${current.phase}, ${state.kind}`)
+        const call = await routes.recover(at.route, current, keys, to, release)
+        try {
+          const txHash = await account.recovery.send(call, to, watch)
+          // The settle pass may have saved the same recovery from L1 first; the transition keeps one.
           await deps.moves.apply(moveId, { type: "recovered", txHash, to, at: deps.now() })
           return txHash
+        } catch (error) {
+          // A release that spent the withdrawal first reverts the recovery; the move settles.
+          if (!(await bestEffort("unknown", spent()))) throw error
+          await bestEffort("unknown", atHead(current))
+          throw new WalletError("move.noRecovery", `${moveId}: released first`, { cause: error })
         }
-
-        if (record.rail === "executor") {
-          // A route that cannot run reverts its release, so the withdrawal waits unspent and the
-          // recovery releases it. It is offered once the release is late; a relayer that releases
-          // first reverts it.
-          const current = await atHead(record)
-          const state = selectMoveState(current, burn, deps.now())
-          const waited = state.kind === "delayed"
-          if (!BEFORE_RELEASE.has(current.phase) || !waited || (await spent()))
-            throw new WalletError("move.noRecovery", `${moveId}: ${current.phase}, ${state.kind}`)
-          const call = await recover(at.route, current, keys, to, release)
-          try {
-            return await recovered(await account.recovery.send(call, to, watch))
-          } catch (error) {
-            // A release that spent the withdrawal first reverts the recovery; the move settles.
-            if (!(await bestEffort("unknown", spent()))) throw error
-            await bestEffort("unknown", atHead(current))
-            throw new WalletError("move.noRecovery", `${moveId}: released first`, { cause: error })
-          }
-        }
-
-        // Before its release nothing of the move is in its escrow, whatever the escrow holds.
-        if (!(await spent())) throw new WalletError("move.noRecovery", `${moveId}: not released`)
-        // A route that ran wins: its escrow can hold the token again, which is not the move's.
-        const refuseRun = ({ phase }: Pick<MoveRecord, "phase">) => {
-          if (phase === "released" || phase === "depositSeen")
-            throw new WalletError("move.escrowRan", moveId)
-        }
-        const current = await atHead(record)
-        refuseRun(current)
-        if (!BEFORE_RELEASE.has(current.phase))
-          throw new WalletError("move.noRecovery", `${moveId}: ${current.phase}`)
-        const call = await recover(at.route, current, keys, to, release)
-        const txHash = await account.recovery.send(call, to, watch)
-        // The route may have run while the recovery was signed. A check that cannot read L1
-        // records nothing: the recovery is mined, and the settle pass reads which it was.
-        const after = await bestEffort("unknown", atHead(current))
-        if (!after) return txHash
-        refuseRun(after)
-        return recovered(txHash)
       })
     },
 
@@ -442,25 +349,12 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
     async run(moveId, watch) {
       const record = await deps.moves.get(moveId)
       if (!record) throw new WalletError("invariant", `no move ${moveId}`)
-      // What the signer is shown: the escrow the run empties.
-      const shown = record.rail === "skyEscrow" ? record.escrow.address : undefined
-      return withMove(ports, record, async (rail, holding) => {
-        const { routes } = rail
-        const { releaseCall } = routes
-        if (releaseCall && onRail(record, routes.rail)) {
-          if (!BEFORE_RELEASE.has(record.phase)) throw new WalletError("move.escrowRan", moveId)
-          // A swap's release pays out of its source, as its recovery does.
-          const route = await routes.read(holding)
-          const { release } = await burnRelease(record, holding)
-          return account.sendRelease((tip) => releaseCall(route, record, release, tip), watch)
-        }
-        if (!routes.run || !onRail(record, routes.rail))
-          throw new WalletError("invariant", `${moveId}: no run on ${record.rail}`)
-        if (!BEFORE_RELEASE.has(record.phase)) throw new WalletError("move.escrowRan", moveId)
-        const salts = account.salts(record.nonce, record.rail)
-        const keys = { salt: salts.recovery, account: account.recoveryAccount }
-        const call = await routes.run(await routes.read(holding), record, keys)
-        return account.runRoute(call, shown ?? call.to, watch)
+      return withHolding(ports, record.holdingId, async ({ routes }, holding) => {
+        if (!BEFORE_RELEASE.has(record.phase)) throw new WalletError("move.released", moveId)
+        // A swap's release pays out of its source, as its recovery does.
+        const route = await routes.read(holding)
+        const { release } = await burnRelease(record, holding)
+        return account.sendRelease((tip) => routes.releaseCall(route, record, release, tip), watch)
       })
     },
   }

@@ -1,6 +1,6 @@
-// The `executor` rail: a move's burn pays the deployment's `MultiStepExecutor`, which runs the route
+// The executor's port: a move's burn pays the deployment's `MultiStepExecutor`, which runs the route
 // in the burn's release, through the vault into the destination portal.
-import type { ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
+import type { Holding, MultiStepExecutor } from "@obsidion/core/oxide"
 import {
   buildMove,
   buildMultiStepRecoverCall,
@@ -26,10 +26,10 @@ import {
 } from "viem"
 import type { PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
-import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../oxide/swapEscrowRecovery"
+import { RECOVERY_DEADLINE_S } from "../../../oxide/executorRecovery"
 import type { MoveQuote } from "../../../engine/moves/moveTransition"
 import { depositBefore, l1MoveReads, movePortals } from "./moveReads"
-import type { MoveBurn, MoveOutcome, MoveRoute, ReleasedMove, StartingRoutes } from "./types"
+import type { MoveBurn, MoveOutcome, MoveRoute, MoveRoutes, ReleasedMove } from "./types"
 
 export interface ExecutorRoute extends MoveRoute {
   /** The holding's deployment, with its terms and conversion bound to the executor's adapters. */
@@ -148,15 +148,13 @@ async function releasedFunds(
   return { kind: "ran", assets: ran.args.assets, deposit: made.found }
 }
 
-/** The executor rail's port over `deps.l1`. */
+/** The executor's port over `deps.l1`. */
 export function executorRoutes(
   deps: ExecutorRoutesDeps,
-): StartingRoutes<ExecutorHolding, ExecutorRoute, MoveQuote> {
+): MoveRoutes<Holding, ExecutorRoute, MoveQuote> {
   const { l1 } = deps
   return {
     ...l1MoveReads(l1),
-    rail: "executor",
-
     read: async (holding) => {
       const route = await readHoldingRoute(l1, HOLDING_ADAPTERS, holding)
       const { base, held } = route.deployment
@@ -204,8 +202,6 @@ export function executorRoutes(
         recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: args.nonce } }),
       })
       return {
-        rail: "executor",
-        destination: movePortals(route, args.direction).destination,
         target: route.holding.deployment.executor,
         withdrawal: { multiStep: { operation, executor: route.executor } },
         releaseTip: quote.relayerTip,
@@ -213,7 +209,7 @@ export function executorRoutes(
     },
 
     // A route that cannot run reverts its release, so the withdrawal waits unspent. Recovery
-    // releases it to `to` instead, signed for as a Sky escrow's recovery is.
+    // releases it to `to` instead.
     recover: async (route, move, keys, to, release) => {
       const executor = route.executor.address as Address
       const portals = movePortals(route, move.direction)
@@ -231,7 +227,7 @@ export function executorRoutes(
         account: keys.account,
         sign: keys.sign,
         recipient: to,
-        deadline: block.timestamp + SWAP_ESCROW_RECOVERY_DEADLINE_S,
+        deadline: block.timestamp + RECOVERY_DEADLINE_S,
       })
     },
 
@@ -253,14 +249,16 @@ export function executorRoutes(
         withdrawalId: move.withdrawalId,
         release: move.release,
         source: into ? route.base : route.held,
-        deposit: { portal: move.destination, recipientCommitment: move.recipientCommitment },
+        deposit: {
+          portal: movePortals(route, move.direction).destination,
+          recipientCommitment: move.recipientCommitment,
+        },
         vault: { token: route.held.token, event: into ? "Deposit" : "Withdraw" },
       } as const
       return releasedFunds(l1, funds, signal)
     },
 
-    owns: (route, burn): burn is MoveBurn<"executor"> =>
-      burn.rail === "executor" &&
+    owns: (route, burn) =>
       [route.base.portal, route.held.portal].some((portal) =>
         isAddressEqual(portal, burn.destination),
       ),
@@ -300,8 +298,6 @@ export function executorRoutes(
           recoveryMemo: encodeWithdrawalMemo({ vaultMove: { nonce: args.nonce } }),
         })
         return {
-          rail: "executor",
-          destination: to.held.portal,
           target: from.holding.deployment.executor,
           withdrawal: { multiStep: { operation, executor: from.executor } },
           releaseTip: quote.relayerTip,
@@ -320,8 +316,7 @@ export function executorRoutes(
         return releasedFunds(l1, funds, signal)
       },
 
-      owns: (from, to, burn): burn is MoveBurn<"executor"> =>
-        burn.rail === "executor" &&
+      owns: (from, to, burn) =>
         !isAddressEqual(from.held.portal, to.held.portal) &&
         isAddressEqual(burn.destination, to.held.portal),
     },
@@ -334,14 +329,13 @@ export function executorRoutes(
 export async function executorMoveBurns(
   scan: { burns: readonly VaultMoveBurn[]; unread: readonly string[] },
   blockTimestampMs: (blockNumber: number) => Promise<number | undefined>,
-): Promise<{ burns: MoveBurn<"executor">[]; unread: boolean }> {
+): Promise<{ burns: MoveBurn[]; unread: boolean }> {
   const burns = await Promise.all(
-    scan.burns.map(async (burn): Promise<MoveBurn<"executor">> => {
+    scan.burns.map(async (burn): Promise<MoveBurn> => {
       const timestampMs = await blockTimestampMs(burn.blockNumber)
       if (timestampMs === undefined)
         throw new WalletError("scan.incomplete", `L2 block ${burn.blockNumber} unread`)
       return {
-        rail: "executor",
         destination: burn.destination,
         txHash: burn.txHash,
         timestampMs,
