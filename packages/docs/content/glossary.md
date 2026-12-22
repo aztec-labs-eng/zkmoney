@@ -84,10 +84,6 @@ wrong address, because Ethereum checks the proof behind each lookup.
 check Ethereum addresses against a sanctions policy before a deposit or withdrawal. See
 [Address screening](/docs/address-screening).
 
-<span id="swap-escrow"></span> **_Swap escrow._** A single-use contract on Ethereum that takes a
-withdrawal, swaps or bridges it, and pays the address you chose. A relayer runs it, or you can run
-it from your own Ethereum wallet.
-
 ## Keys and messages
 
 <span id="secret-key"></span> **_Secret key._** The key your passkey creates to read your balance
