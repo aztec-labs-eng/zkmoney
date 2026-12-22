@@ -50,7 +50,7 @@ A contract re-pin deploys a new class: an account migration, an FPC redeploy, a 
 
 For an `upstream` entry, the command compiles nothing and records Oxide's new pin. Run `pnpm codegen` afterwards.
 
-The resolver circuit cannot be re-pinned this way. The compile writes no `vk`, so `pin:contracts resolver_circuit` fails instead of dropping it from the pin. A new resolver circuit needs a new `vk`, a new `PinnedResolverVerifier.sol` and a new Resolver module.
+`pin:contracts resolver_circuit` also writes the circuit's EVM `vk`, with the toolchain's `aztec-bb write_vk -t evm`. A new `vk` needs a new `PinnedResolverVerifier.sol`, which `aztec-bb write_solidity_verifier -k packages/contracts/src/artifacts/target/resolver_circuit/vk -o packages/l1-contracts/solidity/src/pinned/PinnedResolverVerifier.sol -t evm` writes, and a new Resolver module.
 
 Re-pinning unchanged output gives identical bytes.
 

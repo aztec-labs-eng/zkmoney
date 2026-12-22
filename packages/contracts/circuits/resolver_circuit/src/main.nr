@@ -1,164 +1,98 @@
-mod comb_table;
-mod fixed_base;
-mod helpers;
-
-use aztec::protocol::{address::AztecAddress, hash::sha256_to_field};
-use bigcurve::{BigCurve, curves::secp256k1::{Secp256k1, Secp256k1Scalar}};
-use bignum::Secp256k1_Fr;
-
-use crate::fixed_base::{fixed_base_mul, nibbles_be};
-use crate::helpers::{field_digest_to_scalar, fields_to_be_bytes, K1Point, K1Scalar, point_to_be_bytes};
+use aztec::protocol::{
+    address::{AztecAddress, EthAddress},
+    hash::poseidon2_hash_with_separator,
+    traits::ToField,
+};
 use oxide_lib::recipient_commitment::compute_recipient_commitment;
-use zk_money_constants::{DOM_SEP__STEALTH_K, MAX_NONCE};
+use zk_money_constants::MAX_NONCE;
+
+/// Poseidon2 separator of the shared secret commitment an account's record holds: the first four bytes of
+/// `sha256("ZKMONEY_RESOLVER_SHARED_SECRET_COMMITMENT")`. `@obsidion/core/constants` holds a copy.
+global DOM_SEP__RESOLVER_SHARED_SECRET_COMMITMENT: u32 = 3774772144;
+
+/// Poseidon2 separator of a salt: the first four bytes of `sha256("ZKMONEY_RESOLVER_SHARED_SECRET_SALT")`.
+/// `@obsidion/core/constants` holds a copy.
+global DOM_SEP__RESOLVER_SHARED_SECRET_SALT: u32 = 3857453136;
 
 struct ResolutionPublicInputs {
     recipient_commitment: Field,
     shared_secret_salt: Field,
-    user_public_key: K1Point,
+    shared_secret_commitment: Field,
+    account: EthAddress,
     user_l2_address: AztecAddress,
-    resolver_public_key: K1Point,
     day: u32,
 }
 
-fn compute_shared_secret_salt(
-    day: u32,
-    nonce: u32,
-    user_public_key: Secp256k1,
-    resolver_private_key: Secp256k1Scalar,
-) -> Field {
-    // k = hash(DOM_SEP || day || nonce), folded into the K1 scalar field.
-    let k = field_digest_to_scalar(sha256_to_field(fields_to_be_bytes([DOM_SEP__STEALTH_K, day as Field, nonce as Field])));
-
-    // shared_point = user_public_key * (resolver_private_key * k)
-    let resolver_priv_fr: Secp256k1_Fr = resolver_private_key.into_bignum();
-    let k_fr: Secp256k1_Fr = k.into_bignum();
-    let combined_scalar = Secp256k1Scalar::from_bignum(resolver_priv_fr * k_fr);
-    let shared_point = user_public_key.mul(combined_scalar);
-
-    // shared_secret_salt = hash(shared_point.x || shared_point.y)
-    sha256_to_field(point_to_be_bytes(shared_point))
-}
-
-/// Proves the resolver derived the SIPA's shared secret salt from the two registered keys and the day.
-///
-/// Also computes the recipient commitment but this could be done in the Account Registry instead, since
-/// the recipient is revealed to the L1 node, but poseidon2 costs only ~70 gates in-circuit versus a new Solidity
-/// dependency.
+/// Proves that a SIPA's salt is the hash of the account's resolver shared secret at the day and nonce, and that the shared secret is the
+/// one the account's record commits to. internal-docs/oxide-periphery/resolver-shared-secret.md defines each value.
 fn main(
-    day: u32,
-    user_public_key: K1Point,
-    resolver_public_key: K1Point,
-    user_l2_address: AztecAddress,
-    resolver_private_key: K1Scalar,
+    shared_secret: Field,
     nonce: u32,
+    account: EthAddress,
+    user_l2_address: AztecAddress,
+    day: u32,
 ) -> pub ResolutionPublicInputs {
     assert(nonce < MAX_NONCE, "nonce out of range");
 
-    // Both public keys are validated to be on the curve in AccountMetadataRegistry.sol when the record is written. Since these keys
-    // are a public input that gets checked against those values we don't need to perform the validation here.
-    let user_pk = user_public_key.to_secp256k1();
-    let resolver_pk = resolver_public_key.to_secp256k1();
-
-    let resolver_priv = resolver_private_key.to_scalar();
-
-    // Assert that `resolver_private_key` is the discrete log of `resolver_public_key`.
-    let derived_resolver_pk = fixed_base_mul(nibbles_be(resolver_private_key.to_be_bytes()));
-    assert(derived_resolver_pk.eq(resolver_pk), "resolver pk mismatch");
-
-    let shared_secret_salt = compute_shared_secret_salt(day, nonce, user_pk, resolver_priv);
+    let shared_secret_commitment = poseidon2_hash_with_separator(
+        [shared_secret, account.to_field()],
+        DOM_SEP__RESOLVER_SHARED_SECRET_COMMITMENT,
+    );
+    let shared_secret_salt = poseidon2_hash_with_separator(
+        [shared_secret, account.to_field(), day as Field, nonce as Field],
+        DOM_SEP__RESOLVER_SHARED_SECRET_SALT,
+    );
     let recipient_commitment = compute_recipient_commitment(shared_secret_salt, user_l2_address);
 
     ResolutionPublicInputs {
         recipient_commitment,
         shared_secret_salt,
-        user_public_key,
+        shared_secret_commitment,
+        account,
         user_l2_address,
-        resolver_public_key,
         day,
     }
 }
 
 mod test {
-    use crate::{helpers::{K1Point, K1Scalar}, main, MAX_NONCE, ResolutionPublicInputs};
-    use aztec::protocol::address::AztecAddress;
-    use aztec::protocol::traits::FromField;
+    use crate::{main, MAX_NONCE};
+    use aztec::protocol::{address::{AztecAddress, EthAddress}, traits::FromField};
 
-    // A complete, self-consistent set of circuit inputs together with the values it should produce.
-    // `valid()` returns the canonical vector; each negative test starts from it and corrupts
-    // exactly one field. Mirrored by the fixture in yarn-project/resolver-lib/src/resolution.test.ts.
-    struct Fixture {
-        shared_secret_salt: Field,
-        recipient_commitment: Field,
-        day: u32,
-        user_public_key: K1Point,
-        resolver_public_key: K1Point,
-        user_l2_address: AztecAddress,
-        resolver_private_key: K1Scalar,
-        nonce: u32,
-    }
+    // packages/l1-contracts/test/fixtures/resolver_shared_secret.json holds the same shared secret, account and outputs.
+    global SHARED_SECRET: Field =
+        0x2f0c6fbf3c5e7d8a91b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718;
+    global ACCOUNT: Field = 0x1111111111111111111111111111111111111111;
+    global SHARED_SECRET_COMMITMENT: Field =
+        0x2c4820fb988a119222c154bd3920ff58e51476ce33282a3c7bc72c443d6514e8;
 
-    impl Fixture {
-        fn run(self) -> ResolutionPublicInputs {
-            main(
-                self.day,
-                self.user_public_key,
-                self.resolver_public_key,
-                self.user_l2_address,
-                self.resolver_private_key,
-                self.nonce,
-            )
-        }
-    }
-
-    // Generated by https://gist.github.com/defkit/29e34b3101a879beccc7ad0a5ab4159f. A self-consistent valid resolution.
-    fn valid() -> Fixture {
-        Fixture {
-            shared_secret_salt: 0x00bbabe215b1c7a1ccf8abc5196bd9bcd584403fcaad9322edda988f9899e7fb,
-            recipient_commitment: 0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171,
-            day: 20000,
-            user_public_key: K1Point {
-                xhi: 0x88e2ddeb04657dbd0edadf9c1f98da3b,
-                xlo: 0x3895faa1f00527934dd35d17542ffe9b,
-                yhi: 0x1e7640d7737e24e36d208effb77e86af,
-                ylo: 0xfe670a9a497aa7fb52bf4e687a17fff4,
-            },
-            resolver_public_key: K1Point {
-                xhi: 0xbb50e2d89a4ed70663d080659fe0ad4b,
-                xlo: 0x9bc3e06c17a227433966cb59ceee020d,
-                yhi: 0xecddbf6e00192011648d13b1c00af770,
-                ylo: 0xc0c1bb609d4d3a5c98a43772e0e18ef4,
-            },
-            user_l2_address: AztecAddress::from_field(
+    fn resolve(day: u32, nonce: u32) -> crate::ResolutionPublicInputs {
+        main(
+            SHARED_SECRET,
+            nonce,
+            EthAddress::from_field(ACCOUNT),
+            AztecAddress::from_field(
                 0x0ead00000000000000000000000000000000000000000000000000000000bee0,
             ),
-            resolver_private_key: K1Scalar {
-                scalar_hi: 0x1234567890abcdef1234567890abcdef,
-                scalar_lo: 0x1234567890abcdef1234567890abcdef,
-            },
-            nonce: 42,
-        }
+            day,
+        )
     }
 
     #[test]
-    fn generated_valid_resolution() {
-        let f = valid();
-        let resolution = f.run();
-        assert_eq(resolution.shared_secret_salt, f.shared_secret_salt);
-        assert_eq(resolution.recipient_commitment, f.recipient_commitment);
+    fn matches_the_typescript_derivations() {
+        let first = resolve(20443, 0);
+        assert_eq(first.shared_secret_commitment, SHARED_SECRET_COMMITMENT);
+        assert_eq(
+            first.shared_secret_salt,
+            0x16ab2b92ac0e649c3b40bc20ddcb1be8666451fed54294fa8df1488b870cc438,
+        );
+        assert_eq(
+            resolve(20444, 999999).shared_secret_salt,
+            0x07054920f8aff1b9913c72db8f1860b80bf3f97e97f791e554963362a957b4b9,
+        );
     }
 
     #[test(should_fail_with = "nonce out of range")]
     fn nonce_at_max_is_rejected() {
-        let mut f = valid();
-        f.nonce = MAX_NONCE;
-        let _ = f.run();
-    }
-
-    #[test(should_fail_with = "resolver pk mismatch")]
-    fn resolver_public_key_must_match_private_key() {
-        let mut f = valid();
-        // A valid on-curve point, but not G * resolver_private_key.
-        f.resolver_public_key = f.user_public_key;
-        let _ = f.run();
+        let _ = resolve(20443, MAX_NONCE);
     }
 }
