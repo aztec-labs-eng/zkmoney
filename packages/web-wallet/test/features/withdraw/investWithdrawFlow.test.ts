@@ -9,7 +9,7 @@ import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import type { MultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  deriveSwapEscrowRecoverySalt,
+  deriveExecutorRecoverySalt,
   fixed,
   type AddressScreener,
   type SpotAsset,
@@ -371,7 +371,7 @@ describe("submitInvestWithdrawal", () => {
 
     const record = await withdraw(await quote())
 
-    const salt = deriveSwapEscrowRecoverySalt(MASTER_SECRET, record.executorUnwrap!.nonce)
+    const salt = deriveExecutorRecoverySalt(MASTER_SECRET, record.executorUnwrap!.nonce)
     expect(routeOf(sent).payload.recoveryCommitment).toBe(
       deriveRecoveryCommitment(salt, EthAddress.fromString(ACCOUNT)).toString(),
     )

@@ -113,8 +113,8 @@ const paylinkAmount = (tx: PaylinkRecord | undefined) =>
   tx?.token ? fmt(copy.paylink.amount, { amount: dollars(tx.amountAtomic, tx.token.decimals) }) : ""
 
 /**
- * The Savings move a burn funds, on either rail: a Sky burn's record names it, a vault burn's move
- * does. `value` is the dollars a move out burns, where its record holds them.
+ * The Savings move a burn funds. `value` is the dollars a move out burns, where its record holds
+ * them.
  */
 const savingsOf = ({
   item,
@@ -123,7 +123,7 @@ const savingsOf = ({
   item: BridgeActivityItem
   move?: BurnMove
 }): { direction: MoveDirection; value?: string; intoHoldingId?: string } | undefined =>
-  item.kind === "bridge.withdrawal" ? item.record.skyMove ?? move : undefined
+  item.kind === "bridge.withdrawal" ? move : undefined
 
 /** A swap stays in Savings, so it is not named a move to Main. */
 const savingsLabel = (savings: { direction: MoveDirection; intoHoldingId?: string }) =>

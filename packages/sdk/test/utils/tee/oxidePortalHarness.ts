@@ -8,8 +8,6 @@ import {
   addForwardingTableRow,
   deployAddPasskeySIPAFactory,
   deployNameRegistryStack,
-  deployPlainWithdrawalExecutor,
-  deployStablecoinWithdrawalExecutor,
   ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
@@ -29,8 +27,8 @@ import {
   deployUnprocessedDepositRefundVerifier,
 } from "@oxide/l1-contracts/deploy/index.js"
 import {
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
+  MultiStepExecutorAbi,
+  MultiStepExecutorBytecode,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
   MintableTokenAbi,
@@ -64,9 +62,9 @@ export const HARNESS_TX_AMOUNT_CAP = 5166n * ONE_ETH
  *  harness sweep costs what a deployed one does. */
 export const HARNESS_DEPOSIT_FEE = DEPOSIT_SWEEP_FEE
 export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
-/** The plain withdrawal executor's `FEE()`: 0.1 token, so a release pays a fee as a deployed one does. */
+/** What a burn's payload pays `HARNESS_FEE_BENEFICIARY`: 0.1 token, so a release pays a fee as a deployed one does. */
 export const HARNESS_WITHDRAWAL_FEE = ONE_ETH / 10n
-/** Receives `HARNESS_WITHDRAWAL_FEE`: a stand-in for the FPCFunder, with no code and no other inflow. */
+/** Receives `HARNESS_WITHDRAWAL_FEE`: a stand-in for the fee jar, with no code and no other inflow. */
 export const HARNESS_FEE_BENEFICIARY = `0x${"fee".padStart(40, "0")}` as Address
 
 export interface AztecL1Wiring {
@@ -162,11 +160,8 @@ export interface DeploymentResultWithNitro {
   accountFactory?: Address
   /** The NamePortal a registration SIPA notifies a claimed name through. */
   namePortal: Address
-  /** A plain withdrawal settles into it; it takes `HARNESS_WITHDRAWAL_FEE` to `HARNESS_FEE_BENEFICIARY`,
-   *  pays the relayer tip and forwards the rest. */
-  plainWithdrawalExecutor: Address
-  /** A DAI payout to its recipient settles into it, at the plain executor's fee and beneficiary. */
-  stablecoinWithdrawalExecutor: Address
+  /** Withdrawals settle into it. It has no adapter, so it pays the token as is. */
+  multiStepExecutor: Address
   registrationController?: Address
   /** Routes this stack's SIPAs to `portal`; it charges registration SIPAs the heavier tip. */
   forwardingTable: Address
@@ -389,27 +384,11 @@ export async function deploySandboxOxidePortalStack(
     readSIPAImplementations(publicClient, { depositSIPAFactory, registrationSIPAFactory }),
     readSIPAImplementation(publicClient, addPasskeySIPAFactory),
   ])
-  // The plain executor's subsidy and the stablecoin executor's gas swap price ETH off this feed: 8 decimals, $3000.
-  const { address: priceFeed } = await deployL1Contract(
+  const { address: multiStepExecutor } = await deployL1Contract(
     extendedClient,
-    MockV3AggregatorAbi,
-    MockV3AggregatorBytecode,
-    [8, 3000_00000000n],
-  )
-  const { executor: plainWithdrawalExecutor } = await deployPlainWithdrawalExecutor(
-    extendedClient,
-    portal.address,
-    HARNESS_WITHDRAWAL_FEE,
-    EthAddress.fromString(HARNESS_FEE_BENEFICIARY),
-    owner,
-    priceFeed,
-  )
-  const stablecoinWithdrawalExecutor = await deployStablecoinWithdrawalExecutor(
-    extendedClient,
-    portal.address,
-    HARNESS_WITHDRAWAL_FEE,
-    EthAddress.fromString(HARNESS_FEE_BENEFICIARY),
-    priceFeed,
+    MultiStepExecutorAbi,
+    MultiStepExecutorBytecode,
+    [],
   )
 
   return {
@@ -434,8 +413,7 @@ export async function deploySandboxOxidePortalStack(
     accountFactory,
     namePortal,
     registrationController,
-    plainWithdrawalExecutor: plainWithdrawalExecutor.toString() as Address,
-    stablecoinWithdrawalExecutor: stablecoinWithdrawalExecutor.toString() as Address,
+    multiStepExecutor: multiStepExecutor.toString() as Address,
     forwardingTable,
     depositSIPAImplementation,
     registrationSIPAImplementation,

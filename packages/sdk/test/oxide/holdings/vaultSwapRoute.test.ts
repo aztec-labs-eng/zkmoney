@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { ConversionKind, ExecutorHolding } from "@obsidion/core/oxide"
+import type { ConversionKind, Holding } from "@obsidion/core/oxide"
 import { getAddress } from "viem"
 import type { Address, Hex } from "viem"
 import {
@@ -24,7 +24,7 @@ import { readVaultMove } from "../../../src/oxide/holdings/moveBurns.js"
 import { buildVaultSwap, compileVaultSwap } from "../../../src/oxide/holdings/vaultSwapRoute.js"
 import type { VaultSwapArgs } from "../../../src/oxide/holdings/vaultSwapRoute.js"
 import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_finalization_request.js"
-import type { WithdrawOperation } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
+import type { WithdrawOperation } from "../../../src/oxide/withdrawal/walletWithdrawals.js"
 import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
 import {
@@ -53,7 +53,7 @@ const NONCE = `0x${"02".repeat(32)}` as Hex
 /** The memo every vault move's burn carries. */
 const MEMO = encodeWithdrawalMemo({ vaultMove: { nonce: NONCE } })
 
-const holding = (kind: ConversionKind, vault: Address, portal: Address): ExecutorHolding => {
+const holding = (kind: ConversionKind, vault: Address, portal: Address): Holding => {
   const base = vaultHolding(kind)
   return { ...base, held: { ...base.held, underlying: vault, token: vault, portal } }
 }
@@ -201,7 +201,7 @@ async function batchCalls(
       buildOperationCall: () => interaction("withdraw"),
       operationClassWitnesses: [undefined],
       accountCall: { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } },
-      plainWithdrawal: { executor: operation.executor },
+      withdrawalExecutor: operation.executor,
     } as never,
     {
       buildClaimSponsorPayload: async (opts: { innerCalls: { name: string }[] }) => {

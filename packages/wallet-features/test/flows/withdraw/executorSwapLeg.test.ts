@@ -30,9 +30,6 @@ const plan = (
   planPayoutLeg(
     {
       oxideTuple: { read: async () => TUPLE },
-      withdrawalExecutorAt: () => {
-        throw new Error("the executor route reads no plain executor")
-      },
       multiStepExecutor: async () => executor,
     } as never,
     async () => RECOVERER,
@@ -90,10 +87,10 @@ describe("planPayoutLeg for a swapped payout", () => {
     },
   )
 
-  it("stays on the stablecoin executor where the route's adapters are missing", async () => {
-    const leg = await plan(EXECUTOR, "USDT", { commit })
-    expect(leg).not.toHaveProperty("multiStep")
-    expect(leg).toMatchObject({ payout: { route: "USDT", minOut: 89_550_000n } })
+  it("refuses a payout whose adapters the deployment lacks", async () => {
+    await expect(plan(EXECUTOR, "USDT", { commit })).rejects.toMatchObject({
+      code: "config.invalid",
+    })
   })
 
   it("refuses a gas share the quote priced no ETH for", async () => {

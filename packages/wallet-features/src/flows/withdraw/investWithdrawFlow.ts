@@ -3,7 +3,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   WalletError,
   accountKitOf,
-  deriveSwapEscrowRecoverySalt,
+  deriveExecutorRecoverySalt,
   executorRail,
   lapTimer,
   memoryStore,
@@ -38,7 +38,6 @@ import {
   noteSponsoredMine,
   runBurn,
   sessionSwapRecoverer,
-  withdrawalOptions,
   type RescanToken,
   type WithdrawSession,
 } from "./withdrawGateway"
@@ -164,7 +163,7 @@ export function submitInvestWithdrawal(
         recipient,
         recovery: {
           account: recoverer.account,
-          salt: deriveSwapEscrowRecoverySalt(recoverer.secret, nonce),
+          salt: deriveExecutorRecoverySalt(recoverer.secret, nonce),
         },
         nonce,
       })
@@ -199,7 +198,7 @@ export function submitInvestWithdrawal(
               userAccount: account,
               useRawAmount: true,
               withdrawal: {
-                ...withdrawalOptions(chain.l1Client(), asset.held.tuple),
+                tuple: asset.held.tuple,
                 multiStep: { operation, executor: deployment.executor },
               },
               onTxHash,

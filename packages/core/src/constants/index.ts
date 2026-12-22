@@ -598,9 +598,6 @@ export * from "./zkMoneyConstants.js"
 // The price feeds that value L1 gas in USD.
 export * from "./ethUsdFeed.js"
 
-/** The L1 assets a swap-on-withdraw can deliver in place of DAI. */
-export const SWAP_ON_WITHDRAW_OUTPUTS = ["USDC", "USDT", "ETH"] as const
-
 /**
  * A relayer tip committed before its L1 operation is broadcast, as a share of the relayer's `minPayout` for
  * the operation now, in basis points. The relayer prices the operation later,

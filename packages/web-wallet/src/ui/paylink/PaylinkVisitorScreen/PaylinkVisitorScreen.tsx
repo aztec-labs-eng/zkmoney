@@ -2,14 +2,13 @@ import { useMemo, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
-  canSelfFinalizeWithdrawal,
   type NotificationEntry,
   type ReadonlyStore,
   receivesToAccount,
-  type SwapExitReason,
   UNREAD,
-  swapExitReasonFor,
   withdrawalAmounts,
+  type WithdrawalExit,
+  withdrawalExit,
   type WithdrawalRecord,
   withdrawalReleaseEta,
   withdrawalWait,
@@ -133,7 +132,7 @@ export function PaylinkVisitorScreen({
   )
   const withdrawal = useLinkWithdrawal(session, link)
   const [receiptOpen, setReceiptOpen] = useState(false)
-  const [exit, setExit] = useState<"finalize" | SwapExitReason | null>(null)
+  const [exit, setExit] = useState<WithdrawalExit | null>(null)
   // The manual exits open on elapsed time, not on a record write, so the page re-reads the clock
   // once the burn is sent.
   const [openedAt] = useState(session.page.now)
@@ -189,8 +188,7 @@ export function PaylinkVisitorScreen({
   // batch is paid by the voucher, so a spent one cannot pay for the account.
   const voucherless = known && !canCashOut && !cashOut
   // The same manual exits a wallet's activity row offers once no relayer has moved the withdrawal.
-  const canFinalize = !!withdrawal && canSelfFinalizeWithdrawal(withdrawal, now)
-  const swapExit = withdrawal ? swapExitReasonFor(withdrawal, now) : null
+  const exitOffer = withdrawal && withdrawalExit(withdrawal, now)
   // A link this browser cashed out reads as claimed on chain. Saying so plainly is the difference
   // between "your money is on its way" and "someone else took it".
   // The ticket signup keeps this page as the backdrop of its modal steps whatever the reads say
@@ -241,14 +239,8 @@ export function PaylinkVisitorScreen({
                 : undefined,
             )}
           </p>
-          {canFinalize && (
-            <PrimaryGradientButton title={copy.finalize} onClick={() => setExit("finalize")} />
-          )}
-          {swapExit && (
-            <PrimaryGradientButton
-              title={swapExit === "stuck" ? copy.finalize : copy.recover}
-              onClick={() => setExit(swapExit)}
-            />
+          {exitOffer && (
+            <PrimaryGradientButton title={copy.finalize} onClick={() => setExit(exitOffer)} />
           )}
           {hasClaimReceipt(withdrawal) && (
             <TextLink onClick={() => setReceiptOpen(true)} inline>
@@ -368,10 +360,9 @@ export function PaylinkVisitorScreen({
       {exit === "finalize" && withdrawal && (
         <WithdrawalExitModal record={withdrawal} onClose={() => setExit(null)} />
       )}
-      {exit && exit !== "finalize" && withdrawal && (
+      {exit === "route" && withdrawal && (
         <SwapExitModal
           record={withdrawal}
-          reason={exit}
           linkFragment={link.fragment}
           pace={session.page.pace}
           onClose={() => setExit(null)}

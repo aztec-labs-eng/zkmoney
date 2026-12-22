@@ -92,7 +92,7 @@ function burnFailureReason(burn: WithdrawalRecord, keptIn: string): string | und
 
 /**
  * A move between Main and Savings, or a swap between two vaults: its legs, figures and status,
- * with its burn and escrow as links.
+ * with its burn as links.
  */
 export function SavingsMoveDetailModal({
   move,
@@ -165,7 +165,6 @@ export function SavingsMoveDetailModal({
           symbol: landedIn.shareSymbol,
         })
       : undefined
-  const escrow = move.rail === "skyEscrow" ? move.escrow.address : undefined
   const recoveredTo = move.recoveredTo && (
     <AddressLink address={move.recoveredTo} url={l1AddressUrl(move.recoveredTo)} />
   )
@@ -174,7 +173,7 @@ export function SavingsMoveDetailModal({
   // Once the burn is out, what remains is the settle pass, and a way to run it now.
   const crediting = status.badge === "pending" && burn?.phase === "done"
   const stranded = isStrandedMove(move)
-  // Withdraw refunds a deposit on an old portal this version reads, not an escrow that never ran.
+  // Withdraw refunds a deposit on an old portal this version reads.
   const destinationWithdrawable = useStore(withdrawableSources).some(
     (source) => source.savings === (savingsMoveDestination(move) === "savings"),
   )
@@ -253,9 +252,6 @@ export function SavingsMoveDetailModal({
             hash={burn.finalizeTxHash}
             url={l1TxUrl(burn.finalizeTxHash)}
           />
-        )}
-        {escrow && (
-          <DepositHashFact label={copy.fact.escrow} hash={escrow} url={l1AddressUrl(escrow)} />
         )}
         {recoveryTx && (
           <DepositHashFact

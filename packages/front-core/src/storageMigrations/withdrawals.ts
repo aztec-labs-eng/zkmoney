@@ -1,12 +1,13 @@
 /**
- * Storage migration: older builds' withdrawals, from the legacy blob. Remove when no supported build
- * older than the one that writes `acct/withdrawals` v1 remains and the rollup migration (ZKM-1625)
- * reads no withdrawal blob.
+ * Storage migration: older builds' withdrawals, from the legacy blob, and the L1 escrow a version 1
+ * record names. Remove when no supported build older than the one that writes `acct/withdrawals` v2
+ * remains and the rollup migration (ZKM-1625) reads no withdrawal of a retired rollup.
  */
+import type { Address, Hex } from "viem"
 import type { WithdrawalPhase, WithdrawalRecord } from "../core/services/bridge/types"
-import type { Write } from "../engine/store/database"
+import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/store/persistentStore"
+import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 import { withdrawalFailure } from "../engine/withdrawals/withdrawalTransition"
 
 /** The blob older builds kept every withdrawal in, one JSON object keyed by lowercase `localId`. */
@@ -20,13 +21,13 @@ const PHASE_RANK: Record<WithdrawalPhase, number> = {
   l2_mined: 1,
   awaiting_proven: 2,
   finalizing_l1: 3,
-  swapping: 4,
-  bridging: 5,
-  recoverable: 6,
-  failed: 7,
-  recovered: 8,
-  done: 9,
+  bridging: 4,
+  failed: 5,
+  recovered: 6,
+  done: 7,
 }
+
+const SETTLED: ReadonlySet<WithdrawalPhase> = new Set(["failed", "recovered", "done"])
 
 /** Two saved copies of one record: the furthest phase, and every field either one learned. */
 function merge(existing: WithdrawalRecord, incoming: WithdrawalRecord): WithdrawalRecord {
@@ -62,6 +63,55 @@ function withFailure(record: WithdrawalRecord): WithdrawalRecord {
   return { ...rest, failure: withdrawalFailure(error) }
 }
 
+/** What an older build's record holds of a burn that paid an L1 escrow. */
+interface EscrowFields {
+  /** A swap's or a bridge-out's escrow. */
+  swapEscrow?: Address
+  /** The L1 tx that ran the escrow. */
+  swapExecuteTxHash?: Hex
+  swapDaiForGas?: string
+  swapEstimatedGasOut?: string
+  /** The Savings move the burn funded through its escrow. */
+  skyMove?: { nonce: Hex }
+}
+
+/**
+ * A record of any build, with the escrow its burn paid read as what the escrow did. Every escrow has
+ * run or was recovered, so a swap's or a bridge-out's that was in flight is done. One still
+ * `submitting` may never have landed: the tracker reads it as a plain withdrawal.
+ */
+export function withoutEscrow(record: WithdrawalRecord): WithdrawalRecord {
+  const { swapEscrow, swapExecuteTxHash, swapDaiForGas, skyMove, ...rest } =
+    record as WithdrawalRecord & EscrowFields
+  if (skyMove) return { ...record, toEscrow: true, vaultMove: { nonce: skyMove.nonce } }
+  if (!swapEscrow) return record
+  const { swapEstimatedGasOut, receivedAmount, ...swapped } = rest
+  const { bridgeOut, ...direct } = swapped
+  if (record.phase === "submitting") return direct
+  const { swapOutput, swapEstimatedOut } = swapped
+  const settled = SETTLED.has(record.phase) || !record.l2TxHash
+  return {
+    ...swapped,
+    ...(swapExecuteTxHash ? { l1TxHash: swapExecuteTxHash } : {}),
+    ...(settled ? {} : { phase: "done", endTime: record.phaseEnteredAt ?? record.startTime }),
+    ...(bridgeOut && !bridgeOut.executor
+      ? { bridgeOut: { ...bridgeOut, executor: swapEscrow, refundTo: swapEscrow } }
+      : {}),
+    // An ETH swap has no gas share.
+    ...(swapDaiForGas && swapOutput && swapOutput !== "ETH"
+      ? {
+          stablecoinPayout: {
+            output: swapOutput,
+            minOut: "0",
+            daiForGas: swapDaiForGas,
+            ...(swapEstimatedOut ? { estimatedOut: swapEstimatedOut } : {}),
+            ...(swapEstimatedGasOut ? { estimatedGasOut: swapEstimatedGasOut } : {}),
+          },
+        }
+      : {}),
+  }
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -84,7 +134,7 @@ export function decodeWithdrawals(
   for (const value of Object.values(parsed)) {
     if (!isRecord(value) || typeof value.localId !== "string" || typeof value.phase !== "string")
       continue
-    const stored = withFailure(value as unknown as WithdrawalRecord)
+    const stored = withoutEscrow(withFailure(value as unknown as WithdrawalRecord))
     const record =
       stored.tokenDecimals === undefined
         ? { ...stored, tokenDecimals: UNSTAMPED_TOKEN_DECIMALS }
@@ -98,13 +148,21 @@ export function decodeWithdrawals(
 
 /**
  * The first open imports the blob, each `error` text as its `failure`; a record saved under the
- * store already wins.
+ * store already wins. Version 1 records are read through `withoutEscrow`.
  */
 export async function migrateWithdrawals(
   from: number | undefined,
   w: Write,
-  { prefix, key }: { prefix: string; key: (id: string) => string },
+  { db, prefix, key }: { db: Pick<Database, "range">; prefix: string; key: (id: string) => string },
 ): Promise<void> {
+  if (from === 1) {
+    for (const [path, text] of await db.range(`${prefix}/`)) {
+      const record = decodeRecord(text) as WithdrawalRecord
+      const next = withoutEscrow(record)
+      if (next !== record) w.put(path, encodeRecord(next))
+    }
+    return
+  }
   if (from !== undefined) throw new WalletError("invariant", `withdrawals: unknown version ${from}`)
   // A withdrawal can be funds in flight: every record carries over. The blob stays for a rollback.
   const records = decodeWithdrawals(await w.get(KEY_WITHDRAWALS), key)

@@ -1,4 +1,4 @@
-import { CctpFinality } from '@obsidion/l1-contracts/cctp_bridge_on_withdraw.js';
+import { CctpFinality } from '@obsidion/l1-contracts/multi_step/index.js';
 import { USDC } from '@obsidion/l1-contracts/multi_step/test_fixtures.js';
 
 import { describe, expect, it } from 'vitest';

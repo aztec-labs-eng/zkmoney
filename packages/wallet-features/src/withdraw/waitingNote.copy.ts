@@ -7,14 +7,8 @@ export default {
   awaitingRelayer:
     "The amount has been deducted from your balance and Ethereum has accepted this withdrawal. Waiting for a relayer to pay the recipient.",
   sendItYourself: "It's taking longer than usual, so you can send it yourself.",
-  takeItAsDai: "It's taking longer than usual, so you can take it as DAI.",
   awaitingOwnFinalization:
     "Your finalization has been sent. Waiting for it to confirm and for the money to reach the recipient.",
-  awaitingSwap:
-    "The DAI has been released to the swap escrow. Waiting for a relayer to run the swap that pays the recipient.",
-  runItYourself: "It's taking longer than usual, so you can run the swap yourself.",
-  awaitingOwnSwap:
-    "Your swap has been sent. Waiting for it to confirm and for the recipient to be paid.",
   awaitingBridge:
     "The swap ran and your money is on its way to the other chain. Waiting for it to arrive.",
   releasesOnItsOwn: "Ethereum releases the money on its own. Reopen this link to check on it.",
@@ -24,6 +18,5 @@ export default {
     "Ethereum releases the money on its own, usually in {about}. Reopen this link to check on it.",
   releaseDelayed: "This is taking longer than usual.",
   releaseItYourself: "No relayer has released it, so you can release it yourself.",
-  swapItYourself: "No relayer has run the swap, so you can run it yourself.",
   swapLeg: "The released money is swapped to {output} before they reach the recipient.",
 } as const

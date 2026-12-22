@@ -73,7 +73,6 @@ const TUPLE: OxideEnvTuple = {
   sipaResolver: address("8e"),
   registry: address("1e"),
   plainWithdrawalExecutor: address("e8"),
-  acrossBridgeEscrowFactory: address("ac"),
 }
 
 /** {@link TUPLE}'s deployment: its one bridge. */
@@ -264,8 +263,7 @@ describe("createPageChain", () => {
       capacityKey: reads.capacityKey(FEE_TOKEN),
       portalDomain: reads.portalDomain(PORTAL),
       bridgeOfToken: reads.bridgeOfToken(FEE_TOKEN),
-      withdrawalExecutorAt: reads.withdrawalExecutorAt(PORTAL),
-      executorPortalAt: reads.executorPortalAt(PORTAL),
+      retiredExecutorAt: reads.retiredExecutorAt(PORTAL),
       activeWithdrawalExecutor: reads.activeWithdrawalExecutor,
       paylinkExecutor: reads.paylinkExecutor(FEE_TOKEN),
       paylinkTuple: reads.paylinkTuple(FEE_TOKEN),

@@ -31,7 +31,6 @@ export default {
     shares: "Shares",
     aztecTx: "Aztec Tx",
     releaseTx: "Release Tx",
-    escrow: "Escrow",
     recoveryTx: "Recovery Tx",
   },
   noFigure: "--",

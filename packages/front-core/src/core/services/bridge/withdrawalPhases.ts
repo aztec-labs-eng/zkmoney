@@ -3,7 +3,6 @@
 import { CLOCK_SKEW_MARGIN_MS, MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import type { Hex } from "viem"
-import { escrowLeg } from "./escrowLeg"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
 
 /**
@@ -14,19 +13,11 @@ import type { WithdrawalPhase, WithdrawalRecord } from "./types"
  */
 export const WITHDRAWAL_DELAYED_THRESHOLD_MS = 60 * 60 * 1000
 
-/**
- * How long a funded escrow may wait for a relayer before the user is offered to run the swap
- * themselves. The relayer drops an operation after its retry budget (ten simulations at 30 s
- * apart), so past this a swap nobody has run is one nobody will.
- */
-export const SWAP_STUCK_THRESHOLD_MS = 5 * 60 * 1000
-
 /** Post-mine phases that keep advancing toward `done` (i.e. can be `delayed`). */
 const POST_MINE_NONTERMINAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
   "l2_mined",
   "awaiting_proven",
   "finalizing_l1",
-  "swapping",
 ])
 
 export function isTerminalPhase(phase: WithdrawalPhase): boolean {
@@ -50,11 +41,11 @@ export function isAtLeastProven(status: TxStatus): boolean {
  * or the sdk's cap on any tx's life where an older build saved none. Any other burn ends on it.
  */
 export function droppedMayLand(
-  record: Pick<WithdrawalRecord, "skyMove" | "vaultMove" | "expiresAtMs" | "startTime">,
+  record: Pick<WithdrawalRecord, "vaultMove" | "expiresAtMs" | "startTime">,
   receipt: { status: TxStatus },
   now: number,
 ): boolean {
-  if (receipt.status !== TxStatus.DROPPED || (!record.skyMove && !record.vaultMove)) return false
+  if (receipt.status !== TxStatus.DROPPED || !record.vaultMove) return false
   const expiresAtMs = record.expiresAtMs ?? record.startTime + MAX_TX_LIFETIME_MS
   return now <= expiresAtMs + CLOCK_SKEW_MARGIN_MS
 }
@@ -106,12 +97,11 @@ export function canBuildRelease(
  * Whether `record` may be finalized by the user themselves. The portal's `withdraw` is
  * permissionless whatever the prover tip, so the user can release a proven burn — but only once the
  * L2 side is done (`finalizing_l1`) and only once the wait has been delayed for a while, since a
- * relayer that lands first will make the call revert. A swapped payout is recovered instead, and a
- * route on the `MultiStepExecutor` takes the exits `canExitExecutorWithdrawal` offers.
+ * relayer that lands first will make the call revert. A swapping route takes the exits
+ * `canExitExecutorWithdrawal` offers instead.
  */
 export function canSelfFinalizeWithdrawal(record: WithdrawalRecord, now: number): boolean {
   return (
-    !record.stablecoinPayout &&
     !executorRecoveryNonce(record) &&
     canBuildRelease(record) &&
     record.phase === "finalizing_l1" &&
@@ -120,48 +110,6 @@ export function canSelfFinalizeWithdrawal(record: WithdrawalRecord, now: number)
     !!record.l2TxHash &&
     // `finalizeTxHash` exists means one is already in flight.
     !record.finalizeTxHash
-  )
-}
-
-/**
- * Whether the user may run a swap or bridge-out record's escrow themselves. `deployAndExecute` is
- * permissionless and pays its caller the tip, so once the escrow has waited past
- * `SWAP_STUCK_THRESHOLD_MS` with no relayer the user is the relayer. A record that cannot rebuild
- * its escrow leg has nothing to run.
- */
-export function canSelfExecuteSwap(
-  record: WithdrawalRecord,
-  now: number,
-  thresholdMs: number = SWAP_STUCK_THRESHOLD_MS,
-): boolean {
-  return (
-    record.phase === "swapping" &&
-    escrowLeg(record) !== undefined &&
-    // `swapExecuteTxHash` exists means a self-run is already in flight.
-    !record.swapExecuteTxHash &&
-    isWithdrawalDelayed(record, now, thresholdMs)
-  )
-}
-
-/** Whether the escrow's DAI can be signed back out: parked `recoverable`, with a rebuildable leg. */
-export function canRecoverSwap(record: WithdrawalRecord): boolean {
-  return record.phase === "recoverable" && escrowLeg(record) !== undefined
-}
-
-/**
- * Whether a payout on the stablecoin withdrawal executor can be recovered as DAI: proven, unreleased
- * past the delay, with the nonce its recovery salt derives from. `recover` releases the withdrawal
- * itself, so a relayer that lands first makes it revert.
- */
-export function canRecoverStablecoinPayout(record: WithdrawalRecord, now: number): boolean {
-  return (
-    record.stablecoinPayout !== undefined &&
-    !record.stablecoinPayout.executor &&
-    canBuildRelease(record) &&
-    record.phase === "finalizing_l1" &&
-    !!record.l2TxHash &&
-    !record.recoveryTxHash &&
-    isWithdrawalDelayed(record, now)
   )
 }
 

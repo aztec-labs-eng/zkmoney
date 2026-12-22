@@ -20,7 +20,7 @@ const ONE = 10n ** 18n
 const POSITION = { shares: 100n * ONE, value: 105n * ONE, assetDecimals: 18 } as SavingsPosition
 const figures = (id: string, position: SavingsPosition | null): SavingsLineFigures =>
   ({
-    line: { id, rail: "executor" } as HoldingLine,
+    line: { id } as HoldingLine,
     shares: position?.shares,
     position,
   } as SavingsLineFigures)

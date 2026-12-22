@@ -5,7 +5,6 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import {
   memoryStore,
-  SWAP_STUCK_THRESHOLD_MS,
   type FeedItem,
   type OldVersionWithdrawal,
 } from "@obsidion/front-core/headless"
@@ -27,6 +26,8 @@ const { ActivityDetailHost } = await import(
 )
 const { ActivityRow } = await import("../../../src/ui/activity/ActivityRow/ActivityRow")
 
+/** How long a refund may take before its row turns stuck: five minutes. */
+const REFUND_STUCK_MS = 5 * 60_000
 /** When the refund went out, on the test's own clock. */
 const SENT = Date.now()
 const record: OldVersionWithdrawal = {
@@ -84,8 +85,8 @@ it("turns stuck on the wall clock's tick past the threshold, with nothing else r
   expect(timeLine()).toBe(rowTimestamp(SENT, SENT))
   expect(offersExit()).toBe(false)
 
-  await act(async () => wallClock.set(SENT + SWAP_STUCK_THRESHOLD_MS))
+  await act(async () => wallClock.set(SENT + REFUND_STUCK_MS))
 
-  expect(timeLine()).not.toBe(rowTimestamp(SENT, SENT + SWAP_STUCK_THRESHOLD_MS))
+  expect(timeLine()).not.toBe(rowTimestamp(SENT, SENT + REFUND_STUCK_MS))
   expect(offersExit()).toBe(true)
 })

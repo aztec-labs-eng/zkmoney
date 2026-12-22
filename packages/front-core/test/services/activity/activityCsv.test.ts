@@ -8,7 +8,7 @@ import { parseUnits, type Address } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { BridgeInRecord } from "../../../src/core/services/crossChain/types"
 import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDeposits"
-import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
+import type { MoveDirection, MoveRecord } from "../../../src/engine/moves/moveTransition"
 import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import {
   ACTIVITY_CSV_COVERAGE,
@@ -51,26 +51,22 @@ const WITHDRAWAL_PHASES: Record<string, boolean> = {
   l2_mined: false,
   awaiting_proven: false,
   finalizing_l1: false,
-  swapping: false,
   bridging: false,
-  recoverable: false,
   failed: false,
 }
 
-const WITHDRAWAL_KINDS: Record<string, [Partial<WithdrawalRecord>, ActivityCsvRow["type"]]> = {
+/** The third entry is the direction of the move the burn funds. */
+const WITHDRAWAL_KINDS: Record<
+  string,
+  [Partial<WithdrawalRecord>, ActivityCsvRow["type"], MoveDirection?]
+> = {
   "balance": [{}, "Withdrawal"],
   "paylink": [{ source: "paylink" }, "Payment link paid to Ethereum"],
   "registration": [{ intent: "registration", source: "paylink" }, "Name registration"],
   "migration": [{ intent: "migration" }, "Upgrade out"],
   "backup": [{ intent: "backup" }, "Backup passkey added"],
-  "savings-in": [
-    { skyMove: { direction: "in" } as WithdrawalRecord["skyMove"] },
-    "Savings deposit",
-  ],
-  "savings-out": [
-    { skyMove: { direction: "out" } as WithdrawalRecord["skyMove"] },
-    "Savings withdrawal",
-  ],
+  "savings-in": [{}, "Savings deposit", "in"],
+  "savings-out": [{}, "Savings withdrawal", "out"],
 }
 
 const DEPOSIT_PHASES: Record<string, boolean> = {
@@ -195,16 +191,9 @@ describe("withdrawals", () => {
     )
   })
 
-  it.each(Object.entries(WITHDRAWAL_KINDS))("%s", (_, [extra, type]) => {
-    expect(only({ items: [withdrawal(extra)] })?.type).toBe(type)
-  })
-
-  it.each([
-    ["in", "Savings deposit"],
-    ["out", "Savings withdrawal"],
-  ] as const)("reports a burn funding a move %s by the move's direction", (direction, type) => {
-    const moveBurns = new Map([["wdraw_1", direction]])
-    expect(only({ items: [withdrawal()], moveBurns })?.type).toBe(type)
+  it.each(Object.entries(WITHDRAWAL_KINDS))("%s", (_, [extra, type, move]) => {
+    const moveBurns = new Map(move ? [["wdraw_1", move]] : [])
+    expect(only({ items: [withdrawal(extra)], moveBurns })?.type).toBe(type)
   })
 
   describe("a move with no stored burn", () => {
@@ -668,7 +657,6 @@ describe("a 6-decimal token", () => {
     const move: MoveRecord = {
       id: "burn-6",
       holdingId: "fea-sky",
-      rail: "executor",
       direction: "out",
       withdrawalLocalId: "burn-6",
       nonce: "0x01",

@@ -38,6 +38,8 @@ export interface SessionValues {
   savingsLine?: unknown
   moveQuote?: unknown
   moveCommands?: unknown
+  /** Each late withdrawal's release check. */
+  executorRelease?: unknown
   balances?: Pick<Balances, "view" | "records">
   /** Main's token row, a store. */
   mainToken?: unknown
@@ -76,6 +78,7 @@ const PLAIN = new Set([
   "mainToken",
   "savingsLine",
   "moveQuote",
+  "executorRelease",
   "sipaProcessingObserver",
   "sipaAddresses",
   "fundDeposit",

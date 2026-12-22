@@ -52,8 +52,8 @@ describe("withdrawTransitions", () => {
     ])
   })
 
-  it("a swap record counts as finalized at its release, and not again when the swap lands", () => {
-    const released = record({ phase: "swapping", swapOutput: "USDC" })
+  it("a bridge-out counts as finalized at its release, and not again when its fill lands", () => {
+    const released = record({ phase: "bridging", swapOutput: "USDC" })
     const { events, next } = withdrawTransitions([released], { wdraw_a: "finalizing_l1" })
     expect(events.map((e) => e.event)).toEqual(["withdraw_finalized"])
     const done = record({ phase: "done", swapOutput: "USDC", endTime: 3_661_000 })
@@ -73,8 +73,7 @@ describe("withdrawTransitions", () => {
   it("reports only the user's own cash-outs, and a split withdrawal once, by its funds leg", () => {
     const done = { phase: "done" as const, endTime: 3_661_000 }
     const records = [
-      record({ ...done, localId: "sky", skyMove: {} as WithdrawalRecord["skyMove"] }),
-      record({ ...done, localId: "vault", vaultMove: { holdingId: "fea-vault", nonce: "0x01" } }),
+      record({ ...done, localId: "vault", vaultMove: { nonce: "0x01" } }),
       record({ ...done, localId: "link", source: "paylink" }),
       record({ ...done, localId: "reg", intent: "registration" }),
       record({ ...done, localId: "mig", intent: "migration" }),

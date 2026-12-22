@@ -4,27 +4,11 @@
  * endpoint), so the client only observes:
  *
  *   submitting → l2_mined → awaiting_proven → finalizing_l1 → done
- *                                                           → recovered (the stablecoin executor's `Recovered` in the
- *                                                             release: its recovery account took the withdrawal)
+ *                                                           → recovered (the executor's `Recovered` in the release:
+ *                                                             its recovery account took the withdrawal)
  *
- * A swap-on-withdraw has one more leg: the release funds a counterfactual escrow and a relayer
- * runs the swap. The relayer is headless here too (it drops an operation whose `deployAndExecute` keeps
- * reverting and says nothing), so the tracker watches the escrow through the injected
- * `SwapEscrowReader`:
- *
- *   finalizing_l1 → swapping → done            (the escrow's first run after the release: its log)
- *                 → swapping → recoverable       (funded, and `deployAndExecute` reverts: the route cannot deliver)
- *                            → recovered         (the user's recoverERC20 before any run: the escrow's recovery log)
- *
- * A bridge-out's escrow run deposits to the bridge, so it waits once more, on the bridge's report:
- *
- *   swapping → bridging → done                 (filled on the other chain)
- *                       → recoverable          (the bridge refunded the escrow its input token)
- *                                  → recovered (the user's recoverERC20 emptied it)
- *                       → swapping             (a run an earlier build kept, with no run after the release)
- *
- * A bridge-out on the `MultiStepExecutor` deposits to the bridge in the release itself, so the
- * tracker asks the bridge about the release's tx:
+ * A bridge-out deposits to the bridge in the release itself, so the tracker asks the bridge about
+ * the release's tx:
  *
  *   finalizing_l1 → bridging → done            (filled on the other chain)
  *                            → recovered       (the bridge refunded the record's `refundTo`)
@@ -39,8 +23,7 @@
  *   - poll the injected `WithdrawalFinalizationReader.isSpent(withdrawalId)` — the
  *     authoritative L1 release signal — then best-effort resolve the L1 tx hash for
  *     the explorer link,
- *   - on a swap record, poll the escrow's DAI balance and code, and simulate `deployAndExecute`
- *     while it stays funded.
+ *   - ask a bridge-out's bridge about its deposit until it is filled or refunded.
  *
  * `failed` is reachable from a pre-mine local error (owned by the flow),
  * from a rejected/reverted paylink submission verified by its receipt,
@@ -63,24 +46,13 @@ import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   fetchWithdrawalIds,
-  loggedBefore,
   STABLECOIN_TOKENS,
-  type L1LogPosition,
   type ObsidionWallet,
-  type SwapEscrowReader,
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
 import type { BridgeOutProviderId } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import type { BridgeOutTracking } from "../../core/services/bridge/bridgeOutProvider"
-import {
-  escrowLeg,
-  escrowRelease,
-  escrowRunCall,
-  escrowRunPayee,
-  isBridgeRefund,
-} from "../../core/services/bridge/escrowLeg"
-import { withdrawalRecipients } from "../../core/services/bridge/withdrawalRecipients"
 import type {
   WithdrawalDeployment,
   WithdrawalPhase,
@@ -253,16 +225,6 @@ export interface TrackerRails {
   deployment: WithdrawalDeployment
   /** Reader for a record stamped with another deployment (a retired portal). */
   readerForDeployment?: (deployment: WithdrawalDeployment) => WithdrawalFinalizationReader
-  /**
-   * Escrow reads for swap records. Without one a swap record settles `done` at the release, the
-   * way a direct withdrawal does, and the swap leg goes unwatched.
-   */
-  swapEscrowReader?: SwapEscrowReader
-  /**
-   * The withdrawn token, DAI, given with a swap escrow reader. A recovery of another token is not
-   * the withdrawal's.
-   */
-  dai?: Address
   /** The bridge a bridge-out record names, for its deposit's report; null where the page has none. */
   bridgeOut?: (provider: BridgeOutProviderId) => BridgeOutTracking | null
   /** The first L1 block at or after a time (ms). The release search starts at the burn's, not the
@@ -277,12 +239,6 @@ export interface TrackerWiring extends TrackerRails {
   /** A burn's withdrawal ids; `fetchWithdrawalIds` unless given. */
   withdrawalIds?: typeof fetchWithdrawalIds
 }
-
-/** A release log's place as the record keeps it. */
-const keptRelease = (at: L1LogPosition) => ({
-  blockNumber: at.blockNumber.toString(),
-  logIndex: at.logIndex,
-})
 
 /**
  * `endTime` for a record rebuilt from chain that settles on this device. Its settlement was never
@@ -309,8 +265,6 @@ export function withdrawalStepper(
     finalizationReader,
     deployment,
     readerForDeployment,
-    swapEscrowReader,
-    dai,
     bridgeOut,
     l1BlockAt,
     withdrawalIds = fetchWithdrawalIds,
@@ -451,13 +405,7 @@ export function withdrawalStepper(
           ? await reader.recoveryIn?.(l1TxHash, executor as Address, withdrawalId as Hex)
           : undefined
       // An executor's bridge-out deposited to Across in the release: its fill is read off that tx.
-      const phase = recovery
-        ? "recovered"
-        : record.bridgeOut?.executor && l1TxHash
-        ? "bridging"
-        : withdrawalRecipients(record).viaEscrow && swapEscrowReader
-        ? "swapping"
-        : "done"
+      const phase = recovery ? "recovered" : record.bridgeOut && l1TxHash ? "bridging" : "done"
       // An executor swap pays ETH, which no Transfer log counts: the WETH adapter's unwrap does. An
       // unwrap pays ETH through the same adapter, but its record keeps none, so a reader takes what
       // its tips leave.
@@ -477,7 +425,7 @@ export function withdrawalStepper(
           ? await reader.ethUnwrappedIn?.(l1TxHash, payout.wethAdapter ?? (executor as Address))
           : undefined
       const endTime =
-        phase === "swapping" || phase === "bridging"
+        phase === "bridging"
           ? undefined
           : (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
       const released = await patch(l2TxHash, {
@@ -493,57 +441,22 @@ export function withdrawalStepper(
         failure: undefined,
         reorgEpoch: record.reorgEpoch,
       })
-      if (released.phase === "swapping") await stepSwap(released)
       if (released.phase === "bridging") await stepBridge(released)
       return
     }
 
-    if (record.phase === "swapping" || record.phase === "recoverable") {
-      await stepSwap(record)
-    } else if (record.phase === "bridging") {
-      const anchored = await anchoredBridge(record)
-      await (anchored.phase === "swapping" ? stepSwap(anchored) : stepBridge(anchored))
-    }
+    if (record.phase === "bridging") await stepBridge(record)
   }
 
   /**
-   * A bridge-out left bridging without its release's place, as a build that took the first run in
-   * the window left it: that run may be a stranger's, so the run after the release replaces it.
-   * The reader's windows can miss a run long after an old release, so the kept run's own tx is read
-   * too. With no run after the release in either, the record drops the run it kept and watches its
-   * escrow again.
-   */
-  const anchoredBridge = async (record: WithdrawalRecord): Promise<WithdrawalRecord> => {
-    const factory = escrowLeg(record)?.factory ?? record.swapEscrowFactory
-    if (escrowRelease(record) || !swapEscrowReader || !record.swapEscrow || !factory) return record
-    const at = await readRelease(record)
-    if (!at) return record
-    const found = await swapEscrowReader.executedLog(factory, record.swapEscrow, at)
-    const kept =
-      found || !record.swapExecuteTxHash
-        ? undefined
-        : (await swapEscrowReader.logsIn(record.swapExecuteTxHash, factory, record.swapEscrow))
-            .executed
-    const run = found ?? (kept && loggedBefore(at, kept) ? kept : undefined)
-    return patch(record.l2TxHash!, {
-      ...(run ? { phase: record.phase } : { phase: "swapping", phaseEnteredAt: now() }),
-      releasedIn: keptRelease(at),
-      swapExecuteTxHash: run?.txHash,
-      reorgEpoch: record.reorgEpoch,
-    })
-  }
-
-  /**
-   * A bridge-out's deposit, once its escrow ran or its executor released it: filled on the other
-   * chain, or refunded. An escrow's refund waits in the escrow; an executor's lands on `refundTo`.
+   * A bridge-out's deposit, once its executor released it: filled on the other chain, or refunded
+   * to the record's `refundTo`.
    */
   const stepBridge = async (record: WithdrawalRecord): Promise<void> => {
-    const { executor, refundTo } = record.bridgeOut ?? {}
-    const depositTx = executor ? record.l1TxHash : record.swapExecuteTxHash
-    if (!depositTx || !record.bridgeOut) return
+    if (!record.l1TxHash || !record.bridgeOut) return
     const provider = bridgeOut?.(record.bridgeOut.provider)
     if (!provider) return
-    const status = await provider.status(depositTx)
+    const status = await provider.status(record.l1TxHash)
     if (status?.status === "filled") {
       // A failed read throws: the record stays bridging and the next pass reads it again.
       const filled = await provider.fill(
@@ -562,139 +475,14 @@ export function withdrawalStepper(
         reorgEpoch: record.reorgEpoch,
       })
     } else if (status?.status === "refunded") {
-      if (executor) {
-        await patch(record.l2TxHash!, {
-          phase: "recovered",
-          recoveryTarget: refundTo,
-          ...(status.refundTxHash ? { recoveryTxHash: status.refundTxHash } : {}),
-          endTime: rebuiltSettledAt(record),
-          reorgEpoch: record.reorgEpoch,
-        })
-      } else {
-        await advancePhase(record, "recoverable")
-      }
+      await patch(record.l2TxHash!, {
+        phase: "recovered",
+        recoveryTarget: record.bridgeOut.refundTo,
+        ...(status.refundTxHash ? { recoveryTxHash: status.refundTxHash } : {}),
+        endTime: rebuiltSettledAt(record),
+        reorgEpoch: record.reorgEpoch,
+      })
     }
-  }
-
-  /** Where the record's release logged, read from its tx. */
-  const readRelease = async (record: WithdrawalRecord): Promise<L1LogPosition | undefined> => {
-    if (!record.l1TxHash || !record.withdrawalId) return undefined
-    return bindingsFor(record).reader.releaseIn?.(record.l1TxHash, record.withdrawalId)
-  }
-
-  /** Where the record's release logged: read once from its tx, then kept on the record. */
-  const releaseOf = async (record: WithdrawalRecord): Promise<L1LogPosition | undefined> => {
-    const kept = escrowRelease(record)
-    if (kept) return kept
-    const at = await readRelease(record)
-    if (!at) return undefined
-    await patch(record.l2TxHash!, {
-      phase: record.phase,
-      releasedIn: keptRelease(at),
-      reorgEpoch: record.reorgEpoch,
-    })
-    return at
-  }
-
-  /**
-   * The escrow leg of a swap record. Whoever runs or recovers a deployed escrow first after the
-   * release takes what the release paid, and the logs say which it was: DAI that reaches the escrow
-   * later, even 1 wei, is someone else's. Nobody can run an escrow that holds no more than its tip.
-   * One the release funded that nobody has run waits on a relayer, and a `deployAndExecute`
-   * simulation says whether anybody can run it.
-   */
-  const stepSwap = async (record: WithdrawalRecord): Promise<void> => {
-    const reader = swapEscrowReader
-    const leg = escrowLeg(record)
-    const escrow = record.swapEscrow
-    if (!reader || !escrow) return
-    const l2TxHash = record.l2TxHash!
-    const factory = leg?.factory ?? record.swapEscrowFactory
-    const tip = leg?.relayerTip ?? 0n
-    if (record.phase === "recoverable" && isBridgeRefund(record)) return stepRefund(record)
-    const [balance, deployed] = await Promise.all([
-      reader.daiBalance(escrow),
-      reader.isDeployed(escrow),
-    ])
-    if (!deployed && balance === 0n) return // release not indexed yet, or balance read raced it — defer
-
-    // Without the release's place, a run in the window may predate the release, so only an escrow
-    // no longer funded past its tip is read off its logs.
-    const release = deployed ? await releaseOf(record) : undefined
-    if (deployed && (release || balance <= tip)) {
-      // A failed log read throws and the step retries: read as "no log" it would misreport. A run
-      // or recovery logged before the release moved someone else's DAI, and a recovery of another
-      // token left the release's DAI where it was.
-      const [executed, recovered] = await Promise.all([
-        factory ? reader.executedLog(factory, escrow, release) : undefined,
-        reader.recoveredLog(escrow, { after: release, token: dai }),
-      ])
-      if (recovered && !(executed && loggedBefore(executed, recovered))) {
-        await patch(l2TxHash, {
-          phase: "recovered",
-          recoveryTxHash: recovered.txHash,
-          recoveryTarget: recovered.target,
-          reorgEpoch: record.reorgEpoch,
-        })
-        return
-      }
-      // A bridge-out's run only deposits to the bridge; its fill is read off the run's tx.
-      if (executed && record.bridgeOut) {
-        const bridging = await patch(l2TxHash, {
-          phase: "bridging",
-          phaseEnteredAt: now(),
-          swapExecuteTxHash: executed.txHash,
-          reorgEpoch: record.reorgEpoch,
-        })
-        await stepBridge(bridging)
-        return
-      }
-      if (executed || balance <= tip) {
-        // Without a log in the window, a swap escrow nobody can run any more ran outside it.
-        if (!executed && record.bridgeOut) return
-        await patch(l2TxHash, {
-          phase: "done",
-          swapExecuteTxHash: executed?.txHash ?? record.swapExecuteTxHash,
-          endTime: rebuiltSettledAt(record),
-          reorgEpoch: record.reorgEpoch,
-        })
-        return
-      }
-    }
-
-    // Funded. Without a rebuildable leg nothing can be simulated: the record waits on a relayer.
-    if (!leg) return
-    const fillable = await reader.deploySimulates(
-      leg.factory,
-      escrowRunCall(leg).data,
-      escrowRunPayee(leg),
-    )
-    if (!fillable && record.phase === "swapping") {
-      await advancePhase(record, "recoverable")
-    } else if (fillable && record.phase === "recoverable") {
-      // The route can fill again (the pool price moved back): let a relayer or the user run it.
-      await advancePhase(record, "swapping")
-    }
-  }
-
-  /**
-   * A bridge-out whose bridge refunded the escrow, which holds the refund in the bridge's input token
-   * until the user recovers it. Only a recovery of that token after the release ends it: the escrow
-   * holds it only once its run's deposit came back, and DAI that reaches it later is someone else's.
-   */
-  const stepRefund = async (record: WithdrawalRecord): Promise<void> => {
-    const leg = escrowLeg(record)
-    const recovered = await swapEscrowReader!.recoveredLog(record.swapEscrow!, {
-      after: await releaseOf(record),
-      token: leg?.kind === "bridge" ? leg.args.acrossInputToken : undefined,
-    })
-    if (!recovered) return
-    await patch(record.l2TxHash!, {
-      phase: "recovered",
-      recoveryTxHash: recovered.txHash,
-      recoveryTarget: recovered.target,
-      reorgEpoch: record.reorgEpoch,
-    })
   }
 
   return async () => {

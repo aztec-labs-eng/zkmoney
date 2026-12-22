@@ -9,7 +9,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegisteredTeeSigner } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
-  withdrawalRecipients,
   type WithdrawalRecord,
   NO_SERVICE,
   serviceStatus,
@@ -32,7 +31,7 @@ import {
   type FinalizationBuilder,
 } from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 import { useSession } from "../../session/session"
-import { fmt, fmtNodes } from "../../lib/fmt"
+import { fmtNodes } from "../../lib/fmt"
 import recovery from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawalExitModal.copy"
 
@@ -60,24 +59,13 @@ export function WithdrawalExitModal({
 }) {
   const analytics = useAnalytics()
   const amount = `${record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
-  const { l1AddressUrl, recipientUrl } = useL1Links()
+  const { recipientUrl } = useL1Links()
   const recipient = (
     <AddressLink
       address={record.recipient}
       label={record.recipientAlias ?? truncateMiddle(record.recipient, 12)}
       url={recipientUrl(record)}
     />
-  )
-  const { release, viaEscrow } = withdrawalRecipients(record)
-  const swap = viaEscrow ? record.swapOutput : undefined
-  const releasedTo = viaEscrow ? (
-    <AddressLink
-      address={release}
-      label={truncateMiddle(release, 12)}
-      url={l1AddressUrl(release)}
-    />
-  ) : (
-    recipient
   )
   const session = useSession()
   const { config } = session.page
@@ -94,22 +82,13 @@ export function WithdrawalExitModal({
       explainer={
         <>
           {record.source === "paylink" ? copy.paylinkLead : copy.walletLead}
-          {swap ? copy.swapExplainer : bridgeMode ? copy.desktopExplainer : copy.explainer}
+          {bridgeMode ? copy.desktopExplainer : copy.explainer}
         </>
       }
       facts={
         <>
           <ConfirmationSheetDetailRow label={recovery.amount} value={amount} />
-          <ConfirmationSheetDetailRow
-            label={swap ? copy.releasedTo : recovery.recipient}
-            value={releasedTo}
-          />
-          {swap && (
-            <ConfirmationSheetDetailRow
-              label={copy.swappedTo}
-              value={fmtNodes(copy.swappedFor, { swap, recipient })}
-            />
-          )}
+          <ConfirmationSheetDetailRow label={recovery.recipient} value={recipient} />
           <ConfirmationSheetDetailRow
             label={recovery.network}
             value={l1ChainFor(config.l1ChainId).name}
@@ -147,11 +126,7 @@ export function WithdrawalExitModal({
         actionFailed(analytics.fireEvent, "withdrawal:self-finalize", e)
         session.page.platform.errors.report(e, "withdrawal:finalize", { title: copy.failed })
       }}
-      done={
-        swap
-          ? fmt(copy.releasedToEscrow, { amount, swap })
-          : fmtNodes(recovery.released, { amount, recipient })
-      }
+      done={fmtNodes(recovery.released, { amount, recipient })}
       onClose={onClose}
     />
   )

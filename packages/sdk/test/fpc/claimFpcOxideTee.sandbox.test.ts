@@ -25,7 +25,7 @@ import {
   getBroadcasterArtifact,
   getHardcodedArtifact,
 } from "@obsidion/contracts"
-import { plainUserPayload, type PlainWithdrawalContext } from "../../src/index.js"
+import { buildExecutorPayout } from "../../src/index.js"
 import { readL1Claim } from "../utils/paylink/paylinkL1Claim.js"
 import { escrowTerms } from "../utils/paylink/escrowTerms.js"
 import {
@@ -74,7 +74,6 @@ import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { OidcKeyRegistryServer } from "../../src/services/oidc/OidcKeyRegistryServer.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
-import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -96,7 +95,7 @@ import {
 import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_finalization_request.js"
 import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
-import { planWithdrawal } from "../../src/services/withdrawal/plainWithdrawal.js"
+import { planWithdrawal } from "../../src/services/withdrawal/planWithdrawal.js"
 
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))
@@ -139,10 +138,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
   const PAYLINK_AMOUNT = 10n ** 18n
   const L1_RECIPIENT = EthAddress.fromString(`0x${"ab".repeat(20)}`)
 
-  const plainWithdrawal = (): PlainWithdrawalContext => ({
-    executor: EthAddress.fromString(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor),
-    fee: HARNESS_WITHDRAWAL_FEE,
-  })
+  const withdrawalExecutor = () =>
+    EthAddress.fromString(sandbox.oxideStack.l1Deployment.multiStepExecutor)
 
   beforeAll(async () => {
     sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
@@ -672,11 +669,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       // spend authorized via the account's intent; the fresh nonce salts the authorize_once hash.
       // Batch shape mirrors TokenService's sponsored rails:
       // [authorize_intents, op, ...finalization requests, publish_da].
-      const sponsoredTokenOp = async (
-        op: Operation,
-        gasFlavor: string,
-        withdrawalContext: PlainWithdrawalContext = plainWithdrawal(),
-      ) => {
+      const sponsoredTokenOp = async (op: Operation, gasFlavor: string) => {
         const intentHash = await computeAuthWitMessageHash(
           { caller: fpc.fpcAddress, action: buildTokenOpCall(op, []) },
           { chainId: user.getChainId(), version: user.getVersion() },
@@ -704,7 +697,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
             combinedAuthWitness: await userAuthProvider.createAuthWit(
               await intentsAuthWitHash(user, [intentHash]),
             ),
-            plainWithdrawal: withdrawalContext,
+            withdrawalExecutor: withdrawalExecutor(),
           },
         )
         await wallet.sendTx(
@@ -748,9 +741,8 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
         sandbox.withdrawal,
       )
       await sponsoredTokenOp(
-        withdrawal.operation,
+        withdrawal,
         "sponsor[authorize_intents,oxide_token.withdraw,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]",
-        withdrawal.plainWithdrawal,
       )
       expect(afterTransfer - (await balance())).toBe(AMOUNT)
     },
@@ -837,12 +829,12 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const payoutToken = EthAddress.fromString(sandbox.oxideStack.l1Deployment.testToken)
       for (const pair of [false, true]) {
         const operation: Operation = {
-          kind: "withdraw",
-          from: userAddress,
-          executor: plainWithdrawal().executor,
-          userPayload: plainUserPayload(L1_RECIPIENT),
-          amount: PAYLINK_AMOUNT,
-          proverTip: 0n,
+          ...buildExecutorPayout(sandbox.withdrawal.executorPayout!, {
+            from: userAddress,
+            recipient: L1_RECIPIENT,
+            amount: PAYLINK_AMOUNT,
+            proverTip: 0n,
+          }),
           authwitNonce: Fr.random(),
           buildFinalizationRequestCall: finalizationRequestCallFor({
             broadcaster,
@@ -891,7 +883,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
               await intentsAuthWitHash(batchUser, [intent]),
             ),
             teeUnsignedInteractions: [interaction],
-            plainWithdrawal: plainWithdrawal(),
+            withdrawalExecutor: withdrawalExecutor(),
           },
         )
         const flavor = `sponsor[authorize_intents,oxide_token.withdraw,broadcaster.${

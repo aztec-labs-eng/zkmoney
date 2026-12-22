@@ -195,7 +195,6 @@ const WITHDRAW_MOCKS = {
     about: "Waiting for the proof: releasing to Ethereum",
   },
   "status-finalizing": { group: "Status", about: "Releasing to Ethereum" },
-  "status-swapping": { group: "Status", about: "Swapping to USDC: releasing to Ethereum" },
   "withdraw-journey": {
     group: "Status",
     about: "Plays withdrawing (passkey, then proof) → releasing → done",
@@ -205,7 +204,6 @@ const WITHDRAW_MOCKS = {
   "done-bridge": { group: "Done", about: "USDC on Base" },
   "done-dai": { group: "Done", about: "DAI on Ethereum" },
   "failed": { group: "Done", about: "The withdrawal didn't complete" },
-  "recoverable": { group: "Done", about: "The swap didn't complete" },
 } satisfies Record<string, MockListing>
 
 const PAY_MOCKS = {

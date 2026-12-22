@@ -18,14 +18,13 @@ const bridge = (key: string, token: string, portal: string, byte: string) => ({
   underlying: token,
   portal,
   l2Token: l2(byte),
-  plainWithdrawalExecutor: l1(`e${byte[1]}`),
 })
 
-const SKY_FEATURE = {
-  "fea-sky-sandbox": {
-    project: "sky",
-    bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
-    contracts: { skyWithdrawalExecutor: l1("e5"), skyEscrowFactory: l1("fa") },
+const VAULT_FEATURE = {
+  "fea-vault-susds-sandbox": {
+    project: "position",
+    bridges: { main: "brg-dai-sandbox", position: "brg-susds-sandbox" },
+    contracts: {},
   },
 }
 
@@ -64,22 +63,25 @@ function table(
 }
 
 /** The sandbox's two rows: sUSDS, then DAI, the fee token. */
-const SKY_ROWS = [bridge("susds", SUSDS, l1("bb"), "a2"), bridge("dai", DAI, MAIN_PORTAL, "a1")]
+const ROWS = [bridge("susds", SUSDS, l1("bb"), "a2"), bridge("dai", DAI, MAIN_PORTAL, "a1")]
 
 const underlying = (rows: { bridge: { underlying: string } }[]) =>
   rows.map((row) => row.bridge.underlying.toLowerCase())
 
 describe("depositRows", () => {
-  it("offers DAI on Main and keeps sUSDS, which the Sky feature binds, as the feature's product row", () => {
-    const rows = depositRows(table(SKY_ROWS, { features: SKY_FEATURE }))
+  it("offers DAI on Main and keeps sUSDS, which the vault feature holds, as the feature's product row", () => {
+    const rows = depositRows(table(ROWS, { features: VAULT_FEATURE }))
 
     expect(underlying(rows.main)).toEqual([DAI])
     expect(underlying(rows.product.map(({ row }) => row))).toEqual([SUSDS])
-    expect(rows.product[0]).toMatchObject({ feature: { id: "fea-sky-sandbox" }, role: "sUsds" })
+    expect(rows.product[0]).toMatchObject({
+      feature: { id: "fea-vault-susds-sandbox" },
+      role: "position",
+    })
   })
 
   it("offers both rows of a table no feature binds", () => {
-    const rows = depositRows(table(SKY_ROWS))
+    const rows = depositRows(table(ROWS))
 
     expect(underlying(rows.main)).toEqual([SUSDS, DAI])
     expect(rows.product).toEqual([])
@@ -87,16 +89,16 @@ describe("depositRows", () => {
 
   it("offers a plain row beside a feature's, with no change to the policy", () => {
     const rows = depositRows(
-      table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], { features: SKY_FEATURE }),
+      table([...ROWS, bridge("usd2", USD2, l1("cc"), "a3")], { features: VAULT_FEATURE }),
     )
 
     expect(underlying(rows.main)).toEqual([DAI, USD2])
     expect(underlying(rows.product.map(({ row }) => row))).toEqual([SUSDS])
   })
 
-  it("keeps Sky's DAI on Main when another token pays the fees", () => {
+  it("keeps a vault's DAI on Main when another token pays the fees", () => {
     const rows = depositRows(
-      table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], { features: SKY_FEATURE }, USD2),
+      table([...ROWS, bridge("usd2", USD2, l1("cc"), "a3")], { features: VAULT_FEATURE }, USD2),
     )
 
     expect(underlying(rows.main)).toEqual([DAI, USD2])
@@ -112,12 +114,12 @@ describe("depositRows", () => {
       },
     }
 
-    expect(underlying(depositRows(table(SKY_ROWS, { features })).main)).toEqual([SUSDS, DAI])
+    expect(underlying(depositRows(table(ROWS, { features })).main)).toEqual([SUSDS, DAI])
   })
 
   it("offers only the portals the profile lists as Main and the fee token's, and no other row", () => {
-    const rows = table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], {
-      features: SKY_FEATURE,
+    const rows = table([...ROWS, bridge("usd2", USD2, l1("cc"), "a3")], {
+      features: VAULT_FEATURE,
     })
 
     const listed = depositRows(rows, [MAIN_PORTAL.toUpperCase().replace("0X", "0x")])
@@ -126,44 +128,28 @@ describe("depositRows", () => {
 
     expect(underlying(depositRows(rows, [l1("cc")]).main)).toEqual([DAI, USD2])
   })
-
-  it("keeps a vault feature's base on Main whatever pays the fees, and its held row a product's", () => {
-    const features = {
-      "fea-vault-susds-sandbox": {
-        project: "position",
-        bridges: { main: "brg-dai-sandbox", position: "brg-susds-sandbox" },
-        contracts: {},
-      },
-    }
-    const rows = depositRows(
-      table([...SKY_ROWS, bridge("usd2", USD2, l1("cc"), "a3")], { features }, USD2),
-    )
-
-    expect(underlying(rows.main)).toEqual([DAI, USD2])
-    expect(rows.product).toMatchObject([{ role: "position" }])
-  })
 })
 
 describe("mainDepositTokenRoutes", () => {
-  it("lists only DAI of the Sky table for a deposit and a registration", () => {
-    const sky = table(SKY_ROWS, { features: SKY_FEATURE })
+  it("lists only DAI of the vault's table for a deposit and a registration", () => {
+    const rows = table(ROWS, { features: VAULT_FEATURE })
 
     for (const intent of ["deposit", "registration"] as const) {
-      expect(mainDepositTokenRoutes(sky, 31337, intent).map((r) => r.token.toLowerCase())).toEqual([
-        DAI,
-      ])
+      expect(mainDepositTokenRoutes(rows, 31337, intent).map((r) => r.token.toLowerCase())).toEqual(
+        [DAI],
+      )
     }
   })
 
   it("lists the mainnet swap inputs of Main's DAI row and no product row", () => {
     const dai = MAINNET_DAI.toString()
-    const sky = table(
+    const rows = table(
       [bridge("susds", SUSDS, l1("bb"), "a2"), bridge("dai", dai, MAIN_PORTAL, "a1")],
-      { features: SKY_FEATURE },
+      { features: VAULT_FEATURE },
       dai,
     )
 
-    expect(mainDepositTokenRoutes(sky, 1).map((r) => [r.token, r.swapped])).toEqual([
+    expect(mainDepositTokenRoutes(rows, 1).map((r) => [r.token, r.swapped])).toEqual([
       [dai, false],
       [MAINNET_USDC.toString(), true],
       [MAINNET_USDT.toString(), true],

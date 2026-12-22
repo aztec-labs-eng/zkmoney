@@ -13,15 +13,13 @@ import type { WithdrawalRecord } from "../../core/services/bridge/types"
 /** Phases past the L1 release: the finalization the funnel measures has happened. */
 const RELEASED: ReadonlySet<WithdrawalRecord["phase"]> = new Set<WithdrawalRecord["phase"]>([
   "done",
-  "swapping",
   "bridging",
-  "recoverable",
   "recovered",
 ])
 
 /** What a withdrawal record's burn pays for, as the exit events' `kind` reports it. */
 export function withdrawKind(r: WithdrawalRecord): "withdraw" | "savings" | "paylink" {
-  return r.skyMove || r.vaultMove ? "savings" : r.source === "paylink" ? "paylink" : "withdraw"
+  return r.vaultMove ? "savings" : r.source === "paylink" ? "paylink" : "withdraw"
 }
 
 /** A user's own cash-out. A legacy split withdrawal counts once, by its funds leg. */

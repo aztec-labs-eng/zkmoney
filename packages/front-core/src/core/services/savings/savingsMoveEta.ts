@@ -1,8 +1,7 @@
 /**
  * How long a Savings move still takes, from the legs the wallet already times: the burn's release
- * (the withdrawal flow's standard ETA from its landing), then the relayer's pickup of the escrow and
- * its deposit reaching L2 and the claim (the deposit arrival chain, with the escrow run as the
- * sweep). Time remaining where a leg's start is on the record, the typical duration where it is not.
+ * (the withdrawal flow's standard ETA from its landing), then its deposit reaching L2 and the claim
+ * (the deposit arrival chain, a pickup included). Time remaining where a leg's start is on the record, the typical duration where it is not.
  */
 import { isMoveSettled, type MoveRecord } from "../../../engine/moves/moveTransition"
 import type { WithdrawalRecord } from "../bridge/types"

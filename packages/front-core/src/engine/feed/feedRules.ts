@@ -12,11 +12,7 @@ import type { WithdrawalRecord } from "../../core/services/bridge/types"
 import { withdrawalAmounts } from "../../core/services/bridge/withdrawalAmounts"
 import {
   canExitExecutorWithdrawal,
-  canRecoverStablecoinPayout,
-  canRecoverSwap,
-  canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
-  SWAP_STUCK_THRESHOLD_MS,
 } from "../../core/services/bridge/withdrawalPhases"
 import {
   isAwaitingSweep,
@@ -42,7 +38,6 @@ import type {
   BackupRotationRecord,
 } from "../backup/backupRotations"
 import type { MoveState } from "../moves/moveState"
-import type { MoveRecord } from "../moves/moveTransition"
 import type { TokenTransaction, Transaction } from "../../types/transactions"
 
 /**
@@ -324,22 +319,15 @@ export function depositDetailOffer(
   return { reason: null, canSweep: true, sweepable: true, waiting: true, action: "sweep" }
 }
 
-/** Why a swap record offers an exit: `unswappable` can never fill, `stuck` still can. */
-export type SwapExitReason = "unswappable" | "stuck"
-
-export function swapExitReasonFor(record: WithdrawalRecord, now: number): SwapExitReason | null {
-  if (canRecoverSwap(record) || canRecoverStablecoinPayout(record, now)) return "unswappable"
-  // An executor's route may still run: its sheet simulates the release to tell.
-  return canSelfExecuteSwap(record, now) || canExitExecutorWithdrawal(record, now) ? "stuck" : null
-}
-
-/** The exit a withdrawal offers: finalize a stalled release, else the swap's run or recovery. */
-export type WithdrawalExit = { kind: "finalize" } | { kind: "swap"; reason: SwapExitReason }
+/**
+ * The exit a withdrawal offers: finalize a stalled release, or the `route` one's, whose sheet sends
+ * the release or recovers the funds.
+ */
+export type WithdrawalExit = "finalize" | "route"
 
 export function withdrawalExit(record: WithdrawalRecord, now: number): WithdrawalExit | undefined {
-  if (canSelfFinalizeWithdrawal(record, now)) return { kind: "finalize" }
-  const reason = swapExitReasonFor(record, now)
-  return reason ? { kind: "swap", reason } : undefined
+  if (canSelfFinalizeWithdrawal(record, now)) return "finalize"
+  return canExitExecutorWithdrawal(record, now) ? "route" : undefined
 }
 
 /** Phases before the sweep runs the change: a funding's hold comes back once it does. */
@@ -614,39 +602,16 @@ export function backupFundingQuote(
 }
 
 /**
- * The exit a stalled move offers: `finalize` when no relayer has sent its release, `run` once its
- * release funded the route and nobody ran it within a swap's wait, `recover` once the relayer
- * dropped it. The run's sheet offers recovery too. A vault move's recovery releases its burn to an
- * address in place of its route, so once its release is late, its exits come before finalize, which
- * would run the route the relayer's release may keep reverting on: `run`, which sends the release
- * with recovery beside it, or `recover` on a rail that sends no release.
+ * The exit a stalled move offers once its release is late: `run`, which sends the release with
+ * recovery beside it, or `finalize` while no port is `bound` to run it through.
  */
 export function moveExitOffer(
-  item: {
-    state: MoveState
-    move: Pick<MoveRecord, "phase" | "releasedAt" | "rail">
-    burn?: WithdrawalRecord
-  },
-  rail: { recoverable: boolean; runnable: boolean },
+  item: { state: MoveState; burn?: WithdrawalRecord },
+  bound: boolean,
   now: number,
-): "finalize" | "run" | "recover" | null {
-  const { burn } = item
-  const recoverable = item.state.kind === "delayed" && item.state.dropped && rail.recoverable
-  if (item.move.rail === "executor" && item.state.kind === "delayed" && rail.recoverable)
-    return rail.runnable ? "run" : "recover"
-  if (burn && canSelfFinalizeWithdrawal(burn, now)) return "finalize"
-  const doneAt = burn?.phase === "done" ? burn.endTime ?? burn.startTime : undefined
-  const released = burn ? doneAt : item.move.releasedAt
-  if (
-    item.move.rail !== "executor" &&
-    rail.runnable &&
-    rail.recoverable &&
-    item.move.phase === "burned" &&
-    released !== undefined &&
-    now - released >= SWAP_STUCK_THRESHOLD_MS
-  )
-    return "run"
-  return recoverable ? "recover" : null
+): "finalize" | "run" | null {
+  if (item.state.kind === "delayed" && bound) return "run"
+  return item.burn && canSelfFinalizeWithdrawal(item.burn, now) ? "finalize" : null
 }
 
 /** What a registration's signed fee charged for the tag itself: the part above the sweep fee. */
@@ -718,14 +683,16 @@ export function depositDetailItem(
 }
 
 /**
- * The detail a routed bridge row opens: a Savings move's burn its Savings detail, by the burn's id, a leg of a fresh
- * withdrawal its group, a deposit its address, and a past payment at it that payment.
+ * The detail a routed bridge row opens: a Savings move's burn its Savings detail, by the burn's id, unless it paid an
+ * escrow, whose move no replay rebuilds; a leg of a fresh withdrawal its group, a deposit its address, and a past
+ * payment at it that payment.
  */
 export function bridgeDetailTarget(
   hit: BridgeActivityItem,
 ): { kind: "savings" | "withdrawal"; id: string } | { kind: "deposit"; address: string } {
   if (hit.kind === "bridge.sipaDeposit")
     return { kind: "deposit", address: hit.payment ? depositDetailId(hit) : hit.record.sipaAddress }
-  if (hit.record.skyMove || hit.record.vaultMove) return { kind: "savings", id: hit.record.localId }
+  if (hit.record.vaultMove && !hit.record.toEscrow)
+    return { kind: "savings", id: hit.record.localId }
   return { kind: "withdrawal", id: hit.record.groupId ?? hit.record.localId }
 }

@@ -31,7 +31,7 @@ export type L1HistoryContact = { key: string; input: UpsertL1WalletContactInput 
 
 /**
  * Rebuilt withdrawal recipients to save as unlabeled Ethereum wallet contacts. Skips bridge-outs,
- * Savings moves, intents, own deposit addresses and verified donation recipients. Never saves
+ * Savings moves, intents, escrows, own deposit addresses and verified donation recipients. Never saves
  * deposit funders; unverified donations and unsaved ether.fi addresses are indistinguishable on
  * chain and are saved.
  */
@@ -53,7 +53,7 @@ export function selectL1HistoryContacts({
   return withdrawals.records.flatMap((record): L1HistoryContact[] => {
     const { recipient, l2TxHash } = record
     if (!record.rebuilt || !l2TxHash || record.phase !== "done") return []
-    if (record.bridgeOut || record.skyMove || record.vaultMove || record.intent) return []
+    if (record.bridgeOut || record.vaultMove || record.intent || record.toEscrow) return []
     if (moveBurns.has(record.localId) || own.has(lower(recipient))) return []
     if (!isAddress(recipient) || isZeroAddress(recipient)) return []
     if (getAddress(recipient) in VERIFIED_DONATION_RECIPIENTS) return []

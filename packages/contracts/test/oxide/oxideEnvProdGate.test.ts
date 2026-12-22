@@ -35,10 +35,8 @@ describe("the mainnet gate on the pinned v4 entry", () => {
     for (const [field, value] of [
       ["nameRegistry", ZERO_L1],
       ["plainWithdrawalExecutor", ZERO_L1],
-      ["stablecoinWithdrawalExecutor", ZERO_L1],
       ["l2Broadcaster", "0x" + "0".repeat(64)],
       ["resolverGatewayUrl", "not a url"],
-      ["swapEscrowFactoryV2", ZERO_L1],
     ] as const) {
       const bad = clone(fixture)
       entry(bad)[field] = value
@@ -47,18 +45,6 @@ describe("the mainnet gate on the pinned v4 entry", () => {
       )
       expect(() => extractPinnedOxideEnvTuple(bad, { portal: PORTAL }), field).not.toThrow()
     }
-  })
-
-  it("accepts an entry without swapEscrowFactoryV2", () => {
-    const noSwap = clone(fixture)
-    delete entry(noSwap).swapEscrowFactoryV2
-    expect(() => extractPinnedOxideEnvTuple(noSwap, { portal: PORTAL }, gate)).not.toThrow()
-  })
-
-  it("ignores a zero legacy swapEscrowFactory, which the wallet never reads", () => {
-    const legacy = clone(fixture)
-    entry(legacy).swapEscrowFactory = ZERO_L1
-    expect(() => extractPinnedOxideEnvTuple(legacy, { portal: PORTAL }, gate)).not.toThrow()
   })
 
   it("rejects a gitSha mismatch", () => {

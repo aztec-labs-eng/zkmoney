@@ -7,7 +7,7 @@
 import {
   importHistoricActivity,
   importHistoricContacts,
-  savingsHoldingRef,
+  retiredMovesHolding,
   task,
   type Session,
 } from "@obsidion/front-core/headless"
@@ -48,8 +48,8 @@ export function importHistoricActivityOnce(
   let run = imports.get(memo)
   if (!run) {
     run = (async () => {
-      // A retired move counts in the current Sky holding's ledger: the upgrade carried its shares.
-      const sky = savingsHoldingRef(
+      // A retired move counts in the current holding's ledger: the upgrade carried its shares.
+      const holding = retiredMovesHolding(
         await session.page.chain.holdings.read(),
         session.page.config.holdings,
       )
@@ -64,7 +64,7 @@ export function importHistoricActivityOnce(
         sipaDeposits: session.sipaDeposits,
         withdrawals: session.withdrawals,
         moves: session.moves,
-        ...(sky ? { skyHolding: sky } : {}),
+        ...(holding ? { movesHolding: holding.id } : {}),
         now: session.page.now,
         ownsStorage: () => platform.session.stillCommitted(session),
         holdSession: session.sessionLock,

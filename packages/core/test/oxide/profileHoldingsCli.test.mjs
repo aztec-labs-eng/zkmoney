@@ -8,7 +8,7 @@ const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
 const DAI_PORTAL = "0x1E6142c98D83c8D14b09668d90583E940A646458"
 const SUSDS_PORTAL = "0x2E6142c98D83c8D14b09668d90583E940A646458"
-const SKY = "fea-sky-unworded"
+const VAULT = "fea-vault-unworded"
 
 const bridge = (key, token, portal, byte) => ({
   key,
@@ -33,13 +33,21 @@ const manifest = {
       feeToken: DAI,
       bridges: [bridge("dai", DAI, DAI_PORTAL, "a1"), bridge("susds", SUSDS, SUSDS_PORTAL, "b2")],
       features: {
-        [SKY]: {
-          project: "sky",
-          bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
+        "fea-multistep-v6": {
+          project: "multistep",
+          bridges: {},
           contracts: {
-            skyEscrowFactory: "0x00000000000000000000000000000000000000fa",
-            skyWithdrawalExecutor: "0x00000000000000000000000000000000000000e5",
+            multiStepExecutor: `0x${"e7".repeat(20)}`,
+            erc4626Adapter: `0x${"a1".repeat(20)}`,
+            portalDepositAdapter: `0x${"a2".repeat(20)}`,
+            skyConverterAdapter: `0x${"a3".repeat(20)}`,
           },
+        },
+        [VAULT]: {
+          project: "position",
+          bridges: { main: "brg-dai-v6", position: "brg-susds-v6" },
+          contracts: {},
+          variables: { conversion: "DaiUsds" },
         },
       },
     },
@@ -52,10 +60,10 @@ const check = (profile) =>
     encoding: "utf8",
   })
 
-test("the publish check refuses a profile that names no holdings when the Sky holding it lists has no words", () => {
+test("the publish check refuses a profile that lists a holding with no words", () => {
   const cases = [
-    [{ holdingCopy: {} }, 1, `holding ${SKY} has no words in holdingCopy\n`],
-    [{ holdingCopy: { [SKY]: {} } }, 0, ""],
+    [{ holdings: [VAULT], holdingCopy: {} }, 1, `holding ${VAULT} has no words in holdingCopy\n`],
+    [{ holdings: [VAULT], holdingCopy: { [VAULT]: {} } }, 0, ""],
   ]
   for (const [profile, status, stderr] of cases) {
     const result = check(profile)

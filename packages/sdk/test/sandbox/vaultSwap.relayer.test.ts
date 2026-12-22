@@ -9,10 +9,10 @@ import { TxHash } from "@aztec-labs/stdlib/tx"
 import { DA_GAS_PER_FIELD } from "@aztec-labs/constants"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import {
+  deploymentHoldings,
   oxideManifestEntries,
-  pinnedHoldings,
   pinnedOxideDeployment,
-  type ExecutorHolding,
+  type Holding,
 } from "@obsidion/core/oxide"
 import { OxidePortalAbi } from "@oxide/l1-contracts/abis/OxidePortal.js"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
@@ -50,7 +50,7 @@ import {
   readHoldingRoute,
   readMultiStepRecoveries,
 } from "../../src/index.js"
-import type { HoldingRoute } from "../../src/index.js"
+import type { HoldingRoute, RouteBurn } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
 import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
@@ -87,7 +87,7 @@ const ownerClient = createWalletClient({
   transport: http(L1_RPC_URL),
 })
 
-async function sandboxVaults(): Promise<ExecutorHolding[]> {
+async function sandboxVaults(): Promise<readonly Holding[]> {
   const url = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Sandbox manifest ${url}: HTTP ${response.status}`)
@@ -96,7 +96,7 @@ async function sandboxVaults(): Promise<ExecutorHolding[]> {
   const pinned = pinnedOxideDeployment(manifest, {
     portal: process.env.OXIDE_PORTAL ?? entries.at(-1)!.portal,
   })
-  return pinnedHoldings(pinned).holdings.filter((h): h is ExecutorHolding => h.rail === "executor")
+  return deploymentHoldings(pinned.deployment).holdings
 }
 
 const vaults = await sandboxVaults()
@@ -216,7 +216,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       service: TokenService,
       sourceTuple: Tuple,
       amount: bigint,
-      operation: Parameters<TokenService["exitToL1PrivateSponsored"]>[3]["withdrawal"]["multiStep"],
+      multiStep: RouteBurn,
     ) =>
       service.exitToL1PrivateSponsored(
         EthAddress.fromString(executor),
@@ -226,7 +226,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
           userAccount: account,
           useRawAmount: true,
           proverTip: 0n,
-          withdrawal: { tuple: sourceTuple, l1, multiStep: operation },
+          withdrawal: { tuple: sourceTuple, multiStep },
         },
       )
 
