@@ -87,7 +87,7 @@ describe("depositStatus", () => {
       expect(depositStatus(deposit(phase)).label, phase).toBe("Arriving")
     }
     expect(depositStatus(deposit("sweeping", SWEEP_TX)).label).toBe("Arriving")
-    expect(depositStatus(deposit("sweeping"), "unknown").label).toBe("In progress")
+    expect(depositStatus(deposit("sweeping"), "unknown").label).toBe(rowCopy.status.inProgress)
     expect(depositStatus(deposit("pendingClaim")).label).toBe(
       DEPOSIT_PHASE_COPY.pendingClaim.status,
     )
@@ -129,7 +129,7 @@ describe("depositRowStatusLabel", () => {
     expect(depositRowStatusLabel(deposit("resolved"))).toBe(DEPOSIT_PHASE_COPY.resolved.pill)
     expect(depositRowStatusLabel(deposit("broadcast"))).toBe("Arriving")
     expect(depositRowStatusLabel(deposit("sweeping"))).toBe("Arriving")
-    expect(depositRowStatusLabel(deposit("sweeping"), "unknown")).toBe("In progress")
+    expect(depositRowStatusLabel(deposit("sweeping"), "unknown")).toBe(rowCopy.status.inProgress)
     expect(depositRowStatusLabel(deposit("pendingClaim"))).toBe(
       DEPOSIT_PHASE_COPY.pendingClaim.pill,
     )
