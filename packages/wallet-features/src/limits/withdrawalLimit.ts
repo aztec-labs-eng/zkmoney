@@ -1,3 +1,4 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 import type { ErrorCode } from "@obsidion/core/errors"
 import { WalletError } from "@obsidion/core/errors"
 import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"

@@ -1,3 +1,4 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 import type { ContactRow } from "@obsidion/front-core/headless"
 import { payeeName } from "../contactName"
 

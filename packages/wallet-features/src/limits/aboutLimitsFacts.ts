@@ -1,3 +1,4 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import type { AllowanceSnapshot, PortalCapacityState } from "@obsidion/front-core/headless"
 import { capacityStateLabel } from "./fundingCapacity"

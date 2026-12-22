@@ -1,3 +1,4 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271

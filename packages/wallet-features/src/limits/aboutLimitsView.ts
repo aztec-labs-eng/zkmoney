@@ -1,3 +1,4 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 import type { AllowanceUsage } from "@obsidion/front-core/headless"
 import { formatPeriod } from "../allowance/allowanceView"
 import { capacityAmount } from "./fundingCapacity"

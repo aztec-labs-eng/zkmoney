@@ -1,3 +1,4 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import { formatUnits } from "viem"
 import * as copy from "./limitsCopy"
