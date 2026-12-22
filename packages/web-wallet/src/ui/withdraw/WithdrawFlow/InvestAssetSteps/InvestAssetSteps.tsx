@@ -10,6 +10,7 @@ import type { InvestWithdrawal } from "../../useInvestWithdraw"
 import { OperationHandOff } from "../../../operations/OperationHandOff/OperationHandOff"
 import brandCopy from "../../../parts/brand/brand.copy"
 import { CoinIcon } from "../../../parts/CoinIcon/CoinIcon"
+import { DepositFact } from "../../../parts/DepositFact"
 import { FeeInfoButton } from "../../../parts/FeeBreakdown/FeeBreakdown"
 import { AmountStep } from "../../../parts/flow/AmountStep/AmountStep"
 import { FlowCard } from "../../../parts/flow/FlowCard/FlowCard"
@@ -25,6 +26,7 @@ import type {
   SpeedOutcome,
 } from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import type { WithdrawalEta } from "@obsidion/front-core/headless"
+import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 
 /** An investing asset's withdrawal offers Standard alone: no Faster offer, no tip. */
 const STANDARD: SpeedChoice = {
@@ -110,6 +112,18 @@ export function InvestAssetSteps({
           }
           send={w.priced(quoted?.amount)}
           receive={w.receives.value}
+          speed={
+            <DepositFact label={copy.review.speedLabel}>
+              <b>
+                {standardEta
+                  ? fmt(copy.review.speed, {
+                      speed: copy.review.standard,
+                      eta: etaLabel(standardEta.standardSeconds),
+                    })
+                  : copy.review.standard}
+              </b>
+            </DepositFact>
+          }
           feeLabel={w.fee.label}
           fee={w.fee.value}
           feeInfo={

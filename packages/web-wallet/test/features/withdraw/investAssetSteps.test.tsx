@@ -8,6 +8,8 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import sheetCopy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
 import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/SpeedCards/SpeedCards.copy"
+import flowCopy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
+import { fmt } from "../../../src/lib/fmt"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import type { WithdrawalEta } from "@obsidion/front-core/headless"
 import { InvestAssetSteps } from "../../../src/ui/withdraw/WithdrawFlow/InvestAssetSteps/InvestAssetSteps"
@@ -183,5 +185,20 @@ describe("InvestAssetSteps", () => {
     )
 
     expect(container.querySelector('[data-testid="withdraw-fee-info"]')).not.toBeNull()
+  })
+
+  it("names Standard and its ETA as the review's speed", async () => {
+    const review = {
+      phase: "review",
+      fee: { label: sheetCopy.fee, value: FEE },
+      flow: { back: () => {} },
+      priced: () => FEE,
+    }
+    await render(typed("answered", review), { standardSeconds: 2_640 })
+
+    expect(container.textContent).toContain(flowCopy.review.speedLabel)
+    expect(container.textContent).toContain(
+      fmt(flowCopy.review.speed, { speed: flowCopy.review.standard, eta: etaLabel(2_640) }),
+    )
   })
 })
