@@ -14,11 +14,6 @@ contract AccountMetadataRegistryConstructionTest is RegistriesTestBase {
     vm.expectRevert(Errors.AccountMetadataRegistry__ZeroNameRegistry.selector);
     new AccountMetadataRegistry(INameRegistry(address(0)));
   }
-
-  function test_lengthsMatchTheHandoverLayout() public view {
-    assertEq(metadataRegistry.HANDOVER_BYTES(), HANDOVER_BYTES);
-    assertEq(metadataRegistry.PUBLIC_KEY_BYTES(), PUBLIC_KEY_BYTES);
-  }
 }
 
 abstract contract UserRecordsTestBase is RegistriesTestBase {
@@ -28,12 +23,6 @@ abstract contract UserRecordsTestBase is RegistriesTestBase {
     assertEq(stored.rollupVersion, expected.rollupVersion);
     assertEq(stored.sharedSecretCommitment, expected.sharedSecretCommitment);
     assertEq(stored.resolverOperator, expected.resolverOperator);
-  }
-
-  function _expectHandoverLength(uint256 expected, uint256 actual) internal {
-    vm.expectRevert(
-      abi.encodeWithSelector(Errors.AccountMetadataRegistry__InvalidHandoverLength.selector, expected, actual)
-    );
   }
 }
 
@@ -92,18 +81,23 @@ contract SetRecordTest is UserRecordsTestBase {
     metadataRegistry.setUserRecord(userAddr, record, _handover());
   }
 
-  function test_createRequiresAHandover() public {
-    _expectHandoverLength(HANDOVER_BYTES, 0);
+  function test_aRecordWithoutAHandoverEmitsNoSeal() public {
+    vm.recordLogs();
     vm.prank(userAddr);
     metadataRegistry.setUserRecord(userAddr, _recordFixture(), "");
+
+    _assertStored(userAddr, _recordFixture());
+    assertEq(vm.getRecordedLogs().length, 1);
   }
 
-  function testFuzz_createRequiresTheExactHandoverLength(uint256 length) public {
-    length = bound(length, 0, 2 * HANDOVER_BYTES);
-    vm.assume(length != HANDOVER_BYTES);
-    _expectHandoverLength(HANDOVER_BYTES, length);
+  function testFuzz_emitsAHandoverOfAnyLength(uint256 length) public {
+    length = bound(length, 1, 2 * HANDOVER_BYTES);
+    bytes memory handover = new bytes(length);
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverSharedSecretSealed(userAddr, resolverOperatorAddr, handover);
     vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, _recordFixture(), new bytes(length));
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), handover);
   }
 
   function test_controllerFollowsNameRegistryPointer() public {
@@ -153,30 +147,6 @@ contract OverwriteRecordTest is UserRecordsTestBase {
     metadataRegistry.setUserRecord(userAddr, _recordFixture(), handover);
 
     _assertStored(userAddr, _recordFixture());
-  }
-
-  function testFuzz_aReSealRequiresTheExactHandoverLength(uint256 length) public {
-    length = bound(length, 1, 2 * HANDOVER_BYTES);
-    vm.assume(length != HANDOVER_BYTES);
-    _expectHandoverLength(HANDOVER_BYTES, length);
-    vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, _recordFixture(), new bytes(length));
-  }
-
-  function test_newSharedSecretCommitmentRequiresAHandover() public {
-    AccountMetadataRegistry.UserRecord memory next = _recordFixture();
-    next.sharedSecretCommitment = keccak256("alice-shared-secret-commitment-v2");
-    _expectHandoverLength(HANDOVER_BYTES, 0);
-    vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, next, "");
-  }
-
-  function test_newResolverOperatorRequiresAHandover() public {
-    AccountMetadataRegistry.UserRecord memory next = _recordFixture();
-    next.resolverOperator = makeAddr("newResolverOperator");
-    _expectHandoverLength(HANDOVER_BYTES, 0);
-    vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, next, "");
   }
 
   function test_newSharedSecretEmitsTheHandoverForTheRecordOperator() public {
@@ -264,19 +234,13 @@ contract RecordUpdatesTest is UserRecordsTestBase {
     assertEq(metadataRegistry.getUserRecord(userAddr).sharedSecretCommitment, keccak256("x"));
   }
 
-  function test_updateResolution_requiresAHandover() public {
-    _expectHandoverLength(HANDOVER_BYTES, 0);
+  function test_updateResolution_withoutAHandoverEmitsNoSeal() public {
+    vm.recordLogs();
     vm.prank(userAddr);
     metadataRegistry.updateResolution(userAddr, makeAddr("newResolverOperator"), keccak256("x"), "");
-  }
 
-  function test_updateResolution_requiresTheExactHandoverLength() public {
-    bytes32[2] memory commitments = [keccak256("x"), USER_SHARED_SECRET_COMMITMENT];
-    for (uint256 i = 0; i < commitments.length; i++) {
-      _expectHandoverLength(HANDOVER_BYTES, HANDOVER_BYTES - 1);
-      vm.prank(userAddr);
-      metadataRegistry.updateResolution(userAddr, resolverOperatorAddr, commitments[i], new bytes(HANDOVER_BYTES - 1));
-    }
+    assertEq(metadataRegistry.getUserRecord(userAddr).sharedSecretCommitment, keccak256("x"));
+    assertEq(vm.getRecordedLogs().length, 1);
   }
 
   function test_updateResolution_reSealsTheSameSharedSecret() public {
