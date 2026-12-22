@@ -8,6 +8,7 @@ import { SponsoredActionNotice } from "../../allowance/SponsoredActionNotice"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import { decimalInput } from "../../parts/format"
 import { L1AddressText } from "../../parts/L1AddressText"
+import { FeeInfoButton } from "../../parts/FeeBreakdown/FeeBreakdown"
 import { Modal } from "../../parts/Modal"
 import { SheetHeader } from "../../parts/SheetHeader/SheetHeader"
 import { useOpened } from "../../parts/useScreenFlow"
@@ -175,13 +176,13 @@ export function InvestWithdrawSheet({
                 { label: copy.amount, value: priced(quoted?.amount) },
                 {
                   ...fee,
-                  ...(w.fee.rows && {
-                    hint: {
-                      label: copy.feeBreakdown.title,
-                      title: copy.feeBreakdown.title,
-                      rows: w.fee.rows,
-                    },
-                  }),
+                  info: w.fee.rows && (
+                    <FeeInfoButton
+                      rows={w.fee.rows}
+                      total={w.fee.value}
+                      testId="invest-withdraw-fee-info"
+                    />
+                  ),
                 },
               ]}
               summary={[receives]}

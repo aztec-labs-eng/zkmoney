@@ -32,7 +32,6 @@ export default {
   fee: "Fee",
   /** The rows the review's fee info lists. Proposed copy, pending review. */
   feeBreakdown: {
-    title: "How the fee adds up",
     network: "Network fee",
     protocol: "Protocol fee",
   },

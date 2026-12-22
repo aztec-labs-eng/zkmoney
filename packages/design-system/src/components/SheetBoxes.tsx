@@ -17,6 +17,8 @@ export interface Fact {
   value: ReactNode
   /** Breakdown behind an info icon beside the label. */
   hint?: FactHint
+  /** Beside the label in place of a hint, such as a flow's own info button. */
+  info?: ReactNode
   /** A line under the fact, across the box, as what a fee includes. */
   note?: ReactNode
   /** What the value is made of, in a box under the row that its chevron folds; open at first. */
@@ -190,6 +192,7 @@ export function FactBox({ facts, head, layout = "split", summary }: FactBoxProps
           <dt className="zkm-fact-box__label">
             {fact.label}
             {fact.hint && <FactHintButton hint={fact.hint} />}
+            {fact.info}
           </dt>
           <dd className="zkm-fact-box__value">{fact.value}</dd>
           {fact.note !== undefined && <dd className="zkm-fact-box__note">{fact.note}</dd>}
