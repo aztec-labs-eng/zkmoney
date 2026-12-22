@@ -75,11 +75,15 @@ struct ResolverOperator {
 event ResolverSharedSecretSealed(address indexed user, address indexed resolverOperator, bytes handover);
 ```
 
-- `setUserRecord(user, record, handover)` refuses a zero `sharedSecretCommitment`.
+- `setUserRecord(user, record, handover)` refuses a zero `sharedSecretCommitment`, which marks a missing record.
 - `updateResolution(user, operator, sharedSecretCommitment, handover)` moves an account to another operator with its new shared secret.
-- Both take a handover by one rule. A write that creates the record or changes its `sharedSecretCommitment` or `resolverOperator` must carry a 1,714-byte handover. Any other write carries an empty handover or a 1,714-byte one, which re-seals the same shared secret, for example to the operator's new key. Each write that carries a handover emits `ResolverSharedSecretSealed`.
-- `setResolverOperator(entry, publicKey)` takes the operator's 1,665-byte public key, stores its SHA-256 as `publicKeyHash`, and emits the key in `ResolverOperatorUpdated`. Oxide's `TeeRegistry` keeps its enclaves' encryption keys as SHA-256 hashes too.
+- Both emit `ResolverSharedSecretSealed` with the handover as given when it is not empty.
+- `setResolverOperator(entry, publicKey)` stores the entry as given and emits the operator's public key in `ResolverOperatorUpdated`. The entry's `publicKeyHash` is the key's SHA-256. Oxide's `TeeRegistry` keeps its enclaves' encryption keys as SHA-256 hashes too.
 - `hasUserRecord` tests `sharedSecretCommitment != 0`.
+
+The registry checks neither a handover nor a key: their readers do. Only the account and its registration controller write its record, and only the operator writes its entry, so a malformed value affects only the name of whoever wrote it. With no fixed lengths on L1, a new suite or layout needs no new registry, and the handover's version byte tells the layouts apart.
+
+The wallet posts a handover with each write that creates a record or changes its `sharedSecretCommitment` or `resolverOperator`. Any other write may carry one, which re-seals the same shared secret, for example to the operator's new key.
 
 Registration posts the handover with the record. It travels in `RegistrationSIPA`'s `proofs`, not in its `intentData`, so the registration address commits to the record alone and the MSK still derives it. The account's consent covers the handover:
 
