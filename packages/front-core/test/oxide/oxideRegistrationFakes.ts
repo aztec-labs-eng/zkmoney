@@ -46,7 +46,7 @@ export const RECORD: RegistrationIntent = {
   record: {
     l2Address: L2,
     rollupVersion: 4127419662n,
-    publicKey: { x: 5n, y: 7n },
+    sharedSecretCommitment: `0x${"5e".repeat(32)}`,
     resolverOperator: RESOLVER,
   },
   fee: 1n,
@@ -121,6 +121,9 @@ export const DERIVATION: RegistrationDerivation = {
   registration: registrationCommitment(RECORD),
   stealthScalar: 42n,
 }
+
+/** A stand-in handover of the right size. L1 emits it without reading it. */
+export const HANDOVER = `0x01${"ab".repeat(1713)}` as Hex
 
 export const CLAIM = {
   signature: `0x${"cc".repeat(65)}` as Hex,
@@ -208,6 +211,7 @@ export function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
     passkeyFacts: () => undefined,
     l1,
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
+    sealResolverSharedSecret: vi.fn(async () => HANDOVER),
     registrations: store.registrations,
     turn: createTurn(),
     now: () => Date.now(),
@@ -267,5 +271,6 @@ export function signDeps(
       readAuthKeys: vi.fn(async () => []),
     },
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
+    sealResolverSharedSecret: vi.fn(async () => HANDOVER),
   } as never as OxideSignDeps & { accountService: { signDomain: typeof signDomain } }
 }

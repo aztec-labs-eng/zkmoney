@@ -2,19 +2,24 @@
  * Resolver payments, found and published by the wallet.
  *
  * A sender who pays a tag through the ENS resolver funds an address the resolver derived for one
- * `(day, nonce)`: an ECDH salt between the resolver's key and the account's registered stealth key,
- * where `day` is the L1 block's UTC day and the nonce counts up from 0 per account and day, one per
- * resolve. The ECDH is symmetric, so the wallet derives the same addresses from its own key. The
- * scan reads the ones the resolver could have handed out, records a funded one as an incoming
- * deposit and owes its broadcast: the resolver does not publish the addresses it hands out.
+ * `(day, nonce)`: a salt hashed from the account's resolver shared secret, which the wallet sealed to the
+ * resolver's operator, where `day` is the L1 block's UTC day and the nonce counts up from 0 per
+ * account and day, one per resolve. The wallet derives the shared secret from its master secret, so it
+ * derives the same addresses. The scan reads the ones the resolver could have handed out, records a
+ * funded one as an incoming deposit and owes its broadcast: the resolver does not publish the
+ * addresses it hands out.
  *
  * The record carries the salt and the full origin, so the pipeline claims and publishes it like any
  * other, and the event its broadcast sends is pinned to it by salt rather than recorded again.
  */
 
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { Fr } from "@aztec-labs/aztec.js/fields"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import {
+  deriveSharedSecretSalt,
+  deriveSharedSecretCommitment,
+} from "@obsidion/l1-contracts/resolver_shared_secret.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import type { Address, Hex, PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -27,8 +32,6 @@ import {
   readDepositSIPAImplementation,
   selfSipaNonce,
   computeStealthRecipientHash,
-  deriveSharedSecret,
-  type SipaK1Point,
 } from "@obsidion/sdk"
 import { sipaFactoryFor, sipaGenerations } from "@obsidion/core/oxide"
 import { logger } from "../utils/logger"
@@ -78,8 +81,8 @@ export interface SipaDeployment {
 
 /** A deployment whose resolver can hand out this account's addresses. */
 export interface ResolverDeployment extends SipaDeployment {
-  /** The resolver operator's key, the ECDH counterparty. */
-  resolverPublicKey: SipaK1Point
+  /** The operator the account's record names, whose resolver shared secret salts the addresses. */
+  resolverOperator: Address
 }
 
 /** The pinned deployment the wallet hands out its own addresses on, if they bind a recovery account. */
@@ -117,12 +120,10 @@ export interface ResolverDeploymentSource {
   tokens: readonly [SipaFundingToken, ...SipaFundingToken[]]
 }
 
-const sameKey = (a: SipaK1Point, b: SipaK1Point) => a.x === b.x && a.y === b.y
-
 /**
  * The deployments whose resolver can hand out addresses for `recoveryAccount`: per metadata
  * registry, the account's user record names one operator, and that operator's forwarding table names
- * the profile deployment its addresses route through. A record bound to another key or L2 account
+ * the profile deployment its addresses route through. A record bound to another shared secret or L2 account
  * derives addresses this wallet could never claim, so it is skipped.
  *
  * Every SIPA set the manifest lists for that deployment is served, not only the one the table names:
@@ -140,7 +141,8 @@ export async function readResolverDeployments(deps: {
   sources: readonly ResolverDeploymentSource[]
   recoveryAccount: Address
   recipient: AztecAddress
-  stealthPublicKey: SipaK1Point
+  /** The account's resolver shared secret for an operator. */
+  resolverSharedSecret: ResolverPaymentKeys["resolverSharedSecret"]
 }): Promise<ResolverDeployment[]> {
   const registries = [
     ...new Set(
@@ -171,11 +173,17 @@ export async function readResolverDeployments(deps: {
   for (const [i, registry] of registries.entries()) {
     const resolution = resolutions[i]
     if (!resolution) continue
+    const commitment = await deriveSharedSecretCommitment(
+      deps.resolverSharedSecret(resolution.operator.owner),
+      deps.recoveryAccount,
+    )
     if (
-      !sameKey(resolution.publicKey, deps.stealthPublicKey) ||
+      !commitment.equals(Fr.fromHexString(resolution.sharedSecretCommitment)) ||
       resolution.l2Address.toLowerCase() !== deps.recipient.toString().toLowerCase()
     ) {
-      logger.warn(`[resolverPayments] the user record in ${registry} is bound to another key`)
+      logger.warn(
+        `[resolverPayments] the user record in ${registry} is bound to another shared secret`,
+      )
       continue
     }
     const table = resolution.operator.forwardingTable.toLowerCase()
@@ -213,7 +221,7 @@ export async function readResolverDeployments(deps: {
           forwardingTable: generation.forwardingTable as Address,
           implementation,
           rollupVersion: resolution.rollupVersion,
-          resolverPublicKey: resolution.operator.resolverPublicKey,
+          resolverOperator: resolution.operator.owner,
           recoveryAccount: deps.recoveryAccount,
           accountFactory: accountFactory as Address,
           tokens: source.tokens,
@@ -226,8 +234,8 @@ export async function readResolverDeployments(deps: {
 
 /** The wallet keys a derivation needs. */
 export interface ResolverPaymentKeys {
-  /** The registered stealth scalar (`deriveStealthKey(masterSecret).scalar`). */
-  stealthScalar: bigint
+  /** The account's resolver shared secret for an operator (`deriveResolverSharedSecret`). */
+  resolverSharedSecret(operator: Address): Fr
   /** The wallet-only key its own addresses' salts hash from (`deriveSelfSipaKey`). */
   selfSipaKey: Fr
   recipient: AztecAddress
@@ -238,7 +246,7 @@ export interface ResolverPaymentKeys {
  * commits to, and how far past the last used slot it looks.
  */
 export interface SipaSlots<D extends SipaDeployment> {
-  salt(deployment: D, keys: ResolverPaymentKeys, day: number, nonce: number): Fr
+  salt(deployment: D, keys: ResolverPaymentKeys, day: number, nonce: number): Fr | Promise<Fr>
   nonce(slot: number): number
   resweepable: boolean
   lookahead: number
@@ -246,10 +254,18 @@ export interface SipaSlots<D extends SipaDeployment> {
   perDay: number
 }
 
-/** The resolver's: an ECDH salt, nonces counting up from 0. */
+/**
+ * The resolver's: a salt from the account's resolver shared secret for the deployment's operator, nonces
+ * counting up from 0. The operator's gateway derives the same salt from the shared secret it opened.
+ */
 export const RESOLVER_SLOTS: SipaSlots<ResolverDeployment> = {
   salt: (d, keys, day, nonce) =>
-    deriveSharedSecret(d.resolverPublicKey, keys.stealthScalar, day, nonce),
+    deriveSharedSecretSalt(
+      keys.resolverSharedSecret(d.resolverOperator),
+      d.recoveryAccount,
+      day,
+      nonce,
+    ),
   nonce: (slot) => slot,
   resweepable: RESOLVER_RESWEEPABLE,
   lookahead: RESOLVER_NONCE_LOOKAHEAD,
@@ -395,7 +411,7 @@ export function createResolverWindow<D extends SipaDeployment>(
           const key = `${day}:${nonce}:${inputs}`
           let found = derived.get(key)
           if (!found) {
-            const salt = slots.salt(deployment, keys, day, nonce)
+            const salt = await slots.salt(deployment, keys, day, nonce)
             found = await deriveCandidate(deployment, keys, day, nonce, salt, slots.resweepable)
             derived.set(key, found)
           }

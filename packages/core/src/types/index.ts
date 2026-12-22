@@ -608,7 +608,6 @@ export interface ZkProofClaimInput {
 export type {
   RegistrationIntent,
   UserRecord,
-  K1PointArg,
   RegistrationKind,
   RegistrationSchedule,
   RegistrationPricing,

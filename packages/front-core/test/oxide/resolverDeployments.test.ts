@@ -1,7 +1,9 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { Address, PublicClient } from "viem"
-import { secp256k1 } from "@noble/curves/secp256k1"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { deriveSharedSecretCommitment } from "@obsidion/l1-contracts/resolver_shared_secret.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   readResolverDeployments,
@@ -37,12 +39,10 @@ const RECIPIENT = AztecAddress.fromStringUnsafe(
 const ROLLUP_VERSION = 4127419662n
 const RPC_DOWN = new Error("rpc down")
 
-const point = (scalar: bigint) => {
-  const p = secp256k1.ProjectivePoint.BASE.multiply(scalar).toAffine()
-  return { x: p.x, y: p.y }
-}
-const STEALTH_PUBLIC = point(0x1f2e3d4c5b6a79881726354453627180918273645546372819a0b1c2d3e4f5a6n)
-const RESOLVER_PUBLIC = point(0x0a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526272829n)
+const SHARED_SECRET = new Fr(0x1f2e3d4c5b6a79881726354453627180918273645546372819a0b1c2d3e4f5an)
+const SHARED_SECRET_COMMITMENT = (
+  await deriveSharedSecretCommitment(SHARED_SECRET, RECOVERY_ACCOUNT)
+).toString()
 
 const daiTuple = {
   portal: DAI_PORTAL,
@@ -101,10 +101,10 @@ function l1({
     getUserRecord: () => ({
       l2Address: RECIPIENT.toString(),
       rollupVersion: ROLLUP_VERSION,
-      publicKey: STEALTH_PUBLIC,
+      sharedSecretCommitment: SHARED_SECRET_COMMITMENT,
       resolverOperator: OPERATOR,
     }),
-    resolverOperators: () => [RESOLVER_PUBLIC, "0x01", "https://resolver.test", table],
+    resolverOperators: () => [`0x${"ab".repeat(32)}`, "0x01", "https://resolver.test", table],
     implementationFor: (address) => {
       if (address.toLowerCase() === failing && read === "hangs") return new Promise(() => {})
       if (address.toLowerCase() === failing) throw RPC_DOWN
@@ -123,7 +123,7 @@ const read = (publicClient: PublicClient, from: ResolverDeploymentSource[] = sou
     sources: from,
     recoveryAccount: RECOVERY_ACCOUNT,
     recipient: RECIPIENT,
-    stealthPublicKey: STEALTH_PUBLIC,
+    resolverSharedSecret: () => SHARED_SECRET,
   })
 
 /** Each deployment served, as its factory, table and implementation. */

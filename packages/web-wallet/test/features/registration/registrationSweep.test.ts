@@ -170,6 +170,8 @@ const deps = (): RegistrationSweepDeps => ({
     getCode: async () => undefined,
   } as never,
   derive,
+  // L1 emits the handover without reading it, so a stand-in of its size serves.
+  seal: async () => `0x01${"ab".repeat(1713)}`,
   claim,
   schedule,
   cap,

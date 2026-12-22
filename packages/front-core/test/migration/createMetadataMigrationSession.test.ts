@@ -37,6 +37,7 @@ vi.mock("@obsidion/sdk", () => ({
 vi.mock("../../src/oxide/oxideAccountKeys", async (original) => ({
   ...(await original<typeof import("../../src/oxide/oxideAccountKeys")>()),
   deriveBootstrapKey: () => ({ address: "0xboot" }),
+  deriveResolverSharedSecretCommitment: async () => "0xcommitment",
   selfSipaResolverKeys: () => ({}),
 }))
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625

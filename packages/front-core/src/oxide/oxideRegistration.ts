@@ -66,6 +66,7 @@ import {
 import { deriveBootstrapKey, type FieldLike } from "./oxideAccountKeys"
 import { credentialIdToMetadata } from "./oxideWebAuthn"
 import { consentDigest } from "./oxideRegistrationData"
+import type { ResolverSharedSecretSealer } from "./resolverSharedSecretHandover"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
 import type { SipaOrigin } from "../engine/deposits/sipaDeposits"
 import { WalletError, bestEffort, toFailure, type Failure } from "../engine/errors"
@@ -236,6 +237,8 @@ export interface RegistrationBroadcastPayload {
   sharedSecretSalt: Hex
   /** The recovery entries the broadcast writes, so a cleared browser can get back in before the sweep. */
   recovery: RecoveryEntry[]
+  /** The account's resolver shared secret sealed to the record's operator, which `consentSig` covers. */
+  handover: Hex
 }
 
 /**
@@ -291,7 +294,7 @@ export const signedTermsStruct = (terms?: SignedTermsResponse): SignedTermsArg =
 function assemblePayload(
   derivation: RegistrationDerivation,
   claim: NameClaimResponse,
-  consentSig: Hex,
+  consent: RegistrationConsent,
   r1Install: R1InstallArg,
   bootstrap: Address,
   recovery: RecoveryEntry[],
@@ -300,7 +303,8 @@ function assemblePayload(
     sipaAddress: derivation.sipaAddress,
     sipaArgs: derivation.sipaArgs,
     registrationData: derivation.registrationData,
-    consentSig,
+    consentSig: consent.consentSig,
+    handover: consent.handover,
     bootstrap,
     domainAuth: {
       nonce: BigInt(claim.nonce),
@@ -358,32 +362,54 @@ export async function buildRegistrationR1Install(
   return { keys, signature }
 }
 
+/** The account's consent to a registration, and the handover it covers. */
+export interface RegistrationConsent {
+  consentSig: Hex
+  handover: Hex
+}
+
 /**
- * The consent signature over a derivation's identity record — deterministic in the master secret.
- * The digest binds the AccountMetadataRegistry the controller resolves at sweep time, so the
- * pointer is read off the NameRegistry here rather than taken from the manifest-built env: signing
- * against a rotated-away registry buys a consent the sweep rejects, after the deposit is paid.
+ * The account's resolver shared secret sealed to `env.resolverOperator`, and the consent signature over a
+ * derivation's identity record and that handover. Each seal draws fresh randomness, so each call
+ * signs a new pair. The digest binds the AccountMetadataRegistry the controller resolves at sweep
+ * time, and so does the seal, so the pointer is read off the NameRegistry here rather than taken
+ * from the manifest-built env: signing against a rotated-away registry buys a consent the sweep
+ * rejects, after the deposit is paid.
  *
  * It also binds this derivation's own SIPA, so the signature settles the registration only from the
  * address the payer funded.
  */
-async function consentFor(
+export async function registrationConsent(
   masterSecret: FieldLike,
   account: Address,
-  derivation: RegistrationDerivation,
+  derivation: Pick<RegistrationDerivation, "recordData" | "sipaAddress">,
   env: OxideRegistrationEnv,
   l1: RegistrationL1Reads,
+  seal: ResolverSharedSecretSealer,
   passkey?: AccountPasskey,
-): Promise<Hex> {
+): Promise<RegistrationConsent> {
   const metadata = await l1.readAccountMetadataRegistry(env.registry)
-  return signAccountDigest({
+  const handover = await seal(masterSecret, {
+    chainId: BigInt(env.l1ChainId),
+    registry: metadata,
+    account,
+    operator: env.resolverOperator,
+  })
+  const consentSig = await signAccountDigest({
     account,
     chainId: env.l1ChainId,
-    hash: consentDigest(derivation.recordData, env.l1ChainId, metadata, derivation.sipaAddress),
+    hash: consentDigest(
+      derivation.recordData,
+      handover,
+      env.l1ChainId,
+      metadata,
+      derivation.sipaAddress,
+    ),
     bootstrap: deriveBootstrapKey(masterSecret),
     reader: l1,
     passkey,
   })
+  return { consentSig, handover }
 }
 
 /** Whether the account's metadata record still points at `l2Address` — the name-adoption gate. */
@@ -444,6 +470,8 @@ export interface OxideSignDeps {
   /** L1 reads a broadcast rebuild needs (the AccountMetadataRegistry pointer + the install op hash). */
   l1: RegistrationL1Reads
   deriveRegistrationSipa: RegistrationSipaDeriver
+  /** Seals the account's resolver shared secret for the record the consent covers. */
+  sealResolverSharedSecret: ResolverSharedSecretSealer
   persistStealthScalar?: (scalar: bigint) => Promise<void>
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
@@ -481,6 +509,8 @@ export interface OxideRegistrationDeps {
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
   l1: RegistrationL1Reads
   deriveRegistrationSipa: RegistrationSipaDeriver
+  /** Seals the account's resolver shared secret for the record the consent covers. */
+  sealResolverSharedSecret: ResolverSharedSecretSealer
   /** Optional: persist the stealth scalar. SP-B can also re-derive it from the wallet secret. */
   persistStealthScalar?: (scalar: bigint) => Promise<void>
   onStage?: (stage: OxideRegistrationStage) => void
@@ -734,12 +764,13 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   if (deps.persistStealthScalar)
     await bestEffort("unknown", deps.persistStealthScalar(derivation.stealthScalar))
 
-  const consentSig = await consentFor(
+  const consent = await registrationConsent(
     deps.masterSecret,
     oxideAccount,
     derivation,
     env,
     l1,
+    deps.sealResolverSharedSecret,
     deps.passkey,
   )
   const r1Install = await buildRegistrationR1Install(
@@ -763,7 +794,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   const payload = assemblePayload(
     derivation,
     claim,
-    consentSig,
+    consent,
     r1Install,
     bootstrap.address,
     recovery,
@@ -1113,12 +1144,13 @@ async function rebuildBody(
   if (record.replaced?.broadcastSpent === true) return { kind: "spent" }
 
   const pinned = pinnedPasskey(record)
-  const consentSig = await consentFor(
+  const consent = await registrationConsent(
     signDeps.masterSecret,
     account,
     derivation,
     env,
     l1,
+    signDeps.sealResolverSharedSecret,
     signDeps.passkey,
   )
   const r1Install = await buildRegistrationR1Install(
@@ -1151,6 +1183,6 @@ async function rebuildBody(
   })
   return {
     kind: "payload",
-    payload: assemblePayload(derivation, claim, consentSig, r1Install, bootstrap.address, recovery),
+    payload: assemblePayload(derivation, claim, consent, r1Install, bootstrap.address, recovery),
   }
 }

@@ -18,11 +18,16 @@ import {
 } from "@obsidion/sdk"
 import {
   deriveBootstrapKey,
+  deriveResolverSharedSecret,
   deriveSelfSipaKey,
   deriveStealthKey,
 } from "../../oxide/oxideAccountKeys"
 import { keyedService, service, type KeyedService, type Service } from "../runtime/service"
-import { readResolverDeployments, type ResolverDeployment } from "../../oxide/resolverPayments"
+import {
+  readResolverDeployments,
+  type ResolverDeployment,
+  type ResolverPaymentKeys,
+} from "../../oxide/resolverPayments"
 import { setupSipaDiscovery } from "../../oxide/sipaDiscovery"
 import { sipaRowFundingTokens, sipaRows, type SipaRow } from "../../oxide/sipaRows"
 import type { QueryFactory } from "../runtime/query"
@@ -67,8 +72,8 @@ export interface SipaKeys {
 }
 
 /** The keys the resolver's and the account's own address windows derive with. */
-export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
-  stealthScalar: stealthKey.scalar,
+export const windowKeys = ({ msk, recipient }: SipaKeys): ResolverPaymentKeys => ({
+  resolverSharedSecret: (operator) => deriveResolverSharedSecret(msk, operator),
   selfSipaKey: deriveSelfSipaKey(msk),
   recipient,
 })
@@ -178,7 +183,7 @@ export function resolverDeployments(query: QueryFactory, page: SipaRailPage) {
         ],
         recoveryAccount: keys.recoveryAccount,
         recipient: keys.recipient,
-        stealthPublicKey: keys.stealthKey.publicKey,
+        resolverSharedSecret: (operator) => deriveResolverSharedSecret(keys.msk, operator),
       })
     },
     stale: RESOLVER_DEPLOYMENTS_TTL_MS,

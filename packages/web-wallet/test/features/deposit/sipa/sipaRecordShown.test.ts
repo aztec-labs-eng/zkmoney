@@ -22,7 +22,6 @@ import {
   windowKeys,
   type SipaKeys,
 } from "@obsidion/front-core"
-import { secp256k1 } from "@noble/curves/secp256k1"
 import { selfSipaNonce } from "@obsidion/sdk"
 import { testPageChain } from "../../../support/pageChain"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
@@ -122,12 +121,11 @@ function sipaAddresses(
 }
 
 describe("recordShown", () => {
-  const resolverKey = secp256k1.ProjectivePoint.BASE.multiply(5n).toAffine()
   const current: ResolverDeployment = {
     ...selfDeployment(TUPLE, IMPLEMENTATION, RECOVERY, [
       { address: TOKEN, symbol: "DAI", decimals: 18 },
     ])!,
-    resolverPublicKey: { x: resolverKey.x, y: resolverKey.y },
+    resolverOperator: "0x00000000000000000000000000000000000000ff",
   }
   const earlier: ResolverDeployment = {
     ...current,

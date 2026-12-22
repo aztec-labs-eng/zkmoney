@@ -389,7 +389,6 @@ describe("createTagForwardResolver", () => {
       account: "0x00000000000000000000000000000000000000aa",
       l2Address: SENDER_L2,
       rollupId: "aztec-dev",
-      sipaStealthPublicKey: { x: 1n, y: 2n },
       xmtpAddress: "0x00000000000000000000000000000000000000b0",
     }))
     expect(await resolved.resolveL2("alice", "aztec-dev")).toEqual({ l2Address: SENDER_L2 })

@@ -54,7 +54,12 @@ import type {
   RegistrationDepositReader,
   RegistrationSipaDeriver,
 } from "./oxideRegistration"
-import { deriveStealthKey, selfSipaResolverKeys, type FieldLike } from "./oxideAccountKeys"
+import {
+  deriveResolverSharedSecretCommitment,
+  deriveStealthKey,
+  selfSipaResolverKeys,
+  type FieldLike,
+} from "./oxideAccountKeys"
 import {
   encodeRegistrationData,
   encodeUserRecord,
@@ -178,8 +183,9 @@ function registrationDayNonce(nameHash: Hex): { day: number; nonce: number } {
 }
 
 /**
- * The salt of a registration address shown before the self-SIPA key: the resolver ECDH over the
- * wallet's stealth key. Recovery replays it for an address no record holds.
+ * The salt of a registration address shown before the self-SIPA key, on a deployment without shared secret
+ * commitments: the resolver ECDH over the wallet's stealth key. Recovery replays it for an address
+ * no record holds.
  */
 export function legacyRegistrationSalt(
   masterSecret: FieldLike,
@@ -251,7 +257,9 @@ async function acceptedFactory(
 /**
  * The registration SIPA deriver: it self-resolves from the wallet's own keys and commits the SIPA to
  * `keccak256(registrationData)`, deriving non-resweepable (a registration is one-shot). The user
- * record names `env.resolverOperator`, the operator `fetchSignupResolverOperator` selected.
+ * record names `env.resolverOperator`, the operator `fetchSignupResolverOperator` selected, and the
+ * commitment to the account's resolver shared secret for it. The handover rides the sweep's proofs, so
+ * the master secret alone re-derives the address.
  */
 export function createRegistrationSipaDeriver(deps: {
   publicClient: PublicClient
@@ -306,7 +314,11 @@ export function createRegistrationSipaDeriver(deps: {
       record: {
         l2Address: input.l2Address,
         rollupVersion: deps.env.rollupVersion,
-        publicKey: { x: stealth.publicKey.x, y: stealth.publicKey.y },
+        sharedSecretCommitment: await deriveResolverSharedSecretCommitment(
+          input.masterSecret,
+          deps.env.resolverOperator,
+          input.owner,
+        ),
         resolverOperator: deps.env.resolverOperator,
       },
       fee: input.fee,

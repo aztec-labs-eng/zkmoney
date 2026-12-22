@@ -20,7 +20,11 @@ import {
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { R1PublicKeyArg } from "@obsidion/l1-contracts/account.js"
 import { toBytes, toHex, type Address, type Hex, type PublicClient } from "viem"
-import { deriveBootstrapKey, selfSipaResolverKeys } from "../../oxide/oxideAccountKeys"
+import {
+  deriveBootstrapKey,
+  deriveResolverSharedSecretCommitment,
+  selfSipaResolverKeys,
+} from "../../oxide/oxideAccountKeys"
 import { toWebAuthnAuthArg, type PasskeySignResult } from "../../oxide/oxideWebAuthn"
 import {
   metadataMigrationBinding,
@@ -253,7 +257,11 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
     record: {
       l2Address: o.account.getAddress().toString() as Hex,
       rollupVersion: destination.rollupVersion,
-      publicKey: selfResolver.userPublicKey,
+      sharedSecretCommitment: await deriveResolverSharedSecretCommitment(
+        o.secretKey,
+        resolver.owner,
+        owner,
+      ),
       resolverOperator: resolver.owner,
     },
     registrationKeyProof: (nameHash: Hex) => registrationKeyProof(o.secretKey, nameHash),

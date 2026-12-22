@@ -1,12 +1,12 @@
 /**
  * SIPA resolver-operator discovery — unit tests. Pure L1-read composition, so the
  * PublicClient is a stub dispatching on functionName (plus the
- * `ResolverOperatorUpdated` log scan the candidate set comes from); no network,
- * no PXE.
+ * `ResolverOperatorUpdated` log scans the candidate set comes from, in either registry schema); no
+ * network, no PXE.
  */
 
 import { afterEach, describe, expect, it } from "vitest"
-import type { PublicClient } from "viem"
+import { type Abi, type Hex, type PublicClient, sha256 } from "viem"
 import {
   fetchHistoricalResolverKeys,
   fetchHistoricalSipaResolverOperators,
@@ -26,13 +26,21 @@ const L2_STALE = "0x1e3946ea94b923f81e234eae1f8428873771588422e4f1002e6cea39162a
 const TABLE_LIVE = "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"
 const TABLE_STALE = "0xe49aBA0d10B72b11bd39a2E204f4d3aA9C466f78"
 const ZERO = "0x0000000000000000000000000000000000000000"
-const RESOLVER_KEY = { x: 1n, y: 2n }
+// Operators' MLKEM1024-P384 public keys, 1,665 bytes each.
+const KEY_LIVE: Hex = `0x${"a1".repeat(1665)}`
+const KEY_STALE: Hex = `0x${"b2".repeat(1665)}`
 
 /** resolverOperators(owner) tuple as the AccountMetadataRegistry ABI returns it (positional). */
-const RECORDS: Record<string, [unknown, string, string, string]> = {
-  [OWNER_LIVE]: [{ x: 1n, y: 2n }, L2_LIVE, "https://gw.live/{sender}/{data}.json", TABLE_LIVE],
-  [OWNER_STALE]: [{ x: 3n, y: 4n }, L2_STALE, "https://gw.stale/{sender}/{data}.json", TABLE_STALE],
+const RECORDS: Record<string, [Hex, string, string, string]> = {
+  [OWNER_LIVE]: [sha256(KEY_LIVE), L2_LIVE, "https://gw.live/{sender}/{data}.json", TABLE_LIVE],
+  [OWNER_STALE]: [
+    sha256(KEY_STALE),
+    L2_STALE,
+    "https://gw.stale/{sender}/{data}.json",
+    TABLE_STALE,
+  ],
 }
+const KEYS: Record<string, Hex> = { [OWNER_LIVE]: KEY_LIVE, [OWNER_STALE]: KEY_STALE }
 
 /** What a rate-limited RPC enforces: a numeric window, capped, with no earliest/latest strings. */
 const RPC_MAX_RANGE = 50_000n
@@ -49,28 +57,66 @@ function assertServedRange(args: { fromBlock?: unknown; toBlock?: unknown }): vo
 }
 
 type Entry = {
-  publicKey: { x: bigint; y: bigint }
+  publicKeyHash: Hex
   l2Address: string
   url: string
   oxidePortal: string
 }
 
 /** A `ResolverOperatorUpdated` log, as viem decodes it. */
-const written = (owner: string, entry: Entry, blockNumber = 11_660_000n, logIndex = 0) => ({
-  args: { resolverOperator: owner, entry },
+const written = (
+  owner: string,
+  entry: Entry,
+  blockNumber = 11_660_000n,
+  logIndex = 0,
+  publicKey: Hex = KEYS[owner] ?? KEY_LIVE,
+) => ({
+  args: { resolverOperator: owner, entry, publicKey },
   blockNumber,
   logIndex,
   removed: false,
 })
 const entryOf = (owner: string): Entry => {
-  const [publicKey, l2Address, url, oxidePortal] = RECORDS[owner]!
-  return { publicKey: publicKey as Entry["publicKey"], l2Address, url, oxidePortal }
+  const [publicKeyHash, l2Address, url, oxidePortal] = RECORDS[owner]!
+  return { publicKeyHash, l2Address, url, oxidePortal }
 }
 
-/** A registry whose operator writes are `logs`. A per-operator read throws: records come from the logs. */
-function stubClient(logs: ReturnType<typeof written>[]): PublicClient {
+type LegacyEntry = Omit<Entry, "publicKeyHash"> & { publicKey: { x: bigint; y: bigint } }
+
+/** A `ResolverOperatorUpdated` log of a registry from before shared secret commitments. */
+const writtenLegacy = (
+  owner: string,
+  entry: LegacyEntry,
+  blockNumber = 11_660_000n,
+  logIndex = 0,
+) => ({
+  args: { resolverOperator: owner, entry },
+  blockNumber,
+  logIndex,
+  removed: false,
+})
+
+/** Whether a scan reads the event of a registry from before shared secret commitments. */
+const scansLegacy = (abi: Abi) =>
+  abi.some(
+    (item) =>
+      item.type === "event" &&
+      item.inputs.some(
+        (input) => "components" in input && input.components.some((c) => c.name === "publicKey"),
+      ),
+  )
+
+/**
+ * A registry whose operator writes are `logs`, and `legacy` in the schema from before shared secret
+ * commitments. A per-operator read throws: records come from the logs.
+ */
+function stubClient(
+  logs: ReturnType<typeof written>[],
+  legacy: ReturnType<typeof writtenLegacy>[] = [],
+): PublicClient {
   return {
     getContractEvents: async (args: {
+      abi: Abi
       eventName: string
       fromBlock?: unknown
       toBlock?: unknown
@@ -79,7 +125,7 @@ function stubClient(logs: ReturnType<typeof written>[]): PublicClient {
         throw new Error(`unexpected event scan: ${args.eventName}`)
       }
       assertServedRange(args)
-      return logs
+      return scansLegacy(args.abi) ? legacy : logs
     },
     readContract: async (args: { functionName: string }) => {
       throw new Error(`unexpected read: ${args.functionName}`)
@@ -106,15 +152,21 @@ describe("readSipaResolverOperatorEvents and sipaResolverOperatorsOf", () => {
       l2Address: L2_LIVE,
       url: "https://gw.live/{sender}/{data}.json",
       forwardingTable: TABLE_LIVE,
-      // The self-resolve ECDH counterparty; the FPC pins these limbs in its config.
-      resolverPublicKey: { x: 1n, y: 2n },
+      // The key an account seals its resolver shared secret to.
+      publicKey: KEY_LIVE,
     })
     expect(records[1]!.owner).toBe(OWNER_STALE)
   })
 
+  it("refuses an event whose public key does not hash to its entry's hash", async () => {
+    await expect(
+      operators(stubClient([written(OWNER_LIVE, entryOf(OWNER_LIVE), 1n, 0, KEY_STALE)])),
+    ).rejects.toThrow(/hashes to .*, not to its entry's hash/)
+  })
+
   it("drops an operator whose last write left no record (empty url sentinel)", async () => {
     const cleared = {
-      publicKey: { x: 0n, y: 0n },
+      publicKeyHash: sha256("0x"),
       l2Address: `0x${"00".repeat(32)}`,
       url: "",
       oxidePortal: ZERO,
@@ -123,7 +175,7 @@ describe("readSipaResolverOperatorEvents and sipaResolverOperatorsOf", () => {
       await operators(
         stubClient([
           written(OWNER_LIVE, entryOf(OWNER_LIVE), 1n),
-          written(OWNER_LIVE, cleared, 2n),
+          written(OWNER_LIVE, cleared, 2n, 0, "0x"),
         ]),
       ),
     ).toEqual([])
@@ -149,7 +201,7 @@ const recordOf = (
   l2Address: l2Address as SipaResolverOperatorRecord["l2Address"],
   url,
   forwardingTable: forwardingTable as SipaResolverOperatorRecord["forwardingTable"],
-  resolverPublicKey: RESOLVER_KEY,
+  publicKey: KEY_LIVE,
 })
 
 describe("selectManifestResolverOperator", () => {
@@ -212,7 +264,7 @@ describe("fetchHistoricalSipaResolverOperators", () => {
   const L2_ROTATED = `0x${"12".repeat(32)}`
   const L2_SQUATTER = `0x${"34".repeat(32)}`
   const entry = (oxidePortal: string, url: string, l2Address: string): Entry => ({
-    publicKey: RESOLVER_KEY,
+    publicKeyHash: sha256(KEY_LIVE),
     l2Address,
     url,
     oxidePortal,
@@ -263,11 +315,38 @@ describe("fetchHistoricalSipaResolverOperators", () => {
       ),
     ).rejects.toThrow(/anti-squatter fail-closed/)
   })
+
+  it("keeps the senders of a registry from before shared secret commitments", async () => {
+    const legacy = (oxidePortal: string, url: string, l2Address: string, blockNumber: bigint) =>
+      writtenLegacy(
+        OWNER_LIVE,
+        { publicKey: { x: 1n, y: 2n }, l2Address, url, oxidePortal },
+        blockNumber,
+      )
+    const senders = await fetchHistoricalSipaResolverOperators(
+      stubClient(
+        [],
+        [
+          legacy(TABLE_STALE, URL_OLD, L2_STALE, 1n),
+          legacy(TABLE_LIVE, URL_OLD, L2_LIVE, 2n),
+          legacy(TABLE_LIVE, URL_NEW, L2_ROTATED, 4n),
+        ],
+      ),
+      METADATA_REGISTRY,
+      RANGE,
+      { forwardingTable: TABLE_LIVE, resolverOperator: OWNER_LIVE },
+    )
+    expect(senders).toEqual([
+      { owner: OWNER_LIVE, l2Address: L2_LIVE, url: URL_OLD, forwardingTable: TABLE_LIVE },
+      { owner: OWNER_LIVE, l2Address: L2_ROTATED, url: URL_NEW, forwardingTable: TABLE_LIVE },
+    ])
+  })
 })
 
 describe("readAccountResolution", () => {
   const ACCOUNT = "0x4444444444444444444444444444444444444444"
   const USER_L2 = "0x0aa1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f"
+  const SHARED_SECRET_COMMITMENT = `0x${"5e".repeat(32)}`
 
   function recordClient(hasRecord: boolean): PublicClient {
     return {
@@ -278,7 +357,7 @@ describe("readAccountResolution", () => {
           return {
             l2Address: USER_L2,
             rollupVersion: 4127419662n,
-            publicKey: { x: 5n, y: 6n },
+            sharedSecretCommitment: SHARED_SECRET_COMMITMENT,
             resolverOperator: OWNER_LIVE,
           }
         }
@@ -293,13 +372,12 @@ describe("readAccountResolution", () => {
     expect(resolution).toEqual({
       l2Address: USER_L2,
       rollupVersion: 4127419662n,
-      publicKey: { x: 5n, y: 6n },
+      sharedSecretCommitment: SHARED_SECRET_COMMITMENT,
       operator: {
         owner: OWNER_LIVE,
         l2Address: L2_LIVE,
         url: "https://gw.live/{sender}/{data}.json",
         forwardingTable: TABLE_LIVE,
-        resolverPublicKey: { x: 1n, y: 2n },
       },
     })
   })
@@ -310,24 +388,30 @@ describe("readAccountResolution", () => {
 })
 
 describe("fetchHistoricalResolverKeys", () => {
+  afterEach(() => resetResolverOperatorHistoryForTests())
+
   it("returns every operator and key the registry published, a rotated key included", async () => {
-    const entry = (owner: string, l2Address: string, publicKey: { x: bigint; y: bigint }) => ({
-      args: {
-        resolverOperator: owner,
-        entry: { publicKey, l2Address, url: "u", oxidePortal: TABLE_LIVE },
-      },
-      blockNumber: 1n,
-      logIndex: 0,
-      removed: false,
-    })
-    const client = {
-      getContractEvents: async () => [
-        entry(OWNER_LIVE, L2_LIVE, { x: 1n, y: 2n }),
-        entry(OWNER_LIVE, L2_LIVE, { x: 7n, y: 8n }),
-        entry(OWNER_STALE, L2_STALE, { x: 1n, y: 2n }),
-        entry(OWNER_STALE, L2_STALE, { x: 3n, y: 4n }),
+    const entry = (
+      owner: string,
+      l2Address: string,
+      publicKey: { x: bigint; y: bigint },
+      logIndex: number,
+    ) =>
+      writtenLegacy(
+        owner,
+        { publicKey, l2Address, url: "u", oxidePortal: TABLE_LIVE },
+        1n,
+        logIndex,
+      )
+    const client = stubClient(
+      [],
+      [
+        entry(OWNER_LIVE, L2_LIVE, { x: 1n, y: 2n }, 0),
+        entry(OWNER_LIVE, L2_LIVE, { x: 7n, y: 8n }, 1),
+        entry(OWNER_STALE, L2_STALE, { x: 1n, y: 2n }, 2),
+        entry(OWNER_STALE, L2_STALE, { x: 3n, y: 4n }, 3),
       ],
-    } as unknown as PublicClient
+    )
 
     expect(await fetchHistoricalResolverKeys(client, METADATA_REGISTRY, RANGE)).toEqual([
       { owner: OWNER_LIVE, resolverPublicKey: { x: 1n, y: 2n } },
@@ -335,5 +419,10 @@ describe("fetchHistoricalResolverKeys", () => {
       { owner: OWNER_STALE, resolverPublicKey: { x: 1n, y: 2n } },
       { owner: OWNER_STALE, resolverPublicKey: { x: 3n, y: 4n } },
     ])
+  })
+
+  it("has none on a registry that holds shared secret commitments", async () => {
+    const client = stubClient([written(OWNER_LIVE, entryOf(OWNER_LIVE))])
+    expect(await fetchHistoricalResolverKeys(client, METADATA_REGISTRY, RANGE)).toEqual([])
   })
 })
