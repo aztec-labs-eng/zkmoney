@@ -16,7 +16,10 @@ frames each while that read is pending and while it failed, with the amount and 
 assets read, then arriving and arrived with them unread. `net-known.json` and `net-unknown.json`
 show a 0.0998 ETH bridge-in from Base and a 0.5 ETH deposit on their way, on the status sheet,
 Activity and its detail, the Ether page and the bell: at their net with their fees stored, then with
-none, where Activity shows their gross and the Ether page leaves them out. `net-held-known.json` and `net-held-unknown.json` show the Ether page with 0.3 ETH held and that bridge-in on its way, with its fee quoted, then with none. `break.json` walks
+none, where Activity shows their gross and the Ether page leaves them out. `net-held-known.json` and
+`net-held-unknown.json` show the Ether page with 0.3 ETH held and that bridge-in on its way, with
+its fee quoted, then with none. `net-hero-known.json` shows the Ether page with nothing held and
+both on their way, fees stored, for the hero's loader and its Withdraw off. `break.json` walks
 Accounts, Investments, the Ether page held (top, chart, About, lower) and arriving, and the bell,
 for the narrow, large-text check: Run each at a phone and a desktop size:
 
@@ -33,6 +36,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-known.json --viewport
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-unknown.json --viewport 402x879 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-held-known.json --viewport 402x879 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-held-unknown.json --viewport 402x879 --theme light
+pnpm ui:capture --plan scripts/ui-capture/plans/invest/net-hero-known.json --viewport 402x879,1280x832 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/activity.json --viewport 402x879,1280x832 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/break.json --viewport 320x700 --theme light --text-scale 1.3
 ```

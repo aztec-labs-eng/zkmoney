@@ -20,10 +20,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  color: var(--text-secondary);
-}
-.arriving :global(svg) {
-  color: #5762ea;
+  color: var(--text-primary);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  line-height: 1.2;
 }
 .reason {
   margin: var(--space-12) 0 0;

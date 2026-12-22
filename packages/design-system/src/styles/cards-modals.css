@@ -2338,8 +2338,11 @@
   box-shadow: var(--shadow-raised);
 }
 .zkm-quick-actions--lg .zkm-quick-action--disabled .zkm-quick-action__tile {
-  border-color: var(--border-strong);
+  border-color: var(--hero-action-disabled-edge);
   box-shadow: none;
+}
+.zkm-quick-actions--lg .zkm-quick-action--disabled .zkm-quick-action__caption {
+  color: var(--hero-action-disabled-ink);
 }
 .zkm-quick-actions--lg .zkm-quick-action__caption {
   line-height: 1.4;

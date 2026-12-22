@@ -2,13 +2,13 @@ import { useMemo, useState, type ReactNode } from "react"
 import { Navigate, useNavigate, useParams } from "react-router-dom"
 import {
   BalanceHeroCard,
+  Icon,
   PageHeader,
   Section,
   SectionHeader,
   SegmentedControl,
   Shimmer,
   SkeletonBlock,
-  Spinner,
   type HomeQuickAction,
 } from "@obsidion/web-ds"
 import {
@@ -195,7 +195,9 @@ function AssetPage({
                 )}
                 {arrivingLine && (
                   <span className={styles.arriving} data-testid="invest-asset-arriving">
-                    <Spinner size={14} />
+                    <span className="zkm-spinner-icon">
+                      <Icon name="circle-notch" size={16} color="var(--accent-indigo)" />
+                    </span>
                     {arrivingLine}
                   </span>
                 )}
