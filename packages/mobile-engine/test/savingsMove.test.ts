@@ -2,7 +2,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import type { HoldingWords } from "@obsidion/config-client"
 import {
-  createSavingsTerms,
+  createTermsAcceptances,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -119,7 +119,7 @@ function world({
     movePrice: movePrices(query, { moveQuote, vaultSwapQuote: null }),
     moveQuote,
     moveCommands: { ready: () => Promise.resolve(moves) },
-    savingsTerms: createSavingsTerms({ db: openDatabase(memoryBackend()) }),
+    termsAcceptances: createTermsAcceptances({ db: openDatabase(memoryBackend()) }),
     withdrawals: {
       get: (id: string) => Promise.resolve(id === "burn-1" ? { l2TxHash: "0xb1" } : undefined),
     },

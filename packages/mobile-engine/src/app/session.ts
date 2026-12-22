@@ -136,6 +136,7 @@ import {
 } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { acrossBridge, bridgeChainClients } from "@obsidion/wallet-features/flows/walletChains"
 import { withdrawReports } from "@obsidion/wallet-features/flows/withdraw/withdrawReports"
+import { executorReleases } from "@obsidion/wallet-features/flows/withdraw/swapRecovery"
 import { moveReports } from "@obsidion/wallet-features/flows/savings/moveReports"
 import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
@@ -431,7 +432,11 @@ export function mobilePage(
       simulate: (args, tuple) =>
         simulateSwapForTuple(args, tuple, {
           config,
-          chain: { ...executorReads, swapSimulator: refuse("swap escrow") },
+          chain: {
+            ...executorReads,
+            multiStepExecutor: chain.multiStepExecutor,
+            swapSimulator: refuse("swap escrow"),
+          },
         }),
     }),
     // The fee reads the web's Home warns on. The page reads only whether fees are above the ClaimFPC's cap.
@@ -964,7 +969,12 @@ const mobileFront =
           claims: core.owedClaims,
           telemetry: page.platform.telemetry,
         }),
-        moveReports({ moves: core.moves, telemetry: page.platform.telemetry, now: page.now }),
+        moveReports({
+          moves: core.moves,
+          holdings: page.chain.holdings,
+          telemetry: page.platform.telemetry,
+          now: page.now,
+        }),
         ...(messaging?.tasks ?? []),
         ...(rotation ? [rotation.work.task] : []),
         ...previousAccountTasks({
@@ -991,6 +1001,13 @@ const mobileFront =
         shortLinks: sessionShortLinks(sponsored, requests),
         claims,
         linkStatus: page.linkStatus,
+        // Whether a late executor withdrawal's release runs, as the web's exit sheet reads it.
+        executorRelease: executorReleases(page.query, {
+          wallet: core.wallet,
+          account,
+          withdrawals: core.withdrawals,
+          chain: page.chain,
+        }),
         holdBroadcast,
         xmtpClient: messaging?.client ?? null,
         xmtpCatchUp: xmtpCatchUp.readonly,

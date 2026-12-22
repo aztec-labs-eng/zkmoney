@@ -604,6 +604,7 @@ describe("a withdrawal to another chain", () => {
         ({
           quote: {
             withdrawalFee: 1n,
+            withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
             proverTip: 0n,
             tip: { relayerTip: 500_000_000_000_000_000n },
             acrossFee: 250_000n,
@@ -634,6 +635,7 @@ describe("a withdrawal to another chain", () => {
         ({
           quote: {
             withdrawalFee: 1n,
+            withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
             proverTip: ask.proverTip,
             tip: { relayerTip: 1n },
             acrossFee: 0n,
@@ -659,6 +661,7 @@ describe("a withdrawal to another chain", () => {
       return {
         quote: {
           withdrawalFee: 1n,
+          withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
           proverTip: 0n,
           tip: { relayerTip: 1n },
           acrossFee: 10_000n,
