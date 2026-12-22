@@ -124,12 +124,7 @@ import { markWalletOpened } from "../platform/walletStore"
 import { secondKeyMap, type SecondKey } from "../platform/secondKey"
 import { base64UrlToBytes } from "@obsidion/passkey-web"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
-import {
-  acrossEscrowFactory,
-  acrossExit,
-  type Features,
-  type HoldingWords,
-} from "@obsidion/config-client"
+import type { Features, HoldingWords } from "@obsidion/config-client"
 import {
   acrossBridgeOut,
   bridgeOutQueries,
@@ -352,12 +347,6 @@ export function mobilePage(
   )
   const chain = {
     ...page.chain,
-    /** The Across escrow factory a burn from `tuple` pays; undefined where nothing bridges out. */
-    acrossEscrowFactory: async (tuple: OxideEnvTuple) => {
-      if (!across?.oxide.exit) return undefined
-      const { deployment } = await page.chain.oxideDeployment.read()
-      return acrossEscrowFactory(acrossExit(across, deployment), tuple)
-    },
     holdings: reads.holdings,
     spotHoldings: reads.spotHoldings,
     spotAssets: reads.spotAssets,
@@ -424,7 +413,7 @@ export function mobilePage(
     etherfiVerdict: etherfiVerdicts(query, () => etherfiDeps(config, () => page.chain.l1Client())),
     /**
      * The swap simulations a withdrawal to USDC or USDT prices its payout with, as the web's page
-     * keeps them. The page sends no swap escrow and prices no paylink's token.
+     * keeps them. The page prices no paylink's token.
      */
     swapQuote: swapQuotes(query, {
       active: (signal) => page.chain.oxideTuple.read(signal),
@@ -432,11 +421,7 @@ export function mobilePage(
       simulate: (args, tuple) =>
         simulateSwapForTuple(args, tuple, {
           config,
-          chain: {
-            ...executorReads,
-            multiStepExecutor: chain.multiStepExecutor,
-            swapSimulator: refuse("swap escrow"),
-          },
+          chain: { ...executorReads, multiStepExecutor: chain.multiStepExecutor },
         }),
     }),
     // The fee reads the web's Home warns on. The page reads only whether fees are above the ClaimFPC's cap.
