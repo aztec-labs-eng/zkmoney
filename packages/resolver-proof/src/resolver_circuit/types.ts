@@ -1,14 +1,15 @@
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
-
-import type { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
 
 export interface ResolutionProofInput {
   day: number;
   nonce: number;
-  userPublicKey: Secp256k1Point;
-  resolverPublicKey: Secp256k1Point;
+  /** The account's resolver shared secret, which the operator opened from the account's handover. */
+  sharedSecret: Fr;
+  /** The L1 account that owns the name. */
+  account: EthAddress;
   userL2Address: AztecAddress;
-  resolverPrivateKey: Uint8Array;
 }
 
 export interface ResolutionProofOptions {

@@ -1,8 +1,7 @@
 import type { InputMap } from '@aztec-foundation/noir-noir_js';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
-
-import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
-import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
 
 import { describe, expect, it } from 'vitest';
 
@@ -13,17 +12,13 @@ import { generateWitness } from './witness.js';
 // scripts/install-noir-execute.sh and the resolver-service image bakes it. Without this variable the native leg skips.
 const noirExecuteBinaryPath = process.env.OXIDE_TEST_NOIR_EXECUTE_BINARY_PATH;
 
-const RESOLVER_PRIVATE_KEY = Buffer.alloc(32, 7);
-
-function inputMap(resolverPrivateKey = RESOLVER_PRIVATE_KEY): InputMap {
-  const userPrivateKey = Buffer.alloc(32, 9);
+function inputMap(nonce = 3): InputMap {
   return buildResolutionNoirInput({
     day: 20_000,
-    nonce: 3,
-    userPublicKey: Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(userPrivateKey, false)),
-    resolverPublicKey: Secp256k1Point.fromSec1(secp256k1.publicKeyCreate(RESOLVER_PRIVATE_KEY, false)),
+    nonce,
+    sharedSecret: new Fr(7n),
+    account: EthAddress.fromString(`0x${'22'.repeat(20)}`),
     userL2Address: AztecAddress.fromStringUnsafe(`0x${'11'.repeat(32)}`),
-    resolverPrivateKey,
   }) as InputMap;
 }
 
@@ -46,11 +41,8 @@ describe('witness generation', () => {
     expect(native.equals(wasm)).toBe(true);
   });
 
-  // The pinned artifact carries a debug stub in place of the compiler's debug metadata (see repin.sh). With a stub
-  // the solver cannot decode, a failed assertion ends in a panic (exit 101) instead of this report.
   itNative('reports a failed circuit assertion', async () => {
-    const wrongResolverKey = Buffer.alloc(32, 8);
-    await expect(generateWitness(inputMap(wrongResolverKey), noirExecuteBinaryPath)).rejects.toThrow(
+    await expect(generateWitness(inputMap(1_000_000), noirExecuteBinaryPath)).rejects.toThrow(
       /noir-execute exited with 1: [\s\S]*Failed assertion/,
     );
   });
