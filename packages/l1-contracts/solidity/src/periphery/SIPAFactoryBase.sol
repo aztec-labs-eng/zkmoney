@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
+import {ISIPA} from "./interfaces/ISIPA.sol";
 import {ISIPAFactory} from "./interfaces/ISIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {RecoveryCommitmentLib} from "./RecoveryCommitmentLib.sol";
@@ -56,6 +57,24 @@ abstract contract SIPAFactoryBase is ISIPAFactory {
     return Clones.cloneDeterministicWithImmutableArgs(
       IMPLEMENTATION, _args(intentHash, recoveryCommitment, resweepable), bytes32(0)
     );
+  }
+
+  // solhint-disable-next-line oxide/no-comments
+  /// @notice Sweeps `token` from the SIPA of `intentData`, and deploys the SIPA first when it has no code.
+  function deployAndSweep(
+    bytes32 recoveryCommitment,
+    bool resweepable,
+    address token,
+    address relayer,
+    bytes calldata intentData,
+    bytes calldata proofs
+  ) external returns (address sipa) {
+    bytes memory args = _args(keccak256(intentData), recoveryCommitment, resweepable);
+    sipa = Clones.predictDeterministicAddressWithImmutableArgs(IMPLEMENTATION, args, bytes32(0));
+    if (sipa.code.length == 0) {
+      Clones.cloneDeterministicWithImmutableArgs(IMPLEMENTATION, args, bytes32(0));
+    }
+    ISIPA(sipa).sweep(token, relayer, intentData, proofs);
   }
 
   function _args(bytes32 intentHash, bytes32 recoveryCommitment, bool resweepable) private pure returns (bytes memory) {

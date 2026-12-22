@@ -95,7 +95,9 @@ abstract contract SIPABase {
     if (beneficiaryCut > 0) {
       token.safeTransfer(beneficiary, beneficiaryCut);
     }
-    token.safeTransfer(relayer, tip);
+    if (tip > 0) {
+      token.safeTransfer(relayer, tip);
+    }
     token.forceApprove(address(portal_), bridged);
     (, uint256 index, uint256 creditedAmount) = portal_.deposit(routing.remainderRecipient, bridged);
 
