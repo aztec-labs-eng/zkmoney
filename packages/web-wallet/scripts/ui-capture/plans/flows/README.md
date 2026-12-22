@@ -4,7 +4,7 @@ Run these plans with `pnpm ui:capture --plan scripts/ui-capture/plans/flows/<nam
 
 Plans with transient service states set `recordHoldMs: 0`, preserving their explicit waits when recorded. Screenshot capture itself still takes time, so state labels describe the expected simulation step; inspect the image and timeline before asserting it.
 
-These captures show the production components, route guards, navigation, packet codecs, and public stores with simulated service responses. They do not execute a passkey ceremony, prove a transaction, submit to a chain, deliver an XMTP message, or register a real name. A screenshot that says “Sent” is a simulated result, not evidence of transaction completion.
+These captures show the production components, route guards, navigation, packet codecs, and public stores with simulated service responses. They do not execute a passkey ceremony, prove a transaction, submit to a chain, deliver a request, or register a real name. A screenshot that says “Sent” is a simulated result, not evidence of transaction completion.
 
 | Plan | Coverage |
 | --- | --- |

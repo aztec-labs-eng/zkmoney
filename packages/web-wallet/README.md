@@ -35,7 +35,7 @@ default.
 | `VITE_MAILING_LIST_URL` | unset | https page of the mailing list. Set, Investments' More coming soon card offers "Join waitlist", which opens it in a new tab with `utm_source=wallet&utm_medium=app&utm_campaign=investments` (`mailingListLink` in wallet-features); unset or not https, the card only says what is coming |
 | `VITE_PREDICATE_API_KEY` / `_VERIFICATION_HASH` / `_CHAIN`   | unset (screening off)                | Predicate L1 address screening — all three or none (a partial set throws); must match the policy oxide's relayer enforces                                                                                                          |
 | `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their production tier — it serves every chain and is where our keys are issued) or the deployed CloudFront service proxy |
-| `VITE_CONFIG_PROFILE_URL`                                    | unset (the build does not boot)      | the config profile to boot from — it serves the node, L1 RPC, account-service, XMTP and oxide values plus the contract snapshot; node and L1 RPC build overrides still win where set                                                |
+| `VITE_CONFIG_PROFILE_URL`                                    | unset (the build does not boot)      | the config profile to boot from — it serves the node, L1 RPC, account-service and oxide values plus the contract snapshot; node and L1 RPC build overrides still win where set                                                |
 | `VITE_CONFIG_EXPECTED_PROFILE_ID`                            | unset                                | the `profileId` the fetched document must carry. Required whenever the URL is set (a URL that vouches for itself checks nothing); inert on its own                                                                                                  |
 
 ### Booting from a config profile
@@ -122,7 +122,7 @@ Settings › Passkeys' backup passkey screens need the capture server's fixtures
 
 ### How it fits together
 
-`src/dev/demoFlag.ts` is a small module used by the startup gates; heavier fixtures load through a dynamic import in `main.tsx`. Demo mode boots from the fixture profile, seeds state before rendering, skips PXE and contract-service startup, leaves the unlock gate open, skips XMTP, and primes the local Oxide tuple. The demo wagmi configuration creates no connectors, so wallet-connector configuration and analytics requests do not run. Fixtures use the application's real store classes.
+`src/dev/demoFlag.ts` is a small module used by the startup gates; heavier fixtures load through a dynamic import in `main.tsx`. Demo mode boots from the fixture profile, seeds state before rendering, skips PXE and contract-service startup, leaves the unlock gate open, and primes the local Oxide tuple. The demo wagmi configuration creates no connectors, so wallet-connector configuration and analytics requests do not run. Fixtures use the application's real store classes.
 
 To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtures to
 `demoFixtures.ts` (typed as the real record types), and a branch to `seedDemo`. Cover it in

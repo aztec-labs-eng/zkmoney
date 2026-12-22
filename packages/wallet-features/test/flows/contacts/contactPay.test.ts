@@ -22,7 +22,7 @@ const NOW = 1_700_000_000_000
 const ALICE = `0x${"04".repeat(32)}`
 const TOKEN = `0x${"03".repeat(32)}`
 
-const asked = { tag: "alice", requesterTag: "bob", amountDisplay: "12.5", note: "Dinner" }
+const asked = { tag: "alice", amountDisplay: "12.5", note: "Dinner" }
 
 /** A signed-in session whose contact lookup waits until `found`. */
 function world() {
@@ -88,6 +88,17 @@ describe("requestFromContact", () => {
 
     await retryRequestById(w.session, id)
     expect(await w.requests.all()).toHaveLength(1)
+  })
+
+  it("asks nobody once its screen closes during the contact lookup", async () => {
+    const w = world()
+    const screen = new AbortController()
+    const done = requestFromContact(w.session, asked, screen.signal)
+    await w.lookup
+    screen.abort()
+    w.found()
+    await expect(done).rejects.toMatchObject({ code: "aborted" })
+    expect(await w.requests.all()).toEqual([])
   })
 
   it("keeps no row when the contact lookup finds no account", async () => {

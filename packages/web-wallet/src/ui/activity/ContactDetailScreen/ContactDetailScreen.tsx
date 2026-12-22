@@ -27,7 +27,6 @@ import {
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
-import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   ActionPill,
@@ -61,7 +60,6 @@ import { useSession } from "../../../session/session"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
 import { useFeed } from "../useFeed"
-import { MessagingBanner } from "../../contacts/MessagingBanner/MessagingBanner"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { useAssetUnits } from "@obsidion/wallet-features/flows/token/useAssetUnits"
@@ -91,17 +89,9 @@ import {
   l2ContactHeader,
   removeIdentityOf,
 } from "@obsidion/wallet-features/contacts/contactsView"
-import {
-  declineRequestById,
-  resolveXmtpAddress,
-} from "@obsidion/wallet-features/flows/contacts/requestActions"
-import { requestBroadcaster } from "@obsidion/wallet-features/flows/contacts/inbox"
-import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
-import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
-import {
-  announceOutgoingRequest,
-  newOutgoingRequest,
-} from "@obsidion/wallet-features/flows/contacts/requestFlow"
+import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
 import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
@@ -152,8 +142,6 @@ function ContactDetail() {
   const compact = useCompactLayout()
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
-  const tokenAddress = useStore(session.mainToken)?.address
-  const networkId = useStore(session.page.networkId)
   const book = contactBook(session)
   const stored = useStore(book, (b) => findContactEntry(b.records, idOrTag ?? ""))
   const loaded = useStore(book, (b) => b.loaded)
@@ -236,7 +224,7 @@ function ContactDetail() {
     record: SipaDeposit
     amount: string
   }>()
-  const inboxState = useStore(session.xmtpCatchUp)
+  const attempt = useScreenFlow({}, (latest) => openScreenAttempt(latest))
   const chatBody = useRef<HTMLDivElement>(null)
   const chatFooter = useRef<HTMLDivElement>(null)
   // Only a new message scrolls the chat to its end.
@@ -309,8 +297,7 @@ function ContactDetail() {
           name: alias,
         })
       } else {
-        // A 0x… name reads as a messaging address saved before the tag resolved, so it would
-        // never show.
+        // A 0x… name reads as an address saved before the tag resolved, so it would never show.
         if (/^0x[0-9a-f]+$/i.test(alias.trim())) {
           setRenameError(copy.errors.aliasIsAddress)
           return
@@ -331,66 +318,46 @@ function ContactDetail() {
     }
   }
 
-  // Compose: persist the outgoing row (the chat subscription renders the "Owes you" bubble
-  // immediately), then announce over XMTP in the background — delivery is best-effort.
+  /** Asks the contact for funds; the form closes once the request is saved, and its bubble shows the send. */
   const submitRequest = async () => {
     if (!entry?.tag || !requestDraft || submitting || upgraded !== true) return
+    const signal = attempt.begin()
     setSubmitting(true)
     try {
-      const walletAsset = resolveAssetConstants(session.network).DAI
-      const row = newOutgoingRequest(
-        entry.tag,
-        requestDraft.amount,
-        walletAsset.decimals,
-        session.page.now(),
-        requestDraft.note,
+      const row = await requestFromContact(
+        session,
+        {
+          tag: entry.tag,
+          amountDisplay: requestDraft.amount,
+          note: requestDraft.note,
+        },
+        signal,
       )
-      if (!row) {
-        session.page.platform.errors.report(
-          new WalletError("request.invalidAmount"),
-          "contact:request-compose",
-        )
-        return
-      }
-      await session.requests.add(row)
       analytics.fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(BigInt(row.amountAtomic), row.tokenDecimals),
       })
       setRequestDraft(undefined)
-      const broadcaster = requestBroadcaster(session)
-      const requesterTag = session.identity.get().value?.handle
-      if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
-      void announceOutgoingRequest(row, {
-        broadcaster,
-        resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
-        requesterTag,
-        // The wire value peers compare on receive.
-        networkId,
-        token: {
-          address: tokenAddress,
-          symbol: walletAsset.symbol,
-          decimals: walletAsset.decimals,
-        },
-      })
+    } catch (cause) {
+      if (!signal.aborted) session.page.platform.errors.report(cause, "contact:request-compose")
     } finally {
       setSubmitting(false)
     }
   }
 
-  // Same route as the activity feed's Send-on-request: ContactPayScreen fulfills the row and
-  // signals the requester over XMTP once the transfer lands.
+  // Same route as the activity feed's Send-on-request. The payment names the request on chain, so
+  // the requester's wallet joins the two.
   const payRequest = async (m: ChatMessage) => {
     // Read once loaded: a request paid since may still show as pending.
     const row = (await session.requests.all()).find((r) => r.id === m.id)
     if (row?.status === "pending") host.send(row)
   }
 
-  const { remind, stateOf: remindStateOf } = useRemind(
-    session,
-    tokenAddress,
-    import.meta.env.DEV && session.page.demo.active(),
-  )
+  /** Where the message of the request in bubble `id` stands. */
+  const postOf = (id: string) => {
+    const request = requests.find((r) => r.id === id)
+    return request && host.postState(request)
+  }
 
   // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
@@ -416,12 +383,14 @@ function ContactDetail() {
     })
   }
 
-  // Open-request buttons: incoming → Decline / Pay, outgoing → Cancel / Remind. Cancel runs
-  // through the detail modal's confirm step.
+  // Open-request buttons: incoming → Decline / Pay, outgoing → Cancel, with Retry when it failed to
+  // send. Cancel runs through the detail modal's confirm step.
   const requestActions = (m: ChatMessage): PaymentBubbleAction[] | undefined => {
     if (m.role === "request-in") {
+      const declining = postOf(m.id) === "declining"
       const decline = {
         label: copy.actions.decline,
+        loading: declining,
         onClick: () =>
           void declineRequestById(session, m.id).catch((cause: unknown) =>
             session.page.platform.errors.report(
@@ -436,6 +405,7 @@ function ContactDetail() {
         {
           label: copy.actions.pay,
           primary: true,
+          disabled: declining,
           onClick: () =>
             void payRequest(m).catch((cause: unknown) =>
               session.page.platform.errors.report(
@@ -447,19 +417,14 @@ function ContactDetail() {
       ]
     }
     if (m.role === "request-out") {
-      const state = remindStateOf(m.id, requests.find((r) => r.id === m.id)?.remindedAt)
       return [
         {
           label: copy.actions.cancelRequest,
           onClick: () => setRequestDetail({ id: m.id, step: "confirm" }),
         },
-        {
-          label: remindCopy[state],
-          primary: true,
-          loading: state === "sending",
-          disabled: state === "sent",
-          onClick: () => remind(m.id),
-        },
+        ...(postOf(m.id) === "failed"
+          ? [{ label: copy.actions.retry, primary: true, onClick: () => host.retry(m.id) }]
+          : []),
       ]
     }
     return undefined
@@ -644,15 +609,6 @@ function ContactDetail() {
         </p>
       )}
 
-      <MessagingBanner />
-
-      {inboxState === "catching-up" && !isL1 && (
-        <div className={styles.chatCatchup}>
-          <Spinner size={14} />
-          {copy.catchingUp}
-        </div>
-      )}
-
       {messages.length === 0 && payable && saved && !entry.autoAdded ? (
         <div className={`ww-empty ${styles.empty}`}>
           <strong>{fmt(copy.empty.added, { handle })}</strong>
@@ -670,7 +626,7 @@ function ContactDetail() {
         <div className={styles.thread} ref={chatBody}>
           {withDays(messages).map((item) => {
             if (item.kind === "day") return <DateDivider key={item.key} label={item.label} />
-            const view = bubbleOf(item.message, name, isL1)
+            const view = bubbleOf(item.message, name, isL1, postOf(item.message.id))
             return (
               <PaymentBubble
                 key={item.key}
@@ -941,6 +897,8 @@ function ContactDetail() {
           initialStep={requestDetail.step}
           tag={handle}
           saved={saved}
+          post={postOf(requestDetail.id)}
+          onRetry={() => host.retry(requestDetail.id)}
           onClose={() => setRequestDetail(undefined)}
         />
       )}

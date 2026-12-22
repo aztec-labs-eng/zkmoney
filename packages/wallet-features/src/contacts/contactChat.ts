@@ -16,6 +16,7 @@ import { fmt } from "../fmt"
 import { formatDateLabel, formatTimeLabel } from "../dateLabels"
 import { assetFigure } from "../format"
 import { usdCents } from "../money"
+import type { RequestPostState } from "../flows/requests/requestPosts"
 import copy from "./contactChat.copy"
 
 /** One chat bubble. */
@@ -80,9 +81,15 @@ export interface BubbleView {
 /**
  * A message's bubble. `name` is how the thread names the contact, as "@alex" or "Rainbow"; on an
  * Ethereum address's thread a send is a withdrawal to it and a receive a deposit from it. Only a
- * deposit keeps its "+", as the thread shows funds arriving from outside zk.money.
+ * deposit keeps its "+", as the thread shows funds arriving from outside zk.money. `post` is where a
+ * request's own message stands.
  */
-export function bubbleOf(message: ChatMessage, name: string, onchain: boolean): BubbleView {
+export function bubbleOf(
+  message: ChatMessage,
+  name: string,
+  onchain: boolean,
+  post?: RequestPostState,
+): BubbleView {
   const { role, time, status } = message
   const { label, meta } = copy
   const plain = message.amount.replace(/^[+-]/, "")
@@ -101,8 +108,12 @@ export function bubbleOf(message: ChatMessage, name: string, onchain: boolean): 
       label: fmt(label.requested, { name }),
       meta: fmt(meta.paid, { time }),
     }
-  if (role === "request-out")
-    return { ...base, side: "out", label: label.youRequested, meta: fmt(meta.unpaid, { time }) }
+  if (role === "request-out") {
+    const asked = { ...base, side: "out", label: label.youRequested } as const
+    if (post === "sending") return { ...asked, meta: meta.sending }
+    if (post === "failed") return { ...asked, meta: fmt(meta.failed, { time }), metaTone: "error" }
+    return { ...asked, meta: fmt(meta.unpaid, { time }) }
+  }
   if (role === "request-declined")
     return {
       ...base,

@@ -140,13 +140,18 @@ export const declineOperationId = (requestId: string) => `request-decline_${requ
  * resolves once the request is saved, and rejects when its payer can't be asked. The send goes on
  * after, as an Operation. Call it again with the saved row to retry one that failed.
  */
-export async function sendRequest(session: PostSession, row: StoredRequest): Promise<void> {
+export async function sendRequest(
+  session: PostSession,
+  row: StoredRequest,
+  signal?: AbortSignal,
+): Promise<void> {
   const requesterTag = session.identity.get().value?.handle
   if (!requesterTag || !row.tokenAddress || !row.networkId)
     throw new WalletError("wallet.notReady", "no name or token yet")
   const { tokenAddress, networkId } = row
   const address = await addressOf(session, row.contactTag)
   await session.requests.ready
+  if (signal?.aborted) throw new WalletError("aborted", "the request's screen closed")
   const operationId = requestOperationId(row.id)
   await beginPublish(
     session,

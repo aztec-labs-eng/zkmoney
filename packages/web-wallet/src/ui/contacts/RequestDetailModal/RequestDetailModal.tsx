@@ -26,8 +26,7 @@ import {
   openRequestDetailFlow,
   requestDetailFlowDeps,
 } from "@obsidion/wallet-features/flows/contacts/requestDetailFlow"
-import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
-import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
+import type { RequestPostState } from "@obsidion/wallet-features/flows/requests/requestPosts"
 import styles from "./RequestDetailModal.module.css"
 import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
@@ -45,10 +44,16 @@ const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; badge: Stat
   cancelled: { label: copy.status.cancelled, badge: "cancelled" },
 }
 
+/** An open request to a person that has not reached them. */
+const POST_VIEW: Record<"sending" | "failed", { label: string; badge: StatusBadgeStyle }> = {
+  sending: { label: copy.status.sending, badge: "pending" },
+  failed: { label: copy.status.failed, badge: "failed" },
+}
+
 /**
  * Detail sheet for a payment request in the contact chat (ULT-671 page 5): the stored row's
- * fields plus, for an open outgoing request, a cancel chain (confirm, local flip, close). Cancelling only flips the local row — the peer's copy stays until an XMTP cancel
- * signal exists. `initialStep="confirm"` enters at the confirm sheet (the bubble's and the
+ * fields plus, for an open outgoing request, a cancel chain (confirm, local flip, close) and Retry
+ * when it failed to send. Cancelling only flips the local row: the peer's copy stays. `initialStep="confirm"` enters at the confirm sheet (the bubble's and the
  * activity rows' inline Cancel). `tag` falls back to the stored row's contact tag when the caller
  * doesn't know the counterparty (a feed row).
  */
@@ -57,8 +62,8 @@ export function RequestDetailModal({
   tag,
   saved,
   initialStep = "detail",
-  remind = "idle",
-  onRemind,
+  post,
+  onRetry,
   onClose,
 }: {
   requestId: string
@@ -66,9 +71,10 @@ export function RequestDetailModal({
   /** Whether the person is a saved contact, which colors their avatar; read from the contacts when unset. */
   saved?: boolean
   initialStep?: "detail" | "confirm"
-  remind?: RemindState
-  /** Offers Remind beside Cancel on an open outgoing request. */
-  onRemind?: () => void
+  /** Where the request's message stands now. */
+  post?: RequestPostState
+  /** Sends the request again, offered beside Cancel once it failed. */
+  onRetry?: () => void
   onClose: () => void
 }) {
   const session = useSession()
@@ -119,7 +125,8 @@ export function RequestDetailModal({
   }
 
   const { config } = session.page
-  const status = STATUS_VIEW[row.status]
+  const open = row.direction === "outgoing" && row.status === "pending"
+  const status = open && post && post !== "declining" ? POST_VIEW[post] : STATUS_VIEW[row.status]
   const txHash = row.fulfillmentTxHash
   const handle = tag ?? row.contactTag
   const chatPath = handle ? `/contacts/${encodeURIComponent(handle)}` : null
@@ -191,22 +198,17 @@ export function RequestDetailModal({
         />
       </div>
 
-      {row.direction === "outgoing" && row.status === "pending" && onRemind && (
+      {open && post === "failed" && (
         <div className="ww-share-modal__buttons">
           <PrimaryGradientButton
             title={copy.cancel.action}
             buttonStyle="secondary"
             onClick={flow.confirm}
           />
-          <PrimaryGradientButton
-            title={remindCopy[remind]}
-            isLoading={remind === "sending"}
-            isDisabled={remind === "sent"}
-            onClick={onRemind}
-          />
+          <PrimaryGradientButton title={copy.retry} onClick={onRetry} />
         </div>
       )}
-      {row.direction === "outgoing" && row.status === "pending" && !onRemind && (
+      {open && post !== "failed" && (
         <PrimaryGradientButton
           title={copy.cancel.action}
           buttonStyle="danger"

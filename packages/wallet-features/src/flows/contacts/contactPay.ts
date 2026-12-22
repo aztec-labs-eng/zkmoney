@@ -264,7 +264,6 @@ async function sendResolved(
 /** A payment request to a contact, as its screen typed it. */
 export interface ContactRequest {
   tag: string
-  requesterTag: string
   amountDisplay: string
   note?: string
 }
@@ -281,7 +280,6 @@ export async function requestFromContact(
 ): Promise<StoredRequest> {
   const { tokenService, wallet } = await accountKitOf(session, signal)
   const token = await tokenService.fetchTokenInformation()
-  if (signal.aborted) throw new WalletError("aborted", "the request's screen closed")
   const row = newOutgoingRequest(
     args.tag,
     args.amountDisplay,
@@ -291,7 +289,7 @@ export async function requestFromContact(
   )
   if (!row) throw new WalletError("request.invalidAmount")
   const request = { ...row, tokenAddress: token.address, networkId: wallet.networkId }
-  await sendRequest(session, request)
+  await sendRequest(session, request, signal)
   return request
 }
 
@@ -352,7 +350,6 @@ export async function runContactPay(
     args.session,
     {
       tag: args.tag,
-      requesterTag: args.senderTag,
       amountDisplay: args.amountDisplay,
       note: args.note,
     },

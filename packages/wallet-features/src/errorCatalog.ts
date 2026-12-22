@@ -179,8 +179,6 @@ export const errorCatalog = {
   "share.linkUncopied": { ...failure, words: copy["share.linkUncopied"] },
   "amount.belowUnit": failure,
   "receive.cardUnrendered": failure,
-  "messaging.unsupported": { ...failure, words: copy["messaging.unsupported"] },
-  "messaging.failed": { ...failure, words: copy["messaging.failed"] },
   "passkey.unasked": { ...failure, words: copy["passkey.unasked"] },
   "passkey.responseMalformed": failure,
   "passkey.cryptoUnavailable": failure,

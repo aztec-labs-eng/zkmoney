@@ -137,8 +137,6 @@ export type WebWalletConfig = {
   enclaveUrl: string
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
-  /** XMTP network from the selected config profile. */
-  xmtpEnv: "local" | "dev" | "production"
   /**
    * Predicate L1 address screening. Undefined means screening is off (every address passes) —
    * allowed everywhere except mainnet, which refuses to build unscreened. Must be the same
@@ -319,7 +317,6 @@ export type BaseWebWalletConfig = Omit<
   | "profileRollupVersion"
   | "assets"
   | "features"
-  | "xmtpEnv"
   | "holdings"
   | "portals"
   | "holdingCopy"
@@ -474,7 +471,6 @@ function mergeProfileConfig(
     // A loopback origin keeps `loadConfig`'s value — sandbox's browser-restricted port needs the
     // same-origin proxy, which a document (absolute URLs only) cannot express.
     accountServiceUrl: accountServiceFrom(boot),
-    xmtpEnv: boot.profile.shared.xmtpEnv,
     oxideProfile,
     sourceRollupNodes,
     sourceRollups,
