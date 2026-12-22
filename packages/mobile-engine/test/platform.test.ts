@@ -15,6 +15,7 @@ import { recordedFacts } from "@obsidion/wallet-features/flows/identity/passkeyA
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { bootWallet } from "../src/app/boot"
 import { multiPasskeyOf, readEngineConfig, splitBillOf } from "../src/app/config"
+import { PROTOCOL } from "../src/app/engine"
 import {
   nativeHold,
   nativeHost,
@@ -195,7 +196,7 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
-      protocol: 56,
+      protocol: PROTOCOL,
       build: "b",
       network: "sandbox",
       wallet: "loading",
