@@ -37,6 +37,15 @@ function session() {
       fasterOffer: memoryStore({ loading: false }).readonly,
       requestLink: memoryStore(undefined).readonly,
       keyAdd: memoryStore({ screen: "loading" as const }).readonly,
+      payWays: memoryStore({
+        loaded: true,
+        ways: [],
+        full: false,
+        publishing: false,
+        apps: [],
+        defaultApp: "paypal",
+        countries: [],
+      }).readonly,
     },
     actions: {
       send: async () => ({ txHash: "0x1" }),
