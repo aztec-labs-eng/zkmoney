@@ -25,7 +25,7 @@ const states: Record<string, Partial<WithdrawalRecord>> = {
   "l2_mined": { phase: "l2_mined", l2TxHash: HASH },
   "awaiting_proven": { phase: "awaiting_proven", l2TxHash: HASH, endTime: 5 },
   "finalizing_l1": { phase: "finalizing_l1", l2TxHash: HASH, finalizeTxHash: "0xf" },
-  "swapping": { phase: "swapping", l2TxHash: HASH },
+  "bridging": { phase: "bridging", l2TxHash: HASH },
   "done": { phase: "done", l2TxHash: HASH, endTime: 7 },
   "recovered": { phase: "recovered", l2TxHash: HASH, endTime: 7 },
   "failed": { phase: "failed", failure: { code: "withdrawal.failed" }, endTime: 7 },
@@ -104,7 +104,7 @@ const table: Record<string, Record<string, string>> = {
     "interrupted": "-",
     "patch recovered": `recovered 0 ${NOW}`,
   },
-  "swapping": {
+  "bridging": {
     "patch done": `done 0 ${NOW}`,
     "patch done@1": `done 1 ${NOW}`,
     "unspent": "-",
@@ -307,7 +307,7 @@ describe("withdrawalTransition: what each event writes", () => {
       ["l2_mined", "awaiting_proven", "finalizing_l1"].every((p) => isDemotable(p as never)),
     ).toBe(true)
     expect(
-      ["submitting", "swapping", "recoverable", "recovered", "done", "failed"].some((p) =>
+      ["submitting", "bridging", "recovered", "done", "failed"].some((p) =>
         isDemotable(p as never),
       ),
     ).toBe(false)

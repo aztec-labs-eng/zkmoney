@@ -38,7 +38,7 @@ import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
 import { stableConversionMinOut } from "./executorBridgeOut.js"
 import { decodeUsdcToEth, usdcToEthSteps } from "./executorSwap.js"
 import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
-import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
+import { withdrawalRecoveryChunks } from "./walletWithdrawals.js"
 import {
   curveConversion,
   decodeStableConversion,
@@ -161,20 +161,17 @@ const SWAPPED_PAYOUT_ADAPTERS = (["USDC", "USDT"] as const).flatMap((output) =>
 
 /**
  * Whether a deployment pays out USDC, USDT and a gas share: it pays mainnet DAI on mainnet, where
- * alone the swaps run, and its stablecoin withdrawal executor or its `MultiStepExecutor` runs them.
+ * alone the swaps run, and its `MultiStepExecutor` has the adapters that run them.
  */
 export function stablecoinSwapsOffered({
   chainId,
   token,
-  stablecoinWithdrawalExecutor,
   features = [],
-}: Partial<
-  Pick<OxideEnvTuple, "chainId" | "token" | "stablecoinWithdrawalExecutor" | "features">
->): boolean {
+}: Partial<Pick<OxideEnvTuple, "chainId" | "token" | "features">>): boolean {
   if (chainId !== MAINNET_CHAIN_ID.toString() || token === undefined) return false
   if (!EthAddress.fromString(token).equals(MAINNET_DAI)) return false
   const adapters = deploymentMultiStepExecutor(features)?.adapters
-  return !!stablecoinWithdrawalExecutor || SWAPPED_PAYOUT_ADAPTERS.every((kind) => adapters?.[kind])
+  return SWAPPED_PAYOUT_ADAPTERS.every((kind) => adapters?.[kind])
 }
 
 export interface SwappedExecutorPayoutArgs {

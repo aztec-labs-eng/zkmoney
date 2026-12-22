@@ -11,7 +11,6 @@ import type { BuiltMove } from "../../../src/engine/moves/moveTransition"
 const built: BuiltMove = {
   id: "wdraw_a",
   holdingId: "sky",
-  rail: "executor",
   direction: "out",
   amount: 12_345_678_901_234_567_890n,
   quote: {
@@ -38,7 +37,7 @@ const seeded = (entries: Record<string, string>) => {
 
 describe("createMoveStore: versions", () => {
   it("refuses a version it does not know, leaving its records as they are", async () => {
-    const saved = { "acct/meta/moves": "4", "acct/moves/wdraw_new": "{}" }
+    const saved = { "acct/meta/moves": "5", "acct/moves/wdraw_new": "{}" }
     const { backend, db } = seeded(saved)
     await expect(createMoveStore(db).ready).rejects.toMatchObject({ code: "invariant" })
     expect(Object.fromEntries(backend.entries)).toEqual(saved)
@@ -64,13 +63,13 @@ describe("createMoveStore: versions", () => {
     expect(await moves.open()).toEqual([])
   })
 
-  it("opens a version 1 store at version 3 without rewriting a burning move's record", async () => {
+  it("opens a version 1 store at version 4 without rewriting a burning move's record", async () => {
     const raw = encodeRecord(moveTransition(undefined, BUILT))
     const { backend, db } = seeded({ "acct/meta/moves": "1", "acct/moves/wdraw_a": raw })
     const moves = createMoveStore(db)
     expect(await moves.get(built.id)).toMatchObject({ phase: "burning", amount: built.amount })
     expect(backend.entries.get("acct/moves/wdraw_a")).toBe(raw)
-    expect(backend.entries.get("acct/meta/moves")).toBe("3")
+    expect(backend.entries.get("acct/meta/moves")).toBe("4")
   })
 
   // An older build read a move's run and deposit unbound to its release (ZKM-2143).
@@ -110,7 +109,7 @@ describe("createMoveStore: versions", () => {
       expect(await moves.get("claimed")).toEqual({ ...claimed, id: "claimed", rebind: true })
       for (const id of ["retired", "recovered"] as const)
         expect(backend.entries.get(`acct/moves/${id}`)).toBe(encodeRecord({ ...records[id], id }))
-      expect(backend.entries.get("acct/meta/moves")).toBe("3")
+      expect(backend.entries.get("acct/meta/moves")).toBe("4")
     },
   )
 })
@@ -122,7 +121,7 @@ describe("createMoveStore", () => {
     expect((await moves.apply(built.id, BUILT))?.phase).toBe("burning")
     expect((await moves.apply(built.id, { type: "burnMined" }))?.phase).toBe("burned")
     expect(backend.entries.get("acct/moves/wdraw_a")).toContain(`"${built.amount}"`)
-    expect(backend.entries.get("acct/meta/moves")).toBe("3")
+    expect(backend.entries.get("acct/meta/moves")).toBe("4")
 
     const reopened = createMoveStore(openDatabase(backend))
     expect(await reopened.get(built.id)).toMatchObject({

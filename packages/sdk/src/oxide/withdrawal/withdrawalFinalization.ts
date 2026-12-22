@@ -11,20 +11,18 @@
 //                         and where the tracker reads what the release paid. A
 //                         missing tx is fine, a wrong one is not.
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
-import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
+import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { MAINNET_WETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   erc20Abi,
   isAddressEqual,
   parseAbi,
   parseEventLogs,
-  TransactionReceiptNotFoundError,
   type Address,
   type Hex,
   type PublicClient,
 } from "viem"
 import { readBlockTimeMs } from "../../services/sipa/sipaClaim.js"
-import type { L1LogPosition } from "../escrow/l1LogPosition.js"
 
 export interface ResolveL1TxHashOptions {
   /** Explicit scan bounds. Omitted → the last `maxLookbackBlocks` up to head. */
@@ -54,9 +52,9 @@ export interface WithdrawalFinalizationReader {
    */
   receivedIn?(txHash: Hex, recipient: Address, token?: Address): Promise<bigint | undefined>
   /**
-   * ETH that `unwrapper` unwrapped from WETH in release tx `txHash`, wei: a stablecoin executor's
-   * gas share, or what an executor swap's WETH adapter paid. 0 when it unwrapped none. Propagates
-   * RPC errors: the answer decides what the screens say arrived.
+   * ETH that `unwrapper`, the executor's WETH adapter, unwrapped from WETH in release tx `txHash`,
+   * wei. 0 when it unwrapped none. Propagates RPC errors: the answer decides what the screens say
+   * arrived.
    */
   ethUnwrappedIn?(txHash: Hex, unwrapper: Address): Promise<bigint>
   /**
@@ -68,12 +66,6 @@ export interface WithdrawalFinalizationReader {
     executor: Address,
     withdrawalId: Hex,
   ): Promise<WithdrawalRecovery | undefined>
-  /**
-   * Where release tx `txHash` logs the portal's `WithdrawalOrRefund` for `withdrawalId`; undefined when it
-   * logs none or has no receipt, such as after a reorg dropped it. Propagates other RPC errors: an
-   * escrow's run counts only when logged after it.
-   */
-  releaseIn?(txHash: Hex, withdrawalId: Hex): Promise<L1LogPosition | undefined>
 }
 
 /** A withdrawal its recovery account released to an address of its own, in the asset as is. */
@@ -91,7 +83,6 @@ export interface WithdrawalFinalizationReaderConfig {
   logRangeBlocks?: bigint
 }
 
-/** The WETH the stablecoin withdrawal executor unwraps a gas share from: it swaps only on mainnet. */
 const WETH_WITHDRAWAL_ABI = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
 
 /** `IExecutor.Flow.Withdrawal`. */
@@ -195,30 +186,12 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
   ): Promise<WithdrawalRecovery | undefined> {
     const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
     const recovered = parseEventLogs({
-      abi: StablecoinWithdrawalExecutorAbi,
+      abi: MultiStepExecutorAbi,
       eventName: "Recovered",
       logs,
       args: { withdrawalId },
     }).find((log) => isAddressEqual(log.address, executor))
     return recovered && { recipient: recovered.args.recipient, amount: recovered.args.amount }
-  }
-
-  async releaseIn(txHash: Hex, withdrawalId: Hex): Promise<L1LogPosition | undefined> {
-    const receipt = await this.client
-      .getTransactionReceipt({ hash: txHash })
-      .catch((e: unknown) => {
-        if (e instanceof TransactionReceiptNotFoundError) return undefined
-        throw e
-      })
-    if (!receipt) return undefined
-    const { logs } = receipt
-    const release = parseEventLogs({
-      abi: OxidePortalAbi,
-      eventName: "WithdrawalOrRefund",
-      logs,
-      args: { flow: WITHDRAWAL_FLOW, nullifier: withdrawalId },
-    }).find((log) => isAddressEqual(log.address, this.portal))
-    return release && { blockNumber: release.blockNumber, logIndex: release.logIndex }
   }
 
   async ethUnwrappedIn(txHash: Hex, unwrapper: Address): Promise<bigint> {

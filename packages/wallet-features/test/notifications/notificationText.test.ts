@@ -232,9 +232,7 @@ describe("a payer's word that they paid", () => {
 describe("a vault move's burn", () => {
   const burn = (record: Partial<WithdrawalRecord>) =>
     ({ localId: "w1", phase: "done", amount: "25", startTime: 0, ...record } as WithdrawalRecord)
-  const sky = (direction: "in" | "out") =>
-    burn({ skyMove: { direction } as WithdrawalRecord["skyMove"] })
-  const vault = burn({ vaultMove: { holdingId: "vault", nonce: "0x01" } })
+  const vault = burn({ vaultMove: { nonce: "0x01" } })
   const ended = (
     record: WithdrawalRecord,
     move?: { direction: "in" | "out"; intoHoldingId?: string },
@@ -249,14 +247,11 @@ describe("a vault move's burn", () => {
       } as NotificationEntry["about"],
     })
 
-  it.each(["in", "out"] as const)(
-    "reads as a Sky move %s does, not as a withdrawal",
-    (direction) => {
-      const text = ended(vault, { direction })
-      expect(text).toEqual(ended(sky(direction)))
-      expect(text).not.toEqual(ended(burn({})))
-    },
-  )
+  it("reads as a move in its direction, not as a withdrawal", () => {
+    const [into, out] = [ended(vault, { direction: "in" }), ended(vault, { direction: "out" })]
+    expect(into).not.toEqual(out)
+    for (const text of [into, out]) expect(text).not.toEqual(ended(burn({})))
+  })
 
   it("reads a swap as neither a move to Main nor a withdrawal", () => {
     const text = ended(vault, { direction: "out", intoHoldingId: "vault-b" })

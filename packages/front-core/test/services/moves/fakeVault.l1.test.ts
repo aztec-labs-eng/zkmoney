@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * The moves fixtures' vault, held to a real ERC-4626 on the L1 sim: the share reads the Sky rail's
- * port sends answer the same on both, rounding included, at the fake's share price.
+ * The moves fixtures' vault, held to a real ERC-4626 on the L1 sim: the share reads the
+ * executor's port sends answer the same on both, rounding included, at the fake's share price.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { startL1Sim } from "@obsidion/l1-sim"

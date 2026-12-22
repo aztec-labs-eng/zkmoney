@@ -22,7 +22,7 @@ export const isStrandedMove = (move: Pick<MoveRecord, "phase">): boolean =>
 /**
  * What a move's row and sheet say of it: `stranded` for one an old version left unfinished,
  * `delayed` with what its release waits on, else `moving` from submit until the destination claims
- * the deposit. A move whose escrow's DAI was recovered ends `recovered`.
+ * the deposit. A move whose funds were sent back on L1 ends `recovered`.
  */
 export type SavingsMoveStatus =
   | { kind: "stranded" | "failed" | "recovered" | "moving" }

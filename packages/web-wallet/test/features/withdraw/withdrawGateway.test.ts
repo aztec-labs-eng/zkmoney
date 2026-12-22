@@ -5,7 +5,8 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fakeExecutors, fakeReads } from "../../support/fakeReads"
+import { EXECUTOR, EXECUTOR_TUPLE } from "../../support/executor"
+import { fakeReads } from "../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
@@ -25,8 +26,7 @@ import {
 } from "@obsidion/sdk"
 import type { BridgeOutPriced } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import {
-  deriveStablecoinPayoutRecoverySalt,
-  deriveSwapEscrowRecoverySalt,
+  deriveExecutorRecoverySalt,
   withdrawalAmounts,
   type AccountKit,
 } from "@obsidion/front-core"
@@ -47,32 +47,17 @@ const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 // The wallet's Oxide account, as the stubbed account factory predicts it.
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
 const PORTAL = `0x${"70".repeat(20)}`
-const EXECUTORS = fakeExecutors(PORTAL)
 const SWAP_TUPLE = {
-  ...EXECUTORS.tuple,
+  ...EXECUTOR_TUPLE,
   accountFactory: `0x${"af".repeat(20)}`,
   portal: PORTAL,
-  token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
-  bridgeKey: "dai",
-  feeJar: `0x${"6a".repeat(20)}`,
 }
-// The deployment's MultiStepExecutor, with every adapter a bridge-out or a swap to ETH calls.
-const EXECUTOR = {
-  id: "fea-multistep-v6",
-  address: getAddress(`0x${"e0".repeat(20)}`),
-  adapters: {
-    makerPsm: getAddress(`0x${"a1".repeat(20)}`),
-    curve: getAddress(`0x${"a2".repeat(20)}`),
-    across: getAddress(`0x${"a3".repeat(20)}`),
-    uniswapV3: getAddress(`0x${"a4".repeat(20)}`),
-    weth: getAddress(`0x${"a5".repeat(20)}`),
-  },
-}
-const multiStep = vi.fn(async (): Promise<typeof EXECUTOR | undefined> => undefined)
+const multiStep = vi.fn(async (): Promise<typeof EXECUTOR | undefined> => EXECUTOR)
 
-// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+/** An executor only older burns name. */
+const RETIRED_EXECUTOR = getAddress(`0x${"e9".repeat(20)}`)
 const executorAt = vi.fn(async (..._args: unknown[]) => ({ fee: 0n }))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
@@ -81,17 +66,15 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 }))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
 // override the tuple per-test via mockTuple.
-const PORTAL_ONLY = { portal: PORTAL, ...EXECUTORS.tuple }
+const PORTAL_ONLY = { portal: PORTAL, ...EXECUTOR_TUPLE }
 const WIRED_TUPLE = {
   ...PORTAL_ONLY,
-  token: SWAP_TUPLE.token,
   l2Token: `0x${"2a".repeat(32)}`,
 }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 const reads = fakeReads({
   oxideTuple: () => mockTuple(),
   currentTxAmountCap: () => TX_AMOUNT_CAP,
-  withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
   multiStepExecutor: multiStep,
 })
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
@@ -142,7 +125,7 @@ const { donationWithdraw } = await import("@obsidion/wallet-features/flows/donat
 const { activeNamespace, switchSession } = await import("../../../src/session/session")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 beforeEach(() => {
-  multiStep.mockResolvedValue(undefined)
+  multiStep.mockResolvedValue(EXECUTOR)
   const page = testPage(fakeAuth())
   Object.assign(page.chain, reads)
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
@@ -191,7 +174,7 @@ const rescanDeps = () => ({
   deployment: async () => WIRED_TUPLE as never,
   l1Symbol,
   wake: () => {},
-  readExecutor: fakeReads({ withdrawalExecutorAt: executorAt }).withdrawalExecutorAt,
+  readExecutor: fakeReads({ retiredExecutorAt: executorAt }).retiredExecutorAt,
   multiStepExecutor: async () => undefined,
   chain: fakeReads({
     tokenImmutablesOf: () => ({ portal: WIRED_TUPLE.portal }),
@@ -203,7 +186,6 @@ describe("submitBridgeOut", () => {
   it("burns to the MultiStepExecutor, whose release bridges to the recipient and only the wallet recovers", async () => {
     // A wired tuple, so the record names the executor the tracker reads a recovery off.
     mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
-    multiStep.mockResolvedValue(EXECUTOR)
     const d = deps()
     const quote: BridgeOutPriced = {
       acrossFee: 500_000n,
@@ -239,7 +221,6 @@ describe("submitBridgeOut", () => {
       deployment: { executor: EXECUTOR.address },
       bridgeOut: { executor: EXECUTOR.address, refundTo: ACCOUNT, minReceived: "97000000" },
     })
-    expect(record.swapEscrow).toBeUndefined()
 
     // Across refunds this wallet's Oxide account, which alone recovers a release that reverts,
     // under a salt only its secret re-derives from the record's nonce.
@@ -259,7 +240,7 @@ describe("submitBridgeOut", () => {
     })
     expect(payload.recoveryCommitment).toBe(
       deriveRecoveryCommitment(
-        deriveSwapEscrowRecoverySalt(MASTER_SECRET, record.bridgeOut!.nonce),
+        deriveExecutorRecoverySalt(MASTER_SECRET, record.bridgeOut!.nonce),
         EthAddress.fromString(ACCOUNT),
       ).toString(),
     )
@@ -285,7 +266,6 @@ describe("submitSponsoredWithdrawal", () => {
 
   it("pays the recipient through the deployment's executor, and records it and the jar's fee", async () => {
     mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
-    multiStep.mockResolvedValue(EXECUTOR)
     const d = deps()
     const record = await submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn())
 
@@ -296,7 +276,6 @@ describe("submitSponsoredWithdrawal", () => {
       fee: WITHDRAWAL_FEES.dai,
       deployment: { executor: EXECUTOR, feeJar: SWAP_TUPLE.feeJar },
     })
-    expect(exit[3].withdrawal.stablecoin).toBeUndefined()
     expect(record).toMatchObject({
       recipient: RECIPIENT,
       withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
@@ -307,7 +286,6 @@ describe("submitSponsoredWithdrawal", () => {
 
   it("refuses an adapter as the recipient before it writes a record", async () => {
     mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
-    multiStep.mockResolvedValue(EXECUTOR)
     await clearWithdrawals()
     const adapter = EXECUTOR.adapters.across
     await expect(submitSponsoredWithdrawal(deps(), adapter, D120, vi.fn())).rejects.toMatchObject({
@@ -452,7 +430,7 @@ describe("submitSponsoredWithdrawal", () => {
     expect((exit.mock.calls[0]![3] as { proverTip?: bigint }).proverTip).toBe(tip)
     expect(record.proverTip).toBe(tip.toString())
     expect(withdrawalAmounts(record).netAtomic).toBe(
-      parseUnits("120", 18) - tip - WITHDRAW_RELAYER_TIP,
+      D120 - tip - WITHDRAW_RELAYER_TIP - WITHDRAWAL_FEES.dai!,
     )
 
     const plain = deps()
@@ -492,51 +470,10 @@ describe("submitSponsoredWithdrawal", () => {
   })
 })
 
-describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
+describe("submitSponsoredWithdrawal — a converted payout", () => {
   beforeEach(async () => {
     localStorage.clear()
     mockTuple.mockReturnValue(SWAP_TUPLE)
-    multiStep.mockResolvedValue(EXECUTOR)
-  })
-
-  it("pays USDC through the stablecoin executor where the deployment has no MultiStepExecutor", async () => {
-    multiStep.mockResolvedValue(undefined)
-    mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
-    const d = deps()
-    const record = await submitSponsoredWithdrawal(
-      d,
-      RECIPIENT,
-      D120,
-      vi.fn(),
-      undefined,
-      "USDC",
-      SWAP_COMMIT,
-    )
-    const exitCall = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
-      .calls[0]!
-    // The burn pays the recipient itself: no escrow stands between.
-    expect((exitCall[0] as { toString(): string }).toString().toLowerCase()).toBe(
-      RECIPIENT.toLowerCase(),
-    )
-    expect(record.swapEscrow).toBeUndefined()
-    const nonce = record.stablecoinPayout!.nonce
-    expect(record.stablecoinPayout).toEqual({
-      output: "USDC",
-      minOut: stablecoinPayoutMinOut(SWAP_COMMIT.amountOut).toString(),
-      nonce,
-      estimatedOut: SWAP_COMMIT.amountOut.toString(),
-    })
-    expect(
-      (exitCall[3] as { withdrawal?: { stablecoin?: unknown } }).withdrawal?.stablecoin,
-    ).toEqual({
-      route: "USDC",
-      minOut: stablecoinPayoutMinOut(SWAP_COMMIT.amountOut),
-      recovery: {
-        account: ACCOUNT,
-        salt: deriveStablecoinPayoutRecoverySalt(MASTER_SECRET, nonce),
-      },
-      nonce,
-    })
   })
 
   const usdcMinOut = stablecoinPayoutMinOut(SWAP_COMMIT.amountOut)
@@ -603,7 +540,6 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         deployment: { executor: EXECUTOR.address },
         ...leg,
       })
-      expect(record.swapEscrow).toBeUndefined()
 
       // The payload pays the recipient at that floor, and commits recovery to this wallet's Oxide
       // account under a salt only its secret re-derives from the record's nonce.
@@ -618,7 +554,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       const { nonce } = (record.executorSwap ?? record.stablecoinPayout)!
       expect(payload.recoveryCommitment).toBe(
         deriveRecoveryCommitment(
-          deriveSwapEscrowRecoverySalt(MASTER_SECRET, nonce),
+          deriveExecutorRecoverySalt(MASTER_SECRET, nonce!),
           EthAddress.fromString(ACCOUNT),
         ).toString(),
       )
@@ -679,8 +615,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
     const d = deps()
     const known = await submitSponsoredWithdrawal(d, RECIPIENT, D120, vi.fn())
-    const ESCROW = getAddress(`0x${"e5".repeat(20)}`)
-    const RETIRED_EXECUTOR = getAddress(`0x${"e9".repeat(20)}`)
+    const PAID = getAddress(`0x${"e5".repeat(20)}`)
     scannedEvents.mockResolvedValue([
       {
         txHash: known.l2TxHash!,
@@ -700,7 +635,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         // An executor the bridge no longer lists: the burn's own is what the record keeps.
         executor: RETIRED_EXECUTOR,
         withdrawalFee: 7n,
-        l1Recipient: ESCROW,
+        l1Recipient: PAID,
         amount: parseUnits("60", 18),
         proverTip: 0n,
         relayerTip: WITHDRAW_RELAYER_TIP,
@@ -712,13 +647,12 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     ])
 
     expect(rebuilt).toHaveLength(1)
-    // The events name the address the burn pays, so a rebuilt escrow burn shows the escrow.
     expect(rebuilt[0]).toMatchObject({
       tokenSymbol: "DAI",
       l2TxHash: `0x${"0b".repeat(32)}`,
       phase: "l2_mined",
       amount: "60",
-      recipient: ESCROW,
+      recipient: PAID,
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       startTime: 1_234_000,
       deployment: {
@@ -744,7 +678,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         txHash: `0x${"0c".repeat(32)}`,
         blockNumber: 60,
         withdrawalId: `0x${"4a".repeat(32)}`,
-        executor: getAddress(WIRED_TUPLE.plainWithdrawalExecutor),
+        executor: EXECUTOR.address,
         withdrawalFee: 0n,
         l1Recipient: RECIPIENT,
         amount: parseUnits("10", 18),
@@ -784,7 +718,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     mockTuple.mockReturnValue(WIRED_TUPLE)
     const d = deps()
     scannedEvents.mockImplementation(async (source) => {
-      await source.readExecutor(getAddress(WIRED_TUPLE.plainWithdrawalExecutor)).catch(() => {})
+      await source.readExecutor(RETIRED_EXECUTOR).catch(() => {})
       return []
     })
     executorAt.mockRejectedValueOnce(new Error("L1 read timed out"))

@@ -1,25 +1,17 @@
 export default {
   started: "Started",
   to: "To",
-  runSwap: "Run swap now",
-  runMove: "Run move now",
   releaseMove: "Release move now",
   runRelease: "Release it now",
-  moveRun:
-    "No relayer has run this move. You can run it yourself: the money goes on to {to}, the tip this move set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
-  /** A move on the multi-step executor, whose route runs in its release. */
   moveRelease:
     "No relayer has released this move. You can release it yourself: the funds go on to {to}, the tip this move set aside for whoever releases it comes to you, and you pay the gas. If a relayer releases it first, your transaction fails.",
+  // {symbol} is DAI or the vault's share token.
   moveRecoverInstead: "Or send the {symbol} to an Ethereum address instead of moving it.",
   moveSent: "Move sent on",
   moveSentTo: "Sent on to {to}. It shows there once it is claimed.",
-  // {symbol} is DAI or the vault's share token.
-  moveRecover:
-    "No relayer has run this move, and none will. Send the {symbol} to an Ethereum address instead.",
   /** The exit the wallet asks the user to approve, filling `{run}` in `stages.execute`. */
   run: {
     move: "move",
-    swap: "swap",
     release: "release",
   },
   stages: {
@@ -33,9 +25,6 @@ export default {
     },
     confirming: "Waiting for Ethereum confirmation",
   },
-  swapRun:
-    "No relayer has run this swap. You can run it yourself: the recipient is paid in the token you chose, the tip this withdrawal set aside for whoever runs it comes back to your wallet, and you pay only the gas. If a relayer gets there first this transaction completes without doing anything.",
-  swapRecoverInstead: "Or send the DAI to an Ethereum address instead of swapping it.",
   /** A withdrawal on the multi-step executor, whose release runs its swap or bridge. */
   releaseRun: {
     swap: "No relayer has released this withdrawal. You can release it yourself: the DAI is swapped into ETH and paid to the recipient, the tip this withdrawal set aside for whoever releases it comes back to your wallet, and you pay only the gas. If a relayer releases it first, your transaction fails.",
@@ -66,16 +55,13 @@ export default {
   shares: "vault shares",
   failed: {
     move: "Move failed",
-    swap: "Swap failed",
     release: "Release failed",
     recovery: "Recovery failed",
   },
   title: {
     moveRecovered: "Move recovered",
     moveStuck: "Move taking too long",
-    swapComplete: "Swap complete",
     withdrawalRecovered: "Withdrawal recovered",
-    swapStuck: "Swap taking too long",
     withdrawalStuck: "Withdrawal taking too long",
     withdrawalReleased: "Withdrawal released",
     withdrawalUpdated: "Withdrawal updated",
@@ -84,7 +70,6 @@ export default {
   close: "Close",
   amount: "Amount",
   waiting: "Waiting",
-  escrow: "Escrow",
   recipient: "Recipient",
   recipientValue: "{output} to {recipient}",
   network: "Network",

@@ -67,9 +67,7 @@ export default {
       network: "Network",
       features: "Features",
       acrossChains: "Across chains",
-      acrossExit: "Across exit",
       none: "None",
-      notBound: "Not bound",
     },
   },
 } as const

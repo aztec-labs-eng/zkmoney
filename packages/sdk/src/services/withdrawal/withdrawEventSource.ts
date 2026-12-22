@@ -1,6 +1,6 @@
 /**
  * Chain-native source of the wallet's own withdrawals: the recovery events the oxide token delivers to the account,
- * one group per burn, each verified against its tx, with any escrow's args decoded off its memo.
+ * one group per burn, each verified against its tx, its route read off its payload.
  * `ObsidionWallet.getPrivateEvents` syncs PXE first, so a fresh device sees its whole history once the sync reaches
  * it. Consumed by front-core's `rebuildWithdrawals`.
  */
@@ -11,7 +11,6 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import { recoverWithdrawals } from "@oxide/oxide-client/withdrawal_recovery.js"
 import type { WithdrawalRecoveryResult } from "@oxide/oxide-client/withdrawal_recovery.js"
 import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
-import { StablecoinWithdrawalRoute } from "@obsidion/l1-contracts/stablecoin_withdrawal_executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
@@ -26,21 +25,18 @@ import {
   decodeExecutorUnwrap,
   type ExecutorUnwrapRoute,
 } from "../../oxide/withdrawal/executorUnwrap.js"
-import { decodeWalletWithdrawalPayload } from "../../oxide/withdrawal/plainWithdrawal.js"
 import {
   decodeExecutorBridgeOut,
   type ExecutorBridgeOutRoute,
 } from "../../oxide/withdrawal/executorBridgeOut.js"
 import { decodeExecutorSwap, type ExecutorSwapRoute } from "../../oxide/withdrawal/executorSwap.js"
-import type { WithdrawalExecutor } from "../../oxide/withdrawal/withdrawalExecutor.js"
 import {
-  decodeWithdrawalMemo,
-  memoDerivesEscrow,
-  type BridgeWithdrawalMemo,
-  type SkyWithdrawalMemo,
-  type SwapWithdrawalMemo,
-  type WithdrawalMemo,
-} from "./withdrawalMemo.js"
+  decodeRetiredPayload,
+  type RetiredExecutor,
+  type RetiredPayout,
+} from "../../oxide/withdrawal/retiredExecutor.js"
+import { blockTimestampMs } from "../../utils/blockTimestamp.js"
+import { decodeWithdrawalMemo } from "./withdrawalMemo.js"
 
 const log = createLogger("wallet-sdk:withdraw-events")
 
@@ -54,22 +50,18 @@ export interface ScannedWithdrawEvent {
   executor: Address
   /** What that executor takes from the withdrawal. */
   withdrawalFee: bigint
-  /** The L1 address the executor pays: the recipient, or the escrow of a swap, a Sky move or a bridge-out. */
+  /** The L1 address the payload names. */
   l1Recipient: Address
   /** Raw base-unit amount the burn removed. */
   amount: bigint
   proverTip: bigint
   relayerTip: bigint
-  /** The swap the burn funds. Present only when the memo's escrow args derive `l1Recipient`. */
-  swap?: SwapWithdrawalMemo
-  /** The Sky savings move the burn funds, on the same condition. */
-  sky?: SkyWithdrawalMemo
-  /** The bridge-out the burn funds, on the same condition. */
-  bridge?: BridgeWithdrawalMemo
   /** An unwrap to ETH the deployment's `MultiStepExecutor` runs, read off its route, with its memo's nonce. */
   executorUnwrap?: ExecutorUnwrapRoute & { nonce: Hex }
-  /** A payout the stablecoin withdrawal executor swaps at release, with the nonce its memo names. */
-  stablecoin?: { output: "DAI" | "USDC" | "USDT"; minOut: bigint; daiForGas: bigint; nonce: Hex }
+  /** What a retired executor swapped the withdrawal into. */
+  retiredPayout?: RetiredPayout
+  /** `l1Recipient` is an L1 escrow of an older build, not a wallet. */
+  toEscrow?: true
   /** A bridge-out the deployment's `MultiStepExecutor` runs, read off its route, with its memo's nonce. */
   executorBridge?: ExecutorBridgeOutRoute & { nonce: Hex }
   /** A withdrawal as ETH on the `MultiStepExecutor`, read off its payload. */
@@ -97,16 +89,6 @@ export interface WithdrawEventSource {
   blockTimestampMs(blockNumber: number): Promise<number | undefined>
 }
 
-/** `memo` when its escrow's args derive `escrow` from its factory, else no escrow. */
-export function memoForEscrow(
-  memo: WithdrawalMemo,
-  escrow: Address,
-): Pick<WithdrawalMemo, "swap" | "sky" | "bridge"> {
-  const { swap, sky, bridge } = memo
-  const named = swap ? { swap } : sky ? { sky } : bridge ? { bridge } : undefined
-  return named && memoDerivesEscrow(named, escrow) ? named : {}
-}
-
 /**
  * The failed burns a later scan reads: those whose tx the node has not indexed. One it has indexed
  * will never verify, so it is logged.
@@ -122,12 +104,6 @@ export async function unindexedFailures(
   return unread
 }
 
-const PAYOUT_OUTPUTS: Record<StablecoinWithdrawalRoute, "DAI" | "USDC" | "USDT"> = {
-  [StablecoinWithdrawalRoute.DAI]: "DAI",
-  [StablecoinWithdrawalRoute.USDC]: "USDC",
-  [StablecoinWithdrawalRoute.USDT]: "USDT",
-}
-
 /**
  * The scan of what `recoverWithdrawals` returned: each burn through an executor of `portal`, and the
  * txs a later scan reads.
@@ -137,7 +113,7 @@ export async function readRecoveredWithdrawals(
   deps: {
     node: Pick<ObsidionWallet["node"], "getTxEffect" | "getTxReceipt">
     portal: Address
-    readExecutor(address: Address): Promise<WithdrawalExecutor>
+    readExecutor(address: Address): Promise<RetiredExecutor>
     /** The deployment's `MultiStepExecutor`: the only executor whose routes the scan reads. */
     multiStepExecutor?: Address
     /** The deployment's fee jar: the only address an executor route's protocol fee pays. */
@@ -151,11 +127,11 @@ export async function readRecoveredWithdrawals(
 ): Promise<WithdrawScan> {
   const { node, portal } = deps
   const unread = await unindexedFailures(recovered.failures, node)
-  const executors = new Map<Address, Promise<WithdrawalExecutor | "unread">>()
+  const executors = new Map<Address, Promise<RetiredExecutor | "unread">>()
   const scanned: ScannedWithdrawEvent[] = []
   for (const { txHash, messageHash, finalizationData, memo } of recovered.withdrawals) {
     const decoded = decodeWithdrawalMemo(memo)
-    // A vault move's burn pays an executor with no plain terms; the moves engine reads it.
+    // The moves engine reads a vault move's burn.
     if (decoded.vaultMove) {
       deps.onSighted?.(txHash.toString())
       continue
@@ -239,33 +215,22 @@ export async function readRecoveredWithdrawals(
       unread.push(txHash.toString())
       continue
     }
-    const { recipient, relayerTip, stablecoin } = decodeWalletWithdrawalPayload(
+    const { recipient, relayerTip, payout, toEscrow } = decodeRetiredPayload(
       finalizationData.userPayload,
+      memo,
     )
-    const l1Recipient = getAddress(recipient.toString())
-    // Only a payout with a swap carries a nonce: a DAI one without a gas share needs no recovery.
-    const nonce = decoded.stablecoin?.nonce
     scanned.push({
       txHash: txHash.toString(),
       blockNumber: Number(blockNumber),
       withdrawalId: computeWithdrawalId(txHash, messageHash).toString() as Hex,
       executor: executor.address,
       withdrawalFee: executor.fee,
-      l1Recipient,
+      l1Recipient: recipient,
       amount: finalizationData.amount,
       proverTip: finalizationData.proverTip,
       relayerTip,
-      ...memoForEscrow(decoded, l1Recipient),
-      ...(stablecoin && nonce
-        ? {
-            stablecoin: {
-              output: PAYOUT_OUTPUTS[stablecoin.route],
-              minOut: stablecoin.minOut,
-              daiForGas: stablecoin.daiForGas,
-              nonce,
-            },
-          }
-        : {}),
+      ...(payout && { retiredPayout: payout }),
+      ...(toEscrow && { toEscrow }),
     })
   }
   for (const txHash of unread) deps.onSighted?.(txHash)
@@ -276,8 +241,8 @@ export function createWithdrawEventSource(deps: {
   wallet: ObsidionWallet
   portal: PortalDomain
   accountAddress: string
-  /** The terms of an executor a burn names. A burn through an executor of another portal is skipped. */
-  readExecutor(address: Address): Promise<WithdrawalExecutor>
+  /** The terms of a retired executor a burn names. A burn through one of another portal is skipped. */
+  readExecutor(address: Address): Promise<RetiredExecutor>
   /** The deployment's `MultiStepExecutor`, whose routes the scan reads. */
   multiStepExecutor?: Address
   /** The deployment's fee jar, which an executor route's protocol fee pays. */
@@ -314,15 +279,7 @@ export function createWithdrawEventSource(deps: {
     scanWithdrawals,
     listWithdrawals: async (fromBlock, toBlockExclusive) =>
       (await scanWithdrawals(fromBlock, toBlockExclusive)).withdrawals,
-    async blockTimestampMs(blockNumber) {
-      try {
-        const block = await node.getBlockData(BlockNumber(blockNumber))
-        const ts = block?.header.globalVariables.timestamp
-        return ts === undefined ? undefined : Number(ts) * 1000
-      } catch {
-        return undefined
-      }
-    },
+    blockTimestampMs: (blockNumber) => blockTimestampMs(node, blockNumber),
   }
 }
 

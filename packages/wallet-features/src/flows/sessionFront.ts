@@ -38,14 +38,11 @@ import {
   previousAccountScan,
   provingBusy,
   rebuildPaylinks,
-  isMoveBurn,
   moveQuotes,
   vaultSwapQuotes,
   vaultSwapTargets,
   openMoves,
   boundRails,
-  recoverableRails,
-  runnableRails,
   replayMoves,
   settleMoves,
   sponsoredAllowance,
@@ -58,7 +55,6 @@ import {
   type ContactDirectory,
   type Contacts,
   type Loaded,
-  type MoveRail,
   type AccountService,
   type NotificationSources,
   type OldVersionWithdrawal,
@@ -161,7 +157,7 @@ import { TICKET_CLAIM_IO, ticketClaim } from "./paylink/ticketClaim"
 import { claimVerdictNow } from "./claimVerdict"
 import type { OwedRegistration } from "./registration/owedRegistration"
 import { registrationWork, type RegistrationParts } from "./registrationWork"
-import { movesPorts, shareRescanTokens } from "./savings/movesSession"
+import { movesPorts } from "./savings/movesSession"
 import { movePrices, type MovePrices } from "./savings/movePrice"
 import { investRescanTokens, investWithdrawQuotes } from "./withdraw/investWithdrawFlow"
 import { l2TokenService } from "../token/l2TokenService"
@@ -214,9 +210,7 @@ const NO_CONTACTS: ReadonlyStore<ContactDirectory> = memoryStore<ContactDirector
   failed: false,
 }).readonly
 
-const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<MoveRail>>(
-  new Set(),
-).readonly
+const UNBOUND: ReadonlyStore<boolean> = memoryStore(false).readonly
 
 const NO_VAULT_SWAPS: ReadonlyStore<ReadonlyMap<string, readonly string[]>> = memoryStore<
   ReadonlyMap<string, readonly string[]>
@@ -717,8 +711,7 @@ export function sessionFront(
     const invest = investLine(page, account, balanceStore)
     const bound = boundRails(ports)
     const rails = {
-      recoverable: derived([bound], recoverableRails),
-      runnable: derived([bound], runnableRails),
+      bound: derived([bound], (rails) => rails.length > 0),
       vaultSwaps: derived([bound], vaultSwapTargets),
     }
     const rescanDeps: RescanDeps = {
@@ -726,7 +719,7 @@ export function sessionFront(
       deployment: () => page.chain.oxideTuple.read(),
       l1Symbol: (token) => tokenMetadata(page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
-      readExecutor: page.chain.withdrawalExecutorAt,
+      readExecutor: page.chain.retiredExecutorAt,
       multiStepExecutor: page.chain.multiStepExecutor,
       chain: page.chain,
       chainName: (chainId) =>
@@ -734,18 +727,11 @@ export function sessionFront(
       now: page.now,
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
-    // Move burns stay out: their deposits were paid to the previous account, so nothing here can
-    // claim them.
-    const previousRescan = rescanWithdrawals({
-      ...rescanDeps,
-      keep: (burn) => !isMoveBurn(burn),
-      strict: true,
-    })
+    const previousRescan = rescanWithdrawals({ ...rescanDeps, strict: true })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
-    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, async (account) => [
-      ...(await shareRescanTokens(page, account)),
-      ...(await investRescanTokens(page, account)),
-    ])
+    const rebuild = withdrawalRescan({ wallet, account, token }, rescan, (account) =>
+      investRescanTokens(page, account),
+    )
     // A move into a vault the profile does not list binds its rail only once the rescan sights
     // its burn, so the replay counts only after the rescan.
     const savingsReplayed = derived(
@@ -1327,10 +1313,8 @@ export function sessionFront(
       invite: sessionInvite(page.query, session),
       /** The holdings each holding can swap into. */
       vaultSwapTargets: work?.rails.vaultSwaps ?? NO_VAULT_SWAPS,
-      /** The rails whose moves the account can recover itself. */
-      recoverableRails: work?.rails.recoverable ?? NO_RAILS,
-      /** The rails whose stalled moves the account can run itself. */
-      runnableRails: work?.rails.runnable ?? NO_RAILS,
+      /** Whether the account can release or recover a stalled move itself. */
+      movesBound: work?.rails.bound ?? UNBOUND,
       /** The rescan finished and the replay read every rail bound now; never for a visitor. */
       savingsReplayed: work?.savingsReplayed ?? NOT_REPLAYED,
       /** The Savings line and its figures; a visitor holds none. */
@@ -1406,8 +1390,7 @@ declare module "@obsidion/front-core/headless" {
     vaultSwapQuote: ReturnType<typeof vaultSwapQuotes> | null
     movePrice: MovePrices
     vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
-    recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
-    runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    movesBound: ReadonlyStore<boolean>
     savingsReplayed: ReadonlyStore<boolean>
     owedRegistration: ReadonlyStore<OwedRegistration | null>
     previousAccount: PreviousAccountWatcher | null

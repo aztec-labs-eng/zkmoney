@@ -1,6 +1,6 @@
 // How a vault's asset is reached from its base's token and back. Each conversion is one module under
 // `conversions/`, and the caller's map is the one registry.
-import type { ConversionKind, ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
+import type { ConversionKind, Holding, MultiStepExecutor } from "@obsidion/core/oxide"
 import { WalletError } from "@obsidion/core/errors"
 import type { Step } from "@obsidion/l1-contracts/multi_step/index.js"
 import { BaseError, erc20Abi, keccak256, numberToHex, slice } from "viem"
@@ -57,7 +57,7 @@ export const conversionAdapters = (...adapters: ConversionAdapter[]): Conversion
 export async function bindConversion(
   conversions: ConversionAdapters,
   client: ConversionClient,
-  holding: ExecutorHolding,
+  holding: Holding,
   deployment: HoldingDeployment,
 ): Promise<BoundConversion> {
   const adapter = conversions[holding.conversion]

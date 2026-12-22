@@ -155,29 +155,10 @@ export function assertProdOxideTuple(
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
     requireNonZeroL2Address(tuple.l2Token, "l2Token")
-    // Optional — a deployment whose burns all pay its `MultiStepExecutor` lists neither, and
-    // `assertProdOxideDeployment` holds it to that one. A zero one would take a burn that nothing
-    // can release.
+    // Optional — a deployment whose burns all pay its `MultiStepExecutor` lists none, and
+    // `assertProdOxideDeployment` holds it to that one. A refund to a zero one is one nothing can release.
     if (tuple.plainWithdrawalExecutor !== undefined) {
       requireNonZeroL1Address(tuple.plainWithdrawalExecutor, "plainWithdrawalExecutor")
-    }
-    if (tuple.stablecoinWithdrawalExecutor !== undefined) {
-      requireNonZeroL1Address(tuple.stablecoinWithdrawalExecutor, "stablecoinWithdrawalExecutor")
-    }
-    // Optional — a manifest without the swap stack simply offers no swap routes. A PUBLISHED
-    // placeholder is the dangerous case: the burn pays a CREATE2 escrow derived from this factory,
-    // and nothing can ever deploy at an address derived from zero.
-    if (tuple.swapEscrowFactoryV2 !== undefined) {
-      requireNonZeroL1Address(tuple.swapEscrowFactoryV2, "swapEscrowFactoryV2")
-    }
-    if (tuple.skyEscrowFactory !== undefined) {
-      requireNonZeroL1Address(tuple.skyEscrowFactory, "skyEscrowFactory")
-    }
-    if (tuple.acrossBridgeEscrowFactory !== undefined) {
-      requireNonZeroL1Address(tuple.acrossBridgeEscrowFactory, "acrossBridgeEscrowFactory")
-    }
-    if (tuple.cctpBridgeEscrowFactory !== undefined) {
-      requireNonZeroL1Address(tuple.cctpBridgeEscrowFactory, "cctpBridgeEscrowFactory")
     }
   }
   if (opts.expectedGitSha && tuple.gitSha !== opts.expectedGitSha) {
@@ -321,7 +302,6 @@ export function parseDeployment(entry: Record<string, unknown>): {
     accountFactory: optionalString(entry.accountFactory),
     registrationController: optionalString(entry.registrationController),
     namePortal: optionalString(entry.namePortal),
-    paymaster: optionalString(entry.paymaster),
     entryPoint: optionalString(entry.entryPoint),
     ensDomain: optionalString(entry.ensDomain),
     sipaFactory: optionalString(entry.sipaFactory),
@@ -340,7 +320,6 @@ export function parseDeployment(entry: Record<string, unknown>): {
     feeToken: optionalString(entry.feeToken),
     withdrawalSubsidy: optionalString(entry.withdrawalSubsidy),
     plainWithdrawalExecutor: optionalString(entry.plainWithdrawalExecutor),
-    stablecoinWithdrawalExecutor: optionalString(entry.stablecoinWithdrawalExecutor),
     l2Broadcaster: optionalString(entry.l2Broadcaster),
     frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
     // Oxide manifests name it `frozenDeposits…` from the batched circuit on.
@@ -352,16 +331,6 @@ export function parseDeployment(entry: Record<string, unknown>): {
     frozenDepositRefundVkSha256: optionalString(
       entry.frozenDepositsRefundVkSha256 ?? entry.frozenDepositRefundVkSha256,
     ),
-    swapEscrowFactoryV2:
-      optionalString(entry.swapEscrowFactoryV2) ??
-      featureFactory(entry.features, entry.bridgeId, "swap", "swapEscrowFactory"),
-    skyEscrowFactory: optionalString(entry.skyEscrowFactory),
-    acrossBridgeEscrowFactory:
-      optionalString(entry.acrossBridgeEscrowFactory) ??
-      featureFactory(entry.features, entry.bridgeId, "across", "acrossBridgeEscrowFactory"),
-    cctpBridgeEscrowFactory:
-      optionalString(entry.cctpBridgeEscrowFactory) ??
-      featureFactory(entry.features, entry.bridgeId, "cctp", "cctpBridgeEscrowFactory"),
     features: parseFeatures(entry.features),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
@@ -376,15 +345,19 @@ export function parseDeployment(entry: Record<string, unknown>): {
   return { tuple: Object.freeze(tuple), timestampMs }
 }
 
-/** The plain and stablecoin executors `entry`'s `revisions` record for its bridge. A malformed one is left out. */
+/**
+ * The withdrawal executors besides the `MultiStepExecutor` that `entry`'s bridge lists, or that its `revisions` record.
+ * A malformed one is left out.
+ */
 function priorWithdrawalExecutors(entry: Record<string, unknown>): readonly string[] {
-  if (!Array.isArray(entry.revisions) || entry.bridgeId === undefined) return []
-  return entry.revisions
+  const revisions =
+    Array.isArray(entry.revisions) && entry.bridgeId !== undefined ? entry.revisions : []
+  const listed = revisions
     .flatMap((revision) => (isRecord(revision) ? revision.bridges : []))
     .filter(isRecord)
     .filter((bridge) => bridge.bridgeId === entry.bridgeId)
     .flatMap((bridge) => [bridge.plainWithdrawalExecutor, bridge.stablecoinWithdrawalExecutor])
-    .filter(isWellFormedNonZeroL1Address)
+  return [entry.stablecoinWithdrawalExecutor, ...listed].filter(isWellFormedNonZeroL1Address)
 }
 
 function parseTokenImmutables(
@@ -486,30 +459,6 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
         : [],
     ),
   )
-}
-
-/**
- * The escrow factory `contract` of the deployment's `project` feature that binds this bridge. A deployment without
- * features names the factory on the bridge itself. Two such features for one bridge fail the entry: the escrow address
- * derives from the factory, so a guess could send a withdrawal to an escrow that no factory deploys.
- */
-function featureFactory(
-  features: unknown,
-  bridgeId: unknown,
-  project: string,
-  contract: string,
-): string | undefined {
-  if (typeof bridgeId !== "string") return undefined
-  const matches = (parseFeatures(features) ?? []).filter(
-    (feature) => feature.project === project && Object.values(feature.bridges).includes(bridgeId),
-  )
-  if (matches.length > 1) {
-    const ids = matches.map((feature) => feature.id).join(", ")
-    throw new OxideManifestValidationError(
-      `oxide env registry: bridge ${bridgeId} has more than one ${project} feature (${ids})`,
-    )
-  }
-  return optionalString(matches[0]?.contracts[contract])
 }
 
 function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {

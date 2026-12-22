@@ -1,6 +1,5 @@
 export default {
   finalize: "Finalize it yourself",
-  recover: "Recover",
   viewReceipt: "View receipt",
   /** The Ethereum wallet option's second line. */
   external: {

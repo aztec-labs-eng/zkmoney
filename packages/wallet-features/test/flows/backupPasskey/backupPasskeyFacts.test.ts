@@ -13,13 +13,11 @@ import {
   withdrawalInFlight,
 } from "../../../src/flows/backupPasskey/backupPasskeyFacts"
 
-/** A Savings move in from a Sky escrow, burned and waiting for its deposit. */
+/** A Savings move in, burned and waiting for its deposit. */
 const move = (over: Partial<MoveRecord> = {}): MoveRecord =>
   ({
     id: "m1",
     holdingId: "fea-sky",
-    rail: "skyEscrow",
-    escrow: { factory: `0x${"fa".repeat(20)}`, address: `0x${"e1".repeat(20)}`, tip: 0n },
     direction: "in",
     amount: 10n ** 18n,
     withdrawalLocalId: "w1",
@@ -152,16 +150,15 @@ describe("savingsMoving", () => {
   const burn = (phase: WithdrawalRecord["phase"]) =>
     ({ localId: "w1", l2TxHash, phase } as WithdrawalRecord)
 
-  it.each([
-    ["Sky", { skyMove: { direction: "in" } }],
-    ["vault", { vaultMove: { holdingId: "fea-vault", nonce: "0x01" } }],
-  ])("counts a %s move's burn until a move carries it", (_rail, marker) => {
-    const rebuilt = { ...burn("done"), ...marker } as WithdrawalRecord
+  it("counts a move's burn until a move carries it", () => {
+    const rebuilt: WithdrawalRecord = { ...burn("done"), vaultMove: { nonce: "0x01" } }
     expect(savingsMoving([], [rebuilt])).toBe(true)
     expect(savingsMoving([], [{ ...rebuilt, phase: "failed" }])).toBe(false)
     expect(savingsMoving([move({ phase: "claimed" })], [rebuilt])).toBe(false)
     const replayed = move({ phase: "claimed", withdrawalLocalId: undefined, replayedFrom: "0xab" })
     expect(savingsMoving([replayed], [rebuilt])).toBe(false)
+    // No replay reads the burn of an older build's Sky escrow.
+    expect(savingsMoving([], [{ ...rebuilt, toEscrow: true }])).toBe(false)
     // A plain withdrawal is no Savings move.
     expect(savingsMoving([], [burn("done")])).toBe(false)
   })

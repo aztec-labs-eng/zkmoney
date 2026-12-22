@@ -5,7 +5,7 @@
 
 import { bridgeByPortal, featureBridge } from "./deployment.js"
 import type { OxideBridge, OxideDeployment } from "./deployment.js"
-import { SKY_PROJECT, SKY_ROLES, VAULT_PROJECT, VAULT_ROLES } from "./holdings.js"
+import { VAULT_PROJECT, VAULT_ROLES } from "./holdings.js"
 import type { RejectedHolding, SavingsPortal } from "./holdings.js"
 
 type Problem = Omit<RejectedHolding, "id">
@@ -77,19 +77,14 @@ export interface DeploymentSpotHoldings {
   rejected: readonly RejectedHolding[]
 }
 
-/** The L2 token of each Sky or vault feature and each savings portal, usable or not. */
+/** The L2 token of each vault feature and each savings portal, usable or not. */
 function savingsTokens(
   deployment: OxideDeployment,
   savings: readonly SavingsPortal[],
 ): Set<string> {
-  const roles: Readonly<Record<string, string>> = {
-    [SKY_PROJECT]: SKY_ROLES.held,
-    [VAULT_PROJECT]: VAULT_ROLES.held,
-  }
-  const featured = (deployment.features ?? []).map((feature) => {
-    const role = roles[feature.project]
-    return role === undefined ? undefined : featureBridge(deployment, feature, role)
-  })
+  const featured = (deployment.features ?? [])
+    .filter(({ project }) => project === VAULT_PROJECT)
+    .map((feature) => featureBridge(deployment, feature, VAULT_ROLES.held))
   const named = savings.map(({ portal }) => bridgeByPortal(deployment, portal))
   return new Set([...featured, ...named].flatMap((held) => held?.l2Token.toLowerCase() ?? []))
 }

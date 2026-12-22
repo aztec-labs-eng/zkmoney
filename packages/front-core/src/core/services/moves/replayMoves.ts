@@ -24,7 +24,7 @@ import { task, within, type Task } from "../../../engine/runtime/runtime"
 import type { Service } from "../../../engine/runtime/service"
 import type { WithdrawalRecord } from "../bridge/types"
 import { boundRails } from "./openMoves"
-import { chainEvents, onRail, withInto, type HoldingRoute, type MovesDeps } from "./settleMoves"
+import { chainEvents, withInto, type HoldingRoute, type MovesDeps } from "./settleMoves"
 import type {
   BoundRail,
   MoveBurn,
@@ -32,7 +32,6 @@ import type {
   MoveRoute,
   MoveRoutes,
   MovesAccount,
-  RailMove,
   RailPorts,
   RouteHolding,
 } from "./types"
@@ -53,9 +52,8 @@ function burnedMove(
   scanFrom: bigint,
   into: RouteHolding | undefined,
 ): ReplayedMove {
-  const { txHash, timestampMs, withdrawalId, amount, nonce, recipientCommitment, ...rail } = burn
+  const { txHash, timestampMs, withdrawalId, amount, nonce, recipientCommitment } = burn
   return {
-    ...rail,
     id: `replayed-${txHash}`,
     holdingId: holding.id,
     direction,
@@ -89,7 +87,6 @@ function ownerOf<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuot
     }
   }
   const vaultSwaps = routes.vaultSwap
-  if (!vaultSwaps) return undefined
   for (const from of routed) {
     if (lower(from.holding.held.portal) !== lower(bridge.portal)) continue
     for (const to of routed) {
@@ -111,9 +108,12 @@ export interface ReplayResult {
   skipped: number
 }
 
-/** Whether a move's burn landed, as this device's record of it reads. */
+/**
+ * Whether a move's burn landed, as this device's record of it reads. A burn to an older build's
+ * escrow never counts: no pass lists it, so none could reopen its move.
+ */
 const burnLanded = (burn: WithdrawalRecord | undefined) =>
-  burn !== undefined && burn.phase !== "failed" && burn.blockNumber !== undefined
+  burn !== undefined && !burn.toEscrow && burn.phase !== "failed" && burn.blockNumber !== undefined
 
 /** The moves ended failed or dropped whose burn this device has since seen land. */
 async function landedEnded(deps: MovesDeps, saved: readonly MoveRecord[]) {
@@ -136,7 +136,7 @@ function skip(result: ReplayResult, burn: MoveBurn, why: string) {
  */
 async function readFromBurn<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
   at: HoldingRoute<H, R, Q>,
-  move: MoveRecord & RailMove<H["rail"]>,
+  move: MoveRecord,
   withdrawalId: Hex,
   head: bigint,
   now: number,
@@ -146,7 +146,7 @@ async function readFromBurn<H extends RouteHolding, R extends MoveRoute, Q exten
   let read = unboundMove(move)
   for (;;) {
     const range = moveScanRange(read, head)
-    const next = await chainEvents(at, read, move, withdrawalId, head, now, signal)
+    const next = await chainEvents(at, read, withdrawalId, head, now, signal)
     const moved = applyMoveEvents(read, next)
     events.push(...next)
     const stalled = moved.scannedTo === read.scannedTo && moved.phase === read.phase
@@ -174,7 +174,7 @@ async function rebindRail<H extends RouteHolding, R extends MoveRoute, Q extends
   const failures: unknown[] = []
   for (const move of await loadRecords(deps.moves.view)) {
     signal.throwIfAborted()
-    if (!move.rebind || !onRail(move, routes.rail)) continue
+    if (!move.rebind) continue
     const from = served.find(({ holding }) => holding.id === move.holdingId)
     const localId = move.withdrawalLocalId
     const withdrawalId =
@@ -216,7 +216,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
   )
   const result: ReplayResult = { written: 0, unread: false, skipped: 0 }
   for (const bridge of bridges) {
-    const { burns, unread } = await account.moveBurns(bridge, routes.rail)
+    const { burns, unread } = await account.moveBurns(bridge)
     result.unread ||= unread
     for (const read of burns) {
       if (signal.aborted) return result
@@ -227,7 +227,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
         continue
       }
       const { holding, route, direction, burn, into } = owner
-      const { recipient } = account.salts(burn.nonce, burn.rail)
+      const { recipient } = account.salts(burn.nonce)
       const commitment = await routes.commitment(recipient, account.address)
       if (lower(commitment) !== lower(burn.recipientCommitment)) {
         skip(result, read, "its deposit does not open to this account's secret")
@@ -239,7 +239,6 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
       const chain = await chainEvents(
         { routes, route, into },
         move,
-        burn,
         move.withdrawalId,
         await head(),
         at,
@@ -259,7 +258,7 @@ async function replayRail<H extends RouteHolding, R extends MoveRoute, Q extends
     }
   }
   // A burn this device saw land that the node does not list yet is read on a later pass.
-  if (landed.some((m) => m.rail === routes.rail && !known.has(lower(m.nonce)))) result.unread = true
+  if (landed.some((m) => !known.has(lower(m.nonce)))) result.unread = true
   await rebindRail(deps, routes, routed, head, signal)
   return result
 }

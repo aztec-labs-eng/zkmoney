@@ -34,7 +34,7 @@ import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
 import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
 import { stableConversionMinOut } from "./executorBridgeOut.js"
 import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
-import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
+import { withdrawalRecoveryChunks } from "./walletWithdrawals.js"
 import { decodeStableConversion, psmConversion } from "./stableConversion.js"
 
 /** The executor's adapters the ETH route calls. */

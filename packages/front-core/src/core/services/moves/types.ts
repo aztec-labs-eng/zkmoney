@@ -1,7 +1,7 @@
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideBridge } from "@obsidion/core/oxide"
-import type { SwapRecovery, WithdrawalOptions, WithdrawArgs } from "@obsidion/sdk"
+import type { BurnRecovery, RouteBurn, WithdrawArgs } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 import type { ReadonlyStore } from "../../../engine/store/store"
 import type {
@@ -9,26 +9,17 @@ import type {
   MoveDeposit,
   MoveDirection,
   MoveQuote,
-  MoveRail,
-  MoveRailFields,
   MoveRecord,
 } from "../../../engine/moves/moveTransition"
 
 /** What a port reads a holding's route from. */
 export interface RouteHolding {
   id: string
-  rail: MoveRail
   /** The bridge moves go to and from. */
   base: OxideBridge
   /** The bridge of the token the holding holds. */
   held: OxideBridge
 }
-
-/** What `Rail`'s moves carry for their rail: a Sky escrow move's escrow. */
-export type RailFields<Rail extends MoveRail> = Extract<MoveRailFields, { rail: Rail }>
-
-/** A move of `Rail`. */
-export type RailMove<Rail extends MoveRail> = RailFields<Rail> & Omit<MoveRecord, "rail" | "escrow">
 
 /** What every route carries: the L1 portal and token of the two bridges a move runs between. */
 export interface MoveRoute {
@@ -47,14 +38,14 @@ export interface MoveArgs {
   /** What the route's portal deposit commits to. */
   recipientCommitment: Hex
   /** What the move's recovery opens to. */
-  recovery: SwapRecovery
+  recovery: BurnRecovery
 }
 
 /** A move's burn as its port built it: where it pays and what rides it. */
-export type BuiltBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
+export interface BuiltBurn {
   /** The L1 address the burn pays: the deployment's executor. */
   target: Address
-  withdrawal: Pick<WithdrawalOptions, "multiStep">
+  withdrawal: { multiStep: RouteBurn }
   /** What the burn pays its release's relayer: the tip its withdrawal record shows. */
   releaseTip: bigint
 }
@@ -98,12 +89,14 @@ export interface L1Call {
 }
 
 /** What a move's recovery opens to, and the recovery account's signature over a digest. */
-export interface RecoveryKeys extends SwapRecovery {
+export interface RecoveryKeys extends BurnRecovery {
   sign: (digest: Hex) => Promise<Hex>
 }
 
 /** One of the account's burns, read back from its recovery events: what a replay rebuilds. */
-export type MoveBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
+export interface MoveBurn {
+  /** The portal its route deposits into, which names the holding. */
+  destination: Address
   /** The burn's L2 tx. */
   txHash: string
   timestampMs: number
@@ -117,11 +110,11 @@ export type MoveBurn<Rail extends MoveRail = MoveRail> = RailFields<Rail> & {
  * A swap on one rail: a burn of one holding's token whose route lands another holding's, with no
  * stop in the base. Its record is a move out of `from`, and its deposit a move into `to`'s.
  */
-export interface VaultSwapRoutes<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote> {
+export interface VaultSwapRoutes<R extends MoveRoute, Q extends MoveQuote> {
   /** Prices `amount` of `from`'s token into `to`; the quote carries `out`. */
   quote: (from: R, to: R, amount: bigint) => Promise<Q>
   /** The burn `quote` priced; `args.direction` is `out`. */
-  build: (from: R, to: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
+  build: (from: R, to: R, args: MoveArgs, quote: Q) => BuiltBurn
   /**
    * What became of a swap's released funds, as `MoveRoutes.outcome` reads a move's: a run is the
    * deposit into `to`'s held portal with what `to`'s vault took in; a recovery returns `from`'s token.
@@ -129,12 +122,12 @@ export interface VaultSwapRoutes<H extends RouteHolding, R extends MoveRoute, Q 
   outcome: (
     from: R,
     to: R,
-    move: RailFields<H["rail"]> & Pick<MoveRecord, "recipientCommitment"> & ReleasedMove,
+    move: Pick<MoveRecord, "recipientCommitment"> & ReleasedMove,
     range: BlockRange,
     signal?: AbortSignal,
   ) => Promise<MoveOutcome | undefined>
   /** Whether `burn`, read from `from`'s held bridge, is a swap into `to`. */
-  owns: (from: R, to: R, burn: MoveBurn) => burn is MoveBurn<H["rail"]>
+  owns: (from: R, to: R, burn: MoveBurn) => boolean
 }
 
 /**
@@ -147,12 +140,11 @@ export interface MoveRoutes<
   R extends MoveRoute = MoveRoute,
   Q extends MoveQuote = MoveQuote,
 > {
-  readonly rail: H["rail"]
   read: (holding: H) => Promise<R>
-  /** Prices a move, on a rail that starts moves. Sky's escrows only settle older builds' moves. */
-  quote?: (route: R, direction: MoveDirection, amount: bigint) => Promise<Q>
-  /** The burn `quote` priced, on a rail that starts moves. */
-  build?: (route: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
+  /** Prices a move. */
+  quote: (route: R, direction: MoveDirection, amount: bigint) => Promise<Q>
+  /** The burn `quote` priced. */
+  build: (route: R, args: MoveArgs, quote: Q) => BuiltBurn
   /** What the route's portal deposit commits to: it opens to `secret` and `recipient`. */
   commitment: (secret: Fr, recipient: AztecAddress) => Promise<Hex>
   /**
@@ -177,42 +169,35 @@ export interface MoveRoutes<
    */
   outcome: (
     route: R,
-    move: RailFields<H["rail"]> &
-      Pick<MoveRecord, "direction" | "recipientCommitment"> &
-      ReleasedMove,
+    move: Pick<MoveRecord, "direction" | "recipientCommitment"> & ReleasedMove,
     range: BlockRange,
     signal?: AbortSignal,
   ) => Promise<MoveOutcome | undefined>
   /** Whether `burn` is one of `route`'s moves. */
-  owns: (route: R, burn: MoveBurn) => burn is MoveBurn<H["rail"]>
+  owns: (route: R, burn: MoveBurn) => boolean
   /**
-   * The call that sends a move's funds back to `to` before its route runs, on rails that can.
-   * `release` reads the burn's release arguments from L2, for a rail whose recovery releases it.
+   * The call that sends a move's funds back to `to` in place of its route: it releases the burn,
+   * whose release arguments `release` reads from L2.
    */
-  recover?: (
+  recover: (
     route: R,
-    move: RailMove<H["rail"]>,
+    move: MoveRecord,
     keys: RecoveryKeys,
     to: Address,
     release: (executor: Address, tipRecipient: Address) => Promise<WithdrawArgs>,
   ) => Promise<L1Call>
   /**
-   * The call that runs a move's route as its relayer would, once its funds wait at the route's L1
-   * target, on rails whose route anyone can run. Refuses with `move.escrowRan` once nothing waits.
+   * The call that sends a move's release, which runs its route: what its relayer would send.
+   * `release` reads the burn's release arguments from L2, its tip paid to `tipRecipient`.
    */
-  run?: (route: R, move: RailMove<H["rail"]>, keys: SwapRecovery) => Promise<L1Call>
-  /**
-   * The call that sends a move's release, on rails whose route runs in it: what its relayer would
-   * send. `release` reads the burn's release arguments from L2, its tip paid to `tipRecipient`.
-   */
-  releaseCall?: (
+  releaseCall: (
     route: R,
-    move: RailMove<H["rail"]>,
+    move: MoveRecord,
     release: (executor: Address, tipRecipient: Address) => Promise<WithdrawArgs>,
     tipRecipient: Address,
   ) => Promise<L1Call>
-  /** Swaps between two of the rail's holdings, on rails that run them. */
-  vaultSwap?: VaultSwapRoutes<H, R, Q>
+  /** Swaps between two of the rail's holdings. */
+  vaultSwap: VaultSwapRoutes<R, Q>
   /** What `amount` of the held token redeems for now. */
   assetsOf: (route: R, amount: bigint) => Promise<bigint>
   token: (address: Address) => Promise<{ symbol: string; decimals: number }>
@@ -261,19 +246,14 @@ export interface MovesAccount<Watch = never> {
      */
     send: (call: L1Call, to: Address, watch?: Watch) => Promise<Hash>
   }
-  /** Sends the call that runs a move's route at `target`; resolves once mined, throws on a revert. */
-  runRoute: (call: L1Call, target: Address, watch?: Watch) => Promise<Hash>
   /**
    * Sends a move's release, which `build` makes for the account that takes its tip: the submitter,
    * or `recoveryAccount` where the submitter is picked after the call is built. Resolves once
    * mined, throws on a revert.
    */
   sendRelease: (build: (tipRecipient: Address) => Promise<L1Call>, watch?: Watch) => Promise<Hash>
-  /**
-   * A move's deposit secret and recovery salt from the master secret and nonce, as the rail's
-   * derivation defines them.
-   */
-  salts: (nonce: Hex, rail: MoveRail) => { recipient: Fr; recovery: Fr }
+  /** A move's deposit secret and recovery salt, derived from the master secret and nonce. */
+  salts: (nonce: Hex) => { recipient: Fr; recovery: Fr }
   /** The account's private balance on `bridge`. */
   balance: (bridge: OxideBridge) => Promise<bigint>
   /**
@@ -290,13 +270,10 @@ export interface MovesAccount<Watch = never> {
    */
   claim: (bridge: OxideBridge, deposit: DepositClaim, signal?: AbortSignal) => Promise<void>
   /**
-   * The account's burns from `bridge` that are `rail`'s moves. Omits a burn it could not read yet,
-   * and says so in `unread`; the next replay pass reads it.
+   * The account's burns from `bridge` that fund moves. Omits a burn it could not read yet, and says
+   * so in `unread`; the next replay pass reads it.
    */
-  moveBurns: (
-    bridge: OxideBridge,
-    rail: MoveRail,
-  ) => Promise<{ burns: MoveBurn[]; unread: boolean }>
+  moveBurns: (bridge: OxideBridge) => Promise<{ burns: MoveBurn[]; unread: boolean }>
   /**
    * The release arguments of the burn `txHash` from `source` through `executor`, its relayer tip
    * paid to `tipRecipient`. Refuses with `move.notProven` until the burn's epoch is proven on L1.
@@ -317,28 +294,6 @@ export interface RailPorts<
   holdings: readonly H[]
   /** The ids of the holdings the wallet lists: only they take a move in. */
   listed: ReadonlySet<string>
-}
-
-/** A port that starts moves. */
-export type StartingRoutes<
-  H extends RouteHolding = RouteHolding,
-  R extends MoveRoute = MoveRoute,
-  Q extends MoveQuote = MoveQuote,
-> = MoveRoutes<H, R, Q> & Required<Pick<MoveRoutes<H, R, Q>, "quote" | "build">>
-
-/** A rail whose port starts moves. */
-export type StartingRail<
-  H extends RouteHolding = RouteHolding,
-  R extends MoveRoute = MoveRoute,
-  Q extends MoveQuote = MoveQuote,
-> = Omit<RailPorts<H, R, Q>, "routes"> & { routes: StartingRoutes<H, R, Q> }
-
-/** `rail` where its port starts moves; undefined otherwise. */
-export function startingRail<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-  rail: RailPorts<H, R, Q>,
-): StartingRail<H, R, Q> | undefined {
-  const { quote, build } = rail.routes
-  return quote && build ? { ...rail, routes: { ...rail.routes, quote, build } } : undefined
 }
 
 /**

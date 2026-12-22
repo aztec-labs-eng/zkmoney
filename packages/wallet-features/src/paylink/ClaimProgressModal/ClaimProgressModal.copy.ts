@@ -3,7 +3,6 @@ export default {
   title: {
     done: "Payment claimed",
     recovered: "Claim recovered",
-    recoverable: "Claim needs recovery",
     failed: "Claim failed",
   },
   label: "Claim receipt",

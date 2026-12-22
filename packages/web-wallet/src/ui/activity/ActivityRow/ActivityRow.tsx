@@ -16,7 +16,6 @@ import {
   worstWithdrawalPhase,
   type BridgeInRecord,
   type FeedItem,
-  type WithdrawalExit,
   type WithdrawalRecord,
   bridgeInReturned,
 } from "@obsidion/front-core"
@@ -70,13 +69,6 @@ export const phaseLabel = (phase: WithdrawalRecord["phase"]) =>
   WITHDRAWAL_PHASE_COPY[phase].pill as StatusLabel | undefined
 
 const gradient = "gradient" as const
-
-export function exitTitle(exit: WithdrawalExit): string {
-  // A stuck run or release is sent by the user, as a stalled finalize is.
-  return exit.kind === "finalize" || exit.reason === "stuck"
-    ? copy.action.finalize
-    : copy.action.recover
-}
 
 /**
  * What a feed item's row opens, and the buttons it carries for what needs the user: a link's
@@ -149,7 +141,7 @@ export function useRowBehavior(item: FeedItem): {
           ...(exit
             ? [
                 {
-                  title: exitTitle(exit),
+                  title: copy.action.finalize,
                   actionStyle: gradient,
                   onClick: () => host.withdrawalExit(record, exit),
                 },
@@ -170,7 +162,7 @@ export function useRowBehavior(item: FeedItem): {
           ...(exit
             ? [
                 {
-                  title: exitTitle(exit.exit),
+                  title: copy.action.finalize,
                   actionStyle: gradient,
                   onClick: () => host.withdrawalExit(exit.record, exit.exit),
                 },

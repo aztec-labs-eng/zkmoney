@@ -30,7 +30,7 @@ describe("savingsMoveEta", () => {
     expect(eta).toEqual({ seconds: 600 + arrival(NOW / 1000 + 600), remaining: false })
   })
 
-  it("counts down from the burn's landing through the release, the escrow and the deposit", () => {
+  it("counts down from the burn's landing through the release and the deposit", () => {
     const landedAt = NOW - 4 * 60_000
     const eta = savingsMoveEta(
       move(),

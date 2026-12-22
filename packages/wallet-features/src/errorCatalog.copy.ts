@@ -290,14 +290,11 @@ export default {
   "bridge.belowFee": "This amount is too small to cover the fee.",
   "bridge.quoteFailed": "Couldn't get a quote. Try again.",
   "withdraw.bridgeBelowFloor": "This amount is too small to withdraw.",
-  "withdraw.escrowRan": "This withdrawal has already gone through. Activity will update shortly.",
   "withdraw.recoveryAccountMismatch": "This wallet can't recover this withdrawal.",
   "withdraw.gasShareToContract":
     "This address is a contract, which can't take ETH for network fees. Choose Continue without ETH.",
   "withdraw.detailsUnstored":
     "This withdrawal's details weren't stored, so this wallet can't act on it.",
-  "withdraw.escrowUnstored":
-    "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
   "withdraw.frozenExitRunning": "A withdrawal is already running. Wait for it to finish.",
   "withdraw.frozenRefundUnconfirmed":
     "A refund already sent is still unconfirmed. Wait a minute and try again.",
@@ -340,19 +337,14 @@ export default {
   "withdraw.limitUnvalued": "This token can't be checked against the {limit} withdrawal limit.",
   "withdraw.overPublicLimit": "This withdrawal is over the {limit} limit, fees included.",
   "withdraw.overNetworkMax": "This withdrawal is over the network's maximum per withdrawal.",
-  "escrow.recoveryAccountMismatch":
-    "This wallet's account is not the recovery account of this {owner}'s escrow",
   // Proposed copy for the Savings move refusals, pending review.
   "move.routeMismatch": "Savings changed on the network since this move was set up. Try again.",
   "move.tipsExceedAmount":
     "This amount doesn't cover the Ethereum network fees. Try a larger amount.",
-  "move.recoveryKeysMismatch":
-    "This move's recovery key doesn't match this account, so it can't be recovered here.",
   "move.quoteChanged": "Fees went up since your review. Nothing was sent.",
-  "move.escrowRan": "This move has already gone through. Savings will update shortly.",
+  "move.released": "This move has already gone through. Savings will update shortly.",
   "move.noRecovery": "This move has nothing left to recover. Savings will update shortly.",
   "move.notProven": "This move isn't ready on Ethereum yet. Try again in a few minutes.",
-  "move.escrowEmpty": "This move has nothing left to recover. Savings will update shortly.",
   "move.overNetworkLimit": "This withdrawal is over the network's maximum per withdrawal.",
   "move.overspent": "You don't have enough money for this. Enter a lower amount.",
   "move.signerUnreachable": "The Savings co-signer isn't reachable. Try again in a moment.",

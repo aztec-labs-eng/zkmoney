@@ -5,9 +5,9 @@ import type { MoveQuote } from "../../../src/engine/moves/moveTransition"
 import type {
   DepositClaim,
   MoveRoute,
+  MoveRoutes,
   MovesAccount,
   RouteHolding,
-  StartingRoutes,
 } from "../../../src/core/services/moves/types"
 import { NONCE, OTHER_NONCE, type MoveL1 } from "./moveRoutesContract"
 
@@ -18,8 +18,7 @@ export interface MovesAccountSubject<
   Q extends MoveQuote,
 > {
   l1: () => L1 | Promise<L1>
-  /** A port that starts moves of `holding`. */
-  routes: (l1: L1) => StartingRoutes<H, R, Q>
+  routes: (l1: L1) => MoveRoutes<H, R, Q>
   /** An account holding at least twice `amount` on the holding's base bridge. */
   account: (l1: L1) => MovesAccount | Promise<MovesAccount>
   holding: H
@@ -48,7 +47,6 @@ export function movesAccountContract<
   Q extends MoveQuote,
 >(subject: MovesAccountSubject<L1, H, R, Q>): void {
   const { holding, amount } = subject
-  const otherRail = holding.rail === "skyEscrow" ? "executor" : "skyEscrow"
   const open = async () => {
     const l1 = await subject.l1()
     const routes = subject.routes(l1)
@@ -58,7 +56,7 @@ export function movesAccountContract<
     { routes, account, route }: Awaited<ReturnType<typeof open>>,
     nonce = NONCE,
   ) => {
-    const salts = account.salts(nonce, holding.rail)
+    const salts = account.salts(nonce)
     const recipientCommitment = await routes.commitment(salts.recipient, account.address)
     const quote = await routes.quote(route, "in", amount)
     const built = routes.build(
@@ -90,18 +88,14 @@ export function movesAccountContract<
     return { ...made, result: await opened.account.burn(request, signal) }
   }
 
-  it("derives the same salts for a nonce, and others for another nonce or rail", async () => {
+  it("derives the same salts for a nonce, and others for another nonce", async () => {
     const { account } = await open()
-    const salts = account.salts(NONCE, holding.rail)
-    expect(account.salts(NONCE, holding.rail)).toEqual(salts)
+    const salts = account.salts(NONCE)
+    expect(account.salts(NONCE)).toEqual(salts)
     expect(salts.recipient.equals(salts.recovery)).toBe(false)
-    for (const other of [
-      account.salts(OTHER_NONCE, holding.rail),
-      account.salts(NONCE, otherRail),
-    ]) {
-      expect(other.recipient.equals(salts.recipient)).toBe(false)
-      expect(other.recovery.equals(salts.recovery)).toBe(false)
-    }
+    const other = account.salts(OTHER_NONCE)
+    expect(other.recipient.equals(salts.recipient)).toBe(false)
+    expect(other.recovery.equals(salts.recovery)).toBe(false)
   })
 
   it("burns the amount from its source", async () => {
@@ -124,28 +118,26 @@ export function movesAccountContract<
     const burning = requests.map(({ request }) => opened.account.burn(request))
     const hashes = (await Promise.all(burning)).map((result) => result.txHash)
     expect(new Set(hashes).size).toBe(2)
-    const { burns } = await opened.account.moveBurns(holding.base, holding.rail)
+    const { burns } = await opened.account.moveBurns(holding.base)
     const ids = hashes.map((hash) => ofTx(burns, hash).map((burn) => burn.withdrawalId))
     expect(ids.map((of) => of.length)).toEqual([1, 1])
     expect(new Set(ids.flat()).size).toBe(2)
   })
 
-  it("reads back a burn it sent as its rail's, from that bridge, owned by its route", async () => {
+  it("reads back a burn it sent, from that bridge, owned by its route", async () => {
     const opened = await open()
     const { account, routes, route } = opened
-    const { built, recipientCommitment, result } = await burnIn(opened)
+    const { recipientCommitment, result } = await burnIn(opened)
     const mine = <B extends { txHash: string }>(burns: readonly B[]) => ofTx(burns, result.txHash)
-    const [burn, ...more] = mine((await account.moveBurns(holding.base, holding.rail)).burns)
+    const [burn, ...more] = mine((await account.moveBurns(holding.base)).burns)
     if (!burn) throw new Error("the burn is not read back")
     expect(more).toEqual([])
-    expect(burn).toMatchObject({ amount, nonce: NONCE, recipientCommitment, rail: built.rail })
+    expect(burn).toMatchObject({ amount, nonce: NONCE, recipientCommitment })
+    expect(isAddressEqual(burn.destination, route.held.portal)).toBe(true)
     expect(burn.withdrawalId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(burn.timestampMs).toBe(await subject.burnedAt(opened.l1, result.txHash))
-    if (burn.rail === "skyEscrow")
-      expect(isAddressEqual(burn.escrow.address, built.target)).toBe(true)
     expect(routes.owns(route, burn)).toBe(true)
-    expect(mine((await account.moveBurns(holding.held, holding.rail)).burns)).toEqual([])
-    expect(mine((await account.moveBurns(holding.base, otherRail)).burns)).toEqual([])
+    expect(mine((await account.moveBurns(holding.held)).burns)).toEqual([])
   })
 
   it("omits a burn the node has not indexed and says so, and reads it once it is", async () => {
@@ -154,7 +146,7 @@ export function movesAccountContract<
     const { result } = await burnIn(opened)
     const index = await subject.unindex(l1, result.txHash)
     const read = async () => {
-      const { burns, unread } = await account.moveBurns(holding.base, holding.rail)
+      const { burns, unread } = await account.moveBurns(holding.base)
       return { burns: ofTx(burns, result.txHash), unread }
     }
     expect(await read()).toEqual({ burns: [], unread: true })
@@ -167,10 +159,7 @@ export function movesAccountContract<
   it("gives a burn's release arguments once its epoch is proven, and refuses them before", async () => {
     const opened = await open()
     const { built, result } = await burnIn(opened)
-    const [burn] = ofTx(
-      (await opened.account.moveBurns(holding.base, holding.rail)).burns,
-      result.txHash,
-    )
+    const [burn] = ofTx((await opened.account.moveBurns(holding.base)).burns, result.txHash)
     if (!burn) throw new Error("the burn is not read back")
     const of = { txHash: result.txHash, source: holding.base, executor: built.target }
     const prove = await subject.unprove(opened.l1, result.txHash)

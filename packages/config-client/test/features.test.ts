@@ -152,16 +152,18 @@ describe("parseFeaturesDocument", () => {
 })
 
 describe("parseServedFeatures", () => {
-  it("skips unknown features and keys", () => {
+  it("skips unknown features, keys and roles", () => {
     const result = served(
       changed((d) => {
         d.mockAddedLater = true
         d.features.mockUnknown = { label: "mock" }
         d.features.mockFeature.mockAddedLater = 1
+        d.features.mockFeature.oxide.mockRetired = "mock-oxide-feature"
       }),
     )
     expect(Object.keys(result.features)).toEqual(["mockFeature"])
     expect(result.features.mockFeature).not.toHaveProperty("mockAddedLater")
+    expect(result.features.mockFeature?.oxide).toEqual({ mockRole: "mock-oxide-feature" })
     expect(result.rejected).toEqual([])
   })
 

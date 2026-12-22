@@ -34,7 +34,6 @@ import {
   canBuildRelease,
   resolveWithdrawalWiring,
   WalletError,
-  withdrawalRecipients,
   type WithdrawalRecord,
   type Withdrawals,
   type WithdrawalWiring,
@@ -222,15 +221,11 @@ export interface SelfFinalizeOptions {
  * for: the payee is fixed by the burn. An injected wallet submits and is tipped. The desktop
  * launcher's helper page picks its account only after the calldata is built — the bridge carries a
  * finished transaction and reports back only its hash — so there the tip goes to the
- * withdrawal's own recipient instead of the submitter. On a swap the payee is the escrow, not the
- * recipient, and the helper says so rather than naming an address this transaction does not pay.
+ * withdrawal's own recipient instead of the submitter.
  */
 export async function finalizeChannel(params: {
   config: Pick<PageChainConfig, "l1ChainId">
-  record: Pick<
-    WithdrawalRecord,
-    "recipient" | "amount" | "tokenSymbol" | "swapOutput" | "swapEscrow"
-  >
+  record: Pick<WithdrawalRecord, "recipient" | "amount" | "tokenSymbol">
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
   opts: SelfFinalizeOptions
@@ -238,16 +233,15 @@ export async function finalizeChannel(params: {
   const { config, record, opts } = params
   const { l1 } = opts.session.page.platform
   if (!l1.viaHelperPage()) return await l1.walletChannel({ from: opts.from, onStage: opts.onStage })
-  const { final, viaEscrow } = withdrawalRecipients(record)
   return l1.helperPageChannel({
-    destination: final,
+    destination: record.recipient as Address,
     chainId: config.l1ChainId,
     publicClient: params.publicClient,
     display: {
       title: "Finalize your zk.money withdrawal",
       lines: [
         ["Amount", `${record.amount} ${displayTokenSymbol(record.tokenSymbol)}`],
-        viaEscrow ? ["Released to", `Swap escrow for ${final}`] : ["Recipient", final],
+        ["Recipient", record.recipient],
       ],
     },
     onHelperOpened: opts.onHelperOpened,

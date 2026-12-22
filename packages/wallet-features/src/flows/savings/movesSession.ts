@@ -1,34 +1,23 @@
 /**
- * The session's moves ports: the executor rail, when the profile lists a holding on it or the
- * account holds one, then the Sky escrow rail for older builds' moves, over the pinned
- * deployment's holdings, and this browser's account. Each burn runs as one user operation through
- * the withdrawal burn sequence.
+ * The session's moves ports: the executor rail, when the profile lists a holding or the account
+ * holds one, over the pinned deployment's holdings, and this browser's account. Each burn runs as
+ * one user operation through the withdrawal burn sequence.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import {
-  holdingCatalog,
-  type ExecutorHolding,
-  type Holding,
-  type OxideBridge,
-  type SkyEscrowHolding,
-} from "@obsidion/core/oxide"
+import { holdingCatalog, type Holding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   balanceScope,
   bindRail,
   derived,
-  deriveSkyEscrowSalts,
   deriveVaultMoveSalts,
   executorMoveBurns,
   executorRoutes,
   heldShares,
   isMoveSettled,
   service,
-  skyEscrowExecutors,
-  skyEscrowMoveBurns,
-  skyEscrowRoutes,
   TxInFlightError,
   WalletError,
   bestEffort,
@@ -46,14 +35,13 @@ import {
   type Service,
   type WithdrawalRecord,
   type ChainReads,
-  type withdrawalReads,
   type TokenServices,
   type ClaimSponsorDeps,
 } from "@obsidion/front-core/headless"
 import {
   RAIL_REGISTERED,
+  blockTimestampMs,
   buildBurnReleaseArgs,
-  createWithdrawEventSource,
   nextOperationId,
   recoverVaultMoveBurns,
   type ContractService,
@@ -73,9 +61,7 @@ import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/
 import {
   noteSponsoredMine,
   runBurn,
-  withdrawalOptions,
   type BurnSession,
-  type RescanToken,
   type WithdrawSession,
 } from "../withdraw/withdrawGateway"
 import { moveSummary } from "./moveSummary"
@@ -86,8 +72,7 @@ export type MovesSession = BurnSession &
   ClaimSponsorDeps["session"] &
   Pick<WithdrawSession, "auth" | "contractService" | "moves"> & {
     page: WithdrawSession["page"] & {
-      chain: Pick<ChainReads, "holdingPrice"> &
-        Pick<ReturnType<typeof withdrawalReads>, "executorPortalAt">
+      chain: Pick<ChainReads, "holdingPrice">
       tokenServices: TokenServices
     }
   }
@@ -114,15 +99,11 @@ export function movesPorts(
         session.auth.getSecretKey(),
       ])
       if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
-      const sky = deployment.holdings.filter(isSky)
-      const executorHoldings = onExecutor(deployment.holdings)
+      const { holdings } = deployment
       const { holdings: listed } = holdingCatalog(deployment, page.config.holdings)
       const l1 = l1PublicClient(page.config)
-      const routes = {
-        sky: () => skyEscrowRoutes({ l1 }),
-        executor: () => executorRoutes({ l1, eth: { chainId: BigInt(page.config.l1ChainId) } }),
-      }
-      const rails = liveMoveRails(deployment.holdings, listed, routes, {
+      const routes = () => executorRoutes({ l1, eth: { chainId: BigInt(page.config.l1ChainId) } })
+      const rails = liveMoveRails(holdings, listed, routes, {
         moves: session.moves.view,
         balances: session.balances,
         sighted: session.sighted,
@@ -132,16 +113,7 @@ export function movesPorts(
       return {
         rails,
         account: browserAccount(
-          {
-            session,
-            wallet,
-            account,
-            main,
-            contractService,
-            sky,
-            executorHoldings,
-            recoveryAccount,
-          },
+          { session, wallet, account, main, contractService, holdings, recoveryAccount },
           secret,
           pinned.portal,
         ),
@@ -150,54 +122,33 @@ export function movesPorts(
   )
 }
 
-const isSky = (holding: { rail: string }): holding is SkyEscrowHolding =>
-  holding.rail === "skyEscrow"
-
-const isVault = (holding: { rail: string }): holding is ExecutorHolding =>
-  holding.rail === "executor"
-
-/** The vaults, and Sky's savings where the executor can move them. */
-const onExecutor = (holdings: readonly Holding[]): ExecutorHolding[] => [
-  ...holdings.filter(isVault),
-  ...holdings.filter(isSky).flatMap((holding) => holding.executorView ?? []),
-]
-
-type RailRoutes = {
-  sky: () => ReturnType<typeof skyEscrowRoutes>
-  executor: () => ReturnType<typeof executorRoutes>
-}
+type ExecutorRoutes = ReturnType<typeof executorRoutes>
 
 /**
- * The rails the session binds: the executor's, and Sky's escrow rail for older builds' moves. The
- * executor's only when `listed` has a holding on it or the account `holdsOnExecutor`, so a session
- * with neither builds no executor port and makes no executor read. Only a listed holding takes a
- * move in: an unlisted vault's funds can only leave.
+ * The rails the session binds: the executor's, only when the profile lists a holding or the account
+ * `holds` one, so a session with neither builds no executor port and makes no executor read. Only a
+ * listed holding takes a move in: an unlisted vault's funds can only leave.
  */
 export function moveRails(
   holdings: readonly Holding[],
   listed: readonly Holding[],
-  routes: RailRoutes,
-  holdsOnExecutor: boolean,
+  routes: () => ExecutorRoutes,
+  holds: boolean,
 ): BoundRail[] {
   const ids = new Set(listed.map((h) => h.id))
-  const sky = bindRail({ routes: routes.sky(), holdings: holdings.filter(isSky), listed: ids })
-  const executor = onExecutor(holdings)
-  if (!executor.some((holding) => ids.has(holding.id)) && !holdsOnExecutor) return [sky]
-  return [bindRail({ routes: routes.executor(), holdings: executor, listed: ids }), sky]
+  if (!holdings.some((holding) => ids.has(holding.id)) && !holds) return []
+  return [bindRail({ routes: routes(), holdings, listed: ids })]
 }
 
-/**
- * Whether the account has an unfinished move on the executor, a swap out of Sky among them, or
- * shares of one of `executorHoldings`.
- */
-const holdsOnExecutor = (
-  executorHoldings: readonly ExecutorHolding[],
+/** Whether the account has an unfinished move, or shares of one of `holdings`. */
+const holdsShares = (
+  holdings: readonly Holding[],
   moves: readonly MoveRecord[],
   balances: RecordSet<BalanceEntry>,
   scope: string,
 ) =>
-  moves.some((move) => move.rail === "executor" && !isMoveSettled(move)) ||
-  executorHoldings.some((holding) => (heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n)
+  moves.some((move) => !isMoveSettled(move)) ||
+  holdings.some((holding) => (heldShares(balances, scope, holding.l2Token) ?? 0n) > 0n)
 
 /** Builds a port once, on first use. */
 const once = <T>(build: () => T): (() => T) => {
@@ -206,15 +157,14 @@ const once = <T>(build: () => T): (() => T) => {
 }
 
 /**
- * `moveRails`, rebound when whether the account holds a holding on the executor changes: a vault
- * the profile stops listing keeps its rail while a move on the executor is unfinished or its shares
- * are held. `sighted` binds it too when the deployment has one, so a fresh device's replay rebuilds
- * the move.
+ * `moveRails`, rebound when whether the account holds a holding changes: a vault the profile stops
+ * listing keeps its rail while a move is unfinished or its shares are held. `sighted` binds it too
+ * when the deployment has one, so a fresh device's replay rebuilds the move.
  */
 export function liveMoveRails(
   holdings: readonly Holding[],
   listed: readonly Holding[],
-  routes: RailRoutes,
+  routes: () => ExecutorRoutes,
   account: {
     moves: ReadonlyStore<RecordSet<MoveRecord>>
     balances: ReadonlyStore<RecordSet<BalanceEntry>>
@@ -222,48 +172,14 @@ export function liveMoveRails(
     scope: string
   },
 ): ReadonlyStore<readonly BoundRail[]> {
-  const executorHoldings = onExecutor(holdings)
   const held = derived(
     [account.moves, account.balances, account.sighted],
     (moves, balances, sighted) =>
-      (sighted && executorHoldings.length > 0) ||
-      holdsOnExecutor(executorHoldings, moves.records, balances, account.scope),
+      (sighted && holdings.length > 0) ||
+      holdsShares(holdings, moves.records, balances, account.scope),
   )
-  const ports = { sky: once(routes.sky), executor: once(routes.executor) }
-  return derived([held], (holds) => moveRails(holdings, listed, ports, holds))
-}
-
-/** The terms of an executor a Sky portal's burn names, each read by the portal it serves. */
-const skyExecutorReads = (
-  chain: Pick<MovesSession["page"]["chain"], "executorPortalAt" | "withdrawalExecutorAt">,
-  sky: readonly SkyEscrowHolding[],
-) =>
-  skyEscrowExecutors(
-    {
-      portalOf: (executor) => chain.executorPortalAt(executor).read(),
-      executor: (address, kind) => chain.withdrawalExecutorAt(address, kind).read(),
-    },
-    sky,
-  )
-
-/**
- * Each Sky holding's share token, for the withdrawal rescan: a fresh device rebuilds a move out's
- * burn from it, stamped with the deployment its finalize by hand runs on.
- */
-export async function shareRescanTokens(
-  page: Pick<MovesSession["page"], "chain" | "tokenServices">,
-  account: ObsidionAccount,
-): Promise<RescanToken[]> {
-  const sky = (await page.chain.holdings.read()).holdings.filter(isSky)
-  const readExecutor = skyExecutorReads(page.chain, sky)
-  const held = new Map(sky.map((h) => [h.held.l2Token.toLowerCase(), h.held]))
-  return Promise.all(
-    [...held.values()].map(async (bridge) => ({
-      tokenService: await l2TokenService(page, account, bridge.l2Token),
-      tuple: bridge.tuple,
-      readExecutor,
-    })),
-  )
+  const port = once(routes)
+  return derived([held], (holds) => moveRails(holdings, listed, port, holds))
 }
 
 interface AccountParts {
@@ -273,28 +189,26 @@ interface AccountParts {
   /** The session's Main token, wired with its co-signer. */
   main: TokenService
   contractService: ContractService
-  sky: readonly SkyEscrowHolding[]
-  executorHoldings: readonly ExecutorHolding[]
+  holdings: readonly Holding[]
   recoveryAccount: Address
 }
 
 function browserAccount(
   parts: AccountParts,
-  secret: Parameters<typeof deriveSkyEscrowSalts>[0],
+  secret: Parameters<typeof deriveVaultMoveSalts>[0],
   mainPortal: string,
 ): MovesAccount<MoveSendWatch> {
-  const { session, wallet, account, main, sky, executorHoldings } = parts
+  const { session, wallet, account, main, holdings } = parts
   const { page } = session
   const l1 = l1PublicClient(page.config)
   const onMain = (bridge: OxideBridge) =>
     isAddressEqual(bridge.portal as Address, mainPortal as Address)
   const tokenOf = async (bridge: OxideBridge) =>
     onMain(bridge) ? main : l2TokenService(page, account, bridge.l2Token)
-  const readExecutor = skyExecutorReads(page.chain, sky)
 
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, direction } = request
-    const holding = [...sky, ...executorHoldings].find((h) => h.id === request.holdingId)
+    const holding = holdings.find((h) => h.id === request.holdingId)
     const price =
       direction === "out" && holding
         ? await bestEffort("unknown", page.chain.holdingPrice(holding).read())
@@ -314,9 +228,7 @@ function browserAccount(
       const kit = { ...parts, tokenService: main }
       const sponsor = await kit.session.page.sponsors.context(kit, RAIL_REGISTERED)
       const tokenInfo = await sourceToken.fetchTokenInformation()
-      const options = withdrawalOptions(page.chain.l1Client(), source.tuple)
       const { multiStep } = request.withdrawal
-      if (!multiStep) throw new WalletError("invariant", "a move's burn pays no executor route")
       const { record, result } = await runBurn({
         op,
         session,
@@ -337,7 +249,7 @@ function browserAccount(
             l2Token: source.l2Token,
             executor: multiStep.executor.address as Hex,
           },
-          vaultMove: { holdingId: request.holdingId, nonce: request.nonce },
+          vaultMove: { nonce: request.nonce },
         },
         burn: (_record, stamp) => {
           // Only here: past the proof the burn is away, and a cancel would erase a real move.
@@ -351,7 +263,7 @@ function browserAccount(
               operationId: request.operationId,
               userAccount: account,
               useRawAmount: true,
-              withdrawal: { ...options, ...request.withdrawal },
+              withdrawal: { tuple: source.tuple, ...request.withdrawal },
               onTxHash: stamp,
             },
           )
@@ -391,8 +303,6 @@ function browserAccount(
       send: (call, to, watch) =>
         sendL1(call, "Recover your zk.money move", { label: "Recovered to", address: to }, watch),
     },
-    runRoute: (call, target, watch) =>
-      sendL1(call, "Run your zk.money move", { label: "Escrow", address: target }, watch),
     // The desktop helper page picks its account after the call is built, so the tip goes to the
     // recovery account there.
     sendRelease: (build, watch) =>
@@ -402,10 +312,7 @@ function browserAccount(
         { label: "Tip to", address: parts.recoveryAccount },
         watch,
       ),
-    salts: (nonce, rail) =>
-      rail === "skyEscrow"
-        ? deriveSkyEscrowSalts(secret, nonce)
-        : deriveVaultMoveSalts(secret, nonce),
+    salts: (nonce) => deriveVaultMoveSalts(secret, nonce),
     balance: async (bridge) => (await tokenOf(bridge)).getBalance(),
     burn,
     messageReady: (messageKey) => isL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageKey)),
@@ -420,25 +327,16 @@ function browserAccount(
         sharedSecretSalt: deposit.secret,
       })
     },
-    async moveBurns(bridge, rail) {
+    async moveBurns(bridge) {
       // The PXE reads the token's events only once its contract is registered.
       await (await tokenOf(bridge)).getTokenContract()
       const portal = await portalContract(l1, bridge.portal as Address).getPortalDomain()
       const owner = account.getAddress()
-      const source = createWithdrawEventSource({
-        wallet,
-        portal,
-        accountAddress: owner.toString(),
-        readExecutor,
-      })
-      const range = { fromBlock: 1, toBlockExclusive: (await source.headBlock()) + 1 }
-      if (rail === "executor") {
-        const executors = [...new Set(executorHoldings.map((h) => h.executor.address as Address))]
-        const scan = await recoverVaultMoveBurns({ wallet, portal, owner, executors, ...range })
-        return executorMoveBurns(scan, source.blockTimestampMs)
-      }
-      const factories = sky.map((h) => h.escrow.factory as Address)
-      return skyEscrowMoveBurns(source, { factories, ...range })
+      const { node } = wallet
+      const range = { fromBlock: 1, toBlockExclusive: Number(await node.getBlockNumber()) + 1 }
+      const executors = [...new Set(holdings.map((h) => h.executor.address as Address))]
+      const scan = await recoverVaultMoveBurns({ wallet, portal, owner, executors, ...range })
+      return executorMoveBurns(scan, (block) => blockTimestampMs(node, block))
     },
     // Built as finalizing the burn by hand builds its call.
     async releaseArgs({ txHash, source, executor }, tipRecipient) {

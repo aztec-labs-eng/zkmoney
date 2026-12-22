@@ -12,6 +12,7 @@ import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { blockTimestampMs } from "../../utils/blockTimestamp.js"
 import type { PrivateEvent } from "@aztec-labs/aztec.js/wallet"
 import {
   decodeTransferMeta,
@@ -123,15 +124,7 @@ export function createTransferEventSource(deps: {
         throw err
       }
     },
-    async blockTimestampMs(blockNumber) {
-      try {
-        const block = await deps.wallet.node.getBlockData(BlockNumber(blockNumber))
-        const ts = block?.header.globalVariables.timestamp
-        return ts === undefined ? undefined : Number(ts) * 1000
-      } catch {
-        return undefined
-      }
-    },
+    blockTimestampMs: (blockNumber) => blockTimestampMs(deps.wallet.node, blockNumber),
   }
 }
 

@@ -14,18 +14,11 @@ import { sendEmptyTx } from "../../../src/utils/helper.js"
 import type { OxideTokenSandbox } from "../oxide/oxideTokenSandbox.js"
 import { HARNESS_FEE_BENEFICIARY, HARNESS_WITHDRAWAL_FEE } from "../tee/oxidePortalHarness.js"
 
-/** The executor a burn named, and the fee it pays its beneficiary. */
-export interface ReleaseExecutor {
-  address: Hex
-  fee: bigint
-  beneficiary: Address
-}
-
 /**
  * Exercise the production finalization builder against the real portal; assert actual ERC20
- * delivery, and the executor's fee reaching its beneficiary. `source` is the account the burn spent
+ * delivery, and the protocol fee reaching its beneficiary. `source` is the account the burn spent
  * from, whose recovery events `wallet` reads, or the burn's finalization request, which needs no
- * wallet. `release` is the executor the burn named; by default the one `sandbox.withdrawal` pays.
+ * wallet. The burn names the executor `sandbox.withdrawal` pays.
  */
 export async function finalizePaylinkWithdrawal(
   sandbox: OxideTokenSandbox,
@@ -34,7 +27,6 @@ export async function finalizePaylinkWithdrawal(
   recipient: Address,
   expectedNet: bigint,
   wallet: Pick<Wallet, "getPrivateEvents"> = sandbox.wallet,
-  release?: ReleaseExecutor,
 ) {
   const { l1Deployment: deployment, publicClient } = sandbox.oxideStack
   const client = createExtendedL1Client(
@@ -42,13 +34,6 @@ export async function finalizePaylinkWithdrawal(
     sandbox.oxideStack.relayerPrivateKey,
     foundry,
   )
-  const executor = release?.address ?? sandbox.withdrawal.tuple?.stablecoinWithdrawalExecutor
-  if (!executor)
-    throw new Error("The sandbox withdrawal deployment has no stablecoin withdrawal executor")
-  const { fee, beneficiary } = release ?? {
-    fee: HARNESS_WITHDRAWAL_FEE,
-    beneficiary: HARNESS_FEE_BENEFICIARY,
-  }
   const balance = (holder: Address = recipient) =>
     publicClient.readContract({
       address: deployment.testToken,
@@ -57,7 +42,7 @@ export async function finalizePaylinkWithdrawal(
       args: [holder],
     })
   const before = await balance()
-  const feeBefore = await balance(beneficiary)
+  const feeBefore = await balance(HARNESS_FEE_BENEFICIARY)
   for (let attempt = 0; attempt < 24; attempt++) {
     try {
       const tipRecipient = client.account.address
@@ -67,7 +52,7 @@ export async function finalizePaylinkWithdrawal(
           ...(typeof source === "string" ? {} : { wallet }),
           signer: sandbox.teeSigner,
           portal: sandbox.portalDomain,
-          executor: executor as Hex,
+          executor: deployment.multiStepExecutor,
           l1: publicClient,
         },
         typeof source === "string"
@@ -88,7 +73,7 @@ export async function finalizePaylinkWithdrawal(
       const receipt = await publicClient.waitForTransactionReceipt({ hash })
       expect(receipt.status).toBe("success")
       expect((await balance()) - before).toBe(expectedNet)
-      expect((await balance(beneficiary)) - feeBefore).toBe(fee)
+      expect((await balance(HARNESS_FEE_BENEFICIARY)) - feeBefore).toBe(HARNESS_WITHDRAWAL_FEE)
       console.log(`Email withdrawal finalized: l2=${burnTxHash} l1=${hash} net=${expectedNet}`)
       return
     } catch (error) {

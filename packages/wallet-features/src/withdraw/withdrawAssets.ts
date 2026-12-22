@@ -1,10 +1,11 @@
 // hermes-check: skipped until S9 -- ZKM-2271
 import { WalletError } from "@obsidion/core/errors"
+import type { WithdrawalReceiveAsset } from "@obsidion/core/types"
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
-import { stablecoinSwapsOffered, type SwapEscrowOutput } from "@obsidion/sdk"
+import { stablecoinSwapsOffered } from "@obsidion/sdk"
 import { tokenName } from "../token/tokenName"
 
-export type WithdrawalReceiveAsset = SwapEscrowOutput
+export type { WithdrawalReceiveAsset }
 
 export interface WithdrawalReceiveAssetOption {
   id: WithdrawalReceiveAsset
@@ -14,8 +15,7 @@ export interface WithdrawalReceiveAssetOption {
 }
 
 /**
- * Output choices for the web withdrawal. The deployment's `MultiStepExecutor` converts the DAI at release; its
- * stablecoin withdrawal executor converts to USDC and USDT where the first cannot.
+ * Output choices for the web withdrawal. The deployment's `MultiStepExecutor` converts the DAI at release.
  */
 export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] = [
   { id: "DAI", symbol: "DAI", name: tokenName("DAI"), direct: true },

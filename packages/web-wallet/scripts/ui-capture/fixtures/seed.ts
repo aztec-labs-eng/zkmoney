@@ -36,7 +36,6 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
   const tuple = {
     ...DEMO_OXIDE_TUPLE,
     l2Token: TOKEN,
-    swapEscrowFactoryV2: SIPA,
     operationExecutor: "0x0e5e000000000000000000000000000000000e5e",
     accountFactory: "0xacc0000000000000000000000000000000000fac",
     l2Broadcaster: `0x${"b0".repeat(32)}`,

@@ -66,7 +66,7 @@ export function withdrawalAmounts(record: WithdrawalAmountFields): WithdrawalAmo
   }
 }
 
-/** Swap-on-withdraw view of a record: the DAI deductions ahead of the swap, the escrow's swap
+/** A swapped withdrawal's view of a record: the DAI deductions ahead of the swap, the swap's
  *  input, and the submit-time output estimate where recorded. The direct deductions come through
  *  {@link withdrawalAmounts}. */
 export interface SwapWithdrawalAmounts {
@@ -75,9 +75,9 @@ export interface SwapWithdrawalAmounts {
   feeAtomic: bigint
   /** False until every deduction is on the record — hide the fee/estimate breakdown before that. */
   feeKnown: boolean
-  /** `gross - fee - gas`, clamped at zero — the escrow's input to its route. */
+  /** `gross - fee - gas`, clamped at zero — the route's input. */
   swapInputAtomic: bigint
-  /** The DAI the escrow swaps to ETH for gas, and the ETH quoted for it. Absent without a gas swap. */
+  /** The DAI the release sells for ETH for gas, and the ETH quoted for it. Absent without a gas swap. */
   gas?: { daiAtomic: bigint; daiDisplay: string; ethOutDisplay?: string }
   grossDisplay: string
   feeDisplay: string
@@ -100,8 +100,6 @@ type SwapWithdrawalAmountFields = WithdrawalAmountFields &
     | "swapRelayerTip"
     | "swapEstimatedOut"
     | "swapOutputDecimals"
-    | "swapDaiForGas"
-    | "swapEstimatedGasOut"
     | "bridgeOut"
     | "executorSwap"
   >
@@ -109,7 +107,7 @@ type SwapWithdrawalAmountFields = WithdrawalAmountFields &
 /** Across's input tokens on Ethereum, USDC and USDT, have 6 decimals. */
 export const ACROSS_INPUT_DECIMALS = 6
 
-/** What the recipient gets when a swap runs: a swap escrow's or a swapped payout's output. */
+/** What the recipient gets when a swap runs. */
 export function withdrawalOutput(
   record: Pick<WithdrawalRecord, "swapOutput" | "stablecoinPayout">,
 ): WithdrawalRecord["swapOutput"] {
@@ -117,9 +115,9 @@ export function withdrawalOutput(
 }
 
 /**
- * Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. A swapped payout has no escrow: its
- * swap input is what the executor routes, and its output what arrived, else its quote. A gas share the executor skipped
- * stayed in the route.
+ * Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. The swap input is
+ * what the executor routes, and the output what arrived, else its quote. A gas share the executor skipped stayed in the
+ * route.
  */
 export function swapWithdrawalAmounts(
   record: SwapWithdrawalAmountFields,
@@ -128,7 +126,7 @@ export function swapWithdrawalAmounts(
   if (record.swapOutput == null && !payout) return undefined
   const { grossAtomic, feeAtomic: directFeeAtomic } = withdrawalAmounts(record)
 
-  // A bridge-out keeps its escrow tip and Across's cut on `bridgeOut`.
+  // A bridge-out keeps its release's tip and Across's cut on `bridgeOut`.
   const { bridgeOut } = record
   const relayerTip = record.swapRelayerTip ?? bridgeOut?.relayerTip
   const acrossFee = bridgeOut
@@ -136,10 +134,9 @@ export function swapWithdrawalAmounts(
     : 0n
   const feeAtomic = directFeeAtomic + (relayerTip != null ? BigInt(relayerTip) : 0n) + acrossFee
   const feeKnown = record.relayerTip != null
-  const payoutGas =
+  const gasAtomic =
     payout?.daiForGas != null && payout.gasDelivered !== "0" ? BigInt(payout.daiForGas) : 0n
-  const gasAtomic = record.swapDaiForGas != null ? BigInt(record.swapDaiForGas) : payoutGas
-  const gasOut = record.swapEstimatedGasOut ?? payout?.gasDelivered ?? payout?.estimatedGasOut
+  const gasOut = payout?.gasDelivered ?? payout?.estimatedGasOut
   const diff = grossAtomic - feeAtomic - gasAtomic
   const swapInputAtomic = diff > 0n ? diff : 0n
   const gas =

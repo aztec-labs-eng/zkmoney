@@ -240,7 +240,7 @@ describe("backupAddEta", () => {
 
   it("has nothing for a failed burn or a phase the add never passes through", () => {
     expect(backupAddEta(paid, row("failed"), release, NOW, standard)).toBeUndefined()
-    expect(backupAddEta(paid, row("swapping"), release, NOW, standard)).toBeUndefined()
+    expect(backupAddEta(paid, row("bridging"), release, NOW, standard)).toBeUndefined()
   })
 
   it("counts the relayer steps and the settled depth in slots of the length given", () => {

@@ -88,18 +88,6 @@ test("the pinned deployment lists every bridge of a two-bridge schema 5 manifest
   assert.equal(pinned.tuple.plainWithdrawalExecutor, `0x${"b2".repeat(20)}`)
 })
 
-test("a bridge's stablecoin withdrawal executor reaches its tuple", () => {
-  const manifest = twoBridges()
-  Object.assign(manifest.deployments[0].bridges[0], {
-    stablecoinWithdrawalExecutor: `0x${"a1".repeat(19)}e5`,
-  })
-  const dai = pinnedOxideDeployment(manifest, { portal: DAI_PORTAL }).pinned.tuple
-  const usdc = pinnedOxideDeployment(manifest, { portal: USDC_PORTAL }).pinned.tuple
-
-  assert.equal(dai.stablecoinWithdrawalExecutor, `0x${"a1".repeat(19)}e5`)
-  assert.equal(usdc.stablecoinWithdrawalExecutor, undefined)
-})
-
 test("bridges are found by token, by portal, and as the fee token's", () => {
   const { deployment } = pinnedOxideDeployment(twoBridges(), { portal: DAI_PORTAL })
 
@@ -253,9 +241,10 @@ test("the mainnet tuple read gates the pinned bridge's siblings too", async () =
   )
 })
 
-test("a bridge lists the withdrawal executors its own past publishes named", () => {
+test("a bridge lists its stablecoin executor and the withdrawal executors its own past publishes named", () => {
   const manifest = twoBridges()
   const executor = (byte) => `0x${byte.repeat(20)}`
+  manifest.deployments[0].bridges[0].stablecoinWithdrawalExecutor = executor("d0")
   manifest.deployments[0].revisions = [
     { updatedAt: "2026-09-01T00:00:00.000Z", nameRegistry: executor("99") },
     {
@@ -280,7 +269,7 @@ test("a bridge lists the withdrawal executors its own past publishes named", () 
 
   assert.deepEqual(
     deployment.bridges.map((b) => b.tuple.priorWithdrawalExecutors),
-    [[executor("d1"), executor("d3")], [executor("d2")]],
+    [[executor("d0"), executor("d1"), executor("d3")], [executor("d2")]],
   )
 })
 

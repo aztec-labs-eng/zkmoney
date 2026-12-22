@@ -83,18 +83,9 @@ function checkChains(
   return issues
 }
 
-/** The Across escrow's deployment, which profiles may still bind. The wallet doesn't read it. */
-const EXIT_ROLE = {
-  project: "across",
-  contracts: ["acrossBridgeEscrowFactory"],
-  bridges: ["dai"],
-  optional: true,
-} as const
-
 export const acrossFeature = defineFeature({
   id: "across",
   schema: acrossSchema,
-  oxide: { exit: EXIT_ROLE },
   check: checkChains,
   onChain: ({ multicallHandler, spokePool, chains }) => ({
     l1Contracts: [

@@ -31,7 +31,7 @@ import {
   type UnreadableRotationRow,
 } from "../backup/backupRotations"
 import { createBalanceStore, createBalances, type Balances } from "../balances/balances"
-import { savingsHoldingRef } from "../balances/holdings"
+import { retiredMovesHolding } from "../balances/holdings"
 import { createContacts } from "../contacts/contacts"
 import { createBridgeIns } from "../deposits/bridgeIns"
 import { createSipaDeposits, type SipaDeposit } from "../deposits/sipaDeposits"
@@ -259,8 +259,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const backupFunnel = signIn ? createBackupFunnel({ db }) : null
   const moves = createMoveStore(db, {
     withdrawals: withdrawals.ready,
-    sky: async () =>
-      savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
+    holding: async () =>
+      retiredMovesHolding(await deps.page.chain.holdings.read(), deps.page.config.holdings),
   })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const receiveVisits = signIn ? createReceiveVisits() : null

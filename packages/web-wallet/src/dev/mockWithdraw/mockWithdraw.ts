@@ -57,7 +57,7 @@ type Start = Omit<WithdrawStart, "signing"> & {
 const RECIPIENT: Address = "0x7B3e9c41Ad02f8B5c6e1d7a9f04C3b8e2A61D9f0"
 const LEDGER: Address = "0x2F91c6E0B8D47A3F5E2C19B0D6A8E7F43B1Da4c3"
 const ETHERFI: Address = "0xe7f1a0c4d2b39e85f6a1C0D7B4E29f3a8C5D6e01"
-const ESCROW: Address = "0x5Ca1Ab1e0000000000000000000000000000E5c0"
+const EXECUTOR: Address = "0x5Ca1Ab1e0000000000000000000000000000E5c0"
 const TX = `0x${"9a".repeat(32)}` as Hex
 const ENS_NAME = "rainbow.eth"
 const LOCAL_ID = "wdraw_mock"
@@ -188,7 +188,7 @@ const quoteFor = (amountOut: bigint, decimals: number, proverTip: bigint): Fresh
   proverTip,
 })
 
-/** Oxide's bridge-out quote: the escrow tip, the 1% swap floor, then Across's fee. */
+/** Oxide's bridge-out quote: the release tip, the 1% swap floor, then Across's fee. */
 function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number): BridgeOutPriced {
   const relayerTip = dai("0.05")
   const acrossFee = parseUnits("0.05", ACROSS_INPUT_DECIMALS)
@@ -293,7 +293,7 @@ function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase, now: number)
       minedAt: start + 60_000,
       phaseEnteredAt: now - 45_000,
     }),
-    ...(route.kind !== "direct" && { swapOutput: plan.coin, swapEscrow: ESCROW }),
+    ...(route.kind !== "direct" && { swapOutput: plan.coin }),
     ...(route.kind === "bridge" && {
       bridgeOut: {
         provider: "across" as const,
@@ -302,8 +302,9 @@ function sentRecord({ plan }: WithdrawSent, phase: WithdrawalPhase, now: number)
         minReceived: route.choice.quote.minReceived.toString(),
         acrossFee: route.choice.quote.acrossFee.toString(),
         nonce: TX,
-        recoveryCommitment: TX,
         relayerTip: route.choice.quote.tip.relayerTip.toString(),
+        executor: EXECUTOR,
+        refundTo: LEDGER,
       },
     }),
     ...(terminal && { endTime: start + 3 * 60_000 }),
@@ -520,9 +521,6 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   "status-finalizing": {
     start: status("swap", { phase: "finalizing_l1" }),
   },
-  "status-swapping": {
-    start: status("swap", { phase: "swapping" }),
-  },
   "withdraw-journey": {
     start: journey,
   },
@@ -540,9 +538,6 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   },
   "failed": {
     start: status("direct", { phase: "failed" }),
-  },
-  "recoverable": {
-    start: status("swap", { phase: "recoverable" }),
   },
 }
 
