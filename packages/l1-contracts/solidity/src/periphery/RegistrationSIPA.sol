@@ -27,10 +27,10 @@ import {R1Install} from "./RegistrationSIPATypes.sol";
 
 contract RegistrationSIPA is SIPABase {
   IEntryPoint public constant ENTRY_POINT = ERC4337Utils.ENTRYPOINT_V08;
-  uint256 public constant R1_INSTALL_VERIFICATION_GAS = 155_000;
-  uint256 public constant R1_INSTALL_CALL_GAS_BASE = 390_000;
-  uint256 public constant R1_INSTALL_CALL_GAS_PER_WORD = 145_000;
-  uint256 public constant R1_INSTALL_BATCH_CALL_GAS = 20_000;
+  uint256 public constant R1_INSTALL_VERIFICATION_GAS = 90_000;
+  uint256 public constant R1_INSTALL_CALL_GAS_BASE = 150_000;
+  uint256 public constant R1_INSTALL_CALL_GAS_PER_WORD = 52_000;
+  uint256 public constant R1_INSTALL_BATCH_CALL_GAS = 13_000;
   uint256 public constant R1_INSTALL_MAX_KEYS = 2;
 
   IOxideAccountFactory public immutable ACCOUNT_FACTORY;
