@@ -1,4 +1,4 @@
-import type { Address, Hex, PublicClient } from 'viem';
+import { type Address, type Hex, type PublicClient, parseAbi } from 'viem';
 
 import type { ResolverOperatorArg } from './account_metadata_registry.js';
 import { AccountMetadataRegistryAbi } from './artifacts.js';
@@ -40,3 +40,13 @@ export async function readResolverOperatorHistory(
     logIndex: log.logIndex,
   }));
 }
+
+/**
+ * `ResolverOperatorUpdated` as a registry from before shared secret commitments emits it: the entry holds the
+ * operator's secp256k1 key, the ECDH counterparty of the account's shared secret salts.
+ */
+export const LEGACY_RESOLVER_OPERATOR_EVENT_ABI = parseAbi([
+  'struct K1Point { uint256 x; uint256 y; }',
+  'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
+  'event ResolverOperatorUpdated(address indexed resolverOperator, ResolverOperator entry)',
+]);
