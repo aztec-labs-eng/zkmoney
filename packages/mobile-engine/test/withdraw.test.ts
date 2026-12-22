@@ -80,6 +80,7 @@ function deps(
       withdrawalExecutorAt: (address: Address) => ({ read: async () => EXECUTORS[address] }),
       oxideTuple: {
         read: async () => ({
+          chainId: "1",
           plainWithdrawalExecutor: PLAIN,
           stablecoinWithdrawalExecutor: STABLECOIN,
           portal: PORTAL,
