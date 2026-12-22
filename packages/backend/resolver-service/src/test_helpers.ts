@@ -9,7 +9,7 @@ import {
 
 import type { Address, Hex } from "viem"
 
-import { importOperatorKeys } from "./handover.js"
+import { importOperatorKey } from "./handover.js"
 
 export const CHAIN_ID = 31337
 export const METADATA_REGISTRY: Address = "0x00000000000000000000000000000000000000e2"
@@ -29,8 +29,7 @@ export type OperatorKey = { privateKey: CryptoKey; publicKey: Uint8Array }
 /** A fresh operator key pair, with its private key imported as the gateway imports it. */
 export async function operatorKey(): Promise<OperatorKey> {
   const pair = await generateOperatorKeyPair()
-  const [privateKey] = await importOperatorKeys([pair.privateKey])
-  return { privateKey: privateKey!, publicKey: pair.publicKey }
+  return { privateKey: await importOperatorKey(pair.privateKey), publicKey: pair.publicKey }
 }
 
 /** A shared secret of `ACCOUNT` and its commitment, as the account's record holds it. */

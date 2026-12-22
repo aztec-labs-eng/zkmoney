@@ -2,13 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { loadConfig } from "./config.js"
 
-const CURRENT = `0x${"01".repeat(32)}`
-const RETIRED = `0x${"02".repeat(32)}`
+const KEY = `0x${"01".repeat(32)}`
 const OPERATOR = "0x00000000000000000000000000000000000000e4"
 
 function stubEnv(overrides: Record<string, string>) {
   const env: Record<string, string> = {
-    OXIDE_RESOLVER_PRIVATE_KEY: CURRENT,
+    OXIDE_RESOLVER_PRIVATE_KEY: KEY,
     OXIDE_RESOLVER_OPERATOR_ADDRESS: OPERATOR,
     OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS: "0x00000000000000000000000000000000000000cc",
     OXIDE_RESOLVER_ADDRESS: "0x00000000000000000000000000000000000000aa",
@@ -26,23 +25,23 @@ describe("loadConfig", () => {
     vi.unstubAllEnvs()
   })
 
-  it("reads the operator's current key, then its retired keys, and its address", () => {
-    stubEnv({ OXIDE_RESOLVER_PRIVATE_KEY: `${CURRENT}, ${RETIRED}` })
+  it("reads the operator's key and its address", () => {
+    stubEnv({})
     const config = loadConfig()
     expect({
-      keys: config.operatorPrivateKeys.map((key) => Buffer.from(key).toString("hex")),
+      key: Buffer.from(config.operatorPrivateKey).toString("hex"),
       operator: config.operatorAddress.toString(),
       fromBlock: config.handoverFromBlock,
-    }).toEqual({ keys: ["01".repeat(32), "02".repeat(32)], operator: OPERATOR, fromBlock: 0n })
+    }).toEqual({ key: "01".repeat(32), operator: OPERATOR, fromBlock: 0n })
   })
 
   it.each([
     [
       "a key of 31 bytes",
       { OXIDE_RESOLVER_PRIVATE_KEY: `0x${"01".repeat(31)}` },
-      /32-byte hex keys/,
+      /32-byte hex key/,
     ],
-    ["an empty key", { OXIDE_RESOLVER_PRIVATE_KEY: `${CURRENT},` }, /32-byte hex keys/],
+    ["two keys", { OXIDE_RESOLVER_PRIVATE_KEY: `${KEY},${KEY}` }, /32-byte hex key/],
     [
       "no operator address",
       { OXIDE_RESOLVER_OPERATOR_ADDRESS: "" },
