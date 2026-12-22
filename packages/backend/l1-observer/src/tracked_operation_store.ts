@@ -5,22 +5,16 @@ import { type RowState, type S3Location, S3StateStore, type StateStore, parseRow
 
 const STATE_SCHEMA_VERSION = 1;
 
-export type TrackedKind = 'swap' | 'bridge' | 'refund';
-
 export interface TrackedOperationRow {
   label: string;
-  kind: TrackedKind;
+  kind: 'refund';
   target: Address;
   calldata: Hex;
-  recipient: Address;
-  token: Address;
-  threshold: string;
-  nullifiers?: Hex[];
+  nullifiers: Hex[];
   simulation?: string;
   l2TxHash: string;
   broadcastAt: number;
   firstSeen: number;
-  fundedAt?: number;
   failingSince?: number;
 }
 
@@ -32,8 +26,14 @@ export function emptyTrackedOperationState(): TrackedOperationState {
   return { schemaVersion: STATE_SCHEMA_VERSION, cursorByBroadcaster: {}, processedTxs: {}, rows: [] };
 }
 
+/** Reads the state of any build, and drops the rows of an operation kind that the check does not track. */
 export function parseTrackedOperationState(raw: string, where: string): TrackedOperationState {
-  return parseRowState(raw, { schemaVersion: STATE_SCHEMA_VERSION, what: 'tracked L1 operation' }, where);
+  const state = parseRowState<TrackedOperationRow, typeof STATE_SCHEMA_VERSION>(
+    raw,
+    { schemaVersion: STATE_SCHEMA_VERSION, what: 'tracked L1 operation' },
+    where,
+  );
+  return { ...state, rows: state.rows.filter(row => row.kind === 'refund') };
 }
 
 export class S3TrackedOperationStore extends S3StateStore<TrackedOperationState> {

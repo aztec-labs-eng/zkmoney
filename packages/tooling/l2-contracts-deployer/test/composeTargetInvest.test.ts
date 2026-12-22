@@ -45,11 +45,6 @@ const SAVINGS_BRIDGES = [
 ]
 const BRIDGES = [...SAVINGS_BRIDGES, bridge("weth", WETH_PORTAL, WETH, "1e")]
 const FEATURES = {
-  [SKY]: {
-    project: "sky",
-    bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
-    contracts: { skyEscrowFactory: address("fa"), skyWithdrawalExecutor: address("e5") },
-  },
   "fea-multistep-v6": {
     project: "multistep",
     bridges: {},

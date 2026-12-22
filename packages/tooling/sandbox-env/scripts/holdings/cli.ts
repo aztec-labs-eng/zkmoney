@@ -128,7 +128,7 @@ async function run(session: HoldingsSession, command: SessionCommand) {
           `held ${held.symbol} ${line.held.underlying}`,
         ]
         const moves = line.exitOnly ? "closed" : "open"
-        out(`${line.id}: rail ${line.rail}, ${tokens.join(", ")}, moves in ${moves}`)
+        out(`${line.id}: ${tokens.join(", ")}, moves in ${moves}`)
       }
       return
     case "balance":

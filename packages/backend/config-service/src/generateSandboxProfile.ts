@@ -9,6 +9,7 @@ import {
   WALLET_TOKEN_SYMBOL,
 } from "@obsidion/core/constants"
 import {
+  type ConversionKind,
   deploymentHoldings,
   feeTokenBridge,
   oxideManifestGroups,
@@ -57,13 +58,24 @@ export const SANDBOX_INVEST_PATH = join(PACKAGE_ROOT, "sandbox-invest.json")
 
 /** An investing asset the sandbox lists where its deployment has the asset's bridge. */
 export interface SandboxInvestAsset {
-  /** The row key of the bridge whose token the asset is held as: the bridge is `brg-<bridge>-<label>`. */
+  /** The row key of the bridge whose token the asset is held as. */
   bridge: string
   /** Where the wallet reads the asset's dollar price. A sandbox token names the mainnet token it stands for. */
   price: ConfigInvestPortal["price"]
   /** Where the wallet reads the asset's market figures, as the mainnet coin it stands for. */
   market?: ConfigInvestPortal["market"]
   words: AssetWords
+}
+
+/** A holding of the `bridge` row's token over Main's, which the profile names where the manifest has no feature for it. */
+interface SandboxSavings {
+  bridge: string
+  conversion: ConversionKind
+}
+
+/** By holding id without the deployment's label. */
+const SANDBOX_SAVINGS: Readonly<Record<string, SandboxSavings>> = {
+  "fea-sky": { bridge: "susds", conversion: "DaiUsds" },
 }
 
 export const SANDBOX_PROFILE_ID = "sandbox"
@@ -115,10 +127,7 @@ export interface SandboxProfileInputs {
    * keeps them. Absent, the profile carries none; present, every listed holding needs an entry.
    */
   holdingCopy?: Readonly<Record<string, HoldingWords>>
-  /**
-   * The investing assets, by id. The profile lists each whose bridge the pinned deployment has, and then names what
-   * every portal is to the wallet, so an asset's bridge is none of Main's.
-   */
+  /** The investing assets, by id. The profile lists each whose bridge the pinned deployment has. */
   invest?: Readonly<Record<string, SandboxInvestAsset>>
   /** The profile a cutover retired. */
   retired?: ConfigProfile
@@ -275,7 +284,15 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )),
   ]
 
-  const { holdings, rejected } = deploymentHoldings(deployment)
+  const bridgeOf = (row: string) =>
+    others.find((bridge) => bridge.id === `brg-${row}-${deployment.label}`)
+  const named = Object.entries(SANDBOX_SAVINGS).flatMap(([id, { bridge, conversion }]) => {
+    const held = bridgeOf(bridge)
+    return held
+      ? [{ id: `${id}-${deployment.label}`, portal: held.portal, base: portal, conversion }]
+      : []
+  })
+  const { holdings, rejected } = deploymentHoldings(deployment, named)
   for (const { id, code, detail } of rejected) {
     warn(`sandbox profile: leaving out the holding ${id} (${code}: ${detail})`)
   }
@@ -298,8 +315,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )
 
   const invest = Object.entries(input.invest ?? {}).flatMap(([id, asset]) => {
-    const bridgeId = `brg-${asset.bridge}-${deployment.label}`
-    const bridge = others.find((other) => other.id === bridgeId)
+    const bridge = bridgeOf(asset.bridge)
     return bridge
       ? [
           {
@@ -314,7 +330,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   })
   // Without `portals` the wallet takes every bridge that no feature binds as one of Main's.
   const portals: ConfigVersion["portals"] =
-    invest.length > 0
+    others.length > 0
       ? {
           main: [portal],
           savings: holdings.map(({ id, held, base, conversion }) => ({
@@ -323,12 +339,16 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
             base: base.portal,
             conversion,
           })),
-          invest: invest.map(({ id, portal, price, market }) => ({
-            id,
-            portal,
-            price,
-            ...(market ? { market } : {}),
-          })),
+          ...(invest.length > 0
+            ? {
+                invest: invest.map(({ id, portal, price, market }) => ({
+                  id,
+                  portal,
+                  price,
+                  ...(market ? { market } : {}),
+                })),
+              }
+            : {}),
         }
       : undefined
   const listed = { holdings: holdings.map(({ id }) => id), invest: invest.map(({ id }) => id) }
@@ -382,9 +402,9 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         assets,
         ...(holdings.length > 0 ? { holdings: listed.holdings } : {}),
         ...(words && holdings.length > 0 ? { holdingCopy: words } : {}),
-        ...(portals
+        ...(portals ? { portals } : {}),
+        ...(invest.length > 0
           ? {
-              portals,
               invest: listed.invest,
               investCopy: Object.fromEntries(invest.map(({ id, words }) => [id, words])),
             }

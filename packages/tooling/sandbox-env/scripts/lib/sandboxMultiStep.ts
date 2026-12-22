@@ -120,14 +120,14 @@ async function ensureCreate2Factory(
   })
 }
 
-/** Each external's address and code hash, as the project's variables name them. */
-export async function externalVariables(
+/** Each contract's address and code hash, as the project's variables name them. */
+async function boundVariables(
   client: Pick<PublicClient, "getCode">,
-  externals: Partial<Record<MultiStepExternal, Address>>,
+  bound: Readonly<Record<string, Address | undefined>>,
 ): Promise<Record<string, string>> {
   const variables: Record<string, string> = {}
-  for (const name of MULTI_STEP_EXTERNALS) {
-    const address = externals[name] ?? ABSENT_EXTERNAL
+  for (const [name, address] of Object.entries(bound)) {
+    if (!address) continue
     const code = await client.getCode({ address })
     if (!code || code === "0x") throw new Error(`multistep external ${name} ${address} has no code`)
     variables[`${name}Address`] = address
@@ -136,16 +136,17 @@ export async function externalVariables(
   return variables
 }
 
-/** The project's variables that name Sky's DAI/USDS converter, with which it deploys the skyConverterAdapter. */
-async function skyConverterVariables(
+/** The variables of every external, each one the sandbox lacks as {@link ABSENT_EXTERNAL}. */
+export const externalVariables = (
   client: Pick<PublicClient, "getCode">,
-  daiUsds: Address | undefined,
-): Promise<Record<string, string>> {
-  if (!daiUsds) return {}
-  const code = await client.getCode({ address: daiUsds })
-  if (!code || code === "0x") throw new Error(`the DaiUsds converter ${daiUsds} has no code`)
-  return { skyDaiUsdsAddress: daiUsds.toLowerCase(), skyDaiUsdsCodeHash: keccak256(code) }
-}
+  externals: Partial<Record<MultiStepExternal, Address>>,
+): Promise<Record<string, string>> =>
+  boundVariables(
+    client,
+    Object.fromEntries(
+      MULTI_STEP_EXTERNALS.map((name) => [name, externals[name] ?? ABSENT_EXTERNAL]),
+    ),
+  )
 
 export async function deployMultiStep(params: {
   client: Pick<PublicClient, "getCode" | "getChainId" | "getBlock" | "request">
@@ -155,7 +156,7 @@ export async function deployMultiStep(params: {
   /** Etherplan's state for this sandbox; each chain keeps its own below it. */
   stateRoot: string
   externals?: Partial<Record<MultiStepExternal, Address>>
-  /** Mainnet's DAI/USDS converter, which a Sky move converts through. */
+  /** Sky's DAI/USDS converter. Naming it deploys the skyConverterAdapter. */
   skyDaiUsds?: Address
 }): Promise<SandboxFeature> {
   await ensureCreate2Factory(params.client)
@@ -163,7 +164,9 @@ export async function deployMultiStep(params: {
     params.client.getChainId(),
     params.client.getBlock({ blockNumber: 0n }),
     externalVariables(params.client, params.externals ?? {}),
-    skyConverterVariables(params.client, params.skyDaiUsds),
+    boundVariables(params.client, {
+      skyDaiUsds: params.skyDaiUsds?.toLowerCase() as Address | undefined,
+    }),
   ])
   const contracts = await applyOxideFeature({
     project: MULTI_STEP_KEY,
@@ -216,27 +219,51 @@ export const MULTI_STEP_CONTRACTS: Readonly<
 }
 
 /**
- * The project's contracts with its constructor arguments, deployed one by one: the E2E world's in-process L1 runs
- * no Etherplan. Its externals are mainnet's, so it takes an L1 that holds mainnet's contracts.
+ * The project's contracts with its constructor arguments, deployed one by one: all of them, or the `contracts` named.
+ * The E2E world's in-process L1 runs no Etherplan.
  */
 export async function deployMultiStepContracts(params: {
   client: ExtendedViemWalletClient
-  externals: Record<MultiStepExternal, Address>
-  skyDaiUsds: Address
+  /** Every external that the deployed contracts bind. */
+  bound: Partial<Record<MultiStepExternal | "skyDaiUsds", Address>>
+  contracts?: readonly string[]
 }): Promise<SandboxFeature> {
-  const { client, externals } = params
-  const bound = { ...externals, skyDaiUsds: params.skyDaiUsds }
+  const { client, bound, contracts: ids = Object.keys(MULTI_STEP_CONTRACTS) } = params
   const contracts: Record<string, Address> = {}
   // One at a time: each deployment takes the client's next nonce.
-  for (const [id, { abi, bytecode, binds }] of Object.entries(MULTI_STEP_CONTRACTS)) {
-    const args = binds.map((external) => bound[external])
+  for (const id of ids) {
+    const { abi, bytecode, binds } = MULTI_STEP_CONTRACTS[id]!
+    const args = binds.map((external) => {
+      const address = bound[external]
+      if (!address) throw new Error(`the multistep ${id} binds ${external}, which has no address`)
+      return address
+    })
     contracts[id] = (
       await deployL1Contract(client, abi, bytecode, args)
     ).address.toString() as Address
   }
-  const [variables, sky] = await Promise.all([
-    externalVariables(client, externals),
-    skyConverterVariables(client, params.skyDaiUsds),
-  ])
-  return multiStepFeature(contracts, { ...variables, ...sky })
+  return multiStepFeature(contracts, await boundVariables(client, bound))
 }
+
+/**
+ * The contracts of an L1 without mainnet's: the executor, which pays a withdrawal in its own token, with the adapters
+ * of what the sandbox deployed there. `skyDaiUsds` is Sky's converter, and `weth` the token a withdrawal pays out as ETH.
+ */
+export const sandboxMultiStepContracts = ({
+  skyDaiUsds,
+  weth,
+}: {
+  skyDaiUsds?: Address
+  weth?: Address
+}): string[] => [
+  "multiStepExecutor",
+  ...(skyDaiUsds ? ["erc4626Adapter", "portalDepositAdapter", "skyConverterAdapter"] : []),
+  ...(weth ? ["wethAdapter"] : []),
+]
+
+/** Deploys {@link sandboxMultiStepContracts}. */
+export const deploySandboxMultiStep = (
+  client: ExtendedViemWalletClient,
+  bound: { skyDaiUsds?: Address; weth?: Address },
+): Promise<SandboxFeature> =>
+  deployMultiStepContracts({ client, bound, contracts: sandboxMultiStepContracts(bound) })

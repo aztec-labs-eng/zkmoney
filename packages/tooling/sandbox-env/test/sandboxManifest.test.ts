@@ -17,7 +17,6 @@ import {
   sandboxManifest,
   sandboxPortal,
   sandboxTuple,
-  skyOutputs,
   upsertDeployment,
   withDeploymentFeature,
   type OxideSandboxOutputs,
@@ -46,10 +45,7 @@ const REQUIRED_ENTRY_FIELDS = [
   "frozenNotesRefundVkSha256",
   "frozenDepositsRefundVkSha256",
   "unprocessedDepositRefundVkSha256",
-  "depositSubsidy",
-  "withdrawalSubsidy",
   "proverSubsidy",
-  "plainWithdrawalExecutor",
   "operationExecutor",
   "fpcBeneficiary",
   "fpcBeneficiarySalt",
@@ -69,7 +65,6 @@ const REQUIRED_ENTRY_FIELDS = [
   "nitroValidator",
   "accountFactory",
   "entryPoint",
-  "paymaster",
   "ensDomain",
   "ensNode",
   "resolverGatewayUrl",
@@ -83,7 +78,6 @@ const outputs = (n: string): OxideSandboxOutputs => ({
   registry: L1("3"),
   accountMetadataRegistry: L1("f"),
   accountFactory: L1("4"),
-  paymaster: L1("5"),
   depositSIPAFactory: L1("6"),
   registrationSIPAFactory: L1("6"),
   addPasskeySIPAFactory: L1("6"),
@@ -94,10 +88,7 @@ const outputs = (n: string): OxideSandboxOutputs => ({
   portal: L1(n),
   forwardingTable: "0x" + "fb".repeat(20),
   feeToken: L1("2"),
-  depositSubsidy: L1("9"),
-  withdrawalSubsidy: L1("b"),
   proverSubsidy: L1("a"),
-  plainWithdrawalExecutor: L1("7"),
   operationExecutor: L1("1"),
   l2Token: L2(n),
   l2Broadcaster: L2("b"),
@@ -150,7 +141,6 @@ describe("sandboxDeployment", () => {
       fpcBeneficiarySalt: META.fpcBeneficiarySalt,
     })
     expect(entry.deployedAt).toBe(entry.updatedAt)
-    expect(deployment).not.toHaveProperty("swapEscrowFactoryV2")
     expect(deployment.bridges[0]).not.toHaveProperty("fpcFunder")
     const { namePortal: _absent, ...bare } = outputs("1")
     expect(sandboxDeployment(bare, META).namePortal).toBe(L1("0"))
@@ -176,44 +166,29 @@ describe("sandboxDeployment", () => {
         portal: L1("1"),
         token: L1("2"),
         l2Token: L2("1"),
-        plainWithdrawalExecutor: L1("7"),
-        depositSubsidy: L1("9"),
+        proverSubsidy: L1("a"),
       }),
     ])
     expect(deployment.bridges[0]).not.toHaveProperty("forwardingTable")
     expect(deployment.bridges[0]).not.toHaveProperty("label")
   })
 
-  it("refuses a zero subsidy or executor, which the relayer would refuse at start", () => {
-    for (const key of [
-      "depositSubsidy",
-      "withdrawalSubsidy",
-      "proverSubsidy",
-      "plainWithdrawalExecutor",
-    ] as const) {
-      expect(() => sandboxDeployment({ ...outputs("1"), [key]: L1("0") }, META), key).toThrow(
-        new RegExp(key),
+  it("refuses a zero prover subsidy, which the relayer would refuse at start", () => {
+    for (const proverSubsidy of [L1("0"), "0x0"])
+      expect(() => sandboxDeployment({ ...outputs("1"), proverSubsidy }, META)).toThrow(
+        /proverSubsidy/,
       )
-    }
-    expect(() => sandboxDeployment({ ...outputs("1"), withdrawalSubsidy: "0x0" }, META)).toThrow(
-      /withdrawalSubsidy/,
-    )
   })
 
   it("parses with the wallet reader", () => {
-    const deployment = sandboxDeployment(
-      { ...outputs("1"), swapEscrowFactoryV2: L1("5") },
-      { ...META, gitSha: "A".repeat(40) },
-    )
+    const deployment = sandboxDeployment(outputs("1"), { ...META, gitSha: "A".repeat(40) })
     const { tuple } = extractPinnedOxideEnvTuple(sandboxManifest([deployment]), {
       portal: L1("1"),
     })
     expect(tuple.version).toBe("sandbox")
     expect(tuple.registry).toBe(L1("3"))
-    expect(tuple.swapEscrowFactoryV2).toBe(L1("5"))
     expect(tuple.gitSha).toBe("a".repeat(40))
     expect(tuple.sipaRecoveryProtocol).toBe("account")
-    expect(tuple.plainWithdrawalExecutor).toBe(L1("7"))
     expect(tuple.l2Broadcaster).toBe(L2("b"))
     expect(tuple.forwardingTable).toBe("0x" + "fb".repeat(20))
     expect(tuple.feeToken).toBe(L1("2"))
@@ -259,11 +234,8 @@ describe("upsertDeployment", () => {
     const a = sandboxDeployment(outputs("1"), { ...META, ensNode: "" })
     const live = sandboxManifest([a])
     expect(() =>
-      upsertDeployment(
-        live,
-        sandboxDeployment({ ...outputs("1"), plainWithdrawalExecutor: L1("f") }, META),
-      ),
-    ).toThrow(/frozen field plainWithdrawalExecutor/)
+      upsertDeployment(live, sandboxDeployment({ ...outputs("1"), proverSubsidy: L1("f") }, META)),
+    ).toThrow(/frozen field proverSubsidy/)
     const moved = upsertDeployment(
       live,
       sandboxDeployment(outputs("1"), { ...META, enclaveUrl: "http://x/rpc", ensNode: L2("1") }),
@@ -356,25 +328,25 @@ describe("sandboxPortal", () => {
 
 describe("a deployment with two bridges", () => {
   const A = (n: string) => "0x" + n.repeat(20)
-  const SKY_FACTORY = A("61")
+  const CONTRACTS = {
+    multiStepExecutor: A("70"),
+    erc4626Adapter: A("71"),
+    portalDepositAdapter: A("72"),
+    skyConverterAdapter: A("73"),
+  }
   const twoRows = (n = "1"): OxideSandboxOutputs => ({
     ...outputs(n),
-    ...skyOutputs({
-      daiRow: "dai",
-      bridge: {
+    bridges: [
+      {
         key: "susds",
         token: A("5d"),
         portal: A(`5${n}`),
         l2Token: L2("5"),
         deployedAtBlock: "42",
-        depositSubsidy: A("62"),
-        withdrawalSubsidy: A("5f"),
         proverSubsidy: A("60"),
-        plainWithdrawalExecutor: A("5a"),
       },
-      skyWithdrawalExecutor: A("5e"),
-      skyEscrowFactory: SKY_FACTORY,
-    }),
+    ],
+    features: { multistep: { project: "multistep", bridges: {}, contracts: CONTRACTS } },
   })
 
   it("serves one schema 5 deployment whose bridges are the table's rows, the fee token's last", () => {
@@ -388,11 +360,7 @@ describe("a deployment with two bridges", () => {
       l2Broadcaster: L2("b"),
       enclaveUrl: META.enclaveUrl,
       features: {
-        "fea-sky-sandbox": {
-          project: "sky",
-          bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
-          contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: SKY_FACTORY },
-        },
+        "fea-multistep-sandbox": { project: "multistep", bridges: {}, contracts: CONTRACTS },
       },
     })
     expect(deployment!.bridges).toEqual([
@@ -402,14 +370,12 @@ describe("a deployment with two bridges", () => {
         token: A("5d"),
         underlying: A("5d"),
         deployedAtBlock: "42",
-        depositSubsidy: A("62"),
-        plainWithdrawalExecutor: A("5a"),
+        proverSubsidy: A("60"),
       }),
       expect.objectContaining({
         bridgeId: "brg-dai-sandbox",
         portal: L1("1"),
         token: L1("2"),
-        depositSubsidy: L1("9"),
       }),
     ])
     expect(newestPortal(doc)).toBe(L1("1"))
@@ -426,19 +392,17 @@ describe("a deployment with two bridges", () => {
       forwardingTable: dai.forwardingTable,
       enclaveUrl: dai.enclaveUrl,
       l2Broadcaster: dai.l2Broadcaster,
-      plainWithdrawalExecutor: A("5a"),
       bridgeKey: "susds",
       bridgeId: "brg-susds-sandbox",
       features: dai.features,
     })
     expect(dai.bridgeKey).toBe("dai")
-    expect(sky.skyEscrowFactory).toBeUndefined()
     expect(sky.features).toEqual([
       {
-        id: "fea-sky-sandbox",
-        project: "sky",
-        bridges: { sUsds: "brg-susds-sandbox", dai: "brg-dai-sandbox" },
-        contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: SKY_FACTORY },
+        id: "fea-multistep-sandbox",
+        project: "multistep",
+        bridges: {},
+        contracts: CONTRACTS,
         variables: {},
       },
     ])
@@ -447,37 +411,21 @@ describe("a deployment with two bridges", () => {
     ).toEqual([A("51")])
   })
 
-  it("serves the stablecoin withdrawal executor and subsidy on the fee token's bridge alone", () => {
-    const outputs = {
-      ...twoRows(),
-      stablecoinWithdrawalExecutor: A("5b"),
-      stablecoinWithdrawalSubsidy: A("5c"),
-    }
-    const { bridges } = sandboxDeployment(outputs, META)
-    const [dai] = bridges.filter((bridge) => bridge.portal === L1("1"))
-    const [sky] = bridges.filter((bridge) => bridge.portal === A("51"))
-    expect(dai).toMatchObject({
-      stablecoinWithdrawalExecutor: A("5b"),
-      stablecoinWithdrawalSubsidy: A("5c"),
-    })
-    expect(sky).toBeDefined()
-    expect(sky).not.toHaveProperty("stablecoinWithdrawalExecutor")
-    expect(sky).not.toHaveProperty("stablecoinWithdrawalSubsidy")
-  })
-
-  it("reads as one Sky escrow holding of the sUSDS bridge, moved to and from the fee token's", () => {
+  it("carries the savings portal a profile names, moved to and from the fee token's bridge", () => {
     const doc = sandboxManifest([sandboxDeployment(twoRows(), META)])
     const { deployment } = pinnedOxideDeployment(doc, { portal: L1("1") })
-    const { holdings, rejected } = deploymentHoldings(deployment)
+    const { holdings, rejected } = deploymentHoldings(deployment, [
+      { id: "fea-sky-sandbox", portal: A("51"), base: L1("1"), conversion: "DaiUsds" },
+    ])
     expect(rejected).toEqual([])
     expect(holdings).toHaveLength(1)
     expect(holdings[0]).toMatchObject({
       id: "fea-sky-sandbox",
-      rail: "skyEscrow",
+      conversion: "DaiUsds",
       l2Token: L2("5"),
       held: { underlying: A("5d"), portal: A("51") },
       base: { underlying: L1("2"), portal: L1("1") },
-      escrow: { factory: SKY_FACTORY, withdrawalExecutor: A("5e") },
+      executor: { id: "fea-multistep-sandbox", address: A("70") },
     })
   })
 
@@ -509,7 +457,7 @@ describe("a deployment with two bridges", () => {
 
   it("refuses a feature that binds no bridge of the deployment, and a row listed twice", () => {
     const stray = twoRows()
-    stray.features!.sky!.bridges.sUsds = "usdc"
+    stray.features!.multistep!.bridges.destination = "usdc"
     expect(() => sandboxDeployment(stray, META)).toThrow(/binds usdc/)
     const twice = twoRows()
     twice.bridges![0]!.key = "dai"
@@ -550,10 +498,10 @@ describe("a deployment with two bridges", () => {
 
   it("publishes feature variables and sets a feature on every bridge of its deployment", () => {
     const rows = twoRows()
-    rows.features!.sky!.variables = { mode: "stake" }
+    rows.features!.multistep!.variables = { mode: "stake" }
     const live = sandboxManifest([sandboxDeployment(rows, META)])
     expect(live.deployments[0]!.features).toMatchObject({
-      "fea-sky-sandbox": { variables: { mode: "stake" } },
+      "fea-multistep-sandbox": { variables: { mode: "stake" } },
     })
     const migration = (source: string) => ({
       project: "migration",
@@ -578,7 +526,7 @@ describe("a deployment with two bridges", () => {
     )
     const [deployment] = moved.deployments
     expect(Object.keys(deployment!.features as object)).toEqual([
-      "fea-sky-sandbox",
+      "fea-multistep-sandbox",
       "fea-migration-b-sandbox",
     ])
     expect(

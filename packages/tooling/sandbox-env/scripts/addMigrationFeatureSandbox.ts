@@ -15,11 +15,7 @@ import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { deployMigrationExecutor } from "@obsidion/l1-contracts/deploy/deploy_migration_executor.js"
 import { findMigrationFeature, type DeploymentFeature } from "@obsidion/l1-contracts/migration.js"
-import {
-  DepositSubsidyAbi,
-  MigrationSubsidyAbi,
-  MintableTokenAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+import { MigrationSubsidyAbi, MintableTokenAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   formatUnits,
   getAddress,
@@ -32,6 +28,7 @@ import {
 } from "viem"
 import { foundry } from "viem/chains"
 import { atomicWrite } from "./lib/atomicWrite.js"
+import { deployMockPriceFeed } from "./lib/sandboxPriceFeed.js"
 import { oxideManifestEntries } from "@obsidion/core/oxide"
 import {
   newestPortal,
@@ -86,8 +83,8 @@ source portal is sUSDS. The source and destination portals must have the same un
   --min <amount>                 setConfig minMigratedAmount, in fee-token units (default: 1)
   --redeploy                     Deploy a new executor also when the manifest lists one for the
                                  source portal (default: use the listed one)
-  --price-feed <address>         ETH/USD feed of the subsidy (default: the destination deposit
-                                 subsidy's PRICE_FEED)
+  --price-feed <address>         ETH/USD feed of the subsidy (default: a new mock that answers
+                                 $3,000)
   --manifestPath <path>          Sandbox manifest (default: ${SANDBOX_MANIFEST_PATH})
 
 Env: L1_RPC_URL (default ${DEFAULT_L1_RPC_URL}), L1_PRIVATE_KEY (default: Anvil account #0, the
@@ -210,14 +207,7 @@ async function main(): Promise<void> {
     }
     const priceFeed = values["price-feed"]
       ? requireAddress(values["price-feed"], "--price-feed")
-      : await client.readContract({
-          address: requireAddress(
-            String(entry.depositSubsidy),
-            `bridge ${bridgeId} depositSubsidy`,
-          ),
-          abi: DepositSubsidyAbi,
-          functionName: "PRICE_FEED",
-        })
+      : (await deployMockPriceFeed(client)).toString()
     const deployed = await deployMigrationExecutor(client, {
       sourcePortal: EthAddress.fromString(source),
       destinationPortal: EthAddress.fromString(destination),
