@@ -89,3 +89,4 @@ The copy of a document in this repository is authoritative. Some documents also 
 
 - [`proposals/web-wallet-refactor-preamble.md`](proposals/web-wallet-refactor-preamble.md): the process every refactor task follows.
 - [`proposals/web-wallet-rewrite.md`](proposals/web-wallet-rewrite.md): the lessons, target architecture, review findings and debt that the preamble cites.
+- [`proposals/onchain-payment-requests-tldr.md`](proposals/onchain-payment-requests-tldr.md): payment requests, split shares and replies as encrypted posts on the L2 `Noticeboard`, and the removal of XMTP. Draft, and the short version of [`proposals/onchain-payment-requests.md`](proposals/onchain-payment-requests.md).
