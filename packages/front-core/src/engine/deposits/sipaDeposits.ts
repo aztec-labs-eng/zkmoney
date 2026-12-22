@@ -281,12 +281,15 @@ export interface SipaDeposit {
    */
   heldBalances?: Record<string, string>
   /**
-   * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
-   * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is
-   * only ever the log's. A bridge fill's is its relayer: `depositFunder` reads who sent a deposit.
+   * On-chain funding attribution, read from the token's `Transfer(to = sipa)`, or for ETH from the
+   * transaction that paid the SIPA. The self-initiated flow also stamps `fundingTxHash` from its own
+   * receipt, which lands first; the sender address is only ever the chain's. A bridge fill's is its
+   * relayer: `depositFunder` reads who sent a deposit.
    */
   fundingTxHash?: Hash
   fundingFromAddress?: Address
+  /** The first sweep was read for who sent its ETH, found or not: it is never read again. */
+  ethSenderRead?: true
   /**
    * Ticker of the token the sweep takes: what the funder sent, or the balance the sweep picks
    * when several accepted tokens were sent. `tokenSymbol` is the credited token once swept.

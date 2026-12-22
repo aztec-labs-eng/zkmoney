@@ -4,7 +4,15 @@
  * SIPA's funding — the deposit rail, the registration tick, the manual sweep — asks here and gets
  * the same answer.
  */
-import { getAddress, zeroAddress, type Address, type Hash, type PublicClient } from "viem"
+import {
+  getAddress,
+  parseAbi,
+  parseEventLogs,
+  zeroAddress,
+  type Address,
+  type Hash,
+  type PublicClient,
+} from "viem"
 import { SIPA_SWAP_MAX_SLIPPAGE_BPS } from "@obsidion/core/constants"
 import { NATIVE_ETH as ROUTE_ETH } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
@@ -192,6 +200,37 @@ export function firstFunding(
       first = { transfer, token: fundingTokens[i] }
   })
   return first
+}
+
+/** How far before its sweep an ETH payment is looked for: the relayer sweeps within a few blocks. */
+const ETH_FUNDING_BLOCKS = 10n
+
+const WRAPPED = parseAbi(["event Deposit(address indexed dst, uint256 wad)"])
+
+/**
+ * The transaction that sent `sipa` most of the ETH its sweep `sweepTxHash` wrapped, which dust sent
+ * beside it cannot pass for. ETH leaves no log, so this reads back through the blocks before the
+ * sweep, which any node serves, unlike a past balance. Undefined when the sweep wrapped none, came
+ * later than that, or took what a contract paid: no transaction then names the SIPA.
+ */
+export async function readEthSender(
+  publicClient: Pick<PublicClient, "getTransactionReceipt" | "getBlock">,
+  sipa: Address,
+  sweepTxHash: Hash,
+): Promise<{ from: Address; txHash: Hash } | undefined> {
+  const isSipa = (address: string | null) => address?.toLowerCase() === sipa.toLowerCase()
+  const { logs, blockNumber } = await publicClient.getTransactionReceipt({ hash: sweepTxHash })
+  const wrap = parseEventLogs({ abi: WRAPPED, logs }).find((log) => isSipa(log.args.dst))
+  if (!wrap) return undefined
+  for (let back = 1n; back <= ETH_FUNDING_BLOCKS; back++) {
+    const { transactions } = await publicClient.getBlock({
+      blockNumber: blockNumber - back,
+      includeTransactions: true,
+    })
+    const tx = transactions.find((t) => isSipa(t.to) && t.value * 2n > wrap.args.wad)
+    if (tx) return { from: getAddress(tx.from), txHash: tx.hash }
+  }
+  return undefined
 }
 
 /** What a sweep took out of a SIPA: the token, and every funding transfer of it the sweep settled. */

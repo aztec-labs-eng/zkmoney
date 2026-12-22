@@ -72,6 +72,8 @@ export type SipaDepositEvent =
   | { type: "fundingRead"; funding: "bridge"; lookupUntil?: number }
   /** The bridge named the fill's origin call, disagreed with the fill, or never answered. */
   | { type: "fundingLookupEnded" }
+  /** Who sent the ETH the first sweep took; no `sender` when nobody could be named. */
+  | { type: "ethSenderRead"; sender?: { from: Address; txHash: Hash } }
   /** A sweep this wallet sent, or one the registration's detection saw. */
   | { type: "sweepSent"; txHash: Hash }
   /**
@@ -521,6 +523,18 @@ export function sipaDepositTransition(
         ...(stamped ? { walletAddress } : {}),
         funding: "bridge",
         ...(event.lookupUntil !== undefined ? { fundingLookupUntil: event.lookupUntil } : {}),
+      }
+    }
+    case "ethSenderRead": {
+      const { sender } = event
+      if (!sender || record.fundingFromAddress) return { ...record, ethSenderRead: true }
+      return {
+        ...record,
+        ethSenderRead: true,
+        fundingFromAddress: sender.from,
+        // What this device's own funding stamped stays.
+        fundingTxHash: record.fundingTxHash ?? sender.txHash,
+        walletAddress: record.walletAddress ?? sender.from,
       }
     }
     case "fundingLookupEnded": {

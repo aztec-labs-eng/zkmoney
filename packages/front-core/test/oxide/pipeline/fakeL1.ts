@@ -130,6 +130,14 @@ export class FakeL1 {
   readonly client: PublicClient
   private readonly logs: Log[] = []
   private readonly balances = new Map<string, bigint>()
+  /** Every ETH transfer: a block's transactions. */
+  private readonly ether: {
+    tx: Hex
+    from: Address
+    via: Address
+    amount: bigint
+    block: bigint
+  }[] = []
   private readonly abis = new Map<string, Abi>([[MULTICALL3, multicall3Abi as Abi]])
   private readonly own = new Map<string, ContractState>()
   private readonly clones = new Map<string, CloneArgs>()
@@ -234,11 +242,18 @@ export class FakeL1 {
     })
   }
 
-  /** `from` sends `amount` of `token` to `to`; ETH has no log. */
-  transfer(token: Address, from: Address, to: Address, amount: bigint, block?: bigint): Hex {
+  /** `from` sends `amount` of `token` to `to`; ETH has no log. `via`: the contract that paid it. */
+  transfer(
+    token: Address,
+    from: Address,
+    to: Address,
+    amount: bigint,
+    block?: bigint,
+    via = to,
+  ): Hex {
     const tx = this.tx()
-    if (token !== ETH)
-      this.emit(token, erc20Abi as Abi, "Transfer", { from, to, value: amount }, { tx, block })
+    if (token === ETH) this.ether.push({ tx, from, via, amount, block: block ?? this.head })
+    else this.emit(token, erc20Abi as Abi, "Transfer", { from, to, value: amount }, { tx, block })
     this.setBalance(from, token, this.balanceOf(from, token) - amount)
     this.setBalance(to, token, this.balanceOf(to, token) + amount)
     return tx
@@ -508,7 +523,11 @@ export class FakeL1 {
           hash: pad(toHex(block), { size: 32 }),
           parentHash: pad("0x0", { size: 32 }),
           timestamp: toHex(this.timeOf(block)),
-          transactions: [],
+          transactions: this.ether
+            .filter((t) => t.block === block)
+            .map((t) =>
+              list[1] ? { hash: t.tx, from: t.from, to: t.via, value: toHex(t.amount) } : t.tx,
+            ),
           logsBloom: null,
         }
       }
