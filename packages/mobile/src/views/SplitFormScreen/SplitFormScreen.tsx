@@ -73,7 +73,7 @@ export function SplitFormScreen({ engine, account, total, note, onBack, onCreate
     shown.current = created
     onCreated(created)
   })
-  const act: Act = (action) => void engine.request("splitFormAction", action)
+  const act: Act = (action) => engine.request("splitFormAction", action)
 
   if (!form)
     return (
@@ -121,7 +121,8 @@ export function SplitFormScreen({ engine, account, total, note, onBack, onCreate
   )
 }
 
-type Act = (action: SplitFormAction) => void
+/** Sends one of the form's actions; settles with the engine's reply and never rejects. */
+type Act = (action: SplitFormAction) => Promise<unknown>
 
 /** `text` with each `{key}` replaced by its node, as the web's `fmtNodes`. */
 const fillNodes = (text: string, nodes: Readonly<Record<string, ReactNode>>) =>
@@ -584,7 +585,7 @@ function Amount({
 }: {
   value: string
   label: string
-  onChange(value: string): void
+  onChange(value: string): Promise<unknown>
 }) {
   const { color } = usePalette()
   const [typed, setTyped] = useEchoed(value, onChange)
@@ -623,7 +624,7 @@ function NameInput({
   label: string
   /** The longest name a split carries: the field cuts a longer one. */
   maxBytes: number
-  onChange(value: string): void
+  onChange(value: string): Promise<unknown>
 }) {
   const { color } = usePalette()
   const [typed, setTyped] = useEchoed(value, onChange, (text) => text.trim())
