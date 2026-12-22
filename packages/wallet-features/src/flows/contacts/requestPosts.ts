@@ -9,6 +9,7 @@ import {
   loadRecords,
   operationRows,
   signerKitOf,
+  task,
   type OperationRecord,
   type Page,
   type PaymentRequest,
@@ -17,6 +18,7 @@ import {
   type Requests,
   type Session,
   type StoredRequest,
+  type Task,
 } from "@obsidion/front-core/headless"
 import {
   AccountMessages,
@@ -198,8 +200,8 @@ export async function sendRequest(
 
 /**
  * Tells the requester of incoming request `row` that the account won't pay it. It resolves once the
- * send began. The request goes once the decline's hash is saved, so one that never went out stays
- * open to decline again.
+ * send began. `requestDeclines` closes the request once the message lands, so one whose message never
+ * did stays open to decline again.
  */
 export async function sendDecline(session: PostSession, row: StoredRequest): Promise<void> {
   const operationId = declineOperationId(row.id)
@@ -210,27 +212,38 @@ export async function sendDecline(session: PostSession, row: StoredRequest): Pro
   )
   void bestEffort(
     "request.undeclined",
-    runBegunOperation(session, flowCancelled(session.page.platform), operationId, async () => {
+    runBegunOperation(session, flowCancelled(session.page.platform), operationId, async (op) => {
       const kit = await signerKitOf(session)
       const address = row.requesterAddress ?? (await addressOf(session, row.contactTag))
       const posts = await openPosts(session, kit)
-      const sent = async (txHash: string) => {
-        await session.requests.all()
-        await session.db.write(async (w) => {
-          if (!(await session.operations.apply(operationId, { type: "sent", txHash }, w)))
-            throw new WalletError("invariant", "operation: no record for its sent")
-          await session.requests.decline(row.id, w)
-        })
-      }
       await sendPosts(
         session,
         kit,
         [await posts.to(address, { type: "declined", requestId: row.id }), await fillerPost()],
-        { operationId, sent },
+        op,
       )
     }),
   )
 }
+
+/** Closes each incoming request whose decline landed, also one that an earlier page sent. */
+export const requestDeclines = ({
+  operations,
+  requests,
+}: Pick<PostSession, "operations" | "requests">): Task =>
+  task("requestDeclines", {
+    needs: {},
+    on: { operations: operations.view },
+    every: "once",
+    run: async ({ operations: { records } }) => {
+      const landed = new Set(
+        records.filter((o) => o.state === "settled").map(({ operationId }) => operationId),
+      )
+      for (const { id, direction, status } of await requests.all())
+        if (direction === "incoming" && status === "pending" && landed.has(declineOperationId(id)))
+          await requests.decline(id)
+    },
+  })
 
 /** Where the message about a request stands; undefined once there is nothing to wait for or retry. */
 export type RequestPostState = "sending" | "failed" | "declining"
@@ -246,8 +259,10 @@ export function requestPostState(
 ): RequestPostState | undefined {
   if (row.status !== "pending") return undefined
   const stateOf = (id: string) => operations.find((o) => o.operationId === id)?.state
-  if (row.direction === "incoming")
-    return stateOf(declineOperationId(row.id)) === "local" ? "declining" : undefined
+  if (row.direction === "incoming") {
+    const decline = stateOf(declineOperationId(row.id))
+    return decline === "local" || decline === "sent" ? "declining" : undefined
+  }
   if (!row.operationId || row.payerAddress) return undefined
   const state = stateOf(row.operationId)
   if (state === "local") return "sending"

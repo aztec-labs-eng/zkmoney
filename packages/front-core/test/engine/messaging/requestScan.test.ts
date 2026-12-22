@@ -7,7 +7,18 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { WalletError } from "@obsidion/core/errors"
-import { AccountMessages, answerPost, type ContractClasses } from "@obsidion/sdk"
+import {
+  AccountMessages,
+  answerPost,
+  bundledLinkLocator,
+  type ContractClasses,
+  LinkKind,
+  linkRecordPayloads,
+  linkSecret,
+  linkTag,
+  sealLinkPayload,
+} from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { bundledNoticeboard } from "../../../../sdk/src/services/noticeboard/noticeboard"
 import {
@@ -18,6 +29,13 @@ import {
   encodeRequestMessage,
   type RequestMessage,
 } from "../../../src/core/paymentRequest/requestMessages"
+import {
+  encodeSplit,
+  type Split,
+  splitLinkKey,
+  splitShareRequestId,
+  splitShareRows,
+} from "../../../src/core/split"
 import { createRequests } from "../../../src/engine/messaging/requests"
 import { scanRequests, type RequestScanDeps } from "../../../src/engine/messaging/requestScan"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -46,6 +64,14 @@ async function person(tag: string) {
   return { tag, account, address: account.getAddress(), secret: Fr.random() }
 }
 
+/** Every contract at its bundled class. */
+const classes: ContractClasses = {
+  getArtifactForClass: (id, contract) => bundledOf(contract).getArtifactForClass(id, contract),
+  getKnownClassIds: (contract) => bundledOf(contract).getKnownClassIds(contract),
+}
+const bundledOf = (contract: string) =>
+  contract === DEFAULT_CONTRACTS.linkLocator ? bundledLinkLocator : bundledNoticeboard
+
 const messagesOf = ({ account, secret }: Person) =>
   new AccountMessages({
     account,
@@ -71,7 +97,7 @@ async function device(who: Person, over: Partial<RequestScanDeps> = {}) {
     const ready = {
       wallet: { node: board.node as unknown as AztecNode, networkId: NETWORK },
       account: who.account,
-      contractService: bundledNoticeboard as unknown as ContractClasses,
+      contractService: classes,
       token: { metadata: TOKEN },
     }
     const deps = {
@@ -109,6 +135,28 @@ async function ask(from: Person, to: Person) {
   await post(from, to.address, { type: "request", request })
   const copy = { type: "ownCopy", request, to: { tag: to.tag, address: to.address.toString() } }
   await board.add(await messagesOf(from).ownCopy(encodeRequestMessage(copy as RequestMessage)))
+}
+
+/** Publishes `from`'s first split, one share owed by each of `payers`, and returns its seed. */
+async function publishSplit(from: Person, payers: Person[], over: Partial<Split> = {}) {
+  const split: Split = {
+    createdAt: 1,
+    note: "Cabin",
+    token: TOKEN,
+    requester: { tag: from.tag, address: from.address.toString() },
+    mineAtomic: 0n,
+    shares: payers.map(({ tag }) => ({ payer: { tag }, amountAtomic: 7n, state: "owed" })),
+    cancelled: false,
+    ...over,
+  }
+  const key = splitLinkKey(from.secret, 0)
+  const tag = await linkTag(await linkSecret(LinkKind.Split, key.seed))
+  for (const part of linkRecordPayloads({ version: 1, bytes: encodeSplit(split) }))
+    await board.add({ tag, payload: sealLinkPayload(LinkKind.Split, key, part) }, [
+      bundledLinkLocator,
+      DEFAULT_CONTRACTS.linkLocator,
+    ])
+  return { split, seed: key.seed }
 }
 
 describe("scanRequests", () => {
@@ -174,6 +222,60 @@ describe("scanRequests", () => {
     const reloaded = atAlice.reload()
     await reloaded.scan()
     expect((await reloaded.requests.all())[0]?.status).toBe("declined")
+  })
+
+  it("files a split's share at the person it names", async () => {
+    const [alice, bob] = [await person("alice"), await person("bob")]
+    const { seed } = await publishSplit(alice, [bob])
+    await post(alice, bob.address, { type: "splitShare", splitSeed: seed, share: 0 })
+    const atBob = await device(bob)
+    await atBob.scan()
+    expect(await atBob.requests.all()).toMatchObject([
+      {
+        id: splitShareRequestId(seed, 0),
+        contactTag: "alice",
+        requesterAddress: alice.address.toString(),
+        amountAtomic: "7",
+        status: "pending",
+        splitShare: true,
+      },
+    ])
+  })
+
+  it("drops a share that is someone else's, settled, cancelled or sent by another account", async () => {
+    const alice = await person("alice")
+    const share = { payer: { tag: "bob" }, amountAtomic: 7n, state: "paidOutside" } as const
+    const cases = [
+      { over: { shares: [{ ...share, payer: { tag: "carol" }, state: "owed" as const }] } },
+      { over: { shares: [share] } },
+      { over: { cancelled: true } },
+      { over: {}, sender: await person("mallory") },
+    ]
+    for (const { over, sender = alice } of cases) {
+      board = fakeNoticeboard()
+      const bob = await person("bob")
+      const { seed } = await publishSplit(alice, [bob], over)
+      await post(sender, bob.address, { type: "splitShare", splitSeed: seed, share: 0 })
+      const atBob = await device(bob)
+      await atBob.scan()
+      expect(await atBob.requests.all()).toEqual([])
+    }
+  })
+
+  it("hears from a split's payer under the pair's tags, also once their share is settled", async () => {
+    const [alice, bob] = [await person("alice"), await person("bob")]
+    const { split, seed } = await publishSplit(alice, [bob])
+    const atAlice = await device(alice)
+    const [row] = splitShareRows(split, 0, seed, NETWORK)
+    await atAlice.requests.add({ ...row!, paidOutside: true })
+    const request = requestFrom("bob")
+    const message = encodeRequestMessage({ type: "request", request })
+    await board.add(await messagesOf(bob).postFor(alice.address, message, [alice.address]))
+    await atAlice.scan()
+    expect(await atAlice.requests.get(ID)).toMatchObject({
+      direction: "incoming",
+      contactTag: "bob",
+    })
   })
 
   it("holds a payment made another way for the requester to confirm", async () => {

@@ -84,7 +84,8 @@ test("a person is asked, declines one request and pays the other, then gets a sh
 
   await bubble(payer.page, "Dinner").getByRole("button", { name: "Pay", exact: true }).click()
   await payer.page.getByRole("dialog").getByRole("button", { name: /^Pay/ }).click()
-  await appears(bubble(requester.page, "Dinner").getByText(/Paid/))
+  // A paid request becomes the payment that paid it.
+  await appears(bubble(requester.page, "Dinner").getByText(`@${payer.tag} sent you`))
 
   // A split tells its tagged payer in the transaction that publishes it.
   await requester.page.getByRole("link", { name: "zk.money home" }).click()
@@ -152,7 +153,7 @@ test("a payer with no account says they paid a share their own way, and the requ
   // The voucher follows the split in a transaction of its own.
   await mineBlocks(2)
   await visitor.getByRole("button", { name: "I’ve sent it" }).click()
-  await appears(visitor.getByText(/Waiting for .* to confirm/))
+  await appears(visitor.getByText(/You paid your .* share/))
 
   await appears(page.getByText("Says they paid by PayPal"))
   await page.getByRole("button", { name: "Confirm", exact: true }).click()

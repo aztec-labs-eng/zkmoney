@@ -59,7 +59,9 @@ async function reportPaidAnotherWay(
       },
     )
   } catch (error) {
-    if (!(error instanceof TxInFlightError)) throw error
+    // A page that closed after the send left its Operation sent, and the chain decides that one.
+    const sent = error instanceof WalletError && error.code === "operation.sent"
+    if (!sent && !(error instanceof TxInFlightError)) throw error
     await chainOutcome(session.operations, operationId)
   }
 }

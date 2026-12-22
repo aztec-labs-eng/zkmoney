@@ -181,7 +181,7 @@ import { moveReports } from "./savings/moveReports"
 import { backupReports } from "./backupPasskey/backupReports"
 import { walletOpenedReport } from "./identity/walletOpenedReport"
 import { admitsRequester, createContactsByL2 } from "./contacts/contactPorts"
-import { transferPeople } from "./contacts/requestPosts"
+import { requestDeclines, transferPeople } from "./contacts/requestPosts"
 import type { PageChain, PageLoaders, PageReads, PageReadsConfig } from "./pageChain"
 import { linkVoucherUses } from "./paylink/paylinkExit"
 import { sessionInvite, type Invite } from "./invite/loadInvite"
@@ -1139,6 +1139,7 @@ export function sessionFront(
       ...(requesting ? [...payDetailsPublish(requesting), ...splitTasks(requesting)] : []),
       ...(signedIn && account && token && contacts
         ? [
+            requestDeclines({ operations, requests: signedIn.requests }),
             requestScan({
               wallet,
               account,

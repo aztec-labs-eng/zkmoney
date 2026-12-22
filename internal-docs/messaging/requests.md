@@ -12,11 +12,11 @@ A request is a message. Paying it is an ordinary L2 send, with no escrow and no 
 
 ### Sending
 
-`packages/wallet-features/src/flows/requests/requestPosts.ts` sends a request or a decline. Each send is one Operation and one sponsored transaction with two posts: the message to the other account, and the account's own copy or a filler. The own copy brings a sent request back on a new device. The request's row is saved with its Operation, so the row shows sending, or failed with Retry, and a retry keeps the request's id.
+`packages/wallet-features/src/flows/contacts/requestPosts.ts` sends a request or a decline. Each send is one Operation and one sponsored transaction with two posts: the message to the other account, and the account's own copy or a filler. The own copy brings a sent request back on a new device. The request's row is saved with its Operation, so the row shows sending, or failed with Retry, and a retry keeps the request's id. A declined request closes once its message lands, so a decline that failed leaves the request open.
 
 ### Finding new messages
 
-The `requestScan` Task (`packages/front-core/src/engine/messaging/requestScan.ts`) runs when the wallet opens and then once a minute. Each pass has a fixed budget. It saves the position it reached in the same write as the rows it found, so the next pass reads only what is new. A request counts only when the address that sent it belongs to the tag it names. A decline counts only when it comes from the account that was asked.
+The `requestScan` Task (`packages/front-core/src/engine/messaging/requestScan.ts`) runs when the wallet opens and then once a minute. Each pass reads a limited number of messages. It then makes one Registry read for each name and one split read for each share in them. It saves the position it reached in the same write as the rows it found, so the next pass reads only what is new. A request counts only when the address that sent it belongs to the tag it names. A decline counts only when it comes from the account that was asked.
 
 ### Fulfillment
 

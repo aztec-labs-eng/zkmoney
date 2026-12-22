@@ -12,11 +12,13 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  startRuntime,
   type StoredRequest,
 } from "@obsidion/front-core/headless"
+import { sessions } from "../../../../front-core/test/engine/taskTable"
 import { requestFromContact, type ContactSession } from "../../../src/flows/contacts/contactPay"
 import { declineRequestById, retryRequestById } from "../../../src/flows/contacts/requestActions"
-import { requestPostState } from "../../../src/flows/contacts/requestPosts"
+import { requestDeclines, requestPostState } from "../../../src/flows/contacts/requestPosts"
 
 const NOW = 1_700_000_000_000
 const ALICE = `0x${"04".repeat(32)}`
@@ -128,27 +130,45 @@ describe("requestFromContact", () => {
   })
 })
 
+const incoming: StoredRequest = {
+  id: `0x${"0c".repeat(32)}`,
+  contactTag: "alice",
+  requesterAddress: ALICE,
+  asset: "USDC",
+  direction: "incoming",
+  status: "pending",
+  createdAt: 0,
+  kind: "contact",
+  amountAtomic: "1",
+  tokenDecimals: 6,
+  tokenAddress: TOKEN,
+  networkId: "aztec-dev",
+}
+
 describe("declineRequestById", () => {
   it("leaves a request open when its decline never went out", async () => {
     const w = world()
-    const row: StoredRequest = {
-      id: `0x${"0c".repeat(32)}`,
-      contactTag: "alice",
-      requesterAddress: ALICE,
-      asset: "USDC",
-      direction: "incoming",
-      status: "pending",
-      createdAt: 0,
-      kind: "contact",
-      amountAtomic: "1",
-      tokenDecimals: 6,
-      tokenAddress: TOKEN,
-      networkId: "aztec-dev",
-    }
-    await w.requests.addIncoming([row])
-    expect(await declineRequestById(w.session, row.id)).toBe(true)
-    await w.failed(`request-decline_${row.id}`)
+    await w.requests.addIncoming([incoming])
+    expect(await declineRequestById(w.session, incoming.id)).toBe(true)
+    await w.failed(`request-decline_${incoming.id}`)
     expect((await w.requests.all())[0]?.status).toBe("pending")
+  })
+
+  it("closes a request only once its decline landed", async () => {
+    const w = world()
+    await w.requests.addIncoming([incoming])
+    const operationId = `request-decline_${incoming.id}`
+    const { operations } = w.session
+    await operations.begin({ operationId, flow: "request-decline", summary: "" }, NOW)
+    await operations.apply(operationId, { type: "sent", txHash: "0x01" })
+    const h = sessions(startRuntime)
+    h.tasks.push(requestDeclines(w.session))
+    h.start()
+    const status = async () => (await w.requests.all())[0]?.status
+    expect(await status()).toBe("pending")
+    await operations.apply(operationId, { type: "settled", at: NOW })
+    await vi.waitFor(async () => expect(await status()).toBe("declined"))
+    h.end()
   })
 })
 

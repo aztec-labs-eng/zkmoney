@@ -37,8 +37,9 @@ export const REQUEST_SCAN_MS = 60_000
 /** The wait before the next pass when this one left something unread. */
 const CATCH_UP_MS = 1_000
 
-/** Limits on one pass: tags looked up in the Registry, and requests whose reports are read. */
-const MAX_TAG_LOOKUPS = 10
+/** Limits on one pass: split shares whose payer is looked up, and requests whose reports are read. */
+const MAX_PAYER_LOOKUPS = 10
+// ponytail: only the newest 100 open requests are read for reports. Take turns if wallets hold more.
 const MAX_REPORT_READS = 100
 /** Declines that wait for their request, such as a split's on a new device, before the oldest goes. */
 const MAX_HELD_DECLINES = 50
@@ -54,7 +55,7 @@ interface ScanPosition {
   /** The account's own copies read so far. */
   ownNext: number
   messages: MessagePositions
-  /** The account behind each tag the account's splits name, or null for a tag with none. */
+  /** The account each tagged split share went to, by its request, or null for a tag with none. */
   splitPayers: Readonly<Record<string, string | null>>
   declines: readonly Decline[]
 }
@@ -162,15 +163,13 @@ export async function scanRequests(
     return !!address && same(address, from)
   }
 
-  const splitTags = [
-    ...new Set(
-      [...held.values()].flatMap((r) =>
-        r.split && r.contactTag && r.status === "pending" ? [r.contactTag] : [],
-      ),
-    ),
-  ].filter((tag) => position.splitPayers[tag] === undefined)
+  // Whatever became of the share, its payer writes under the pair's tags from then on.
+  const newShares = [...held.values()].filter(
+    (r) => r.split && r.contactTag && position.splitPayers[r.id] === undefined,
+  )
   const splitPayers = { ...position.splitPayers }
-  for (const tag of splitTags.slice(0, MAX_TAG_LOOKUPS)) splitPayers[tag] = await addressOf(tag)
+  for (const { id, contactTag } of newShares.slice(0, MAX_PAYER_LOOKUPS))
+    splitPayers[id] = await addressOf(contactTag)
 
   const people = new Set([
     ...(await deps.counterparties()),
@@ -265,7 +264,7 @@ export async function scanRequests(
     }
     w.put(POSITION_KEY, encodeRecord(next))
   })
-  return own.more || read.more || splitTags.length > MAX_TAG_LOOKUPS
+  return own.more || read.more || newShares.length > MAX_PAYER_LOOKUPS
 }
 
 type OwnToken = { symbol: string; decimals: number }
