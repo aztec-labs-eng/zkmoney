@@ -148,6 +148,7 @@ import {
 import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
+import { selectFeeNote } from "@obsidion/wallet-features/fees/feeNote"
 import { InvestAssetSteps } from "./InvestAssetSteps/InvestAssetSteps"
 import { useInvestLines } from "@obsidion/wallet-features/flows/withdraw/useInvestLines"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
@@ -1162,19 +1163,17 @@ export function WithdrawFlow({
               ? floorTo(receivedAtomic, toDecimals, displayDecimals(coin))
               : "",
           onChange: (next) => flow.typed(next, "to"),
-          // Below a bridge's floor the floor is the fee; a quote that failed says so; a re-price
-          // shows the last fee faded, never an endless shimmer.
-          fee: !hasAmount
-            ? "none"
-            : !onL1 && v.bridgeBelow && v.bridgeFloorAtomic !== undefined
-            ? { figure: dollars(v.bridgeFloorAtomic) }
-            : v.pricing && (v.feeAtomic ?? v.staleFeeAtomic) !== undefined
-            ? { figure: dollars(v.feeAtomic ?? v.staleFeeAtomic), stale: true }
-            : feeFigure !== undefined
-            ? { figure: feeFigure }
-            : v.bridgeFailed || quoteFailed
-            ? { error: copy.amount.quoteFailed }
-            : "unknown",
+          // Below a bridge's floor the floor is the fee.
+          fee:
+            hasAmount && !onL1 && v.bridgeBelow && v.bridgeFloorAtomic !== undefined
+              ? { figure: dollars(v.bridgeFloorAtomic) }
+              : selectFeeNote({
+                  typed: hasAmount,
+                  fee: feeFigure,
+                  lastFee: v.staleFeeAtomic !== undefined ? dollars(v.staleFeeAtomic) : undefined,
+                  pricing: v.pricing,
+                  failed: v.bridgeFailed || quoteFailed ? copy.amount.quoteFailed : undefined,
+                }),
           asset: {
             icon: <CoinIcon token={coinLogo} size={32} badge={coinBadge} />,
             symbol: coinLabel,

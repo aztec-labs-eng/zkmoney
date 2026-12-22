@@ -78,10 +78,13 @@ export function useInvestWithdraw({
   const atomic = asset && amount && !typedError ? parseUnits(amount, decimals) : undefined
   const cleared = screened.cleared ? recipient : null
   const [formFor, setFormFor] = useState(asset?.id)
+  // The fee last quoted for this asset, shown faded while a new amount is quoted.
+  const [lastFee, setLastFee] = useState<string>()
   if (formFor !== asset?.id) {
     setFormFor(asset?.id)
     setAmount("")
     setMaxed(false)
+    setLastFee(undefined)
   }
   const request = useMemo(
     () =>
@@ -145,6 +148,7 @@ export function useInvestWithdraw({
     cap: asset?.txAmountCap,
     figures,
   })
+  if (quoted && lines.fee.value !== lastFee) setLastFee(lines.fee.value)
 
   return {
     symbol,
@@ -177,6 +181,7 @@ export function useInvestWithdraw({
     addressLine: lines.addressLine,
     problemLine: lines.problemLine,
     fee: lines.fee,
+    lastFee,
     receives: lines.receives,
   }
 }

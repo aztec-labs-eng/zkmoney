@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import type { FeeNote } from "@obsidion/wallet-features/fees/feeNote"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import flowCopy from "../flow.copy"
 import flowStyles from "../flow.module.css"
@@ -8,18 +9,15 @@ import { WalletPill } from "../WalletPill/WalletPill"
 import copy from "./AmountStep.copy"
 import styles from "./AmountStep.module.css"
 
-/**
- * The note under To: nothing before an amount, a dash before any fee, the last fee faded while the
- * next is quoted, or why no fee came.
- */
-export type FeeNote = "none" | "unknown" | { figure: string; stale?: boolean } | { error: string }
-
 interface AmountField {
   who: string
   onPickWho?: () => void
   whoTestId?: string
   value: string
-  /** Unset, the field is read-only. */
+  /**
+   * Unset, the field is read-only, and shows a dash while empty: a placeholder "0" would read as an
+   * amount.
+   */
   onChange?: (text: string) => void
   /** Replaces the field's default accessible name. */
   ariaLabel?: string
@@ -85,7 +83,7 @@ export function AmountStep({
       spellCheck={false}
       data-autofocus={autoFocus || undefined}
       inputMode="decimal"
-      placeholder="0"
+      placeholder={field.onChange ? "0" : copy.noFigure}
       aria-label={field.ariaLabel ?? label}
       data-testid={field.inputTestId}
       readOnly={!field.onChange}

@@ -1,4 +1,5 @@
 import { GradientText, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
+import { selectFeeNote } from "@obsidion/wallet-features/fees/feeNote"
 import { displayDecimals } from "@obsidion/wallet-features/format"
 import sheetCopy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
@@ -151,13 +152,12 @@ export function InvestAssetSteps({
           testId: "withdraw-to",
           inputTestId: "withdraw-receive",
           value: quoted ? floorTo(quoted.receives, w.decimals, displayDecimals(symbol)) : "",
-          fee: !w.atomic
-            ? "none"
-            : quoted
-            ? { figure: w.fee.value }
-            : w.quote.status === "failed"
-            ? "none"
-            : "unknown",
+          fee: selectFeeNote({
+            typed: !!w.atomic,
+            fee: quoted && w.fee.value,
+            lastFee: w.lastFee,
+            pricing: w.quote.status === "waiting",
+          }),
           asset: {
             icon: <CoinIcon token={coinIcon} size={32} badge={badge} />,
             symbol,

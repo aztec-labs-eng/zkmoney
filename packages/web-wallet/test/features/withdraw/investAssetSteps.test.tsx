@@ -8,6 +8,7 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import sheetCopy from "@obsidion/wallet-features/withdraw/investWithdraw.copy"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
+import amountCopy from "../../../src/ui/parts/flow/AmountStep/AmountStep.copy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import type { WithdrawalEta } from "@obsidion/front-core/headless"
 import { InvestAssetSteps } from "../../../src/ui/withdraw/WithdrawFlow/InvestAssetSteps/InvestAssetSteps"
@@ -18,7 +19,11 @@ import { openTestSession } from "../../support/session"
 const ADDRESS = `0x${"dd".repeat(20)}`
 
 /** A form whose address check `screenFailed` says failed, retried through `rescreen`. */
-const withdrawal = (screenFailed: boolean, rescreen: () => void) =>
+const withdrawal = (
+  screenFailed: boolean,
+  rescreen: () => void,
+  over: Partial<Record<keyof InvestWithdrawal, unknown>> = {},
+) =>
   ({
     symbol: "ETH",
     decimals: 18,
@@ -37,7 +42,21 @@ const withdrawal = (screenFailed: boolean, rescreen: () => void) =>
     screened: { rescreen },
     flow: { review: () => {} },
     leave: () => {},
+    ...over,
   } as unknown as InvestWithdrawal)
+
+const FEE = "0.0005 ETH ($1.71)"
+const QUOTE = { amount: 25n * 10n ** 16n, receives: 2495n * 10n ** 14n }
+/** 0.25 ETH typed, with its quote at `status`. */
+const typed = (status: "idle" | "waiting" | "failed" | "answered", over = {}) =>
+  withdrawal(false, () => {}, {
+    amount: "0.25",
+    atomic: QUOTE.amount,
+    quote: status === "waiting" ? { status, late: false } : { status },
+    quoted: status === "answered" ? QUOTE : undefined,
+    fee: { label: sheetCopy.fee, value: status === "answered" ? FEE : sheetCopy.noFigure },
+    ...over,
+  })
 
 describe("InvestAssetSteps", () => {
   let container: HTMLDivElement
@@ -56,6 +75,13 @@ describe("InvestAssetSteps", () => {
         />,
       ),
     )
+  const feeNote = () => {
+    const to = container.querySelector('[data-testid="withdraw-to"]')!
+    const figure = to.querySelector(".ww-available")
+    return { text: figure?.textContent, loading: figure?.getAttribute("aria-busy") === "true" }
+  }
+  const received = () =>
+    container.querySelector<HTMLInputElement>('[data-testid="withdraw-receive"]')!
   const retry = () => container.querySelector('[data-testid="withdraw-invest-rescreen"]')
 
   beforeEach(() => {
@@ -95,5 +121,30 @@ describe("InvestAssetSteps", () => {
     expect(card("fast").textContent).toContain(copy.source.fastSoon)
     expect(card("standard").getAttribute("aria-checked")).toBe("true")
     expect(card("standard").textContent).toContain(etaLabel(2_640))
+  })
+
+  it.each([
+    ["over the balance", { problemLine: "You have 0.5 ETH. Enter a lower amount." }],
+    ["to a blocked address", { addressLine: sheetCopy.address.blocked }],
+    [
+      "to an address the check failed on",
+      { addressLine: sheetCopy.address.unchecked, screenFailed: true },
+    ],
+  ])("shows no fee while an amount %s has no quote to wait for", async (_, over) => {
+    await render(typed("idle", over))
+
+    expect(feeNote().text).toBeUndefined()
+    expect(received().placeholder).toBe(amountCopy.noFigure)
+  })
+
+  it("shimmers the fee only while the typed amount is quoted, over the last fee once there is one", async () => {
+    await render(typed("waiting"))
+    expect(feeNote().loading).toBe(true)
+
+    await render(typed("answered"))
+    expect(feeNote()).toEqual({ text: FEE, loading: false })
+
+    await render(typed("waiting", { lastFee: FEE }))
+    expect(feeNote()).toEqual({ text: FEE, loading: true })
   })
 })
