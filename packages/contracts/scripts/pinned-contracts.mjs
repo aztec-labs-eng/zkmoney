@@ -225,7 +225,8 @@ const EVM_VK = "vk"
 // bb's EVM-target key, which the pinned Solidity verifier is generated from (see pinned-contracts.md).
 function writeEvmVk(name, files) {
   const circuits = files.filter((f) => !f.endsWith(".vk.json"))
-  if (circuits.length !== 1) throw new Error(`${name}: expected one circuit artifact, got ${circuits.join(", ")}`)
+  if (circuits.length !== 1)
+    throw new Error(`${name}: expected one circuit artifact, got ${circuits.join(", ")}`)
   const out = path.join(TARGET, name, ".evm-vk")
   rmSync(out, { recursive: true, force: true })
   execFileSync(
