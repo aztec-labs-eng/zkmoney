@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
- * A deposit event's plain and verified address on one token: the chain decides which gets a record,
- * and both credit the one balance.
+ * A deposit event's plain and verified address on one token: the plain one always gets a record, the
+ * verified one once it is used, and both credit the one balance.
  */
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
@@ -52,7 +52,7 @@ describe("verified deposits on one token", () => {
   })
 
   it.each(["plain", "verified"] as const)(
-    "reads a filed %s address and its unrecorded counterpart from the cursor on",
+    "reads both addresses from the cursor on once the %s one is claimed",
     async (funded) => {
       const pair = await announcedPair()
       const { w } = pair
