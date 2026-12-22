@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { type Hex, sha256 } from 'viem';
 
 import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
 import { readBridgeGadgets } from '../bridge/bridge_gadgets_seed.js';
@@ -50,6 +51,8 @@ import {
 
 type Json = Record<string, unknown>;
 const owner = hex('0', 39) + 'b';
+const publicKey = hex('e', 3330);
+const operatorKey = { publicKey, publicKeyHash: sha256(publicKey as Hex) };
 const fees = {
   feeTokenAddress: hex('5', 40),
   feeTokenCodeHash: hex('6', 64),
@@ -521,7 +524,7 @@ test('an operator stays on its accounts and operator address, and follows name-c
     requires,
     operator: owner,
     entry: {
-      publicKey: { x: '1', y: '2' },
+      ...operatorKey,
       l2Address: hex('a', 64),
       url: 'https://rop-v1.example/x',
       forwardingTable: hex('7', 39) + 'a',
@@ -529,6 +532,19 @@ test('an operator stays on its accounts and operator address, and follows name-c
     ...values,
   });
   publishRevision(f.store, operatorUnit, 'rop-v1', candidate(resolved.requires));
+  // The entry keeps the public key with its SHA-256, which the registry stores.
+  assert.throws(
+    () =>
+      publishRevision(
+        f.store,
+        operatorUnit,
+        'rop-v1',
+        candidate(resolved.requires, {
+          entry: { ...candidate(resolved.requires).entry, publicKeyHash: hex('1', 64) },
+        }),
+      ),
+    /operator public key hash is not the SHA-256 of its key/,
+  );
   // A name-core revision whose factories pin a new table moves the operator to that table.
   const table = f.store.addRecord(forwardingTableUnit, 'ftb-v2', f.tableCandidate({ table: hex('7', 39) + 'b' }));
   const core = f.store.addRecord(
@@ -570,7 +586,7 @@ test('an operator stays on its accounts and operator address, and follows name-c
       {
         operator: owner,
         entry: {
-          publicKey: { x: '1', y: '2' },
+          ...operatorKey,
           l2Address: hex('a', 64),
           url: 'https://x.example/y',
           oxidePortal: portal,

@@ -38,6 +38,7 @@ import {
   setOperatorEntry,
   verifyOperatorBootstrap,
 } from './resolver/operator.js';
+import { newOperatorKey } from './resolver/operator_key.js';
 import { publishResolverImage } from './resolver/publish_resolver_image.js';
 import { readResolverOperatorAccount } from './resolver/read_resolver_operator_account.js';
 import { writeResolverDbUrl } from './resolver/write_resolver_db_url.js';
@@ -77,6 +78,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   prepare_foundation: prepareFoundation,
   read_operator_image: readOperatorImage,
   set_operator_entry: setOperatorEntry,
+  new_operator_key: newOperatorKey,
   publish_operator: publishOperator,
   publish_operator_image: publishOperatorImage,
   publish_operator_bootstrap: publishOperatorBootstrap,
