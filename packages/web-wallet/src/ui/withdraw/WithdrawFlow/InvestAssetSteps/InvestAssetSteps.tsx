@@ -131,73 +131,113 @@ export function InvestAssetSteps({
     )
   }
 
-  const errors = [w.addressLine, w.problemLine].filter((line): line is string => !!line)
   return (
     <FlowCard label={copy.title} onBack={onBack} onClose={onClose} className={className}>
-      <AmountStep
-        title={copy.title}
+      <InvestAmount
+        withdrawal={w}
+        coin={coin}
+        standardEta={standardEta}
+        from={from}
+        to={to}
         pill={pill}
-        subtitle={fmt(copy.amount.subtitle, { name: to.who })}
-        send={{
-          who: copy.source.invest,
-          testId: "withdraw-from",
-          inputTestId: "withdraw-amount",
-          ariaLabel: fmt(sheetCopy.amountField, { symbol }),
-          value:
-            w.side === "from"
-              ? w.amount
-              : w.atomic === undefined || w.solving
-              ? ""
-              : floorTo(w.atomic, w.decimals, displayDecimals(symbol)),
-          onChange: w.type,
-          balance: { figure: w.figure(w.units), loading: w.units === undefined },
-          max: { disabled: !w.max, onClick: w.useMax },
-          asset: from,
-        }}
-        receive={{
-          who: to.who,
-          onPickWho,
-          whoTestId: onPickWho ? "withdraw-change-wallet" : undefined,
-          testId: "withdraw-to",
-          inputTestId: "withdraw-receive",
-          value:
-            w.side === "to"
-              ? w.amount
-              : quoted
-              ? floorTo(quoted.receives, w.decimals, displayDecimals(symbol))
-              : "",
-          onChange: w.typeTo,
-          fee: selectFeeNote({
-            typed: !!w.atomic,
-            fee: quoted && w.fee.value,
-            lastFee: w.lastFee,
-            pricing: w.quote.status === "waiting",
-          }),
-          asset: {
-            icon: <CoinIcon token={coinIcon} size={32} badge={badge} />,
-            symbol,
-            detail: network.name,
-            testId: "withdraw-invest-destination",
-          },
-        }}
-        errors={errors}
-        notices={
-          <>
-            {w.screenFailed && (
-              <TextLink onClick={w.screened.rescreen} testId="withdraw-invest-rescreen" inline>
-                {sheetCopy.address.retry}
-              </TextLink>
-            )}
-            <SpeedCards choice={{ ...STANDARD, eta: standardEta }} outcome={UNTIPPED} />
-          </>
-        }
-        button={{
-          title: copy.continue,
-          testId: "withdraw-amount-continue",
-          disabled: !quoted,
-          onClick: w.flow.review,
-        }}
+        network={network}
+        onPickWho={onPickWho}
       />
     </FlowCard>
+  )
+}
+
+/**
+ * An investing asset's amount step, without its card: the withdraw flow puts it in the card Wallet's
+ * amount uses, so switching From updates the step in place.
+ */
+export function InvestAmount({
+  withdrawal: w,
+  coin,
+  standardEta,
+  from,
+  to,
+  pill,
+  network,
+  onPickWho,
+}: {
+  withdrawal: InvestWithdrawal
+  coin: WithdrawalReceiveAsset
+  standardEta?: WithdrawalEta
+  from: TransferAsset
+  to: { who: string; name: string; address: string }
+  pill?: { name: string; address: string }
+  network: { chainId: number; name: string }
+  onPickWho?: () => void
+}) {
+  const { symbol, quoted } = w
+  const coinIcon = { icon: receiveAssetIcon(coin) }
+  const badge = { id: network.chainId, name: network.name }
+  const errors = [w.addressLine, w.problemLine].filter((line): line is string => !!line)
+  return (
+    <AmountStep
+      title={copy.title}
+      pill={pill}
+      subtitle={fmt(copy.amount.subtitle, { name: to.who })}
+      send={{
+        who: copy.source.invest,
+        testId: "withdraw-from",
+        inputTestId: "withdraw-amount",
+        ariaLabel: fmt(sheetCopy.amountField, { symbol }),
+        value:
+          w.side === "from"
+            ? w.amount
+            : w.atomic === undefined || w.solving
+            ? ""
+            : floorTo(w.atomic, w.decimals, displayDecimals(symbol)),
+        onChange: w.type,
+        balance: { figure: w.figure(w.units), loading: w.units === undefined },
+        max: { disabled: !w.max, onClick: w.useMax },
+        asset: from,
+      }}
+      receive={{
+        who: to.who,
+        onPickWho,
+        whoTestId: onPickWho ? "withdraw-change-wallet" : undefined,
+        testId: "withdraw-to",
+        inputTestId: "withdraw-receive",
+        value:
+          w.side === "to"
+            ? w.amount
+            : quoted
+            ? floorTo(quoted.receives, w.decimals, displayDecimals(symbol))
+            : "",
+        onChange: w.typeTo,
+        fee: selectFeeNote({
+          typed: !!w.atomic,
+          fee: quoted && w.fee.value,
+          lastFee: w.lastFee,
+          pricing: w.quote.status === "waiting",
+        }),
+        asset: {
+          icon: <CoinIcon token={coinIcon} size={32} badge={badge} />,
+          symbol,
+          detail: network.name,
+          testId: "withdraw-invest-destination",
+        },
+      }}
+      errors={errors}
+      notices={
+        <>
+          {w.screenFailed && (
+            <TextLink onClick={w.screened.rescreen} testId="withdraw-invest-rescreen" inline>
+              {sheetCopy.address.retry}
+            </TextLink>
+          )}
+          <SpeedCards choice={{ ...STANDARD, eta: standardEta }} outcome={UNTIPPED} />
+        </>
+      }
+      button={{
+        title: copy.continue,
+        testId: "withdraw-amount-continue",
+        disabled: !quoted,
+        onClick: w.flow.review,
+      }}
+    />
   )
 }

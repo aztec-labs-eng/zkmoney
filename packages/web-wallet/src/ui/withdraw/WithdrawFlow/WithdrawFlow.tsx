@@ -149,7 +149,7 @@ import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/wi
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import { selectFeeNote } from "@obsidion/wallet-features/fees/feeNote"
-import { InvestAssetSteps } from "./InvestAssetSteps/InvestAssetSteps"
+import { InvestAmount, InvestAssetSteps } from "./InvestAssetSteps/InvestAssetSteps"
 import { useInvestLines } from "@obsidion/wallet-features/flows/withdraw/useInvestLines"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import {
@@ -557,8 +557,11 @@ export function WithdrawFlow({
       : undefined
   const walletPill = walletId && <WalletPill wallet={walletId.name} address={walletId.address} />
 
+  // Switching From keeps the amount step in place; only an asset's review and burn are steps of
+  // their own.
   const { showPicker, key, dir } = useFlowSteps({
-    key: investShown ? `invest-${investWithdrawal.phase}` : step,
+    key:
+      investShown && investWithdrawal.phase !== "form" ? `invest-${investWithdrawal.phase}` : step,
     depth: s.history.length + (investShown ? INVEST_DEPTH[investWithdrawal.phase] : 0),
     picking: picking || walletPicking,
   })
@@ -1099,17 +1102,23 @@ export function WithdrawFlow({
   const investStep = (destination: NonNullable<typeof locked>) => {
     // Ethereum, the first network, is where an investing asset leaves.
     const network = networks[0]!
+    const steps = {
+      coin: destination.coin,
+      // Only Wallet's standard ETA: its offer and tip are DAI's.
+      standardEta: faster.eta,
+      withdrawal: investWithdrawal,
+      from: fromAsset(),
+      to: { who, name: name ?? short4, address: recipient ?? "" },
+      pill: walletId,
+      network,
+      onPickWho: walletId ? openWalletPicker : undefined,
+    }
+    // The amount takes Wallet's amount card, so switching From updates the step in place.
+    if (investWithdrawal.phase === "form")
+      return card(copy.title, <InvestAmount {...steps} />, s.history.length > 1, styles.amountStep)
     return (
       <InvestAssetSteps
-        coin={destination.coin}
-        // Only Wallet's standard ETA: its offer and tip are DAI's.
-        standardEta={faster.eta}
-        withdrawal={investWithdrawal}
-        from={fromAsset()}
-        to={{ who, name: name ?? short4, address: recipient ?? "" }}
-        pill={walletId}
-        network={network}
-        onPickWho={walletId ? openWalletPicker : undefined}
+        {...steps}
         onBack={s.history.length > 1 ? back : undefined}
         onClose={flow.close}
         className={styles.amountStep}
