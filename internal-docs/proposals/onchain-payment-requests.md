@@ -18,7 +18,7 @@ XMTP Labs [shuts down its hosted networks on February 1, 2027](https://blog.xmtp
 - **Decline stays.** It is a transaction too.
 - **Reminders go away.** They are easy to include: a reminder is one more post with the same request id, at the cost of a request. We leave them out because they add little. The payer's wallet already knows what is unpaid, so it can show that itself, for example in a daily summary.
 
-One open question decides how much of this is built. On December 22, ZKM-2800 recorded that requests become links only, with no in-app requests. This design still covers in-app requests. See [Open questions](#open-questions).
+Requests to a person stay in the app, beside links. This decision replaces the links-only note in ZKM-2800.
 
 ## How each case is handled
 
@@ -174,7 +174,7 @@ In the six-person split, two people have tags and pay from their balances. One p
 These parts have no test here:
 
 - The scan's schedule, notifications and screens do not exist yet.
-- A test for a deposit to an address other than the split's own waits for open question 2.
+- A test for a deposit to an address other than the split's own waits for open question 1.
 - The relayer's sweep is a direct call, because the light node has no relayer.
 - A new device's read of its splits is unchanged. `splits.test.ts` in `packages/wallet-features` covers it.
 
@@ -327,13 +327,12 @@ What still shows:
 
 ## Open questions
 
-1. **Links only?** ZKM-2800 says that requests become links, with no in-app requests. If so, requests to a person, their own copies and declines go away, and people named in a split get the link. Split records, vouchers and bank payment reports stay.
-2. **Matching deposits.** Three choices: confirm by hand, give each share its own address, or put digits of the request id in the exact amount asked. The last needs no message, but fails when a payer types the amount.
-3. **Pay with a wallet, for signed-in users.** Today they pay from their balance or add funds first. The pay screen exists for payers with no account. The work is to offer it, and to add a reply that carries the deposit address, so that the payment matches.
-4. **Expense currency.** Should a request show the original amount, such as €20, beside the dollars? The proposal is to fix the rate when the request is made and store it in the request. Both codecs then need a new format, because today's builds refuse fields they do not know.
-5. **Padding.** Is hiding the size of a split worth 3,264 more DA gas for 10 people? The benchmarks include it.
-6. **Security review.** Who reviews the encryption of a first request, and how it proves its sender? It must not ship before that.
-7. **Default expiry.** Should an unanswered request close by itself?
+1. **Matching deposits.** Three choices: confirm by hand, give each share its own address, or put digits of the request id in the exact amount asked. The last needs no message, but fails when a payer types the amount.
+2. **Pay with a wallet, for signed-in users.** Today they pay from their balance or add funds first. The pay screen exists for payers with no account. The work is to offer it, and to add a reply that carries the deposit address, so that the payment matches.
+3. **Expense currency.** Should a request show the original amount, such as €20, beside the dollars? The proposal is to fix the rate when the request is made and store it in the request. Both codecs then need a new format, because today's builds refuse fields they do not know.
+4. **Padding.** Is hiding the size of a split worth 3,264 more DA gas for 10 people? The benchmarks include it.
+5. **Security review.** Who reviews the encryption of a first request, and how it proves its sender? It must not ship before that.
+6. **Default expiry.** Should an unanswered request close by itself?
 
 ## Proposed stack
 
