@@ -230,7 +230,10 @@ export function buildAddPasskeyUserOp(
   };
 }
 
-/** The account call of a passkey addition: it adds the passkey, writes the record and notifies the name portal. */
+/**
+ * The account call of a passkey addition: it adds the passkey, writes the record and notifies the name portal. The
+ * record keeps its shared secret commitment and operator, so the write carries no handover.
+ */
 function addPasskeyCallData(
   intent: Pick<AddPasskeyIntent, 'owner' | 'key' | 'metadata' | 'record' | 'namePortalRecipient' | 'rollupVersion'>,
   targets: { metadataRegistry: Address; namePortal: Address },
@@ -240,7 +243,7 @@ function addPasskeyCallData(
     ...recordUpdateCalls({
       owner: intent.owner,
       metadataRegistry: targets.metadataRegistry,
-      writeData: encodeSetUserRecord(intent.owner, intent.record),
+      writeData: encodeSetUserRecord(intent.owner, intent.record, '0x'),
       namePortal: targets.namePortal,
       namePortalRecipient: intent.namePortalRecipient,
       rollupVersion: intent.rollupVersion,

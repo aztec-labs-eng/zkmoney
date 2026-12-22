@@ -88,8 +88,10 @@ export type RecordUpdateResult =
  *   on nonce key 0, passkey additions included.
  * - `namePortalRecipient` must be the ClaimFPC of the destination: the gate of its registered rail consumes the
  *   notification. The builder cannot check that.
- * - `write` defaults to `setUserRecord`. A registry of another schema needs its own `write`; its address alone does
- *   not show the schema.
+ * - `write` defaults to `setUserRecord` with `handover`. A registry of another schema needs its own `write`; its
+ *   address alone does not show the schema.
+ * - `handover` is the account's sealed resolver shared secret (`sealResolverSharedSecret`). An update that creates the record or changes
+ *   its shared secret commitment or operator needs one, and any other update has none.
  *
  * Throws when `publicClient` has no configured chain, when `metadataRegistry` is not the current registry of the name
  * registry, when the record and the notification name different rollup versions, when a recipient is zero, or when
@@ -104,6 +106,7 @@ export async function buildRecordUpdate(
     namePortalRecipient: AztecAddress;
     rollupVersion: bigint;
     record: UserRecordArg;
+    handover?: Hex;
     write?: RecordWrite;
     /** The public key of the passkey that signs. */
     passkey: R1PublicKeyArg;
@@ -138,7 +141,7 @@ export async function buildRecordUpdate(
   }
   const namePortalRecipient = args.namePortalRecipient.toString() as Hex;
   const write = args.write ?? {
-    data: encodeSetUserRecord(owner, record),
+    data: encodeSetUserRecord(owner, record, args.handover),
     stateHash: userRecordStateHash(record),
   };
   const userOp = buildUserOp({

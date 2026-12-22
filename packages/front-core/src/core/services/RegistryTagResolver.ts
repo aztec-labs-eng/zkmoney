@@ -29,7 +29,7 @@ export interface RegistryTagResolverConfig {
   client: PublicClient
   /** NameRegistry — resolves `nameHash → account`. */
   registry: Address
-  /** AccountMetadataRegistry — holds the account's l2Address, stealth key and rollup version. */
+  /** AccountMetadataRegistry — holds the account's l2Address and rollup version. */
   accountMetadataRegistry: Address
   /** Wire domain (`tuple.ensDomain`): `oxidestaging.eth` on testnet, `zk.money` on prod. */
   ensDomain: string
@@ -42,8 +42,6 @@ export type RegistryTagResolution =
       account: string
       l2Address: string
       rollupId: string
-      /** secp256k1 SIPA deposit key (K1Point x‖y) — NOT the Aztec tagging key. */
-      sipaStealthPublicKey: { x: bigint; y: bigint }
       /**
        * The recipient's messaging address: their account's bootstrap EOA, which their wallet
        * associates with its XMTP inbox. `canMessage` is false until that wallet has started once.
@@ -89,7 +87,6 @@ export class RegistryTagResolver {
       account: record.account,
       l2Address: record.l2Address,
       rollupId: record.rollupVersion.toString(),
-      sipaStealthPublicKey: record.sipaStealthPublicKey,
       xmtpAddress: record.bootstrapOwner,
     }
   }

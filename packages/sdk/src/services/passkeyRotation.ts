@@ -254,8 +254,7 @@ export function sameUserRecord(a: UserRecordArg, b: UserRecordArg): boolean {
   return (
     sameWord(a.l2Address, b.l2Address) &&
     a.rollupVersion === b.rollupVersion &&
-    a.publicKey.x === b.publicKey.x &&
-    a.publicKey.y === b.publicKey.y &&
+    sameWord(a.sharedSecretCommitment, b.sharedSecretCommitment) &&
     sameHex(a.resolverOperator, b.resolverOperator)
   )
 }
@@ -436,7 +435,7 @@ async function readStateAt(
     blockNumber,
     nonce,
     keys: keys.map((entry) => ({ key: { ...entry.key }, metadata: entry.metadata })),
-    record: record && { ...record, publicKey: { ...record.publicKey } },
+    record,
   }
 }
 
@@ -542,8 +541,8 @@ export interface PersistedRotation {
 export interface RotationLocalTruth {
   /** The L2 address of a passkey set under this wallet's master key. */
   derive: (keys: readonly R1PublicKeyArg[]) => Promise<AztecAddress> | AztecAddress
-  /** The stealth public key the registration wrote into the record. */
-  publicKey: { x: bigint; y: bigint }
+  /** The commitment to the resolver shared secret this wallet's master key derives for `resolverOperator`. */
+  sharedSecretCommitment: (resolverOperator: Address) => Promise<Hex> | Hex
 }
 
 export type PersistedRotationVerdict =
@@ -591,7 +590,7 @@ export async function verifyPersistedRotation(
     encodeFunctionData({
       abi: AccountMetadataRegistryAbi,
       functionName: "setUserRecord",
-      args: [record.owner, record.builtOver],
+      args: [record.owner, record.builtOver, "0x"],
     })
     encodeAddAuthKey(record.add.pubkey, backupKeyEntry(record.add).metadata)
     for (const expected of record.expectedKeys) encodeAddAuthKey(expected.key, expected.metadata)
@@ -636,8 +635,13 @@ export async function verifyPersistedRotation(
   if (builtOver.rollupVersion !== tuple.rollupVersion) {
     return corrupt("the record built over names another rollup version")
   }
-  if (builtOver.publicKey.x !== truth.publicKey.x || builtOver.publicKey.y !== truth.publicKey.y) {
-    return corrupt("the record built over names another public key")
+  if (
+    !sameWord(
+      builtOver.sharedSecretCommitment,
+      await truth.sharedSecretCommitment(builtOver.resolverOperator),
+    )
+  ) {
+    return corrupt("the record built over names another shared secret commitment")
   }
 
   if (!sameHex(intent.owner, record.owner)) return corrupt("the owner")

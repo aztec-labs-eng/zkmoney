@@ -11,7 +11,7 @@ import { resolve } from "node:path"
 import type { AddressInfo } from "node:net"
 import { createHash, randomBytes } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { encodeAbiParameters, keccak256, toBytes, toHex, type Address, type Hex } from "viem"
+import { keccak256, toBytes, toHex, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -27,6 +27,7 @@ import { getAuthKeys, predictAccountAddressLocally } from "@obsidion/l1-contract
 import {
   encodeRegistrationIntentData,
   encodeRegistrationRecord,
+  registrationConsentDigest,
   type RegistrationIntent,
 } from "@obsidion/l1-contracts/intent.js"
 import {
@@ -94,6 +95,7 @@ import { createApp } from "../../../backend/account-service/app.js"
 import { createPool } from "../../../backend/account-service/src/db/pool.js"
 import type { AccountServiceConfig } from "../../../backend/account-service/src/config.js"
 import { readSweepEvents, readDepositMessageKey } from "../utils/oxide/sipaSweeps.js"
+import { standInHandover } from "../utils/oxide/handover.js"
 
 const PAYLINK_AMOUNT = 10n * 10n ** 18n
 /** A tip the review committed to, so the burn and the SIPA target are checked with one. */
@@ -487,13 +489,14 @@ describe.skipIf(!dockerAvailable())(
         const resolver = new SipaSelfResolver({ stealthScalar, selfSipaKey: Fr.random() })
         const day = epochDay((await publicClient.getBlock()).timestamp)
         const resolution = await resolver.resolve(l2Address, day, 7, EthAddress.fromString(owner))
+        const { sharedSecretCommitment, handover } = standInHandover(owner)
         const intent: RegistrationIntent = {
           owner,
           nameHash,
           record: {
             l2Address: l2Address.toString() as Hex,
             rollupVersion: sandbox.rollupVersion,
-            publicKey: { x: resolver.userPublicKey.x, y: resolver.userPublicKey.y },
+            sharedSecretCommitment,
             resolverOperator: domainOwner.address,
           },
           fee: BigInt(claim.terms.fee),
@@ -512,11 +515,12 @@ describe.skipIf(!dockerAvailable())(
         }
         const sipaAddress = await predictSIPA(publicClient, l1.registrationSIPAFactory, sipaArgs)
         const consentSig = await bootstrap.sign({
-          hash: keccak256(
-            encodeAbiParameters(
-              [{ type: "bytes" }, { type: "uint256" }, { type: "address" }, { type: "address" }],
-              [recordData, 31337n, l1.accountMetadataRegistry, sipaAddress],
-            ),
+          hash: registrationConsentDigest(
+            recordData,
+            handover,
+            31337n,
+            l1.accountMetadataRegistry,
+            sipaAddress,
           ),
         })
 
@@ -595,6 +599,7 @@ describe.skipIf(!dockerAvailable())(
         })
         const sweep = buildRegistrationSweepCall({
           r1Install: { keys, signature },
+          handover,
           deployed: true,
           sipaFactory: l1.registrationSIPAFactory,
           sipa: sipaAddress,
