@@ -638,6 +638,9 @@ export function PaySheet({
             {fill(copy.address.etherfiUnsupported, { network: network.name })}
           </Text>
         )}
+        {address && (
+          <SpeedPicker speed={speed} decimals={balance?.decimals ?? 18} onPick={setPickedSpeed} />
+        )}
         {address && gasOffer && (
           <GasPicker
             name={payee ?? shortAddress(address)}
@@ -651,9 +654,6 @@ export function PaySheet({
             }
             onPick={setPickedGas}
           />
-        )}
-        {address && (
-          <SpeedPicker speed={speed} decimals={balance?.decimals ?? 18} onPick={setPickedSpeed} />
         )}
         {quoted.failure && (
           <FailureMessage

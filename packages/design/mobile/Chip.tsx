@@ -2,37 +2,26 @@ import type { ReactNode } from "react"
 import { Pressable, View } from "react-native"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { opacity, radius, space } from "./tokens"
+import { radius, space } from "./tokens"
 import { themedStyles } from "./theme"
 
-/**
- * A filter of the Activity page, or one of a few amounts: the one that is on sits on the action
- * gradient, and a `disabled` one dims and takes no tap.
- */
+/** A filter of the Activity page: the one that is on sits on the action gradient. */
 export function Chip({
   label,
   active,
-  disabled,
   onPress,
 }: {
   label: string
   active: boolean
-  disabled?: boolean
   onPress(): void
 }) {
   const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected: active, disabled: !!disabled }}
+      accessibilityState={{ selected: active }}
       onPress={onPress}
-      disabled={disabled}
-      style={({ pressed }) => [
-        styles.chip,
-        active && styles.on,
-        disabled && styles.off,
-        pressed && pressable.pressed,
-      ]}
+      style={({ pressed }) => [styles.chip, active && styles.on, pressed && pressable.pressed]}
     >
       <Text variant="chip" tone={active ? "white" : "secondary"}>
         {label}
@@ -56,5 +45,4 @@ const useStyles = themedStyles(({ color, gradient }) => ({
     backgroundColor: color.tile,
   },
   on: { backgroundColor: color.action, backgroundImage: gradient.brand },
-  off: { opacity: opacity.off },
 }))
