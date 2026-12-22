@@ -111,21 +111,6 @@ export interface SwapCommit {
   gasOut?: bigint
 }
 
-/**
- * What a burn pays before its payout. A routed leg names its own fee and relayer tip, and an
- * executor route pays no withdrawal relayer. Any other burn pays `executorFee` and the relayer.
- */
-export function burnCharges(
-  leg: { record: Partial<WithdrawalRecord> } | undefined,
-  executorFee: bigint,
-): { withdrawalFee: bigint; relayerTip: bigint } {
-  const { withdrawalFee, relayerTip } = leg?.record ?? {}
-  return {
-    withdrawalFee: withdrawalFee === undefined ? executorFee : BigInt(withdrawalFee),
-    relayerTip: relayerTip === undefined ? WITHDRAW_RELAYER_TIP : BigInt(relayerTip),
-  }
-}
-
 /** `tuple`'s withdrawal coordinates and the executor a burn pays, stamped on its new record. */
 export function burnDeployment(
   tuple: OxideEnvTuple,
@@ -164,18 +149,23 @@ export async function burnSettlement(
   const { options, record = {}, stablecoin } = legs
   const shared = withdrawalOptions(chain.l1Client(), tuple)
   if (options?.multiStep) {
-    const plain = await withdrawalExecutor(chain, tuple, "plain")
+    const { withdrawalFee, relayerTip, deployment } = record
+    if (withdrawalFee === undefined || relayerTip === undefined) {
+      throw new WalletError("invariant", "an executor route names its own fee and relayer tip")
+    }
     return {
       withdrawal: { ...shared, ...options },
-      ...burnCharges({ record }, plain.fee),
-      deployment: burnDeployment(tuple, plain.address),
+      withdrawalFee: BigInt(withdrawalFee),
+      relayerTip: BigInt(relayerTip),
+      deployment,
     }
   }
   if (stablecoin) {
-    const { address, fee } = await withdrawalExecutor(chain, tuple, "stablecoin")
+    const { address, fee } = await withdrawalExecutor(chain, tuple)
     return {
       withdrawal: { ...shared, ...options, stablecoin: stablecoin.payout },
-      ...burnCharges({ record }, fee),
+      withdrawalFee: fee,
+      relayerTip: WITHDRAW_RELAYER_TIP,
       deployment: burnDeployment(tuple, address),
     }
   }
@@ -187,7 +177,8 @@ export async function burnSettlement(
       ...options,
       ...(rail ? { executorPayout: rail } : { stablecoin: { route: "DAI" } }),
     },
-    ...burnCharges({ record }, fee),
+    withdrawalFee: fee,
+    relayerTip: WITHDRAW_RELAYER_TIP,
     deployment: burnDeployment(tuple, address),
   }
 }
@@ -704,13 +695,13 @@ export function planExecutorPayoutLeg(
 ): ExecutorSwapLeg {
   const { executor } = rail.deployment
   const { output, recipient, amount, proverTip, daiForGas } = terms
-  if (daiForGas > 0n && commit.gasOut === undefined) {
+  const gasOut = daiForGas > 0n ? commit.gasOut : undefined
+  if (daiForGas > 0n && gasOut === undefined) {
     throw new WalletError("withdraw.swapFeeUnavailable", "the quote names no ETH for the gas share")
   }
   const nonce = Fr.random().toString() as Hex
   const minOut = output === "DAI" ? 0n : stablecoinPayoutMinOut(commit.amountOut)
-  const gas =
-    daiForGas > 0n ? { dai: daiForGas, minOut: gasShareMinOut(commit.gasOut ?? 0n) } : undefined
+  const gas = gasOut === undefined ? undefined : { dai: daiForGas, minOut: gasShareMinOut(gasOut) }
   const { operation } = buildSwappedExecutorPayout(rail, {
     // The sdk sends only the operation's payload and memo, never the operation itself.
     from: AztecAddress.ZERO,

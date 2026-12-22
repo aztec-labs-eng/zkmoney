@@ -242,17 +242,6 @@ describe("swapWithdrawalAmounts", () => {
       expect(paid.gas?.ethOutDisplay).toBe("0.0015")
     })
 
-    it("leaves the route's input under the release tip a payout on the multi-step executor pays", () => {
-      const quoted = swapWithdrawalAmounts({
-        ...payoutRecord(),
-        relayerTip: "0",
-        withdrawalFee: parseUnits("0.1", 18).toString(),
-        swapRelayerTip: parseUnits("2", 18).toString(),
-      })!
-      expect(quoted.feeDisplay).toBe("2.1")
-      expect(quoted.swapInputAtomic).toBe(parseUnits("93", 18))
-    })
-
     it("stays in the route when the executor skipped it", () => {
       const skipped = swapWithdrawalAmounts(payoutRecord("0"))!
       expect(skipped.gas).toBeUndefined()

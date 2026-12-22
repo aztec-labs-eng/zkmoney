@@ -6,7 +6,9 @@
  * release itself waits. A route on the multi-step executor holds none either, and its release reverts.
  */
 import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import { fmt } from "../fmt"
 import { coinFigure } from "../format"
+import copy from "./unswappableCopy.copy"
 
 /** What front-core's `isBridgeRefund` and `escrowLeg` read off a stuck escrow's record. */
 export interface StuckEscrow {
@@ -33,7 +35,7 @@ export const escrowHeldFigure = (
 export function payoutTokens(record: WithdrawalRecord): string {
   const payout = record.stablecoinPayout
   const output = String(record.swapOutput ?? payout?.output ?? "DAI")
-  return payout?.daiForGas ? `${output} and ETH` : output
+  return payout?.daiForGas ? fmt(copy.withGasShare, { output }) : output
 }
 
 export function unswappableCopy(record: WithdrawalRecord, escrow: StuckEscrow): string {
@@ -42,9 +44,7 @@ export function unswappableCopy(record: WithdrawalRecord, escrow: StuckEscrow): 
     return "This withdrawal hasn't been released: the ETH price may be out of date, or no relayer has released it yet. You can take it as DAI without the ETH for network fees, sent to an Ethereum address of your choice, or wait."
   }
   if (payout?.executor) {
-    return `The payout in ${payoutTokens(
-      record,
-    )} can't complete right now: a price moved past this withdrawal's minimum. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait for the price to return.`
+    return fmt(copy.payoutBelowMinimum, { output: payoutTokens(record) })
   }
   if (record.executorSwap) {
     return "The swap into ETH can't complete right now: the price moved past this withdrawal's minimum. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait for the price to return."

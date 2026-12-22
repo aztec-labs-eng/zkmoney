@@ -73,7 +73,6 @@ export interface StableConversion {
   to: ExecutorStablecoin
   /** The least it returns, in 6-decimal units. */
   minOut: bigint
-  /** Whom it pays. */
   recipient: Address
 }
 

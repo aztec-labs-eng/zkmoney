@@ -8,7 +8,6 @@ import { WITHDRAWAL_RECOVERY_CHUNKS } from "../../../src/feePaymentMethod/claimF
 import {
   buildExecutorPayout,
   decodeExecutorPayout,
-  executorPayoutUserPayload,
   type ExecutorPayoutRail,
 } from "../../../src/oxide/withdrawal/executorPayout.js"
 import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
@@ -53,12 +52,6 @@ describe("buildExecutorPayout", () => {
 
   it("emits no more recovery chunks than every sponsored exit is budgeted", () => {
     expect(withdrawalRecoveryChunks(payout())).toBeLessThanOrEqual(WITHDRAWAL_RECOVERY_CHUNKS)
-  })
-
-  it("commits an email proof to the payload the burn carries, whatever its amount", () => {
-    expect(executorPayoutUserPayload(RAIL, EthAddress.fromString(RECIPIENT))).toEqual(
-      payout({ amount: 7n * 10n ** 18n }).userPayload,
-    )
   })
 
   it.each([

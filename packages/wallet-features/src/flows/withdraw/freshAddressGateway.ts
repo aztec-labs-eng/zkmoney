@@ -75,7 +75,7 @@ export async function submitFreshAddressWithdrawal(
     async (op) => {
       onStage("building")
       assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
-      // The subsidy pays no release whose gas share goes to an address with code.
+      // A contract may refuse the ETH, which reverts the whole release, payout included.
       if (daiForGas > 0n) {
         const code = await deps.session.page.chain.l1Client().getCode({ address: recipient })
         if (code && code !== "0x") throw new WalletError("withdraw.gasShareToContract", recipient)

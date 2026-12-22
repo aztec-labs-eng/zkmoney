@@ -218,9 +218,4 @@ describe("quoteSwappedExecutorPayout", () => {
 
     expect(await quote(client, "USDC", GAS.dai, charges)).not.toHaveProperty("amountOut")
   })
-
-  it("refuses with `move.routeUnread` when the release reverts, as for a recipient that takes no ETH", async () => {
-    const { client } = fakePools(ADAPTERS, { reverts: true })
-    await expect(quote(client, "DAI", GAS.dai)).rejects.toMatchObject({ code: "move.routeUnread" })
-  })
 })

@@ -5,6 +5,8 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import { fmt } from "../../src/fmt"
+import copy from "../../src/withdraw/unswappableCopy.copy"
 import { escrowHeldFigure, payoutTokens } from "../../src/withdraw/unswappableCopy"
 
 const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
@@ -38,7 +40,7 @@ describe("payoutTokens", () => {
     [
       "a payout with a gas share",
       { swapOutput: undefined, stablecoinPayout: { ...payout, daiForGas: "5" } },
-      "USDC and ETH",
+      fmt(copy.withGasShare, { output: "USDC" }),
     ],
   ])("names what %s pays", (_, fields, tokens) => {
     expect(payoutTokens(record(fields))).toBe(tokens)

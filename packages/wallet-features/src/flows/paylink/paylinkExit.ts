@@ -224,7 +224,7 @@ async function cashOutLinkFlow(
       ? undefined
       : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote),
   )
-  // A route the burn runs on L1: a bridge-out, or ETH on the executor.
+  // A route the burn runs on the MultiStepExecutor: a bridge-out, or a payout in ETH, USDC or USDT.
   const routed = bridgeLeg ?? (options && { options, record: legRecord ?? {} })
   const { withdrawal, withdrawalFee, relayerTip, deployment } = await burnSettlement(
     deps.session.page.chain,

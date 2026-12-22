@@ -18,28 +18,15 @@ export interface ExecutorReads {
 }
 
 /**
- * Which fee-charging executor of a deployment a burn's terms come from: the stablecoin withdrawal executor's for a
- * payout it runs, the plain one's for a burn whose route names its own terms.
- */
-export type WithdrawalPayout = "stablecoin" | "plain"
-
-const PAYOUT_EXECUTOR = {
-  stablecoin: "stablecoinWithdrawalExecutor",
-  plain: "plainWithdrawalExecutor",
-} as const satisfies Record<WithdrawalPayout, keyof OxideEnvTuple>
-
-/**
- * The executor a deployment's `payout` burns pay, checked to serve the deployment's portal. Both executors read as
- * plain: the stablecoin one has the same `FEE`, `PORTAL` and `BENEFICIARY`.
+ * The deployment's stablecoin withdrawal executor, checked to serve its portal. It reads as a plain one: it has the
+ * same `FEE`, `PORTAL` and `BENEFICIARY`.
  */
 export async function withdrawalExecutor(
   reads: ExecutorReads,
   tuple: OxideEnvTuple,
-  payout: WithdrawalPayout,
 ): Promise<WithdrawalExecutor> {
-  const executor = await reads
-    .withdrawalExecutorAt(requireTupleField(tuple, PAYOUT_EXECUTOR[payout]) as Address, "plain")
-    .read()
+  const address = requireTupleField(tuple, "stablecoinWithdrawalExecutor") as Address
+  const executor = await reads.withdrawalExecutorAt(address, "plain").read()
   assertExecutorServesPortal(executor, requireTupleField(tuple, "portal") as Address)
   return executor
 }
@@ -61,7 +48,7 @@ export async function directPayout(
 ): Promise<DirectPayout> {
   const rail = await executorRail(reads, tuple, [])
   if (!rail) {
-    const { address, fee, beneficiary } = await withdrawalExecutor(reads, tuple, "stablecoin")
+    const { address, fee, beneficiary } = await withdrawalExecutor(reads, tuple)
     return { address, fee, beneficiary }
   }
   const { deployment, fee } = rail

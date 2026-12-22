@@ -196,7 +196,6 @@ async function quotePayoutOnExecutor(
   }
 }
 
-/** An ETH payout on the deployment's `MultiStepExecutor`. */
 async function quoteEthOnExecutor(
   args: SwapArgs,
   rail: ExecutorRail,
@@ -238,7 +237,7 @@ async function quoteStablecoinRoute(
   page: RouteQuoteReads,
 ): Promise<SwapQuote> {
   const proverTip = args.proverTip ?? 0n
-  const executor = await withdrawalExecutor(page.chain, tuple, "stablecoin")
+  const executor = await withdrawalExecutor(page.chain, tuple)
   const fee = routeFee(proverTip, executor)
   const exact =
     args.amountAtomic !== undefined && args.amountAtomic > fee.floorAtomic

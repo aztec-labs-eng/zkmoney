@@ -85,19 +85,6 @@ export function buildExecutorPayout(
 }
 
 /**
- * The user payload a payout to `recipient` commits to, whatever its amount. An email link's proof
- * binds it before the burn is planned.
- */
-export function executorPayoutUserPayload(rail: ExecutorPayoutRail, recipient: EthAddress): Buffer {
-  return buildExecutorPayout(rail, {
-    from: AztecAddress.ZERO,
-    recipient,
-    amount: rail.fee + WITHDRAW_RELAYER_TIP + 1n,
-    proverTip: 0n,
-  }).userPayload
-}
-
-/**
  * Throws `withdraw.addressBlocked` when `recipient` is the executor or one of its adapters: anyone
  * can take what a release leaves there.
  */

@@ -347,147 +347,123 @@ describe("rebuildWithdrawals", () => {
     expect(escrowLeg(record)).toMatchObject({ kind: "bridge", escrow })
   })
 
-  it("rebuilds an executor's bridge-out released to the executor, with no escrow leg", async () => {
-    const store = await newStore()
-    const BRIDGE_TX = `0x${"67".repeat(32)}` as Hash
-    const refundTo = RECOVERY.account
-    const executorBridge = {
-      token: "USDC" as const,
-      chainId: 8453,
-      recipient: RECIPIENT,
-      acrossFee: 300_000n,
-      minReceived: 97_000_000n,
-      refundTo,
-      fee: 10n ** 17n,
-      nonce: NONCE,
-    }
-    const source = makeSource([
-      { ...EVENTS[0]!, txHash: BRIDGE_TX, l1Recipient: EXECUTOR, proverTip: 0n, executorBridge },
-    ])
-
-    await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
-      source,
-      store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
-      deployment: DEPLOYMENT,
-    })
-
-    const record = (await store.byHash(BRIDGE_TX))!
-    expect(record).toMatchObject({
-      recipient: RECIPIENT,
-      relayerTip: "0",
-      swapOutput: "USDC",
-      deployment: { executor: EXECUTOR },
-      bridgeOut: {
-        chainId: 8453,
-        chainName: "8453",
-        minReceived: "97000000",
-        acrossFee: "300000",
-        relayerTip: TIP.toString(),
-        executor: EXECUTOR,
-        refundTo,
+  const WETH_ADAPTER = getAddress(`0x${"a5".repeat(20)}`)
+  const executorRoutes: {
+    route: string
+    event: Partial<ScannedWithdrawEvent>
+    expected: object
+    recoveryNonce?: Hex
+  }[] = [
+    {
+      route: "bridge-out",
+      event: {
+        l1Recipient: EXECUTOR,
+        executorBridge: {
+          token: "USDC",
+          chainId: 8453,
+          recipient: RECIPIENT,
+          acrossFee: 300_000n,
+          minReceived: 97_000_000n,
+          refundTo: RECOVERY.account,
+          fee: 10n ** 17n,
+          nonce: NONCE,
+        },
       },
-    })
-    expect(withdrawalRecipients(record)).toEqual({
-      release: EXECUTOR,
-      final: RECIPIENT,
-      viaEscrow: false,
-    })
-    expect(escrowLeg(record)).toBeUndefined()
-  })
-
-  it("rebuilds an executor's swap to ETH released to the executor, with no escrow leg", async () => {
-    const store = await newStore()
-    const SWAP_TX = `0x${"68".repeat(32)}` as Hash
-    const wethAdapter = getAddress(`0x${"a5".repeat(20)}`)
-    const executorSwap = {
-      recipient: RECIPIENT,
-      minOut: 3n * 10n ** 16n,
-      fee: 10n ** 17n,
-      wethAdapter,
-      nonce: NONCE,
-    }
-    const source = makeSource([
-      { ...EVENTS[0]!, txHash: SWAP_TX, l1Recipient: EXECUTOR, proverTip: 0n, executorSwap },
-    ])
-
-    await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
-      source,
-      store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
-      deployment: DEPLOYMENT,
-    })
-
-    const record = (await store.byHash(SWAP_TX))!
-    expect(record).toMatchObject({
-      recipient: RECIPIENT,
-      relayerTip: "0",
-      swapOutput: "ETH",
-      swapRelayerTip: TIP.toString(),
-      deployment: { executor: EXECUTOR },
-      executorSwap: { executor: EXECUTOR, nonce: NONCE, minOut: "30000000000000000", wethAdapter },
-    })
-    expect(withdrawalRecipients(record)).toEqual({
-      release: EXECUTOR,
-      final: RECIPIENT,
-      viaEscrow: false,
-    })
-    expect(escrowLeg(record)).toBeUndefined()
-  })
-
-  it("rebuilds an executor's swapped payout released to the executor, recoverable by its nonce", async () => {
-    const store = await newStore()
-    const PAYOUT_TX = `0x${"69".repeat(32)}` as Hash
-    const wethAdapter = getAddress(`0x${"a5".repeat(20)}`)
-    const executorSwappedPayout = {
-      recipient: RECIPIENT,
-      fee: 10n ** 17n,
-      output: "USDT" as const,
-      minOut: 90_000_000n,
-      gas: { dai: 5n * 10n ** 18n, minOut: 2n * 10n ** 15n, wethAdapter },
-      nonce: NONCE,
-    }
-    const event = { ...EVENTS[0]!, txHash: PAYOUT_TX, l1Recipient: RECIPIENT, proverTip: 0n }
-
-    await rebuildWithdrawals({
-      now: () => Date.now(),
-      networkId: "0xnet",
-      source: makeSource([{ ...event, executorSwappedPayout }]),
-      store,
-      tokenSymbol: "DAI",
-      tokenDecimals: 18,
-      deployment: DEPLOYMENT,
-    })
-
-    const record = (await store.byHash(PAYOUT_TX))!
-    expect(record).toMatchObject({
-      recipient: RECIPIENT,
-      relayerTip: "0",
-      swapRelayerTip: TIP.toString(),
-      deployment: { executor: EXECUTOR },
-      stablecoinPayout: {
-        executor: EXECUTOR,
-        output: "USDT",
-        minOut: "90000000",
-        daiForGas: "5000000000000000000",
-        minGasOut: "2000000000000000",
-        wethAdapter,
-        nonce: NONCE,
+      expected: {
+        swapOutput: "USDC",
+        bridgeOut: {
+          chainId: 8453,
+          chainName: "8453",
+          minReceived: "97000000",
+          acrossFee: "300000",
+          relayerTip: TIP.toString(),
+          executor: EXECUTOR,
+          refundTo: RECOVERY.account,
+        },
       },
-    })
-    expect(withdrawalRecipients(record)).toEqual({
-      release: EXECUTOR,
-      final: RECIPIENT,
-      viaEscrow: false,
-    })
-    expect(executorRecoveryNonce(record)).toBe(NONCE)
-  })
+    },
+    {
+      route: "swap to ETH",
+      event: {
+        l1Recipient: EXECUTOR,
+        executorSwap: {
+          recipient: RECIPIENT,
+          minOut: 3n * 10n ** 16n,
+          fee: 10n ** 17n,
+          wethAdapter: WETH_ADAPTER,
+          nonce: NONCE,
+        },
+      },
+      expected: {
+        swapOutput: "ETH",
+        swapRelayerTip: TIP.toString(),
+        executorSwap: {
+          executor: EXECUTOR,
+          nonce: NONCE,
+          minOut: "30000000000000000",
+          wethAdapter: WETH_ADAPTER,
+        },
+      },
+    },
+    {
+      route: "swapped payout",
+      event: {
+        l1Recipient: RECIPIENT,
+        executorSwappedPayout: {
+          recipient: RECIPIENT,
+          fee: 10n ** 17n,
+          output: "USDT",
+          minOut: 90_000_000n,
+          gas: { dai: 5n * 10n ** 18n, minOut: 2n * 10n ** 15n, wethAdapter: WETH_ADAPTER },
+          nonce: NONCE,
+        },
+      },
+      expected: {
+        swapRelayerTip: TIP.toString(),
+        stablecoinPayout: {
+          executor: EXECUTOR,
+          output: "USDT",
+          minOut: "90000000",
+          daiForGas: "5000000000000000000",
+          minGasOut: "2000000000000000",
+          wethAdapter: WETH_ADAPTER,
+          nonce: NONCE,
+        },
+      },
+      recoveryNonce: NONCE,
+    },
+  ]
+  it.each(executorRoutes)(
+    "rebuilds an executor's $route released to the executor, with no escrow leg",
+    async ({ event, expected, recoveryNonce }) => {
+      const store = await newStore()
+      const txHash = `0x${"67".repeat(32)}` as Hash
+      await rebuildWithdrawals({
+        now: () => Date.now(),
+        networkId: "0xnet",
+        source: makeSource([{ ...EVENTS[0]!, txHash, proverTip: 0n, ...event }]),
+        store,
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        deployment: DEPLOYMENT,
+      })
+
+      const record = (await store.byHash(txHash))!
+      expect(record).toMatchObject({
+        recipient: RECIPIENT,
+        relayerTip: "0",
+        deployment: { executor: EXECUTOR },
+        ...expected,
+      })
+      expect(withdrawalRecipients(record)).toEqual({
+        release: EXECUTOR,
+        final: RECIPIENT,
+        viaEscrow: false,
+      })
+      expect(escrowLeg(record)).toBeUndefined()
+      if (recoveryNonce) expect(executorRecoveryNonce(record)).toBe(recoveryNonce)
+    },
+  )
 
   it("rebuilds a Sky move's args, and the move from them", async () => {
     const store = await newStore()
