@@ -43,7 +43,6 @@ import type { ActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import rowCopy from "../../parts/ActivityRow.copy"
 import {
   arrivingRowLabel,
-  depositOnItsWay,
   depositRowAmount,
   depositRowStatusLabel,
   requestAmountText,
@@ -304,11 +303,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
             ? host.chainName(item.bridgeIn.originChainId)
             : record.walletName?.trim() || copy.ethereum,
         kind: intent === "registration" ? rowCopy.badge.registration : undefined,
-        label: arriving
-          ? rowCopy.status.pending
-          : item.pending && depositOnItsWay(record)
-          ? arrivingRowLabel(net)
-          : depositRowStatusLabel(record),
+        label: arriving ? rowCopy.status.pending : depositRowStatusLabel(record, net),
         detail: intent === "deposit" && from ? shortL1Addr(from) : undefined,
         note:
           subline === "stuck"

@@ -187,16 +187,21 @@ export function depositRowAmount(
 }
 
 /**
- * The badge under a deposit row's amount, from `DEPOSIT_PHASE_COPY` so the row, the detail sheet
- * and the bell read the same word. A claimed deposit carries no badge.
+ * The badge under a deposit row's amount, which its detail sheet reads too. On its way in it is
+ * {@link arrivingRowLabel} of its `net`; else the phase's word from `DEPOSIT_PHASE_COPY`. A claimed
+ * deposit carries no badge.
  */
-export function depositRowStatusLabel(record: SipaDeposit): StatusLabel | undefined {
+export function depositRowStatusLabel(
+  record: SipaDeposit,
+  net?: ArrivingNet,
+): StatusLabel | undefined {
+  if (depositOnItsWay(record)) return arrivingRowLabel(net)
   return DEPOSIT_PHASE_COPY[shownSipaPhase(record)].pill as StatusLabel | undefined
 }
 
 /**
- * The Activity feed's badge for a deposit on its way in, whose `net` the row shows: Arriving at its
- * exact net, In progress while no fee is stored and the row shows its gross.
+ * The badge for a deposit on its way in, whose `net` its row shows: Arriving at its exact net, In
+ * progress while no fee is stored and the row shows its gross.
  */
 export function arrivingRowLabel(net: ArrivingNet | undefined): StatusLabel {
   return net === "unknown" ? copy.status.inProgress : copy.status.arriving

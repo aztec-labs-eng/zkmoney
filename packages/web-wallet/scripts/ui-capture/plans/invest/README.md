@@ -19,7 +19,7 @@ Activity and its detail, the Ether page and the bell: at their net with their fe
 none, where Activity shows their gross and the Ether page leaves them out. `net-held-known.json` and
 `net-held-unknown.json` show the Ether page with 0.3 ETH held and that bridge-in on its way, with
 its fee quoted, then with none. `net-hero-known.json` shows the Ether page with nothing held and
-both on their way, fees stored, for the hero's loader and its Withdraw off. `break.json` walks
+both on their way, fees stored, for the hero's loader and its Withdraw off. `net-deposit-detail-known.json` and `net-deposit-detail-unknown.json` open the 0.5 ETH deposit's detail from Activity, with its fee stored, then with none. `break.json` walks
 Accounts, Investments, the Ether page held (top, chart, About, lower) and arriving, and the bell,
 for the narrow, large-text check: Run each at a phone and a desktop size:
 
