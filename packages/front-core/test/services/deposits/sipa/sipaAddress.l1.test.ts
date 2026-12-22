@@ -52,7 +52,7 @@ const RECORD: RegistrationIntent = {
   record: {
     l2Address: `0x${"cd".repeat(32)}`,
     rollupVersion: BASE.rollupVersion,
-    publicKey: { x: 5n, y: 7n },
+    sharedSecretCommitment: `0x${"5e".repeat(32)}`,
     resolverOperator: "0x00000000000000000000000000000000000000e0",
   },
   fee: 1n,
