@@ -34,7 +34,7 @@ flowchart TD
   E --> F["Bob's wallet finds the request on its next scan"]
   F --> G{"What does Bob do?"}
   G -->|Pays| H["His transfer carries the request id"]
-  G -->|Declines| I["He posts a decline under the request's tag"]
+  G -->|Declines| I["He posts a decline to Alice, which proves it is from him"]
   G -->|Nothing| J["The request stays open"]
   H --> K["Alice's wallet shows it paid"]
   I --> L["Alice's wallet shows it declined"]
@@ -46,12 +46,14 @@ Bob's wallet can compute the shared secret of the two accounts as soon as it kno
 
 With no transfer or request between them, the request goes under a tag that comes from Bob's address, so his wallet can look for it without knowing Alice. Its content is encrypted to him and names her account. When Alice's wallet is not sure, for example before a new device has read its history, it uses this tag too, because Bob always reads it.
 
+The same rule covers every message from one account to another, so a decline uses it too. Once Bob has a request from Alice, he uses a tag of their shared secret, because she kept her own copy and knows to look for his answer.
+
 A paylink does not count, because its payment comes from the link's escrow and not from Alice's account.
 
 ```mermaid
 flowchart TD
   A["Bob's wallet scans while it is open"] --> B["Read the tag of his own address"]
-  A --> C["Read the next tags of each person he has a transfer or request with"]
+  A --> C["Read the next tags of each person he has a transfer, request or split with"]
   B --> D{"A first request from someone new?"}
   D -->|Yes| E["Open it, check who sent it, and show the request"]
   E --> F["Add the sender to the people it watches"]
@@ -60,7 +62,9 @@ flowchart TD
   G -->|Yes| H["Show the request"]
 ```
 
-The scan is one read of the node for about 24 people, so its cost grows with the number of people in Bob's history. The proposed pace is once a minute while the wallet is open, and once when it opens.
+One read of the node covers 25 people, at four tags each, so the cost grows with the number of people in Bob's history. Four tags at a time also means that a message still arrives when a reorg drops the one before it. The proposed pace is once a minute while the wallet is open, and once when it opens.
+
+The code in this PR reads from the first message each time. `requestScan` must save where it got to, so that a scan reads only what is new. It also needs a limit on each pass, because anyone who knows Bob's address can post junk under its tag.
 
 A stranger can send a request, as today. The non-contacts page and today's limits on incoming requests still apply. Cancel stays local.
 
@@ -78,7 +82,9 @@ flowchart TD
   F -->|No| H["Nothing more to send"]
 ```
 
-The record and the posts go in one transaction. A split needs no own copies: Alice's next device finds the record from her master secret, as it does today.
+The record and the posts go in one transaction. A split needs no own copies: Alice's next device finds the record from her master secret, as it does today. Her wallet also reads the tags of the people named in it, so that it finds their answers.
+
+Only the person a share is for can decline it. The decline comes from their account, and Alice's wallet checks that the account holds the tag on that share.
 
 | Split | Transactions |
 |---|---:|
@@ -126,7 +132,7 @@ The key is never deployed as an account. There is no signup and no passkey. Payl
 
 - **When.** The wallet adds a voucher only when the link lists another way to pay, and the share is not for a zk.money tag.
 - **Cost.** Each voucher uses one of the requester's 100 free transactions of the day, even if nobody spends it.
-- **Accepted risk.** Anyone with the link can use up a voucher or report a share as paid. They gain nothing, because the requester still confirms, and can mark a share paid without a report.
+- **Accepted risk.** Anyone with the link can use up a voucher or report a share as paid. They gain nothing, because the requester still confirms, and can mark a share paid without a report. This does not extend to a decline, which takes effect at once. A payer with no account cannot send one.
 
 ### A new device
 
@@ -156,6 +162,7 @@ Each case is one test in [`onchainRequests.e2e.ts`](../../packages/front-core/te
 | Open, then paid | stays open until the payer answers, then shows as paid by the payer's transfer |
 | Declined | shows as declined after the payer declines it |
 | Split by tag | tells ten tagged people in the transaction that publishes it |
+| Answers to a split, and who may decline | hears back from the people it tagged, and lets each decline only their own share |
 | Split by link | opens from its link alone, for a typed name or an open place |
 | Bank report with no account, on a voucher | lets a payer with no account report a bank payment, once, on the requester's voucher |
 | Every way to pay a share | collects every share of a bill from six people who pay in four ways |
@@ -178,13 +185,16 @@ Both objects exist today, so the design reuses their codecs. The types below are
 ```ts
 type Message =
   | { type: "request"; request: Request } // to the payer
-  | { type: "ownCopy"; request: Request; to: string } // to the requester's next device, "to" is the payer's tag
+  // to the requester's next device, "to" is whom the request went to
+  | { type: "ownCopy"; request: Omit<Request, "requesterTag">; to: { tag: string; address: string } }
   | { type: "splitShare"; splitSeed: Uint8Array; share: number } // to each tagged payer
-  | { type: "declined" } // to the requester
+  | { type: "declined"; requestId: string } // to the requester, from the payer's account
   | { type: "paidAnotherWay"; method: number } // to the requester
 ```
 
-A reply does not repeat the request id, because its tag comes from that id.
+The own copy keeps the payer's address, because a tag can move to another address, and the shared secret belongs to the address. It leaves out the requester's own tag to make room.
+
+A `paidAnotherWay` report does not repeat the request id, because its tag comes from that id.
 
 ### One to one: `Request`
 
@@ -237,7 +247,7 @@ A tagged payer can therefore open the whole split. Today they get only their own
 | Request to a person | about 160 bytes | 307 bytes | 355 bytes |
 | Own copy | about 165 bytes | 340 bytes | 355 bytes |
 | Split share | 23 bytes | 24 bytes | 355 bytes |
-| Declined | 3 bytes | 3 bytes | 355 bytes |
+| Declined | 37 bytes | 37 bytes | 355 bytes |
 | Paid another way | 4 bytes | 5 bytes | 355 bytes |
 | Split record, 3 people | 224 bytes | | 1,380 bytes over 4 parts |
 | Split record, 10 people | 385 bytes | | 1,380 bytes over 4 parts |
@@ -248,10 +258,10 @@ Every post is padded to the same length, so its size says nothing about its type
 
 | Message | Its tag comes from |
 |---|---|
-| Request to someone with no transfer or request between them | The payer's address |
-| Any other request to a person | The shared secret of the two accounts, and a counter |
+| Request, share or decline to someone with no transfer or request between them | The recipient's address |
+| Any other request, share or decline | The shared secret of the two accounts, and a counter |
 | Own copy | The requester's master secret and a counter, as split links do today |
-| Reply | The request id |
+| Paid another way | The request id |
 | Split record | The split's link, as today |
 
 The own copy does not use the tag that a transfer's own copy uses. The PXE computes that one, from the account's shared secret with itself. The `Noticeboard` takes finished tags, so the wallet computes them.
@@ -291,7 +301,7 @@ BENCH=1 BENCH_THREADS=4 pnpm test:e2e:onchain-requests --disableConsoleIntercept
 
 ## Privacy
 
-XMTP shows its operator who talks to whom, when, and on how many devices. A post shows none of that: it has no sender or recipient, and a request, a decline and a paid report look the same on chain.
+XMTP shows its operator who talks to whom, when, and on how many devices. A post shows none of that: it has no sender or recipient, and a request, a decline and a paid report look the same on chain. A first message carries a one-time public key in the open, so the wallet picks keys and encrypts the other messages in a way that leaves no visible difference. The security review should cover this too.
 
 What still shows:
 
@@ -328,7 +338,7 @@ What still shows:
 ## Proposed stack
 
 1. SDK and front-core: the messages, their tags and codec, and the tests above. This PR. Nothing in the app calls them yet.
-2. Front-core: `RequestBroadcaster` and `RequestReceiver` over posts, and `requestScan`.
+2. Front-core: `RequestBroadcaster` and `RequestReceiver` over posts, and `requestScan` with its saved position and limits.
 3. Wallet-features: requests and declines.
 4. Wallet-features: split shares in the split's own transaction.
 5. SDK and wallet-features: vouchers and bank payment reports. `findLinkPayloads` must also page, because a split stops updating after 20 logs.

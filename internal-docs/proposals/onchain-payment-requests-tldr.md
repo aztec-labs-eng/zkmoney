@@ -18,7 +18,7 @@ XMTP Labs shuts down its hosted networks on February 1, 2027. Requests, split sh
 |---|---|
 | Request to one person | One transaction posts the payer's copy, under the pair's next shared-secret tag, and the requester's own. |
 | First request to a stranger | The payer's copy uses a tag from their address. |
-| Decline | The payer posts a reply under a tag from the request id. |
+| Decline | The payer posts it to the requester from their account. Nobody else can decline for them. |
 | Split by tag | One transaction publishes the split and posts to up to 10 people. |
 | Split by link | One transaction publishes the split. |
 | Paying from a zk.money balance | The transfer carries the request id, which marks it paid. |

@@ -40,10 +40,6 @@ beforeEach(async () => {
   bob = await world.person("bob")
 })
 
-const decline = (id: string) => ({
-  posts: [answerPost(id, encodeRequestMessage({ type: "declined" })), fillerPost()],
-})
-
 const reportPaid = (id: string, method: number) => ({
   posts: [answerPost(id, encodeRequestMessage({ type: "paidAnotherWay", method })), fillerPost()],
 })
@@ -129,7 +125,7 @@ describe("a request to one person", () => {
     const request = alice.newRequest("25", "Dinner")
     await alice.request("bob", request)
 
-    await bob.send("Decline", decline(request.requestId))
+    await bob.decline("alice", request.requestId)
 
     expect(await statusOf(alice, request, "bob")).toBe("declined")
   })
@@ -166,6 +162,33 @@ describe("a split", () => {
 
     expect(await world.readSplit(alice.seedOf(0))).toEqual(split)
     expect(await world.readSplit(bob.seedOf(0))).toBeUndefined()
+  })
+
+  it("hears back from the people it tagged, and lets each decline only their own share", async () => {
+    const carol = await world.person("carol")
+    const splitSeed = alice.seedOf(0)
+    const split = splitBetween([{ tag: "bob" }, { tag: "carol" }])
+    await alice.send("Split of two", {
+      split: { index: 0, version: 1, split },
+      posts: [
+        alice.messageTo("bob", { type: "splitShare", splitSeed, share: 0 }),
+        alice.messageTo("carol", { type: "splitShare", splitSeed, share: 1 }),
+      ],
+    })
+
+    const taxi = bob.newRequest("8", "Taxi")
+    await bob.request("alice", taxi)
+    await bob.decline("alice", splitShareRequestId(splitSeed, 0))
+    await bob.decline("alice", splitShareRequestId(splitSeed, 1))
+
+    expect(await alice.inbox()).toContainEqual({
+      from: "bob",
+      first: false,
+      message: { type: "request", request: taxi },
+    })
+    const rows = splitShareRows(split, 0, splitSeed, world.networkId)
+    expect((await alice.resolve(rows)).map(({ status }) => status)).toEqual(["declined", "pending"])
+    expect(await carol.inbox()).toHaveLength(1)
   })
 })
 
@@ -277,7 +300,7 @@ describe("a new device", () => {
     const [dinner, taxi] = [alice.newRequest("25", "Dinner"), alice.newRequest("8", "Taxi")]
     await alice.request("bob", dinner)
     await alice.request("bob", taxi)
-    await bob.send("Decline", decline(dinner.requestId))
+    await bob.decline("alice", dinner.requestId)
     await bob.pay("alice", taxi.amountAtomic, taxi.requestId)
     const carol = await world.person("carol")
     const [rent, power] = [carol.newRequest("900", "Rent"), carol.newRequest("40", "Power")]
@@ -286,13 +309,15 @@ describe("a new device", () => {
 
     const newPhone = await alice.onNewDevice()
 
-    expect(await newPhone.sentRequests()).toEqual([
-      { type: "ownCopy", request: dinner, to: "bob" },
-      { type: "ownCopy", request: taxi, to: "bob" },
+    const sent = await newPhone.sentRequests()
+    expect(sent.map(({ request, to }) => [request.requestId, to])).toEqual([
+      [dinner.requestId, { tag: "bob", address: bob.address.toString() }],
+      [taxi.requestId, { tag: "bob", address: bob.address.toString() }],
     ])
     expect(await statusOf(newPhone, dinner, "bob")).toBe("declined")
     expect(await statusOf(newPhone, taxi, "bob")).toBe("fulfilled")
-    expect(await newPhone.inbox()).toEqual([
+    const requests = (await newPhone.inbox()).filter(({ message }) => message.type === "request")
+    expect(requests).toEqual([
       { from: "carol", first: true, message: { type: "request", request: rent } },
       { from: "carol", first: false, message: { type: "request", request: power } },
     ])
@@ -311,7 +336,7 @@ describe("privacy", () => {
 
     const first = await alice.request("bob", dinner)
     const later = await alice.request("bob", taxi)
-    const declined = await bob.send("Decline", decline(dinner.requestId))
+    const declined = await bob.decline("alice", dinner.requestId)
     const report = await payer.send("Bank payment report", reportPaid(share, BANK))
 
     expect([later, declined, report]).toEqual([first, first, first])
