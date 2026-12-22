@@ -119,6 +119,16 @@ test("a withdrawal to another chain that waits keeps its chain in the page's hol
   ])
 })
 
+test("a withdrawal with ETH for gas that waits keeps its total and the share", () => {
+  const { payment, sends, holds } = phone()
+  payment.set(LAST)
+  const gas = `5${"0".repeat(18)}`
+  sends.pay({ method: "withdraw", params: { amount: "25.00", address: "0x1f", gas } })
+  assert.deepEqual(holds, [
+    { action: "hold", kind: "withdraw", amount: "30.00", address: "0x1f", gas },
+  ])
+})
+
 test("Wallet carries a move to or from Savings once its passkey answered, as it does a send", () => {
   const { payment, sends, asked } = phone()
   sends.pay({ method: "moveSavings", params: { direction: "in", amount: "1000.00", terms: "sky" } })

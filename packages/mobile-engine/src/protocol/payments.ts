@@ -67,7 +67,7 @@ export interface PaymentRun {
   kind: BusyWork
   /** The `flow` of the Operation the payment records. */
   flow: string
-  /** Decimal text in whole tokens, as the request gave it. */
+  /** Decimal text in whole tokens, as the request gave it, with a withdrawal's `gas` on top. */
   amount: string
   /** Whom a send pays, or who sent a claimed paylink, in its registered form without the @. */
   tag?: string
@@ -82,6 +82,8 @@ export interface PaymentRun {
   address?: string
   /** The chain a withdrawal lands on beside Ethereum. */
   chainId?: number
+  /** The part of `amount` that lands as ETH, in DAI base units, so Try again takes it off first. */
+  gas?: string
   /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
   move?: "in" | "out"
   /** A Savings move's vault, an `EngineSavingsLine` id, so Try again moves through it again. */
@@ -116,7 +118,7 @@ export interface PaymentRun {
  */
 export interface QueuedPayment {
   kind: BusyWork
-  /** Decimal text in whole tokens, as the person typed it. */
+  /** Decimal text in whole tokens, as the person typed it, with a withdrawal's `gas` on top. */
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
@@ -128,6 +130,8 @@ export interface QueuedPayment {
   address?: string
   /** The chain a withdrawal lands on beside Ethereum. */
   chainId?: number
+  /** The part of `amount` that lands as ETH, in DAI base units, so Try again takes it off first. */
+  gas?: string
 }
 
 /**

@@ -11,15 +11,14 @@ import {
   StatusBadge,
   Text,
 } from "@obsidion/mobile-ds"
-import { dollars } from "../../logic/amount/amount"
-import { fill } from "../../logic/fill/fill"
+import { fill, sentences } from "../../logic/fill/fill"
 
 const copy = withdrawCopy.gas
 
 /**
  * ETH for network fees on top of a withdrawal to an Ethereum address, as the web's gas step offers
  * it: one row that names the address the ETH goes to, and under its round button a menu of None
- * and a few dollars of DAI that land as ETH. The menu keeps the sheet short.
+ * and a few dollars of DAI that land as ETH. It shows no button when only None fits.
  */
 export function GasPicker({
   name,
@@ -35,13 +34,16 @@ export function GasPicker({
   hasEth: boolean
   /** The share picked, in DAI base units. */
   gas: bigint
-  /** Whether the balance covers a share beside the amount; the menu leaves out one it doesn't. */
+  /** Whether a share fits beside the amount; the menu leaves out one that doesn't. */
   fits(gas: bigint): boolean
   /** What else arrives, `…` while it is priced: `24.87 USDC`. */
   lands?: { received: string; coin: string }
   onPick(gas: bigint): void
 }) {
-  const shown = (value: bigint) => dollars(value.toString(), 18).replace(/\.00$/, "")
+  const shown = (value: bigint) => fill(copy.chip, { amount: String(value / GAS_UNIT) })
+  const choice = gas === 0n ? copy.none : fill(copy.with, { gas: shown(gas) })
+  const to = fill(copy.subtitle, { name })
+  const choices = GAS_CHIPS.filter((value) => value === 0n || fits(value))
   return (
     <View style={styles.section}>
       <View style={styles.head}>
@@ -49,29 +51,28 @@ export function GasPicker({
         <StatusBadge label={hasEth ? copy.hasEth : copy.noEth} tone="cancelled" />
       </View>
       <ListRow leading={<CoinIcon symbol="ETH" size={DISC} />}>
-        <View style={styles.words}>
-          <Text variant="body">
-            {gas === 0n ? copy.none : fill(copy.with, { gas: shown(gas) })}
-          </Text>
+        <View style={styles.words} accessible accessibilityLabel={sentences(choice, to)}>
+          <Text variant="label">{choice}</Text>
           <Text variant="caption" tone="secondary">
-            {fill(copy.subtitle, { name })}
+            {to}
           </Text>
         </View>
-        <View style={styles.change}>
-          <Menu
-            label={copy.label}
-            actions={GAS_CHIPS.filter((value) => value === 0n || fits(value)).map((value) => ({
-              label:
-                value === 0n ? copy.none : fill(copy.chip, { amount: String(value / GAS_UNIT) }),
-              selected: value === gas,
-              onPress: () => onPick(value),
-            }))}
-          >
-            <View style={styles.reach}>
-              <Disc icon="chevron-down" size={CHANGE} tone="control" />
-            </View>
-          </Menu>
-        </View>
+        {choices.length > 1 && (
+          <View style={styles.change}>
+            <Menu
+              label={sentences(copy.label, choice)}
+              actions={choices.map((value) => ({
+                label: value === 0n ? copy.none : shown(value),
+                selected: value === gas,
+                onPress: () => onPick(value),
+              }))}
+            >
+              <View style={styles.reach}>
+                <Disc icon="chevron-down" size={CHANGE} tone="control" />
+              </View>
+            </Menu>
+          </View>
+        )}
       </ListRow>
       {lands && (
         <Text variant="fine" tone="secondary">

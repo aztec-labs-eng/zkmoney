@@ -73,7 +73,7 @@ export interface BridgedPayment<K extends BusyWork> {
   ): Promise<BridgedActions[K]["result"]>
   about?(
     params: BridgedActions[K]["params"],
-  ): Pick<PaymentRun, "amount" | "tag" | "move" | "vault" | "address" | "chainId">
+  ): Pick<PaymentRun, "amount" | "tag" | "move" | "vault" | "address" | "chainId" | "gas">
 }
 
 /** The payments a Session runs itself. A paylink's claim runs on the page's link (`linkClaim.ts`). */
@@ -163,6 +163,7 @@ async function paidBy(
       | "url"
       | "address"
       | "chainId"
+      | "gas"
       | "move"
       | "vault"
     >
@@ -170,12 +171,14 @@ async function paidBy(
 > {
   if (op.flow === "withdraw" || op.flow === "savings") {
     const record = (await session.withdrawals.all()).find((r) => r.operationId === op.operationId)
+    const gas = record?.stablecoinPayout?.daiForGas
     if (op.flow === "withdraw")
       return (
         record && {
           amount: record.amount,
           address: record.recipient,
           ...(record.bridgeOut && { chainId: record.bridgeOut.chainId }),
+          ...(gas && gas !== "0" && { gas }),
         }
       )
     const move = record && (await session.moves.get(record.localId))
@@ -427,6 +430,7 @@ export function bridgedSession(
             : amount,
           address,
           ...(chainId !== undefined && { chainId }),
+          ...(gas && { gas }),
         }),
       },
       moveSavings: {

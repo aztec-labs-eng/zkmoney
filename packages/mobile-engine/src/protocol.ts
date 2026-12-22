@@ -154,7 +154,7 @@ export type * from "./protocol/withdraw"
  * Version 54 adds `phoneKeySignIn`, which opens a remembered account with its phone key, and a
  * sign-in's `phoneKeySlot`, which the app remembers with the account.
  * Version 55 adds ETH for gas to a withdrawal to Ethereum: `gas` on `quoteWithdrawal`'s reply, on
- * `quoteWithdrawalArrival` and on `withdraw`.
+ * `quoteWithdrawalArrival`, on `withdraw`, on `queueAction` and `dropped`, and on `paymentRun`.
  */
 export type ProtocolVersion = 55
 

@@ -1,5 +1,5 @@
 // What a withdrawal to an address costs and delivers, where it can land, and the web's events around its send.
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   ACTIVE_SOURCE,
@@ -133,7 +133,7 @@ async function gasOffer(
   deps: Pick<WithdrawQuoteDeps, "activity">,
   tuple: Parameters<typeof freshAddressAvailable>[1],
   address: Address,
-): Promise<{ hasEth: boolean } | undefined> {
+): Promise<Extract<WithdrawQuote, { valid: true }>["gas"]> {
   if (!freshAddressAvailable({}, tuple)) return undefined
   const facts = await bestEffort(
     "unknown",
@@ -141,7 +141,12 @@ async function gasOffer(
   )
   // The subsidy pays no gas share to an address with code.
   if (facts?.code !== false || facts.balance === undefined) return undefined
-  return { hasEth: facts.balance > 0n }
+  const hasEth = facts.balance > 0n
+  return {
+    hasEth,
+    unused: !hasEth && facts.nonce === 0,
+    limit: parseUnits(String(PUBLIC_TX_LIMIT_USD), DEFAULT_DECIMALS).toString(),
+  }
 }
 
 export type RouteDeps = Pick<WithdrawQuoteDeps, "chain" | "bridge">
@@ -274,7 +279,7 @@ const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
  * Parses a decimal base-unit `what` from the bridge, such as a prover tip. Absent or blank means 0n;
  * anything other than non-negative whole base units is refused as an invariant.
  */
-export function parseBaseUnits(raw: string | undefined, what = "proverTip"): bigint {
+export function parseBaseUnits(raw: string | undefined, what: string): bigint {
   if (raw === undefined || raw === "") return 0n
   if (!/^\d+$/.test(raw))
     throw new WalletError("invariant", `${what} must be non-negative whole base units`)
@@ -282,7 +287,7 @@ export function parseBaseUnits(raw: string | undefined, what = "proverTip"): big
 }
 
 /** A prover tip from the bridge: {@link parseBaseUnits}. */
-export const parseProverTip = (raw?: string) => parseBaseUnits(raw)
+export const parseProverTip = (raw?: string) => parseBaseUnits(raw, "proverTip")
 
 /**
  * The session's faster withdrawal offer as the app reads it, matching front-core's `shownOffer`

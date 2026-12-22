@@ -7,7 +7,7 @@ import type {
   WithdrawArrivalAsk,
   WithdrawCoin,
 } from "@obsidion/mobile-engine/protocol"
-import { decimalText, dollars } from "../amount/amount.ts"
+import { cents as centsOf, decimalText, dollars } from "../amount/amount.ts"
 
 /** Sending funds, or asking for them. */
 export type PayMode = "send" | "request"
@@ -161,11 +161,18 @@ export function arrivalAsk(
     : undefined
 }
 
-/** Whether `gas` base units fit in `balance` beside the typed amount. */
-export function gasFits(text: string, gas: bigint, balance: Balance): boolean {
-  const amount = atomicAmount(text, balance.decimals) ?? 0n
-  return amount + gas <= BigInt(balance.atomic)
+/**
+ * Whether `gas` base units fit beside the typed amount, in `balance` and in the most one withdrawal
+ * burns, `limit`.
+ */
+export function gasFits(text: string, gas: bigint, balance: Balance, limit?: string): boolean {
+  const burn = (atomicAmount(text, balance.decimals) ?? 0n) + gas
+  return burn <= BigInt(balance.atomic) && (limit === undefined || burn <= BigInt(limit))
 }
+
+/** `amount` with a share of ETH for gas added, in DAI base units; a negative one is taken off. */
+export const withGas = (amount: string, gas: bigint): string =>
+  gas === 0n ? amount : decimalText((cents(amount) ?? 0n) + centsOf(String(gas), 18))
 
 /** The request the form makes as it stands, or nothing while it cannot be sent. */
 export function payRequest(

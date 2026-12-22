@@ -533,7 +533,20 @@ test("Try again opens the pay sheet to the same payee with the same amount", () 
     request: { id: "r1", amount: "25", requesterPin: "0xa1" },
   })
   const address = `0x${"ab".repeat(20)}`
-  assert.deepEqual(retryOf({ amount: "3", address }), { kind: "address", address, amount: "3" })
+  assert.deepEqual(retryOf({ amount: "3", address }), {
+    kind: "address",
+    address,
+    amount: "3",
+    gas: "0",
+  })
+  // The sheet adds ETH for gas on top, so it opens with the amount less that share, and the share.
+  const gas = `5${"0".repeat(18)}`
+  assert.deepEqual(retryOf({ amount: "30", address, gas }), {
+    kind: "address",
+    address,
+    amount: "25.00",
+    gas,
+  })
   // Another chain's withdrawal offers no Try again.
   assert.equal(retryOf({ amount: "3", address, chainId: 8453 }), undefined)
 })
@@ -608,6 +621,8 @@ test("a payment follows the page's run until its Operation holds the transaction
   }
   assert.equal(paymentOf(move, undefined, sentAt, NOW)?.move, "in")
   assert.equal(paymentOf(move, undefined, sentAt, NOW)?.vault, "steak")
+  // The ETH in a withdrawal's amount stays named, so Try again can take it off.
+  assert.equal(paymentOf({ ...RUN, gas: "5" }, undefined, sentAt, NOW)?.gas, "5")
   // While the phone key asks, the payment names how the phone checks its owner, or fingerprint or
   // face when the phone can't say.
   const touchID = () => ({ kind: "touchID", ready: true }) as const

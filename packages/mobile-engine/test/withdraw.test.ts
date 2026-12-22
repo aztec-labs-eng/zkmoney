@@ -207,12 +207,29 @@ describe("quoteWithdrawal", () => {
 
   const reads = (activity: L1AddressActivity) => () => answering(async () => activity)
   it.each<[string, Address, WithdrawQuoteDeps["activity"], object | undefined]>([
-    ["a fresh address", TO, reads({ code: false, nonce: 0, balance: 0n }), { hasEth: false }],
+    [
+      "a fresh address",
+      TO,
+      reads({ code: false, nonce: 0, balance: 0n }),
+      { hasEth: false, unused: true, limit: `5000${"0".repeat(18)}` },
+    ],
+    [
+      "a used address with no ETH",
+      TO,
+      reads({ code: false, nonce: 3, balance: 0n }),
+      { hasEth: false, unused: false },
+    ],
+    [
+      "an address whose nonce read failed",
+      TO,
+      reads({ code: false, balance: 0n }),
+      { hasEth: false, unused: false },
+    ],
     [
       "an address that holds ETH",
       TO,
       reads({ code: false, nonce: 3, balance: 1n }),
-      { hasEth: true },
+      { hasEth: true, unused: false },
     ],
     ["a contract", TO, reads({ code: true, nonce: 1, balance: 0n }), undefined],
     ["an address whose code read failed", TO, reads({ nonce: 0, balance: 0n }), undefined],
@@ -835,6 +852,7 @@ describe("sending a withdrawal to another chain", () => {
     expect(about({ amount: "3", address: TO, gas: "1500000000000000000" })).toEqual({
       amount: "4.5",
       address: TO,
+      gas: "1500000000000000000",
     })
     expect(about({ amount: "3", address: TO, chainId: 8453, lands: "1" })).toEqual({
       amount: "3",

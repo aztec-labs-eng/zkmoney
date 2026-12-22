@@ -38,6 +38,11 @@ describe("payment transition", () => {
     })
   })
 
+  it("keeps the part of a withdrawal that lands as ETH", () => {
+    const withdrawal = { ...BEGIN, work: "withdraw", flow: "withdraw", gas: "5" }
+    expect(paymentTransition(undefined, withdrawal as PaymentEvent, AT)).toMatchObject({ gas: "5" })
+  })
+
   it("keeps a Savings move's direction and vault", () => {
     const move = { ...BEGIN, work: "moveSavings", flow: "savings", move: "in", vault: "steak" }
     expect(paymentTransition(undefined, move as PaymentEvent, AT)).toMatchObject({

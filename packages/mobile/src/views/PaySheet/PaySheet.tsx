@@ -34,6 +34,7 @@ import {
   atomicAmount,
   checkAmount,
   gasFits,
+  withGas,
   payRequest,
   pricedAmount,
   shownAmount,
@@ -81,7 +82,8 @@ import { copy } from "./PaySheet.copy"
  */
 export type PayTo = (
   | { kind: "tag"; tag: string; request?: PaidRequest }
-  | { kind: "address"; address: string }
+  /** `gas` is the ETH for gas the sheet opens with, in DAI base units; its default when absent. */
+  | { kind: "address"; address: string; gas?: string }
   | { kind: "link" }
 ) & {
   /**
@@ -265,7 +267,11 @@ export function PaySheet({
   const landing = landingCoin?.symbol
   /** The ETH for gas the person picked, or sent; the default until they pick. */
   const [pickedGas, setPickedGas] = useState<bigint | undefined>(() =>
-    sent?.request.method === "withdraw" ? BigInt(sent.request.params.gas ?? "0") : undefined,
+    sent?.request.method === "withdraw"
+      ? BigInt(sent.request.params.gas ?? "0")
+      : to.kind === "address" && to.gas !== undefined
+      ? BigInt(to.gas)
+      : undefined,
   )
   // Another chain's quote is for a spendable amount after typing rests and the speed is known, and
   // refreshes while shown.
@@ -293,9 +299,9 @@ export function PaySheet({
   }, [repriced])
   const offer = quoted.value?.valid ? quoted.value : undefined
   // ETH for gas goes only to an Ethereum address that can take it, on top of the amount. A pick
-  // the balance no longer covers falls back to the default, as the web's gas step does.
+  // the balance or the limit no longer covers falls back to the default, as the web's gas step does.
   const gasOffer = network ? undefined : offer?.gas
-  const gasFitsBalance = (g: bigint) => !balance || gasFits(amount, g, balance)
+  const gasFitsBalance = (g: bigint) => !balance || gasFits(amount, g, balance, gasOffer?.limit)
   const gas = !gasOffer
     ? 0n
     : pickedGas !== undefined && gasFitsBalance(pickedGas)
@@ -367,10 +373,16 @@ export function PaySheet({
     draftSend(engine, to, next, account.balance)
   }
   // What leaves the balance: the amount, and any gas share on top of it.
-  const figure =
-    gas > 0n ? dollars(String((atomicAmount(amount, 18) ?? 0n) + gas), 18) : shownAmount(amount)
+  const figure = shownAmount(withGas(amount, gas))
   /** The confirmed payment's amount, which its wait and link show. */
-  const paid = shownAmount(sent ? sent.request.params.amount : amount)
+  const paid = sent
+    ? shownAmount(
+        withGas(
+          sent.request.params.amount,
+          sent.request.method === "withdraw" ? BigInt(sent.request.params.gas ?? 0) : 0n,
+        ),
+      )
+    : figure
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   useEffect(() => {
     if (ours) setLast(ours)
@@ -390,6 +402,8 @@ export function PaySheet({
   // The page takes no payment until the last one has landed, so the store asks for this one then.
   const onConfirm = () => {
     if (!request) return
+    // The share the person confirmed, or none, stays should the form come back to a new quote.
+    if (address && !network) setPickedGas(gas)
     onConfirmed?.()
     sends.pay(request)
   }

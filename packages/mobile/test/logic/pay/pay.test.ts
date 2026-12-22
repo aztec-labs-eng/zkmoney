@@ -11,6 +11,7 @@ import {
   checkAmount,
   contactRequest,
   EMPTY_FORM,
+  gasFits,
   payRequest,
   shownAmount,
   type PayForm,
@@ -293,6 +294,9 @@ test("ETH for gas rides on top of an Ethereum withdrawal, and is priced with wha
   })
   // The gas has to fit beside the amount: $12 and $1 is over a $12.50 balance.
   assert.equal(payRequest("send", { ...withdraw, amount: "12" }, IDLE, BALANCE), undefined)
+  // It has to fit in the withdrawal limit too: $3 and $1 is at a $4 limit, and over one of $3.99.
+  assert.equal(gasFits("3", 1_000_000n, BALANCE, "4000000"), true)
+  assert.equal(gasFits("3", 1_000_000n, BALANCE, "3990000"), false)
   // None carries no gas.
   assert.deepEqual(payRequest("send", { ...withdraw, gas: "0" }, IDLE, BALANCE), {
     method: "withdraw",
