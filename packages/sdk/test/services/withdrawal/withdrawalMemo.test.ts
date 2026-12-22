@@ -237,13 +237,14 @@ describe("withdrawalMemo", () => {
     ["an executor bridge-out", "executorBridge", 0x12],
     ["an executor swap", "executorSwap", 0x13],
     ["an executor unwrap", "executorUnwrap", 0x14],
+    ["an executor payout", "executorPayout", 0x15],
   ] as const)("round-trips %s's nonce, alone", (_name, kind, tag) => {
     const nonce = `0x${"9a".repeat(32)}` as const
     const memoOf = (value: Hex) => encodeWithdrawalMemo({ [kind]: { nonce: value } } as BurnMemo)
     const memo = memoOf(nonce)
     expect([...memo]).toEqual([0x01, tag, 32, ...hex(nonce)])
     expect(decodeWithdrawalMemo(memo)).toEqual({ [kind]: { nonce } })
-    const nonces = [0x10, 0x11, 0x12, 0x13, 0x14].filter((other) => other !== tag)
+    const nonces = [0x10, 0x11, 0x12, 0x13, 0x14, 0x15].filter((other) => other !== tag)
     for (const other of [...nonces.map((t) => entry(t, hex(nonce))), swapBytes().slice(1)]) {
       expect(decode([...memo, ...other])).toEqual({})
     }
@@ -272,6 +273,7 @@ describe("withdrawalMemo", () => {
       executorBridgeNonce: 0x12,
       executorSwapNonce: 0x13,
       executorUnwrapNonce: 0x14,
+      executorPayoutNonce: 0x15,
     })
     const tags = Object.values(WITHDRAWAL_MEMO_TAGS)
     expect(new Set(tags).size).toBe(tags.length)

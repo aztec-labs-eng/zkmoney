@@ -1224,7 +1224,7 @@ export function WithdrawFlow({
     const noEth = privacy?.balance === 0n
     const { hasEth } = ctx
     const body = hasEth ? copy.gas.hasEthBody : noEth ? copy.gas.noEthBody : copy.gas.other
-    // A gas share through the stablecoin withdrawal executor adds no fee.
+    // A gas share the stablecoin withdrawal executor swaps adds no fee; one on the MultiStepExecutor raises the release tip.
     const extraFee =
       v.gasTopUp === undefined ? (
         quoteFailed ? undefined : (

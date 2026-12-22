@@ -77,6 +77,7 @@ import type { HoldingPrice, SwapExitReason } from "@obsidion/front-core"
 import {
   escrowHeldFigure,
   escrowHeldSymbol,
+  payoutTokens,
   unswappableCopy,
 } from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { moveRecoveryPays } from "@obsidion/wallet-features/flows/withdraw/moveRecoveryPays"
@@ -151,6 +152,8 @@ export function SwapExitModal({
         output: String(executorBurn.swapOutput),
         chain: bridgedOut.chainName,
       })
+    : executorBurn.stablecoinPayout
+    ? fmt(releaseRun.payout, { output: payoutTokens(executorBurn) })
     : releaseRun.swap
   // The tracker may park the escrow `recoverable` while the sheet is open; a swap sent then reverts.
   const canExecute = move
@@ -230,7 +233,8 @@ export function SwapExitModal({
   }
 
   const send = async (next: ExitAction, opts: Parameters<typeof executeSwapWithdrawal>[1]) => {
-    if (swap?.stablecoinPayout) return recoverStablecoinPayout(swap, { ...opts, session })
+    if (swap?.stablecoinPayout && !executorBurn)
+      return recoverStablecoinPayout(swap, { ...opts, session })
     if (executorBurn)
       return next === "recover"
         ? recoverExecutorWithdrawal(executorBurn, { ...opts, session })
@@ -545,7 +549,7 @@ export function SwapExitModal({
                     })
                   : action === "execute" && swap
                   ? fmt(exitCopy.swapped, {
-                      output: String(swap.swapOutput),
+                      output: payoutTokens(swap),
                       recipient: swap.recipientAlias ?? truncateMiddle(swap.recipient, 12),
                     })
                   : action === "execute"

@@ -3,21 +3,16 @@ import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { MultiStepExecutor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { EXECUTOR_SWAP_ADAPTERS, type ExecutorRouteDeployment } from "@obsidion/sdk"
+import { EXECUTOR_SWAP_ADAPTERS, type ExecutorRail } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { requireTupleField } from "../registration/registrationFacts"
+
+export type { ExecutorRail }
 
 /** The page's read of the executor a burn from `tuple` runs a route on. */
 export interface MultiStepExecutorReads {
   /** The `MultiStepExecutor` of `tuple`'s deployment; undefined where it has none. */
   multiStepExecutor(tuple: OxideEnvTuple): Promise<MultiStepExecutor | undefined>
-}
-
-/** A route on the executor: where it runs, and the protocol fee its payload pays the fee jar. */
-export interface ExecutorRail {
-  deployment: ExecutorRouteDeployment
-  /** The protocol fee, in the burned token's units. */
-  fee: bigint
 }
 
 /**

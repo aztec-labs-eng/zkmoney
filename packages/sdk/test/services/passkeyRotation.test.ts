@@ -76,7 +76,6 @@ const PORTAL = addr("90")
 const TOKEN = addr("70")
 const SUBSIDY = addr("5b5")
 const EXECUTOR = addr("e0")
-const PLAIN_EXECUTOR = addr("91a")
 const IMPL = addr("1491")
 const OTHER_IMPL = addr("1492")
 const OPERATOR = addr("09")
@@ -1023,7 +1022,7 @@ describe("backupSweepRefused", () => {
 })
 
 describe("fundingAmount", () => {
-  const args = { tuple: TUPLE, plainWithdrawalExecutor: PLAIN_EXECUTOR, proverTip: 3n * 10n ** 16n }
+  const args = { tuple: TUPLE, withdrawalFee: ONE_ETH / 10n, proverTip: 3n * 10n ** 16n }
 
   it("adds every charge on the way to L2 to one unit of credit, whatever the subsidy's minimum", async () => {
     const chain = fakeChain()

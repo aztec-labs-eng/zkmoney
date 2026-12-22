@@ -17,16 +17,11 @@ import {
   type MultiStepPayload,
 } from "@obsidion/l1-contracts/multi_step/index.js"
 import { MAINNET_USDC, MAINNET_WETH } from "@obsidion/l1-contracts/deposit_tokens.js"
-import {
-  MakerPsmAdapterAbi,
-  UniswapV3AdapterAbi,
-  WethAdapterAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+import { UniswapV3AdapterAbi, WethAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { decodeFunctionData, getAddress, type Address, type Hex } from "viem"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
 import { quoteStep } from "../holdings/conversion.js"
-import { PSM_MAINNET } from "../holdings/conversions/psm.js"
 import { executorAdapter } from "../holdings/holdingDeployment.js"
 import {
   bufferedMinOut,
@@ -40,6 +35,7 @@ import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
 import { stableConversionMinOut } from "./executorBridgeOut.js"
 import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
 import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
+import { decodeStableConversion, psmConversion } from "./stableConversion.js"
 
 /** The executor's adapters the ETH route calls. */
 export const EXECUTOR_SWAP_ADAPTERS = ["makerPsm", "uniswapV3", "weth"] as const
@@ -136,12 +132,10 @@ export async function quoteExecutorSwap(
   deployment: ExecutorRouteDeployment,
   args: { amount: bigint; proverTip: bigint; fee: bigint; recipient: Address },
 ): Promise<ExecutorSwapQuote> {
-  const { makerPsm, uniswapV3 } = executorSwapAdapters(deployment)
-  const psm = psmOf(deployment)
   const ethOut = async (relayerTip: bigint) => {
     const daiIn = args.amount - args.proverTip - args.fee - relayerTip
-    const usdc = await quoteStep(client, makerPsm.buyGem({ psm, minOut: 0n }), daiIn)
-    return quoteStep(client, uniswapV3.exactIn({ path: USDC_TO_WETH, minOut: 0n }), usdc)
+    const usdc = await quoteStep(client, psmConversion(deployment, 0n), daiIn)
+    return quoteStep(client, usdcToEthSteps(deployment, 0n).swap, usdc)
   }
   const floors = { ...args, relayerTip: SIMULATION_TIP }
   const route = compileExecutorSwap(deployment, {
@@ -182,38 +176,31 @@ export interface ExecutorSwapRoute {
  * unwrap to the recipient. Anything else reads as no swap.
  */
 export function decodeExecutorSwap(payload: MultiStepPayload): ExecutorSwapRoute | undefined {
-  const [buy, swap, unwrap] = payload.steps
+  const [buy, ...rest] = payload.steps
   const [transfer, ...extra] = payload.transfers
-  if (!buy || !swap || !unwrap || payload.steps.length !== 3 || !transfer || extra.length > 0) {
-    return undefined
-  }
-  const decoded = decodeCalls([buy.data, swap.data, unwrap.data])
-  if (!decoded) return undefined
-  const [bought, swapped, unwrapped] = decoded
-  if (
-    bought.functionName !== "psmBuyGem" ||
-    swapped.functionName !== "uniswapV3ExactIn" ||
-    unwrapped.functionName !== "unwrapWeth"
-  ) {
-    return undefined
-  }
-  return {
-    recipient: getAddress(unwrapped.args[1]),
-    minOut: swapped.args[2],
-    fee: transfer.amount,
-    wethAdapter: getAddress(unwrap.target),
-  }
+  if (!buy || !transfer || extra.length > 0) return undefined
+  if (decodeStableConversion(buy.data)?.to !== "USDC") return undefined
+  const paid = decodeUsdcToEth(rest)
+  return paid && { ...paid, fee: transfer.amount }
 }
 
-const ROUTE_ABI = [...MakerPsmAdapterAbi, ...UniswapV3AdapterAbi, ...WethAdapterAbi] as const
-
-function decodeCalls(data: readonly [Hex, Hex, Hex]) {
+/** What {@link usdcToEthSteps}' calls name. Any other steps read as none. */
+export function decodeUsdcToEth(
+  steps: MultiStepPayload["steps"],
+): Omit<ExecutorSwapRoute, "fee"> | undefined {
+  const [swap, unwrap] = steps
+  if (!swap || !unwrap || steps.length !== 2) return undefined
   try {
-    return data.map((call) => decodeFunctionData({ abi: ROUTE_ABI, data: call })) as [
-      ReturnType<typeof decodeFunctionData<typeof ROUTE_ABI>>,
-      ReturnType<typeof decodeFunctionData<typeof ROUTE_ABI>>,
-      ReturnType<typeof decodeFunctionData<typeof ROUTE_ABI>>,
-    ]
+    const swapped = decodeFunctionData({ abi: UniswapV3AdapterAbi, data: swap.data })
+    const unwrapped = decodeFunctionData({ abi: WethAdapterAbi, data: unwrap.data })
+    if (swapped.functionName !== "uniswapV3ExactIn" || unwrapped.functionName !== "unwrapWeth") {
+      return undefined
+    }
+    return {
+      recipient: getAddress(unwrapped.args[1]),
+      minOut: swapped.args[2],
+      wethAdapter: getAddress(unwrap.target),
+    }
   } catch {
     return undefined
   }
@@ -227,20 +214,16 @@ const USDC_TO_WETH = {
   hops: [{ fee: USDC_WETH_POOL_FEE, tokenOut: WETH }],
 } as const
 
-function executorSwapAdapters(deployment: ExecutorRouteDeployment) {
-  const { executor } = deployment
-  return adapters({
+/** The steps that sell USDC for at least `minOut` wei on Uniswap V3 and unwrap it to ETH. */
+export function usdcToEthSteps({ executor }: ExecutorRouteDeployment, minOut: bigint) {
+  const { uniswapV3, weth } = adapters({
     chainId: 1n,
     configs: {
-      makerPsm: { address: executorAdapter(executor, "makerPsm") },
       uniswapV3: { address: executorAdapter(executor, "uniswapV3") },
       weth: { address: executorAdapter(executor, "weth"), weth: WETH },
     },
   })
-}
-
-function psmOf(deployment: ExecutorRouteDeployment) {
-  return { address: getAddress(PSM_MAINNET.litePsm), stable: deployment.token, gem: USDC }
+  return { swap: uniswapV3.exactIn({ path: USDC_TO_WETH, minOut }), unwrap: weth.unwrap() }
 }
 
 /** The route the remainder runs: the PSM, the Uniswap V3 swap, then the unwrap to `recipient`. */
@@ -248,12 +231,12 @@ function compileExecutorSwap(
   deployment: ExecutorRouteDeployment,
   terms: { recipient: Address; usdcMinOut: bigint; minOut: bigint },
 ): CompiledRoute {
-  const { makerPsm, uniswapV3, weth } = executorSwapAdapters(deployment)
+  const { swap, unwrap } = usdcToEthSteps(deployment, terms.minOut)
   return withdrawalRoute({ token: deployment.token }).remainder((lane) =>
     lane
-      .step(makerPsm.buyGem({ psm: psmOf(deployment), minOut: terms.usdcMinOut }))
-      .step(uniswapV3.exactIn({ path: USDC_TO_WETH, minOut: terms.minOut }))
-      .step(weth.unwrap())
+      .step(psmConversion(deployment, terms.usdcMinOut))
+      .step(swap)
+      .step(unwrap)
       .to(terms.recipient),
   )
 }

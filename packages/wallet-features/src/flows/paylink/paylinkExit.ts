@@ -32,7 +32,6 @@ import {
   type Page,
   reportPaylinkClaims,
   type Session,
-  withdrawalExecutorFee,
   withdrawalRecipients,
   type WithdrawalRecord,
 } from "@obsidion/front-core/headless"
@@ -45,16 +44,11 @@ import { historicTeeSigner } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import {
-  burnCharges,
-  burnPayout,
-  currentDeployment,
+  burnSettlement,
   planPayoutLeg,
-  splitLeg,
-  stablecoinRecordFields,
+  legRecordFields,
   runBurn,
   type BurnSession,
-  payoutOptions,
-  withdrawalOptions,
   type SwapCommit,
   type PlannedLeg,
   type WithdrawChain,
@@ -106,13 +100,13 @@ export function linkWithdrawalIdentity(fragment: string) {
   return { id: linkIdentity(fragment) }
 }
 
-/** What the recipient is left with after the burn's fee and relayer tip. */
+/** What the recipient is left with after the burn's fee and the release's tip. */
 export function cashOutNet(
   amountAtomic: bigint,
   withdrawalFee: bigint,
-  relayerTip: bigint,
+  releaseTip: bigint,
 ): bigint {
-  const net = amountAtomic - withdrawalFee - relayerTip
+  const net = amountAtomic - withdrawalFee - releaseTip
   return net > 0n ? net : 0n
 }
 
@@ -210,40 +204,27 @@ async function cashOutLinkFlow(
   // The route is sized off the note; the burn refuses to sign if the note holds anything else.
   // A bearer has no passkey secret; its destination wallet owns the route's recovery.
   // A bridge leg's refund is the destination's to recover too, salted from the link's secret.
-  const bridgeLeg =
-    bridge &&
-    (await planBridgeLeg(deps.session.page, tuple, {
-      ...bridge,
-      // The builder's own withdraw operation is never sent; only its payload and run are used.
-      from: AztecAddress.ZERO,
-      amount,
-      recipient,
-      recoverer: { account: recipient, secret: params.secret },
-    }))
-  const {
-    stablecoin,
-    options,
-    record: legRecord,
-  } = splitLeg(
-    bridgeLeg
-      ? undefined
-      : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote),
+  const leg = bridge
+    ? await planBridgeLeg(deps.session.page, tuple, {
+        ...bridge,
+        // The builder's own withdraw operation is never sent; only its payload and run are used.
+        from: AztecAddress.ZERO,
+        amount,
+        recipient,
+        recoverer: { account: recipient, secret: params.secret },
+      })
+    : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote)
+  const { withdrawal, withdrawalFee, relayerTip, releaseTip, deployment } = await burnSettlement(
+    deps.session.page.chain,
+    tuple,
+    recipient,
+    leg,
   )
-  // A route the burn runs on L1: a bridge-out, or ETH on the executor.
-  const routed = bridgeLeg ?? (options && { options, record: legRecord ?? {} })
-  const payout = burnPayout({ ...routed?.options })
-  const { withdrawalFee, relayerTip } = burnCharges(
-    routed,
-    await withdrawalExecutorFee(deps.session.page.chain, tuple, payout),
-  )
-  const fee = withdrawalFee + relayerTip
+  const fee = withdrawalFee + releaseTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
-  const l1 = deps.session.page.chain.l1Client()
-  const withdrawal = routed
-    ? { ...withdrawalOptions(l1, tuple), ...routed.options }
-    : payoutOptions(l1, tuple, stablecoin)
 
-  const net = formatUnits(cashOutNet(amount, withdrawalFee, relayerTip), decimals)
+  const netAtomic = cashOutNet(amount, withdrawalFee, releaseTip)
+  const net = formatUnits(netAtomic, decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
   if (deps.rollupAddress) {
@@ -264,7 +245,7 @@ async function cashOutLinkFlow(
       recipientProvenance: "saved-recipient",
       source: "paylink",
       paylinkId,
-      amount: formatUnits(cashOutNet(amount, withdrawalFee, relayerTip), token.decimals),
+      amount: formatUnits(netAtomic, token.decimals),
       rawAmount: amount.toString(),
       relayerTip: relayerTip.toString(),
       ...(withdrawalFee ? { withdrawalFee: withdrawalFee.toString() } : {}),
@@ -272,8 +253,8 @@ async function cashOutLinkFlow(
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: deps.session.page.now(),
-      deployment: await currentDeployment(tuple, payout),
-      ...(routed ? routed.record : stablecoinRecordFields(stablecoin)),
+      deployment,
+      ...legRecordFields(leg),
     },
     burn: (seeded, onTxHash) => {
       onStage?.("proving")

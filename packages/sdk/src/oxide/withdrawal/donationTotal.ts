@@ -129,6 +129,7 @@ export interface DonationSource {
   fromBlock: bigint
 }
 
+/** `multiStepExecutor` is the deployment's, which its tuple does not name. */
 export function donationSource(
   tuple: Pick<
     OxideEnvTuple,
@@ -138,12 +139,15 @@ export function donationSource(
     | "plainWithdrawalExecutor"
     | "stablecoinWithdrawalExecutor"
   >,
+  multiStepExecutor?: string,
 ): DonationSource {
   // Without its first block a tally would read from genesis.
   if (!tuple.deployedAtBlock) throw new Error("the deployment names no first block")
-  const payers = [tuple.plainWithdrawalExecutor, tuple.stablecoinWithdrawalExecutor].filter(
-    (payer): payer is Address => payer !== undefined && isAddress(payer),
-  )
+  const payers = [
+    tuple.plainWithdrawalExecutor,
+    tuple.stablecoinWithdrawalExecutor,
+    multiStepExecutor,
+  ].filter((payer): payer is Address => payer !== undefined && isAddress(payer))
   return {
     token: getAddress(tuple.token),
     payers,

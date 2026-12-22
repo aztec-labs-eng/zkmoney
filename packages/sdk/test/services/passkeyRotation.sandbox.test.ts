@@ -351,7 +351,7 @@ async function rotationFor(account: NamedAccount): Promise<Rotation> {
   const operation = await buildBackupSweep(publicClient, prepared.rotation, signature, tuple)
   const funding = await fundingAmount(publicClient, {
     tuple,
-    plainWithdrawalExecutor: l1.plainWithdrawalExecutor,
+    withdrawalFee: HARNESS_WITHDRAWAL_FEE,
     proverTip: 0n,
   })
   const { withdrawalFee, proverTip, relayerTip } = funding.breakdown
@@ -655,7 +655,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
 
       const funding = await fundingAmount(publicClient, {
         tuple,
-        plainWithdrawalExecutor: l1.plainWithdrawalExecutor,
+        withdrawalFee: HARNESS_WITHDRAWAL_FEE,
         proverTip: 0n,
       })
       expect(funding.breakdown).toMatchObject({

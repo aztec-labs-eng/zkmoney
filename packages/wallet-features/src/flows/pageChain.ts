@@ -67,7 +67,8 @@ import {
   type ArrivalGrid,
   activeCapacityKey,
   loadArrivalGrid,
-  withdrawalExecutor,
+  directPayout,
+  type DirectPayout,
   etherfiVerdicts,
   type EtherfiAddressVerdict,
   simulateSwapForTuple,
@@ -150,10 +151,10 @@ export interface PageChain extends PageChainCore, ChainReads {
     address: Address,
     kind?: WithdrawalExecutorKind,
   ): QueryEntry<WithdrawalExecutor>
-  /** The pinned deployment's stablecoin withdrawal executor, checked to serve its portal. */
-  activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor>
-  /** The stablecoin withdrawal executor of the deployment a paylink in `token` was made on. */
-  paylinkExecutor(token: string): QueryEntry<WithdrawalExecutor>
+  /** The executor a direct burn from the pinned deployment pays, and its terms. */
+  activeWithdrawalExecutor: QueryEntry<DirectPayout>
+  /** The executor a direct burn from the deployment a paylink in `token` was made on pays, and its terms. */
+  paylinkExecutor(token: string): QueryEntry<DirectPayout>
   /** The deployment a paylink in `token` was made on, which its claim burns on. */
   paylinkTuple(token: string): QueryEntry<OxideEnvTuple>
   /** The portal the withdrawal executor at `address` serves. */
@@ -286,14 +287,10 @@ export function createPageChain(
   const paylinkTuples = query<[string], OxideEnvTuple>("paylinkTuple", {
     load: async (token) => (await paylinkSource()).paylinkTuple({ config, chain: reads }, token),
   })
-  const paylinkExecutors = query<[string], WithdrawalExecutor>("paylinkExecutor", {
+  const paylinkExecutors = query<[string], DirectPayout>("paylinkExecutor", {
     load: async (token) => {
       const { paylinkTuple } = await paylinkSource()
-      return withdrawalExecutor(
-        reads,
-        await paylinkTuple({ config, chain: reads }, token),
-        "stablecoin",
-      )
+      return directPayout(reads, await paylinkTuple({ config, chain: reads }, token))
     },
   })
   const retiredMajors = query<[string], string | null>("retiredRollupMajor", {
@@ -329,8 +326,8 @@ export function createPageChain(
       async (_args, _inputs, signal) => trackerRails(client(), await tuple.read(signal), bridgeOut),
     ),
     ...withdrawalReads(client, query),
-    activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
-      load: async (signal) => withdrawalExecutor(reads, await tuple.read(signal), "stablecoin"),
+    activeWithdrawalExecutor: query<[], DirectPayout>("activeWithdrawalExecutor", {
+      load: async (signal) => directPayout(reads, await tuple.read(signal)),
     })(),
     paylinkExecutor: paylinkExecutors,
     paylinkTuple: paylinkTuples,
@@ -512,13 +509,16 @@ export function createPageReads(
       load:
         loaders.donationTotal ??
         (async (recipient, signal) => {
-          const source = donationSource(await chain.oxideTuple.read(signal))
           let tally = donationTallies.get(recipient)
-          if (!tally)
+          if (!tally) {
+            const tuple = await chain.oxideTuple.read(signal)
+            const executor = await chain.multiStepExecutor(tuple)
+            const source = donationSource(tuple, executor?.address)
             donationTallies.set(
               recipient,
               (tally = donationTally(l1PublicClient(config), source, recipient)),
             )
+          }
           return tally.read()
         }),
       poll: DONATION_TOTAL_REFRESH_MS,

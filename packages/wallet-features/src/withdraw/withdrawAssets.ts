@@ -15,8 +15,8 @@ export interface WithdrawalReceiveAssetOption {
 }
 
 /**
- * Output choices for the web withdrawal. USDC and USDT come out of the stablecoin withdrawal executor's swap at
- * release; ETH comes out of the deployment's `MultiStepExecutor` at release.
+ * Output choices for the web withdrawal. The deployment's `MultiStepExecutor` converts the DAI at release; its
+ * stablecoin withdrawal executor converts to USDC and USDT where the first cannot.
  */
 export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] = [
   { id: "DAI", symbol: "DAI", name: tokenName("DAI"), direct: true },

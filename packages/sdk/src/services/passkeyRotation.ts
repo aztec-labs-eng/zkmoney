@@ -43,13 +43,11 @@ import {
   passkeyMetadata,
   type AddPasskeySipa,
 } from "@obsidion/app-client/add_passkey.js"
-import { readPlainWithdrawalFee } from "@obsidion/app-client/executors/plain_withdrawal_executor.js"
 import { USER_OP_VERIFICATION_GAS, configuredChainId } from "@obsidion/app-client/record_update.js"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
 } from "@obsidion/l1-contracts/l1_operation_calldata.js"
-import { assertPlainWithdrawalTip } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
@@ -875,30 +873,26 @@ export interface FundingAmount {
 /**
  * The withdrawal that funds the sweep: every charge on the way to L2 plus the least credit a sweep
  * can bridge, one unit, since the portal refuses an empty deposit. The row's tip alone pays the
- * relayer. The withdrawal fee is the plain executor's own, not the deposit row's. Refuses a route no
- * relayer is paid to sweep.
+ * relayer. `withdrawalFee` is what the funding burn's executor route takes, not the deposit row's.
+ * Refuses a route no relayer is paid to sweep.
  */
 export async function fundingAmount(
   client: PublicClient,
-  args: { tuple: BackupRotationTuple; plainWithdrawalExecutor: Address; proverTip: bigint },
+  args: { tuple: BackupRotationTuple; withdrawalFee: bigint; proverTip: bigint },
 ): Promise<FundingAmount> {
-  const { tuple, proverTip } = args
-  const [withdrawalFee, route] = await Promise.all([
-    readPlainWithdrawalFee(client, EthAddress.fromString(args.plainWithdrawalExecutor)),
-    readSweepRouteLiveness(client, {
-      forwardingTable: tuple.forwardingTable,
-      token: tuple.token,
-      depositSubsidy: tuple.depositSubsidy,
-      intent: OxideSipaIntent.AddPasskey,
-      rowKey: addPasskeyFactory(tuple),
-    }),
-  ])
+  const { tuple, withdrawalFee, proverTip } = args
+  const route = await readSweepRouteLiveness(client, {
+    forwardingTable: tuple.forwardingTable,
+    token: tuple.token,
+    depositSubsidy: tuple.depositSubsidy,
+    intent: OxideSipaIntent.AddPasskey,
+    rowKey: addPasskeyFactory(tuple),
+  })
   if (!route.live) throw new RotationRouteNotLiveError(route.reason)
   const { row } = route
   const credited = 1n
   const amount =
     withdrawalFee + proverTip + WITHDRAW_RELAYER_TIP + row.sweepTip + row.beneficiaryFee + credited
-  assertPlainWithdrawalTip(amount, proverTip, WITHDRAW_RELAYER_TIP, withdrawalFee)
   return {
     amount,
     credited,

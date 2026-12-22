@@ -98,8 +98,8 @@ export interface ResolvedProfileConfig {
   accountFactory?: Address
   /** The wire domain names register under (`namehash(<tag>.<ensDomain>)`); absent on a sandbox manifest. */
   ensDomain?: string
-  /** The pinned deployment's stablecoin withdrawal executor `FEE()`, which a golden ticket's burn pays; absent where
-   *  it could not be read. */
+  /** The pinned deployment's stablecoin withdrawal executor `FEE()`, the same amount as the protocol fee a golden
+   *  ticket's burn pays; absent where it could not be read. */
   withdrawalFee?: bigint
   /** The pinned deployment's L2 token, the token a golden-ticket paylink note must carry. */
   l2Token: string
