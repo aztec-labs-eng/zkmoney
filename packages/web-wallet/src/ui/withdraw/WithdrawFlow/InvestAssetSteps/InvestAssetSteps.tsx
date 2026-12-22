@@ -222,6 +222,7 @@ export function InvestAmount({
         },
       }}
       errors={errors}
+      disabledHint={w.checking ? sheetCopy.address.checking : undefined}
       notices={
         <>
           {w.screenFailed && (
@@ -235,7 +236,7 @@ export function InvestAmount({
       button={{
         title: copy.continue,
         testId: "withdraw-amount-continue",
-        disabled: !quoted,
+        disabled: !quoted || w.checking,
         onClick: w.flow.review,
       }}
     />

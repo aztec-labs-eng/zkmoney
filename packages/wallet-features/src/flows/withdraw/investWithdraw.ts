@@ -124,7 +124,8 @@ export interface InvestAddressScreening {
 /**
  * What a withdrawal's form and review say: the line under the address, the amount's problem, and
  * the Fee and You receive rows. `screenFailed`: screening could not answer, so the form offers a
- * retry.
+ * retry. `checking`: screening has not answered yet, so the form waits without a line, and says why
+ * only when its button is pressed.
  */
 export function selectInvestWithdrawLines(input: {
   /** The address as typed. */
@@ -149,9 +150,8 @@ export function selectInvestWithdrawLines(input: {
       ? copy.address.blocked
       : screenFailed
       ? copy.address.unchecked
-      : status === "screening"
-      ? copy.address.checking
       : undefined
+  const checking = status === "screening" && !screenFailed
   const problemLine =
     input.typedError ??
     (problem?.kind === "overspent"
@@ -178,7 +178,7 @@ export function selectInvestWithdrawLines(input: {
       : {}),
   }
   const receives = { label: copy.receives, value: priced(quoted?.receives) }
-  return { screenFailed, addressLine, problemLine, fee, receives }
+  return { screenFailed, checking, addressLine, problemLine, fee, receives }
 }
 
 /** The sheet's step: the form, the review of a quoted withdrawal, or the burn being sent. */

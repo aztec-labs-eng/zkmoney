@@ -199,6 +199,8 @@ export function useInvestWithdraw({
     recipient,
     screened,
     screenFailed: lines.screenFailed,
+    /** Screening has not answered yet, so the withdrawal waits. */
+    checking: lines.checking,
     quote,
     quoted,
     flow,

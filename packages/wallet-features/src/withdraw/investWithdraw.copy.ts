@@ -14,7 +14,8 @@ export default {
     paste: "Paste",
     clear: "Clear",
     invalid: "Enter a wallet address on Ethereum.",
-    checking: "Checking the address…",
+    /** Why Continue waits, once it is pressed while the address is checked. */
+    checking: "We're still checking this address.",
     blocked: "This address can't receive withdrawals.",
     unchecked: "We couldn't check this address.",
     retry: "Try again",

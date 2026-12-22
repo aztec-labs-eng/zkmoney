@@ -120,6 +120,22 @@ describe("InvestAssetSteps", () => {
     expect(card("standard").textContent).toContain(etaLabel(2_640))
   })
 
+  it("keeps Continue off while the address is checked, saying why only once it is pressed", async () => {
+    const button = () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="withdraw-amount-continue"]')!
+    const says = () => container.textContent?.includes(sheetCopy.address.checking)
+    await render(typed("answered", { checking: true }))
+    expect(button().disabled).toBe(true)
+    expect(says()).toBe(false)
+
+    await act(async () => (button().parentElement as HTMLElement).click())
+    expect(says()).toBe(true)
+
+    await render(typed("answered", { checking: false }))
+    expect(button().disabled).toBe(false)
+    expect(says()).toBe(false)
+  })
+
   it.each([
     ["over the balance", { problemLine: "You have 0.5 ETH. Enter a lower amount." }],
     ["to a blocked address", { addressLine: sheetCopy.address.blocked }],

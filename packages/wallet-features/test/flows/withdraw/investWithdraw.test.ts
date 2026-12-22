@@ -12,6 +12,7 @@ import {
   selectInvestWithdrawLines,
   selectInvestWithdrawProblem,
   selectInvestWithdrawRequest,
+  type InvestAddressScreening,
   type InvestWithdrawQuote,
   type InvestWithdrawState,
 } from "../../../src/flows/withdraw/investWithdraw"
@@ -158,9 +159,9 @@ describe("selectInvestWithdrawLines", () => {
       false,
     ],
     [
-      "a check in progress",
+      "nothing while a check is in progress",
       { screening: { status: "screening", late: false } },
-      copy.address.checking,
+      undefined,
       false,
     ],
     [
@@ -179,6 +180,15 @@ describe("selectInvestWithdrawLines", () => {
     const read = lines(over)
     expect(read.addressLine).toBe(line)
     expect(read.screenFailed).toBe(failed)
+  })
+
+  it.each<[string, InvestAddressScreening | undefined, boolean]>([
+    ["waits while a check is in progress", { status: "screening", late: false }, true],
+    ["stops waiting once a check is late", { status: "screening", late: true }, false],
+    ["stops waiting once the address is cleared", { status: "compliant", late: false }, false],
+    ["does not wait before an address is checked", undefined, false],
+  ])("%s", (_name, screening, checking) => {
+    expect(lines({ screening }).checking).toBe(checking)
   })
 
   it.each<[string, Partial<Parameters<typeof selectInvestWithdrawLines>[0]>, string | undefined]>([

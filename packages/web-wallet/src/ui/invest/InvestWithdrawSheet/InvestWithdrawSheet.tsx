@@ -159,7 +159,7 @@ export function InvestWithdrawSheet({
           </div>
           <PrimaryGradientButton
             title={copy.review}
-            isDisabled={!quoted}
+            isDisabled={!quoted || w.checking}
             onClick={flow.review}
             style={{ width: "100%", height: 48 }}
           />
