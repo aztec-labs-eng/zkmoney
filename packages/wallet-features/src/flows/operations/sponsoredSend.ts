@@ -76,10 +76,13 @@ export async function sendSponsored(
   scopes: readonly AztecAddress[] = [],
 ): Promise<void> {
   const { wallet, account, session } = deps
-  const sponsor = await session.page.sponsors.context(deps, RAIL_REGISTERED)
   const { page } = session
-  await sendSponsoredBy({ wallet, page }, sponsor, account.getAddress(), interactions, op, scopes)
-  if (sponsor.subscribe) noteSubscribed({ session, account }, sponsor.fpcAddress, sponsor.railId)
+  const user = account.getAddress()
+  await page.sponsors.messaging(user.toString(), async () => {
+    const sponsor = await page.sponsors.context(deps, RAIL_REGISTERED)
+    await sendSponsoredBy({ wallet, page }, sponsor, user, interactions, op, scopes)
+    if (sponsor.subscribe) noteSubscribed({ session, account }, sponsor.fpcAddress, sponsor.railId)
+  })
 }
 
 /** Sends `interactions` in one tx from `user`, which `sponsor` pays for. */

@@ -18,6 +18,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  pageSponsors,
   splitLinkKey,
   splitShareRequestId,
   splitShareRows,
@@ -30,8 +31,6 @@ import {
   getHardcodedArtifact,
   linkRecordPayloads,
   LinkKind,
-  loadClaimFpcPolicy,
-  RAIL_REGISTERED,
   sealLinkPayload,
 } from "@obsidion/sdk"
 import {
@@ -42,6 +41,7 @@ import {
   type SplitSession,
 } from "../../../src/flows/splits/splits"
 import { messageAccount } from "../../../../sdk/test/utils/noticeboard/fakeNoticeboard"
+import { anyCall } from "../../fixtures/sponsorPolicy"
 import { later, sessions } from "../../../../front-core/test/engine/taskTable"
 
 const NET = "0xnet"
@@ -387,23 +387,6 @@ it("sends the tagged shares with the split's record, and each other payer's vouc
   })
 })
 
-/** The policy of a rail that sponsors any call. */
-async function anyCall() {
-  const root = "0x132c3179e1b98a786a84be2824a607a50271804d108870905f64b3e80fb5e141"
-  const zero = "0x" + "00".repeat(32)
-  const entries = [{ kind: 4, target: zero, selector: zero, maxFee: "20160000000000000000" }]
-  const rails = [{ name: RAIL_REGISTERED, gate: "nameClaim", policy: { root, entries } }]
-  const { rail } = await loadClaimFpcPolicy(
-    {
-      getContractRecord: async () => ({
-        meta: { policyManifest: { version: 2, depth: 6, rails } },
-      }),
-    } as never,
-    RAIL_REGISTERED,
-  )
-  return rail.policy
-}
-
 /** Gives `session` a wallet that sends, a sponsor and a Registry; returns how many calls each tx held. */
 async function sending(session: SplitSession, node: Node): Promise<number[]> {
   const sent: number[] = []
@@ -444,6 +427,7 @@ async function sending(session: SplitSession, node: Node): Promise<number[]> {
     prover: createProver({ now: () => 0 }),
     chain: { resolveTag: async () => ({ status: "resolved", l2Address: ada }) },
     sponsors: {
+      ...pageSponsors(),
       context: async () => ({
         fpcAddress: AztecAddress.fromStringUnsafe("0x" + "0a".repeat(32)),
         fpcArtifact: await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc),
