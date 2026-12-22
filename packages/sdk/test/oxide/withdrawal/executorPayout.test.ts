@@ -8,7 +8,7 @@ import { WITHDRAWAL_RECOVERY_CHUNKS } from "../../../src/feePaymentMethod/claimF
 import {
   buildExecutorPayout,
   decodeExecutorPayout,
-  type ExecutorPayoutRail,
+  type ExecutorRail,
 } from "../../../src/oxide/withdrawal/executorPayout.js"
 import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/plainWithdrawal.js"
 import { EXECUTOR, MAIN_PORTAL, MULTI_STEP } from "../holdings/holdingFixtures.js"
@@ -21,7 +21,7 @@ const UNUSED_ADAPTER = address("ad")
 const FEE = 10n ** 17n
 const PROVER_TIP = 3n
 
-const RAIL: ExecutorPayoutRail = {
+const RAIL: ExecutorRail = {
   fee: FEE,
   deployment: {
     executor: { ...MULTI_STEP, adapters: { ...MULTI_STEP.adapters, weth: UNUSED_ADAPTER } },

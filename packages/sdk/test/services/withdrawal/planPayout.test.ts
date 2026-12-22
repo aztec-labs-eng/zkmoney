@@ -18,7 +18,7 @@ import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
 import {
   buildSwappedExecutorPayout,
   decodeExecutorPayout,
-  type ExecutorPayoutRail,
+  type ExecutorRail,
 } from "../../../src/oxide/withdrawal/executorPayout.js"
 import {
   planPayout,
@@ -164,7 +164,7 @@ describe("planPayout of a payout on the executor", () => {
   const JAR = getAddress(`0x${"6a".repeat(20)}`)
   const recipient = EthAddress.fromString(`0x${"66".repeat(20)}`)
   const jarTuple = { ...tuple, feeJar: JAR }
-  const executorPayout: ExecutorPayoutRail = {
+  const executorPayout: ExecutorRail = {
     fee: 5n,
     deployment: {
       executor: MULTI_STEP,

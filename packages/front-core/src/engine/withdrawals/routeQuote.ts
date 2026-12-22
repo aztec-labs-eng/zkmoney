@@ -33,11 +33,11 @@ export interface WithdrawalFee {
   /** Who receives `withdrawalFee`. Absent when it names nobody. */
   feeBeneficiary?: Address
   /**
-   * What the plain withdrawal executor pays whoever finalizes the release on L1. Zero on the
-   * MultiStepExecutor, whose release pays `swapRelayerTip`.
+   * The flat tip the burn offers whoever finalizes the release on L1. Zero where the release pays
+   * `swapRelayerTip` instead.
    */
   withdrawalRelayerTip: bigint
-  /** DAI the MultiStepExecutor release pays whoever runs its swap. Zero on the stablecoin executor. */
+  /** DAI a swapping release on the MultiStepExecutor pays its relayer, priced from L1 gas. */
   swapRelayerTip: bigint
   /** What the portal pays the first prover of the burn's checkpoint. */
   proverTip: bigint
@@ -103,7 +103,7 @@ const echoEstimate = (amountAtomic?: bigint): SwapEstimate | undefined =>
 /** The executor terms a quote prices: its fee, and who receives it. */
 export type ExecutorTerms = Pick<WithdrawalExecutor, "fee" | "beneficiary">
 
-/** A stablecoin executor route's whole fee at `proverTip`: the executor's fee and the tips. */
+/** The whole fee at `proverTip` of a route that pays the flat relayer tip. */
 export function routeFee(
   proverTip: bigint,
   { fee: withdrawalFee, beneficiary }: ExecutorTerms,

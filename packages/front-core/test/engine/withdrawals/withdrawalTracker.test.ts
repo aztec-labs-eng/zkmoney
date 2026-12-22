@@ -15,6 +15,7 @@ import type { Address, Hex } from "viem"
 import {
   encodeSwapEscrowExecute,
   predictSwapEscrow,
+  STABLECOIN_TOKENS,
   type SwapEscrowReader,
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
@@ -287,7 +288,7 @@ describe("withdrawal tracker (chain-watching)", () => {
 
       expect(l1BlockAt).toHaveBeenCalledWith((await store.get("w1"))!.startTime)
       expect(reader.resolveL1TxHash).toHaveBeenCalledWith(WID_1, { fromBlock: 12_345n })
-      expect(reader.receivedIn).toHaveBeenCalledWith(L1TX, RECIPIENT)
+      expect(reader.receivedIn).toHaveBeenCalledWith(L1TX, RECIPIENT, undefined)
       expect((await store.get("w1"))?.receivedAmount).toBe("925000")
     })
 
@@ -417,6 +418,33 @@ describe("withdrawal tracker (chain-watching)", () => {
         phase: "done",
         stablecoinPayout: { ...stablecoinPayout, gasDelivered: wei.toString() },
       })
+    })
+
+    it("counts a payout in USDC by its USDC alone", async () => {
+      const executor = ("0x" + "e0".repeat(20)) as Hex
+      const store = await seedStore()
+      await store.create({
+        ...submittingRecord("w1"),
+        deployment: { ...DEPLOYMENT, executor },
+        stablecoinPayout: { executor, output: "USDC", minOut: "1", nonce: WID_1 },
+      })
+      await store.apply("w1", { type: "mined", l2TxHash: L2TX_1, blockNumber: 100 })
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+        receivedIn: vi.fn(async (_tx, _to, token) =>
+          token === STABLECOIN_TOKENS.USDC ? 100_000_000n : 10n ** 18n,
+        ),
+      })
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+      })
+      await tracker.syncOnce()
+      await tracker.syncOnce()
+
+      expect((await store.get("w1"))?.receivedAmount).toBe("100000000")
     })
 
     it("keeps the reader's look-back for a rebuilt record whose start time is the rebuild's clock", async () => {

@@ -873,8 +873,8 @@ export interface FundingAmount {
 /**
  * The withdrawal that funds the sweep: every charge on the way to L2 plus the least credit a sweep
  * can bridge, one unit, since the portal refuses an empty deposit. The row's tip alone pays the
- * relayer. `withdrawalFee` is what the funding burn's executor route takes, not the deposit row's. Refuses a route no
- * relayer is paid to sweep.
+ * relayer. `withdrawalFee` is what the funding burn's executor route takes, not the deposit row's.
+ * Refuses a route no relayer is paid to sweep.
  */
 export async function fundingAmount(
   client: PublicClient,

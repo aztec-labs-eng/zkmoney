@@ -143,24 +143,18 @@ describe("planBridgeLeg on the executor", () => {
       proverTip: 0n,
     }
     const recoverer = { account: at(0x5a), secret: "0x09" as never }
-    const leg = await planBridgeLeg(
-      { chain: reads(EXECUTOR) as never },
-      { ...TUPLE, l2Token: at(0xc2), plainWithdrawalExecutor: at(0xd0) },
-      {
-        chain: { chainId: 8453, name: "Base" } as never,
-        token: "USDC",
-        quote,
-        from: AztecAddress.fromBigIntUnsafe(20n),
-        amount: 100n * 10n ** 18n,
-        recipient: at(0xb1),
-        recoverer,
-      },
-    )
-    expect(leg.options.multiStep?.executor).toBe(EXECUTOR)
+    const tuple = { ...TUPLE, l2Token: at(0xc2), plainWithdrawalExecutor: at(0xd0) }
+    const leg = await planBridgeLeg({ chain: reads(EXECUTOR) as never }, tuple, {
+      chain: { chainId: 8453, name: "Base" } as never,
+      token: "USDC",
+      quote,
+      from: AztecAddress.fromBigIntUnsafe(20n),
+      amount: 100n * 10n ** 18n,
+      recipient: at(0xb1),
+      recoverer,
+    })
+    expect(leg.multiStep.executor).toBe(EXECUTOR)
     expect(leg.record).toMatchObject({
-      deployment: { executor: EXECUTOR.address },
-      relayerTip: "0",
-      withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
       bridgeOut: {
         executor: EXECUTOR.address,
         refundTo: recoverer.account,
@@ -168,11 +162,12 @@ describe("planBridgeLeg on the executor", () => {
         relayerTip: quote.tip.relayerTip.toString(),
       },
     })
-    // A link's burn on this leg pays the fee jar and no relayer tip, on the leg's executor.
+    // The burn offers no tip of its own: the release pays the leg's.
     const chain = { ...reads(EXECUTOR), l1Client: () => ({}) } as never
-    await expect(burnSettlement(chain, TUPLE, at(0xb1), leg)).resolves.toMatchObject({
+    await expect(burnSettlement(chain, tuple, at(0xb1), leg)).resolves.toMatchObject({
       withdrawalFee: WITHDRAWAL_FEES.dai,
       relayerTip: 0n,
+      releaseTip: quote.tip.relayerTip,
       deployment: { executor: EXECUTOR.address },
     })
   })

@@ -129,8 +129,7 @@ import {
   burnSettlement,
   type BurnSettlement,
   planPayoutLeg,
-  splitLeg,
-  stablecoinRecordFields,
+  legRecordFields,
   sessionSwapRecoverer,
   runBurn,
   withdrawalFailure,
@@ -1576,42 +1575,31 @@ async function claimLinkToL1Flow(
   }
   const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
   // The route is sized off the note; the burn refuses to sign if the note holds anything else.
-  const bridgeLeg =
-    bridge &&
-    (await planBridgeLeg(input.session.page, tuple, {
-      ...bridge,
-      from: deps.account.getAddress(),
-      amount,
-      recipient,
-      proverTip,
-      recoverer: await sessionSwapRecoverer(deps.session, tuple),
-    }))
-  const {
-    stablecoin,
-    options,
-    record: legRecord,
-  } = splitLeg(
-    bridgeLeg
-      ? undefined
-      : await planLinkClaimSwap(
-          deps.session,
-          fragment,
-          amount,
-          recipient,
-          receiveAsset,
-          quote,
-          proverTip,
-        ),
-  )
-  // A route the burn runs on the MultiStepExecutor: a bridge-out, or a payout in ETH, USDC or USDT.
-  const routed = bridgeLeg ?? (options && { options, record: legRecord ?? {} })
-  const { withdrawal, withdrawalFee, relayerTip, deployment } = await burnSettlement(
+  const leg = bridge
+    ? await planBridgeLeg(input.session.page, tuple, {
+        ...bridge,
+        from: deps.account.getAddress(),
+        amount,
+        recipient,
+        proverTip,
+        recoverer: await sessionSwapRecoverer(deps.session, tuple),
+      })
+    : await planLinkClaimSwap(
+        deps.session,
+        fragment,
+        amount,
+        recipient,
+        receiveAsset,
+        quote,
+        proverTip,
+      )
+  const { withdrawal, withdrawalFee, relayerTip, releaseTip, deployment } = await burnSettlement(
     input.session.page.chain,
     tuple,
     recipient,
-    { ...routed, stablecoin },
+    leg,
   )
-  const fee = withdrawalFee + relayerTip + proverTip
+  const fee = withdrawalFee + releaseTip + proverTip
   if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
@@ -1642,7 +1630,7 @@ async function claimLinkToL1Flow(
       phase: "submitting",
       startTime: deps.session.page.now(),
       deployment,
-      ...(routed ? routed.record : stablecoinRecordFields(stablecoin)),
+      ...legRecordFields(leg),
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")

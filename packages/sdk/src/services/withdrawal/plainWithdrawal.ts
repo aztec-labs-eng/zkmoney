@@ -35,10 +35,7 @@ import type {
   WithdrawOperation,
 } from "../../oxide/withdrawal/plainWithdrawal.js"
 import type { SwapRecovery } from "../../oxide/escrow/swapOnWithdraw.js"
-import {
-  buildExecutorPayout,
-  type ExecutorPayoutRail,
-} from "../../oxide/withdrawal/executorPayout.js"
+import { buildExecutorPayout, type ExecutorRail } from "../../oxide/withdrawal/executorPayout.js"
 import { assertRouteOnExecutor } from "../../oxide/holdings/holdingDeployment.js"
 import { encodeWithdrawalMemo } from "./withdrawalMemo.js"
 
@@ -73,7 +70,7 @@ export interface WithdrawalOptions {
     recipient?: Address
   }
   /** A burn to its recipient, in the burned token, through the deployment's `MultiStepExecutor`. */
-  executorPayout?: ExecutorPayoutRail
+  executorPayout?: ExecutorRail
   /**
    * A burn to its recipient through the deployment's stablecoin withdrawal executor, whose subsidy relays the
    * finalization request. Without it or `executorPayout`, a burn to its recipient pays the plain executor.
@@ -206,31 +203,18 @@ export async function planPayout(
   const finalizationRequest = { broadcaster, portal, payoutToken: dai }
   const plainWithdrawal = { executor, fee }
 
-  if (options.multiStep) {
-    const { operation } = options.multiStep
+  if (options.executorPayout) assertPayoutDeployment(options.executorPayout, tuple)
+  const operation =
+    options.multiStep?.operation ??
+    (options.executorPayout &&
+      buildExecutorPayout(options.executorPayout, { ...burn, proverTip: burn.proverTip ?? 0n }))
+  if (operation) {
     return {
       executor: operation.executor,
       plainWithdrawal,
       userPayload: operation.userPayload,
       finalizationRequest,
       memo: operation.recoveryMemo ?? Buffer.alloc(0),
-    }
-  }
-
-  if (options.executorPayout) {
-    assertPayoutDeployment(options.executorPayout, tuple)
-    const operation = buildExecutorPayout(options.executorPayout, {
-      from: burn.from,
-      recipient: burn.recipient,
-      amount: burn.amount,
-      proverTip: burn.proverTip ?? 0n,
-    })
-    return {
-      executor: operation.executor,
-      plainWithdrawal,
-      userPayload: operation.userPayload,
-      finalizationRequest,
-      memo: Buffer.alloc(0),
     }
   }
 
@@ -381,7 +365,7 @@ function assertMultiStepBurn(
 
 /** Throws unless the payout's route is for the bridge the burn leaves and pays its fee jar. */
 function assertPayoutDeployment(
-  { deployment }: ExecutorPayoutRail,
+  { deployment }: ExecutorRail,
   { portal, token, feeJar }: WithdrawalDeployment,
 ): void {
   const same = (a: string, b: string | undefined) =>

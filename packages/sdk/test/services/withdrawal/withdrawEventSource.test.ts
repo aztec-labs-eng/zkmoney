@@ -326,7 +326,6 @@ describe("readRecoveredWithdrawals", () => {
         l1Recipient: recipient,
         withdrawalFee: BURN.fee,
         relayerTip: WITHDRAW_RELAYER_TIP,
-        executorPayout: { recipient, fee: BURN.fee },
       },
     ])
     expect(await scan(at(0x99), EXECUTOR)).toEqual({ withdrawals: [], unread: [] })

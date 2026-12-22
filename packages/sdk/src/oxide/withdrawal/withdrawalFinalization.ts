@@ -47,8 +47,12 @@ export interface WithdrawalFinalizationReader {
   /** Block time (ms) of a resolved release tx, so a record rebuilt on a new device settles at the
    *  release rather than at discovery. Undefined when unreadable. Never throws. */
   l1TxTimestampMs?(txHash: Hex): Promise<number | undefined>
-  /** Tokens `txHash` transferred to `recipient`, raw units. Undefined when unreadable. Never throws. */
-  receivedIn?(txHash: Hex, recipient: Address): Promise<bigint | undefined>
+  /**
+   * What `txHash` transferred to `recipient` in `token`, or in any token without one, raw units. A
+   * release can pay the recipient its tip in DAI beside a payout in another token. Undefined when
+   * unreadable. Never throws.
+   */
+  receivedIn?(txHash: Hex, recipient: Address, token?: Address): Promise<bigint | undefined>
   /**
    * ETH that `unwrapper` unwrapped from WETH in release tx `txHash`, wei: a stablecoin executor's
    * gas share, or what an executor swap's WETH adapter paid. 0 when it unwrapped none. Propagates
@@ -229,7 +233,7 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
       .reduce((sum, log) => sum + log.args.wad, 0n)
   }
 
-  async receivedIn(txHash: Hex, recipient: Address): Promise<bigint | undefined> {
+  async receivedIn(txHash: Hex, recipient: Address, token?: Address): Promise<bigint | undefined> {
     try {
       const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
       return parseEventLogs({
@@ -237,7 +241,9 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
         eventName: "Transfer",
         logs,
         args: { to: recipient },
-      }).reduce((sum, log) => sum + log.args.value, 0n)
+      })
+        .filter((log) => !token || isAddressEqual(log.address, token))
+        .reduce((sum, log) => sum + log.args.value, 0n)
     } catch {
       return undefined
     }

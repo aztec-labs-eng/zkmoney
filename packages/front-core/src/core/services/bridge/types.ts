@@ -153,7 +153,10 @@ export interface WithdrawalRecord {
    */
   swapEscrowFactory?: Address
 
-  /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
+  /**
+   * DAI tip the escrow, or a swapping release on the `MultiStepExecutor`, pays the relayer that runs
+   * the swap (bigint serialized as string).
+   */
   swapRelayerTip?: string
 
   /**
@@ -344,10 +347,10 @@ export interface WithdrawalRecord {
   returned?: string
 
   /**
-   * Relayer tip the burn's user payload offered, raw token units. The plain withdrawal executor
-   * pays it out of what the portal releases after the prover tip. Stamped with
-   * the rest of the mined burn data. Absent where the writer did not record it, which leaves the
-   * amount breakdown unrenderable rather than guessed.
+   * Relayer tip the burn's user payload offered, raw token units. The burn's executor pays it out of
+   * what the portal releases after the prover tip. Zero where the release pays `swapRelayerTip` or
+   * `bridgeOut.relayerTip` instead. Stamped with the rest of the mined burn data. Absent where the
+   * writer did not record it, which leaves the amount breakdown unrenderable rather than guessed.
    */
   relayerTip?: string
 

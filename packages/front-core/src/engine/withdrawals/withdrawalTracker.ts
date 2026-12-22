@@ -64,6 +64,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   fetchWithdrawalIds,
   loggedBefore,
+  STABLECOIN_TOKENS,
   type L1LogPosition,
   type ObsidionWallet,
   type SwapEscrowReader,
@@ -461,14 +462,16 @@ export function withdrawalStepper(
       // unwrap pays ETH through the same adapter, but its record keeps none, so a reader takes what
       // its tips leave.
       const ethFrom = record.executorSwap?.wethAdapter
+      const payout = record.stablecoinPayout
+      const paidIn =
+        payout && payout.output !== "DAI" ? STABLECOIN_TOKENS[payout.output] : undefined
       const received = recovery
         ? recovery.amount
         : phase === "done" && l1TxHash && !record.executorUnwrap
         ? ethFrom
           ? await reader.ethUnwrappedIn?.(l1TxHash, ethFrom)
-          : await reader.receivedIn?.(l1TxHash, record.recipient)
+          : await reader.receivedIn?.(l1TxHash, record.recipient, paidIn)
         : undefined
-      const payout = record.stablecoinPayout
       const gas =
         phase === "done" && l1TxHash && executor && payout?.daiForGas
           ? await reader.ethUnwrappedIn?.(l1TxHash, payout.wethAdapter ?? (executor as Address))

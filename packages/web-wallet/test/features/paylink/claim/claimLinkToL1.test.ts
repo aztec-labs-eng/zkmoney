@@ -482,6 +482,7 @@ describe("claimLinkToL1", () => {
       ).toEqual({ recipient: getAddress(RECIPIENT), output, minOut, fee: WITHDRAWAL_FEES.dai })
       expect(record).toMatchObject({
         recipient: RECIPIENT,
+        amount: formatUnits(escrowAmount - WITHDRAWAL_FEES.dai - RELAYER_TIP, 18),
         relayerTip: "0",
         withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
         swapRelayerTip: RELAYER_TIP.toString(),
@@ -520,12 +521,12 @@ describe("claimLinkToL1", () => {
     })
 
     const stored = await withdrawals().get(record.localId)
-    // The fee jar takes its fee, and no withdrawal relayer is paid.
+    // The fee jar takes its fee, and the release pays its own tip rather than the burn's flat one.
     expect(stored).toMatchObject({
       recipient: RECIPIENT,
       recipientAlias: "Rainbow",
       phase: "l2_mined",
-      amount: formatUnits(escrowAmount - FEE, 18),
+      amount: formatUnits(escrowAmount - FEE - RELAYER_TIP, 18),
       relayerTip: "0",
       swapOutput: "ETH",
       swapRelayerTip: RELAYER_TIP.toString(),

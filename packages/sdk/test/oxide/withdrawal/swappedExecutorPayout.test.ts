@@ -130,6 +130,10 @@ describe("buildSwappedExecutorPayout", () => {
     ).toThrow(expect.objectContaining({ code: "move.routeMismatch" }))
   })
 
+  it("refuses a converted payout with no minimum", () => {
+    expect(() => build({ output: "USDC", minOut: 0n })).toThrow("needs a minimum")
+  })
+
   it("refuses an adapter the route does not use as the recipient", () => {
     expect(() => build(ROUTES[0]!.terms, { recipient: ADAPTERS.curve })).toThrow(
       expect.objectContaining({ code: "withdraw.addressBlocked" }),
@@ -211,11 +215,15 @@ describe("quoteSwappedExecutorPayout", () => {
     },
   )
 
-  it("names no output when the tip takes what the gas share leaves", async () => {
+  it("names no output when the tip leaves nothing, but still prices a gas share", async () => {
     const { client } = fakePools(ADAPTERS)
     const { tip } = await quote(client, "USDC", GAS.dai)
-    const charges = tip.relayerTip + RAIL.fee + ARGS.proverTip + GAS.dai
+    const charges = tip.relayerTip + RAIL.fee + ARGS.proverTip
 
-    expect(await quote(client, "USDC", GAS.dai, charges)).not.toHaveProperty("amountOut")
+    expect(await quote(client, "USDC", 0n, charges)).not.toHaveProperty("amountOut")
+    expect(await quote(client, "USDC", GAS.dai, charges + GAS.dai)).toMatchObject({
+      amountOut: 0n,
+      gasOut: ethFor(usdcFor(GAS.dai)),
+    })
   })
 })

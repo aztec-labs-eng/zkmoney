@@ -18,15 +18,15 @@
  *               1 = USDC, 2 = USDT), 0x0e bridge fee, 0x0f bridge min received, 0x10 vault move nonce
  *               (32 bytes), 0x11 stablecoin payout nonce (32 bytes), 0x12 executor bridge-out nonce (32
  *               bytes), 0x13 executor ETH swap nonce (32 bytes), 0x14 executor unwrap nonce (32 bytes), 0x15
- *               executor payout nonce (32 bytes). An escrow
- *               bridge-out's recipient is 0x02. Amounts and the chain id are uint256 in their fewest big-endian
- *               bytes; the gas entries are written only when nonzero.
+ *               executor payout nonce (32 bytes). An escrow bridge-out's recipient is 0x02. Amounts and the
+ *               chain id are uint256 in their fewest big-endian bytes; the gas entries are written only when
+ *               nonzero.
  *
  * Decoding is total: any input yields a (possibly empty) memo, never a throw. A memo is reported only when its kind
  * entry (0x01, 0x09, 0x0b, 0x10, 0x11, 0x12, 0x13, 0x14 or 0x15) is the only one and every entry it needs is present and
  * well-formed. The values are what the wallet asserted at burn time; `withdrawEventSource.ts` checks an escrow's
- * against the escrow the burn paid and an unwrap's or a payout's against the route the burn ran, and `moveBurns.ts` a vault move's
- * against its route, before a reader trusts them.
+ * against the escrow the burn paid and an unwrap's or a payout's against the route the burn ran, and
+ * `moveBurns.ts` a vault move's against its route, before a reader trusts them.
  */
 
 import { getAddress, isAddress, isAddressEqual, type Address, type Hex } from "viem"

@@ -7,9 +7,9 @@ import type { WithdrawalRecord } from "./types"
  * A direct withdrawal has one answer to both. A swap-on-withdraw has two: the portal releases DAI
  * to a counterfactual escrow, and a later L1 operation swaps and pays the recipient. An unwrap to
  * ETH has two as well: the portal releases WETH to the executor, which pays the recipient, and so
- * does a swapped payout on the same executor. Every
- * consumer that names an address — the burn, the release-tx lookup, the detail sheet, the
- * self-finalize helper page — has to pick the right one, so the pick is made once here.
+ * does a swapped payout on the same executor. Every consumer that names an address — the burn, the
+ * release-tx lookup, the detail sheet, the self-finalize helper page — has to pick the right one, so
+ * the pick is made once here.
  */
 export interface WithdrawalRecipients {
   /** L1 address the burn pays and the portal releases to. An escrow on a swap. */

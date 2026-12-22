@@ -2,7 +2,8 @@
  * The fresh-address withdrawal: one sponsored burn to one pasted L1 address, which lands the funds
  * as the picked asset and a share of ETH for gas, so the address can spend without anyone funding
  * it. On the DAI, USDC and USDT routes the release sells the gas share (`daiForGas`) for ETH; the ETH
- * route has no gas share. DAI with no gas share is a direct withdrawal. The burn is one withdrawal under the per-withdrawal limit, gas share included.
+ * route has no gas share. DAI with no gas share is a direct withdrawal. The burn is one withdrawal
+ * under the per-withdrawal limit, gas share included.
  */
 import { WalletError } from "@obsidion/core/errors"
 import { nextOperationId } from "@obsidion/sdk"
@@ -19,7 +20,6 @@ import {
   burnContext,
   sessionSwapRecoverer,
   planPayoutLeg,
-  splitLeg,
   runSponsoredBurn,
   type SwapCommit,
   type WithdrawDeps,
@@ -99,7 +99,7 @@ export async function submitFreshAddressWithdrawal(
         recipientAlias,
         recipientProvenance: input.recipientProvenance,
         amount,
-        ...splitLeg(leg),
+        leg,
         proverTip,
       }
       return runSponsoredBurn(op, kit, ctx, burn, onStage)

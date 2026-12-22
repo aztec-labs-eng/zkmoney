@@ -14,7 +14,6 @@ import {
   buildExecutorBridgeOut,
   nextOperationId,
   type BridgeOutToken,
-  type WithdrawalOptions,
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type Hex } from "viem"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -24,9 +23,9 @@ import { runOperation } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import {
   burnContext,
-  burnDeployment,
   runSponsoredBurn,
   sessionSwapRecoverer,
+  type ExecutorLeg,
   type SwapRecoverer,
   type WithdrawDeps,
   type WithdrawStage,
@@ -53,29 +52,17 @@ type BridgeLegArgs = BridgeOutChoice & {
   recoverer: SwapRecoverer
 }
 
-interface BridgeLeg {
-  record: Partial<WithdrawalRecord>
-  /** The sdk options of the burn: the executor route it runs. */
-  options: Pick<WithdrawalOptions, "multiStep">
-}
-
 /**
- * The bridge leg of a burn from `tuple`: the executor route the burn runs, what its record keeps,
- * and its sdk options. `recoverer` takes back what Across refunds.
+ * The bridge leg of a burn from `tuple`, on the deployment's executor. `recoverer` takes back what
+ * Across refunds.
  */
 export async function planBridgeLeg(
   { chain }: { chain: BridgeOutReads },
   tuple: OxideEnvTuple,
   args: BridgeLegArgs,
-): Promise<BridgeLeg> {
+): Promise<ExecutorLeg> {
   const rail = await requireBridgeOutRail(chain, tuple)
-  const leg = executorBridgeLeg(rail.deployment, args)
-  // The tracker reads a recovery off the executor the record names.
-  const deployment = burnDeployment(tuple, rail.deployment.executor.address)
-  return {
-    ...leg,
-    record: { ...leg.record, ...(deployment && { deployment }) },
-  }
+  return executorBridgeLeg(rail.deployment, args)
 }
 
 /**
@@ -86,7 +73,7 @@ export async function planBridgeLeg(
 function executorBridgeLeg(
   deployment: Parameters<typeof buildExecutorBridgeOut>[0],
   args: BridgeLegArgs,
-): BridgeLeg {
+): ExecutorLeg {
   const route = acrossBridgeRoute(args.token, args.chain.chainId)
   if (!route) throw new WalletError("invariant", "Across has no route there")
   const { quote } = args
@@ -116,10 +103,10 @@ function executorBridgeLeg(
     nonce,
   })
   return {
-    options: { multiStep: { operation: built.operation, executor: deployment.executor } },
+    multiStep: { operation: built.operation, executor: deployment.executor },
+    fee: quote.withdrawalFee,
+    releaseTip: relayerTip,
     record: {
-      withdrawalFee: quote.withdrawalFee.toString(),
-      relayerTip: "0",
       swapOutput: args.token,
       swapOutputDecimals: route.acrossOutputTokenDecimals,
       bridgeOut: {
@@ -182,8 +169,7 @@ export function submitBridgeOut(
           recipientAlias: args.recipientAlias,
           recipientProvenance: args.recipientProvenance,
           amount,
-          record: leg.record,
-          options: leg.options,
+          leg,
           proverTip: args.proverTip,
         },
         onStage,

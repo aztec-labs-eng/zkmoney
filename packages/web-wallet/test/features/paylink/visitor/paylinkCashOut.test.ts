@@ -256,6 +256,26 @@ describe("cashOutLink", () => {
     expect(record.amount).toBe(formatUnits(ESCROW - FEE - WITHDRAW_RELAYER_TIP, 18))
   })
 
+  it("takes an executor route's release tip out of what the recipient is left with", async () => {
+    const releaseTip = 2n * 10n ** 18n
+    oxideTuple.mockResolvedValue({ ...SOURCE, token: `0x${"da".repeat(20)}`, bridgeKey: "dai" })
+    const executor = { id: "fea-multistep-v6", address: `0x${"e0".repeat(20)}`, adapters: {} }
+    planPayoutLeg.mockResolvedValueOnce({
+      multiStep: { executor },
+      fee: FEE,
+      releaseTip,
+      record: { swapRelayerTip: releaseTip.toString() },
+    } as never)
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC")
+    expect(record).toMatchObject({
+      amount: formatUnits(ESCROW - FEE - releaseTip, 18),
+      relayerTip: "0",
+      withdrawalFee: FEE.toString(),
+      swapRelayerTip: releaseTip.toString(),
+      deployment: { executor: executor.address },
+    })
+  })
+
   it("names the cash-out by the paylink until it reads what the link holds", async () => {
     let named: string | undefined
     readPaylinkEscrowNote.mockImplementationOnce(async () => {

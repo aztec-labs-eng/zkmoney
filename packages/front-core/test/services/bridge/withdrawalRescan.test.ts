@@ -11,7 +11,6 @@ import {
   swapRouteForOutput,
   type ScannedWithdrawEvent,
 } from "@obsidion/sdk"
-import type { Holding } from "@obsidion/core/oxide"
 import { createWithdrawals, type Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import { isMoveBurn, rebuildWithdrawals } from "../../../src/core/services/bridge/withdrawalRescan"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
@@ -607,27 +606,8 @@ describe("rebuildWithdrawals", () => {
 })
 
 describe("isMoveBurn", () => {
-  const EXECUTOR = getAddress(`0x${"e7".repeat(20)}`)
-  const holdings = [
-    { rail: "skyEscrow" },
-    { rail: "executor", executor: { address: EXECUTOR } },
-  ] as Holding[]
-
-  it("names a Sky burn by its memo and a vault burn by the move executor it pays", () => {
-    const plain = { executor: getAddress(`0x${"aa".repeat(20)}`) }
-    expect(isMoveBurn(plain, holdings)).toBe(false)
-    expect(isMoveBurn({ ...plain, sky: {} as never }, holdings)).toBe(true)
-    expect(isMoveBurn({ executor: EXECUTOR.toLowerCase() as Hex }, holdings)).toBe(true)
-    // A bridge-out or a swap on the move executor is no move.
-    expect(isMoveBurn({ executor: EXECUTOR, executorBridge: {} as never }, holdings)).toBe(false)
-    expect(isMoveBurn({ executor: EXECUTOR, executorSwap: {} as never }, holdings)).toBe(false)
-    expect(isMoveBurn({ executor: EXECUTOR, executorPayout: {} as never }, holdings)).toBe(false)
-    expect(isMoveBurn({ executor: EXECUTOR, executorSwappedPayout: {} as never }, holdings)).toBe(
-      false,
-    )
-    // The executor of a deployment with no vault is no move's.
-    expect(isMoveBurn({ executor: EXECUTOR }, holdings.slice(0, 1))).toBe(false)
-    // A burn the scan read as an unwrap pays the same executor, and is a withdrawal.
-    expect(isMoveBurn({ executor: EXECUTOR, executorUnwrap: {} as never }, holdings)).toBe(false)
+  it("names a Sky burn by its memo", () => {
+    expect(isMoveBurn({})).toBe(false)
+    expect(isMoveBurn({ sky: {} as never })).toBe(true)
   })
 })

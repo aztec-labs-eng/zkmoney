@@ -13,7 +13,8 @@ import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
 /** The stablecoins a route converts DAI into. */
 export type ExecutorStablecoin = "USDC" | "USDT"
 
-const TOKENS = {
+/** Their contracts on Ethereum. */
+export const STABLECOIN_TOKENS = {
   USDC: MAINNET_USDC.toString() as Address,
   USDT: MAINNET_USDT.toString() as Address,
 } as const satisfies Record<ExecutorStablecoin, Address>
@@ -22,7 +23,7 @@ const TOKENS = {
 const THREE_POOL_MAINNET: Address = "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7"
 
 /** The pool's coins, by their index there. */
-const poolCoins = (dai: Address) => [dai, TOKENS.USDC, TOKENS.USDT]
+const poolCoins = (dai: Address) => [dai, STABLECOIN_TOKENS.USDC, STABLECOIN_TOKENS.USDT]
 
 /** The step that sells `deployment`'s DAI for USDC through Maker's PSM. */
 export function psmConversion(deployment: ExecutorRouteDeployment, minOut: bigint): Step {
@@ -34,7 +35,7 @@ export function psmConversion(deployment: ExecutorRouteDeployment, minOut: bigin
     psm: {
       address: getAddress(PSM_MAINNET.litePsm),
       stable: deployment.token,
-      gem: TOKENS.USDC,
+      gem: STABLECOIN_TOKENS.USDC,
     },
     minOut,
   })
@@ -54,7 +55,7 @@ export function curveConversion(
   return curve.exchange({
     pool: { address: THREE_POOL_MAINNET, coins: poolCoins(dai) },
     from: dai,
-    to: TOKENS[to],
+    to: STABLECOIN_TOKENS[to],
     minOut,
   })
 }

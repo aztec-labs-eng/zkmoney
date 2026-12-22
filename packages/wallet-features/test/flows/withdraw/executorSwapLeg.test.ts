@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getAddress } from "viem"
-import { planPayoutLeg, splitLeg } from "../../../src/flows/withdraw/withdrawGateway"
+import { planPayoutLeg } from "../../../src/flows/withdraw/withdrawGateway"
 
 const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const ADAPTERS = { makerPsm: at(0xa1), uniswapV3: at(0xa4), weth: at(0xa5) }
@@ -46,19 +46,19 @@ const plan = (
   )
 
 describe("planPayoutLeg for ETH", () => {
-  it("runs the swap on the executor, under the quote's floor, and records the executor", async () => {
-    const { options, record } = splitLeg(await plan(EXECUTOR))
-    expect(options?.multiStep?.executor).toBe(EXECUTOR)
-    expect(record).toMatchObject({
-      deployment: { executor: EXECUTOR.address },
-      relayerTip: "0",
-      withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
-      swapRelayerTip: COMMIT.relayerTip.toString(),
-      swapEstimatedOut: COMMIT.amountOut.toString(),
-      executorSwap: {
-        executor: EXECUTOR.address,
-        minOut: "29400000000000000", // 2% under the quote
-        wethAdapter: ADAPTERS.weth,
+  it("runs the swap on the executor, under the quote's floor", async () => {
+    expect(await plan(EXECUTOR)).toMatchObject({
+      multiStep: { executor: EXECUTOR },
+      fee: WITHDRAWAL_FEES.dai,
+      releaseTip: COMMIT.relayerTip,
+      record: {
+        swapRelayerTip: COMMIT.relayerTip.toString(),
+        swapEstimatedOut: COMMIT.amountOut.toString(),
+        executorSwap: {
+          executor: EXECUTOR.address,
+          minOut: "29400000000000000", // 2% under the quote
+          wethAdapter: ADAPTERS.weth,
+        },
       },
     })
   })
@@ -71,28 +71,29 @@ describe("planPayoutLeg for a swapped payout", () => {
   it.each(["USDC", "USDT"] as const)(
     "puts %s's floor and the gas share's under the quote",
     async (output) => {
-      const { options, record } = splitLeg(await plan(PAYOUT, output, { commit, daiForGas: GAS }))
-      expect(options?.multiStep).toMatchObject({ executor: PAYOUT, recipient: RECIPIENT })
-      expect(record).toMatchObject({
-        deployment: { executor: EXECUTOR.address },
-        relayerTip: "0",
-        swapRelayerTip: COMMIT.relayerTip.toString(),
-        stablecoinPayout: {
-          executor: EXECUTOR.address,
-          output,
-          minOut: "89550000", // 0.5% under the quote
-          daiForGas: GAS.toString(),
-          minGasOut: "9500000000000000", // 5% under the quote
-          wethAdapter: ADAPTERS.weth,
+      expect(await plan(PAYOUT, output, { commit, daiForGas: GAS })).toMatchObject({
+        multiStep: { executor: PAYOUT, recipient: RECIPIENT },
+        fee: WITHDRAWAL_FEES.dai,
+        releaseTip: COMMIT.relayerTip,
+        record: {
+          swapRelayerTip: COMMIT.relayerTip.toString(),
+          stablecoinPayout: {
+            executor: EXECUTOR.address,
+            output,
+            minOut: "89550000", // 0.5% under the quote
+            daiForGas: GAS.toString(),
+            minGasOut: "9500000000000000", // 5% under the quote
+            wethAdapter: ADAPTERS.weth,
+          },
         },
       })
     },
   )
 
   it("stays on the stablecoin executor where the route's adapters are missing", async () => {
-    const { options, stablecoin } = splitLeg(await plan(EXECUTOR, "USDT", { commit }))
-    expect(options).toBeUndefined()
-    expect(stablecoin?.payout).toMatchObject({ route: "USDT", minOut: 89_550_000n })
+    const leg = await plan(EXECUTOR, "USDT", { commit })
+    expect(leg).not.toHaveProperty("multiStep")
+    expect(leg).toMatchObject({ payout: { route: "USDT", minOut: 89_550_000n } })
   })
 
   it("refuses a gas share the quote priced no ETH for", async () => {

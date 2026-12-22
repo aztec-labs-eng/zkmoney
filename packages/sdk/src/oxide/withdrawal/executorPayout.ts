@@ -47,8 +47,8 @@ import {
 } from "./stableConversion.js"
 import { stablecoinPayoutMinOut } from "./stablecoinPayoutQuote.js"
 
-/** Where a payout runs, and the protocol fee its payload pays the fee jar. */
-export interface ExecutorPayoutRail {
+/** A route on the executor: where it runs, and the protocol fee its payload pays the fee jar. */
+export interface ExecutorRail {
   deployment: ExecutorRouteDeployment
   /** In the burned token's units. */
   fee: bigint
@@ -65,7 +65,7 @@ const PAYOUT_RECOVERY_SALT = Fr.ZERO
  * the tips and the fee leave the recipient nothing. Its memo is empty: the payload names it all.
  */
 export function buildExecutorPayout(
-  { deployment, fee }: ExecutorPayoutRail,
+  { deployment, fee }: ExecutorRail,
   burn: { from: AztecAddress; recipient: EthAddress; amount: bigint; proverTip: bigint },
 ): WithdrawOperation {
   const recipient = getAddress(burn.recipient.toString())
@@ -175,7 +175,7 @@ export interface SwappedExecutorPayoutArgs {
  * its recovery data takes more than a sponsored withdrawal's budget.
  */
 export function buildSwappedExecutorPayout(
-  { deployment, fee }: ExecutorPayoutRail,
+  { deployment, fee }: ExecutorRail,
   args: SwappedExecutorPayoutArgs,
 ): { operation: WithdrawOperation; payload: MultiStepPayload } {
   if (BigInt(args.recovery.account) === 0n) {
@@ -183,6 +183,9 @@ export function buildSwappedExecutorPayout(
   }
   if (args.output === "DAI" && !args.gas) {
     throw new Error("buildSwappedExecutorPayout: DAI without a gas share swaps nothing")
+  }
+  if (args.output !== "DAI" && args.minOut <= 0n) {
+    throw new Error("buildSwappedExecutorPayout: a converted payout needs a minimum")
   }
   assertPayoutRecipient(deployment.executor, args.recipient)
   const { operation } = buildMultiStepWithdrawal({
@@ -213,7 +216,10 @@ export function buildSwappedExecutorPayout(
 /** What a swapped payout of `amount` pays the relayer and the recipient. */
 export interface SwappedExecutorPayoutQuote {
   tip: RelayerTipEstimate & { routeGas: bigint }
-  /** What the recipient gets now, in `output`'s units. Absent when the tip leaves nothing. */
+  /**
+   * What the recipient gets now, in `output`'s units. Absent when the tip leaves nothing, or 0
+   * beside a gas share: the burn then adds what the gas costs on top of the quoted amount.
+   */
   amountOut?: bigint
   /** The ETH the gas share buys now, wei. Absent without one. */
   gasOut?: bigint
@@ -230,7 +236,7 @@ const SIMULATION_TIP = 1n
 export async function quoteSwappedExecutorPayout(
   client: QuoteClient,
   eth: EthUsdSource,
-  { deployment, fee }: ExecutorPayoutRail,
+  { deployment, fee }: ExecutorRail,
   args: {
     recipient: Address
     amount: bigint
@@ -266,11 +272,9 @@ export async function quoteSwappedExecutorPayout(
     ),
   )
   const left = daiAfter(tip.relayerTip)
-  return {
-    tip,
-    ...(left > 0n ? { amountOut: await outOf(left) } : {}),
-    ...(gasOut === undefined ? {} : { gasOut }),
-  }
+  const amountOut = left > 0n ? await outOf(left) : undefined
+  if (gasOut !== undefined) return { tip, amountOut: amountOut ?? 0n, gasOut }
+  return { tip, ...(amountOut === undefined ? {} : { amountOut }) }
 }
 
 /** What a swapped payout's payload names, read back on a device that did not make it. */

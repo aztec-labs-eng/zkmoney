@@ -20,7 +20,6 @@ import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import {
   decodeExecutorPayout,
   decodeSwappedExecutorPayout,
-  type ExecutorPayoutRoute,
   type SwappedExecutorPayoutRoute,
 } from "../../oxide/withdrawal/executorPayout.js"
 import {
@@ -75,8 +74,6 @@ export interface ScannedWithdrawEvent {
   executorBridge?: ExecutorBridgeOutRoute & { nonce: Hex }
   /** A withdrawal as ETH on the `MultiStepExecutor`, read off its payload. */
   executorSwap?: ExecutorSwapRoute & { nonce: Hex }
-  /** A payout in the burned token on the `MultiStepExecutor`, read off its payload; `l1Recipient` is who it pays. */
-  executorPayout?: ExecutorPayoutRoute
   /** A swapped payout on the `MultiStepExecutor`, read off its payload; `l1Recipient` is who it pays. */
   executorSwappedPayout?: SwappedExecutorPayoutRoute & { nonce: Hex }
 }
@@ -219,7 +216,6 @@ export async function readRecoveredWithdrawals(
         ...(executorBridge && { executorBridge }),
         ...(executorSwap && { executorSwap }),
         ...(executorUnwrap && { executorUnwrap }),
-        ...(executorPayout && { executorPayout }),
         ...(executorSwappedPayout && { executorSwappedPayout }),
       })
       continue

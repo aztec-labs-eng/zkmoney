@@ -188,8 +188,8 @@ export async function recoverSwapWithdrawal(
 
 /**
  * Send the DAI of a delayed payout on the stablecoin withdrawal executor to `opts.destination` (the
- * recipient by default): that executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
- * `opts.linkFragment` the recipient's connected wallet.
+ * recipient by default): that executor's `recover` releases the withdrawal itself. The account's
+ * passkey signs, or with `opts.linkFragment` the recipient's connected wallet.
  */
 export async function recoverStablecoinPayout(
   record: WithdrawalRecord,
