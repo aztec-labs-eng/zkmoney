@@ -78,12 +78,13 @@ test("a person is asked, declines one request and pays the other, then gets a sh
   const bubble = (page: Page, note: string) =>
     page.getByTestId("contact-page").locator(".zkm-payment-bubble").filter({ hasText: note })
   await bubble(payer.page, "Taxi home").getByRole("button", { name: "Decline" }).click()
-  await appears(bubble(payer.page, "Taxi home").getByText("Declined"))
+  // The payer's wallet drops a request it declined. The requester reads the decline.
+  await expect(bubble(payer.page, "Taxi home")).toHaveCount(0, { timeout: 120_000 })
   await appears(bubble(requester.page, "Taxi home").getByText("Declined"))
 
   await bubble(payer.page, "Dinner").getByRole("button", { name: "Pay", exact: true }).click()
-  await payer.page.getByRole("dialog").getByRole("button", { name: "Pay", exact: true }).click()
-  await appears(bubble(requester.page, "Dinner").getByText("Paid"))
+  await payer.page.getByRole("dialog").getByRole("button", { name: /^Pay/ }).click()
+  await appears(bubble(requester.page, "Dinner").getByText(/Paid/))
 
   // A split tells its tagged payer in the transaction that publishes it.
   await navigateTo(requester.page, "Portfolio")
@@ -95,8 +96,12 @@ test("a person is asked, declines one request and pays the other, then gets a sh
   await requester.page.getByRole("button", { name: "Continue" }).click()
   await requester.page.getByRole("button", { name: "Create link" }).click()
 
-  await navigateTo(payer.page, "Requests")
-  await appears(payer.page.getByTestId("requests").getByText("Cabin"))
+  // Paying made the requester a contact, so the share arrives in their chat.
+  await openChat(payer.page, requester.tag)
+  await appears(bubble(payer.page, "Cabin"))
+  await bubble(payer.page, "Cabin").getByRole("button", { name: "Pay", exact: true }).click()
+  await payer.page.getByRole("dialog").getByRole("button", { name: /^Pay/ }).click()
+  await appears(requester.page.getByText("Everyone’s paid"))
 })
 
 test("a payer with no account says they paid a share their own way, and the requester confirms it", async ({
