@@ -32,16 +32,3 @@ export async function readPaylinkSource(
   const tuple = await paylinkTuple(page, note.tokenAddress.toString())
   return { params, note, tuple }
 }
-
-export function assertPaylinkSwapSource(
-  swap: { source: { portal: string; l2Token: string } } | undefined,
-  tuple: OxideEnvTuple,
-): void {
-  if (
-    swap &&
-    (swap.source.portal.toLowerCase() !== tuple.portal.toLowerCase() ||
-      swap.source.l2Token.toLowerCase() !== tuple.l2Token.toLowerCase())
-  ) {
-    throw new WalletError("invariant", "The swap plan belongs to another token deployment")
-  }
-}

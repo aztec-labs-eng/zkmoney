@@ -78,9 +78,8 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
 
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
     const { source, amount, withdrawalLocalId: localId, operationId } = request
-    const { escrow, multiStep } = request.withdrawal
-    const sky = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
-    if (!sky && !multiStep) throw new WalletError("invariant", "a move's burn has no route")
+    const { multiStep } = request.withdrawal
+    if (!multiStep) throw new WalletError("invariant", "a move's burn has no route")
     const token = await tokenService(source)
     if ((await token.getBalance()) < amount) throw new WalletError("move.overspent")
     token.setTeeSigner(await connectSigner(source))
@@ -94,7 +93,6 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       amount: formatUnits(amount, info.decimals),
       rawAmount: amount.toString(),
       relayerTip: request.releaseTip.toString(),
-      ...(escrow?.withdrawalFee ? { withdrawalFee: escrow.withdrawalFee.toString() } : {}),
       tokenSymbol: info.symbol,
       tokenDecimals: info.decimals,
       phase: "submitting",
@@ -102,18 +100,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
       deployment: {
         portal: source.portal as Hex,
         l2Token: source.l2Token,
-        ...(escrow?.executor ? { executor: escrow.executor } : {}),
       },
-      ...(sky && {
-        skyMove: {
-          direction: request.direction,
-          factory: sky.factory,
-          recipientCommitment: sky.recipientCommitment,
-          recoveryCommitment: sky.recoveryCommitment,
-          relayerTip: sky.relayerTip.toString(),
-          nonce: sky.nonce,
-        },
-      }),
     })
     let stamped: string | undefined
     own(operationId, true)

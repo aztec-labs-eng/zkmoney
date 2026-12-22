@@ -18,20 +18,15 @@ import type { Address, Hex, PublicClient } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
-  EXECUTOR_SWAP_ADAPTERS,
   RAIL_REGISTERED,
   buildExecutorSwap,
   createWithdrawEventSource,
   executorSwapMinOut,
   nextOperationId,
-  planSwapOnWithdraw,
   predictAccountAddress,
   stablecoinPayoutMinOut,
   type ObsidionAccount,
   type ObsidionWallet,
-  type SwapEscrowOutput,
-  type SwapOnWithdrawPlan,
-  type SwapSimulation,
   type SwappedStablecoinPayout,
   type AlphaAuthProvider,
   type ClaimSponsorContext,
@@ -60,7 +55,7 @@ import {
   within,
   WalletError,
   accountKitOf,
-  executorRail,
+  requireEthPayoutRail,
   type AccountKit,
   type ExecutorRail,
   type MultiStepExecutorReads,
@@ -102,7 +97,12 @@ export type WithdrawStage = "building" | "proving" | "submitting"
  * What a swap route commits to at confirm: the relayer tip its run pays, and the estimate the
  * record keeps.
  */
-export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> & {
+export interface SwapCommit {
+  relayerTip: bigint
+  /** What the recipient receives, in the output asset's smallest unit. */
+  amountOut: bigint
+  /** Decimal exponent of `amountOut`. */
+  decimals: number
   gasOut?: bigint
 }
 
@@ -136,15 +136,11 @@ export async function currentDeployment(
 }
 
 /**
- * A burn takes the plain executor's terms when it pays an escrow or runs an executor route, and the
- * stablecoin executor's when it pays its recipient.
+ * A burn takes the plain executor's terms when it runs an executor route, and the stablecoin
+ * executor's when it pays its recipient.
  */
-export function burnPayout(legs: {
-  swap?: unknown
-  escrow?: unknown
-  multiStep?: unknown
-}): WithdrawalPayout {
-  return legs.swap || legs.escrow || legs.multiStep ? "plain" : "stablecoin"
+export function burnPayout(legs: { multiStep?: unknown }): WithdrawalPayout {
+  return legs.multiStep ? "plain" : "stablecoin"
 }
 
 /** A token whose recovery events the rescan rebuilds burns from. */
@@ -528,15 +524,6 @@ export async function runBurn<R extends BurnResult>(
   return { record: mined, result }
 }
 
-/** The swap leg, fully built during planning: the plan the record persists and the burn pays. */
-export interface SwapLeg {
-  source: { portal: string; l2Token: string }
-  output: SwapEscrowOutput
-  plan: SwapOnWithdrawPlan
-  /** The factory the escrow address was derived from; stored so a later exit targets the same one. */
-  factory: Address
-}
-
 /**
  * Who may recover a swap the route cannot deliver, from its escrow or the executor, and the secret
  * its recovery salt derives from.
@@ -546,78 +533,18 @@ export interface SwapRecoverer {
   secret: FieldLike
 }
 
-/**
- * Plan the swap leg of a burn that pays an ETH swap escrow. It
- * burns to oxide's counterfactual SwapEscrow instead of the recipient, and the sdk pairs the
- * escrow's swap with the release in the Broadcaster call riding the burn tx, so a mined burn implies
- * a mined broadcast. Call it before the record exists, so a bad manifest aborts with nothing
- * persisted and the escrow args land on the record before the burn is sent. Undefined for DAI.
- */
-export async function planSwapLeg(
-  reads: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt">,
-  /** Who can take the escrow back on the deployment the leg uses. */
-  recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
-  receiveAsset: WithdrawalReceiveAsset,
-  recipient: Address,
-  amount: bigint,
-  commit?: SwapCommit,
-  source?: OxideEnvTuple,
-  /** Must match the burn's, which the escrow's funding is net of. */
-  proverTip = 0n,
-): Promise<SwapLeg | undefined> {
-  if (receiveAsset === "DAI") return undefined
-  if (!commit) throw new WalletError("withdraw.swapFeeUnavailable", receiveAsset)
-  const tuple = source ?? (await reads.oxideTuple.read())
-  requireTupleField(tuple, "l2Broadcaster")
-  const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
-  const nonce = Fr.random().toString() as Hex
-  const [{ account, secret }, withdrawalFee] = await Promise.all([
-    recoverer(tuple),
-    withdrawalExecutorFee(reads, tuple, "plain"),
-  ])
-  const plan = planSwapOnWithdraw({
-    swapEscrowFactoryV2,
-    output: receiveAsset,
-    l1Recipient: recipient,
-    amount,
-    withdrawalFee,
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    proverTip,
-    relayerTip: commit.relayerTip,
-    recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
-    nonce,
-  })
-
-  return {
-    output: receiveAsset,
-    source: { portal: tuple.portal, l2Token: tuple.l2Token },
-    plan,
-    factory: swapEscrowFactoryV2,
-  }
+/** How a burn from `tuple` settles over the page chain's `l1` client: the deployment it burns on. */
+export function withdrawalOptions(l1: PublicClient, tuple: OxideEnvTuple): WithdrawalOptions {
+  return { tuple, l1 }
 }
 
-/** How a burn from `tuple` settles over the page chain's `l1` client: the deployment, and the swap leg the burn pays. */
-export function withdrawalOptions(
-  l1: PublicClient,
-  tuple: OxideEnvTuple,
-  swap?: SwapLeg,
-): WithdrawalOptions {
-  return { tuple, l1, ...(swap ? { swap: swap.plan } : {}) }
-}
-
-/**
- * How a burn to its recipient settles: through the stablecoin withdrawal executor in DAI, or through a swap leg's
- * escrow, which the plain executor pays.
- */
+/** How a burn to its recipient settles: through the stablecoin withdrawal executor, in DAI or swapped. */
 export function payoutOptions(
   l1: PublicClient,
   tuple: OxideEnvTuple,
-  swap?: SwapLeg,
   stablecoin?: StablecoinLeg,
 ): WithdrawalOptions {
-  return swap
-    ? withdrawalOptions(l1, tuple, swap)
-    : { ...withdrawalOptions(l1, tuple), stablecoin: stablecoin?.payout ?? { route: "DAI" } }
+  return { ...withdrawalOptions(l1, tuple), stablecoin: stablecoin?.payout ?? { route: "DAI" } }
 }
 
 /** A swapped payout's terms, fixed before the burn signs: the record takes them as planned. */
@@ -717,15 +644,14 @@ export function planExecutorSwapLeg(
   }
 }
 
-/** A burn's leg, planned before the record exists: a swap escrow's, an executor route's, or a swapped payout's. */
-export type PlannedLeg = SwapLeg | ExecutorSwapLeg | StablecoinLeg
-
-export const isStablecoinLeg = (leg: PlannedLeg): leg is StablecoinLeg => "payout" in leg
+/** A burn's leg, planned before the record exists: an executor route's, or a swapped payout's. */
+export type PlannedLeg = ExecutorSwapLeg | StablecoinLeg
 
 /**
- * Plan a burn's leg: ETH on the deployment's executor where it has the swap's adapters, else a swap
- * escrow; a swapped payout through the stablecoin withdrawal executor for USDC, USDT or a gas share;
- * and nothing for DAI. Call it before the record exists, as {@link planSwapLeg}.
+ * Plan a burn's leg: ETH on the deployment's executor, which refuses a deployment whose executor
+ * lacks the swap's adapters; a swapped payout through the stablecoin withdrawal executor for USDC,
+ * USDT or a gas share; and nothing for DAI. Call it before the record exists, so a bad manifest
+ * aborts with nothing persisted.
  */
 export async function planPayoutLeg(
   reads: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt" | "multiStepExecutor">,
@@ -740,10 +666,7 @@ export async function planPayoutLeg(
 ): Promise<PlannedLeg | undefined> {
   if (receiveAsset === "ETH") {
     const tuple = source ?? (await reads.oxideTuple.read())
-    const rail = await executorRail(reads, tuple, EXECUTOR_SWAP_ADAPTERS)
-    if (!rail) {
-      return planSwapLeg(reads, recoverer, "ETH", recipient, amount, commit, tuple, proverTip)
-    }
+    const rail = await requireEthPayoutRail(reads, tuple)
     if (!commit) throw new WalletError("withdraw.swapFeeUnavailable", receiveAsset)
     const [account, deployment] = await Promise.all([
       recoverer(tuple),
@@ -768,18 +691,17 @@ export async function planPayoutLeg(
 }
 
 /**
- * A planned leg as the burn takes it: a swap escrow's or a swapped payout's settlement, or an
- * executor route's sdk options and record fields.
+ * A planned leg as the burn takes it: a swapped payout's settlement, or an executor route's sdk
+ * options and record fields.
  */
 export function splitLeg(leg: PlannedLeg | undefined): {
-  swap?: SwapLeg
   stablecoin?: StablecoinLeg
   options?: Pick<WithdrawalOptions, "multiStep">
   record?: Partial<WithdrawalRecord>
 } {
   if (!leg) return {}
   if ("multiStep" in leg) return { options: { multiStep: leg.multiStep }, record: leg.record }
-  return isStablecoinLeg(leg) ? { stablecoin: leg } : { swap: leg }
+  return { stablecoin: leg }
 }
 
 /** What a stablecoin leg writes on the record before its burn is sent. */
@@ -797,25 +719,6 @@ export function stablecoinRecordFields(leg: StablecoinLeg | undefined): Partial<
         ? { estimatedGasOut: leg.estimatedGasOut.toString() }
         : {}),
     },
-  }
-}
-
-/** What a swap leg writes on the record before its burn is sent, plus the confirm-time quote for the detail sheet. */
-export function swapRecordFields(
-  swap: SwapLeg | undefined,
-  quote?: SwapCommit,
-): Partial<WithdrawalRecord> {
-  if (!swap) return {}
-  return {
-    swapOutput: swap.output,
-    swapEscrow: swap.plan.escrow,
-    swapEscrowFactory: swap.factory,
-    swapEscrowLayout: "v2",
-    swapRecoveryCommitment: swap.plan.escrowArgs.recoveryCommitment,
-    swapNonce: swap.plan.escrowArgs.nonce,
-    swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
-    swapEstimatedOut: quote?.amountOut.toString(),
-    swapOutputDecimals: quote?.decimals,
   }
 }
 
@@ -858,7 +761,6 @@ async function submitSponsoredWithdrawalFlow(
     recipientProvenance,
     amount,
     ...splitLeg(leg),
-    swapCommit,
     proverTip,
   }
   return (await runSponsoredBurn(op, kit, ctx, burn, onStage)).record
@@ -868,8 +770,8 @@ async function submitSponsoredWithdrawalFlow(
  * Screens `recipient` at the commit point, before any record or burn exists: oxide's relayer
  * enforces the same policy at batching time, where a blocked recipient means a burned-but-never-
  * finalized withdrawal. A screener throw (verdict unknown) also aborts: fail closed. For a swap
- * or an unwrap the burn pays an escrow or the executor, so this screen on the address the funds
- * end at is the only meaningful one.
+ * or an unwrap the burn pays an executor, so this screen on the address the funds end at
+ * is the only meaningful one.
  */
 export async function assertRecipientAllowed(
   screener: AddressScreener,
@@ -909,10 +811,7 @@ export interface SponsoredBurnInput {
   recipientProvenance?: WithdrawalProvenance
   /** Atomic units of the wallet asset the burn removes. */
   amount: bigint
-  /** The planned swap leg and the quote it was confirmed on; both absent for a direct DAI burn. */
-  swap?: SwapLeg
-  swapCommit?: SwapCommit
-  /** A USDC or USDT payout through the stablecoin withdrawal executor, in place of a swap leg. */
+  /** A USDC or USDT payout through the stablecoin withdrawal executor. */
   stablecoin?: StablecoinLeg
   /** Laid over the record and the sdk options every sponsored burn shares. */
   record?: Partial<WithdrawalRecord>
@@ -923,12 +822,11 @@ export interface SponsoredBurnInput {
 
 /** What a sponsored burn hands the sdk, off the fields its record is seeded with. */
 async function sponsoredExit(l1: PublicClient, tuple: OxideEnvTuple, input: SponsoredBurnInput) {
-  const { recipient, amount, swap } = input
-  const seed = { recipient, ...swapRecordFields(swap), ...input.record }
-  const settles =
-    input.options?.escrow || input.options?.multiStep
-      ? withdrawalOptions(l1, tuple)
-      : payoutOptions(l1, tuple, swap, input.stablecoin)
+  const { recipient, amount } = input
+  const seed = { recipient, ...input.record }
+  const settles = input.options?.multiStep
+    ? withdrawalOptions(l1, tuple)
+    : payoutOptions(l1, tuple, input.stablecoin)
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
@@ -948,8 +846,8 @@ export async function runSponsoredBurn(
   input: SponsoredBurnInput,
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
-  const { recipient, recipientAlias, amount, swap, swapCommit } = input
-  const payout = burnPayout({ swap, ...input.options })
+  const { recipient, recipientAlias, amount } = input
+  const payout = burnPayout({ ...input.options })
   const [exit, withdrawalFee, deployment] = await Promise.all([
     sponsoredExit(deps.session.page.chain.l1Client(), tuple, input),
     withdrawalExecutorFee(deps.session.page.chain, tuple, payout),
@@ -973,7 +871,6 @@ export async function runSponsoredBurn(
       phase: "submitting",
       startTime: deps.session.page.now(),
       deployment,
-      ...swapRecordFields(swap, swapCommit),
       ...stablecoinRecordFields(input.stablecoin),
       ...input.record,
     },

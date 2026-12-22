@@ -39,7 +39,7 @@ import {
   type TrackerRails,
   type Withdrawals,
 } from "@obsidion/front-core/headless"
-import { L1WithdrawalFinalizationReader, registerBroadcaster } from "@obsidion/sdk"
+import { L1WithdrawalFinalizationReader } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { accountPaths, openAccount, type AccountEnv, type OpenedAccount } from "./account.js"
 import { fileBackend } from "./fileBackend.js"
@@ -201,10 +201,7 @@ async function accountSession(
   const db = openDatabase(fileBackend(accountPaths(stateDir, alias).db))
   const withdrawals = createWithdrawals({ db, now })
   const live = memoryStore<ReadonlySet<string>>(new Set())
-  const routes = skyEscrowRoutes({
-    l1,
-    broadcaster: (address) => registerBroadcaster(wallet, wallet.contractService, address),
-  })
+  const routes = skyEscrowRoutes({ l1 })
   const reader = (d: { portal: Hex }) =>
     new L1WithdrawalFinalizationReader(l1 as ReaderClient, { portal: d.portal })
   const deployment = { portal: served.main.portal as Hex, l2Token: served.main.l2Token }

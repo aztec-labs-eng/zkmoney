@@ -11,7 +11,7 @@ import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import { decodeFunctionData, hexToBytes, parseGwei } from "viem"
 import type { Address, Hex, PublicClient, StateOverride } from "viem"
-import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { mappingSlot } from "../../../src/oxide/tip/balanceSlot.js"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
 import {

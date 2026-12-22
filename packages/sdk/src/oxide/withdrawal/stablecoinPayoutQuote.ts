@@ -2,7 +2,12 @@
 // its quote, and the quote itself, which oxide-client reads off the executor.
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
+import {
+  MAINNET_CHAIN_ID,
+  MAINNET_DAI,
+  MAINNET_USDC,
+  MAINNET_USDT,
+} from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   quoteStablecoinWithdrawal,
   type StablecoinWithdrawalQuote,
@@ -28,13 +33,16 @@ export function stablecoinPayoutMinOut(expectedOut: bigint): bigint {
 }
 
 /**
- * Whether a deployment's stablecoin withdrawal executor swaps to USDC and USDT: only one that pays mainnet DAI does.
+ * Whether a deployment's stablecoin withdrawal executor swaps to USDC and USDT: only one that pays mainnet DAI on
+ * mainnet does, since the executor refuses a swap on any other chain.
  */
 export function stablecoinSwapsOffered(tuple: {
   stablecoinWithdrawalExecutor?: string
   token?: string
+  chainId?: string
 }): boolean {
   return (
+    tuple.chainId === MAINNET_CHAIN_ID.toString() &&
     !!tuple.stablecoinWithdrawalExecutor &&
     tuple.token !== undefined &&
     EthAddress.fromString(tuple.token).equals(MAINNET_DAI)

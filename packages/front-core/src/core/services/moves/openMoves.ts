@@ -1,6 +1,5 @@
 import type { Address, Hash } from "viem"
 import { bytesToHex } from "viem"
-import { RAIL_RANK } from "@obsidion/core/oxide"
 import { bestEffort, WalletError } from "../../../engine/errors"
 import { liveStore } from "../../../engine/store/liveStore"
 import { selectMoveState } from "../../../engine/moves/moveState"
@@ -14,14 +13,16 @@ import { service, type Service } from "../../../engine/runtime/service"
 import type { ReadonlyStore } from "../../../engine/store/store"
 import { newWithdrawalLocalId } from "../../../engine/withdrawals/withdrawals"
 import { moveAtHead, onRail, withInto, type MovesDeps } from "./settleMoves"
-import type {
-  BoundRail,
-  MovePorts,
-  MoveRoute,
-  MoveRoutes,
-  RailPorts,
-  RouteHolding,
-  VaultSwapRoutes,
+import {
+  startingRail,
+  type BoundRail,
+  type MovePorts,
+  type MoveRoute,
+  type RailPorts,
+  type RouteHolding,
+  type StartingRail,
+  type StartingRoutes,
+  type VaultSwapRoutes,
 } from "./types"
 
 /**
@@ -174,19 +175,20 @@ export async function withVaultSwap<T>(
   fromId: string,
   toId: string,
   use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-    rail: RailPorts<H, R, Q>,
+    rail: StartingRail<H, R, Q>,
     vaultSwaps: VaultSwapRoutes<H, R, Q>,
     from: H,
     into: H,
   ) => Promise<T>,
 ): Promise<T> {
   for (const bound of ports.rails.get()) {
-    const run = bound((rail) => {
-      const holdings = rail.holdings
+    const run = bound((bare) => {
+      const rail = startingRail(bare)
+      const holdings = rail?.holdings ?? []
       const from = holdings.find((h) => h.id === fromId)
       const into = holdings.find((h) => h.id === toId)
-      const vaultSwaps = rail.routes.vaultSwap
-      if (!from || !into || !vaultSwaps || toId === fromId) return undefined
+      const vaultSwaps = rail?.routes.vaultSwap
+      if (!rail || !from || !into || !vaultSwaps || toId === fromId) return undefined
       return () => use(rail, vaultSwaps, from, into)
     })
     if (run) return run()
@@ -195,29 +197,26 @@ export async function withVaultSwap<T>(
 }
 
 /**
- * Runs `use` with the rail that moves the holding `holdingId` in and out, in its port's types, and
- * it. Of the rails that serve it, the best by `RAIL_RANK`.
+ * Runs `use` with the rail that starts moves of the holding `holdingId` in and out, in its port's
+ * types, and it.
  */
 export async function withHolding<T>(
   ports: MovePorts,
   holdingId: string,
   use: <H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-    rail: RailPorts<H, R, Q>,
+    rail: StartingRail<H, R, Q>,
     holding: H,
   ) => Promise<T>,
 ): Promise<T> {
-  let best: { rank: number; run: () => Promise<T> } | undefined
   for (const bound of ports.rails.get()) {
-    const rank = bound((rail) => RAIL_RANK[rail.routes.rail])
-    if (best && best.rank <= rank) continue
-    const run = bound((rail) => {
-      const holding = rail.holdings.find((h) => h.id === holdingId)
-      return holding && (() => use(rail, holding))
+    const run = bound((bare) => {
+      const rail = startingRail(bare)
+      const holding = rail?.holdings.find((h) => h.id === holdingId)
+      return rail && holding && (() => use(rail, holding))
     })
-    if (run) best = { rank, run }
+    if (run) return run()
   }
-  if (best) return best.run()
-  throw new WalletError("holding.noRoute", `no holding ${holdingId}`)
+  throw new WalletError("holding.noRoute", `no rail starts moves of ${holdingId}`)
 }
 
 /** Runs `use` with the rail `move` runs on and its holding, as `withHolding` does. */
@@ -270,7 +269,7 @@ function movesOf<Watch>(deps: MovesDeps, ports: MovePorts<Watch>): Moves<Watch> 
    * into `into.holding`.
    */
   async function move<H extends RouteHolding, R extends MoveRoute, Q extends MoveQuote>(
-    routes: MoveRoutes<H, R, Q>,
+    routes: StartingRoutes<H, R, Q>,
     holding: H,
     direction: MoveDirection,
     amount: bigint,

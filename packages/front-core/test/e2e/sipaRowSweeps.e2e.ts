@@ -29,7 +29,6 @@ import {
   deployForwardingTable,
   setSweepGasCeiling,
 } from "@obsidion/l1-contracts/deploy/index.js"
-import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -37,6 +36,7 @@ import {
   createPublicClient,
   createWalletClient,
   erc20Abi,
+  erc4626Abi,
   http,
   keccak256,
   parseAbi,
@@ -138,8 +138,8 @@ const balanceOf = (token: string, holder: string) =>
  */
 async function fund(token: string, to: Address, amount: bigint): Promise<void> {
   const usds = await l1
-    .readContract({ address: token as Address, abi: MockSUsdsAbi, functionName: "USDS" })
-    // The test token has no USDS(), so the call reverts or returns no data: the token is not sUSDS.
+    .readContract({ address: token as Address, abi: erc4626Abi, functionName: "asset" })
+    // The test token has no asset(), so the call reverts or returns no data: the token is not sUSDS.
     .catch((error: unknown) => {
       const notSusds =
         error instanceof BaseError &&
@@ -179,7 +179,7 @@ async function fund(token: string, to: Address, amount: bigint): Promise<void> {
   }
   const assets = (await l1.readContract({
     address: token as Address,
-    abi: MockSUsdsAbi,
+    abi: erc4626Abi,
     functionName: "convertToAssets",
     args: [amount],
   })) as bigint
@@ -202,7 +202,7 @@ async function fund(token: string, to: Address, amount: bigint): Promise<void> {
   await confirm(
     await l1Wallet.writeContract({
       address: token as Address,
-      abi: MockSUsdsAbi,
+      abi: erc4626Abi,
       functionName: "deposit",
       args: [assets, to],
     }),

@@ -29,7 +29,7 @@ import { WalletError } from "../../../engine/errors"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../oxide/swapEscrowRecovery"
 import type { MoveQuote } from "../../../engine/moves/moveTransition"
 import { depositBefore, l1MoveReads, movePortals } from "./moveReads"
-import type { MoveBurn, MoveOutcome, MoveRoute, MoveRoutes, ReleasedMove } from "./types"
+import type { MoveBurn, MoveOutcome, MoveRoute, ReleasedMove, StartingRoutes } from "./types"
 
 export interface ExecutorRoute extends MoveRoute {
   /** The holding's deployment, with its terms and conversion bound to the executor's adapters. */
@@ -151,7 +151,7 @@ async function releasedFunds(
 /** The executor rail's port over `deps.l1`. */
 export function executorRoutes(
   deps: ExecutorRoutesDeps,
-): MoveRoutes<ExecutorHolding, ExecutorRoute, MoveQuote> {
+): StartingRoutes<ExecutorHolding, ExecutorRoute, MoveQuote> {
   const { l1 } = deps
   return {
     ...l1MoveReads(l1),

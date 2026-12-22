@@ -5,9 +5,9 @@ import type { MoveQuote } from "../../../src/engine/moves/moveTransition"
 import type {
   DepositClaim,
   MoveRoute,
-  MoveRoutes,
   MovesAccount,
   RouteHolding,
+  StartingRoutes,
 } from "../../../src/core/services/moves/types"
 import { NONCE, OTHER_NONCE, type MoveL1 } from "./moveRoutesContract"
 
@@ -18,7 +18,8 @@ export interface MovesAccountSubject<
   Q extends MoveQuote,
 > {
   l1: () => L1 | Promise<L1>
-  routes: (l1: L1) => MoveRoutes<H, R, Q>
+  /** A port that starts moves of `holding`. */
+  routes: (l1: L1) => StartingRoutes<H, R, Q>
   /** An account holding at least twice `amount` on the holding's base bridge. */
   account: (l1: L1) => MovesAccount | Promise<MovesAccount>
   holding: H
@@ -171,9 +172,7 @@ export function movesAccountContract<
       result.txHash,
     )
     if (!burn) throw new Error("the burn is not read back")
-    // A Sky burn pays the executor its escrow options name; a vault move's pays its target.
-    const executor = built.withdrawal.escrow?.executor ?? built.target
-    const of = { txHash: result.txHash, source: holding.base, executor }
+    const of = { txHash: result.txHash, source: holding.base, executor: built.target }
     const prove = await subject.unprove(opened.l1, result.txHash)
     await expect(opened.account.releaseArgs(of, TIP_RECIPIENT)).rejects.toMatchObject({
       code: "move.notProven",

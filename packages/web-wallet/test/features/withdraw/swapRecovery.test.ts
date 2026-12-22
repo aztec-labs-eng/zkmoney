@@ -123,7 +123,7 @@ const {
   runSwapEscrowExecute: runExecuteForReal,
   runSwapEscrowRecovery: runRecoveryForReal,
 } = await import("@obsidion/front-core")
-const { planSwapOnWithdraw } = await import("@obsidion/sdk")
+const { predictSwapEscrow, swapRouteForOutput } = await import("@obsidion/sdk")
 const { encodeMultiStepPayload } = await import("@obsidion/l1-contracts/multi_step/index.js")
 const { deriveRecoveryCommitment } = await import(
   "@obsidion/l1-contracts/sipa_recovery_commitment.js"
@@ -154,21 +154,27 @@ function fakeL1(page: Session["page"]) {
   )
 }
 
-/** The escrow a burn by `account`, salted from `secret`, commits to. */
-const planFor = (account: Address, secret = SECRET) =>
-  planSwapOnWithdraw({
-    swapEscrowFactoryV2: FACTORY,
-    output: "USDC",
-    l1Recipient: RECIPIENT,
-    recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, NONCE) },
-    amount: 210n * 10n ** 18n,
-    withdrawalFee: 0n,
-    withdrawalRelayerTip: 0n,
-    proverTip: 0n,
-    relayerTip: RELAYER_TIP,
-    nonce: NONCE,
+/** The escrow a burn by `account` funded, and the recovery it commits to. */
+const escrowFor = (account: Address) => {
+  const recoveryCommitment = deriveRecoveryCommitment(
+    deriveSwapEscrowRecoverySalt(SECRET, NONCE),
+    EthAddress.fromString(account),
+  ).toString() as Hex
+  const escrow = predictSwapEscrow(FACTORY, {
+    layout: "v2",
+    args: {
+      route: swapRouteForOutput("USDC"),
+      recipient: RECIPIENT,
+      daiForGas: 0n,
+      minEthForGas: 0n,
+      recoveryCommitment,
+      relayerTip: RELAYER_TIP,
+      nonce: NONCE,
+    },
   })
-const PLAN = planFor(ACCOUNT)
+  return { escrow, recoveryCommitment }
+}
+const ACCOUNT_ESCROW = escrowFor(ACCOUNT)
 
 const NOW = 1_700_000_000_000
 
@@ -184,11 +190,11 @@ const record = (patch: Partial<WithdrawalRecord> = {}): WithdrawalRecord => ({
   phaseEnteredAt: NOW - SWAP_STUCK_THRESHOLD_MS,
   l2TxHash: L2_TX,
   swapOutput: "USDC",
-  swapEscrow: PLAN.escrow,
+  swapEscrow: ACCOUNT_ESCROW.escrow,
   swapEscrowFactory: FACTORY,
   swapEscrowLayout: "v2",
   swapNonce: NONCE,
-  swapRecoveryCommitment: PLAN.escrowArgs.recoveryCommitment,
+  swapRecoveryCommitment: ACCOUNT_ESCROW.recoveryCommitment,
   swapRelayerTip: RELAYER_TIP.toString(),
   ...patch,
 })
@@ -259,7 +265,10 @@ describe("recoverSwapWithdrawal", () => {
     expect(h.oxideAccountPasskey).toHaveBeenCalledWith(h.provider)
     expect(h.readAuthKeys).toHaveBeenCalledWith(ACCOUNT, 64)
     expect(h.sign).toHaveBeenCalledOnce()
-    expect(h.sendTransaction).toHaveBeenCalledWith(PLAN.escrow, expect.stringMatching(/^0x/))
+    expect(h.sendTransaction).toHaveBeenCalledWith(
+      ACCOUNT_ESCROW.escrow,
+      expect.stringMatching(/^0x/),
+    )
     const deadline = pad(toHex(CHAIN_NOW + SWAP_ESCROW_RECOVERY_DEADLINE_S)).slice(2)
     expect(h.sendTransaction.mock.calls[0]![1]).toContain(deadline)
     expect(await session.withdrawals.get(L2_TX)).toMatchObject({
@@ -283,7 +292,7 @@ describe("recoverSwapWithdrawal", () => {
     ).rejects.toMatchObject({ code: "withdraw.escrowRan" })
     expect(h.finalizationPortal.current).toBe(portal)
     expect(h.releaseIn).toHaveBeenCalledWith(l1TxHash, withdrawalId)
-    expect(h.executedLog).toHaveBeenCalledWith(FACTORY, PLAN.escrow, release)
+    expect(h.executedLog).toHaveBeenCalledWith(FACTORY, ACCOUNT_ESCROW.escrow, release)
     expect(h.sendTransaction).not.toHaveBeenCalled()
   })
 
@@ -302,8 +311,8 @@ describe("recoverSwapWithdrawal", () => {
     // The visitor's escrow commits to the recipient, salted by the link secret.
     const visitor = () =>
       record({
-        swapEscrow: planFor(RECIPIENT).escrow,
-        swapRecoveryCommitment: planFor(RECIPIENT).escrowArgs.recoveryCommitment,
+        swapEscrow: escrowFor(RECIPIENT).escrow,
+        swapRecoveryCommitment: escrowFor(RECIPIENT).recoveryCommitment,
       })
 
     it("is signed by the connected recipient wallet, with no account or passkey", async () => {
@@ -326,7 +335,7 @@ describe("recoverSwapWithdrawal", () => {
       expect(h.sessionSwapRecoverer).not.toHaveBeenCalled()
       expect(h.oxideAccountPasskey).not.toHaveBeenCalled()
       expect(h.sendTransaction).toHaveBeenCalledWith(
-        planFor(RECIPIENT).escrow,
+        escrowFor(RECIPIENT).escrow,
         expect.stringMatching(/^0x/),
       )
       expect(await session.withdrawals.get(L2_TX)).toMatchObject({

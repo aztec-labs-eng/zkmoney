@@ -107,7 +107,7 @@ import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/useEth
 import { networkHasSwapStack } from "@obsidion/front-core"
 import {
   useFreshAddressAvailable,
-  useSwapEscrowAvailable,
+  useEthPayoutAvailable,
 } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
 import { PrivacyRingIcon } from "../../parts/PrivacyBadge/PrivacyBadge"
 import privacyCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
@@ -257,7 +257,7 @@ export function WithdrawFlow({
   const wallet = useStore(session.balances.view)
   const txAmountCap = useTxAmountCap(session)
   const saved = useSavedL1Wallets(Infinity)
-  const swapReady = useSwapEscrowAvailable(session) === true
+  const swapReady = useEthPayoutAvailable(session) === true
   const gasReady = useFreshAddressAvailable(session) === true
   const tuple = useOxideTuple(session)
   const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)

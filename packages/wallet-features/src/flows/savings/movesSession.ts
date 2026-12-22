@@ -1,7 +1,8 @@
 /**
  * The session's moves ports: the executor rail, when the profile lists a holding on it or the
- * account holds one, then the Sky escrow rail, over the pinned deployment's holdings, and this
- * browser's account. Each burn runs as one user operation through the withdrawal burn sequence.
+ * account holds one, then the Sky escrow rail for older builds' moves, over the pinned
+ * deployment's holdings, and this browser's account. Each burn runs as one user operation through
+ * the withdrawal burn sequence.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
@@ -55,7 +56,6 @@ import {
   createWithdrawEventSource,
   nextOperationId,
   recoverVaultMoveBurns,
-  registerBroadcaster,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -119,11 +119,7 @@ export function movesPorts(
       const { holdings: listed } = holdingCatalog(deployment, page.config.holdings)
       const l1 = l1PublicClient(page.config)
       const routes = {
-        sky: () =>
-          skyEscrowRoutes({
-            l1,
-            broadcaster: (address) => registerBroadcaster(wallet, contractService, address),
-          }),
+        sky: () => skyEscrowRoutes({ l1 }),
         executor: () => executorRoutes({ l1, eth: { chainId: BigInt(page.config.l1ChainId) } }),
       }
       const rails = liveMoveRails(deployment.holdings, listed, routes, {
@@ -172,7 +168,7 @@ type RailRoutes = {
 }
 
 /**
- * The rails the session binds: the executor's, and Sky's escrow rail for its own moves. The
+ * The rails the session binds: the executor's, and Sky's escrow rail for older builds' moves. The
  * executor's only when `listed` has a holding on it or the account `holdsOnExecutor`, so a session
  * with neither builds no executor port and makes no executor read. Only a listed holding takes a
  * move in: an unlisted vault's funds can only leave.
@@ -319,11 +315,8 @@ function browserAccount(
       const sponsor = await kit.session.page.sponsors.context(kit, RAIL_REGISTERED)
       const tokenInfo = await sourceToken.fetchTokenInformation()
       const options = withdrawalOptions(page.chain.l1Client(), source.tuple)
-      const { escrow, multiStep } = request.withdrawal
-      const skyArgs = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
-      if (!skyArgs && !multiStep)
-        throw new WalletError("invariant", "a move's burn pays no Sky escrow or executor route")
-      const executor = escrow?.executor ?? multiStep?.executor.address
+      const { multiStep } = request.withdrawal
+      if (!multiStep) throw new WalletError("invariant", "a move's burn pays no executor route")
       const { record, result } = await runBurn({
         op,
         session,
@@ -335,7 +328,6 @@ function browserAccount(
           amount: formatUnits(amount, tokenInfo.decimals),
           rawAmount: amount.toString(),
           relayerTip: request.releaseTip.toString(),
-          ...(escrow?.withdrawalFee ? { withdrawalFee: escrow.withdrawalFee.toString() } : {}),
           tokenSymbol: tokenInfo.symbol,
           tokenDecimals: tokenInfo.decimals,
           phase: "submitting",
@@ -343,23 +335,9 @@ function browserAccount(
           deployment: {
             portal: source.portal as Hex,
             l2Token: source.l2Token,
-            ...(executor ? { executor: executor as Hex } : {}),
+            executor: multiStep.executor.address as Hex,
           },
-          ...(skyArgs
-            ? {
-                skyMove: {
-                  direction,
-                  factory: skyArgs.factory,
-                  recipientCommitment: skyArgs.recipientCommitment,
-                  recoveryCommitment: skyArgs.recoveryCommitment,
-                  relayerTip: skyArgs.relayerTip.toString(),
-                  nonce: skyArgs.nonce,
-                },
-              }
-            : {}),
-          ...(multiStep
-            ? { vaultMove: { holdingId: request.holdingId, nonce: request.nonce } }
-            : {}),
+          vaultMove: { holdingId: request.holdingId, nonce: request.nonce },
         },
         burn: (_record, stamp) => {
           // Only here: past the proof the burn is away, and a cancel would erase a real move.

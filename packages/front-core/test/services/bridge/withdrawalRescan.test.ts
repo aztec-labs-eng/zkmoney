@@ -6,8 +6,9 @@ import { getAddress, type Hash, type Hex } from "viem"
 import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeEscrowArgs,
-  planSwapOnWithdraw,
   predictAcrossBridgeEscrowAddressLocally,
+  predictSwapEscrow,
+  swapRouteForOutput,
   type ScannedWithdrawEvent,
 } from "@obsidion/sdk"
 import type { Holding } from "@obsidion/core/oxide"
@@ -235,30 +236,19 @@ describe("rebuildWithdrawals", () => {
   it("rebuilds a swap record from the escrow args of the burn's memo", async () => {
     const store = await newStore()
     const SWAP_TX = `0x${"44".repeat(32)}` as Hash
-    const plan = planSwapOnWithdraw({
-      swapEscrowFactoryV2: FACTORY,
-      output: "USDC",
-      l1Recipient: RECIPIENT,
-      recovery: RECOVERY,
-      amount: 100n * 10n ** 18n,
-      withdrawalFee: 0n,
-      withdrawalRelayerTip: 0n,
-      proverTip: 0n,
-      relayerTip: 5n * TIP,
-      nonce: NONCE,
-    })
-    const swap = {
-      output: "USDC" as const,
+    const committed = {
       recipient: RECIPIENT,
-      factory: FACTORY,
-      recoveryCommitment: plan.escrowArgs.recoveryCommitment,
+      recoveryCommitment: `0x${"5c".repeat(32)}` as Hex,
       relayerTip: 5n * TIP,
       nonce: NONCE,
       daiForGas: 0n,
       minEthForGas: 0n,
     }
+    const args = { route: swapRouteForOutput("USDC"), ...committed }
+    const escrow = predictSwapEscrow(FACTORY, { layout: "v2", args })
+    const swap = { output: "USDC" as const, factory: FACTORY, ...committed }
     const source = makeSource([
-      { ...EVENTS[0]!, txHash: SWAP_TX, l1Recipient: plan.escrow, proverTip: 0n, swap },
+      { ...EVENTS[0]!, txHash: SWAP_TX, l1Recipient: escrow, proverTip: 0n, swap },
     ])
 
     await rebuildWithdrawals({
@@ -275,24 +265,24 @@ describe("rebuildWithdrawals", () => {
       phase: "l2_mined",
       recipient: RECIPIENT,
       swapOutput: "USDC",
-      swapEscrow: plan.escrow,
+      swapEscrow: escrow,
       swapEscrowFactory: FACTORY,
       swapEscrowLayout: "v2",
       swapNonce: NONCE,
-      swapRecoveryCommitment: plan.escrowArgs.recoveryCommitment,
+      swapRecoveryCommitment: committed.recoveryCommitment,
       swapRelayerTip: (5n * TIP).toString(),
       rebuilt: true,
     })
     expect(withdrawalRecipients(record)).toEqual({
-      release: plan.escrow,
+      release: escrow,
       final: RECIPIENT,
       viaEscrow: true,
     })
     expect(escrowLeg(record)).toMatchObject({
       kind: "swap",
       factory: FACTORY,
-      escrow: plan.escrow,
-      args: { layout: "v2", args: plan.escrowArgs },
+      escrow,
+      args: { layout: "v2", args },
     })
   })
 

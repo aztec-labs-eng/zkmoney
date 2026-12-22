@@ -20,9 +20,24 @@ import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
 import { DAI_PORTAL, RECOVERY_ACCOUNT, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
-import { moveWorld, runRoute, runVaultRoute, type MoveWorld, type WorldOptions } from "./moveWorld"
+import {
+  moveWorld,
+  olderSkyMove,
+  runRoute,
+  runVaultRoute,
+  type MoveWorld,
+  type WorldOptions,
+} from "./moveWorld"
 
 const SKY = SKY_HOLDING.id
+const VAULT = VAULT_HOLDING.id
+const VAULT_AMOUNT = 1_000n * 10n ** 18n
+const vaultWorld = (opts: WorldOptions = {}) =>
+  moveWorld({
+    rail: "executor",
+    balances: { [DAI_PORTAL]: VAULT_AMOUNT, [VAULT_PORTAL]: VAULT_AMOUNT },
+    ...opts,
+  })
 const TO = getAddress(`0x${"0d".repeat(20)}`)
 const ALL = { from: 0n, to: 10_000n }
 
@@ -47,21 +62,34 @@ describe("openMoves", () => {
     })
   })
 
+  it("starts no move on Sky's escrow rail, and starts Sky's on the executor beside it", async () => {
+    const escrowOnly = await moveWorld()
+    for (const refused of [
+      quotesOf(escrowOnly)(SKY, "in", 100n).read(),
+      escrowOnly.service.add(SKY, 100n, "op-1"),
+      escrowOnly.service.withdraw(SKY, 100n, "op-2"),
+    ])
+      await expect(refused).rejects.toMatchObject({ code: "holding.noRoute" })
+    expect((await escrowOnly.moves.view.get()).records).toEqual([])
+    const both = await moveWorld({ rail: "both", balances: { [DAI_PORTAL]: VAULT_AMOUNT } })
+    expect(await both.service.add(SKY, VAULT_AMOUNT, "op-1")).toMatchObject({ rail: "executor" })
+  })
+
   it("refuses a move into a holding the wallet does not list, and still moves out of it", async () => {
-    const world = await moveWorld({ listed: [] })
-    await expect(world.service.add(SKY, 100n, "op-1")).rejects.toMatchObject({
+    const world = await vaultWorld({ listed: [] })
+    await expect(world.service.add(VAULT, VAULT_AMOUNT, "op-1")).rejects.toMatchObject({
       code: "move.exitOnly",
     })
     expect((await world.moves.view.get()).records).toEqual([])
-    expect(await world.account.balance(SKY_HOLDING.base)).toBe(1_000n)
-    const out = await world.service.withdraw(SKY, 100n, "op-2")
+    expect(await world.account.balance(VAULT_HOLDING.base)).toBe(VAULT_AMOUNT)
+    const out = await world.service.withdraw(VAULT, VAULT_AMOUNT, "op-2")
     expect(out).toMatchObject({ direction: "out", phase: "burned" })
   })
 
   it("refuses a move that would land less than its review showed, before sending", async () => {
     let drop = 0n
-    const world = await moveWorld({
-      routes: (routes) => ({
+    const world = await vaultWorld({
+      vaultRoutes: (routes) => ({
         ...routes,
         quote: async (route, direction, amount) => {
           const quote = await routes.quote(route, direction, amount)
@@ -69,31 +97,31 @@ describe("openMoves", () => {
         },
       }),
     })
-    const reviewed = await quotesOf(world)(SKY, "in", 100n).read()
+    const reviewed = await quotesOf(world)(VAULT, "in", VAULT_AMOUNT).read()
     drop = 1n
-    await expect(world.service.add(SKY, 100n, "op-1", reviewed)).rejects.toMatchObject({
+    await expect(world.service.add(VAULT, VAULT_AMOUNT, "op-1", reviewed)).rejects.toMatchObject({
       code: "move.quoteChanged",
     })
     expect((await world.moves.view.get()).records).toEqual([])
-    expect(await world.account.balance(SKY_HOLDING.base)).toBe(1_000n)
+    expect(await world.account.balance(VAULT_HOLDING.base)).toBe(VAULT_AMOUNT)
   })
 
   it("ends a move cancelled before its burn proves dropped, and burns nothing", async () => {
-    const world = await moveWorld()
+    const world = await vaultWorld()
     for (const cancelled of [
-      world.service.add(SKY, 100n, "op-1", undefined, AbortSignal.abort()),
-      world.service.withdraw(SKY, 100n, "op-2", undefined, AbortSignal.abort()),
+      world.service.add(VAULT, VAULT_AMOUNT, "op-1", undefined, AbortSignal.abort()),
+      world.service.withdraw(VAULT, VAULT_AMOUNT, "op-2", undefined, AbortSignal.abort()),
     ])
       await expect(cancelled).rejects.toThrow()
     const { records } = await world.moves.view.get()
     expect(records.map((move) => move.phase)).toEqual(["dropped", "dropped"])
-    expect(await world.account.balance(SKY_HOLDING.base)).toBe(1_000n)
+    expect(await world.account.balance(VAULT_HOLDING.base)).toBe(VAULT_AMOUNT)
   })
 
   it("recovers a move before its route runs, and refuses once it has", async () => {
     const world = await moveWorld()
     const rails = recoverableRails(world.ports.rails.get())
-    const move = await world.service.add(SKY, 100n, "op-1")
+    const move = await olderSkyMove(world, "in", 100n)
     expect(selectMoveRecoverable(move, rails)).toBe(true)
     // Before its release there is nothing to recover, and after it nothing until the escrow is paid.
     await expect(world.service.recover(move.id, TO)).rejects.toMatchObject({
@@ -114,7 +142,7 @@ describe("openMoves", () => {
     await world.settle()
     expect((await world.read(move.id)).l1?.recoveryTx).toBe(txHash)
 
-    const ran = await world.service.add(SKY, 100n, "op-2")
+    const ran = await olderSkyMove(world, "in", 100n)
     await runRoute(world, ran, { assets: 97n, deposit: 90n })
     await world.settle()
     const claimed = await world.read(ran.id)
@@ -126,7 +154,7 @@ describe("openMoves", () => {
 
   it("refuses to recover a move whose escrow ran, though it holds the token again, and claims it", async () => {
     const world = await moveWorld()
-    const move = await world.service.add(SKY, 100n, "op-1")
+    const move = await olderSkyMove(world, "in", 100n)
     // The escrow ran and no settle pass has seen it; then someone paid the escrow dust.
     await runRoute(world, move, { assets: 97n, deposit: 90n })
     await world.l1.fund(world.l1.escrowFor(move.nonce), 1n)
@@ -143,7 +171,7 @@ describe("openMoves", () => {
 
   it("refuses a recovery before the move's release, though its escrow holds the token", async () => {
     const world = await moveWorld()
-    const move = await world.service.add(SKY, 100n, "op-1")
+    const move = await olderSkyMove(world, "in", 100n)
     const escrow = world.l1.escrowFor(move.nonce)
     // Someone paid the escrow dust before the release funded it.
     await world.l1.fund(escrow, 1n)
@@ -184,7 +212,7 @@ describe("openMoves", () => {
       }),
     })
     vi.spyOn(console, "warn").mockImplementation(() => {})
-    const move = await world.service.add(SKY, 100n, "op-1")
+    const move = await olderSkyMove(world, "in", 100n)
     await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
     await world.l1.fund(world.l1.escrowFor(move.nonce), 97n)
 
@@ -203,7 +231,7 @@ describe("openMoves", () => {
 
   it("reads a run more than one search span past the move's cursor before it recovers", async () => {
     const world = await moveWorld()
-    const move = await world.service.add(SKY, 100n, "op-1")
+    const move = await olderSkyMove(world, "in", 100n)
     for (let i = 0; i < 2 * Number(MOVE_SCAN_SPAN) + 5; i++) await world.l1.mine()
     await runRoute(world, move, { assets: 97n, deposit: 90n })
     await world.l1.fund(world.l1.escrowFor(move.nonce), 1n)
@@ -225,7 +253,7 @@ describe("openMoves", () => {
         },
       }),
     })
-    const move = await world.service.add(SKY, 100n, "op-1")
+    const move = await olderSkyMove(world, "in", 100n)
     const escrow = world.l1.escrowFor(move.nonce)
     const { made } = await runRoute(world, move, { assets: 97n, deposit: 90n })
     world.l1.inTransit.add(made.deposit.messageKey)
@@ -259,7 +287,7 @@ describe("openMoves", () => {
         },
       },
     })
-    const move = await world.service.add(SKY, 100n, "op-1")
+    const move = await olderSkyMove(world, "in", 100n)
     const escrow = world.l1.escrowFor(move.nonce)
     await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
     await world.l1.fund(escrow, 97n)
@@ -280,7 +308,7 @@ describe("openMoves", () => {
   it("runs a stalled move's escrow with the account's keys, and refuses once it ran", async () => {
     const world = await moveWorld()
     expect(runnableRails(world.ports.rails.get())).toEqual(new Set(["skyEscrow"]))
-    const move = await world.service.add(SKY, 100n, "op-1")
+    const move = await olderSkyMove(world, "in", 100n)
     if (move.rail !== "skyEscrow") throw new Error("the move is not on the escrow rail")
     await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
     await world.l1.fund(move.escrow.address, 97n)
@@ -306,27 +334,20 @@ describe("openMoves", () => {
     const ports = fixed("ports", { ...world.ports, account: watched })
     const service = await openMoves({ ...world.deps, ports }).ready()
     const seen: string[] = []
-    const fund = async (operationId: string) => {
-      const move = await world.service.add(SKY, 100n, operationId)
+    const fund = async () => {
+      const move = await olderSkyMove(world, "in", 100n)
       if (move.rail !== "skyEscrow") throw new Error("the move is not on the escrow rail")
       await world.l1.release(SKY_HOLDING.base.portal as Address, (await world.withdrawalId(move))!)
       await world.l1.fund(move.escrow.address, 97n)
       return move
     }
-    await service.run((await fund("op-1")).id, (sent) => void seen.push(sent))
-    await service.recover((await fund("op-2")).id, TO, (sent) => void seen.push(sent))
+    await service.run((await fund()).id, (sent) => void seen.push(sent))
+    await service.recover((await fund()).id, TO, (sent) => void seen.push(sent))
     expect(seen).toEqual(["run", "recovery"])
   })
 
   describe("a vault move's recovery", () => {
-    const VAULT = VAULT_HOLDING.id
-    const AMOUNT = 1_000n * 10n ** 18n
-    const vaultWorld = (opts: WorldOptions = {}) =>
-      moveWorld({
-        rail: "executor",
-        balances: { [DAI_PORTAL]: AMOUNT, [VAULT_PORTAL]: AMOUNT },
-        ...opts,
-      })
+    const AMOUNT = VAULT_AMOUNT
     const moveOn = (world: MoveWorld, direction: MoveDirection) =>
       direction === "in"
         ? world.service.add(VAULT, AMOUNT, "op-1")

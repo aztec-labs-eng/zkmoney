@@ -19,7 +19,6 @@ const tuple = {
   token: `0x${"33".repeat(20)}`,
   plainWithdrawalExecutor: `0x${"44".repeat(20)}`,
   l2Broadcaster: AztecAddress.fromBigIntUnsafe(11n).toString(),
-  swapEscrowFactoryV2: `0x${"55".repeat(20)}`,
 } as OxideEnvTuple
 const wallet = { pxe: {}, node: {} } as never
 const service = { oxideTuple: async () => null, getArtifactForInstance: async () => ({}) } as never

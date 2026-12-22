@@ -14,11 +14,10 @@ import {
   withdrawalStepper,
   type WithdrawalTrackerNode,
 } from "../../../src/engine/withdrawals/withdrawalTracker"
-import { DAI_PORTAL, IN_FLIGHT_LIFE_MS, SKY_HOLDING, SUSDS_PORTAL, VAULT_HOLDING } from "./fixtures"
+import { DAI_PORTAL, IN_FLIGHT_LIFE_MS, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
 import {
   endAsOlderBuild,
   moveWorld,
-  runRoute,
   runVaultRoute,
   type MoveWorld,
   type WorldOptions,
@@ -29,30 +28,21 @@ const VAULT_AMOUNT = 1_000n * 10n ** 18n
 /** Each kind of move, as the device that makes it sends it, and what claims its deposit. */
 const MOVES = {
   in: {
-    world: {},
-    send: (world: MoveWorld) => world.service.add(SKY_HOLDING.id, 100n, "op-1"),
-    source: SKY_HOLDING.base,
-    run: (world: MoveWorld, move: MoveRecord) =>
-      runRoute(world, move, { assets: 97n, deposit: 90n }),
-    lands: SKY_HOLDING.held,
-    deposit: 90n,
-  },
-  out: {
-    world: { balances: { [SUSDS_PORTAL]: 100n } },
-    send: (world: MoveWorld) => world.service.withdraw(SKY_HOLDING.id, 100n, "op-1"),
-    source: SKY_HOLDING.held,
-    run: (world: MoveWorld, move: MoveRecord) =>
-      runRoute(world, move, { assets: 97n, deposit: 90n }),
-    lands: SKY_HOLDING.base,
-    deposit: 90n,
-  },
-  vault: {
     world: { rail: "executor", balances: { [DAI_PORTAL]: VAULT_AMOUNT } },
     send: (world: MoveWorld) => world.service.add(VAULT_HOLDING.id, VAULT_AMOUNT, "op-1"),
     source: VAULT_HOLDING.base,
     run: (world: MoveWorld, move: MoveRecord) =>
       runVaultRoute(world, move, { assets: VAULT_AMOUNT, deposit: 900n }),
     lands: VAULT_HOLDING.held,
+    deposit: 900n,
+  },
+  out: {
+    world: { rail: "executor", balances: { [VAULT_PORTAL]: VAULT_AMOUNT } },
+    send: (world: MoveWorld) => world.service.withdraw(VAULT_HOLDING.id, VAULT_AMOUNT, "op-1"),
+    source: VAULT_HOLDING.held,
+    run: (world: MoveWorld, move: MoveRecord) =>
+      runVaultRoute(world, move, { assets: VAULT_AMOUNT, deposit: 900n }),
+    lands: VAULT_HOLDING.base,
     deposit: 900n,
   },
 } satisfies Record<string, { world: WorldOptions } & Record<string, unknown>>
@@ -94,7 +84,7 @@ async function sentMove(kind: keyof typeof MOVES = "in") {
 }
 
 describe("a move whose burn a node answered dropped", () => {
-  it.each(["in", "out", "vault"] as const)(
+  it.each(["in", "out"] as const)(
     "keeps a move %s moving, and claims it on this device once its burn lands",
     async (kind) => {
       const { world, move, step, land, shown } = await sentMove(kind)
@@ -132,20 +122,20 @@ describe("a move whose burn a node answered dropped", () => {
 
     land()
     await step()
-    const [burn] = (await world.account.moveBurns(SKY_HOLDING.base, "skyEscrow")).burns
+    const [burn] = (await world.account.moveBurns(VAULT_HOLDING.base, "executor")).burns
     const mined = { blockNumber: 7, withdrawalId: burn?.withdrawalId }
     expect(await world.withdrawals.get(localId)).toMatchObject(mined)
     expect(await world.replay()).toMatchObject({ written: 1 })
-    await runRoute(world, move, { assets: 97n, deposit: 90n })
+    await MOVES.in.run(world, move)
     await world.settle()
     expect((await world.moves.view.get()).records).toEqual([
       expect.objectContaining({
         id: move.id,
         phase: "claimed",
-        deposit: expect.objectContaining({ amount: 90n }),
+        deposit: expect.objectContaining({ amount: 900n }),
       }),
     ])
-    expect(await world.account.balance(SKY_HOLDING.held)).toBe(90n)
+    expect(await world.account.balance(VAULT_HOLDING.held)).toBe(900n)
   })
 
   it("ends failed once its burn can no longer land", async () => {
