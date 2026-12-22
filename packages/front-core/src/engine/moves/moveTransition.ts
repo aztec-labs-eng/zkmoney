@@ -51,13 +51,6 @@ export interface MoveQuote {
   feeBeneficiary?: Address
 }
 
-/** The escrow a Sky escrow move's burn pays, and the tip it pays whoever runs it. */
-export interface MoveEscrow {
-  factory: Address
-  address: Address
-  tip: bigint
-}
-
 /** The route's deposit into the destination portal: what the claim needs. */
 export interface MoveDeposit {
   inboxIndex: bigint
@@ -75,18 +68,8 @@ export interface L1Log {
   logIndex: number
 }
 
-/** A vault move's rail fields: the portal its route deposits into, which names the holding. */
-export interface MoveExecutorFields {
-  rail: "executor"
-  destination: Address
-}
-
-export type MoveRailFields = MoveExecutorFields | { rail: "skyEscrow"; escrow: MoveEscrow }
-
-/** The L1 target a move's burn pays: the multi-step executor, or a Sky escrow. */
-export type MoveRail = MoveRailFields["rail"]
-
-interface MoveFields {
+/** One move: a burn whose release runs a route, then a deposit the account claims. */
+export interface MoveRecord {
   id: string
   /** The holding moved into or out of; a swap's source. */
   holdingId: string
@@ -116,11 +99,11 @@ interface MoveFields {
   phase: MovePhase
   startTime: number
   endTime?: number
-  /** When the burn's release paid the route's L1 target, read off L1. */
+  /** When the burn's release paid the executor, read off L1. */
   releasedAt?: number
   /**
-   * The release's log. Anyone can run a route's L1 target or deposit to its commitment, so only
-   * a run logged after the move's own release, and the deposit that run makes, are the move's.
+   * The release's log. Anyone can deposit to a move's commitment, so only the run its own release
+   * paid for, and the deposit that run makes, are the move's.
    */
   releasedIn?: L1Log
   l1?: { releaseTx?: Hash; depositTx?: Hash; recoveryTx?: Hash }
@@ -142,9 +125,6 @@ interface MoveFields {
   rebind?: true
 }
 
-/** One move: a burn to its rail's L1 target, then a deposit the account claims. */
-export type MoveRecord = MoveRailFields & MoveFields
-
 /** The holding a move's funds land in, a swap's destination; undefined when they land on Main. */
 export const landsIn = (
   move: Pick<MoveRecord, "direction" | "holdingId" | "intoHoldingId">,
@@ -152,29 +132,27 @@ export const landsIn = (
   move.intoHoldingId ?? (move.direction === "in" ? move.holdingId : undefined)
 
 /** What a move is built with, before its burn is sent. */
-export type BuiltMove = MoveRailFields &
-  Pick<
-    MoveFields,
-    | "id"
-    | "holdingId"
-    | "direction"
-    | "intoHoldingId"
-    | "amount"
-    | "nonce"
-    | "recipientCommitment"
-    | "scanFrom"
-    | "startTime"
-  > & { quote: MoveQuote; withdrawalLocalId: string }
+export type BuiltMove = Pick<
+  MoveRecord,
+  | "id"
+  | "holdingId"
+  | "direction"
+  | "intoHoldingId"
+  | "amount"
+  | "nonce"
+  | "recipientCommitment"
+  | "scanFrom"
+  | "startTime"
+> & { quote: MoveQuote; withdrawalLocalId: string }
 
 /** The phases a replay finds a move in. */
 export type ReplayedPhase = Extract<MovePhase, "burned" | "released" | "depositSeen" | "recovered">
 
 /** A move rebuilt from its burn on chain, in the phase the chain shows. */
-export type ReplayedMove = MoveRailFields &
-  Omit<
-    MoveFields,
-    "phase" | "quote" | "withdrawalLocalId" | "withdrawalId" | "failure" | "replayedFrom"
-  > & { phase: ReplayedPhase; withdrawalId: Hex; replayedFrom: string }
+export type ReplayedMove = Omit<
+  MoveRecord,
+  "phase" | "quote" | "withdrawalLocalId" | "withdrawalId" | "failure" | "replayedFrom"
+> & { phase: ReplayedPhase; withdrawalId: Hex; replayedFrom: string }
 
 export type MoveEvent =
   | { type: "built"; record: BuiltMove }
@@ -319,10 +297,8 @@ export function moveTransition(
         deposit: event.deposit,
         l1: {
           ...record.l1,
-          // On the executor rail the release makes the deposit in the same transaction.
-          ...(record.rail === "executor" && !record.l1?.releaseTx
-            ? { releaseTx: event.txHash }
-            : {}),
+          // The release makes the deposit in the same transaction.
+          ...(record.l1?.releaseTx ? {} : { releaseTx: event.txHash }),
           depositTx: event.txHash,
         },
       }

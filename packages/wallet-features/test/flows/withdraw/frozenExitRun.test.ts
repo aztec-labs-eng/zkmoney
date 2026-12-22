@@ -17,13 +17,11 @@ const { refundedMoves } = await import("@obsidion/front-core/headless")
 
 const USER = `0x${"44".repeat(20)}` as Address
 
-/** A Sky escrow move into Savings, its burn mined; `over` sets any field. */
+/** A move into Savings, its burn mined; `over` sets any field. */
 const moveRecord = (over: Partial<MoveRecord> = {}): MoveRecord =>
   ({
     id: "m1",
     holdingId: "fea-sky",
-    rail: "skyEscrow",
-    escrow: { factory: `0x${"fa".repeat(20)}`, address: `0x${"e1".repeat(20)}`, tip: 0n },
     direction: "in",
     amount: 10n ** 18n,
     withdrawalLocalId: "w1",

@@ -57,7 +57,7 @@ import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
  * args, which disambiguate the flavors that share a name. */
 export type SponsorableCall = Pick<FunctionCall, "name"> & {
   args?: readonly unknown[]
-  /** The recovery chunks a `withdraw` emits; without it, an escrow burn's. */
+  /** The recovery chunks a `withdraw` emits; `WITHDRAWAL_RECOVERY_CHUNKS` without it. */
   recoveryChunks?: number
 }
 
@@ -147,7 +147,7 @@ export function claimFpcCallGas(call: SponsorableCall): ClaimFpcMeasuredTx {
 
 /**
  * A burn declares the chunks it emits, within the budget priced at the most any burn may emit. One
- * that declares none, or fewer than an escrow burn emits, is priced as an escrow burn.
+ * that declares none, or fewer, is priced at `WITHDRAWAL_RECOVERY_CHUNKS`.
  */
 function withdrawCallGas(recoveryChunks = WITHDRAWAL_RECOVERY_CHUNKS): ClaimFpcMeasuredTx {
   if (recoveryChunks > MAX_WITHDRAWAL_RECOVERY_CHUNKS) {

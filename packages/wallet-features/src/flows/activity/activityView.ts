@@ -100,7 +100,7 @@ export function activityType(item: FeedItem): ActivityType | undefined {
   }
 }
 
-const FAILED_PHASES: ReadonlySet<string> = new Set(["failed", "recoverable", "recovered"])
+const FAILED_PHASES: ReadonlySet<string> = new Set(["failed", "recovered"])
 
 function failed(item: FeedItem): boolean {
   switch (item.kind) {

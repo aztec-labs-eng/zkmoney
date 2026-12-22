@@ -203,7 +203,7 @@ describe("savingsMoveStatus", () => {
   })
 
   it("reads a move the relayer dropped as delayed by it, in either direction", () => {
-    const state: MoveState = { kind: "delayed", reason: "relayerDropped", dropped: true }
+    const state: MoveState = { kind: "delayed", reason: "relayerDropped" }
     const delayed = { kind: "delayed", reason: "relayerDropped" }
     expect(savingsMoveStatus(move(), state)).toEqual(delayed)
     expect(savingsMoveStatus(move({ direction: "out" }), state)).toEqual(delayed)

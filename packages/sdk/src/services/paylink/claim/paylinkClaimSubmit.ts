@@ -12,7 +12,7 @@ import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import type { MethodOptions } from "../../ServiceBase.js"
 import { type BuildTeeOperationSendOpts, buildTeeOperation } from "../../tee/teeOperation.js"
 import type { Operation } from "../../../oxide/index.js"
-import type { PlainWithdrawalContext, WithdrawOperation } from "../../../oxide/withdrawal/plainWithdrawal.js"
+import type { WithdrawOperation } from "../../../oxide/withdrawal/walletWithdrawals.js"
 import type { ClaimSubmitContext } from "../types.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 import { resolveFeePaymentMethod } from "../../helpers/feeResolution.js"
@@ -98,8 +98,8 @@ export async function preparePaylinkClaimSubmit(args: {
   interaction: ContractFunctionInteraction
   batchSender: AztecAddress
   submitContext: ClaimSubmitContext
-  /** The withdrawal the escrow call makes (`claim_to_l1`) and the deployment it settles on. */
-  withdrawal?: { declared: WithdrawOperation; plainWithdrawal: PlainWithdrawalContext }
+  /** The withdrawal the escrow call makes (`claim_to_l1`). */
+  withdrawal?: WithdrawOperation
   options?: MethodOptions
 }): Promise<PreparedPaylinkClaimSubmit> {
   const { wallet, node, interaction, batchSender, submitContext, options } = args
@@ -148,7 +148,7 @@ export async function preparePaylinkClaimSubmit(args: {
       {
         tokenContract,
         signer: teeSigner,
-        plainWithdrawal: args.withdrawal?.plainWithdrawal,
+        withdrawalExecutor: args.withdrawal?.executor,
         operations: [
           {
             kind: "outerCall",
@@ -157,7 +157,7 @@ export async function preparePaylinkClaimSubmit(args: {
             // the inner `transfer(paylink -> ...)` — PXE needs its keys in
             // scope to validate the contract-side spend.
             additionalScopes: [submitContext.paylinkInstance.address],
-            withdrawals: args.withdrawal ? [args.withdrawal.declared] : undefined,
+            withdrawals: args.withdrawal ? [args.withdrawal] : undefined,
           },
         ],
         buildOperationCall,

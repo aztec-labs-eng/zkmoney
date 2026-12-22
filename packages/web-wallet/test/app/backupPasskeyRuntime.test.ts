@@ -24,6 +24,7 @@ import { TransactionReceiptNotFoundError } from "viem"
 import type { Address, PublicClient } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys, closeTestSession } from "../support/page"
+import { EXECUTOR } from "../support/executor"
 import { fakeReads } from "../support/fakeReads"
 import { holdingsOf } from "../support/holdings"
 import { openTestSession } from "../support/session"
@@ -132,22 +133,15 @@ const OWNER = `0x${"ab".repeat(20)}` as Address
 /** The page reads this file drives. */
 const READS = fakeReads({
   feeTokenBridgeTuple: async () => ({
-    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-    stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
+    bridgeKey: "dai",
+    feeJar: `0x${"6a".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
     portal: `0x${"b0".repeat(20)}`,
     token: L1_DAI,
   }),
   tokenMetadata: async (token: string) =>
     token === L1_DAI ? { symbol: "DAI", decimals: 18 } : undefined,
-  multiStepExecutor: async () => undefined,
-  // The funding's executor charges nothing.
-  withdrawalExecutorAt: async () => ({
-    kind: "plain",
-    address: `0x${"e8".repeat(20)}`,
-    portal: `0x${"b0".repeat(20)}`,
-    fee: 0n,
-  }),
+  multiStepExecutor: async () => EXECUTOR,
   oxideEnv: async () => ({
     resolver: { owner: `0x${"0d".repeat(20)}` },
     env: { factory: fakes.envFactory },
@@ -765,7 +759,7 @@ describe("the funding", () => {
   const DEPLOYMENT = {
     portal: `0x${"b0".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
-    executor: `0x${"e8".repeat(20)}`,
+    executor: EXECUTOR.address,
   }
 
   beforeEach(() => {
@@ -820,7 +814,7 @@ describe("the funding", () => {
     ]
   const persisted = () => open.withdrawals.get(entry.localId)
 
-  it("burns the plan's tip, checkpoints the hash before the node takes it, and persists the record with the tip", async () => {
+  it("burns the plan's tip through the deployment's MultiStepExecutor, checkpoints the hash before the node takes it, and persists the record with the tip", async () => {
     const tip = (4n * DAI) / 10n
     const plan = {
       ...PLAN,
@@ -845,13 +839,20 @@ describe("the funding", () => {
     expect(to.toString()).toBe(SIPA)
     expect(amount).toBe(plan.fundingAmount)
     expect(sponsor).toBe(fakes.sponsor)
-    expect(options).toMatchObject({ proverTip: tip, useRawAmount: true })
+    expect(options).toMatchObject({
+      proverTip: tip,
+      useRawAmount: true,
+      withdrawal: {
+        executorPayout: { deployment: { executor: EXECUTOR }, fee: WITHDRAWAL_FEES.dai },
+      },
+    })
     expect(await persisted()).toMatchObject({
       localId: entry.localId,
       intent: "backup",
       recipient: SIPA,
       amount: "2.4",
       rawAmount: plan.fundingAmount,
+      withdrawalFee: WITHDRAWAL_FEES.dai!.toString(),
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
       proverTip: tip.toString(),
       tokenSymbol: "DAI",
@@ -868,36 +869,6 @@ describe("the funding", () => {
     })
     // The sponsor's bookkeeping runs once the burn mined.
     expect(owed).toHaveBeenCalledTimes(1)
-  })
-
-  it("pays the deposit address through the deployment's MultiStepExecutor", async () => {
-    const executor = { id: "fea-multistep-v6", address: `0x${"e0".repeat(20)}`, adapters: {} }
-    const tuple = await READS.feeTokenBridgeTuple.read()
-    Object.assign(
-      openSession({ auth: fakeAuth(), sponsors }).page.chain,
-      fakeReads({
-        feeTokenBridgeTuple: async () => ({
-          ...tuple,
-          bridgeKey: "dai",
-          feeJar: `0x${"6a".repeat(20)}`,
-        }),
-        multiStepExecutor: async () => executor,
-      }),
-    )
-    const { deps, store } = await fundDeps(PLAN)
-    await deps.fund((await store.get(RECORD_OWNER))!, entry, vi.fn())
-    const [to, , , options] = burnCall()
-    expect(to.toString()).toBe(SIPA)
-    expect(options.withdrawal).toMatchObject({
-      executorPayout: { deployment: { executor }, fee: WITHDRAWAL_FEES.dai },
-    })
-    const record = (await persisted())!
-    expect(record).toMatchObject({
-      recipient: SIPA,
-      withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
-      relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-    })
-    expect(record.deployment?.executor?.toLowerCase()).toBe(executor.address)
   })
 
   it("burns no tip for a plan without one, and persists no field for it", async () => {

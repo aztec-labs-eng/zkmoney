@@ -145,16 +145,14 @@ export const isBridgeBelowFloor = (e: unknown): e is WalletError & { data: { flo
   e instanceof WalletError && e.code === "withdraw.bridgeBelowFloor" && !!e.data?.floor
 
 /**
- * What a refusal of too small an amount names, in DAI units: the release's tip, which oxide-client
- * checks as an escrow's, or, before that tip is priced, Across's own fee or minimum in its
- * USDC/USDT input, which leaves the tip out of the floor. oxide-client throws these as plain `Error`s, so their text is parsed
- * (vendor/oxide/yarn-project/oxide-client/src/withdraw_escrows/escrow_withdrawal.ts,
- * across_bridge.ts and across_api.ts); `bridgeFloor.test.ts` fails when that text drifts. Remove
- * once oxide-client throws typed escrow-floor errors.
+ * What a refusal of too small an amount names, in DAI units: the release's tip, or, before that tip
+ * is priced, Across's own fee or minimum in its USDC/USDT input, which leaves the tip out of the
+ * floor. `@obsidion/app-client` throws these as plain `Error`s, so their text is parsed;
+ * `bridgeFloor.test.ts` fails when that text drifts. Remove once it throws typed floor errors.
  */
 export function belowFloorCost(e: unknown): bigint | undefined {
   const message = e instanceof Error ? diagnosticText(e) : ""
-  const tip = /^relayerTip \((\d+)\) must be below the escrow funding/.exec(message)?.[1]
+  const tip = /^relayerTip \((\d+)\) must be below the funding/.exec(message)?.[1]
   if (tip !== undefined) return BigInt(tip)
   const across =
     /below the Across minDeposit \((\d+)\)/.exec(message)?.[1] ??

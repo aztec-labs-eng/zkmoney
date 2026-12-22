@@ -792,9 +792,7 @@ function withdrawalItem(
       recovery?.state === "unread",
     record,
     intent: withdrawalIntent(record, recipient),
-    delayed:
-      isWithdrawalDelayed(record, sources.now) ||
-      (exit?.kind === "swap" && exit.reason === "stuck"),
+    delayed: isWithdrawalDelayed(record, sources.now),
     exit,
     registrationTag: registrationTagForSipa(ctx.registrations, record.recipient, recipient),
     recovery,
@@ -902,10 +900,7 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
   return groups.map((group): FeedItem => {
     const named = [group.legs.gas, group.legs.funds].flatMap((r) => r ?? [])
     const legs = named.length ? named : group.records
-    const delayed = legs.find((r) => {
-      const exit = withdrawalExit(r, now)
-      return isWithdrawalDelayed(r, now) || (exit?.kind === "swap" && exit.reason === "stuck")
-    })
+    const delayed = legs.find((r) => isWithdrawalDelayed(r, now))
     const exit = legs.flatMap((record) => {
       const offer = withdrawalExit(record, now)
       return offer ? [{ record, exit: offer }] : []
@@ -1146,8 +1141,8 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       if (item.kind === "bridge.withdrawal") {
         const { record } = item
         if (record.groupId || holdingMoves.burns.has(record.localId)) return []
-        // A move's burn no move here carries yet: the move replay rebuilds it.
-        if (record.skyMove || record.vaultMove) return []
+        // A move's burn no move here carries yet: the move replay rebuilds it, unless it paid an escrow.
+        if (record.vaultMove && !record.toEscrow) return []
         return [withdrawalItem(record, sources, ctx, ops)]
       }
       if (item.kind === "bridge.sipaDeposit") return depositItems(item, sources, ctx, hide)

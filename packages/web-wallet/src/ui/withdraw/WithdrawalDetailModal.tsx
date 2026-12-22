@@ -62,9 +62,7 @@ const PHASE_BADGE: Record<WithdrawalRecord["phase"], StatusBadgeStyle> = {
   l2_mined: "pending",
   awaiting_proven: "pending",
   finalizing_l1: "pending",
-  swapping: "pending",
   bridging: "pending",
-  recoverable: "failed",
   recovered: "cancelled",
   done: "awaitingClaim",
   failed: "failed",
@@ -78,10 +76,7 @@ const RELEASING_PHASES: ReadonlySet<WithdrawalRecord["phase"]> = new Set([
 ])
 
 export function withdrawalStatus(
-  record: Pick<
-    WithdrawalRecord,
-    "phase" | "l2TxHash" | "finalizeTxHash" | "swapExecuteTxHash" | "recoveryTxHash" | "bridgeOut"
-  >,
+  record: Pick<WithdrawalRecord, "phase" | "l2TxHash" | "finalizeTxHash" | "bridgeOut">,
 ): {
   label: string
   badge: StatusBadgeStyle
@@ -99,12 +94,6 @@ export function withdrawalStatus(
   // The shared table names Ethereum; a bridge-out is released toward its destination.
   if (record.bridgeOut && RELEASING_PHASES.has(record.phase)) {
     return { ...status, label: fmt(copy.releasingTo, { chain: record.bridgeOut.chainName }) }
-  }
-  if (record.phase === "swapping" && record.swapExecuteTxHash) {
-    return { ...status, label: copy.waiting.swap }
-  }
-  if (record.phase === "recoverable" && record.recoveryTxHash) {
-    return { ...status, label: copy.waiting.recovery, badge: "pending" }
   }
   return status
 }
@@ -321,13 +310,6 @@ export function WithdrawalDetailModal({
           label={copy.facts.finalizationTx}
           hash={record.finalizeTxHash}
           url={l1TxUrl(record.finalizeTxHash)}
-        />
-      )}
-      {record.swapExecuteTxHash && (
-        <DepositHashFact
-          label={copy.facts.swapTx}
-          hash={record.swapExecuteTxHash}
-          url={l1TxUrl(record.swapExecuteTxHash)}
         />
       )}
       {bridgeOut?.fillTxHash && (

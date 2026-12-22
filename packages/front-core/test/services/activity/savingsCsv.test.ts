@@ -34,7 +34,6 @@ describe("savings", () => {
     return {
       id: BURN,
       holdingId: "fea-sky",
-      rail: "executor",
       direction: "in",
       withdrawalLocalId: BURN,
       nonce: "0x01",
@@ -134,9 +133,9 @@ describe("savings", () => {
     expect(row?.fee).toBeUndefined()
   })
 
-  it("names the Ethereum transaction that ran the move's escrow, not its burn's release", () => {
+  it("names the Ethereum transaction that deposited an older build's move, not its burn's release", () => {
     const l1 = { releaseTx: "0xrelease", depositTx: "0xrun" } as MoveRecord["l1"]
-    const ran = move({ rail: "skyEscrow", l1 })
+    const ran = move({ l1 })
     expect(
       buildSavingsCsvRows({ walletToken: DAI, prices: PRICES, moves: [ran], burns })[0]
         ?.ethereumTxHash,

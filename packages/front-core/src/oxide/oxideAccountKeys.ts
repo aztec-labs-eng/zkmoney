@@ -102,51 +102,28 @@ export function selfSipaResolverKeys(masterSecret: FieldLike): SipaSelfResolverK
 }
 
 /**
- * The salt hiding the recovery account in a swap escrow's `recoveryCommitment`. Derived from the
- * master secret and the escrow nonce, so a wallet restored from its secret recovers the escrow the
- * way it recovers a SIPA from its shared secret.
+ * The salt hiding the recovery account in the `recoveryCommitment` of a withdrawal on the
+ * `MultiStepExecutor`. Derived from the master secret and the nonce the burn's memo carries, so a
+ * wallet restored from its secret can still recover the burn. Its label is fixed: burns in flight
+ * commit to it.
  */
-export function deriveSwapEscrowRecoverySalt(masterSecret: FieldLike, swapNonce: Hex): Fr {
-  if (!/^0x[0-9a-fA-F]{64}$/.test(swapNonce)) {
-    throw new WalletError(
-      "invariant",
-      "deriveSwapEscrowRecoverySalt: swapNonce must be 0x-prefixed 32-byte hex",
-    )
+export function deriveExecutorRecoverySalt(masterSecret: FieldLike, nonce: Hex): Fr {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
+    throw new WalletError("invariant", "a withdrawal's nonce must be 0x-prefixed 32-byte hex")
   }
   return new Fr(
     deriveScalar(
       masterSecret,
-      `oxide:swap-escrow-recovery-salt:${swapNonce.toLowerCase()}`,
+      `oxide:swap-escrow-recovery-salt:${nonce.toLowerCase()}`,
       Fr.MODULUS,
     ),
   )
 }
 
 /**
- * The salt hiding the recovery account in a swapped payout's `recoveryCommitment`, from `secret` and the nonce
- * the burn's memo carries, as {@link deriveSwapEscrowRecoverySalt}'s.
- */
-export function deriveStablecoinPayoutRecoverySalt(secret: FieldLike, nonce: Hex): Fr {
-  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
-    throw new WalletError(
-      "invariant",
-      "a stablecoin payout's nonce must be 0x-prefixed 32-byte hex",
-    )
-  }
-  return new Fr(
-    deriveScalar(
-      secret,
-      `oxide:stablecoin-payout-recovery-salt:${nonce.toLowerCase()}`,
-      Fr.MODULUS,
-    ),
-  )
-}
-
-/**
- * The two salts a Sky savings escrow commits to. The recipient salt is the secret of the deposit the
- * escrow makes into the destination portal, which this account claims; the recovery salt hides the
- * recovery account. Both come from the master secret and the escrow nonce, so a wallet restored from
- * its secret can still claim or recover its moves.
+ * The two salts a Savings move between a retired rollup's tokens commits to. The recipient salt is
+ * the secret of the deposit the move made into the destination portal, which the upgrade refunds;
+ * the recovery salt hides the recovery account.
  */
 export function deriveSkyEscrowSalts(
   masterSecret: FieldLike,
@@ -156,7 +133,7 @@ export function deriveSkyEscrowSalts(
 }
 
 /**
- * A vault move's two salts, as {@link deriveSkyEscrowSalts}'s: the secret of the deposit its route
+ * A vault move's two salts, from the master secret and its nonce: the secret of the deposit its route
  * makes into the destination portal, and the salt that hides its recovery account.
  */
 export function deriveVaultMoveSalts(

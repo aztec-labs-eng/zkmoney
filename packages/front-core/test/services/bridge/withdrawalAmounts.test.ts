@@ -195,27 +195,6 @@ describe("swapWithdrawalAmounts", () => {
     expect(s.estimate?.rate).toBeCloseTo(0.005, 10)
   })
 
-  it("takes the gas share out of the route's input, and reports it with its ETH quote", () => {
-    const s = swapWithdrawalAmounts({
-      tokenDecimals: 18,
-      ...swapRecord,
-      swapOutput: "USDC",
-      swapDaiForGas: parseUnits("5", 18).toString(),
-      swapEstimatedGasOut: parseUnits("0.0016", 18).toString(),
-      swapEstimatedOut: "94000000",
-      swapOutputDecimals: 6,
-    })!
-
-    expect(s.swapInputAtomic).toBe(parseUnits("95", 18))
-    expect(s.gas).toEqual({
-      daiAtomic: parseUnits("5", 18),
-      daiDisplay: "5",
-      ethOutDisplay: "0.0016",
-    })
-    expect(s.estimate?.rate).toBeCloseTo(94 / 95, 10)
-    expect(swapWithdrawalAmounts(swapRecord)!.gas).toBeUndefined()
-  })
-
   describe("a payout's gas share", () => {
     const payoutRecord = (delivered?: string) => ({
       tokenDecimals: 18,
@@ -275,12 +254,13 @@ describe("swapWithdrawalAmounts", () => {
         minReceived: "99000000",
         acrossFee: "50000", // 0.05 USDC
         nonce: `0x${"01".repeat(32)}` as const,
-        recoveryCommitment: `0x${"02".repeat(32)}` as const,
         relayerTip: parseUnits("0.1", 18).toString(),
+        executor: `0x${"e0".repeat(20)}` as const,
+        refundTo: `0x${"5a".repeat(20)}` as const,
       },
     }
 
-    it("counts the escrow tip and Across's cut in the fee", () => {
+    it("counts the release's tip and Across's cut in the fee", () => {
       const s = swapWithdrawalAmounts(bridgeRecord)!
       expect(s.feeAtomic).toBe(parseUnits("0.25", 18))
       expect(s.swapInputAtomic).toBe(parseUnits("100", 18))

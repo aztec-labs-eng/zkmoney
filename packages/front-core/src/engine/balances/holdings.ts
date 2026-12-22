@@ -3,10 +3,7 @@ import {
   type DeploymentHoldings,
   type Holding,
   type HoldingCatalog,
-  type SkyEscrowHolding,
 } from "@obsidion/core/oxide"
-import type { Address } from "viem"
-import type { SkyHoldingRef } from "../../storageMigrations/savingsMoves"
 import type { BalanceEntry } from "./balances"
 import type { RecordSet } from "../store/persistentStore"
 
@@ -17,10 +14,6 @@ export type HoldingLine = Holding & {
   /** Every deployment holding on the line's token: the moves of each changed its shares. */
   holdingIds: readonly string[]
 }
-
-/** Whether the deployment's executor can start moves of a holding. */
-export const startsMoves = (holding: Holding): boolean =>
-  holding.rail === "executor" || holding.executorView !== undefined
 
 const tokenKey = (token: string) => token.toLowerCase()
 
@@ -77,17 +70,12 @@ export const savingsHolding = (
   listed: readonly string[] | undefined,
 ): Holding | undefined => savingsHoldings(deployment, listed)[0]
 
-/**
- * The holding a retired Savings move counts in. Those moves ran through a Sky escrow, so it is the
- * first holding on that rail.
- */
-export function savingsHoldingRef(
+/** Whether a holding is Sky's savings: its shares convert from DAI through USDS. */
+export const isSkyHolding = (holding: Pick<Holding, "conversion">): boolean =>
+  holding.conversion === "DaiUsds"
+
+/** The holding a retired rollup's Savings move counts in: every one of those saved with Sky. */
+export const retiredMovesHolding = (
   deployment: DeploymentHoldings,
   listed: readonly string[] | undefined,
-): SkyHoldingRef | undefined {
-  const sky = savingsHoldings(deployment, listed).find(
-    (h): h is SkyEscrowHolding => h.rail === "skyEscrow",
-  )
-  if (!sky) return undefined
-  return { id: sky.id, factory: sky.escrow.factory as Address }
-}
+): Holding | undefined => savingsHoldings(deployment, listed).find(isSkyHolding)

@@ -3,7 +3,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   WalletError,
-  deriveSwapEscrowRecoverySalt,
+  deriveExecutorRecoverySalt,
   type WithdrawalProvenance,
   type WithdrawalRecord,
   accountKitOf,
@@ -98,7 +98,7 @@ function executorBridgeLeg(
     fee: quote.withdrawalFee,
     recovery: {
       account: args.recoverer.account,
-      salt: deriveSwapEscrowRecoverySalt(args.recoverer.secret, nonce),
+      salt: deriveExecutorRecoverySalt(args.recoverer.secret, nonce),
     },
     nonce,
   })

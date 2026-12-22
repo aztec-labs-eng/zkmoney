@@ -10,9 +10,13 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { WalletError } from "@obsidion/core/errors"
 import { buildMultiStepWithdrawal } from "@obsidion/app-client/executors/multi_step_withdrawal.js"
 import { ACROSS_FILL_DEADLINE_OFFSET } from "@obsidion/app-client/quotes/providers/across.js"
-import { fetchAcrossFees } from "@obsidion/app-client/withdraw_escrows/across_api.js"
-import { quoteAcrossBridge } from "@obsidion/app-client/withdraw_escrows/across_bridge.js"
-import { swappedAtFloor } from "@obsidion/app-client/withdraw_escrows/escrow_withdrawal.js"
+import { fetchAcrossFees } from "@obsidion/app-client/bridge_out/across_api.js"
+import {
+  ACROSS_INPUT_TOKEN_DECIMALS,
+  convertedAtFloor,
+  quoteAcrossBridge,
+  type ConversionFunding,
+} from "@obsidion/app-client/bridge_out/across_bridge.js"
 import {
   adapters,
   decodeMultiStepPayload,
@@ -20,23 +24,18 @@ import {
   type CompiledRoute,
   type MultiStepPayload,
 } from "@obsidion/l1-contracts/multi_step/index.js"
-import { ACROSS_INPUT_TOKEN_DECIMALS } from "@obsidion/l1-contracts/across_bridge_on_withdraw.js"
 import { MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { AcrossAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 import { decodeFunctionData, getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { encodeWithdrawalMemo } from "../../services/withdrawal/withdrawalMemo.js"
-import {
-  acrossBridgeRoute,
-  type BridgeOutQuote,
-  type BridgeOutToken,
-} from "../escrow/acrossBridgeOnWithdraw.js"
 import { executorAdapter } from "../holdings/holdingDeployment.js"
 import { routeTip, simulateExecutorRoute, type QuoteClient } from "../holdings/moveQuote.js"
 import { MOVE_RECOVERY_CHUNKS } from "../holdings/moveRoute.js"
 import { PAR_TIP_TOKEN, type EthUsdSource } from "../tip/tipQuote.js"
+import { acrossBridgeRoute, type BridgeOutQuote, type BridgeOutToken } from "./acrossRoutes.js"
 import type { ExecutorRouteDeployment } from "./executorUnwrap.js"
-import { withdrawalRecoveryChunks } from "./plainWithdrawal.js"
+import { withdrawalRecoveryChunks } from "./walletWithdrawals.js"
 import { decodeStableConversion, stableConversion } from "./stableConversion.js"
 
 /** Where a bridge-out lands and what Across keeps of it. */
@@ -133,11 +132,9 @@ export async function quoteExecutorBridgeOut(
   if (!across) throw new Error(`Across has no ${args.token} route to chain ${args.chainId}`)
   const funding = (releaseTip: bigint) => ({
     amount: args.amount,
-    withdrawalRelayerTip: 0n,
     proverTip: args.proverTip,
-    // As the escrow's tip, so a refusal of too small an amount names the release's tip.
+    fee: args.fee,
     relayerTip: releaseTip,
-    plainWithdrawalExecutor: { address: EthAddress.ZERO, fee: args.fee },
     route: across,
   })
   const api = { baseUrl: args.acrossApiUrl }
@@ -182,20 +179,8 @@ export async function quoteExecutorBridgeOut(
  * The least a route's DAI-to-stablecoin conversion must return of `amount` after the fee and the
  * tip, in 6-decimal units: 1% under the peg.
  */
-export function stableConversionMinOut(args: {
-  amount: bigint
-  proverTip: bigint
-  fee: bigint
-  relayerTip: bigint
-}): bigint {
-  return swappedAtFloor({
-    amount: args.amount,
-    withdrawalRelayerTip: 0n,
-    proverTip: args.proverTip,
-    relayerTip: args.relayerTip,
-    plainWithdrawalExecutor: { address: EthAddress.ZERO, fee: args.fee },
-  })
-}
+export const stableConversionMinOut = (funding: ConversionFunding): bigint =>
+  convertedAtFloor(funding)
 
 /** What an executor bridge-out's payload names, read back on a device that did not make it. */
 export interface ExecutorBridgeOutRoute {

@@ -80,9 +80,8 @@ function withdrawalStatus(phase: WithdrawalRecord["phase"]): {
   status?: ChatItem["status"]
 } {
   if (phase === "failed") return { role: "failed", status: "failed" }
-  // Recovered: the swap never ran and the DAI went to an L1 address of the user's choosing.
+  // Recovered: the route never ran and the DAI went to an L1 address of the user's choosing.
   if (phase === "recovered") return { role: "cancelled", status: "recovered" }
-  if (phase === "recoverable") return { role: "pending", status: "needsRecovery" }
   return phase === "done" ? { role: "confirmed" } : { role: "pending", status: "pending" }
 }
 

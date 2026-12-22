@@ -58,7 +58,7 @@ describe("withdrawalReleaseEta", () => {
   it("has nothing once the wait ran out, or once the release is past", () => {
     const late = record("awaiting_proven", { minedAt: NOW - 30 * MIN })
     expect(withdrawalReleaseEta(late, release, NOW)).toBeUndefined()
-    for (const phase of ["swapping", "done", "failed", "recoverable", "recovered"] as const)
+    for (const phase of ["bridging", "done", "failed", "recovered"] as const)
       expect(withdrawalReleaseEta(record(phase), release, NOW)).toBeUndefined()
   })
 })

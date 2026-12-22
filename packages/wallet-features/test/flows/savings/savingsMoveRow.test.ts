@@ -15,7 +15,7 @@ const PRICE = {
 } as HoldingPrice
 const PENDING: MoveState = { kind: "pending" }
 const DONE: MoveState = { kind: "done" }
-const DELAYED: MoveState = { kind: "delayed", reason: "relayerDropped", dropped: true }
+const DELAYED: MoveState = { kind: "delayed", reason: "relayerDropped" }
 
 /** 10 shares moving in, their burn mined; `over` sets any field. */
 const move = (over: Partial<MoveRecord> = {}) =>

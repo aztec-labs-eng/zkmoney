@@ -98,7 +98,7 @@ function entryGlyph(entry: NotificationEntry): string {
     case "bridgeLive":
     case "bridgeEnded":
       if (about.item.kind !== "bridge.withdrawal") return DEPOSIT
-      return about.item.record.skyMove || about.move ? SENT : WITHDRAWAL
+      return about.move ? SENT : WITHDRAWAL
     case "oldVersionWithdrawal":
       return WITHDRAWAL
     case "registrationLive":

@@ -28,7 +28,7 @@ function assertNonce(nonce: Buffer) {
 
 /** Inner digest of `recoverERC20`: `keccak256(abi.encode(contract, chainId, target, token, nonce))`. */
 export function buildRecoverErc20Digest(args: {
-  /** The SIPA or escrow being recovered. */
+  /** The SIPA being recovered. */
   contract: EthAddress
   chainId: bigint
   target: EthAddress

@@ -12,6 +12,7 @@ import {
   decodeWithdrawals,
   KEY_WITHDRAWALS,
   migrateWithdrawals,
+  withoutEscrow,
 } from "../../storageMigrations/withdrawals"
 import {
   withdrawalTransition,
@@ -71,6 +72,8 @@ export interface Withdrawals {
 }
 
 const PREFIX = "acct/withdrawals"
+/** 2: no record names an L1 escrow (`withoutEscrow`). */
+const VERSION = 2
 
 const key = (id: string) => id.toLowerCase()
 
@@ -87,7 +90,7 @@ export function storedWithdrawals(db: {
     const raw = db.get(k)
     if (raw === null || raw === undefined) continue
     const record = decodeRecord(raw) as WithdrawalRecord
-    if (typeof record?.localId === "string") out.set(key(record.localId), record)
+    if (typeof record?.localId === "string") out.set(key(record.localId), withoutEscrow(record))
   }
   for (const [id, record] of decodeWithdrawals(db.get(KEY_WITHDRAWALS), key)) {
     if (!out.has(id)) out.set(id, record)
@@ -99,9 +102,9 @@ export function createWithdrawals(deps: WithdrawalsDeps): Withdrawals {
   const { db } = deps
   const store = persistentStore<WithdrawalRecord, "hash">(db, {
     prefix: PREFIX,
-    version: 1,
+    version: VERSION,
     id: (record) => key(record.localId),
-    migrate: (from, w) => migrateWithdrawals(from, w, { prefix: PREFIX, key }),
+    migrate: (from, w) => migrateWithdrawals(from, w, { db, prefix: PREFIX, key }),
     indexes: { hash: (record) => (record.l2TxHash ? [key(record.l2TxHash)] : []) },
     load: "all",
   })

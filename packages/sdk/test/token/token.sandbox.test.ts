@@ -21,19 +21,21 @@ import {
   buildTeeOperation,
   type FinalizedPayload,
   type PayloadFinalizer,
-  type PlainWithdrawalContext,
 } from "../../src/index.js"
 import { collectAccountingEffects, type Operation } from "../../src/oxide/index.js"
-import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   planWithdrawal,
   type WithdrawalOptions,
-} from "../../src/services/withdrawal/plainWithdrawal.js"
+} from "../../src/services/withdrawal/planWithdrawal.js"
 import { setupOxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
 import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { shouldProfile } from "../utils/bench/testFlags.js"
 import { inspectTransaction } from "../utils/bench/txInspector.js"
+
+/** What a withdrawal pays before its recipient: the protocol fee and the relayer tip. */
+const WITHDRAWAL_COSTS = HARNESS_WITHDRAWAL_FEE + WITHDRAW_RELAYER_TIP
 
 const profile = shouldProfile()
 
@@ -55,7 +57,7 @@ describe("TokenService (OxideToken)", () => {
   let teeSigner: RegisteredTeeSigner
   let tokenDecimals: number
   let fundPrivateBalance: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["fundPrivateBalance"]
-  let plainWithdrawal: PlainWithdrawalContext
+  let withdrawalExecutor: EthAddress
   let withdrawal: WithdrawalOptions
 
   const smallTransferAmount = "25"
@@ -80,10 +82,7 @@ describe("TokenService (OxideToken)", () => {
     deployerAccount = sandbox.accounts[0]!
     recipientAccount = sandbox.accounts[1]!
     userAccount = sandbox.accounts[2]!
-    plainWithdrawal = {
-      executor: EthAddress.fromString(sandbox.oxideStack.l1Deployment.plainWithdrawalExecutor),
-      fee: HARNESS_WITHDRAWAL_FEE,
-    }
+    withdrawalExecutor = EthAddress.fromString(sandbox.oxideStack.l1Deployment.multiStepExecutor)
     networkTxGasLimits = Gas.from((await node.getNodeInfo()).txsLimits.gas)
   })
 
@@ -260,25 +259,20 @@ describe("TokenService (OxideToken)", () => {
           buildOperationCall,
           resolveSpendMetadata,
           resolveDepositSpendMetadata,
-          plainWithdrawal,
+          withdrawalExecutor,
         },
       )
     }
 
-    /** A tipless plain withdrawal, with the finalization request its tx broadcasts. */
+    /** A withdrawal, with the finalization request its tx broadcasts. */
     async function withdrawOp(from: BaseAccount, amount: bigint): Promise<Operation> {
-      const recipient = EthAddress.random()
-      const { operation } = await planWithdrawal(
+      return await planWithdrawal(
         wallet,
         contractService,
         tokenContract.address,
-        { from: from.getAddress(), recipient, amount },
-        { ...withdrawal, stablecoin: undefined },
+        { from: from.getAddress(), recipient: EthAddress.random(), amount },
+        withdrawal,
       )
-      return {
-        ...operation,
-        userPayload: encodePlainWithdrawalPayload({ recipient, relayerTip: 0n }),
-      }
     }
 
     /**
@@ -362,7 +356,7 @@ describe("TokenService (OxideToken)", () => {
     })
 
     it("withdraw: estimate stays exact with an exit message + withdrawal publishing log", async () => {
-      const amount = HARNESS_WITHDRAWAL_FEE + 5n
+      const amount = WITHDRAWAL_COSTS + 5n
       const fromBefore = await tokenService.getBalance(deployerAccount)
 
       const { capture } = await dispatchStagedWithCapture(
@@ -474,9 +468,9 @@ describe("TokenService (OxideToken)", () => {
 
       it("withdraw consumes the deposit and emits one DEPOSIT_EFFECT", async () => {
         await drainPrivateBalance(deployerAccount)
-        const depositAmount = HARNESS_WITHDRAWAL_FEE + 30n
+        const depositAmount = WITHDRAWAL_COSTS + 30n
         await fundPrivateBalance({ amount: depositAmount, claimSender: deployerAccount })
-        const spend = HARNESS_WITHDRAWAL_FEE + 12n
+        const spend = WITHDRAWAL_COSTS + 12n
 
         const { capture } = await dispatchStagedWithCapture(
           [await withdrawOp(deployerAccount, spend)],

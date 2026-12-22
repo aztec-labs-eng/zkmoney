@@ -78,6 +78,27 @@ const withdrawal = (overrides: Partial<WithdrawalRecord>): WithdrawalRecord =>
     ...overrides,
   } as WithdrawalRecord)
 
+const NONCE = `0x${"01".repeat(32)}` as const
+/** A burn that funded a Savings move through a Sky escrow, as an older build saved it. */
+const skyBurn = (overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord =>
+  ({
+    ...withdrawal(overrides),
+    skyMove: { direction: "in", relayerTip: "2", nonce: NONCE },
+  } as WithdrawalRecord)
+
+const savedMove = (
+  withdrawalLocalId: string,
+  extra: Partial<SavedSavingsMove> = {},
+): SavedSavingsMove => ({
+  withdrawalLocalId,
+  direction: "in",
+  nonce: NONCE,
+  recipientCommitment: `0x${"0c".repeat(32)}`,
+  amount: "5",
+  startTime: 1,
+  ...extra,
+})
+
 const cursorKey = (networkId: string) => `@obsidion/transfer-scan/cursor/v1/${networkId}/${ACCOUNT}`
 
 const retired = retiredDatabaseOf
@@ -137,7 +158,7 @@ function setup() {
     sipaDeposits,
     withdrawals,
     moves,
-    skyHolding: { id: "fea-sky", factory: `0x${"fa".repeat(20)}` },
+    movesHolding: "fea-vault-sky",
     now: () => 5_000,
     ownsStorage,
   })
@@ -254,43 +275,25 @@ describe("importHistoricActivity", () => {
   })
 
   it("carries a settled Sky burn's Savings move into the moves store, unsettled ones as migrated", async () => {
-    const { moves, deps } = setup()
-    const skyMove = {
-      direction: "in",
-      factory: `0x${"fa".repeat(20)}`,
-      recipientCommitment: `0x${"0c".repeat(32)}`,
-      recoveryCommitment: `0x${"0d".repeat(32)}`,
-      relayerTip: "2",
-      nonce: `0x${"01".repeat(32)}`,
-    } as const
-    const move = (localId: string, extra: Partial<SavedSavingsMove> = {}) => ({
-      withdrawalLocalId: localId,
-      direction: "in" as const,
-      escrow: `0x${"ee".repeat(20)}` as const,
-      nonce: skyMove.nonce,
-      recipientCommitment: skyMove.recipientCommitment,
-      amount: "5",
-      startTime: 1,
-      ...extra,
-    })
+    const { moves, withdrawals, deps } = setup()
     const db = database("7", {
       scanned: [OLD],
       withdrawals: [
-        withdrawal({ skyMove }),
-        withdrawal({ localId: "w2", skyMove }),
-        withdrawal({ localId: "w3", phase: "submitting", skyMove }),
+        skyBurn(),
+        skyBurn({ localId: "w2" }),
+        skyBurn({ localId: "w3", phase: "submitting" }),
         withdrawal({ localId: "w4" }),
         // Its move does not read: it is skipped, and the rest carried.
-        withdrawal({ localId: "w5", skyMove }),
+        skyBurn({ localId: "w5" }),
       ],
       savingsMoves: [
-        move("w1", {
+        savedMove("w1", {
           deposit: { inboxIndex: "1", amount: "4", claimed: true, at: 2 },
           vault: { assets: "3" },
         }),
-        move("w2"),
-        move("w3"),
-        move("w4"),
+        savedMove("w2"),
+        savedMove("w3"),
+        savedMove("w4"),
         { withdrawalLocalId: "w5", amount: "5" },
       ],
     })
@@ -300,15 +303,15 @@ describe("importHistoricActivity", () => {
     const byId = Object.fromEntries(moves.view.get().records.map((r) => [r.withdrawalLocalId, r]))
     expect(Object.keys(byId).sort()).toEqual(["w1", "w2"])
     expect(byId.w1).toMatchObject({
-      holdingId: "fea-sky",
-      rail: "skyEscrow",
-      escrow: { factory: skyMove.factory, address: move("w1").escrow, tip: 2n },
+      holdingId: "fea-vault-sky",
       phase: "claimed",
       amount: 5n,
       assets: 3n,
       deposit: { inboxIndex: 1n, amount: 4n, at: 2 },
     })
     expect(byId.w2).toMatchObject({ phase: "migrated", endTime: 5_000 })
+    // The burn reads as the move's on this build too.
+    expect((await withdrawals.get("w1"))?.vaultMove).toEqual({ nonce: NONCE })
   })
 
   it("dedups link rows by link when they carry no hash", async () => {
@@ -361,32 +364,14 @@ describe("importHistoricActivity", () => {
     expect([...(await withdrawals.all())].sort((a, b) => b.startTime - a.startTime)).toEqual([])
   })
 
-  it("imports retired Savings moves on a later boot when no Sky holding was read", async () => {
+  it("imports retired Savings moves on a later boot when no holding to count them in was read", async () => {
     const { storage, moves, deps } = setup()
-    const skyMove = {
-      direction: "in",
-      factory: `0x${"fa".repeat(20)}`,
-      recipientCommitment: `0x${"0c".repeat(32)}`,
-      recoveryCommitment: `0x${"0d".repeat(32)}`,
-      relayerTip: "2",
-      nonce: `0x${"01".repeat(32)}`,
-    } as const
     const db = database("7", {
       scanned: [OLD],
-      withdrawals: [withdrawal({ skyMove })],
-      savingsMoves: [
-        {
-          withdrawalLocalId: "w1",
-          direction: "in",
-          escrow: `0x${"ee".repeat(20)}`,
-          nonce: skyMove.nonce,
-          recipientCommitment: skyMove.recipientCommitment,
-          amount: "5",
-          startTime: 1,
-        },
-      ],
+      withdrawals: [skyBurn()],
+      savingsMoves: [savedMove("w1")],
     })
-    const { skyHolding: _sky, ...unheld } = deps([db])
+    const { movesHolding: _holding, ...unheld } = deps([db])
     expect((await importHistoricActivity(unheld))?.savingsMoves).toBe(0)
     expect(await storage.getItem(HISTORIC_ACTIVITY_IMPORTED_KEY)).toBeNull()
     expect((await importHistoricActivity(deps([db])))?.savingsMoves).toBe(1)

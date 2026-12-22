@@ -1,11 +1,12 @@
 // A burn whose executor's terms do not read, or whose tx the node has not indexed, is reported
 // unread, so a replay retries it.
 import { describe, expect, it } from "vitest"
-import { getAddress, type Address } from "viem"
+import { concat, encodePacked, getAddress, type Address } from "viem"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { computeWithdrawalId } from "@oxide/oxide-lib/hash.js"
 import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -13,10 +14,9 @@ import {
   buildSwappedExecutorPayout,
 } from "../../../src/oxide/withdrawal/executorPayout.js"
 import { buildExecutorUnwrap } from "../../../src/oxide/withdrawal/executorUnwrap.js"
-import { stablecoinUserPayload } from "../../../src/services/withdrawal/plainWithdrawal.js"
 import { readRecoveredWithdrawals } from "../../../src/services/withdrawal/withdrawEventSource.js"
 import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
-import type { WithdrawalExecutor } from "../../../src/oxide/withdrawal/withdrawalExecutor.js"
+import type { RetiredExecutor } from "../../../src/oxide/withdrawal/retiredExecutor.js"
 import { buildExecutorBridgeOut } from "../../../src/oxide/withdrawal/executorBridgeOut.js"
 import { buildExecutorSwap } from "../../../src/oxide/withdrawal/executorSwap.js"
 import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
@@ -24,6 +24,7 @@ import { MAINNET_DAI } from "@obsidion/l1-contracts/deposit_tokens.js"
 const PORTAL = getAddress(`0x${"0a".repeat(20)}`)
 const EXECUTOR = getAddress(`0x${"e0".repeat(20)}`)
 const TX = TxHash.fromField(new Fr(7n))
+const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const UNINDEXED = TxHash.fromField(new Fr(8n))
 const BROKEN = TxHash.fromField(new Fr(9n))
 
@@ -48,7 +49,7 @@ const node = {
   getTxReceipt: async () => ({ blockNumber: 3 }),
 } as unknown as Parameters<typeof readRecoveredWithdrawals>[1]["node"]
 
-const read = (readExecutor: (address: Address) => Promise<WithdrawalExecutor>) =>
+const read = (readExecutor: (address: Address) => Promise<RetiredExecutor>) =>
   readRecoveredWithdrawals(recovered, { node, portal: PORTAL, readExecutor })
 
 describe("readRecoveredWithdrawals", () => {
@@ -58,7 +59,7 @@ describe("readRecoveredWithdrawals", () => {
     })
     expect(failed).toEqual({ withdrawals: [], unread: [UNINDEXED.toString(), TX.toString()] })
 
-    const other = { address: EXECUTOR, kind: "sky", portal: EXECUTOR, fee: 0n } as const
+    const other = { address: EXECUTOR, portal: EXECUTOR, fee: 0n }
     expect(await read(async () => other)).toEqual({
       withdrawals: [],
       unread: [UNINDEXED.toString()],
@@ -78,7 +79,7 @@ describe("readRecoveredWithdrawals", () => {
       getTxEffect: async () => undefined,
       getTxReceipt: async () => (mined ? { blockNumber: 3 } : {}),
     } as unknown as typeof node
-    const plain = { address: EXECUTOR, kind: "plain", portal: PORTAL, fee: 1n } as const
+    const plain = { address: EXECUTOR, portal: PORTAL, fee: 1n }
     const scan = () =>
       readRecoveredWithdrawals(sent, {
         node: pending,
@@ -90,60 +91,59 @@ describe("readRecoveredWithdrawals", () => {
     mined = true
     const { withdrawals, unread } = await scan()
     expect(unread).toEqual([])
-    expect(withdrawals).toMatchObject([
+    expect(withdrawals).toEqual([
       {
         txHash: TX.toString(),
         blockNumber: 3,
+        withdrawalId: computeWithdrawalId(TX, new Fr(1n)).toString(),
         executor: EXECUTOR,
         withdrawalFee: 1n,
         l1Recipient: getAddress(recipient.toString()),
         amount: 5n,
+        proverTip: 0n,
         relayerTip: 2n,
       },
     ])
   })
 
-  it.each([
-    { route: "USDC" as const, minOut: 5_000_000n, daiForGas: 0n },
-    { route: "DAI" as const, minOut: 0n, daiForGas: 5n * 10n ** 18n },
-  ])(
-    "rebuilds a $route payout's minimum, gas share and the nonce its memo names",
-    async (terms) => {
-      const recipient = EthAddress.fromNumber(0xa3)
-      const [burn] = recovered.withdrawals
-      const nonce = `0x${"9b".repeat(32)}` as const
-      const payout = {
-        ...terms,
-        recovery: { account: getAddress(recipient.toString()), salt: new Fr(3n) },
-        nonce,
-      }
-      const sent = {
-        withdrawals: [
-          {
-            ...burn!,
-            finalizationData: {
-              ...burn!.finalizationData,
-              userPayload: stablecoinUserPayload(recipient, payout),
-            },
-            memo: encodeWithdrawalMemo({ stablecoin: { nonce } }),
+  it("rebuilds a payout a retired executor swapped, past the memo it was burned with", async () => {
+    const recipient = getAddress(`0x${"a3".repeat(20)}`)
+    const [burn] = recovered.withdrawals
+    const packed = concat([
+      // USDT, with no gas share, for at least 5 USDT.
+      encodePacked(["uint8", "address", "uint128", "uint128"], [1, recipient, 0n, 5_000_000n]),
+      encodePacked(["bytes32", "uint128"], [`0x${"5c".repeat(32)}`, 2n]),
+    ])
+    const sent = {
+      withdrawals: [
+        {
+          ...burn!,
+          finalizationData: {
+            ...burn!.finalizationData,
+            userPayload: Buffer.from(packed.slice(2), "hex"),
           },
-        ],
-        failures: [],
-      } as unknown as typeof recovered
-      const executor = { address: EXECUTOR, kind: "plain", portal: PORTAL, fee: 1n } as const
-      const { withdrawals } = await readRecoveredWithdrawals(sent, {
-        node,
-        portal: PORTAL,
-        readExecutor: async () => executor,
-      })
-      expect(withdrawals[0]?.stablecoin).toEqual({
-        output: terms.route,
-        minOut: terms.minOut,
-        daiForGas: terms.daiForGas,
-        nonce,
-      })
-    },
-  )
+          memo: Buffer.from([0x01, 0x11, 32, ...Array(32).fill(0x9b)]),
+        },
+      ],
+      failures: [],
+    } as unknown as typeof recovered
+
+    const { withdrawals } = await readRecoveredWithdrawals(sent, {
+      node,
+      portal: PORTAL,
+      readExecutor: async () => ({ address: EXECUTOR, portal: PORTAL, fee: 1n }),
+      multiStepExecutor: at(0xe1),
+    })
+    expect(withdrawals).toMatchObject([
+      {
+        executor: EXECUTOR,
+        withdrawalFee: 1n,
+        l1Recipient: recipient,
+        relayerTip: 2n,
+        retiredPayout: { output: "USDT", minOut: 5_000_000n, daiForGas: 0n },
+      },
+    ])
+  })
 
   it("leaves a vault move's burn to the moves engine, without reading its executor", async () => {
     const [burn] = recovered.withdrawals
@@ -165,7 +165,6 @@ describe("readRecoveredWithdrawals", () => {
     expect(reads).toBe(0)
   })
 
-  const at = (n: number) => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
   const NONCE = `0x${"ab".repeat(32)}` as const
   const ON_EXECUTOR = {
     executor: {
@@ -268,7 +267,7 @@ describe("readRecoveredWithdrawals", () => {
         ],
         failures: [],
       } as unknown as typeof recovered
-      const readExecutor = async (): Promise<WithdrawalExecutor> => {
+      const readExecutor = async (): Promise<RetiredExecutor> => {
         throw new Error("no PORTAL on a MultiStepExecutor")
       }
       const scan = (multiStepExecutor?: Address) =>
@@ -351,7 +350,7 @@ describe("readRecoveredWithdrawals", () => {
       ],
       failures: [],
     } as unknown as typeof recovered
-    const readExecutor = async (): Promise<WithdrawalExecutor> => {
+    const readExecutor = async (): Promise<RetiredExecutor> => {
       throw new Error("no PORTAL on a MultiStepExecutor")
     }
     expect(
@@ -440,7 +439,7 @@ describe("readRecoveredWithdrawals", () => {
   const failingDeps = (sighted: string[]) => ({
     node,
     portal: PORTAL,
-    readExecutor: async (): Promise<WithdrawalExecutor> => {
+    readExecutor: async (): Promise<RetiredExecutor> => {
       throw new Error("rpc down")
     },
     onSighted: (txHash: string) => void sighted.push(txHash),

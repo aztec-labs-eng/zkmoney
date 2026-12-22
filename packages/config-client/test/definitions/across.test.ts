@@ -1,16 +1,10 @@
-/** The Across feature's own rules and its `exit` role. Mock addresses throughout. */
+/** The Across feature's own rules. Mock addresses throughout. */
 import { describe, expect, it } from "vitest"
-import type { OxideDeployment } from "@obsidion/core/oxide"
-import {
-  acrossFeature,
-  parseFeaturesDocument,
-  parseServedFeatures,
-  resolveFeatureRoles,
-} from "../../src/index.js"
+import { acrossFeature, parseFeaturesDocument, parseServedFeatures } from "../../src/index.js"
 
 const MOCK_TOKEN = `0x${"a1".repeat(20)}`
 const MOCK_SPOKE_POOL = `0x${"a2".repeat(20)}`
-const MOCK_FACTORY = `0x${"a3".repeat(20)}`
+const MOCK_HANDLER = `0x${"a3".repeat(20)}`
 
 type Doc = Record<string, any>
 
@@ -22,7 +16,6 @@ function doc(): Doc {
     features: {
       across: {
         apiUrl: "https://across.mock.example",
-        oxide: { exit: "mock-across-feature" },
         chains: [
           {
             chainId: 1001,
@@ -49,9 +42,8 @@ function changed(edit: (d: Doc) => void): Doc {
 }
 
 describe("the across feature", () => {
-  it("reads its chains, tokens and exit role", () => {
+  it("reads its chains and tokens", () => {
     const { across } = parseFeaturesDocument(doc()).features
-    expect(across?.oxide.exit).toBe("mock-across-feature")
     expect(across?.chains[0]?.out?.[0]?.symbol).toBe("USDC")
   })
 
@@ -144,13 +136,13 @@ describe("what the across feature names on chains", () => {
 
   it("is its L1 handler and SpokePool, and each chain's contracts and tokens both ways, without native ETH", () => {
     const d = changed((d) => {
-      d.features.across.multicallHandler = MOCK_FACTORY
+      d.features.across.multicallHandler = MOCK_HANDLER
       d.features.across.spokePool = MOCK_SPOKE_POOL
     })
     const across = parseFeaturesDocument(d).features.across!
     expect(acrossFeature.onChain!(across)).toEqual({
       l1Contracts: [
-        { path: ["multicallHandler"], address: MOCK_FACTORY },
+        { path: ["multicallHandler"], address: MOCK_HANDLER },
         { path: ["spokePool"], address: MOCK_SPOKE_POOL },
       ],
       chains: [
@@ -166,45 +158,5 @@ describe("what the across feature names on chains", () => {
         },
       ],
     })
-  })
-})
-
-describe("the across exit role", () => {
-  const deployment = (feature: object): OxideDeployment => ({
-    label: "mock",
-    rollupVersion: "1",
-    bridges: [
-      {
-        id: "mock-dai-bridge",
-        underlying: "0x01",
-        token: "0x01",
-        portal: "0x02",
-        l2Token: "0x03",
-        tuple: {} as OxideDeployment["bridges"][number]["tuple"],
-      },
-    ],
-    features: [
-      {
-        id: "mock-across-feature",
-        project: "across",
-        contracts: { acrossBridgeEscrowFactory: MOCK_FACTORY },
-        bridges: { dai: "mock-dai-bridge" },
-        variables: {},
-        ...feature,
-      },
-    ],
-  })
-  const exitOf = (feature: object) =>
-    resolveFeatureRoles(parseFeaturesDocument(doc()).features, deployment(feature))
-
-  it.each<[string, object, string | undefined]>([
-    ["binds an escrow factory and the dai bridge", {}, undefined],
-    ["names no escrow factory", { contracts: {} }, "role.missingContract"],
-    ["binds no dai bridge", { bridges: {} }, "role.missingBridge"],
-    ["comes from another project", { project: "cctp" }, "role.wrongProject"],
-  ])("resolves an Oxide feature that %s", (_, feature, problem) => {
-    const { features, problems } = exitOf(feature)
-    expect(features.across?.oxide.exit?.id).toBe(problem ? undefined : "mock-across-feature")
-    expect(problems.map((p) => p.code)).toEqual(problem ? [problem] : [])
   })
 })

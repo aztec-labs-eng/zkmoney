@@ -9,7 +9,7 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { FieldLike } from "@aztec-labs/aztec.js/abi"
 import type { TxSendResultImmediate } from "@aztec-labs/aztec.js/contracts"
-import type { DEFAULT_CONTRACTS_NAME, SWAP_ON_WITHDRAW_OUTPUTS } from "../constants/index.js"
+import type { DEFAULT_CONTRACTS_NAME } from "../constants/index.js"
 // ── Network ──────────────────────────────────────────────────────────
 
 // Re-export the runtime Network enum so its TYPE is reachable from the
@@ -22,13 +22,10 @@ export type NetworkType = Network
 
 export type NetworkMap<T> = Record<Network, Record<string, T>>
 
-// ── Swap-on-withdraw ─────────────────────────────────────────────────
+// ── Withdrawals ──────────────────────────────────────────────────────
 
-/** What a swap-on-withdraw delivers on L1 in place of the withdrawn DAI. */
-export type SwapOnWithdrawOutput = (typeof SWAP_ON_WITHDRAW_OUTPUTS)[number]
-
-/** What a swap escrow's route pays: a swap output, or the DAI itself when the escrow only swaps some DAI for gas. */
-export type SwapEscrowOutput = "DAI" | SwapOnWithdrawOutput
+/** What a withdrawal pays on L1. */
+export type WithdrawalReceiveAsset = "DAI" | "USDC" | "USDT" | "ETH"
 
 // ── Contracts ────────────────────────────────────────────────────────
 
@@ -148,13 +145,13 @@ export interface ContractServiceConfig {
  * against the on-chain portal binding), so consumers must never mix it across entries.
  */
 /**
- * Contracts that serve bridges beside their portals, such as an escrow factory that moves funds between two of them:
- * one entry of an oxide deployment's `features`.
+ * Contracts that serve bridges beside their portals, such as the `MultiStepExecutor` and its
+ * adapters: one entry of an oxide deployment's `features`.
  */
 export interface OxideFeature {
-  /** The feature's ID, e.g. `fea-sky-v6`. */
+  /** The feature's ID, e.g. `fea-multistep-v6`. */
   id: string
-  /** The Etherplan project that deployed it, e.g. `sky`. */
+  /** The Etherplan project that deployed it, e.g. `multistep`. */
   project: string
   /** Role → the ID of the bridge it binds in that role. */
   bridges: Readonly<Record<string, string>>
@@ -221,7 +218,6 @@ export interface OxideEnvTuple {
    *  NameRegistry points at. */
   accountMetadataRegistry?: string
   accountFactory?: string
-  paymaster?: string
   entryPoint?: string
   ensDomain?: string
   /** SIPA stealth-deposit surface; `forwardingTable` and `l2Broadcaster` roll per deployment.
@@ -265,13 +261,9 @@ export interface OxideEnvTuple {
   feeToken?: string
   /** Pays the relayer of a v5 deployment's refund. Only the v5 source generation reads it. */
   withdrawalSubsidy?: string
-  /** The Portal's plain executor, which an escrow leg's burn and a refund pay; it pays the relayer tip and
-   *  forwards the rest to the recipient named in the user payload. Absent where the `MultiStepExecutor` pays every
-   *  burn. */
+  /** The Portal's plain executor, which a frozen deployment's refund pays; it pays the relayer tip and forwards the
+   *  rest to the recipient named in the user payload. */
   plainWithdrawalExecutor?: string
-  /** The Portal's stablecoin executor, which reads the packed stablecoin payload. Absent where the
-   *  `MultiStepExecutor` pays every burn. */
-  stablecoinWithdrawalExecutor?: string
   /** L2 Broadcaster the wallet broadcasts L1 operations through. */
   l2Broadcaster?: string
   frozenNotesRefundVerifier?: string
@@ -279,17 +271,6 @@ export interface OxideEnvTuple {
   unprocessedDepositRefundVerifier?: string
   frozenNotesRefundVkSha256?: string
   frozenDepositRefundVkSha256?: string
-  /** L1 SwapEscrowFactory for swap-on-withdraw: the factory whose `Args` carry `daiForGas`. The manifest's older
-   *  `swapEscrowFactory` key names a factory with another layout and is never read. */
-  swapEscrowFactoryV2?: string
-  /**
-   * L1 SkyEscrowFactory published beside the deployment's fields, on a manifest that lists no Sky feature. A deployment
-   * that lists one names its factory in {@link OxideEnvTuple.features}.
-   */
-  skyEscrowFactory?: string
-  /** L1 bridge-on-withdraw escrow factories. Without one the wallet offers no withdrawals through that bridge. */
-  acrossBridgeEscrowFactory?: string
-  cctpBridgeEscrowFactory?: string
   /** The deployment's features, in manifest order. */
   features?: readonly OxideFeature[]
   /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. */
@@ -302,7 +283,7 @@ export interface OxideEnvTuple {
   fpcBeneficiarySalt?: string
   /** The deployment's fee jar (`fees.jar`): what a withdrawal's protocol fee pays. */
   feeJar?: string
-  /** The withdrawal executors earlier publishes of this bridge listed, whose past releases still count. */
+  /** The retired withdrawal executors the manifest still records for this bridge, whose past releases still count. */
   priorWithdrawalExecutors?: readonly string[]
   /** The SIPA contract sets earlier publishes of this entry served, newest first. */
   priorSipaGenerations?: readonly SipaGeneration[]
@@ -645,11 +626,9 @@ export type WithdrawalPhase =
   | "l2_mined" // Burn `withdraw` tx included on L2. l2TxHash + blockNumber known.
   | "awaiting_proven" // Watching the L2 tx receipt until it is proven (or finalized).
   | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
-  | "swapping" // Swap-on-withdraw only: DAI released to the escrow; waiting for a relayer to run the swap.
-  | "bridging" // Bridge-out only: the escrow ran and deposited to the bridge; waiting for the fill on the other chain.
-  | "recoverable" // Swap-on-withdraw only: the escrow holds DAI its route cannot deliver — recoverERC20 is the exit.
-  | "recovered" // The escrow's recoverERC20, or the stablecoin executor's recover, paid the recovery target. Terminal.
-  | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
+  | "bridging" // Bridge-out only: the release deposited to the bridge; waiting for the fill on the other chain.
+  | "recovered" // The executor's recover paid the recovery target instead of the route. Terminal.
+  | "done" // L1 payout observed: the release, or a bridge-out's fill. Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 
 /** The two burns of a legacy fresh-address withdrawal: ETH for gas, then the funds. */

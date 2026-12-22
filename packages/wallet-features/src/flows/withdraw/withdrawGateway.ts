@@ -14,7 +14,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffortSync, isPasskeyRefusal, toFailure, type Failure } from "@obsidion/core/errors"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, Hex, PublicClient } from "viem"
+import type { Address, Hex } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -31,20 +31,17 @@ import {
   stablecoinPayoutMinOut,
   type ObsidionAccount,
   type ObsidionWallet,
-  type SwappedStablecoinPayout,
   type AlphaAuthProvider,
   type ClaimSponsorContext,
   type FpcRefuelTarget,
   type RegisteredTeeSigner,
   type TokenService,
-  type WithdrawalExecutor,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import {
   conflictingPendingTx,
   deriveBootstrapKey,
-  deriveStablecoinPayoutRecoverySalt,
-  deriveSwapEscrowRecoverySalt,
+  deriveExecutorRecoverySalt,
   newWithdrawalLocalId,
   rebuildWithdrawals,
   refusedOnSend,
@@ -52,7 +49,7 @@ import {
   revivePendingWithdrawal,
   trackWithdrawalSubmission,
   type BurnTx,
-  withdrawalRecipients,
+  releaseRecipient,
   bestEffort,
   memoryStore,
   task,
@@ -64,15 +61,14 @@ import {
   type AccountKit,
   type ExecutorRail,
   type MultiStepExecutorReads,
-  type ExecutorReads,
   type Page,
   type Session,
   type SponsorParts,
   requireTupleField,
   tokenMetadata,
   noteSubscribed,
-  withdrawalExecutor,
   directPayout,
+  type withdrawalReads,
 } from "@obsidion/front-core/headless"
 import type {
   ReadonlyStore,
@@ -111,6 +107,8 @@ export interface SwapCommit {
   gasOut?: bigint
 }
 
+type RetiredExecutorReads = ReturnType<typeof withdrawalReads>
+
 /** `tuple`'s withdrawal coordinates and the executor a burn pays, stamped on its new record. */
 export function burnDeployment(
   tuple: OxideEnvTuple,
@@ -134,46 +132,32 @@ export interface BurnSettlement {
 }
 
 /**
- * How a burn from `tuple` settles. An {@link ExecutorLeg} brings its own route and terms, and a
- * {@link StablecoinLeg} pays the stablecoin withdrawal executor. A burn without a leg pays
- * `recipient` directly, as {@link directPayout} reads the deployment. Call it before the record
- * exists, so a refused recipient or a bad manifest aborts with nothing persisted.
+ * How a burn from `tuple` settles. An {@link ExecutorLeg} brings its own route and terms. A burn
+ * without a leg pays `recipient` directly, as {@link directPayout} reads the deployment. Call it
+ * before the record exists, so a refused recipient or a bad manifest aborts with nothing persisted.
  */
 export async function burnSettlement(
-  chain: ExecutorReads & MultiStepExecutorReads & Pick<Page["chain"], "l1Client">,
+  chain: MultiStepExecutorReads,
   tuple: OxideEnvTuple,
   recipient: Address,
-  leg?: PlannedLeg,
+  leg?: ExecutorLeg,
 ): Promise<BurnSettlement> {
-  const shared = withdrawalOptions(chain.l1Client(), tuple)
-  if (leg && "multiStep" in leg) {
+  if (leg) {
     return {
-      withdrawal: { ...shared, multiStep: leg.multiStep },
+      withdrawal: { tuple, multiStep: leg.multiStep },
       withdrawalFee: leg.fee,
       relayerTip: 0n,
       releaseTip: leg.releaseTip,
       deployment: burnDeployment(tuple, leg.multiStep.executor.address),
     }
   }
-  const tips = { relayerTip: WITHDRAW_RELAYER_TIP, releaseTip: WITHDRAW_RELAYER_TIP }
-  if (leg) {
-    const { address, fee } = await withdrawalExecutor(chain, tuple)
-    return {
-      withdrawal: { ...shared, stablecoin: leg.payout },
-      withdrawalFee: fee,
-      ...tips,
-      deployment: burnDeployment(tuple, address),
-    }
-  }
   const { address, fee, rail } = await directPayout(chain, tuple)
-  if (rail) assertPayoutRecipient(rail.deployment.executor, recipient)
+  assertPayoutRecipient(rail.deployment.executor, recipient)
   return {
-    withdrawal: {
-      ...shared,
-      ...(rail ? { executorPayout: rail } : { stablecoin: { route: "DAI" } }),
-    },
+    withdrawal: { tuple, executorPayout: rail },
     withdrawalFee: fee,
-    ...tips,
+    relayerTip: WITHDRAW_RELAYER_TIP,
+    releaseTip: WITHDRAW_RELAYER_TIP,
     deployment: burnDeployment(tuple, address),
   }
 }
@@ -183,17 +167,13 @@ export interface RescanToken {
   tokenService: Pick<TokenService, "fetchTokenInformation" | "getTokenContract">
   /** The deployment the token belongs to, stamped on its rebuilt records; Main's live one when absent. */
   tuple?: OxideEnvTuple
-  /** Reads the terms of an executor the token's burns name; as a plain executor's when absent. */
-  readExecutor?: (executor: Address) => Promise<WithdrawalExecutor>
   /** What the console calls this scan; the token's own symbol when absent. */
   label?: string
-  /** The scan may not read every executor: the pass runs, then fails, so a later call scans again. */
-  partial?: boolean
 }
 
 /** What a session's rescans read and write beside the wallet and account each call names. */
 export interface RescanDeps
-  extends Pick<WithdrawalRescanDeps, "keep" | "chainName" | "now">,
+  extends Pick<WithdrawalRescanDeps, "chainName" | "now">,
     Pick<Parameters<typeof createWithdrawEventSource>[0], "onSighted"> {
   store: Withdrawals
   /** Main's deployment, for a token that names none. */
@@ -204,7 +184,8 @@ export interface RescanDeps
   wake(): void
   /** Rejects a pass that skipped a burn whose executor it could not read, after rebuilding the rest. */
   strict?: boolean
-  readExecutor: ExecutorReads["withdrawalExecutorAt"]
+  /** The executor an older burn names, whose address on the record tells how it paid. */
+  readExecutor: RetiredExecutorReads["retiredExecutorAt"]
   /** The `MultiStepExecutor` whose routes a token's burns may pay. */
   multiStepExecutor: MultiStepExecutorReads["multiStepExecutor"]
   chain: WithdrawChain
@@ -212,11 +193,11 @@ export interface RescanDeps
 
 /**
  * Once per session and token: rebuild the records this browser lost from an account's own
- * recovery events on every token it holds, Savings' included, and wake the tracker for them.
- * Reading the events syncs PXE first, so a fresh device gets its whole history. Tokens run one at a
- * time; a token missing from an earlier call is scanned when a later call names it. A failed pass,
- * or one that skipped a burn whose executor it could not read, is dropped so a later call tries
- * again. Resolves to the records created.
+ * recovery events on each token named, and wake the tracker for them. Reading the events syncs PXE
+ * first, so a fresh device gets its whole history. Tokens run one at a time; a token missing from an
+ * earlier call is scanned when a later call names it. A failed pass, or one that skipped a burn whose
+ * executor it could not read, is dropped so a later call tries again. Resolves to the records
+ * created.
  */
 export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
   const passes = new Map<string, Promise<WithdrawalRecord[]>>()
@@ -240,7 +221,7 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
           forget()
         }
         const made = scan(deps, wallet, owner, token, skip).then((records) => {
-          if (token.partial || (deps.strict && skipped))
+          if (deps.strict && skipped)
             throw new WalletError(
               "scan.incomplete",
               `rescan ${token.label ?? key} ran without every executor`,
@@ -259,14 +240,13 @@ export function rescanWithdrawals(deps: RescanDeps, scan = rescanToken) {
 
 export interface WithdrawalRescan {
   task: Task
-  /** A pass read the burns of Main and of each token `shares` named. */
+  /** A pass read the burns of Main and of each token `assets` named. */
   rescanned: ReadonlyStore<boolean>
 }
 
 /**
- * Rebuilds the withdrawals of Main and of each token `shares` names, once per session. A fresh
- * device gets a move out's burn from its share token, which the move's finalize by hand needs. A
- * failed pass retries, scanning only the tokens that failed.
+ * Rebuilds the withdrawals of Main and of each token `assets` names, once per session. A failed
+ * pass retries, scanning only the tokens that failed.
  */
 export function withdrawalRescan(
   needs: {
@@ -275,7 +255,7 @@ export function withdrawalRescan(
     token: Service<TokenService>
   },
   rescan: ReturnType<typeof rescanWithdrawals>,
-  shares: (account: ObsidionAccount) => Promise<RescanToken[]>,
+  assets: (account: ObsidionAccount) => Promise<RescanToken[]>,
 ): WithdrawalRescan {
   const rescanned = memoryStore(false)
   const rebuild = task("withdrawalRescan", {
@@ -285,7 +265,7 @@ export function withdrawalRescan(
     backoff: RESCAN_BACKOFF,
     async run({ wallet, account, token, signal }) {
       const owner = account.getAddress().toString()
-      const tokens = [{ tokenService: token }, ...(await shares(account))]
+      const tokens = [{ tokenService: token }, ...(await assets(account))]
       await within(rescan(wallet, owner, tokens), "withdrawalRescan", { signal })
       if (!signal.aborted) rescanned.set(true)
     },
@@ -297,12 +277,7 @@ async function rescanToken(
   deps: RescanDeps,
   wallet: ObsidionWallet,
   owner: string,
-  {
-    tokenService,
-    tuple,
-    label,
-    readExecutor = (address) => deps.readExecutor(address, "plain").read(),
-  }: RescanToken,
+  { tokenService, tuple, label }: RescanToken,
   forget: () => void,
 ): Promise<WithdrawalRecord[]> {
   const token = await tokenService.fetchTokenInformation()
@@ -323,29 +298,29 @@ async function rescanToken(
       accountAddress: owner,
       // Every executor the account's burns name, not only the one the bridge lists today.
       readExecutor: (address) =>
-        readExecutor(address).catch((err: unknown) => {
-          forget()
-          throw err
-        }),
+        deps
+          .readExecutor(address)
+          .read()
+          .catch((err: unknown) => {
+            forget()
+            throw err
+          }),
       multiStepExecutor: executor?.address as Address | undefined,
       feeJar: deployment.feeJar as Address | undefined,
       onSighted: deps.onSighted,
     }),
     store: deps.store,
-    keep: deps.keep,
     chainName: deps.chainName,
     now: deps.now,
     tokenSymbol,
     tokenDecimals: token.decimals,
     networkId: wallet.networkId,
     deployment: { portal: wiring.portal, l2Token: wiring.l2Token },
-    report: ({ tokenSymbol, events, unknown, created, savingsMoves }) =>
+    report: ({ tokenSymbol, events, unknown, created }) =>
       console.info(
         `[withdrawGateway] rescan ${
           label ?? tokenSymbol
-        }: ${events} withdrawals, ${unknown} unknown, ${
-          created.length
-        } rebuilt (${savingsMoves} Savings moves)`,
+        }: ${events} withdrawals, ${unknown} unknown, ${created.length} rebuilt`,
       ),
   })
   // Most rebuilt burns settled long ago; until a pass reads that, their rows show in progress.
@@ -355,13 +330,13 @@ async function rescanToken(
 
 /** The chain reads a withdrawal takes: the page's chain core, and its executor and co-signer reads. */
 export type WithdrawChain = Page["chain"] &
-  ExecutorReads &
+  RetiredExecutorReads &
   MultiStepExecutorReads & {
     /** The co-signer of `token`'s deployment. */
     teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
   }
 
-/** The unlocked passkey a withdrawal's escrow recovery derives from and signs with. */
+/** The unlocked passkey a withdrawal's recovery derives from and signs with. */
 export interface WithdrawAuth {
   /** Undefined while the wallet is locked. */
   getSecretKey(): Promise<Fr | undefined>
@@ -560,54 +535,11 @@ export async function runBurn<R extends BurnResult>(
 }
 
 /**
- * Who may recover a swap the route cannot deliver, from its escrow or the executor, and the secret
- * its recovery salt derives from.
+ * Who may recover a swap the route cannot deliver, and the secret its recovery salt derives from.
  */
 export interface SwapRecoverer {
   account: Address
   secret: FieldLike
-}
-
-/** How a burn from `tuple` settles over the page chain's `l1` client: the deployment it burns on. */
-export function withdrawalOptions(l1: PublicClient, tuple: OxideEnvTuple): WithdrawalOptions {
-  return { tuple, l1 }
-}
-
-/** A swapped payout's terms, fixed before the burn signs: the record takes them as planned. */
-export interface StablecoinLeg {
-  payout: SwappedStablecoinPayout
-  /** What the confirmed quote expected the recipient to get, in the output's units. */
-  estimatedOut: bigint
-  /** The ETH the confirmed quote expected for gas, wei. */
-  estimatedGasOut?: bigint
-}
-
-/**
- * Plan a swapped payout off the quote the user confirmed: a USDC or USDT one's `minOut` sits a buffer under the quote's
- * output, and its recovery opens to `recoverer`'s account under a salt from a fresh nonce the burn's memo carries.
- */
-export async function planStablecoinLeg(
-  recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
-  output: "DAI" | "USDC" | "USDT",
-  commit: SwapCommit | undefined,
-  tuple: OxideEnvTuple,
-  /** DAI the executor swaps to ETH for the recipient first. */
-  daiForGas = 0n,
-): Promise<StablecoinLeg> {
-  if (!commit) throw new WalletError("withdraw.swapFeeUnavailable", output)
-  const nonce = Fr.random().toString() as Hex
-  const { account, secret } = await recoverer(tuple)
-  return {
-    payout: {
-      route: output,
-      minOut: output === "DAI" ? 0n : stablecoinPayoutMinOut(commit.amountOut),
-      ...(daiForGas > 0n ? { daiForGas } : {}),
-      recovery: { account, salt: deriveStablecoinPayoutRecoverySalt(secret, nonce) },
-      nonce,
-    },
-    estimatedOut: commit.amountOut,
-    ...(daiForGas > 0n && commit.gasOut !== undefined ? { estimatedGasOut: commit.gasOut } : {}),
-  }
 }
 
 /**
@@ -653,7 +585,7 @@ export function planExecutorSwapLeg(
     minOut,
     recovery: {
       account: recoverer.account,
-      salt: deriveSwapEscrowRecoverySalt(recoverer.secret, nonce),
+      salt: deriveExecutorRecoverySalt(recoverer.secret, nonce),
     },
     nonce,
   })
@@ -715,7 +647,7 @@ export function planExecutorPayoutLeg(
     gas,
     recovery: {
       account: recoverer.account,
-      salt: deriveSwapEscrowRecoverySalt(recoverer.secret, nonce),
+      salt: deriveExecutorRecoverySalt(recoverer.secret, nonce),
     },
     nonce,
   })
@@ -742,17 +674,13 @@ export function planExecutorPayoutLeg(
   }
 }
 
-/** A burn's leg, planned before the record exists: an executor route's, or the stablecoin executor's payout. */
-export type PlannedLeg = ExecutorLeg | StablecoinLeg
-
 /**
- * Plan a burn's leg: ETH on the deployment's executor, which refuses a deployment whose executor
- * lacks the swap's adapters; a swapped payout for USDC, USDT or a gas share, on that executor where
- * it has the route's adapters and else on the stablecoin withdrawal executor; and nothing for DAI.
- * Call it before the record exists, so a bad manifest aborts with nothing persisted.
+ * Plan a burn's leg on the deployment's executor, which refuses a deployment whose executor lacks
+ * the route's adapters: a swap for ETH, a swapped payout for USDC, USDT or a gas share, and nothing
+ * for DAI. Call it before the record exists, so a bad manifest aborts with nothing persisted.
  */
 export async function planPayoutLeg(
-  reads: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt" | "multiStepExecutor">,
+  reads: Pick<WithdrawChain, "oxideTuple" | "multiStepExecutor">,
   recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
   receiveAsset: WithdrawalReceiveAsset,
   recipient: Address,
@@ -761,7 +689,7 @@ export async function planPayoutLeg(
   source?: OxideEnvTuple,
   proverTip = 0n,
   daiForGas = 0n,
-): Promise<PlannedLeg | undefined> {
+): Promise<ExecutorLeg | undefined> {
   if (receiveAsset === "ETH") {
     const tuple = source ?? (await reads.oxideTuple.read())
     const rail = await requireEthPayoutRail(reads, tuple)
@@ -776,29 +704,12 @@ export async function planPayoutLeg(
     tuple,
     executorPayoutAdapters(receiveAsset, daiForGas > 0n),
   )
-  if (!rail) return planStablecoinLeg(recoverer, receiveAsset, commit, tuple, daiForGas)
+  if (!rail) {
+    throw new WalletError("config.invalid", `this deployment does not pay out ${receiveAsset}`)
+  }
   if (!commit) throw new WalletError("withdraw.swapFeeUnavailable", receiveAsset)
   const terms = { output: receiveAsset, recipient, amount, proverTip, daiForGas }
   return planExecutorPayoutLeg(rail, await recoverer(tuple), terms, commit)
-}
-
-/** What a planned leg writes on the record before its burn is sent. */
-export function legRecordFields(leg: PlannedLeg | undefined): Partial<WithdrawalRecord> {
-  if (!leg) return {}
-  if ("multiStep" in leg) return leg.record
-  const { route, minOut, daiForGas, nonce } = leg.payout
-  return {
-    stablecoinPayout: {
-      output: route,
-      minOut: minOut.toString(),
-      ...(daiForGas ? { daiForGas: daiForGas.toString() } : {}),
-      nonce,
-      estimatedOut: leg.estimatedOut.toString(),
-      ...(leg.estimatedGasOut !== undefined
-        ? { estimatedGasOut: leg.estimatedGasOut.toString() }
-        : {}),
-    },
-  }
 }
 
 async function submitSponsoredWithdrawalFlow(
@@ -891,7 +802,7 @@ export interface SponsoredBurnInput {
   /** Atomic units of the wallet asset the burn removes. */
   amount: bigint
   /** The burn's route; without one it pays `recipient` directly. */
-  leg?: PlannedLeg
+  leg?: ExecutorLeg
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
   proverTip?: bigint
 }
@@ -908,12 +819,12 @@ export async function runSponsoredBurn(
   onStage: (stage: WithdrawStage) => void,
 ): Promise<{ record: WithdrawalRecord; mined: boolean }> {
   const { recipient, recipientAlias, amount, leg } = input
-  const route = legRecordFields(leg)
-  const { release } = withdrawalRecipients({ recipient, ...route })
+  const route = leg?.record ?? {}
+  const release = releaseRecipient({ recipient, ...route })
   const { withdrawal, withdrawalFee, relayerTip, deployment } = await burnSettlement(
     deps.session.page.chain,
     tuple,
-    release as Address,
+    release,
     leg,
   )
   const { proverTip } = input

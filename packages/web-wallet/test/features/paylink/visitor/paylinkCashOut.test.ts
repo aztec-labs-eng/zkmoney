@@ -5,10 +5,15 @@
  */
 import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Analytics } from "../../../../src/lib/analytics"
-import { assignReads, fakeExecutors } from "../../../support/fakeReads"
+import { EXECUTOR, EXECUTOR_TUPLE } from "../../../support/executor"
+import { assignReads } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { decodeSwappedExecutorPayout, stablecoinPayoutMinOut } from "@obsidion/sdk"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import {
@@ -19,6 +24,7 @@ import {
 import { operationRecord, testOperations } from "../../../support/operations"
 import {
   createOwedClaims,
+  deriveExecutorRecoverySalt,
   fixed,
   memoryBackend,
   openDatabase,
@@ -30,14 +36,9 @@ const L2_TX = `0x${"0a".repeat(32)}` as Hex
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 /** The escrow's whole balance; the burn takes all of it and the portal's fee comes out of it. */
 const ESCROW = parseUnits("25", 18)
-/** The source executor's withdrawal fee. */
-const FEE = parseUnits("0.1", 18)
+const FEE = WITHDRAWAL_FEES.dai!
 const PORTAL = `0x${"70".repeat(20)}`
-const EXECUTORS = fakeExecutors(PORTAL, FEE)
-const SOURCE = { portal: PORTAL, l2Token: `0x${"11".repeat(32)}`, ...EXECUTORS.tuple }
-const oxideTuple = vi.fn(async (): Promise<object> => SOURCE)
-/** The deployment's MultiStepExecutor; none unless a test sets one. */
-const multiStep = vi.fn(async (): Promise<object | undefined> => undefined)
+const SOURCE = { portal: PORTAL, l2Token: `0x${"11".repeat(32)}`, ...EXECUTOR_TUPLE }
 /** The L1 client every burn's sdk options carry. */
 const L1 = { l1: true }
 
@@ -60,32 +61,10 @@ vi.mock("../../../../../wallet-features/src/flows/migration/historicTokenContext
 
 const fakeAuth = () => ({})
 
-const NONCE = `0x${"07".repeat(32)}` as Hex
-const { planPayoutLeg, linkSecret } = vi.hoisted(() => ({
-  planPayoutLeg: vi.fn(async (_reads: unknown, _recoverer: unknown, receiveAsset: string) =>
-    receiveAsset === "DAI"
-      ? undefined
-      : {
-          payout: {
-            route: receiveAsset,
-            minOut: 24_000_000n,
-            nonce: `0x${"07".repeat(32)}`,
-            recovery: { account: `0x${"dd".repeat(20)}`, salt: { toString: () => "0x5a" } },
-          },
-          estimatedOut: 24_500_000n,
-        },
-  ),
-  linkSecret: { toString: () => "test-secret", toBuffer: () => new Uint8Array(32).fill(3) },
+const linkSecret = vi.hoisted(() => ({
+  toString: () => `0x${"03".repeat(32)}`,
+  toBuffer: () => new Uint8Array(32).fill(3),
 }))
-vi.mock(
-  "../../../../../wallet-features/src/flows/withdraw/withdrawGateway",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@obsidion/wallet-features/flows/withdraw/withdrawGateway")
-    >()),
-    planPayoutLeg,
-  }),
-)
 
 const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi.hoisted(() => ({
   exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({
@@ -132,17 +111,15 @@ let claims: OwedClaims
 const consent = { granted: true }
 let firePaylinkEvent: MockInstance<Analytics["firePaylinkEvent"]>
 beforeEach(() => {
-  oxideTuple.mockResolvedValue(SOURCE)
   vi.spyOn(testAnalytics(), "enabled").mockImplementation(() => consent.granted)
   firePaylinkEvent = vi.spyOn(testAnalytics(), "firePaylinkEvent").mockImplementation(() => {})
   claims = createOwedClaims({ db: openDatabase(memoryBackend()) })
   const page = testPage(fakeAuth())
   assignReads(page.chain, {
-    oxideTuple,
+    oxideTuple: async () => SOURCE,
     txAmountCap: async () => 5166n * 10n ** 18n,
     tokenImmutablesOf: async () => ({ symbol: "DAI", decimals: 18 }),
-    withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
-    multiStepExecutor: multiStep,
+    multiStepExecutor: async () => EXECUTOR,
   })
   Object.assign(page.sponsors, { rail: claimSponsorRail })
   switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
@@ -187,37 +164,39 @@ describe("cashOutLink", () => {
     vi.clearAllMocks()
   })
 
-  it("pays a swapped cash-out through the stablecoin executor, recovered with the link's secret", async () => {
-    const quote = { relayerTip: 0n, amountOut: 24_500_000n, decimals: 6 as const }
+  it("pays a converted cash-out through the executor, its tip off the net, recovered with the link's secret", async () => {
+    const quote = { relayerTip: 2n * 10n ** 18n, amountOut: 22_500_000n, decimals: 6 as const }
     const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
-    // A bearer has no account: recovery commits to the destination, salted from the link secret.
-    const [, recoverer] = vi.mocked(planPayoutLeg).mock.calls[0] as unknown as [
-      unknown,
-      () => Promise<unknown>,
-    ]
-    await expect(recoverer()).resolves.toEqual({ account: RECIPIENT, secret: linkSecret })
-    const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
-      l1Recipient: { toString(): string }
-      withdrawal: { stablecoin?: unknown }
-    }
-    expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
-    expect(args.withdrawal.stablecoin).toMatchObject({ route: "USDC", minOut: 24_000_000n })
+
+    const minOut = stablecoinPayoutMinOut(quote.amountOut)
     expect(record).toMatchObject({
       recipient: RECIPIENT,
-      stablecoinPayout: { output: "USDC", minOut: "24000000", nonce: NONCE },
+      amount: formatUnits(ESCROW - FEE - quote.relayerTip, 18),
+      relayerTip: "0",
+      withdrawalFee: FEE.toString(),
+      swapRelayerTip: quote.relayerTip.toString(),
+      deployment: { executor: EXECUTOR.address },
+      stablecoinPayout: { executor: EXECUTOR.address, output: "USDC", minOut: minOut.toString() },
     })
+    const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
+      l1Recipient: { toString(): string }
+      withdrawal: { multiStep: { operation: { userPayload: Buffer } } }
+    }
+    expect(getAddress(args.l1Recipient.toString())).toBe(EXECUTOR.address)
+    const payload = decodeMultiStepPayload(args.withdrawal.multiStep.operation.userPayload)
+    expect(decodeSwappedExecutorPayout(payload, getAddress(EXECUTOR_TUPLE.feeJar), ESCROW)).toEqual(
+      { recipient: getAddress(RECIPIENT), output: "USDC", minOut, fee: FEE },
+    )
+    // A bearer has no account: recovery commits to the destination, salted from the link's secret.
+    expect(payload.recoveryCommitment).toBe(
+      deriveRecoveryCommitment(
+        deriveExecutorRecoverySalt(linkSecret, record.stablecoinPayout!.nonce!),
+        EthAddress.fromString(RECIPIENT),
+      ).toString(),
+    )
   })
 
   it("pays a DAI cash-out through the deployment's MultiStepExecutor", async () => {
-    const executor = { id: "fea-multistep-v6", address: `0x${"e0".repeat(20)}`, adapters: {} }
-    multiStep.mockResolvedValueOnce(executor)
-    const wired = {
-      ...SOURCE,
-      token: `0x${"da".repeat(20)}`,
-      bridgeKey: "dai",
-      feeJar: `0x${"6a".repeat(20)}`,
-    }
-    oxideTuple.mockResolvedValue(wired)
     const record = await cashOutLink(deps(), "fragment", RECIPIENT)
 
     const args = exitPaylinkWithVoucher.mock.calls[0]![0] as {
@@ -226,13 +205,13 @@ describe("cashOutLink", () => {
     }
     expect(args.l1Recipient.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
     expect(args.withdrawal).toMatchObject({
-      executorPayout: { deployment: { executor }, fee: WITHDRAWAL_FEES.dai },
+      executorPayout: { deployment: { executor: EXECUTOR }, fee: FEE },
     })
     expect(record).toMatchObject({
       recipient: RECIPIENT,
       relayerTip: WITHDRAW_RELAYER_TIP.toString(),
-      withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
-      deployment: { executor: getAddress(executor.address) },
+      withdrawalFee: FEE.toString(),
+      deployment: { executor: EXECUTOR.address },
     })
   })
 
@@ -254,26 +233,6 @@ describe("cashOutLink", () => {
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
     expect(record.withdrawalFee).toBe(FEE.toString())
     expect(record.amount).toBe(formatUnits(ESCROW - FEE - WITHDRAW_RELAYER_TIP, 18))
-  })
-
-  it("takes an executor route's release tip out of what the recipient is left with", async () => {
-    const releaseTip = 2n * 10n ** 18n
-    oxideTuple.mockResolvedValue({ ...SOURCE, token: `0x${"da".repeat(20)}`, bridgeKey: "dai" })
-    const executor = { id: "fea-multistep-v6", address: `0x${"e0".repeat(20)}`, adapters: {} }
-    planPayoutLeg.mockResolvedValueOnce({
-      multiStep: { executor },
-      fee: FEE,
-      releaseTip,
-      record: { swapRelayerTip: releaseTip.toString() },
-    } as never)
-    const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC")
-    expect(record).toMatchObject({
-      amount: formatUnits(ESCROW - FEE - releaseTip, 18),
-      relayerTip: "0",
-      withdrawalFee: FEE.toString(),
-      swapRelayerTip: releaseTip.toString(),
-      deployment: { executor: executor.address },
-    })
   })
 
   it("names the cash-out by the paylink until it reads what the link holds", async () => {

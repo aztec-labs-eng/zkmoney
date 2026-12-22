@@ -3,7 +3,6 @@ import { createPace } from "@obsidion/core/cadence"
 import { TxInFlightError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
-import { recoverableRails, selectMoveRecoverable } from "../../../src/core/services/moves/openMoves"
 import { replayMoves } from "../../../src/core/services/moves/replayMoves"
 import { settleMoves } from "../../../src/core/services/moves/settleMoves"
 import { openDatabase } from "../../../src/engine/store/database"
@@ -15,15 +14,10 @@ import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
 import { revivePendingWithdrawal } from "../../../src/engine/withdrawals/withdrawalTracker"
 import { table } from "../../engine/taskTable"
-import { DAI_PORTAL, VAULT_HOLDING } from "./fixtures"
-import {
-  endAsOlderBuild,
-  moveWorld,
-  olderSkyMove,
-  runRoute,
-  runVaultRoute,
-  type MoveWorld,
-} from "./moveWorld"
+import { VAULT_HOLDING } from "./fixtures"
+import { endAsOlderBuild, MOVE_AMOUNT, moveWorld, runVaultRoute, type MoveWorld } from "./moveWorld"
+
+const VAULT = VAULT_HOLDING.id
 
 const runtimes: Runtime[] = []
 afterEach(() => {
@@ -61,8 +55,8 @@ function run(world: MoveWorld, marked: Milestone[]) {
 describe("the moves' tasks", () => {
   it("replay a fresh device's moves, mark them replayed, and settle what they rebuilt", async () => {
     const first = await moveWorld()
-    const made = await olderSkyMove(first, "in", 100n)
-    await runRoute(first, made, { assets: 97n, deposit: 90n })
+    const made = await first.service.add(VAULT, MOVE_AMOUNT, "op-1")
+    await runVaultRoute(first, made, { assets: 97n, deposit: 90n })
     const fresh = await moveWorld({ l1: first.l1, account: first.account })
     const marked: Milestone[] = []
 
@@ -74,15 +68,9 @@ describe("the moves' tasks", () => {
   })
 
   it("replay again once a rail binds, so a fresh device rebuilds a vault move it can recover", async () => {
-    const amount = 1_000n * 10n ** 18n
-    const first = await moveWorld({ rail: "executor", balances: { [DAI_PORTAL]: amount } })
-    const made = await first.service.add(VAULT_HOLDING.id, amount, "op-1")
-    const fresh = await moveWorld({
-      rail: "executor",
-      unbound: true,
-      l1: first.l1,
-      account: first.account,
-    })
+    const first = await moveWorld()
+    const made = await first.service.add(VAULT, MOVE_AMOUNT, "op-1")
+    const fresh = await moveWorld({ unbound: true, l1: first.l1, account: first.account })
     const marked: Milestone[] = []
 
     const { replayed } = run(fresh, marked)
@@ -96,7 +84,6 @@ describe("the moves' tasks", () => {
     const [move] = (await fresh.moves.view.get()).records
     if (!move) throw new Error("the move is not rebuilt")
     expect(move).toMatchObject({ nonce: made.nonce, phase: "burned" })
-    expect(selectMoveRecoverable(move, recoverableRails(fresh.ports.rails.get()))).toBe(true)
     fresh.clock.now += RELAYER_MAX_PENDING_AGE_MS
     await fresh.service.recover(move.id, getAddress(`0x${"70".repeat(20)}`))
     expect((await fresh.read(move.id)).phase).toBe("recovered")
@@ -106,7 +93,7 @@ describe("the moves' tasks", () => {
     vi.useFakeTimers()
     try {
       const first = await moveWorld()
-      const made = await olderSkyMove(first, "in", 100n)
+      const made = await first.service.add(VAULT, MOVE_AMOUNT, "op-1")
       const hash = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
       first.l1.unread.add(hash)
       const fresh = await moveWorld({ l1: first.l1, account: first.account })
@@ -129,18 +116,11 @@ describe("the moves' tasks", () => {
   it.each(["failed", "dropped"] as const)(
     "replay again once this device sees the burn of a move an older build ended %s land",
     async (ended) => {
-      const amount = 1_000n * 10n ** 18n
-      const world = await moveWorld({
-        burns: "inFlight",
-        rail: "executor",
-        balances: { [DAI_PORTAL]: amount },
-      })
-      await expect(world.service.add(VAULT_HOLDING.id, amount, "op-1")).rejects.toThrow(
-        TxInFlightError,
-      )
+      const world = await moveWorld({ burns: "inFlight" })
+      await expect(world.service.add(VAULT, MOVE_AMOUNT, "op-1")).rejects.toThrow(TxInFlightError)
       const [move] = await world.moves.open()
       if (!move) throw new Error("no move")
-      const [burn] = (await world.account.moveBurns(VAULT_HOLDING.base, "executor")).burns
+      const [burn] = (await world.account.moveBurns(VAULT_HOLDING.base)).burns
       world.l1.pending.add(burn?.txHash ?? "")
       await endAsOlderBuild(world, move, ended)
       const marked: Milestone[] = []
@@ -159,7 +139,7 @@ describe("the moves' tasks", () => {
       expect(replayed.get()).toBe(false)
       await vi.waitFor(async () => expect((await world.read(move.id)).phase).toBe("burned"))
       await vi.waitFor(() => expect(replayed.get()).toBe(true))
-      await runVaultRoute(world, await world.read(move.id), { assets: amount, deposit: 900n })
+      await runVaultRoute(world, await world.read(move.id), { assets: 970n, deposit: 900n })
       await runtime.wake(settle)
       expect(await world.read(move.id)).toMatchObject({ phase: "claimed" })
       expect(await world.account.balance(VAULT_HOLDING.held)).toBe(900n)
@@ -171,7 +151,7 @@ describe("the moves' tasks", () => {
     const world = await moveWorld({
       routes: (routes) => ({ ...routes, head: async () => (passes++, routes.head()) }),
     })
-    await olderSkyMove(world, "in", 100n)
+    await world.service.add(VAULT, MOVE_AMOUNT, "op-1")
     const visible = memoryStore(true)
     vi.useFakeTimers()
     try {
@@ -205,8 +185,8 @@ describe("the moves' tasks", () => {
         },
       },
     })
-    const move = await olderSkyMove(world, "in", 100n)
-    await runRoute(world, move, { assets: 97n, deposit: 90n })
+    const move = await world.service.add(VAULT, MOVE_AMOUNT, "op-1")
+    await runVaultRoute(world, move, { assets: 97n, deposit: 90n })
     vi.useFakeTimers()
     vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
