@@ -30,11 +30,12 @@ output "secret_arns" { value = local.secret_arns }
 output "secrets_kms_key_arn" { value = aws_kms_key.secrets.arn }
 output "shared_secrets_kms_key_arn" { value = var.shared_secrets_kms_key_arn }
 output "log_groups" {
-  value = { gateway = aws_cloudwatch_log_group.gateway.name, authorizer = aws_cloudwatch_log_group.authorizer.name, bootstrap = aws_cloudwatch_log_group.bootstrap.name, api = aws_cloudwatch_log_group.api.name }
+  value = { gateway = aws_cloudwatch_log_group.gateway.name, indexer = aws_cloudwatch_log_group.indexer.name, authorizer = aws_cloudwatch_log_group.authorizer.name, bootstrap = aws_cloudwatch_log_group.bootstrap.name, api = aws_cloudwatch_log_group.api.name }
 }
 output "log_group_arns" {
   value = {
     gateway    = aws_cloudwatch_log_group.gateway.arn
+    indexer    = aws_cloudwatch_log_group.indexer.arn
     authorizer = aws_cloudwatch_log_group.authorizer.arn
     bootstrap  = aws_cloudwatch_log_group.bootstrap.arn
     api        = aws_cloudwatch_log_group.api.arn
@@ -66,6 +67,7 @@ output "foundation_alarm_names" {
 
 output "gateway_function_name" { value = one(aws_lambda_function.gateway[*].function_name) }
 output "gateway_alias_arn" { value = one(aws_lambda_alias.gateway[*].arn) }
+output "indexer_function_name" { value = one(aws_lambda_function.indexer[*].function_name) }
 output "alarm_names" {
   value = concat([
     aws_cloudwatch_metric_alarm.api_5xx.alarm_name,
@@ -74,5 +76,5 @@ output "alarm_names" {
     aws_cloudwatch_metric_alarm.valkey_cpu.alarm_name,
     aws_cloudwatch_metric_alarm.db_storage.alarm_name,
     aws_cloudwatch_metric_alarm.db_connections.alarm_name
-  ], aws_cloudwatch_metric_alarm.gateway_errors[*].alarm_name, aws_cloudwatch_metric_alarm.gateway_duration[*].alarm_name, aws_cloudwatch_metric_alarm.gateway_throttles[*].alarm_name)
+  ], aws_cloudwatch_metric_alarm.gateway_errors[*].alarm_name, aws_cloudwatch_metric_alarm.gateway_duration[*].alarm_name, aws_cloudwatch_metric_alarm.gateway_throttles[*].alarm_name, aws_cloudwatch_metric_alarm.indexer_errors[*].alarm_name)
 }

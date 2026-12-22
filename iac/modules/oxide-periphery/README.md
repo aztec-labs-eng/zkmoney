@@ -4,7 +4,7 @@ The Oxide periphery's services for one wallet target: the resolver gateway, the 
 
 | Module | Creates |
 | --- | --- |
-| [`resolver`](resolver) | The resolver gateway: Postgres behind an RDS proxy, Valkey, the HTTP API with its origin authorizer, CloudFront with a WAF, the database bootstrap host, and the gateway Lambda once its release is set |
+| [`resolver`](resolver) | The resolver gateway: Postgres behind an RDS proxy, Valkey, the HTTP API with its origin authorizer, CloudFront with a WAF, the database bootstrap host, and the gateway Lambda and its handover indexer once its release is set |
 | [`relayer`](relayer) | One relayer host per relayer ID: its EC2 instance, state volume, release parameter, secret containers and alarms |
 | [`l1-observer`](l1-observer) | The observer's execution role, security group, log group, cursor parameter, state bucket, alarms and dashboard |
 | [`observer`](observer) | The observer Lambda and its 5-minute schedule |
