@@ -17,7 +17,7 @@
  * a contract call.
  */
 
-import { type Address, type Hex, type PublicClient, parseAbi, sha256 } from "viem"
+import { type Address, type Hex, type PublicClient, parseAbi } from "viem"
 import {
   getUserRecord,
   hasUserRecord,
@@ -63,19 +63,6 @@ const entryOf = (owner: Address, entry: ResolverOperatorArg): SipaResolverOperat
   forwardingTable: entry.oxidePortal,
 })
 
-/** The record an event carries. It throws when the event's key does not hash to its entry's hash. */
-function recordOf(
-  owner: Address,
-  entry: ResolverOperatorArg,
-  publicKey: Hex,
-): SipaResolverOperatorRecord {
-  const keyHash = sha256(publicKey)
-  if (keyHash.toLowerCase() !== entry.publicKeyHash.toLowerCase()) {
-    throw new Error(`the public key of ${owner} hashes to ${keyHash}, not to its entry's hash`)
-  }
-  return { ...entryOf(owner, entry), publicKey }
-}
-
 /**
  * The registry's operator writes in `range`, in block order.
  *
@@ -91,7 +78,7 @@ export async function readSipaResolverOperatorEvents(
 ): Promise<SipaResolverOperatorEvent[]> {
   const history = await readResolverOperatorHistory(publicClient, accountMetadataRegistry, range)
   return history.map(({ owner, entry, publicKey, blockNumber, logIndex }) => ({
-    record: recordOf(owner, entry, publicKey),
+    record: { ...entryOf(owner, entry), publicKey },
     blockNumber,
     logIndex,
   }))
