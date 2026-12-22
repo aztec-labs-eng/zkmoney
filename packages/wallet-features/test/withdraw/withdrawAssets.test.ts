@@ -1,6 +1,6 @@
 /**
  * Each non-DAI route is gated on what the manifest publishes. USDC and USDT come out of the stablecoin withdrawal
- * executor, which swaps only on a deployment paying mainnet DAI; ETH comes out of the executor, which serves only the
+ * executor, which swaps only on a deployment paying mainnet DAI on mainnet; ETH comes out of the executor, which serves only the
  * pinned deployment. Both gates fail closed rather than offer a route that would strand the DAI. A bearer cash-out gets
  * no ETH, whatever the manifest publishes.
  */
@@ -22,15 +22,12 @@ describe("withdrawalReceiveAssets", () => {
     expect(ids(PINNED)).toEqual(["DAI"])
   })
 
-  it("offers USDC and USDT only where the stablecoin executor pays mainnet DAI", () => {
-    expect(ids({ stablecoinWithdrawalExecutor: EXECUTOR, token: MAINNET_DAI })).toEqual([
-      "DAI",
-      "USDC",
-      "USDT",
-    ])
-    expect(ids({ stablecoinWithdrawalExecutor: EXECUTOR, token: `0x${"33".repeat(20)}` })).toEqual([
-      "DAI",
-    ])
+  it("offers USDC and USDT only where the stablecoin executor pays mainnet DAI on mainnet", () => {
+    const swapping = { stablecoinWithdrawalExecutor: EXECUTOR, token: MAINNET_DAI, chainId: "1" }
+    expect(ids(swapping)).toEqual(["DAI", "USDC", "USDT"])
+    expect(ids({ ...swapping, token: `0x${"33".repeat(20)}` })).toEqual(["DAI"])
+    // A mainnet fork runs mainnet's DAI on its own chain, where the executor refuses to swap.
+    expect(ids({ ...swapping, chainId: "31337" })).toEqual(["DAI"])
   })
 
   it("offers ETH on the pinned deployment only", () => {
@@ -40,7 +37,12 @@ describe("withdrawalReceiveAssets", () => {
   })
 
   it("offers a bearer cash-out no ETH, and keeps its stablecoins", () => {
-    const tuple = { ...PINNED, stablecoinWithdrawalExecutor: EXECUTOR, token: MAINNET_DAI }
+    const tuple = {
+      ...PINNED,
+      stablecoinWithdrawalExecutor: EXECUTOR,
+      token: MAINNET_DAI,
+      chainId: "1",
+    }
     expect(ids(tuple, { bearer: true, pinned: PINNED })).toEqual(["DAI", "USDC", "USDT"])
     expect(ids(tuple, { pinned: PINNED })).toEqual(["DAI", "USDC", "USDT", "ETH"])
   })

@@ -111,10 +111,13 @@ const manifestPath = join(out, "oxide-sandbox.json")
 try {
   // Mainnet's DAI, Sky, PSM, Uniswap and WETH, as the forge fork suites recorded them: the deploy then binds them as
   // on a mainnet fork, and the executor's Sky moves and ETH payouts run with no RPC.
-  const { etchMainnetAllocs } = await import("../lib/sandboxFork.js")
+  const { etchMainnetAllocs, pinSUsdsAtPar } = await import("../lib/sandboxFork.js")
   const { createPublicClient, http: viemHttp } = await import("viem")
-  const etched = await etchMainnetAllocs(createPublicClient({ transport: viemHttp(http.l1Url) }))
-  console.log(`[e2e-world] etched ${etched} mainnet accounts`)
+  const sim = createPublicClient({ transport: viemHttp(http.l1Url) })
+  const etched = await etchMainnetAllocs(sim)
+  // At par, a Savings figure lands on whole cents, so a move's figures can only climb or fall as it runs.
+  await pinSUsdsAtPar(sim)
+  console.log(`[e2e-world] etched ${etched} mainnet accounts, sUSDS at par`)
   await run(
     "oxide:sandbox:deploy",
     "pnpm",

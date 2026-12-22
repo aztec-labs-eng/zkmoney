@@ -204,7 +204,8 @@ would rewrite.
   Its L1 starts with the mainnet accounts and slots the forge fork suites recorded
   (`packages/l1-contracts/solidity/test/fixtures/fork`), so the deploy binds mainnet's DAI and Sky
   and deploys the executor with adapters bound to mainnet's contracts, as on a mainnet fork, with no
-  RPC. `test/fork/repin.sh` records them again. A slot no fork suite reads stays empty in the world,
+  RPC. It prices sUSDS at one USDS a share with no yield, so Savings figures land on whole cents.
+  `test/fork/repin.sh` records them again. A slot no fork suite reads stays empty in the world,
   so a route the world runs needs a fork suite that runs it too.
   The `e2e-world` target generates its snapshot once (its deploys write their files under a
   directory of their own, `SANDBOX_STATE_ROOT`, never over a local sandbox's); each test restores

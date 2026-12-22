@@ -138,7 +138,7 @@ The sandbox relayer runs with `--allow-unprofitable`: its EOA pays the gas, and 
 
 ## USDC and USDT
 
-A withdrawal or a paylink claim to L1 that receives USDC or USDT pays its recipient through the stablecoin withdrawal executor, which swaps the DAI in the release transaction: USDC through Sky's LitePSM, USDT through Curve's 3pool. The executor swaps only when it pays mainnet DAI, so the sandbox and staging offer neither (sdk `stablecoinSwapsOffered`); a claim checks the link's own deployment.
+A withdrawal or a paylink claim to L1 that receives USDC or USDT pays its recipient through the stablecoin withdrawal executor, which swaps the DAI in the release transaction: USDC through Sky's LitePSM, USDT through Curve's 3pool. The executor swaps only when it pays mainnet DAI on mainnet, so the sandbox, a mainnet fork, the E2E world and staging offer neither (sdk `stablecoinSwapsOffered`); a claim checks the link's own deployment.
 
 The withdrawal sheet opens on USDC where it is offered, else on DAI.
 

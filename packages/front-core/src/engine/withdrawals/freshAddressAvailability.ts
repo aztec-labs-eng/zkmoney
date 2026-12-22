@@ -30,8 +30,8 @@ export function ethPayoutAvailable(config: SwapRouteConfig, tuple: TupleRead): b
 
 /**
  * Whether this deployment can run a fresh-address withdrawal: its gas share comes out of the
- * stablecoin withdrawal executor, which swaps only where it pays mainnet DAI. `undefined` until the
- * manifest answers; one that cannot be read fails closed.
+ * stablecoin withdrawal executor, which swaps only where it pays mainnet DAI on mainnet.
+ * `undefined` until the manifest answers; one that cannot be read fails closed.
  */
 export function freshAddressAvailable(
   config: Pick<SwapRouteConfig, "swapRouteShowcase">,

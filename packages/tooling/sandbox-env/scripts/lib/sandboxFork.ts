@@ -139,3 +139,24 @@ export async function etchMainnetAllocs(
   }
   return etched
 }
+
+const RAY = 10n ** 27n
+/** sUSDS's slots: `chi` in the low 192 bits of 5 with `rho` above it, and `ssr` in 6. */
+const SUSDS_CHI_RHO_SLOT = "0x5"
+const SUSDS_SSR_SLOT = "0x6"
+
+/** Prices mainnet sUSDS at one USDS a share and stops its yield, as the sandbox's mock sUSDS has it. */
+export async function pinSUsdsAtPar(client: Pick<L1, "request">): Promise<void> {
+  const head = (await client.request({
+    method: "eth_getBlockByNumber",
+    params: ["latest", false],
+  } as never)) as { timestamp: Hex }
+  const word = (value: bigint) => `0x${value.toString(16).padStart(64, "0")}`
+  const set = (slot: string, value: bigint) =>
+    client.request({
+      method: "anvil_setStorageAt",
+      params: [MAINNET_SKY.sUsds, slot, word(value)],
+    } as never)
+  await set(SUSDS_CHI_RHO_SLOT, (BigInt(head.timestamp) << 192n) | RAY)
+  await set(SUSDS_SSR_SLOT, RAY)
+}
