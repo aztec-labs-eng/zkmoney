@@ -1,13 +1,14 @@
 /**
  * Storage migration: the backup rotations older builds saved. Version 1 carried them out of one
  * `RecordStorage` blob, version 2 hands each send's state and hash to its Operation, and version 3
- * parks a rotation whose account records hold a public key in place of the shared secret commitment.
+ * gives a rotation whose account records hold a public key the zero shared secret commitment in its
+ * place, and parks the rotation when it has not finished.
  * Remove when no supported build older than the one that writes `acct/backupRotations` v3 remains
  * (ZKM-1992, ZKM-2813).
  */
 import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { Hex } from "viem"
-import type { BackupRotationRecord } from "../engine/backup/backupRotations"
+import type { BackupRotationPhase, BackupRotationRecord } from "../engine/backup/backupRotations"
 import { rotationTransition } from "../engine/backup/rotationTransition"
 import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
@@ -55,7 +56,7 @@ export async function migrateBackupRotations(
       const [next, ops] = await carried(w, value)
       const reshaped = withCommitment(next)
       const record = rows.toRecord(reshaped ?? next, key)
-      const saved = reshaped ? parked(record, rows.now()) : record
+      const saved = reshaped ? reshapedRow(record, rows.now()) : record
       w.put(`${store.prefix}/${store.id(saved)}`, encodeRecord(saved))
       for (const op of ops) w.put(`${OPERATIONS}/${op.operationId}`, encodeRecord(op))
     }
@@ -69,12 +70,15 @@ export async function migrateBackupRotations(
     if (from === 2 && !reshaped) continue
     const value = reshaped ?? next
     if (!rows.reads(value, key.slice(store.prefix.length + 1))) continue
-    w.put(key, encodeRecord(reshaped ? parked(value, rows.now()) : value))
+    w.put(key, encodeRecord(reshaped ? reshapedRow(value, rows.now()) : value))
     for (const op of ops) w.put(`${OPERATIONS}/${op.operationId}`, encodeRecord(op))
   }
 }
 
-/** The commitment a parked rotation's records hold: a corrupt record is never checked again. */
+/**
+ * The commitment a reshaped rotation's records hold: no step checks the records of a corrupt or
+ * finished rotation again.
+ */
 const NO_COMMITMENT: Hex = `0x${"0".repeat(64)}`
 
 /**
@@ -104,15 +108,23 @@ function committed(record: unknown): unknown {
   return { ...kept, sharedSecretCommitment: NO_COMMITMENT }
 }
 
-/** `record` parked at `corrupt` through its Transition, which stamps the hold at `at`. */
-const parked = (record: BackupRotationRecord, at: number): BackupRotationRecord =>
-  rotationTransition(record, {
-    type: "parked",
-    reason: "corrupt",
-    basis: record,
-    attemptId: record.attemptId,
-    at,
-  }) ?? record
+/** Phases a rotation has finished in. */
+const FINISHED: readonly BackupRotationPhase[] = ["done", "recovered"]
+
+/**
+ * A reshaped `record`: a finished rotation keeps its phase, and any other one is parked at
+ * `corrupt` through its Transition, which stamps the hold at `at`.
+ */
+const reshapedRow = (record: BackupRotationRecord, at: number): BackupRotationRecord =>
+  FINISHED.includes(record.phase)
+    ? record
+    : rotationTransition(record, {
+        type: "parked",
+        reason: "corrupt",
+        basis: record,
+        attemptId: record.attemptId,
+        at,
+      }) ?? record
 
 /** A version 1 rotation in version 2's shape, with the Operations its sends in flight take. */
 async function carried(w: Write, value: unknown): Promise<[unknown, OperationRecord[]]> {
