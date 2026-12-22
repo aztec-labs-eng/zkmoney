@@ -199,6 +199,19 @@ export const getBroadcasterArtifact = (): Promise<ContractArtifact> => {
   return _cachedBroadcasterArtifact
 }
 
+/**
+ * Loads the pinned RelayLedger artifact, aztec-relay's contract from `vendor/aztec-relay`. Cached once per process.
+ * It is not in `DEFAULT_CONTRACTS`: the oxide manifest entry of a deployment names its ledger.
+ */
+let _cachedRelayLedgerArtifact: Promise<ContractArtifact> | null = null
+
+export const getRelayLedgerArtifact = (): Promise<ContractArtifact> => {
+  _cachedRelayLedgerArtifact ??= import("../artifacts/lazy/relay_ledger_contract.js").then((m) =>
+    loadContractArtifact(m.default as unknown as NoirCompiledContract),
+  )
+  return _cachedRelayLedgerArtifact
+}
+
 /** Loads the pinned name-notification test contract artifact, for the app e2e suites. Cached once per process. */
 let _cachedNameNotificationTestArtifact: Promise<ContractArtifact> | null = null
 

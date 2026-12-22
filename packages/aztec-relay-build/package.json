@@ -1,0 +1,14 @@
+{
+  "name": "@obsidion/aztec-relay-build",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Build-only adapter for the vendored aztec-relay workspace",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-aztec-relay.mjs",
+    "build:relayer": "AZTEC_RELAY_RELAYER=1 node scripts/build-aztec-relay.mjs"
+  },
+  "devDependencies": {
+    "@obsidion/oxide-build": "workspace:*"
+  }
+}

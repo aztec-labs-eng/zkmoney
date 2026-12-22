@@ -10,10 +10,10 @@
 #   ./bootstrap.sh test        build, then run every test through CI3's parallelize
 #   ./bootstrap.sh ci-fast     as CI runs it: the build and the test engine at once (ci-full is the same for now)
 #
-# vendor/oxide is private: its submodule is fetched with OXIDE_PAT when set (CI passes it through CI3_PASS_ENV),
-# else over the developer's own git credentials.
+# vendor/oxide and vendor/aztec-relay are private: their submodules are fetched with OXIDE_PAT when set (CI passes it
+# through CI3_PASS_ENV), else over the developer's own git credentials.
 
-# Only ci3 here: vendor/oxide needs credentials, which deps fetches with.
+# Only ci3 here: vendor/oxide and vendor/aztec-relay need credentials, which deps fetches with.
 repo=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 if [ "$(git -C "$repo" submodule status ci3 | cut -c1)" != " " ]; then
   git -C "$repo" submodule update --init --depth 1 --quiet ci3 >&2 || exit 1
@@ -72,9 +72,10 @@ function cached {
 }
 
 # Hash patterns (ci3/cache_content_hash: last match wins). What every build reads: the lockfile, the workspace, the
-# patches, the root tsconfig, the vendored oxide pin and AZTEC_VERSION (package.json). Never a test file or a doc.
+# patches, the root tsconfig, the vendored oxide and aztec-relay pins and AZTEC_VERSION (package.json). Never a test
+# file or a doc.
 roots=('^bootstrap\.sh$' '^package\.json$' '^pnpm-lock\.yaml$' '^pnpm-workspace\.yaml$' '^patches/' '^tsconfig\.json$'
-  '^vendor/oxide$')
+  '^vendor/oxide$' '^vendor/aztec-relay$')
 not_inputs=('!^.*\.(test|spec)\.[cm]?[jt]sx?$' '!^.*\.md$')
 # A package's test/ directory, which no package build reads (each builds from src): test infrastructure, such as the
 # light node, changes no package's dist. The E2E world's steps still read it.
@@ -96,9 +97,10 @@ function web_deps_patterns {
   for d in $(web_deps_dirs); do echo "^$d/"; done
   printf '%s\n' "${not_inputs[@]}" "${not_built[@]}"
 }
-# What packages/oxide-build builds the vendored oxide packages from: the pin and its own script.
+# What packages/oxide-build and packages/aztec-relay-build build the vendored packages from: the pins and their own
+# scripts.
 function oxide_build_patterns {
-  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' "${not_inputs[@]}"
+  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' '^packages/aztec-relay-build/' "${not_inputs[@]}"
 }
 # The E2E world reads every package but the web wallet's own (generate.ts runs the sandbox's services and deploys).
 function e2e_world_patterns {
@@ -138,7 +140,7 @@ function export_build_hashes {
 
 ### BUILD STEPS (Makefile targets) #####################################################################################
 function init_oxide {
-  [ "$(git submodule status vendor/oxide | cut -c1)" = " " ] && return
+  [ "$(git submodule status vendor/oxide | cut -c1)$(git submodule status vendor/aztec-relay | cut -c1)" = "  " ] && return
   if [ -n "${OXIDE_PAT:-}" ]; then
     # As .github/scripts/init-oxide-submodule.sh: HTTPS with the token as a header, passed in git's environment, never
     # in a URL or an argument (CI's process log records every command's arguments).
@@ -149,9 +151,11 @@ function init_oxide {
         GIT_CONFIG_KEY_1=http.https://github.com/aztec-labs-eng/.extraheader \
         GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$OXIDE_PAT" | base64 | tr -d '\n')"
       git submodule update --init --recursive vendor/oxide
+      git submodule update --init vendor/aztec-relay
     )
   else
     git submodule update --init --recursive vendor/oxide
+    git submodule update --init vendor/aztec-relay
   fi
 }
 
@@ -233,9 +237,17 @@ function oxide_dests {
     echo "vendor/oxide/yarn-project/$d/dest"
   done
 }
+# Each vendored aztec-relay package's dest, as build-aztec-relay.mjs compiles it.
+function aztec_relay_dests {
+  local d
+  for d in l1-contracts relay-lib oxide; do
+    echo "vendor/aztec-relay/yarn-project/$d/dest"
+  done
+}
 # The vendored oxide packages the workspace imports (packages/oxide-build): the L1 contracts, their ABIs and the pinned
 # Solidity repositories they compile against (.deps, which the forge suites read with no network), each
-# package's dest, and the frozen-source refund circuits. They change only with the pin, so most runs restore them.
+# package's dest, and the frozen-source refund circuits. Then the aztec-relay packages (packages/aztec-relay-build):
+# the L1 contracts, their ABIs and each package's dest. They change only with the pins, so most runs restore them.
 function oxide_build_outputs {
   local d
   echo vendor/oxide/l1-contracts/node_modules vendor/oxide/dist/l1_contracts
@@ -245,19 +257,24 @@ function oxide_build_outputs {
   for d in frozen_notes_refund frozen_deposits_refund unprocessed_deposit_refund; do
     [ -d "vendor/oxide/noir-projects/$d/target" ] && echo "vendor/oxide/noir-projects/$d/target"
   done
+  echo vendor/aztec-relay/dist/l1_contracts vendor/aztec-relay/yarn-project/l1-contracts/src/abis
+  aztec_relay_dests
 }
 function build_oxide_build {
   # The frozen-source refund circuits from Oxide's pins, not stubbed: the two-rollup migration suite proves with them.
   OXIDE_REFUND_CIRCUITS=required pnpm --filter @obsidion/oxide-build build
+  pnpm --filter @obsidion/aztec-relay-build build
 }
 function oxide_build {
   cached oxide-build "${OXIDE_BUILD_HASH:-$(hash_of oxide_build_patterns)}" build_oxide_build oxide_build_outputs
-  # A restored dest keeps its build's mtimes, older than this checkout's sources. build-oxide-tee.mjs, which the E2E
-  # world's deploy runs again, compares the two, and would compile every dest once more beside the tests.
-  find $(oxide_dests) -type f -exec touch {} +
+  # A restored dest keeps its build's mtimes, older than this checkout's sources. build-oxide-tee.mjs and
+  # build-aztec-relay.mjs, which the E2E world's deploy runs again, compare the two, and would compile every dest once
+  # more beside the tests.
+  find $(oxide_dests) $(aztec_relay_dests) -type f -exec touch {} +
 }
 
-# The web wallet's dependency closure (pnpm build:web-deps) but oxide-build, a target of its own: each package's dist.
+# The web wallet's dependency closure (pnpm build:web-deps) but oxide-build and aztec-relay-build, a target of their
+# own: each package's dist.
 function web_deps_outputs {
   local d
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
@@ -267,7 +284,8 @@ function web_deps_outputs {
   echo packages/l1-contracts/solidity/out
 }
 function build_web_deps {
-  pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build
+  pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' --filter '!@obsidion/aztec-relay-build' -r --if-present \
+    run build
 }
 function web_deps {
   cached web-deps "${WEB_DEPS_HASH:-$(hash_of web_deps_patterns)}" build_web_deps web_deps_outputs
