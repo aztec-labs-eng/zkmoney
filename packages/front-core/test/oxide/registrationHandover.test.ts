@@ -138,22 +138,32 @@ describe("a registration's sealed resolver shared secret", () => {
     expect(seal).toHaveBeenCalledWith(MSK, { ...context, operator: getAddress(RESOLVER) })
   })
 
-  it.each([
+  const OTHER_KEY: Hex = `0x${"cd".repeat(1665)}`
+  const SHORT_KEY: Hex = `0x${"cd".repeat(1664)}`
+
+  it.each<{ name: string; code: string; published?: Hex | "the operator's"; entryKey: Hex }>([
     {
       name: "the operator publishes no key",
       code: "resolver.operatorKeyMissing",
-      published: false,
+      entryKey: OTHER_KEY,
+    },
+    {
+      name: "the operator publishes a key of another length, which its entry names",
+      code: "resolver.operatorKeyMissing",
+      published: SHORT_KEY,
+      entryKey: SHORT_KEY,
     },
     {
       name: "the operator's entry holds another key's hash",
       code: "resolver.operatorKeyChanged",
-      published: true,
+      published: "the operator's",
+      entryKey: OTHER_KEY,
     },
-  ])("seals nothing when $name", async ({ code, published }) => {
+  ])("seals nothing when $name", async ({ code, published, entryKey }) => {
     const { operatorPublicKey } = await operator
-    const client = registryClient(`0x${"cd".repeat(1665)}`)
+    const key = published === "the operator's" ? operatorPublicKey : published
     await expect(
-      register(client, published ? [recordOf(operatorPublicKey)] : []),
+      register(registryClient(entryKey), key ? [recordOf(key)] : []),
     ).rejects.toMatchObject({ code })
   })
 })

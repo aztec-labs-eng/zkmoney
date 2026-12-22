@@ -3,10 +3,11 @@
  * account's resolver shared secret, sealed to that operator's MLKEM1024-P384 key in the browser.
  * internal-docs/oxide-periphery/resolver-shared-secret.md defines it.
  */
-import { type Address, type Hex, type PublicClient, hexToBytes, sha256 } from "viem"
+import { type Address, type Hex, type PublicClient, hexToBytes, sha256, size } from "viem"
 import type { SipaResolverOperatorRecord } from "@obsidion/sdk"
 import { readResolverOperator } from "@obsidion/l1-contracts/account_metadata_registry.js"
 import {
+  OPERATOR_PUBLIC_KEY_BYTES,
   sealResolverSharedSecret,
   type ResolverSharedSecretContext,
 } from "@obsidion/l1-contracts/resolver_shared_secret.js"
@@ -20,8 +21,9 @@ export type ResolverSharedSecretSealer = (
 ) => Promise<Hex>
 
 /**
- * A sealer that takes the operator's public key from `operatorRecords`, and seals once the key's
- * SHA-256 matches the operator's entry read at seal time. Each seal draws fresh randomness.
+ * A sealer that takes the operator's public key from `operatorRecords`, and seals once the key has
+ * a public key's length and its SHA-256 matches the operator's entry read at seal time. The registry
+ * checks neither. Each seal draws fresh randomness.
  */
 export function createResolverSharedSecretSealer(deps: {
   publicClient: PublicClient
@@ -38,7 +40,8 @@ export function createResolverSharedSecretSealer(deps: {
     ])
     const operator = context.operator.toLowerCase()
     const record = records.find((r) => r.owner.toLowerCase() === operator)
-    if (!record) throw new WalletError("resolver.operatorKeyMissing", context.operator)
+    if (!record || size(record.publicKey) !== OPERATOR_PUBLIC_KEY_BYTES)
+      throw new WalletError("resolver.operatorKeyMissing", context.operator)
     if (sha256(record.publicKey).toLowerCase() !== entry.publicKeyHash.toLowerCase())
       throw new WalletError("resolver.operatorKeyChanged", context.operator)
     return sealResolverSharedSecret(
