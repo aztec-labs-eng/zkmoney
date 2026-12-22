@@ -1477,7 +1477,6 @@ export function WithdrawFlow({
     const { plan: p, chain } = sent
     const bridge = p.route.kind === "bridge"
     const to = p.name ?? shortL1Addr(p.recipient)
-    // Linked on the chain it receives on: a bridge's destination, else Ethereum.
     const toLink = (
       <AddressLink
         address={p.recipient}

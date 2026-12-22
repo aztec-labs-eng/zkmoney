@@ -12,3 +12,16 @@ export const selectLinkWithdrawal = (
   records.find(
     (r) => r.phase !== "failed" && r.intent !== "registration" && r.paylinkId === paylinkId,
   )
+
+/**
+ * Where a cash-out's money went: a recovery pays its L1 recovery target, else the recipient receives
+ * it, on a bridge-out's destination chain.
+ */
+export function withdrawalDestination(
+  record: Pick<WithdrawalRecord, "phase" | "recipient" | "recoveryTarget" | "bridgeOut">,
+): { recipient: string; bridgeOut?: WithdrawalRecord["bridgeOut"] } {
+  const recoveredTo = record.phase === "recovered" ? record.recoveryTarget : undefined
+  return recoveredTo
+    ? { recipient: recoveredTo }
+    : { recipient: record.recipient, bridgeOut: record.bridgeOut }
+}

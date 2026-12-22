@@ -171,7 +171,6 @@ export function SwapExitModal({
   const pays = moved && moveRecoveryPays(moved, move?.price)
   const moveEscrow = moved?.rail === "skyEscrow" ? moved.escrow.address : undefined
   const escrowAddress = moveEscrow ?? swap?.swapEscrow
-  // Linked on the chain it receives on: a bridge-out's destination, else Ethereum.
   const recipientLink = swap && (
     <AddressLink
       address={swap.recipient}

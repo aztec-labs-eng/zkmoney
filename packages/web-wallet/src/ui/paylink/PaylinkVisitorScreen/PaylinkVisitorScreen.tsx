@@ -21,6 +21,7 @@ import { useAnalytics } from "../../../lib/analytics"
 import { usdFigure } from "../../parts/format"
 import { AddressLink } from "../../parts/AddressLink/AddressLink"
 import { useL1Links } from "../../parts/detailRows"
+import { withdrawalDestination } from "@obsidion/wallet-features/paylink/linkWithdrawal"
 import { BalanceSkeleton } from "../../parts/Skeletons"
 import type { EntryOpener } from "../../shell/NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../../shell/NotificationsBell/NotificationsBell"
@@ -404,7 +405,6 @@ function VisitorSummary({
 }) {
   const closed = link.status === "unclaimed" ? undefined : claimWindowCopy.closed[link.status]
   const { contacts } = useContactDirectory()
-  const { recipientUrl } = useL1Links()
   return (
     <>
       <span className="ww-invite-modal-badge">
@@ -437,9 +437,7 @@ function VisitorSummary({
           {withdrawal
             ? fmtNodes(copy.withdrawnTo, {
                 status: withdrawalStatus(withdrawal).label,
-                recipient: (
-                  <AddressLink address={withdrawal.recipient} url={recipientUrl(withdrawal)} />
-                ),
+                recipient: <DestinationLink record={withdrawal} />,
               })
             : closed
             ? closed.caption
@@ -448,6 +446,12 @@ function VisitorSummary({
       )}
     </>
   )
+}
+
+function DestinationLink({ record }: { record: WithdrawalRecord }) {
+  const { recipientUrl } = useL1Links()
+  const destination = withdrawalDestination(record)
+  return <AddressLink address={destination.recipient} url={recipientUrl(destination)} />
 }
 
 type VisitorOption = { disabled: boolean; onClick?: () => void; pending: boolean; note: string }

@@ -1,7 +1,7 @@
 import { l2ExplorerTxEffectsBase } from "@obsidion/front-core"
 import type { Network } from "@obsidion/sdk"
 
-/** Public explorers: the L1s and the bridge's origin chains. Local anvil has none. */
+/** Public explorers: the L1s and the bridge chains, in and out. Local anvil has none. */
 const EXPLORERS: Record<number, string> = {
   1: "https://etherscan.io",
   11155111: "https://sepolia.etherscan.io",

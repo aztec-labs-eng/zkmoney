@@ -61,7 +61,6 @@ export function WithdrawalExitModal({
   const analytics = useAnalytics()
   const amount = `${record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
   const { l1AddressUrl, recipientUrl } = useL1Links()
-  // Linked on the chain it receives on: a bridge-out's destination, else Ethereum.
   const recipient = (
     <AddressLink
       address={record.recipient}

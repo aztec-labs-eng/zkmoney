@@ -8,6 +8,8 @@ import {
 } from "@obsidion/front-core"
 import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+import { chainTxUrl } from "../../lib/explorer"
+import { fmt } from "../../lib/fmt"
 import { useL1Links, whenLabel } from "../parts/detailRows"
 import { shortAddr, tokenAmount, usdFigure } from "../parts/format"
 import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
@@ -16,6 +18,7 @@ import { Modal } from "../parts/Modal"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
 import { withdrawalStatus } from "../withdraw/WithdrawalDetailModal"
 import { withdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { withdrawalDestination } from "@obsidion/wallet-features/paylink/linkWithdrawal"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import copy from "@obsidion/wallet-features/paylink/ClaimProgressModal/ClaimProgressModal.copy"
@@ -67,17 +70,27 @@ export function ClaimProgressModal({
     delivered && swap?.estimate
       ? `${tokenAmount(swap.estimate.outDisplay)} ${asset.symbol}`
       : heldInEscrow ?? usdFigure(withdrawalAmounts(record).netDisplay)
-  // A recovery pays an L1 address; else the money lands with the recipient, on a bridge-out's
-  // destination chain.
-  const recoveredTo = recovered ? record.recoveryTarget : undefined
-  const bridgeOut = recoveredTo ? undefined : record.bridgeOut
-  const destination = { recipient: recoveredTo ?? record.recipient, bridgeOut }
-  const l1Hash = delivered
-    ? record.swapExecuteTxHash ?? record.finalizeTxHash
-    : recovered
-    ? record.recoveryTxHash ?? record.finalizeTxHash
-    : record.finalizeTxHash
-  const l1Url = l1Hash ? l1TxUrl(l1Hash) : undefined
+  const destination = withdrawalDestination(record)
+  const { bridgeOut } = destination
+  // A delivered bridge-out's last tx is its fill, on the destination chain; every other one is on L1.
+  const fillHash = delivered ? bridgeOut?.fillTxHash : undefined
+  const txHash =
+    fillHash ??
+    (delivered
+      ? record.swapExecuteTxHash ?? record.finalizeTxHash ?? record.l1TxHash
+      : recovered
+      ? record.recoveryTxHash ?? record.finalizeTxHash
+      : record.finalizeTxHash)
+  const txUrl =
+    fillHash && bridgeOut
+      ? chainTxUrl(bridgeOut.chainId, fillHash)
+      : txHash
+      ? l1TxUrl(txHash)
+      : undefined
+  const viewTx =
+    fillHash && bridgeOut
+      ? fmt(copy.viewOnChain, { chain: bridgeOut.chainName })
+      : copy.viewOnEtherscan
 
   return (
     <Modal
@@ -146,14 +159,14 @@ export function ClaimProgressModal({
           </div>
           <div className="ww-deposit__fact">
             <span>{copy.txHash}</span>
-            {l1Hash && l1Url ? (
+            {txHash && txUrl ? (
               <b>
-                <a href={l1Url} target="_blank" rel="noreferrer">
-                  {copy.viewOnEtherscan} <Icon name="arrow-square-out" size={16} />
+                <a href={txUrl} target="_blank" rel="noreferrer">
+                  {viewTx} <Icon name="arrow-square-out" size={16} />
                 </a>
               </b>
             ) : (
-              <b>{l1Hash ? shortAddr(l1Hash) : "--"}</b>
+              <b>{txHash ? shortAddr(txHash) : "--"}</b>
             )}
           </div>
           <hr className="ww-divider" />

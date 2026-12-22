@@ -19,5 +19,7 @@ export default {
   date: "Date",
   txHash: "Transaction ID",
   viewOnEtherscan: "View on Etherscan",
+  /** A bridge-out's fill, on its destination chain's explorer. Proposed. */
+  viewOnChain: "View on {chain} explorer",
   status: "Status",
 } as const
