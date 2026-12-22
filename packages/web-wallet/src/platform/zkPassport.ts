@@ -60,7 +60,13 @@ function withRequirements(builder: QueryBuilder, requirements: PolicyRequirement
   return builder
 }
 
-export function browserZkPassport(network: Network): PlatformZkPassport {
+/** zkPassport's SDK, loaded when a request first needs it. */
+export type LoadZkPassportSdk = () => Promise<typeof import("@zkpassport/sdk")>
+
+export function browserZkPassport(
+  network: Network,
+  loadSdk: LoadZkPassportSdk = () => import("@zkpassport/sdk"),
+): PlatformZkPassport {
   return {
     async open({ account, policy, domain, devMode, name, purpose, resume }, signal) {
       const chain = AZTEC_NETWORKS[network]
@@ -70,9 +76,7 @@ export function browserZkPassport(network: Network): PlatformZkPassport {
       const { faceMatch } = policy.requirements
       if (faceMatch !== "strict" && !(devMode && faceMatch === "regular"))
         throw new WalletError("config.invalid", `no salted identifier with face match ${faceMatch}`)
-      const { ZKPassport, NullifierType, VerificationMethod, VerificationTier } = await import(
-        "@zkpassport/sdk"
-      )
+      const { ZKPassport, NullifierType, VerificationMethod, VerificationTier } = await loadSdk()
       const zk = new ZKPassport(domain)
       const accepted = {
         governmentSigned: VerificationTier.GOVERNMENT_SIGNED,

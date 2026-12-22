@@ -1,21 +1,21 @@
 // @vitest-environment node
 /** What the browser's zkPassport request asks for, and which open request it takes up again. */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import type { CredentialPolicy } from "@obsidion/sdk"
-import { browserZkPassport } from "../../src/platform/zkPassport"
+import { browserZkPassport, type LoadZkPassportSdk } from "../../src/platform/zkPassport"
 
 const ACCOUNT = `0x${"0b".repeat(32)}`
 const OTHER = `0x${"0c".repeat(32)}`
 
-const opened = vi.hoisted(() => ({
+const opened = {
   options: [] as Record<string, unknown>[],
   queries: [] as Record<string, unknown>[],
-}))
+}
 
 // The SDK's own query builder, with no bridge behind the request.
-vi.mock("@zkpassport/sdk", async (load) => {
-  const sdk = await load<typeof import("@zkpassport/sdk")>()
+const loadSdk = async () => {
+  const sdk = await import("@zkpassport/sdk")
   type KeyPair = { privateKey: Uint8Array; publicKey: Uint8Array }
   class ZKPassport {
     private keys?: KeyPair
@@ -49,7 +49,7 @@ vi.mock("@zkpassport/sdk", async (load) => {
     cancelRequest = () => {}
   }
   return { ...sdk, ZKPassport }
-})
+}
 
 const POLICY: CredentialPolicy = {
   credentials: `0x${"0e".repeat(32)}`,
@@ -67,7 +67,7 @@ const POLICY: CredentialPolicy = {
 }
 
 const open = (policy = POLICY, resume?: string, account = ACCOUNT, devMode = true) =>
-  browserZkPassport(Network.TESTNET).open(
+  browserZkPassport(Network.TESTNET, loadSdk as unknown as LoadZkPassportSdk).open(
     {
       account,
       policy,
