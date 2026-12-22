@@ -56,7 +56,8 @@ export function userRecordStateHash(record?: UserRecordArg): Hex {
 
 /**
  * A write that creates the record or changes its shared secret commitment or operator takes the shared secret's handover
- * (`sealResolverSharedSecret` in resolver_shared_secret.ts). Any other write takes none.
+ * (`sealResolverSharedSecret` in resolver_shared_secret.ts). Any other write takes none, or a handover that re-seals the
+ * same shared secret.
  */
 export function encodeSetUserRecord(user: Address, record: UserRecordArg, handover: Hex = '0x'): Hex {
   return encodeFunctionData({
@@ -74,7 +75,10 @@ export function encodeUpdateL2Address(user: Address, l2Address: Hex, rollupVersi
   });
 }
 
-/** Moves the user to `resolverOperator` with a new shared secret, whose handover is sealed to that operator. */
+/**
+ * Moves the user to `resolverOperator` with a new shared secret, or re-seals the current one, with a handover sealed to
+ * that operator.
+ */
 export function encodeUpdateResolution(
   user: Address,
   resolverOperator: Address,

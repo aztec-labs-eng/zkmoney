@@ -88,6 +88,8 @@ contract AccountMetadataRegistry {
     require(record.sharedSecretCommitment != bytes32(0), Errors.AccountMetadataRegistry__UserRecordNotFound(user));
   }
 
+  // solhint-disable-next-line oxide/no-comments
+  /// @dev A new commitment or operator needs a handover. Any write may carry one, to re-seal the same shared secret.
   function _checkHandover(
     UserRecord storage current,
     address resolverOperator,
@@ -95,11 +97,11 @@ contract AccountMetadataRegistry {
     bytes calldata handover
   ) internal view returns (bool sealsSharedSecret) {
     require(sharedSecretCommitment != bytes32(0), Errors.AccountMetadataRegistry__ZeroSharedSecretCommitment());
-    sealsSharedSecret =
-      current.sharedSecretCommitment != sharedSecretCommitment || current.resolverOperator != resolverOperator;
-    uint256 expected = sealsSharedSecret ? HANDOVER_BYTES : 0;
+    sealsSharedSecret = handover.length != 0 || current.sharedSecretCommitment != sharedSecretCommitment
+      || current.resolverOperator != resolverOperator;
     require(
-      handover.length == expected, Errors.AccountMetadataRegistry__InvalidHandoverLength(expected, handover.length)
+      !sealsSharedSecret || handover.length == HANDOVER_BYTES,
+      Errors.AccountMetadataRegistry__InvalidHandoverLength(HANDOVER_BYTES, handover.length)
     );
   }
 

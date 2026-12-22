@@ -131,7 +131,7 @@ contract OverwriteRecordTest is UserRecordsTestBase {
     _setUserRecord(userAddr, _recordFixture());
   }
 
-  function test_keepingTheSharedSecretTakesNoHandover() public {
+  function test_keepingTheSharedSecretNeedsNoHandover() public {
     AccountMetadataRegistry.UserRecord memory next = _recordFixture();
     next.l2Address = keccak256("alice-l2-v2");
     next.rollupVersion = ROLLUP_VERSION + 1;
@@ -144,10 +144,23 @@ contract OverwriteRecordTest is UserRecordsTestBase {
     assertEq(vm.getRecordedLogs().length, 1);
   }
 
-  function test_keepingTheSharedSecretRefusesAHandover() public {
-    _expectHandoverLength(0, HANDOVER_BYTES);
+  function test_keepingTheSharedSecretReSealsItWithAHandover() public {
+    bytes memory handover = _handover("handover-v2");
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverSharedSecretSealed(userAddr, resolverOperatorAddr, handover);
     vm.prank(userAddr);
-    metadataRegistry.setUserRecord(userAddr, _recordFixture(), _handover());
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), handover);
+
+    _assertStored(userAddr, _recordFixture());
+  }
+
+  function testFuzz_aReSealRequiresTheExactHandoverLength(uint256 length) public {
+    length = bound(length, 1, 2 * HANDOVER_BYTES);
+    vm.assume(length != HANDOVER_BYTES);
+    _expectHandoverLength(HANDOVER_BYTES, length);
+    vm.prank(userAddr);
+    metadataRegistry.setUserRecord(userAddr, _recordFixture(), new bytes(length));
   }
 
   function test_newSharedSecretCommitmentRequiresAHandover() public {
@@ -258,15 +271,23 @@ contract RecordUpdatesTest is UserRecordsTestBase {
   }
 
   function test_updateResolution_requiresTheExactHandoverLength() public {
-    _expectHandoverLength(HANDOVER_BYTES, HANDOVER_BYTES - 1);
-    vm.prank(userAddr);
-    metadataRegistry.updateResolution(userAddr, resolverOperatorAddr, keccak256("x"), new bytes(HANDOVER_BYTES - 1));
+    bytes32[2] memory commitments = [keccak256("x"), USER_SHARED_SECRET_COMMITMENT];
+    for (uint256 i = 0; i < commitments.length; i++) {
+      _expectHandoverLength(HANDOVER_BYTES, HANDOVER_BYTES - 1);
+      vm.prank(userAddr);
+      metadataRegistry.updateResolution(userAddr, resolverOperatorAddr, commitments[i], new bytes(HANDOVER_BYTES - 1));
+    }
   }
 
-  function test_updateResolution_refusesAHandoverForTheSameSharedSecret() public {
-    _expectHandoverLength(0, HANDOVER_BYTES);
+  function test_updateResolution_reSealsTheSameSharedSecret() public {
+    bytes memory handover = _handover("handover-v2");
+
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverSharedSecretSealed(userAddr, resolverOperatorAddr, handover);
     vm.prank(userAddr);
-    metadataRegistry.updateResolution(userAddr, resolverOperatorAddr, USER_SHARED_SECRET_COMMITMENT, _handover());
+    metadataRegistry.updateResolution(userAddr, resolverOperatorAddr, USER_SHARED_SECRET_COMMITMENT, handover);
+
+    _assertStored(userAddr, _recordFixture());
   }
 
   function test_updateResolution_revertsOnZeroSharedSecretCommitment() public {
