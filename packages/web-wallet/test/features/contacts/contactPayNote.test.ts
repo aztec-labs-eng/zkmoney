@@ -2,7 +2,7 @@
  * The note typed on the pay form must reach its carriers — for a request the requests store, for a send the on-chain `Transfer.meta` (via sendTokenSponsored's memo option)
  * and the send's operation, which takes what its row shows before proving and advances in place.
  */
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { closeTestSession } from "../../support/page"
 import { TxInFlightError, WalletError } from "@obsidion/core/errors"
 import {
@@ -18,7 +18,6 @@ import { operationRecord, testOperations } from "../../support/operations"
 import { setIdentity } from "../../support/identity"
 
 const h = vi.hoisted(() => ({
-  requestAdd: undefined as unknown as MockInstance,
   sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
   addEntry: vi.fn(async (_entry: object) => {}),
   mergeContact: vi.fn(async (entry: object) => entry),
@@ -104,7 +103,6 @@ beforeEach(async () => {
   })
   assignReads(session.page.chain, registry)
   await setIdentity({ handle: "bob" })
-  h.requestAdd = vi.spyOn(session.requests, "add")
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -198,7 +196,7 @@ describe("contact pay note", () => {
     screen.abort()
 
     await expect(requested).rejects.toMatchObject({ code: "aborted" })
-    expect(h.requestAdd).not.toHaveBeenCalled()
+    expect(await session.requests.all()).toEqual([])
   })
 
   it("asks for the wallet, so a request goes on a page that never asked", async () => {
@@ -220,7 +218,7 @@ describe("contact pay note", () => {
 
     await requested
     expect(page.walletWanted.get()).toBe(true)
-    expect(h.requestAdd).toHaveBeenCalledOnce()
+    expect(await session.requests.all()).toHaveLength(1)
   })
 
   it("persists a send note in the same write as the transaction row", async () => {
