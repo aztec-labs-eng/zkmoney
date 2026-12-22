@@ -19,7 +19,7 @@ const callTo = (to: AztecAddress) =>
     hideMsgSender: false,
     isStatic: false,
     args: [],
-    returnTypes: [],
+    returnType: undefined,
   })
 
 it("reads whether the account subscribed only once the message before it landed", async () => {

@@ -100,9 +100,11 @@ describe("requestFromContact", () => {
     const { id } = await done
     await w.failed(`request_${id}`)
 
-    w.session.page.chain.resolveTag = async () => {
+    const { chain } = w.session.page
+    const resolve = chain.resolveTag
+    chain.resolveTag = async (...args) => {
       await w.requests.cancel(id, NOW)
-      return { status: "resolved", l2Address: ALICE }
+      return resolve(...args)
     }
     await expect(retryRequestById(w.session, id)).rejects.toThrow()
     expect((await w.requests.get(id))?.status).toBe("cancelled")
