@@ -19,10 +19,12 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   addressFacts,
+  factsUnread,
   selectAddressFactsRead,
   selectDepositFunders,
   verdictFromFacts,
   type AddressFacts,
+  type AddressFactsRead,
   type FreshAddressVerdict,
 } from "../src/addressFacts"
 
@@ -264,5 +266,28 @@ describe("selectAddressFactsRead", () => {
   it("leaves the name unread when its read failed", () => {
     const result = read(ANSWERED, NAME_DOWN)
     expect(result.kind === "read" && result.facts.ensName).toBeUndefined()
+  })
+})
+
+describe("factsUnread", () => {
+  const facts: AddressFacts = {
+    code: false,
+    nonce: 0,
+    balance: 0n,
+    ensName: null,
+    local: null,
+    withdrawals: 0,
+    localRead: true,
+  }
+
+  it.each<[string, boolean, AddressFactsRead]>([
+    ["every read answered", false, { kind: "read", facts }],
+    ["no nonce", true, { kind: "read", facts: { ...facts, nonce: undefined } }],
+    ["no balance", true, { kind: "read", facts: { ...facts, balance: undefined } }],
+    ["no code", true, { kind: "read", facts: { ...facts, code: undefined } }],
+    ["a late read", true, { kind: "timeout" }],
+    ["a read in flight", false, { kind: "checking" }],
+  ])("%s -> %s", (_, unread, read) => {
+    expect(factsUnread(read)).toBe(unread)
   })
 })

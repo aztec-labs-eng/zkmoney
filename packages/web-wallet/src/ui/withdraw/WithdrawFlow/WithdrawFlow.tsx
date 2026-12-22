@@ -22,7 +22,6 @@ import {
   NumberedStepRow,
   PrimaryGradientButton,
   RowChevron,
-  Spinner,
 } from "@obsidion/web-ds"
 import { useAnalytics } from "../../../lib/analytics"
 import { fmt, fmtNodes } from "../../../lib/fmt"
@@ -60,7 +59,8 @@ import { ModalSteps } from "../../parts/Modal"
 import { Hops, MoveReview } from "../../parts/MoveReview/MoveReview"
 import { useProvingOutcome } from "../../parts/hooks"
 import { DepositFact } from "../../parts/DepositFact"
-import { ScreeningBlockedReport, ScreeningNotice, useScreenedAddress } from "../../parts/screening"
+import { AddressPrivacy } from "../../parts/AddressPrivacy/AddressPrivacy"
+import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { Warning } from "../../parts/Warning"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -70,7 +70,6 @@ import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import { WalletPill } from "../../parts/flow/WalletPill/WalletPill"
 import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
 import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
-import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice } from "../../limits/publicLimit"
 import {
   useCurrentOperation,
@@ -92,7 +91,7 @@ import type {
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
-import { verdictFromFacts } from "@obsidion/wallet-features/addressFacts"
+import { factsUnread, verdictFromFacts } from "@obsidion/wallet-features/addressFacts"
 import { useAddressFacts } from "@obsidion/wallet-features/flows/useAddressFacts"
 import {
   ETHERFI_RECEIVE_ASSETS,
@@ -109,9 +108,6 @@ import {
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
 } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
-import { PrivacyRingIcon } from "../../parts/PrivacyBadge/PrivacyBadge"
-import privacyCopy from "@obsidion/wallet-features/PrivacyBadge.copy"
-import type { PrivacyRing } from "@obsidion/wallet-features/privacyRing"
 import { FASTER_BLOCKED_COPY } from "../speedChoice"
 import type {
   SpeedChoice,
@@ -175,27 +171,10 @@ const READ_WAIT_MS = 5_000
 const dollars = (atomic?: bigint) =>
   atomic === undefined ? copy.unpriced : usdFigure(formatUnits(atomic, DEFAULT_DECIMALS))
 
-const SEGMENTS = ["activity", "linked", "identity"] as const
-
-/** One phrase per segment that answered, as a sentence. */
-function privacySummary(ring: PrivacyRing): string | undefined {
-  const [first, second, third] = SEGMENTS.filter((s) => ring[s] !== "unknown").map((s, i) => {
-    const pair = i === 0 ? copy.privacy.lead[s] : copy.privacy[s]
-    return ring[s] === "clear" ? pair.clear : pair.weak
-  })
-  const { summary } = copy.privacy
-  if (third !== undefined) return fmt(summary.three, { first: first!, second: second!, third })
-  if (second !== undefined) return fmt(summary.two, { first: first!, second })
-  return first !== undefined ? fmt(summary.one, { first }) : undefined
-}
-
 const ETHERFI_TONE: Record<
   Exclude<EtherfiAddressVerdict["kind"], "idle" | "checking">,
   "success" | "warning" | "error"
 > = { confirmed: "success", account: "warning", rejected: "error", unknown: "warning" }
-
-const UNRATED: PrivacyRing = { linked: "unknown", activity: "unknown", identity: "unknown" }
-const CLEAR: PrivacyRing = { linked: "clear", activity: "clear", identity: "clear" }
 
 /** An address with its first and last four hex characters picked out. */
 function AddressParts({ address }: { address: Address }) {
@@ -377,10 +356,7 @@ export function WithdrawFlow({
   const screenFailed = screenStatus === "error" || screenStatus === "timeout"
   // An unanswered read leaves the rating unknown; only screening blocks Continue. ether.fi
   // unanswered reads as not ether.fi and says nothing.
-  const readFailed =
-    read.kind === "timeout" ||
-    (!!facts &&
-      (facts.code === undefined || facts.nonce === undefined || facts.balance === undefined))
+  const readFailed = factsUnread(read)
   const retryReads = () => {
     if (readFailed) factsRead.retry()
     if (etherfiRead === "unknown") etherfiCheck.retry()
@@ -653,17 +629,13 @@ export function WithdrawFlow({
   )
 
   const addressStep = () => {
-    const explorer = target ? l1AddressUrl(target) : undefined
-    const summary = privacy && privacySummary(privacy.ring)
     const blocked = screenStatus === "blocked"
     const failed = screenFailed || readFailed
     const answered = !!target && !reading && !blocked && !failed
     // A known destination is named in place of the rating.
     const known = answered ? knownDestination({ etherfi: etherfiCash }) : undefined
-    const knownCopy = known && copy.address.known[known]
     // Only a high rating or a known destination tints the field.
     const high = answered && (!!known || privacy?.level === "High")
-    const result = answered && !known && privacy
     return card(
       copy.title,
       <>
@@ -718,68 +690,15 @@ export function WithdrawFlow({
             )}
           </div>
           {target && (
-            <div
-              className={styles.privacy}
-              data-level={
-                reading
-                  ? undefined
-                  : blocked
-                  ? "blocked"
-                  : failed
-                  ? "error"
-                  : known
-                  ? "High"
-                  : privacy?.level
-              }
-            >
-              <span className={styles.privacyHead}>
-                <span className={styles.privacyIcon}>
-                  {reading || (!blocked && !failed && !known && !privacy) ? (
-                    <Spinner size={16} />
-                  ) : blocked || failed ? (
-                    <Icon name="alert-triangle" size={18} color="currentColor" />
-                  ) : (
-                    <PrivacyRingIcon ring={known ? CLEAR : privacy?.ring ?? UNRATED} />
-                  )}
-                </span>
-                {reading
-                  ? copy.address.historyChecking
-                  : blocked
-                  ? screened.verdict?.reason?.message ?? copy.address.screening.blocked
-                  : failed
-                  ? copy.address.screening.unreachable
-                  : knownCopy
-                  ? knownCopy.title
-                  : privacy
-                  ? privacyCopy.meter[privacy.level]
-                  : copy.address.historyChecking}
-              </span>
-              {!reading && blocked && screened.verdict && (
-                <ScreeningBlockedReport address={screened.verdict.address} flow="withdraw" />
-              )}
-              {failed && !blocked && !reading && (
-                <p className={styles.privacyRetry}>
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-deposit-sheet__check"
-                    onClick={retryReads}
-                  >
-                    {copy.address.screening.retry}
-                    <img src={loopRightIcon} alt="" width={11} height={11} />
-                  </button>
-                </p>
-              )}
-              {knownCopy && <p>{knownCopy.body}</p>}
-              {result && summary && <p>{summary}</p>}
-              {result && explorer && (
-                <p>
-                  {copy.address.etherscan}{" "}
-                  <a href={explorer} target="_blank" rel="noreferrer">
-                    {copy.address.openEtherscan} <Icon name="arrow-square-out" size={12} />
-                  </a>
-                </p>
-              )}
-            </div>
+            <AddressPrivacy
+              reading={reading}
+              blocked={blocked ? screened.verdict : null}
+              failed={failed}
+              known={known}
+              privacy={privacy}
+              explorer={l1AddressUrl(target)}
+              onRetry={retryReads}
+            />
           )}
           {typed && (
             <div className="ww-withdraw__field">
