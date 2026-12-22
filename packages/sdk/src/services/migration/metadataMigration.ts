@@ -304,10 +304,6 @@ export function serializeRecordUpdate({
   return JSON.stringify({ update, expectedStateHash, assertion }, bigintJson)
 }
 
-/**
- * A saved record update, re-derived from the trusted context: saved calldata never chooses the
- * registry, record, recipient or fees. Any difference is a stale plan.
- */
 /** The handover a saved `setUserRecord` posts, or none when the write is another one. */
 function savedHandover(data: Hex): Hex {
   try {
@@ -318,6 +314,10 @@ function savedHandover(data: Hex): Hex {
   }
 }
 
+/**
+ * A saved record update, re-derived from the trusted context: saved calldata never chooses the
+ * registry, record, recipient or fees. Any difference is a stale plan.
+ */
 export async function restoreRecordUpdate(
   raw: string,
   context: Omit<RecordUpdateContext, "sealResolverSharedSecret">,
