@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { describe, expect, it, vi } from 'vitest';
 import { type PublicClient, type WalletClient, decodeFunctionData, keccak256, sha256, toHex, zeroHash } from 'viem';
 
@@ -75,15 +73,5 @@ describe('the registry calldata', () => {
       functionName: 'setResolverOperator',
       args: [{ ...entry, publicKeyHash: sha256(key) }, key],
     });
-  });
-});
-
-describe('the registry and resolver_shared_secret.ts', () => {
-  const source = readFileSync(new URL('../solidity/src/periphery/AccountMetadataRegistry.sol', import.meta.url), 'utf8');
-  const constant = (name: string) => Number(source.match(new RegExp(`${name} = (\\d+);`))?.[1]);
-
-  it('take a handover and a public key of the same lengths', () => {
-    expect(constant('HANDOVER_BYTES')).toBe(RESOLVER_SHARED_SECRET_HANDOVER_BYTES);
-    expect(constant('PUBLIC_KEY_BYTES')).toBe(OPERATOR_PUBLIC_KEY_BYTES);
   });
 });

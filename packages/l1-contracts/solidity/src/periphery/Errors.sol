@@ -114,9 +114,6 @@ library Errors {
   error AccountMetadataRegistry__UserRecordNotFound(address user);
   error AccountMetadataRegistry__ResolverOperatorNotFound(address resolverOperator);
   error AccountMetadataRegistry__ZeroSharedSecretCommitment();
-  error AccountMetadataRegistry__InvalidHandoverLength(uint256 expected, uint256 actual);
-  error AccountMetadataRegistry__InvalidPublicKeyLength(uint256 expected, uint256 actual);
-  error AccountMetadataRegistry__PublicKeyHashMismatch(bytes32 expected, bytes32 actual);
   error AccountMetadataRegistry__EmptyResolverOperatorURL();
   error AccountMetadataRegistry__EmptyOxidePortal();
   error AccountMetadataRegistry__EmptyResolverOperatorL2Address();

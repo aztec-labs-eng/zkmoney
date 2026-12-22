@@ -86,27 +86,17 @@ contract ResolverOperatorsTest is RegistriesTestBase {
     metadataRegistry.setResolverOperator(entry, _publicKey());
   }
 
-  function testFuzz_revertsOnAPublicKeyOfAnotherLength(uint256 length) public {
+  function testFuzz_storesTheEntryAndEmitsTheKeyAsGiven(uint256 length) public {
     length = bound(length, 0, 2 * PUBLIC_KEY_BYTES);
-    vm.assume(length != PUBLIC_KEY_BYTES);
     bytes memory key = new bytes(length);
     AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
-    entry.publicKeyHash = sha256(key);
-    vm.prank(resolverOperatorAddr);
-    vm.expectRevert(
-      abi.encodeWithSelector(Errors.AccountMetadataRegistry__InvalidPublicKeyLength.selector, PUBLIC_KEY_BYTES, length)
-    );
-    metadataRegistry.setResolverOperator(entry, key);
-  }
+    entry.publicKeyHash = keccak256("another key's hash");
 
-  function test_revertsWhenTheHashIsNotTheKeys() public {
-    bytes memory key = _publicKey("public-key-2");
-    AccountMetadataRegistry.ResolverOperator memory entry = _resolverOperatorFixture();
-    bytes memory expectedError = abi.encodeWithSelector(
-      Errors.AccountMetadataRegistry__PublicKeyHashMismatch.selector, sha256(key), entry.publicKeyHash
-    );
+    vm.expectEmit(address(metadataRegistry));
+    emit AccountMetadataRegistry.ResolverOperatorUpdated(resolverOperatorAddr, entry, key);
     vm.prank(resolverOperatorAddr);
-    vm.expectRevert(expectedError);
     metadataRegistry.setResolverOperator(entry, key);
+
+    assertEq(metadataRegistry.getResolverOperator(resolverOperatorAddr).publicKeyHash, entry.publicKeyHash);
   }
 }

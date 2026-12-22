@@ -9,9 +9,6 @@ contract AccountMetadataRegistry {
   event ResolverOperatorUpdated(address indexed resolverOperator, ResolverOperator entry, bytes publicKey);
   event ResolverSharedSecretSealed(address indexed user, address indexed resolverOperator, bytes handover);
 
-  uint256 public constant HANDOVER_BYTES = 1714;
-  uint256 public constant PUBLIC_KEY_BYTES = 1665;
-
   struct UserRecord {
     bytes32 l2Address;
     uint256 rollupVersion;
@@ -38,11 +35,10 @@ contract AccountMetadataRegistry {
 
   function setUserRecord(address user, UserRecord calldata record, bytes calldata handover) external {
     _checkMsgSenderAuthorizedToUpdate(user);
-    bool sealsSharedSecret =
-      _checkHandover(userRecords[user], record.resolverOperator, record.sharedSecretCommitment, handover);
+    _checkSharedSecretCommitment(record.sharedSecretCommitment);
     userRecords[user] = record;
     emit UserRecordUpdated(user, record);
-    if (sealsSharedSecret) emit ResolverSharedSecretSealed(user, record.resolverOperator, handover);
+    if (handover.length != 0) emit ResolverSharedSecretSealed(user, record.resolverOperator, handover);
   }
 
   function updateL2Address(address user, bytes32 l2Address, uint256 rollupVersion) external {
@@ -61,11 +57,11 @@ contract AccountMetadataRegistry {
   ) external {
     _checkMsgSenderAuthorizedToUpdate(user);
     UserRecord storage record = _getUserRecordStorage(user);
-    bool sealsSharedSecret = _checkHandover(record, resolverOperator, sharedSecretCommitment, handover);
+    _checkSharedSecretCommitment(sharedSecretCommitment);
     record.sharedSecretCommitment = sharedSecretCommitment;
     record.resolverOperator = resolverOperator;
     emit UserRecordUpdated(user, record);
-    if (sealsSharedSecret) emit ResolverSharedSecretSealed(user, resolverOperator, handover);
+    if (handover.length != 0) emit ResolverSharedSecretSealed(user, resolverOperator, handover);
   }
 
   function getUserRecord(address user) external view returns (UserRecord memory) {
@@ -88,34 +84,14 @@ contract AccountMetadataRegistry {
     require(record.sharedSecretCommitment != bytes32(0), Errors.AccountMetadataRegistry__UserRecordNotFound(user));
   }
 
-  // solhint-disable-next-line oxide/no-comments
-  /// @dev A new commitment or operator needs a handover. Any write may carry one, to re-seal the same shared secret.
-  function _checkHandover(
-    UserRecord storage current,
-    address resolverOperator,
-    bytes32 sharedSecretCommitment,
-    bytes calldata handover
-  ) internal view returns (bool sealsSharedSecret) {
+  function _checkSharedSecretCommitment(bytes32 sharedSecretCommitment) internal pure {
     require(sharedSecretCommitment != bytes32(0), Errors.AccountMetadataRegistry__ZeroSharedSecretCommitment());
-    sealsSharedSecret = handover.length != 0 || current.sharedSecretCommitment != sharedSecretCommitment
-      || current.resolverOperator != resolverOperator;
-    require(
-      !sealsSharedSecret || handover.length == HANDOVER_BYTES,
-      Errors.AccountMetadataRegistry__InvalidHandoverLength(HANDOVER_BYTES, handover.length)
-    );
   }
 
   function setResolverOperator(ResolverOperator calldata entry, bytes calldata publicKey) external {
     if (bytes(entry.url).length == 0) revert Errors.AccountMetadataRegistry__EmptyResolverOperatorURL();
     if (entry.oxidePortal == address(0)) revert Errors.AccountMetadataRegistry__EmptyOxidePortal();
     if (entry.l2Address == bytes32(0)) revert Errors.AccountMetadataRegistry__EmptyResolverOperatorL2Address();
-    if (publicKey.length != PUBLIC_KEY_BYTES) {
-      revert Errors.AccountMetadataRegistry__InvalidPublicKeyLength(PUBLIC_KEY_BYTES, publicKey.length);
-    }
-    bytes32 keyHash = sha256(publicKey);
-    if (entry.publicKeyHash != keyHash) {
-      revert Errors.AccountMetadataRegistry__PublicKeyHashMismatch(keyHash, entry.publicKeyHash);
-    }
 
     resolverOperators[msg.sender] = entry;
     emit ResolverOperatorUpdated(msg.sender, entry, publicKey);

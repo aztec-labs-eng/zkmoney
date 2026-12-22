@@ -299,12 +299,6 @@ contract AddPasskeySIPATest is AddPasskeySIPAFixture {
     }
   }
 
-  function test_anAddThatChangesTheSharedSecretCommitmentReverts() public {
-    AddPasskeyIntent memory intent = _addIntent();
-    intent.record.sharedSecretCommitment = keccak256("another-shared-secret-commitment");
-    _expectAddNotRun(intent, abi.encodeWithSelector(Errors.AddPasskeySIPA__RecordNotSet.selector));
-  }
-
   function test_anAddIntoARegistryWithoutTheRecordReverts() public {
     AccountMetadataRegistry empty = new AccountMetadataRegistry(INameRegistry(address(nameRegistry)));
     vm.prank(OWNER);

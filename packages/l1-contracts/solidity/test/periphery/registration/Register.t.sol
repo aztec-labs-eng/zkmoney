@@ -279,20 +279,6 @@ contract RegisterTest is RegistrationTestBase {
     sipa.sweep(address(underlying), relayer, registrationData, proofs);
   }
 
-  function test_aConsentedHandoverOfAnotherLengthReverts() external {
-    bytes memory short = HandoverFixtures.bytesOf("handover", HandoverFixtures.HANDOVER_BYTES - 1);
-    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) = _registrationWithHandover(short, short);
-
-    vm.expectRevert(
-      abi.encodeWithSelector(
-        Errors.AccountMetadataRegistry__InvalidHandoverLength.selector,
-        HandoverFixtures.HANDOVER_BYTES,
-        HandoverFixtures.HANDOVER_BYTES - 1
-      )
-    );
-    sipa.sweep(address(underlying), relayer, registrationData, proofs);
-  }
-
   function test_registerWithMoreKeysThanTheMaxReverts() external {
     uint256 max = registrationSIPAImplementation.R1_INSTALL_MAX_KEYS();
     (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
