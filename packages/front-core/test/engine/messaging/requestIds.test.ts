@@ -105,17 +105,10 @@ describe("a request id and the send that paid it", () => {
   it.each([
     ["canonical", CANONICAL],
     ["case-only", CASE_ONLY],
-  ])("a %s id reads paid where it was paid and after a rebuild", async (_, id) => {
-    const paying = await installation(id)
-    const rebuilding = await installation(id)
-    expect(await paying([sent(id)])).toBe("fulfilled")
-    expect(await rebuilding(await rebuiltSend(id))).toBe("fulfilled")
-  })
-
-  it.each([
+    // Spellings an older build stored.
     ["short", SHORT],
     ["63-digit", DIGITS_63],
-  ])("an older build's request under a %s id reads paid after a rebuild", async (_, id) => {
+  ])("a %s id reads paid where it was paid and after a rebuild", async (_, id) => {
     const paying = await installation(id)
     const rebuilding = await installation(id)
     expect(await paying([sent(id)])).toBe("fulfilled")

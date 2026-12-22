@@ -4,7 +4,7 @@ import { expect, test, type Page } from "../support/test"
 import { addVirtualAuthenticator, FLOW_TIMEOUT, forwardBrowserProblems } from "../support/browser"
 import { mineBlocks } from "../support/chain"
 import { onboard } from "../support/onboarding"
-import { depositIntoWallet, navigateTo } from "../support/wallet"
+import { depositIntoWallet } from "../support/wallet"
 
 /**
  * Asking a person for funds, between two wallets in two browser profiles. Every message is an
@@ -87,7 +87,7 @@ test("a person is asked, declines one request and pays the other, then gets a sh
   await appears(bubble(requester.page, "Dinner").getByText(/Paid/))
 
   // A split tells its tagged payer in the transaction that publishes it.
-  await navigateTo(requester.page, "Portfolio")
+  await requester.page.getByRole("link", { name: "zk.money home" }).click()
   await requester.page.getByRole("button", { name: /^Split a bill/ }).click()
   await requester.page.getByLabel("Bill total").fill("20")
   await requester.page.getByLabel("Note (optional)").fill("Cabin")
@@ -112,7 +112,7 @@ test("a payer with no account says they paid a share their own way, and the requ
   const { page } = await person(browser, baseURL, "vr")
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
 
-  await navigateTo(page, "Portfolio")
+  await page.getByRole("link", { name: "zk.money home" }).click()
   await page.getByRole("button", { name: /^Split a bill/ }).click()
   await page.getByLabel("Bill total").fill("20")
   await page.getByLabel("Note (optional)").fill("Museum")

@@ -25,16 +25,23 @@ import {
   type NoticeboardPost,
 } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { runBegunOperation, type OperationHandle } from "../../operations/operations"
+import {
+  runBegunOperation,
+  type OperationHandle,
+  type RunSession,
+} from "../../operations/operations"
 import { payeeName } from "../../contactName"
 import { requestAmountLabel } from "../../format"
-import { resolveTagForCommit } from "../contacts/registryResolution"
-import type { ShortLinkSession } from "./shortLinks"
-import { beginPublish, sendSponsored } from "./shortRequest"
+import { resolveTagForCommit } from "./registryResolution"
+import { beginPublish, sendSponsored, type SponsoredDeps } from "../operations/sponsoredSend"
 
 /** What a post reads of the session. */
-export type PostSession = ShortLinkSession &
-  Pick<Session, "db" | "identity" | "transfers" | "contacts"> & {
+export type PostSession = RunSession &
+  SponsoredDeps["session"] &
+  Pick<
+    Session,
+    "wallet" | "account" | "contractService" | "db" | "identity" | "transfers" | "contacts"
+  > & {
     auth: Pick<RegistrationSeedStores["auth"], "getSecretKey">
     page: Page
     requests: Requests
@@ -138,7 +145,8 @@ export const declineOperationId = (requestId: string) => `request-decline_${requ
 /**
  * Saves an outgoing request and sends it to its payer, with a copy for the account's next device. It
  * resolves once the request is saved, and rejects when its payer can't be asked. The send goes on
- * after, as an Operation. Call it again with the saved row to retry one that failed.
+ * after, as an Operation. Call it again with the saved row to retry one that failed: a row that was
+ * cancelled meanwhile sends nothing.
  */
 export async function sendRequest(
   session: PostSession,
@@ -157,8 +165,8 @@ export async function sendRequest(
     session,
     { operationId, flow: "request", summary: summaryOf(session, row) },
     async (w) => {
-      await session.requests.add({ ...row, operationId }, w)
-      return true
+      const { inserted } = await session.requests.addIfAbsent({ ...row, operationId }, w)
+      return inserted || (await session.requests.get(row.id, w))?.status === "pending"
     },
   )
   const request = {

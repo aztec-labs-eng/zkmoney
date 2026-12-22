@@ -22,7 +22,7 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import copy from "./requestReports.copy"
 import { requestPayer, voucherSponsor } from "./requestVouchers"
 import type { ShortLinkSession } from "./shortLinks"
-import { chainOutcome, sendSponsored, sendSponsoredBy } from "./shortRequest"
+import { chainOutcome, sendSponsored, sendSponsoredBy } from "../operations/sponsoredSend"
 
 /** Which request a report is about, and who hears it. */
 export interface RequestReport {

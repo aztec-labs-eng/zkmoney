@@ -16,7 +16,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { requestFromContact, type ContactSession } from "../../../src/flows/contacts/contactPay"
 import { declineRequestById, retryRequestById } from "../../../src/flows/contacts/requestActions"
-import { requestPostState } from "../../../src/flows/requests/requestPosts"
+import { requestPostState } from "../../../src/flows/contacts/requestPosts"
 
 const NOW = 1_700_000_000_000
 const ALICE = `0x${"04".repeat(32)}`
@@ -88,6 +88,23 @@ describe("requestFromContact", () => {
 
     await retryRequestById(w.session, id)
     expect(await w.requests.all()).toHaveLength(1)
+  })
+
+  it("keeps a request cancelled while its retry looks up the contact, and sends nothing", async () => {
+    const w = world()
+    const done = requestFromContact(w.session, asked, new AbortController().signal)
+    await w.lookup
+    w.found()
+    const { id } = await done
+    await w.failed(`request_${id}`)
+
+    w.session.page.chain.resolveTag = async () => {
+      await w.requests.cancel(id, NOW)
+      return { status: "resolved", l2Address: ALICE }
+    }
+    await expect(retryRequestById(w.session, id)).rejects.toThrow()
+    expect((await w.requests.get(id))?.status).toBe("cancelled")
+    expect((await w.operationRecords()).map((o) => o.state)).toEqual(["failed"])
   })
 
   it("asks nobody once its screen closes during the contact lookup", async () => {

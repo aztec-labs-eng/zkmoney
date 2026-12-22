@@ -34,7 +34,7 @@ import {
   requesterHandle,
   requestersSummary,
 } from "@obsidion/wallet-features/requests/nonContactView"
-import { requestPostState } from "@obsidion/wallet-features/flows/requests/requestPosts"
+import { requestPostState } from "@obsidion/wallet-features/flows/contacts/requestPosts"
 import { useNonContactRequests } from "@obsidion/wallet-features/flows/requests/useNonContactRequests"
 import styles from "./NonContactRequestsScreen.module.css"
 

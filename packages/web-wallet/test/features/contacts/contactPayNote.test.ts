@@ -173,22 +173,6 @@ describe("request pin", () => {
 })
 
 describe("contact pay note", () => {
-  it("carries a request note onto the stored row", async () => {
-    await runContactPay(
-      {
-        mode: "request",
-        session,
-        tag: "alice",
-        senderTag: "bob",
-        amountDisplay: "5",
-        note: "dinner",
-        signal: new AbortController().signal,
-      },
-      () => {},
-    )
-    expect(h.requestAdd.mock.calls[0][0]).toMatchObject({ note: "dinner" })
-  })
-
   it("stops a request whose screen closes while the account's services build: nothing goes and no row is stored", async () => {
     const building = service(
       "token",

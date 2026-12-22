@@ -5,7 +5,7 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import { requestAmountBucket, type Page, type Requests } from "@obsidion/front-core/headless"
-import { sendDecline, sendRequest, type PostSession } from "../requests/requestPosts"
+import { sendDecline, sendRequest, type PostSession } from "./requestPosts"
 
 /** Declines a pending request to the account; false when it is no longer pending. */
 export async function declineRequestById(session: PostSession, id: string): Promise<boolean> {

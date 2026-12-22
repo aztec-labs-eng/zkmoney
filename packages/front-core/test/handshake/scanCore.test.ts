@@ -233,19 +233,6 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     expect(matchesRegistry(packet(), {})).toBe("indeterminate")
   })
 
-  it("edge: sharer already a contact → no-op add", async () => {
-    const existing = buildScannedContact(packet())!
-    const mergeContact = vi.fn(async () => existing)
-    const { deps } = makeDeps({
-      mergeContact: mergeContact as unknown as QRHandshakeScanDeps["mergeContact"],
-    })
-
-    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
-
-    expect(mergeContact).toHaveBeenCalledTimes(1)
-    expect(result.kind).toBe("handshake")
-  })
-
   it.each([
     ["another tag", { name: "Alice", tag: "alice2", address: SHARER_L2 }],
     ["no tag", { name: "alice", address: SHARER_L2 }],

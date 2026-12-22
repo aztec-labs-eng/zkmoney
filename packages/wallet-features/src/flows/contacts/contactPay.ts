@@ -30,7 +30,7 @@ import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { resolveTagForCommit } from "./registryResolution"
 import { newOutgoingRequest } from "./requestFlow"
-import { sendRequest, type PostSession } from "../requests/requestPosts"
+import { sendRequest, type PostSession } from "./requestPosts"
 import { payeeName } from "../../contactName"
 
 export type PayStage = "resolving" | "proving" | "submitting"

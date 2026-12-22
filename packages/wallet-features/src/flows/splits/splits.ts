@@ -57,9 +57,9 @@ import { payAmount } from "../requests/payMethods"
 import { verifyTag } from "../contacts/registryResolution"
 import type { SipaAddresses } from "../deposit/sipaAddresses"
 import { payDetailsRef, type PayDetailsSession } from "../payDetails/payDetails"
-import { openPosts, type PostSession } from "../requests/requestPosts"
+import { openPosts, type PostSession } from "../contacts/requestPosts"
 import { giftVouchers, voucherSponsor } from "../requests/requestVouchers"
-import { beginPublish, BY_TASK, sendSponsored } from "../requests/shortRequest"
+import { beginPublish, BY_TASK, sendSponsored } from "../operations/sponsoredSend"
 import { shortSplitUrl } from "../shortLinks"
 
 /** What the split flows read of the session. */

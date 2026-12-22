@@ -63,7 +63,7 @@ import {
 import {
   requestPostState,
   type RequestPostState,
-} from "@obsidion/wallet-features/flows/requests/requestPosts"
+} from "@obsidion/wallet-features/flows/contacts/requestPosts"
 import { BridgeInDetailModal } from "../../deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"

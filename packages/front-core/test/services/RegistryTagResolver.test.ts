@@ -2,7 +2,7 @@
  * Forward tag resolution against the Registry — unit tests over a stub viem
  * client (the sdk primitives' contract reads are exercised through it, so this
  * pins the full normalize → compose → read → shape path plus the rollup guard,
- * the throw-vs-null contract, and the bootstrap-owner read that is the messaging address).
+ * the throw-vs-null contract, and the bootstrap-owner read).
  */
 
 import { describe, expect, it, vi } from "vitest"
@@ -58,7 +58,7 @@ function resolver(client: PublicClient) {
 }
 
 describe("RegistryTagResolver.resolveTag", () => {
-  it("maps a registered on-rollup record to a resolved result with the bootstrap owner as the messaging address", async () => {
+  it("maps a registered on-rollup record to a resolved result with the bootstrap owner", async () => {
     const { client } = stubClient({ account: ACCOUNT, user: userRecord() })
 
     const result = await resolver(client).resolveTag("alice", 4n)

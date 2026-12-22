@@ -16,7 +16,7 @@ import { fmt } from "../fmt"
 import { formatDateLabel, formatTimeLabel } from "../dateLabels"
 import { assetFigure } from "../format"
 import { usdCents } from "../money"
-import type { RequestPostState } from "../flows/requests/requestPosts"
+import type { RequestPostState } from "../flows/contacts/requestPosts"
 import copy from "./contactChat.copy"
 
 /** One chat bubble. */

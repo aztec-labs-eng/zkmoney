@@ -191,8 +191,8 @@ export async function scanRequests(
 
   const now = deps.now()
   const asked: StoredRequest[] = []
-  // ponytail: one Registry read per new sender, one after another. A pass reads at most 100 first
-  // messages, so junk can slow it but not grow it. Batch the reads if real wallets get that many.
+  // ponytail: one Registry read per name and one split read per share, one after another. Only the
+  // messages one pass reads bound them. Batch both before real use.
   for (const { from, at, message } of received) {
     if (signal.aborted) throw new WalletError("aborted", "request scan abandoned")
     const sender = from.toString()

@@ -26,7 +26,7 @@ import {
   openRequestDetailFlow,
   requestDetailFlowDeps,
 } from "@obsidion/wallet-features/flows/contacts/requestDetailFlow"
-import type { RequestPostState } from "@obsidion/wallet-features/flows/requests/requestPosts"
+import type { RequestPostState } from "@obsidion/wallet-features/flows/contacts/requestPosts"
 import styles from "./RequestDetailModal.module.css"
 import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
