@@ -75,8 +75,9 @@ struct ResolverOperator {
 event ResolverSharedSecretSealed(address indexed user, address indexed resolverOperator, bytes handover);
 ```
 
-- `setUserRecord(user, record, handover)` refuses a zero `sharedSecretCommitment`. A write that creates the record or changes its `sharedSecretCommitment` or `resolverOperator` takes a 1,714-byte handover and emits `ResolverSharedSecretSealed`. Any other write takes an empty handover.
+- `setUserRecord(user, record, handover)` refuses a zero `sharedSecretCommitment`.
 - `updateResolution(user, operator, sharedSecretCommitment, handover)` moves an account to another operator with its new shared secret.
+- Both take a handover by one rule. A write that creates the record or changes its `sharedSecretCommitment` or `resolverOperator` must carry a 1,714-byte handover. Any other write carries an empty handover or a 1,714-byte one, which re-seals the same shared secret, for example to the operator's new key. Each write that carries a handover emits `ResolverSharedSecretSealed`.
 - `setResolverOperator(entry, publicKey)` takes the operator's 1,665-byte public key, stores its SHA-256 as `publicKeyHash`, and emits the key in `ResolverOperatorUpdated`. Oxide's `TeeRegistry` keeps its enclaves' encryption keys as SHA-256 hashes too.
 - `hasUserRecord` tests `sharedSecretCommitment != 0`.
 
