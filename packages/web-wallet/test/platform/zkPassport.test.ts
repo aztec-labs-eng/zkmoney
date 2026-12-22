@@ -1,6 +1,7 @@
 // @vitest-environment node
 /** What the browser's zkPassport request asks for, and which open request it takes up again. */
 import { beforeEach, describe, expect, it } from "vitest"
+import { NullifierType } from "@zkpassport/sdk"
 import { Network } from "@obsidion/core/constants"
 import type { CredentialPolicy } from "@obsidion/sdk"
 import { browserZkPassport, type LoadZkPassportSdk } from "../../src/platform/zkPassport"
@@ -56,6 +57,7 @@ const POLICY: CredentialPolicy = {
   policyId: "7",
   termsVersion: 0,
   scope: `0x${"07".padStart(64, "0")}`,
+  enforceUniqueness: true,
   requirements: {
     minimumAge: 0,
     sanctions: "strict",
@@ -143,11 +145,21 @@ describe("browserZkPassport", () => {
     expect(opened.options[0]!.validity).toBeLessThan(24 * 60 * 60)
   })
 
+  it("asks for an identifier only under the one-account rule", async () => {
+    await open()
+    const requirements = { ...POLICY.requirements, faceMatch: "none" } as const
+    await open({ ...POLICY, enforceUniqueness: false, requirements }, undefined, ACCOUNT, false)
+    expect(opened.options).toMatchObject([
+      { uniqueIdentifierType: NullifierType.SALTED },
+      { uniqueIdentifierType: NullifierType.NONE },
+    ])
+  })
+
   it.each([
     ["none", true],
     ["regular", false],
   ] as const)(
-    "refuses a policy with face match %s, dev mode %s, before a request opens",
+    "refuses the one-account rule with face match %s, dev mode %s, before a request opens",
     async (faceMatch, devMode) => {
       const requirements = { ...POLICY.requirements, faceMatch }
       await expect(

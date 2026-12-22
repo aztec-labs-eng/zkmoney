@@ -79,6 +79,7 @@ describe("a zkPassport credential's reads", () => {
         policyId,
         termsVersion: 0,
         scope: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+        enforceUniqueness: true,
         requirements: expect.objectContaining({ excludedCountries: ["IRN", "PRK"] }),
       })
     },

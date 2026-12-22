@@ -45,6 +45,7 @@ export const readCredentialPolicy: typeof readPolicyFromChain = async (
   policyId,
   termsVersion: 0,
   scope: `0x${BigInt(policyId).toString(16).padStart(64, "0")}`,
+  enforceUniqueness: true,
   requirements: {
     minimumAge: 0,
     sanctions: "strict",

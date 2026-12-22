@@ -51,6 +51,11 @@ export interface CredentialPolicy {
   termsVersion: number
   /** The zkPassport scope a proof for the policy must carry. */
   scope: string
+  /**
+   * The policy allows one account per passport, for good. Only then must a proof carry an
+   * identifier of the passport; otherwise it must carry none.
+   */
+  enforceUniqueness: boolean
   requirements: PolicyRequirements
 }
 
@@ -77,12 +82,12 @@ export async function readCredentialPolicy(
 ): Promise<CredentialPolicy> {
   const contract = await credentialsContract(wallet, credentials)
   const id = BigInt(policyId)
-  const [{ evaluator, termsVersion, retired }, { result: scope }, { result: paused }] =
-    await Promise.all([
-      currentTerms(contract, id, account),
-      contract.methods.policy_scope!(id).simulate({ from: account }),
-      contract.methods.paused!().simulate({ from: account }),
-    ])
+  const [policy, { result: scope }, { result: paused }] = await Promise.all([
+    currentPolicy(contract, id, account),
+    contract.methods.policy_scope!(id).simulate({ from: account }),
+    contract.methods.paused!().simulate({ from: account }),
+  ])
+  const { evaluator, termsVersion, retired, enforceUniqueness } = policy
   if (paused) throw new CredentialPolicyUnusableError("paused", `${credentials} is paused`)
   if (retired) throw new CredentialPolicyUnusableError("retired", `policy ${policyId} is retired`)
   const evaluatorContract = await policyEvaluatorContract(wallet, evaluator)
@@ -100,14 +105,16 @@ export async function readCredentialPolicy(
     policyId,
     termsVersion,
     scope,
+    enforceUniqueness,
     requirements: decodeRequirements(words as bigint[]),
   }
 }
 
-/** The terms that `policyId` has now, and whether it is retired. */
-async function currentTerms(contract: Contract, policyId: bigint, account: AztecAddress) {
+/** `policyId` as it is now: its terms, its one-account rule, and whether it is retired. */
+async function currentPolicy(contract: Contract, policyId: bigint, account: AztecAddress) {
   const { result } = await contract.methods.get_policy!(policyId).simulate({ from: account })
-  const { status, terms } = result as {
+  const { config, status, terms } = result as {
+    config: { enforce_uniqueness: boolean }
     status: { terms_version: bigint | number; retired_at: bigint | number }
     terms: { evaluator: AztecAddress }
   }
@@ -115,6 +122,7 @@ async function currentTerms(contract: Contract, policyId: bigint, account: Aztec
     evaluator: terms.evaluator,
     termsVersion: Number(status.terms_version),
     retired: Number(status.retired_at) !== 0,
+    enforceUniqueness: config.enforce_uniqueness,
   }
 }
 
@@ -152,7 +160,7 @@ export async function buildCredentialIssue(
       credentialsContract(wallet, credentials),
     ])
   const id = BigInt(policyId)
-  const { evaluator } = await currentTerms(contract, id, account)
+  const { evaluator } = await currentPolicy(contract, id, account)
   await Promise.all([
     policyEvaluatorContract(wallet, evaluator),
     registerDefaultZKPassportRegistry(wallet, wallet.node, registryArtifact),

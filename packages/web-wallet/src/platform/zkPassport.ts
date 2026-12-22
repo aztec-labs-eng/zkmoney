@@ -1,8 +1,9 @@
 /**
  * The browser's zkPassport requests, over `@zkpassport/sdk`, loaded on the first request. A request
  * asks for exactly what the credentials policy requires, since `ZkPassportCredentials.issue` refuses
- * a proof that shows more or less: its checks and accepted IDs, with a salted identifier under its
- * scope, bound to the account and the Aztec network, as one compressed proof.
+ * a proof that shows more or less: its checks and accepted IDs under its scope, with a salted
+ * identifier only if it allows one account per passport, bound to the account and the Aztec network,
+ * as one compressed proof.
  */
 import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
@@ -74,7 +75,8 @@ export function browserZkPassport(
         throw new WalletError("verified.scanFailed", `no zkPassport registry on ${network}`)
       // The SDK makes a salted identifier only with a strict face match, or a regular one in dev mode.
       const { faceMatch } = policy.requirements
-      if (faceMatch !== "strict" && !(devMode && faceMatch === "regular"))
+      const canSalt = faceMatch === "strict" || (devMode && faceMatch === "regular")
+      if (policy.enforceUniqueness && !canSalt)
         throw new WalletError("config.invalid", `no salted identifier with face match ${faceMatch}`)
       const { ZKPassport, NullifierType, VerificationMethod, VerificationTier } = await loadSdk()
       const zk = new ZKPassport(domain)
@@ -93,7 +95,10 @@ export function browserZkPassport(
           scope: policy.scope,
           validity: PROOF_VALIDITY,
           mode: "compressed",
-          uniqueIdentifierType: NullifierType.SALTED,
+          // Explicit, because a proof carries an identifier when the request names no type.
+          uniqueIdentifierType: policy.enforceUniqueness
+            ? NullifierType.SALTED
+            : NullifierType.NONE,
           allowedVerificationMethods: policy.requirements.methods.map((m) => accepted[m]),
           ...(resumed && { keyPairOverride: resumed, replayMissedMessages: true }),
         })
