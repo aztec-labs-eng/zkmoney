@@ -205,7 +205,6 @@ describe("depositAddress", () => {
     const screen = ({ store }: Over) =>
       selectVerifiedReady(store.view.get(), ACCOUNT, VERIFIED_SET, Date.now(), {
         since: 0,
-        requested: undefined,
         run: { since: 0, state: "done" },
         standing: { kind: "valid" },
         operations: { records: [] },

@@ -473,8 +473,6 @@ export interface VerifiedFillRequests {
    * handed out before it gives up its place in the pool.
    */
   since: ReadonlyStore<number>
-  /** The newest request; `since` equals it while the fill answers it. Undefined before the first. */
-  requested: ReadonlyStore<number | undefined>
   /**
    * Prepares another address. Only a user's ask calls it, so a payment, or a view of the screen,
    * starts no authorization that could tie one address to the next.
@@ -482,31 +480,17 @@ export interface VerifiedFillRequests {
   request(): void
 }
 
-/**
- * The fill's requests over `issued` (`issuedSince`). `wakeFill` and `wakeAddresses` run their Task
- * now, past a backoff: a new `since` alone waits for one.
- */
+/** The fill's requests over `issued` (`issuedSince`). */
 export function verifiedFillRequests(deps: {
   issued: ReadonlyStore<number>
-  run: ReadonlyStore<VerifiedFillRun | undefined>
   now(): number
-  wakeFill(): void
-  wakeAddresses(): void
 }): VerifiedFillRequests {
   const requested = memoryStore<number | undefined>(undefined)
   const since = derived([deps.issued, requested], (issued, at) => Math.max(issued, at ?? issued))
   return {
     since,
-    requested: requested.readonly,
-    request() {
-      const failed = deps.run.get()?.state === "failed"
-      const again = requested.get() !== undefined
-      // Past a hand-out of this same ms, and past the `since` before it.
-      requested.set(Math.max(deps.now(), since.get()) + 1)
-      if (failed) deps.wakeFill()
-      // An earlier request's address may hold a failed authorization, which this Task sends again.
-      if (again) deps.wakeAddresses()
-    },
+    // Past a hand-out of this same ms, and past the `since` before it.
+    request: () => requested.set(Math.max(deps.now(), since.get()) + 1),
   }
 }
 
@@ -535,7 +519,7 @@ export function verifiedFill(deps: VerifiedFillDeps): Task {
       try {
         await fillPool(wallet, keys, since, signal, write)
       } catch (e) {
-        // A waiting sheet hands out a plain address until the retry commits again.
+        // A waiting sheet waits on: the retry prepares its address.
         write("failed")
         throw e
       }

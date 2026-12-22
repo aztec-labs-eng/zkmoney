@@ -296,7 +296,7 @@ describe("verifiedAddresses", () => {
 
       expect(world.sent.map((s) => s.step)).toEqual(steps)
       expect(world.to).toEqual(steps.map(() => SIPA))
-      expect(await page.ready()).toEqual({ kind: "none" })
+      expect(await page.ready()).toEqual({ kind: "unrequested" })
     },
   )
 

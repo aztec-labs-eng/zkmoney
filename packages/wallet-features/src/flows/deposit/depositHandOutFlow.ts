@@ -60,8 +60,7 @@ export interface HandOutSource {
  * `records` to land or be funded. While the rail is unread, or its verified address is not ready,
  * a hand-out waits, runs once the rail can hand out, and only then settles, so a tap that asked for
  * an address gets it. Past limit 0, a hand-out that waits also asks the rail to prepare another
- * verified address when none is left, and fails once that does. A shown address stays whatever the
- * rail turns to.
+ * verified address when none is left. A shown address stays until the screen drops it.
  */
 export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
@@ -106,22 +105,13 @@ export function openDepositHandOutFlow(
   }
   /**
    * Runs the hand-out that waited, once the rail can hand out. One the user asked for requests an
-   * address when none is left, and ends with a failure to prepare it.
+   * address when none is left.
    */
   const wake = () => {
     const { waiting, address, running } = state.get()
     const on = rail.get()
     if (waiting === undefined || address || running) return
     if (waiting > 0 && railAt() === "unrequested") return source().request?.()
-    if (waiting > 0 && railAt() === "failed") {
-      const e = new WalletError("deposit.broadcastFailed")
-      errors.report(e, "deposit:resolve", { message: errors.message(e) })
-      batch(() => {
-        set({ waiting: undefined, failed: true })
-        settleWaited(false)
-      })
-      return
-    }
     if (railWaits(on) || on === refused) return
     batch(() => {
       set({ waiting: undefined })
@@ -203,8 +193,7 @@ export function openDepositHandOutFlow(
       if (screen?.aborted) return Promise.resolve(false)
       const run = awaitRail()
       // Read after the write above, whose subscribers may have joined and requested already.
-      const at = railAt()
-      if (waiting > 0 && (at === "unrequested" || at === "failed")) source().request?.()
+      if (waiting > 0 && railAt() === "unrequested") source().request?.()
       return run
     }
     if (on.kind === "verified") {

@@ -244,8 +244,11 @@ export function DepositAddressSheet({
   arriving?: string
   /** The settlement token a spotted amount is swapped into, when the coin is not it. */
   swapInto?: Pick<DepositTokenOption, "symbol">
-  /** The `$` figure on the limits row: what fits right now, or a ceiling with `perDeposit`. */
-  limitNow: string
+  /**
+   * The `$` figure on the limits row: what fits right now, or a ceiling with `perDeposit`. Unset
+   * while unread.
+   */
+  limitNow?: string
   /** `limitNow` is a verified address's ceiling, which no shared capacity meters. */
   perDeposit?: boolean
   /** The limits drawer's rows; no drawer without them. */
@@ -350,24 +353,20 @@ export function DepositAddressSheet({
       </div>
     ) : (
       <div className={`${styles.card}${live ? ` ${styles.cardLive}` : ""}`}>
-        {phase === "creating" ? (
-          <div className={`${styles.qr} ww-deposit-sheet__qr--pulse`} aria-hidden="true" />
-        ) : (
-          showQr && (
-            <div className={styles.qrWrap}>
-              <div className={styles.qr} aria-label={copy.qr}>
-                <StyledQr value={paymentUri} icon={depositTokenIcon(token.symbol)} />
-              </div>
-              {copiedNow && (
-                <span className={styles.chip} data-testid="deposit-copied-chip">
-                  <span className={styles.chipCheck}>
-                    <Icon name="check" size={10} color="#fff" strokeWidth={3} />
-                  </span>
-                  {copy.chip}
-                </span>
-              )}
+        {phase !== "creating" && showQr && (
+          <div className={styles.qrWrap}>
+            <div className={styles.qr} aria-label={copy.qr}>
+              <StyledQr value={paymentUri} icon={depositTokenIcon(token.symbol)} />
             </div>
-          )
+            {copiedNow && (
+              <span className={styles.chip} data-testid="deposit-copied-chip">
+                <span className={styles.chipCheck}>
+                  <Icon name="check" size={10} color="#fff" strokeWidth={3} />
+                </span>
+                {copy.chip}
+              </span>
+            )}
+          </div>
         )}
         {copyButton(
           "zkm-btn-reset ww-deposit-sheet__addr",
@@ -534,7 +533,9 @@ export function DepositAddressSheet({
               >
                 <span>{copy.limits}</span>
                 <b>
-                  {fmt(perDeposit ? copy.limitPerDeposit : copy.limitNow, { limit: limitNow })}
+                  {limitNow === undefined
+                    ? copy.limitPending
+                    : fmt(perDeposit ? copy.limitPerDeposit : copy.limitNow, { limit: limitNow })}
                   <Icon name={limitsOpen ? "chevron-up" : "chevron-down"} size={12} />
                 </b>
               </button>

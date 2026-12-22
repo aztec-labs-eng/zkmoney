@@ -6,22 +6,16 @@ import {
   type SipaDeposit,
   type VerifiedFillRun,
 } from "@obsidion/front-core/headless"
-import {
-  holdsVerifiedPlace,
-  inSipaPool,
-  SIPA_POOL_MAX_AGE_MS,
-  verifiedOffer,
-} from "./sipaAddresses"
+import { inSipaPool, SIPA_POOL_MAX_AGE_MS, verifiedOffer } from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
 
 /** What the deposit screen shows for the verified rail. */
 export type VerifiedReady =
+  /** No credential covers another address: the screen hands out a plain one. */
   | { kind: "none" }
-  /** The address handed out is spent, and another is prepared once the user asks for one. */
+  /** None is prepared or left, and another is prepared once the user asks for one. */
   | { kind: "unrequested" }
-  /** Preparing the address the user asked for failed: another ask tries again. */
-  | { kind: "failed" }
   | { kind: "authorizing" }
   | { kind: "publishing" }
   /** An address to show: `deadline` is when its authorization ends, in unix seconds. */
@@ -41,9 +35,8 @@ export interface VerifiedStanding {
 
 /** What tells whether a verified address is still being prepared. */
 export interface VerifiedPreparing {
-  /** When the pool's fill counts from, ms, and the user's newest request: `VerifiedFillRequests`. */
+  /** When the pool's fill counts from, ms: `VerifiedFillRequests`. */
   since: number
-  requested: number | undefined
   /** `verifiedFill`'s newest run. */
   run: VerifiedFillRun | undefined
   standing: VerifiedStanding
@@ -57,17 +50,16 @@ export interface VerifiedPreparing {
  * names for `account` under `set`, the verified set, as the hand-out does, else the furthest along
  * of the pooled ones, else `authorizing` while the fill for `since` runs, or may still.
  *
- * An unauthorized step counts while its Operation may still authorize the address: in every state
- * but `failed`, so a failed preparation falls back to a plain address until its retry. A settled
- * one counts until `verifiedAddresses` writes it authorized. A fill that threw prepares nothing:
- * `failed` when the user asked for it, else `none`, so a plain address takes its place.
+ * Under a valid credential a failed step still reads as `authorizing`, as the Tasks try it again
+ * without end: the screen never falls back to a plain address, whose limit is lower. Under one up
+ * for renewal, which authorizes nothing new, only a step whose Operation has not failed counts.
  */
 export function selectVerifiedReady(
   { records }: Pick<RecordSet<SipaDeposit>, "records">,
   account: string,
   set: OxideEnvTuple,
   now: number,
-  { since, requested, run, standing, operations, paid }: VerifiedPreparing,
+  { since, run, standing, operations, paid }: VerifiedPreparing,
 ): VerifiedReady {
   const offer = verifiedOffer(records, account, set, now, paid)
   const offered = offer && verifiedReadiness(offer, now)
@@ -98,17 +90,5 @@ export function selectVerifiedReady(
   const state = run?.since === since ? run.state : valid ? "running" : "done"
   if (state === "running") return { kind: "authorizing" }
   if (!valid) return { kind: "none" }
-  if (since === requested && (state === "failed" || pool.length > 0)) {
-    // A pooled address holds a failed authorization, which `verifiedAddresses` sends again: one that
-    // failed before the request is not its outcome.
-    const ended = operations.records.some(
-      (r) => r.flow === "authorize" && r.state === "failed" && (r.endedAt ?? 0) >= requested,
-    )
-    return { kind: state === "failed" || ended ? "failed" : "authorizing" }
-  }
-  const spent =
-    state === "done" &&
-    pool.length === 0 &&
-    records.some((r) => holdsVerifiedPlace(r, account, set, since))
-  return { kind: spent ? "unrequested" : "none" }
+  return { kind: state === "done" && pool.length === 0 ? "unrequested" : "authorizing" }
 }

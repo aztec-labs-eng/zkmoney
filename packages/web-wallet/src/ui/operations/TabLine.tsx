@@ -15,12 +15,15 @@ export function tabLineText(line: TabLineState, place: TabPlace = "tab"): string
 export function TabLine({
   operationId,
   place,
+  keepOnly,
 }: {
   operationId: string | undefined
   place?: TabPlace
+  /** Says nothing once the tab may close, where the user's next step is in it. */
+  keepOnly?: boolean
 }) {
   const line = useTabLine(useOpenSession(), operationId)
-  return line ? (
+  return line && !(keepOnly && line === "safe") ? (
     <span className={`ww-tabline ww-tabline--${line}`}>{tabLineText(line, place)}</span>
   ) : null
 }

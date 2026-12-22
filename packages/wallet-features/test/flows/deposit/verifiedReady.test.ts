@@ -92,11 +92,11 @@ describe("selectVerifiedReady", () => {
   })
 
   it.each([
-    ["valid", 0],
-    ["renew", DAY_MS],
+    ["valid", 0, "authorizing"],
+    ["renew", DAY_MS, "none"],
   ])(
-    "reads a pooled address whose authorization failed after its hash was saved, under a %s credential, as none",
-    async (_, later) => {
+    "reads a pooled address whose authorization failed after its hash was saved, under a %s credential (%i ms on), as %s",
+    async (_, later, kind) => {
       const world = chain()
       world.state.credential = endsAfterNextDeadline(NOW)
       world.state.failOn = "authorize"
@@ -109,7 +109,7 @@ describe("selectVerifiedReady", () => {
       // The fill's retry finds no fresh address, or no credential that covers one.
       await page.opened()
 
-      expect(await page.ready()).toEqual({ kind: "none" })
+      expect(await page.ready()).toEqual({ kind })
     },
   )
 
@@ -119,7 +119,7 @@ describe("selectVerifiedReady", () => {
     world.state.held = LOG
     const page = openPage(await pooled(), world)
     await page.opened()
-    expect(await page.ready()).toEqual({ kind: "none" })
+    expect(await page.ready()).toEqual({ kind: "authorizing" })
 
     await vi.waitFor(async () => {
       await page.run()
@@ -127,18 +127,18 @@ describe("selectVerifiedReady", () => {
     })
   })
 
-  it("reads none, not a wait, once the fill throws, and authorizing again from its retry", async () => {
+  it("stays authorizing once the fill throws, until its retry prepares the address", async () => {
     const world = chain()
     world.state.fills = [SIPA]
     world.state.held = LOG
     world.state.down = "fill"
     const release = holdFill(world)
     const page = openPage(memoryBackend(), world)
-    await vi.waitFor(async () => expect(await page.ready()).toEqual({ kind: "none" }))
+    await page.opened()
+    expect(await page.ready()).toEqual({ kind: "authorizing" })
 
     world.state.down = undefined
     void page.opened()
-    await vi.waitFor(async () => expect(await page.ready()).toEqual({ kind: "authorizing" }))
     release()
     await vi.waitFor(async () => {
       await page.run()
@@ -158,7 +158,7 @@ describe("selectVerifiedReady", () => {
     expect(await page.ready()).toEqual({ kind: "publishing" })
   })
 
-  it("reads none, not a wait, once the fill is done and its pool ages out", async () => {
+  it("waits for a request once the fill is done and its pool ages out", async () => {
     const world = chain()
     const page = openPage(await pooled(), world)
     await page.opened()
@@ -167,6 +167,6 @@ describe("selectVerifiedReady", () => {
 
     world.state.now = NOW + 15 * DAY_MS
 
-    expect(await page.ready()).toEqual({ kind: "none" })
+    expect(await page.ready()).toEqual({ kind: "unrequested" })
   })
 })

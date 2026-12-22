@@ -30,7 +30,6 @@
     {"action": "goto", "path": "/settings?demo=fresh&flowFixture=success&credentialFixture=none&verifyFixture=sent"},
     {"action": "click", "role": "button", "name": "ID verification"},
     {"action": "waitFor", "selector": "[data-testid=\"verify-sheet\"][data-step=\"issuing\"]"},
-    {"action": "waitFor", "selector": ".ww-tabline--safe"},
     {"action": "screenshot", "file": "verify-sent.png", "state": "Verify sheet: sent"},
     {"action": "goto", "path": "/settings?demo=fresh&flowFixture=success&credentialFixture=none&verifyFixture=done"},
     {"action": "click", "role": "button", "name": "ID verification"},

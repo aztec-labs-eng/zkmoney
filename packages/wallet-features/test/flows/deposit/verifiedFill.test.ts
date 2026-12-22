@@ -120,7 +120,7 @@ describe("verifiedFill", () => {
   )
 
   it.each(["derivation", "authorization"] as const)(
-    "reads failed once a requested address's %s fails, and prepares it when the user asks again",
+    "keeps a requested address authorizing when its %s fails, and prepares it with no further ask",
     async (step) => {
       const world = chain()
       world.state.held = LOG
@@ -135,53 +135,18 @@ describe("verifiedFill", () => {
       else world.state.failOn = "authorize"
 
       page.request()
-      await vi.waitFor(async () => expect(await page.ready()).toEqual({ kind: "failed" }))
+      await page.opened()
+      expect(await page.ready()).toEqual({ kind: "authorizing" })
 
+      // The Tasks' own retries.
       world.state.down = undefined
-      page.request()
+      await page.opened()
       await vi.waitFor(async () => {
         await page.run()
         expect(await page.ready()).toMatchObject({ kind: "ready", address: NEXT })
       })
     },
   )
-
-  it("waits for a retried authorization while a chain read holds it up, and fails only once it does", async () => {
-    const world = chain()
-    world.state.held = LOG
-    world.state.fills = [SIPA]
-    const page = openPage(memoryBackend(), world)
-    await page.opened()
-    await page.run()
-    await page.store.handOut([SIPA], NOW)
-    page.hold(SIPA)
-    world.state.fills = [NEXT]
-    world.state.failOn = "authorize"
-    const reads = world.state.reads
-    let release!: () => void
-    world.state.readable = new Promise((resolve) => (release = resolve))
-    void page.run()
-    await vi.waitFor(() => expect(world.state.reads).toBeGreaterThan(reads))
-    page.request()
-    await vi.waitFor(async () => expect(await page.ready()).toEqual({ kind: "failed" }))
-
-    world.state.now += 60_000
-    world.state.failOn = "authorize"
-    page.request()
-    await page.opened()
-    // The fill is done, and the authorization it left to `verifiedAddresses` is not sent yet.
-    expect(await page.ready()).toEqual({ kind: "authorizing" })
-
-    world.state.now += 60_000
-    release()
-    await vi.waitFor(async () => expect(await page.ready()).toEqual({ kind: "failed" }))
-
-    page.request()
-    await vi.waitFor(async () => {
-      await page.run()
-      expect(await page.ready()).toMatchObject({ kind: "ready", address: NEXT })
-    })
-  })
 
   it.each(["credential", "fill"] as const)(
     "fills and authorizes on the retry of an open whose %s read failed",

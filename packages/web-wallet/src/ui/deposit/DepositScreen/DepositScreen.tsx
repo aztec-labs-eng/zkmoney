@@ -114,6 +114,7 @@ import {
   selectQuote,
   selectQuoteRail,
   selectSwitch,
+  selectLimitPending,
   selectVerifiedLimitLine,
   selectVerifiedWaiting,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
@@ -380,6 +381,9 @@ function DepositScreenBody({
   const verifiedCeiling = target ? undefined : facts?.verifiedCeiling
   const verifiedLimit =
     verifiedCeiling === undefined ? undefined : formatUnits(verifiedCeiling, settlement.decimals)
+  // A bridge-in pays the screen's address, so it is priced on that address's rail.
+  const quoteRail = selectQuoteRail({ records }, shown?.address, rail)
+  const limitPending = !target && selectLimitPending(rail, quoteRail, verifiedCeiling)
   // A target's sweep takes its own fee, so a deposit sent to it is shown at that fee.
   const sentFacts =
     facts && target?.fee !== undefined ? { ...facts, sweepFeeAtomic: target.fee } : facts
@@ -522,7 +526,11 @@ function DepositScreenBody({
     <LimitsRow
       label={authorized ? depositCopy.limits.perDeposit : depositCopy.limits.now}
       value={
-        capacityKnown || authorized
+        limitPending
+          ? quoteFailed
+            ? depositCopy.limits.unchecked
+            : depositCopy.quotePending
+          : capacityKnown || authorized
           ? fmt(authorized ? depositCopy.limits.perDepositValue : depositCopy.limits.nowValue, {
               limit: limitNow,
             })
@@ -748,9 +756,7 @@ function DepositScreenBody({
           formatLocalTime,
         )
       : undefined
-  // A bridge-in pays the screen's address, so it is priced on that address's rail. A verified one
-  // takes its route's coin alone.
-  const quoteRail = selectQuoteRail({ records }, shown?.address, rail)
+  // A verified address takes its route's coin alone.
   const onlyCoin = quoteRail === "verified" ? steps.verifiedCoin() : undefined
   const bridgeRecipient = async () =>
     (shown?.address as Address | undefined) ??
@@ -878,7 +884,7 @@ function DepositScreenBody({
       funded={sentFunded}
       arriving={arriving}
       swapInto={sentCoin.swapped ? settlementOf(tokens, sentCoin) : undefined}
-      limitNow={limitNow}
+      limitNow={limitPending ? undefined : limitNow}
       perDeposit={authorized}
       limits={limitsDrawer}
       capacityNote={capacityNote}
@@ -1028,7 +1034,7 @@ function DepositScreenBody({
       {verifying && verifyEntry && (
         <VerifySheet
           ports={verifyEntry.ports}
-          issuingLine={(id) => <TabLine operationId={id} />}
+          issuingLine={(id) => <TabLine operationId={id} keepOnly />}
           onClose={() => setVerifying(false)}
         />
       )}
