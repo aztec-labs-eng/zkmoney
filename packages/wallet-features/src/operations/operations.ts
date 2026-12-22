@@ -89,7 +89,7 @@ export type RunSession = Pick<Session, "operations"> & { page: Pick<Page, "prove
 /**
  * Run `run` as one user operation, behind the single-flight gate: it is `local` until it holds the
  * hash, and settles when `run` resolves. A failure before proving began, or a cancel, sent
- * nothing, so the record goes; a transfer's record stays failed, quietly, unless cancelled. A
+ * nothing, so the record goes; a transfer's record stays failed, quietly, unless cancelled. An
  * `operation.inFlight` leaves it `sent` for the chain; any other failure is definite, and fails it
  * even once sent. The record begins ahead of the gate, so the bell lists the operation while a
  * background proof finishes first.
