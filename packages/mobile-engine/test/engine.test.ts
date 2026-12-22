@@ -518,9 +518,11 @@ describe("engine account", () => {
   })
 
   it.each([
+    ["splitFormAction", { action: "open" }],
     ["savePayWay", { draft: { kind: "app", app: "paypal", handle: "a@example.com" } }],
     ["removePayWay", { id: 1 }],
     ["bankFormats", { country: "GB" }],
+    ["storeSubscribe", { id: "s", store: "splitForm" }],
     ["storeSubscribe", { id: "s", store: "payWays" }],
   ])("refuses %s in a page without split bills", async (method, params) => {
     const page = (open = running(holding(account()), undefined, undefined, undefined, undefined, {
@@ -3036,6 +3038,33 @@ describe("engine lifecycle", () => {
       expect(page.states.at(-1)?.busy).toBeUndefined()
     },
   )
+
+  it("has the app hold background time while a new split publishes, until its transaction is sent", async () => {
+    const op = (state: OperationView["state"]) => ({
+      records: [{ operationId: "split-1", flow: "split", state, startedAt: Date.now() + 60_000 }],
+      loaded: true,
+      failed: false,
+    })
+    const operations = memoryStore<RecordsView<OperationView>>(op("local"))
+    const session = {
+      identity: memoryStore({}).readonly,
+      feed: memoryStore({}).readonly,
+      operations: { view: memoryStore({ records: [] }).readonly },
+      page: { platform: {} },
+    } as never
+    const held = account({
+      bridged: bridged({}, operations),
+      claim: { session, deps: {} as never },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("splitFormAction", '{"action":"create"}')
+    await vi.waitFor(() => expect(page.states.at(-1)?.busy).toEqual({ work: ["createSplit"] }))
+    expect(page.holds).toEqual([true])
+    operations.set(op("sent"))
+    await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+  })
 
   it.each([
     { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },
