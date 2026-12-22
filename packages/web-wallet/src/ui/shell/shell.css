@@ -1090,7 +1090,7 @@
 }
 .ww-modal.ww-verify--result {
   gap: 12px;
-  padding: 40px 24px;
+  padding: 40px 24px 24px;
   text-align: center;
 }
 .ww-modal.ww-verify--result > * {
@@ -2207,11 +2207,11 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-modal--create {
   --modal-pad-y: 40px;
   --modal-pad-x: 24px;
-  --sheet-pad-bottom: var(--modal-pad-y);
+  --sheet-pad-bottom: var(--modal-pad-x);
   /* What hangs under a control, such as a picker's menu, clears the bottom padding. */
   --sheet-inset-bottom: var(--sheet-pad-bottom);
   width: min(480px, calc(100vw - 32px));
-  padding: var(--modal-pad-y) var(--modal-pad-x);
+  padding: var(--modal-pad-y) var(--modal-pad-x) var(--sheet-pad-bottom);
   overflow-x: hidden;
   overflow-y: auto;
   border: 1px solid var(--border-solid);
@@ -3410,7 +3410,7 @@ dialog.ww-modal-overlay[data-closing] {
   flex-direction: column;
   align-items: center;
   gap: 40px;
-  padding: 40px 24px;
+  padding: 40px 24px 24px;
   text-align: center;
   background: var(--surface-sheet);
   box-shadow: inset 0 0 0 1px var(--border-solid), 0 0 40px 33px rgba(0, 0, 0, 0.15);
@@ -4576,7 +4576,7 @@ dialog.ww-modal-overlay[data-closing] {
 
 .ww-fund {
   gap: 24px;
-  padding: 32px 24px;
+  padding: 32px 24px 24px;
   width: min(420px, calc(100vw - 32px));
 }
 .ww-fund__addr {
@@ -5574,8 +5574,8 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding: 32px 24px;
-  --sheet-pad-bottom: 32px;
+  padding: 32px 24px 24px;
+  --sheet-pad-bottom: 24px;
 }
 .ww-pay__close,
 .ww-pay__back {
@@ -5731,8 +5731,8 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding: 32px 24px;
-  --sheet-pad-bottom: 32px;
+  padding: 32px 24px 24px;
+  --sheet-pad-bottom: 24px;
 }
 .ww-txd__notice {
   margin: 0;
@@ -6112,6 +6112,10 @@ details[open] .ww-withdraw__warning-chevron {
   flex-direction: column;
   align-items: center;
   gap: 40px;
+}
+/* The sheet's action sits 24px under its content, as far as the content sits from the sheet's edges. */
+.ww-feedback > .zkm-primary-btn {
+  margin-top: -16px;
 }
 @media (max-width: 640px) {
   /* Reserve the Close button width on both sides of the centered title. */

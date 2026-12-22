@@ -1,7 +1,7 @@
 /* "How privacy is rated": the header, the color key, then the questions and levels cards. */
 .sheet.sheet.sheet {
   gap: 24px;
-  padding: 40px 24px;
+  padding: 40px 24px 24px;
   border-radius: 24px;
   background: var(--surface-sheet);
 }
