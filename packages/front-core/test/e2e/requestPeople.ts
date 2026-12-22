@@ -169,10 +169,32 @@ export async function startRequestWorld() {
       })
     }
 
+    /**
+     * Everyone who surely reads the tags they share with this account: the people it has a transfer
+     * with, and the people who asked it or whom it asked for funds.
+     */
     async function history(): Promise<AztecAddress[]> {
       const paid = (await transfers()).flatMap(({ from, to }) => [from, to])
-      const asked = (await sentRequests()).flatMap(({ to }) => registry.get(to) ?? [])
-      return [...paid.map((each) => AztecAddress.fromStringUnsafe(each)), ...asked]
+      const asked = (await sentRequests()).map(({ to }) => to.address)
+      const askers = (await messages.received([])).flatMap(({ from, bytes }) => {
+        const type = decodeRequestMessage(bytes)?.type
+        return type === "request" || type === "splitShare" ? [from] : []
+      })
+      return [...[...paid, ...asked].map((a) => AztecAddress.fromStringUnsafe(a)), ...askers]
+    }
+
+    /** The people this account tagged in its splits, who may answer under the tags they share. */
+    async function splitPayers(): Promise<AztecAddress[]> {
+      const payers: AztecAddress[] = []
+      for (let index = 0; ; index++) {
+        const split = await readSplit(splitLinkKey(masterSecret, index).seed)
+        if (!split) return payers
+        payers.push(
+          ...split.shares.flatMap(({ payer }) =>
+            "tag" in payer ? registry.get(payer.tag) ?? [] : [],
+          ),
+        )
+      }
     }
 
     const person = {
@@ -187,7 +209,7 @@ export async function startRequestWorld() {
 
       /** `message` for whoever holds `to`, under the tag that the two accounts' history calls for. */
       messageTo: async (to: string, message: RequestMessage) =>
-        messages.post(registry.get(to)!, encodeRequestMessage(message), await history()),
+        messages.postFor(registry.get(to)!, encodeRequestMessage(message), await history()),
 
       newRequest: (amount: string, note: string): RequestInlinePacket => ({
         requestId: Fr.random().toString(),
@@ -198,19 +220,28 @@ export async function startRequestWorld() {
         tokenAddress: token.address,
       }),
 
-      request: (to: string, request: RequestInlinePacket): Promise<PublicShape> =>
-        person.send("Request to one person", {
+      request: (to: string, request: RequestInlinePacket): Promise<PublicShape> => {
+        const address = registry.get(to)!.toString()
+        const copy = { type: "ownCopy", request, to: { tag: to, address } } as const
+        return person.send("Request to one person", {
           posts: [
             person.messageTo(to, { type: "request", request }),
-            messages.ownCopy(encodeRequestMessage({ type: "ownCopy", request, to })),
+            messages.ownCopy(encodeRequestMessage(copy)),
           ],
+        })
+      },
+
+      decline: (from: string, requestId: string): Promise<PublicShape> =>
+        person.send("Decline", {
+          posts: [person.messageTo(from, { type: "declined", requestId }), fillerPost()],
         }),
 
       /** What others sent this account, with who sent it. */
       async inbox() {
         const tagOf = (from: AztecAddress) =>
           [...registry].find(([, address]) => address.equals(from))?.[0]
-        return (await messages.received(await history())).flatMap(({ from, first, bytes }) => {
+        const senders = [...(await history()), ...(await splitPayers())]
+        return (await messages.received(senders)).flatMap(({ from, first, bytes }) => {
           const message = decodeRequestMessage(bytes)
           return message ? [{ from: tagOf(from), first, message }] : []
         })
@@ -239,7 +270,23 @@ export async function startRequestWorld() {
 
       /** `rows` with what their payers answered and paid folded in, as the app resolves them. */
       async resolve(rows: readonly StoredRequest[]): Promise<PaymentRequest[]> {
-        const answered = await Promise.all(rows.map(withAnswers))
+        const inbox = await person.inbox()
+        const declinedBy = (row: StoredRequest) =>
+          inbox.some(
+            ({ from, message }) =>
+              message.type === "declined" &&
+              message.requestId === row.id &&
+              row.kind === "contact" &&
+              from === row.contactTag,
+          )
+        const answered = await Promise.all(
+          rows.map(async (row) => {
+            const reported = await withReports(row)
+            return declinedBy(row)
+              ? requestTransition(reported, { type: "decline" }, "pending") ?? reported
+              : reported
+          }),
+        )
         return resolveRequests(answered, { rows: (await transfers()).map(transactionOf), deposits })
       },
 
@@ -308,12 +355,11 @@ export async function startRequestWorld() {
     return person
   }
 
-  async function withAnswers(row: StoredRequest): Promise<StoredRequest> {
+  /** `row` with what payers said under its id. Anyone with the link can write there. */
+  async function withReports(row: StoredRequest): Promise<StoredRequest> {
     let answered = row
     for (const bytes of await readAnswers(node, contractService, row.id)) {
       const answer = decodeRequestMessage(bytes)
-      if (answer?.type === "declined")
-        answered = requestTransition(answered, { type: "decline" }, "pending") ?? answered
       if (answer?.type === "paidAnotherWay") {
         const claim = { type: "claimPaid", method: answer.method, at: Date.now() } as const
         answered = requestTransition(answered, claim, "pending") ?? answered
@@ -497,6 +543,12 @@ export async function startRequestWorld() {
     }
   }
 
+  /** The newest version of a split, as anyone with its link reads it. */
+  async function readSplit(seed: Uint8Array): Promise<Split | undefined> {
+    const record = await findLinkRecord(node, contractService, LinkKind.Split, seed)
+    return record && decodeSplit(record.bytes)
+  }
+
   return {
     networkId,
     token,
@@ -508,11 +560,7 @@ export async function startRequestWorld() {
     person: (tag: string) =>
       openDevice(tag, Fr.random(), new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer())),
 
-    /** The newest version of a split, as anyone with its link reads it. */
-    async readSplit(seed: Uint8Array): Promise<Split | undefined> {
-      const record = await findLinkRecord(node, contractService, LinkKind.Split, seed)
-      return record && decodeSplit(record.bytes)
-    },
+    readSplit,
 
     printMeasurements() {
       if (measurements.length > 0) console.table(measurements)
