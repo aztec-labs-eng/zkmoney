@@ -165,8 +165,8 @@ export type * from "./protocol/withdraw"
  * `reportCrash`, which reports a screen of the app that crashed.
  * Version 58 opens a split link in the page: `openLink` and `readScan` answer `split` with its id,
  * and the `linkSplit` Store holds the split.
- * Version 59 splits a bill as its requester: the `payWays` Store, which the app waits on, and its
- * requests in `protocol/splits.ts`.
+ * Version 59 splits a bill as its requester: the `splitForm` and `payWays` Stores, which the app
+ * waits on, and their requests in `protocol/splits.ts`.
  */
 export type ProtocolVersion = 59
 
