@@ -30,6 +30,41 @@ export async function readLatestResolverSharedSecretHandover(
   return chainOrder(logs).at(-1)?.args.handover
 }
 
+/** A `ResolverSharedSecretSealed` at its place in the chain. */
+export type SealedHandover = {
+  user: Address
+  handover: Hex
+  blockNumber: bigint
+  logIndex: number
+}
+
+/**
+ * Every `ResolverSharedSecretSealed` that sealed a shared secret to `resolverOperator` in `range`,
+ * in chain order. It reads the range in one query, so the caller bounds the range.
+ */
+export async function readResolverSharedSecretHandovers(
+  publicClient: PublicClient,
+  registry: Address,
+  resolverOperator: Address,
+  range: BlockRange,
+): Promise<SealedHandover[]> {
+  const logs = await publicClient.getContractEvents({
+    address: registry,
+    abi: AccountMetadataRegistryAbi,
+    eventName: "ResolverSharedSecretSealed",
+    args: { resolverOperator },
+    fromBlock: range.fromBlock,
+    toBlock: range.toBlock,
+    strict: true,
+  })
+  return chainOrder(logs).map((log) => ({
+    user: log.args.user,
+    handover: log.args.handover,
+    blockNumber: log.blockNumber,
+    logIndex: log.logIndex,
+  }))
+}
+
 /**
  * The public key of `resolverOperator`'s entry: the key of its latest
  * `ResolverOperatorUpdated` in `range`, once its SHA-256 matches the entry's

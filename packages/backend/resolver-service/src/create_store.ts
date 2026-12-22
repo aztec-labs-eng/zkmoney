@@ -1,14 +1,16 @@
-import type { ResolverConfig } from './config.js';
+import type { ResolverConfig, ServiceMode } from './config.js';
 import type { ResolverStore } from './resolver_store.js';
 
 /**
- * Opens the store the config selects: the shared SQL store when `dbUrl` is set (mandatory in gateway mode), else LMDB
- * at `dataDir`. Backends load lazily so a process only pulls in the one it uses.
+ * Opens the store the config selects: the shared SQL store when `dbUrl` is set (mandatory in gateway and indexer
+ * mode), else LMDB at `dataDir`. Backends load lazily so a process only pulls in the one it uses.
  */
-export async function createStore(config: ResolverConfig): Promise<ResolverStore> {
+export async function createStore(
+  config: Pick<ResolverConfig, 'dbUrl' | 'dbSchema' | 'dbCaPath' | 'dataDir'> & { mode: ServiceMode },
+): Promise<ResolverStore> {
   if (config.dbUrl) {
     const { PgResolverStore } = await import('./pg_resolver_store.js');
-    // The gateway holds one connection per instance; the fleet scales horizontally.
+    // The gateway and the indexer each hold one connection per instance; the fleet scales horizontally.
     return PgResolverStore.open(config.dbUrl, {
       poolMax: 1,
       caPath: config.dbCaPath,

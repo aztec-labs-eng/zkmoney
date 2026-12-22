@@ -27,7 +27,6 @@ import {
 
 import type { ProxyKind, ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
-import type { HandoverCache } from './handover_cache.js';
 import type { RateLimiter } from './rate_limiter.js';
 import { readRegistration, undepositableReason } from './registry_reads.js';
 import type { ResolverStore } from './resolver_store.js';
@@ -48,7 +47,8 @@ export type GatewayDeps = {
   rateLimiter: RateLimiter;
   /** The operator's private key as a native, non-extractable key. */
   operatorKey: CryptoKey;
-  handovers: HandoverCache;
+  /** The L1 chain id, read once when the process starts: a resolve never asks the chain for it. */
+  chainId: bigint;
   log: ReturnType<typeof createLogger>;
   /** Resolution core; injectable so gateway tests can stub the proving path. */
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
@@ -209,6 +209,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   // Checked before the nonce allocation, so a refused name spends no nonce.
   const undepositable = await undepositableReason(
     publicClient,
+    deps.chainId,
     depositSIPAFactory,
     user.rollupVersion,
     config.depositTokens.map(token => token.toString() as Address),
@@ -216,7 +217,12 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   if (undepositable !== undefined) {
     throw new UndepositablePortalError(undepositable);
   }
-  const sharedSecret = await openAccountSharedSecret(deps, registration);
+  const indexed = await store
+    .readHandover(registration.registry, userAddress, config.operatorAddress.toString() as Address)
+    .catch(err => {
+      throw new ResolveStageError('store', err);
+    });
+  const sharedSecret = await openAccountSharedSecret(deps, registration, indexed);
 
   const day = dayFromTimestamp(block.timestamp);
   const nonce = await store.nextNonce(userAddress, day).catch(err => {
@@ -407,7 +413,7 @@ export async function startGateway(
   config: ResolverConfig,
   services: Pick<
     GatewayDeps,
-    'store' | 'rateLimiter' | 'publicClient' | 'depositSIPAFactory' | 'operatorKey' | 'handovers'
+    'store' | 'rateLimiter' | 'publicClient' | 'depositSIPAFactory' | 'operatorKey' | 'chainId'
   >,
   overrides: Partial<Pick<GatewayDeps, 'resolve' | 'telemetry' | 'flushAfterEachRequest' | 'log'>> = {},
 ): Promise<RunningGateway> {

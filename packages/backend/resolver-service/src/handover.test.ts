@@ -7,10 +7,11 @@ import { describe, expect, it } from "vitest"
 
 import type { ResolverConfig } from "./config.js"
 import type { GatewayDeps } from "./gateway.js"
-import { type HandoverCache, MemoryHandoverCache } from "./handover_cache.js"
 import { importOperatorKey, openAccountSharedSecret } from "./handover.js"
+import type { HandoverLookup } from "./resolver_store.js"
 import {
   ACCOUNT,
+  CHAIN_ID,
   METADATA_REGISTRY,
   OPERATOR,
   type OperatorKey,
@@ -21,26 +22,28 @@ import {
   sealedLogsClient,
 } from "./test_helpers.js"
 
-const FROM_BLOCK = 0n
+type Logged = { level: "info" | "warn"; message: string; fields: unknown }
 
 function sharedSecretDeps(
   logs: SealedLog[],
   operatorKey: CryptoKey,
-  handovers: HandoverCache = new MemoryHandoverCache(),
+  chain: { head?: bigint } = {},
 ) {
-  const client = sealedLogsClient(logs)
-  const warnings: string[] = []
+  const client = sealedLogsClient(logs, chain)
+  const logged: Logged[] = []
   const deps = {
     config: {
       operatorAddress: EthAddress.fromString(OPERATOR),
-      handoverFromBlock: FROM_BLOCK,
     } as ResolverConfig,
     publicClient: client as unknown as PublicClient,
-    handovers,
     operatorKey,
-    log: { warn: (message: string) => warnings.push(message) } as unknown as GatewayDeps["log"],
+    chainId: BigInt(CHAIN_ID),
+    log: {
+      info: (message: string, fields: unknown) => logged.push({ level: "info", message, fields }),
+      warn: (message: string, fields: unknown) => logged.push({ level: "warn", message, fields }),
+    } as unknown as GatewayDeps["log"],
   }
-  return { deps, queries: client.queries, warnings }
+  return { deps, client, logged }
 }
 
 function registration(sharedSecretCommitment: `0x${string}`) {
@@ -53,6 +56,31 @@ function registration(sharedSecretCommitment: `0x${string}`) {
       sharedSecretCommitment,
       resolverOperator: OPERATOR,
     },
+  }
+}
+
+/** An index of `ACCOUNT` at `cursor`, holding `log` when given. */
+function index(cursor?: bigint, log?: SealedLog): HandoverLookup {
+  return {
+    cursor,
+    handover: log && {
+      account: ACCOUNT,
+      handover: log.handover,
+      blockNumber: log.blockNumber ?? 1n,
+      logIndex: log.logIndex ?? 0,
+    },
+  }
+}
+
+/** The fields of the log line of a miss that reads `fromBlock` to `toBlock`. */
+function miss(reason: string, fromBlock: bigint, toBlock: bigint) {
+  return {
+    reason,
+    registry: METADATA_REGISTRY,
+    account: ACCOUNT,
+    operator: OPERATOR,
+    fromBlock,
+    toBlock,
   }
 }
 
@@ -70,46 +98,125 @@ describe("importOperatorKey", () => {
 })
 
 describe("openAccountSharedSecret", () => {
-  it("opens the account's latest handover and reads it off L1 only once", async () => {
+  it("opens an indexed handover without reading L1", async () => {
     const key = await operatorKey()
-    const older = await accountSharedSecret()
     const { sharedSecret, sharedSecretCommitment } = await accountSharedSecret()
-    const { deps, queries } = sharedSecretDeps(
-      [await sealed(key, older.sharedSecret), await sealed(key, sharedSecret)],
-      key.privateKey,
-    )
+    const handover = await sealed(key, sharedSecret, {}, { blockNumber: 3n })
+    const { deps, client, logged } = sharedSecretDeps([handover], key.privateKey, { head: 20n })
 
-    const opened = [
-      await openAccountSharedSecret(deps, registration(sharedSecretCommitment)),
-      await openAccountSharedSecret(deps, registration(sharedSecretCommitment)),
-    ]
-    expect(opened.map(String)).toEqual([sharedSecret.toString(), sharedSecret.toString()])
-    expect(queries).toEqual([{ fromBlock: FROM_BLOCK, toBlock: 2n }])
+    const opened = await openAccountSharedSecret(
+      deps,
+      registration(sharedSecretCommitment),
+      index(5n, handover),
+    )
+    expect(opened.toString()).toBe(sharedSecret.toString())
+    expect([client.calls, logged]).toEqual([[], []])
   })
 
-  it("reads L1 when the cache fails", async () => {
+  it("reads only the blocks after the cursor for a handover the index does not hold yet", async () => {
     const key = await operatorKey()
     const { sharedSecret, sharedSecretCommitment } = await accountSharedSecret()
-    const down: HandoverCache = {
-      get: () => Promise.reject(new Error("connection refused")),
-      set: () => Promise.reject(new Error("connection refused")),
-      close: () => {},
-    }
-    const { deps, warnings } = sharedSecretDeps(
-      [await sealed(key, sharedSecret)],
+    const { deps, client, logged } = sharedSecretDeps(
+      [await sealed(key, sharedSecret, {}, { blockNumber: 8n })],
       key.privateKey,
-      down,
+      { head: 10n },
     )
-    expect(
-      (await openAccountSharedSecret(deps, registration(sharedSecretCommitment))).toString(),
-    ).toBe(sharedSecret.toString())
-    expect(warnings).toEqual([
-      "handover cache read failed: connection refused",
-      "handover cache write failed: connection refused",
+
+    const opened = await openAccountSharedSecret(
+      deps,
+      registration(sharedSecretCommitment),
+      index(5n),
+    )
+    expect(opened.toString()).toBe(sharedSecret.toString())
+    expect(client.calls).toEqual(["getBlockNumber", "getContractEvents"])
+    expect(client.queries).toEqual([{ fromBlock: 6n, toBlock: 10n }])
+    expect(logged).toEqual([
+      { level: "info", message: "handover index miss", fields: miss("not_indexed", 6n, 10n) },
     ])
   })
 
-  // Each refusal leaves the cache as it was, so the resolve after the account's handover reaches L1 succeeds.
+  it.each<[string, (key: OperatorKey) => Promise<SealedLog>]>([
+    [
+      "seals an earlier shared secret",
+      async (key) =>
+        sealed(key, (await accountSharedSecret()).sharedSecret, {}, { blockNumber: 3n }),
+    ],
+    [
+      "is sealed to another key",
+      async () =>
+        sealed(
+          await operatorKey(),
+          (await accountSharedSecret()).sharedSecret,
+          {},
+          { blockNumber: 3n },
+        ),
+    ],
+  ])("reads the blocks after the cursor when the indexed handover %s", async (_, indexed) => {
+    const key = await operatorKey()
+    const { sharedSecret, sharedSecretCommitment } = await accountSharedSecret()
+    const stale = await indexed(key)
+    const { deps, client, logged } = sharedSecretDeps(
+      [stale, await sealed(key, sharedSecret, {}, { blockNumber: 8n })],
+      key.privateKey,
+      { head: 10n },
+    )
+
+    const opened = await openAccountSharedSecret(
+      deps,
+      registration(sharedSecretCommitment),
+      index(5n, stale),
+    )
+    expect(opened.toString()).toBe(sharedSecret.toString())
+    expect(client.queries).toEqual([{ fromBlock: 6n, toBlock: 10n }])
+    expect(logged).toEqual([
+      { level: "info", message: "handover index miss", fields: miss("indexed_mismatch", 6n, 10n) },
+    ])
+  })
+
+  it("refuses a name before the indexer's first run, without reading L1", async () => {
+    const key = await operatorKey()
+    const { sharedSecret, sharedSecretCommitment } = await accountSharedSecret()
+    const { deps, client, logged } = sharedSecretDeps(
+      [await sealed(key, sharedSecret, {}, { blockNumber: 4n })],
+      key.privateKey,
+      { head: 10n },
+    )
+
+    await expect(
+      openAccountSharedSecret(deps, registration(sharedSecretCommitment), index()),
+    ).rejects.toThrow(/the handover indexer has not run/)
+    expect(client.calls).toEqual([])
+    expect(logged).toEqual([
+      {
+        level: "warn",
+        message: "handover index miss: the indexer has not run",
+        fields: {
+          reason: "no_cursor",
+          registry: METADATA_REGISTRY,
+          account: ACCOUNT,
+          operator: OPERATOR,
+        },
+      },
+    ])
+  })
+
+  it.each([
+    [10_005n, "info", "handover index miss"],
+    [10_006n, "warn", "handover index miss: the index is behind"],
+  ])("logs a tail to block %d at %s level", async (head, level, message) => {
+    const key = await operatorKey()
+    const { sharedSecret, sharedSecretCommitment } = await accountSharedSecret()
+    const { deps, logged } = sharedSecretDeps(
+      [await sealed(key, sharedSecret, {}, { blockNumber: 8n })],
+      key.privateKey,
+      { head },
+    )
+
+    await openAccountSharedSecret(deps, registration(sharedSecretCommitment), index(5n))
+    expect(logged).toEqual([{ level, message, fields: miss("not_indexed", 6n, head) }])
+  })
+
+  // Each refusal is read again on the next resolve, so the resolve after the account's handover reaches L1 succeeds.
   it.each<[string, (key: OperatorKey) => Promise<SealedLog[]>, RegExp]>([
     ["no handover", async () => [], /no ResolverSharedSecretSealed/],
     [
@@ -136,11 +243,13 @@ describe("openAccountSharedSecret", () => {
     const { deps } = sharedSecretDeps(logs, key.privateKey)
 
     await expect(
-      openAccountSharedSecret(deps, registration(sharedSecretCommitment)),
+      openAccountSharedSecret(deps, registration(sharedSecretCommitment), index(0n)),
     ).rejects.toThrow(refusal)
     logs.push(await sealed(key, sharedSecret))
     expect(
-      (await openAccountSharedSecret(deps, registration(sharedSecretCommitment))).toString(),
+      (
+        await openAccountSharedSecret(deps, registration(sharedSecretCommitment), index(0n))
+      ).toString(),
     ).toBe(sharedSecret.toString())
   })
 })

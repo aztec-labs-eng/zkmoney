@@ -18,6 +18,7 @@ import { AccountMetadataRegistryAbi } from "./artifacts.js"
 import {
   readLatestResolverSharedSecretHandover,
   readOperatorPublicKey,
+  readResolverSharedSecretHandovers,
 } from "./resolver_shared_secret_events.js"
 
 const registry: Address = "0x1111111111111111111111111111111111111111"
@@ -168,6 +169,24 @@ describe("readLatestResolverSharedSecretHandover", () => {
         toBlock: 100n,
       }),
     ).toBe(undefined)
+  })
+})
+
+describe("readResolverSharedSecretHandovers", () => {
+  it("returns every handover to the operator in the range, in chain order", async () => {
+    const other: Address = "0x7777777777777777777777777777777777777777"
+    const client = node([
+      sharedSecretSealed(handoverOf(1), 9n, 3),
+      sharedSecretSealed(handoverOf(2), 5n, 0, operator, other),
+      sharedSecretSealed(handoverOf(3), 9n, 1),
+      sharedSecretSealed(handoverOf(4), 7n, 0, otherOperator),
+      sharedSecretSealed(handoverOf(5), 200n),
+    ])
+    expect(await readResolverSharedSecretHandovers(client, registry, operator, range)).toEqual([
+      { user: other, handover: handoverOf(2), blockNumber: 5n, logIndex: 0 },
+      { user, handover: handoverOf(3), blockNumber: 9n, logIndex: 1 },
+      { user, handover: handoverOf(1), blockNumber: 9n, logIndex: 3 },
+    ])
   })
 })
 
