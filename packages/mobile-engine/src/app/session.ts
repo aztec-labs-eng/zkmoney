@@ -185,6 +185,7 @@ import {
   type SessionFront,
 } from "@obsidion/wallet-features/flows/sessionTasks"
 import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
+import { splitArrivals, splitReads } from "@obsidion/wallet-features/flows/splits/splits"
 import {
   rescanWithdrawals,
   withdrawalRescan,
@@ -444,6 +445,10 @@ export function mobilePage(
     chainClock: chainClock(query, wallet, now),
     /** The rollup's slot grid, which places the block that opens a paylink's claim window. */
     slotGrid: slotGrids(query, () => node),
+    /** A split by its link's seed (0x-hex), read every minute while the split link's sheet shows. */
+    splitOf: splitReads(query, () => node),
+    /** The same split, read every few seconds until it lands: a link opened before its publish. */
+    splitArrivalOf: splitArrivals(query, () => node),
     fpcRefuel: pageFpcRefuel(
       wallet,
       {

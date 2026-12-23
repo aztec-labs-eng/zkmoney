@@ -1,5 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import { scanPayload } from "@obsidion/wallet-features/flows/scan/scanPayload"
+import { splitSeed } from "@obsidion/wallet-features/flows/splits/splitLandingFlow"
 import type { ScanErrorCode } from "@obsidion/wallet-features/scan/scanHandoff"
 import type { ScanProblem, ScanReading } from "../protocol"
 import type { LinkInPage } from "./links"
@@ -22,10 +23,10 @@ const PROBLEM: Record<ScanErrorCode, ScanProblem> = {
 }
 
 /**
- * A reading as the page holds it: a paylink or a request link keeps its fragment, which the page
- * holds for the app and replaces with an id (`src/app/links.ts`).
+ * A reading as the page holds it: a paylink, a request link or a split link keeps its fragment,
+ * which the page holds for the app and replaces with an id (`src/app/links.ts`).
  */
-export type PageScanReading = Exclude<ScanReading, { kind: "paylink" | "request" }> | LinkInPage
+export type PageScanReading = Exclude<ScanReading, { kind: LinkInPage["kind"] }> | LinkInPage
 
 /** The web wallet's scan reader, its route read back as a reading the app routes. */
 export async function readScan(
@@ -45,8 +46,9 @@ export async function readScan(
       return fragment ? { kind: "request", fragment, tag: id } : { kind: "pay", tag: id }
     case "link":
       return { kind: "paylink", fragment }
+    // The reader routes every short link that is no paylink to the request page, a split's too.
     case "request":
-      return { kind: "request", fragment }
+      return splitSeed(fragment) ? { kind: "split", fragment } : { kind: "request", fragment }
     case "contacts":
       return { kind: "contact", id: decodeURIComponent(id) }
   }

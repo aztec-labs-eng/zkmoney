@@ -502,6 +502,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       running: session.operations.running,
+      // As the web's split link reads them: this device's sends, and each send that pays a request.
+      sends: derived([session.reads.transfers, session.reads.paying], (mine, paying) => [
+        mine,
+        paying,
+      ]),
       seconds: ctx.page.seconds,
       activity,
       notifications,
