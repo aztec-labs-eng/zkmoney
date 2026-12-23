@@ -1,19 +1,30 @@
+// @vitest-environment node
 /** A verified account's withdrawal over the published limit, from its plan to its records. */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { HeldCredential } from "@obsidion/sdk"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { WalletError } from "@obsidion/core/errors"
+import type { ClaimFpcAllowance, HeldCredential } from "@obsidion/sdk"
+import { withdrawalParts } from "@obsidion/wallet-features/limits/withdrawalParts"
+import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type { WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import {
   sendPlan,
   type WithdrawScreenSession,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
+import {
+  selectKeepOpenNotice,
+  userPartOver,
+  type KeepOpenNotice,
+} from "@obsidion/wallet-features/operations/operations"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { activeNamespace, switchSession } from "../../../src/session/session"
 import { fakeExecutors, fakeReads } from "../../support/fakeReads"
 import { closeTestSession, defaultConfig, testCore, testPage } from "../../support/page"
 import { answered } from "../../support/query"
 import { openTestSession } from "../../support/session"
+import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
 import {
   VERIFIED_DEPLOYMENT,
   VERIFIED_PROFILE,
@@ -37,9 +48,12 @@ const TUPLE = {
 const SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const OXIDE_ACCOUNT = `0x${"ac".repeat(20)}`
 const HELD: HeldCredential = { validUntil: Math.floor(Date.now() / 1000) + 365 * 86_400 }
+/** What one burn may be now. */
+let networkMax = NETWORK_MAX
 const txHash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
 
 beforeEach(() => {
+  networkMax = NETWORK_MAX
   const page = testPage(
     { getSecretKey: async () => SECRET },
     {
@@ -47,12 +61,15 @@ beforeEach(() => {
       features: { ...defaultConfig.features, verifiedDeposits: VERIFIED_PROFILE },
     },
   )
+  // Ticks at each read, so records sort by the order they began.
+  let now = Date.now()
+  page.now = () => ++now
   Object.assign(
     page.chain,
     fakeReads({
       oxideTuple: () => TUPLE,
       oxideDeployment: () => VERIFIED_DEPLOYMENT,
-      currentTxAmountCap: () => NETWORK_MAX,
+      currentTxAmountCap: () => networkMax,
       withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
       tokenMetadata: () => ({ symbol: "DAI", decimals: 18 }),
       l1Client: () => ({ readContract: async () => OXIDE_ACCOUNT }),
@@ -62,35 +79,93 @@ beforeEach(() => {
 })
 afterEach(closeTestSession)
 
+/** What a burn that never goes out throws, and a prompt the user closed. */
+const UNPROVEN = new Error("no proof")
+const DISMISSED = new DOMException("dismissed", "NotAllowedError")
+const RAIL = { subscribed: true, maxTx: 100, refillPeriod: 86_400 }
+interface Given {
+  credential?: HeldCredential | null
+  /** What the chain reads of the account's sponsored allowance. */
+  allowance?: ClaimFpcAllowance
+  /** Runs at each passkey prompt; a throw refuses it. */
+  onPrompt?: () => void
+  /** Runs at each sponsor read, with how many burns were asked for so far; a throw fails it. */
+  onSponsor?: (burns: number) => void
+  /** The burn that fails before it is sent, counted from 1. */
+  fails?: number
+  /** The burn that is sent and gets no receipt. */
+  unanswered?: number
+}
+
 /** The open session of an account holding `credential`, whose burns each mine as they are asked. */
-function wallet({ credential = HELD }: { credential?: HeldCredential | null } = {}) {
+function wallet({
+  credential = HELD,
+  allowance = { ...RAIL, uses: 100 },
+  onPrompt,
+  onSponsor,
+  fails,
+  unanswered,
+}: Given = {}) {
   const user = AztecAddress.fromStringUnsafe(`0x${"0a".repeat(32)}`)
-  const burn = vi.fn(async (_to: unknown, amount: string) => ({
-    txHash: txHash(burn.mock.calls.length),
-    blockNumber: 42,
-    amount: BigInt(amount),
-  }))
+  /** The prompts and burns, in the order they came. */
+  const asked: ("prompt" | "burn")[] = []
+  const burns = () => asked.filter((step) => step === "burn").length
   const token = {
     fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: 18 }),
-    exitToL1PrivateSponsored: burn,
+    prepareSponsoredExits: async (_to: unknown, amounts: readonly bigint[]) =>
+      amounts.map(() => ({ intent: Fr.random() })),
+    exitToL1PrivateSponsored: async (
+      _to: unknown,
+      amount: string,
+      _sponsor: unknown,
+      options: WalletSendOptions,
+    ) => {
+      asked.push("burn")
+      const burn = burns()
+      if (burn === fails) throw UNPROVEN
+      await sendLikeTheWallet(options, txHash(burn), () => {})
+      if (burn === unanswered) throw new Error("fetch failed")
+      return { txHash: txHash(burn), blockNumber: 42, amount: BigInt(amount) }
+    },
+  }
+  const createAuthWit = async () => {
+    asked.push("prompt")
+    onPrompt?.()
+    return {}
   }
   const session = openTestSession({
     credential: answered(credential),
-    wallet: { networkId: "0xnet", node: {} },
-    account: { getAddress: () => user },
+    wallet: {
+      networkId: "0xnet",
+      node: { getTxReceipt: async () => ({ status: "pending" }) },
+      getChainInfo: async () => ({ chainId: new Fr(1), version: new Fr(1) }),
+    },
+    account: { getAddress: () => user, getAuthProvider: () => ({ createAuthWit }) },
     contractService: {},
     token,
-    sponsors: { context: async () => ({ fpcAddress: user, policy: {} } as never) },
+    sponsors: {
+      context: async () => {
+        onSponsor?.(burns())
+        return { fpcAddress: user, policy: {} } as never
+      },
+    },
   })
-  const screener = { screen: async () => ({ compliant: true }) }
+  const screener = { screen: async () => ({ compliant: true }) } as never
+  const operations = () => session.operations.view.get().records
   return {
     session,
-    burn,
-    send: (plan: WithdrawPlan) =>
-      sendPlan(session as WithdrawScreenSession)(plan, screener as never, () => {}),
-    /** What each stored withdrawal burns, in the order they began. */
+    asked,
+    send: (plan: WithdrawPlan, onStage: (stage: WithdrawStage) => void = () => {}) =>
+      sendPlan(session as WithdrawScreenSession, async () => allowance)(plan, screener, onStage),
+    /** The stored withdrawals in the order they began, each with its Operation's state. */
     withdrawals: async () =>
-      [...(await session.withdrawals.all())].sort((a, b) => a.startTime - b.startTime),
+      [...(await session.withdrawals.all())]
+        .sort((a, b) => a.startTime - b.startTime)
+        .map((record) => ({
+          ...record,
+          operation: operations().find((op) => op.operationId === record.operationId)?.state,
+        })),
+    operations,
   }
 }
 
@@ -118,6 +193,9 @@ const planOf = (amount: string, over: Partial<WithdrawPlan> = {}): WithdrawPlan 
   fresh: false,
   ...over,
 })
+/** A plan reviewed at the network's maximum the page read then. */
+const inParts = (amount: string, over: Partial<WithdrawPlan> = {}) =>
+  planOf(amount, { parts: withdrawalParts(dai(amount), NETWORK_MAX), ...over })
 const SWAP = {
   kind: "swap",
   quote: { relayerTip: 0n, amountOut: 5_000_000_000n, decimals: 6, floorAtomic: dai("1") },
@@ -142,21 +220,168 @@ describe("one withdrawal over the published limit", () => {
     ["a USDC payout to a fresh address", HELD, { coin: "USDC", route: SWAP, fresh: true }],
     ["DAI with a gas share", HELD, { gasAtomic: dai("5"), route: SWAP, fresh: true }],
   ] as const)("is refused for %s", async (_case, credential, over) => {
-    const { send, burn, withdrawals } = wallet({ credential })
+    const { send, asked, withdrawals } = wallet({ credential })
     await expect(send(planOf("5100", over))).rejects.toMatchObject({
       code: "withdraw.overPublicLimit",
     })
-    expect(burn).not.toHaveBeenCalled()
+    expect(asked).toEqual([])
     expect(await withdrawals()).toEqual([])
   })
 
   it.each([false, true])(
     "is refused over the network's maximum, whatever the credential allows (fresh address: %s)",
     async (fresh) => {
-      const { send, burn } = wallet()
-      const run = send({ ...planOf("5167"), fresh })
+      const { send, asked } = wallet()
+      const run = send(planOf("5167", { fresh }))
       await expect(run).rejects.toMatchObject({ code: "withdraw.overNetworkMax" })
-      expect(burn).not.toHaveBeenCalled()
+      expect(asked).toEqual([])
     },
   )
+})
+
+describe("a withdrawal in parts", () => {
+  const PART = dai("5000").toString()
+
+  it("sends each part as its own withdrawal and Operation, under one signature", async () => {
+    const { send, asked, withdrawals, operations } = wallet()
+    const first = await send(inParts("20000", { fresh: true }))
+    const stored = await withdrawals()
+    expect(stored).toMatchObject(
+      [1, 2, 3, 4].map((n) => ({
+        phase: "l2_mined",
+        rawAmount: PART,
+        l2TxHash: txHash(n),
+        operation: "settled",
+      })),
+    )
+    expect(first.localId).toBe(stored[0]!.localId)
+    expect(operations()).toHaveLength(4)
+    expect(asked).toEqual(["prompt", "burn", "burn", "burn", "burn"])
+  })
+
+  it("asks for every signature before the first burn", async () => {
+    const { send, asked } = wallet()
+    await send(inParts("25000"))
+    expect(asked).toEqual(["prompt", "prompt", ...Array(5).fill("burn")])
+  })
+
+  it("stops at a part that fails, and leaves the one before on its way", async () => {
+    const { send, withdrawals, operations, session } = wallet({ fails: 2 })
+    await expect(send(inParts("20000"))).rejects.toBe(UNPROVEN)
+    expect(await withdrawals()).toMatchObject([
+      { phase: "l2_mined", l2TxHash: txHash(1), operation: "settled" },
+      { phase: "failed", rawAmount: PART, operation: "failed" },
+    ])
+    expect(operations()).toHaveLength(2)
+    expect(session.operations.live.get().size).toBe(0)
+  })
+
+  it("stops at a part left to the chain, which stays pending", async () => {
+    const { send, withdrawals, operations, session } = wallet({ unanswered: 2 })
+    await send(inParts("20000"))
+    expect(await withdrawals()).toMatchObject([
+      { phase: "l2_mined", operation: "settled" },
+      { phase: "submitting", l2TxHash: txHash(2), operation: "sent" },
+    ])
+    expect(operations()).toHaveLength(2)
+    expect(session.operations.live.get().size).toBe(0)
+  })
+
+  it("records a part whose sponsor cannot be read as a failed withdrawal", async () => {
+    const onSponsor = (burns: number) => {
+      if (burns === 2) throw new WalletError("sponsorship.paused")
+    }
+    const { send, withdrawals } = wallet({ onSponsor })
+    await expect(send(inParts("20000"))).rejects.toMatchObject({ code: "sponsorship.paused" })
+    expect(await withdrawals()).toMatchObject([
+      { phase: "l2_mined" },
+      { phase: "l2_mined" },
+      { phase: "failed", rawAmount: PART, failure: { code: "sponsorship.paused" } },
+    ])
+  })
+
+  it("keeps the keep-open notice up between two proofs", async () => {
+    let between: KeepOpenNotice | undefined
+    const { send, session } = wallet({
+      onSponsor: (burns) => {
+        if (burns !== 1) return
+        const { operations, page } = session
+        const { records } = operations.view.get()
+        if (userPartOver(records, operations.live.get(), page.prover.progress.get().signing))
+          between = selectKeepOpenNotice(
+            operations.tabBound.get(),
+            records,
+            undefined,
+            page.now(),
+          ).notice
+      },
+    })
+    await send(inParts("10000"))
+    expect(between).toMatchObject({ line: "keep", operation: { state: "local" } })
+  })
+
+  it("leaves nothing behind a closed passkey prompt", async () => {
+    const onPrompt = () => {
+      throw DISMISSED
+    }
+    const { send, asked, withdrawals, operations } = wallet({ onPrompt })
+    await expect(send(inParts("20000"))).rejects.toBe(DISMISSED)
+    expect(asked).toEqual(["prompt"])
+    expect(await withdrawals()).toEqual([])
+    expect(operations()).toEqual([])
+  })
+
+  it("asks for no signature once its surface closed while it was built", async () => {
+    const { send, asked, operations } = wallet()
+    const run = send(inParts("20000"), (stage) => {
+      if (stage === "proving") throw new WalletError("aborted")
+    })
+    await expect(run).rejects.toMatchObject({ code: "aborted" })
+    expect(asked).toEqual([])
+    expect(operations()).toEqual([])
+  })
+
+  it.each([
+    ["without a credential", { credential: null }, inParts("10000"), "withdraw.overPublicLimit"],
+    ["over the tier's limit", {}, inParts("50001"), "withdraw.overPublicLimit"],
+    [
+      "whose parts do not cover their own fee",
+      {},
+      inParts("10000", {
+        route: {
+          kind: "direct",
+          quote: { relayerTip: 0n, amountOut: 0n, decimals: 18, floorAtomic: dai("5000") },
+        },
+      }),
+      "withdraw.bridgeBelowFloor",
+    ],
+  ] as const)("is refused %s, before any signature", async (_case, given, plan, code) => {
+    const { send, asked, operations } = wallet(given)
+    await expect(send(plan)).rejects.toMatchObject({ code })
+    expect(asked).toEqual([])
+    expect(operations()).toEqual([])
+  })
+
+  it.each([
+    ["fell", "4900"],
+    ["rose", "7000"],
+  ])("is refused once the network's maximum %s since the review", async (_case, max) => {
+    const { send, asked } = wallet()
+    networkMax = dai(max)
+    await expect(send(inParts("20000"))).rejects.toMatchObject({ code: "withdraw.overNetworkMax" })
+    expect(asked).toEqual([])
+  })
+
+  it("is refused when the sponsored allowance is short of its parts", async () => {
+    const { send, asked } = wallet({ allowance: { ...RAIL, uses: 3 } })
+    const run = send(inParts("20000"))
+    await expect(run).rejects.toMatchObject({ code: "sponsorship.allowanceExhausted" })
+    expect(asked).toEqual([])
+  })
+
+  it("goes ahead on an allowance of zero that may renew", async () => {
+    const { send, withdrawals } = wallet({ allowance: { ...RAIL, uses: 0 } })
+    await send(inParts("20000"))
+    expect(await withdrawals()).toHaveLength(4)
+  })
 })

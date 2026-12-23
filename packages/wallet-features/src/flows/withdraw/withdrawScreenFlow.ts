@@ -23,7 +23,7 @@ import {
   lapTimer,
 } from "@obsidion/front-core/headless"
 import { actionFailed } from "../../failureCode"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import type { BridgeOutToken, readClaimFpcAllowance } from "@obsidion/sdk"
 import { failureCodeOf } from "../../operations/operations"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import { submitBridgeOut } from "./bridgeOut"
@@ -42,6 +42,7 @@ import {
   type WithdrawSession,
   type WithdrawStage,
 } from "./withdrawGateway"
+import { submitWithdrawalInParts } from "./withdrawalRun"
 import {
   CENT,
   bridgeFee,
@@ -71,11 +72,15 @@ export interface WithdrawFlowDeps {
   initial: WithdrawState
   /** A start's passkey prompt, in place of a live burn's hand-off. */
   signing?: ReadonlyStore<boolean>
-  /** Sends the plan through its gateway. */
+  /**
+   * Sends the plan through its gateway. A plan with parts hands each one's record to `onPart` as it
+   * is sent, resolves with the first, and rejects when any part fails.
+   */
   send(
     plan: WithdrawPlan,
     screener: AddressScreener,
     onStage: (stage: WithdrawStage) => void,
+    onPart?: (record: SentRecord) => void,
   ): Promise<SentRecord>
   auth: { beginSigning(): AbortController; endSigning(window: AbortController): void }
   /** Whether a send failed because the user closed its passkey prompt. */
@@ -155,12 +160,16 @@ export function withdrawInitial(
   }
 }
 
-/** The gateway a plan's route takes. */
-export function sendPlan(session: WithdrawScreenSession) {
+/** The gateway a plan's route takes. `readAllowance` is the chain read, which tests replace. */
+export function sendPlan(
+  session: WithdrawScreenSession,
+  readAllowance?: typeof readClaimFpcAllowance,
+) {
   return (
     plan: WithdrawPlan,
     screener: AddressScreener,
     onStage: (stage: WithdrawStage) => void,
+    onPart?: (record: WithdrawalRecord) => void,
   ): Promise<WithdrawalRecord> => {
     const deps = { screener, session }
     const { route } = plan
@@ -175,6 +184,8 @@ export function sendPlan(session: WithdrawScreenSession) {
         { ...route.choice, ...recipient, amountAtomic: plan.burnAtomic, proverTip: plan.proverTip },
         onStage,
       )
+    if (plan.parts && plan.parts.count > 1n)
+      return submitWithdrawalInParts(deps, plan, plan.parts, onStage, onPart, readAllowance)
     if (plan.fresh)
       return submitFreshAddressWithdrawal(
         deps,
@@ -620,6 +631,12 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       outcome.start("building")
       telemetry.event("withdraw_confirmed")
       const elapsed = lapTimer(deps.now)
+      const submitted = (record: SentRecord, durationMs?: number) =>
+        telemetry.event("withdraw_submitted", {
+          duration_ms: durationMs,
+          amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
+        })
+      let firstPart: SentRecord | undefined
       const onStage = (stage: WithdrawStage) => {
         // Only here: past `proving` the burn may be away, and a cancel would drop its record.
         if (stage === "proving" && cancelled.signal.aborted) throw cancelled.signal.reason
@@ -632,17 +649,19 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
           outcome.cancel()
           return
         }
-        const record = await deps.send(burning, screener, onStage)
-        outcome.finish()
-        // `submitting`: sent, receipt pending. Only a mined burn's duration spans confirm to mine.
-        const mined = record.phase !== "submitting"
-        const durationMs = elapsed()
-        if (mined && plan.route.kind !== "bridge")
-          void bestEffort("unknown", deps.recordBurn(durationMs))
-        telemetry.event("withdraw_submitted", {
-          duration_ms: mined ? durationMs : undefined,
-          amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
+        const record = await deps.send(burning, screener, onStage, (part) => {
+          firstPart ??= part
+          submitted(part)
         })
+        outcome.finish()
+        if (!firstPart) {
+          // `submitting`: sent, receipt pending. Only a mined burn's duration spans confirm to mine.
+          const mined = record.phase !== "submitting"
+          const durationMs = elapsed()
+          if (mined && plan.route.kind !== "bridge")
+            void bestEffort("unknown", deps.recordBurn(durationMs))
+          submitted(record, mined ? durationMs : undefined)
+        }
         // A Cash address saves as ether.fi, so the next visit knows it.
         if (plan.route.kind !== "bridge" && !unsaved && deps.saveRecipient)
           void bestEffort("unknown", deps.saveRecipient(plan, etherfiCash))
@@ -656,6 +675,8 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         outcome.finish()
         actionFailed(telemetry.event, context, e)
         if (s().closed) return
+        // Something went out: the part that failed says so on its own record.
+        if (firstPart) return dispatch({ type: "staged", localId: firstPart.localId })
         errors.report(e, context)
         dispatch({ type: "failed", code: failureCodeOf(e) })
       } finally {
