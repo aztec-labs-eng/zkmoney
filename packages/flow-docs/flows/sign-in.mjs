@@ -14,8 +14,6 @@ export default {
   done: "Home shows the account's balance, and the figure no longer shows as syncing.",
   docs: ["packages/docs/content/passkeys.md", "internal-docs/architecture/runtime-flows.md"],
 
-  // Colors: blue is the wallet, gray is a person or an outside party, orange is Ethereum, purple is
-  // Aztec.
   actors: [
     ["user", "User", "gray"],
     ["wallet", "zk.money wallet", "blue"],
@@ -113,14 +111,12 @@ export default {
     },
   ],
 
-  // Each screen is a dev route of the wallet. scripts/screens.mjs captures it.
   screens: {
     landing: { path: "/claim", scenario: "onboarding", ready: '[data-testid="have-wallet"]' },
     home: { path: "/", scenario: "activity", ready: '[data-testid="wallet-balance"]' },
     activity: { path: "/activity", scenario: "activity" },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "cached",
@@ -234,7 +230,6 @@ export default {
     why: "A UI E2E test in CI already signs in on a wiped browser and finds the same account and balances. A copy without the UI would run the same code.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     recovered: {
       file: `${e2e}/savings/balances.spec.ts`,

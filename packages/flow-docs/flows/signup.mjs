@@ -20,8 +20,6 @@ export default {
     "packages/backend/account-service/README.md",
   ],
 
-  // Colors: blue is the wallet, gray is a person or an outside party, teal is an off-chain service,
-  // orange is Ethereum, purple is Aztec.
   actors: [
     ["user", "User", "gray"],
     ["wallet", "zk.money wallet", "blue"],
@@ -166,7 +164,6 @@ export default {
     home: { path: "/" },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "claim_link",
@@ -289,7 +286,6 @@ export default {
     why: "A UI E2E test in CI already signs up, pays the deposit and reaches Home, and others restart it at each step. A copy without the UI would run the same code.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     happy: {
       file: `${e2e}/claim.spec.ts`,

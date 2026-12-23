@@ -20,8 +20,6 @@ export default {
     "internal-docs/oxide-periphery/migration-tests.md",
   ],
 
-  // Colors: blue is the wallet, gray is a person or an outside party, teal is an off-chain service,
-  // orange is Ethereum, purple is Aztec.
   actors: [
     ["user", "User", "gray"],
     ["wallet", "zk.money wallet", "blue"],
@@ -111,7 +109,6 @@ export default {
   // The upgrade's screens have no dev route, so none is captured.
   screens: {},
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "check_failed",
@@ -241,7 +238,6 @@ export default {
     next: "Update the manual UI test and run it before each upgrade. It needs a fresh sandbox with two rollups, so it does not fit CI for every PR.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     recordOnly: {
       file: mount,

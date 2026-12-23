@@ -18,8 +18,6 @@ export default {
   done: "the sender's Activity shows the payment and the recipient's wallet has filed it as received.",
   docs: ["packages/docs/content/send-and-receive.md", "packages/docs/content/limits.md"],
 
-  // Colors: blue is a zk.money wallet, teal is an off-chain service, orange is Ethereum, purple is
-  // Aztec.
   actors: [
     ["wallet", "Sender's wallet", "blue"],
     ["registry", "Registry", "orange"],
@@ -107,8 +105,7 @@ export default {
     },
   ],
 
-  // Each screen is a dev route of the wallet. scripts/screens.mjs captures it. `flowFixture` stays
-  // on for later screens of the scenario, so the last one turns it off.
+  // `flowFixture` stays on for later screens of the scenario, so the last one turns it off.
   screens: {
     pick: { path: "/send", scenario: "activity" },
     activity: {
@@ -121,7 +118,6 @@ export default {
     },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "unknown_name",
@@ -243,7 +239,6 @@ export default {
     why: "A UI E2E test in CI already pays a tag, and another test covers what the recipient sees. A copy without the UI would run the same code.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     allowance: {
       file: "packages/sdk/test/fpc/claimFpc/railConfig.sandbox.test.ts",

@@ -36,8 +36,6 @@ export default {
   done: "the recipient holds the DAI on Ethereum, and Activity shows the withdrawal as Paid.",
   docs: ["packages/docs/content/withdraw.md", "internal-docs/bridge/withdrawals.md"],
 
-  // Colors: blue is the wallet, gray is a person or an outside party, teal is an off-chain service,
-  // orange is Ethereum, purple is Aztec.
   actors: [
     ["wallet", "zk.money wallet", "blue"],
     ["screen", "Address screening", "teal"],
@@ -128,7 +126,6 @@ export default {
     },
   ],
 
-  // Each screen is a dev route of the wallet. scripts/screens.mjs captures it.
   screens: {
     address: { path: "/dev/mock/withdraw/address-fresh" },
     amount: { scenario: "activity", path: fresh, steps: toAmount },
@@ -144,7 +141,6 @@ export default {
     },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "refused",
@@ -272,7 +268,6 @@ export default {
     why: "A UI E2E test in CI already withdraws DAI and checks the recipient's balance on Ethereum. A copy without the UI would run the same code.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     blocked: {
       file: "packages/web-wallet/test/features/withdraw/withdrawGateway.test.ts",

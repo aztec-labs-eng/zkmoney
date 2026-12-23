@@ -17,8 +17,6 @@ export default {
   done: "the recipient holds the chosen coin on the chosen network, and Activity shows the withdrawal as Paid.",
   docs: ["packages/docs/content/withdraw.md", "internal-docs/bridge/withdrawals.md"],
 
-  // Colors: blue is the wallet, gray is a person or an outside party, teal is an off-chain service,
-  // orange is Ethereum, purple is Aztec.
   actors: [
     ["wallet", "zk.money wallet", "blue"],
     ["l2", "Aztec", "purple"],
@@ -112,14 +110,12 @@ export default {
     },
   ],
 
-  // Each screen is a dev route of the wallet. scripts/screens.mjs captures it.
   screens: {
     amount: { path: "/dev/mock/withdraw/amount-bridge" },
     bridging: { path: "/dev/mock/withdraw/status-bridging" },
     done: { path: "/dev/mock/withdraw/done-bridge" },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "not_mainnet",
@@ -237,11 +233,10 @@ export default {
       misses: "The quote, the saved withdrawal and its tracking.",
     },
     verdict: "add",
-    why: "When a swap fails, the funds wait in the withdrawal's executor until the user recovers them. Tests prove that recovery in the contracts and for Savings, but never for a withdrawal that the wallet saved. People meet it rarely, so nobody would notice a break until funds are stuck.",
+    why: "When a swap fails, the release reverts and the funds wait in the portal until the user recovers them. Tests prove that recovery in the contracts and for Savings, but never on a chain for a withdrawal that the wallet saved. People meet it rarely, so nobody would notice a break until funds are stuck.",
     next: "Withdraw as ETH, make the swap fail, recover the withdrawal, and expect DAI at the address.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     etherfiAnswer: {
       file: "packages/front-core/test/engine/withdrawals/etherfiCheck.test.ts",

@@ -243,7 +243,7 @@ export default {
         "The wallet's own account, its sponsored fee and the limit check. A test account stands in.",
     },
     verdict: "skip",
-    why: "A UI E2E test in CI already moves funds in and out. Tests without the UI cover fees, late moves and recovery with a test account.",
+    why: "A UI E2E test in CI already moves funds in and out. Tests without the UI cover fees, late moves and recovery with a test account. CI does not run the tests of recovery, unlisted vaults and vault switches: a person runs them with test:sandbox:vault.",
   },
 
   tests: {

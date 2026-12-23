@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url"
 const site = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const repo = resolve(site, "../..")
 const docs = join(site, "docs")
-const BLOB = "https://github.com/aztec-labs-eng/obsidion-wallet/blob/main"
+const BLOB = `https://github.com/aztec-labs-eng/obsidion-wallet/blob/${
+  process.env.GITHUB_SHA ?? "main"
+}`
 const E2E = "packages/web-wallet/e2e"
 
 const GROUPS = ["Accounts", "Funds in", "Payments", "Funds out", "Balances", "Upgrades"]
@@ -33,7 +35,6 @@ const INTERFACES = {
 
 /** What to do about a flow's test without the UI, from the questions on the Headless tests page. */
 const VERDICTS = {
-  done: { label: "Written", kind: "ui" },
   add: { label: "Add", kind: "qa" },
   repair: { label: "Repair", kind: "other" },
   skip: { label: "Not worth it", kind: "none" },
@@ -368,11 +369,9 @@ ${(f.headless.inUi ?? [])
   .map((s) => `- **Still in the UI:** ${s}\n`)
   .join("")}- **Closest test:** ${
     f.headless.closest
-      ? `${testLink(f.headless.closest)}, on the ${layerOf(f.headless.closest)}. ${
-          f.headless.verdict === "done"
-            ? "It covers the flow."
-            : `**It leaves out:** ${f.headless.closest.misses}`
-        }`
+      ? `${testLink(f.headless.closest)}, on the ${layerOf(
+          f.headless.closest,
+        )}. **It leaves out:** ${f.headless.closest.misses}`
       : "None."
   }
 ${
@@ -456,13 +455,7 @@ ${work("add")}
 These tests exist, but the screens changed under them. A repair costs less than a new test.
 
 ${work("repair")}
-${
-  by("done").length
-    ? `\n## Written {#done}\n\n${by("done")
-        .map((f) => `- ${link(f)}`)
-        .join("\n")}\n`
-    : ""
-}
+
 ## Not worth writing {#skip}
 
 | Flow | Why not |

@@ -19,7 +19,6 @@ export default {
   done: "the name is registered and the rest of the payment is in the new account's balance.",
   docs: ["internal-docs/paylink/golden-ticket.md", "internal-docs/paylink/paylinks.md"],
 
-  // Colors: blue is the wallet, teal is an off-chain service, orange is Ethereum, purple is Aztec.
   actors: [
     ["wallet", "New user's wallet", "blue"],
     ["service", "Account service", "teal"],
@@ -120,7 +119,6 @@ export default {
     home: { path: "/dev/mock/home/ticket-sent" },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "offer_unread",
@@ -236,7 +234,6 @@ export default {
     why: "A UI E2E test in CI already signs a visitor up from a funded link, with and without a backup passkey. A copy without the UI would run the same code.",
   },
 
-  // `title` is copied from the test's source. The build fails if a rename breaks the match.
   tests: {
     signup: {
       file: spec,

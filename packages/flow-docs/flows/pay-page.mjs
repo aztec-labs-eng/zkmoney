@@ -20,8 +20,6 @@ export default {
     "internal-docs/architecture/runtime-flows.md",
   ],
 
-  // Colors: blue is zk.money's web app, gray is a person, teal is an off-chain service, orange is
-  // Ethereum, purple is Aztec.
   actors: [
     ["payer", "Payer", "gray"],
     ["page", "Pay page", "blue"],
@@ -106,7 +104,6 @@ export default {
     },
   ],
 
-  // Each screen is a dev route of the wallet. scripts/screens.mjs captures it.
   screens: {
     sheet: { path: "/dev/mock/pay/pay-sheet" },
     method: {
@@ -115,7 +112,6 @@ export default {
     },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "tag_link",
@@ -255,7 +251,6 @@ export default {
     next: "Open a tag's pay page, send DAI from an Ethereum key to the address it shows, and expect the requester's balance to go up.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     unregistered: {
       file: "packages/front-core/test/services/RegistryTagResolver.test.ts",

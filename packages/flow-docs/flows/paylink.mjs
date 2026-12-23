@@ -23,7 +23,6 @@ export default {
     "packages/docs/content/send-and-receive.md",
   ],
 
-  // Colors: blue is a wallet, teal is an off-chain service, purple is Aztec.
   actors: [
     ["creator", "Creator's wallet", "blue"],
     ["enclave", "Oxide enclave", "teal"],
@@ -136,7 +135,6 @@ export default {
     },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "passkey_cancelled",
@@ -271,7 +269,6 @@ export default {
     why: "A UI E2E test in CI already creates, cancels and claims links between two accounts. A copy without the UI would run the same code.",
   },
 
-  // `title` is copied from the test's source. The build fails if a rename breaks the match.
   tests: {
     create: {
       file: spec,

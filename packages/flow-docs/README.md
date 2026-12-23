@@ -12,16 +12,15 @@ corepack pnpm build    # static site in docs/.vitepress/dist
 corepack pnpm check    # only checks that every reference resolves; needs no install
 ```
 
-Set `DOCS_BASE` to host the site under a sub-path.
-
 ## Edit a flow
 
 `flows/<key>.mjs` is the only source of a flow. `scripts/generate.mjs` writes its page and diagrams, which git ignores. [`flows/paylink.mjs`](flows/paylink.mjs) shows every field.
 
 - `steps` is the happy path. Each step is one message of the sequence diagram.
+- `actors` are the lanes. Blue is the wallet, gray a person or an outside party, teal an off-chain service, orange Ethereum and purple Aztec.
 - `cases` are the edge cases. `at` is the number of the step a case leaves from.
 - `tests` names each test by its file and its title, copied from the source. The generator finds the line and works out the kind of test. Set `outdated: true` on a test that cannot pass as written, so it does not count as cover.
-- `headless` says what a test without the UI still needs. `interface` is `ready`, `close` or `no`. `calls` are the functions a script starts from, `inUi` is what only the UI does, `closest` is the nearest test. `verdict` is `add`, `repair`, `skip` or `done`, and `why` gives the reason. `next` is the work, for `add` and `repair` alone. When a test covers the flow, name it in `closest`.
+- `headless` says what a test without the UI still needs. `interface` is `ready`, `close` or `no`. `calls` are the functions a script starts from, `inUi` is what only the UI does, `closest` is the nearest test. `verdict` is `add`, `repair` or `skip`, and `why` gives the reason. `next` is the work, for `add` and `repair` alone.
 - A case names its `tests`, or says in `noTest` why it needs none. A test's `row` names one case of an `it.each` table in place of `title`.
 - `code` and `docs` are repository paths. `path#symbol` links to the symbol's declaration.
 

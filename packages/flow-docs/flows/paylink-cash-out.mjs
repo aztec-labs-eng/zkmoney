@@ -21,8 +21,6 @@ export default {
     "internal-docs/bridge/withdrawals.md",
   ],
 
-  // Colors: blue is the wallet, gray is an outside party, teal is an off-chain service, orange is
-  // Ethereum, purple is Aztec.
   actors: [
     ["wallet", "Link page", "blue"],
     ["enclave", "Oxide enclave", "teal"],
@@ -116,7 +114,6 @@ export default {
   // The capture fixtures do not cover the link page's reads, so no screen is captured.
   screens: {},
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "account_holder",
@@ -240,7 +237,6 @@ export default {
     why: "A UI E2E test in CI already cashes a link out as DAI and as ETH, with the real relayer. A copy without the UI would run the same code.",
   },
 
-  // `title` is copied from the test's source. The build fails if a rename breaks the match.
   tests: {
     selfFinalize: {
       file: "packages/front-core/test/engine/withdrawals/withdrawalTracker.test.ts",

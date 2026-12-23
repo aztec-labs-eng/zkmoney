@@ -15,8 +15,6 @@ export default {
   done: "Across fills the one-time address, and the deposit reaches the private balance.",
   docs: ["packages/docs/content/deposit.md", "internal-docs/architecture/runtime-flows.md"],
 
-  // Colors: blue is the wallet, gray is a person or an outside party, teal is an off-chain service,
-  // orange is Ethereum, purple is Aztec.
   actors: [
     ["sender", "Sender's wallet", "gray"],
     ["wallet", "zk.money wallet", "blue"],
@@ -97,7 +95,6 @@ export default {
     },
   ],
 
-  // Each screen is a dev route of the wallet. scripts/screens.mjs captures it.
   screens: {
     amount: { path: "/dev/mock/deposit/bridge-in" },
     review: { path: "/dev/mock/deposit/bridge-review" },
@@ -107,7 +104,6 @@ export default {
     arrived: { path: "/dev/mock/deposit/bridge-arrived" },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "screened",
@@ -214,7 +210,6 @@ export default {
     why: "The sandbox has no Across. The test would fake the bridge, which is the step most likely to fail. Unit tests cover the wallet's part.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     uncleared: {
       file: `${web}/bridgeInFlow.test.ts`,

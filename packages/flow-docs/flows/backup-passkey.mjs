@@ -31,8 +31,6 @@ export default {
     "internal-docs/account/l1-settled-depth.md",
   ],
 
-  // Colors: blue is the wallet, gray is a person or an outside party, teal is an off-chain service,
-  // orange is Ethereum, purple is Aztec.
   actors: [
     ["user", "User's passkeys", "gray"],
     ["wallet", "zk.money wallet", "blue"],
@@ -138,7 +136,6 @@ export default {
     done: sheet("done"),
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "at_sign_up",
@@ -257,7 +254,6 @@ export default {
     why: "A UI E2E test in CI already adds a backup from Settings and opens the wallet with it alone. A copy without the UI would run the same code.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     settings: {
       file: `${signUp}/backup-recovery.spec.ts`,

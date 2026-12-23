@@ -17,8 +17,6 @@ export default {
   done: "the deposit record reads `claimed` and the balance includes the funds.",
   docs: ["packages/docs/content/deposit.md", "internal-docs/architecture/runtime-flows.md"],
 
-  // Colors: blue is the wallet, gray is a person or an outside party, teal is an off-chain service,
-  // orange is Ethereum, purple is Aztec.
   actors: [
     ["sender", "Sender's wallet", "gray"],
     ["wallet", "zk.money wallet", "blue"],
@@ -94,7 +92,6 @@ export default {
     },
   ],
 
-  // Each screen is a dev route of the wallet. scripts/screens.mjs captures it.
   screens: {
     address: { path: "/dev/mock/deposit/address" },
     waiting: { path: "/dev/mock/deposit/address-waiting" },
@@ -102,7 +99,6 @@ export default {
     arrived: { path: "/dev/mock/deposit/address-arrived" },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "reopen",
@@ -197,7 +193,6 @@ export default {
     why: "A UI E2E test in CI already pays an address and spends the balance. A copy without the UI would run the same code.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     unsweepable: {
       file: "packages/front-core/test/engine/feed/feedRules.test.ts",

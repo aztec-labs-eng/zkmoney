@@ -16,7 +16,6 @@ export default {
   done: "the requester's wallet shows the receipt and the request reads paid.",
   docs: ["packages/docs/content/send-and-receive.md", "internal-docs/messaging/xmtp.md"],
 
-  // Colors: blue is a zk.money wallet, orange is Ethereum, purple is Aztec.
   actors: [
     ["requester", "Requester's wallet", "blue"],
     ["l2", "Aztec", "purple"],
@@ -100,8 +99,7 @@ export default {
     },
   ],
 
-  // Each screen is a dev route of the wallet. scripts/screens.mjs captures it. `flowFixture` stays
-  // on for later screens of the scenario, so the last one turns it off.
+  // `flowFixture` stays on for later screens of the scenario, so the last one turns it off.
   screens: {
     form: {
       path: "/receive",
@@ -115,7 +113,6 @@ export default {
     paid: { path: "/receive?mock=paid&flowFixture=off", scenario: "activity" },
   },
 
-  // `at` is the 1-based step the case leaves from.
   cases: [
     {
       id: "in_app",
@@ -238,7 +235,6 @@ export default {
     why: "A UI E2E test in CI already pays a short link from a second wallet and sees the request turn paid. A copy without the UI would run the same code.",
   },
 
-  // `title` is copied from the test's source. The build fails if it no longer matches.
   tests: {
     pin: {
       file: "packages/web-wallet/test/features/contacts/contactPayNote.test.ts",
