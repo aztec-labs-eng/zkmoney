@@ -241,6 +241,12 @@ importers:
         specifier: ^6.0.11
         version: 6.4.3(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.22.4)
 
+  packages/aztec-relay-build:
+    devDependencies:
+      '@obsidion/oxide-build':
+        specifier: workspace:*
+        version: link:../oxide-build
+
   packages/backend: {}
 
   packages/backend/account-service:
@@ -1148,6 +1154,9 @@ importers:
       '@account-abstraction/contracts':
         specifier: 0.8.0
         version: 0.8.0
+      '@obsidion/aztec-relay-build':
+        specifier: workspace:*
+        version: link:../aztec-relay-build
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../lint-config
@@ -1430,6 +1439,12 @@ importers:
       '@aztec-labs/wallet-sdk':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-relay/l1-contracts':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/l1-contracts
+      '@aztec-relay/relay-lib':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/relay-lib
       '@noble/ciphers':
         specifier: ^1.2.1
         version: 1.3.0
@@ -1536,9 +1551,18 @@ importers:
       '@aztec-labs/world-state':
         specifier: 6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-relay/noir-contracts.js':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/noir-contracts.js
+      '@aztec-relay/relayer':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/relayer
       '@obsidion/account-service':
         specifier: workspace:*
         version: link:../backend/account-service
+      '@obsidion/aztec-relay-build':
+        specifier: workspace:*
+        version: link:../aztec-relay-build
       '@obsidion/e2e-harness':
         specifier: workspace:*
         version: link:../e2e-harness
