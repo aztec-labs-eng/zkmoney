@@ -71,9 +71,11 @@ contract RegistrationRelayGasTest is RelayForkFixture {
     bytes memory data = _registrationData(NAME_HASH, owner);
     RelaySpec memory sweep = _sweep(_token, data, _proofs(key, owner, data, _keyList));
     deal(_token, _predictRegistrationSIPA(data), _amount);
+    uint256 paid = DAI.balanceOf(TABLE_BENEFICIARY);
 
     _measureFlow("registration", _label, "-", sweep, _limit, RelayGasLimits.REGISTRATION_CAP);
 
+    assertEq(DAI.balanceOf(TABLE_BENEFICIARY) - paid, REGISTRATION_FEE, "the beneficiary gets the signed fee alone");
     assertEq(nameRegistry.ownerOf(NAME_HASH), owner, "the name is registered");
     assertEq(OxideAccount(payable(owner)).authKeyCount(), _keyList.length, "every passkey is installed");
   }

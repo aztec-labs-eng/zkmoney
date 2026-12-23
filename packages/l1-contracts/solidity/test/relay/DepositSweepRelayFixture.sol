@@ -35,8 +35,7 @@ abstract contract DepositSweepRelayFixture is RelayForkFixture {
     return _recoveryCommitment("relay.deposit");
   }
 
-  /// A relay holds once the address is empty: a Multicall3 batch whose deploy call runs out of gas sweeps an address
-  /// without code, which succeeds and moves nothing.
+  /// A relay holds once the address is empty.
   function _relayHeld() internal view override returns (bool) {
     return sweptAddress == address(0) || _balance(sweptToken, sweptAddress) == 0;
   }

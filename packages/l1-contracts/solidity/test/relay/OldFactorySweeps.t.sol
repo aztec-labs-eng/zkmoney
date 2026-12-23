@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {console2} from "forge-std/console2.sol";
 import {IMulticall3} from "forge-std/interfaces/IMulticall3.sol";
 import {DepositSIPAFactory} from "@periphery/DepositSIPAFactory.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
@@ -11,9 +10,10 @@ import {DepositSweepRelayFixture} from "@test/relay/DepositSweepRelayFixture.sol
 import {RelayGasLimits} from "@test/relay/RelayGasLimits.sol";
 import {RelaySpec} from "@test/relay/RelayHarness.sol";
 
-/// Sweeps of the addresses of a factory without `deployAndSweep`, as Multicall3 batches: a `deploySIPA` that may fail
-/// and the `sweep` for an address without code, and the `sweep` alone for one with code. The factory's rows are
-/// today's: the tip goes to the fee jar, which the sweep names as its relayer.
+/// Sweeps of the addresses of a factory without `deployAndSweep`, as Multicall3 batches: the `deploySIPA` and the
+/// `sweep` for an address without code, and the `sweep` alone for one with code. Neither call may fail, so a batch
+/// that cannot deploy reverts and no relayer is paid for it. The factory's rows are today's: the tip goes to the fee
+/// jar, which the sweep names as its relayer.
 /// forge-config: default.isolate = true
 contract OldFactorySweepRelayGasTest is DepositSweepRelayFixture {
   address internal constant MULTICALL3 = 0xcA11bde05977b3631167028862bE2a173976CA11;
@@ -123,25 +123,21 @@ contract OldFactorySweepRelayGasTest is DepositSweepRelayFixture {
     );
   }
 
-  /// A create that finds its address taken burns all the gas it was given: 63/64 of what the factory has, which is
-  /// 63/64 of what the batch has. The sweep after it runs on the 32nd that is left.
-  function test_GivenAnAddressWithCode_ThenABatchWithTheDeployCallNeedsOverTwentyFiveTimesTheGas() external {
+  /// A create that finds its address taken fails, and the batch reverts with it: the wallet sends such an address the
+  /// sweep alone.
+  function test_GivenAnAddressWithCode_ThenABatchWithTheDeployCallNeverRuns() external {
     bytes memory intent = abi.encode(RECIPIENT_COMMITMENT);
     sweptToken = address(DAI);
     sweptAddress = oldFactory.deploySIPA(keccak256(intent), _recovery(), RESWEEPABLE);
     _fund(sweptToken, sweptAddress, 2500e18);
     _nextBlock();
 
-    uint256 sweepAlone = _minGasLimit(_relayCall(_sweep(sweptToken, intent, true), SEARCH_CEILING));
-    uint256 withDeploy = _minGasLimit(_relayCall(_sweep(sweptToken, intent, false), SEARCH_CEILING));
+    (bool withDeploy,) = _send(_relayCall(_sweep(sweptToken, intent, false), SEARCH_CEILING));
+    assertFalse(withDeploy, "a batch that cannot deploy reverts");
+    assertEq(_balance(sweptToken, sweptAddress), 2500e18, "the address keeps its funds");
 
-    console2.log(
-      string.concat(
-        "NOTE|the smallest gas limit of an old-factory DAI sweep of an address with code, batched with `deploySIPA`|",
-        vm.toString(withDeploy)
-      )
-    );
-    assertGt(withDeploy, 25 * sweepAlone, "the failed deploy leaves the sweep over a 25th of the gas");
+    (bool sweepAlone,) = _send(_relayCall(_sweep(sweptToken, intent, true), RelayGasLimits.OLD_FACTORY_SWEEP_DAI_LATER));
+    assertTrue(sweepAlone, "the sweep alone runs at the later sweep's limit");
   }
 
   function _flow() internal pure override returns (string memory) {
@@ -156,8 +152,7 @@ contract OldFactorySweepRelayGasTest is DepositSweepRelayFixture {
     return oldFactory.predictSIPA(keccak256(_intent), _recovery(), RESWEEPABLE);
   }
 
-  /// A `deploySIPA` that finds the address deployed burns nearly all the gas the batch has left, so the batch of an
-  /// address with code carries the sweep alone.
+  /// The batch of an address with code carries the sweep alone: a `deploySIPA` for it fails.
   function _sweep(address _token, bytes memory _intent, bool _hasCode)
     internal
     view
@@ -168,7 +163,7 @@ contract OldFactorySweepRelayGasTest is DepositSweepRelayFixture {
     if (!_hasCode) {
       calls[0] = IMulticall3.Call3({
         target: address(oldFactory),
-        allowFailure: true,
+        allowFailure: false,
         callData: abi.encodeCall(oldFactory.deploySIPA, (keccak256(_intent), _recovery(), RESWEEPABLE))
       });
     }

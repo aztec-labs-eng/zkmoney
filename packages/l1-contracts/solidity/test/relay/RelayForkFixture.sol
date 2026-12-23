@@ -17,7 +17,6 @@ import {RelayHarness} from "@test/relay/RelayHarness.sol";
 /// holds other deposits, whose table row takes no sweep tip and pays each factory's whole fee to the beneficiary.
 abstract contract RelayForkFixture is MainnetForkFixture, RegistrationTestBase, RelayHarness {
   uint128 internal constant DAI_DEPOSIT_FEE = 0.4e18;
-  uint128 internal constant DAI_REGISTRATION_FEE = 0.5e18;
   uint128 internal constant DAI_ADD_PASSKEY_FEE = 0.35e18;
 
   address internal constant MAINNET_FEE_ASSET = 0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2;
@@ -36,7 +35,8 @@ abstract contract RelayForkFixture is MainnetForkFixture, RegistrationTestBase, 
     daiPortal = _buildHoldingPortal(address(DAI));
     IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](3);
     fees[0] = _fee(address(depositSIPAFactory), DAI_DEPOSIT_FEE);
-    fees[1] = _fee(address(registrationSIPAFactory), DAI_REGISTRATION_FEE);
+    // A registration pays the fee its terms sign, so its row adds none.
+    fees[1] = _fee(address(registrationSIPAFactory), 0);
     fees[2] = _fee(address(addPasskeySIPAFactory), DAI_ADD_PASSKEY_FEE);
     vm.prank(OWNER);
     forwardingTable.addRow(address(DAI), IOxidePortal(address(daiPortal)), fees);
