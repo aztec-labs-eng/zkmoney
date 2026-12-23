@@ -108,7 +108,8 @@ export type SipaPoolRail = "main" | "verified"
 /**
  * Whether `record` is in `account`'s pool of `rail` for `tuple`: made ready ahead of need on its
  * deployment, under its forwarding table, shown to nobody, and derived after `oldestDay`. Both
- * rails share the deployment and the table, so a verified address is the verified rail's alone.
+ * rails share the deployment and the table, so a verified address is the verified rail's alone,
+ * while the factory that derived it is `tuple`'s.
  */
 export function inSipaPool(
   record: SipaDeposit,
@@ -120,7 +121,9 @@ export function inSipaPool(
   const origin = record.origin
   const table = origin && origin.protocol !== "legacy-eoa" ? origin.forwardingTable : undefined
   const unshown = record.verified
-    ? rail === "verified" && record.verified.shownAt === undefined
+    ? rail === "verified" &&
+      record.verified.shownAt === undefined &&
+      onVerifiedSet(record, account, tuple)
     : rail === "main" && record.broadcast?.kind === "pool"
   return (
     unshown &&

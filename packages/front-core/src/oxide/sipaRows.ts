@@ -85,11 +85,15 @@ export interface SipaSetRows {
 
 /**
  * The verified SIPA set: the pinned tuple with the verified factory as its only factory, on the
- * deployment's own table, so a verified address derives under that factory alone.
+ * deployment's own table, and the verified sets before it as its earlier ones. A verified address
+ * derives under those alone.
  */
 export function verifiedSipaSet(
   tuple: OxideEnvTuple,
-  route: Pick<VerifiedRoutes, "sipaFactory" | "depositImplementation" | "forwardingTable">,
+  route: Pick<
+    VerifiedRoutes,
+    "sipaFactory" | "depositImplementation" | "forwardingTable" | "priorSipaGenerations"
+  >,
 ): OxideEnvTuple {
   return {
     ...tuple,
@@ -98,7 +102,7 @@ export function verifiedSipaSet(
     addPasskeySIPAFactory: undefined,
     registrationSIPAImplementation: undefined,
     addPasskeySIPAImplementation: undefined,
-    priorSipaGenerations: undefined,
+    priorSipaGenerations: route.priorSipaGenerations,
     depositSIPAFactory: route.sipaFactory,
     depositSIPAImplementation: route.depositImplementation,
     forwardingTable: route.forwardingTable,

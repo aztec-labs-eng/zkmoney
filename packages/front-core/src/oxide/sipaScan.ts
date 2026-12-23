@@ -512,7 +512,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     const unplanned: Address[] = []
     const planPins = async (
       event: SipaEvent,
-      pins: readonly Address[],
+      pins: readonly (Address | undefined)[],
       set: (pin: Address | undefined) => SipaSet,
       probe?: VerifiedProbe,
     ) => {
@@ -539,10 +539,21 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       }
       const isVerified = (pin: Address) => !!deps.store.get(pin)?.verified
       const plainPins = pins.filter((pin) => !isVerified(pin))
-      await planPins(event, pins.filter(isVerified), () => verified, {
-        ...(plainPins[0] ? { counterpart: plainPins[0] } : {}),
+      const verifiedPins = pins.filter(isVerified)
+      // An earlier verified set's record stands for its own address alone: the event's address under
+      // the current set is still read.
+      const current = verified.deps.tuple.depositSIPAFactory?.toLowerCase()
+      const pinsCurrent = verifiedPins.some((pin) => {
+        const factory = deps.store.get(pin)?.origin?.sipaFactory
+        return !factory || factory.toLowerCase() === current
       })
-      await planPins(event, plainPins, () => plain)
+      const [plainPlan] = await planPins(event, plainPins, () => plain)
+      await planPins(
+        event,
+        pinsCurrent ? verifiedPins : [...verifiedPins, undefined],
+        () => verified,
+        { counterpart: plainPlan?.addresses[0] ?? plainPins[0] },
+      )
     }
     for (const r of eventless) {
       const plan = await attempt("record", () => {
@@ -676,12 +687,12 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       if (!plan.addresses.every((address) => observed.has(address.toLowerCase()))) {
         // Its window failed: it keeps its place and re-reads that window next pass.
         result.failed += 1
-        run.record(markForRescan(deps, plan.addresses[0]!, window.fromBlock))
+        run.record(markForRescan(deps, windowKeeper(plan), window.fromBlock))
         continue
       }
       const scans = await attempt("event", () => finishEvent(plan, observed, window, result, run))
       if (scans) due.push(...scans)
-      else run.record(markForRescan(deps, plan.addresses[0]!, window.fromBlock))
+      else run.record(markForRescan(deps, windowKeeper(plan), window.fromBlock))
     }
     await prefetchSweepReads(deps, due)
     for (const scan of due) {
@@ -789,12 +800,16 @@ async function directAnnouncementOf(
     : undefined
 }
 
-/** The SIPA sets read beside `tuple`'s own, its earlier ones and the verified one, as one value. */
+/** The SIPA sets read beside `tuple`'s own, its earlier ones and the verified ones, as one value. */
 function setsKey(tuple: OxideEnvTuple, verified: SipaSet | undefined): string {
   const v = verified?.deps.tuple
   const verifiedSet = v
     ? ";verified:" +
-      [v.depositSIPAFactory, v.forwardingTable, v.depositSIPAImplementation].join(":")
+      sipaGenerations(v)
+        .map((g) =>
+          [g.depositSIPAFactory, g.forwardingTable, g.depositSIPAImplementation].join(":"),
+        )
+        .join(",")
     : ""
   return (
     (tuple.priorSipaGenerations ?? [])
@@ -999,6 +1014,11 @@ function rereadFrom(run: SyncRunContext, owner: Address, block: bigint) {
   const key = owner.toLowerCase()
   const known = run.retryFrom.get(key)
   if (known === undefined || block < known) run.retryFrom.set(key, block)
+}
+
+/** The address whose record holds `plan`'s window: a probe with no record reads its counterpart's. */
+function windowKeeper({ deps, probe, addresses: [primary] }: PlannedEvent): Address {
+  return (!deps.store.get(primary!) && probe?.counterpart) || primary!
 }
 
 /** A failed SIPA re-reads from the window it missed, however far the cursor moves meanwhile. */
@@ -1278,7 +1298,7 @@ interface SipaSet {
  * once the chain shows it used.
  */
 interface VerifiedProbe {
-  /** The event's recorded plain address, whose window the probe reads until it has a record. */
+  /** The event's plain address: its record holds the probe's window until the probe has its own. */
   counterpart?: Address
 }
 
@@ -1590,7 +1610,8 @@ async function finishEvent(
   const existing = deps.store.get(sipaAddress)
   // A verified address gets a record once the chain shows it used. The plain one beside it always
   // gets one, used or not: the record holds the window and the retries of the address's reads.
-  if (plan.probe && !existing && !inUse(observed.get(sipaAddress.toLowerCase()))) return []
+  const unused = !!plan.probe && !existing && !inUse(observed.get(sipaAddress.toLowerCase()))
+  if (unused && !movedClones.length) return []
   const derived = predicted?.toString().toLowerCase() === sipaAddress.toLowerCase()
   // A record adopted as a stray holds an address the event derives under some other set.
   const origin = derived
@@ -1626,7 +1647,7 @@ async function finishEvent(
       fields: { ...fields, sipaAddress: address, phase: "broadcast", replayed: true },
     })
   const discovered = !existing
-  file(sipaAddress, fallback)
+  if (!unused) file(sipaAddress, fallback)
 
   if (misfiled) deps.store.apply(misfiled, { type: "misfiled" })
   // A record with the salt and this recipient is planned on its own, as this event's pin or without
@@ -1657,7 +1678,7 @@ async function finishEvent(
 
   // Judged on the records as they stood before this pass wrote them: a clone discovered now is in
   // flight.
-  if (isInFlight(existing, run.now)) result.active += 1
+  if (!unused && isInFlight(existing, run.now)) result.active += 1
   for (const { before } of extras) if (isInFlight(before, run.now)) result.active += 1
   const scanOf = (
     address: Address,
@@ -1695,7 +1716,7 @@ async function finishEvent(
   }
   // A misfiled pin whose event moved to a clone planned on its own leaves the clone's scan to that plan.
   return [
-    ...(misfiled && plannedOnItsOwn(existing)
+    ...(unused || (misfiled && plannedOnItsOwn(existing))
       ? []
       : [scanOf(sipaAddress, { fallback, intent, implementation, discovered })]),
     ...extras.map(({ clone, before }) =>

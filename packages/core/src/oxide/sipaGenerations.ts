@@ -146,6 +146,63 @@ export function parsePriorSipaGenerations(
   return Object.freeze(prior)
 }
 
+/**
+ * The SIPA values `source`, an entry or a revision, holds of its feature `id`: the feature's own factory and
+ * implementation, on the deployment's table. Null when the feature is malformed.
+ */
+function featureValues(source: unknown, id: string): Record<string, unknown> | null {
+  if (!isRecord(source)) return null
+  const features = source.features ?? {}
+  if (!isRecord(features)) return null
+  const feature = features[id] ?? {}
+  if (!isRecord(feature)) return null
+  const contracts = feature.contracts ?? {}
+  if (!isRecord(contracts)) return null
+  return {
+    updatedAt: source.updatedAt,
+    ...("forwardingTable" in source ? { forwardingTable: source.forwardingTable } : {}),
+    ...("depositSIPAFactory" in contracts
+      ? { depositSIPAFactory: contracts.depositSIPAFactory }
+      : {}),
+    ...("depositSIPAFactoryImplementation" in contracts
+      ? { depositSIPAImplementation: contracts.depositSIPAFactoryImplementation }
+      : {}),
+  }
+}
+
+/**
+ * The SIPA sets earlier publishes of `entry` served through its feature `id`, newest first, as
+ * {@link parsePriorSipaGenerations} rebuilds the deployment's own. One per replaced factory: a factory is deployed on
+ * one table for good, so the same factory on another table is a publish from before the feature was added.
+ */
+export function parsePriorFeatureSipaGenerations(
+  entry: Record<string, unknown>,
+  updatedMs: number,
+  id: string,
+): readonly SipaGeneration[] {
+  const current = featureValues(entry, id)
+  if (!current?.depositSIPAFactory) return Object.freeze([])
+  const { revisions } = entry
+  const served = parsePriorSipaGenerations(
+    {
+      ...current,
+      revisions: Array.isArray(revisions)
+        ? revisions.map((revision) => featureValues(revision, id))
+        : revisions,
+    },
+    updatedMs,
+  )
+  const seen = new Set([String(current.depositSIPAFactory).toLowerCase()])
+  return Object.freeze(
+    served.filter(({ depositSIPAFactory }) => {
+      const factory = depositSIPAFactory?.toLowerCase()
+      if (!factory || seen.has(factory)) return false
+      seen.add(factory)
+      return true
+    }),
+  )
+}
+
 /** Every SIPA set of the tuple's deployment: the current one first, then earlier ones, newest first. */
 export function sipaGenerations(tuple: OxideEnvTuple): SipaGeneration[] {
   const current = generationOf(tuple)

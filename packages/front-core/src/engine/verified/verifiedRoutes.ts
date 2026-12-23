@@ -5,7 +5,7 @@ import {
   type OxideBridge,
   type OxideDeployment,
 } from "@obsidion/core/oxide"
-import type { OxideVerification, OxideVerificationTier } from "@obsidion/core/types"
+import type { OxideVerification, OxideVerificationTier, SipaGeneration } from "@obsidion/core/types"
 
 /** The Oxide project that deploys the verified SIPA factory. */
 const VERIFIED_PROJECT = "verified"
@@ -43,6 +43,8 @@ export interface VerifiedRoutes {
   depositImplementation: string
   /** The deployment's own forwarding table, which the factory commits to. */
   forwardingTable: string
+  /** The sets of the factories this one replaced, newest first: their addresses stay theirs. */
+  priorSipaGenerations?: readonly SipaGeneration[]
 }
 
 const l1Address = (value: string | undefined) =>
@@ -78,5 +80,6 @@ export function selectVerifiedRoutes(
     sipaFactory,
     depositImplementation,
     forwardingTable,
+    ...(feature.priorSipaGenerations ? { priorSipaGenerations: feature.priorSipaGenerations } : {}),
   }
 }

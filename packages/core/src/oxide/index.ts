@@ -28,7 +28,7 @@ import {
   type OxideBridge,
   type OxideDeployment,
 } from "./deployment.js"
-import { parsePriorSipaGenerations } from "./sipaGenerations.js"
+import { parsePriorFeatureSipaGenerations, parsePriorSipaGenerations } from "./sipaGenerations.js"
 import {
   L1_ADDRESS,
   L2_ADDRESS,
@@ -351,7 +351,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     cctpBridgeEscrowFactory:
       optionalString(entry.cctpBridgeEscrowFactory) ??
       featureFactory(entry.features, entry.bridgeId, "cctp", "cctpBridgeEscrowFactory"),
-    features: parseFeatures(entry.features),
+    features: entryFeatures(entry, timestampMs),
     operationExecutor: optionalString(entry.operationExecutor),
     fpcFunder: optionalString(entry.fpcFunder),
     fpcBeneficiary: optionalString(entry.fpcBeneficiary),
@@ -507,6 +507,23 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
           ]
         : [],
     ),
+  )
+}
+
+/** The features of `entry`, each with the SIPA sets its earlier publishes served. */
+function entryFeatures(
+  entry: Record<string, unknown>,
+  updatedMs: number,
+): readonly OxideFeature[] | undefined {
+  const features = parseFeatures(entry.features)
+  return (
+    features &&
+    Object.freeze(
+      features.map((feature) => {
+        const prior = parsePriorFeatureSipaGenerations(entry, updatedMs, feature.id)
+        return prior.length ? Object.freeze({ ...feature, priorSipaGenerations: prior }) : feature
+      }),
+    )
   )
 }
 

@@ -162,6 +162,8 @@ export interface OxideFeature {
   contracts: Readonly<Record<string, string>>
   /** Name → deploy variable, e.g. a migration feature's `sourcePortal`. Empty when the manifest lists none. */
   variables: Readonly<Record<string, string | number | boolean>>
+  /** The SIPA sets earlier publishes of the feature served, newest first. Absent when there are none. */
+  priorSipaGenerations?: readonly SipaGeneration[]
 }
 
 /** The L2 token's address-bound values, serialized by the bridge publisher. */
