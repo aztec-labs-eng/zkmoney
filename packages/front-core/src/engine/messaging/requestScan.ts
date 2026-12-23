@@ -31,7 +31,7 @@ import type { Service } from "../runtime/service"
 import { readSplit } from "../splits/splits"
 import type { Database } from "../store/database"
 import { decodeRecord, encodeRecord } from "../store/persistentStore"
-import type { Requests, StoredRequest } from "./requests"
+import type { PaymentRequest, Requests, StoredRequest } from "./requests"
 
 export const REQUEST_SCAN_MS = 60_000
 /** The wait before the next pass when this one left something unread. */
@@ -91,6 +91,14 @@ export async function scannedMessages(
   const saved = await db.get(POSITION_KEY)
   return saved === undefined ? undefined : (decodeRecord(saved) as ScanPosition).messages
 }
+
+/** The requests whose payer can still report paying another way, as `readAnswers` finds it. */
+export const awaitingReport = (requests: readonly PaymentRequest[]): PaymentRequest[] =>
+  requests
+    .filter(
+      (r) => r.direction === "outgoing" && r.status === "pending" && !r.unlisted && !r.claimedPaid,
+    )
+    .slice(-MAX_REPORT_READS)
 
 type Received = { from: AztecAddress; at: number; message: RequestMessage }
 
@@ -241,11 +249,7 @@ export async function scanRequests(
   }
   const waitingOnce = [...new Map(waiting.map((d) => [`${d.requestId}:${d.from}`, d])).values()]
 
-  const open = [...held.values()]
-    .filter(
-      (r) => r.direction === "outgoing" && r.status === "pending" && !r.unlisted && !r.claimedPaid,
-    )
-    .slice(-MAX_REPORT_READS)
+  const open = awaitingReport([...held.values()])
   const reports = open.length
     ? await readAnswers(
         node,

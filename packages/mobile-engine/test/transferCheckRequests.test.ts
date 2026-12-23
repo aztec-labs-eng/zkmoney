@@ -16,10 +16,13 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   AccountMessages,
+  answerPost,
   bundledNoticeboard,
   classOnlyAddresses,
   classSiloedTags,
   DEFAULT_CONTRACTS,
+  readAnswers,
+  type NoticeboardPost,
 } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 
@@ -83,17 +86,17 @@ const request = (id: number, requesterTag: string, amount: bigint, note?: string
     },
   } satisfies RequestMessage)
 
-/** Ann's first message, two of hers under the pair's tags, then a stranger's first message. */
+/** The split share a payer reports on, twice. */
+const SHARE = `0x${"0".repeat(63)}4`
+
+/**
+ * Ann's first message, two of hers under the pair's tags, a stranger's first message, then two
+ * reports on a split share, each by another pay method.
+ */
 async function sealed(): Promise<Fixture> {
   const [me, ann, stranger] = [await newAccount(), await newAccount(), await newAccount()]
   const posts: Fixture["posts"] = []
-  const send = async (from: typeof me, message: RequestMessage, history: AztecAddress[]) => {
-    const { tag, payload } = await new AccountMessages({
-      account: from,
-      masterSecret: Fr.random(),
-      node: nodeOf(posts),
-      contractService: bundledNoticeboard,
-    }).postFor(me.getAddress(), encodeRequestMessage(message), history)
+  const post = async ({ tag, payload }: NoticeboardPost) => {
     const block = 20 + posts.length
     for (const siloed of await classSiloedTags(
       bundledNoticeboard,
@@ -106,11 +109,22 @@ async function sealed(): Promise<Fixture> {
         fields: [siloed.value, ...payload].map(String),
       })
   }
+  const send = async (from: typeof me, message: RequestMessage, history: AztecAddress[]) => {
+    const messages = new AccountMessages({
+      account: from,
+      masterSecret: Fr.random(),
+      node: nodeOf(posts),
+      contractService: bundledNoticeboard,
+    })
+    await post(await messages.postFor(me.getAddress(), encodeRequestMessage(message), history))
+  }
   const known = [me.getAddress()]
   await send(ann, request(1, "ann", 5_000_000n), [])
   await send(ann, { type: "declined", requestId: `0x${"0".repeat(63)}9` }, known)
   await send(ann, request(2, "ann", 12_345_678n, "Dinner"), known)
   await send(stranger, request(3, "ann", 1_000_000n), [])
+  for (const method of [2, 1])
+    await post(await answerPost(SHARE, encodeRequestMessage({ type: "paidAnotherWay", method })))
   return {
     recipient: me.getAddress().toString(),
     addressSecret: (await me.getEncryptionSecret()).toString(),
@@ -147,6 +161,11 @@ describe("the posts the native check reads", () => {
       request(1, "ann", 5_000_000n),
       { type: "declined" },
       request(2, "ann", 12_345_678n, "Dinner"),
+    ])
+    const [reports] = await readAnswers(nodeOf(fixture.posts), bundledNoticeboard, [SHARE])
+    expect(reports!.map(({ bytes }) => decodeRequestMessage(bytes))).toEqual([
+      { type: "paidAnotherWay", method: 2 },
+      { type: "paidAnotherWay", method: 1 },
     ])
     expect(
       (await classOnlyAddresses(bundledNoticeboard, DEFAULT_CONTRACTS.noticeboard)).map(String),

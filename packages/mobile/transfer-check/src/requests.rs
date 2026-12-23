@@ -1,4 +1,5 @@
-//! Payment requests that a contact posted to the account on the Noticeboard.
+//! Payment requests that a contact posted to the account on the Noticeboard, and a payer's reports
+//! that they paid one of the account's another way.
 //!
 //! Reads what sdk `AccountMessages` seals and front-core `requestMessages` encodes. A contact with
 //! history writes under tags of the pair's shared secret, and any other under a tag of the
@@ -35,9 +36,10 @@ const DATA_OFFSET: usize = 98;
 /// The sender's address and its MAC, which open a first message.
 const SENDER_BYTES: usize = 48;
 
-/// front-core `requestMessages`: the format, and the type of a request.
+/// front-core `requestMessages`: the format, and the types of a request and a payer's report.
 const MESSAGE_FORMAT: u64 = 1;
 const REQUEST: u64 = 1;
+const PAID_ANOTHER_WAY: u64 = 5;
 /// front-core `requestInlineCodec`, format 3.
 const PACKET_FORMAT: u64 = 3;
 
@@ -72,7 +74,7 @@ pub fn first_tag(recipient: Fr) -> Fr {
     Fr::from_be_bytes_mod_order(&hash("first", &[&fr_be(&recipient)]))
 }
 
-/// One post from a contact with history: the tag it goes under, and the seed that opens it.
+/// One post under a secret both sides hold: the tag it goes under, and the seed that opens it.
 pub struct Slot {
     pub tag: Fr,
     seed: [u8; 16],
@@ -93,16 +95,24 @@ pub fn pair_slots(
             &fr_be(&recipient),
             &fr_be(&Fr::from(index)),
         ];
-        let key = SigningKey::from_bytes(&hash("pair", &parts));
-        let seed = seed_of(key.verifying_key().as_bytes());
-        let value = Fr::from(u128::from_be_bytes(seed));
-        let secret = hash_with_sep(&[Fr::from(KIND), value], SECRET_SEPARATOR);
-        Slot {
-            tag: hash_with_sep(&[secret], TAG_SEPARATOR),
-            seed,
-        }
+        slot_of(&hash("pair", &parts))
     };
     Some(indexes.map(slot).collect())
+}
+
+/// Where a payer with no account answers request `id`. Anyone who holds the id can.
+pub fn answer_slot(id: Fr) -> Slot {
+    slot_of(&hash("answer", &[&fr_be(&id)]))
+}
+
+fn slot_of(secret: &[u8; 32]) -> Slot {
+    let seed = seed_of(SigningKey::from_bytes(secret).verifying_key().as_bytes());
+    let value = Fr::from(u128::from_be_bytes(seed));
+    let secret = hash_with_sep(&[Fr::from(KIND), value], SECRET_SEPARATOR);
+    Slot {
+        tag: hash_with_sep(&[secret], TAG_SEPARATOR),
+        seed,
+    }
 }
 
 fn seed_of(public_key: &[u8]) -> [u8; 16] {
@@ -124,8 +134,8 @@ fn bytes_of(fields: &[Fr]) -> Option<Vec<u8>> {
 }
 
 /// sdk `openLinkPayload`. A tag is public once used, so the signature is what proves the post came
-/// from one of the pair.
-pub fn open_pair(slot: &Slot, payload: &[Fr]) -> Option<Vec<u8>> {
+/// from someone who holds the slot's secret.
+pub fn open_slot(slot: &Slot, payload: &[Fr]) -> Option<Vec<u8>> {
     let mut envelope = bytes_of(payload.get(..LOG_FIELDS)?)?;
     let (nonce, plain) = envelope.split_at_mut(NONCE_BYTES);
     let mut info = b"zk.money link cipher".to_vec();
@@ -181,16 +191,24 @@ fn open(key: &[u8; 32], sealed: &[u8]) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// The request `bytes` holds, or None for a split share, a decline or anything else.
-pub fn decode(bytes: &[u8]) -> Option<Request> {
+/// The one field of a message of type `kind`, or None for any other message.
+fn field_of(bytes: &[u8], kind: u64) -> Option<Cbor> {
     let message: Cbor = ciborium::from_reader(bytes).ok()?;
-    let [format, kind, packet] = message.as_array()?.as_slice() else {
+    let [format, found, field] = message.as_array()?.as_slice() else {
         return None;
     };
-    if uint(format)? != MESSAGE_FORMAT || uint(kind)? != REQUEST {
-        return None;
-    }
-    let packet: Cbor = ciborium::from_reader(untagged(packet).as_bytes()?.as_slice()).ok()?;
+    (uint(format)? == MESSAGE_FORMAT && uint(found)? == kind).then(|| field.clone())
+}
+
+/// The requester's pay method that a payer says they paid with.
+pub fn decode_report(bytes: &[u8]) -> Option<u64> {
+    uint(&field_of(bytes, PAID_ANOTHER_WAY)?).filter(|method| (1..=255).contains(method))
+}
+
+/// The request `bytes` holds, or None for a split share, a decline or anything else.
+pub fn decode(bytes: &[u8]) -> Option<Request> {
+    let packet = field_of(bytes, REQUEST)?;
+    let packet: Cbor = ciborium::from_reader(untagged(&packet).as_bytes()?.as_slice()).ok()?;
     let map = untagged(&packet).as_map()?;
     let get = |key: u64| {
         map.iter()

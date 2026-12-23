@@ -374,6 +374,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...(second && { second }),
     })
     addRuns = () => addRunsOn(session)
+    const claims = page.splitBill ? splitClaims(session) : undefined
     // Exports the background transfer-check bundle to the native host after each sync.
     const l1CacheKey = `acct/transferCheckL1/${account.getAddress().toString().toLowerCase()}`
     const stopTransferChecks = exportTransferChecks({
@@ -389,6 +390,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contractService: contracts,
       scannedMessages: () => scannedMessages(session.db),
       requests: () => session.requests.all(),
+      ...(claims && { claims }),
       l1Url: ctx.l1RpcUrl,
       l1Head: () => ctx.page.chain.l1Client().getBlockNumber(),
       deployment: () => ctx.page.chain.oxideDeployment.read(),
@@ -491,7 +493,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
         phoneKeyListed,
       },
-      page.splitBill ? splitClaims(session) : undefined,
+      claims,
     )
     const kept: KeptAccount = {
       version: 1,

@@ -245,6 +245,17 @@ pub(crate) fn check_with(mut b: Value, node: &dyn L2Source, l1: Option<&dyn L1So
             // The next run reads the same blocks again.
             Err(e) => requests_error = Some(panic_text(e)),
         }
+        match catch_unwind(AssertUnwindSafe(|| {
+            claim_events(&b["requests"], node, head)
+        })) {
+            Ok((claimed, waiting)) => {
+                events.extend(claimed);
+                b["requests"]["claims"] = json!(waiting);
+            }
+            Err(e) => {
+                requests_error.get_or_insert(panic_text(e));
+            }
+        }
     }
     b["fromBlock"] = json!(from.max(head.saturating_add(1)));
     // Keep all senders from the input bundle, plus newly handshaked senders that delivered an
@@ -324,7 +335,7 @@ fn request_events(
                 continue;
             };
             let opened = match slot {
-                Some((i, _, slot)) => requests::open_pair(slot, payload).map(|m| (*i, m)),
+                Some((i, _, slot)) => requests::open_slot(slot, payload).map(|m| (*i, m)),
                 None => requests::open_first(address_secret, payload)
                     .and_then(|(from, m)| Some((addresses.iter().position(|a| *a == from)?, m))),
             };
@@ -368,6 +379,53 @@ fn request_events(
     next["known"] = json!(known);
     next["fromBlock"] = json!(head + 1);
     (events, next)
+}
+
+/// The open split shares whose payer reports that they paid another way, in the words the page wrote,
+/// and the shares still to report. Anyone with the split's link can report, as often as they like, so
+/// a share notifies once. A share has one tag, so every run reads it from the first block.
+fn claim_events(bundle: &Value, node: &dyn L2Source, head: u64) -> (Vec<Value>, Vec<Value>) {
+    let claims = bundle["claims"].as_array().cloned().unwrap_or_default();
+    let boards: Vec<Fr> = strings(&bundle["boards"])
+        .iter()
+        .map(|a| fr_hex(a))
+        .collect();
+    let slots: Vec<requests::Slot> = claims
+        .iter()
+        .map(|c| requests::answer_slot(fr_hex(c["id"].as_str().expect("claim.id"))))
+        .collect();
+    let lookups: Vec<String> = slots
+        .iter()
+        .flat_map(|slot| {
+            boards
+                .iter()
+                .map(|b| fr_to_hex(&tags::siloed(*b, slot.tag)))
+        })
+        .collect();
+    let logs = node.logs_by_tags(&lookups, 1, head);
+    let mut events = Vec::new();
+    let mut waiting = Vec::new();
+    for ((claim, slot), logs) in claims
+        .into_iter()
+        .zip(&slots)
+        .zip(logs.chunks(boards.len().max(1)))
+    {
+        let method = logs.iter().flatten().find_map(|log| {
+            requests::decode_report(&requests::open_slot(slot, log.fields.get(1..)?)?)
+        });
+        let Some(method) = method else {
+            waiting.push(claim);
+            continue;
+        };
+        let by_method = &claim["byMethod"][method.to_string()];
+        events.push(json!({
+            "kind": "claimedPaid",
+            "id": format!("claimed-paid:{}", lower(&claim["id"])),
+            "title": claim["title"],
+            "description": if by_method.is_string() { by_method } else { &claim["description"] },
+        }));
+    }
+    (events, waiting)
 }
 
 /// The deposits the L2 can now claim and the withdrawals released in L1 blocks `l1FromBlock` to the

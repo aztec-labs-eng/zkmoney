@@ -2,8 +2,23 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { AppTaggingSecret, AppTaggingSecretKind, SiloedTag } from "@aztec-labs/stdlib/logs"
+import { memoryStore, type PaymentRequest, type SplitRecord } from "@obsidion/front-core/headless"
 import { bundledNoticeboard, classOnlyAddresses, DEFAULT_CONTRACTS } from "@obsidion/sdk"
+import type { ClaimSources } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { exportTransferChecks, type TransferCheckDeps } from "../src/app/transferCheck"
+
+const SHARE: PaymentRequest = {
+  id: "0xAB",
+  contactTag: "",
+  asset: "USDC",
+  direction: "outgoing",
+  kind: "link",
+  status: "pending",
+  createdAt: 1,
+  amountAtomic: "10000000",
+  tokenDecimals: 6,
+  split: { index: 2, share: 0 },
+}
 
 describe("exportTransferChecks", () => {
   const originalWindow = globalThis.window
@@ -214,7 +229,7 @@ describe("exportTransferChecks", () => {
         },
       ],
       scannedMessages: async () => scanned,
-      requests: async () => [{ id: "0xAB" }],
+      requests: async () => [SHARE],
     })
     const stop = exportTransferChecks(deps)
     try {
@@ -241,6 +256,49 @@ describe("exportTransferChecks", () => {
     } finally {
       stop()
     }
+  })
+
+  it("exports each open split share with the words of its payer's report", async () => {
+    const cash = { id: 3, kind: "other" as const, label: "Cash", details: "" }
+    const dinner = { index: 2, shares: [{ payer: { name: "Cara" } }] } as unknown as SplitRecord
+    const claims = memoryStore({
+      methods: [cash],
+      splits: [dinner],
+      contacts: [],
+    } as unknown as ClaimSources).readonly
+    const requests = [
+      SHARE,
+      { ...SHARE, id: "0x01", split: undefined },
+      { ...SHARE, id: "0x02", claimedPaid: { method: 3, at: 2 } },
+      { ...SHARE, id: "0x03", status: "fulfilled" as const },
+    ]
+    const exported = async (overrides: Partial<TransferCheckDeps>) => {
+      posted.length = 0
+      const { deps, token } = makeDeps({
+        scannedMessages: async () => ({ next: {} }),
+        requests: async () => requests,
+        ...overrides,
+      })
+      const stop = exportTransferChecks(deps)
+      try {
+        const secret = new AppTaggingSecret(new Fr(7n), token, AppTaggingSecretKind.UNCONSTRAINED)
+        await SiloedTag.compute({ extendedSecret: secret, index: 0 })
+        await vi.advanceTimersByTimeAsync(5_000)
+        return JSON.parse(posted.at(-1)!.body!).requests.claims as unknown[]
+      } finally {
+        stop()
+      }
+    }
+    expect(await exported({ claims })).toEqual([
+      {
+        id: "0xab",
+        title: expect.stringContaining("Cara"),
+        description: expect.not.stringContaining("Cash"),
+        byMethod: { 3: expect.stringContaining("Cash") },
+      },
+    ])
+    // A page that opens no splits.
+    expect(await exported({})).toEqual([])
   })
 
   it("uses the 64-block overlap when no rescanFrom is set", async () => {

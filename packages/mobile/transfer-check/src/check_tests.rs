@@ -201,13 +201,7 @@ fn make_transfer_log(
     )
 }
 
-fn test_bundle(
-    token: Fr,
-    selector: Fr,
-    recipient: Fr,
-    sender_secret: Fr,
-    from_addr: Fr,
-) -> Value {
+fn test_bundle(token: Fr, selector: Fr, recipient: Fr, sender_secret: Fr, from_addr: Fr) -> Value {
     json!({
         "nodeUrl": "http://unused",
         "tokenAddress": fr_to_hex(&token),
@@ -268,7 +262,10 @@ fn repeat_run_advances_cursors_and_skips_known_deposits() {
         head: 110,
         fail: false,
         deposits: vec![
-            (100, json!({ "messageKey": dep_claimed, "amount": "9000000" })),
+            (
+                100,
+                json!({ "messageKey": dep_claimed, "amount": "9000000" }),
+            ),
             (105, json!({ "messageKey": dep_new, "amount": "5000000" })),
         ],
         releases: vec![],
@@ -488,6 +485,7 @@ fn requests_fixture(contact_tag: &str, token: &str) -> (Value, FakeL2) {
             "contacts": [
                 { "address": fixture["contact"], "tag": contact_tag, "name": "Ann Lee", "next": 0 }
             ],
+            "claims": [share(4), share(5)],
             "asked": "{name} asked for {amount}"
         }
     });
@@ -500,6 +498,24 @@ fn requests_fixture(contact_tag: &str, token: &str) -> (Value, FakeL2) {
     (bundle, l2)
 }
 
+/// An open split share as the page writes it. The fixture holds two reports on share 4.
+fn share(id: u64) -> Value {
+    json!({
+        "id": format!("0x{id:064x}"),
+        "title": format!("Cara says they paid ${id}"),
+        "description": "Check it arrived.",
+        "byMethod": { "1": "By cash.", "2": "By bank transfer." }
+    })
+}
+
+/// The run's events other than `claimedPaid` ones, or only those.
+fn events_of(out: &Value, claimed: bool) -> Vec<&Value> {
+    let events = out["events"].as_array().unwrap().iter();
+    events
+        .filter(|e| (e["kind"] == "claimedPaid") == claimed)
+        .collect()
+}
+
 const REQUESTS_TOKEN: &str = "0x1212121212121212121212121212121212121212121212121212121212121212";
 
 #[test]
@@ -508,7 +524,7 @@ fn reports_a_contacts_requests_once_and_no_strangers() {
     let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
     // Not the decline between the two, nor the stranger's under the contact's tag.
     assert_eq!(
-        out["events"],
+        json!(events_of(&out, false)),
         json!([
             {
                 "kind": "request",
@@ -532,21 +548,61 @@ fn reports_a_contacts_requests_once_and_no_strangers() {
 }
 
 #[test]
+fn reports_a_split_shares_claim_once_by_the_first_method() {
+    let (bundle, l2) = requests_fixture("ann", REQUESTS_TOKEN);
+    let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
+    assert_eq!(
+        json!(events_of(&out, true)),
+        json!([{
+            "kind": "claimedPaid",
+            "id": format!("claimed-paid:0x{:064x}", 4),
+            "title": "Cara says they paid $4",
+            "description": "By bank transfer."
+        }])
+    );
+    // The second report on share 4 finds it gone, and share 5 still waits.
+    assert_eq!(out["bundle"]["requests"]["claims"], json!([share(5)]));
+}
+
+#[test]
+fn words_a_claim_by_a_method_the_page_did_not_list() {
+    let (mut bundle, l2) = requests_fixture("ann", REQUESTS_TOKEN);
+    bundle["requests"]["claims"][0]["byMethod"] = json!({});
+    let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
+    assert_eq!(events_of(&out, true)[0]["description"], "Check it arrived.");
+}
+
+#[test]
+fn a_failed_claim_read_leaves_the_requests() {
+    let (mut bundle, l2) = requests_fixture("ann", REQUESTS_TOKEN);
+    bundle["requests"]["claims"][0]["id"] = json!("not hex");
+    let claims = bundle["requests"]["claims"].clone();
+    let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
+    assert!(out["requestsError"].is_string());
+    assert_eq!(events_of(&out, false).len(), 2);
+    assert_eq!(out["bundle"]["requests"]["fromBlock"], 41);
+    assert_eq!(out["bundle"]["requests"]["claims"], claims);
+}
+
+#[test]
 fn stays_quiet_about_a_request_the_app_holds() {
     let (mut bundle, l2) = requests_fixture("ann", REQUESTS_TOKEN);
     bundle["requests"]["known"] = json!([format!("0x{:064x}", 1)]);
     let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
-    assert_eq!(out["events"].as_array().unwrap().len(), 1);
-    assert_eq!(out["events"][0]["id"], json!(format!("0x{:064x}", 2)));
+    let events = events_of(&out, false);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["id"], json!(format!("0x{:064x}", 2)));
 }
 
 #[test]
 fn a_failed_request_read_leaves_the_rest_of_the_run() {
     let (mut bundle, l2) = requests_fixture("ann", REQUESTS_TOKEN);
     bundle["requests"]["contacts"][0]["address"] = json!("not hex");
-    let requests = bundle["requests"].clone();
+    let mut requests = bundle["requests"].clone();
     let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
     assert!(out["requestsError"].is_string());
+    // The shares are a read of their own.
+    requests["claims"] = json!([share(5)]);
     assert_eq!(out["bundle"]["requests"], requests);
     assert_eq!(out["bundle"]["fromBlock"], 41);
 }
@@ -556,7 +612,7 @@ fn drops_requests_under_another_tag_or_in_another_token() {
     for (tag, token) in [("bob", REQUESTS_TOKEN), ("ann", "0x01")] {
         let (bundle, l2) = requests_fixture(tag, token);
         let out: Value = serde_json::from_str(&check_with(bundle, &l2, None)).unwrap();
-        assert_eq!(out["events"], json!([]), "{tag} {token}");
+        assert!(events_of(&out, false).is_empty(), "{tag} {token}");
     }
 }
 
@@ -570,13 +626,14 @@ fn reads_no_message_that_was_changed() {
             .as_str()
             .unwrap(),
     );
-    let slots = requests::pair_slots(secret, recipient, contact, 0..2).unwrap();
+    let mut slots = requests::pair_slots(secret, recipient, contact, 0..2).unwrap();
+    slots.push(requests::answer_slot(Fr::from(4u64)));
     for (block, _, fields) in l2.logs_by_tag.values().flatten() {
         let payload = &fields[1..];
         let open = |p: &[Fr]| {
             slots
                 .iter()
-                .find_map(|slot| requests::open_pair(slot, p))
+                .find_map(|slot| requests::open_slot(slot, p))
                 .or_else(|| requests::open_first(secret, p).map(|(_, message)| message))
         };
         let message = open(payload).unwrap_or_else(|| panic!("post at {block}"));

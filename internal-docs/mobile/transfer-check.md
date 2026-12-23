@@ -4,7 +4,7 @@ title: Mobile background transfer-check
 
 # Mobile background transfer-check
 
-`packages/mobile/transfer-check` is a native Rust library exposed to the Android and iOS apps through UniFFI (`check_transfers`). It checks for incoming private `Transfer` events, payment requests from contacts, claimable SIPA deposits, and released pending withdrawals while the app is in the background, without booting the WebView or the full PXE.
+`packages/mobile/transfer-check` is a native Rust library exposed to the Android and iOS apps through UniFFI (`check_transfers`). It checks for incoming private `Transfer` events, payment requests from contacts, payers' reports that they paid a split share another way, claimable SIPA deposits, and released pending withdrawals while the app is in the background, without booting the WebView or the full PXE.
 
 ## Why a standalone native check
 
@@ -21,7 +21,17 @@ It notifies of a request only when a contact sent it, it names that contact's ta
 
 Posts and payments never compete for lookups. A payment to someone new announces a handshake, and a run reads a limited number of those. A post announces none.
 
-The job reports no split share, decline or "I paid another way". A share names only the split's record, which takes a second read. The person sees all of these when the app next opens.
+The job reports no incoming split share or decline. A share names only the split's record, which takes a second read. The person sees both when the app next opens.
+
+## Reports on split shares
+
+A payer who pays a split share by bank transfer, or another way outside the wallet, taps that they paid. Their page then posts a report on the Noticeboard, under a tag of the share's request id. No payment reaches the wallet, so this report is the requester's only prompt to check.
+
+The page adds each open share to the bundle, with the bell's words for it: a title, and a description for each saved pay method and for any other. The job looks for a report under each share's tag, from the first block, and opens it. Then it notifies in the words of the pay method that the report names, and drops the share from the bundle. The app also remembers the share, so a later export does not notify again.
+
+Anyone who holds a split's link can post a report. The words therefore say that the payer says they paid, and ask the person to check. The bundle lists the shares that the request scan still reads reports for (front-core `awaitingReport`), and only in a page that opens splits. It leaves out plain request links, as the app's bell does, because only a split's page confirms a report. A failed read of the reports leaves payments, deposits and requests as they are.
+
+## Copied request formats
 
 `requests.rs` repeats the sealing of sdk `accountMessages.ts` and `linkRecord.ts` and the encoding of front-core `requestMessages.ts`. These are zk.money's own formats, not Aztec's, but the job has no JavaScript runtime to call them in.
 

@@ -13,7 +13,8 @@
  * is. A Savings move is a withdrawal here, as its burn's release is in the bell.
  *
  * For the requests it holds each contact's name, tag and next message, from where the request scan
- * got to, so the job starts at the first message the scan has not read.
+ * got to, so the job starts at the first message the scan has not read. It also holds each open split
+ * share, with the words the bell shows once its payer reports that they paid another way.
  */
 
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
@@ -24,11 +25,14 @@ import { AppTaggingSecretKind, SiloedTag, type PreTag } from "@aztec-labs/stdlib
 import { bestEffort } from "@obsidion/core/errors"
 import type { PinnedOxideDeployment } from "@obsidion/core/oxide"
 import {
+  awaitingReport,
   LIVE_WITHDRAWAL_PHASES,
   selectContactDirectory,
   tagVouched,
   withdrawalRecipients,
   type BurnMove,
+  type PaymentRequest,
+  type ReadonlyStore,
   type SipaDeposit,
   type StoredContact,
   type WithdrawalRecord,
@@ -43,7 +47,10 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { payeeName } from "@obsidion/wallet-features/contactName"
-import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
+import {
+  notificationText,
+  type ClaimSources,
+} from "@obsidion/wallet-features/flows/notifications/notificationText"
 import copy from "@obsidion/wallet-features/notifications/notifications.copy"
 
 /** No tag computed for this long after one: the sync ended. */
@@ -76,7 +83,9 @@ export interface TransferCheckDeps {
   /** How far the request scan got; none before its first pass, and then the job reads no request. */
   scannedMessages: () => Promise<MessagePositions | undefined>
   /** The account's requests, read at each export. */
-  requests: () => Promise<readonly { id: string }[]>
+  requests: () => Promise<readonly PaymentRequest[]>
+  /** What words a payer's report on a split's share; none in a page that opens no splits. */
+  claims?: ReadonlyStore<ClaimSources>
   l1Url: string
   l1Head: () => Promise<bigint>
   deployment: () => Promise<PinnedOxideDeployment>
@@ -93,11 +102,31 @@ export interface TransferCheckDeps {
   }
 }
 
+/** An open split share, with the words of a report by each saved pay method, and by any other. */
+function shareClaim(request: PaymentRequest, claims: ClaimSources) {
+  const words = (method: number) =>
+    notificationText(
+      { about: { kind: "claimedPaid", request: { ...request, claimedPaid: { method, at: 0 } } } },
+      undefined,
+      claims,
+    )
+  // No pay method has id 0.
+  const { title, description } = words(0)
+  return {
+    id: request.id.toLowerCase(),
+    title,
+    description,
+    byMethod: Object.fromEntries(claims.methods.map(({ id }) => [id, words(id).description])),
+  }
+}
+
 /** The requests' part of the bundle: what `requests.rs` needs to find a contact's next message. */
 async function requestInputs(deps: TransferCheckDeps, book: readonly StoredContact[]) {
   const scanned = await deps.scannedMessages()
   if (!scanned) return undefined
   const boards = await classOnlyAddresses(deps.contractService, DEFAULT_CONTRACTS.noticeboard)
+  const requests = await deps.requests()
+  const claims = deps.claims?.get()
   // As the bell: nobody the user did not add, and no tag that only a scanned code claims.
   const { contacts } = selectContactDirectory({
     records: book.filter((c) => !c.autoAdded && tagVouched(c)),
@@ -105,7 +134,13 @@ async function requestInputs(deps: TransferCheckDeps, book: readonly StoredConta
     failed: false,
   })
   return {
-    known: (await deps.requests()).map(({ id }) => id.toLowerCase()),
+    known: requests.map(({ id }) => id.toLowerCase()),
+    // As the bell: only a split's page confirms a report.
+    claims: claims
+      ? awaitingReport(requests)
+          .filter(({ split }) => split)
+          .map((request) => shareClaim(request, claims))
+      : [],
     boards: boards.map(String),
     networkId: deps.networkId,
     // The scan reads whole blocks, so every message up to its last first message is read.
