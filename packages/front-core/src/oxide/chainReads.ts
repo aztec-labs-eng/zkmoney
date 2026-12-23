@@ -13,7 +13,7 @@ import {
   type SpotHolding,
 } from "@obsidion/core/oxide"
 import { readSipaPortalTerms, type ObsidionWallet, type SipaPortalTerms } from "@obsidion/sdk"
-import type { Address, Chain, PublicClient, Transport } from "viem"
+import type { Address, Chain, Hex, PublicClient, Transport } from "viem"
 import { rpcOriginChain } from "../core/services/crossChain/rpcOriginChain"
 import { ensNames, type EnsClient, type EnsNames } from "../core/services/ens"
 import {
@@ -50,6 +50,7 @@ export type SavingsPriceRead = SavingsPrice | { holding: Holding; failed: true }
 
 /** An address's activity on the L1; each fact is undefined when its read did not answer. */
 export interface L1AddressActivity {
+  /** Whether its code makes it a contract: false for an EOA, delegated or not. */
   code?: boolean
   nonce?: number
   balance?: bigint
@@ -130,6 +131,16 @@ export interface ChainReads {
 const settled = <T>(result: PromiseSettledResult<T>): T | undefined =>
   result.status === "fulfilled" ? result.value : undefined
 
+/** The code of an EOA with an EIP-7702 delegation: this prefix, then its delegate's address. */
+const DELEGATION = /^0xef0100[0-9a-f]{40}$/i
+
+/**
+ * Whether `code`, an address's code on the L1, makes it a contract. A delegated EOA has code but is
+ * no contract: its key still controls it.
+ */
+export const isContractCode = (code: Hex | undefined): boolean =>
+  !!code && code !== "0x" && !DELEGATION.test(code)
+
 /** Each address's nonce, ETH balance and code on the L1, read again on every read. */
 export function l1AddressActivities(
   query: QueryFactory,
@@ -143,9 +154,8 @@ export function l1AddressActivities(
         l1.getBalance({ address }),
         l1.getCode({ address }),
       ])
-      const codeRead = settled(code)
       return {
-        code: code.status === "fulfilled" ? !!codeRead && codeRead !== "0x" : undefined,
+        code: code.status === "fulfilled" ? isContractCode(code.value) : undefined,
         nonce: settled(nonce),
         balance: settled(balance),
       }
