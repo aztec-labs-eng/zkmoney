@@ -9,15 +9,15 @@ import { capacityStateLabel } from "./fundingCapacity"
 import type { CapacityFacts, ProductLimitFacts, SponsorshipFacts } from "./aboutLimitsView"
 
 /**
- * The published limit of each operation, and a verified address's `deposit` ceiling in its place:
- * a decimal display of a coin counted as $1.
+ * The published limit of each operation, and in its place a verified address's `deposit` ceiling
+ * and a verified account's `withdrawal` one: decimal displays of a coin counted as $1.
  */
-export function productLimitFacts(deposit?: string): ProductLimitFacts {
+export function productLimitFacts(deposit?: string, withdrawal?: string): ProductLimitFacts {
   const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
   return {
     send: maximum,
     deposit: deposit ? { maximumUsd: deposit } : maximum,
-    withdrawal: maximum,
+    withdrawal: withdrawal ? { maximumUsd: withdrawal } : maximum,
   }
 }
 

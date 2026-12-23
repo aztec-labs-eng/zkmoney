@@ -24,25 +24,36 @@ export interface VerifyEntry {
   ports: VerifyPorts<CredentialProof>
   /** Where the credential stands. */
   standing: CredentialStanding
-  /** What the sheet says of the deposit limit once the ID is verified. */
+  /** What the sheet says of the raised limit once the ID is verified. */
   doneNote: string
 }
 
+/** The limit the user opens the sheet to raise: the tier's one limit bounds both. */
+type RaisedLimit = "deposit" | "withdrawal"
+
+const NOTES = {
+  deposit: { plain: copy.verify.doneNote, figures: copy.verify.doneNoteLimit },
+  withdrawal: {
+    plain: copy.verify.withdrawalDoneNote,
+    figures: copy.verify.withdrawalDoneNoteLimit,
+  },
+} as const
+
 /**
- * The note for a verified address's `limit`, a decimal display of a coin counted as $1. It has no
- * figures while `limit` is unread.
+ * The note for a tier's `limit`, a decimal display of a coin counted as $1. It has no figures while
+ * `limit` is unread.
  */
-const verifiedNote = (limit: string | undefined): string =>
+const verifiedNote = (raises: RaisedLimit, limit: string | undefined): string =>
   limit === undefined
-    ? copy.verify.doneNote
-    : fmt(copy.verify.doneNoteLimit, { from: formatPublicLimit(), to: formatPublicLimit(limit) })
+    ? NOTES[raises].plain
+    : fmt(NOTES[raises].figures, { from: formatPublicLimit(), to: formatPublicLimit(limit) })
 
 /**
  * The one gate for every way into the verify sheet: Settings' row and each "Increase limit" tag.
  * Null for a visitor, where `verifiedDeposits` is off, while the deployment lists no route or the
  * credential is unread, and, when `token` is given, for any token but the route's own. It is also
  * null until the sponsored rail is open, since the `issue` goes out on it and a scan taken before
- * the registration lands would be lost.
+ * the registration lands would be lost. `raises` is the limit its done note names.
  */
 export function useVerifyEntry(
   session: VerifySession &
@@ -52,6 +63,7 @@ export function useVerifyEntry(
       railPending: RailQuery
     },
   token?: string,
+  raises: RaisedLimit = "deposit",
 ): VerifyEntry | null {
   const ports = verifyFlowPorts(session)
   const now = useStore(session.page.wallClock)
@@ -70,5 +82,5 @@ export function useVerifyEntry(
   const decimals = settlementDecimals(tokens, underlying)
   const limit =
     decimals === undefined ? undefined : formatUnits(BigInt(verification.depositLimit), decimals)
-  return { ports, standing, doneNote: verifiedNote(limit) }
+  return { ports, standing, doneNote: verifiedNote(raises, limit) }
 }

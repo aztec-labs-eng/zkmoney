@@ -27,6 +27,9 @@ export default {
     doneNote: "Your deposit limit is now higher.",
     /** With the figures, once read. `from` is the limit without a verified ID. */
     doneNoteLimit: "Your deposit limit is now {to}, up from {from}.",
+    /** The same two notes for a sheet opened from a withdrawal. */
+    withdrawalDoneNote: "Your withdrawal limit is now higher.",
+    withdrawalDoneNoteLimit: "Your withdrawal limit is now {to}, up from {from}.",
     finish: "Done",
     retry: "Try again",
   },

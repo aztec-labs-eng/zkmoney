@@ -5,6 +5,7 @@ import { formatUnits, getAddress, isAddress } from "viem"
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { stablecoinSwapsOffered } from "@obsidion/sdk"
 import {
   ACROSS_INPUT_DECIMALS,
@@ -72,6 +73,10 @@ import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
 import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
 import { LimitNotice } from "../../limits/publicLimit"
+import { IncreaseLimitPill } from "../../parts/IncreaseLimitPill/IncreaseLimitPill"
+import { VerifySheet } from "../../parts/VerifySheet/VerifySheet"
+import { useVerifiedWithdrawalLimit } from "@obsidion/wallet-features/flows/useVerifiedWithdrawalLimit"
+import { useVerifyEntry } from "@obsidion/wallet-features/flows/useVerifyEntry"
 import {
   useCurrentOperation,
   useUserFlowActive,
@@ -79,6 +84,7 @@ import {
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff/OperationHandOff"
+import { TabLine } from "../../operations/TabLine"
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import {
   bridgeAsk,
@@ -253,6 +259,10 @@ export function WithdrawFlow({
   const gasReady = useFreshAddressAvailable(session) === true
   const tuple = useOxideTuple(session)
   const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
+  const verifiedCeiling = useVerifiedWithdrawalLimit(session)
+  const [verifying, setVerifying] = useState(false)
+  // No entry until the tuple names Main's token.
+  const verifyEntry = useVerifyEntry(session, tuple ? bridgeUnderlying(tuple) : "", "withdrawal")
   const identity = useStore(session.identity).value
   const handle = identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -391,7 +401,7 @@ export function WithdrawFlow({
     eta: faster.eta,
     speedLoading: faster.loading,
   }
-  const balance = { wallet, txAmountCap }
+  const balance = { wallet, txAmountCap, verifiedCeiling }
   const asks = withdrawAsks(s, ctx, balance)
   const quoteArgs = { recipient: recipient ?? undefined, network: config.network }
   const quote = useSwapSimulation({ ...asks.swapAsk, ...quoteArgs, quotes: flow.swapQuote })
@@ -486,6 +496,14 @@ export function WithdrawFlow({
   const receivedShown =
     receivedAtomic !== undefined ? shownAmount(receivedAtomic, toDecimals, coin) : undefined
   const maxAmount = v.canMax ? formatUnits(v.maxAtomic!, DEFAULT_DECIMALS) : undefined
+  const ceiling =
+    v.verifiedCeiling === undefined ? undefined : formatUnits(v.verifiedCeiling, DEFAULT_DECIMALS)
+  // A balance that falls short says so in the limit's place.
+  const overLimit = v.overspent ? undefined : v.problem
+  // Only the direct route takes a verified limit.
+  const increaseLimit = v.direct && (
+    <IncreaseLimitPill standing={verifyEntry?.standing} onClick={() => setVerifying(true)} />
+  )
 
   const name = chosen?.name
   const short4 = recipient ? shortL1Addr(recipient) : ""
@@ -567,16 +585,18 @@ export function WithdrawFlow({
     onL1 && (quote.status === "unavailable" || gaslessQuote.status === "unavailable")
   const blockers = (
     <>
-      {v.problem && !v.overspent ? (
+      {overLimit ? (
         <LimitNotice
           operation="withdrawal"
-          problem={v.problem}
+          problem={overLimit}
+          ceiling={ceiling}
           maximum={
             maxAmount && v.max?.status === "available" && v.max.bound !== "protocol-ceiling"
               ? usdFigureGrouped(maxAmount)
               : undefined
           }
           onUseMaximum={maxAmount ? flow.max : undefined}
+          extra={increaseLimit}
         />
       ) : (
         v.overspent && <span className="ww-pay__error">{copy.amount.overspent}</span>
@@ -1040,7 +1060,7 @@ export function WithdrawFlow({
         }
         notices={
           <>
-            <SpeedCards choice={speedChoice} outcome={speedOutcome} />
+            <SpeedCards choice={speedChoice} outcome={speedOutcome} burns={v.parts?.count} />
             {blockers}
           </>
         }
@@ -1238,6 +1258,7 @@ export function WithdrawFlow({
             hops: [brandCopy.name, network.name],
             arrivesInMinutes: v.arrivesIn,
           }}
+          note={v.parts && fmt(copy.review.parts, { count: String(v.parts.count) })}
         />
         {s.donation && !s.donation.verified && (
           <Warning title={copy.review.donateUnverified} testId="withdraw-donation-unverified" />
@@ -1484,16 +1505,26 @@ export function WithdrawFlow({
   }
 
   return (
-    <ModalSteps
-      label={copy.label}
-      animateHeight
-      className={flowStyles.card}
-      dir={dir}
-      onAnimationEnd={settleStep}
-    >
-      <Fragment key={key}>
-        {showPicker ? (overlay === "wallet" ? walletPicker() : picker()) : own()}
-      </Fragment>
-    </ModalSteps>
+    <>
+      <ModalSteps
+        label={copy.label}
+        animateHeight
+        className={flowStyles.card}
+        dir={dir}
+        onAnimationEnd={settleStep}
+      >
+        <Fragment key={key}>
+          {showPicker ? (overlay === "wallet" ? walletPicker() : picker()) : own()}
+        </Fragment>
+      </ModalSteps>
+      {verifying && verifyEntry && (
+        <VerifySheet
+          ports={verifyEntry.ports}
+          doneNote={verifyEntry.doneNote}
+          issuingLine={(id) => <TabLine operationId={id} keepOnly />}
+          onClose={() => setVerifying(false)}
+        />
+      )}
+    </>
   )
 }

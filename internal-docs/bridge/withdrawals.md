@@ -233,3 +233,9 @@ At launch, verify the manifest's token/Portal/`plainWithdrawalExecutor`/`withdra
 - A release attempt can revert without the withdrawal being invalid: a second submitter loses the race to `OxidePortal__WithdrawalAlreadyClaimed`, and a reverting executor leaves the message pending. The client only completes when the Portal spent bit flips; an attempted release transaction does not prove release.
 - The L1 transaction hash is best-effort. The destination balance and Portal spent bit are
   authoritative even when an RPC's scan window cannot recover the explorer link.
+
+## Verified limit
+
+An account that holds a credential withdraws up to its tier's limit, fees included, in place of the $5,000 limit. The figure is the verified bridge's `depositLimit`, so withdrawals and deposits share it. Only one route takes it: a withdrawal from Main that lands as DAI on Ethereum with no gas share. Swapped payouts, a gas share, bridge-outs, Savings moves and paylink cash-outs keep their own limits. [`withdrawalCeiling.ts`](../../packages/wallet-features/src/verified/withdrawalCeiling.ts) picks the limit.
+
+The Portal's `TX_AMOUNT_CAP()` still bounds every burn, so an amount over it goes out as several ordinary withdrawals of equal size, to the base unit. They go in sequence, each after the one before is mined. One passkey prompt covers four of them, and every prompt comes before the first is sent. Each part has its own `WithdrawalRecord`, Operation, fee, tips and release, and its own row in Activity. A part that fails stops the ones after it, whose funds stay in the balance.

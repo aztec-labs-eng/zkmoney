@@ -128,4 +128,19 @@ describe("productLimitFacts", () => {
     const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
     expect(productLimitFacts()).toEqual({ send: maximum, deposit: maximum, withdrawal: maximum })
   })
+
+  it("raises only the operation a verified ceiling is for", () => {
+    const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
+    const verified = { maximumUsd: "20000" }
+    expect(productLimitFacts(undefined, "20000")).toEqual({
+      send: maximum,
+      deposit: maximum,
+      withdrawal: verified,
+    })
+    expect(productLimitFacts("20000")).toEqual({
+      send: maximum,
+      deposit: verified,
+      withdrawal: maximum,
+    })
+  })
 })

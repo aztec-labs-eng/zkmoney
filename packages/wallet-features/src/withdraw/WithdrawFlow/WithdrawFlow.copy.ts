@@ -159,6 +159,8 @@ export default {
     standard: "Standard",
     fast: "Fast",
     speed: "{speed} · {eta}",
+    /** Under the figures, when the amount goes out as more than one withdrawal. */
+    parts: "This amount goes out as {count} withdrawals, one after another.",
     confirm: "Withdraw privately",
     connecting: "Connecting…",
     feeChanged: "The fee changed. Check the new amounts before confirming.",

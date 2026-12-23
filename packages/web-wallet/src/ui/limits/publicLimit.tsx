@@ -33,6 +33,7 @@ export function LimitLine({
 export function LimitNotice({
   operation,
   problem,
+  ceiling,
   maximum,
   onUseMaximum,
   onAboutLimits,
@@ -40,6 +41,8 @@ export function LimitNotice({
 }: {
   operation: Operation
   problem: LimitProblem
+  /** A verified limit in the published one's place, as `formatPublicLimit` takes it. */
+  ceiling?: string
   /** Display figure of the largest amount that passes; never the protocol ceiling itself. */
   maximum?: string
   onUseMaximum?: () => void
@@ -56,7 +59,7 @@ export function LimitNotice({
   const reason = maximum
     ? maximumNow(OPERATION_VERB[operation], maximum)
     : problem === "public"
-    ? `Over the ${formatPublicLimit()} limit`
+    ? `Over the ${formatPublicLimit(ceiling)} limit`
     : `Over the network's maximum per ${operation}`
   return (
     <LimitReason
