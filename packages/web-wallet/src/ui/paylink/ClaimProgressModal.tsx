@@ -8,7 +8,7 @@ import {
 } from "@obsidion/front-core"
 import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { chainTxUrl } from "../../lib/explorer"
+import { chainTxUrl, explorerName } from "../../lib/explorer"
 import { fmt } from "../../lib/fmt"
 import { useL1Links, whenLabel } from "../parts/detailRows"
 import { shortAddr, tokenAmount, usdFigure } from "../parts/format"
@@ -50,7 +50,7 @@ export function ClaimProgressModal({
   memo?: string
   onClose: () => void
 }) {
-  const { l1TxUrl, recipientUrl } = useL1Links()
+  const { l1Explorer, l1TxUrl, recipientUrl } = useL1Links()
   const title = SETTLED_TITLE[record.phase]
   if (!title) return null
   const status = withdrawalStatus(record)
@@ -80,7 +80,7 @@ export function ClaimProgressModal({
     : txHash
     ? l1TxUrl(txHash)
     : undefined
-  const viewTx = fillOn ? fmt(copy.viewOnChain, { chain: fillOn.chainName }) : copy.viewOnEtherscan
+  const explorer = fillOn ? explorerName(fillOn.chainId) : l1Explorer
 
   return (
     <Modal
@@ -149,10 +149,10 @@ export function ClaimProgressModal({
           </div>
           <div className="ww-deposit__fact">
             <span>{copy.txHash}</span>
-            {txHash && txUrl ? (
+            {txHash && txUrl && explorer ? (
               <b>
                 <a href={txUrl} target="_blank" rel="noreferrer">
-                  {viewTx} <Icon name="arrow-square-out" size={16} />
+                  {fmt(copy.viewOn, { explorer })} <Icon name="arrow-square-out" size={16} />
                 </a>
               </b>
             ) : (

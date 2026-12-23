@@ -18,8 +18,7 @@ export default {
   network: "Network",
   date: "Date",
   txHash: "Transaction ID",
-  viewOnEtherscan: "View on Etherscan",
-  /** A bridge-out's fill, on its destination chain's explorer. Proposed. */
-  viewOnChain: "View on {chain} explorer",
+  /** The explorer by the name it goes by, such as Etherscan or BaseScan. */
+  viewOn: "View on {explorer}",
   status: "Status",
 } as const

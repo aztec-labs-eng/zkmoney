@@ -1,12 +1,12 @@
 // @vitest-environment node
 /**
- * Drift from config-service's profiles: every chain a served profile bridges through has an explorer
- * in the wallet's list, so its addresses and transactions link to it instead of showing bare.
+ * Drift from config-service's profiles: every chain a served profile bridges through has a named
+ * explorer in the wallet's list, so its addresses and transactions link to it by that name.
  */
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
-import { chainAddressUrl, chainTxUrl } from "../../src/lib/explorer"
+import { chainAddressUrl, chainTxUrl, explorerName } from "../../src/lib/explorer"
 
 const PROFILES = ["prod-v6", "staging-v6"]
 
@@ -24,6 +24,7 @@ describe.each(PROFILES)("%s", (profile) => {
   it.each(bridgeChains(profile))("links $name", ({ chainId }) => {
     expect(chainAddressUrl(chainId, "0xabc")).toMatch(/^https:\/\/.+\/address\/0xabc$/)
     expect(chainTxUrl(chainId, "0xdef")).toMatch(/^https:\/\/.+\/tx\/0xdef$/)
+    expect(explorerName(chainId)).toBeTruthy()
   })
 })
 
