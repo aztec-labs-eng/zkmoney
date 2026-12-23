@@ -59,6 +59,8 @@ const PORTAL = "0x00000000000000000000000000000000000000a9"
 export const LIMIT = 1_000n
 
 const TABLE = "0x00000000000000000000000000000000000000f9"
+/** The verified factory the deployment replaced. */
+export const REPLACED_FACTORY = "0x00000000000000000000000000000000000000f4"
 
 /** The deployment's DAI bridge, which takes verified deposits, and the verified factory's row. */
 const ROUTES: VerifiedRoutes = {
@@ -79,6 +81,13 @@ const ROUTES: VerifiedRoutes = {
   sipaFactory: "0x00000000000000000000000000000000000000f5",
   depositImplementation: "0x00000000000000000000000000000000000000c5",
   forwardingTable: TABLE,
+  priorSipaGenerations: [
+    {
+      depositSIPAFactory: REPLACED_FACTORY,
+      depositSIPAImplementation: "0x00000000000000000000000000000000000000c4",
+      forwardingTable: TABLE,
+    },
+  ],
 }
 
 export const LOG: HeldWitness = { kind: "log", witness: {} as AuthorizationWitness }
@@ -107,6 +116,8 @@ export function chain() {
   const sent: { step: string; notify?: boolean }[] = []
   /** The address of each send in `sent`. */
   const to: string[] = []
+  /** The factory each send in `sent` derives its address on. */
+  const factories: string[] = []
   let count = 0
   let hung!: () => void
   const state = {
@@ -143,13 +154,15 @@ export function chain() {
   }
   const hash = () => `0x${(++count).toString(16).padStart(64, "0")}`
   const sends: VerifiedSends = {
-    async authorize(record, _routes, _deadline, attempt) {
+    async authorize(record, routes, _deadline, attempt) {
       to.push(record.sipaAddress)
+      factories.push(routes.sipaFactory)
       await attempt.onTxHash(hash(), LIMIT)
       await mined("authorize")
     },
-    async broadcast(record, _routes, { witness, notify }, attempt) {
+    async broadcast(record, routes, { witness, notify }, attempt) {
       to.push(record.sipaAddress)
+      factories.push(routes.sipaFactory)
       await attempt.onTxHash(hash())
       await mined(witness.kind, notify)
     },
@@ -159,7 +172,7 @@ export function chain() {
     if (state.down === what) throw NODE_DOWN
     return value()
   }
-  return { sent, to, sends, state, read }
+  return { sent, to, factories, sends, state, read }
 }
 
 /** What stops each page the test opened. */
@@ -316,9 +329,13 @@ const fields = (
   verified: { authorizations: [] },
 })
 
-/** Puts `sipaAddress` in the pool at slot `nonce`, as a fill does. */
-export const derive = (store: Pick<SipaDeposits, "apply">, sipaAddress: string, nonce = 1) =>
-  store.apply(sipaAddress, { type: "derived", fields: fields(sipaAddress, nonce) })
+/** Puts `sipaAddress` in the pool at slot `nonce`, as a fill on `sipaFactory` does. */
+export const derive = (
+  store: Pick<SipaDeposits, "apply">,
+  sipaAddress: string,
+  nonce = 1,
+  sipaFactory?: string,
+) => store.apply(sipaAddress, { type: "derived", fields: fields(sipaAddress, nonce, sipaFactory) })
 
 /** The scan saw a sweep of `sipaAddress` that the portal numbered `inboxIndex`. */
 export const swept = (
@@ -401,6 +418,14 @@ export async function pooled(...addresses: string[]): Promise<MemoryBackend> {
   const store = createSipaDeposits({ db: openDatabase(backend), account: true, now: () => NOW })
   for (const [i, address] of (addresses.length ? addresses : [SIPA]).entries())
     await derive(store, address, i + 1)
+  return backend
+}
+
+/** A backend holding SIPA in the pool as a fill on the factory since replaced left it. */
+export async function pooledOnReplaced(): Promise<MemoryBackend> {
+  const backend = memoryBackend()
+  const store = createSipaDeposits({ db: openDatabase(backend), account: true, now: () => NOW })
+  await derive(store, SIPA, 1, REPLACED_FACTORY)
   return backend
 }
 

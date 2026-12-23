@@ -19,6 +19,7 @@ import {
   VERIFIED_SIPA,
   type PipelineWorld,
 } from "./world"
+import type { SipaSetRows } from "../../../src/oxide/sipaRows"
 
 const ONE = 10n ** 18n
 const OLD_FACTORY = "0x00000000000000000000000000000000000001f1" as Address
@@ -28,6 +29,24 @@ const OLD_IMPL = "0x00000000000000000000000000000000000001f3" as Address
 const UNLISTED_IMPL = "0x00000000000000000000000000000000000001f4" as Address
 /** The earlier table's deposit fee, unlike the current one's. */
 const OLD_FEE = 3n * 10n ** 17n
+
+const OLD_VERIFIED_FACTORY = "0x00000000000000000000000000000000000001f5" as Address
+const OLD_VERIFIED_IMPL = "0x00000000000000000000000000000000000001f6" as Address
+
+/** The verified set once its factory and table were replaced. */
+const VERIFIED_REPLACED: SipaSetRows = {
+  ...VERIFIED,
+  tuple: {
+    ...VERIFIED.tuple,
+    priorSipaGenerations: [
+      {
+        depositSIPAFactory: OLD_VERIFIED_FACTORY,
+        depositSIPAImplementation: OLD_VERIFIED_IMPL,
+        forwardingTable: OLD_TABLE,
+      },
+    ],
+  },
+}
 
 const REPLACED: OxideEnvTuple = {
   ...TUPLE,
@@ -412,4 +431,116 @@ describe("earlier SIPA sets", () => {
       expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n, 8n])
     },
   )
+})
+
+/** One event's address under a replaced verified factory, and under the current one. */
+async function replacedVerified() {
+  const w = await pipelineWorld(undefined, VERIFIED_REPLACED)
+  const factory = w.l1.contract(OLD_VERIFIED_FACTORY, "typed-factory")
+  factory.implementation = OLD_VERIFIED_IMPL
+  factory.table = OLD_TABLE
+  const table = w.l1.contract(OLD_TABLE, "typed-table")
+  table.row(DAI, OLD_VERIFIED_FACTORY, { portal: PORTAL, sweepTip: OLD_FEE })
+  const earlier = await w.announced(1, {
+    perTypeFactory: OLD_VERIFIED_FACTORY,
+    implementation: OLD_VERIFIED_IMPL,
+    forwardingTable: OLD_TABLE,
+  })
+  return { w, earlier, current: await w.derive(salt(1), VERIFIED_SIPA) }
+}
+
+describe("earlier verified SIPA sets", () => {
+  it.each([
+    ["a discovery pass", true],
+    ["a pass without events", false],
+  ])(
+    "claims a deposit to a replaced verified factory's address that %s finds",
+    async (_, discover) => {
+      const { w, earlier, current } = await replacedVerified()
+      if (!discover) {
+        await w.pass()
+        w.l1.head += 1_000n
+      }
+      w.pay(earlier.address, ONE)
+      w.sweep(earlier, 7n)
+      if (!discover) {
+        await w.scan({ discover })
+        expect(await w.get(earlier.address)).toMatchObject({
+          verified: { authorizations: [] },
+          origin: { sipaFactory: OLD_VERIFIED_FACTORY },
+        })
+      }
+
+      await w.pass()
+
+      expect(await w.get(earlier.address)).toMatchObject({
+        phase: "claimed",
+        fee: OLD_FEE.toString(),
+        verified: { authorizations: [] },
+        origin: {
+          protocol: "factory",
+          sipaFactory: OLD_VERIFIED_FACTORY,
+          forwardingTable: OLD_TABLE,
+          implementation: OLD_VERIFIED_IMPL,
+        },
+      })
+      expect(w.l2.claims.map((c) => c.inboxIndex)).toEqual([7n])
+      expect(await w.get(current.address)).toBeUndefined()
+    },
+  )
+
+  it("reads the history of a replaced verified factory's addresses once its set is listed", async () => {
+    const { w, earlier } = await replacedVerified()
+    const unlisted = { scan: { verified: VERIFIED } }
+    await w.pass(unlisted)
+    w.pay(earlier.address, ONE)
+    w.sweep(earlier, 7n)
+    await w.pass(unlisted)
+    w.l1.head += 1_000n
+    await w.pass(unlisted)
+    expect(await w.get(earlier.address)).toBeUndefined()
+
+    await w.pass()
+
+    expect(await w.get(earlier.address)).toMatchObject({ phase: "claimed" })
+  })
+
+  // The plain address reads while neither verified one does, and neither has a record yet.
+  it("reads a sweep of both sets' addresses again after its receipt did not read", async () => {
+    const { w, earlier, current } = await replacedVerified()
+    const block = w.l1.head - 500n
+    w.pay(earlier.address, ONE)
+    w.pay(current.address, ONE)
+    const { tx } = w.sweep(earlier, 7n, { block })
+    w.sweep(current, 8n, { block, tx })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    w.l1.failing = (call) => call.method === "eth_getTransactionReceipt"
+    expect(await w.scan()).toMatchObject({ complete: false })
+    warn.mockRestore()
+    w.l1.failing = () => false
+
+    await w.pass()
+
+    for (const sipa of [earlier, current])
+      expect(await w.get(sipa.address)).toMatchObject({ phase: "claimed" })
+    expect(w.l2.claims.map((c) => c.inboxIndex).sort()).toEqual([7n, 8n])
+  })
+
+  it("files the current verified address once paid, after the replaced factory's got its record", async () => {
+    const { w, earlier, current } = await replacedVerified()
+    w.pay(earlier.address, ONE)
+    w.sweep(earlier, 7n)
+    await w.pass()
+    w.l1.head += 1_000n
+    await w.pass()
+
+    w.pay(current.address, ONE)
+    await w.pass()
+
+    expect(await w.get(current.address)).toMatchObject({
+      phase: "sweeping",
+      verified: { authorizations: [] },
+      origin: { sipaFactory: VERIFIED_SIPA.perTypeFactory },
+    })
+  })
 })

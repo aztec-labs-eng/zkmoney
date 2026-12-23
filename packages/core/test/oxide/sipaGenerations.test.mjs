@@ -197,3 +197,69 @@ test("an intent factory's set undone from per-type factories has no per-type fac
   for (const field of ["depositSIPAFactory", "registrationSIPAFactory", "addPasskeySIPAFactory"])
     assert.equal(field in prior, false, field)
 })
+
+const VERIFIED = "fea-verified"
+const verified = (byte) => ({
+  depositSIPAFactory: a(`${byte}8`),
+  depositSIPAFactoryImplementation: a(`${byte}9`),
+})
+const withFeature = (revisions) =>
+  manifest(revisions, {
+    ...set("c"),
+    features: {
+      [VERIFIED]: { project: "verified", bridges: { dai: "brg-dai" }, contracts: verified("c") },
+    },
+  })
+const earlierOf = (doc) =>
+  tupleOf(doc).features[0].priorSipaGenerations?.map((g) => [
+    g.depositSIPAFactory,
+    g.depositSIPAImplementation,
+    g.forwardingTable,
+  ])
+
+test("a feature keeps the SIPA sets its earlier publishes served, each on its own table", () => {
+  const doc = withFeature([
+    {
+      updatedAt: "2026-10-01T00:00:00.000Z",
+      forwardingTable: a("a2"),
+      features: { [VERIFIED]: { contracts: verified("a") } },
+    },
+    {
+      updatedAt: "2026-10-20T00:00:00.000Z",
+      features: { [VERIFIED]: { contracts: verified("b") }, "fea-sky": { contracts: {} } },
+    },
+  ])
+  assert.deepEqual(earlierOf(doc), [
+    [a("b8"), a("b9"), a("c2")],
+    [a("a8"), a("a9"), a("a2")],
+  ])
+})
+
+// A factory is deployed on one table for good, and no revision tells when the feature was added.
+test("a table replaced before the feature was added gives the feature no earlier set", () => {
+  const revision = { updatedAt: "2026-10-01T00:00:00.000Z", forwardingTable: a("a2") }
+  assert.equal(earlierOf(withFeature([revision])), undefined)
+})
+
+test("a feature whose SIPA contracts never changed has no earlier set", () => {
+  const revision = { updatedAt: "2026-10-01T00:00:00.000Z", enclaveUrl: "https://old.example/rpc" }
+  assert.equal(earlierOf(withFeature([revision])), undefined)
+  assert.equal(earlierOf(withFeature(undefined)), undefined)
+})
+
+test("a malformed feature in a revision ends the feature's earlier sets, not the deployment's", (t) => {
+  t.mock.method(console, "warn", () => {})
+  const doc = withFeature([
+    {
+      updatedAt: "2026-10-01T00:00:00.000Z",
+      ...set("a"),
+      features: { [VERIFIED]: { contracts: "none" } },
+    },
+    {
+      updatedAt: "2026-10-20T00:00:00.000Z",
+      features: { [VERIFIED]: { contracts: verified("b") } },
+    },
+  ])
+  assert.deepEqual(earlierOf(doc), [[a("b8"), a("b9"), a("c2")]])
+  assert.deepEqual(factories(tupleOf(doc)), [a("c1"), a("a1")])
+})

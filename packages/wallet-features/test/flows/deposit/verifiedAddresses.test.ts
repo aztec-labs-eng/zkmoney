@@ -25,6 +25,7 @@ import {
   openPage,
   OUTBOX,
   pooled,
+  REPLACED_FACTORY,
   SIPA,
   stopPages,
   swept,
@@ -299,6 +300,19 @@ describe("verifiedAddresses", () => {
       expect(await page.ready()).toEqual({ kind: "unrequested" })
     },
   )
+
+  it("authorizes and sweeps a funded address of a replaced factory on that factory", async () => {
+    const world = chain()
+    world.state.held = LOG
+    const page = openPage(await funded(500n, undefined, REPLACED_FACTORY), world)
+
+    await page.opened()
+    await page.run()
+
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "log"])
+    expect(world.to).toEqual([SIPA, SIPA])
+    expect(world.factories).toEqual([REPLACED_FACTORY, REPLACED_FACTORY])
+  })
 
   it("authorizes no funded address that another factory derived on the same table", async () => {
     const world = chain()
