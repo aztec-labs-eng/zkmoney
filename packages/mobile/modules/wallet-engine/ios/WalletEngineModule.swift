@@ -161,7 +161,10 @@ public final class WalletEngineModule: Module {
     Function("forgetRememberedAccount") { (credentialId: String) in
       let remembered = RememberedAccount.read()
       if remembered.first?.credentialId == credentialId {
-        Task { @MainActor in TransferCheck.delete() }
+        Task { @MainActor in
+          TransferCheck.delete()
+          TransferCheck.forgetPush()
+        }
         try? KeptAccount.shared.forget()
       }
       RememberedAccount.write(RememberedAccount.removing(credentialId, from: remembered))
@@ -295,6 +298,15 @@ public final class WalletEngineModule: Module {
     Function("changeShowingWork") {
       guard let settings = URL(string: UIApplication.openSettingsURLString) else { return }
       Task { @MainActor in UIApplication.shared.open(settings) }
+    }
+
+    /// TEST ONLY: whether transfer-check's silent pushes are on (TransferCheck.swift). Nil when the
+    /// build names no push server, so Settings shows no switch.
+    Function("backgroundChecks") { () -> Bool? in TransferCheck.pushOn }
+
+    /// TEST ONLY: turns them on, which registers this iPhone with the push server, or off.
+    Function("setBackgroundChecks") { (on: Bool) in
+      Task { @MainActor in TransferCheck.setPush(on) }
     }
 
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user

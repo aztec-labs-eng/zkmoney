@@ -76,6 +76,10 @@ const {
   features,
 } = VARIANTS[variant as keyof typeof VARIANTS]
 const now = new Date()
+// TEST ONLY: the server whose silent pushes wake transfer-check (TransferCheck.swift). A build
+// without it is unchanged: no switch, and no push entitlement, so signing needs no Push
+// Notifications capability. Prebuild recreates ios/ each time, so nothing stays from a push build.
+const pushServer = process.env.TRANSFER_CHECK_PUSH_SERVER
 
 // The pages each host opens the app on, as its apple-app-site-association and Digital Asset Links
 // name them (iac), each with a payee's `/pay/<tag>`. Every other page, `/claim` included, stays in
@@ -111,6 +115,7 @@ const config: ExpoConfig = {
       ...LINK_PAGES.map(([host]) => `applinks:${host}`),
     ],
     config: { usesNonExemptEncryption: false },
+    ...(pushServer ? { entitlements: { "aps-environment": "development" } } : {}),
     infoPlist: {
       CFBundleURLTypes: [],
       // The words under iOS's question the first time the app asks for Face ID. Proposed copy:
@@ -122,12 +127,13 @@ const config: ExpoConfig = {
       // task, one identifier each. The mode may be unneeded, which a phone has yet to show
       // (internal-docs/mobile/README.md, "Leaving the app").
       // TEST ONLY: `fetch` and the second identifier are transfer-check's background app refresh
-      // task (TransferCheck.swift).
-      UIBackgroundModes: ["processing", "fetch"],
+      // task, and `remote-notification` its silent push (TransferCheck.swift).
+      UIBackgroundModes: ["processing", "fetch", ...(pushServer ? ["remote-notification"] : [])],
       BGTaskSchedulerPermittedIdentifiers: [
         `${bundleIdentifier}.work.*`,
         `${bundleIdentifier}.transfer-check`,
       ],
+      ...(pushServer ? { TransferCheckPushServer: pushServer } : {}),
     },
     privacyManifests: {
       NSPrivacyTracking: false,

@@ -43,12 +43,22 @@ export interface DailyDigest {
 }
 
 /**
+ * TEST ONLY: whether a server's silent pushes wake the app to check for payments
+ * (TransferCheck.swift).
+ */
+export interface BackgroundChecks {
+  get(): boolean
+  set(on: boolean): void
+}
+
+/**
  * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
- * away, how often the phone checks for payments then and whether it sends a daily summary, Hide balance, the usage data the phone
- * shares and whether Face ID or a fingerprint opens the wallet, and what the app and the network
- * are, with the web's links, the Terms and the Privacy Policy. With the multi-passkey flow, Account
- * protection leads, with the Face ID switch beside it, and on an account with two passkeys a line
- * under the @tag says which one logged in on this phone.
+ * away, whether a server wakes the app to check for payments (a test build's), how often the
+ * phone checks for payments then and whether it sends a daily summary, Hide balance, the usage data
+ * the phone shares and whether Face ID or a fingerprint opens the wallet, and what the app and the
+ * network are, with the web's links, the Terms and the Privacy Policy. With the multi-passkey flow,
+ * Account protection leads, with the Face ID switch beside it, and on an account with two passkeys
+ * a line under the @tag says which one logged in on this phone.
  */
 export function SettingsScreen({
   tag,
@@ -65,6 +75,7 @@ export function SettingsScreen({
   protection,
   onProtection,
   showingWork,
+  backgroundChecks,
   checkPace,
   dailyDigest,
   network,
@@ -99,6 +110,8 @@ export function SettingsScreen({
   onProtection(): void
   /** Whether the phone shows a payment while the person is away, which only its settings change. */
   showingWork?: ShowingWork
+  /** TEST ONLY: whether a server's silent pushes wake the app. Absent, no switch shows. */
+  backgroundChecks?: BackgroundChecks
   /** How often the phone checks for payments while the app is away. Absent: no choice shows. */
   checkPace?: CheckPace
   /** Whether the phone sends a daily summary. Absent: no switch shows. */
@@ -184,9 +197,10 @@ export function SettingsScreen({
           }))}
         />
       </Section>
-      {(showingWork || checkPace || dailyDigest) && (
+      {(showingWork || backgroundChecks || checkPace || dailyDigest) && (
         <Section label={copy.notifications}>
           {showingWork && <ShowingWorkSwitch showingWork={showingWork} platform={platform} />}
+          {backgroundChecks && <BackgroundChecksSwitch checks={backgroundChecks} />}
           {checkPace && <CheckEveryGroup pace={checkPace} />}
           {dailyDigest && <DailyDigestSwitch digest={dailyDigest} />}
         </Section>
@@ -244,6 +258,31 @@ function ShowingWorkSwitch({
       />
       <Text variant="caption" tone="secondary">
         {copy.showingWorkNote[platform]}
+      </Text>
+    </>
+  )
+}
+
+/** TEST ONLY: the switch that registers the iPhone for a server's silent pushes. */
+function BackgroundChecksSwitch({ checks }: { checks: BackgroundChecks }) {
+  const [on, setOn] = useState(checks.get)
+  return (
+    <>
+      <SettingsGroup
+        rows={[
+          {
+            kind: "switch",
+            label: copy.backgroundChecks,
+            on,
+            onChange: (next: boolean) => {
+              checks.set(next)
+              setOn(next)
+            },
+          },
+        ]}
+      />
+      <Text variant="caption" tone="secondary">
+        {copy.backgroundChecksNote}
       </Text>
     </>
   )
