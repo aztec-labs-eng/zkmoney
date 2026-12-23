@@ -16,8 +16,8 @@ output "resolver" {
 }
 
 output "relayers" {
-  description = "Each relayer's outputs, as oxide's relayer foundation and runtime roots gave them."
-  value       = module.relayer
+  description = "Each relayer's outputs, keyed by relayer ID."
+  value       = module.aztec_relayer
 }
 
 output "l1_observer" {

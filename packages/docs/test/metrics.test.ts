@@ -34,7 +34,6 @@ const FORWARDED_DOCS = [
   "desktop",
   "how-it-works",
   "run-an-enclave",
-  "run-a-relayer",
   "cli",
   "privacy-policy",
   "terms",
