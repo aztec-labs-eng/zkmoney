@@ -512,11 +512,11 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       event: SipaEvent,
       pins: readonly Address[],
       set: (pin: Address | undefined) => SipaSet,
-      pair?: CandidatePair,
+      probe?: VerifiedProbe,
     ) => {
       const plans: PlannedEvent[] = []
       for (const pin of pins.length ? pins : [undefined]) {
-        const plan = await attempt("event", () => planEvent(set(pin), event, run, pin, pair))
+        const plan = await attempt("event", () => planEvent(set(pin), event, run, pin, probe))
         if (plan) plans.push(plan)
         else if (pin) unplanned.push(pin)
       }
@@ -529,8 +529,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       seen.add(key)
       const pins = localByKey.get(key) ?? []
       // A record this wallet derived names its factory and pins the event. A deposit event with
-      // none may be of either factory: its plain and its verified address are both read, and the
-      // chain decides which gets a record.
+      // none may be of either factory: its plain and its verified address are both read.
       const pinned = pins.some((pin) => !deps.store.get(pin)?.replayed)
       if (!verified || kinds[i] !== "deposit" || pinned) {
         await planPins(event, pins, setOf)
@@ -538,12 +537,10 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       }
       const isVerified = (pin: Address) => !!deps.store.get(pin)?.verified
       const plainPins = pins.filter((pin) => !isVerified(pin))
-      const [counterpart] = await planPins(event, pins.filter(isVerified), () => verified, {
-        probe: true,
+      await planPins(event, pins.filter(isVerified), () => verified, {
         ...(plainPins[0] ? { counterpart: plainPins[0] } : {}),
       })
-      const pair = counterpart && { counterpart: counterpart.addresses[0]! }
-      await planPins(event, plainPins, () => plain, pair)
+      await planPins(event, plainPins, () => plain)
     }
     for (const r of eventless) {
       const plan = await attempt("record", () => {
@@ -1272,14 +1269,12 @@ interface SipaSet {
   verified?: true
 }
 
-/** A deposit event's plain and verified address, read side by side. */
-interface CandidatePair {
-  /** This plan reads the verified address: it gets a record once the chain shows it used. */
-  probe?: true
-  /**
-   * The address read beside this one: a plain plan's verified address, or a probe's recorded plain
-   * address, whose window the probe reads.
-   */
+/**
+ * Marks the plan of a deposit event's verified address, read beside its plain one: it gets a record
+ * once the chain shows it used.
+ */
+interface VerifiedProbe {
+  /** The event's recorded plain address, whose window the probe reads until it has a record. */
   counterpart?: Address
 }
 
@@ -1292,7 +1287,7 @@ async function planEvent(
   sipaEvent: SipaEvent,
   run: SyncRunContext,
   local?: Address,
-  pair?: CandidatePair,
+  probe?: VerifiedProbe,
 ) {
   const { tuple } = deps
   const sharedSecretSalt = sipaEvent.sharedSecretSalt
@@ -1391,7 +1386,7 @@ async function planEvent(
   // sweep, the event reads as a registration. A record that may be a misfiled add-passkey keeps
   // watching for it until it is swept.
   const pinned = local ? deps.store.get(local) : null
-  const recheck = pinned?.intent === "registration" && maybeMisfiled(pinned)
+  const recheck = maybeMisfiled(pinned)
   const resolving = !!fromEvent && !fromEvent.deposit && (!pinned?.intent || recheck)
   const guess = resolving ? "registration" : pinned?.intent
   const candidate = (implementation: EthAddress): AddPasskeyCandidate | undefined => {
@@ -1472,7 +1467,7 @@ async function planEvent(
   return {
     deps,
     verified,
-    pair,
+    probe,
     sipaEvent,
     depositImplementation,
     local,
@@ -1502,7 +1497,7 @@ async function planEvent(
      * history again each pass.
      */
     windowOwner:
-      deps.store.get(primary) ?? (pair?.counterpart ? deps.store.get(pair.counterpart) : null),
+      deps.store.get(primary) ?? (probe?.counterpart ? deps.store.get(probe.counterpart) : null),
     addresses: [
       primary,
       ...addPasskeyCandidates.map((c) => c.address),
@@ -1589,18 +1584,10 @@ async function finishEvent(
   const predicted = intent === guess ? plan.predicted : predict(implementation, typeOf(intent))
   const sipaAddress = (misfiled ? undefined : local) ?? (predicted?.toString() as Address)
   const existing = deps.store.get(sipaAddress)
-  const used = (address: Address) => inUse(observed.get(address.toLowerCase()))
-  // A verified address gets a record once the chain shows it used. A plain one gets none while
-  // this pass read its whole history and shows only its verified counterpart used, and a replayed
-  // record of it with nothing on it goes.
-  if (plan.pair?.probe && !existing && !used(sipaAddress)) return []
-  // A probe's counterpart only lends it a window.
-  const counterpart = plan.pair?.probe ? undefined : plan.pair?.counterpart
+  // A verified address gets a record once the chain shows it used. The plain one beside it always
+  // gets one, used or not: the record holds the window and the retries of the address's reads.
+  if (plan.probe && !existing && !inUse(observed.get(sipaAddress.toLowerCase()))) return []
   const derived = predicted?.toString().toLowerCase() === sipaAddress.toLowerCase()
-  if (counterpart && derived && window.complete && used(counterpart) && !used(sipaAddress)) {
-    if (existing) deps.store.apply(sipaAddress, { type: "misfiled" })
-    if (!deps.store.get(sipaAddress)) return []
-  }
   // A record adopted as a stray holds an address the event derives under some other set.
   const origin = derived
     ? originFor(implementation, typeOf(intent))

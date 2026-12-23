@@ -205,7 +205,15 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW], verifi
     sweep(
       sipa: { address: Address; commitment: Hex; clone?: CloneArgs },
       index: bigint,
-      opts: { t?: Address; row?: SipaRow; block?: bigint; credit?: bigint; parts?: bigint[] } = {},
+      opts: {
+        t?: Address
+        row?: SipaRow
+        block?: bigint
+        credit?: bigint
+        parts?: bigint[]
+        /** The transaction another SIPA was swept in too. */
+        tx?: Hex
+      } = {},
     ) {
       const t = opts.t ?? DAI
       const gross = l1.balanceOf(sipa.address, t)
@@ -220,6 +228,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW], verifi
         block: opts.block ?? l1.head - 40n,
         clone: sipa.clone,
         parts: opts.parts,
+        tx: opts.tx,
       })
     },
     /** A record this device saved before any event, as a hand-out or a seed writes it. */
