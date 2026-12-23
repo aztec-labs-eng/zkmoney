@@ -24,11 +24,7 @@ import {
   type CompiledRoute,
   type MultiStepPayload,
 } from "@obsidion/l1-contracts/multi_step/index.js"
-import {
-  MAINNET_DAI,
-  MAINNET_USDC,
-  MAINNET_USDT,
-} from "@obsidion/l1-contracts/deposit_tokens.js"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import { AcrossAdapterAbi } from "@obsidion/l1-contracts/artifacts.js"
 import type { MeasuredRelease } from "@obsidion/l1-contracts/relay_gas.js"
 import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
@@ -161,7 +157,7 @@ export async function quoteExecutorBridgeOut(
     { executor: deployment.executor.address as Address },
     { portal: deployment.portal, token: deployment.token },
     withFeeTransfer(deployment, args.fee, route),
-    { executed: args.amount - args.proverTip, relayerTip: 0n },
+    args.amount - args.proverTip,
   )
   return quote
 }

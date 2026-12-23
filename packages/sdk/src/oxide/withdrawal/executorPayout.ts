@@ -285,7 +285,7 @@ export async function quoteSwappedExecutorPayout(
     { executor: deployment.executor.address as Address },
     { portal: deployment.portal, token: deployment.token },
     withFeeTransfer(deployment, fee, route),
-    { executed: args.amount - args.proverTip, relayerTip: 0n },
+    args.amount - args.proverTip,
   )
   return { amountOut, ...(gasOut === undefined ? {} : { gasOut }) }
 }
