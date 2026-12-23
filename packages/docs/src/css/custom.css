@@ -173,6 +173,11 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
   font-weight: 600;
 }
 
+/* A section heading links to its first page; only that page's own row shows as active. */
+.theme-doc-sidebar-item-category-level-2 > .menu__list-item-collapsible--active {
+  background: none;
+}
+
 /* Group titles read as the homepage's eyebrow labels. */
 .theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link {
   background: none;
@@ -388,6 +393,13 @@ html[data-theme="light"]
   text-transform: uppercase;
 }
 
+/* A FAQ contents group label: body text, so the list under it reads as its section. */
+.markdown .dlw-faq-group {
+  margin: 1.5em 0 0.5em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .dlw-images {
   overflow-x: auto;
   margin: 0 0 1em;
@@ -422,4 +434,27 @@ html[data-theme="light"]
 
 .dlw-images__muted {
   color: var(--text-muted);
+}
+
+/* Copy as Markdown and View as Markdown, above each page's title. */
+.dlw-markdown-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.dlw-markdown-actions button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ifm-link-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dlw-markdown-actions button:hover,
+.dlw-markdown-actions a:hover {
+  text-decoration: underline;
 }

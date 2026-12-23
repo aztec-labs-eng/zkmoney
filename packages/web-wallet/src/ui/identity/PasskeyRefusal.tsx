@@ -42,7 +42,7 @@ import { useSession } from "../../session/session"
 import { useReport } from "../../errors/errorModal"
 import { fmt } from "../../lib/fmt"
 import { useAnalytics } from "../../lib/analytics"
-import { PASSKEYS_DOCS_URL } from "../../lib/links"
+import { PASSKEY_TROUBLESHOOTING_DOCS_URL } from "../../lib/links"
 import { inAppCardScreen } from "../../telemetry/inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
 
@@ -72,7 +72,7 @@ function LeftoverPasskeyLine() {
     >
       {LEFTOVER_PASSKEY_COPY.line}
       <br />{" "}
-      <TextLink href={`${PASSKEYS_DOCS_URL}#${LEFTOVER_PASSKEY_COPY.anchor}`} inline>
+      <TextLink href={`${PASSKEY_TROUBLESHOOTING_DOCS_URL}#${LEFTOVER_PASSKEY_COPY.anchor}`} inline>
         {LEFTOVER_PASSKEY_COPY.link}
       </TextLink>
       .
@@ -87,7 +87,7 @@ function AppleFloorLine() {
       className="ww-paylink-summary__caption ww-passkey-refusal__message"
       data-testid="passkey-apple-floor"
     >
-      <TextLink href={`${PASSKEYS_DOCS_URL}#${APPLE_FLOOR_COPY.anchor}`} inline>
+      <TextLink href={`${PASSKEY_TROUBLESHOOTING_DOCS_URL}#${APPLE_FLOOR_COPY.anchor}`} inline>
         {APPLE_FLOOR_COPY.link}
       </TextLink>
     </p>

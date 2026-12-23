@@ -78,6 +78,12 @@ body:has(dialog.ww-modal-overlay[open]) .ww-main {
     gap: 24px;
     padding-top: var(--sheet-pad-top);
   }
+  /* The gap is already 24px here, so the actions that close it to 24px on wider screens sit flush. */
+  .ww-modal.ww-feedback > .zkm-primary-btn,
+  .ww-modal.ww-deposit-warning:not(.ww-deposit-sheet)
+    > :is(.ww-deposit-warning__actions, .ww-qr-card + *) {
+    margin-top: 0;
+  }
   /* The header stays put while the body scrolls, as it does when a picker's list hangs past the
      content (ZKM-2199). The corner buttons are fixed at their static place, 24px in: a fixed box
      does not move with the card's scroll, and while the card slides in its transform makes it

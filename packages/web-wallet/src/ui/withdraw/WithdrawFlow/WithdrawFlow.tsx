@@ -452,7 +452,7 @@ export function WithdrawFlow({
     l1Name: chainsCopy.ethereum,
     routes: etherfiCash ? etherfiRoutes(routes) : routes,
     ethCoins,
-    // The subsidy pays no gas share to an address with code, so a failed code read offers none.
+    // An address with code can refuse the gas share, so a failed code read offers none.
     gasOffered: gasReady && !etherfiCash && facts?.code === false && !s.donation,
     contract,
     hasEth: (privacy?.balance ?? 0n) > 0n,
@@ -873,7 +873,7 @@ export function WithdrawFlow({
             </div>
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+              className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-connect-wallet"
               onClick={() => {
                 if (!connected) return connectWallet()
                 type(connected)
@@ -881,7 +881,7 @@ export function WithdrawFlow({
               }}
             >
               <span className="ww-deposit__connect-icon">
-                <Icon name="wallet" size={20} color="#fff" />
+                <Icon name="plugs-connected" size={20} color="var(--ink)" />
               </span>
               <span className="ww-deposit__connect-text">
                 <b>{connected ? copy.address.connected : copy.address.connect}</b>
@@ -1243,7 +1243,7 @@ export function WithdrawFlow({
     const noEth = privacy?.balance === 0n
     const { hasEth } = ctx
     const body = hasEth ? copy.gas.hasEthBody : noEth ? copy.gas.noEthBody : copy.gas.other
-    // A gas share through the stablecoin withdrawal executor adds no fee.
+    // A gas share the stablecoin withdrawal executor swaps adds no fee; one on the MultiStepExecutor raises the release tip.
     const extraFee =
       v.gasTopUp === undefined ? (
         quoteFailed ? undefined : (

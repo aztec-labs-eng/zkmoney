@@ -26,7 +26,6 @@ import { NamePortalAbi } from '@obsidion/l1-contracts/abis/NamePortal.js';
 import { NameRegistryAbi } from '@obsidion/l1-contracts/abis/NameRegistry.js';
 import { getAuthKeys, signK1UserOpHash } from '@obsidion/l1-contracts/account.js';
 import { type UserRecordArg, getUserRecord, setUserRecord } from '@obsidion/l1-contracts/account_metadata_registry.js';
-import { setSweepGasCeiling } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
 import { ADD_PASSKEY_SWEEP_FEE, defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { deployNamePortal } from '@obsidion/l1-contracts/deploy/deploy_name_portal.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
@@ -135,11 +134,6 @@ describe('e2e_add_passkey', () => {
       rows: [{ token: portal.token.address, portal: portal.portal.address.toString() as Address }],
       fees: defaultForwardingTableFees({ addPasskeySIPAFactory }),
     });
-    // The deposit subsidy sweeps a passkey addition without a subsidy.
-    await setSweepGasCeiling(l1Client, publicClient, portal.depositSubsidyAddress.toString() as Address, {
-      sipaFactory: addPasskeySIPAFactory,
-      gas: 0n,
-    });
 
     accountMetadataRegistry = await publicClient.readContract({
       address: nameRegistry,
@@ -242,7 +236,6 @@ describe('e2e_add_passkey', () => {
       addPasskeySIPAFactory,
       token,
       operationExecutor: executor.toString() as Address,
-      depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
       condition: L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(addition.sipa)),
     });
   }
@@ -275,7 +268,6 @@ describe('e2e_add_passkey', () => {
       deployment: relayerDeploymentFor(portal, setup, {
         accountMetadataRegistry,
         broadcaster: broadcaster.address.toString(),
-        depositSubsidy: portal.depositSubsidyAddress.toString(),
         operationExecutor: executor.toString(),
       }),
       config: {

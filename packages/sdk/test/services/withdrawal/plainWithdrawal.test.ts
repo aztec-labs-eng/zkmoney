@@ -43,13 +43,16 @@ describe("planPayout", () => {
     await expect(
       planPayout(wallet, service, AztecAddress.fromBigIntUnsafe(12n), burn, options),
     ).rejects.toThrow("differs from its source deployment")
-    for (const missing of ["plainWithdrawalExecutor", "l2Broadcaster"] as const) {
+    for (const [missing, refusal] of [
+      ["plainWithdrawalExecutor", "no plain withdrawal executor"],
+      ["l2Broadcaster", "no broadcaster"],
+    ] as const) {
       await expect(
         planPayout(wallet, service, token, burn, {
           ...options,
           tuple: { ...tuple, [missing]: undefined },
         }),
-      ).rejects.toThrow("no plain withdrawal executor or broadcaster")
+      ).rejects.toThrow(refusal)
     }
   })
 })

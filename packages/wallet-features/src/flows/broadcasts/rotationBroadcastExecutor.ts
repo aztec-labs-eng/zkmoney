@@ -31,7 +31,7 @@ import {
   type Session,
   type Task,
   readSipaDeployed,
-  getSipaSweepRoutes,
+  getSipaSweepTokens,
   registeredBroadcaster,
   noteSubscribed,
   type SponsorParts,
@@ -173,12 +173,12 @@ export function rotationExecutor(
       const sponsorDeps = { session, wallet, account: keys.account, contractService }
       const tuple = await chain.feeTokenBridgeTuple.read()
       const sipa = rotation.sipa
-      const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
+      const [sponsor, token, broadcaster, deployed, tokens] = await Promise.all([
         sponsorDeps.session.page.sponsors.context(sponsorDeps, RAIL_REGISTERED),
         getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
         registeredBroadcaster(chain, wallet, tuple),
         readSipaDeployed(chain.l1Client(), sipa),
-        getSipaSweepRoutes(
+        getSipaSweepTokens(
           session.page,
           tuple,
           rotation.deployArgs,
@@ -194,13 +194,12 @@ export function rotationExecutor(
         sipa,
         deployed,
         sipaFactory: sipaFactoryOf(tuple, OxideSipaIntent.AddPasskey),
-        intent: OxideSipaIntent.AddPasskey,
         deployArgs: rotation.deployArgs,
         intentData: encodeAddPasskeyIntentData(rotation.intent),
         proofs: encodeAddPasskeyProofs(rotation.signature),
         operationExecutor: requireTupleField(tuple, "operationExecutor") as Address,
         chainId: BigInt(config.l1ChainId),
-        routes,
+        tokens,
       })
       const recovery = await noticeboardPostInteractions(
         wallet,
@@ -233,10 +232,7 @@ export function rotationExecutor(
         ...(attempt.operationId ? { operationId: attempt.operationId } : {}),
         onTxHash: async (txHash) => {
           await recordPublishSend(bookkeeping(), record)
-          await attempt.onTxHash(
-            txHash,
-            routes.map((r) => r.token),
-          )
+          await attempt.onTxHash(txHash, tokens)
         },
         from: NO_FROM,
         sendMessagesAs: user,

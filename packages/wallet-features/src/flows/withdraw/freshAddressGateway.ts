@@ -1,9 +1,9 @@
 /**
  * The fresh-address withdrawal: one sponsored burn to one pasted L1 address, which lands the funds
  * as the picked asset and a share of ETH for gas, so the address can spend without anyone funding
- * it. On the DAI, USDC and USDT routes the stablecoin withdrawal executor swaps the gas share to ETH
- * (`daiForGas`) before its route; the ETH route has no gas share. DAI with no gas share is a direct
- * withdrawal. The burn is one withdrawal under the per-withdrawal limit, gas share included.
+ * it. On the DAI, USDC and USDT routes the release sells the gas share (`daiForGas`) for ETH; the ETH
+ * route has no gas share. DAI with no gas share is a direct withdrawal. The burn is one withdrawal
+ * under the per-withdrawal limit, gas share included.
  */
 import { WalletError } from "@obsidion/core/errors"
 import { nextOperationId } from "@obsidion/sdk"
@@ -20,7 +20,6 @@ import {
   burnContext,
   sessionSwapRecoverer,
   planPayoutLeg,
-  splitLeg,
   runSponsoredBurn,
   type SwapCommit,
   type WithdrawDeps,
@@ -76,7 +75,7 @@ export async function submitFreshAddressWithdrawal(
     async (op) => {
       onStage("building")
       assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
-      // The subsidy pays no release whose gas share goes to an address with code.
+      // A contract may refuse the ETH, which reverts the whole release, payout included.
       if (daiForGas > 0n) {
         const code = await deps.session.page.chain.l1Client().getCode({ address: recipient })
         if (code && code !== "0x") throw new WalletError("withdraw.gasShareToContract", recipient)
@@ -100,7 +99,7 @@ export async function submitFreshAddressWithdrawal(
         recipientAlias,
         recipientProvenance: input.recipientProvenance,
         amount,
-        ...splitLeg(leg),
+        leg,
         proverTip,
       }
       return runSponsoredBurn(op, kit, ctx, burn, onStage)

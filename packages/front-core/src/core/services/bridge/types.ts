@@ -153,7 +153,10 @@ export interface WithdrawalRecord {
    */
   swapEscrowFactory?: Address
 
-  /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
+  /**
+   * DAI tip the escrow, or a swapping release on the `MultiStepExecutor`, pays the relayer that runs
+   * the swap (bigint serialized as string).
+   */
   swapRelayerTip?: string
 
   /**
@@ -184,16 +187,23 @@ export interface WithdrawalRecord {
   }
 
   /**
-   * A payout the stablecoin withdrawal executor swaps at release: the burn pays `recipient`, and the executor swaps
-   * `daiForGas` to ETH, then the rest into `output`. A swap that cannot pay `minOut` reverts the release, and the
-   * payout's recovery account can then `recover` it as DAI. `receivedAmount` counts `output`.
+   * A payout swapped at release: the executor sells `daiForGas` for ETH and swaps the rest into `output`, both for
+   * `recipient`. A swap that cannot pay `minOut` reverts the release, and the payout's recovery account can then
+   * `recover` it as DAI. `receivedAmount` counts `output`.
    */
   stablecoinPayout?: {
+    /** The deployment's `MultiStepExecutor`, which the burn pays. Absent on a payout the stablecoin withdrawal executor
+     *  runs. */
+    executor?: Address
     output: "DAI" | "USDC" | "USDT"
     /** The least the recipient gets, in `output`'s units (bigint as string); 0 for DAI. */
     minOut: string
     /** DAI the executor swaps to ETH for gas (bigint as string). Absent without a gas share. */
     daiForGas?: string
+    /** The least ETH `daiForGas` pays on the `MultiStepExecutor`, wei (bigint as string). */
+    minGasOut?: string
+    /** The `MultiStepExecutor` adapter whose WETH unwrap counts the ETH the release paid. Absent without a gas share. */
+    wethAdapter?: Address
     /** What the payout's recovery salt derives from. */
     nonce: Hex
     /** What the quote at confirm expected, in `output`'s units (bigint as string); absent on a rebuilt record. */
@@ -201,7 +211,7 @@ export interface WithdrawalRecord {
     /** The ETH the quote at confirm expected for gas, wei (bigint as string). */
     estimatedGasOut?: string
     /** The ETH the release bought for gas, wei (bigint as string). "0" when the pool was off the price feed and the
-     *  executor left the DAI in `output`. Absent until the release is read. */
+     *  stablecoin withdrawal executor left the DAI in `output`. Absent until the release is read. */
     gasDelivered?: string
   }
 
@@ -337,10 +347,10 @@ export interface WithdrawalRecord {
   returned?: string
 
   /**
-   * Relayer tip the burn's user payload offered, raw token units. The plain withdrawal executor
-   * pays it out of what the portal releases after the prover tip. Stamped with
-   * the rest of the mined burn data. Absent where the writer did not record it, which leaves the
-   * amount breakdown unrenderable rather than guessed.
+   * Relayer tip the burn's user payload offered, raw token units. The burn's executor pays it out of
+   * what the portal releases after the prover tip. Zero where the release pays `swapRelayerTip` or
+   * `bridgeOut.relayerTip` instead. Stamped with the rest of the mined burn data. Absent where the
+   * writer did not record it, which leaves the amount breakdown unrenderable rather than guessed.
    */
   relayerTip?: string
 

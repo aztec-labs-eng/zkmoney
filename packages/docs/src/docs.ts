@@ -41,6 +41,7 @@ export function docPages({ faq }: { faq: boolean }): DocPage[] {
       : []),
     page("get-started", "Get started", "Using zk.money"),
     page("passkeys", "Passkeys", "Using zk.money"),
+    page("passkey-troubleshooting", "Passkey troubleshooting", "Using zk.money"),
     page("deposit", "Deposit", "Using zk.money"),
     page("send-and-receive", "Send and receive", "Using zk.money"),
     page("withdraw", "Withdraw", "Using zk.money"),
@@ -94,9 +95,34 @@ function desktopPage(id: string, label: string): DocPage {
   return page(id, label, "Run zk.money locally", { section: "Desktop app" })
 }
 
+/** Where a page's markdown is served: its route plus `.md`. */
+export const markdownPath = (page: DocPage): string => `${page.path}.md`
+
+/**
+ * A section heading opens the section's first page, so Docusaurus lists that page twice in the page
+ * order and its Next link points to itself. Maps each such page to the page that follows it.
+ */
+export function sectionNext(pages: DocPage[]): Map<string, string> {
+  return new Map(
+    pages.flatMap((page, i) => {
+      const { section } = page.nav
+      const next = pages[i + 1]
+      const opensSection = section && pages[i - 1]?.nav.section !== section
+      return opensSection && next?.nav.section === section ? [[page.id, next.id] as const] : []
+    }),
+  )
+}
+
 /** A sidebar entry: a page by its doc id. */
 export type NavItem = { type: "doc"; id: string; label: string }
-type NavSection = { type: "category"; label: string; collapsible: false; items: NavItem[] }
+/** A sidebar section. Its heading opens its first page. */
+type NavSection = {
+  type: "category"
+  label: string
+  collapsible: false
+  link: { type: "doc"; id: string }
+  items: NavItem[]
+}
 export type NavGroup = { group: string; items: (NavItem | NavSection)[] }
 
 /** The sidebar, derived from the page table: one group per `nav.group`, in table order. */
@@ -111,7 +137,14 @@ export function docNav(pages: DocPage[]): NavGroup[] {
     const last = items.at(-1)
     if (!section) items.push(item)
     else if (last?.type === "category" && last.label === section) last.items.push(item)
-    else items.push({ type: "category", label: section, collapsible: false, items: [item] })
+    else
+      items.push({
+        type: "category",
+        label: section,
+        collapsible: false,
+        link: { type: "doc", id },
+        items: [item],
+      })
   }
   return [...groups.values()]
 }

@@ -66,7 +66,6 @@ const token = addr(50),
   metadataSipa = addr(60),
   depositSipa = addr(61),
   sourcePortal = addr(70),
-  depositSubsidy = addr(71),
   executor = addr(74),
   migrationSubsidy = addr(75)
 
@@ -83,7 +82,6 @@ function fixture() {
     implementation: addr(6),
     namePortal: addr(7),
     token,
-    depositSubsidy,
     operationExecutor: addr(72),
   }
   const user = AztecAddress.fromStringUnsafe(field(12)),
@@ -147,15 +145,6 @@ function fixture() {
           ]
         case "TX_AMOUNT_CAP":
           return 10n ** 30n
-        case "$sweepGasCeilings":
-          return [100_000n, 100_000n]
-        // The deposit subsidy deploys and sweeps the SIPA it derives from these.
-        case "PORTAL":
-          return destination.portal
-        case "SIPA_FACTORY":
-          return destination.generation.depositSIPAFactory
-        case "ROLLUP_VERSION":
-          return destination.rollupVersion
         case "ROLLUP":
           return addr(90)
         case "INBOX":

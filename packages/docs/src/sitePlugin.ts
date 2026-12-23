@@ -1,8 +1,8 @@
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join, relative } from "node:path"
 import type { LoadContext, Plugin } from "@docusaurus/types"
-import { writeFaqDoc } from "./content"
-import type { DocPage } from "./docs"
+import { writeFaqDoc, writeMarkdownCopies } from "./content"
+import { type DocPage, markdownPath } from "./docs"
 import type { FaqRenderOptions } from "./faq"
 import { llmsFull, llmsIndex, robotsTxt } from "./llms"
 import { SITE_ORIGIN } from "./site"
@@ -10,6 +10,8 @@ import { SITE_ORIGIN } from "./site"
 export type SitePluginOptions = {
   pages: DocPage[]
   faq: FaqRenderOptions
+  /** The static directory that holds each page's markdown copy. */
+  markdownDir: string
 }
 
 /**
@@ -21,18 +23,23 @@ export default function sitePlugin(context: LoadContext, options: SitePluginOpti
   return {
     name: "zkmoney-site",
     getPathsToWatch() {
-      return [join(contentDir, "faq.json")]
+      return [join(contentDir, "faq.json"), join(contentDir, "*.md")]
     },
-    // Rewrites the FAQ page when faq.json changes under the dev server; docusaurus.config.ts
-    // writes it before the first load.
+    // Rewrites the FAQ page and the markdown copies when content changes under the dev server;
+    // docusaurus.config.ts writes them before the first load.
     async loadContent() {
       writeFaqDoc(contentDir, options.faq)
+      writeMarkdownCopies(contentDir, options.markdownDir, options.pages)
     },
     async postBuild({ outDir }) {
       // The CDN serves a route from `<route>/index.html` (iac/websites/function), so a page the
-      // build writes anywhere else would 404 behind it. Fail the build instead.
-      const missing = ["/", ...options.pages.map((page) => page.path)]
-        .map((path) => join(outDir, path, "index.html"))
+      // build writes anywhere else would 404 behind it, and so would a missing markdown copy. Fail
+      // the build instead.
+      const missing = [
+        ...["/", ...options.pages.map((page) => page.path)].map((path) => join(path, "index.html")),
+        ...options.pages.map(markdownPath),
+      ]
+        .map((path) => join(outDir, path))
         .filter((file) => !existsSync(file))
         .map((file) => relative(outDir, file))
       if (missing.length > 0) throw new Error(`The build wrote no ${missing.join(", ")}`)

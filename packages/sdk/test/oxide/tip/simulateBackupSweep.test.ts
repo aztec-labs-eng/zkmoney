@@ -1,4 +1,4 @@
-/** A rotation sweep run as the relayer runs it, over a fake executor and subsidy. */
+/** A rotation sweep run as the relayer runs it, over a fake executor. */
 import { describe, expect, it, vi } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { OperationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
@@ -23,7 +23,7 @@ import { withMulticall } from "../../utils/withMulticall.js"
 
 const addr = (tag: string) => `0x${tag.padStart(40, "0")}` as Address
 const EXECUTOR = addr("e0")
-const SUBSIDY = addr("5b5")
+const TARGET = addr("5b5")
 const TOKEN = addr("70")
 const PAYOUT_TOKEN = addr("7a")
 const SIPA = addr("51a")
@@ -37,7 +37,7 @@ const BLOCK = {
 }
 const FUNDING = 3n * 10n ** 18n
 const OPERATION = {
-  target: EthAddress.fromString(SUBSIDY),
+  target: EthAddress.fromString(TARGET),
   payoutToken: EthAddress.fromString(PAYOUT_TOKEN),
   calldata: Buffer.from("abcdef", "hex"),
   condition: L1OperationCondition.immediate(),
@@ -119,7 +119,7 @@ describe("simulateBackupSweep", () => {
     expect(runs).toHaveLength(1)
     const call = runs[0]!.calls[0]!
     expect([call.to, call.functionName]).toEqual([EXECUTOR, "execute"])
-    expect(call.args).toEqual([SUBSIDY, "0xabcdef", PAYOUT_TOKEN, 0n, 0n, 0n])
+    expect(call.args).toEqual([TARGET, "0xabcdef", PAYOUT_TOKEN, 0n, 0n, 0n])
     expect(runs[0]!.stateOverrides).toContainEqual({
       address: TOKEN,
       stateDiff: [

@@ -22,7 +22,7 @@ import {
   buildSipaSweepOperation,
 } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
 import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
-import { DepositSubsidyAbi, SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   predictSIPA,
   readIsSIPA,
@@ -30,7 +30,6 @@ import {
   readSIPAImplementation,
 } from "@obsidion/l1-contracts/sipa_factory.js"
 import {
-  IntentDepositSubsidyAbi,
   IntentSIPAAbi,
   IntentSIPAFactoryAbi,
   type IntentSipaDeployArgs,
@@ -46,10 +45,6 @@ import {
   sipaFactoryOf,
   type TypedIntent,
 } from "./sipaGeneration.js"
-import {
-  readForwardingTableRow,
-  type ForwardingTableRow,
-} from "@obsidion/l1-contracts/forwarding_table.js"
 import type { DomainAuthArg } from "@obsidion/l1-contracts/name_registry.js"
 import {
   broadcastL1Operation,
@@ -67,7 +62,6 @@ import {
   BaseError,
   ContractFunctionRevertedError,
   InternalRpcError,
-  erc20Abi,
   keccak256,
   type Address,
   type Hex,
@@ -292,90 +286,6 @@ export function predictSipaAddress(
     : predictSIPA(publicClient, sipaFactory, args)
 }
 
-/**
- * `DepositSubsidy.$depositConfig()`: the profit the subsidy pays a relayer on top of the gas it
- * prices (the sweep fee caps it), the most it pays for one sweep, and the least a sweep must credit
- * on L2 to be paid at all.
- */
-export interface DepositSubsidyConfig {
-  targetRelayerProfit: bigint
-  maxSubsidyPerOperation: bigint
-  minCreditedAmount: bigint
-}
-
-export async function readDepositSubsidyConfig(
-  publicClient: PublicClient,
-  depositSubsidy: Address,
-): Promise<DepositSubsidyConfig> {
-  const [targetRelayerProfit, maxSubsidyPerOperation, minCreditedAmount] =
-    (await publicClient.readContract({
-      address: depositSubsidy,
-      abi: DepositSubsidyAbi,
-      functionName: "$depositConfig",
-    })) as readonly [bigint, bigint, bigint]
-  return { targetRelayerProfit, maxSubsidyPerOperation, minCreditedAmount }
-}
-
-export type SweepRouteDeadReason =
-  | "the forwarding table has no row for the token and intent"
-  | "the subsidy pays no relayer profit"
-  | "the row's tip is zero, so the subsidy pays no relayer profit"
-  | "the row's tip is zero, so no relayer is paid"
-  | "the subsidy's cap is zero"
-  | "the subsidy holds none of the token"
-
-export type SweepRouteLiveness =
-  | { live: true; row: ForwardingTableRow; config: DepositSubsidyConfig; balance: bigint }
-  | { live: false; reason: SweepRouteDeadReason }
-
-/**
- * Whether a sweep of `token` for `intent` is configured to pay a relayer: the row exists, the
- * subsidy pays a profit on top of the gas, and it can pay. An add-passkey sweep is paid by the
- * row's tip alone (the subsidy's ceiling for it is 0), so only the row and its tip gate it.
- * Configuration only; a quote says whether it pays enough.
- */
-export async function readSweepRouteLiveness(
-  publicClient: PublicClient,
-  args: {
-    forwardingTable: Address
-    token: Address
-    depositSubsidy: Address
-    intent: OxideSipaIntent
-    /** What the table keys the intent's rows by; see `sipaRowKey`. */
-    rowKey: Address | OxideSipaIntent
-  },
-): Promise<SweepRouteLiveness> {
-  const [row, config, balance] = await Promise.all([
-    readForwardingTableRow(publicClient, args.forwardingTable, args.token, args.rowKey),
-    readDepositSubsidyConfig(publicClient, args.depositSubsidy),
-    publicClient.readContract({
-      address: args.token,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [args.depositSubsidy],
-    }),
-  ])
-  if (!row)
-    return { live: false, reason: "the forwarding table has no row for the token and intent" }
-  if (args.intent === OxideSipaIntent.AddPasskey) {
-    if (row.sweepTip === 0n) {
-      return { live: false, reason: "the row's tip is zero, so no relayer is paid" }
-    }
-    return { live: true, row, config, balance }
-  }
-  if (config.targetRelayerProfit === 0n) {
-    return { live: false, reason: "the subsidy pays no relayer profit" }
-  }
-  if (row.sweepTip === 0n) {
-    return { live: false, reason: "the row's tip is zero, so the subsidy pays no relayer profit" }
-  }
-  if (config.maxSubsidyPerOperation === 0n) {
-    return { live: false, reason: "the subsidy's cap is zero" }
-  }
-  if (balance === 0n) return { live: false, reason: "the subsidy holds none of the token" }
-  return { live: true, row, config, balance }
-}
-
 /** A built intent: what a SIPA commits to plus what the sweep reveals. */
 export interface SipaIntent {
   /** The intent-type implementation each SIPA clones (`DepositSIPA` / `RegistrationSIPA`). */
@@ -471,165 +381,35 @@ export { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-/** One token a SIPA broadcast sweeps, through the deposit subsidy of the row the sweep settles on. */
-export interface SipaSweepRoute {
-  /** The token the SIPA is funded with: the swept token and the balance the relayer waits for. */
-  token: Address
-  /** The settling row's portal. */
-  portal: Address
-  /** The settling row's subsidy. It pays the sweep and must serve `portal`. */
-  depositSubsidy: Address
-}
-
-/** The SIPA a deploy-and-sweep must deploy, and the routes whose subsidies deploy it. */
-export interface SubsidySweepTarget {
-  routes: readonly Pick<SipaSweepRoute, "portal" | "depositSubsidy">[]
-  sipaFactory: Address
-  intent: OxideSipaIntent
-  deployArgs: SipaDeployArgs | IntentSipaDeployArgs
-  intentData: Hex
-  sipa: Address
-}
-
 /**
- * The factory clones another implementation than the one the SIPA was derived from: a later change
- * superseded it. The subsidy check's other refusals are a deployment or wallet fault instead.
+ * Refuse to publish a SIPA that `sipaFactory` would not deploy at `sipa` for `intentData`: a funded address that no
+ * sweep deploys keeps its funds. A SIPA that has code is swept as is.
  */
-export class SupersededImplementationError extends Error {
-  constructor(depositSubsidy: Address, sipa: Address, implementation: Address) {
-    super(
-      `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${sipa}: the factory's implementation is ${implementation}`,
-    )
-    this.name = "SupersededImplementationError"
-  }
-}
-
-/**
- * `DepositSubsidy.deployAndSweepForSubsidy` deploys the SIPA it derives from the factory and sweeps only into its own
- * portal. Refuse to publish unless every route's subsidy deploys `sipa` and serves the route's portal: otherwise a
- * funded address is never swept. A SIPA that has code is swept as is.
- */
-export async function assertSubsidySweepsSipa(
-  publicClient: PublicClient,
-  params: SubsidySweepTarget,
-): Promise<void> {
-  const portals = new Map<string, Address>()
-  for (const { depositSubsidy, portal } of params.routes) {
-    const known = portals.get(depositSubsidy.toLowerCase())
-    if (known && !sameAddress(known, portal)) {
-      throw new Error(
-        `Deposit subsidy ${depositSubsidy} is routed for portals ${known} and ${portal}`,
-      )
-    }
-    portals.set(depositSubsidy.toLowerCase(), portal)
-  }
-  if (!portals.size) throw new Error("A SIPA broadcast needs at least one sweep route")
-  await Promise.all(
-    [...portals].map(([depositSubsidy, portal]) =>
-      assertOneSubsidySweepsSipa(publicClient, {
-        ...params,
-        depositSubsidy: depositSubsidy as Address,
-        portal,
-      }),
-    ),
-  )
-}
-
-async function assertOneSubsidySweepsSipa(
-  publicClient: PublicClient,
-  params: Omit<SubsidySweepTarget, "routes"> & { depositSubsidy: Address; portal: Address },
-): Promise<void> {
-  const { depositSubsidy, deployArgs } = params
-  const refuse = (reason: string): never => {
-    throw new Error(
-      `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${params.sipa}: ${reason}`,
-    )
-  }
-  const portal = await publicClient.readContract({
-    address: depositSubsidy,
-    abi: DepositSubsidyAbi,
-    functionName: "PORTAL",
-  })
-  if (!sameAddress(portal, params.portal))
-    refuse(`it serves portal ${portal}, not ${params.portal}`)
-  const intentHash = keccak256(params.intentData)
-  if (intentHash.toLowerCase() !== deployArgs.intentHash.toLowerCase()) {
-    refuse(`the intent data hashes to ${intentHash}, not ${deployArgs.intentHash}`)
-  }
-  const predicted = isIntentDeployArgs(deployArgs)
-    ? await predictIntentSipa(publicClient, { ...params, deployArgs }, refuse)
-    : await predictTypedSipa(publicClient, { ...params, deployArgs }, refuse)
-  if (!sameAddress(predicted, params.sipa)) refuse(`it would deploy ${predicted}`)
-}
-
-/** The SIPA an intent factory's subsidy deploys: through its own factory, at its portal's rollup version. */
-async function predictIntentSipa(
+export async function assertFactoryDeploysSipa(
   publicClient: PublicClient,
   params: {
-    depositSubsidy: Address
     sipaFactory: Address
-    intent: OxideSipaIntent
+    deployArgs: SipaDeployArgs | IntentSipaDeployArgs
+    intentData: Hex
     sipa: Address
-  } & {
-    deployArgs: IntentSipaDeployArgs
   },
-  refuse: (reason: string) => never,
-): Promise<Address> {
-  const { depositSubsidy, deployArgs } = params
-  const [sipaFactory, rollupVersion] = await Promise.all([
-    publicClient.readContract({
-      address: depositSubsidy,
-      abi: IntentDepositSubsidyAbi,
-      functionName: "SIPA_FACTORY",
-    }),
-    publicClient.readContract({
-      address: depositSubsidy,
-      abi: IntentDepositSubsidyAbi,
-      functionName: "ROLLUP_VERSION",
-    }),
-  ])
-  if (!sameAddress(sipaFactory, params.sipaFactory)) refuse(`it deploys through ${sipaFactory}`)
-  const implementation = await readIntentSIPAImplementation(
-    publicClient,
-    sipaFactory,
-    params.intent,
-  )
-  if (!sameAddress(implementation, deployArgs.implementation)) {
-    throw new SupersededImplementationError(depositSubsidy, params.sipa, implementation)
+): Promise<void> {
+  const { sipaFactory, deployArgs, sipa } = params
+  const intentHash = keccak256(params.intentData)
+  if (intentHash.toLowerCase() !== deployArgs.intentHash.toLowerCase()) {
+    throw new Error(
+      `The intent data of SIPA ${sipa} hashes to ${intentHash}, not ${deployArgs.intentHash}`,
+    )
   }
-  return predictIntentSIPA(publicClient, sipaFactory, {
-    ...deployArgs,
-    implementation,
-    rollupVersion,
-  })
-}
-
-/** The SIPA a subsidy deploys through a factory it lists. */
-async function predictTypedSipa(
-  publicClient: PublicClient,
-  params: { depositSubsidy: Address; sipaFactory: Address } & { deployArgs: SipaDeployArgs },
-  refuse: (reason: string) => never,
-): Promise<Address> {
-  const { depositSubsidy, sipaFactory, deployArgs } = params
-  const [[listed], implementation] = await Promise.all([
-    publicClient.readContract({
-      address: depositSubsidy,
-      abi: DepositSubsidyAbi,
-      functionName: "$sweepGasCeilings",
-      args: [sipaFactory],
-    }),
-    readSIPAImplementation(publicClient, sipaFactory),
-  ])
-  if (!listed) refuse(`it does not list factory ${sipaFactory}`)
-  if (!sameAddress(implementation, deployArgs.implementation)) {
-    refuse(`factory ${sipaFactory} clones ${implementation}`)
+  const predicted = await predictSipaAddress(publicClient, sipaFactory, deployArgs)
+  if (!sameAddress(predicted, sipa)) {
+    throw new Error(`Factory ${sipaFactory} would deploy ${predicted}, not SIPA ${sipa}`)
   }
-  return predictSIPA(publicClient, sipaFactory, deployArgs)
 }
 
 /**
- * Publish a SIPA with one sweep operation per route, deploying it first when it has no code. A relayer never rewrites
- * an operation, so a token without a route is never swept.
+ * Publish a SIPA with one sweep operation per token, deploying it first when it has no code. A relayer never rewrites
+ * an operation, so a token left out is never swept.
  */
 export function buildSipaSweepBroadcasts(
   notifier: SipaNotifier,
@@ -638,34 +418,21 @@ export function buildSipaSweepBroadcasts(
     sipa: Address
     deployed: boolean
     sipaFactory: Address
-    intent: OxideSipaIntent
     deployArgs: SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs
     intentData: Hex
     proofs: Hex
     operationExecutor: Address
     chainId: bigint
-    routes: readonly SipaSweepRoute[]
+    /** The tokens to sweep, each once. */
+    tokens: readonly Address[]
   },
 ): ContractFunctionInteraction[] {
-  const byToken = new Map<string, SipaSweepRoute>()
-  for (const route of params.routes) {
-    const known = byToken.get(route.token.toLowerCase())
-    if (
-      known &&
-      (!sameAddress(known.depositSubsidy, route.depositSubsidy) ||
-        !sameAddress(known.portal, route.portal))
-    ) {
-      throw new Error(`Token ${route.token} is routed through two rows`)
-    }
-    byToken.set(route.token.toLowerCase(), known ?? route)
-  }
-  const routes = [...byToken.values()]
-  if (!routes.length) throw new Error("A SIPA broadcast needs at least one sweep route")
+  if (!params.tokens.length) throw new Error("A SIPA broadcast needs at least one token to sweep")
   return buildSipaBroadcast(
     notifier,
     broadcaster,
     params,
-    routes.map(({ token, depositSubsidy }) => {
+    params.tokens.map((token) => {
       const sweep = {
         sipa: params.sipa,
         sweepArgs: {
@@ -674,7 +441,6 @@ export function buildSipaSweepBroadcasts(
           intentData: params.intentData,
           proofs: params.proofs,
         },
-        depositSubsidy,
         payoutToken: depositPayoutTokenFor(
           params.chainId,
           EthAddress.fromString(token),
@@ -689,9 +455,7 @@ export function buildSipaSweepBroadcasts(
         : buildSipaDeployAndSweepOperation({
             ...sweep,
             sipaFactory: params.sipaFactory,
-            deployArgs: isIntentDeployArgs(params.deployArgs)
-              ? { ...params.deployArgs, intent: params.intent }
-              : params.deployArgs,
+            deployArgs: params.deployArgs,
           })
     }),
   )

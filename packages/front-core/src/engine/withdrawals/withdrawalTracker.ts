@@ -45,8 +45,8 @@
  * `failed` is reachable from a pre-mine local error (owned by the flow),
  * from a rejected/reverted paylink submission verified by its receipt,
  * or from a reorg-dropped burn (a `demoted` event
- * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, dry subsidy reserve,
- * gas spike) surfaces as the derived, non-terminal `delayed` presentation (see
+ * with `droppedBurn`, owned by the reorg layer). A post-mine stall (relayer not running, gas spike)
+ * surfaces as the derived, non-terminal `delayed` presentation (see
  * `isWithdrawalDelayed`) — never a false failure notification. Every write
  * here carries the record's `reorgEpoch`, so a demote racing a pass fences
  * the pass's stale write.
@@ -64,6 +64,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   fetchWithdrawalIds,
   loggedBefore,
+  STABLECOIN_TOKENS,
   type L1LogPosition,
   type ObsidionWallet,
   type SwapEscrowReader,
@@ -461,17 +462,19 @@ export function withdrawalStepper(
       // unwrap pays ETH through the same adapter, but its record keeps none, so a reader takes what
       // its tips leave.
       const ethFrom = record.executorSwap?.wethAdapter
+      const payout = record.stablecoinPayout
+      const paidIn =
+        payout && payout.output !== "DAI" ? STABLECOIN_TOKENS[payout.output] : undefined
       const received = recovery
         ? recovery.amount
         : phase === "done" && l1TxHash && !record.executorUnwrap
         ? ethFrom
           ? await reader.ethUnwrappedIn?.(l1TxHash, ethFrom)
-          : await reader.receivedIn?.(l1TxHash, record.recipient)
+          : await reader.receivedIn?.(l1TxHash, record.recipient, paidIn)
         : undefined
-      const payout = record.stablecoinPayout
       const gas =
         phase === "done" && l1TxHash && executor && payout?.daiForGas
-          ? await reader.ethUnwrappedIn?.(l1TxHash, executor as Address)
+          ? await reader.ethUnwrappedIn?.(l1TxHash, payout.wethAdapter ?? (executor as Address))
           : undefined
       const endTime =
         phase === "swapping" || phase === "bridging"

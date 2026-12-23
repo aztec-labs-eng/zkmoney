@@ -39,12 +39,16 @@ export default {
   /** A withdrawal on the multi-step executor, whose release runs its swap or bridge. */
   releaseRun: {
     swap: "No relayer has released this withdrawal. You can release it yourself: the DAI is swapped into ETH and paid to the recipient, the tip this withdrawal set aside for whoever releases it comes back to your wallet, and you pay only the gas. If a relayer releases it first, your transaction fails.",
+    payout:
+      "No relayer has released this withdrawal. You can release it yourself: the recipient is paid in {output}, the tip this withdrawal set aside for whoever releases it comes back to your wallet, and you pay only the gas. If a relayer releases it first, your transaction fails.",
     bridge:
       "No relayer has released this withdrawal. You can release it yourself: the DAI is converted to {output} and bridged to {chain}, the tip this withdrawal set aside for whoever releases it comes back to your wallet, and you pay only the gas. If a relayer releases it first, your transaction fails.",
   },
   /** The desktop helper page picks its account after the calldata is built, so the release tips the recipient. */
   desktopReleaseRun: {
     swap: "No relayer has released this withdrawal. You can release it yourself: the DAI is swapped into ETH and paid to the recipient, and you pay the gas. The tip this withdrawal set aside for whoever releases it goes to the recipient too. If a relayer releases it first, your transaction fails.",
+    payout:
+      "No relayer has released this withdrawal. You can release it yourself: the recipient is paid in {output}, and you pay the gas. The tip this withdrawal set aside for whoever releases it goes to the recipient too. If a relayer releases it first, your transaction fails.",
     bridge:
       "No relayer has released this withdrawal. You can release it yourself: the DAI is converted to {output} and bridged to {chain}, and you pay the gas. The tip this withdrawal set aside for whoever releases it goes to the recipient's address on Ethereum. If a relayer releases it first, your transaction fails.",
   },

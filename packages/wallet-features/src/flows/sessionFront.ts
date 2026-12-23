@@ -4,7 +4,6 @@
  * Task groups it runs, and adds the parts it types itself.
  */
 import { WalletError } from "@obsidion/core/errors"
-import type { Holding } from "@obsidion/core/oxide"
 import {
   broadcastDeferral,
   transferEvents,
@@ -736,11 +735,10 @@ export function sessionFront(
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
     // Move burns stay out: their deposits were paid to the previous account, so nothing here can
-    // claim them. `deployed` is read before each scan.
-    let deployed: readonly Holding[] = []
+    // claim them.
     const previousRescan = rescanWithdrawals({
       ...rescanDeps,
-      keep: (burn) => !isMoveBurn(burn, deployed),
+      keep: (burn) => !isMoveBurn(burn),
       strict: true,
     })
     const replay = replayMoves({ ...movesDeps, milestones, settle })
@@ -908,10 +906,8 @@ export function sessionFront(
               })
               return complete
             },
-            burns: async ({ wallet, token }, address) => {
-              deployed = (await page.chain.holdings.read()).holdings
-              return previousRescan(wallet, address, [{ tokenService: token }])
-            },
+            burns: ({ wallet, token }, address) =>
+              previousRescan(wallet, address, [{ tokenService: token }]),
           }),
         ]),
       )
@@ -1181,8 +1177,8 @@ export function sessionFront(
     : fasterOffers(
         page.query,
         { speedupEstimator: page.speedupEstimator },
-        (signal, { speedupEstimator }) =>
-          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator, signal),
+        (_signal, { speedupEstimator }) =>
+          loadFasterWithdrawal(session.burnDurations, page, speedupEstimator),
         page.now,
       )
   const backupAddRelease = backupAddReleases(page.query, session.burnDurations, {

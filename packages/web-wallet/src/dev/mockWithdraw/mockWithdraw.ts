@@ -569,7 +569,6 @@ function speedLoader(speed: Speed, clock: () => PageClock): LoadFasterWithdrawal
         proverTip: speed === "none" ? 0n : TIP,
         gasPriceWei: 2_000_000_000n,
         usdPerEth: USD_PER_ETH * 10n ** 8n,
-        subsidy: 0n,
       },
     }
   }

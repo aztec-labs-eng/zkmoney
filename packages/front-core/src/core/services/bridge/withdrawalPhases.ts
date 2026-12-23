@@ -149,12 +149,14 @@ export function canRecoverSwap(record: WithdrawalRecord): boolean {
 }
 
 /**
- * Whether a swapped payout can be recovered as DAI: proven, unreleased past the delay, with the nonce its recovery
- * salt derives from. `recover` releases the withdrawal itself, so a relayer that lands first makes it revert.
+ * Whether a payout on the stablecoin withdrawal executor can be recovered as DAI: proven, unreleased
+ * past the delay, with the nonce its recovery salt derives from. `recover` releases the withdrawal
+ * itself, so a relayer that lands first makes it revert.
  */
 export function canRecoverStablecoinPayout(record: WithdrawalRecord, now: number): boolean {
   return (
     record.stablecoinPayout !== undefined &&
+    !record.stablecoinPayout.executor &&
     canBuildRelease(record) &&
     record.phase === "finalizing_l1" &&
     !!record.l2TxHash &&
@@ -164,16 +166,19 @@ export function canRecoverStablecoinPayout(record: WithdrawalRecord, now: number
 }
 
 /**
- * The nonce the recovery salt of a bridge-out or a withdrawal as ETH on the `MultiStepExecutor`
- * derives from. Undefined for any other withdrawal, an investing asset's among them, whose exits
- * take back DAI.
+ * The nonce the recovery salt of a bridge-out, a withdrawal as ETH or a swapped payout on the
+ * `MultiStepExecutor` derives from. Undefined for any other withdrawal, an investing asset's among
+ * them, whose exits take back DAI.
  */
 export function executorRecoveryNonce(
-  record: Pick<WithdrawalRecord, "bridgeOut" | "executorSwap" | "executorUnwrap">,
+  record: Pick<
+    WithdrawalRecord,
+    "bridgeOut" | "executorSwap" | "executorUnwrap" | "stablecoinPayout"
+  >,
 ): Hex | undefined {
   if (record.executorUnwrap) return undefined
-  const leg = record.bridgeOut?.executor ? record.bridgeOut : record.executorSwap
-  return leg?.executor ? leg.nonce : undefined
+  const legs = [record.bridgeOut, record.executorSwap, record.stablecoinPayout]
+  return legs.find((leg) => leg?.executor)?.nonce
 }
 
 /**

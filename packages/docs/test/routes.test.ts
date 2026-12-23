@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
 import sidebars from "../sidebars"
 import { FAQ_DOC_FILE, faqVisible, writeFaqDoc } from "../src/content"
-import { docNav, docPages } from "../src/docs"
+import { docNav, docPages, sectionNext } from "../src/docs"
 import { showDrafts } from "../src/env"
 import type { FaqEntry } from "../src/faq"
 
@@ -20,6 +20,7 @@ const EXPECTED_ROUTES = [
   ...(FAQ_LIVE ? ["/docs/faq"] : []),
   "/docs/get-started",
   "/docs/passkeys",
+  "/docs/passkey-troubleshooting",
   "/docs/deposit",
   "/docs/send-and-receive",
   "/docs/withdraw",
@@ -52,6 +53,7 @@ const EXPECTED_NAV = [
     labels: [
       "Get started",
       "Passkeys",
+      "Passkey troubleshooting",
       "Deposit",
       "Send and receive",
       "Withdraw",
@@ -161,6 +163,13 @@ describe("the FAQ page", () => {
 })
 
 describe("the sidebar", () => {
+  it("sends Next on a section's first page forward, not back to itself", () => {
+    expect(Object.fromEntries(sectionNext(docPages({ faq: false })))).toEqual({
+      "limits": "fees",
+      "desktop-app": "desktop",
+    })
+  })
+
   const nav = docNav(PAGES)
 
   type Item = { label: string; items?: { label: string }[] }

@@ -41,7 +41,7 @@ describe("bridgeOutChains", () => {
   it("lands ETH as the gas coin, and skips an asset it does not know", () => {
     const base = chain(8453, "Base")
     const out = [
-      { symbol: "ETH" },
+      { symbol: "ETH", native: true as const },
       { symbol: "WBTC", address: `0x${"0c".repeat(20)}` },
       ...base.out,
     ]
@@ -59,7 +59,10 @@ describe("bridgeOutChains", () => {
     ["an executor without the swap to WETH", 8453, { eth: false }],
     ["a chain whose gas coin is not ETH", 137, { eth: true }],
   ])("offers no ETH for %s", (_name, chainId, offers) => {
-    const out = [{ symbol: "ETH" }, { symbol: "USDC", address: BASE_USDC }]
+    const out = [
+      { symbol: "ETH", native: true as const },
+      { symbol: "USDC", address: BASE_USDC },
+    ]
     const routes = bridgeOutChains(
       cfg([{ ...chain(chainId, "Chain"), out }] as never),
       burn(DAI_BRIDGE),

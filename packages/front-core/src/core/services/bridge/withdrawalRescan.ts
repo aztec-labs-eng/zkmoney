@@ -11,7 +11,6 @@
  */
 
 import { formatUnits, type Hash, type Hex } from "viem"
-import type { Holding } from "@obsidion/core/oxide"
 import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeRoute,
@@ -24,28 +23,9 @@ import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdraw
 import type { OnNetwork } from "../../../types/networkStamp"
 import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 
-/**
- * Whether a burn funds a Savings move: a Sky burn's memo names it, and a vault burn pays the move
- * executor of one of the deployment's `holdings`, unless the scan read it as a bridge-out, a swap
- * or an unwrap.
- */
-export const isMoveBurn = (
-  burn: Pick<
-    ScannedWithdrawEvent,
-    "sky" | "executor" | "executorBridge" | "executorAcrossOut" | "executorSwap" | "executorUnwrap"
-  >,
-  holdings: readonly Holding[],
-): boolean =>
-  burn.sky !== undefined ||
-  (burn.executorBridge === undefined &&
-    burn.executorAcrossOut === undefined &&
-    burn.executorSwap === undefined &&
-    burn.executorUnwrap === undefined &&
-    holdings.some(
-      (holding) =>
-        holding.rail === "executor" &&
-        holding.executor.address.toLowerCase() === burn.executor.toLowerCase(),
-    ))
+/** Whether a scanned burn funds a Savings move: a Sky one, since the scan leaves vault moves out. */
+export const isMoveBurn = (burn: Pick<ScannedWithdrawEvent, "sky">): boolean =>
+  burn.sky !== undefined
 
 export interface WithdrawalRescanDeps {
   source: WithdrawEventSource
@@ -128,6 +108,7 @@ function rebuiltRecord(
 ): OnNetwork<WithdrawalRecord> {
   const { swap, sky, bridge, stablecoin, executorBridge, executorSwap, executorUnwrap } = event
   const acrossOut = event.executorAcrossOut
+  const { executorSwappedPayout } = event
   return {
     localId: newWithdrawalLocalId(deps.now()),
     networkId: deps.networkId,
@@ -233,6 +214,23 @@ function rebuiltRecord(
             ...(stablecoin.daiForGas > 0n ? { daiForGas: stablecoin.daiForGas.toString() } : {}),
             nonce: stablecoin.nonce,
           },
+        }
+      : {}),
+    ...(executorSwappedPayout
+      ? {
+          swapRelayerTip: event.relayerTip.toString(),
+          stablecoinPayout: {
+            executor: event.executor,
+            output: executorSwappedPayout.output,
+            minOut: executorSwappedPayout.minOut.toString(),
+            ...(executorSwappedPayout.gas && {
+              daiForGas: executorSwappedPayout.gas.dai.toString(),
+              minGasOut: executorSwappedPayout.gas.minOut.toString(),
+              wethAdapter: executorSwappedPayout.gas.wethAdapter,
+            }),
+            nonce: executorSwappedPayout.nonce,
+          },
+          relayerTip: "0",
         }
       : {}),
     ...(sky

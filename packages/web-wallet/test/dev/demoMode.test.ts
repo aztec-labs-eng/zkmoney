@@ -1029,7 +1029,7 @@ describe("withdrawal self-finalize", () => {
     expect(await wiring()).toMatchObject({
       portal: DEMO_OXIDE_TUPLE.portal,
       l2Token: DEMO_OXIDE_TUPLE.l2Token,
-      plainWithdrawalExecutor: DEMO_OXIDE_TUPLE.plainWithdrawalExecutor,
+      executor: DEMO_OXIDE_TUPLE.plainWithdrawalExecutor,
     })
   })
 

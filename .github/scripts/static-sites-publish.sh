@@ -31,6 +31,8 @@ aws s3 sync --only-show-errors "$DIST" "s3://$bucket" --delete "${excludes[@]}" 
 for file in ${json_files[@]+"${json_files[@]}"}; do
   aws s3 cp --only-show-errors "$DIST/$file" "s3://$bucket/$file" --content-type application/json --cache-control 'public, max-age=0, must-revalidate'
 done
+# The docs serve each page's markdown beside it; label it so browsers show it as text.
+aws s3 cp --only-show-errors --recursive "$DIST" "s3://$bucket" --exclude '*' --include '*.md' --content-type 'text/markdown; charset=utf-8' --cache-control 'public, max-age=0, must-revalidate'
 aws s3 cp --only-show-errors "$DIST/index.html" "s3://$bucket/index.html" --content-type 'text/html; charset=utf-8' --cache-control 'public, max-age=0, must-revalidate'
 aws cloudfront create-invalidation --distribution-id "$distribution" --paths '/*' --no-cli-pager >/dev/null
 echo "Published $PACKAGE_PATH ($TARGET)"

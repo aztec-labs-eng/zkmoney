@@ -1,12 +1,12 @@
 // A bridge-out runs on the deployment's MultiStepExecutor, paying the fee jar.
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { WITHDRAWAL_FEES, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/front-core/headless"
 import { getAddress } from "viem"
 import { planBridgeLeg } from "../../../src/flows/withdraw/bridgeOut"
-import { burnCharges } from "../../../src/flows/withdraw/withdrawGateway"
+import { burnSettlement } from "../../../src/flows/withdraw/withdrawGateway"
 import {
   acrossBridgeOut,
   bridgeOutRail,
@@ -143,24 +143,18 @@ describe("planBridgeLeg on the executor", () => {
       proverTip: 0n,
     }
     const recoverer = { account: at(0x5a), secret: "0x09" as never }
-    const leg = await planBridgeLeg(
-      { chain: reads(EXECUTOR) as never },
-      { ...TUPLE, l2Token: at(0xc2), plainWithdrawalExecutor: at(0xd0) },
-      {
-        chain: { chainId: 8453, name: "Base" } as never,
-        token: "USDC",
-        quote,
-        from: AztecAddress.fromBigIntUnsafe(20n),
-        amount: 100n * 10n ** 18n,
-        recipient: at(0xb1),
-        recoverer,
-      },
-    )
-    expect(leg.options.multiStep?.executor).toBe(EXECUTOR)
+    const tuple = { ...TUPLE, l2Token: at(0xc2), plainWithdrawalExecutor: at(0xd0) }
+    const leg = await planBridgeLeg({ chain: reads(EXECUTOR) as never }, tuple, {
+      chain: { chainId: 8453, name: "Base" } as never,
+      token: "USDC",
+      quote,
+      from: AztecAddress.fromBigIntUnsafe(20n),
+      amount: 100n * 10n ** 18n,
+      recipient: at(0xb1),
+      recoverer,
+    })
+    expect(leg.multiStep.executor).toBe(EXECUTOR)
     expect(leg.record).toMatchObject({
-      deployment: { executor: EXECUTOR.address },
-      relayerTip: "0",
-      withdrawalFee: WITHDRAWAL_FEES.dai.toString(),
       bridgeOut: {
         executor: EXECUTOR.address,
         refundTo: recoverer.account,
@@ -168,15 +162,13 @@ describe("planBridgeLeg on the executor", () => {
         relayerTip: quote.tip.relayerTip.toString(),
       },
     })
-    // A link's burn on this leg pays the fee jar, not the plain executor, and no relayer tip.
-    const plainFee = 3n
-    expect(burnCharges(leg, plainFee)).toEqual({
+    // The burn offers no tip of its own: the release pays the leg's.
+    const chain = { ...reads(EXECUTOR), l1Client: () => ({}) } as never
+    await expect(burnSettlement(chain, tuple, at(0xb1), leg)).resolves.toMatchObject({
       withdrawalFee: WITHDRAWAL_FEES.dai,
       relayerTip: 0n,
-    })
-    expect(burnCharges(undefined, plainFee)).toEqual({
-      withdrawalFee: plainFee,
-      relayerTip: WITHDRAW_RELAYER_TIP,
+      releaseTip: quote.tip.relayerTip,
+      deployment: { executor: EXECUTOR.address },
     })
   })
 })

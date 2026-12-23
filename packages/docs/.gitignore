@@ -2,3 +2,5 @@
 dist/
 # Written from faq.json by the build (src/content.ts).
 content/faq.md
+# Every page's markdown, written by the build (src/content.ts).
+generated-markdown/

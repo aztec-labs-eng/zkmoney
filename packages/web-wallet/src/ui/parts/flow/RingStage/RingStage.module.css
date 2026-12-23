@@ -4,8 +4,8 @@
 }
 @media (min-width: 641px) {
   .sheet.sheet.sheet.sheet {
-    width: min(500px, calc(100vw - 32px));
-    padding: 48px 48px 40px;
+    width: min(480px, calc(100vw - 32px));
+    padding: 48px 24px 24px;
   }
 }
 /* Centered in a sheet with height to spare. */

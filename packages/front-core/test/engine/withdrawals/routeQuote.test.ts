@@ -112,4 +112,23 @@ describe("simulateSwapForTuple", () => {
       ),
     ).rejects.toMatchObject({ code: "config.invalid" })
   })
+
+  it("prices a payout on the stablecoin executor where the multi-step one lacks the route's adapters", async () => {
+    const page = {
+      chain: {
+        multiStepExecutor: async () => ({
+          id: "fea-multistep",
+          address: `0x${"e0".repeat(20)}`,
+          adapters: { makerPsm: `0x${"a1".repeat(20)}` },
+        }),
+        withdrawalExecutorAt: (address: Address) => ({
+          read: async () => ({ address, kind: "plain", portal: PORTAL, fee: FEE }),
+        }),
+      },
+    }
+    // USDT converts through Curve, which this executor has no adapter for.
+    expect(await simulateSwapForTuple({ output: "USDT" }, tuple as never, page as never)).toEqual({
+      fee: fee(0n),
+    })
+  })
 })
