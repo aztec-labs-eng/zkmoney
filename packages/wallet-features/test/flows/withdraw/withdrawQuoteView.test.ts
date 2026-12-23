@@ -220,6 +220,15 @@ describe("selectWithdrawQuote", () => {
     })
   })
 
+  it("blocks ETH to a recipient with code", () => {
+    const s = typed("20", { route: { chainId: L1, coin: "ETH" } })
+    const swap = quoted("0.1", dai("0.006"))
+    const valid = (contract: boolean) =>
+      selectWithdrawQuote(s, quotes({ contract, swap }), { wallet: wallet() }).valid
+    expect(valid(false)).toBe(true)
+    expect(valid(true)).toBe(false)
+  })
+
   it("warns on a contract recipient on any route, and lets it through", () => {
     const amount = dai("100")
     const s = typed("100", {
