@@ -412,6 +412,12 @@ importers:
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-relay/l1-contracts':
+        specifier: workspace:*
+        version: link:../../../vendor/aztec-relay/yarn-project/l1-contracts
+      '@aztec-relay/relay-lib':
+        specifier: workspace:*
+        version: link:../../../vendor/aztec-relay/yarn-project/relay-lib
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -431,6 +437,12 @@ importers:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/aztec-relay-build':
+        specifier: workspace:*
+        version: link:../../aztec-relay-build
+      '@obsidion/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../../lint-config
@@ -1442,6 +1454,9 @@ importers:
       '@aztec-relay/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/aztec-relay/yarn-project/l1-contracts
+      '@aztec-relay/oxide':
+        specifier: workspace:*
+        version: link:../../vendor/aztec-relay/yarn-project/oxide
       '@aztec-relay/relay-lib':
         specifier: workspace:*
         version: link:../../vendor/aztec-relay/yarn-project/relay-lib
