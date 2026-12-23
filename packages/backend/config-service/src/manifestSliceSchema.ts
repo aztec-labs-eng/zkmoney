@@ -28,7 +28,7 @@ const CLAIM_FPC_MAX_RAILS = 4
  */
 const claimFpcPolicyManifest = z
   .looseObject({
-    version: z.literal(2),
+    version: z.literal(3),
     rails: z
       .array(z.looseObject({ name: z.string().min(1), gate: z.string().min(1) }))
       .min(1)
@@ -39,13 +39,17 @@ const claimFpcPolicyManifest = z
     "rail names must be unique",
   )
 
-/** claimFpc's config is load-bearing (sponsorship dies without it) — the envelope must carry the bound config identity. */
+/**
+ * claimFpc's config is load-bearing (sponsorship dies without it) — the envelope must carry the
+ * bound config identity, and the recipient of the NamePortal's messages that the config names.
+ */
 const claimFpcEntry = z.looseObject({
   address: l2Address,
   classId,
   meta: z.looseObject({
     configHash: z.string().min(1),
     policyManifest: claimFpcPolicyManifest,
+    namePortalRecipient: l2Address,
   }),
 })
 

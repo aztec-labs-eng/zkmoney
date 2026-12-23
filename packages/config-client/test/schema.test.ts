@@ -181,6 +181,19 @@ describe("versions", () => {
     expect(() => parseConfigProfile(doc)).toThrow(/artifactManifestSha256/)
   })
 
+  it("accepts an optional name portal recipient and rejects anything but a 32-byte address", () => {
+    const doc = stagingDoc()
+    expect(parseConfigProfile(doc).versions["0.0.1"]).not.toHaveProperty("namePortalRecipient")
+
+    doc.versions["0.0.2"].namePortalRecipient = "0x" + "1c".repeat(32)
+    expect(parseConfigProfile(doc).versions["0.0.2"]).toMatchObject({
+      namePortalRecipient: "0x" + "1c".repeat(32),
+    })
+
+    doc.versions["0.0.2"].namePortalRecipient = "0x" + "1c".repeat(20)
+    expect(() => parseConfigProfile(doc)).toThrow(/namePortalRecipient/)
+  })
+
   it("requires the oxide gitSha pin on every version of a mainnet document", () => {
     // Mainnet consumers enforce same-sha against the live manifest; a document omitting the pin
     // would degrade that gate to schema-only. The fixture's 0.0.1 carries no pin — fine on

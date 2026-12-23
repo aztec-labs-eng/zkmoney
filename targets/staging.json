@@ -9,6 +9,8 @@
   "l1ChainId": 1,
   "domain": "staging.zk.money",
   "zkmoneyApi": true,
+  "claimFpcNamePortalRecipient": "0x2f48768c491328031dfea8ec84a6f34e64c296440d23fe464e9282a876669b4e",
+  "claimFpcMigrationClaimDeadline": "1794082763",
   "shared": {
     "xmtpEnv": "dev",
     "rollupVersion": "2070860440"

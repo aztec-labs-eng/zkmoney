@@ -33,7 +33,7 @@ function envelope(policyManifest: unknown): unknown {
       claimFpc: {
         address: L2("5"),
         classId: L2("6"),
-        meta: { configHash: "0xc0ffee", policyManifest },
+        meta: { configHash: "0xc0ffee", policyManifest, namePortalRecipient: L2("8") },
       },
     },
   }
@@ -49,16 +49,16 @@ describe("deploy envelope: claimFpc rails", () => {
   it("accepts a rail set a client can resolve a declared name against", () => {
     const parsed = parseManifestEnvelope(
       envelope({
-        version: 2,
+        version: 3,
         depth: 6,
-        rails: [rail("registration-broadcast"), rail("registered")],
+        rails: [rail("registration"), rail("registered")],
       }),
     )
     expect(
       (parsed.contracts.claimFpc.meta.policyManifest as { rails: { name: string }[] }).rails.map(
         (r) => r.name,
       ),
-    ).toEqual(["registration-broadcast", "registered"])
+    ).toEqual(["registration", "registered"])
   })
 
   it("refuses a single-policy manifest that names no rails", () => {
@@ -68,20 +68,34 @@ describe("deploy envelope: claimFpc rails", () => {
     ).toThrow(/policyManifest/)
   })
 
+  it("refuses the rails of a ClaimFPC that counts txs", () => {
+    expect(() =>
+      parseManifestEnvelope(envelope({ version: 2, depth: 6, rails: [rail("registered")] })),
+    ).toThrow(/policyManifest/)
+  })
+
+  it("refuses an envelope that names no recipient of the NamePortal's messages", () => {
+    const unnamed = envelope({ version: 3, depth: 6, rails: [rail("registered")] }) as {
+      contracts: { claimFpc: { meta: { namePortalRecipient?: string } } }
+    }
+    delete unnamed.contracts.claimFpc.meta.namePortalRecipient
+    expect(() => parseManifestEnvelope(unnamed)).toThrow(/namePortalRecipient/)
+  })
+
   it("refuses two rails answering to the same declared name", () => {
     expect(() =>
-      parseManifestEnvelope(envelope({ version: 2, depth: 6, rails: [rail("x"), rail("x")] })),
+      parseManifestEnvelope(envelope({ version: 3, depth: 6, rails: [rail("x"), rail("x")] })),
     ).toThrow(/unique/)
   })
 
   it("refuses more rails than the contract has slots for, and none at all", () => {
-    expect(() => parseManifestEnvelope(envelope({ version: 2, depth: 6, rails: [] }))).toThrow(
+    expect(() => parseManifestEnvelope(envelope({ version: 3, depth: 6, rails: [] }))).toThrow(
       /policyManifest/,
     )
     expect(() =>
       parseManifestEnvelope(
         envelope({
-          version: 2,
+          version: 3,
           depth: 6,
           rails: ["a", "b", "c", "d", "e"].map(rail),
         }),
@@ -91,7 +105,7 @@ describe("deploy envelope: claimFpc rails", () => {
 
   it("accepts an older deployer's envelope that still carries the retired vkey hash", () => {
     const old = {
-      ...(envelope({ version: 2, depth: 6, rails: [rail("x")] }) as object),
+      ...(envelope({ version: 3, depth: 6, rails: [rail("x")] }) as object),
       vkeys: { zkJwtVkeyHash: L2("2") },
     }
     expect(parseManifestEnvelope(old).contracts.claimFpc.address).toBe(L2("5"))

@@ -409,6 +409,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
               investCopy: Object.fromEntries(invest.map(({ id, words }) => [id, words])),
             }
           : {}),
+        namePortalRecipient: envelope.contracts.claimFpc.meta.namePortalRecipient,
         contracts,
       },
     },
