@@ -1,6 +1,6 @@
 # Copied from Oxide
 
-Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives and the gadget settings that zk.money's `bridge-gadgets` seeds give (README.md, "Choices made when moving the code"), the `fees` unit, which only the wallet has (internal-docs/oxide-periphery/fpc-funding.md), the withdrawal and deposit subsidies of the bridges, the plain and stablecoin withdrawal executors and the swap, Across, CCTP and Sky escrow features, which the wallet does not deploy, or bridges with no ClaimFPC (README.md, "Choices made when moving the code"). The seeds come from Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
+Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives and the gadget settings that zk.money's `bridge-gadgets` seeds give (README.md, "Choices made when moving the code"), the `fees` unit, which only the wallet has, with the relay deployment that it verifies (internal-docs/oxide-periphery/fpc-funding.md), the rows with no sweep tip, because aztec-relay's vault pays the caller of a sweep (internal-docs/oxide-periphery/l1-user-account-management.md, "ForwardingTable"), the withdrawal and deposit subsidies of the bridges, the plain and stablecoin withdrawal executors and the swap, Across, CCTP and Sky escrow features, which the wallet does not deploy, or bridges with no ClaimFPC (README.md, "Choices made when moving the code"). The seeds come from Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
 
 ## Generic copies
 
@@ -147,7 +147,7 @@ oxide#1678 deletes these files.
 | `deployer/src/resolver/write_resolver_db_url.ts` | `src/resolver/write_resolver_db_url.ts` | byte for byte |
 | `deployer/src/test/test_account_factory_pins.ts` | `src/test/test_account_factory_pins.ts` | byte for byte |
 | `deployer/src/test/test_accounts_adoption.ts` | `src/test/test_accounts_adoption.ts` | adapted |
-| `deployer/src/test/test_claim_fpc.ts` | `src/test/test_claim_fpc.ts` | byte for byte |
+| `deployer/src/test/test_claim_fpc.ts` | `src/test/test_claim_fpc.ts` | adapted |
 | `deployer/src/test/test_derive_broadcaster_salt.ts` | `src/test/test_derive_broadcaster_salt.ts` | byte for byte |
 | `deployer/src/test/test_feature.ts` | `src/test/test_feature.ts` | adapted |
 | `deployer/src/test/test_names.ts` | `src/test/test_names.ts` | adapted |
@@ -179,6 +179,8 @@ Oxide temp-main f7496754 adds these files. The wallet keeps only the parts its r
 - `src/lib/l1_artifact.ts`
 - `src/test/test_deployment_manifest.ts`
 - `etherplan/modules/fees/`, `src/fees/fees.ts`, `src/test/test_fees.ts` and the fees seeds, `environments/deployments/seeds/*/fees/`
+- `src/fees/relay_seed.ts`, `src/test/test_relay_seed.ts`
+- `src/test/test_row_fees.ts`
 - `etherplan/modules/name-core/registration-factory/main.ethp`
 - `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6b.json`
 - `environments/deployments/seeds/v6-staging/`: staging's mainnet seeds, copied from `v6-prod` with fresh ClaimFPC salts

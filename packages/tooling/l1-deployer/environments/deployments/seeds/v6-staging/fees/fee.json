@@ -1,7 +1,7 @@
 {
   "rollupVersion": "2070860440",
   "claimFpc": {
-    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
+    "classId": "0x195bfe46f4ddbe52a985ac81479bba4a3246f4c34fe4a0447a0e40dce2b775a8",
     "salt": "0x0090ca4ecfcbc1bd04639f6a6831e4ffbbee8105952e8699e3567452d621cc29",
     "passwordHash": "0x1ebf86f058b4ea01e3b6c7daf4dca9dfae08e962ff215d3fbf057976a7c6fa96"
   },
@@ -10,12 +10,8 @@
     "codeHash": "0xa228fcc86603d5da2978230b582b03903aedf29d7657a2795d8ba930528e919f"
   },
   "pool": {
-    "minFundableBalance": "1000000000000000000000",
-    "amountPerPeriod": "100000000000000000000000",
-    "period": "86400",
-    "idleTimeout": "31536000",
-    "activeUntil": "1799150400",
-    "reserve": "100000000000000000000000"
+    "amountPerPeriod": "600000000000000000000",
+    "period": "86400"
   },
   "converter": {
     "factoryAddress": "0xfac70eeee259f2140cbbb8e3157b75a52ce39fee",

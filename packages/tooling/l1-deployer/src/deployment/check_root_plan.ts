@@ -23,10 +23,38 @@ function unitResources(plan: Plan, instance: ModuleInstance): Json[] {
   );
 }
 
+// Where the pipeline of the plan signs a call: its wave, its signer and its place in the nonces of that signer.
+function scheduledCall(plan: Plan, id: string | undefined) {
+  for (const { wave, signerGroups } of plan.pipeline?.waves ?? []) {
+    for (const { signer, actions } of signerGroups ?? []) {
+      const nonceOffset = actions.find(action => action.id === id)?.nonceOffset;
+      if (nonceOffset !== undefined) return { wave, signer, nonceOffset };
+    }
+  }
+  return undefined;
+}
+
+// The FeePool keeps a spender's reserve from the spenders that the owner appends after it. A plan that appends both
+// funders of the fees appends the FPC funder first: in an earlier wave, or earlier in the nonces of the same signer.
+function requireFpcFunderFirst(plan: Plan, instance: ModuleInstance, resources: Json[]): void {
+  const appends = ['appendFpcFunder', 'appendRelayFunder'];
+  if (!appends.every(name => resources.some(item => item.id === `call:${name}` && item.action === 'call'))) return;
+  const [fpc, relay] = appends.map(name => scheduledCall(plan, instance.resources.call?.[name]));
+  requireValue(
+    fpc &&
+      relay &&
+      (fpc.wave < relay.wave ||
+        (fpc.wave === relay.wave && fpc.signer === relay.signer && fpc.nonceOffset < relay.nonceOffset)),
+    'the plan does not append the FPC funder before the relay funder, so the FeePool would not keep the reserve of ' +
+      'the FPC funder from the relay funder',
+  );
+}
+
 // The checks between the plan and the apply of the deployment root. `inputs` is the evidence of prepare_root_inputs.
 // A unit that has a revision keeps the contracts that are fixed for its ID. A contract with a pinned runtime deploys
-// only where, and as, its computed pins expect. Permanent name contracts stay fixed within their unit IDs. The
-// preparation checks feature pins; Etherplan refuses pipeline plans with conflicts or unverified resources.
+// only where, and as, its computed pins expect. Permanent name contracts stay fixed within their unit IDs. A plan that
+// appends both funders of the fees appends the FPC funder first. The preparation checks feature pins; Etherplan refuses
+// pipeline plans with conflicts or unverified resources.
 export function requireRootPlan(plan: Plan, inputs: Json): void {
   for (const instance of plan.modules?.instances ?? []) {
     const [module, index, ...nested] = instance.path;
@@ -45,6 +73,7 @@ export function requireRootPlan(plan: Plan, inputs: Json): void {
         if (table.previous !== null) requirePermanentContracts('forwarding-table', resources);
       } else if (module === 'fees') {
         if (record(inputs.fees, 'evidence of the fees').previous !== null) requirePermanentContracts('fees', resources);
+        requireFpcFunderFirst(plan, instance, resources);
       }
     } catch (error) {
       throw new Error(`${String(module)}${key && `[${key}]`}: ${(error as Error).message}`);
