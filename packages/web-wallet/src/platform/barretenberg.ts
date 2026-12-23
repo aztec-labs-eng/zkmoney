@@ -39,9 +39,9 @@ export function barretenbergWasm(
 }
 
 /**
- * bb.js's instance for this thread, which the page's PXE prover takes too, so the wasm module, its
- * worker pool and the reference string load once. Its first start sets its options, and it outlives
- * every proof. The logger is the one the PXE's prover would pass, so its thread-count line prints.
+ * bb.js's instance for this thread, which a local refund and a golden ticket proof share. Its first
+ * start sets its options, and it outlives every proof. The PXE's prover starts its own instance,
+ * from the same options. The logger is the PXE prover's, so its thread-count line prints.
  */
 export function proverBackend(ios?: IosSettings): Promise<Barretenberg> {
   return Barretenberg.initSingleton({

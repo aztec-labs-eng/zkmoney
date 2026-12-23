@@ -1,6 +1,6 @@
 # zk.money Wallet
 
-The monorepo of zk.money, an Aztec privacy wallet: the web wallet, its backend and its contracts. The TypeScript `@aztec-labs/*` packages are pinned to `6.3.0-nightly.20261221`, and the contracts build with the `6.0.0` toolchain. The [internal docs index](./internal-docs/README.md) lists the system docs.
+The monorepo of zk.money, an Aztec privacy wallet: the web wallet, its backend and its contracts. The TypeScript `@aztec-labs/*` packages are pinned to `6.3.0-nightly.20261223`, and the contracts build with the `6.0.0` toolchain. The [internal docs index](./internal-docs/README.md) lists the system docs.
 
 The wallet trusts what [trust assumptions](./internal-docs/conventions/trust-assumptions.md) lists. A bug or security report that needs one of them to fail is out of scope: cite its ID when you triage it.
 

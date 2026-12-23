@@ -144,10 +144,13 @@ interface Backend {
 /** A bb.js singleton instance, whose `backend` bb.js's types keep protected. */
 type Instance = { backend?: Backend } | undefined
 
-/** One of bb.js's singleton classes, as the profiler reaches it. */
+type Create = Profiled<(...args: unknown[]) => Promise<Instance>>
+
+/** One of bb.js's classes, as the profiler reaches it. */
 interface Singleton {
   getSingleton(): Instance
-  initSingleton?: Profiled<(...args: unknown[]) => Promise<Instance>>
+  initSingleton?: Create
+  new?: Create
 }
 
 function wrapBackendCall(backend: Backend, profiler: Profiler, fallbackName: string): () => void {
@@ -168,9 +171,10 @@ function wrapBackendCall(backend: Backend, profiler: Profiler, fallbackName: str
 }
 
 /**
- * Instrument bb.js's two singletons: `BarretenbergSync` (main-thread hashing — poseidon, pedersen)
+ * Instrument bb.js's two classes: `BarretenbergSync` (main-thread hashing — poseidon, pedersen)
  * and `Barretenberg` (the proving worker). Either may be uninitialized at install time, so
- * `initSingleton` is patched to catch the instance whenever it is created.
+ * `initSingleton` and `new` are patched to catch each instance whenever it is created. The
+ * PXE's prover starts its own `Barretenberg` with `new`, apart from the singleton.
  */
 export async function installWasmInterceptor(profiler: Profiler): Promise<() => void> {
   const restores: (() => void)[] = []
@@ -201,16 +205,19 @@ export async function installWasmInterceptor(profiler: Profiler): Promise<() => 
           undefined,
         )
 
-        if (Class.initSingleton && !Class.initSingleton.__profiled) {
-          const orig = Class.initSingleton.bind(Class)
-          Class.initSingleton = async (...args: unknown[]) => {
+        for (const factory of ["initSingleton", "new"] as const) {
+          const create = Class[factory]
+          if (!create || create.__profiled) continue
+          const orig = create.bind(Class)
+          const wrapped: Create = async (...args: unknown[]) => {
             const inst = await orig(...args)
             if (inst?.backend) restores.push(wrapBackendCall(inst.backend, profiler, fallbackName))
             return inst
           }
-          Class.initSingleton.__profiled = true
+          wrapped.__profiled = true
+          Class[factory] = wrapped
           restores.push(() => {
-            Class.initSingleton = orig
+            Class[factory] = create
           })
         }
       }

@@ -47,7 +47,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@aztec-labs/foundation": "v6.3.0-nightly.20261221",
+    "@aztec-labs/foundation": "v6.3.0-nightly.20261223",
     "fast-xml-parser": "^5.3.4",
     "sqlite": "^5.1.1",
     "sqlite3": "^5.1.7",
