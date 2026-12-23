@@ -287,8 +287,11 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     }
     if (view.direct) {
       // The last render priced the fee at the speed and route it showed, which may have moved since.
-      // Direct DAI lands From less the fee exactly, so a guess under the fee still solves.
-      const { floorAtomic: fee } = routeFee(pricedTip, await deps.executorTerms.read(signal))
+      // Direct DAI lands From less each burn's fee exactly, so a guess under the fee still solves.
+      const { floorAtomic } = routeFee(pricedTip, await deps.executorTerms.read(signal))
+      const burns = view.burnsOf(from)
+      if (!burns) return undefined
+      const fee = floorAtomic * burns.count
       return { received: from - fee, fee }
     }
     const quote = await deps
