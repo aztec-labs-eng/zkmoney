@@ -81,6 +81,17 @@ export interface RequestScanDeps {
   now(): number
 }
 
+/**
+ * How far the saved scan read the messages to the account, for a check that runs without this page.
+ * None before the first pass.
+ */
+export async function scannedMessages(
+  db: Pick<Database, "get">,
+): Promise<MessagePositions | undefined> {
+  const saved = await db.get(POSITION_KEY)
+  return saved === undefined ? undefined : (decodeRecord(saved) as ScanPosition).messages
+}
+
 type Received = { from: AztecAddress; at: number; message: RequestMessage }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()

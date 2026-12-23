@@ -1,19 +1,20 @@
 # transfer-check
 
-A small native Rust library and CLI that checks for incoming account activity without running the full PXE. It finds and authenticates incoming private `Transfer` events from the oxide token, SIPA deposits swept into the portal, and released pending withdrawals. It reads a check bundle exported by `mobile-engine` after each PXE sync, and reads new handshake announcements itself so it finds the first payment from a sender the PXE has never seen. It ignores notes.
+A small native Rust library and CLI that checks for incoming account activity without running the full PXE. It finds and authenticates incoming private `Transfer` events from the oxide token, payment requests from contacts, SIPA deposits swept into the portal, and released pending withdrawals. It reads a check bundle exported by `mobile-engine` after each PXE sync, and reads new handshake announcements itself so it finds the first payment from a sender the PXE has never seen. It ignores notes.
 
 See [internal-docs/mobile/transfer-check.md](../../../internal-docs/mobile/transfer-check.md) for the design rationale, parity test, and derivation maintenance policy.
 
 ## Files
 
 - `src/lib.rs`: the library entry point (`check_transfers`) and UniFFI scaffolding that the Android and iOS apps call.
-- `src/check.rs`: the background check orchestrator across L2 transfers, SIPA deposits, and L1 withdrawal releases, plus cursor updates.
+- `src/check.rs`: the background check orchestrator across L2 transfers, requests, SIPA deposits, and L1 withdrawal releases, plus cursor updates.
 - `src/format.rs`: notification wording, dollar formatting, and address truncation.
 - `src/check_tests.rs`: unit tests covering cursors, L1 retry isolation, sender formatting, and private-event commitment verification.
 - `src/main.rs`: the `transfer-check` CLI. It reads the handshakes announced to the recipient since `fromBlock`, adds 20 tags for each, queries `node_getPrivateLogsByTags` with all the tags, and prints each `Transfer` event as JSON. With `--confirm` it also reads `node_getTxEffect` for each event's tx.
 - `src/bundle.rs`: the check bundle. `src/node.rs`: the node's JSON-RPC calls.
 - `src/tags.rs`: message and announcement tags. `src/handshake.rs`: a new sender's tagging secret from its announcement.
 - `src/decrypt.rs`: message decryption. `src/event.rs`: event messages. `src/transfer.rs`: the `Transfer` event.
+- `src/requests.rs`: payment requests posted on the Noticeboard. `src/requests.fixture.json`: posts the sdk sealed, for the parity test.
 - `src/sipa.rs`: the `SIPA` event, recipient commitments and the portal's `Deposit` logs. `src/withdrawal.rs`: pending withdrawals. `src/l1.rs`: the L1 JSON-RPC calls.
 - `src/field.rs` and `src/poseidon2.rs`: field, curve and hash helpers.
 - `demo.sandbox.ts`: the end-to-end driver on the local sandbox, and the export step.
@@ -67,11 +68,13 @@ The page exports the bundle (`packages/mobile-engine/src/app/transferCheck.ts`).
 
 Each run reads the next 20 tags of each sender, from the bundle's `fromBlock` to the node's tip. A payment uses two tags, one for its note and one for its `Transfer` event. The run also reads the handshakes announced in those blocks, and adds each new sender from index 0. Then it moves the bundle past what it read. `fromBlock` moves to the block after the tip, and each sender's index moves past its last log. The app saves the moved bundle if the file still holds the bundle it read. The next run then starts where this one ended, until the page exports a new one.
 
+The run also reads the requests that contacts posted, from the bundle's `requests.fromBlock` to the tip. `requests.contacts` holds each contact with the index of their next post, which moves past their last one. `requests.known` holds the ids that never notify. When this read fails, the output has `requestsError`, the rest still reports, and `requests` stays. The page leaves `requests` out until its request scan has run once.
+
 The run also reads L1, in one `eth_getLogs` for deposits and one for withdrawals, from the bundle's `l1FromBlock` to the L1 tip. For this, the page adds the L1 URL, the portals and the L1 block after its export to the bundle. It also adds the commitments of the account's deposit addresses, each deposit that the app saw swept but the L2 cannot claim yet, and each withdrawal that the portal has not released yet. A deposit reports once the L2 can claim it, and waits in the bundle's `pendingDeposits` until then. A withdrawal reports at its release. A Savings move is a withdrawal here, because the bell reports the release of its burn. `l1FromBlock` moves past the L1 tip. A failed L1 read leaves the L1 part of the bundle as it was, and the run's payments still report.
 
-The run words each event as the bell does. A payment takes the bell's receive words, with the amount in dollars. It names the sender by the contact's tag, or falls back to the truncated address. A mint names the faucet. A deposit takes the bell's "Deposit complete" words, with the amount in the portal's `Deposit`. A withdrawal takes the words that the page wrote for its end at export time.
+The run words each event as the bell does. A payment takes the bell's receive words, with the amount in dollars. It names the sender by the contact's tag, or falls back to the truncated address. A mint names the faucet. A deposit takes the bell's "Deposit complete" words, with the amount in the portal's `Deposit`. A withdrawal takes the words that the page wrote for its end at export time. A request takes the bell's request words, with the contact's name and the note.
 
-The app remembers each event it posted by its id, so it never posts one twice. A transfer's id is `<txHash>:<tagIndex>`, a deposit's is its L1→L2 message key, and a withdrawal's is its withdrawal id. It skips events whose `to` is not the account, such as the sender's own copy of a send.
+The app remembers each event it posted by its id, so it never posts one twice. A transfer's id is `<txHash>:<tagIndex>`, a deposit's is its L1→L2 message key, a withdrawal's is its withdrawal id, and a request's is the request's id. It skips events whose `to` is not the account, such as the sender's own copy of a send.
 
 ### Known limits
 
@@ -79,6 +82,10 @@ The app remembers each event it posted by its id, so it never posts one twice. A
 - A run misses a payment that lands after a later payment from the same sender, because the sender's index already moved past it.
 - A run reads up to the node's latest block. If a chain prune drops a payment that the run posted, the notification stays.
 - The senders include the account's own payees, since the PXE computes their tags too. Their logs never decrypt, so they only add lookups.
+- A run reports requests only, and no split share or decline. It finds at most four new posts from one contact.
+- Anyone can post under the account's address, and the node returns at most 20 logs a tag. That many posts from strangers in one run hide a contact's first request until the app opens.
+- A request that the app read after its last export shows in the bell and as a notification.
+- A request's note loses its direction controls, but keeps every mark stacked on a letter. The bell keeps three.
 - A run reads at most the last 10,000 L1 blocks, about 33 hours, as the sdk does. A phone off for longer misses what came before.
 - The app claims a deposit only when it next opens. Only deposits to the account's own token's portal report, so each amount is in that token.
 - A deposit to an address that the page has not exported does not report, such as an address that a resolver made after the export.
