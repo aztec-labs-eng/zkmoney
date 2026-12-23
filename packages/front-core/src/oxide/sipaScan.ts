@@ -1527,12 +1527,12 @@ interface AddPasskeyCandidate {
   address: Address
 }
 
-/** The event's address under an earlier SIPA set. */
+/** The event's address under another SIPA set. */
 interface GenerationCandidate extends AddPasskeyCandidate {
   generation: SipaGeneration
 }
 
-/** A clone the chain showed in use beside the event's address: a swept add-passkey, or an earlier set's. */
+/** A clone the chain showed in use beside the event's address: a swept add-passkey, or another set's. */
 type SweptClone = AddPasskeyCandidate & {
   intent: SipaDeposit["intent"]
   generation?: SipaGeneration
@@ -1578,7 +1578,7 @@ async function finishEvent(
       intent = resolved
     }
   }
-  // Each earlier set's address the chain shows in use holds funds of its own, so it gets a record
+  // Each other set's address the chain shows in use holds funds of its own, so it gets a record
   // beside the event's.
   const movedClones: SweptClone[] =
     intent === guess

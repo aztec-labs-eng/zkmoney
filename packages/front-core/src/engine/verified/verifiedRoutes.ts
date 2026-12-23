@@ -43,7 +43,7 @@ export interface VerifiedRoutes {
   depositImplementation: string
   /** The deployment's own forwarding table, which the factory commits to. */
   forwardingTable: string
-  /** The sets of the factories this one replaced, newest first: their addresses stay theirs. */
+  /** The sets of the factories this one replaced, newest first. */
   priorSipaGenerations?: readonly SipaGeneration[]
 }
 

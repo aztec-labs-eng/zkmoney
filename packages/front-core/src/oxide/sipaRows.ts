@@ -84,9 +84,8 @@ export interface SipaSetRows {
 }
 
 /**
- * The verified SIPA set: the pinned tuple with the verified factory as its only factory, on the
- * deployment's own table, and the verified sets before it as its earlier ones. A verified address
- * derives under those alone.
+ * The verified SIPA set: `tuple` with its SIPA factories swapped for the verified one and those it
+ * replaced, so a verified address never derives under a plain factory.
  */
 export function verifiedSipaSet(
   tuple: OxideEnvTuple,

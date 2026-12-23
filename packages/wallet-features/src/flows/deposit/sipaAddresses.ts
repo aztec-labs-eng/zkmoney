@@ -106,7 +106,7 @@ export function sipaPoolDeployment(tuple: OxideEnvTuple): string {
 /** A deposit pool: the main rail's addresses, or the verified rail's. */
 export type SipaPoolRail = "main" | "verified"
 
-/** Whether the deposit factory of `set` derived `record`. A record with no origin counts as its own. */
+/** Whether the deposit factory of `set` derived `record`. A record with no origin passes. */
 function derivedOn(record: SipaDeposit, set: SipaGeneration): boolean {
   const factory = record.origin?.sipaFactory
   return !factory || factory.toLowerCase() === sipaFactoryFor(set, "deposit")?.toLowerCase()
@@ -141,8 +141,8 @@ export function inSipaPool(
 }
 
 /**
- * Whether `record` is one of `account`'s verified addresses under `set`: the verified factory
- * derived it. Both rails share the table, so its factory is what names the set.
+ * Whether `record` is one of `account`'s verified addresses under `set`. Both rails share the table,
+ * so the factory that derived the address is what names its set.
  */
 export function onVerifiedSet(record: SipaDeposit, account: string, set: SipaGeneration): boolean {
   return (
