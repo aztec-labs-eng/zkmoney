@@ -77,6 +77,9 @@ const REDUCED_CONFIG: DomainConfig = {
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
 const USER = `0x${"22".repeat(20)}` as Address
 const SIG = `0x${"cc".repeat(65)}` as Hex
+/** The nonce every sign asks for, and the one the stubbed ledger reserves. */
+const NONCE = 7n
+const SIGN_INPUT = { keyId: "d", nameHash: NAME_HASH, userAddress: USER, nonce: NONCE }
 
 function makeService(
   nowSeconds?: () => Promise<number>,
@@ -186,9 +189,10 @@ describe("DomainService — deadline clock", () => {
     const { service, reserve } = makeService(async () => {
       throw new Error("rpc down")
     })
-    await expect(
-      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({ status: 503, options: { retryAfterSec: 15 } })
+    await expect(service.signName(SIGN_INPUT)).rejects.toMatchObject({
+      status: 503,
+      options: { retryAfterSec: 15 },
+    })
     // No attempt consumed: the ledger is never reached, so a retry starts from a clean slate.
     expect(reserve).not.toHaveBeenCalled()
   })
@@ -202,12 +206,12 @@ describe("DomainService — deadline clock", () => {
       return chainNow
     })
 
-    await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    await service.signName(SIGN_INPUT)
     expect(reserve.mock.calls[0][0].nowSeconds).toBe(chainNow)
 
     healthy = false
     vi.advanceTimersByTime(30_000)
-    await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    await service.signName(SIGN_INPUT)
     expect(reserve.mock.calls[1][0].nowSeconds).toBe(chainNow + 30)
   })
 
@@ -219,12 +223,13 @@ describe("DomainService — deadline clock", () => {
       return 1_700_000_000
     })
 
-    await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    await service.signName(SIGN_INPUT)
     healthy = false
     vi.advanceTimersByTime(61_000)
-    await expect(
-      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({ status: 503, options: { retryAfterSec: 15 } })
+    await expect(service.signName(SIGN_INPUT)).rejects.toMatchObject({
+      status: 503,
+      options: { retryAfterSec: 15 },
+    })
     expect(reserve).toHaveBeenCalledTimes(1)
   })
 })
@@ -232,9 +237,7 @@ describe("DomainService — deadline clock", () => {
 describe("DomainService — attempts exhaustion", () => {
   it("carries the machine-readable reason the client's terminal-fail gate requires", async () => {
     const { service } = makeService(undefined, { kind: "exhausted" })
-    await expect(
-      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({
+    await expect(service.signName(SIGN_INPUT)).rejects.toMatchObject({
       status: 429,
       options: { details: { reason: "claim_attempts_exhausted" } },
     })
@@ -270,14 +273,16 @@ describe("DomainService — predicted account, the subject a campaign reservatio
 describe("DomainService — typed 409 reasons", () => {
   it("distinguishes conflict / inflight on the wire — all wait-and-retry, never 'taken'", async () => {
     const conflicted = makeService(undefined, { kind: "conflict" })
-    await expect(
-      conflicted.service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({ status: 409, options: { details: { reason: "claim_conflict" } } })
+    await expect(conflicted.service.signName(SIGN_INPUT)).rejects.toMatchObject({
+      status: 409,
+      options: { details: { reason: "claim_conflict" } },
+    })
 
     const inflight = makeService(undefined, { kind: "inflight" })
-    await expect(
-      inflight.service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({ status: 409, options: { details: { reason: "claim_inflight" } } })
+    await expect(inflight.service.signName(SIGN_INPUT)).rejects.toMatchObject({
+      status: 409,
+      options: { details: { reason: "claim_inflight" } },
+    })
   })
 
   it("marks a superseded finalize with its own reason", async () => {
@@ -286,16 +291,17 @@ describe("DomainService — typed 409 reasons", () => {
       (service as unknown as { claims: { finalize: ReturnType<typeof vi.fn> } }).claims
         .finalize as ReturnType<typeof vi.fn>
     ).mockResolvedValue({ kind: "superseded" })
-    await expect(
-      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({ status: 409, options: { details: { reason: "claim_superseded" } } })
+    await expect(service.signName(SIGN_INPUT)).rejects.toMatchObject({
+      status: 409,
+      options: { details: { reason: "claim_superseded" } },
+    })
   })
 })
 
 describe("DomainService — issued stamp on the hold", () => {
   it("stamps the hold once the claim is in hand, on a fresh sign and on a replay alike", async () => {
     const fresh = makeService()
-    await fresh.service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    await fresh.service.signName(SIGN_INPUT)
     expect(fresh.markIssued).toHaveBeenCalledWith(NAME_HASH, "d")
 
     const replay = makeService(undefined, {
@@ -304,16 +310,14 @@ describe("DomainService — issued stamp on the hold", () => {
       deadline: BigInt(Math.floor(Date.now() / 1000) + 3600),
       signature: SIG,
     })
-    await replay.service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    await replay.service.signName(SIGN_INPUT)
     expect(replay.markIssued).toHaveBeenCalledWith(NAME_HASH, "d")
   })
 
   it("answers 503 when the stamp cannot be written, so the client replays", async () => {
     const { service, markIssued } = makeService()
     markIssued.mockRejectedValueOnce(new Error("db down"))
-    await expect(
-      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({ status: 503 })
+    await expect(service.signName(SIGN_INPUT)).rejects.toMatchObject({ status: 503 })
   })
 })
 
@@ -327,6 +331,7 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
       keyId: "device-1",
       nameHash: NAME_HASH,
       userAddress: USER,
+      nonce: NONCE,
     })
     expect(out.hold).toEqual({ deadline: anchored.toString() })
   })
@@ -338,9 +343,7 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
     ).policy.checkAndReserve = vi.fn(async () => {
       throw new Error("connection reset")
     })
-    await expect(
-      service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
-    ).rejects.toMatchObject({ status: 503 })
+    await expect(service.signName(SIGN_INPUT)).rejects.toMatchObject({ status: 503 })
     expect(reserve).not.toHaveBeenCalled()
   })
 })
@@ -357,7 +360,7 @@ describe("DomainService — on-chain registration gate", () => {
       nameRegistered,
       config: TERMS_CONFIG,
     })
-    const input = { keyId: "d", nameHash: NAME_HASH, userAddress: USER, grantToken: "t" }
+    const input = { ...SIGN_INPUT, grantToken: "t" }
     await expect(service.signName(input)).rejects.toMatchObject(refusal)
     for (const spy of [...Object.values(store), signer.signTypedData]) {
       expect(spy).not.toHaveBeenCalled()
@@ -431,7 +434,7 @@ describe("DomainService — signed registration terms", () => {
       },
       config: TERMS_CONFIG,
     })
-    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    const out = await service.signName(SIGN_INPUT)
     expect(out.terms).toBeDefined()
     expect(out.terms?.signature).toBe(SIG)
     // Amounts and nonce come from the durable grant, passed straight through for the caller to
@@ -456,6 +459,7 @@ describe("DomainService — signed registration terms", () => {
       keyId: "d",
       nameHash: NAME_HASH,
       userAddress: PREDICTED,
+      nonce: NONCE,
       credentialSubject: BOOTSTRAP,
     })
     expect(out.terms?.reduced).toBe(true)
@@ -466,6 +470,7 @@ describe("DomainService — signed registration terms", () => {
       keyId: "d",
       nameHash: NAME_HASH,
       userAddress: USER,
+      nonce: NONCE,
     })
     expect(paid.terms?.reduced).toBe(false)
     expect(paid.terms?.ticket).toBe(false)
@@ -479,7 +484,7 @@ describe("DomainService — signed registration terms", () => {
       config: TERMS_CONFIG,
       getOrCreateTerms: { nonce: 999n, reduced: true, ...schedule },
     })
-    const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+    const out = await service.signName(SIGN_INPUT)
     expect(out.signature).toBe(SIG)
     expect(out.terms).toBeUndefined()
   })
@@ -492,7 +497,7 @@ describe("DomainService — signed registration terms", () => {
     })
     let out: Awaited<ReturnType<DomainService["signName"]>> | undefined
     const logs = await consoleOutput(async () => {
-      out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
+      out = await service.signName(SIGN_INPUT)
     })
     expect(out?.signature).toBe(SIG)
     expect(out?.terms).toBeUndefined()
@@ -516,6 +521,7 @@ describe("DomainService — drawn names", () => {
       keyId: "d",
       nameHash: NAME_HASH,
       userAddress: USER,
+      nonce: NONCE,
       credentialSubject: BOOTSTRAP,
       grantToken: "tok",
     })
@@ -713,6 +719,7 @@ describe("/domain/sign — the two 429 classes are distinguishable on the wire",
             keyId: "d",
             nameHash: `0x${i.toString(16).padStart(64, "0")}`,
             userAddress: USER,
+            nonce: `0x${NONCE.toString(16).padStart(64, "0")}`,
           }),
         })
         if (res.status === 429) limited = res
@@ -828,6 +835,7 @@ describe("DomainService — the reduced path", () => {
       keyId: "d",
       nameHash: NAME_HASH,
       userAddress: PREDICTED,
+      nonce: NONCE,
       credentialSubject: BOOTSTRAP,
       ...over,
     })
@@ -848,6 +856,7 @@ describe("DomainService — the reduced path", () => {
       keyId: "d",
       nameHash: NAME_HASH,
       userAddress: USER,
+      nonce: NONCE,
       credentialSubject: BOOTSTRAP,
     })
     expect(out.terms?.reduced).toBe(false)

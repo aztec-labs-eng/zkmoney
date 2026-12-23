@@ -57,6 +57,8 @@ export interface SignNameInput {
   keyId: string
   nameHash: Hex
   userAddress: Address
+  /** The nonce the claim is signed over. The wallet binds its L2 address into it. */
+  nonce: bigint
   /** The address the credential gate recovered. Entitlements are read against this, never the
    * caller's self-declared keyId. */
   credentialSubject?: Address
@@ -450,8 +452,6 @@ export class DomainService {
       }
     }
 
-    const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
-
     // Only the store calls are wrapped for 503; the HttpErrors below are thrown
     // outside the try, so a 409/429 can never be rewritten to 503.
     let reservation: ReserveResult
@@ -460,7 +460,7 @@ export class DomainService {
         keyId: input.keyId,
         nameHash: input.nameHash,
         userAddress: input.userAddress,
-        freshNonce,
+        nonce: input.nonce,
         nowSeconds,
         validityWindowSeconds: this.config.validityWindowSeconds,
         leaseSeconds: this.config.reservationLeaseSeconds,
@@ -474,8 +474,9 @@ export class DomainService {
     if (reservation.kind === "issued") {
       claim = reservation
     } else if (reservation.kind === "conflict") {
-      // The three 409 classes carry machine-readable reasons: all are wait-and-retry states on the
-      // caller's own device+name, and without the reason a client can only render "may be taken".
+      // Every 409 class carries a machine-readable reason: without it a client can only render "may
+      // be taken". Conflict, inflight and superseded are wait-and-retry states on the caller's own
+      // device+name.
       throw new HttpError(409, "a still-live NameClaim binds this device/name to another address", {
         details: { reason: "claim_conflict" },
       })
@@ -488,6 +489,11 @@ export class DomainService {
       // terminal-fail a client-side registration; a rate-limit 429 must only back off.
       throw new HttpError(429, "too many NameClaim attempts for this device/name", {
         details: { reason: "claim_attempts_exhausted" },
+      })
+    } else if (reservation.kind === "nonce_taken") {
+      // Not a wait-and-retry state: only another nonce can succeed.
+      throw new HttpError(409, "a live NameClaim already holds this nonce", {
+        details: { reason: "claim_nonce_taken" },
       })
     } else {
       // reservation.kind === "reserved": sign under the held reservation, then finalize.
