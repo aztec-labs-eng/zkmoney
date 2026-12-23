@@ -27,14 +27,7 @@ describe("startIndexer", () => {
       const failed = await fetch(`${url}/events`, { method: "POST", body: "{}" })
       expect([health.status, run.status, failed.status]).toEqual([200, 200, 500])
       expect([await run.json(), await failed.json()]).toEqual([
-        {
-          registry: METADATA_REGISTRY,
-          fromBlock: "0",
-          cursor: "18",
-          handovers: 1,
-          skipped: 0,
-          caughtUp: true,
-        },
+        { registry: METADATA_REGISTRY, fromBlock: "0", cursor: "18", handovers: 1, caughtUp: true },
         { message: "rpc down" },
       ])
     } finally {
