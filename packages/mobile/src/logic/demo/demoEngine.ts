@@ -420,8 +420,11 @@ export function createDemoEngineClient(
     withdrawNetworks: async () => DEMO_NETWORKS,
     // A dollar for a dollar, less the fee and any fast tip, in USDC's and USDT's six decimals.
     quoteWithdrawalArrival: async ({ amount, proverTip }) => {
-      const left = (atomicOf(amount) ?? 0n) - DEMO_WITHDRAW_FEE - demoTip(proverTip)
-      return left > 0n ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6 } : null
+      const fee = DEMO_WITHDRAW_FEE + demoTip(proverTip)
+      const left = (atomicOf(amount) ?? 0n) - fee
+      return left > 0n
+        ? { atomic: String(left / TO_SIX_DECIMALS), decimals: 6, fee: fee.toString() }
+        : null
     },
     async withdraw({ amount, address, chainId, coin }) {
       const bridged = DEMO_NETWORKS.find((n) => n.chainId === chainId)

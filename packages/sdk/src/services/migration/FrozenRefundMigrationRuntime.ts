@@ -5,10 +5,9 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { ViemClient } from "@aztec-labs/ethereum/types"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
-import { PlainWithdrawalSubsidyAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { resolveFreezeArchive } from "@oxide/oxide-client/archive_ref.js"
 import { classifyDepositRefund } from "@oxide/oxide-client/deposit_refund_eligibility.js"
-import { readUsdPerEth, weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
+import { weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
 import type {
   DepositSpendMetadata,
   NullificationEffectData,
@@ -19,12 +18,13 @@ import { assertRefundOwner, signMigrationOf } from "@oxide/oxide-client/sign_mig
 import { computeNoteNullifier } from "@oxide/oxide-lib/hash.js"
 import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { MAX_FROZEN_NOTES_PER_REFUND } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { buildMultiStepPayoutCall } from "@obsidion/l1-contracts/multi_step/index.js"
 import { buildPlainExecutorCall } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
 import { buildMigrationExecutorCall } from "@obsidion/l1-contracts/migration_executor.js"
 import { buildMigrationOperation } from "@obsidion/app-client/migration_operation.js"
 import type { RefundOwner } from "@oxide/oxide-lib/migration_signature.js"
 import { keccak256, toHex, type Address, type PublicClient } from "viem"
-import type { OxideDeployment } from "@obsidion/core/oxide"
+import { deploymentMultiStepExecutor, type OxideDeployment } from "@obsidion/core/oxide"
 import type { FrozenDepositDescriptor, FrozenRefundKind, OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { ObsidionAccount } from "../../obsidion/alpha/account/ObsidionAccount.js"
@@ -80,11 +80,13 @@ interface Options {
   escrows?(opts: { fresh: boolean }): Promise<FrozenEscrow[]>
   teeSigner: RegisteredTeeSigner
   /**
-   * The source deployment's plain withdrawal executor; it pays the tip and forwards the rest. It is
-   * part of the identity on both routes, so adding, changing or removing the migration route does
-   * not change the identity; the migration route names its own executor.
+   * The source deployment's executor for a refund to an address: its plain withdrawal executor, or
+   * its `MultiStepExecutor` with `multiStep`. It pays the tip and forwards the rest. It is part of
+   * the identity on both routes, so adding, changing or removing the migration route does not
+   * change the identity; the migration route names its own executor.
    */
   executor: EthAddress
+  multiStep?: boolean
   /** Paid the relayer tip: the destination's operation executor, which forwards it to the relayer. */
   tipRecipient: EthAddress
   /**
@@ -537,8 +539,8 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
 
   /**
    * The executor call, chosen by the recipient's kind on every call. A commitment refunds through
-   * the migration route's executor with no tip. An address refunds through the source's plain
-   * withdrawal executor with `relayerTip` paid to `tipRecipient`, whether or not a route exists,
+   * the migration route's executor with no tip. An address refunds through the source's own
+   * executor with `relayerTip` paid to `tipRecipient`, whether or not a route exists,
    * so a self-refund to the user's own L1 address works on a source the upgrade migrates.
    */
   private executorCall(recipient: FrozenRefundRecipient, relayerTip: bigint) {
@@ -555,10 +557,9 @@ export class FrozenRefundMigrationRuntime implements FrozenMigrationRuntime {
       })
     }
     if (o.executor.isZero())
-      throw new Error(
-        "This source has no plain withdrawal executor, so it cannot refund to an address",
-      )
-    return buildPlainExecutorCall({
+      throw new Error("This source has no withdrawal executor, so it cannot refund to an address")
+    const buildCall = o.multiStep ? buildMultiStepPayoutCall : buildPlainExecutorCall
+    return buildCall({
       executor: o.executor,
       recipient: EthAddress.fromString(recipient),
       relayerTip,
@@ -763,6 +764,11 @@ export async function createLocalMetadataMigrationSource(
     throw new Error(
       "A frozen source moves funds only through the destination's migration executor, and the destination publishes no migration feature for it",
     )
+  const { plainWithdrawalExecutor } = tuple
+  const multiStepExecutor = plainWithdrawalExecutor
+    ? undefined
+    : deploymentMultiStepExecutor(tuple.features ?? [])?.address
+  const executor = plainWithdrawalExecutor ?? multiStepExecutor
   const chain = options.sourceChain ?? { wallet: options.wallet, account: options.account }
   const info = await chain.wallet.node.getNodeInfo()
   const destination = new OxidePortalContract(client, options.destination.portal)
@@ -784,9 +790,8 @@ export async function createLocalMetadataMigrationSource(
       depositDescriptors: options.depositDescriptors,
       escrows: options.escrows,
       teeSigner: options.teeSigner,
-      executor: tuple.plainWithdrawalExecutor
-        ? EthAddress.fromString(tuple.plainWithdrawalExecutor)
-        : EthAddress.ZERO,
+      executor: executor ? EthAddress.fromString(executor) : EthAddress.ZERO,
+      multiStep: multiStepExecutor !== undefined,
       tipRecipient: EthAddress.fromString(
         options.tipRecipient ?? options.destination.operationExecutor,
       ),
@@ -849,32 +854,24 @@ export function planFrozenSelfRefunds(
   }
 }
 
-const REFUND_TX_GAS = {
-  "note": "FROZEN_NOTES_REFUND_TX_GAS",
-  "escrow-note": "FROZEN_NOTES_REFUND_TX_GAS",
-  "frozen-deposit": "FROZEN_DEPOSITS_REFUND_TX_GAS",
-  "unprocessed-deposit": "UNPROCESSED_DEPOSIT_REFUND_TX_GAS",
-} as const
+/** The gas the L1 transaction of each refund uses. A refund's calldata needs its proof, so nothing simulates it. */
+const REFUND_TX_GAS: Record<FrozenRefundKind, bigint> = {
+  "note": 1_015_000n,
+  "escrow-note": 1_015_000n,
+  "frozen-deposit": 1_005_000n,
+  "unprocessed-deposit": 980_000n,
+}
 
 /**
- * What sending refunds of `kinds` costs their sender, in wei and 18-decimal USD: the gas the withdrawal
- * subsidy models for each refund, at the current gas price and the subsidy's ETH/USD feed. A model, not a
- * simulation, since a refund's calldata needs its proof.
+ * What sending refunds of `kinds` costs their sender, in 18-decimal USD, at the current gas price.
+ * `usdPerEth` is `readEthUsd`'s price.
  */
 export async function estimateFrozenSelfRefundCost(
   client: PublicClient,
-  subsidy: Address,
+  usdPerEth: bigint,
   kinds: readonly FrozenRefundKind[],
-) {
-  const names = [...new Set(kinds.map((kind) => REFUND_TX_GAS[kind]))]
-  const read = <F extends (typeof names)[number] | "PRICE_FEED">(functionName: F) =>
-    client.readContract({ address: subsidy, abi: PlainWithdrawalSubsidyAbi, functionName })
-  const [gas, feed, gasPrice] = await Promise.all([
-    Promise.all(names.map((name) => read(name) as Promise<bigint>)),
-    read("PRICE_FEED") as Promise<Address>,
-    client.getGasPrice(),
-  ])
-  const gasOf = new Map(names.map((name, i) => [name, gas[i]!]))
-  const wei = kinds.reduce((sum, kind) => sum + gasOf.get(REFUND_TX_GAS[kind])! * gasPrice, 0n)
-  return { wei, usd: weiToUSD(wei, await readUsdPerEth(client, EthAddress.fromString(feed))) }
+): Promise<bigint> {
+  const gasPrice = await client.getGasPrice()
+  const gas = kinds.reduce((sum, kind) => sum + REFUND_TX_GAS[kind], 0n)
+  return weiToUSD(gas * gasPrice, usdPerEth)
 }

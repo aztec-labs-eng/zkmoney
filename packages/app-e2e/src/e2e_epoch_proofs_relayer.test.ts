@@ -26,13 +26,6 @@ const WITHDRAW_AMOUNT = 500n * 10n ** 18n;
 const PROVER_TIP = 15n * 10n ** 18n;
 // A tenth of a cent: below the gas a claim adds to a batch, so the collector never submits it.
 const TINY_PROVER_TIP = 10n ** 15n;
-// The prover subsidy pays nothing per claim, so the relayer's reward is the prover tips alone.
-const SUBSIDY_PRICING = {
-  withdrawalSubsidyStartPriceWei: 1_000n * 10n ** 9n,
-  maxSubsidyPerWithdrawal: 1_000n,
-  subsidyPerProverClaim: 0n,
-};
-const SUBSIDY_BUDGET = 1_000_000n;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_EPOCH_PROOFS_RELAYER_PRIVATE_KEY';
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
@@ -56,11 +49,7 @@ describe('e2e_epoch_proofs_relayer', () => {
     // it the tips its key claims. The prover node still publishes from its own key.
     rollupSetup = await RollupSetup.create({ accounts: { amount: 1 }, mode: 'prover', proverId: relayerAddress });
     [alice] = rollupSetup.context.accounts;
-    portal = await new PortalFactory(rollupSetup).deployPortal({
-      mintAmount: DEPOSIT_AMOUNT,
-      subsidyPricing: SUBSIDY_PRICING,
-      subsidyBudget: SUBSIDY_BUDGET,
-    });
+    portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
     const sharedSecretSalt = Fr.random();
     const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);

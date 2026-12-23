@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest"
 import { tokenFigure } from "../../src/format"
+import { fmt } from "../../src/fmt"
+import copy from "../../src/notifications/notifications.copy"
 import type { NotificationEntry, WithdrawalRecord } from "@obsidion/front-core/headless"
-import { notificationText, type BridgeChains } from "../../src/flows/notifications/notificationText"
+import {
+  bridgeInFilledWords,
+  notificationText,
+  type BridgeChains,
+} from "../../src/flows/notifications/notificationText"
 
 const bridge: BridgeChains = { chains: [{ chainId: 8453, name: "Base" }] }
 
@@ -123,5 +129,50 @@ describe("bridge-in notifications", () => {
     })
     expect(refunded.description).toContain("ETH")
     expect(refunded.description).toContain("WETH")
+  })
+
+  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as const
+  const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F" as const
+  const units = new Map([[WETH.toLowerCase(), "ETH"]])
+  it.each([
+    ["an investing asset's token on its way to Investments", WETH, "filledInvestmentsDescription"],
+    ["a Wallet coin on its way to the private balance", DAI, "filledDescription"],
+    ["a record kept before its token was, as a Wallet coin", undefined, "filledDescription"],
+  ] as const)("tells a fill of %s", (_, outputToken, words) => {
+    expect(bridgeInFilledWords({ outputToken }, units)).toBe(words)
+  })
+  it("names no destination for a fill while the investing tokens are unread", () => {
+    expect(bridgeInFilledWords({ outputToken: WETH }, undefined)).toBeUndefined()
+  })
+
+  it("names no place for a fill while the investing tokens are unread, and Investments once read", () => {
+    const about = {
+      kind: "bridgeInEnded",
+      record: {
+        id: "bridge-in:3",
+        originTxHash: `0x${"cd".repeat(32)}`,
+        originChainId: 8453,
+        depositor: `0x${"a1".repeat(20)}`,
+        recipient: `0x${"f0".repeat(20)}`,
+        symbol: "ETH",
+        inputAmount: "100000000000000000",
+        outputAmount: "99800000000000000",
+        fee: "0",
+        inputDecimals: 18,
+        outputSymbol: "WETH",
+        outputDecimals: 18,
+        outputToken: WETH,
+        status: "filled",
+        startTime: 0,
+        endTime: 1,
+      },
+    } as const
+    const amount = { amount: ["0.0998", "ETH"].join(" ") }
+    expect(notificationText({ about }, bridge).description).toBe(
+      fmt(copy.bridgeIn.filledUnplacedDescription, amount),
+    )
+    expect(notificationText({ about }, bridge, undefined, units).description).toBe(
+      fmt(copy.bridgeIn.filledInvestmentsDescription, amount),
+    )
   })
 })

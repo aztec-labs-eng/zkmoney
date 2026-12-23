@@ -1,0 +1,35 @@
+{
+  "scenario": "fresh",
+  "fixtureTime": "2026-12-15T16:36:00.000Z",
+  "bootstrap": "/?demo=fresh&flowFixture=success&investFixture=held",
+  "path": "/dev/mock/deposit/bridge-in?network=base&coin=ETH",
+  "ready": { "selector": "[role=\"dialog\"]" },
+  "timeout": 60000,
+  "steps": [
+    { "action": "fill", "selector": "[data-testid=\"bridge-in-amount\"]", "value": "0.1" },
+    { "action": "waitFor", "selector": "[data-testid=\"bridge-in-review\"]:not([disabled])" },
+    { "action": "wait", "ms": 500 },
+    {
+      "action": "screenshot",
+      "file": "bridge-eth-amount.png",
+      "state": "ETH from Base: lands in Investments as ETH"
+    },
+    { "action": "click", "testId": "bridge-in-review" },
+    { "action": "waitFor", "selector": "[data-testid=\"bridge-in-send\"]:not([disabled])" },
+    { "action": "wait", "ms": 500 },
+    {
+      "action": "screenshot",
+      "file": "bridge-eth-review.png",
+      "state": "ETH from Base: the review"
+    },
+    { "action": "goto", "path": "/dev/mock/deposit/bridged?network=base&coin=ETH" },
+    { "action": "waitFor", "selector": "[role=\"dialog\"]" },
+    { "action": "wait", "ms": 1500 },
+    {
+      "action": "screenshot",
+      "file": "bridge-eth-arriving.png",
+      "state": "ETH from Base: filled, arriving in Investments"
+    }
+  ],
+  "finalScreenshot": false
+}

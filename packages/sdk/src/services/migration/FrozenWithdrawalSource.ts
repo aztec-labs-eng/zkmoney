@@ -34,7 +34,7 @@ const NO_UPGRADE = "A frozen source opened for a withdrawal moves nothing in an 
 
 /**
  * A frozen source opened to withdraw its funds to L1 in place of the upgrade. Each refund goes to an
- * address through the source's plain withdrawal executor, so a withdrawal needs no migration route
+ * address through the source's own withdrawal executor, so a withdrawal needs no migration route
  * and works while the destination publishes none. An upgrade run moves a frozen source only through
  * {@link FrozenMetadataMigrationSource}, and this source refuses one.
  */

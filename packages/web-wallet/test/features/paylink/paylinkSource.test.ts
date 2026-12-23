@@ -14,7 +14,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   decodePaylinkInline: () => ({ secret: "link" }),
   readPaylinkEscrowNote: readNote,
 }))
-const { readPaylinkSource, assertPaylinkSwapSource } = await import(
+const { readPaylinkSource } = await import(
   "../../../../wallet-features/src/flows/paylink/paylinkSource"
 )
 
@@ -38,13 +38,4 @@ it("refuses a delisted source instead of substituting active services", async ()
   await expect(readPaylinkSource({} as never, "fragment", page)).rejects.toMatchObject({
     code: "paylink.deploymentUnavailable",
   })
-})
-it("rejects a preplanned swap from another portal or token", () => {
-  expect(() => assertPaylinkSwapSource({ source: active }, historic as never)).toThrow(
-    "another token deployment",
-  )
-  expect(() =>
-    assertPaylinkSwapSource({ source: { ...historic, portal: active.portal } }, historic as never),
-  ).toThrow()
-  expect(() => assertPaylinkSwapSource({ source: historic }, historic as never)).not.toThrow()
 })

@@ -193,8 +193,15 @@ test("demo serves a stable fasterOffer store and deducts proverTip from withdraw
     coin: "USDC",
     proverTip: tip,
   })
-  assert.deepEqual(standard, { ok: true, value: { atomic: "9950000", decimals: 6 } })
-  assert.deepEqual(fast, { ok: true, value: { atomic: "9450000", decimals: 6 } })
+  const fee = 50_000_000_000_000_000n
+  assert.deepEqual(standard, {
+    ok: true,
+    value: { atomic: "9950000", decimals: 6, fee: fee.toString() },
+  })
+  assert.deepEqual(fast, {
+    ok: true,
+    value: { atomic: "9450000", decimals: 6, fee: (fee + BigInt(tip)).toString() },
+  })
   const tooSmall = await client.request("quoteWithdrawalArrival", {
     address,
     amount: "0.50",

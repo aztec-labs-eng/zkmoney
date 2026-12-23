@@ -24,7 +24,6 @@ import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
 import { useFreshAddressAvailable } from "@obsidion/wallet-features/flows/withdraw/useSwapAvailability"
-import { useEtherfiAvailable } from "@obsidion/wallet-features/flows/withdraw/useEtherfi"
 import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
 import { useBridgeOutRoutes } from "../useWithdrawChains"
@@ -150,8 +149,6 @@ export function WithdrawMethodScreen({
   const [ratedOpen, setRatedOpen] = useState(false)
   // The saved wallet whose privacy popover opens above its badge.
   const [popAbove, setPopAbove] = useState<string>()
-  const etherfiAvailable = useEtherfiAvailable(session, etherfiEntryShown)
-  const etherfi = etherfiEntryShown && etherfiAvailable
   const { routes, withdrawChains, routesKnown } = useBridgeOutRoutes()
   const location = useLocation()
   const navigate = useNavigate()
@@ -236,7 +233,7 @@ export function WithdrawMethodScreen({
           fire={() => analytics.fireEvent("withdraw_opened", { method: "picker", asset: "main" })}
         />
       )}
-      {available !== undefined && etherfi !== undefined && (
+      {available !== undefined && (
         <>
           <div className="ww-move-landing__intro">
             <div className="ww-method-banners">
@@ -371,7 +368,7 @@ export function WithdrawMethodScreen({
                 })}
               </div>
             )}
-            {etherfi && (
+            {etherfiEntryShown && available && (
               <MethodOption
                 icon={<Icon name="bank" size={22} color="#fff" />}
                 title={copy.etherfi.title}

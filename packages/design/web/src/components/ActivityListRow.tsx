@@ -70,6 +70,7 @@ export const STATUS_STYLE = {
   // A deposit on its way in.
   "Waiting for deposit": "pending",
   "Receiving": "pending",
+  "Arriving": "pending",
   "Updating balance": "pending",
   // A paylink refund on its way back to the creator.
   "Cancelling": "pending",

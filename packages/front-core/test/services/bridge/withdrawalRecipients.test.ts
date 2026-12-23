@@ -10,6 +10,7 @@ import { withdrawalRecipients } from "../../../src/core/services/bridge/withdraw
 
 const RECIPIENT = `0x${"11".repeat(20)}` as Address
 const ESCROW = `0x${"ee".repeat(20)}` as Address
+const EXECUTOR = `0x${"e0".repeat(20)}` as Address
 
 describe("withdrawalRecipients", () => {
   it("collapses both answers onto the recipient for a direct withdrawal", () => {
@@ -30,6 +31,18 @@ describe("withdrawalRecipients", () => {
     expect(r.release).toBe(ESCROW)
     expect(r.final).toBe(RECIPIENT)
     expect(r.viaEscrow).toBe(true)
+  })
+
+  it("releases an executor swap to the executor, with no escrow leg", () => {
+    const r = withdrawalRecipients({
+      recipient: RECIPIENT,
+      swapOutput: "ETH",
+      executorSwap: { executor: EXECUTOR, nonce: "0x01", minOut: "1", wethAdapter: ESCROW },
+    })
+
+    expect(r.release).toBe(EXECUTOR)
+    expect(r.final).toBe(RECIPIENT)
+    expect(r.viaEscrow).toBe(false)
   })
 
   it("reads a swap record with no escrow as direct", () => {

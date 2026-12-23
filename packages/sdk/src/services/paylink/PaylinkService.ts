@@ -265,10 +265,7 @@ export class ClaimBatchFullError extends Error {
   }
 }
 
-/**
- * Where a `claim_to_l1` burns to and what it pays. A swap-on-withdraw passes the counterfactual
- * `SwapEscrow` from `planSwapOnWithdraw` as `l1Recipient` and its args as `withdrawal.swap`.
- */
+/** Where a `claim_to_l1` burns to and what it pays. */
 export type ClaimToL1Args = {
   withdrawal: WithdrawalOptions
   l1Recipient: EthAddress
@@ -569,8 +566,8 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Fee-paying `claim_to_l1`: burns the escrow straight to an Ethereum address (or a swap escrow —
-   * see {@link ClaimToL1Args}) through the same `outerCall` TEE pipeline as `claimPaylink`. The
+   * Fee-paying `claim_to_l1`: burns the escrow straight to an Ethereum address (see
+   * {@link ClaimToL1Args}) through the same `outerCall` TEE pipeline as `claimPaylink`. The
    * burn publishes the recipient and amount, so the claim is visible to anyone holding the link.
    */
   public async claimPaylinkToL1(
@@ -601,7 +598,7 @@ export class PaylinkService extends ServiceBase {
     const interaction = escrow.methods.claim_to_l1!(
       ...(await paylinkL1ClaimArgs(
         paylinkType,
-        { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
+        { executor: payout.executor, userPayload: payout.userPayload },
         args.proverTip,
       )),
       ...(await this.claimTerms(escrow, claimParams)),
@@ -619,7 +616,6 @@ export class PaylinkService extends ServiceBase {
       batchSender: this.sender.getAddress(),
       submitContext,
       options,
-      teeUnsignedInteractions: payout.broadcasts,
       withdrawal: {
         declared: nestedWithdrawal(payout, {
           from: escrow.address,
@@ -1515,9 +1511,8 @@ export class PaylinkService extends ServiceBase {
   /**
    * ClaimFPC-sponsored, TEE-attested `claim_to_l1` (both flavors): the escrow burns its whole
    * balance to `l1Recipient` through the plain withdrawal executor instead of paying the claimer's
-   * account. The prover tip and the relayer tip come out of the escrow amount. A swap-on-withdraw
-   * passes the planned `SwapEscrow` as the recipient and its args as `withdrawal.swap`. Returns the
-   * burn tx hash and block so the caller can track the withdrawal.
+   * account. The prover tip and the relayer tip come out of the escrow amount. Returns the burn tx
+   * hash and block so the caller can track the withdrawal.
    */
   public async claimSponsoredPaylinkToL1(
     claimParams: PaylinkParams,
@@ -1539,13 +1534,12 @@ export class PaylinkService extends ServiceBase {
     )
     const claimArgs = await paylinkL1ClaimArgs(
       claimParams.paylinkType,
-      { executor: payout.plainWithdrawal.executor, userPayload: payout.userPayload },
+      { executor: payout.executor, userPayload: payout.userPayload },
       args.proverTip,
       options?.zkProof,
     )
     const interaction = prepared.escrow.methods.claim_to_l1!(...claimArgs, ...prepared.terms)
     return this.sendSponsoredEscrowCall(prepared, interaction, sponsor, options, {
-      teeUnsignedInteractions: payout.broadcasts,
       plainWithdrawal: payout.plainWithdrawal,
       withdrawals: [
         nestedWithdrawal(payout, {
@@ -1554,8 +1548,7 @@ export class PaylinkService extends ServiceBase {
           proverTip: args.proverTip,
         }),
       ],
-      // The escrow note sizes any swap escrow the caller planned; a burn of anything else would
-      // strand it in an escrow that never executes.
+      // The caller quoted the payout for the escrow note's amount.
       expectedWithdrawalAmount: amount,
     })
   }
@@ -1587,9 +1580,9 @@ export class PaylinkService extends ServiceBase {
       },
       withdraw.withdrawal,
     )
-    // The claim, the payout's and the extra broadcasts, the finalization request the TEE batch
-    // appends, and `publish_da`.
-    const calls = 3 + payout.broadcasts.length + broadcasts.length
+    // The claim, the extra broadcasts, the finalization request the TEE batch appends, and
+    // `publish_da`.
+    const calls = 3 + broadcasts.length
     if (calls > MAX_SPONSORED_CALLS) {
       throw new ClaimBatchFullError(
         `the claim batch would need ${calls} calls; the FPC dispatches at most ${MAX_SPONSORED_CALLS}`,
@@ -1605,7 +1598,7 @@ export class PaylinkService extends ServiceBase {
     const interaction = escrow.methods.claim_with_withdrawal!(
       user,
       withdraw.amount,
-      payout.plainWithdrawal.executor,
+      payout.executor,
       getUserPayloadHash(payout.userPayload),
       withdraw.proverTip,
       meta,
@@ -1622,7 +1615,7 @@ export class PaylinkService extends ServiceBase {
       },
       {
         accountFree: true,
-        teeUnsignedInteractions: [...payout.broadcasts, ...broadcasts],
+        teeUnsignedInteractions: broadcasts,
         plainWithdrawal: payout.plainWithdrawal,
         withdrawals: [
           nestedWithdrawal(payout, {
@@ -1779,10 +1772,7 @@ export class PaylinkService extends ServiceBase {
           ...(withdrawOp ? [undefined] : []),
         ],
         gate: sponsor.subscribe?.gate,
-        teeUnsignedInteractions: [
-          ...(extra?.teeUnsignedInteractions ?? []),
-          ...(planned?.broadcasts ?? []),
-        ],
+        teeUnsignedInteractions: extra?.teeUnsignedInteractions,
         plainWithdrawal: extra?.plainWithdrawal ?? planned?.plainWithdrawal,
         expectedWithdrawalAmount: extra?.expectedWithdrawalAmount,
       },

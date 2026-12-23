@@ -2,7 +2,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import type { HoldingWords } from "@obsidion/config-client"
 import {
-  createSavingsTerms,
+  createTermsAcceptances,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -42,7 +42,7 @@ const LEDGER = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
 /** Sky's vault, where 100 shares redeem for $105 of USDS. */
 const sky = (exitOnly = false) =>
   ({
-    line: { id: SKY, exitOnly, held: { portal: `0x${"0b".repeat(20)}` } },
+    line: { id: SKY, exitOnly, rail: "executor", held: { portal: `0x${"0b".repeat(20)}` } },
     price: { assetSymbol: "USDS", assetDecimals: 18, rate: RATE },
     shares: 100n * ONE,
     position: {
@@ -58,7 +58,12 @@ const sky = (exitOnly = false) =>
 /** Steakhouse's vault, after Sky's, where `held` shares are worth $1.20 each in USDC. */
 const steak = (held: bigint) =>
   ({
-    line: { id: STEAK, exitOnly: false, held: { portal: `0x${"0c".repeat(20)}` } },
+    line: {
+      id: STEAK,
+      exitOnly: false,
+      rail: "executor",
+      held: { portal: `0x${"0c".repeat(20)}` },
+    },
     price: { assetSymbol: "USDC", assetDecimals: 18, rate: STEAK_RATE },
     shares: held,
     position: {
@@ -119,7 +124,7 @@ function world({
     movePrice: movePrices(query, { moveQuote, vaultSwapQuote: null }),
     moveQuote,
     moveCommands: { ready: () => Promise.resolve(moves) },
-    savingsTerms: createSavingsTerms({ db: openDatabase(memoryBackend()) }),
+    termsAcceptances: createTermsAcceptances({ db: openDatabase(memoryBackend()) }),
     withdrawals: {
       get: (id: string) => Promise.resolve(id === "burn-1" ? { l2TxHash: "0xb1" } : undefined),
     },
