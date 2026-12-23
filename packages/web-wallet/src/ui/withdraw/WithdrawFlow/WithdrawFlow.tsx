@@ -72,7 +72,7 @@ import { WalletPill } from "../../parts/flow/WalletPill/WalletPill"
 import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
 import amountCopy from "../../parts/flow/AmountStep/AmountStep.copy"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
-import { LimitLine, LimitNotice } from "../../limits/publicLimit"
+import { LimitNotice } from "../../limits/publicLimit"
 import { IncreaseLimitPill } from "../../parts/IncreaseLimitPill/IncreaseLimitPill"
 import { VerifySheet } from "../../parts/VerifySheet/VerifySheet"
 import { useVerifiedWithdrawalLimit } from "@obsidion/wallet-features/flows/useVerifiedWithdrawalLimit"
@@ -1061,10 +1061,6 @@ export function WithdrawFlow({
         notices={
           <>
             <SpeedCards choice={speedChoice} outcome={speedOutcome} burns={v.parts?.count} />
-            {/* The limit where an ID raises it; the notice names it once an amount is over. */}
-            {v.direct && !overLimit && (verifyEntry || ceiling) && (
-              <LimitLine kind="eachWithdrawal" ceiling={ceiling} info={increaseLimit} />
-            )}
             {blockers}
           </>
         }
