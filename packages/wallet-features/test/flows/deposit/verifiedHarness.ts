@@ -63,7 +63,7 @@ const TABLE = "0x00000000000000000000000000000000000000f9"
 export const REPLACED_FACTORY = "0x00000000000000000000000000000000000000f4"
 
 /** The deployment's DAI bridge, which takes verified deposits, and the verified factory's row. */
-const ROUTES: VerifiedRoutes = {
+export const ROUTES: VerifiedRoutes = {
   bridge: {
     portal: PORTAL,
     l2Token: `0x${"0d".repeat(32)}`,

@@ -9,6 +9,9 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { sipaCursorKey, sipaSetsKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
+  DEPOSIT_IMPL,
+  FACTORY,
+  FEE,
   L2_TOKEN,
   pipelineWorld,
   PORTAL,
@@ -388,40 +391,50 @@ describe("earlier SIPA sets", () => {
   })
 
   // A device handed out the earlier-set address before the set was replaced, and another reused
-  // its slot under the current set: the event's own address is paid first, the older one later.
+  // its slot under the current set: one of the two is paid first, the other later.
   it.each([
-    { device: "that replayed the event", handedOut: false },
-    { device: "that handed out the newer address", handedOut: true },
-  ])(
-    "files a late payment to the earlier-set address on a device $device, and claims each sweep once",
-    async ({ handedOut }) => {
+    { device: "that replayed the event", first: "current", handedOut: false },
+    { device: "that handed out the newer address", first: "current", handedOut: true },
+    { device: "that handed out the older address", first: "earlier", handedOut: true },
+  ] as const)(
+    "files a late payment to the slot's other address on a device $device, and claims each sweep once",
+    async ({ first, handedOut }) => {
       const w = await pipelineWorld()
       earlierSet(w)
-      const sipa = await w.announced(1)
+      const current = {
+        sipa: await w.announced(1),
+        origin: { sipaFactory: FACTORY, implementation: DEPOSIT_IMPL },
+        fee: FEE,
+      }
+      const earlier = {
+        sipa: await w.derive(salt(1), {
+          sipaFactory: OLD_FACTORY,
+          forwardingTable: OLD_TABLE,
+          implementation: OLD_IMPL,
+        }),
+        origin: { sipaFactory: OLD_FACTORY, implementation: OLD_IMPL },
+        fee: OLD_FEE,
+      }
+      const [{ sipa }, late] = first === "current" ? [current, earlier] : [earlier, current]
       if (handedOut) await w.saved(sipa)
-      const earlier = await w.derive(salt(1), {
-        sipaFactory: OLD_FACTORY,
-        forwardingTable: OLD_TABLE,
-        implementation: OLD_IMPL,
-      })
       w.pay(sipa.address, ONE)
       w.sweep(sipa, 7n)
       await w.pass(pass)
       w.l1.head += 100n
-      w.pay(earlier.address, ONE)
+      w.pay(late.sipa.address, ONE)
 
       await w.pass(pass)
-      expect(await w.get(earlier.address)).toMatchObject({
+      expect(await w.get(late.sipa.address)).toMatchObject({
         phase: "sweeping",
         heldBalance: ONE.toString(),
-        origin: { sipaFactory: OLD_FACTORY, implementation: OLD_IMPL },
+        origin: late.origin,
       })
 
-      w.sweep(earlier, 8n)
+      w.sweep(late.sipa, 8n)
       await w.pass(pass)
-      expect(await w.get(earlier.address)).toMatchObject({
+      expect(await w.get(late.sipa.address)).toMatchObject({
         phase: "claimed",
-        fee: OLD_FEE.toString(),
+        fee: late.fee.toString(),
         claimedInboxIndexes: ["8"],
       })
       expect(await w.get(sipa.address)).toMatchObject({
