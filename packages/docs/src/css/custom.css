@@ -173,6 +173,11 @@ html[data-theme="dark"] [class*="hitWrapper"] mark {
   font-weight: 600;
 }
 
+/* A section heading links to its first page; only that page's own row shows as active. */
+.theme-doc-sidebar-item-category-level-2 > .menu__list-item-collapsible--active {
+  background: none;
+}
+
 /* Group titles read as the homepage's eyebrow labels. */
 .theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link {
   background: none;
