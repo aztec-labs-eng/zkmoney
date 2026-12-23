@@ -21,6 +21,7 @@ import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
 import {
   planPayout,
   planWithdrawal,
+  planWithdrawalRun,
   stablecoinUserPayload,
   type PlannedPayout,
   type WithdrawalOptions,
@@ -339,6 +340,22 @@ describe("planPayout of a stablecoin payout", () => {
     expect(args(operation.buildFinalizationRequestCall!(finalizationData))).toEqual(
       args(buildFinalizationRequestCall(payout.finalizationRequest, finalizationData)),
     )
+  })
+
+  it("settles every burn of a run on the terms of one read", async () => {
+    let fee = 0n
+    const movingL1 = {
+      readContract: async ({ functionName }: { functionName: string }) =>
+        functionName === "FEE" ? ++fee : tuple.token,
+    } as never
+    const burns = [amount, amount - 1n].map((amount) => ({ from, recipient, amount }))
+    const run = await planWithdrawalRun(wallet, service, token, burns, {
+      tuple: stablecoinTuple,
+      l1: movingL1,
+      stablecoin: { route: "DAI" },
+    })
+    expect(run.map(({ plainWithdrawal }) => plainWithdrawal.fee)).toEqual([1n, 1n])
+    expect(run.map(({ operation }) => operation.amount)).toEqual([amount, amount - 1n])
   })
 
   it.each([

@@ -52,6 +52,7 @@ export {
   stablecoinUserPayload,
 } from "./withdrawal/plainWithdrawal.js"
 export type {
+  RunWithdrawalOptions,
   StablecoinPayout,
   SwappedStablecoinPayout,
   WithdrawalDeployment,
