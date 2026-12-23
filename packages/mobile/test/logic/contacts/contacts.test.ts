@@ -235,7 +235,7 @@ test("a contact's bubble shows the way its money moves the balance, requests inc
     settled: false,
     ...fields,
   })
-  const request = { id: "r", incoming: true, amount: "25", reminded: false }
+  const request = { id: "r", incoming: true, amount: "25" }
   const cases: [what: string, line: ChatLine, shown: string][] = [
     ["the account's transfer takes from it", line({ amount: "-$25.00" }), "-$25.00"],
     ["the contact's transfer adds to it", line({ amount: "+$25.00", side: "left" }), "+$25.00"],
@@ -270,7 +270,6 @@ const asked = (id: string): ChatLine["request"] => ({
   id,
   incoming: true,
   amount: "12",
-  reminded: false,
 })
 
 test("a stranger's request lists from their chat, in the page's order, once their chat shows it", () => {

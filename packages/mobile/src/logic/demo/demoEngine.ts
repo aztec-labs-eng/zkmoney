@@ -495,7 +495,6 @@ export function createDemoEngineClient(
           ...(note && { note }),
           incoming: false,
           status: "open",
-          reminded: false,
         },
       ]
       setAccount((current) => ({
@@ -521,11 +520,8 @@ export function createDemoEngineClient(
       }))
       return done
     },
-    async remindRequest({ id }) {
-      const done = changeAsk(id, false, (ask) => ({ ...ask, reminded: true }))
-      setAccount((current) => current)
-      return done
-    },
+    // Every request in the demo goes out at once.
+    retryRequest: async () => null,
     // The demo keeps nothing past the app's life, so a restart drops no queued payment.
     queueAction: async () => null,
     prepareSend: async () => null,
@@ -650,7 +646,7 @@ export function createDemoEngineClient(
           for (const id of listed) marks.read.add(id)
         notificationsShown = params.action === "show"
       } else if (params.action === "openRequest") {
-        for (const { id, requestId } of notices) if (requestId === params.id) marks.read.add(id)
+        marks.read.add(params.id)
       } else if (params.action === "dismissRequest") marks.cleared.add(params.id)
       else if (params.action === "clear") for (const id of listed) marks.cleared.add(id)
       setAccount((current) => current)

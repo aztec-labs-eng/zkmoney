@@ -42,7 +42,7 @@ const resolved = (l2Address: string): RegistryTagResolution => ({
   l2Address,
   rollupId: "7",
   sipaStealthPublicKey: { x: 1n, y: 2n },
-  xmtpAddress: `0x${"6f".repeat(20)}`,
+  bootstrapOwner: `0x${"6f".repeat(20)}`,
 })
 
 /**
@@ -320,7 +320,7 @@ describe("a request to a contact", () => {
       await made.requestFromContact({ tag: " @Bob ", amount: "12.5", note: "rent" }, open),
     ).toBe(null)
     expect(askContact).toHaveBeenCalledWith(
-      { tag: "bob", requesterTag: "ada", amountDisplay: "12.5", note: "rent" },
+      { tag: "bob", amountDisplay: "12.5", note: "rent" },
       open,
     )
   })
@@ -328,10 +328,7 @@ describe("a request to a contact", () => {
   it("sends no note when the person wrote none", async () => {
     const askContact = vi.fn(() => Promise.resolve())
     await payments({ askContact }).made.requestFromContact({ tag: "bob", amount: "1" }, open)
-    expect(askContact).toHaveBeenCalledWith(
-      { tag: "bob", requesterTag: "ada", amountDisplay: "1" },
-      open,
-    )
+    expect(askContact).toHaveBeenCalledWith({ tag: "bob", amountDisplay: "1" }, open)
   })
 
   it("cuts a note to the memo a send can carry, so the request can still be built", async () => {

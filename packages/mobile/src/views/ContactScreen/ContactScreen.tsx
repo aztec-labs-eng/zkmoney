@@ -1,5 +1,4 @@
 import type { ActivityItem, ChatLine, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import detailCopy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
 import chatCopy from "@obsidion/wallet-features/contacts/contactChat.copy"
 import { Fragment, useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
@@ -51,7 +50,7 @@ interface Props {
   onOpen(item: ActivityItem): void
   /** Opens an open request's sheet, where it is answered. */
   onOpenRequest(request: OpenedRequest): void
-  /** The dollars of a request that just reached them, which the chat confirms. */
+  /** The dollars of a request to them that was just saved, which the chat confirms. */
   asked?: string
 }
 
@@ -61,9 +60,9 @@ const toneOf = (line: ChatLine) =>
 
 /**
  * The web's contact page: who they are, the chat the page builds of the transfers and requests with
- * them, and Send and Request, which each open their sheet. A request that just reached them shows
+ * them, and Send and Request, which each open their sheet. A request just sent to them shows
  * over the chat. An open request's bubble opens its sheet, where it is answered: Decline or Send one
- * they sent, Cancel or Remind one the user sent. Someone the user has not saved can be added; a
+ * they sent, Cancel or Retry one the user sent. Someone the user has not saved can be added; a
  * saved contact can be renamed or deleted.
  */
 export function ContactScreen({
@@ -167,7 +166,7 @@ export function ContactScreen({
             <EmptyState icon="history-clock" title={copy.empty.title} body={copy.empty.body} />
           ) : (
             <Text variant="caption" tone="secondary" align="center">
-              {detailCopy.catchingUp}
+              {copy.catchingUp}
             </Text>
           ))}
         {chat.map((line, i) => {

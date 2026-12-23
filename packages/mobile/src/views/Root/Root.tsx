@@ -324,9 +324,9 @@ export function Root({
   const [requestAmount, setRequestAmount] = useState("")
   /** The bill the split form opens on: Request link's amount and note, or none. */
   const [bill, setBill] = useState<{ total: string; note: string }>()
-  /** The split whose page shows, and whether the form just created it. */
-  const [split, setSplit] = useState<{ index: number; created?: true }>({ index: 0 })
-  /** The request that just reached someone, which their chat confirms for a few seconds. */
+  /** The split whose page shows. */
+  const [split, setSplit] = useState({ index: 0 })
+  /** The request just saved, which its payer's chat confirms for a few seconds. */
   const [lastAsk, setLastAsk] = useState<{ tag: string; amount: string }>()
   useEffect(() => {
     if (!lastAsk) return
@@ -773,8 +773,8 @@ export function Root({
     setRequestAmount(amount)
     open("request")
   }
-  const openSplit = (index: number, created?: true) => {
-    setSplit({ index, ...(created && { created }) })
+  const openSplit = (index: number) => {
+    setSplit({ index })
     open("splitPage")
   }
   // The split page's sheet, which the page holds: rendered only while it is open, so
@@ -836,7 +836,7 @@ export function Root({
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /**
    * Requests money from someone: their chat opens over the open page, unless it is open already,
-   * with the request sheet over it, and the chat says so once the request reaches them. Someone
+   * with the request sheet over it, and the chat says so once the request is saved. Someone
    * with no account to show, neither in the book nor found by the search, gets the sheet over the
    * open page.
    */
@@ -1539,7 +1539,7 @@ export function Root({
                   account={account}
                   {...bill}
                   onBack={() => open(bar)}
-                  onCreated={(index) => openSplit(index, true)}
+                  onCreated={openSplit}
                   onWay={(id) => openSheet({ kind: "payWay", id })}
                 />
               )}
@@ -1548,7 +1548,6 @@ export function Root({
                   key={split.index}
                   engine={engine}
                   index={split.index}
-                  created={split.created}
                   onBack={goActivity}
                 />
               )}
@@ -1595,8 +1594,8 @@ export function Root({
                       else openDetail(tap.open)
                     }
                   }}
-                  onRequest={({ requestId, tag }) =>
-                    openAsked({ id: requestId, ...requestParty(account.contacts, { tag }) })
+                  onRequest={({ id, tag }) =>
+                    openAsked({ id, ...requestParty(account.contacts, { tag }) })
                   }
                   onDismiss={(item) =>
                     void engine.request("notificationsAction", { action: "dismiss", id: item.id })

@@ -238,12 +238,7 @@ export function openNotifications(
           requests.clear()
           return null
         case "openRequest":
-          requests.read(
-            requests.list
-              .get()
-              .filter(({ requestId }) => requestId === params.id)
-              .map(({ id }) => id),
-          )
+          requests.read([params.id])
           return null
         case "dismissRequest":
           requests.clear([params.id])

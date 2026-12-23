@@ -48,7 +48,7 @@ export interface PaymentsDeps {
   networkId: string
   /** The web wallet a request link opens in. */
   linkOrigin: string
-  /** Sends a request to a contact over XMTP, and records it once it reached them. */
+  /** Saves a request to a contact, and sends it in the background. */
   askContact(request: Parameters<typeof requestFromContact>[1], signal: AbortSignal): Promise<void>
   /** A request link's short form over the Session's short links, as the web's Receive holds it. */
   shortLink(request: ShareableRequest): ShortRequestLink
@@ -176,7 +176,6 @@ export function openPayments(deps: PaymentsDeps): Payments {
       await deps.askContact(
         {
           tag,
-          requesterTag: deps.tag,
           amountDisplay: amount,
           // A request carries its note in the memo a send can fit, as the web wallet's form cuts it.
           ...(note && { note: truncateUtf8(note, TRANSFER_MEMO_MAX_BYTES) }),

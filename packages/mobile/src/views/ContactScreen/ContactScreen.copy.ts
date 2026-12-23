@@ -13,9 +13,11 @@ export const copy = {
     addFailed: "Contact not added. Try again.",
   },
   empty: { title: "No transactions yet", body: "Send or request money" },
+  /** While the page has not read the chat yet. */
+  catchingUp: "Catching up on messages…",
   /** Under a disabled Request, as Receive says it. */
   noTag: "Requests need a @tag, and this passkey carries none.",
-  /** Over the chat once a request reached them. `{tag}` is their tag, and `{amount}` dollars. */
+  /** Over the chat once a request to them is saved. `{tag}` is their tag, and `{amount}` dollars. */
   requested: "Requested {amount} from @{tag}",
   deleteConfirm: {
     title: "Delete {name}?",

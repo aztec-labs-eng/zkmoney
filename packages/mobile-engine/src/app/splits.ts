@@ -93,9 +93,7 @@ function build(session: Session) {
     methods,
     contacts,
     // A saved cancel marks the page cancelled. The app leaves it once `cancel` settles.
-    flow: (index, unsent, cancelled) =>
-      openSplitPageFlow({ session, index, unsent }, () => ({ cancelled })),
-    unsent: form.unsent,
+    flow: (index, cancelled) => openSplitPageFlow({ session, index }, () => ({ cancelled })),
   })
   const choices = payWayChoices(navigator.languages)
   // Its own Store, so an Operation that changes nothing here posts no new ways.

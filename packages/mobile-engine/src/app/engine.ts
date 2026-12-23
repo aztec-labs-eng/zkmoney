@@ -69,6 +69,7 @@ import type {
   PasskeyAssertion,
   PasskeyBackup,
   PhoneKeySignIn,
+  HeldWork,
   ProtocolVersion,
   QueuedPayment,
   SavingsMoveAsk,
@@ -134,7 +135,7 @@ export interface OpenedAccount extends Payments {
   contacts: AccountContacts
   /** Answers the open requests in a contact's chat. */
   requests: {
-    [M in "declineRequest" | "cancelRequest" | "remindRequest"]: (
+    [M in "declineRequest" | "cancelRequest" | "retryRequest"]: (
       params: EngineRequests[M]["params"],
     ) => Promise<EngineRequests[M]["result"]>
   }
@@ -323,7 +324,7 @@ export interface Engine {
 }
 
 /** The bridge protocol this engine speaks, which the app checks on boot. */
-export const PROTOCOL: ProtocolVersion = 57
+export const PROTOCOL: ProtocolVersion = 58
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -661,11 +662,19 @@ export function createEngine(deps: EngineDeps): Engine {
     await Promise.allSettled([dropped.made])
     draining.delete(dropped.at)
   }
-  /** The account's running Operations, less the sends of dropped prepares. */
+  /**
+   * The account's running Operations that a payment waits for: not a dropped prepare's send, nor a
+   * request or decline on its way, which spends nothing.
+   */
   const othersRunning = (held: OpenedAccount) =>
     held.running
       .get()
-      .some((r) => !(r.flow === "send" && [...draining].some((at) => r.startedAt >= at)))
+      .some(
+        (r) =>
+          r.flow !== "request" &&
+          r.flow !== "request-decline" &&
+          !(r.flow === "send" && [...draining].some((at) => r.startedAt >= at)),
+      )
   /** The send the pay form makes now, as JSON, or none: the page prepares it once it holds still. */
   const draft = memoryStore<string | undefined>(undefined)
   /**
@@ -1126,6 +1135,31 @@ export function createEngine(deps: EngineDeps): Engine {
     splitBillOnly()
     return splitsOf(signedIn()).requests
   }
+  /**
+   * Runs `start`, which saves an Operation of `flow` and sends it after it resolves. Whoever starts it may
+   * leave the app at once, so it holds background time until that Operation holds the transaction's
+   * hash, or ends before that.
+   */
+  const heldUntilSent = <T>(
+    reason: HeldWork,
+    flow: string,
+    start: () => Promise<T>,
+  ): Promise<T> => {
+    const { operations } = signedIn().bridged.stores
+    const startedAt = deps.now()
+    const run = start()
+    void deps.lifecycle.backgroundWork(reason, async () => {
+      await Promise.allSettled([run])
+      await until(
+        operations,
+        ({ records }) =>
+          !records.some(
+            (r) => r.flow === flow && r.startedAt >= startedAt && r.state === "local",
+          ) || undefined,
+      )
+    })
+    return run
+  }
   /** When the app first offered this page's sign-up, which the sign-up funnel times it from. */
   let offeredAt: number | undefined
   /** The sign-up's tries on this page. */
@@ -1497,9 +1531,13 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
-    declineRequest: async (request) => signedIn().requests.declineRequest(request),
+    declineRequest: async (request) =>
+      heldUntilSent("postRequest", "request-decline", () =>
+        signedIn().requests.declineRequest(request),
+      ),
     cancelRequest: async (request) => signedIn().requests.cancelRequest(request),
-    remindRequest: async (request) => signedIn().requests.remindRequest(request),
+    retryRequest: async (request) =>
+      heldUntilSent("postRequest", "request", () => signedIn().requests.retryRequest(request)),
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async shareRequestLink({ id }) {
@@ -1527,7 +1565,9 @@ export function createEngine(deps: EngineDeps): Engine {
       const asked = new AbortController()
       asking = asked
       try {
-        return await signedIn().requestFromContact(request, asked.signal)
+        return await heldUntilSent("postRequest", "request", () =>
+          signedIn().requestFromContact(request, asked.signal),
+        )
       } finally {
         if (asking === asked) asking = undefined
       }
@@ -1673,24 +1713,9 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     async splitFormAction(params) {
-      const held = signedIn()
-      const startedAt = deps.now()
-      const run = signedInSplits().splitFormAction(params)
-      // Whoever creates a split shares its link next and leaves the app, so its publish holds
-      // background time until its Operation holds the transaction's hash, or it ends before that.
-      if (params.action === "create") {
-        void deps.lifecycle.backgroundWork("createSplit", async () => {
-          await Promise.allSettled([run])
-          await until(
-            held.bridged.stores.operations,
-            ({ records }) =>
-              !records.some(
-                (r) => r.flow === "split" && r.startedAt >= startedAt && r.state === "local",
-              ) || undefined,
-          )
-        })
-      }
-      return run
+      const run = () => signedInSplits().splitFormAction(params)
+      // Whoever creates a split shares its link next and leaves the app.
+      return params.action === "create" ? heldUntilSent("createSplit", "split", run) : run()
     },
     splitPageAction: async (params) => signedInSplits().splitPageAction(params),
     savePayWay: async (params) => signedInSplits().savePayWay(params),

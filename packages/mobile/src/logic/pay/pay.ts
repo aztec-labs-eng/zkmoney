@@ -244,7 +244,7 @@ export function afterPay(
 }
 
 /**
- * Where a request's reply leaves its sheet: closed once the contact has the request, else on the
+ * Where a request's reply leaves its sheet: closed once the request is saved, else on the
  * form again, saying what went wrong. A request the sheet stopped as it closed says nothing.
  */
 export function afterAsk(

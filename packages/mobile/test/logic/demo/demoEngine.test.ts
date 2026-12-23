@@ -419,7 +419,7 @@ test("adding a contact the wallet filed saves them", async () => {
   assert.equal(account().contacts!.all.find((c) => c.tag === filed.tag)?.autoAdded, undefined)
 })
 
-test("a chat's open requests are answered in memory: declined, reminded or cancelled", async () => {
+test("a chat's open requests are answered in memory: declined or cancelled", async () => {
   const { client, account } = demo()
   const chat = (tag: string) => account().chats!.byTag[tag]!
   const open = (tag: string) => chat(tag).find((line) => line.request)?.request
@@ -427,11 +427,6 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
   const ours = open("bo-marsh")!
   assert.deepEqual([theirs.incoming, ours.incoming], [true, false])
 
-  assert.deepEqual(await client.request("remindRequest", { id: ours.id }), {
-    ok: true,
-    value: true,
-  })
-  assert.equal(open("bo-marsh")?.reminded, true)
   assert.deepEqual(await client.request("declineRequest", { id: ours.id }), {
     ok: true,
     value: false,
@@ -461,28 +456,19 @@ test("an unpaid request link in Activity is cancelled in memory, once", async ()
   assert.deepEqual(await client.request("cancelRequest", { id }), { ok: true, value: false })
 })
 
-test("Notifications lists the open request a contact sent and their reminder, until seen, answered or cleared", async () => {
+test("Notifications lists the open request a contact sent, until seen, answered or cleared", async () => {
   const { client, account } = demo()
   const requests = () => account().notifications!.requests
-  const [reminder, cleo] = requests()
+  const [cleo] = requests()
   assert.deepEqual(
-    requests().map(({ tag, amount, reminder, read }) => ({ tag, amount, reminder, read })),
-    [
-      { tag: "cleo-park", amount: "$18.00", reminder: true, read: false },
-      { tag: "cleo-park", amount: "$18.00", reminder: undefined, read: false },
-    ],
+    requests().map(({ tag, amount, read }) => ({ tag, amount, read })),
+    [{ tag: "cleo-park", amount: "$18.00", read: false }],
   )
-  assert.equal(reminder?.requestId, cleo?.id)
   await client.request("notificationsAction", { action: "show" })
   await client.request("notificationsAction", { action: "hide" })
   assert.deepEqual(
     requests().map(({ read }) => read),
-    [true, true],
-  )
-  await client.request("notificationsAction", { action: "dismissRequest", id: reminder!.id })
-  assert.deepEqual(
-    requests().map(({ id }) => id),
-    [cleo!.id],
+    [true],
   )
   await client.request("notificationsAction", { action: "dismissRequest", id: cleo!.id })
   assert.deepEqual(requests(), [])
@@ -492,7 +478,7 @@ test("Notifications lists the open request a contact sent and their reminder, un
   await next.client.request("notificationsAction", { action: "openRequest", id: cleo!.id })
   assert.deepEqual(
     opened().map(({ read }) => read),
-    [true, true],
+    [true],
   )
   await next.client.request("declineRequest", { id: cleo!.id })
   assert.deepEqual(opened(), [])

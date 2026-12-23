@@ -2,7 +2,6 @@
 // requests, as the web wallet's contact page reads them, in wallet-features' `roleBubbleOf` bubbles.
 import {
   normalizeTag,
-  remindedRecently,
   selectContactChat,
   type ChatContact,
   type Contact,
@@ -17,9 +16,13 @@ import {
 } from "@obsidion/wallet-features/contacts/contactChat"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { formatUnits } from "viem"
+import type { RequestPostState } from "@obsidion/wallet-features/flows/contacts/requestPosts"
 import type { ActivityItem, ChatLine } from "../protocol"
 
 const keyOf = (tag: string) => normalizeTag(tag) ?? tag.toLowerCase()
+
+/** Where a request's own message stands, once the page holds the Operations that send them. */
+export type PostOf = (request: PaymentRequest) => RequestPostState | undefined
 
 /** A person's chat: their transfers and the requests exchanged with them, oldest first. */
 export function chatLines(
@@ -27,11 +30,13 @@ export function chatLines(
   requests: readonly PaymentRequest[],
   person: ChatContact,
   now: number,
+  postOf: PostOf,
 ): ChatLine[] {
   return selectContactChat(feed, requests, person, now).map((item): ChatLine => {
     const message = chatMessageOf(item, now)
-    const view = roleBubbleOf(item.role)
     const { source } = item
+    const post = source.kind === "chatRequest" ? postOf(source.request) : undefined
+    const view = roleBubbleOf(item.role, post)
     const open = view.request && source.kind === "chatRequest" ? source.request : undefined
     return {
       id: item.id,
@@ -56,7 +61,7 @@ export function chatLines(
           incoming: open.direction === "incoming",
           amount: formatUnits(BigInt(open.amountAtomic), open.tokenDecimals),
           ...(open.note && { note: open.note }),
-          reminded: open.direction === "outgoing" && remindedRecently(open.remindedAt, now),
+          ...(post && { post }),
         },
       }),
     }

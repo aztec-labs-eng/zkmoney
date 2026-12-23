@@ -10,7 +10,7 @@ import {
   type SplitRecord,
 } from "@obsidion/front-core/headless"
 import type { NewSplit } from "@obsidion/wallet-features/flows/splits/splits"
-import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
+import { TRANSFER_MEMO_MAX_BYTES } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { bankFormats, removePayWay, savePayWay, type SavePayDetails } from "../src/app/payWays"
 import { openSplitForms } from "../src/app/splitForm"
@@ -37,7 +37,7 @@ describe("the split form", () => {
       flow: {
         create: async (split) => {
           made.push(split)
-          return { index: 3, url: "https://wallet.test/split#a", unsent: [0] }
+          return { index: 3, url: "https://wallet.test/split#a" }
         },
         decimals: async () => 6,
         registered: async () => true,
@@ -92,11 +92,8 @@ describe("the split form", () => {
       },
     ])
     expect(view.now()?.created).toEqual({ index: 3 })
-    // The page opens with the unsent shares, whether the form closed first or not.
     await forms.action({ action: "close" })
     expect(view.now()).toBeUndefined()
-    expect(forms.unsent(3)).toEqual([0])
-    expect(forms.unsent(4)).toEqual([])
     view.stop()
   })
 
@@ -104,7 +101,7 @@ describe("the split form", () => {
     const { forms, view } = form()
     await forms.action({ action: "open" })
     await forms.action({ action: "note", value: "д".repeat(100) })
-    expect(view.now()?.note).toBe("д".repeat(Math.floor(PAYMENT_REQUEST_NOTE_MAX_LEN / 2)))
+    expect(view.now()?.note).toBe("д".repeat(Math.floor(TRANSFER_MEMO_MAX_BYTES / 2)))
     view.stop()
   })
 
@@ -133,7 +130,20 @@ describe("the split page", () => {
     cancelled: false,
   }
   const sources = {
-    requests: [],
+    requests: [
+      {
+        id: "bobs-share",
+        contactTag: "bob",
+        amountAtomic: (20n * DOLLAR).toString(),
+        tokenDecimals: 6,
+        asset: "USDC",
+        direction: "outgoing" as const,
+        status: "pending" as const,
+        createdAt: 1_700_000_000_000,
+        kind: "contact" as const,
+        split: { index: 2, share: 0 },
+      },
+    ],
     deposits: [],
     rows: [],
     operations: [],
@@ -143,9 +153,9 @@ describe("the split page", () => {
     ],
   }
   const records = (...list: SplitRecord[]) => ({ records: list, loaded: true, failed: false })
-  const flow = { url: "https://wallet.test/split#a", unsent: [0], busy: false }
+  const flow = { url: "https://wallet.test/split#a", busy: false }
 
-  it("shows who paid and who owes, the unsent share, and the ways the split shows", () => {
+  it("shows who paid, who owes and which shares can be marked paid, and the ways the split shows", () => {
     expect(splitPageOf(2, flow, false, records(dinner), sources, CONTACTS)).toEqual({
       index: 2,
       loaded: true,
@@ -173,10 +183,18 @@ describe("the split page", () => {
           title: "Bobby",
           amount: "$20.00",
           status: "owed",
-          unsent: true,
+          markable: true,
         },
       ],
-      openAmounts: ["$20.00"],
+      open: [
+        {
+          share: 2,
+          who: { open: true },
+          title: "Someone",
+          amount: "$20.00",
+          status: "owed",
+        },
+      ],
       everyonePaid: false,
       cancelled: false,
       hasWays: true,
@@ -203,13 +221,12 @@ describe("the split page", () => {
       } as never).readonly,
       methods: memoryStore(sources.methods).readonly,
       contacts: memoryStore(CONTACTS).readonly,
-      flow: (_index, unsent, cancelled) =>
+      flow: (_index, cancelled) =>
         ({
-          state: memoryStore({ unsent, busy: false }).readonly,
+          state: memoryStore({ busy: false }).readonly,
           start: () => {},
           cancel: async () => cancelled(),
         } as never),
-      unsent: () => [],
     })
     const view = watch(pages.view)
     await pages.action({ action: "open", index: 2 })

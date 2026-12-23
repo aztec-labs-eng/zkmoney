@@ -51,7 +51,11 @@ const request = (over: Partial<StoredRequest>): StoredRequest => ({
   ...over,
 })
 
-function linesOf(rows: Transaction[], stored: StoredRequest[]) {
+function linesOf(
+  rows: Transaction[],
+  stored: StoredRequest[],
+  postOf: Parameters<typeof chatLines>[4] = () => undefined,
+) {
   const requests = resolveRequests(stored, { rows, deposits: [] })
   const feed = selectFeed(
     {
@@ -76,7 +80,13 @@ function linesOf(rows: Transaction[], stored: StoredRequest[]) {
       registrations: { records: [] },
     },
   )
-  return chatLines(feed, requests, { tag: "ada", address: ADA, addressKind: "aztec-l2" }, NOW)
+  return chatLines(
+    feed,
+    requests,
+    { tag: "ada", address: ADA, addressKind: "aztec-l2" },
+    NOW,
+    postOf,
+  )
 }
 
 describe("chatLines", () => {
@@ -104,7 +114,7 @@ describe("chatLines", () => {
     expect(lines[0].request).toBeUndefined()
     expect(lines[2]).toMatchObject({
       memo: "pizza",
-      request: { id: "asked", incoming: true, amount: "4", note: "pizza", reminded: false },
+      request: { id: "asked", incoming: true, amount: "4", note: "pizza" },
     })
   })
 
@@ -115,11 +125,11 @@ describe("chatLines", () => {
     expect(line.request).toBeUndefined()
   })
 
-  it("reads a request reminded in the last 12 hours as reminded", () => {
-    const reminded = (at: number) => linesOf([], [request({ remindedAt: at })])[0].request?.reminded
+  it("carries where a request's own message stands, and marks one that did not go out", () => {
+    const lineOf = (post: "sending" | "failed") => linesOf([], [request({})], () => post)[0]
 
-    expect(reminded(NOW - HOUR)).toBe(true)
-    expect(reminded(NOW - 13 * HOUR)).toBe(false)
+    expect(lineOf("sending")).toMatchObject({ error: false, request: { post: "sending" } })
+    expect(lineOf("failed")).toMatchObject({ error: true, request: { post: "failed" } })
   })
 })
 
