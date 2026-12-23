@@ -58,11 +58,13 @@ Prod is never planned on a pull request. Its only PR coverage is CI3's `tf-check
 
 ## Static-site publishing
 
-**Deploy Websites** (`deploy-websites.yml`) uses one job to build and publish every website for a tier from a `main` commit: marketing at the apex, download and docs, and auth (prod only). A push to `main` publishes staging through `sites-staging`; prod is a dispatch through `sites-production`, whose one approval gates the whole job. `sites-dev` is reserved and dormant; dev is not a dispatch target. The workflow never runs Terraform; hosting is the locally applied `iac/websites` root per environment.
+**Deploy Websites** (`deploy-websites.yml`) uses one job to build and publish every website for a tier from a `main` commit: marketing at the apex, download and docs, and auth (prod only). A push to `main` publishes staging through `sites-staging`; prod is a dispatch through `sites-production`, whose one approval gates the whole job. Dev is not a dispatch target. The workflow never runs Terraform; hosting is the locally applied `iac/websites` root per environment.
 
 The job builds every site before it requests AWS credentials with the environment's `AWS_ROLE_ARN` variable, then publishes each built `dist/` in turn. `marketing-web-publish.sh` publishes the apex site and keeps staging out of search. `static-sites-publish.sh` publishes the other sites: it reads their hosting facts, validates the index and association JSON, preserves hashed assets, removes obsolete non-asset files, writes the index last, and invalidates the distribution.
 
 Runs are serialized per tier. The dedicated publisher roles are defined in the account roots, trust only their matching sites environment, and are applied locally. Both environments allow only `main` and hold the role variable and the `WEB_WALLET_L1_RPC_URL` secret; only `sites-production` requires reviewers. See [Websites](../../iac/websites/README.md) for the hosting root.
+
+**Deploy Flow Docs** (`deploy-flow-docs.yml`) publishes the internal flow docs (`packages/flow-docs`) to dev alone, through `sites-dev`. It runs on a push to `main` that changes the package, or on a dispatch.
 
 ## Deploy zkMoney
 
@@ -187,6 +189,7 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | `github-actions-preview-dev` | dev | Publish and clean up dev wallet previews (`previews/*`), read four wallet facts | `environment:preview-deployments` | var `AWS_PREVIEW_ROLE_ARN_DEV` in `preview-deployments` |
 | `github-actions-static-sites-prod` | prod | Publish the apex, download and docs, and auth sites, read their facts, invalidate account distributions | `environment:sites-production` | var `AWS_ROLE_ARN` in `sites-production` |
 | `github-actions-static-sites-staging` | staging | Publish the apex and download and docs sites, read their facts, invalidate account distributions | `environment:sites-staging` | var `AWS_ROLE_ARN` in `sites-staging` |
+| `github-actions-static-sites-dev` | dev | Publish the flow docs, read their facts, invalidate account distributions | `environment:sites-dev` | var `AWS_ROLE_ARN` in `sites-dev` |
 | `github-actions-maintenance-staging` | staging | Swap wallet pages, read two hosting facts, invalidate staging distributions | `environment:maintenance-staging` | var `AWS_MAINTENANCE_ROLE_ARN` in `maintenance-staging` |
 | `github-actions-maintenance-prod` | prod | Swap wallet pages, read two hosting facts, invalidate prod distributions | `environment:maintenance-production` | var `AWS_MAINTENANCE_ROLE_ARN` in `maintenance-production` |
 | `github-actions-feature-config-dev` | dev | Publish v6 feature config, read two store facts, invalidate dev distributions | `environment:cdn-dev` | secret `AWS_ROLE_ARN` in `cdn-dev` |

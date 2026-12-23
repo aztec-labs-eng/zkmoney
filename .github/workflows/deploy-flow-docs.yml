@@ -1,0 +1,62 @@
+name: Deploy Flow Docs
+
+# Publishes the internal flow docs (packages/flow-docs) to flows.dev.zk.money. Dev only.
+#
+# Setup, by hand, before the first run: the hosting and its password (iac/websites/README.md, Flow
+# docs), and the publisher role (iac/accounts/dev/README.md).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/flow-docs/**"
+      - ".github/scripts/static-sites-publish.sh"
+      - ".github/workflows/deploy-flow-docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-flow-docs
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: sites-dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Require main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::publishes only from main, got ${GITHUB_REF}"
+            exit 1
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      # The package is outside the workspace, with a pnpm version and a lockfile of its own.
+      - name: Build
+        working-directory: packages/flow-docs
+        run: |
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm build
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-west-2
+
+      - name: Publish
+        run: .github/scripts/static-sites-publish.sh dev packages/flow-docs

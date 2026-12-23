@@ -1,12 +1,13 @@
 # websites
 
-The tier's websites: the marketing site at the zone apex and `www`, the download and docs hosts, and production `auth.zk.money`. Dev applies the apex alone, for passkeys and short links ([Apply](#apply)). Account roots own the zones, DNSSEC and the publisher roles. The app tier owns the wildcard certificates and their validation records (`iac/modules/app-tier/dns.tf`).
+The tier's websites: the marketing site at the zone apex and `www`, the download and docs hosts, production `auth.zk.money`, and the internal flow docs on dev. Dev applies the apex, for passkeys and short links, and the flow docs ([Apply](#apply)). Account roots own the zones, DNSSEC and the publisher roles. The app tier owns the wildcard certificates and their validation records (`iac/modules/app-tier/dns.tf`).
 
 | File | Hosts | Module |
 | --- | --- | --- |
 | `apex.tf` | prod: `zk.money`, `www.zk.money`; staging: `staging.zk.money`; dev: `dev.zk.money` | [`modules/apex-tier`](../modules/apex-tier): distribution, viewer-request function, bucket, certificate, alias records |
 | `auth-web.tf` | prod: `auth.zk.money`; staging and dev: none | [`modules/lib/static-site`](../modules/lib/static-site): bucket and distribution; plus its response headers policy and CNAME |
 | `desktop-download-web.tf` | prod and staging: `download.<domain>`, `docs.<domain>`; dev: none | [`modules/lib/static-site`](../modules/lib/static-site): bucket, distribution and viewer-request function; plus the two CNAMEs |
+| `flow-docs.tf` | dev: `flows.dev.zk.money`; staging and prod: none | [`modules/lib/static-site`](../modules/lib/static-site): bucket, distribution and viewer-request function; plus the password's key-value store and the CNAME |
 
 | Environment | Profile | State bucket | State key |
 | --- | --- | --- | --- |
@@ -14,7 +15,7 @@ The tier's websites: the marketing site at the zone apex and `www`, the download
 | staging | `zkmoney-staging` | `obsidion-tfstate-staging` | `iac/envs/staging/websites/terraform.tfstate` |
 | prod | `zkmoney-prod` | `obsidion-tfstate-prod` | `iac/envs/prod/websites/terraform.tfstate` |
 
-Applied from a workstation. CI runs `fmt` and `validate`. Site files are published by `Deploy Websites` (`.github/workflows/deploy-websites.yml`), which never runs Terraform. It reads the SSM facts this root writes: `/obsidion/<env>/facts/apex/*`, `/obsidion/<env>/facts/static-sites/desktop-download-web/*` and, on prod, `/obsidion/prod/facts/static-sites/auth-web/*`. It publishes staging and prod only, so dev's apex bucket stays empty: `/` and the donation card's files under `/xcard/` answer 404 there, so a `/d` page on dev shows no card in chat previews.
+Applied from a workstation. CI runs `fmt` and `validate`. Site files are published by `Deploy Websites` (`.github/workflows/deploy-websites.yml`), which never runs Terraform. It reads the SSM facts this root writes: `/obsidion/<env>/facts/apex/*`, `/obsidion/<env>/facts/static-sites/desktop-download-web/*` and, on prod, `/obsidion/prod/facts/static-sites/auth-web/*`. It publishes staging and prod only. `Deploy Flow Docs` (`.github/workflows/deploy-flow-docs.yml`) publishes the flow docs to dev from `/obsidion/dev/facts/static-sites/flow-docs/*`. Dev's apex bucket stays empty: `/` and the donation card's files under `/xcard/` answer 404 there, so a `/d` page on dev shows no card in chat previews.
 
 ## Apex behavior
 
@@ -43,6 +44,30 @@ check docs /docs/deposit        # 200, that doc's title
 check download /no-such-page    # 404, the not-found page's title
 check download /assets/x.js     # 404
 # For a real hashed asset from the page HTML, expect 200 and immutable cache headers.
+```
+
+## Flow docs
+
+`flow-docs.tf` hosts [`packages/flow-docs`](../../packages/flow-docs/README.md) at `flows.dev.zk.money`, on dev alone. `function/flow-docs.js` asks for a user name and a password on every request, and compares them with the `basic-auth` key of the `obsidion-dev-flow-docs` key-value store. The site answers 503 until that key is set. The password is not in Terraform, so it is not in its state.
+
+To set the site up, in this order:
+
+1. Apply this root on dev, with the flow docs' targets ([Apply](#apply)).
+2. Set the password, as below.
+3. Apply [`accounts/dev`](../accounts/dev/README.md), which creates the publisher role.
+4. Restrict the `sites-dev` GitHub environment to `main`. Set its `AWS_ROLE_ARN` variable to the `static_sites_role_arn` output.
+5. Run `Deploy Flow Docs` from `main`.
+
+To set or change the password, choose a user name and run this in `bash`. It asks for the password, so the password stays out of your shell history:
+
+```sh
+export AWS_PROFILE=zkmoney-dev
+ARN=$(terraform output -raw flow_docs_kvs_arn)
+read -rp "User name: " NAME; read -rsp "Password: " PASSWORD; echo
+aws cloudfront-keyvaluestore put-key --kvs-arn "$ARN" --key basic-auth \
+  --value "Basic $(printf '%s:%s' "$NAME" "$PASSWORD" | base64 | tr -d '\n')" \
+  --if-match "$(aws cloudfront-keyvaluestore describe-key-value-store --kvs-arn "$ARN" --query ETag --output text)"
+unset PASSWORD
 ```
 
 ## State migration
@@ -92,5 +117,6 @@ Always plan dev targeted, then apply the saved plan as above. An untargeted dev 
 
 ```sh
 terraform plan -var environment=dev -target=module.apex_tier -target=aws_ssm_parameter.fact \
+  -target=module.flow_docs -target=aws_route53_record.flow_docs -target=aws_ssm_parameter.flow_docs_fact \
   -target=data.aws_caller_identity.current -out=/tmp/websites.tfplan
 ```
