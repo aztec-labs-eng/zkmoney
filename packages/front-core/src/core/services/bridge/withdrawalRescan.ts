@@ -14,6 +14,7 @@ import { formatUnits, type Hash, type Hex } from "viem"
 import { SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   acrossBridgeRoute,
+  acrossOutRoute,
   type ScannedWithdrawEvent,
   type WithdrawEventSource,
 } from "@obsidion/sdk"
@@ -106,6 +107,7 @@ function rebuiltRecord(
   startTimeEstimated: boolean,
 ): OnNetwork<WithdrawalRecord> {
   const { swap, sky, bridge, stablecoin, executorBridge, executorSwap, executorUnwrap } = event
+  const acrossOut = event.executorAcrossOut
   const { executorSwappedPayout } = event
   return {
     localId: newWithdrawalLocalId(deps.now()),
@@ -116,6 +118,7 @@ function rebuiltRecord(
       swap?.recipient ??
       bridge?.recipient ??
       executorBridge?.recipient ??
+      acrossOut?.recipient ??
       executorSwap?.recipient ??
       executorUnwrap?.recipient ??
       event.l1Recipient,
@@ -202,6 +205,7 @@ function rebuiltRecord(
     ...(executorUnwrap
       ? { executorUnwrap: { executor: event.executor, nonce: executorUnwrap.nonce } }
       : {}),
+    ...(acrossOut ? acrossOutFields(event, acrossOut, deps) : {}),
     ...(stablecoin
       ? {
           stablecoinPayout: {
@@ -241,5 +245,47 @@ function rebuiltRecord(
           },
         }
       : {}),
+  }
+}
+
+/**
+ * A withdrawal to another chain on the executor. WETH deposited as is pays out as an unwrap does,
+ * with the release's tip the record's own and Across's cut in the burned token. A route that
+ * converts first reads as a bridge-out of its output, with Across's cut in the burned token at the
+ * conversion's floor.
+ */
+function acrossOutFields(
+  event: ScannedWithdrawEvent,
+  route: NonNullable<ScannedWithdrawEvent["executorAcrossOut"]>,
+  deps: WithdrawalRescanDeps,
+): Partial<WithdrawalRecord> {
+  const routed = event.amount - event.proverTip - event.relayerTip - event.withdrawalFee
+  const bridgeOut = {
+    provider: "across" as const,
+    chainId: route.chainId,
+    chainName: deps.chainName?.(route.chainId) ?? String(route.chainId),
+    acrossFee: route.acrossFee.toString(),
+    nonce: route.nonce,
+    relayerTip: event.relayerTip.toString(),
+    executor: event.executor,
+    refundTo: route.refundTo,
+  }
+  if (route.conversionMinOut === undefined) {
+    const left = routed - route.acrossFee
+    return {
+      executorUnwrap: { executor: event.executor, nonce: route.nonce },
+      bridgeOut: { ...bridgeOut, minReceived: (left > 0n ? left : 0n).toString() },
+    }
+  }
+  const floor = route.conversionMinOut
+  return {
+    swapOutput: route.token,
+    swapOutputDecimals: acrossOutRoute(route.token, route.chainId)?.outputDecimals,
+    bridgeOut: {
+      ...bridgeOut,
+      minReceived: (route.minReceived ?? 0n).toString(),
+      acrossFeeSource: (floor > 0n ? (route.acrossFee * routed) / floor : 0n).toString(),
+    },
+    relayerTip: "0",
   }
 }

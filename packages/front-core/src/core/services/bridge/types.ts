@@ -458,6 +458,11 @@ interface BridgeOutDeposit {
   fillTxHash?: Hex
   /** Output-token units the fill paid the recipient (bigint as string), once read. */
   filledAmount?: string
+  /**
+   * Across's fee in the burned token (bigint as string), where Across takes another token than the
+   * burn's: WETH swapped to USDC or USDT, or DAI swapped to WETH.
+   */
+  acrossFeeSource?: string
 }
 
 /** A bridge-out through an Across escrow, which commits to its recovery. */
@@ -471,7 +476,10 @@ interface BridgeOutOnEscrow {
 interface BridgeOutOnExecutor {
   /** The `MultiStepExecutor` the burn pays, which deposits to Across in the release. */
   executor: Address
-  /** Who Across refunds an unfilled deposit to: the burn's recovery account. */
+  /**
+   * Who Across refunds an unfilled deposit to: the recovery account for USDC or USDT, the
+   * person's deposit address for WETH.
+   */
   refundTo: Address
   recoveryCommitment?: never
 }

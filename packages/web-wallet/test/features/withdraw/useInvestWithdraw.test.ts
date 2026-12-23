@@ -64,7 +64,9 @@ describe("useInvestWithdraw", () => {
           networkFee: 1_000n,
           relayerFloor: 1_000n,
           protocolFee: 0n,
+          bridgeFee: 0n,
           receives: amount - 1_000n,
+          output: { token: "ETH" as const, decimals: 18 },
         }
       },
       stale: 0,

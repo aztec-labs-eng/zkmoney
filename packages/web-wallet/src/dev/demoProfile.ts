@@ -76,7 +76,10 @@ export function demoFeatures(): Record<string, unknown> {
             { symbol: "DAI", address: "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb" },
             { symbol: "ETH", native: true },
           ],
-          out: [{ symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" }],
+          out: [
+            { symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+            { symbol: "ETH", native: true },
+          ],
         })),
       },
     },

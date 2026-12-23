@@ -74,6 +74,7 @@ import {
   claimBridgeChoice,
   claimBridgeCovers,
   selectClaimBridge,
+  selectClaimRoutes,
 } from "@obsidion/wallet-features/flows/paylink/claimBridgeView"
 
 const NO_ROUTES: readonly BridgeOutChain[] = []
@@ -145,7 +146,11 @@ export function ClaimToL1Modal({
   const routesRead = useLookup(link.tokenAddress || undefined, page.bridgeOutRoutes, {
     delayMs: 0,
   })
-  const routes = routesRead.status === "answered" ? routesRead.value : NO_ROUTES
+  const routesAnswered = routesRead.status === "answered" ? routesRead.value : undefined
+  const routes = useMemo(
+    () => (routesAnswered ? selectClaimRoutes(routesAnswered) : NO_ROUTES),
+    [routesAnswered],
+  )
   const [choosingChain, setChoosingChain] = useState(false)
   const valid = isAddress(recipient)
   // A bridge's recipient is screened on the chain it lands on.

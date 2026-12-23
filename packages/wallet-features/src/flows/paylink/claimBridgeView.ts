@@ -1,7 +1,7 @@
 /** What the claim's bridge route pays and lands, from the route's last quote. */
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import type { QueryState } from "@obsidion/front-core/headless"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import type { AcrossOutToken } from "@obsidion/sdk"
 import {
   bridgeOutDecimals,
   type BridgeOutAnswer,
@@ -13,7 +13,7 @@ import { claimBridgeKey, type ClaimRouteState } from "./claimRouteTransition"
 
 export interface ClaimBridge {
   route: BridgeOutChain
-  token: BridgeOutToken
+  token: AcrossOutToken
   /** The decimals of what lands. */
   decimals: number
   /** The last quote for this chain, token and amount, whatever tip it was priced on. */
@@ -23,6 +23,15 @@ export interface ClaimBridge {
   /** The amount less what lands, in DAI units. */
   feeAtomic?: bigint
 }
+
+/**
+ * The routes a claim offers: USDC and USDT alone, as a claim has no deposit address of its own for
+ * Across to refund WETH to.
+ */
+export const selectClaimRoutes = (routes: readonly BridgeOutChain[]): BridgeOutChain[] =>
+  routes
+    .map((route) => ({ ...route, tokens: route.tokens.filter((t) => t.symbol !== "ETH") }))
+    .filter((route) => route.tokens.length > 0)
 
 /** The bridge route chosen in `state`; undefined on Ethereum or before its chain is offered. */
 export function selectClaimBridge(
@@ -71,7 +80,7 @@ export function claimBridgeChoice(
 ):
   | {
       chain: BridgeOutChainProfile
-      token: BridgeOutToken
+      token: AcrossOutToken
       quote: BridgeOutPriced
       proverTip: bigint
     }

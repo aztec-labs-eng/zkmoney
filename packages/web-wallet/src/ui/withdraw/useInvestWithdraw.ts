@@ -20,6 +20,7 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
+import type { AcrossOutToken } from "@obsidion/sdk"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { tipsOf } from "@obsidion/wallet-features/fees/refusedTips"
 import { useAnalytics } from "../../lib/analytics"
@@ -41,16 +42,21 @@ export type InvestWithdrawal = ReturnType<typeof useInvestWithdraw>
  * An investing asset's withdrawal through its exit, for every view that sends one: the amount
  * and Max over `line`'s units, the address's screening, the quote and its problems, and the Ether
  * page's withdrawal flow. `line` unset, nothing is priced or sent. A new asset, or none, starts an empty
- * form. `onClose` runs once a burn went out.
+ * form. `onClose` runs once a burn went out. `chainId` is where it lands, Ethereum unless given.
  */
 export function useInvestWithdraw({
   line,
   address,
+  chainId,
+  token = "ETH",
   onClose,
 }: {
   line: InvestLineFigures | undefined
   /** The address as typed or chosen. */
   address: string
+  chainId?: number
+  /** What it lands as: ETH unless given, and on another network any token Across lands there. */
+  token?: AcrossOutToken
   onClose: () => void
 }) {
   const session = useSession()
@@ -61,6 +67,9 @@ export function useInvestWithdraw({
   const symbol = asset ? assetSymbol(session.page.config.investCopy, asset.id) : ""
   const figures = investFigures(symbol, decimals, line?.price)
   const { figure, priced } = figures
+  const { l1ChainId } = session.page.config
+  const destination = chainId ?? l1ChainId
+  const onEthereum = destination === l1ChainId
 
   const [amount, setAmount] = useState("")
   const [side, setSide] = useState<InvestWithdrawSide>("from")
@@ -72,6 +81,7 @@ export function useInvestWithdraw({
   const screened = useScreenedAddress(recipient, {
     debounceMs: SCREEN_DEBOUNCE_MS,
     waitMs: SCREEN_WAIT_MS,
+    ...(onEthereum ? {} : { chainId: destination }),
   })
 
   const max = asset && investWithdrawMax(units, asset.txAmountCap)
@@ -100,6 +110,14 @@ export function useInvestWithdraw({
     setLastFee(undefined)
     setSolved(undefined)
   }
+  // Each network and token has fees of its own: a new one keeps the amount, not the fee.
+  const route = `${destination}:${token}`
+  const [feesFor, setFeesFor] = useState(route)
+  if (feesFor !== route) {
+    setFeesFor(route)
+    setLastFee(undefined)
+    setSolved(undefined)
+  }
   const request = useMemo(
     () =>
       asset &&
@@ -109,8 +127,10 @@ export function useInvestWithdraw({
         units,
         cap: asset.txAmountCap,
         recipient: cleared,
+        chainId: destination,
+        token,
       }),
-    [asset, atomic, units, cleared],
+    [asset, atomic, units, cleared, destination, token],
   )
   const quote = useLookup(request, session.investWithdrawQuote, { delayMs: QUOTE_DEBOUNCE_MS })
   const answered = quote.status === "answered" ? quote.value : undefined
@@ -168,6 +188,7 @@ export function useInvestWithdraw({
     quoted,
     cap: asset?.txAmountCap,
     figures,
+    onEthereum,
   })
 
   return {

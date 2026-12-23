@@ -18,6 +18,10 @@ import { getAddress, isAddressEqual, type Address, type Hex } from "viem"
 import { OxideTokenContract } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import {
+  decodeExecutorAcrossOut,
+  type ExecutorAcrossOutRoute,
+} from "../../oxide/withdrawal/executorAcrossOut.js"
+import {
   decodeExecutorPayout,
   decodeSwappedExecutorPayout,
   type SwappedExecutorPayoutRoute,
@@ -72,6 +76,11 @@ export interface ScannedWithdrawEvent {
   stablecoin?: { output: "DAI" | "USDC" | "USDT"; minOut: bigint; daiForGas: bigint; nonce: Hex }
   /** A bridge-out the deployment's `MultiStepExecutor` runs, read off its route, with its memo's nonce. */
   executorBridge?: ExecutorBridgeOutRoute & { nonce: Hex }
+  /**
+   * A withdrawal to another chain the `MultiStepExecutor` runs that is no DAI-to-stablecoin
+   * bridge-out: of WETH to any token, or of DAI to ETH. Read off its route.
+   */
+  executorAcrossOut?: ExecutorAcrossOutRoute & { nonce: Hex }
   /** A withdrawal as ETH on the `MultiStepExecutor`, read off its payload. */
   executorSwap?: ExecutorSwapRoute & { nonce: Hex }
   /** A swapped payout on the `MultiStepExecutor`, read off its payload; `l1Recipient` is who it pays. */
@@ -174,6 +183,11 @@ export async function readRecoveredWithdrawals(
       const executorBridge =
         decoded.executorBridge &&
         withNonce(decodeExecutorBridgeOut(payload, deps.feeJar), decoded.executorBridge)
+      // Every other withdrawal to another chain carries the bridge-out's memo, with a route of its own.
+      const executorAcrossOut =
+        decoded.executorBridge &&
+        !executorBridge &&
+        withNonce(decodeExecutorAcrossOut(payload, deps.feeJar), decoded.executorBridge)
       const executorSwap =
         decoded.executorSwap && withNonce(decodeExecutorSwap(payload), decoded.executorSwap)
       const executorUnwrap =
@@ -193,7 +207,7 @@ export async function readRecoveredWithdrawals(
       const executorPayout =
         memo.length === 0 ? decodeExecutorPayout(payload, deps.feeJar) : undefined
       const payout = executorPayout ?? executorSwappedPayout
-      const route = executorBridge ?? executorSwap ?? executorUnwrap ?? payout
+      const route = executorBridge ?? executorAcrossOut ?? executorSwap ?? executorUnwrap ?? payout
       if (!route) {
         log.warn(`burn ${txHash.toString()} runs a route the scan does not read`)
         continue
@@ -214,6 +228,7 @@ export async function readRecoveredWithdrawals(
         proverTip: finalizationData.proverTip,
         relayerTip: payload.relayerTip,
         ...(executorBridge && { executorBridge }),
+        ...(executorAcrossOut && { executorAcrossOut }),
         ...(executorSwap && { executorSwap }),
         ...(executorUnwrap && { executorUnwrap }),
         ...(executorSwappedPayout && { executorSwappedPayout }),

@@ -167,11 +167,16 @@ export function canRecoverStablecoinPayout(record: WithdrawalRecord, now: number
 
 /**
  * The nonce the recovery salt of a bridge-out, a withdrawal as ETH or a swapped payout on the
- * `MultiStepExecutor` derives from. Undefined for any other withdrawal.
+ * `MultiStepExecutor` derives from. Undefined for any other withdrawal, an investing asset's among
+ * them, whose exits take back DAI.
  */
 export function executorRecoveryNonce(
-  record: Pick<WithdrawalRecord, "bridgeOut" | "executorSwap" | "stablecoinPayout">,
+  record: Pick<
+    WithdrawalRecord,
+    "bridgeOut" | "executorSwap" | "executorUnwrap" | "stablecoinPayout"
+  >,
 ): Hex | undefined {
+  if (record.executorUnwrap) return undefined
   const legs = [record.bridgeOut, record.executorSwap, record.stablecoinPayout]
   return legs.find((leg) => leg?.executor)?.nonce
 }

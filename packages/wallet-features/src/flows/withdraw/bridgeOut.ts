@@ -9,11 +9,12 @@ import {
   accountKitOf,
 } from "@obsidion/front-core/headless"
 import {
-  acrossBridgeRoute,
+  acrossOutRoute,
   stableConversionMinOut,
+  buildExecutorAcrossOut,
   buildExecutorBridgeOut,
   nextOperationId,
-  type BridgeOutToken,
+  type AcrossOutToken,
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type Hex } from "viem"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -30,7 +31,9 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
+import type { SipaAddresses } from "../deposit/sipaAddresses"
 import {
+  acrossFeeInDai,
   requireBridgeOutRail,
   type BridgeOutChainProfile,
   type BridgeOutPriced,
@@ -40,7 +43,7 @@ import {
 /** What a bridge-out pays and lands, chosen and priced before the burn. */
 export interface BridgeOutChoice {
   chain: BridgeOutChainProfile
-  token: BridgeOutToken
+  token: AcrossOutToken
   quote: BridgeOutPriced
 }
 
@@ -50,6 +53,8 @@ type BridgeLegArgs = BridgeOutChoice & {
   recipient: Address
   proverTip?: bigint
   recoverer: SwapRecoverer
+  /** Where Across refunds WETH it does not fill: a deposit address of the wallet's own. */
+  refundAddress?: Address
 }
 
 /**
@@ -67,30 +72,24 @@ export async function planBridgeLeg(
 
 /**
  * A bridge leg on the deployment's `MultiStepExecutor`: the release pays the fee jar, converts the
- * DAI and deposits it to Across, refunding to `recoverer`'s account. The conversion's floor and
- * Across's fee are the quote's, so the route lands the recorded `minReceived`.
+ * DAI and deposits it to Across. USDC and USDT refund to `recoverer`'s account; WETH, for ETH,
+ * refunds to `refundAddress`, whose sweep brings it into the wallet's ether. The conversion's
+ * floors and Across's fee are the quote's, so the route lands the recorded `minReceived`.
  */
 function executorBridgeLeg(
   deployment: Parameters<typeof buildExecutorBridgeOut>[0],
   args: BridgeLegArgs,
 ): ExecutorLeg {
-  const route = acrossBridgeRoute(args.token, args.chain.chainId)
+  const route = acrossOutRoute(args.token, args.chain.chainId)
   if (!route) throw new WalletError("invariant", "Across has no route there")
   const { quote } = args
   const proverTip = args.proverTip ?? 0n
   const relayerTip = quote.tip.relayerTip
   const nonce = Fr.random().toString() as Hex
-  const built = buildExecutorBridgeOut(deployment, {
-    token: args.token,
+  const burn = {
     chainId: args.chain.chainId,
     recipient: args.recipient,
     acrossFee: quote.acrossFee,
-    conversionMinOut: stableConversionMinOut({
-      amount: args.amount,
-      proverTip,
-      fee: quote.withdrawalFee,
-      relayerTip,
-    }),
     from: args.from,
     amount: args.amount,
     proverTip,
@@ -101,14 +100,44 @@ function executorBridgeLeg(
       salt: deriveSwapEscrowRecoverySalt(args.recoverer.secret, nonce),
     },
     nonce,
-  })
+  }
+  let refundTo: Address = args.recoverer.account
+  let built
+  if (args.token === "ETH") {
+    if (!quote.toEth || !args.refundAddress) {
+      throw new WalletError(
+        "invariant",
+        "a route to ETH needs its swap floors and a refund address",
+      )
+    }
+    refundTo = args.refundAddress
+    built = buildExecutorAcrossOut(deployment, {
+      ...burn,
+      source: "DAI",
+      token: "ETH",
+      conversionMinOut: quote.toEth.conversionMinOut,
+      usdcMinOut: quote.toEth.usdcMinOut,
+      refundTo,
+    })
+  } else {
+    built = buildExecutorBridgeOut(deployment, {
+      ...burn,
+      token: args.token,
+      conversionMinOut: stableConversionMinOut({
+        amount: args.amount,
+        proverTip,
+        fee: quote.withdrawalFee,
+        relayerTip,
+      }),
+    })
+  }
   return {
     multiStep: { operation: built.operation, executor: deployment.executor },
     fee: quote.withdrawalFee,
     releaseTip: relayerTip,
     record: {
       swapOutput: args.token,
-      swapOutputDecimals: route.acrossOutputTokenDecimals,
+      swapOutputDecimals: route.outputDecimals,
       bridgeOut: {
         provider: "across",
         chainId: args.chain.chainId,
@@ -118,7 +147,8 @@ function executorBridgeLeg(
         nonce,
         relayerTip: relayerTip.toString(),
         executor: deployment.executor.address as Address,
-        refundTo: args.recoverer.account,
+        refundTo,
+        ...(quote.toEth && { acrossFeeSource: acrossFeeInDai(quote).toString() }),
       },
     },
   }
@@ -130,7 +160,13 @@ function executorBridgeLeg(
  * from this wallet's secret, so a restored wallet can recover the burn.
  */
 export function submitBridgeOut(
-  deps: WithdrawDeps & { session: { page: { chain: BridgeOutReads } } },
+  deps: WithdrawDeps & {
+    session: {
+      page: { chain: BridgeOutReads }
+      /** Hands out a deposit address of the wallet's own, which an Across refund of WETH lands on. */
+      sipaAddresses?: Pick<SipaAddresses, "depositAddress"> | null
+    }
+  },
   args: BridgeOutChoice & {
     recipient: Address
     recipientAlias?: string
@@ -154,11 +190,13 @@ export function submitBridgeOut(
       const { page } = deps.session
       assertWithinWithdrawalLimit(amount, await page.chain.currentTxAmountCap.read())
       const ctx = await burnContext(kit, args.recipient, args.chain.chainId)
+      const refundAddress = args.token === "ETH" ? await ethRefundAddress(deps.session) : undefined
       const leg = await planBridgeLeg(page, ctx.tuple, {
         ...args,
         from: kit.account.getAddress(),
         amount,
         recoverer: await sessionSwapRecoverer(deps.session, ctx.tuple),
+        ...(refundAddress && { refundAddress }),
       })
       const { record } = await runSponsoredBurn(
         op,
@@ -178,3 +216,19 @@ export function submitBridgeOut(
     },
   )
 }
+
+/**
+ * Where Across refunds WETH it does not fill: a single-use deposit address of the wallet's own,
+ * whose sweep lands it in the wallet's ether. Its broadcast lands behind the burn, hours before
+ * any refund can.
+ */
+export async function ethRefundAddress(session: {
+  sipaAddresses?: Pick<SipaAddresses, "depositAddress"> | null
+}): Promise<Address> {
+  if (!session.sipaAddresses) throw new WalletError("deposit.addressUnpublished")
+  const { address } = await session.sipaAddresses.depositAddress(ETH_REFUND_TAG)
+  return address
+}
+
+/** What a refund address is named among the wallet's deposit addresses. */
+const ETH_REFUND_TAG = "refund"

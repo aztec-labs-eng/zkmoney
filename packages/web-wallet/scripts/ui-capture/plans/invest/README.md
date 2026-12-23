@@ -21,7 +21,7 @@ none, where Activity shows their gross and the Ether page leaves them out. `net-
 its fee quoted, then with none. `net-hero-known.json` shows the Ether page with nothing held and
 both on their way, fees stored, for the hero's loader and its Withdraw off. `net-deposit-detail-known.json` and `net-deposit-detail-unknown.json` open the 0.5 ETH deposit's detail from Activity, with its fee stored, then with none. `withdraw.json` opens Withdraw on a typed address, opens the amount step's From picker with Wallet
 and ETH from Investments, picks ETH, types 0.25 with To locked to ETH on Ethereum and Fast not
-available, and reaches the review; then it opens the Ether page's withdraw sheet and reaches its review. `break.json` walks
+available, and reaches the review; then it opens the Ether page's withdraw sheet and reaches its review. `withdraw-network.json` takes the same amount step, opens its network picker, picks Base and its Ether, shows the bridge fee and an amount under Across's least, and reaches the review to Base. `break.json` walks
 Accounts, Investments, the Ether page held (top, chart, About, lower) and arriving, and the bell,
 for the narrow, large-text check: Run each at a phone and a desktop size:
 
@@ -30,6 +30,7 @@ pnpm ui:capture --plan scripts/ui-capture/plans/invest/invest.json --viewport 40
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/bell.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/bell-landed.json --viewport 402x879,1280x832 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/bell-long.json --viewport 402x879,1280x832 --theme light
+pnpm ui:capture --plan scripts/ui-capture/plans/invest/withdraw-network.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/deposit.json --viewport 402x879,1280x832
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/bridge-eth.json --viewport 402x879,1280x832 --theme light
 pnpm ui:capture --plan scripts/ui-capture/plans/invest/bridge-eth-wait.json --viewport 402x879,320x700 --theme light

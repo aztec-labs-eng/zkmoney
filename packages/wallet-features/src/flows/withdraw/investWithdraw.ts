@@ -1,11 +1,15 @@
 import { isAddress } from "viem"
-import type { AssetPrice, Lookup } from "@obsidion/front-core/headless"
+import { WalletError, type AssetPrice, type Lookup } from "@obsidion/front-core/headless"
+import type { AcrossOutToken } from "@obsidion/sdk"
 import { fmt } from "../../fmt"
 import { assetFigure } from "../../format"
 import copy from "../../withdraw/investWithdraw.copy"
 import { unitsUsd } from "../token/unitsUsd"
 
-/** What a withdrawal of an investing asset as ETH costs and pays, in the asset's base units. */
+/**
+ * What a withdrawal of an investing asset costs, in the asset's base units, and pays, in the
+ * output's.
+ */
 export interface InvestWithdrawQuote {
   /** What the balance burns. */
   amount: bigint
@@ -15,20 +19,36 @@ export interface InvestWithdrawQuote {
   relayerFloor: bigint
   /** The protocol fee the release pays the deployment's fee jar, taken out of the burn. */
   protocolFee: bigint
-  /** What the recipient gets. */
+  /** What Across keeps of a withdrawal to another chain, at the quote's rate; 0 on Ethereum. */
+  bridgeFee: bigint
+  /** What the recipient gets, in `output`'s base units. */
   receives: bigint
+  /** What lands: ETH, or USDC or USDT swapped from the asset ahead of Across. */
+  output: { token: AcrossOutToken; decimals: number }
+  /** The deposit the burn makes to another chain, in Across's input token. Absent on Ethereum. */
+  across?: {
+    /** What Across keeps. */
+    fee: bigint
+    /** What the swap ahead of Across returns at least; the deposit itself when no swap runs. */
+    conversionMinOut: bigint
+    /** What the recipient gets at the swap's floor, in `output`'s base units. */
+    minReceived: bigint
+  }
 }
 
-/** Everything a withdrawal costs: the network fee and the protocol fee. */
+/** Everything a withdrawal costs: the network fee, the protocol fee and the bridge fee. */
 export const investWithdrawFee = (
-  quote: Pick<InvestWithdrawQuote, "networkFee" | "protocolFee">,
-): bigint => quote.networkFee + quote.protocolFee
+  quote: Pick<InvestWithdrawQuote, "networkFee" | "protocolFee" | "bridgeFee">,
+): bigint => quote.networkFee + quote.protocolFee + quote.bridgeFee
 
-/** A withdrawal the sheet prices: the asset, what it burns, and who is paid. */
+/** A withdrawal the sheet prices: the asset, what it burns, who is paid, on which chain, as what. */
 export interface InvestWithdrawRequest {
   asset: string
   amount: bigint
   recipient: string
+  chainId: number
+  /** ETH on Ethereum; any token the chain's Across routes land on another. */
+  token: AcrossOutToken
 }
 
 /** The most one withdrawal takes: the units held, up to the asset's limit per withdrawal. */
@@ -64,18 +84,24 @@ export function selectInvestWithdrawRequest(input: {
   cap: bigint
   /** Null until the address is valid and screening cleared it. */
   recipient: string | null
+  chainId: number
+  token: AcrossOutToken
 }): InvestWithdrawRequest | undefined {
-  const { asset, amount, units, cap, recipient } = input
+  const { asset, amount, units, cap, recipient, chainId, token } = input
   if (!recipient || amount === undefined || amount <= 0n) return undefined
   if (amount > (units ?? 0n) || amount > cap) return undefined
-  return { asset, amount, recipient }
+  return { asset, amount, recipient, chainId, token }
 }
 
-/** Why a withdrawal cannot go as typed. `fee`: the fees left nothing of the amount. */
+/**
+ * Why a withdrawal cannot go as typed. `fee`: the fees left nothing of the amount. `range`: the
+ * bridge takes no less than `least`, or no more than `most`.
+ */
 export type InvestWithdrawProblem =
   | { kind: "overspent" }
   | { kind: "limit" }
   | { kind: "fee"; fee?: bigint }
+  | { kind: "range"; least?: bigint; most?: bigint }
   | { kind: "unquoted" }
 
 /**
@@ -93,8 +119,20 @@ export function selectInvestWithdrawProblem(
   if (units !== undefined && amount > units) return { kind: "overspent" }
   if (amount > cap) return { kind: "limit" }
   if (quote.status !== "failed") return undefined
+  const range = bridgeRange(quote.error)
+  if (range) return { kind: "range", ...range }
   const fee = tipsOf(quote.error)
   return fee === undefined ? { kind: "unquoted" } : { kind: "fee", fee }
+}
+
+/** The burn a bridge's refusal of the amount names as the nearest one it takes. */
+function bridgeRange(error: unknown): { least?: bigint; most?: bigint } | undefined {
+  if (!(error instanceof WalletError) || error.code !== "withdraw.bridgeOutOfRange")
+    return undefined
+  const { least, most } = (error.data ?? {}) as { least?: string; most?: string }
+  if (least !== undefined) return { least: BigInt(least) }
+  if (most !== undefined) return { most: BigInt(most) }
+  return undefined
 }
 
 /**
@@ -137,6 +175,8 @@ export function selectInvestWithdrawLines(input: {
   quoted: InvestWithdrawQuote | undefined
   cap: bigint | undefined
   figures: ReturnType<typeof investFigures>
+  /** The withdrawal lands on Ethereum, where a failed quote means the address refused ETH. */
+  onEthereum: boolean
 }) {
   const { screening, problem, quoted, figures } = input
   const { figure, priced } = figures
@@ -162,22 +202,40 @@ export function selectInvestWithdrawLines(input: {
       ? problem.fee === undefined
         ? copy.feeOverAmount
         : fmt(copy.feeNotCovered, { fee: figure(problem.fee) })
+      : problem?.kind === "range"
+      ? problem.least !== undefined
+        ? fmt(copy.bridgeLeast, { least: figure(problem.least) })
+        : fmt(copy.bridgeMost, { most: figure(problem.most) })
       : problem?.kind === "unquoted"
-      ? copy.unquoted
+      ? input.onEthereum
+        ? copy.unquoted
+        : copy.unquotedBridge
       : undefined)
   const fee = {
     label: copy.fee,
     value: priced(quoted && investWithdrawFee(quoted)),
-    ...(quoted?.protocolFee
+    ...(quoted && (quoted.protocolFee || quoted.bridgeFee)
       ? {
           rows: [
             { label: copy.feeBreakdown.network, value: priced(quoted.networkFee) },
-            { label: copy.feeBreakdown.protocol, value: priced(quoted.protocolFee) },
+            ...(quoted.bridgeFee
+              ? [{ label: copy.feeBreakdown.bridge, value: priced(quoted.bridgeFee) }]
+              : []),
+            ...(quoted.protocolFee
+              ? [{ label: copy.feeBreakdown.protocol, value: priced(quoted.protocolFee) }]
+              : []),
           ],
         }
       : {}),
   }
-  const receives = { label: copy.receives, value: priced(quoted?.receives) }
+  // ETH is the asset's own unit, priced as it is; USDC and USDT read as dollars already.
+  const receives = {
+    label: copy.receives,
+    value:
+      quoted && quoted.output.token !== "ETH"
+        ? assetFigure(quoted.receives, quoted.output.decimals, quoted.output.token)
+        : priced(quoted?.receives),
+  }
   return { screenFailed, checking, addressLine, problemLine, fee, receives }
 }
 

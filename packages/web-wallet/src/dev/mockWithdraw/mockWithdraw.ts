@@ -19,7 +19,7 @@ import {
   type SwapQuote,
   type Page,
 } from "@obsidion/front-core"
-import type { BridgeOutToken } from "@obsidion/sdk"
+import type { AcrossOutToken } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
 import { delay } from "../delay"
@@ -629,14 +629,28 @@ export function mockSwapQuote({
 export async function mockQuoteBridgeOut(
   args: {
     chainId: number
-    token: BridgeOutToken
+    token: AcrossOutToken
     amount: bigint
     proverTip?: bigint
   },
   clock: PageClock,
 ): Promise<BridgeOutPriced> {
   await delay(clock, 500)
-  return bridgeQuote(args.amount, args.proverTip ?? 0n, bridgeOutDecimals(args.token, args.chainId))
+  const quote = bridgeQuote(
+    args.amount,
+    args.proverTip ?? 0n,
+    bridgeOutDecimals(args.token, args.chainId),
+  )
+  if (args.token !== "ETH") return quote
+  // ETH lands the dollars at the demo's rate, Across keeping its fee in WETH.
+  const acrossFee = quote.acrossFee * ACROSS_INPUT_TO_DAI
+  const weth = (quote.minReceived + acrossFee) / USD_PER_ETH
+  return {
+    ...quote,
+    acrossFee: acrossFee / USD_PER_ETH,
+    minReceived: quote.minReceived / USD_PER_ETH,
+    toEth: { acrossFeeSource: acrossFee, usdcMinOut: 0n, conversionMinOut: weth },
+  }
 }
 
 /** What the reads say about `address`; the recipient's per the mock, the others' fixed. */
@@ -659,7 +673,7 @@ export function withdrawMock(
 ): DemoMock | undefined {
   const def = WITHDRAW_MOCKS[name as WithdrawMockName]
   if (!def) return undefined
-  const routes = def.noBridge ? [] : bridgeOutChains(config, DEMO_OXIDE_TUPLE)
+  const routes = def.noBridge ? [] : bridgeOutChains(config, DEMO_OXIDE_TUPLE, { eth: true })
   const reads = readsOf(def)
   const loaders: Partial<PageLoaders> = {
     bridgeOutRoutes: async () => routes,

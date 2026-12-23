@@ -87,6 +87,8 @@ async function main() {
   if (!Number.isFinite(textScale) || textScale < 1 || textScale > 2) throw new Error("text-scale must be a number from 1 to 2")
   const fixtureTime = args["fixture-time"] ?? plan.fixtureTime ?? FIXTURE_TIME
   if (!Number.isFinite(Date.parse(fixtureTime))) throw new Error("Invalid fixture time")
+  const clock = plan.clock ?? "fixed"
+  if (!["fixed", "flowing"].includes(clock)) throw new Error("clock must be fixed or flowing")
   const record = args.record ?? plan.record ?? false
   const recordHoldMs = plan.recordHoldMs ?? 1500
   if (!Number.isInteger(recordHoldMs) || recordHoldMs < 0 || recordHoldMs > 10_000) throw new Error("recordHoldMs must be an integer from 0 to 10000")
@@ -183,7 +185,8 @@ async function main() {
             report.serviceInitiators.push({ url: request.url, initiator })
           }
         })
-        await page.clock.setFixedTime(new Date(fixtureTime))
+        if (clock === "flowing") await page.clock.setSystemTime(new Date(fixtureTime))
+        else await page.clock.setFixedTime(new Date(fixtureTime))
         const timeout = plan.timeout ?? 30_000
         page.setDefaultTimeout(timeout)
         const bootstrap = plan.bootstrap ?? (scenario === "onboarding"

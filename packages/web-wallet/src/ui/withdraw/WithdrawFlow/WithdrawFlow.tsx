@@ -7,7 +7,6 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import { stablecoinSwapsOffered } from "@obsidion/sdk"
 import {
-  ACROSS_INPUT_DECIMALS,
   NO_SERVICE,
   UNREAD,
   serviceStatus,
@@ -91,7 +90,10 @@ import type {
   WithdrawContext,
   WithdrawStep,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
-import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import {
+  acrossFeeInDai,
+  bridgeOutDecimals,
+} from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { verdictFromFacts } from "@obsidion/wallet-features/addressFacts"
 import { useAddressFacts } from "@obsidion/wallet-features/flows/useAddressFacts"
@@ -154,6 +156,7 @@ import { InvestAmount, InvestAssetSteps } from "./InvestAssetSteps/InvestAssetSt
 import { useInvestLines } from "@obsidion/wallet-features/flows/withdraw/useInvestLines"
 import { assetSymbol } from "@obsidion/wallet-features/flows/token/assetUnits"
 import {
+  selectInvestDestinations,
   selectInvestSources,
   selectWithdrawSource,
   withdrawSourceDestination,
@@ -322,6 +325,9 @@ export function WithdrawFlow({
   const [typedName, setTypedName] = useState(start?.name ?? entry.name ?? "")
   // The investing asset picked as From, and whether the From picker is open.
   const [picked, setPicked] = useState<string>()
+  // The network and token picked for the investing asset to land as.
+  const [investChain, setInvestChain] = useState<number>()
+  const [investToken, setInvestToken] = useState<string>()
   const [sourceOpen, setSourceOpen] = useState(false)
   // The address an ether.fi verdict named the empty field for; a cleared field stays cleared.
   const [namedFor, setNamedFor] = useState<Address | null>(null)
@@ -387,10 +393,21 @@ export function WithdrawFlow({
   const investLine = source.kind === "invest" ? source.line : undefined
   const locked = withdrawSourceDestination(source, l1ChainId)
   const investShown = !!locked && step === "amount"
+  const investDestinations = selectInvestDestinations(page.config, {
+    chainId: l1ChainId,
+    name: chainsCopy.ethereum,
+  })
+  // The network an investing asset lands on: the one picked for it, else Ethereum.
+  const investTo =
+    investDestinations.find((d) => d.chainId === investChain) ?? investDestinations[0]!
+  // The token picked there, else the network's first.
+  const investCoin = investTo.tokens.find((t) => t === investToken) ?? investTo.tokens[0]!
   // Read only while the investing asset's steps show; another asset, or none, starts an empty form.
   const investWithdrawal = useInvestWithdraw({
     line: investShown ? investLine : undefined,
     address: investShown ? recipient ?? "" : "",
+    chainId: investTo.chainId,
+    token: investCoin,
     onClose,
   })
   if (
@@ -1105,19 +1122,21 @@ export function WithdrawFlow({
     }
   }
 
-  const investStep = (destination: NonNullable<typeof locked>) => {
-    // Ethereum, the first network, is where an investing asset leaves.
-    const network = networks[0]!
+  const investStep = () => {
+    const bridgeSeconds = (investTo.etaMinutes ?? 0) * 60
     const steps = {
-      coin: destination.coin,
-      // Only Wallet's standard ETA: its offer and tip are DAI's.
-      standardEta: faster.eta,
+      coin: investCoin,
+      // Only Wallet's standard ETA: its offer and tip are DAI's. Another network adds the bridge's.
+      standardEta: faster.eta && {
+        standardSeconds: faster.eta.standardSeconds + bridgeSeconds,
+      },
       withdrawal: investWithdrawal,
       from: fromAsset(),
       fromWho,
       to: { who, name: name ?? short4, address: recipient ?? "" },
       pill: walletId,
-      network,
+      network: { chainId: investTo.chainId, name: investTo.name },
+      onPickNetwork: investDestinations.length > 1 ? openPicker : undefined,
       onPickWho: walletId ? openWalletPicker : undefined,
     }
     // The amount takes Wallet's amount card, so switching From updates the step in place.
@@ -1320,8 +1339,7 @@ export function WithdrawFlow({
         DEFAULT_DECIMALS,
       )
     } else if (!onL1 && v.bridgeQuote && whole !== undefined) {
-      const acrossFee =
-        v.bridgeQuote.acrossFee * 10n ** BigInt(DEFAULT_DECIMALS - ACROSS_INPUT_DECIMALS)
+      const acrossFee = acrossFeeInDai(v.bridgeQuote)
       // Only Across's cut is the bridge's own; the escrow tip and swap floor stay in the rest.
       feeRows = breakdown(
         fb.withdrawal,
@@ -1455,6 +1473,32 @@ export function WithdrawFlow({
         }}
       />
     </FlowCard>
+  )
+  const investPicker = () => (
+    <NetworkCoinPicker
+      titleAside={walletPill}
+      key={opened}
+      title={copy.picker.title}
+      networks={investDestinations.map(({ chainId, name }) => ({ chainId, name }))}
+      coinsOn={(id) =>
+        (investDestinations.find((d) => d.chainId === id)?.tokens ?? []).map((symbol) => ({
+          symbol,
+          label: bridgeTokenLabel(page.config, "out", id, symbol),
+          name: tokenName(symbol),
+          icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={40} />,
+        }))
+      }
+      current={{ chainId: investTo.chainId }}
+      selected={investCoin}
+      onPick={(chainId, symbol) => {
+        setInvestChain(chainId)
+        setInvestToken(symbol)
+        setPicking(false)
+      }}
+      onBack={back}
+      onClose={flow.close}
+      testIdPrefix="withdraw-invest"
+    />
   )
   const picker = () => (
     <NetworkCoinPicker
@@ -1659,7 +1703,7 @@ export function WithdrawFlow({
     if (step === "status") return statusStep()
     if (step === "review") return reviewStep()
     if (step === "gas") return gasStepView()
-    if (investShown && locked) return investStep(locked)
+    if (investShown && locked) return investStep()
     if (step === "amount") return amountStep()
     if (step === "etherfi") return etherfiStep()
     return addressStep()
@@ -1674,7 +1718,13 @@ export function WithdrawFlow({
       onAnimationEnd={settleStep}
     >
       <Fragment key={key}>
-        {showPicker ? (overlay === "wallet" ? walletPicker() : picker()) : own()}
+        {showPicker
+          ? overlay === "wallet"
+            ? walletPicker()
+            : investShown && locked
+            ? investPicker()
+            : picker()
+          : own()}
       </Fragment>
     </ModalSteps>
   )

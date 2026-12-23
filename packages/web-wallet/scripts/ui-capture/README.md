@@ -54,7 +54,7 @@ A plan is a JSON object. CLI values override corresponding plan values:
 }
 ```
 
-Supported plan fields: `scenario`, `bootstrap`, `path`, `ready`, `steps`, `preset` or `viewport`, `state`, `finalScreenshot`, `fullPage`, `record`, `recordHoldMs`, `colorScheme`, `theme`, `textScale`, `fixtureTime`, `safeArea`, `timeout`, `rejectingExtension`, and `blockedProxyPrefixes`. `safeArea` is a comma-separated top/right/bottom/left pixel string, matching the CLI. `ready` is a locator required before any steps run; `--ready` accepts a CSS selector for direct captures. Screenshot `state` identifies the interaction state in the report.
+Supported plan fields: `scenario`, `bootstrap`, `path`, `ready`, `steps`, `preset` or `viewport`, `state`, `finalScreenshot`, `fullPage`, `record`, `recordHoldMs`, `colorScheme`, `theme`, `textScale`, `fixtureTime`, `clock`, `safeArea`, `timeout`, `rejectingExtension`, and `blockedProxyPrefixes`. `safeArea` is a comma-separated top/right/bottom/left pixel string, matching the CLI. `clock` is `fixed` by default, which holds the page's time at `fixtureTime`; `flowing` starts it there and lets it run, which a `/dev/mock/withdraw/*` page needs, as its mock quotes wait on the page's clock. `ready` is a locator required before any steps run; `--ready` accepts a CSS selector for direct captures. Screenshot `state` identifies the interaction state in the report.
 
 Locators support `role` with optional `name`, `label`, `text`, `testId`, `placeholder`, or `selector`. Add `exact`, `first`, or `nth` when needed. Prefer accessible roles and labels.
 

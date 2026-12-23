@@ -40,8 +40,8 @@ const STANDARD: SpeedChoice = {
 const UNTIPPED: SpeedOutcome = { proverTip: 0n }
 
 /**
- * The withdraw flow's steps for an investing asset as From: its amount, with To fixed to its exit's
- * coin on Ethereum, then the review and the burn of the asset's own withdrawal.
+ * The withdraw flow's steps for an investing asset as From: its amount, with To its exit's coin on
+ * the network picked for it, then the review and the burn of the asset's own withdrawal.
  */
 export function InvestAssetSteps({
   withdrawal: w,
@@ -52,6 +52,7 @@ export function InvestAssetSteps({
   to,
   pill,
   network,
+  onPickNetwork,
   onPickWho,
   onBack,
   onClose,
@@ -70,6 +71,8 @@ export function InvestAssetSteps({
   to: { who: string; name: string; address: string }
   pill?: { name: string; address: string }
   network: { chainId: number; name: string }
+  /** Opens the picker of the networks the withdrawal can land on. */
+  onPickNetwork?: () => void
   onPickWho?: () => void
   /** Back from the amount, to the flow's step before it. */
   onBack?: () => void
@@ -105,8 +108,16 @@ export function InvestAssetSteps({
               hops={[
                 {
                   label: symbol,
-                  icon: <img src={coinIcon.icon} alt="" width={16} height={16} />,
+                  icon: <img src={receiveAssetIcon("ETH")} alt="" width={16} height={16} />,
                 },
+                ...(coin === "ETH"
+                  ? []
+                  : [
+                      {
+                        label: coin,
+                        icon: <img src={coinIcon.icon} alt="" width={16} height={16} />,
+                      },
+                    ]),
               ]}
             />
           }
@@ -159,6 +170,7 @@ export function InvestAssetSteps({
         to={to}
         pill={pill}
         network={network}
+        onPickNetwork={onPickNetwork}
         onPickWho={onPickWho}
       />
     </FlowCard>
@@ -178,6 +190,7 @@ export function InvestAmount({
   to,
   pill,
   network,
+  onPickNetwork,
   onPickWho,
 }: {
   withdrawal: InvestWithdrawal
@@ -188,12 +201,16 @@ export function InvestAmount({
   to: { who: string; name: string; address: string }
   pill?: { name: string; address: string }
   network: { chainId: number; name: string }
+  /** Opens the picker of the networks the withdrawal can land on. */
+  onPickNetwork?: () => void
   onPickWho?: () => void
 }) {
   const { symbol, quoted } = w
   const coinIcon = { icon: receiveAssetIcon(coin) }
   const badge = { id: network.chainId, name: network.name }
   const errors = [w.addressLine, w.problemLine].filter((line): line is string => !!line)
+  // A swap to USDC or USDT lands an estimate in another token: To shows it, and is not typed.
+  const swapped = coin !== "ETH"
   return (
     <AmountStep
       title={copy.title}
@@ -222,12 +239,12 @@ export function InvestAmount({
         testId: "withdraw-to",
         inputTestId: "withdraw-receive",
         value:
-          w.side === "to"
+          w.side === "to" && !swapped
             ? w.amount
             : quoted
-            ? floorTo(quoted.receives, w.decimals, displayDecimals(symbol))
+            ? floorTo(quoted.receives, quoted.output.decimals, displayDecimals(quoted.output.token))
             : "",
-        onChange: w.typeTo,
+        ...(swapped ? { approx: true } : { onChange: w.typeTo }),
         fee: selectFeeNote({
           typed: !!w.atomic,
           fee: quoted && w.fee.value,
@@ -236,8 +253,9 @@ export function InvestAmount({
         }),
         asset: {
           icon: <CoinIcon token={coinIcon} size={32} badge={badge} />,
-          symbol,
+          symbol: swapped ? coin : symbol,
           detail: network.name,
+          onPick: onPickNetwork,
           testId: "withdraw-invest-destination",
         },
       }}

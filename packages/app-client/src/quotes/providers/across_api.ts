@@ -46,6 +46,28 @@ export async function fetchAcrossSuggestedFees(
   };
 }
 
+/**
+ * The least and most a deposit on the route may carry, in input token units, read without an
+ * amount: `suggested-fees` refuses an amount under the least instead of naming it.
+ */
+export async function fetchAcrossLimits(
+  request: { inputToken: Address; outputToken: Address; destinationChainId: number },
+  options: AcrossApiOptions = {},
+): Promise<{ minDeposit: bigint; maxDeposit: bigint } | undefined> {
+  const params = new URLSearchParams({
+    inputToken: request.inputToken,
+    outputToken: request.outputToken,
+    originChainId: String(ETHEREUM_CHAIN_ID),
+    destinationChainId: String(request.destinationChainId),
+    allowUnmatchedDecimals: 'true',
+  });
+  const response = await acrossFetch(`/limits?${params}`, options);
+  const body: undefined | { minDeposit: string; maxDeposit: string } = await checkedJson('limits', response, [
+    ROUTE_NOT_ENABLED,
+  ]);
+  return body && { minDeposit: BigInt(body.minDeposit), maxDeposit: BigInt(body.maxDeposit) };
+}
+
 const ROUTE_NOT_ENABLED = 'ROUTE_NOT_ENABLED';
 
 export function acrossFetch(path: string, options: AcrossApiOptions): Promise<Response> {
