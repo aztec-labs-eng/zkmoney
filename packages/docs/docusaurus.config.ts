@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url"
 import type * as Preset from "@docusaurus/preset-classic"
 import type { Config } from "@docusaurus/types"
 import { buildTarget } from "./src/buildTarget"
-import { assertNoReviewComments, writeFaqDoc } from "./src/content"
+import { assertNoReviewComments, writeFaqDoc, writeMarkdownCopies } from "./src/content"
 import { docPages } from "./src/docs"
 import { showDrafts } from "./src/env"
 import { describe } from "./src/llms"
@@ -11,12 +11,15 @@ import sitePlugin from "./src/sitePlugin"
 import { SITE_ORIGIN } from "./src/site"
 
 const CONTENT_DIR = fileURLToPath(new URL("./content", import.meta.url))
+/** Generated: every page's markdown, served at its route plus `.md`. */
+const MARKDOWN_DIR = fileURLToPath(new URL("./generated-markdown", import.meta.url))
 
 const target = buildTarget(process.env)
 if (target === "production") assertNoReviewComments(CONTENT_DIR)
 
 const faqOptions = { showDrafts: showDrafts(process.env) }
 const pages = docPages({ faq: writeFaqDoc(CONTENT_DIR, faqOptions) })
+writeMarkdownCopies(CONTENT_DIR, MARKDOWN_DIR, pages)
 const pageByFile = new Map(pages.map((page) => [`${page.id}.md`, page]))
 
 const config: Config = {
@@ -24,6 +27,7 @@ const config: Config = {
   favicon: "favicon.png",
   url: SITE_ORIGIN,
   baseUrl: "/",
+  staticDirectories: ["static", MARKDOWN_DIR],
   titleDelimiter: "—",
   onBrokenLinks: "throw",
   onBrokenAnchors: "throw",
@@ -98,7 +102,9 @@ const config: Config = {
     ],
   ],
 
-  plugins: [(context) => sitePlugin(context, { pages, faq: faqOptions })],
+  plugins: [
+    (context) => sitePlugin(context, { pages, faq: faqOptions, markdownDir: MARKDOWN_DIR }),
+  ],
 
   clientModules: ["./src/docsHostRoot.ts", "./src/metricsClient.ts"],
 

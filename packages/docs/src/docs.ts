@@ -95,6 +95,9 @@ function desktopPage(id: string, label: string): DocPage {
   return page(id, label, "Run zk.money locally", { section: "Desktop app" })
 }
 
+/** Where a page's markdown is served: its route plus `.md`. */
+export const markdownPath = (page: DocPage): string => `${page.path}.md`
+
 /** A sidebar entry: a page by its doc id. */
 export type NavItem = { type: "doc"; id: string; label: string }
 /** A sidebar section. Its heading opens its first page. */
