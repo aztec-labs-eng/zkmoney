@@ -13,7 +13,7 @@ import {
   type StoredRequest,
   type Task,
 } from "@obsidion/front-core/headless"
-import { CODE_LIFETIME_MS } from "../../receive/receiveCode"
+import { CODE_LIFETIME_MS } from "../../requests/codeLifetime"
 import { shortRequestUrl } from "../shortLinks"
 import { requestIn } from "./shortRequest"
 

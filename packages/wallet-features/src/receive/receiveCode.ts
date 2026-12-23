@@ -5,6 +5,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core/headless"
 import { plainDecimal } from "../money"
+import { CODE_LIFETIME_MS } from "../requests/codeLifetime"
 
 type Address = `0x${string}`
 
@@ -12,9 +13,6 @@ const DAY_MS = 86_400_000
 
 /** Oldest published address the code shows: the relayer stops waiting on an unfunded one soon after. */
 export const CODE_ADDRESS_MAX_AGE_MS = 2 * DAY_MS
-
-/** A request expires; the code is minted anew before the payer could find it expired. */
-export const CODE_LIFETIME_MS = 7 * DAY_MS
 
 export interface ReadyAddress {
   address: Address

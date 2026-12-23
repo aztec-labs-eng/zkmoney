@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest"
 import type { ReceiveCode } from "@obsidion/front-core/headless"
 import {
-  CODE_LIFETIME_MS,
   codeNeedsReplacing,
   currentCode,
   listCode,
   openCode,
   setCodeAmount,
 } from "../../src/receive/receiveCode"
+import { CODE_LIFETIME_MS } from "../../src/requests/codeLifetime"
 import { addr, codeAmount, harness } from "./codeHarness"
 
 const DAY_MS = 86_400_000
