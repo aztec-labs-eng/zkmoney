@@ -84,8 +84,8 @@ import { portalDomainOfToken } from "@obsidion/front-core/headless"
 import { usdBalance } from "../../format"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import { assertWithdrawalAllowed, type WithdrawalGateSession } from "../withdrawalGate"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -299,10 +299,14 @@ export interface WithdrawAuth {
   sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
 }
 
-/** The session a withdrawal runs in: its sponsorship parts, its page's prover and chain reads, and its passkey. */
+/**
+ * The session a withdrawal runs in: its credential, its sponsorship parts, its page's prover and
+ * chain reads, and its passkey.
+ */
 export type WithdrawSession = Session &
   SponsorParts & {
-    page: Pick<Page, "platform" | "prover" | "config"> & { chain: WithdrawChain }
+    page: Pick<Page, "platform" | "prover" | "config"> &
+      WithdrawalGateSession["page"] & { chain: WithdrawChain }
     auth: WithdrawAuth
     oweFpcRefuel: (fpc: FpcRefuelTarget) => void
   }
@@ -314,7 +318,7 @@ export interface WithdrawDeps {
 type WithdrawKit = WithdrawDeps & AccountKit
 
 /**
- * Run a sponsored withdrawal end to end: refuse an amount over the per-withdrawal limit, screen the
+ * Run a sponsored withdrawal end to end: refuse an amount over the account's limit, screen the
  * recipient, then {@link runBurn} through the ClaimFPC batch. The record is the source of truth
  * from there: oxide's relayer finalizes on L1 and the tracker walks the phases to `done`.
  */
@@ -718,7 +722,7 @@ async function submitSponsoredWithdrawalFlow(
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
-  assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
+  await assertWithdrawalAllowed(deps.session, amount, receiveAsset === "DAI")
   const ctx = await burnContext(kit, recipient)
   const leg = await planPayoutLeg(
     deps.session.page.chain,
