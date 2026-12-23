@@ -1,6 +1,6 @@
 # Upgrades
 
-zk.money v6 launched on October 26, 2026. If you had money in zk.money v5, upgrade your account to move it to v6. The wallet walks you through it, and it is free.
+zk.money v5 closed on October 26, 2026. If you had money in v5, upgrade your account to move it to v6. The wallet walks you through it, and it is free.
 
 ## Upgrade to zk.money v6
 
