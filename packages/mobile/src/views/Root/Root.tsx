@@ -326,7 +326,7 @@ export function Root({
   const [bill, setBill] = useState<{ total: string; note: string }>()
   /** The split whose page shows. */
   const [split, setSplit] = useState({ index: 0 })
-  /** The request that just reached someone, which their chat confirms for a few seconds. */
+  /** The request just saved, which its payer's chat confirms for a few seconds. */
   const [lastAsk, setLastAsk] = useState<{ tag: string; amount: string }>()
   useEffect(() => {
     if (!lastAsk) return

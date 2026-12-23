@@ -11,10 +11,7 @@ const design = resolve(app, "../design")
 
 test("the app embeds the static Sen fonts that design-core names", () => {
   const plugins: unknown[] = config.plugins ?? []
-  const plugin = plugins.find((entry) => Array.isArray(entry) && entry[0] === "expo-font") as [
-    string,
-    { fonts: string[] },
-  ]
+  const plugin = plugins.find((entry) => Array.isArray(entry) && entry[0] === "expo-font") as [string, { fonts: string[] }]
   const embedded = plugin[1].fonts.map((font) => resolve(app, font))
   const named = Object.values(staticFonts).map(({ file }) => resolve(design, "core/fonts", file))
   assert.deepEqual(embedded.sort(), named.sort())

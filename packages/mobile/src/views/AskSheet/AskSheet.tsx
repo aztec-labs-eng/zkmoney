@@ -16,7 +16,7 @@ interface Props {
   tag: string
   /** The amount the sheet opens with, as one typed into the search. */
   initialAmount?: string
-  /** Called once they have the request, with the dollars it asks for. */
+  /** Called once the request is saved, with the dollars it asks for. */
   onAsked(amount: string): void
   onClose(): void
 }

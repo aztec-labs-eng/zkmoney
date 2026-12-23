@@ -50,7 +50,7 @@ interface Props {
   onOpen(item: ActivityItem): void
   /** Opens an open request's sheet, where it is answered. */
   onOpenRequest(request: OpenedRequest): void
-  /** The dollars of a request that just reached them, which the chat confirms. */
+  /** The dollars of a request to them that was just saved, which the chat confirms. */
   asked?: string
 }
 
