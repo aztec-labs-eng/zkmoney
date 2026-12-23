@@ -9,14 +9,19 @@
  * The source is returned alongside the tuple: the deployment manifest pins the entry this read
  * resolved. The pin must be its deployment's fee-token bridge, where names register and ClaimFPC's
  * rails point.
+ *
+ * The FeePool's FPC funder is returned too. A ClaimFPC rail relays to it, and the tuple carries
+ * only `fpcFunder`, the funder of one bridge.
  */
 import { readFileSync } from "node:fs"
 import type { Network } from "@obsidion/core/constants"
-import { feeTokenBridge, pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { feeTokenBridge, pinnedOxideDeployment, selectDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 export interface OxideTupleForDeploy {
   tuple: OxideEnvTuple
+  /** The pinned deployment's `fees.fpcFunderFeePool` as the manifest gives it, unchecked. */
+  fpcFunderFeePool: unknown
   /** Where the manifest was read from. */
   manifestUrl: string
 }
@@ -29,14 +34,20 @@ export async function loadOxideTupleForDeploy(network: Network): Promise<OxideTu
       `no oxide manifest pointer for network "${network}" — set OXIDE_MANIFEST_URL and OXIDE_PORTAL`,
     )
   }
-  const { deployment, pinned } = pinnedOxideDeployment(await readManifest(manifestUrl), { portal })
+  const manifest = await readManifest(manifestUrl)
+  const { deployment, pinned } = pinnedOxideDeployment(manifest, { portal })
   const feeBridge = feeTokenBridge(deployment)
   if (feeBridge && feeBridge.portal.toLowerCase() !== pinned.portal.toLowerCase()) {
     throw new Error(
       `OXIDE_PORTAL ${pinned.portal} is not the fee-token bridge of deployment ${deployment.label}; pin ${feeBridge.portal}`,
     )
   }
-  return { tuple: pinned.tuple, manifestUrl }
+  const { fees } = selectDeployment(manifest, { portal })
+  const fpcFunderFeePool =
+    typeof fees === "object" && fees !== null
+      ? (fees as Record<string, unknown>).fpcFunderFeePool
+      : undefined
+  return { tuple: pinned.tuple, fpcFunderFeePool, manifestUrl }
 }
 
 async function readManifest(pointer: string): Promise<unknown> {

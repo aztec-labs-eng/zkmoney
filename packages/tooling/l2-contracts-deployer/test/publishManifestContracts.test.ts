@@ -42,6 +42,7 @@ const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
 // The live v6-staging WETH bridge, not the target's portal, so a mistyped target fails.
 const WETH_PORTAL = "0xf8C85A40C4ef394a680ED22972fbF68861c070A3"
 const OXIDE_SHA = "d".repeat(40)
+const NAME_PORTAL_RECIPIENT = "0x" + "4c".repeat(32)
 
 const address = (byte: string) => "0x" + byte.repeat(20)
 const bridge = (key: string, portal: string, token: string) => ({
@@ -100,7 +101,11 @@ const envelope = (overrides: Record<string, unknown> = {}) => ({
     claimFpc: {
       address: "0x" + "0c".repeat(32),
       classId: "0x" + "1c".repeat(32),
-      meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1, entries: [] } },
+      meta: {
+        configHash: "0x" + "3c".repeat(32),
+        policyManifest: { version: 1, entries: [] },
+        namePortalRecipient: NAME_PORTAL_RECIPIENT,
+      },
     },
     paylinkDirect: { classId: "0x" + "2c".repeat(32) },
   },
@@ -238,7 +243,40 @@ describe("contracts publish: the envelope must have contracts in it", () => {
           claimFpc: {
             address: "0x" + "0c".repeat(32),
             classId: "0x" + "1c".repeat(32),
-            meta: { configHash: "0x" + "3c".repeat(32) },
+            meta: {
+              configHash: "0x" + "3c".repeat(32),
+              namePortalRecipient: NAME_PORTAL_RECIPIENT,
+            },
+          },
+        },
+      }),
+    ],
+    [
+      "claimFpc meta without the NamePortal's recipient",
+      envelope({
+        contracts: {
+          accountFactory: { address: "0x" + "f1".repeat(20) },
+          claimFpc: {
+            address: "0x" + "0c".repeat(32),
+            classId: "0x" + "1c".repeat(32),
+            meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1 } },
+          },
+        },
+      }),
+    ],
+    [
+      "a NamePortal recipient that is an L1 address",
+      envelope({
+        contracts: {
+          accountFactory: { address: "0x" + "f1".repeat(20) },
+          claimFpc: {
+            address: "0x" + "0c".repeat(32),
+            classId: "0x" + "1c".repeat(32),
+            meta: {
+              configHash: "0x" + "3c".repeat(32),
+              policyManifest: { version: 1 },
+              namePortalRecipient: "0x" + "4c".repeat(20),
+            },
           },
         },
       }),
@@ -251,7 +289,11 @@ describe("contracts publish: the envelope must have contracts in it", () => {
           claimFpc: {
             address: "0x" + "0c".repeat(32) + "\n",
             classId: "0x" + "1c".repeat(32),
-            meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1 } },
+            meta: {
+              configHash: "0x" + "3c".repeat(32),
+              policyManifest: { version: 1 },
+              namePortalRecipient: NAME_PORTAL_RECIPIENT,
+            },
           },
         },
       }),
@@ -322,6 +364,14 @@ describe("contracts publish: composition", () => {
     expect(version.oxide).toEqual({ manifestUrl: MANIFEST_URL, portal: PORTAL })
   })
 
+  it("names the recipient of the NamePortal's messages that the ClaimFPC was configured with", () => {
+    write(envelope())
+    const { status, stderr } = runPublish()
+    expect(status, stderr).toBe(0)
+
+    expect(composed().versions["0.1.0"].namePortalRecipient).toBe(NAME_PORTAL_RECIPIENT)
+  })
+
   it("pins the entry's commit too when the envelope names one", () => {
     const oxideSha = "b".repeat(40)
     write(
@@ -370,6 +420,7 @@ describe("contracts publish: composition", () => {
         "deployedAt",
         "gitSha",
         "holdingCopy",
+        "namePortalRecipient",
         "oxide",
         "schemaVersion",
         ...fromTarget,
