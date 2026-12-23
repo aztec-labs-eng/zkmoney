@@ -1,18 +1,18 @@
 # Upgrades
 
-zk.money v6 runs on a new Aztec Network rollup, and the v5 portals froze on October 26, 2026. If you had money on v5, upgrade your account in the wallet to move it to v6. This page covers the upgrade, what it moves and how upgrades work.
+zk.money v6 launched on October 26, 2026. If you had money in zk.money v5, upgrade your account to move it to v6. The wallet walks you through it, and it is free.
 
 ## Upgrade to zk.money v6
 
-While your account still holds money on v5, the wallet opens on "Upgrade to keep using zk.money" instead of Home. Until you upgrade, you can only withdraw your v5 money.
+If you have money on v5, the wallet opens on "Upgrade to keep using zk.money".
 
 1. Sign in with your passkey.
 2. Select **Upgrade now**.
 3. Select **Confirm with passkey** and approve the prompt.
 4. For each further approval, select **Use passkey** and approve the prompt.
-5. Keep zk.money open until it shows "Upgrade complete". If you close it earlier, the upgrade stops.
+5. Keep zk.money open until you see "Upgrade complete".
 
-The wallet asks for one approval to update your account and one for each batch of your balance. Batches that return money from open paylinks need no approval. Each batch moves at most the old portal's cap per transaction (see [Limits](/docs/limits)), so a larger balance can need several approvals. If the upgrade stops, open zk.money again and select **Restart upgrade**.
+A larger balance moves in several batches, so you may approve more than once. If the upgrade stops, open zk.money again and select **Restart upgrade**.
 
 ## What the upgrade moves and costs
 
