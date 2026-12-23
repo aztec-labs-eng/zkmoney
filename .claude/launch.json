@@ -6,6 +6,12 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@obsidion/marketing-web", "dev", "--port", "5177", "--strictPort"],
       "port": 5177
+    },
+    {
+      "name": "flow-docs",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd packages/flow-docs && exec corepack pnpm dev"],
+      "port": 5178
     }
   ]
 }
