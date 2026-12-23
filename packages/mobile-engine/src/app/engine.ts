@@ -311,7 +311,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 54
+const PROTOCOL: ProtocolVersion = 55
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -746,6 +746,7 @@ export function createEngine(deps: EngineDeps): Engine {
         tag?: unknown
         address?: unknown
         chainId?: unknown
+        gas?: unknown
         move?: "in" | "out"
         vault?: unknown
       }
@@ -754,6 +755,7 @@ export function createEngine(deps: EngineDeps): Engine {
         tag: typed,
         address,
         chainId,
+        gas,
         move,
         vault,
       }: Paid = about?.(params) ?? (params as Paid)
@@ -769,6 +771,7 @@ export function createEngine(deps: EngineDeps): Engine {
         ...(typeof requesterPin === "string" && requesterPin && { requesterPin }),
         ...(typeof address === "string" && { address }),
         ...(typeof chainId === "number" && { chainId }),
+        ...(typeof gas === "string" && gas && { gas }),
         ...(move && { move }),
         ...(typeof vault === "string" && vault && { vault }),
         ...(ready && { startedAt: ready.at }),

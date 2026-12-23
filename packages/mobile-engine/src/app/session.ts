@@ -410,6 +410,8 @@ export function mobilePage(
     /** The chains a withdrawal lands on beside Ethereum, and their quotes: none without Across. */
     bridge: bridgeOutQueries(query, facts, { bridgeOut: bridgeOutOf }),
     screener,
+    /** Each address's code, nonce and ETH on the L1, which a withdrawal's gas offer reads. */
+    l1AddressActivity: reads.l1AddressActivity,
     /** Whether an address is an ether.fi Cash account, read again on every read, as the web's page keeps it. */
     etherfiVerdict: etherfiVerdicts(query, () => etherfiDeps(config, () => page.chain.l1Client())),
     /**

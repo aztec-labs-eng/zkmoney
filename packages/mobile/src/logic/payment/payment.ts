@@ -13,7 +13,7 @@ import type { ActivityRowProps } from "@obsidion/mobile-ds"
 import type { EngineStore, UnlockMethod } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars, signed } from "../amount/amount.ts"
-import { shownAmount, type Balance } from "../pay/pay.ts"
+import { shownAmount, withGas, type Balance } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
 import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
@@ -38,7 +38,7 @@ export const INCLUDED_WAIT_MS = 5 * 60_000
 export type EnginePayment = {
   /** The request that pays: a send to a name, a withdrawal, a paylink, or a move to or from Savings. */
   kind: BusyWork
-  /** Decimal text in whole tokens, as the request gave it. */
+  /** Decimal text in whole tokens, as the request gave it, with a withdrawal's `gas` on top. */
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
@@ -50,6 +50,8 @@ export type EnginePayment = {
   address?: string
   /** The chain a withdrawal lands on beside Ethereum. */
   chainId?: number
+  /** The part of `amount` that lands as ETH, in DAI base units. */
+  gas?: string
   /** A paylink's address, once its flow names it. */
   url?: string
   /** A Savings move's direction: `in` adds to Savings, `out` moves to the wallet. */
@@ -120,6 +122,7 @@ export function paymentOf(
     ...(run.requesterPin && { requesterPin: run.requesterPin }),
     ...(run.address && { address: run.address }),
     ...(run.chainId !== undefined && { chainId: run.chainId }),
+    ...(run.gas && { gas: run.gas }),
     ...(run.url && { url: run.url }),
     ...(run.move && { move: run.move }),
     ...(run.vault && { vault: run.vault }),
@@ -412,7 +415,7 @@ export interface PaymentAbout {
   move?: { direction?: "in" | "out"; reached?: true }
 }
 
-type Payee = Pick<EnginePayment, "amount" | "tag" | "address" | "chainId" | "move">
+type Payee = Pick<EnginePayment, "amount" | "tag" | "address" | "chainId" | "gas" | "move">
 
 /**
  * How the words name whom a payment pays: `@tag`, a saved wallet's name else a short address, or
@@ -572,13 +575,15 @@ export function hearOnce() {
  * Where Try again on the payment notice opens the pay sheet: to the same payee, with the same
  * amount. A send that paid a contact's request, or a request link, pays that request again, for the
  * amount it sent, and a request link's is checked against the account it was made for again. None
- * for a withdrawal to another chain, whose network the sheet could not show again.
+ * for a withdrawal to another chain, whose network the sheet could not show again. A withdrawal's ETH
+ * for gas comes off the amount and is picked again, since the sheet adds it on top.
  */
 export const retryOf = ({
   amount,
   tag,
   address,
   chainId,
+  gas = "0",
   requestId,
   requesterPin,
 }: Payee & Pick<EnginePayment, "requestId" | "requesterPin">) =>
@@ -594,7 +599,7 @@ export const retryOf = ({
     : chainId !== undefined
     ? undefined
     : address
-    ? ({ kind: "address", address, amount } as const)
+    ? ({ kind: "address", address, amount: withGas(amount, -BigInt(gas)), gas } as const)
     : ({ kind: "link", amount } as const)
 
 /**

@@ -11,6 +11,7 @@ import {
   checkAmount,
   contactRequest,
   EMPTY_FORM,
+  gasFits,
   payRequest,
   shownAmount,
   type PayForm,
@@ -273,6 +274,34 @@ test("the sheet prices a USDC or USDT withdrawal while its form shows, a failed 
     ["for a form that cannot be sent", [undefined, true]],
   ]
   for (const [when, args] of cases) assert.equal(arrivalAsk(...args), undefined, when)
+})
+
+test("ETH for gas rides on top of an Ethereum withdrawal, and is priced with what lands", () => {
+  const address = `0x${"ab".repeat(20)}`
+  // $1 of the six-decimal balance, beside a $3 withdrawal.
+  const withdraw = form({ amount: "3", target: "address", address, fee: "50000", gas: "1000000" })
+  const request = payRequest("send", withdraw, IDLE, BALANCE)
+  assert.deepEqual(request, {
+    method: "withdraw",
+    params: { amount: "3.00", address, gas: "1000000" },
+  })
+  // Even as DAI, what lands is priced: the gas share goes through the executor's swap.
+  assert.deepEqual(arrivalAsk(request, true), {
+    amount: "3.00",
+    address,
+    coin: "DAI",
+    gas: "1000000",
+  })
+  // The gas has to fit beside the amount: $12 and $1 is over a $12.50 balance.
+  assert.equal(payRequest("send", { ...withdraw, amount: "12" }, IDLE, BALANCE), undefined)
+  // It has to fit in the withdrawal limit too: $3 and $1 is at a $4 limit, and over one of $3.99.
+  assert.equal(gasFits("3", 1_000_000n, BALANCE, "4000000"), true)
+  assert.equal(gasFits("3", 1_000_000n, BALANCE, "3990000"), false)
+  // None carries no gas.
+  assert.deepEqual(payRequest("send", { ...withdraw, gas: "0" }, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address },
+  })
 })
 
 test("a form that cannot be sent asks for nothing", () => {

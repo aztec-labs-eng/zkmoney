@@ -53,7 +53,7 @@ export type WithdrawQuote =
        * What the withdrawal takes out of the amount, in whole base units as decimal text: the
        * relayer's fee, and on another chain the bridge's fees and the swap's slippage too. Another
        * chain's is absent until the amount clears `minimum`. Ethereum's is a DAI withdrawal's:
-       * `quoteWithdrawalArrival` names a swapped one's.
+       * `quoteWithdrawalArrival` names one's that swaps or carries ETH for gas.
        */
       fee?: string
       /** No earlier withdrawal of the account went to the address. */
@@ -80,6 +80,18 @@ export type WithdrawQuote =
        * in base units as decimal text. Fast is refused unless the amount exceeds it plus the tip.
        */
       ownFee?: string
+      /**
+       * On Ethereum, the address can take ETH for network fees with the withdrawal: the deployment
+       * swaps a gas share, and the address is neither a contract nor an ether.fi Cash account.
+       * `hasEth` says the address already holds some. `limit` is the most one withdrawal burns, in DAI
+       * base units, the ETH included. Absent when it can't, or a read failed.
+       */
+      gas?: { hasEth: boolean; limit: string }
+      /**
+       * On Ethereum, the address holds no ETH and never sent a transaction, whether or not the
+       * deployment swaps a gas share. Absent for a contract, or when a read failed.
+       */
+      unused?: true
     }
 
 /**
@@ -109,6 +121,8 @@ export interface WithdrawArrivalAsk extends WithdrawTo {
   coin: WithdrawCoin
   /** Optional prover tip for a fast exit, in DAI base units as decimal text. */
   proverTip?: string
+  /** DAI base units as decimal text that land as ETH, on top of `amount`. */
+  gas?: string
 }
 
 /**

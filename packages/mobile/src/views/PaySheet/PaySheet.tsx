@@ -3,6 +3,7 @@ import {
   coversFastTip,
   selectWithdrawalSpeed,
 } from "@obsidion/wallet-features/withdraw/speedChoice"
+import { defaultGas } from "@obsidion/wallet-features/withdraw/gasShare"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, Share, View } from "react-native"
@@ -32,6 +33,8 @@ import {
   arrivalAsk,
   atomicAmount,
   checkAmount,
+  gasFits,
+  withGas,
   payRequest,
   pricedAmount,
   shownAmount,
@@ -66,6 +69,7 @@ import type { Reports } from "../../logic/report/report"
 import { AmountForm } from "../AmountForm/AmountForm"
 import { useWithdrawNetworks, WithdrawRoute } from "../WithdrawRoute/WithdrawRoute"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { GasPicker } from "../GasPicker/GasPicker"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { SpeedPicker } from "../SpeedPicker/SpeedPicker"
@@ -78,7 +82,8 @@ import { copy } from "./PaySheet.copy"
  */
 export type PayTo = (
   | { kind: "tag"; tag: string; request?: PaidRequest }
-  | { kind: "address"; address: string }
+  /** `gas` is the ETH for gas the sheet opens with, in DAI base units; its default when absent. */
+  | { kind: "address"; address: string; gas?: string }
   | { kind: "link" }
 ) & {
   /**
@@ -260,6 +265,14 @@ export function PaySheet({
   )
   const landingCoin = network && networkCoin(network, picked)
   const landing = landingCoin?.symbol
+  /** The ETH for gas the person picked, or sent; the default until they pick. */
+  const [pickedGas, setPickedGas] = useState<bigint | undefined>(() =>
+    sent?.request.method === "withdraw"
+      ? BigInt(sent.request.params.gas ?? "0")
+      : to.kind === "address" && to.gas !== undefined
+      ? BigInt(to.gas)
+      : undefined,
+  )
   // Another chain's quote is for a spendable amount after typing rests and the speed is known, and
   // refreshes while shown.
   const over = checkAmount(amount, balance) === "over"
@@ -285,6 +298,15 @@ export function PaySheet({
     if (repriced !== undefined) quoted.retry()
   }, [repriced])
   const offer = quoted.value?.valid ? quoted.value : undefined
+  // ETH for gas goes only to an Ethereum address that can take it, on top of the amount. A pick
+  // the balance or the limit no longer covers falls back to the default, as the web's gas step does.
+  const gasOffer = network ? undefined : offer?.gas
+  const gasFitsBalance = (g: bigint) => !balance || gasFits(amount, g, balance, gasOffer?.limit)
+  const gas = !gasOffer
+    ? 0n
+    : pickedGas !== undefined && gasFitsBalance(pickedGas)
+    ? pickedGas
+    : defaultGas(gasOffer.hasEth, gasFitsBalance)
   // ether.fi's answer turns on the chain and address alone: it holds while a new amount is priced.
   const [unsupportedOn, setUnsupportedOn] = useState<number>()
   useEffect(() => {
@@ -311,6 +333,8 @@ export function PaySheet({
   }, [network, offer])
   const coins = network?.coins ?? (ethereumCoins ?? ["DAI"]).map((c) => ({ symbol: c, label: c }))
   const swapped = !network && !!coin && coin !== "DAI"
+  /** What arrives is priced: a swap, or a gas share, which goes through the same executor. */
+  const priced = swapped || gas > 0n
   // On Ethereum, an address offered no coin takes no withdrawal; off it, an unsupported address takes none.
   const request =
     !unsupported && !networkPending && (network || coin)
@@ -327,6 +351,7 @@ export function PaySheet({
             ...(fee && { fee }),
             ...(proverTip && { proverTip }),
             ...(network && { chainId: network.chainId, ...(lands && { lands: lands.atomic }) }),
+            ...(gas > 0n && { gas: gas.toString() }),
           },
           tag,
           balance,
@@ -340,7 +365,7 @@ export function PaySheet({
     QUOTE_REFRESH_MS,
   )
   const arrival = arriving.value
-  // Ethereum's quote names a DAI withdrawal's fee, so a swapped one's comes with its price.
+  // Ethereum's quote names the fee of DAI alone, so a swap's or a gas share's comes with its price.
   const arrivalFee = arrival?.fee && balance ? feeDollars(arrival.fee, balance.decimals) : feeText
   // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
   // holds still, so the confirm starts there.
@@ -349,9 +374,17 @@ export function PaySheet({
     setNote(next.note)
     draftSend(engine, to, next, account.balance)
   }
-  const figure = shownAmount(amount)
+  // What leaves the balance: the amount, and any gas share on top of it.
+  const figure = shownAmount(withGas(amount, gas))
   /** The confirmed payment's amount, which its wait and link show. */
-  const paid = shownAmount(sent ? sent.request.params.amount : amount)
+  const paid = sent
+    ? shownAmount(
+        withGas(
+          sent.request.params.amount,
+          sent.request.method === "withdraw" ? BigInt(sent.request.params.gas ?? 0) : 0n,
+        ),
+      )
+    : figure
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   useEffect(() => {
     if (ours) setLast(ours)
@@ -371,6 +404,8 @@ export function PaySheet({
   // The page takes no payment until the last one has landed, so the store asks for this one then.
   const onConfirm = () => {
     if (!request) return
+    // The share the person confirmed, or none, stays should the form come back to a new quote.
+    if (address && !network) setPickedGas(gas)
     onConfirmed?.()
     sends.pay(request)
   }
@@ -500,7 +535,7 @@ export function PaySheet({
               ? copy.overspentHidden
               : fill(copy.overspent, { balance: shownBalance })
             : belowFee && feeText
-            ? swapped
+            ? priced
               ? swapBelowFee
               : fill(copy.address.belowFee, { fee: feeText })
             : minimum && balance
@@ -519,7 +554,7 @@ export function PaySheet({
               : copy.tag.submit
             : copy.link.submit
         }
-        ready={!!request && (!address || !speed.loading) && (!swapped || !!arrival)}
+        ready={!!request && (!address || !speed.loading) && (!priced || !!arrival)}
         busy={
           (!!address && checkAmount(amount, balance) === "ok" && speed.loading) ||
           (!!network && !!typed && !offer && !quoted.failure)
@@ -551,7 +586,7 @@ export function PaySheet({
                   network: network.name,
                   fee: "…",
                 })
-            : coin && swapped && request
+            : coin && priced && request
             ? arrival
               ? fill(tipText ? copy.address.arrivesWithTip : copy.address.arrives, {
                   amount: coinAmount(arrival.atomic, arrival.decimals),
@@ -563,11 +598,11 @@ export function PaySheet({
               ? swapBelowFee
               : arriving.failure
               ? undefined
-              : fill(copy.address.pricing, { coin })
+              : fill(copy.address.pricing, { coin: swapped ? coin : "ETH" })
             : address
             ? quoted.failure
               ? undefined
-              : swapped
+              : priced
               ? belowFee
                 ? undefined
                 : fill(copy.address.landsLater, { network: networkName(network) })
@@ -627,6 +662,28 @@ export function PaySheet({
         {address && (
           <SpeedPicker speed={speed} decimals={balance?.decimals ?? 18} onPick={setPickedSpeed} />
         )}
+        {address && gasOffer && (
+          <GasPicker
+            name={payee ?? shortAddress(address)}
+            hasEth={gasOffer.hasEth}
+            gas={gas}
+            fits={gasFitsBalance}
+            lands={
+              priced && coin && request && arrival !== null && !arriving.failure
+                ? { received: arrival ? coinAmount(arrival.atomic, arrival.decimals) : "…", coin }
+                : undefined
+            }
+            onPick={setPickedGas}
+          />
+        )}
+        {address && !network && offer && !gasOffer && !!pickedGas && (
+          <Callout
+            tone="warn"
+            title={copy.address.gasUnavailable.title}
+            body={copy.address.gasUnavailable.body}
+            announce
+          />
+        )}
         {quoted.failure && (
           <FailureMessage
             failure={quoted.failure}
@@ -644,6 +701,8 @@ export function PaySheet({
           <FailureMessage
             failure={arriving.failure}
             reports={engine.reports}
+            // USDC and USDT need the price whatever the ETH, so None helps DAI alone.
+            words={!swapped && gas > 0n ? copy.address.gasUnpriced : undefined}
             onRetry={arriving.retry}
           />
         )}

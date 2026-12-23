@@ -82,7 +82,6 @@ import type { OperationHandOffHandle } from "../../operations/OperationHandOff/O
 import { useTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import {
   bridgeAsk,
-  GAS_CHIPS,
   selectWithdrawQuote,
   withdrawAsks,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
@@ -91,6 +90,7 @@ import type {
   WithdrawStep,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import { bridgeOutDecimals } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
+import { GAS_CHIPS } from "@obsidion/wallet-features/withdraw/gasShare"
 import type { BridgeOutChain } from "@obsidion/wallet-features/flows/withdraw/bridgeOutQuote"
 import { verdictFromFacts } from "@obsidion/wallet-features/addressFacts"
 import { useAddressFacts } from "@obsidion/wallet-features/flows/useAddressFacts"
