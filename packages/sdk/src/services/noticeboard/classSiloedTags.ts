@@ -13,9 +13,24 @@ export async function classSiloedTags(
   contract: ContractName,
   tag: Fr,
 ): Promise<SiloedTag[]> {
+  const [siloed] = await classSiloedTagsOf(classes, contract, [tag])
+  return siloed!
+}
+
+/** Each of `tags` siloed as {@link classSiloedTags} does, the addresses derived once for all. */
+export async function classSiloedTagsOf(
+  classes: ContractClasses,
+  contract: ContractName,
+  tags: readonly Fr[],
+): Promise<SiloedTag[][]> {
+  const addresses = await classOnlyAddresses(classes, contract)
   return Promise.all(
-    (await classOnlyAddresses(classes, contract)).map(
-      async (address) => new SiloedTag(await computeSiloedPrivateLogFirstField(address, tag)),
+    tags.map((tag) =>
+      Promise.all(
+        addresses.map(
+          async (address) => new SiloedTag(await computeSiloedPrivateLogFirstField(address, tag)),
+        ),
+      ),
     ),
   )
 }

@@ -66,6 +66,11 @@ export interface StoredRequest {
   payerApproved?: boolean
   /** The request's short link, once its publish landed; shared in place of the full link. */
   shortLink?: string
+  /**
+   * The index of the key its short link is under, saved before the link is published, so no other
+   * request takes it and a retry publishes the link already shared.
+   */
+  linkIndex?: number
   /** A share of one of the account's split bills: the split's index, and the share's place in it. */
   split?: { index: number; share: number }
   /** Paid another way, as its requester confirmed. It reads paid, with no payment to show. */
@@ -122,6 +127,8 @@ export interface Requests {
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
+  /** Undefined when the index turned out to be another request's. */
+  setLinkIndex(id: string, linkIndex: number | undefined): Promise<{ applied: boolean }>
   /** Lists a Receive code's request once it is handed out. */
   list(id: string): Promise<{ applied: boolean }>
   /** The requester confirmed a split share was paid another way. */
@@ -204,20 +211,21 @@ export type RequestEvent =
   | { type: "remind"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
+  | { type: "linkIndex"; linkIndex: number | undefined }
   | { type: "list" }
   | { type: "paidOutside" }
   | { type: "claimPaid"; method: number; at: number }
   | { type: "depositAddress"; sipaAddress: string }
 
 /**
- * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
- * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
- * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded. Only an outgoing request the feed lists is marked paid another way or claimed so,
- * once: a Receive code minted without an amount is kept out of it, so nobody would see the claim.
- * A claim is only recorded until its requester confirms it, on a plain request as on a split share.
- * Only an outgoing split share is given the deposit address its payer was shown. A declined incoming
- * request keeps only what dedupes its re-delivery.
+ * The one place a stored request changes; `undefined` leaves it as it is. A short link and its
+ * index are recorded whatever the request reads. A paid request only records its payer's approval,
+ * once. Otherwise only a request that reads pending moves: a declined or cancelled one stays so.
+ * Only an outgoing request is reminded. Only an outgoing request the feed lists is marked paid
+ * another way or claimed so, once: a Receive code minted without an amount is kept out of it, so
+ * nobody would see the claim. A claim is only recorded until its requester confirms it, on a plain
+ * request as on a split share. Only an outgoing split share is given the deposit address its payer
+ * was shown. A declined incoming request keeps only what dedupes its re-delivery.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -225,6 +233,7 @@ export function requestTransition(
   resolved: RequestStatus,
 ): StoredRequest | undefined {
   if (event.type === "shortLink") return { ...row, shortLink: event.shortLink }
+  if (event.type === "linkIndex") return { ...row, linkIndex: event.linkIndex }
   if (event.type === "payerApproved") {
     return resolved === "fulfilled" && !row.payerApproved
       ? { ...row, payerApproved: true }
@@ -366,6 +375,7 @@ export function createRequests({ db, payments, legacy, milestones }: RequestsDep
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
+    setLinkIndex: (id, linkIndex) => apply(id, { type: "linkIndex", linkIndex }),
     list: (id) => apply(id, { type: "list" }),
     markPaidOutside: (id, w) => apply(id, { type: "paidOutside" }, w),
     claimPaidAnotherWay: (id, method, at) => apply(id, { type: "claimPaid", method, at }),
