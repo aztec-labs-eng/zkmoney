@@ -8,6 +8,7 @@ import {
   sendPlan,
   type WithdrawScreenSession,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
+import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { activeNamespace, switchSession } from "../../../src/session/session"
 import { fakeExecutors, fakeReads } from "../../support/fakeReads"
@@ -75,6 +76,7 @@ function wallet({ credential = HELD }: { credential?: HeldCredential | null } = 
     exitToL1PrivateSponsored: burn,
   }
   const session = openTestSession({
+    accountRecord: {},
     credential: answered(credential),
     wallet: { networkId: "0xnet", node: {} },
     account: { getAddress: () => user },
@@ -87,7 +89,11 @@ function wallet({ credential = HELD }: { credential?: HeldCredential | null } = 
     session,
     burn,
     send: (plan: WithdrawPlan) =>
-      sendPlan(session as WithdrawScreenSession)(plan, screener as never, () => {}),
+      sendPlan(session as WithdrawScreenSession, withdrawVerifiedCeiling(session))(
+        plan,
+        screener as never,
+        () => {},
+      ),
     /** What each stored withdrawal burns, in the order they began. */
     withdrawals: async () =>
       [...(await session.withdrawals.all())].sort((a, b) => a.startTime - b.startTime),
