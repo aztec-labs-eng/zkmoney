@@ -28,7 +28,10 @@ const publishedAtomic = (decimals: number): bigint =>
   BigInt(PUBLIC_TX_LIMIT_USD) * 10n ** BigInt(decimals)
 
 /** `verifiedCeiling` when it lifts the published limit; undefined where the published one applies. */
-const liftedCeiling = (verifiedCeiling: bigint | undefined, decimals: number): bigint | undefined =>
+export const liftedCeiling = (
+  verifiedCeiling: bigint | undefined,
+  decimals = DEFAULT_DECIMALS,
+): bigint | undefined =>
   verifiedCeiling !== undefined && verifiedCeiling > publishedAtomic(decimals)
     ? verifiedCeiling
     : undefined
