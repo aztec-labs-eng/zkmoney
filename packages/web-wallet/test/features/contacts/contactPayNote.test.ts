@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
-import { TxInFlightError, WalletError } from "@obsidion/core/errors"
+import { isTxInFlight, WalletError } from "@obsidion/core/errors"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import {
@@ -460,7 +460,7 @@ describe("approving an unsaved requester", () => {
     h.survivingHash = "0xsubmitted"
     try {
       h.sendTokenSponsored.mockRejectedValueOnce(new Error("socket closed"))
-      await expect(runContactPay(send, () => {})).rejects.toBeInstanceOf(TxInFlightError)
+      await expect(runContactPay(send, () => {})).rejects.toSatisfy(isTxInFlight)
       expect(h.addEntry).not.toHaveBeenCalled()
     } finally {
       h.survivingHash = undefined
@@ -608,7 +608,7 @@ describe("contact send cancellation and failure identity", () => {
       .catch((e: unknown) => e)
       .finally(() => (testWalletDbs().onApply = undefined))
     expect(err).toMatchObject({ message: "quota exceeded" })
-    expect(err).not.toBeInstanceOf(TxInFlightError)
+    expect(err).not.toSatisfy(isTxInFlight)
     expect(node).not.toHaveBeenCalled()
     expect(sendOp()).toMatchObject({ state: "failed" })
     expect(sendOp()?.txHash).toBeUndefined()
@@ -624,8 +624,8 @@ describe("contact send cancellation and failure identity", () => {
       const rejection = new Error("socket closed while waiting for the mine")
       h.sendTokenSponsored.mockRejectedValueOnce(rejection)
       const thrown = await runContactPay(send, () => {}).catch((e: unknown) => e)
-      expect(thrown).toBeInstanceOf(TxInFlightError)
-      expect(thrown).toMatchObject({ txHash: "0xsubmitted", message: rejection.message })
+      expect(thrown).toSatisfy(isTxInFlight)
+      expect(thrown).toMatchObject({ data: { txHash: "0xsubmitted" }, message: rejection.message })
       // Neither failed nor dropped: the chain settles it.
       expect(sendOp()).toMatchObject({ state: "sent", txHash: "0xsubmitted" })
     } finally {

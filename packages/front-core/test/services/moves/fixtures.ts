@@ -4,7 +4,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { TxInFlightError } from "@obsidion/core/errors"
+import { inFlightError } from "@obsidion/core/errors"
 import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import { priceFeedForChainId } from "@obsidion/app-client/eth_usd_price_feed.js"
@@ -1337,7 +1337,7 @@ export function frontAccount(
         const expiresAtMs = now() + IN_FLIGHT_LIFE_MS
         const fields = { phase: "submitting" as const, l2TxHash, expiresAtMs }
         await withdrawals.apply(localId, { type: "patch", fields })
-        throw new TxInFlightError(l2TxHash, "burn sent, not yet mined")
+        throw inFlightError(l2TxHash, "burn sent, not yet mined")
       }
       const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
       await withdrawals.apply(localId, { type: "mined", ...mined })

@@ -12,7 +12,7 @@ import {
   loadRecords,
   selectHoldings,
   selectMoveState,
-  TxInFlightError,
+  isTxInFlight,
   type HoldingLine,
   type MoveDirection,
   type MoveQuote,
@@ -77,8 +77,8 @@ async function started(
   try {
     return await start(nextOperationId("withdraw"))
   } catch (error) {
-    if (!(error instanceof TxInFlightError)) throw error
-    const burn = (await session.withdrawals.all()).find((w) => w.l2TxHash === error.txHash)
+    if (!isTxInFlight(error)) throw error
+    const burn = (await session.withdrawals.all()).find((w) => w.l2TxHash === error.data.txHash)
     const move = burn && (await session.moves.get(burn.localId))
     if (!move) throw error
     return move

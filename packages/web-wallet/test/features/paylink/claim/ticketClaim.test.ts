@@ -13,7 +13,7 @@ import {
   type RegistrationTerms,
   startRuntime,
   stashClaimLink,
-  TxInFlightError,
+  inFlightError,
   WalletError,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -586,7 +586,7 @@ describe("an automatic claim that ends without a claim", () => {
   it("is none for a claim the node already has: the bell follows it", async () => {
     vi.useFakeTimers()
     const h = await harness()
-    h.fail(new TxInFlightError("0xclaim", new Error("lost")))
+    h.fail(inFlightError("0xclaim", new Error("lost")))
     h.start()
     h.ready()
     await vi.advanceTimersByTimeAsync(0)

@@ -97,7 +97,7 @@ test("a throw or rejection of a built-in error or any other Error class is banne
     'export const f = () => {\n  throw TypeError("x")\n}\n',
     "export const f = (o: string) => {\n  throw new RootKeyNotInstalledError(o)\n}\n",
     "export const f = (sdk: any) => {\n  throw new sdk.ApprovalNeededError()\n}\n",
-    "export const f = (h: string) => Promise.reject(new TxInFlightError(h, 1))\n",
+    "export const f = (h: string) => Promise.reject(new ApprovalNeededError(h))\n",
     "export const f = (reject: any) => reject(new MigrationHaltedError())\n",
   ])
     assert.equal(thrown(await lint(code)).length, 1, code)

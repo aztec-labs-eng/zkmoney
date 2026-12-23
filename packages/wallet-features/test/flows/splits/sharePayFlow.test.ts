@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import {
   requestAmountBucket,
-  TxInFlightError,
+  inFlightError,
   WalletError,
   type PaymentRequest,
 } from "@obsidion/front-core/headless"
@@ -171,7 +171,7 @@ describe("a split share's pay sheet", () => {
   it("closes once the send reached the node with no outcome, for the bell to carry", async () => {
     const { flow, pay, closed } = world()
     const { paying, send } = await pay()
-    send.reject(new TxInFlightError("0xabc", new Error("timeout")))
+    send.reject(inFlightError("0xabc", new Error("timeout")))
     await paying
     expect(closed()).toBe(1)
     expect(flow.state.get().phase).toBe("paying")

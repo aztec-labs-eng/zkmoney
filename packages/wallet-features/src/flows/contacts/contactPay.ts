@@ -12,7 +12,8 @@ import { RAIL_REGISTERED, nextOperationId } from "@obsidion/sdk"
 import {
   accountContacts,
   trackSubmission,
-  TxInFlightError,
+  inFlightError,
+  isTxInFlight,
   WalletError,
   type Contacts,
   accountKitOf,
@@ -165,7 +166,7 @@ async function sendToContactFlow(
   }
   return sendResolved(op, deps, args, resolved.l2Address, onStage, reads).catch(async (err) => {
     // A send that may still land keeps the row; one that cannot takes back the row it added.
-    if (added && !(err instanceof TxInFlightError)) {
+    if (added && !isTxInFlight(err)) {
       await bestEffort(
         "storage.unavailable",
         deps.contacts.removeEntry({ address: contact.address }),
@@ -238,8 +239,7 @@ async function sendResolved(
     // Failed only if the send never reached the node or a receipt says so; past the submit boundary
     // the operation stays sent for the chain to settle.
     const inFlight = await submission.survived(deps.wallet.node)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (inFlight) throw new TxInFlightError(inFlight, err)
+    if (inFlight) throw inFlightError(inFlight, err)
     throw err
   } finally {
     submission.stop()

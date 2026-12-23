@@ -156,7 +156,7 @@ const {
   recoverSponsoredLink,
   PUBLISH_SETTLE_MS,
 } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
-const { TxInFlightError, fixed, paylinkWindowRevert, registrationPendingError } = await import(
+const { isTxInFlight, fixed, paylinkWindowRevert, registrationPendingError } = await import(
   "@obsidion/front-core"
 )
 const { activeNamespace, switchSession } = await import("../../../../src/session/session")
@@ -772,7 +772,7 @@ describe("a link's submit boundary", () => {
     const err = await run(send)
     expect(sent).not.toHaveBeenCalled()
     expect(err).toMatchObject({ message: "quota exceeded" })
-    expect(err).not.toBeInstanceOf(TxInFlightError)
+    expect(err).not.toSatisfy(isTxInFlight)
   })
 })
 

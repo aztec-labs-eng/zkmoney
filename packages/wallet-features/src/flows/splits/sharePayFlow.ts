@@ -12,7 +12,7 @@ import {
   memoryStore,
   normalizeTag,
   requestAmountBucket,
-  TxInFlightError,
+  isTxInFlight,
   WalletError,
   type Page,
   type PaymentRequest,
@@ -183,7 +183,7 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
         }
         outcome.finish()
         // Reached the node, outcome unknown: the chain settles the operation, and the bell has it.
-        if (e instanceof TxInFlightError) return latest().close()
+        if (isTxInFlight(e)) return latest().close()
         actionFailed(telemetry.event, "contact:send", e)
         dispatch({ type: "failed", error: e })
       }

@@ -12,7 +12,7 @@ import {
   moveSendState,
   openDatabase,
   operationIndex,
-  TxInFlightError,
+  isTxInFlight,
   type MoveAttempt,
 } from "@obsidion/front-core/headless"
 import type { TxHashCallback } from "@obsidion/sdk"
@@ -87,7 +87,7 @@ describe("runMoveSend", () => {
     })
     await expect(
       runMoveSend(session, never, nodeSaying("pending"), attemptOf(session, true), "", lost),
-    ).rejects.toBeInstanceOf(TxInFlightError)
+    ).rejects.toSatisfy(isTxInFlight)
     expect(session.operations.view.get().records).toMatchObject([{ state: "sent", txHash: HASH }])
   })
 

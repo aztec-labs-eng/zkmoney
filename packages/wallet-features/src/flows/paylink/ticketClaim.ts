@@ -12,7 +12,7 @@ import {
   type Session,
   task,
   type Task,
-  TxInFlightError,
+  isTxInFlight,
   userFlowActive,
   within,
 } from "@obsidion/front-core/headless"
@@ -219,7 +219,7 @@ export function ticketClaim(
         .claim(deps, fragment)
         .catch((e: unknown) => {
           // The claim reached the node, and the bell follows it.
-          if (e instanceof TxInFlightError) return
+          if (isTxInFlight(e)) return
           if (retryable(e)) throw e
           // The review, with its Claim, is the retry: Home is asked to show it, and the error sheet
           // opens over it. A failure stays on the claim's operation; a cancel leaves none.

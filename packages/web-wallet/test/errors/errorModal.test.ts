@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { inFlightError, WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { errorCatalog, errorCopy, type ErrorEntry } from "@obsidion/wallet-features/errorCatalog"
 import { reload } from "@obsidion/wallet-features/errorCatalog.copy"
 import { LIMITS_DOCS_URL } from "../../src/lib/links"
@@ -38,6 +38,11 @@ describe("errorPayload over the catalog", () => {
 })
 
 describe("errorPayload", () => {
+  it("never offers a retry on a send that may still land", () => {
+    const sent = inFlightError("0xabc", new Error("socket closed"))
+    expect(errorPayload(sent, "test:step", { retry: step }).retry).toBeUndefined()
+  })
+
   afterEach(() => vi.unstubAllGlobals())
 
   it("keeps the frames of each cause a failure wraps in its detail", () => {

@@ -2,7 +2,7 @@
  * Every user-started transaction runs through {@link runOperation}, as one record of its session's
  * `operations` store, and everything that says whether the tab may close reads it.
  */
-import { bestEffort, TxInFlightError, WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { bestEffort, isTxInFlight, WalletError, type ErrorCode } from "@obsidion/core/errors"
 import type {
   OperationEvent,
   OperationKind,
@@ -78,7 +78,7 @@ export interface OperationHandle {
   sent(txHash: string): Promise<void>
   /**
    * The flow returns with its transaction sent but not yet included: the chain settles the record
-   * instead of the flow. Only `runBurn` returns this way; other flows throw `TxInFlightError`.
+   * instead of the flow. Only `runBurn` returns this way; other flows throw `inFlightError`.
    */
   leaveToChain(txHash: string | undefined): void
 }
@@ -89,8 +89,8 @@ export type RunSession = Pick<Session, "operations"> & { page: Pick<Page, "prove
 /**
  * Run `run` as one user operation, behind the single-flight gate: it is `local` until it holds the
  * hash, and settles when `run` resolves. A failure before proving began, or a cancel, sent
- * nothing, so the record goes; a transfer's record stays failed, quietly, unless cancelled. A
- * `TxInFlightError` leaves it `sent` for the chain; any other failure is definite, and fails it
+ * nothing, so the record goes; a transfer's record stays failed, quietly, unless cancelled. An
+ * `operation.inFlight` leaves it `sent` for the chain; any other failure is definite, and fails it
  * even once sent. The record begins ahead of the gate, so the bell lists the operation while a
  * background proof finishes first.
  */
@@ -217,8 +217,8 @@ async function operate<T>(
       failure: { code: failureCodeOf(err) },
       at: page.now(),
     } as const
-    if (err instanceof TxInFlightError) {
-      await toChain(err.txHash)
+    if (isTxInFlight(err)) {
+      await toChain(err.data.txHash)
     } else if (record?.state === "sent") {
       // The flow saw the chain turn it down: its failure is the specific one.
       await apply(failed)

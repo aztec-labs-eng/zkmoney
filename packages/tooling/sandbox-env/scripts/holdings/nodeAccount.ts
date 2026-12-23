@@ -20,7 +20,8 @@ import {
   l1ExecutorReads,
   skyEscrowExecutors,
   skyEscrowMoveBurns,
-  TxInFlightError,
+  inFlightError,
+  isTxInFlight,
   type BurnRequest,
   type BurnResult,
   type L1Call,
@@ -145,11 +146,11 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
         },
       )
       const { txHash, blockNumber } = await sent.txPromise
-      if (blockNumber === undefined) throw new TxInFlightError(txHash, "burn sent, not yet mined")
+      if (blockNumber === undefined) throw inFlightError(txHash, "burn sent, not yet mined")
       await withdrawals.apply(localId, { type: "mined", l2TxHash: txHash, blockNumber })
       return { txHash, blockNumber }
     } catch (error) {
-      if (error instanceof TxInFlightError) throw error
+      if (isTxInFlight(error)) throw error
       // No hash saved, or the node refused the burn for a tx it holds: this one never went out.
       if (!stamped || conflictingPendingTx(error)) {
         await bestEffort("unknown", withdrawals.remove(localId))
@@ -160,7 +161,7 @@ export function nodeAccount(deps: NodeAccountDeps): MovesAccount {
         "unknown",
         wallet.node.getTxReceipt(TxHash.fromString(stamped)),
       )
-      if (!receipt || !isFailedSubmission(receipt)) throw new TxInFlightError(stamped, error)
+      if (!receipt || !isFailedSubmission(receipt)) throw inFlightError(stamped, error)
       const fields = { phase: "failed" as const, failure: toFailure(error, "withdrawal.failed") }
       await bestEffort("unknown", withdrawals.apply(localId, { type: "patch", fields }))
       throw error

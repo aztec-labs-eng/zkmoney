@@ -11,7 +11,7 @@ import { SheetHeader } from "../parts/SheetHeader/SheetHeader"
  */
 import { useRef, useState } from "react"
 import { WalletError } from "@obsidion/core/errors"
-import { TxInFlightError } from "@obsidion/front-core"
+import { isTxInFlight } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { ConfirmationSheetDetailRow, PrimaryGradientButton } from "@obsidion/web-ds"
@@ -87,7 +87,7 @@ export function LinkRecoverModal({
         return
       }
       // At the node already: back to the form is an invitation to send it twice.
-      if (e instanceof TxInFlightError) return
+      if (isTxInFlight(e)) return
       actionFailed(analytics.fireEvent, ACTION_TAG[action], e)
       if (left.current) return
       setPhase("form")

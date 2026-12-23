@@ -80,6 +80,8 @@ export const errorCatalog = {
   "withdrawal.stepUnfinished": failure,
   "operation.running": { ...failure, words: copy["operation.running"] },
   "operation.sent": { ...failure, words: copy["operation.sent"] },
+  // A second send can pay twice.
+  "operation.inFlight": { ...failure, retry: "none" },
   "sponsorship.paused": {
     ...notice,
     title: titles["sponsorship.paused"],

@@ -14,7 +14,7 @@ Features move in from `packages/web-wallet/src/ui/<x>/`. `token` holds a token's
 
 ## Where it sits
 
-Above `@obsidion/front-core` and `@obsidion/sdk`, below `web-wallet`. It reaches front-core through `@obsidion/front-core/headless`, and a hook file in `src/flows/` also through `./react`, never through the root or `./assets`. Only a hook file imports React, and only `src/flows/` imports runtime values of front-core and the SDK. `react` is an optional peer dependency, since only the hooks need it. Every other file imports them, and `src/flows/`, for types only: Metro cannot resolve front-core's `.js` import specifiers, so a runtime import there fails `pnpm test:hermes`. A runtime value a Selector needs, such as `TxInFlightError`, lives in `@obsidion/core`. Its dependencies are declared in `package.json`, so `pnpm graph:check` fails if one of them ever imports it back.
+Above `@obsidion/front-core` and `@obsidion/sdk`, below `web-wallet`. It reaches front-core through `@obsidion/front-core/headless`, and a hook file in `src/flows/` also through `./react`, never through the root or `./assets`. Only a hook file imports React, and only `src/flows/` imports runtime values of front-core and the SDK. `react` is an optional peer dependency, since only the hooks need it. Every other file imports them, and `src/flows/`, for types only: Metro cannot resolve front-core's `.js` import specifiers, so a runtime import there fails `pnpm test:hermes`. A runtime value a Selector needs, such as `isTxInFlight`, lives in `@obsidion/core`. Its dependencies are declared in `package.json`, so `pnpm graph:check` fails if one of them ever imports it back.
 
 ## Layout
 
