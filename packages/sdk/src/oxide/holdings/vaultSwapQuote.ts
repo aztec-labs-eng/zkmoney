@@ -99,7 +99,7 @@ export async function quoteVaultSwap(
       from.deployment,
       source,
       withMoveFee(source, fee, compiled.route),
-      { executed: amount, relayerTip: 0n },
+      amount,
     )
     return { ...floors, amount, fee, routed, assetOut, expectedOut }
   } catch (error) {
