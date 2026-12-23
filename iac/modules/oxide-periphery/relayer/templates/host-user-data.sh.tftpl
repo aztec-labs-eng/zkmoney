@@ -1,0 +1,96 @@
+#!/bin/bash
+set -euo pipefail
+dnf install -y docker awscli-2 xfsprogs nodejs24
+systemctl enable --now docker
+mkdir -p /etc/aztec-relay ${mount}
+chmod 0700 /etc/aztec-relay ${mount}
+
+# Nitro exposes an attached EBS volume under an NVMe name. Match its serial,
+# rather than assuming the requested /dev/sdf device name survives attachment.
+device=""
+for attempt in $(seq 1 180); do
+  device=$(lsblk -dn -o NAME,SERIAL | awk -v id='${volume_id}' '{ serial=$2; gsub("-", "", serial); if (serial == id) print "/dev/"$1 }')
+  if [ -n "$device" ]; then break; fi
+  sleep 5
+done
+test -n "$device"
+if ! blkid "$device" >/dev/null 2>&1; then mkfs.xfs -f "$device"; fi
+uuid=$(blkid -s UUID -o value "$device")
+echo "UUID=$uuid ${mount} xfs defaults,nofail 0 2" >> /etc/fstab
+mount ${mount}
+chmod 0700 ${mount}
+
+cat > /etc/aztec-relay/bootstrap.json <<'JSON'
+${bootstrap}
+JSON
+chmod 0600 /etc/aztec-relay/bootstrap.json
+cat > /usr/local/bin/aztec-relay-host.mjs <<'JS'
+${host}
+JS
+chmod 0755 /usr/local/bin/aztec-relay-host.mjs
+
+%{ for service in services ~}
+cat > /usr/local/bin/${service.name}-run.sh <<'SH'
+#!/bin/bash
+set -euo pipefail
+image=$(cat /run/${service.name}/image)
+# The release pins the image by digest, so a copy on the host is the image.
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+%{ if service.ecr ~}
+  aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin "$(printf '%s' "$image" | cut -d/ -f1)"
+%{ endif ~}
+  docker pull "$image"
+fi
+exec docker run --rm --name ${service.name} --network host --env-file /run/${service.name}/runtime.env \
+  --volume ${mount}:/data \
+  --log-driver awslogs --log-opt awslogs-region=${region} \
+  --log-opt awslogs-group=${log_group} "$image"${service.command}
+SH
+chmod 0755 /usr/local/bin/${service.name}-run.sh
+cat > /etc/systemd/system/${service.name}.service <<'UNIT'
+[Unit]
+Description=${service.description}
+After=docker.service network-online.target${service.after}
+Requires=docker.service
+Wants=network-online.target${service.after}
+RequiresMountsFor=${mount}
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=10
+RuntimeDirectory=${service.name}
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/node-24 /usr/local/bin/aztec-relay-host.mjs prepare ${service.name}
+ExecStart=/usr/local/bin/${service.name}-run.sh
+ExecStop=/usr/bin/docker stop ${service.name}
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+%{ endfor ~}
+cat > /etc/systemd/system/aztec-relay-probe.service <<'UNIT'
+[Unit]
+Description=Publish the host's health
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node-24 /usr/local/bin/aztec-relay-host.mjs probe
+UNIT
+cat > /etc/systemd/system/aztec-relay-probe.timer <<'UNIT'
+[Unit]
+Description=Check the host every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+Unit=aztec-relay-probe.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now aztec-relay-probe.timer
+# The services stay disabled: the release workflow starts them once their secrets are seeded.

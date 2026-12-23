@@ -9,16 +9,16 @@ Each target's [`targets/<target>.json`](../../targets/README.md) names its tier,
 | Resource | Name | Notes |
 | --- | --- | --- |
 | Resolver | `zkmoney-resolver-<target>-<operator_id>` | The CCIP-read gateway at `https://<operator_id>.<tier zone>`, or `https://<operator_id>.<target>.<tier zone>` for `devnext` |
-| Relayers | `zkmoney-relayer-<target>-<relayer_id>` | One host per relayer ID |
+| Relayers | `zkmoney-relayer-<target>-<relayer_id>` | One aztec-relay relayer host per relayer ID, and its prover node host when its release has one ([relayer unit](../modules/oxide-periphery/relayer/README.md)). prod runs no relayer |
 | L1 observer | `zkmoney-l1-observer-<target>` | The Lambda, its schedule, alarms and dashboard |
 | OTel collector | `oxide-otel-collector-zkmoney-<target>` | Receives the services' metrics and writes them to the CloudWatch `Oxide` namespace |
-| ECR repositories | `zkmoney-oxide-relayer-<target>`, `zkmoney-resolver-service-<target>`, `zkmoney-l1-observer-<target>` | One per service image, published at `/obsidion/<tier>/facts/oxide-periphery/<target>/images/<image>/repository-url` |
+| ECR repositories | `zkmoney-aztec-relayer-<target>`, `zkmoney-resolver-service-<target>`, `zkmoney-l1-observer-<target>` | One per service image, published at `/obsidion/<tier>/facts/oxide-periphery/<target>/images/<image>/repository-url`. `zkmoney-oxide-relayer-<target>` stays for the draining oxide-relayers |
 | Secrets Manager | `zkmoney/<target>/shared/{l1-rpc-url,l1-metrics-rpc-url,aztec-node-api-key}` | The services' shared secrets. An operator writes them ([below](#write-the-shared-secrets)) |
 | SSM parameters | `/obsidion/<tier>/facts/oxide-periphery/<target>/release/*` | Each service's release record ([Releases](#releases)) |
 
 The services run in the tier's app VPC. The resolver's CloudFront certificate and WAF are in `us-east-1`; everything else is in `eu-west-2`.
 
-The observer and the relayers read the Aztec node URLs from `/obsidion/<tier>/oxide-periphery/<target>/deploy/AZTEC_NODE_URL` and `deploy/l2/<rollup>/L2_AZTEC_NODE_URL`, which the deployer writes. They read them without decryption, so these two must be String parameters.
+The observer reads the Aztec node URLs from `/obsidion/<tier>/oxide-periphery/<target>/deploy/AZTEC_NODE_URL` and `deploy/l2/<rollup>/L2_AZTEC_NODE_URL`, which the deployer writes. It reads them without decryption, so these two must be String parameters. A relayer scans its own prover node, or the node whose URL is in the String parameter that its release names. It sends no API key, so that node must need none.
 
 ## What differs per target
 
@@ -29,12 +29,11 @@ Every difference is in [`services.tf`](services.tf).
 | Resolver gateway host | `<op>.dev.zk.money` | `<op>.devnext.dev.zk.money` | `<op>.staging.zk.money` | `<op>.zk.money` |
 | Gateway reserved and provisioned concurrency | 60, 0 | 60, 0 | 60, 0 | 100, 14 |
 | Gateway API rate and burst | 5/s, 10 | 5/s, 10 | 5/s, 10 | 5/s, 50 |
-| Relayers execute unprofitable operations | yes | yes | yes | no relayer |
 | Observer token alarms | TST, sUSDS | all tokens | all tokens | all tokens |
 | Metrics forwarded to the global Aztec collector | yes | no | yes | yes |
 | Permissions boundary on the services' IAM roles | none | none | none | the prod deploy role's |
 
-The gateway's origin is `origin-<op>` on the same domain. The gateway values are the `resolverGateway` field of Oxide's profiles. The relayer and observer values are `allowUnprofitableRelayer` and `l1ObserverTokenSymbols` in each target's `oxidePeriphery`, and the forwarding is its `globalMetricsEnabled`. In prod, the deploy role can only create roles that carry its own boundary ([`iac/accounts/prod`](../accounts/prod/README.md)), so the root gives each prod role that boundary. The alarms notify the tier's alert topic (`/obsidion/<tier>/facts/observability/alert-topic-arn`).
+The gateway's origin is `origin-<op>` on the same domain. The gateway values are the `resolverGateway` field of Oxide's profiles. The observer value is `l1ObserverTokenSymbols` in each target's `oxidePeriphery`, and the forwarding is its `globalMetricsEnabled`. A relayer's prover node joins the target's `network` with its `l1ChainId` and the `registryAddress` of its `oxidePeriphery.chain`. In prod, the deploy role can only create roles that carry its own boundary ([`iac/accounts/prod`](../accounts/prod/README.md)), so the root gives each prod role that boundary. The alarms notify the tier's alert topic (`/obsidion/<tier>/facts/observability/alert-topic-arn`).
 
 At a switch-over, check the gateway host against the gateway URL that the target's app manifest and the on-chain resolver entry carry before you stop oxide's gateway.
 
@@ -48,15 +47,15 @@ aws secretsmanager put-secret-value --region eu-west-2 --secret-id zkmoney/$TARG
 aws secretsmanager put-secret-value --region eu-west-2 --secret-id zkmoney/$TARGET/shared/aztec-node-api-key --secret-string "$AZTEC_NODE_API_KEY"
 ```
 
-Each resolver and relayer also has secret containers of its own, listed in its `env.json`. The deployer's provision stages write those, by the ARNs in `terraform output -json resolver` and `relayers`.
+Each resolver and relayer also has secret containers of its own, listed in its `env.json`. The deployer's provision stages write the resolver's, by the ARNs in `terraform output -json resolver`. A relayer's release creates and funds its keys.
 
 ## Releases
 
-Each service has its own release input: `resolver` (the operator ID and, once its image and contracts exist, the gateway), `relayers` (keyed by relayer ID) and `l1_observer`. A run sets only the service it releases. After every apply, the root records each release as JSON at `/obsidion/<tier>/facts/oxide-periphery/<target>/release/{resolver,l1-observer,relayer/<id>}`. The next run reads those records and uses them for every service it does not set.
+Each service has its own release input: `resolver` (the operator ID and, once its image and contracts exist, the gateway), `relayers` (keyed by relayer ID) and `l1_observer`. A run sets only the service it releases. After every apply, the root records each release as JSON at `/obsidion/<tier>/facts/oxide-periphery/<target>/release/{resolver,l1-observer,aztec-relayer/<id>}`. The next run reads those records and uses them for every service it does not set. A record at `release/relayer/<id>` is a draining oxide-relayer's: the root no longer manages it, and it keeps a new relayer from taking that ID.
 
 So a run that sets one service plans changes to that service and its record only. A run that sets nothing changes no service: the recorded JSON equals what was applied, so the plan is empty. Releasing the same inputs again also plans no change.
 
-A record is written only after the services apply, so a failed run leaves the previous one. `prevent_destroy` on the records, the gateway and observer functions and each relayer's namespace stops any plan that would remove a service whose record went missing. Removing a service is a reviewed code change.
+A record is written only after the services apply, so a failed run leaves the previous one. `prevent_destroy` on the records, the gateway and observer functions and each relayer's state volume stops any plan that would remove a service whose record went missing. Removing a service is a reviewed code change.
 
 ### Release one service
 
@@ -72,7 +71,7 @@ terraform show -json /tmp/release.tfplan \
 terraform apply /tmp/release.tfplan
 ```
 
-Every changed address must start with the service's module, here `module.oxide_periphery.module.observer`, or be its record, `aws_ssm_parameter.release["l1-observer"]`. A relayer release is `{ "relayers": { "<relayer_id>": { "image_digest", "portal", "major_version", "rollup_version", "manifest_url", "aztec_node_url_parameter", "policy" } } }`, under `module.oxide_periphery.module.relayer["<relayer_id>"]`. Its record is `aws_ssm_parameter.relayer_release["<relayer_id>"]`, which waits only for the relayers. The relayer stage and the gateway release plan with `-target` on their service's module, its record and its collector rule, so drift in the other services doesn't block them. The other stages plan the whole root. A gateway release is `{ "resolver": { "operator_id", "gateway": { "image_digest", "name_registry_address", "resolver_address", "deposit_token_addresses" } } }`, under `module.oxide_periphery.module.resolver[0]`. Its record is `aws_ssm_parameter.release["resolver"]`. That resource also holds the observer's record, so it waits only for the resolver and the observer's function, not for the observer's alarms and dashboard. A relayer starts disabled; its operator starts `oxide-relayer.service` on the host after reviewing the release.
+Every changed address must start with the service's module, here `module.oxide_periphery.module.observer`, or be its record, `aws_ssm_parameter.release["l1-observer"]`. A relayer release is `{ "relayers": { "<relayer_id>": { "image_digest", "relay_ledger", "relay_vault", "oxide_withdrawer", "enclave_url", "aztec_node_url_parameter", "prover" } } }`, under `module.oxide_periphery.module.aztec_relayer["<relayer_id>"]`. Its record is `aws_ssm_parameter.aztec_relayer_release["<relayer_id>"]`, which waits only for the relayers. The relayer release plans with `-target` on its module and its record, and the gateway release on its module, its record and its collector rule, so drift in the other services doesn't block them. The other stages plan the whole root. A gateway release is `{ "resolver": { "operator_id", "gateway": { "image_digest", "name_registry_address", "resolver_address", "deposit_token_addresses" } } }`, under `module.oxide_periphery.module.resolver[0]`. Its record is `aws_ssm_parameter.release["resolver"]`. That resource also holds the observer's record, so it waits only for the resolver and the observer's function, not for the observer's alarms and dashboard. A relayer's hosts boot with their services disabled. Its release workflow starts them once it has created and funded the keys ([relayer unit](../modules/oxide-periphery/relayer/README.md#release)).
 
 Push each image to its repository under a tag, then release it by digest. Runs for one target must not overlap: give every workflow that applies this root one concurrency group for the target.
 
@@ -99,9 +98,9 @@ A target's first observer release is its switch-over: the release creates the La
 
 This rehearsal has not run yet. It needs the dev account's credentials. Record each plan's changed addresses as evidence.
 
-1. Apply without releases. A second plan must show no changes. Write the shared secrets.
+1. Apply without releases. In a target that ran an oxide-relayer, this apply takes it out of the state ([the first apply of each target](../modules/oxide-periphery/relayer/README.md#the-first-apply-of-each-target)). A second plan must show no changes. Write the shared secrets.
 2. Bring up the resolver and release its gateway, as above. Each plan may change only the resolver and its record.
 3. Release the observer with an image digest. The plan may change only `module.observer` and `release["l1-observer"]`.
-4. Release a relayer. The plan may change only `module.relayer["<relayer_id>"]` and its record.
+4. Release a relayer. The plan may change only `module.aztec_relayer["<relayer_id>"]` and its record.
 5. Release the observer again with a new digest, then the relayer again. Each plan must leave the resolver and the other service unchanged.
 6. Plan without releases. It must show no changes.

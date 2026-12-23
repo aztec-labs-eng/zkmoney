@@ -62,25 +62,33 @@ variable "resolver_gateway_capacity" {
 }
 
 variable "relayers" {
-  description = "Release of each relayer, keyed by relayer ID."
+  description = "Release of each relayer, keyed by relayer ID: its image, the contracts and enclave of the deployment it serves, and its prover node."
   type = map(object({
     image_digest             = string
-    portal                   = string
-    major_version            = string
-    rollup_version           = string
-    manifest_url             = string
-    aztec_node_url_parameter = string
-    policy = optional(object({
-      payoutTokens   = optional(list(string))
-      excludePortals = optional(list(string))
-    }), {})
+    relay_ledger             = string
+    relay_vault              = string
+    oxide_withdrawer         = string
+    enclave_url              = string
+    aztec_node_url_parameter = optional(string)
+    prover = optional(object({
+      instance_type           = string
+      data_volume_gb          = number
+      agents                  = number
+      rollup_version          = string
+      proof_submission_target = string
+      proving_seconds         = number
+    }))
   }))
   default = {}
 }
 
-variable "relayer_allow_unprofitable" {
-  description = "Dev only: relayers execute L1 operations whose payout is below gas cost."
-  type        = bool
+variable "aztec_network" {
+  description = "The target's Aztec network, which a relayer's prover node joins: the target's network, l1ChainId and oxidePeriphery.chain.registryAddress (targets/<target>.json)."
+  type = object({
+    name             = string
+    l1_chain_id      = number
+    registry_address = string
+  })
 }
 
 variable "l1_observer" {
