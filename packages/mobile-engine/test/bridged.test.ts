@@ -37,6 +37,7 @@ const bridgedWith = (over: Partial<BridgedDeps> = {}, records?: OperationRecord[
     book: { upsertL1WalletContact: async () => ({} as never) },
     madeLink: () => undefined,
     payout: { arrival: async () => undefined, coins: async () => [], etherfi: async () => false },
+    investLine: () => undefined,
     ...over,
   })
 
@@ -164,6 +165,7 @@ describe("the payment an earlier page left", () => {
       book: { upsertL1WalletContact: async () => ({} as never) },
       madeLink: () => undefined,
       payout: { arrival: async () => undefined, coins: async () => [], etherfi: async () => false },
+      investLine: () => undefined,
     })
     /** A $25 send to @bob begun at `at`, paying the request `requestId`, then moved by `events`. */
     const pays = async (requestId: string | undefined, at: number, ...events: OperationEvent[]) => {
@@ -190,18 +192,34 @@ describe("the payment an earlier page left", () => {
     /** A $25 send to @bob begun at `at`, then moved by `events`. */
     const send = (at: number, ...events: OperationEvent[]) => pays(undefined, at, ...events)
     /** A $25 withdrawal to `RECIPIENT` begun at `at`, then moved by `events`. */
-    const withdraw = async (at: number, ...events: OperationEvent[]) => {
+    const withdraw = (at: number, ...events: OperationEvent[]) =>
+      withdrawing({ amount: "25", tokenSymbol: "DAI" }, at, ...events)
+    /** A withdrawal of 0.05 WETH from Invest to `RECIPIENT`, unwrapped to ETH on release. */
+    const withdrawEth = (at: number, ...events: OperationEvent[]) =>
+      withdrawing(
+        {
+          amount: "0.05",
+          tokenSymbol: "WETH",
+          executorUnwrap: { executor: `0x${"ee".repeat(20)}`, nonce: "0x1" },
+        },
+        at,
+        ...events,
+      )
+    const withdrawing = async (
+      over: Partial<WithdrawalRecord>,
+      at: number,
+      ...events: OperationEvent[]
+    ) => {
       const operationId = `withdraw-${at}`
-      await operations.begin({ operationId, flow: "withdraw", summary: "$25 to Ethereum" }, at)
+      await operations.begin({ operationId, flow: "withdraw", summary: "to Ethereum" }, at)
       await withdrawals.create({
         localId: operationId,
         operationId,
         networkId: "1",
         recipient: RECIPIENT,
-        amount: "25",
-        tokenSymbol: "DAI",
         phase: "submitting",
         startTime: at,
+        ...over,
       } as OnNetwork<WithdrawalRecord>)
       for (const event of events) await operations.apply(operationId, event)
     }
@@ -216,7 +234,7 @@ describe("the payment an earlier page left", () => {
       for (const event of [PROVED, SENT]) await operations.apply(id, event)
     }
     return {
-      ...{ operations, paylinks, send, pays, withdraw, moveOut },
+      ...{ operations, paylinks, send, pays, withdraw, withdrawEth, moveOut },
       lastPayment: () => lastPayment(PAGE),
     }
   }
@@ -266,6 +284,17 @@ describe("the payment an earlier page left", () => {
       step: "sending",
       since: 2_000,
       restored: true,
+    })
+  })
+
+  it("rebuilds an Invest withdrawal as one, so its Try again never pays its ETH figure in dollars", async () => {
+    const earlier = account()
+    await earlier.withdrawEth(1_000, PROVED, SENT)
+    expect(await earlier.lastPayment()).toMatchObject({
+      kind: "investWithdraw",
+      flow: "withdraw",
+      amount: "0.05",
+      address: RECIPIENT,
     })
   })
 

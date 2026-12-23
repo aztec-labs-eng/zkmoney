@@ -1,0 +1,194 @@
+import addressCopy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
+import sheetCopy from "@obsidion/wallet-features/deposit/InvestDepositSheet/InvestDepositSheet.copy"
+import type {
+  EngineFailure,
+  EngineInvestLine,
+  InvestDepositOffer,
+} from "@obsidion/mobile-engine/protocol"
+import { useEffect, useState, useSyncExternalStore } from "react"
+import { StyleSheet, View } from "react-native"
+import {
+  Button,
+  Card,
+  CoinIcon,
+  DetailRows,
+  GradientSpinner,
+  Qr,
+  radius,
+  ScreenHeader,
+  size,
+  space,
+  Text,
+  usePalette,
+  type DetailItem,
+} from "@obsidion/mobile-ds"
+import { useCopy } from "../../hooks/useCopy"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { fill } from "../../logic/fill/fill"
+import { investDepositStage } from "../../logic/invest/invest"
+import { AddressText } from "../DepositScreen/DepositScreen"
+import { copy as depositCopy } from "../DepositScreen/DepositScreen.copy"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { ProgressStep } from "../ProgressStep/ProgressStep"
+import { copy } from "./InvestDepositScreen.copy"
+
+/** The hand-out reports its own error, so the page says only that it failed. */
+const ADDRESS_FAILED: EngineFailure = { code: "unknown" }
+
+interface Props {
+  engine: EngineClient
+  /** The investing asset the deposit buys. */
+  line: EngineInvestLine
+  /** Back to the page it opened over: Invest, or Add money. */
+  onBack(): void
+  /** The tab the page opened over, which the button after the deposit names and opens. */
+  tabName: string
+  onTab(): void
+}
+
+/**
+ * An investing asset's deposit address, as the web's Invest deposit sheet hands it out, and the
+ * deposit to it as it arrives in Invest. Where the asset wraps ETH, the address takes ETH.
+ */
+export function InvestDepositScreen({ engine, line, onBack, tabName, onTab }: Props) {
+  const [offer, setOffer] = useState<InvestDepositOffer>()
+  const [failure, setFailure] = useState<EngineFailure>()
+  const [attempt, setAttempt] = useState(0)
+  const [copied, setCopied] = useState(false)
+  const { copied: justCopied, copyText } = useCopy()
+  const { color } = usePalette()
+  // Subscribing makes the page watch L1 for the address's funds.
+  const store = engine.store("investDeposit")
+  const held = useSyncExternalStore(store.subscribe, store.get)
+
+  useEffect(() => {
+    let current = true
+    void engine.request("investDeposit", { id: line.id }).then((reply) => {
+      if (!current) return
+      if (reply.ok) setOffer(reply.value)
+      else setFailure(reply.failure)
+    })
+    return () => {
+      current = false
+    }
+  }, [engine, line.id, attempt])
+
+  const view = offer && held?.id === line.id ? held : undefined
+  const stage = investDepositStage(copied, view)
+  const coin = offer?.coin ?? line.symbol
+  const network = depositCopy.ethereum
+  const minutes = offer ? String(offer.minutes) : ""
+  const shown = failure ?? (view?.failed ? ADDRESS_FAILED : undefined)
+  const retry = () => {
+    setFailure(undefined)
+    setOffer(undefined)
+    setAttempt((n) => n + 1)
+  }
+  const title =
+    stage === "added"
+      ? fill(depositCopy.view.added.title, { credited: view?.arrived ?? "" })
+      : stage === "copy"
+      ? fill(depositCopy.view.copy.title, { symbol: coin, network })
+      : stage === "waiting"
+      ? fill(depositCopy.view.waiting.title, { symbol: coin })
+      : stage === "limit"
+      ? fill(depositCopy.view.stuck.title, { symbol: coin })
+      : fill(depositCopy.view.arriving.title, { symbol: coin })
+  const lead =
+    stage === "added"
+      ? copy.added
+      : stage === "limit"
+      ? fill(addressCopy.spotted.limit, { limit: offer?.max ?? "" })
+      : stage === "arriving"
+      ? fill(addressCopy.spotted.arriving, { amount: view?.arriving ?? "" })
+      : depositCopy.view[stage].lead
+
+  const showsAddress = stage === "copy" || stage === "waiting"
+  const details: DetailItem[] = !offer
+    ? []
+    : showsAddress
+    ? [
+        [sheetCopy.limits.max, offer.max],
+        [sheetCopy.limits.fee, offer.fee],
+        [sheetCopy.limits.arrival, fill(sheetCopy.limits.arrivalMinutes, { minutes })],
+      ]
+    : view?.arrived
+    ? [[depositCopy.youGot, view.arrived]]
+    : view?.arriving
+    ? [[depositCopy.youGet, view.arriving]]
+    : []
+
+  return (
+    <>
+      <ScreenHeader
+        title={fill(copy.title, { coin })}
+        backLabel={depositCopy.back}
+        onBack={onBack}
+      />
+      <View style={styles.hero}>
+        <CoinIcon symbol={coin} chain="ethereum" size={size.sheetAvatar} />
+        <Text variant="heading" align="center">
+          {title}
+        </Text>
+        <Text tone="secondary" align="center">
+          {lead}
+        </Text>
+      </View>
+      {shown && <FailureMessage failure={shown} reports={engine.reports} onRetry={retry} />}
+      {!shown && !view?.address && (
+        <View style={styles.hero}>
+          <GradientSpinner />
+        </View>
+      )}
+      {offer && view?.address && showsAddress && (
+        <Card padding={space[24]} style={styles.card}>
+          <View style={[styles.qr, { backgroundColor: color.white }]}>
+            <Qr value={view.address} size={size.qr} label={depositCopy.code} />
+          </View>
+          <AddressText address={view.address} />
+          <Text variant="caption" tone="secondary" align="center">
+            {coin === offer.symbol
+              ? fill(sheetCopy.direct, { coin })
+              : fill(sheetCopy.wrapped, { coin, symbol: offer.symbol })}
+          </Text>
+          <View style={styles.button}>
+            <Button
+              icon={justCopied ? "check" : "copy"}
+              buttonStyle={copied ? "secondary" : "gradient"}
+              title={
+                justCopied ? depositCopy.copied : copied ? depositCopy.copyAgain : depositCopy.copy
+              }
+              onPress={() =>
+                void copyText("address", view.address!).then((ok) => ok && setCopied(true))
+              }
+            />
+          </View>
+        </Card>
+      )}
+      {(stage === "arriving" || stage === "added") && (
+        <Card padding={space[24]} style={styles.card}>
+          <View>
+            <ProgressStep state="done" title={fill(depositCopy.steps.received, { network })} />
+            <ProgressStep
+              state={stage === "added" ? "done" : "now"}
+              title={stage === "added" ? depositCopy.steps.moved : depositCopy.steps.moving}
+              line={stage === "arriving" ? fill(depositCopy.minutesLeft, { minutes }) : undefined}
+            />
+            <ProgressStep state={stage === "added" ? "done" : "next"} title={copy.inInvest} last />
+          </View>
+          <View style={styles.button}>
+            <Button title={fill(depositCopy.backTo, { tab: tabName })} onPress={onTab} />
+          </View>
+        </Card>
+      )}
+      {details.length > 0 && <DetailRows rows={details} />}
+    </>
+  )
+}
+
+const styles = StyleSheet.create({
+  hero: { alignItems: "center", gap: space[8] },
+  card: { gap: space[16] },
+  qr: { alignSelf: "center", padding: space[8], borderRadius: radius[12] },
+  button: { alignSelf: "stretch" },
+})

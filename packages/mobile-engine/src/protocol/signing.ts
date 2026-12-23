@@ -13,6 +13,7 @@ export const signedRequests = {
   claimPaylink: true,
   cancelPaylink: true,
   withdraw: true,
+  investWithdraw: true,
   moveSavings: true,
   keyAddSign: true,
 } as const satisfies {

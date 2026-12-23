@@ -113,6 +113,14 @@ export function shownUnfunded(
     ?.sipaAddress
 }
 
+/** Whole minutes until a deposit sent now is in the wallet. */
+export async function arrivalMinutes(session: Pick<Session, "wallet" | "page">): Promise<number> {
+  const grid = await session.wallet.ready().then((wallet) => loadArrivalGrid(wallet.node))
+  return depositArrivalMinutes(
+    depositArrivalSeconds({ nowSeconds: session.page.now() / 1000, ...grid }),
+  )
+}
+
 export interface AccountDeposits {
   tokens(): Promise<DepositToken[]>
   address(token: string): Promise<DepositOffer>
@@ -146,13 +154,12 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       if (!picked) throw new WalletError("invariant", `no deposit takes ${token}`)
       const row = settlementOf(tokens, picked)
       // Reads first: a failed read leaves no derived address unseen.
-      const [facts, grid, tuple] = await Promise.all([
+      const [facts, minutes, tuple] = await Promise.all([
         loadDepositDisplayFacts(page, picked),
-        session.wallet.ready().then((wallet) => loadArrivalGrid(wallet.node)),
+        arrivalMinutes(session),
         page.chain.oxideTuple.read(),
       ])
       const now = page.now()
-      const seconds = depositArrivalSeconds({ nowSeconds: now / 1000, ...grid })
       // The published limit, as the web shows it. The portal's cap sits above it to leave room for
       // a swap or fees.
       const max = formatPublicLimit()
@@ -170,7 +177,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
           fee: usdFigure(formatUnits(target.fee ?? 0n, row.decimals)),
           min: least === undefined ? MINIMUM_DEPOSIT : usdFigure(formatUnits(least, row.decimals)),
           max,
-          minutes: depositArrivalMinutes(seconds),
+          minutes,
         }
       }
       const records = await loadRecords(session.sipaDeposits.view)
@@ -182,7 +189,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
         fee: usdFigure(facts.fee),
         min: MINIMUM_DEPOSIT,
         max,
-        minutes: depositArrivalMinutes(seconds),
+        minutes,
       }
     },
     // Subscribed through the pipeline's `observedAt`, so the check reads L1 while the app watches.

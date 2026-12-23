@@ -163,6 +163,8 @@ export const opacity = {
   idle: 0.8,
   /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
   shimmerBase: 0.55,
+  /** The top of the fade under a price chart's line, as the web's chart draws it. */
+  chartFade: 0.22,
   /**
    * The page's color over the page while the search dock's menu or search is open, where the page
    * does not blur. Nearly opaque, since the search's results sit on it.
@@ -177,6 +179,10 @@ export const opacity = {
 export const size = {
   /** A button's height. */
   cta: 48,
+  /** A price chart's height, its line's width and its marked price's dot's radius. */
+  chart: 180,
+  chartLine: 2,
+  chartDot: 4,
   field: 48,
   /** The top bar's square buttons and its search. */
   iconButton: 40,
@@ -319,6 +325,8 @@ export const skeleton = {
   amount: { width: 72, height: 14 },
   /** Wallet's balance figure. */
   balance: { width: 190, height: 44 },
+  /** An investing asset's price on Invest. */
+  price: { width: 140, height: 28 },
   /** A Shimmer's light, as a share of the Shimmer's width. */
   light: 0.5,
   /** A GlyphShimmer's light, as a share of the figure's width. */

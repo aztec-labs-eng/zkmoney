@@ -34,6 +34,8 @@ function session() {
       chats: memoryStore({ byTag: {}, nonContact: [], complete: true }).readonly,
       deposits: memoryStore({ records: [], loaded: true, failed: false }).readonly,
       savings: memoryStore({ shown: false, complete: true, lines: [] }).readonly,
+      invest: memoryStore({ available: false, complete: true, failed: false, lines: [] }).readonly,
+      investDeposit: memoryStore(undefined).readonly,
       fasterOffer: memoryStore({ loading: false }).readonly,
       requestLink: memoryStore(undefined).readonly,
       keyAdd: memoryStore({ screen: "loading" as const }).readonly,
@@ -44,6 +46,7 @@ function session() {
       claimPaylink: async () => ({ txHash: "0x3" }),
       cancelPaylink: async () => ({ txHash: "0x5" }),
       withdraw: async () => ({ txHash: "0x4" }),
+      investWithdraw: async () => ({ txHash: "0x7" }),
       moveSavings: async () => ({ txHash: "0x6" }),
     },
   }

@@ -54,11 +54,15 @@ import {
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
+import { selectAssetUnits } from "@obsidion/wallet-features/flows/token/assetUnits"
 import { openActivity } from "./activity"
+import { investChart, investDepositGate, investMarket, openInvest } from "./invest"
 import { openSavings, savingsFeedContext, unlistedHoldings } from "./savings"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
+import { openInvestDeposits } from "./investDeposit"
+import { quoteInvestWithdrawal } from "./investWithdraw"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import type { ClaimAccount } from "./linkClaim"
 import { retiredRollupsOf, type SourceRollup } from "./retiredRollups"
@@ -430,10 +434,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const moveTiming = ctx.page.savingsMoveTiming()
     const savingsFeed = savingsFeedContext(
       ctx.page.chain.holdings,
+      ctx.page.chain.spotHoldings,
       ctx.page.chain.savingsPrices,
       session.savingsLine,
       derived([session.balances.view], (view) => view.readAt),
       ctx.page.config.holdings,
+    )
+    const units = derived([ctx.page.chain.spotHoldings], (assets) =>
+      selectAssetUnits(assets, ctx.page.config.investCopy),
     )
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
@@ -453,6 +461,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       chainClock: ctx.page.chainClock,
       savings: savingsFeed,
       moveTiming,
+      units,
       previousAccount: session.savedPreviousAccount.address,
     })
     const savings = openSavings(
@@ -465,6 +474,22 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       sessionStart,
       unlistedHoldings(ctx.page.chain.holdings, ctx.page.config.holdings),
     )
+    const invest = openInvest(
+      session.milestones,
+      session.investLine,
+      session.balances.view,
+      ctx.page,
+      investDepositGate(session),
+      ctx.page.config.invest,
+      ctx.page.config.investCopy,
+    )
+    const investLine = (id: string) => invest.view.get().lines.find((line) => line.id === id)
+    const investDeposits = openInvestDeposits(
+      session,
+      ctx.page.depositTokens("deposit"),
+      ctx.page.chain.spotAssets,
+      ctx.page.config.investCopy,
+    )
     const contacts = openContacts({
       book,
       transactions: session.accountSync.transactions,
@@ -475,10 +500,17 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     // The account's keys stay the same for the page's life: an add's switch reloads it.
     const phoneKey = phone && (await accountPhoneKey(phone.host, phone.slot, found.passkeys))
     const phoneKeyListed = listed(found.passkeys, phoneKey?.pubkey)
-    const notifications = openNotifications(session, ctx.page, activity.asks, activity.asked, {
-      attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
-      phoneKeyListed,
-    })
+    const notifications = openNotifications(
+      session,
+      ctx.page,
+      activity.asks,
+      activity.asked,
+      units,
+      {
+        attempts: derived([rotationView(session)], (view) => phoneKeyAttempts(view.records)),
+        phoneKeyListed,
+      },
+    )
     const kept: KeptAccount = {
       version: 1,
       msk: found.msk.toString(),
@@ -508,6 +540,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts,
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       savings: savings.view,
+      invest: invest.view,
+      investChart: (ask) =>
+        investChart({ ...ctx.page, spotAssets: ctx.page.chain.spotAssets }, ask),
+      investMarket: (ask) =>
+        investMarket(
+          { ...ctx.page, spotAssets: ctx.page.chain.spotAssets },
+          ctx.page.config.investCopy,
+          ask,
+        ),
+      investDeposit: investDeposits.deposit,
+      investDeposits: investDeposits.view,
+      quoteInvestWithdrawal: (ask) => quoteInvestWithdrawal({ session, line: investLine }, ask),
       fasterOffer: fasterOfferView(session.fasterOffer, ctx.page.seconds),
       bridged: bridgedSession(session, {
         prepare: connected,
@@ -519,6 +563,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         book,
         madeLink: activity.madeLink,
         payout,
+        investLine,
       }),
       requests: {
         declineRequest: ({ id }) => declineRequestById(session, id),
@@ -633,6 +678,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       close() {
         stopTransferChecks()
         savings.close()
+        invest.close()
+        investDeposits.close()
         notifications.close()
         session.close()
       },

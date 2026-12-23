@@ -51,9 +51,10 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as someone's page, Activity, Request link, Add money, Send, Request
- * money, Contacts, Requests, Settings, Account protection and Notifications have, so the top bar
- * and the tab bar step aside. From iOS 26 the head of a page that scrolls is pinned over the page.
+ * A page with its own head, as someone's page, Activity, Request link, Add money, an investing
+ * asset's page, an Invest deposit, Send, Request money, Contacts, Requests, Settings, Account
+ * protection and Notifications have, so the top bar and the tab bar step aside. From iOS 26 the
+ * head of a page that scrolls is pinned over the page.
  */
 const bare = (page: Page) =>
   page === "person" ||
@@ -62,6 +63,8 @@ const bare = (page: Page) =>
   page === "request" ||
   page === "addFunds" ||
   page === "deposit" ||
+  page === "investAsset" ||
+  page === "investDeposit" ||
   page === "send" ||
   page === "ask" ||
   page === "withdraw" ||
@@ -76,6 +79,7 @@ const TABS: Readonly<Record<BarTab, TabBarItem<BarTab>>> = {
   accounts: { name: "accounts", icon: "home", label: copy.nav.accounts },
   wallet: { name: "wallet", icon: "wallet", label: copy.nav.wallet },
   savings: { name: "savings", icon: "chart-line-up", label: copy.nav.savings },
+  invest: { name: "invest", icon: "coins", label: copy.nav.invest },
 }
 const BAR_ITEMS = BAR_TABS.map((tab) => TABS[tab])
 

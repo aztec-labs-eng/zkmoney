@@ -22,6 +22,7 @@ import {
   noticeHaptic,
   onWallet,
   paymentFigure,
+  noticeUntil,
   paymentNotice,
   paymentOf,
   payeeOf,
@@ -412,6 +413,17 @@ test("the payment notice leaves a paylink's cancel to its own sheet", () => {
   const ran = { kind: "cancelPaylink", amount: "25", since: NOW - 1_000 }
   assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined)
   assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined)
+})
+
+test("an Invest withdrawal's ETH figure never shows or spends as dollars", () => {
+  const ran = { kind: "investWithdraw", amount: "0.05", address: HASH, since: NOW - 1_000 }
+  for (const payment of [at("proving", {}, ran), at("sent", { txHash: HASH }, ran)]) {
+    assert.equal(paymentNotice(payment, NOTHING, false, NOW), undefined)
+    assert.equal(noticeUntil(payment), undefined)
+  }
+  assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined)
+  const balance = { atomic: "100000000", decimals: 6 }
+  assert.deepEqual(spendable(balance, at("proving", {}, ran)), balance)
 })
 
 test("the payment notice words a Savings move as a move, never as a paylink", () => {

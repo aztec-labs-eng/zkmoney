@@ -2,12 +2,17 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { Figure } from "../../../src/logic/amount/amount.ts"
 import {
+  investAccount,
   savingsAccount,
   totalValue,
   type SavingsAccount,
 } from "../../../src/logic/accounts/accounts.ts"
 import type { WalletAccount } from "../../../src/logic/engineClient/engineClient.ts"
-import type { EngineSavings } from "@obsidion/mobile-engine/protocol"
+import type {
+  EngineInvest,
+  EngineInvestLine,
+  EngineSavings,
+} from "@obsidion/mobile-engine/protocol"
 
 /** $1,234.567891 in a 6-decimal token. */
 const WALLET: Figure = { atomic: "1234567891", decimals: 6, complete: true }
@@ -93,7 +98,49 @@ test("Total value waits for the Wallet, and can still climb while either account
   assert.equal(totalValue(WALLET, climbing)?.complete, false)
   assert.equal(totalValue({ ...WALLET, complete: false }, SAVINGS)?.complete, false)
   assert.deepEqual(totalValue(WALLET, { earning: "Earn up to 4.8%" }), {
-    ...WALLET,
+    atomic: "123456",
+    decimals: 2,
+    complete: false,
+  })
+})
+
+/** The page's Invest: 0.05 ETH worth $100, with the profile's name for it. */
+const ETH_LINE: EngineInvestLine = {
+  id: "eth",
+  symbol: "ETH",
+  words: { name: "Ether", about: "", priceFrom: "DefiLlama", risk: "" },
+  decimals: 18,
+}
+const TOTAL = { atomic: "100000000000000000000", decimals: 18, complete: true }
+const investing = (invest: Partial<EngineInvest>) =>
+  ({
+    tag: "maya",
+    invest: {
+      available: true,
+      complete: true,
+      failed: false,
+      total: TOTAL,
+      lines: [ETH_LINE],
+      ...invest,
+    },
+  } as WalletAccount)
+
+test("Accounts lists Invest only once the page has an asset to show", () => {
+  assert.equal(investAccount(holding()), undefined)
+  assert.equal(investAccount(investing({ available: false })), undefined)
+  assert.deepEqual(investAccount(investing({})), { value: TOTAL, note: "Ether" })
+})
+
+test("Total value adds Invest beside Savings, and keeps the rest while Invest has no figure", () => {
+  const invest = { value: { atomic: "10000", decimals: 2, complete: true } }
+  assert.deepEqual(totalValue(WALLET, SAVINGS, invest), {
+    atomic: "134555",
+    decimals: 2,
+    complete: true,
+  })
+  assert.deepEqual(totalValue(WALLET, SAVINGS, {}), {
+    atomic: "124555",
+    decimals: 2,
     complete: false,
   })
 })

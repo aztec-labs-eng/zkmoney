@@ -57,7 +57,13 @@ import type {
   EnginePrefs,
   EngineProtection,
   EngineRequests,
+  EngineInvest,
   EngineSavings,
+  InvestChart,
+  InvestDepositOffer,
+  InvestDepositView,
+  InvestWithdrawQuote,
+  InvestMarket,
   EngineSignIn,
   EngineSignUp,
   EngineState,
@@ -138,6 +144,20 @@ export interface OpenedAccount extends Payments {
   deposits: AccountDeposits
   /** The account's Savings, as the web's Savings view reads it. */
   savings: ReadonlyStore<EngineSavings>
+  /** The account's Invest, as the web's Invest page reads it. */
+  invest: ReadonlyStore<EngineInvest>
+  /** The chart of an investing asset over a timeframe. */
+  investChart(ask: EngineRequests["investChart"]["params"]): Promise<InvestChart>
+  /** An investing asset's market figures; null when they can't be read. */
+  investMarket(ask: EngineRequests["investMarket"]["params"]): Promise<InvestMarket | null>
+  /** Hands out the account's deposit address for an investing asset. */
+  investDeposit(ask: EngineRequests["investDeposit"]["params"]): Promise<InvestDepositOffer>
+  /** The Invest deposit address handed out last, and what it took in. */
+  investDeposits: ReadonlyStore<InvestDepositView | undefined>
+  /** What an Invest withdrawal as ETH costs and pays, and what stops it. */
+  quoteInvestWithdrawal(
+    ask: EngineRequests["quoteInvestWithdrawal"]["params"],
+  ): Promise<InvestWithdrawQuote>
   /** The fast exit offer for withdrawals, polled while subscribed. */
   fasterOffer: ReadonlyStore<WithdrawSpeedOffer>
   /** Reads a scanned or pasted text against the account and its contacts. */
@@ -311,7 +331,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 54
+const PROTOCOL: ProtocolVersion = 55
 
 /** The error report's title for pages the phone ended while the account opened (`reportPageLoss`). */
 export const PAGE_LOSS_TITLE = "Wallet page ended while the account opened"
@@ -821,6 +841,8 @@ export function createEngine(deps: EngineDeps): Engine {
             chats: held.activity.chats,
             deposits: held.deposits.list,
             savings: held.savings,
+            invest: held.invest,
+            investDeposit: held.investDeposits,
             fasterOffer: held.fasterOffer,
             requestLink: held.requestLink,
             keyAdd: derived(
@@ -844,6 +866,7 @@ export function createEngine(deps: EngineDeps): Engine {
             }),
             cancelPaylink: payment(held, "cancelPaylink", held.bridged.payments.cancelPaylink),
             withdraw: payment(held, "withdraw", held.bridged.payments.withdraw),
+            investWithdraw: payment(held, "investWithdraw", held.bridged.payments.investWithdraw),
             moveSavings: payment(held, "moveSavings", held.bridged.payments.moveSavings),
           },
         }
@@ -1506,6 +1529,10 @@ export function createEngine(deps: EngineDeps): Engine {
     withdrawNetworks: async () => signedIn().withdrawNetworks(),
     quoteWithdrawalArrival: async (ask) => signedIn().quoteWithdrawalArrival(ask),
     quoteSavingsMove: async (ask) => signedIn().quoteSavingsMove(ask),
+    investChart: async (ask) => signedIn().investChart(ask),
+    investMarket: async (ask) => signedIn().investMarket(ask),
+    investDeposit: async (ask) => signedIn().investDeposit(ask),
+    quoteInvestWithdrawal: async (ask) => signedIn().quoteInvestWithdrawal(ask),
     notificationsAction: async (params) => signedIn().notifications.action(params),
     async prepareSend({ send }) {
       draft.set(send && JSON.stringify(send))

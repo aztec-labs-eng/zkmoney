@@ -7,6 +7,7 @@ export type BusyWork =
   | "claimPaylink"
   | "cancelPaylink"
   | "withdraw"
+  | "investWithdraw"
   | "moveSavings"
 
 /**

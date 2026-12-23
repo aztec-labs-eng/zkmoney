@@ -2,6 +2,12 @@
 import type { EngineActivity } from "./activity"
 import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
+import type {
+  EngineInvest,
+  InvestDepositView,
+  InvestWithdrawAsk,
+  InvestWithdrawFigures,
+} from "./invest"
 import type { LinkClaim, LinkRequest } from "./links"
 import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
@@ -56,6 +62,16 @@ export interface BridgedStores {
   savings: EngineSavings
   /** A later key's add: P4.4's options, P1.7's cost and P1.8's tracker. */
   keyAdd: EngineKeyAdd
+  /**
+   * The account's Invest: each investing asset's units, worth and price, as the web's Invest page
+   * reads it. While the app subscribes, the page reads the prices every minute.
+   */
+  invest: EngineInvest
+  /**
+   * The Invest deposit address `investDeposit` handed out last, and what it took in. Undefined until
+   * the first. While the app subscribes, the page reads L1 every few seconds.
+   */
+  investDeposit: InvestDepositView | undefined
   /**
    * The fast exit offer for withdrawals. While the app subscribes, the page polls the prover tip
    * and epoch ETAs every 30 seconds, matching the web wallet's `fasterOffer`.
@@ -137,4 +153,10 @@ export interface BridgedActions {
    * would be. It asks for one signature, and resolves once the burn is in a block.
    */
   moveSavings: { params: SavingsMove; result: Sent }
+  /**
+   * wallet-features' `submitInvestWithdrawal`: burns an investing asset for `address`, whose release
+   * unwraps it and pays ETH, at the fees `reviewed` priced. Refused with `move.quoteChanged` before
+   * its passkey when the relayer now takes more. It asks for one signature.
+   */
+  investWithdraw: { params: InvestWithdrawAsk & { reviewed: InvestWithdrawFigures }; result: Sent }
 }

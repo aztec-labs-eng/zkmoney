@@ -50,6 +50,7 @@ export { PageDots, usePageSlide, type PageDotsProps, type PageSlide } from "./Pa
 export { PageStrip } from "./PageStrip"
 export { PageStack, type StackPage } from "./PageStack"
 export { PinnedHead, useHeadInset } from "./PinnedHead"
+export { PriceChart } from "./PriceChart"
 export { Pill } from "./Pill"
 export {
   ProtectionCard,
