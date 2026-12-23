@@ -436,6 +436,21 @@ describe("activityItems", () => {
     expect(link).not.toHaveProperty("counterparty")
   })
 
+  it.each(["sending", "failed"] as const)("shows a request to a contact as %s", (post) => {
+    const [item] = activityItems(
+      [request("outgoingContact")],
+      url,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => post,
+    )
+    expect(item).toMatchObject({ kind: "request", post })
+  })
+
   it("marks a request link whose payment the page has seen", () => {
     const [seen, unseen] = [request("outgoingLink", true), request("outgoingLink")].map(
       (item) => activityItems([item], url)[0],

@@ -836,7 +836,7 @@ export function Root({
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /**
    * Requests money from someone: their chat opens over the open page, unless it is open already,
-   * with the request sheet over it, and the chat says so once the request reaches them. Someone
+   * with the request sheet over it, and the chat says so once the request is saved. Someone
    * with no account to show, neither in the book nor found by the search, gets the sheet over the
    * open page.
    */

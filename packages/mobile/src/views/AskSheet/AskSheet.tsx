@@ -32,7 +32,7 @@ export function AskSheet({ engine, tag, initialAmount = "", onAsked, onClose }: 
   const [amount, setAmount] = useState(initialAmount)
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
-  /** When the request went, while it is on its way. */
+  /** When the page began to save the request, until it did. */
   const [since, setSince] = useState<number>()
   const sending = useRef(false)
   /** The sheet closed, or another took its place: a reply that comes after changes nothing. */

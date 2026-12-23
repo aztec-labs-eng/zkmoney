@@ -2582,6 +2582,16 @@ describe("engine payments", () => {
     expect(page.stored[1]).toEqual({ o: { records: [], loaded: true, failed: false } })
   })
 
+  it.each(["request", "request-decline"])("sends while a %s is on its way", async (flow) => {
+    const post = { operationId: "post", flow, state: "local", startedAt: 1 } as OperationRecord
+    const page = (open = running(
+      holding(account({ running: memoryStore<readonly OperationRecord[]>([post]).readonly })),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+  })
+
   it("shows the payment an earlier page left once its account opens", async () => {
     const left: PaymentRun = {
       ...{ kind: "send", flow: "send", amount: "25", tag: "ann", startedAt: 1 },

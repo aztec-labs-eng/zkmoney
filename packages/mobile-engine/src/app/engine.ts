@@ -662,11 +662,19 @@ export function createEngine(deps: EngineDeps): Engine {
     await Promise.allSettled([dropped.made])
     draining.delete(dropped.at)
   }
-  /** The account's running Operations, less the sends of dropped prepares. */
+  /**
+   * The account's running Operations that a payment waits for: not a dropped prepare's send, nor a
+   * request or decline on its way, which spends nothing.
+   */
   const othersRunning = (held: OpenedAccount) =>
     held.running
       .get()
-      .some((r) => !(r.flow === "send" && [...draining].some((at) => r.startedAt >= at)))
+      .some(
+        (r) =>
+          r.flow !== "request" &&
+          r.flow !== "request-decline" &&
+          !(r.flow === "send" && [...draining].some((at) => r.startedAt >= at)),
+      )
   /** The send the pay form makes now, as JSON, or none: the page prepares it once it holds still. */
   const draft = memoryStore<string | undefined>(undefined)
   /**
@@ -1128,13 +1136,18 @@ export function createEngine(deps: EngineDeps): Engine {
     return splitsOf(signedIn()).requests
   }
   /**
-   * `run`, which saves an Operation of `flow` and sends it after it resolves. Whoever starts it may
+   * Runs `start`, which saves an Operation of `flow` and sends it after it resolves. Whoever starts it may
    * leave the app at once, so it holds background time until that Operation holds the transaction's
    * hash, or ends before that.
    */
-  const heldUntilSent = <T>(reason: HeldWork, flow: string, run: Promise<T>): Promise<T> => {
+  const heldUntilSent = <T>(
+    reason: HeldWork,
+    flow: string,
+    start: () => Promise<T>,
+  ): Promise<T> => {
     const { operations } = signedIn().bridged.stores
     const startedAt = deps.now()
+    const run = start()
     void deps.lifecycle.backgroundWork(reason, async () => {
       await Promise.allSettled([run])
       await until(
@@ -1519,10 +1532,12 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     declineRequest: async (request) =>
-      heldUntilSent("postRequest", "request-decline", signedIn().requests.declineRequest(request)),
+      heldUntilSent("postRequest", "request-decline", () =>
+        signedIn().requests.declineRequest(request),
+      ),
     cancelRequest: async (request) => signedIn().requests.cancelRequest(request),
     retryRequest: async (request) =>
-      heldUntilSent("postRequest", "request", signedIn().requests.retryRequest(request)),
+      heldUntilSent("postRequest", "request", () => signedIn().requests.retryRequest(request)),
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async shareRequestLink({ id }) {
@@ -1550,9 +1565,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const asked = new AbortController()
       asking = asked
       try {
-        return await heldUntilSent(
-          "postRequest",
-          "request",
+        return await heldUntilSent("postRequest", "request", () =>
           signedIn().requestFromContact(request, asked.signal),
         )
       } finally {
@@ -1700,9 +1713,9 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     async splitFormAction(params) {
-      const run = signedInSplits().splitFormAction(params)
+      const run = () => signedInSplits().splitFormAction(params)
       // Whoever creates a split shares its link next and leaves the app.
-      return params.action === "create" ? heldUntilSent("createSplit", "split", run) : run
+      return params.action === "create" ? heldUntilSent("createSplit", "split", run) : run()
     },
     splitPageAction: async (params) => signedInSplits().splitPageAction(params),
     savePayWay: async (params) => signedInSplits().savePayWay(params),

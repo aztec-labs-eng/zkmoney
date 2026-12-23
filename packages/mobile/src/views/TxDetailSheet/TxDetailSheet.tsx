@@ -42,6 +42,7 @@ import { useCopy } from "../../hooks/useCopy"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
 import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
+import requestCopy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./TxDetailSheet.copy"
 
@@ -49,7 +50,7 @@ import { copy } from "./TxDetailSheet.copy"
  * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its
  * status. A paylink the account can still cancel offers Cancel link, whose confirmation takes the
  * sheet's place. An open request link offers Cancel request, which asks first in an alert, in the
- * web's words. A deposit no sweep can move says so, and sends the person to the web wallet's
+ * web's words. A request to a contact that failed to go out offers Retry. A deposit no sweep can move says so, and sends the person to the web wallet's
  * Recover.
  */
 export function TxDetailSheet({
@@ -71,6 +72,7 @@ export function TxDetailSheet({
   const { copied, copyText } = useCopy()
   const run = useCancelLink(engine, item)
   const request = useCancelRequest(engine, item.id, onClose)
+  const retry = useRetryRequest(engine, item.id)
   // One Sheet from the detail to the cancel and back: iOS can't take a sheet from under itself.
   if (cancelling) {
     return (
@@ -225,6 +227,12 @@ export function TxDetailSheet({
             />
           </>
         ))}
+      {item.kind === "request" && item.post === "failed" && (
+        <>
+          {retry.failure && <FailureMessage failure={retry.failure} reports={engine.reports} />}
+          <Button title={requestCopy.retry} busy={retry.busy} onPress={() => void retry.run()} />
+        </>
+      )}
       {recovery && (
         <>
           <View style={styles.stack}>
@@ -295,6 +303,21 @@ function useCancelRequest(engine: EngineClient, id: string, onClose: () => void)
     ])
   }
   return { busy, failure, gone, confirm }
+}
+
+/** Sends a request to a contact again. The sheet shows it as Sending once the page has begun. */
+function useRetryRequest(engine: EngineClient, id: string) {
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<EngineFailure>()
+  const run = async () => {
+    if (busy) return
+    setBusy(true)
+    setFailure(undefined)
+    const reply = await engine.request("retryRequest", { id })
+    setBusy(false)
+    if (!reply.ok) setFailure(reply.failure)
+  }
+  return { busy, failure, run }
 }
 
 /**
