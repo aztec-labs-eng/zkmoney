@@ -71,10 +71,9 @@ const resolver = {
 const relayer = {
   environment: 'v6-staging',
   target: 'staging',
-  relayer_id: 'r1',
-  aws_region: 'eu-west-2',
-  portal: `0x${'a'.repeat(40)}`,
-  relayer_security_group_id: 'sg-0fedcba9876543210',
+  relayer_id: 'rly-1',
+  instance_id: 'i-0123456789abcdef0',
+  prover_instance_id: null,
 };
 // terraform output -json of iac/oxide-periphery, which wraps each root output as {sensitive, type, value}.
 const terraformOutput = {
@@ -91,32 +90,21 @@ const terraformOutput = {
       target: 'string',
     },
   ]),
-  relayers: output({ r1: relayer }, [
+  relayers: output({ 'rly-1': relayer }, [
     'object',
     {
-      r1: [
+      'rly-1': [
         'object',
         {
-          aws_region: 'string',
           environment: 'string',
-          portal: 'string',
+          instance_id: 'string',
+          prover_instance_id: 'string',
           relayer_id: 'string',
-          relayer_security_group_id: 'string',
           target: 'string',
         },
       ],
     },
   ]),
-};
-const relayerConfig = {
-  environment: 'v6-staging',
-  relayer_id: 'r1',
-  aws_region: 'eu-west-2',
-  portal: `0x${'A'.repeat(40)}`,
-  major_version: '6',
-  rollup_version: '1',
-  manifest_url: 'https://oxide.staging.zk.money/v1/v6-staging/releases.json',
-  policy: {},
 };
 
 test('build_service_image builds from the repository root', t => {
@@ -147,33 +135,17 @@ test('build_service_image builds from the repository root', t => {
   });
 });
 
-test('periphery_output gives the resolver stages the outputs of the resolver', t => {
+test('periphery_output gives a stage the outputs of its service', t => {
   const w = workspace(t);
-  const file = path.join(w.dir, 'resolver-outputs.json');
-  const result = w.run(['-c', 'source bash/lib/periphery_root.sh && periphery_output resolver "$1"', 'bash', file], {
-    FAKE_TERRAFORM_OUTPUT: w.file('outputs.json', terraformOutput),
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), wrapped(resolver));
-});
-
-test('periphery_output gives the relayer stages the outputs of their relayer', t => {
-  const w = workspace(t);
-  const out = path.join(w.dir, 'out');
-  const result = w.run(
-    [
-      '-c',
-      `source bash/lib/relayer_common.sh && relayer_load "$1" "$2" && relayer_tf_outputs runtime > /dev/null &&
-        relayer_check_outputs foundation "$relayer_out/runtime-outputs.json" &&
-        relayer_check_outputs runtime "$relayer_out/runtime-outputs.json"`,
-      'bash',
-      w.file('relayer.json', relayerConfig),
-      out,
-    ],
-    { FAKE_TERRAFORM_OUTPUT: w.file('outputs.json', terraformOutput) },
-  );
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(out, 'runtime-outputs.json'), 'utf8')), wrapped(relayer));
+  for (const [service, outputs] of Object.entries({ resolver, 'relayers.rly-1': relayer })) {
+    const file = path.join(w.dir, `${service}.json`);
+    const result = w.run(
+      ['-c', 'source bash/lib/periphery_root.sh && periphery_output "$1" "$2"', 'bash', service, file],
+      { FAKE_TERRAFORM_OUTPUT: w.file('outputs.json', terraformOutput) },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), wrapped(outputs), service);
+  }
 });
 
 test('periphery_output writes {} for a service the root does not run', t => {
@@ -182,7 +154,7 @@ test('periphery_output writes {} for a service the root does not run', t => {
     records_bucket: terraformOutput.records_bucket,
     relayers: output({}, ['object', {}]),
   });
-  for (const service of ['resolver', 'relayers.r1']) {
+  for (const service of ['resolver', 'relayers.rly-1']) {
     const file = path.join(w.dir, `${service}.json`);
     const result = w.run(
       ['-c', 'source bash/lib/periphery_root.sh && periphery_output "$1" "$2"', 'bash', service, file],
@@ -206,85 +178,37 @@ const plan = (created: string[]) => ({
   ],
 });
 
-test('a service release may add its own collector rule and no other collector change', t => {
-  const stages = [
-    {
-      script: `source bash/lib/resolver_common.sh && resolver_load_namespace && periphery_target=staging &&
-        periphery_plan "$1" "$2" "\${resolver_scopes[@]}"`,
-      args: (w: ReturnType<typeof workspace>) => [
+// A relayer's release has its own scope tests: iac/modules/oxide-periphery/relayer/release/deploy.test.mjs.
+test('a resolver release may add its own collector rule and no other collector change', t => {
+  const w = workspace(t);
+  const allowed = [
+    'module.oxide_periphery.module.resolver[0].aws_security_group.gateway',
+    'aws_ssm_parameter.release["resolver"]',
+    producerRule('resolver-gateway'),
+  ];
+  const run = (created: string[]) =>
+    w.run(
+      [
+        '-c',
+        `source bash/lib/resolver_common.sh && resolver_load_namespace && periphery_target=staging &&
+          periphery_plan "$1" "$2" "\${resolver_scopes[@]}"`,
+        'bash',
         w.file('release.tfvars.json', {}),
         path.join(w.dir, 'resolver.tfplan'),
       ],
-      env: { TARGET_ENVIRONMENT: 'v6-staging', OPERATOR_ID: 'op1' },
-      allowed: [
-        'module.oxide_periphery.module.resolver[0].aws_security_group.gateway',
-        'aws_ssm_parameter.release["resolver"]',
-        producerRule('resolver-gateway'),
-      ],
-      refused: [`${collector}.aws_ecs_service.collector`, producerRule('relayer-r1')],
-    },
-    {
-      script: `source bash/lib/relayer_common.sh && relayer_load "$1" "$2" && periphery_target=staging &&
-        periphery_plan "$3" "$4" "\${relayer_scopes[@]}"`,
-      args: (w: ReturnType<typeof workspace>) => [
-        w.file('relayer.json', relayerConfig),
-        path.join(w.dir, 'out'),
-        w.file('release.tfvars.json', {}),
-        path.join(w.dir, 'relayer.tfplan'),
-      ],
-      env: {},
-      allowed: [
-        'module.oxide_periphery.module.relayer["r1"].aws_instance.relayer',
-        'aws_ssm_parameter.relayer_release["r1"]',
-        producerRule('relayer-r1'),
-      ],
-      refused: [
-        `${collector}.aws_ecs_task_definition.collector`,
-        producerRule('relayer-r10'),
-        producerRule('resolver-gateway'),
-      ],
-    },
-  ];
-  for (const stage of stages) {
-    const w = workspace(t);
-    const run = (created: string[]) =>
-      w.run(['-c', stage.script, 'bash', ...stage.args(w)], {
-        ...stage.env,
+      {
+        TARGET_ENVIRONMENT: 'v6-staging',
+        OPERATOR_ID: 'op1',
         FAKE_TERRAFORM_PLAN: w.file('plan.json', plan(created)),
-      });
-    const result = run(stage.allowed);
-    assert.equal(result.status, 0, result.stderr);
-    for (const address of stage.refused) {
-      const refusal = run([...stage.allowed, address]);
-      assert.equal(refusal.status, 1, address);
-      assert.ok(refusal.stderr.includes(`The plan changes ${address}, outside `), refusal.stderr);
-    }
-  }
-});
-
-test('a relayer release plans only its own addresses', t => {
-  const w = workspace(t);
-  const out = path.join(w.dir, 'out');
-  mkdirSync(out);
-  writeFileSync(path.join(out, 'relayer-image.json'), JSON.stringify({ digest: `sha256:${'d'.repeat(64)}` }));
-  const own = [
-    'module.oxide_periphery.module.relayer["r1"]',
-    'aws_ssm_parameter.relayer_release["r1"]',
-    producerRule('relayer-r1'),
-  ] as const;
-  const args = path.join(w.dir, 'plan-args');
-  const result = w.run(['bash/relayer/apply_relayer.sh', w.file('relayer.json', relayerConfig), out, 'plan'], {
-    TF_DATA_DIR: path.join(w.dir, 'tf'),
-    FAKE_TERRAFORM_OUTPUT: w.file('outputs.json', terraformOutput),
-    FAKE_TERRAFORM_PLAN: w.file('plan.json', plan([`${own[0]}.aws_instance.relayer`, own[1], own[2]])),
-    FAKE_TERRAFORM_PLAN_ARGS: args,
-  });
+      },
+    );
+  const result = run(allowed);
   assert.equal(result.status, 0, result.stderr);
-  const targets = readFileSync(args, 'utf8')
-    .split('\n')
-    .filter(arg => arg.startsWith('-target='))
-    .map(arg => arg.slice('-target='.length));
-  assert.deepEqual(targets, own);
+  for (const address of [`${collector}.aws_ecs_service.collector`, producerRule('l1-observer')]) {
+    const refusal = run([...allowed, address]);
+    assert.equal(refusal.status, 1, address);
+    assert.ok(refusal.stderr.includes(`The plan changes ${address}, outside `), refusal.stderr);
+  }
 });
 
 test('a gateway release plans only its own addresses', t => {

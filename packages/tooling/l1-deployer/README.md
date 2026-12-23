@@ -1,6 +1,6 @@
 # @obsidion/l1-deployer
 
-Deploys zk.money's half of the Oxide periphery: the Etherplan root of the app's L1 contracts, the records of its units, the app manifest, the resolver operator, the relayers and the L1 observer. Oxide keeps the bridge factory, the Portals, the slim bridge and the TEE fleet, and publishes each environment's bridges in its bridges file (ZKM-2240). This package reads that file and never deploys an Oxide contract.
+Deploys zk.money's half of the Oxide periphery: the Etherplan root of the app's L1 contracts, the records of its units, the app manifest, the resolver operator and the L1 observer. Oxide keeps the bridge factory, the Portals, the slim bridge and the TEE fleet, and publishes each environment's bridges in its bridges file (ZKM-2240). This package reads that file and never deploys an Oxide contract. The release of aztec-relay's relayer is `iac/modules/oxide-periphery/relayer/release/deploy.sh`, which plans through `bash/lib/periphery_root.sh` and calls `load_aws_params`, `seed_aws_params` and `fund_l1_key`.
 
 The code is Oxide's deployer at c6806ecc: the app half that oxide#1678 deletes, and the generic modules that half calls. [COPIED.md](COPIED.md) lists every file with its Oxide path. Moved code stays as close to Oxide's text as the wallet allows, so it keeps Oxide's formatting ([.prettierrc](.prettierrc)).
 
@@ -48,16 +48,15 @@ Periphery deploy jobs use the role `github-actions-oxide-periphery-<target>` and
 | Workflow | What it does |
 | --- | --- |
 | `deploy-oxide-periphery.yml` | Plans and applies the root and publishes its records, brings up the resolver (steps 1 to 3 in one job), releases its gateway and points the operator entry at it, then composes the app deployment and, with `publication: manifest`, publishes the app manifest |
-| `oxide-periphery-relayer.yml` | Releases one relayer: image, release, keys, start, verified record |
+| `oxide-periphery-relayer.yml` | Releases one aztec-relay relayer with `iac/modules/oxide-periphery/relayer/release/deploy.sh`: builds its image from the pinned `vendor/aztec-relay`, applies the relayer and its prover node, seeds and funds their keys, and starts them |
 | `oxide-periphery-observer.yml` | Releases the L1 observer by image digest |
 | `scheduled-deploy.yml` | Plans the unit IDs of a target (`plan_nightly_ids`), then calls `deploy-oxide-periphery.yml`, which also takes `workflow_call`, and deploys the target's wallet. `nightly-dev.yml` runs it for `dev` every night and `weekly-staging.yml` for `staging` every Monday ([nightly-dev.md](../../../internal-docs/oxide-periphery/nightly-dev.md)) |
-| `release-oxide-relayer.yml` | Publishes the public `azteclabs/oxide-relayer` image on `relayer/vX.Y.Z` tags, from the `release-relayer` environment |
 
 The environment secrets come from `iac/secrets/manifest.json` (`oxide-periphery/<target>/deploy/*`); `test_secrets_manifest` keeps that list equal to the root's `env.json`.
 
 ## Choices made when moving the code
 
-- **One Terraform root.** Oxide ran each service from its own root and state. Here every service is a module of `iac/oxide-periphery`, so each stage plans that root with only its own release input and refuses a plan that changes another service (`bash/lib/periphery_root.sh`). The resolver's foundation and runtime are one module, and so are a relayer's. Their outputs keep Oxide's names, nested under `resolver`, `relayers` and `l1_observer`; the stages unnest them into Oxide's output shape.
+- **One Terraform root.** Oxide ran each service from its own root and state. Here every service is a module of `iac/oxide-periphery`, so each stage plans that root with only its own release input and refuses a plan that changes another service (`bash/lib/periphery_root.sh`). The resolver's foundation and runtime are one module. Its outputs and the observer's keep Oxide's names, nested under `resolver` and `l1_observer`; the stages unnest them into Oxide's output shape.
 - **The root owns the resolver gateway's capacity and domains** (`iac/oxide-periphery/services.tf`). The targets drop Oxide's `resolverGateway`, and the operator stage no longer passes capacity, zone or domains.
 - **The app manifest** goes to the tier's config CDN, `https://cdn.<zone>/manifest/v<major>/<environment>/` (the target's `oxidePeriphery.manifestCdnDomain`). The deployer starts the manifest of an environment that has none. v6-dev, v6-staging and v6-prod started from a copy of Oxide's last files, made at their switch-overs.
 - **Pinned artifacts.** The resolver circuit's hashes come from `packages/contracts/pinned/pins.json`, whose SHA-256 values are those of Oxide's pinned files, and the Broadcaster artifact from what `@obsidion/contracts` extracts.
@@ -65,7 +64,7 @@ The environment secrets come from `iac/secrets/manifest.json` (`oxide-periphery/
 - **Bridges without an FPC funder.** A bridge without a ClaimFPC seed in `claim-fpcs/` deploys no FPC funder, its record and the manifest omit `fpcFunder`, `fpcBeneficiary` and `fpcBeneficiarySalt`. A forwarding table's beneficiary row needs a bridge with a funder.
 - **Bridge gadget settings.** zk.money's `bridge-gadgets/` seeds hold the price feed of each bridge's FPC funder, which started as a copy of the value in Oxide's bridge seeds. The root takes everything else about a bridge from the bridges file that the run pins by SHA-256: the underlying token, the Portal, the L2 token, the transaction cap (the L2 token's `maxNoteAmount`) and the L2. A run names no bridge factory. The Portal's rate and global limit are immutables that its code hash fixes; name-core reads the global limit of the fee token's Portal on chain.
 - **Oxide's seed in a bridge record.** Some bridge records, v6-dev's and v6-staging's among them, republished Oxide's deployment seed of the bridge under `deployments/seeds/bridges/<id>/`, and it is one of their fixed values. Each later revision of such a bridge keeps it, so the bridge keeps its ID (`src/bridge/bridge_receipt.ts`). No other bridge has one, and nothing reads it.
-- **Not moved:** the bridge factory, Portal and TEE fleet, Oxide's nightly code, the legacy backfills, Oxide's `build_*` commands (`@obsidion/l1-contracts` builds the contracts), and the scripts that prepared Oxide's yarn workspace for an image build.
+- **Not moved:** the bridge factory, Portal and TEE fleet, Oxide's nightly code, the legacy backfills, Oxide's `build_*` commands (`@obsidion/l1-contracts` builds the contracts), the scripts that prepared Oxide's yarn workspace for an image build, and the stages, commands and records of Oxide's relayer: zk.money runs aztec-relay's relayer ([its module](../../../iac/modules/oxide-periphery/relayer/README.md)).
 
 ## A local root
 

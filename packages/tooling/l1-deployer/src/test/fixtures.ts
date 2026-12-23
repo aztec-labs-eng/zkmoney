@@ -146,10 +146,6 @@ const objects = JSON.parse(readFileSync(file, 'utf8'));
 const key = flags['--key'];
 const bytes = objects[key] === undefined ? undefined : Buffer.from(objects[key], 'base64');
 const etag = value => '"' + createHash('sha256').update(value).digest('hex').slice(0, 12) + '"';
-if (args[0] === 'ssm' && args[1] === 'get-parameter') {
-  console.error('An error occurred (ParameterNotFound)');
-  process.exit(254);
-}
 if (args[0] !== 's3api') process.exit(2);
 if (args[1] === 'list-objects-v2') {
   const keys = Object.keys(objects).filter(name => name.startsWith(flags['--prefix'])).sort();
