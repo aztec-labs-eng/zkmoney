@@ -38,24 +38,6 @@ variable "withdrawal_stuck_after_seconds" {
     error_message = "withdrawal_stuck_after_seconds must be a positive integer."
   }
 }
-variable "sipa_stuck_after_seconds" {
-  description = "Age of a sweep broadcast, in seconds, from which the observer counts a SIPA that still holds a balance as unswept."
-  type        = number
-  default     = 3600
-  validation {
-    condition     = var.sipa_stuck_after_seconds >= 1 && floor(var.sipa_stuck_after_seconds) == var.sipa_stuck_after_seconds
-    error_message = "sipa_stuck_after_seconds must be a positive integer."
-  }
-}
-variable "sipa_row_ttl_seconds" {
-  description = "Age, in seconds, after which the observer drops an open SIPA sweep row and logs it."
-  type        = number
-  default     = 1209600
-  validation {
-    condition     = var.sipa_row_ttl_seconds >= 1 && floor(var.sipa_row_ttl_seconds) == var.sipa_row_ttl_seconds
-    error_message = "sipa_row_ttl_seconds must be a positive integer."
-  }
-}
 variable "claim_fpc_max_fee_per_l2_gas" {
   description = "ClaimFPC max fee per L2 and DA gas. Empty disables the fee headroom metric."
   type        = string
@@ -117,9 +99,6 @@ resource "aws_lambda_function" "observer" {
       OXIDE_L1_OBSERVER_WITHDRAWAL_LOOKBACK_BLOCKS     = tostring(var.withdrawal_lookback_blocks)
       OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS = tostring(var.withdrawal_stuck_after_seconds)
       OXIDE_L1_OBSERVER_SIPA_STATE_BUCKET              = local.observer["state-bucket"]
-      OXIDE_L1_OBSERVER_SIPA_STATE_KEY                 = "l1-observer/sipa-sweeps.json"
-      OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS       = tostring(var.sipa_stuck_after_seconds)
-      OXIDE_L1_OBSERVER_SIPA_ROW_TTL_SECONDS           = tostring(var.sipa_row_ttl_seconds)
       OXIDE_L1_OBSERVER_CLAIM_FPC_MAX_FEE_PER_L2_GAS   = var.claim_fpc_max_fee_per_l2_gas
       OXIDE_L1_OBSERVER_CLAIM_FPC_FEE_PADDING          = tostring(var.claim_fpc_fee_padding)
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT              = var.otel_metrics_endpoint_url
