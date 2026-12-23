@@ -38,7 +38,10 @@ import {
 import type { WithdrawPlan } from "./withdrawQuoteView"
 import { assertWithdrawalAllowed, type WithdrawalGateDeps } from "./withdrawalGate"
 
-/** Refuses a plan over the account's limit, or whose parts are not what the network takes now. */
+/**
+ * Refuses a plan over the account's limit, or whose parts are not the ones `burnAtomic` splits into
+ * at the network's maximum: the run burns the parts, and does not trust the plan for them.
+ */
 async function assertPartsAllowed(
   deps: WithdrawalGateDeps,
   { burnAtomic, route }: WithdrawPlan,
@@ -46,9 +49,10 @@ async function assertPartsAllowed(
 ): Promise<void> {
   const direct = route.kind === "direct"
   const cap = await assertWithdrawalAllowed(deps, burnAtomic, direct, parts.larger)
-  const now = withdrawalParts(burnAtomic, cap)
+  const expected = withdrawalParts(burnAtomic, cap)
   const sizes = ["count", "larger", "largerCount", "smaller"] as const
-  if (sizes.some((size) => now?.[size] !== parts[size])) throw withdrawalLimitRefusal("protocol")
+  if (sizes.some((size) => expected?.[size] !== parts[size]))
+    throw withdrawalLimitRefusal("protocol")
   if (direct && parts.smaller <= route.quote.floorAtomic)
     throw new WalletError("withdraw.bridgeBelowFloor")
 }

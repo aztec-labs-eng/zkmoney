@@ -65,12 +65,9 @@ const tierAt = (limit: bigint) => {
   })
   return { ...VERIFIED_DEPLOYMENT, deployment: { ...deployment, bridges } }
 }
-/** What one burn may be now. */
-let networkMax = NETWORK_MAX
 const txHash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
 
 beforeEach(() => {
-  networkMax = NETWORK_MAX
   const page = testPage(
     { getSecretKey: async () => SECRET },
     {
@@ -86,7 +83,7 @@ beforeEach(() => {
     fakeReads({
       oxideTuple: () => TUPLE,
       oxideDeployment: () => VERIFIED_DEPLOYMENT,
-      currentTxAmountCap: () => networkMax,
+      currentTxAmountCap: () => NETWORK_MAX,
       withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
       tokenMetadata: () => ({ symbol: "DAI", decimals: 18 }),
       l1Client: () => ({ readContract: async () => OXIDE_ACCOUNT }),
@@ -224,7 +221,7 @@ const planOf = (amount: string, over: Partial<WithdrawPlan> = {}): WithdrawPlan 
   fresh: false,
   ...over,
 })
-/** A plan reviewed at the network's maximum the page read then. */
+/** A plan that goes out in the parts the network's maximum gives. */
 const inParts = (amount: string, over: Partial<WithdrawPlan> = {}) =>
   planOf(amount, { parts: withdrawalParts(dai(amount), NETWORK_MAX), ...over })
 const SWAP = {
@@ -405,14 +402,17 @@ describe("a withdrawal in parts", () => {
   })
 
   it.each([
-    ["fell", "4900"],
-    ["rose", "7000"],
-  ])("is refused once the network's maximum %s since the review", async (_case, max) => {
-    const { send, asked } = wallet()
-    networkMax = dai(max)
-    await expect(send(inParts("20000"))).rejects.toMatchObject({ code: "withdraw.overNetworkMax" })
-    expect(asked).toEqual([])
-  })
+    ["more", "4900"],
+    ["fewer", "7000"],
+  ])(
+    "is refused with %s parts than the network's maximum gives, before any signature",
+    async (_case, max) => {
+      const { send, asked } = wallet()
+      const run = send(planOf("20000", { parts: withdrawalParts(dai("20000"), dai(max)) }))
+      await expect(run).rejects.toMatchObject({ code: "withdraw.overNetworkMax" })
+      expect(asked).toEqual([])
+    },
+  )
 
   it("is refused when the sponsored allowance is short of its parts", async () => {
     const { send, asked } = wallet({ allowance: { ...RAIL, uses: 3 } })
