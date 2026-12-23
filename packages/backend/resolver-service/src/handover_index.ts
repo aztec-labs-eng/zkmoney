@@ -1,10 +1,9 @@
 import type { Logger } from "@aztec-labs/foundation/log"
 
 import { readAccountMetadataRegistry } from "@obsidion/l1-contracts/name_registry.js"
-import { RESOLVER_SHARED_SECRET_HANDOVER_BYTES } from "@obsidion/l1-contracts/resolver_shared_secret.js"
 import { readResolverSharedSecretHandovers } from "@obsidion/l1-contracts/resolver_shared_secret_events.js"
 
-import { type Address, type PublicClient, size } from "viem"
+import type { Address, PublicClient } from "viem"
 
 import type { ResolverConfig } from "./config.js"
 import type { ResolverStore } from "./resolver_store.js"
@@ -45,10 +44,8 @@ export type HandoverIndexRun = {
   fromBlock: bigint
   /** The index's cursor after the run; undefined while the chain is shorter than the index depth. */
   cursor: bigint | undefined
-  /** The handover events the run indexed. */
+  /** The handover events the run read. */
   handovers: number
-  /** The events the run skipped because their bytes are not a handover's length. */
-  skipped: number
   /** Whether the index reached `INDEX_DEPTH_BLOCKS` below the head. */
   caughtUp: boolean
 }
@@ -57,9 +54,8 @@ export type HandoverIndexRun = {
  * Extends the index of this operator's handovers in the AccountMetadataRegistry that the NameRegistry points at. It
  * reads `ResolverSharedSecretSealed` of the operator from the block after the cursor, or from `FIRST_RUN_BLOCKS` below
  * its target on the first run, up to `INDEX_DEPTH_BLOCKS` below the head, one chunk per query. Each chunk's handovers
- * and the cursor move in one store transaction, so the cursor never passes a handover the index lacks. It skips an
- * event whose bytes are not a handover's length, since the registry does not check them. It starts no chunk after
- * `budgetMs`.
+ * and the cursor move in one store transaction, so the cursor never passes a handover the index lacks. It starts no
+ * chunk after `budgetMs`.
  */
 export async function indexHandovers(
   { config, publicClient, store, log }: HandoverIndexDeps,
@@ -85,28 +81,23 @@ export async function indexHandovers(
   let cursor = start
   let next = fromBlock
   let handovers = 0
-  let skipped = 0
   while (next <= target && now() - startedAt < budgetMs) {
     const toBlock = next + chunkBlocks - 1n < target ? next + chunkBlocks - 1n : target
     const sealed = await readResolverSharedSecretHandovers(publicClient, registry, operator, {
       fromBlock: next,
       toBlock,
     })
-    const kept = sealed.filter(
-      ({ handover }) => size(handover) === RESOLVER_SHARED_SECRET_HANDOVER_BYTES,
-    )
     await store.writeHandovers(
       registry,
       operator,
-      kept.map(({ user, ...handover }) => ({ account: user, ...handover })),
+      sealed.map(({ user, ...handover }) => ({ account: user, ...handover })),
       toBlock,
     )
     cursor = toBlock
     next = toBlock + 1n
-    handovers += kept.length
-    skipped += sealed.length - kept.length
+    handovers += sealed.length
   }
-  const run = { registry, fromBlock, cursor, handovers, skipped, caughtUp: next > target }
+  const run = { registry, fromBlock, cursor, handovers, caughtUp: next > target }
   // A run that moves no cursor logs at debug: the local gateway runs every few seconds.
   log[cursor === start ? "debug" : "info"]("indexed handovers", { ...run, head })
   return run
