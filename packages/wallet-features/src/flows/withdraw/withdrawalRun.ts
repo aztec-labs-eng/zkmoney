@@ -72,6 +72,10 @@ async function assertAllowanceCovers(
 const partAmounts = ({ count, larger, largerCount, smaller }: WithdrawalParts): bigint[] =>
   Array.from({ length: Number(count) }, (_, i) => (i < largerCount ? larger : smaller))
 
+/** How many passkey prompts a run of `parts` asks for, all before its first burn. */
+export const promptsOf = ({ count }: WithdrawalParts): number =>
+  Math.ceil(Number(count) / INTENTS_PER_SIGNATURE)
+
 /** Asks for every signature the run needs, each over as many parts as one covers. */
 async function signParts(
   { wallet, account }: WithdrawKit,

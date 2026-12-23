@@ -10,9 +10,14 @@ import { withdrawalParts } from "@obsidion/wallet-features/limits/withdrawalPart
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import type { WithdrawPlan } from "@obsidion/wallet-features/flows/withdraw/withdrawQuoteView"
 import {
+  openWithdrawFlow,
   sendPlan,
+  withdrawFlowDeps,
+  withdrawInitial,
+  type WithdrawInputs,
   type WithdrawScreenSession,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
+import { openHandOffFlow } from "@obsidion/wallet-features/flows/operations/handOffFlow"
 import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
 import {
   selectKeepOpenNotice,
@@ -88,8 +93,8 @@ interface Given {
   credential?: HeldCredential | null
   /** What the chain reads of the account's sponsored allowance. */
   allowance?: ClaimFpcAllowance
-  /** Runs at each passkey prompt; a throw refuses it. */
-  onPrompt?: () => void
+  /** Runs at each passkey prompt, counted from 1; a throw refuses it. */
+  onPrompt?: (prompt: number) => void
   /** Runs at each sponsor read, with how many burns were asked for so far; a throw fails it. */
   onSponsor?: (burns: number) => void
   /** The burn that fails before it is sent, counted from 1. */
@@ -129,9 +134,18 @@ function wallet({
       return { txHash: txHash(burn), blockNumber: 42, amount: BigInt(amount) }
     },
   }
+  // Reports each prompt to the page, as the passkey signer does.
   const createAuthWit = async () => {
+    const { signing } = session.page.prover
     asked.push("prompt")
-    onPrompt?.()
+    signing.start()
+    try {
+      onPrompt?.(asked.length)
+    } catch (e) {
+      signing.end(true)
+      throw e
+    }
+    signing.end()
     return {}
   }
   const session = openTestSession({
@@ -389,5 +403,60 @@ describe("a withdrawal in parts", () => {
     const { send, withdrawals } = wallet({ allowance: { ...RAIL, uses: 0 } })
     await send(inParts("20000"))
     expect(await withdrawals()).toHaveLength(4)
+  })
+})
+
+describe("the sheet of a withdrawal in parts", () => {
+  /** Submits `plan` from the review, with the hand-off the status step shows. */
+  async function submit(plan: WithdrawPlan, given?: Given) {
+    const { session, send, ...rest } = wallet(given)
+    /** What had been asked for at each close. */
+    const closes: string[][] = []
+    const handOff = openHandOffFlow(() => ({
+      session,
+      onLeave: () => {},
+      onBeat: flow.beat,
+      until: "prepared",
+    }))
+    const inputs = {
+      view: { plan: () => plan },
+      network: "Ethereum",
+      outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
+      handOff: { current: { beat: "preparing", leave: handOff.leave } },
+      onClose: () => void closes.push([...rest.asked]),
+    } as unknown as WithdrawInputs
+    const deps = {
+      ...withdrawFlowDeps(session as WithdrawScreenSession, withdrawInitial({}, 1)),
+      send: (burning: WithdrawPlan, _screener: unknown, onStage: (stage: WithdrawStage) => void) =>
+        send(burning, onStage),
+      auth: { beginSigning: () => new AbortController(), endSigning() {} },
+    }
+    const flow = openWithdrawFlow(deps, () => inputs)
+    const shown = new AbortController()
+    handOff.start(shown.signal)
+    await flow.submit()
+    shown.abort()
+    return { ...rest, closes, state: flow.state.get() }
+  }
+
+  it.each([
+    ["10000", 1],
+    ["45000", 3],
+  ])("closes once the last prompt is answered (%s DAI, prompts: %i)", async (amount, prompts) => {
+    const { closes } = await submit(inParts(amount))
+    expect(closes).toEqual([Array(prompts).fill("prompt")])
+  })
+
+  it("stays to show a later prompt that fails, with nothing sent", async () => {
+    const { closes, state, asked, withdrawals, operations } = await submit(inParts("45000"), {
+      onPrompt: (prompt) => {
+        if (prompt === 2) throw new WalletError("timeout")
+      },
+    })
+    expect(closes).toEqual([])
+    expect(state).toMatchObject({ closed: false, failure: "timeout" })
+    expect(asked).toEqual(["prompt", "prompt"])
+    expect(await withdrawals()).toEqual([])
+    expect(operations()).toEqual([])
   })
 })
