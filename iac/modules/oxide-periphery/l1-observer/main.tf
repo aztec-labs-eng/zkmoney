@@ -158,8 +158,8 @@ resource "aws_cloudwatch_log_group" "this" {
   tags              = var.tags
 }
 
-# The SIPA sweep check keeps its open rows in one JSON object here. A row outlives the L2 payload window
-# of its broadcast, so the object is the only record of which SIPAs a sweep was broadcast for.
+# The relay check and the migration check each keep their state in one JSON object here. A relay request outlives
+# the L2 payload window of its tx, so the object is the only record of the fields of the open requests.
 module "sipa_state_bucket" {
   source      = "../secure-bucket"
   name        = "zkmoney-l1-observer-state-${var.target}-${var.account_id}"

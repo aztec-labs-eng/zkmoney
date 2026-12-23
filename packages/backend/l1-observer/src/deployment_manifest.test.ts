@@ -27,6 +27,7 @@ import {
   deploymentOf,
   entry,
   manifestDocument,
+  manifestOf,
   migrationManifestOf,
   releasesDocument,
 } from './test_helpers.js';
@@ -148,6 +149,16 @@ describe('parseManifest', () => {
       'a zero contract address',
       manifestDocument([entry({ depositSIPAFactory: ZERO_ADDRESS })]),
       `${MANIFEST_URL} deployments[0].bridges[0].depositSIPAFactory is the zero address`,
+    ],
+    [
+      'a malformed relay ledger',
+      manifestDocument([entry({ relayLedger: '0x12' })]),
+      `${MANIFEST_URL} deployments[0].bridges[0].relayLedger is not an Aztec address: "0x12"`,
+    ],
+    [
+      'a malformed fee contract',
+      manifestDocument([entry({ fees: { jar: '0x12' } })]),
+      `${MANIFEST_URL} deployments[0].bridges[0].fees.jar is not an address: "0x12"`,
     ],
     [
       'a non-numeric chain ID',
@@ -338,12 +349,6 @@ describe('parseManifest', () => {
     expect(parseManifest(MANIFEST_URL, value).deployments.map(item => item.label)).toEqual(['v1']);
   });
 
-  it('reads the broadcaster of an older entry under its older name', () => {
-    const older = entry({ l2SipaBroadcaster: L2_TOKEN });
-
-    expect(parseManifest(MANIFEST_URL, manifestDocument([older])).deployments[0].l2Broadcaster).toBe(L2_TOKEN);
-  });
-
   it('ignores the subsidy fields that a published entry lists', () => {
     const published = entry({
       depositSubsidy: OTHER,
@@ -412,6 +417,19 @@ describe('parseManifest', () => {
     expect(manifest.deployments[1]).toMatchObject(
       Object.fromEntries(Object.keys(contracts).map(field => [field, undefined])),
     );
+  });
+
+  it('reads the relay and fee contracts of a deployment, and neither where it names none', () => {
+    const [ledger, claimFpc, vault] = [`0x${'CD'.repeat(32)}`, `0x${'AB'.repeat(32)}`, PORTAL_A.toLowerCase()];
+    const relay = { relayLedger: ledger, relayVault: vault, relayExecutor: EXECUTOR, relayFunder: OTHER };
+    const fees = { feeAsset: TOKEN, feePool: REGISTRY_B, jar: SIPA_FACTORY_B, thresholdSetter: ACCOUNT_FACTORY_B };
+    const named = entry({ ...relay, fees: { ...fees, fpcBeneficiary: claimFpc, fpcFunderFeePool: PAYOUT_TOKEN } });
+
+    const [first, second] = manifestOf([named, entry({ portal: PORTAL_B, label: 'v2' })]).deployments;
+
+    expect(first.relay).toEqual({ ledger: ledger.toLowerCase(), vault: PORTAL_A, executor: EXECUTOR, funder: OTHER });
+    expect(first.fees).toEqual({ ...fees, claimFpc: claimFpc.toLowerCase(), fpcFunder: PAYOUT_TOKEN });
+    expect(second).toMatchObject({ relay: undefined, fees: undefined });
   });
 
   it('accepts a bridge-only entry without the account and name contracts or an FPC funder', () => {

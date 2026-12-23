@@ -7,7 +7,8 @@
 # Up to `deploy` the stages follow Dockerfile.service: the workspace manifests, the pnpm store, the install, the
 # service's dependency closure, and `pnpm deploy --prod` for the one service. Two things differ. The closure needs the
 # vendored Oxide workspace and its Foundry and yarn build (packages/oxide-build), which Dockerfile.service does not
-# carry. And each service runs as its oxide image did, so each target keeps that image's runtime:
+# carry, and the observer's also needs the vendored aztec-relay packages (packages/aztec-relay-build). And each
+# service runs as its oxide image did, so each target keeps that image's runtime:
 #   oxide-relayer     the relayer CLI as the entry point; state under the /data volume
 #   resolver-service  the CCIP gateway behind the Lambda Web Adapter, solving with noir-execute and proving with the
 #                     native bb over a baked CRS
@@ -19,7 +20,8 @@
 ARG NODE_IMAGE=node:24.22.3-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4
 
 # ── manifests ────────────────────────────────────────────────────────────────
-# Every package.json the workspace lists, vendor/oxide's included, so the install walks the same graph.
+# Every package.json the workspace lists, vendor/oxide's and vendor/aztec-relay's included, so the install walks the
+# same graph.
 FROM ${NODE_IMAGE} AS manifests
 
 WORKDIR /src
@@ -27,7 +29,7 @@ COPY . .
 RUN mkdir -p /repo \
  && cp pnpm-lock.yaml pnpm-workspace.yaml package.json /repo/ \
  && if [ -d patches ]; then cp -r patches /repo/; fi \
- && find packages vendor/oxide -name 'package.json' \
+ && find packages vendor/oxide vendor/aztec-relay -name 'package.json' \
       -not -path '*/node_modules/*' \
       -not -path '*/dist/*' \
       -not -path '*/dest/*' \
@@ -57,8 +59,9 @@ COPY --from=manifests /repo /repo
 RUN pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --reporter=silent
 
 # ── build ────────────────────────────────────────────────────────────────────
-# The service and its declared dependency closure. Foundry, yarn and git build the vendored Oxide packages and the
-# zk.money L1 contracts' ABIs; python3, make and g++ build the native modules the deploy stage rebuilds.
+# The service and its declared dependency closure. Foundry, yarn and git build the vendored Oxide and aztec-relay
+# packages and the zk.money L1 contracts' ABIs; python3, make and g++ build the native modules the deploy stage
+# rebuilds.
 FROM ${NODE_IMAGE} AS build
 
 # As oxide's builders: a release sets the build time from its commit.
@@ -99,9 +102,10 @@ COPY packages packages
 RUN git init -q \
  && node packages/contracts/scripts/pinned-contracts.mjs extract
 
+# packages/oxide-build and packages/aztec-relay-build build the vendored packages, so their own build scripts stay out.
 ARG SERVICE_DIR
 RUN test -n "${SERVICE_DIR}" || { echo "SERVICE_DIR is required: the service's dir in packages/backend/images.json" >&2; exit 1; } \
- && pnpm --filter "{${SERVICE_DIR}}..." --filter '!@oxide/*' -r --if-present run build
+ && pnpm --filter "{${SERVICE_DIR}}..." --filter '!@oxide/*' --filter '!@aztec-relay/*' -r --if-present run build
 
 # ── deploy ───────────────────────────────────────────────────────────────────
 # The service's own production closure. MAX_BYTES caps it, as in Dockerfile.service.
