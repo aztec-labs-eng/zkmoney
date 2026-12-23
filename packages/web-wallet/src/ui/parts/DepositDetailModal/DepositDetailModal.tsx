@@ -33,7 +33,7 @@ import { fmt } from "../../../lib/fmt"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
-import { originAddressUrl, originTxUrl } from "../../../lib/explorer"
+import { chainAddressUrl, chainTxUrl } from "../../../lib/explorer"
 import { useStore } from "@obsidion/front-core/react"
 import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { useL1Links, whenLabel } from "../detailRows"
@@ -251,7 +251,7 @@ export function DepositDetailModal({
               <L1AddressLabel
                 address={bridged.depositor}
                 name={bridgeIn.walletName || undefined}
-                href={originAddressUrl(bridged.originChainId, bridged.depositor)}
+                href={chainAddressUrl(bridged.originChainId, bridged.depositor)}
               />
             </b>
           </DepositFact>
@@ -274,7 +274,7 @@ export function DepositDetailModal({
               bridgeIn?.chainName ? fmt(copy.originTx, { chain: bridgeIn.chainName }) : copy.txHash
             }
             hash={bridged.originTxHash}
-            url={originTxUrl(bridged.originChainId, bridged.originTxHash)}
+            url={chainTxUrl(bridged.originChainId, bridged.originTxHash)}
           />
         ) : fundingTxHash ? (
           <DepositHashFact label={copy.txHash} hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />

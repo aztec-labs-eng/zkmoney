@@ -8,12 +8,20 @@ import {
 } from "@obsidion/front-core"
 import { GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+import { chainTxUrl, explorerName } from "../../lib/explorer"
+import { fmt } from "../../lib/fmt"
 import { useL1Links, whenLabel } from "../parts/detailRows"
-import { shortAddr, tokenAmount, usdFigure, shortL1Addr } from "../parts/format"
+import { shortAddr, tokenAmount, usdFigure } from "../parts/format"
+import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
+import { L1AddressLabel } from "../parts/L1AddressLabel"
 import { Modal } from "../parts/Modal"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
 import { withdrawalStatus } from "../withdraw/WithdrawalDetailModal"
 import { withdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import {
+  claimReceiptChain,
+  withdrawalDestination,
+} from "@obsidion/wallet-features/paylink/linkWithdrawal"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import copy from "@obsidion/wallet-features/paylink/ClaimProgressModal/ClaimProgressModal.copy"
@@ -42,7 +50,7 @@ export function ClaimProgressModal({
   memo?: string
   onClose: () => void
 }) {
-  const { l1TxUrl } = useL1Links()
+  const { l1Explorer, l1TxUrl, recipientUrl } = useL1Links()
   const title = SETTLED_TITLE[record.phase]
   if (!title) return null
   const status = withdrawalStatus(record)
@@ -65,13 +73,14 @@ export function ClaimProgressModal({
     delivered && swap?.estimate
       ? `${tokenAmount(swap.estimate.outDisplay)} ${asset.symbol}`
       : heldInEscrow ?? usdFigure(withdrawalAmounts(record).netDisplay)
-  const destination = recovered && record.recoveryTarget ? record.recoveryTarget : record.recipient
-  const l1Hash = delivered
-    ? record.swapExecuteTxHash ?? record.finalizeTxHash
-    : recovered
-    ? record.recoveryTxHash ?? record.finalizeTxHash
-    : record.finalizeTxHash
-  const l1Url = l1Hash ? l1TxUrl(l1Hash) : undefined
+  const destination = withdrawalDestination(record)
+  const { fundsOn, txHash, fillOn } = claimReceiptChain(record)
+  const txUrl = fillOn
+    ? chainTxUrl(fillOn.chainId, fillOn.fillTxHash!)
+    : txHash
+    ? l1TxUrl(txHash)
+    : undefined
+  const explorer = fillOn ? explorerName(fillOn.chainId) : l1Explorer
 
   return (
     <Modal
@@ -107,7 +116,9 @@ export function ClaimProgressModal({
           )}
           <div className="ww-deposit__fact">
             <span>{recovered ? copy.recoveredTo : copy.to}</span>
-            <b>{shortL1Addr(destination)}</b>
+            <b>
+              <L1AddressLabel address={destination.recipient} href={recipientUrl(destination)} />
+            </b>
           </div>
           <div className="ww-deposit__fact">
             <span>{copy.token}</span>
@@ -119,8 +130,17 @@ export function ClaimProgressModal({
           <div className="ww-deposit__fact">
             <span>{copy.network}</span>
             <b>
-              <img src={ethIcon} alt="" width={16} height={16} />
-              {chainsCopy.ethereum}
+              {fundsOn ? (
+                <>
+                  <ChainIcon chainId={fundsOn.chainId} name={fundsOn.chainName} size={16} />
+                  {fundsOn.chainName}
+                </>
+              ) : (
+                <>
+                  <img src={ethIcon} alt="" width={16} height={16} />
+                  {chainsCopy.ethereum}
+                </>
+              )}
             </b>
           </div>
           <div className="ww-deposit__fact">
@@ -129,14 +149,14 @@ export function ClaimProgressModal({
           </div>
           <div className="ww-deposit__fact">
             <span>{copy.txHash}</span>
-            {l1Hash && l1Url ? (
+            {txHash && txUrl && explorer ? (
               <b>
-                <a href={l1Url} target="_blank" rel="noreferrer">
-                  {copy.viewOnEtherscan} <Icon name="arrow-square-out" size={16} />
+                <a href={txUrl} target="_blank" rel="noreferrer">
+                  {fmt(copy.viewOn, { explorer })} <Icon name="arrow-square-out" size={16} />
                 </a>
               </b>
             ) : (
-              <b>{l1Hash ? shortAddr(l1Hash) : "--"}</b>
+              <b>{txHash ? shortAddr(txHash) : "--"}</b>
             )}
           </div>
           <hr className="ww-divider" />

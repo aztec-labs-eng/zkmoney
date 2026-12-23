@@ -31,6 +31,8 @@ export default {
     l1Tx: "Ethereum Tx",
     finalizationTx: "Finalization Tx",
     swapTx: "Swap Tx",
+    // Proposed: a bridge-out's delivery on its destination chain, such as "Base Tx".
+    chainTx: "{chain} Tx",
     recoveredTo: "Recovered to",
     recoveryTx: "Recovery Tx",
     exchangeRate: "Exchange rate",
