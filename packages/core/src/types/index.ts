@@ -220,7 +220,7 @@ export interface OxideEnvTuple {
   accountFactory?: string
   entryPoint?: string
   ensDomain?: string
-  /** SIPA stealth-deposit surface; `forwardingTable` and `l2Broadcaster` roll per deployment.
+  /** SIPA stealth-deposit surface; `forwardingTable` rolls per deployment.
    *  `sipaFactory` is the intent factory, which deploys every SIPA type; a later deployment has a factory per type
    *  instead. */
   sipaFactory?: string
@@ -264,7 +264,7 @@ export interface OxideEnvTuple {
   /** The Portal's plain executor, which a frozen deployment's refund pays; it pays the relayer tip and forwards the
    *  rest to the recipient named in the user payload. */
   plainWithdrawalExecutor?: string
-  /** L2 Broadcaster the wallet broadcasts L1 operations through. */
+  /** The L2 Broadcaster of the L1 operations that earlier wallet versions left pending. */
   l2Broadcaster?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
@@ -273,8 +273,18 @@ export interface OxideEnvTuple {
   frozenDepositRefundVkSha256?: string
   /** The deployment's features, in manifest order. */
   features?: readonly OxideFeature[]
-  /** L1 OperationExecutor oxide's relayers run broadcast L1 operations through. */
+  /** The L1 OperationExecutor that ran broadcast L1 operations. */
   operationExecutor?: string
+  /** aztec-relay's L2 ledger, which the ClaimFPC requests relays from and which holds its relay balance. */
+  relayLedger?: string
+  /** aztec-relay's L1 vault, which holds the AZTEC that pays relayers. */
+  relayVault?: string
+  /** aztec-relay's L1 executor, which runs each relayed call and keeps its receipt. */
+  relayExecutor?: string
+  /** The L1 target of a relayed withdrawal: it calls the Portal with the witness the relayer adds. */
+  oxideWithdrawer?: string
+  /** The `RelayFunderFeePool`, which moves AZTEC from the FeePool into the ClaimFPC's relay balance. */
+  relayFunder?: string
   /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
    *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
    *  the address from the salt and refuses to land anywhere else. */

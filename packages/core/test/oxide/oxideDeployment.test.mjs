@@ -40,7 +40,9 @@ const shared = {
   nameRegistry: "0xee17cff830cd8344d3908c2e07f1a57d9605efb6",
   resolverGatewayUrl: "https://resolver.example/{sender}/{data}.json",
   resolverOperator: OPERATOR,
-  l2Broadcaster: l2("08"),
+  relayLedger: l2("08"),
+  relayExecutor: `0x${"a5".repeat(20)}`,
+  oxideWithdrawer: `0x${"a6".repeat(20)}`,
   forwardingTable: TABLE,
   feeToken: DAI,
 }
