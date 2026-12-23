@@ -232,6 +232,13 @@ above, with the seed as an extra key, stays the wallet's internal form and the c
   publishing, ready or not published. The Receive QR keeps the compact code, which scans with no
   transaction, until the publish lands, then encodes the short link; while it publishes, the QR's
   logo spot spins.
+- **Request link recovery** — `requestLinkKey` derives a request's key from the master secret and an
+  index, counted from 0. The wallet saves the index on the request before it publishes, and a retry
+  uses the same one. Once per session `requestLinksRebuild` reads the indexes past its cursor, 32 per
+  node request and four requests at most per pass, until 32 in a row are empty. It saves each link
+  found as an outgoing request, so a payment that carries its id marks it paid. The chain does not
+  say which codes were cancelled, so each link found cancels the one recovered before it, and only
+  the newest stays open.
 - **Gas** — `announce` is a fixed private shape (one full log), priced
   exactly by `linkAnnounceEffects` (`claimFpcGasModel.ts`) and pinned to the measured
   `sponsor[link_locator.announce]` row. Every sponsored create shape in the ClaimFPC gas table

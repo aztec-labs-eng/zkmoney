@@ -3,6 +3,7 @@ import {
   derived,
   memoryStore,
   requestKey,
+  requestLinkCursor,
   requestLinkKey,
   scanRequestLinks,
   signerKitOf,
@@ -175,7 +176,7 @@ export function shortLinks(deps: ShortLinkDeps) {
 }
 
 /** What the session's short links take of it: its signer, its operations, its records and its page. */
-export type ShortLinkSession = Pick<Session, "wallet" | "account" | "contractService"> &
+export type ShortLinkSession = Pick<Session, "wallet" | "account" | "contractService" | "db"> &
   Parameters<typeof publishCode>[0] &
   AnnounceDeps["session"] & {
     auth: Pick<RegistrationSeedStores["auth"], "getSecretKey">
@@ -198,8 +199,8 @@ function linkKeys(session: ShortLinkSession, requests: Pick<Requests, "all">) {
       if (!(await shortLinksEnabled(contractService))) return none
       const secret = await session.auth.getSecretKey()
       if (!secret) return none
-      const held = await requests.all()
-      const from = held.reduce((next, r) => Math.max(next, (r.linkIndex ?? -1) + 1), 0)
+      const [held, cursor] = await Promise.all([requests.all(), requestLinkCursor.read(session.db)])
+      const from = held.reduce((next, r) => Math.max(next, (r.linkIndex ?? -1) + 1), cursor.next)
       const keyAt = (index: number) => requestLinkKey(secret, index)
       const { free } = await scanRequestLinks(wallet.node, contractService, keyAt, from)
       const taken = held.flatMap(({ id, linkIndex: index, shortLink, status }) => {
