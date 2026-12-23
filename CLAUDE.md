@@ -92,8 +92,8 @@ cd packages/<pkg> && pnpm typecheck && pnpm test
 
 ## Style
 
-- US spelling everywhere, in copy, docs, comments and identifiers. "cancelled" is the one exception.
-- User docs in `packages/docs/content` follow [the docs writing guidelines](packages/docs/WRITING.md).
+- User docs in `packages/docs/content` follow only [the docs writing guidelines](packages/docs/WRITING.md). The rules below do not apply to them.
+- US spelling everywhere else, in copy, comments, identifiers and internal docs. "cancelled" is the one exception.
 - "Funds", not "money", for anything the product acts on. "Money" is for the `zk.money` brand and marketing voice.
 - Markdown is not hard-wrapped: a paragraph is one line.
 - Prettier: double quotes, no semicolons, trailing commas, 2-space indent, 100-column lines. Every package extends `@obsidion/lint-config/tsconfig.strict.json`.

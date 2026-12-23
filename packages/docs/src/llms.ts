@@ -40,6 +40,7 @@ export function llmsIndex(pages: LlmsPage[], origin: string): string {
     "",
     `> ${SITE_DESCRIPTION}`,
     "",
+    ...summary(origin),
     ...groups.flatMap(({ group, items }) => [
       `## ${group}`,
       "",
@@ -55,6 +56,21 @@ export function llmsIndex(pages: LlmsPage[], origin: string): string {
     `- [All documentation in one file](${origin}/llms-full.txt)`,
     "",
   ].join("\n")
+}
+
+/** The facts an agent most needs before it reads a page. Figures stay on their pages, so this cannot drift. */
+function summary(origin: string): string[] {
+  return [
+    "## Key facts",
+    "",
+    "- zk.money is an open source, non-custodial wallet on the Aztec Network. No zk.money service holds a user's keys or can move a user's funds.",
+    "- Payments, amounts and balances inside zk.money are private. Deposits and withdrawals are public on Ethereum.",
+    "- Users sign in and approve payments with a passkey. There is no seed phrase, and zk.money cannot recover a lost wallet.",
+    `- Limits and fees change. Read them from [Limits](${origin}/docs/limits) and [Fees](${origin}/docs/fees), not from memory.`,
+    `- Terms have one meaning each, defined in the [Glossary](${origin}/docs/glossary).`,
+    "- Agents that act for a user can use the [zkmoney CLI](https://github.com/aztec-labs-eng/zkmoney-cli/blob/main/SKILL.md).",
+    "",
+  ]
 }
 
 /** llms-full.txt: every page's markdown in one file, which is what the docs already are. */

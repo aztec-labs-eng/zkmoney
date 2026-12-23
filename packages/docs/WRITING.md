@@ -4,7 +4,7 @@ title: zk.money docs writing guidelines
 
 # zk.money docs writing guidelines
 
-These rules apply to every page in `content/`, whether a person or an AI agent writes it. The legal pages (`terms.md`, `privacy-policy.md`) carry counsel's text and are exempt. Operator reference pages (How to run a relayer, How to run an enclave, zkmoney CLI) may use H3s and go over the length caps, because readers look things up in them.
+These rules apply to every page in `content/`, whether a person or an AI agent writes it. They are the only style rules for the docs: the style rules in the repository's `CLAUDE.md` cover everything else and do not apply here. The legal pages (`terms.md`, `privacy-policy.md`) carry counsel's text and are exempt. Operator reference pages (How to run a relayer, How to run an enclave, zkmoney CLI) may use H3s and go over the length caps, because readers look things up in them.
 
 ## Reader
 
@@ -22,6 +22,8 @@ These rules apply to every page in `content/`, whether a person or an AI agent w
 - Talk to the reader as "you". Use "users" only for something true of everyone together ("All users share 60 ETH of deposit capacity", "No zk.money service holds a user's keys").
 - In step-by-step instructions, use the imperative ("Select **Deposit**"). Do not use "you" or "users" in steps.
 - US spelling (organization, color, recognize).
+- Use "money" or "funds", whichever reads better in the sentence. "Send money" suits a person paying a friend, and "your funds stay yours" suits a statement about custody. Do not change one to the other only for consistency.
+- Keep the line wrapping of the file you edit.
 - Short sentences, one idea each. Keep most sentences under 25 words.
 - Use active voice and present tense.
 - No serial comma unless it is needed for clarity.
