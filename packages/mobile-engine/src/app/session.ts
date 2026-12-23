@@ -23,6 +23,7 @@ import {
   createClaims,
   createXmtpCatchUp,
   derived,
+  directPayout,
   etherfiDeps,
   etherfiVerdicts,
   fasterOffers,
@@ -67,7 +68,6 @@ import {
   tokenMetadata,
   trackerRails,
   UpgradeActivity,
-  withdrawalExecutor,
   withdrawalReads,
   withFeePayer,
   type AddressScreener,
@@ -75,6 +75,7 @@ import {
   type Claims,
   type CorePage,
   type DepositTokensConfig,
+  type DirectPayout,
   type FasterOffer,
   type FeePayerEntry,
   type Namespace,
@@ -202,7 +203,6 @@ import {
   type createNode,
   type ObsidionAccount,
   type ObsidionWallet,
-  type WithdrawalExecutor,
   type RecoveredPaylinkParams,
   type RecoveryMetadata,
   type TokenService,
@@ -336,7 +336,16 @@ export function mobilePage(
     page.chain,
   )
   const across = acrossBridge({ features })
-  const executorReads = withdrawalReads(page.chain.l1Client, query)
+  const executorReads = {
+    ...withdrawalReads(page.chain.l1Client, query),
+    /** The pinned deployment's `MultiStepExecutor`, as the web's page chain reads it. */
+    async multiStepExecutor(tuple: OxideEnvTuple) {
+      const { deployment } = await page.chain.oxideDeployment.read()
+      return bridgeByPortal(deployment, tuple.portal)
+        ? deploymentMultiStepExecutor(deployment.features ?? [])
+        : undefined
+    },
+  }
   const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
   // One co-signer per fleet and portal domain, as the web's page chain keeps them.
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
@@ -355,22 +364,14 @@ export function mobilePage(
     ensName: reads.ensName,
     withdrawalRails: () => rails(),
     ...executorReads,
-    /** The pinned deployment's stablecoin executor, whose fee a paylink ticket's burn pays. */
-    activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
-      load: async (signal) =>
-        withdrawalExecutor(executorReads, await page.chain.oxideTuple.read(signal), "stablecoin"),
+    /** What a direct burn from the pinned deployment pays, such as a paylink ticket's. */
+    activeWithdrawalExecutor: query<[], DirectPayout>("activeWithdrawalExecutor", {
+      load: async (signal) => directPayout(executorReads, await page.chain.oxideTuple.read(signal)),
     })(),
     /** The deployment a paylink in `token` was made on, which a link's note must name. */
     paylinkTuple: query<[string], OxideEnvTuple>("paylinkTuple", {
       load: (token) => paylinkTuple({ config, chain: page.chain }, token),
     }),
-    /** The pinned deployment's `MultiStepExecutor`, as the web's page chain reads it. */
-    async multiStepExecutor(tuple: OxideEnvTuple) {
-      const { deployment } = await page.chain.oxideDeployment.read()
-      return bridgeByPortal(deployment, tuple.portal)
-        ? deploymentMultiStepExecutor(deployment.features ?? [])
-        : undefined
-    },
     /** The co-signer of `token`'s deployment, which a burn out of Savings needs. */
     async teeSignerOfToken(token: string) {
       const [bridge, { portal }] = await Promise.all([
@@ -419,10 +420,7 @@ export function mobilePage(
       active: (signal) => page.chain.oxideTuple.read(signal),
       token: refuse("paylink token deployment"),
       simulate: (args, tuple) =>
-        simulateSwapForTuple(args, tuple, {
-          config,
-          chain: { ...executorReads, multiStepExecutor: chain.multiStepExecutor },
-        }),
+        simulateSwapForTuple(args, tuple, { config, chain: executorReads }),
     }),
     // The fee reads the web's Home warns on. The page reads only whether fees are above the ClaimFPC's cap.
     highFees: highFees(
@@ -889,8 +887,8 @@ const mobileFront =
     const fasterOffer = fasterOffers(
       page.query,
       { speedupEstimator: page.speedupEstimator },
-      (signal, { speedupEstimator }) =>
-        loadFasterWithdrawal(core.burnDurations, page, speedupEstimator, signal),
+      (_signal, { speedupEstimator }) =>
+        loadFasterWithdrawal(core.burnDurations, page, speedupEstimator),
       page.now,
     )
     return {
