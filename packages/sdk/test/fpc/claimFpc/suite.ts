@@ -10,6 +10,7 @@ import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import type { TxHash } from "@aztec-labs/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
   type TestTokenContract,
@@ -34,6 +35,8 @@ import { deployTestToken, mintTokensToPrivate } from "../../utils/index.js"
 import { setupTest } from "../../utils/helper.js"
 import { waitForSandboxL1ToL2Message } from "../../../src/utils/helper.js"
 import {
+  AZTEC,
+  TEST_NAME_PORTAL_RECIPIENT,
   TEST_RAIL_REGISTERED,
   type ClaimFPCFixture,
   classWitnessFor,
@@ -44,6 +47,7 @@ import {
   setupClaimFPC,
   testL1Client,
   testNamePortalAccount,
+  txFeeLimit,
   type TestRegistrant,
 } from "../../utils/claimFpc/claimFpcFixture.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
@@ -54,6 +58,8 @@ export const BOOTSTRAP_PK =
 export const NAME_HASH = toBytes(keccak256(toBytes("grego")))
 /** The four-rail FPC's second rail: same gate, one use, never refilling. */
 export const SINGLE_SHOT_RAIL = "single-shot"
+/** The four-rail FPC's refilling allowance: a few batches' worth, so a test can run it dry. */
+export const SUITE_ALLOWANCE = 40n * AZTEC
 /** The four-rail FPC's registration-gated rails; two of them, so one message is shown to open both. */
 export const MESSAGE_RAIL = "message-gated"
 export const MESSAGE_RAIL_ALT = "message-gated-alt"
@@ -127,20 +133,19 @@ export async function setupClaimFpcSuite({
 
   if (fourRailFpc) {
     // A test deployment, not the production rail set. The first rail takes production's policy
-    // shape — ONE `ByAny` entry — with allowance 10: subscribe burns 1, then every sponsored batch
-    // in nameClaimRail burns one more. The
-    // second exists to be independent of it: same gate, one use, no refill. The last two are gated
-    // on the portal's L1->L2 message instead, and there are two of them so a spent message can be
+    // shape, ONE `ByAny` entry, and a daily allowance every batch's fee comes out of. The second
+    // exists to be independent of it: same gate, one use, no refill. The last two are gated on
+    // the portal's L1->L2 message instead, and there are two of them so a spent message can be
     // shown not to open the other.
     s.fpc = await setupClaimFPC(
       s.wallet,
       s.admin,
       s.sponsoredFeePaymentMethod,
       await makeTestClaimFpcConfig([
-        openRailSpec({ maxTx: 10 }),
-        openRailSpec({ name: SINGLE_SHOT_RAIL, maxTx: 1, refillPeriodSeconds: 0n }),
-        openRailSpec({ name: MESSAGE_RAIL, gate: "registration", maxTx: 10 }),
-        openRailSpec({ name: MESSAGE_RAIL_ALT, gate: "registration", maxTx: 10 }),
+        openRailSpec({ allowance: SUITE_ALLOWANCE }),
+        openRailSpec({ name: SINGLE_SHOT_RAIL, allowance: SUITE_ALLOWANCE, refillPeriod: 0n }),
+        openRailSpec({ name: MESSAGE_RAIL, gate: "registration", allowance: SUITE_ALLOWANCE }),
+        openRailSpec({ name: MESSAGE_RAIL_ALT, gate: "registration", allowance: SUITE_ALLOWANCE }),
       ]),
     )
     s.sponsoredRail = fixtureRail(s.fpc, TEST_RAIL_REGISTERED)
@@ -160,9 +165,19 @@ export const intentsAuthWitHash = (account: ObsidionAccount, intents: Fr[]) =>
     intents,
   )
 
-/** The allowance the deployed config gives a rail — the note's starting `uses` plus one. */
-export function railMaxTx(fixture: ClaimFPCFixture, rail: ClaimFpcRailPolicy): number {
-  return fixture.config.rails[rail.railId]!.max_tx
+/** {@link txFeeLimit} of a tx on the suite's node. */
+export const feeLimitOf = (txHash: TxHash): Promise<bigint> => txFeeLimit(s.wallet.node, txHash)
+
+/** The hash of the tx a `wallet.sendTx` mined. */
+export const txHashOf = (sent: unknown): TxHash =>
+  (sent as { receipt: { txHash: TxHash } }).receipt.txHash
+
+/** The AZTEC `user` can still spend on `rail`, as the wallet reads it. */
+export async function spendable(user: AztecAddress, rail: ClaimFpcRailPolicy): Promise<bigint> {
+  const { result } = await s.fpcContract.methods
+    .get_allowance(user, rail.railId)
+    .simulate({ from: user })
+  return BigInt(result as bigint)
 }
 
 export function transferInteraction(from: AztecAddress, nonce: number, amount = TRANSFER_AMOUNT) {
@@ -198,17 +213,24 @@ export async function buildAuthorizeIntentsCall(intentHash: Fr) {
 
 /**
  * Put a name-ownership message for `registrant` in the Inbox and wait until it is consumable.
- * Sent by the anvil EOA the fixture config pins as the portal unless another index is named.
+ * Sent by the anvil EOA the fixture config pins as the portal unless another index is named, to
+ * the recipient every test FPC names unless another is.
  */
 export async function deliverRegistrationMessage(
   registrant: TestRegistrant,
-  senderIndex?: number,
+  opts: { senderIndex?: number; recipient?: AztecAddress } = {},
 ): Promise<{ leafIndex: bigint }> {
   const l1 =
-    senderIndex === undefined ? s.portalL1 : testL1Client(testNamePortalAccount(senderIndex))
-  const message = await sendRegistrationMessage(l1, s.inboxAddress, s.fpc.fpcAddress, registrant, {
-    rollupVersion: s.rollupVersion,
-  })
+    opts.senderIndex === undefined
+      ? s.portalL1
+      : testL1Client(testNamePortalAccount(opts.senderIndex))
+  const message = await sendRegistrationMessage(
+    l1,
+    s.inboxAddress,
+    opts.recipient ?? TEST_NAME_PORTAL_RECIPIENT,
+    registrant,
+    { rollupVersion: s.rollupVersion },
+  )
   await waitForSandboxL1ToL2Message(s.wallet.node, message.messageHash, { timeoutSeconds: 120 })
   return message
 }

@@ -7,6 +7,7 @@ import { Gas } from "@aztec-labs/stdlib/gas"
 import type { ExecutionPayload, TxProvingResult } from "@aztec-labs/stdlib/tx"
 import type { TxSimulationResultWithAppOffset } from "@aztec-labs/aztec.js/wallet"
 import type { Hex } from "viem"
+import type { RequestedRelay } from "../relay/sponsoredRelays.js"
 
 /**
  * Staged execution: the generic wallet-side primitive that lets a payload be
@@ -104,6 +105,8 @@ export interface FinalizedPayload {
    * `encodeFinalizationData` encodes it. `sendTx` hands them to `onTxHash`.
    */
   finalizationRequests?: Hex[]
+  /** The release request of each of those withdrawals, in the same order. */
+  relays?: RequestedRelay[]
   /**
    * Checks the proven tx before `sendTx` submits it; a throw stops the send with nothing submitted.
    * Proving executes again, so it can read PXE state that changed after the simulation the
