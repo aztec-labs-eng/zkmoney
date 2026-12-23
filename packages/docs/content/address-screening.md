@@ -1,12 +1,11 @@
 # Address screening
 
-zk.money screens the Ethereum addresses you deposit from and withdraw to. This page covers when
-the check runs and what a blocked address means.
+The wallet and the relayer check the Ethereum addresses you deposit from and withdraw to against a
+sanctions policy, using Predicate. This page covers when the check runs and what a blocked address
+means. The check runs offchain.
 
-The addresses are checked against a sanctions policy using Predicate. The check runs offchain.
-
-The check runs as you type an address, and again when you confirm, before anything is spent. A
-blocked address stops you there.
+The wallet runs the check as you type an address, and again when you confirm, before anything is
+spent. A blocked address stops you there.
 
 - A blocked deposit wallet reads: "This wallet can't be used to deposit. Connect a different one."
 - A blocked withdrawal address reads: "This address can't receive withdrawals."
@@ -16,5 +15,5 @@ blocked address stops you there.
 The relayer applies the same policy when it finishes a withdrawal on Ethereum. A blocked address
 means the relayer does not act.
 
-The contract holds no list of addresses. The screening is a policy applied by the zk.money frontend
-and the relayer.
+The contracts hold no list of addresses, so the check is a policy of the wallet and the relayer,
+not of the contracts.

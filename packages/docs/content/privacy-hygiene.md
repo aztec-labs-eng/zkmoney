@@ -28,8 +28,7 @@ public. These habits make deposits and withdrawals harder to link to each other 
 ## Tags and shared computers
 
 - If you want your tag kept apart from your name, choose one people do not already link to you.
-  A tag is public, and anyone who knows it can look up the addresses behind it, but not your
-  balance or activity.
+  A tag is public, but it does not show your balance or payments.
 - Sign out on a computer other people use. The wallet keeps your secret key in the browser
   until you sign out, and anyone who has it can see your balance and activity. They still cannot
   move your money.

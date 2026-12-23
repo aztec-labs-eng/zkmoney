@@ -15,8 +15,8 @@ time, but not your tag. See [Privacy](/docs/privacy).
 5. Choose a speed. See [Faster withdrawals](#faster-withdrawals).
 6. Check the fees and the estimated time, then confirm with your passkey.
 
-zk.money checks the address with [Predicate](/docs/glossary#predicate) before any funds move. If the
-address is blocked, the withdrawal stops. See [Address screening](/docs/address-screening).
+The wallet checks the address with [Predicate](/docs/glossary#predicate) before any funds move. If
+the address is blocked, the withdrawal stops. See [Address screening](/docs/address-screening).
 
 <span id="fresh-address"></span>To keep your withdrawals from being linked to each other, withdraw
 to a new address and use it once. A new address has no ETH for network fees, so add some in step 4.
@@ -71,7 +71,7 @@ Each withdrawal, including fees, must be under $5,000. See [Limits](/docs/limits
 
 In each of these cases, your funds stay yours.
 
-- Predicate blocked the address or did not respond. zk.money stops the withdrawal before any funds
+- Predicate blocked the address or did not respond. The wallet stops the withdrawal before any funds
   move.
 - The fee does not load. Check your connection and try again.
 - No relayer finished the withdrawal. After the usual wait, **Activity** offers **Finalize

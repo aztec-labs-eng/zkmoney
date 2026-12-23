@@ -22,8 +22,8 @@ Your tag is the name people pay you by, like `bob.zk.money`. zk.money starts you
 which is free. You can keep it, shuffle it for another, or choose any name that is not already
 taken.
 
-Anyone who knows your tag can look up your wallet address on Ethereum, but not your balance. See
-[Privacy](/docs/privacy) for what the deposit that registers your tag reveals.
+Your tag is public, but it does not show your balance or payments. The deposit that registers your
+tag is public on Ethereum. See [Privacy](/docs/privacy).
 
 ## Sign up
 

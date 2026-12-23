@@ -4,7 +4,7 @@ Your balance and payments inside zk.money are private by default. Only deposits 
 
 ## Your tag
 
-Your tag is public. Anyone who knows or guesses it can look up your Ethereum account, Aztec Network and messaging addresses, but not your balance or activity.
+Your tag is public so people can pay and message you, but it shows nothing about what you do in zk.money. It points to the addresses zk.money registered for you, and those addresses do not show your balance or payments.
 
 The deposit that registers your tag publicly links the sending address and amount to your account. Ethereum and the account service both record a hash of your tag alongside your account address. The service also records who invited you, if anyone.
 
@@ -58,7 +58,7 @@ Withdrawing to a [new address](/docs/withdraw#fresh-address) keeps it from being
 
 - **Network providers** see your IP address and request times. Your Ethereum provider sees address lookups. Your Aztec node can group requests from one connection and see when you submit a payment.
 - **Oxide enclaves** decrypt amounts and wallet addresses to check payments. Whoever runs the Oxide enclave sees only the timing and size of encrypted requests, never their content.
-- **Address screening.** When you connect a wallet to deposit, verify an old account, recover money or withdraw, zk.money sends the address and network to Predicate for [screening](/docs/address-screening). Paylink payouts are screened too.
+- **Address screening.** When you connect a wallet to deposit, verify an old account, recover money or withdraw, the wallet sends the address and network to Predicate for [screening](/docs/address-screening). The relayer checks withdrawal addresses with Predicate again. Paylink payouts are screened too.
 - **Usage data.** zk.money counts sign-up and sign-in steps and daily wallet opens without a user ID. If you turn on analytics, usage events can include a device ID, approximate region, timings and amount ranges. The device ID is a random ID your browser creates, not linked to your account or addresses. It stays until you clear the site's data. Paylink reports use a separate ID to count opens and claims for the same link.
 - **Error reports.** If you send a report, zk.money receives what you type, including any tag or address you mention, even with analytics off.
 - **Docs.** These pages report views, reading depth and searches without a user ID. zk.money can store the words you search for. Do not paste personal details into search.

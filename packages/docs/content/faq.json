@@ -60,7 +60,7 @@
     "status": "published",
     "group": "using",
     "question": "Is my tag private?",
-    "answer": "No. Your [tag](/docs/glossary#tag), like `bob.zk.money`, is public. Anyone who knows your tag can look up your wallet and messaging addresses, but not your balance or activity. The deposit that registers your tag is public too. See [Privacy](/docs/privacy)."
+    "answer": "No. Your [tag](/docs/glossary#tag), like `bob.zk.money`, is public so people can pay and message you. It does not show your balance or payments. The deposit that registers your tag is public on Ethereum, including the wallet that paid for it. See [Privacy](/docs/privacy)."
   },
   {
     "id": "browser-cannot-find-passkey",

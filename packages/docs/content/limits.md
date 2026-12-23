@@ -22,7 +22,7 @@ has its own cap instead: its portal credits at most 3 ETH per deposit and releas
 withdrawal. The cap is on each transaction, not on your balance. You can hold more than that, and
 move it in separate transactions.
 
-zk.money checks deposits, payments and withdrawals against the limit before you confirm, and stops
+The wallet checks deposits, payments and withdrawals against the limit before you confirm, and stops
 an amount over it before anything is signed.
 
 Withdrawals and refunds from the previous zk.money version, on Aztec v5, keep that version's cap of

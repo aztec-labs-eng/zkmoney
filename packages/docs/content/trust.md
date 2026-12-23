@@ -11,7 +11,7 @@ No zk.money or Oxide service holds a user's [signing key](/docs/passkeys#signing
 | Oxide enclave | Co-signs every send and withdrawal, so both stop while no Oxide enclave runs. Anyone can [register their own Oxide enclave](/docs/run-an-enclave) that runs the approved software. |
 | Oxide relayer | Can delay deposits and withdrawals. You can finish either one yourself in the wallet. |
 | Fee-paying contract | Pays the network fees inside zk.money. If it runs empty, transactions wait until it is topped up, because you cannot pay the fee from your balance. See [Fees](/docs/fees). |
-| Aztec node | Reads the Aztec Network and sends your transactions for the wallet. If it stops, enter another node in **Settings** > **Endpoints**. |
+| Aztec node | Reads the Aztec Network and sends your transactions for the wallet. If it stops, enter another node in **Settings > Advanced > Endpoints**. |
 | Account service | Can stop new tags, but not existing accounts. |
 | Screening service | Can block a withdrawal. The wallet does not start a withdrawal to an address Predicate flags, or while Predicate is down. If the relayer will not finish a withdrawal, you can finish it yourself, because the portal accepts any signed withdrawal. See [Address screening](/docs/address-screening). |
 | Contract address list | Tells the wallet which contracts to use. The list is not signed. If someone compromised it, they could give the wallet a deposit address they control, and money sent there would be lost. This applies to deposits, registration fees and Savings deposits. |

@@ -50,8 +50,8 @@ the tip. Fast withdrawals also have a separate prover tip to speed up the transa
 <span id="accountregistry"></span> <span id="nameregistry"></span> **_Account registries._** Two
 contracts on Ethereum that link your tag to your addresses. The NameRegistry pairs your tag with
 your Ethereum account address. The AccountMetadataRegistry pairs that account with your Aztec
-address and a public key. Anyone who knows your tag can look up these addresses, but not your
-balance or activity.
+address and a public key. These addresses let people pay and message you, but they do not show
+your balance or payments.
 
 <span id="aztec-network"></span> **_Aztec Network._** The private network built on Ethereum where
 your private balance lives. It keeps balances and payments private.
