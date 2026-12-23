@@ -120,13 +120,13 @@ release of the relayer lists the manifest entries that it serves.
 
 ### Requirements
 
-|            |                                                                                                                  |
-| ---------- | ---------------------------------------------------------------------------------------------------------------- |
-| L1 RPC     | An Ethereum RPC that answers `eth_simulateV1` with validation on. The relayer checks this at startup.            |
-| Aztec node | A node of the rollup of the portal that you pin. The relayer checks the rollup version at startup.               |
-| L1 signer  | An EOA with ETH for gas. Give each relayer its own key.                                                          |
-| Storage    | A durable directory for the SQLite state, mounted at `/data`                                                     |
-| Network    | The Oxide enclave of each served deployment, the Chainlink ETH/USD feed and the sanctions list must be reachable |
+|            |                                                                                                           |
+| ---------- | --------------------------------------------------------------------------------------------------------- |
+| L1 RPC     | An Ethereum RPC that answers `eth_simulateV1` with validation on. The relayer checks this at startup.     |
+| Aztec node | A node of the rollup of the portal that you pin. The relayer checks the rollup version at startup.        |
+| L1 signer  | An EOA with ETH for gas. Give each relayer its own key.                                                   |
+| Storage    | A durable directory for the SQLite state, mounted at `/data`.                                             |
+| Network    | Access to the Oxide enclave of each served deployment, the Chainlink ETH/USD feed and the sanctions list. |
 
 ### The deployment manifest
 

@@ -12,10 +12,10 @@ You need macOS or Linux (x64 or arm64), Node.js 22 or later and a signed-in [Git
 gh release download -R aztec-labs-eng/zkmoney-cli -p install.sh -O - | sh
 ```
 
-The installer checks the release archive against `SHA256SUMS` and puts the command in `~/.local/bin`. If your shell can't find `zkmoney`, add that directory to your `PATH`. Run the installer again to update.
+The installer checks the release archive against `SHA256SUMS` and puts the command in `~/.local/bin`. If your shell cannot find `zkmoney`, add that directory to your `PATH`. Run the installer again to update.
 
 ## Get started
 
 Run `zkmoney --help` to see the commands in your installed version. For help with one command, try `zkmoney account --help`.
 
-Before you connect, [set up your network](https://github.com/aztec-labs-eng/zkmoney-cli/blob/main/SKILL.md#networks). You'll need an Aztec node key and an Ethereum RPC endpoint that can read older logs.
+Before you connect, [set up your network](https://github.com/aztec-labs-eng/zkmoney-cli/blob/main/SKILL.md#networks). You need an Aztec node key and an Ethereum RPC endpoint that can read older logs.
