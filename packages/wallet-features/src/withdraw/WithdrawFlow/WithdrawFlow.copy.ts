@@ -121,7 +121,7 @@ export default {
     },
     smartAccount: {
       title: "This address is a smart account",
-      body: "Code at this address can move funds sent to it. Continue only if you set this up yourself.",
+      body: "Code at this address can move funds sent to it. Continue only if you trust whoever set it up.",
     },
   },
   picker: {
