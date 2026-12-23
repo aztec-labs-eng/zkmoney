@@ -365,6 +365,8 @@ export function PaySheet({
     QUOTE_REFRESH_MS,
   )
   const arrival = arriving.value
+  // Ethereum's quote names the fee of DAI alone, so a swap's or a gas share's comes with its price.
+  const arrivalFee = arrival?.fee && balance ? feeDollars(arrival.fee, balance.decimals) : feeText
   // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
   // holds still, so the confirm starts there.
   const edit = (next: { amount: string; note: string }) => {
@@ -496,6 +498,7 @@ export function PaySheet({
   const feeNote = tipText
     ? fill(copy.address.noteWithTip, { fee: feeText ?? "…", tip: tipText })
     : fill(copy.address.note, { fee: feeText ?? "…" })
+  const swapBelowFee = tipText ? copy.address.swapBelowFeeWithTip : copy.address.swapBelowFee
   /** What there is to spend, as the sheet shows it. */
   const shownBalance = hidden
     ? copy.hidden
@@ -532,7 +535,9 @@ export function PaySheet({
               ? copy.overspentHidden
               : fill(copy.overspent, { balance: shownBalance })
             : belowFee && feeText
-            ? fill(copy.address.belowFee, { fee: feeText })
+            ? priced
+              ? swapBelowFee
+              : fill(copy.address.belowFee, { fee: feeText })
             : minimum && balance
             ? fill(copy.address.minimum, { amount: feeDollars(minimum, balance.decimals) })
             : undefined
@@ -586,19 +591,21 @@ export function PaySheet({
               ? fill(tipText ? copy.address.arrivesWithTip : copy.address.arrives, {
                   amount: coinAmount(arrival.atomic, arrival.decimals),
                   coin,
-                  fee: feeText ?? "…",
+                  fee: arrivalFee ?? "…",
                   ...(tipText && { tip: tipText }),
                 })
               : arrival === null
-              ? tipText
-                ? copy.address.swapBelowFeeWithTip
-                : copy.address.swapBelowFee
+              ? swapBelowFee
               : arriving.failure
-              ? feeNote
+              ? undefined
               : fill(copy.address.pricing, { coin: swapped ? coin : "ETH" })
             : address
             ? quoted.failure
               ? undefined
+              : priced
+              ? belowFee
+                ? undefined
+                : fill(copy.address.landsLater, { network: networkName(network) })
               : feeNote
             : toTag
             ? undefined

@@ -45,7 +45,6 @@ export interface DestinationDeployment {
 export interface DestinationPortal {
   underlying: Address;
   portal: Portal;
-  depositSubsidy: Address;
   /** The table that the destination SIPA factories pin. It routes each underlying to its portal. */
   forwardingTable: Address;
   /** The implementations of the destination SIPA factories. */
@@ -121,7 +120,6 @@ export class Destinations {
     const portals: DestinationPortal[] = deployed.map(({ underlying, portal }) => ({
       underlying,
       portal,
-      depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
       forwardingTable,
       implementations,
     }));
@@ -171,7 +169,6 @@ export class Destinations {
       sipaFactory: this.deployment.depositSIPAFactory,
       deployArgs,
       sweepArgs: { token: destination.underlying, relayer: operationExecutor, intentData, proofs: '0x' },
-      depositSubsidy: destination.depositSubsidy,
       payoutToken: destination.underlying,
       condition: L1OperationCondition.balance(
         EthAddress.fromString(destination.underlying),

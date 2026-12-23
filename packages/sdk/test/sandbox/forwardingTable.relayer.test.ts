@@ -28,8 +28,6 @@ it("lists one row for each bridge of the newest deployment, in one table", async
   const { bridges, forwardingTable: table } = deployment
   expect(bridges.length).toBeGreaterThanOrEqual(2)
   expect(table).toBeDefined()
-  const subsidies = new Set(bridges.map((bridge) => bridge.tuple.depositSubsidy?.toLowerCase()))
-  expect(subsidies.size).toBe(bridges.length)
 
   const client = createPublicClient({
     chain: foundry,

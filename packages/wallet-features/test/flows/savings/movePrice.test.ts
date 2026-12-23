@@ -127,3 +127,13 @@ describe("a move in's price", () => {
     expect(asked).toHaveLength(2)
   })
 })
+
+describe("a move out's price", () => {
+  it("counts the tip the route took in shares as part of the fee", async () => {
+    const quote = { ...landing(9n * ONE), relayerTip: ONE, burnOut: 10n * ONE }
+    const { price } = pricing(async () => quote)
+    const request = { ...MOVE_IN, direction: "out" as const, feeOnTop: false }
+    const priced = await price(request).read()
+    expect(priced).toMatchObject({ value: 10n * ONE, net: 9n * ONE, fee: ONE })
+  })
+})

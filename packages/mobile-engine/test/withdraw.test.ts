@@ -1,4 +1,4 @@
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { WITHDRAW_RELAYER_TIP, WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   memoryStore,
@@ -37,11 +37,12 @@ import { feeCap } from "./support/feeCap"
 
 const PORTAL = getAddress(`0x${"0b".repeat(20)}`)
 const PLAIN = getAddress(`0x${"0e".repeat(20)}`)
+const MULTI_STEP = getAddress(`0x${"1e".repeat(20)}`)
+const FEE_JAR = getAddress(`0x${"1f".repeat(20)}`)
 const STABLECOIN = getAddress(`0x${"0f".repeat(20)}`)
 const TO: Address = "0x8ba1f109551bD432803012645Ac136ddd64DBA72"
 const TO_LOWER = TO.toLowerCase() as Address
 const EXECUTORS: Record<Address, { address: Address; fee: bigint; portal: Address }> = {
-  [PLAIN]: { address: PLAIN, fee: 1n, portal: PORTAL },
   [STABLECOIN]: { address: STABLECOIN, fee: 25_000n, portal: PORTAL },
 }
 
@@ -72,9 +73,21 @@ const etherfi: EtherfiReads = {
 /** An address's L1 reads that fail. */
 const unread = () => answering<L1AddressActivity>(() => Promise.reject(new Error("read the L1")))
 
+/** What the `MultiStepExecutor` takes from each withdrawal of the DAI bridge. */
+const PROTOCOL_FEE = WITHDRAWAL_FEES.dai!
+
+/** A DAI deployment's reads, whose burns its `MultiStepExecutor` pays out. */
+const multiStep = {
+  multiStepExecutor: async () => ({ address: MULTI_STEP, adapters: {} }),
+  withdrawalExecutorAt: () => {
+    throw new Error("read the stablecoin withdrawal executor")
+  },
+}
+const MULTI_STEP_TUPLE = { bridgeKey: "dai", feeJar: FEE_JAR, portal: PORTAL, token: TESTNET_DAI }
+
 /**
- * A deployment whose stablecoin and plain executors take different fees, on `token`, and `records`
- * sent before. With `activity`, the deployment pays a gas share and the address reads as it says.
+ * A deployment without a `MultiStepExecutor`, whose stablecoin executor pays, on `token`, and
+ * `records` sent before. `activity` answers an address's L1 reads.
  */
 function deps(
   records: Partial<WithdrawalRecord>[] = [],
@@ -84,14 +97,15 @@ function deps(
 ): WithdrawQuoteDeps {
   return {
     chain: {
+      multiStepExecutor: async () => undefined,
       withdrawalExecutorAt: (address: Address) => ({ read: async () => EXECUTORS[address] }),
       oxideTuple: {
         read: async () => ({
+          chainId: "1",
           plainWithdrawalExecutor: PLAIN,
           stablecoinWithdrawalExecutor: STABLECOIN,
           portal: PORTAL,
           token,
-          ...(activity && { stablecoinWithdrawalSubsidy: PLAIN }),
         }),
       },
     } as never,
@@ -143,6 +157,13 @@ describe("quoteWithdrawal", () => {
       })
     },
   )
+
+  it("quotes the protocol fee plus the relayer's tip where the MultiStepExecutor pays", async () => {
+    const chain = { ...multiStep, oxideTuple: { read: async () => MULTI_STEP_TUPLE } } as never
+    expect(await quoteWithdrawal({ ...deps(), chain }, { address: TO })).toMatchObject({
+      fee: (PROTOCOL_FEE + WITHDRAW_RELAYER_TIP).toString(),
+    })
+  })
 
   it.each<[string, boolean, Partial<WithdrawalRecord>[]]>([
     ["nothing sent before", true, []],
@@ -256,7 +277,7 @@ describe("quoteWithdrawal", () => {
     "tells an unused address with or without a gas share: %s",
     async (_, address, activity, unused) => {
       const mainnet = deps([], MAINNET_DAI, etherfi, activity)
-      const testnet = { ...deps([], MAINNET_DAI), activity } as WithdrawQuoteDeps
+      const testnet = deps([], TESTNET_DAI, etherfi, activity)
       for (const on of [mainnet, testnet])
         expect("unused" in (await quoteWithdrawal(on, { address }))).toBe(unused)
       expect("gas" in (await quoteWithdrawal(testnet, { address }))).toBe(false)
@@ -272,7 +293,7 @@ describe("quoteWithdrawal", () => {
   })
 })
 
-const PRICE = { relayerTip: 0n, amountOut: 24_870_000n, decimals: 6, floorAtomic: 25_000n }
+const PRICE = { relayerTip: 7n, amountOut: 24_870_000n, decimals: 6, floorAtomic: 25_000n }
 const BURN = 25n * 10n ** 18n
 /** A price for `BURN` alone, as the fee leaves nothing of a smaller burn. */
 const priced = async (_: Address, amount: bigint) => (amount === BURN ? PRICE : undefined)
@@ -346,7 +367,7 @@ describe("withdrawalSwap", () => {
 
 describe("quoteWithdrawalArrival", () => {
   it.each([
-    ["the price", BURN, { atomic: "24870000", decimals: 6 }],
+    ["the price and its fee", BURN, { atomic: "24870000", decimals: 6, fee: "25000" }],
     ["nothing when the fee leaves nothing to swap", 1n, null],
   ])("shows %s", async (_, amount, shown) => {
     expect(
@@ -372,6 +393,7 @@ describe("quoteWithdrawalArrival", () => {
     expect(await quoteWithdrawalArrival(reader, ask, BURN)).toEqual({
       atomic: PRICE.amountOut.toString(),
       decimals: 6,
+      fee: "25000",
     })
     expect(asked).toEqual([[TO, BURN + gas, "DAI", 0n, gas]])
   })
@@ -380,17 +402,19 @@ describe("quoteWithdrawalArrival", () => {
     const reader = async (_: Address, __: bigint, ___: WithdrawCoin, tip = 0n) => ({
       ...PRICE,
       amountOut: PRICE.amountOut - tip,
+      floorAtomic: PRICE.floorAtomic + tip,
     })
     const ask = { address: TO, coin: "USDC" as const, proverTip: "500" }
     expect(await quoteWithdrawalArrival(reader, ask, BURN)).toEqual({
       atomic: (PRICE.amountOut - 500n).toString(),
       decimals: 6,
+      fee: "25500",
     })
   })
 })
 
 describe("arrivalCommit", () => {
-  const fee = { swapRelayerTip: 0n, floorAtomic: 25_000n } as SwapQuote["fee"]
+  const fee = { swapRelayerTip: 7n, floorAtomic: 25_000n } as SwapQuote["fee"]
   const keys: SwapKey[] = []
   /** The page's quotes: an estimate for `BURN` alone, as the fee leaves nothing of a smaller burn. */
   const swapQuote = (key: SwapKey) => {
@@ -403,7 +427,7 @@ describe("arrivalCommit", () => {
   }
 
   it.each([
-    ["the estimate with its swap's relayer tip", BURN, PRICE],
+    ["the estimate with its swap's relayer tip and whole fee", BURN, PRICE],
     ["nothing when the fee leaves nothing to swap", 1n, undefined],
   ])("commits to %s", async (_, amount, commit) => {
     expect(await arrivalCommit(swapQuote, TO, amount, "USDC")).toEqual(commit)
@@ -600,14 +624,8 @@ const page = (
   const asked: { amount: bigint; chainId: number; token: string }[] = []
   const deps = {
     chain: {
-      withdrawalExecutorAt: (address: Address) => ({ read: async () => EXECUTORS[address] }),
-      oxideTuple: {
-        read: async () => ({
-          l2Token: "0xl2",
-          plainWithdrawalExecutor: PLAIN,
-          portal: PORTAL,
-        }),
-      },
+      ...multiStep,
+      oxideTuple: { read: async () => ({ ...MULTI_STEP_TUPLE, l2Token: "0xl2" }) },
     },
     withdrawals: { get: () => ({ records: [] }) },
     etherfi: reads,
@@ -645,8 +663,8 @@ const page = (
   return { deps, refreshed, asked }
 }
 
-/** The plain executor's fee and the relayer tip, which every bridge quote names as its own fee. */
-const OWN_FEE = 1n + WITHDRAW_RELAYER_TIP
+/** The protocol fee and the relayer tip, which every bridge quote names as its own fee. */
+const OWN_FEE = PROTOCOL_FEE + WITHDRAW_RELAYER_TIP
 
 describe("a withdrawal to another chain", () => {
   it("lists the chains with their coins, USDC first, under the names they go by there", async () => {
@@ -703,12 +721,13 @@ describe("a withdrawal to another chain", () => {
   })
 
   it("probes above the fixed fee when the typed amount does not cover it", async () => {
-    const fixedFee = 1n + WITHDRAW_RELAYER_TIP
+    const fixedFee = PROTOCOL_FEE + WITHDRAW_RELAYER_TIP
     const { deps, asked } = page(
       () =>
         ({
           quote: {
-            withdrawalFee: 1n,
+            withdrawalFee: PROTOCOL_FEE,
+            withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
             proverTip: 0n,
             tip: { relayerTip: 500_000_000_000_000_000n },
             acrossFee: 250_000n,
@@ -738,7 +757,8 @@ describe("a withdrawal to another chain", () => {
       (ask) =>
         ({
           quote: {
-            withdrawalFee: 1n,
+            withdrawalFee: PROTOCOL_FEE,
+            withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
             proverTip: ask.proverTip,
             tip: { relayerTip: 1n },
             acrossFee: 0n,
@@ -757,13 +777,14 @@ describe("a withdrawal to another chain", () => {
   })
 
   it("probes for the least when Across refuses the amount, counting Across's least deposit", async () => {
-    const fixedFee = 1n + WITHDRAW_RELAYER_TIP
+    const fixedFee = PROTOCOL_FEE + WITHDRAW_RELAYER_TIP
     const probeAmount = fixedFee + 100n * 10n ** 18n
     const { deps, asked } = page((ask) => {
       if (ask.amount !== probeAmount) throw new WalletError("bridge.belowFee", "too low")
       return {
         quote: {
-          withdrawalFee: 1n,
+          withdrawalFee: PROTOCOL_FEE,
+          withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
           proverTip: 0n,
           tip: { relayerTip: 1n },
           acrossFee: 10_000n,

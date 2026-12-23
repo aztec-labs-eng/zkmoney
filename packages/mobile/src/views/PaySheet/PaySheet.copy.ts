@@ -25,7 +25,7 @@ export const copy = {
     /** Under the button, to another chain once its quote is in. */
     lands:
       "At least {received} {coin} arrives on {network}, after up to {fee} in network and bridge fees.",
-    /** Under the button, to another chain before its quote is in. */
+    /** Under the button, for another chain, a swapped coin or ETH for gas, until an amount is typed. */
     landsLater: "The fees to {network} show once you enter an amount.",
     /** Under the coin picker, for an ether.fi Cash address, which is offered USDC and USDT alone. */
     etherfi: "Only USDC or USDT reach an ether.fi Cash balance.",
@@ -40,9 +40,9 @@ export const copy = {
     arrivesWithTip: "About {amount} {coin} arrives after {fee} in fees (with {tip} tip).",
     /** Under the button while the page prices `{coin}`. */
     pricing: "Checking the {coin} price…",
-    /** Under the button when the fee, read again for the price, leaves nothing to swap. */
+    /** Under the amount or the button when the fee leaves nothing to swap. */
     swapBelowFee: "Enter more to cover the network fee",
-    /** Under the button when the fee and fast tip leave nothing to swap. */
+    /** Under the amount or the button when the fee and fast tip leave nothing to swap. */
     swapBelowFeeWithTip: "Enter more to cover the fees",
     /** When the page can't price the ETH for network fees of a DAI withdrawal. */
     gasUnpriced: "Couldn't get the ETH price. Try again, or choose None to send without ETH.",

@@ -37,7 +37,7 @@ export type WithdrawQuoteAsk = WithdrawTo & {
 
 /**
  * What a withdrawal to Ethereum arrives as: DAI as the account holds it, or USDC or USDT, which the
- * deployment's stablecoin withdrawal executor swaps it into on release.
+ * deployment swaps it into on release.
  */
 export type WithdrawCoin = "DAI" | "USDC" | "USDT"
 
@@ -52,7 +52,8 @@ export type WithdrawQuote =
       /**
        * What the withdrawal takes out of the amount, in whole base units as decimal text: the
        * relayer's fee, and on another chain the bridge's fees and the swap's slippage too. Another
-       * chain's is absent until the amount clears `minimum`.
+       * chain's is absent until the amount clears `minimum`. Ethereum's is a DAI withdrawal's:
+       * `quoteWithdrawalArrival` names one's that swaps or carries ETH for gas.
        */
       fee?: string
       /** No earlier withdrawal of the account went to the address. */
@@ -126,9 +127,10 @@ export interface WithdrawArrivalAsk extends WithdrawTo {
 
 /**
  * What a withdrawal would deliver now, in `coin`'s base units as decimal text, with its decimals.
- * Null when the amount does not cover the fee.
+ * `fee` is all it takes out of the amount, `proverTip` included, in DAI base units as decimal text.
+ * Its relayer tip follows Ethereum's gas price. Null when the amount does not cover the fee.
  */
-export type WithdrawArrival = { atomic: string; decimals: number } | null
+export type WithdrawArrival = { atomic: string; decimals: number; fee?: string } | null
 
 export interface WithdrawRequests {
   /** Says the Withdraw page opened, which the page reports as the web's Withdraw page does. */

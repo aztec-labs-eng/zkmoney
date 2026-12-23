@@ -5,6 +5,7 @@ import {
   ACTIVE_SOURCE,
   amountBucket,
   derived,
+  directPayout,
   fasterIsWorthIt,
   freshAddressAvailable,
   isEtherfiCash,
@@ -12,13 +13,13 @@ import {
   lapTimer,
   routeFee,
   shownOffer,
-  withdrawalExecutor,
   within,
   type Contacts,
   type EtherfiAddressVerdict,
   type ExecutorReads,
   type L1AddressActivity,
   type Loaded,
+  type MultiStepExecutorReads,
   type PageChainCore,
   type PlatformTelemetry,
   type QueryEntry,
@@ -54,7 +55,7 @@ import type {
   WithdrawTo,
 } from "../protocol"
 
-type WithdrawChain = ExecutorReads & Pick<PageChainCore, "oxideTuple">
+type WithdrawChain = ExecutorReads & MultiStepExecutorReads & Pick<PageChainCore, "oxideTuple">
 
 /** The page's routes and quotes of Across, which list no chain where the profile names none. */
 export type BridgeQueries = Pick<
@@ -139,7 +140,7 @@ async function addressOffer(
     "unknown",
     within(deps.activity(address).read(), "address check", { ms: ADDRESS_READ_WAIT_MS }),
   )
-  // The subsidy pays no gas share to an address with code.
+  // A contract may refuse the ETH, which would revert the whole release.
   if (facts?.code !== false || facts.balance === undefined) return {}
   const hasEth = facts.balance > 0n
   return {
@@ -205,9 +206,9 @@ export async function bridgeAsk(
 }
 
 /**
- * The fee `submitSponsoredWithdrawal` takes with no prover tip, as the web's direct route quotes it,
- * and the coins the address can receive. To another chain, the Across quote for `amount` at
- * `proverTip`; none until the amount is typed.
+ * The fee `submitSponsoredWithdrawal` takes from a DAI withdrawal with no prover tip, as the web's
+ * direct route quotes it, and the coins the address can receive. To another chain, the Across quote
+ * for `amount` at `proverTip`; none until the amount is typed.
  */
 export async function quoteWithdrawal(
   deps: WithdrawQuoteDeps,
@@ -219,12 +220,12 @@ export async function quoteWithdrawal(
   const checksummed = getAddress(address)
   const tuple = await chain.oxideTuple.read()
   if (chainId === undefined) {
-    const [executor, cash, offered] = await Promise.all([
-      withdrawalExecutor(chain, tuple, "stablecoin"),
+    const [direct, cash, offered] = await Promise.all([
+      directPayout(chain, tuple),
       isEtherfiAddress(etherfi, checksummed),
       addressOffer(deps, tuple, checksummed),
     ])
-    const fee = routeFee(0n, executor).floorAtomic.toString()
+    const fee = routeFee(0n, direct).floorAtomic.toString()
     const coins = withdrawCoins(tuple, cash)
     return {
       valid: true,
@@ -235,15 +236,15 @@ export async function quoteWithdrawal(
     }
   }
   const atomic = amount ? parseUnits(amount, DEFAULT_DECIMALS) : 0n
-  const [{ token, label, ask }, cash, plain] = await Promise.all([
+  const [{ token, label, ask }, cash, direct] = await Promise.all([
     bridgeAsk(deps, chainId, atomic, coin, parseProverTip(proverTip)),
     isEtherfiAddress(etherfi, checksummed),
-    withdrawalExecutor(chain, tuple, "plain"),
+    directPayout(chain, tuple),
   ])
   if (cash && !etherfiAcceptsChain(chainId, token)) {
     return { valid: true, firstTime, etherfi: true as const, unsupported: true as const }
   }
-  const ownFee = routeFee(0n, plain).floorAtomic
+  const ownFee = routeFee(0n, direct).floorAtomic
   const known = { valid: true as const, firstTime, ownFee: ownFee.toString() }
   if (!amount) return { ...known, ...(cash && { etherfi: true as const }) }
   // Under the withdrawal's own fee and the prover tip nothing reaches the escrow, so probe above
@@ -391,14 +392,16 @@ export async function quoteWithdrawalArrival(
 ): Promise<WithdrawArrival> {
   if (!isAddress(address)) throw new WalletError("invariant", "the address fails its checksum")
   const daiForGas = parseBaseUnits(gas, "gas")
-  const commit = await arrival(
+  const priced = await arrival(
     getAddress(address),
     amountAtomic + daiForGas,
     coin,
     parseProverTip(proverTip),
     daiForGas,
   )
-  return commit ? { atomic: commit.amountOut.toString(), decimals: commit.decimals } : null
+  if (!priced) return null
+  const { amountOut, decimals, floorAtomic } = priced
+  return { atomic: amountOut.toString(), decimals, fee: floorAtomic.toString() }
 }
 
 /**

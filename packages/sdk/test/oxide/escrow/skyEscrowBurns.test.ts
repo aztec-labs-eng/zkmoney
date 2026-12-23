@@ -4,12 +4,13 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { getAddress, type Address, type Hex } from "viem"
 import { SkyRoute, predictSkyEscrowAddressLocally } from "@obsidion/app-client/sky/sky_savings.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { SwapRoute } from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import {
   acrossBridgeEscrowArgs,
   predictAcrossBridgeEscrowAddressLocally,
 } from "../../../src/oxide/escrow/acrossBridgeOnWithdraw.js"
 import { recoverSkyEscrowBurns } from "../../../src/oxide/escrow/skyEscrowBurns.js"
-import { planSwapOnWithdraw } from "../../../src/oxide/escrow/swapOnWithdraw.js"
+import { predictSwapEscrow } from "../../../src/oxide/escrow/swapOnWithdraw.js"
 import {
   memoForEscrow,
   type ScannedWithdrawEvent,
@@ -88,18 +89,18 @@ describe("recoverSkyEscrowBurns", () => {
       daiForGas: 0n,
       minEthForGas: 0n,
     }
-    const swapEscrow = planSwapOnWithdraw({
-      swapEscrowFactoryV2: factory,
-      output: swap.output,
-      l1Recipient: recipient,
-      recovery,
-      amount: 100n * 10n ** 18n,
-      withdrawalFee: 0n,
-      withdrawalRelayerTip: 0n,
-      proverTip: 0n,
-      relayerTip: swap.relayerTip,
-      nonce: swap.nonce,
-    }).escrow
+    const swapEscrow = predictSwapEscrow(factory, {
+      layout: "v2",
+      args: {
+        route: SwapRoute.USDC,
+        recipient,
+        daiForGas: 0n,
+        minEthForGas: 0n,
+        recoveryCommitment,
+        relayerTip: swap.relayerTip,
+        nonce: swap.nonce,
+      },
+    })
     const bridge: BridgeWithdrawalMemo = {
       provider: "across",
       chainId: 8453,

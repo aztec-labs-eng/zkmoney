@@ -63,9 +63,7 @@ ERC-20 transfer to it.
    into `OxidePortal.deposit`.
 3. The wallet finds the sweep, waits for the L1 to L2 message, and runs `store_deposit`.
 
-A deposit subsidy contract adds to the relayer's payout so that small sweeps still clear when gas is
-expensive. If no relayer sweeps the address, the recipient can sweep it or recover the tokens to an
-L1 address.
+If no relayer sweeps the address, the recipient can sweep it or recover the tokens to an L1 address.
 
 ## Withdrawals
 
@@ -77,19 +75,18 @@ fields, the enclave's initiation signature and the user payload. The relayer:
    transaction did not sign and send that message.
 2. Waits until the message is in the outbox of a proven checkpoint.
 3. Gets the outbox witness and the enclave's finalization signature over that checkpoint's archive.
-4. Calls `withdraw` on the portal, or on a withdrawal subsidy that forwards the call to the portal.
+4. Calls `withdraw` on the portal.
 
 The relayer's tip is in the user payload. The executor pays it to the address that the relayer names
-in the relayer payload. A withdrawal subsidy can add to it.
+in the relayer payload.
 
 ## Prover tips and early proofs
 
 A withdrawal can finalize only when a proof covers its checkpoint. A relayer that runs next to an
-Aztec prover node can ask the node for a partial epoch proof when the waiting prover tips, plus any
-`ProverSubsidy`, pay for it. The node submits the proof through the bridge's
-`FirstProverProofSubmitter`, which rejects a partial proof whose checkpoints are already proven. The
-rollup records the first prover of each checkpoint, and `claimProverTips` on each portal pays the
-tips to that address.
+Aztec prover node can ask the node for a partial epoch proof when the waiting prover tips pay for
+it. The node submits the proof through the bridge's `FirstProverProofSubmitter`, which rejects a
+partial proof whose checkpoints are already proven. The rollup records the first prover of each
+checkpoint, and `claimProverTips` on each portal pays the tips to that address.
 
 ## After a freeze
 
@@ -191,7 +188,7 @@ The relayer pays gas in ETH and gets paid in the operation's `payoutToken`. It c
 Chainlink ETH/USD price and the token's USD value. On mainnet it prices only a fixed list of tokens
 and does not relay an operation that pays in any other token. It sends an operation only when the
 simulated payout covers the gas at the current base fee plus its priority fee. It caps the priority
-fee at 0.1 gwei, the most that the subsidies pay for.
+fee at 0.1 gwei.
 
 ### Early proofs
 
