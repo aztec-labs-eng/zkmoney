@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - "packages/flow-docs/**"
+      - "packages/web-wallet/e2e/**"
       - ".github/scripts/static-sites-publish.sh"
       - ".github/workflows/deploy-flow-docs.yml"
   workflow_dispatch:

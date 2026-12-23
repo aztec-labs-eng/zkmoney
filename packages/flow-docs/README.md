@@ -38,4 +38,4 @@ This needs a bootstrapped checkout and the web wallet's Playwright Chromium. See
 
 ## Hosting
 
-[flows.dev.zk.money](https://flows.dev.zk.money) serves the site behind a password. The `Deploy Flow Docs` workflow publishes it after each merge to `main` that changes this package. [Websites](../../iac/websites/README.md#flow-docs) describes the hosting and how to set the password.
+[flows.dev.zk.money](https://flows.dev.zk.money) serves the site behind a password. The `Deploy Flow Docs` workflow publishes it after each merge to `main` that changes this package or the UI E2E tests. [Websites](../../iac/websites/README.md#flow-docs) describes the hosting and how to set the password.

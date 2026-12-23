@@ -64,7 +64,7 @@ The job builds every site before it requests AWS credentials with the environmen
 
 Runs are serialized per tier. The dedicated publisher roles are defined in the account roots, trust only their matching sites environment, and are applied locally. Both environments allow only `main` and hold the role variable and the `WEB_WALLET_L1_RPC_URL` secret; only `sites-production` requires reviewers. See [Websites](../../iac/websites/README.md) for the hosting root.
 
-**Deploy Flow Docs** (`deploy-flow-docs.yml`) publishes the internal flow docs (`packages/flow-docs`) to dev alone, through `sites-dev`. It runs on a push to `main` that changes the package, or on a dispatch.
+**Deploy Flow Docs** (`deploy-flow-docs.yml`) publishes the internal flow docs (`packages/flow-docs`) to dev alone, through `sites-dev`. It runs on a push to `main` that changes the package or the UI E2E tests it lists, or on a dispatch.
 
 ## Deploy zkMoney
 

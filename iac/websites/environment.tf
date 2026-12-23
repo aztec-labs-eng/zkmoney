@@ -1,4 +1,4 @@
-# Dev plans only the apex: README.md, Apply.
+# Dev plans only the apex and the flow docs: README.md, Apply.
 variable "environment" {
   description = "Which tier's websites this run shapes: dev, staging or prod. No default — every invocation says which."
   type        = string

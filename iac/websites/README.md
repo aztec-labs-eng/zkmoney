@@ -58,10 +58,10 @@ To set the site up, in this order:
 4. Restrict the `sites-dev` GitHub environment to `main`. Set its `AWS_ROLE_ARN` variable to the `static_sites_role_arn` output.
 5. Run `Deploy Flow Docs` from `main`.
 
-To set or change the password, choose a user name and run this in `bash`. It asks for the password, so the password stays out of your shell history:
+To set or change the password, choose a user name and run this in `bash`, from `iac/websites`, after `terraform init` for dev ([Apply](#apply)). It asks for the password, so the password stays out of your shell history:
 
 ```sh
-export AWS_PROFILE=zkmoney-dev
+export AWS_PROFILE=zkmoney-dev TF_DATA_DIR=.terraform-dev
 ARN=$(terraform output -raw flow_docs_kvs_arn)
 read -rp "User name: " NAME; read -rsp "Password: " PASSWORD; echo
 aws cloudfront-keyvaluestore put-key --kvs-arn "$ARN" --key basic-auth \
