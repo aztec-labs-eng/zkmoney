@@ -76,7 +76,12 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
   // far as the side nav's inner edge and the page's right edge; short of that, it stacks its hint
   // under the subject.
   const anchor = useRef<HTMLDivElement>(null)
-  const [pin, setPin] = useState<{ center: number; room: number; stacked: boolean }>()
+  const [pin, setPin] = useState<{
+    center: number
+    room: number
+    stacked: boolean
+    toMiddle: number
+  }>()
   const pinnable = inline && !phone
   useDomLayoutEffect(() => {
     const el = anchor.current
@@ -97,11 +102,17 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
       const room = end - start
       const half = Math.min(line, room) / 2
       const center = Math.min(Math.max(r.left + r.width / 2, start + half), end - half)
-      const next = { center, room, stacked: line > room }
+      // A request link's notice first shows over the middle of the page, beside the side nav.
+      const toMiddle =
+        ((nav ? nav.getBoundingClientRect().right : 0) + window.innerWidth) / 2 - center
+      const next = { center, room, stacked: line > room, toMiddle }
       setPin((was) =>
         wrapped
           ? undefined
-          : was?.center === next.center && was.room === next.room && was.stacked === next.stacked
+          : was?.center === next.center &&
+            was.room === next.room &&
+            was.stacked === next.stacked &&
+            was.toMiddle === next.toMiddle
           ? was
           : next,
       )
@@ -122,6 +133,21 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
   }, [pinnable, notice?.line, subject, hint])
   const pinned = pinnable && pin !== undefined
 
+  // A request link's hand-out shows no wait, so its notice first arrives in the middle of the screen
+  // over a dim, once per operation.
+  const [arrived, setArrived] = useState<string>()
+  const operationId = notice?.operation.operationId
+  const arrives = inline && keep && flow === "request-link"
+  const arriving = arrives && arrived !== operationId
+  const scrim = arriving && (
+    <div
+      className={pinned ? styles.scrim : `${styles.scrim} ${styles.within}`}
+      data-testid="keep-open-scrim"
+      onAnimationEnd={() => setArrived(operationId)}
+      aria-hidden
+    />
+  )
+
   const tabOf = (role: "tab" | "room") =>
     notice && (
       <div
@@ -133,6 +159,8 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
           role === "room" && styles.room,
           role === "tab" && pinned && styles.pinned,
           role === "tab" && pinned && pin.stacked && styles.stacked,
+          role === "tab" && arriving && styles.arrive,
+          role === "tab" && arrives && !arriving && styles.settled,
         ]
           .filter(Boolean)
           .join(" ")}
@@ -142,7 +170,13 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
         title={hint ? `${subject} · ${hint}` : subject}
         style={{
           ...(keep ? undefined : shown),
-          ...(role === "tab" && pinned ? { left: pin.center, maxWidth: pin.room } : undefined),
+          ...(role === "tab" && pinned
+            ? {
+                left: pin.center,
+                maxWidth: pin.room,
+                ["--to-middle" as string]: `${pin.toMiddle}px`,
+              }
+            : undefined),
         }}
         aria-hidden
       >
@@ -156,6 +190,7 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
     )
   return (
     <>
+      {scrim && (pinned ? scrim : createPortal(scrim, slot))}
       <p className={styles.announce} aria-live="polite">
         {notice && (hint ? `${subject}. ${hint}` : subject)}
       </p>
