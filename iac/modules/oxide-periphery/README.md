@@ -21,10 +21,10 @@ Oxide's deletion PR (oxide#1678) deletes `infra/resolver`, `infra/relayer` and `
 
 | Here | Oxide at c6806ecc | Kind |
 | --- | --- | --- |
-| `otel-collector/*` | `infra/modules/otel-collector/*` | Copy. `config.yaml.tftpl` and `outputs.tf` are byte-identical. `main.tf`, `variables.tf` and `README.md` have changed here since, and `main.tf` gives the roles an optional permissions boundary |
+| `otel-collector/*` | `infra/modules/otel-collector/*` | Copy. `outputs.tf` is byte-identical. `config.yaml.tftpl` differs in the dimension sets of the L1 observer's metrics, which follow the metrics that this repo's observer publishes. `main.tf`, `variables.tf` and `README.md` have changed here since, and `main.tf` gives the roles an optional permissions boundary |
 | `secure-bucket/*` | `infra/modules/secure-bucket/*` | Copy, byte-identical |
 | `l1-observer/outputs.tf` | `infra/modules/l1-observer/` | Copy, byte-identical |
-| `l1-observer/main.tf`, `alarms.tf`, `dashboard.tf`, `variables.tf` | `infra/modules/l1-observer/` | Copy, wiring: a `target` input, resource, bucket, alarm and dashboard names that start with `zkmoney-` and follow it, and an optional permissions boundary on the execution role |
+| `l1-observer/main.tf`, `alarms.tf`, `dashboard.tf`, `variables.tf` | `infra/modules/l1-observer/` | Copy, wiring: a `target` input, resource, bucket, alarm and dashboard names that start with `zkmoney-` and follow it, and an optional permissions boundary on the execution role. The alarms and the dashboard also follow this repo's observer: they read its relay check in place of oxide's SIPA sweep and refund checks |
 | `l1-observer.tf` | `infra/root/l1_observer.tf` | Copy, wiring: the module inputs, and the handles passed to `observer` instead of published to SSM |
 | `observer/main.tf`, `versions.tf` | `infra/observer/main.tf`, `versions.tf` | Move, wiring: handles and collector as inputs, no provider, no adoption imports, the function created once a release is set, the schedule switch, and the wallet's Terraform 1.10 floor |
 | `resolver/*.tf` | `infra/resolver/foundation/*.tf` | Move. `alarms`, `cache`, `database`, `namespace` and `proxy` are byte-identical. `iam`, `images`, `network`, `outputs`, `secrets`, `variables` and `versions` take the network, repository, shared secrets and collector as inputs. `bootstrap` and `iam` give their roles an optional permissions boundary, and `edge` pins the authorizer zip's file mode |

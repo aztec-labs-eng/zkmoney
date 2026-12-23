@@ -23,18 +23,19 @@ The rule asks for a test that fails when the copy and upstream drift apart. That
 
 | Oxide path at c6806ecc | Wallet path under `iac/modules/oxide-periphery/` | |
 | --- | --- | --- |
-| `infra/modules/otel-collector/{config.yaml.tftpl,outputs.tf}` | `otel-collector/` | byte for byte |
+| `infra/modules/otel-collector/outputs.tf` | `otel-collector/` | byte for byte |
+| `infra/modules/otel-collector/config.yaml.tftpl` | `otel-collector/` | the dimension sets of the observer's metrics changed |
 | `infra/modules/otel-collector/{main,variables}.tf`, `README.md` | `otel-collector/` | wiring changed |
 | `infra/modules/secure-bucket/*` | `secure-bucket/` | byte for byte |
 | `infra/modules/l1-observer/outputs.tf` | `l1-observer/outputs.tf` | byte for byte |
-| `infra/modules/l1-observer/{main,alarms,dashboard,variables}.tf` | `l1-observer/` | wiring changed |
+| `infra/modules/l1-observer/{main,alarms,dashboard,variables}.tf` | `l1-observer/` | wiring changed, and the alarms and the dashboard read the relay check |
 | `infra/root/l1_observer.tf` | `l1-observer.tf` | wiring changed |
 
-The wiring changes are the `zkmoney-` prefix and the wallet target in AWS names, and the inputs that Oxide's root used to pass. The collector has since gained the global metrics forwarding, and every IAM role here takes an optional permissions boundary, which prod sets because its deploy role can only create roles that carry one (ZKM-2325). Metric namespaces and names, dimensions, `service.name`, alarm metric filters and the collector's config stay as Oxide has them, so metric names and alarms carry over.
+The wiring changes are the `zkmoney-` prefix and the wallet target in AWS names, and the inputs that Oxide's root used to pass. The collector has since gained the global metrics forwarding, and every IAM role here takes an optional permissions boundary, which prod sets because its deploy role can only create roles that carry one (ZKM-2325). Metric namespaces and names, dimensions, `service.name`, alarm metric filters and the collector's config stay as Oxide has them, so metric names and alarms carry over. The exception is the L1 observer's relay check: its metrics, its alarms, its dashboard widgets and its dimension sets in the collector's config are this repo's, in place of Oxide's SIPA sweep and refund checks.
 
 - **Rationale:** zk.money's staging and prod accounts can't reach Oxide's collector, and the config is specific to the services that move.
 - **Upstream issue:** none needed. The duplication is temporary.
-- **Parity check:** the copies started byte for byte as Oxide's c6806ecc files, apart from the wiring. To check, extract that tree from the submodule (`git -C vendor/oxide archive c6806ecc infra | tar -x -C "$tmp"`) and run `diff -ru` on each copy against it. Only the files the table marks as wiring changed differ. Against the current pin, `otel-collector/README.md` differs too, because oxide#1678 edits Oxide's copy.
+- **Parity check:** the copies started byte for byte as Oxide's c6806ecc files, apart from the wiring. To check, extract that tree from the submodule (`git -C vendor/oxide archive c6806ecc infra | tar -x -C "$tmp"`) and run `diff -ru` on each copy against it. Only the files the table marks as changed differ. Against the current pin, `otel-collector/README.md` differs too, because oxide#1678 edits Oxide's copy.
 - **Owner and removal condition:** zk.money's team owns the copies. The exception ends when ZKM-2266 deletes Oxide's copies.
 
 Known follow-up, carried over as is: the resolver gateway's log group is created as `/aws/lambda/<name>-gateway`, but the function is named `<short>-gateway`, so its logs go to an automatically created group with no retention.
