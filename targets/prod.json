@@ -9,6 +9,8 @@
   "l1ChainId": 1,
   "domain": "zk.money",
   "zkmoneyApi": true,
+  "claimFpcNamePortalRecipient": "0x15cd6b14759b315baf74cd8f5934fa951ad9a2336e2968038835e84e1261612b",
+  "claimFpcMigrationClaimDeadline": "1794082763",
   "shared": {
     "xmtpEnv": "production",
     "rollupVersion": "2070860440"
