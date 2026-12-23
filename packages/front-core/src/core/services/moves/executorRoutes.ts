@@ -1,5 +1,5 @@
-// The `executor` rail: a vault move's burn pays the deployment's `MultiStepExecutor`, which runs the
-// route in the burn's release, through the vault into the destination portal.
+// The `executor` rail: a move's burn pays the deployment's `MultiStepExecutor`, which runs the route
+// in the burn's release, through the vault into the destination portal.
 import type { ExecutorHolding, MultiStepExecutor } from "@obsidion/core/oxide"
 import {
   buildMove,
@@ -7,6 +7,7 @@ import {
   buildVaultSwap,
   encodeWithdrawalMemo,
   HOLDING_ADAPTERS,
+  OxidePortalAbi,
   quoteMove,
   quoteVaultSwap,
   readHoldingRoute,
@@ -14,6 +15,7 @@ import {
 } from "@obsidion/sdk"
 import type { EthUsdSource, HoldingRoute, VaultMoveBurn } from "@obsidion/sdk"
 import {
+  encodeFunctionData,
   erc20Abi,
   erc4626Abi,
   isAddressEqual,
@@ -27,7 +29,7 @@ import { WalletError } from "../../../engine/errors"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S } from "../../../oxide/swapEscrowRecovery"
 import type { MoveQuote } from "../../../engine/moves/moveTransition"
 import { depositBefore, l1MoveReads, movePortals } from "./moveReads"
-import type { MoveBurn, MoveOutcome, MoveRoute, MoveRoutes, ReleasedMove } from "./types"
+import type { MoveBurn, MoveOutcome, MoveRoute, ReleasedMove, StartingRoutes } from "./types"
 
 export interface ExecutorRoute extends MoveRoute {
   /** The holding's deployment, with its terms and conversion bound to the executor's adapters. */
@@ -149,7 +151,7 @@ async function releasedFunds(
 /** The executor rail's port over `deps.l1`. */
 export function executorRoutes(
   deps: ExecutorRoutesDeps,
-): MoveRoutes<ExecutorHolding, ExecutorRoute, MoveQuote> {
+): StartingRoutes<ExecutorHolding, ExecutorRoute, MoveQuote> {
   const { l1 } = deps
   return {
     ...l1MoveReads(l1),
@@ -182,6 +184,9 @@ export function executorRoutes(
         expectedOut: quote.expectedOut,
         minOut: quote.minOut,
         withdrawalFee: 0n,
+        ...(direction === "out" && quote.routed > 0n
+          ? { burnOut: (quote.expectedOut * amount) / quote.routed }
+          : {}),
       }
     },
 
@@ -229,6 +234,16 @@ export function executorRoutes(
         deadline: block.timestamp + SWAP_ESCROW_RECOVERY_DEADLINE_S,
       })
     },
+
+    // The release runs the route, as a relayer's would; a route that cannot run reverts it.
+    releaseCall: async (route, move, release, tipRecipient) => ({
+      to: movePortals(route, move.direction).source,
+      data: encodeFunctionData({
+        abi: OxidePortalAbi,
+        functionName: "withdraw",
+        args: [await release(route.executor.address as Address, tipRecipient)],
+      }),
+    }),
 
     // The route runs in the release, so the outcome sits in the release's tx, whatever the range.
     outcome: (route, move, _range, signal) => {

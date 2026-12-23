@@ -510,11 +510,7 @@ describe('L1OperationSyncer', () => {
 
   it.each([
     ['sweep', (token: EthAddress) => buildSipaSweepOperation(sipaSweep(token))],
-    [
-      'deployAndSweepForSubsidy',
-      (token: EthAddress) =>
-        buildSipaDeployAndSweepOperation({ ...sipaDeploy(token), depositSubsidy: TARGET.toString() as Address }),
-    ],
+    ['deploy-and-sweep batch', (token: EthAddress) => buildSipaDeployAndSweepOperation(sipaDeploy(token))],
   ])('stores a Balance %s once, for the token it sweeps, when the relayer watches more tokens', async (_, build) => {
     await withStore(async store => {
       const tokens = [EthAddress.random(), EthAddress.random(), EthAddress.random()];

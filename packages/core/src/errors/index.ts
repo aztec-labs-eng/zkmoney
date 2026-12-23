@@ -309,7 +309,7 @@ export type ErrorCode =
   | "withdraw.escrowRan"
   /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
   | "withdraw.recoveryAccountMismatch"
-  /** A gas share would go to an address with code, which the stablecoin withdrawal subsidy refuses to pay for. */
+  /** A gas share would go to an address with code, which can refuse the ETH. */
   | "withdraw.gasShareToContract"
   /** A swapped payout has no fee quote, so nothing prices its swap. */
   | "withdraw.swapFeeUnavailable"
@@ -694,6 +694,8 @@ export type ErrorCode =
   | "holding.noRoute"
   /** The move cannot be recovered: its rail or front cannot, or its route already ran. */
   | "move.noRecovery"
+  /** A move's burn is not proven on L1 yet, so neither its release nor its recovery can be built. */
+  | "move.notProven"
   /** The wallet does not list the holding, so it takes no move in; its funds can still leave. */
   | "move.exitOnly"
   /** The two holdings are not on one rail that swaps between its holdings; Sky's does not. */

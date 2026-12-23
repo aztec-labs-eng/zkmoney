@@ -93,14 +93,8 @@ describe('classifyL1Operation', () => {
       'withdrawal_finalization',
       operation('0xab', L1OperationCondition.messageInOutbox()),
     ],
-    [
-      'a subsidized deposit deploy-and-sweep',
-      'sweep',
-      buildSipaDeployAndSweepOperation({ ...DEPLOY_SWEEP, depositSubsidy: ADDRESS }),
-    ],
     ['a Multicall3 deposit deploy-and-sweep', 'sweep', buildSipaDeployAndSweepOperation(DEPLOY_SWEEP)],
     ['a direct sweep', 'sweep', buildSipaSweepOperation(SWEEP)],
-    ['a subsidized sweep', 'sweep', buildSipaSweepOperation({ ...SWEEP, depositSubsidy: ADDRESS })],
     [
       'a swap escrow deploy',
       'swap',

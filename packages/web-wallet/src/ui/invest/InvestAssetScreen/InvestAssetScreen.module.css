@@ -9,24 +9,28 @@
 .waiting :global(.zkm-balance-hero__whole) {
   color: var(--text-secondary);
 }
+/* Its lines follow the card's alignment: centered on phones, at the start on desktop. */
 .caption {
   display: flex;
   flex-direction: column;
+  align-items: inherit;
   gap: var(--space-4);
 }
 .arriving {
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  line-height: 1.2;
 }
-.arriving :global(svg) {
-  color: #5762ea;
-}
+/* 12px under the action captions, as the design has it: the card's own 24px gap, taken back to 12. */
 .reason {
-  margin: var(--space-12) 0 0;
+  margin: calc(var(--space-12) - var(--space-24)) 0 0;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-13);
+  line-height: 1.2;
   text-align: right;
 }
 .card {
@@ -34,8 +38,16 @@
   flex-direction: column;
   gap: var(--space-16);
   padding: var(--space-24);
-  border-radius: 16px;
-  background: var(--surface-faint);
+  border: 1px solid var(--border-solid);
+  border-radius: var(--radius-16);
+}
+.market {
+  gap: var(--space-24);
+}
+.chartGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
 }
 .priceHead {
   display: flex;
@@ -54,20 +66,24 @@
 }
 .strong {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--font-size-16);
+  line-height: 1.2;
   font-weight: 600;
   white-space: nowrap;
 }
 .note {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-13);
+  line-height: 1.2;
 }
 .up {
   color: var(--accent-green);
+  font-weight: 500;
 }
 .down {
   color: var(--accent-pink);
+  font-weight: 500;
 }
 .chart {
   min-height: 180px;
@@ -75,10 +91,6 @@
 .range {
   display: flex;
   justify-content: center;
-}
-.about {
-  border: 1px solid var(--border-card);
-  background: transparent;
 }
 .title {
   margin: 0;

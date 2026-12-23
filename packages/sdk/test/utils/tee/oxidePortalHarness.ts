@@ -68,9 +68,6 @@ export const HARNESS_REGISTRATION_FEE = REGISTRATION_SWEEP_FEE
 export const HARNESS_WITHDRAWAL_FEE = ONE_ETH / 10n
 /** Receives `HARNESS_WITHDRAWAL_FEE`: a stand-in for the FPCFunder, with no code and no other inflow. */
 export const HARNESS_FEE_BENEFICIARY = `0x${"fee".padStart(40, "0")}` as Address
-/** The subsidy a stablecoin payout's finalization request names. No relayer watches a harness portal: a test releases
- *  the burn at the portal, which never calls it. */
-export const HARNESS_STABLECOIN_SUBSIDY = `0x${"5b".repeat(20)}` as Address
 
 export interface AztecL1Wiring {
   registry: EthAddress
@@ -392,7 +389,7 @@ export async function deploySandboxOxidePortalStack(
     readSIPAImplementations(publicClient, { depositSIPAFactory, registrationSIPAFactory }),
     readSIPAImplementation(publicClient, addPasskeySIPAFactory),
   ])
-  // The executor's own subsidy prices its payout off an ETH/USD feed: 8 decimals, $3000.
+  // The plain executor's subsidy and the stablecoin executor's gas swap price ETH off this feed: 8 decimals, $3000.
   const { address: priceFeed } = await deployL1Contract(
     extendedClient,
     MockV3AggregatorAbi,

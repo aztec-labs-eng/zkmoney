@@ -51,11 +51,11 @@ import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 const TIMEOUT = 300_000;
 const REFUND_AMOUNT = 1_000n * 10n ** 18n;
 const TOTAL_PORTAL_BALANCE = 3n * REFUND_AMOUNT;
-/** Pays the gas of each refund at the feed price, so the relayer runs it with no subsidy. */
+/** Pays the gas of each refund at the feed price. */
 const REFUND_TIP = 10n ** 18n;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
-// The gas price the relayer quotes and pays: the L1's suggested tip of 1 gwei, capped at the priority fee that
-// the subsidies pay for, on a zero base fee.
+// The gas price the relayer quotes and pays: the L1's suggested tip of 1 gwei, capped at the most that the relayer
+// bids, on a zero base fee.
 const GAS_PRICE_WEI = MAX_PRIORITY_FEE_WEI;
 // bb's optimized verifier reverts from assembly with the selector of its error and declares no errors in its ABI, so
 // viem cannot name a verifier refusal. A check matches the error name or its selector.
@@ -100,7 +100,7 @@ describe('e2e_l1_operation_refunds', () => {
     const { l1Client } = deployL1ContractsValues;
     const factory = new PortalFactory(rollupSetup);
 
-    portal = await factory.deployPortal({ mintAmount: TOTAL_PORTAL_BALANCE, subsidyBudget: 0n });
+    portal = await factory.deployPortal({ mintAmount: TOTAL_PORTAL_BALANCE });
     logger.info('Portal deployment complete');
 
     logger.info('Creating a frozen note and an absorbed, unspent deposit');
@@ -235,8 +235,7 @@ describe('e2e_l1_operation_refunds', () => {
     relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
 
-    // On a zero base fee the relayer pays only its tip, the L1's suggestion capped at the subsidies' priority fee:
-    // GAS_PRICE_WEI.
+    // On a zero base fee the relayer pays only its capped tip: GAS_PRICE_WEI.
     await setNextL1BaseFee(rollupSetup, 0n, { mine: true });
 
     relayer = await RelayerHarness.start({
@@ -395,12 +394,11 @@ describe('e2e_l1_operation_refunds', () => {
     TIMEOUT,
   );
 
-  it('pays the relayer the three refund tips and no subsidy', async () => {
+  it('pays the relayer the three refund tips', async () => {
     for (const refund of refunds.values()) {
       expect((await relayer!.store.getPendingL1Operation(refund.operationId))?.status).toBe('executed');
     }
     expect(await portal.token.read.balanceOf([relayerAddress])).toBe(3n * REFUND_TIP);
-    expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyAddress.toString()])).toBe(0n);
     expect(await portal.getPortalBalance()).toBe(0n);
   });
 });

@@ -11,7 +11,6 @@ import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { SIPAAbi } from '@obsidion/l1-contracts/abis/SIPA.js';
 import { defaultForwardingTableFees } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
-import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
 import { computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type SqliteStateStore } from '@obsidion/oxide-relayer/index.js';
@@ -21,12 +20,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import {
-  buildDepositSweepOperation,
-  findSweepReceipts,
-  prepareSipa,
-  setDepositSubsidyConfig,
-} from './test_utils/deposit/deposit_l1.js';
+import { buildDepositSweepOperation, findSweepReceipts, prepareSipa } from './test_utils/deposit/deposit_l1.js';
 import { addTestForwardingTableRows } from './test_utils/deposit/forwarding_table.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, waitForL1 } from './test_utils/l1/l1.js';
@@ -43,7 +37,6 @@ import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 import {
   WITHDRAWAL_RELAYER_POLL_INTERVAL_MS,
   depositToAlice,
-  expectWithdrawalSubsidyWithinGas,
   withdrawWithBroadcast,
 } from './test_utils/withdrawal_relayer.js';
 
@@ -57,13 +50,6 @@ const PROCESSOR_TIP = 100n * TOKEN;
 const PROVER_TIP = 70n * TOKEN;
 /** What a sender pays into a SIPA. */
 const SIPA_DEPOSIT = TOKEN;
-/** Each subsidy's pot. Its cap and its pot never bind in this suite. */
-const SUBSIDY_BUDGET = 1_000n * TOKEN;
-const DEPOSIT_SUBSIDY = {
-  targetRelayerProfit: 25n * 10n ** 16n,
-  maxSubsidyPerOperation: 100n * TOKEN,
-  minCreditedAmount: 0n,
-};
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
@@ -81,9 +67,8 @@ interface VersionPortal {
  * One version with a portal for each of two tokens, as `oxide.md` describes: one TeeRegistry, one
  * PortalFactory and one registered TEE signer. One relayer is pinned to the first portal and finds the second as another
  * deployment on the same rollup. Both portals are entries of one label, share one broadcaster and are rows of one
- * forwarding table. The relayer executes a SIPA deposit and finalizes a withdrawal on each portal, and each portal's
- * subsidies pay in its own token. One SIPA that receives both tokens sweeps each token to its own portal through its
- * own subsidy.
+ * forwarding table. The relayer executes a SIPA deposit and finalizes a withdrawal on each portal, and each pays it in
+ * that portal's token. One SIPA that receives both tokens sweeps each token to its own portal.
  */
 describe('e2e_portal_version_relayer', () => {
   const logger = getLogger();
@@ -107,18 +92,15 @@ describe('e2e_portal_version_relayer', () => {
     l1Client = deployL1ContractsValues.l1Client;
     publicClient = createPublicClient({ chain: foundry, transport: http(getL1RpcUrl(rollupSetup)), ccipRead: false });
 
-    // The deposit subsidies pay only the relays of the executor they are built with, so it comes first.
-    executor = await deployOperationExecutor(l1Client);
     const factory = new PortalFactory(rollupSetup);
     const portalOptions = {
-      operationExecutor: executor,
-      subsidyPricing: { withdrawalSubsidyStartPriceWei: 0n, maxSubsidyPerWithdrawal: 100n * TOKEN },
-      subsidyBudget: SUBSIDY_BUDGET,
       // Three SIPA deposits on the first portal: its sweep test, the separation test's marker and the two-token SIPA.
       mintAmount: WITHDRAWAL_AMOUNT + 3n * SIPA_DEPOSIT,
     };
     const first = await factory.deployPortal(portalOptions);
     const second = await factory.deployPortal({ ...portalOptions, version: first });
+    // The bridges of one deployment share its executor.
+    executor = first.operationExecutorAddress;
 
     ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet, await getBroadcasterArtifact()).send({
       from: accounts[0],
@@ -137,20 +119,12 @@ describe('e2e_portal_version_relayer', () => {
       publicClient,
       rollupSetup.sipaFactories.depositSIPAFactory,
     );
-    for (const portal of [first, second]) {
-      await setDepositSubsidyConfig(l1Client, portal.depositSubsidyAddress.toString() as Address, DEPOSIT_SUBSIDY);
-      await waitForL1(
-        l1Client,
-        await portal.token.write.mint([portal.depositSubsidyAddress.toString(), SUBSIDY_BUDGET]),
-      );
-    }
 
     const deployment = (portal: Portal, label: string) =>
       relayerDeploymentFor(portal, rollupSetup, {
         label,
         broadcaster: broadcaster.address.toString(),
         operationExecutor: executor.toString(),
-        depositSubsidy: portal.depositSubsidyAddress.toString(),
       });
     const signers = new Map([first, second].map(portal => [portal.portal.address.toString(), portal.signer]));
     relayer = await RelayerHarness.start({
@@ -201,12 +175,11 @@ describe('e2e_portal_version_relayer', () => {
     expect(second.token.address.toLowerCase()).not.toBe(first.token.address.toLowerCase());
   });
 
-  /** The deposit path of `portal`: its token, its subsidy, and the table and implementation that every SIPA shares. */
+  /** The deposit path of `portal`: its token, and the factory and implementation that every SIPA shares. */
   const depositL1 = (portal: Portal) => ({
     token: portal.token.address as Address,
     depositSIPAFactory: rollupSetup.depositSIPAFactory.toString() as Address,
     depositSIPAImplementation,
-    depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
     operationExecutor: executor.toString() as Address,
   });
 
@@ -221,13 +194,11 @@ describe('e2e_portal_version_relayer', () => {
 
   /** Funds a SIPA of `entry`'s portal, broadcasts its sweep, and waits until that portal's worker executes it. */
   const sweepDeposit = async (entry: VersionPortal): Promise<{ operationId: Hex; sipa: Address }> => {
-    // At this price the production fee and subsidy clear the floor, as in `e2e_deposit_l1_operation_relayer`.
+    // At this price the production sweep tip clears the floor, as in `e2e_deposit_l1_operation_relayer`.
     await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
     const { portal } = entry;
     const { recipient, recoveryCommitment, prepared } = await newSipa();
 
-    // The subsidy prices the sweep's gas at the base fee it is written for.
-    await setNextL1BaseFee(rollupSetup, GWEI);
     await waitForL1(l1Client, await portal.token.write.transfer([prepared.sipa, SIPA_DEPOSIT]));
     const operation = buildDepositSweepOperation(depositL1(portal), prepared, { recoveryCommitment });
     await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
@@ -246,14 +217,13 @@ describe('e2e_portal_version_relayer', () => {
   };
 
   it.each([0, 1])(
-    'sweeps a SIPA deposit into portal %i and pays the relayer the fee plus that portal deposit subsidy',
+    'sweeps a SIPA deposit into portal %i and pays the relayer the sweep tip',
     async index => {
       const entry = portals[index];
       const { portal } = entry;
       const before = {
         relayer: await tokenBalance(portal, relayerAddress),
         portal: await tokenBalance(portal, portal.portal.address),
-        subsidy: await tokenBalance(portal, portal.depositSubsidyAddress),
       };
 
       const { operationId, sipa } = await sweepDeposit(entry);
@@ -261,19 +231,16 @@ describe('e2e_portal_version_relayer', () => {
       const [receipt] = await findSweepReceipts(l1Client, portal.token.address as Address, sipa);
       expect(receipt?.from.toLowerCase()).toBe(relayerAddress.toString().toLowerCase());
 
-      const depositFee = await sweepTip(portal, sipa);
-      const subsidyPaid = (await tokenBalance(portal, relayerAddress)) - before.relayer - depositFee;
-      logger.info(`Portal ${index} sweep: fee ${depositFee}, deposit subsidy ${subsidyPaid}`);
-      expect(subsidyPaid).toBeGreaterThan(0n);
-      expect(subsidyPaid).toBeLessThanOrEqual(DEPOSIT_SUBSIDY.maxSubsidyPerOperation);
-      expect(before.subsidy - (await tokenBalance(portal, portal.depositSubsidyAddress))).toBe(subsidyPaid);
-      expect((await tokenBalance(portal, portal.portal.address)) - before.portal).toBe(SIPA_DEPOSIT - depositFee);
+      const tip = await sweepTip(portal, sipa);
+      logger.info(`Portal ${index} sweep: tip ${tip}`);
+      expect((await tokenBalance(portal, relayerAddress)) - before.relayer).toBe(tip);
+      expect((await tokenBalance(portal, portal.portal.address)) - before.portal).toBe(SIPA_DEPOSIT - tip);
     },
     TIMEOUT,
   );
 
   it.each([0, 1])(
-    'finalizes a withdrawal from portal %i and pays the relayer its tip plus that portal withdrawal subsidy',
+    'finalizes a withdrawal from portal %i and pays the relayer its tip',
     async index => {
       const entry = portals[index];
       // The withdrawal flow runs at the stub price.
@@ -300,17 +267,12 @@ describe('e2e_portal_version_relayer', () => {
       const relayerTxOf = { token: portal.token.address, executor, relayer: relayerAddress };
       const hashes = await findRelayerTransactionHashes(l1Client, { ...relayerTxOf, fromBlock: startBlock + 1n });
       expect(hashes).toHaveLength(1);
-      const relayerTx = await readRelayerTransaction(l1Client, hashes[0], {
-        ...relayerTxOf,
-        subsidy: portal.withdrawalSubsidyAddress,
-      });
-      logger.info(`Portal ${index} withdrawal: payout ${relayerTx.payout}, subsidy ${relayerTx.subsidyPaid}`);
+      const relayerTx = await readRelayerTransaction(l1Client, hashes[0], relayerTxOf);
+      logger.info(`Portal ${index} withdrawal: payout ${relayerTx.payout}`);
 
       expectRelayerTransactionPaysItsGas(relayerTx, relayerAddress, FEED_ANSWER);
-      expect(relayerTx.subsidyPaid).toBeGreaterThan(0n);
-      expect(relayerTx.payout).toBe(PROCESSOR_TIP + relayerTx.subsidyPaid);
-      await expectWithdrawalSubsidyWithinGas(l1Client, portal, relayerTx, FEED_ANSWER);
-      expect((await tokenBalance(portal, relayerAddress)) - before.relayer).toBe(PROCESSOR_TIP + relayerTx.subsidyPaid);
+      expect(relayerTx.payout).toBe(PROCESSOR_TIP);
+      expect((await tokenBalance(portal, relayerAddress)) - before.relayer).toBe(PROCESSOR_TIP);
       expect((await tokenBalance(portal, BOB_L1_RECIPIENT)) - before.recipient).toBe(
         WITHDRAWAL_AMOUNT - PROCESSOR_TIP - PROVER_TIP,
       );
@@ -330,7 +292,7 @@ describe('e2e_portal_version_relayer', () => {
   });
 
   it(
-    'sweeps each token of one SIPA to its own portal, and pays each sweep from that portal deposit subsidy',
+    'sweeps each token of one SIPA to its own portal, and pays each sweep in that token',
     async () => {
       await setEthUsdPrice(rollupSetup, FLOOR_CLEARING_ETH_USD);
       const { recipient, recoveryCommitment, prepared } = await newSipa();
@@ -338,13 +300,11 @@ describe('e2e_portal_version_relayer', () => {
         portals.map(async ({ portal }) => ({
           relayer: await tokenBalance(portal, relayerAddress),
           portal: await tokenBalance(portal, portal.portal.address),
-          subsidy: await tokenBalance(portal, portal.depositSubsidyAddress),
         })),
       );
 
-      // The payer sends both tokens to the one SIPA. The wallet broadcasts one sweep for each funded token, each
-      // through the deposit subsidy of that token's portal, and each portal's worker executes the sweep it pays out in.
-      await setNextL1BaseFee(rollupSetup, GWEI);
+      // The payer sends both tokens to the one SIPA. The wallet broadcasts one sweep for each funded token, and each
+      // portal's worker executes the sweep that pays in its token.
       for (const { portal } of portals) {
         await waitForL1(l1Client, await portal.token.write.transfer([prepared.sipa, SIPA_DEPOSIT]));
       }
@@ -370,12 +330,10 @@ describe('e2e_portal_version_relayer', () => {
 
       for (const [index, { portal }] of portals.entries()) {
         const tip = await sweepTip(portal, prepared.sipa);
-        const subsidyPaid = (await tokenBalance(portal, relayerAddress)) - before[index].relayer - tip;
-        logger.info(`Two-token SIPA, portal ${index}: tip ${tip}, deposit subsidy ${subsidyPaid}`);
+        logger.info(`Two-token SIPA, portal ${index}: tip ${tip}`);
+        expect((await tokenBalance(portal, relayerAddress)) - before[index].relayer).toBe(tip);
         expect(await tokenBalance(portal, prepared.sipa)).toBe(0n);
         expect((await tokenBalance(portal, portal.portal.address)) - before[index].portal).toBe(SIPA_DEPOSIT - tip);
-        expect(subsidyPaid).toBeGreaterThan(0n);
-        expect(before[index].subsidy - (await tokenBalance(portal, portal.depositSubsidyAddress))).toBe(subsidyPaid);
       }
     },
     TIMEOUT,

@@ -170,7 +170,6 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
         token: (await new OxidePortalContract(o.client as never, o.current.portal as Hex)
           .getUnderlying()
           .then((asset) => asset.toString())) as Address,
-        depositSubsidy: o.current.depositSubsidy as Address,
       }
     : destination
   const records = await o.scans.operatorRecords(destination.metadataRegistry, o.current).read()

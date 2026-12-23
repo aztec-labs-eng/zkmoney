@@ -39,14 +39,14 @@ send. Sending does not reserve capacity: if it runs out first, the deposit waits
 address until capacity refills, and your money is not lost. Try again later, or send them back to an
 Ethereum address you control from your activity list.
 
-The caps limit how much is at risk if both the Aztec Network and an Oxide enclave fail. See the
-[trust model](/docs/trust#attacks).
+The caps limit how much is at risk if both the Aztec Network and an Oxide enclave fail. See
+[Services and risks](/docs/trust#attacks).
 
 ## Changing the limits
 
 The portal's own caps cannot be raised without a new portal contract. Each portal fixes its maximum
 per transaction and its deposit capacity when it is deployed, and nothing can change them
-afterwards. The $5,000 limit is set by the zk.money wallet, a little below the portal's maximum.
+afterward. The $5,000 limit is set by the zk.money wallet, a little below the portal's maximum.
 
 A new limit therefore needs a new portal contract, and it needs you to choose to move your funds to
 it. The caps are expected to grow as the system spreads across more operators. There is no set date

@@ -30,10 +30,13 @@ export function PickerMenu({
   onPick,
   searchLabel,
   focusSearch = true,
+  className,
 }: PickerChoices & {
   anchor: RefObject<HTMLElement | null>
   trigger: RefObject<HTMLElement | null>
   onDismiss?: () => void
+  /** Where the menu hangs, in place of under the whole card. */
+  className?: string
 }) {
   const dismiss = useRef(onDismiss)
   dismiss.current = onDismiss
@@ -42,7 +45,7 @@ export function PickerMenu({
   })
   usePickerDismiss(true, close.current, anchor, trigger)
   return (
-    <div className={styles.hang}>
+    <div className={className ? `${styles.hang} ${className}` : styles.hang}>
       <div className={`zkm-menu-surface ${styles.menu}`}>
         <PickerList
           label={label}

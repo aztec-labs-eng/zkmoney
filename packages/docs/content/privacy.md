@@ -1,6 +1,6 @@
 # Privacy
 
-Your balance and payments inside zk.money are private by default. Deposits and withdrawals leave public records. For what each party can do to your funds, see the [trust model](/docs/trust).
+Your balance and payments inside zk.money are private by default. Deposits and withdrawals leave public records. For what each party can do to your funds, see [Services and risks](/docs/trust).
 
 ## Create an account or sign in
 

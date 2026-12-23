@@ -24,6 +24,8 @@ export default {
   back: "Back",
   arriving: "On its way, arrives around {time}",
   arrivingSoon: "On its way",
+  // Proposed copy, pending review: more on its way beside what is held, at its exact net.
+  arrivingMore: "+{amount} on its way",
   withdrawLater: "You can withdraw once it arrives.",
   marketTitle: "Market",
   unit: "1 {symbol}",

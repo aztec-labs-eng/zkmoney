@@ -30,15 +30,9 @@ export interface RelayerTransaction {
   tx: Transaction;
   /** The base fee of the block that included the transaction. */
   baseFeePerGas: bigint;
-  /** What the executor forwarded to the relayer: the user's share and the subsidy. */
+  /** What the executor forwarded to the relayer. */
   payout: bigint;
-  /** What the subsidy paid into the executor. It is 0 when no subsidy paid. */
-  subsidyPaid: bigint;
   requiredPayout: bigint;
-  /** The `gasToCover` that the relayer sent to the executor: the gas that the executor requires the payout to cover. */
-  gasToCover: bigint;
-  /** The `tokenWeiPerEth` that the relayer sent to the executor: the price at which the executor values that gas. */
-  tokenWeiPerEth: bigint;
 }
 
 /** The relayer transactions in which `executor` paid `relayer` in `token`, from block `fromBlock` on. */
@@ -61,19 +55,11 @@ export async function findRelayerTransactionHashes(
   return payouts.map(({ transactionHash }) => transactionHash);
 }
 
-/**
- * Reads the relayer transaction `hash`: its receipt, its fees, the payout to `relayer`, and the share that `subsidy`
- * paid.
- */
+/** Reads the relayer transaction `hash`: its receipt, its fees and the payout to `relayer`. */
 export async function readRelayerTransaction(
   l1Client: ExtendedViemWalletClient,
   hash: Hex,
-  {
-    token,
-    executor,
-    relayer,
-    subsidy,
-  }: { token: Address; executor: EthAddress; relayer: EthAddress; subsidy?: EthAddress },
+  { token, executor, relayer }: { token: Address; executor: EthAddress; relayer: EthAddress },
 ): Promise<RelayerTransaction> {
   const receipt = await l1Client.getTransactionReceipt({ hash });
   const tx = await l1Client.getTransaction({ hash });
@@ -86,32 +72,26 @@ export async function readRelayerTransaction(
   const [, , , minPayout, gasToCover, tokenWeiPerEth] = args;
   const gasCost = gasCostInToken(gasToCover, receipt.effectiveGasPrice, tokenWeiPerEth);
 
-  const transfers = parseEventLogs({ abi: TestERC20Abi, eventName: 'Transfer', logs: receipt.logs }).filter(
-    log => log.address.toLowerCase() === token.toLowerCase(),
-  );
-  const sum = (from: EthAddress, to: EthAddress) =>
-    transfers
-      .filter(
-        ({ args }) =>
-          args.from.toLowerCase() === from.toString().toLowerCase() &&
-          args.to.toLowerCase() === to.toString().toLowerCase(),
-      )
-      .reduce((total, { args }) => total + args.value, 0n);
+  const payout = parseEventLogs({ abi: TestERC20Abi, eventName: 'Transfer', logs: receipt.logs })
+    .filter(
+      ({ address, args }) =>
+        address.toLowerCase() === token.toLowerCase() &&
+        args.from.toLowerCase() === executor.toString().toLowerCase() &&
+        args.to.toLowerCase() === relayer.toString().toLowerCase(),
+    )
+    .reduce((total, { args }) => total + args.value, 0n);
 
   return {
     receipt,
     tx,
     baseFeePerGas: baseFeePerGas!,
-    payout: sum(executor, relayer),
-    subsidyPaid: subsidy ? sum(subsidy, executor) : 0n,
+    payout,
     requiredPayout: minPayout > gasCost ? minPayout : gasCost,
-    gasToCover,
-    tokenWeiPerEth,
   };
 }
 
 /** What the gas of `relayerTx` cost the relayer, in the payout token, at the feed answer `ethUsdAnswer`. */
-export function gasCostOf({ receipt }: RelayerTransaction, ethUsdAnswer: bigint): bigint {
+function gasCostOf({ receipt }: RelayerTransaction, ethUsdAnswer: bigint): bigint {
   return (receipt.gasUsed * receipt.effectiveGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS);
 }
 
