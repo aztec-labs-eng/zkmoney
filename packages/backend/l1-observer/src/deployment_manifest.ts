@@ -32,8 +32,29 @@ export interface Deployment {
   fpcFunder?: Address;
   l2Token: string;
   rollupVersion: string;
-  l2Broadcaster?: string;
+  relay?: RelayContracts;
+  fees?: FeeContracts;
   migrationSources?: MigrationSource[];
+}
+
+/** aztec-relay's contracts and the funder of the ClaimFPC's relay balance, as an entry names them. */
+export interface RelayContracts {
+  ledger?: string;
+  vault?: Address;
+  executor?: Address;
+  funder?: Address;
+}
+
+/** The fee contracts of a deployment, as its `fees` name them. */
+export interface FeeContracts {
+  /** The ClaimFPC that the funders fund. */
+  claimFpc?: string;
+  feeAsset?: Address;
+  feePool?: Address;
+  /** The `FPCFunderFeePool`, which pays the ClaimFPC's fee juice from the FeePool. */
+  fpcFunder?: Address;
+  jar?: Address;
+  thresholdSetter?: Address;
 }
 
 export interface MigrationSource {
@@ -267,8 +288,35 @@ function parseDeployment(value: unknown, where: string): Deployment {
     fpcFunder: blankAddress(entry.fpcFunder) ? undefined : addressField(entry, 'fpcFunder', where),
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
-    l2Broadcaster: l2BroadcasterOf(entry, where),
+    relay: relayContractsOf(entry, where),
+    fees: feeContractsOf(entry, where),
     migrationSources: migrationSourcesOf(entry, where),
+  };
+}
+
+function relayContractsOf(entry: Record<string, unknown>, where: string): RelayContracts | undefined {
+  const relay: RelayContracts = {
+    ledger: optionalAztecAddressField(entry, 'relayLedger', where),
+    vault: optionalContractField(entry, 'relayVault', where),
+    executor: optionalContractField(entry, 'relayExecutor', where),
+    funder: optionalContractField(entry, 'relayFunder', where),
+  };
+  return Object.values(relay).every(value => value === undefined) ? undefined : relay;
+}
+
+function feeContractsOf(entry: Record<string, unknown>, where: string): FeeContracts | undefined {
+  if (entry.fees === undefined) {
+    return undefined;
+  }
+  const fees = asRecord(entry.fees);
+  const feesWhere = `${where}.fees`;
+  return {
+    claimFpc: optionalAztecAddressField(fees, 'fpcBeneficiary', feesWhere),
+    feeAsset: optionalContractField(fees, 'feeAsset', feesWhere),
+    feePool: optionalContractField(fees, 'feePool', feesWhere),
+    fpcFunder: optionalContractField(fees, 'fpcFunderFeePool', feesWhere),
+    jar: optionalContractField(fees, 'jar', feesWhere),
+    thresholdSetter: optionalContractField(fees, 'thresholdSetter', feesWhere),
   };
 }
 
@@ -317,9 +365,7 @@ function deployedAtBlockOf(entry: Record<string, unknown>, where: string): strin
   return value;
 }
 
-/** Reads `l2SipaBroadcaster`, the name of the field in older entries, when `l2Broadcaster` is missing. */
-function l2BroadcasterOf(entry: Record<string, unknown>, where: string): string | undefined {
-  const name = entry.l2Broadcaster === undefined ? 'l2SipaBroadcaster' : 'l2Broadcaster';
+function optionalAztecAddressField(entry: Record<string, unknown>, name: string, where: string): string | undefined {
   return entry[name] === undefined ? undefined : aztecAddressField(entry, name, where);
 }
 

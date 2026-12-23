@@ -207,7 +207,7 @@ exporters:
         metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol, oxide.l1_observer.deployment_label]
-        metric_name_selectors: ["^oxide\\.l1_observer\\.label\\.(portal_escrow_balance|fpc_funder\\.(balance|bounty))$", "^oxide\\.l1_observer\\.migration\\.subsidy_balance$"]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.label\\.(portal_escrow_balance|fpc_funder\\.(balance|bounty))$", "^oxide\\.l1_observer\\.(migration\\.subsidy_balance|fee_jar\\.inflow)$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol, oxide.l1_observer.deployment_label, oxide.l1_observer.portal_address]
         metric_name_selectors: ["^oxide\\.l1_observer\\.portal\\.escrow_unexplained$"]
@@ -215,7 +215,14 @@ exporters:
       # the labels, so the set has no service.version.
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label]
-        metric_name_selectors: ["^oxide\\.l1_observer\\.(l2\\.(proven_tip_age|proven_tip_overdue|finalized_tip_age|proven_tip_block|min_fee_per_mana)|claim_fpc\\.fee_headroom|withdrawal\\.(unmatched|unclaimed|unclaimed_oldest_age|claimable_unclaimed|claimable_unclaimed_oldest_age|unproven|unproven_oldest_age)|sipa_sweep\\.(open|unswept|dust|stranded|unswept_oldest_age)|migration\\.(refund_pending|refund_pending_oldest_age))$"]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.(l2\\.(proven_tip_age|proven_tip_overdue|finalized_tip_age|proven_tip_block|min_fee_per_mana)|claim_fpc\\.fee_headroom|withdrawal\\.(unmatched|unclaimed|unclaimed_oldest_age|claimable_unclaimed|claimable_unclaimed_oldest_age|unproven|unproven_oldest_age)|relay\\.(ledger_balance|vault_remainder|cost|request\\.(pending|pending_oldest_age|expired|locked))|claim_fpc\\.fee_juice_balance|fee_pool\\.(balance|inflow)|fee_jar\\.fee_asset_per_usd)$"]
+      # The relay check publishes each funder of a label's ClaimFPC, and each state of its relay requests.
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.fee_pool_funder]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.fee_pool\\.funder_(available|time_left)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.relay_request_state]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.relay\\.request\\.count$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.check_name]
         metric_name_selectors: ["^oxide\\.l1_observer\\.check\\.failed$"]

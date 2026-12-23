@@ -1,4 +1,4 @@
-import { MULTICALL3_ADDRESS } from '@obsidion/l1-contracts/sipa_sweep_operation.js';
+import { MULTICALL3_ADDRESS } from '@obsidion/l1-contracts/sipa_sweep_call.js';
 
 import type { ContractFunctionParameters, PublicClient } from 'viem';
 
@@ -6,9 +6,11 @@ const MULTICALL_CHUNK_CALLS = 500;
 
 export type ReadResult<T> = { status: 'success'; result: T } | { status: 'failure'; error: Error };
 
+/** Reads at `blockNumber`, or at the latest block without one. */
 export async function multicallInChunks<T>(
   client: PublicClient,
   contracts: ContractFunctionParameters[],
+  blockNumber?: bigint,
 ): Promise<ReadResult<T>[]> {
   const results: ReadResult<T>[] = [];
   for (let start = 0; start < contracts.length; start += MULTICALL_CHUNK_CALLS) {
@@ -17,6 +19,7 @@ export async function multicallInChunks<T>(
       allowFailure: true,
       batchSize: 0,
       multicallAddress: MULTICALL3_ADDRESS,
+      blockNumber,
     });
     results.push(...(chunk as ReadResult<T>[]));
   }

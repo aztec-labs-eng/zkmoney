@@ -1,6 +1,6 @@
 # ---------- L1 observer alarms ----------
 
-# These alarms read only metrics the observer already publishes. The observer runs every 5 minutes and records each
+# These alarms read only the observer's metrics. The observer runs every 5 minutes and records each
 # gauge once per run. Balance gauges are grouped by the token that each contract uses. The token alarms are created
 # once for each configured token symbol, so each one keeps its threshold on one token. The migration subsidy alarm
 # takes the MIN over the per-label gauges, so an empty subsidy of one label fires.
@@ -21,6 +21,7 @@ locals {
   observer_dims_balance  = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   observer_dims_portal   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.portal_address\", \"oxide.l1_observer.token_symbol\", \"service.name\""
   observer_dims_check    = "\"deployment.environment.name\", \"oxide.l1_observer.check_name\", \"service.name\""
+  observer_dims_funder   = "\"deployment.environment.name\", \"oxide.l1_observer.deployment_label\", \"oxide.l1_observer.fee_pool_funder\", \"service.name\""
   observer_alarm_actions = var.alarm_sns_topic_arn == "" ? [] : [var.alarm_sns_topic_arn]
 
   observer_alarm_mi = {
@@ -29,10 +30,14 @@ locals {
     proven_tip_overdue = "SELECT MAX(\"oxide.l1_observer.l2.proven_tip_overdue\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     check_failed       = "SELECT SUM(\"oxide.l1_observer.check.failed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_check}) ${local.observer_where}"
     claimable          = "SELECT MAX(\"oxide.l1_observer.withdrawal.claimable_unclaimed\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
-    unswept            = "SELECT MAX(\"oxide.l1_observer.sipa_sweep.unswept\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
-    refund_pending_age = "SELECT MAX(\"oxide.l1_observer.migration.refund_pending_oldest_age\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     fee_headroom       = "SELECT MIN(\"oxide.l1_observer.claim_fpc.fee_headroom\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
     unmatched          = "SELECT MAX(\"oxide.l1_observer.withdrawal.unmatched\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    relay_balance      = "SELECT MIN(\"oxide.l1_observer.relay.ledger_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    fee_juice          = "SELECT MIN(\"oxide.l1_observer.claim_fpc.fee_juice_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    fee_pool           = "SELECT MIN(\"oxide.l1_observer.fee_pool.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    funder_time_left   = "SELECT MIN(\"oxide.l1_observer.fee_pool.funder_time_left\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_funder}) ${local.observer_where}"
+    relay_expired      = "SELECT MAX(\"oxide.l1_observer.relay.request.expired\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
+    relay_pending_age  = "SELECT MAX(\"oxide.l1_observer.relay.request.pending_oldest_age\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_label}) ${local.observer_where}"
   }
 
   observer_token_alarm_mi = {
@@ -45,14 +50,14 @@ locals {
 
 # The funder is a pass-through: it collects portal cuts and registration fees, and anyone converts the balance to
 # Fee Juice for the L2 ClaimFPC. The caller's bounty grows with the balance and with the time since the last
-# conversion, and the relayer converts once the bounty covers its gas. A bounty that stays above a clearly profitable
+# conversion, and a caller converts once the bounty covers its gas. A bounty that stays above a clearly profitable
 # level means nobody converts, so the ClaimFPC stops being refilled. The bounty only rises until a conversion resets
 # it, so the alarm stays in ALARM for the whole outage and recovers on the next conversion.
 resource "aws_cloudwatch_metric_alarm" "fpc_funder_stuck" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "zkmoney-l1-observer-fpc-funder-stuck-${var.target}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The FPC funder has offered a bounty of at least ${var.fpc_funder_bounty_tokens} tokens for ${var.fpc_funder_bounty_minutes} minutes, and nobody converted it to Fee Juice, so the L2 ClaimFPC is not refilled. First, call swapAndDepositAsFeeJuice() on the funder, then check the relayer that normally calls it and its ETH balance."
+  alarm_description = "The FPC funder has offered a bounty of at least ${var.fpc_funder_bounty_tokens} tokens for ${var.fpc_funder_bounty_minutes} minutes, and nobody converted it to Fee Juice, so the L2 ClaimFPC is not refilled. Call swapAndDepositAsFeeJuice() on the funder."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.fpc_funder_bounty_tokens
@@ -206,7 +211,7 @@ resource "aws_cloudwatch_metric_alarm" "l2_proven_tip_stale" {
 
 resource "aws_cloudwatch_metric_alarm" "check_failed" {
   alarm_name        = "zkmoney-l1-observer-check-failed-${var.target}"
-  alarm_description = "At least ${var.check_failure_count} observer checks failed within ${var.check_failure_minutes} minutes. A check fails when it does not finish or fails for a label, and one run counts once per failed check. The labels that worked still published. The check_name dimension names the failed check, and the observer log names the check, the label, and the error. First read the observer log. For nodes, l2_tips, or l2_fees, check the Aztec node of the label. For withdrawals, sipa_sweeps, or tracked_operations, check the Aztec node of the label and the L1 RPC. For migrations, which reads only L1, check the L1 RPC and the migration executors and subsidies of the label in the manifest."
+  alarm_description = "At least ${var.check_failure_count} observer checks failed within ${var.check_failure_minutes} minutes. A check fails when it does not finish or fails for a label, and one run counts once per failed check. The labels that worked still published. The check_name dimension names the failed check, and the observer log names the check, the label, and the error. First read the observer log. For nodes, l2_tips, or l2_fees, check the Aztec node of the label. For withdrawals, check the Aztec node of the label and the L1 RPC. For tracked_operations, which is the relay check, check them too, and the relay and fee contracts of the label in the manifest. For migrations, which reads only L1, check the L1 RPC and the migration executors and subsidies of the label in the manifest."
 
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = var.check_failure_count
@@ -227,7 +232,7 @@ resource "aws_cloudwatch_metric_alarm" "check_failed" {
 
 resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   alarm_name        = "zkmoney-l1-observer-withdrawals-unclaimed-${var.target}"
-  alarm_description = "For 15 minutes, a proven L2 withdrawal of a deployment is not claimed on L1 for longer than OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS (2 hours by default) after the first L1 proof of its checkpoint. The user's funds have left L2 and are not paid on L1. On a frozen portal, only withdrawals up to the freeze checkpoint count. Check the relayers of the label (the dashboard shows the count and oldest age per label) and the L1 gas price. First check oxide.relayer.l1_operation.count with outcome deferred and defer_reason gas_price_above_max: then the fee cap of the relayer stops it. Then compare the tip of the withdrawal with its L1 gas cost at oxide.l1_observer.l1.base_fee_gwei: a lower tip does not pay the L1 gas. If no relayer picks it up, finalize the withdrawal by hand with the ops script."
+  alarm_description = "For 15 minutes, a proven L2 withdrawal of a deployment is not claimed on L1 for longer than OXIDE_L1_OBSERVER_WITHDRAWAL_STUCK_AFTER_SECONDS (2 hours by default) after the first L1 proof of its checkpoint. The user's funds have left L2 and are not paid on L1. On a frozen portal, only withdrawals up to the freeze checkpoint count. The dashboard shows the count and the oldest age per label. A relayer of aztec-relay runs the release once the request's block is proven. First check oxide.l1_observer.relay.request.pending and oxide.l1_observer.relay.request.expired of the label: a release that no relayer ran shows there. Then compare the L1 gas price at oxide.l1_observer.l1.base_fee_gwei with the price cap of the request, because a relayer does not run a request that pays less than its gas. If no relayer picks it up, finalize the withdrawal by hand with the ops script."
 
   comparison_operator = "GreaterThanThreshold"
   threshold           = 0
@@ -247,21 +252,25 @@ resource "aws_cloudwatch_metric_alarm" "withdrawals_unclaimed" {
   tags          = var.tags
 }
 
-# Operators rescue SIPAs one by one while new ones pass the stuck threshold, so the count can touch 0 for one run
-# during an incident. The alarm clears only after 4 good periods of 6, so one such run does not split the incident.
-resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
-  alarm_name        = "zkmoney-l1-observer-sipa-sweeps-unswept-${var.target}"
-  alarm_description = "A deployment in this environment has a SIPA that still holds a deposit after the observer's stuck threshold from its sweep broadcast (OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS, 1 hour by default), in 3 of the last 6 five-minute periods. The alarm clears after 4 periods without one. The relayers that serve the label are not executing the sweep, or every execution reverts. A user's deposit is not credited on L2. A SIPA at or below its deposit fee never counts, because no sweep can execute for it. A SIPA that is swept and not resweepable never counts: it is stranded, and only a recovery by the user can move its balance. First check the relayers of the label and their L1 operation outcomes: defer_reason gas_price_above_max means the relayer fee cap stops the sweep. Then compare the sweep tip of the SIPA type with the L1 gas cost of the sweep at oxide.l1_observer.l1.base_fee_gwei. The observer log names the SIPA and the token of every row it drops after the TTL."
+# The relay alarms read the gauges of the relay check, one series per manifest label. A label that names no relay
+# deployment has none of these gauges, and missing data is ignored, so its environment raises no relay alarm. The
+# observer publishes a gauge only when the telemetry registry of the pinned Oxide defines it
+# (packages/backend/l1-observer/README.md, "Relay check"), so these alarms have no data at a pin without the relay
+# gauges.
+#
+# The balance alarms take the MIN over the labels, and each stays active until someone funds the balance.
+resource "aws_cloudwatch_metric_alarm" "relay_balance_low" {
+  alarm_name        = "zkmoney-l1-observer-relay-balance-low-${var.target}"
+  alarm_description = "The ClaimFPC of a label holds less than ${var.relay_balance_low_tokens} AZTEC in the relay ledger. The ledger debits the max cost of each relay request from this balance, so a sponsored transaction that asks for a relay fails once it runs out. First, call depositAsRelayBalance() on the relay funder (relayFunder in the manifest), then consume the credit message with credit on the L2 ledger. Then return the remainder in the vault (oxide.l1_observer.relay.vault_remainder) with pushRemainder() on the vault and credit on the ledger. If the funder pulls nothing, check oxide.l1_observer.fee_pool.funder_available and oxide.l1_observer.fee_pool.balance."
 
-  comparison_operator = "GreaterThanThreshold"
-  threshold           = 0
-  evaluation_periods  = 6
-  datapoints_to_alarm = 3
+  comparison_operator = "LessThanThreshold"
+  threshold           = var.relay_balance_low_tokens
+  evaluation_periods  = 1
   treat_missing_data  = "ignore"
 
   metric_query {
-    id          = "unswept"
-    expression  = local.observer_alarm_mi.unswept
+    id          = "balance"
+    expression  = local.observer_alarm_mi.relay_balance
     period      = 300
     return_data = true
   }
@@ -271,18 +280,109 @@ resource "aws_cloudwatch_metric_alarm" "sipa_sweeps_unswept" {
   tags          = var.tags
 }
 
-resource "aws_cloudwatch_metric_alarm" "migration_refund_pending" {
-  alarm_name        = "zkmoney-l1-observer-migration-refund-pending-${var.target}"
-  alarm_description = "A refund is broadcast for longer than 1 hour, and its simulation runs or reverts on an unregistered TEE or a cap, but no relayer runs it. First check if the fisherman defers refund operations for gas_price_above_max, because then the fee cap of the relayer stops them. Then compare the refund tip with the refund's L1 gas cost at oxide.l1_observer.l1.base_fee_gwei. A lower tip is unprofitable: fix it with a higher refund tip in the wallet. Rebroadcasting the same call does not help."
+resource "aws_cloudwatch_metric_alarm" "fee_juice_low" {
+  alarm_name        = "zkmoney-l1-observer-fee-juice-low-${var.target}"
+  alarm_description = "The ClaimFPC of a label holds less than ${var.fee_juice_low_tokens} AZTEC of fee juice. It pays the L2 fee of every sponsored transaction from this balance, so they fail once it runs out. First, call depositAsFeeJuice() on the FPC funder (fees.fpcFunderFeePool in the manifest), then claim the deposit on L2 with refuel on the ClaimFPC. If the funder pulls nothing, check oxide.l1_observer.fee_pool.funder_available and oxide.l1_observer.fee_pool.balance."
+
+  comparison_operator = "LessThanThreshold"
+  threshold           = var.fee_juice_low_tokens
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "balance"
+    expression  = local.observer_alarm_mi.fee_juice
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "fee_pool_low" {
+  alarm_name        = "zkmoney-l1-observer-fee-pool-low-${var.target}"
+  alarm_description = "The FeePool of a label holds less than ${var.fee_pool_low_tokens} AZTEC. Both funders of the ClaimFPC pull from it, so its fee juice and its relay balance stop being refilled once it is empty. Convert the fee jar's balance to AZTEC in the FeePool, or deposit AZTEC into the FeePool. The dashboard compares the relay cost with the fees that come in."
+
+  comparison_operator = "LessThanThreshold"
+  threshold           = var.fee_pool_low_tokens
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "balance"
+    expression  = local.observer_alarm_mi.fee_pool
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+# The query takes the MIN over the labels and the two funders. The gauge is zero for a funder that the pool does not
+# list, so a funder that was never appended, or was released, also fires.
+resource "aws_cloudwatch_metric_alarm" "funder_ending" {
+  alarm_name        = "zkmoney-l1-observer-funder-ending-${var.target}"
+  alarm_description = "The FeePool stops serving a funder of a ClaimFPC in less than ${var.funder_ending_seconds} seconds: its activeUntil is near, it has not pulled for almost its idle timeout, or the pool does not list it. The funder_time_left gauge names the funder: fee_juice pays the fee juice and relay pays the relay balance. A funder that the pool stops serving pulls nothing, and that balance of the ClaimFPC then only falls. If the term ends, the FeePool owner appends a new term for the funder after the current one ends. If the funder is idle, call its deposit function so that it pulls."
+
+  comparison_operator = "LessThanThreshold"
+  threshold           = var.funder_ending_seconds
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "time_left"
+    expression  = local.observer_alarm_mi.funder_time_left
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+# The gauge counts the expired requests that no refund has returned, so the alarm stays active until every one is
+# refunded. The vault allows a refund one day after the request's last deadline.
+resource "aws_cloudwatch_metric_alarm" "relay_request_expired" {
+  alarm_name        = "zkmoney-l1-observer-relay-request-expired-${var.target}"
+  alarm_description = "A relay request of a label's ClaimFPC passed its deadline and no relayer ran it. The L1 call of a user did not happen: a deposit is not swept, a withdrawal is not released, or a registration or record update is not written. The ledger still holds the request's max cost. First find the request in the observer log (event relay_request_expired, with the request's fields and its L2 transaction) and check why no relayer ran it: the call reverts, or L1 gas cost more than the request's price cap. The user sends the operation again from the wallet. One day after the deadline, call refund() on the vault with the logged fields and the outbox witness of the request's L2 transaction, which returns the cost to the ClaimFPC's remainder and clears this alarm."
 
   comparison_operator = "GreaterThanThreshold"
-  threshold           = 3600
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "expired"
+    expression  = local.observer_alarm_mi.relay_expired
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+# A request expires only at its deadline, about a day after the wallet sends it. This alarm reports earlier that
+# nobody runs a request. The gauge leaves out a request that waits for a proof, such as a withdrawal: the
+# withdrawals-unclaimed alarm covers it from its proof.
+resource "aws_cloudwatch_metric_alarm" "relay_request_stuck" {
+  alarm_name        = "zkmoney-l1-observer-relay-request-stuck-${var.target}"
+  alarm_description = "A relay request of a label's ClaimFPC that needs no proof has had no L1 receipt for longer than ${var.relay_request_stuck_seconds} seconds. A relayer runs such a request once its L2 block is proposed, so no relayer serves it: a deposit is not swept, or a registration, record update or passkey is not written. First check that relayers of aztec-relay run other requests (oxide.l1_observer.relay.request.count with state run). Then compare the L1 gas price at oxide.l1_observer.l1.base_fee_gwei with the price cap of the request, and simulate its call: a relayer does not run a call that reverts or pays less than its gas. The request expires at its deadline, and the expired alarm then reports it."
+
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.relay_request_stuck_seconds
   evaluation_periods  = 1
   treat_missing_data  = "ignore"
 
   metric_query {
     id          = "oldest_age"
-    expression  = local.observer_alarm_mi.refund_pending_age
+    expression  = local.observer_alarm_mi.relay_pending_age
     period      = 300
     return_data = true
   }

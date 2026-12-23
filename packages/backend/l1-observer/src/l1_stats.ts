@@ -238,7 +238,7 @@ function tokenAmount(holdings: Holdings, token: TokenMetadata): bigint | undefin
       );
 }
 
-async function readTokenMetadata(args: {
+export async function readTokenMetadata(args: {
   client: PublicClient;
   token: Address;
   blockNumber: bigint;
