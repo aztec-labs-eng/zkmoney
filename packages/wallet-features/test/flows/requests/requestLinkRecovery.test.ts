@@ -30,7 +30,7 @@ import {
   type RequestLinkRecoverySession,
 } from "../../../src/flows/requests/requestLinkRecovery"
 import { sessionShortLinks, type ShortLinkSession } from "../../../src/flows/requests/shortLinks"
-import { CODE_LIFETIME_MS } from "../../../src/receive/receiveCode"
+import { CODE_LIFETIME_MS } from "../../../src/requests/codeLifetime"
 import { later, sessions } from "../../../../front-core/test/engine/taskTable"
 
 /** Fixed keys: `requestLinkKey.test.ts` pins the real derivation. */
