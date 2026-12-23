@@ -1,4 +1,3 @@
-import { formatUnits } from "viem"
 import {
   selectVerifiedRoutes,
   settlementDecimals,
@@ -9,10 +8,8 @@ import {
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import type { CredentialProof } from "@obsidion/sdk"
-import { fmt } from "../fmt"
-import { formatPublicLimit } from "../limits/publicLimitWords"
 import type { CredentialStanding } from "../verified/credential"
-import copy from "../verified/verified.copy"
+import { selectDoneNote, type RaisedLimit } from "../verified/doneNote"
 import { useSponsoredRailPending } from "./registration/useSponsoredRailPending"
 import { useDepositTokens } from "./sipa/useDepositTokens"
 import { useCredential } from "./verified/useCredential"
@@ -28,32 +25,13 @@ export interface VerifyEntry {
   doneNote: string
 }
 
-/** The limit the user opens the sheet to raise: the tier's one limit bounds both. */
-type RaisedLimit = "deposit" | "withdrawal"
-
-const NOTES = {
-  deposit: { plain: copy.verify.doneNote, figures: copy.verify.doneNoteLimit },
-  withdrawal: {
-    plain: copy.verify.withdrawalDoneNote,
-    figures: copy.verify.withdrawalDoneNoteLimit,
-  },
-} as const
-
-/**
- * The note for a tier's `limit`, a decimal display of a coin counted as $1. It has no figures while
- * `limit` is unread.
- */
-const verifiedNote = (raises: RaisedLimit, limit: string | undefined): string =>
-  limit === undefined
-    ? NOTES[raises].plain
-    : fmt(NOTES[raises].figures, { from: formatPublicLimit(), to: formatPublicLimit(limit) })
-
 /**
  * The one gate for every way into the verify sheet: Settings' row and each "Increase limit" tag.
  * Null for a visitor, where `verifiedDeposits` is off, while the deployment lists no route or the
  * credential is unread, and, when `token` is given, for any token but the route's own. It is also
  * null until the sponsored rail is open, since the `issue` goes out on it and a scan taken before
- * the registration lands would be lost. `raises` is the limit its done note names.
+ * the registration lands would be lost. `raises` is the limit its done note names, and it is null
+ * for a withdrawal whose limit the tier does not raise.
  */
 export function useVerifyEntry(
   session: VerifySession &
@@ -80,7 +58,6 @@ export function useVerifyEntry(
   const { underlying, verification } = route.bridge
   if (token !== undefined && token.toLowerCase() !== underlying.toLowerCase()) return null
   const decimals = settlementDecimals(tokens, underlying)
-  const limit =
-    decimals === undefined ? undefined : formatUnits(BigInt(verification.depositLimit), decimals)
-  return { ports, standing, doneNote: verifiedNote(raises, limit) }
+  const doneNote = selectDoneNote(raises, BigInt(verification.depositLimit), decimals)
+  return doneNote === undefined ? null : { ports, standing, doneNote }
 }

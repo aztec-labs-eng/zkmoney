@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Modal } from "../parts/Modal"
 import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
 import type { SipaCapacityKey } from "@obsidion/front-core"
@@ -77,8 +76,8 @@ interface WalletSheetProps {
 
 /** What the signed-in account sets of the sheet; a visitor has neither limit nor allowance. */
 interface AccountFacts {
-  /** A verified account's withdrawal ceiling, a decimal of Main's token counted as $1. */
-  withdrawalLimit?: string
+  /** A verified account's withdrawal ceiling, base units of Main's token. */
+  withdrawalLimit?: bigint
   sponsorship: SponsorshipFacts
   onRetrySponsorship?: () => void
 }
@@ -122,11 +121,11 @@ function PolicyAndCapacitySheet({
 function AccountAboutLimitsSheet(props: WalletSheetProps) {
   const session = useSession()
   const { snapshot, refresh } = useSponsoredAllowance(session)
-  const ceiling = useVerifiedWithdrawalLimit(session)
+  const withdrawalLimit = useVerifiedWithdrawalLimit(session)
   return (
     <PolicyAndCapacitySheet
       {...props}
-      withdrawalLimit={ceiling === undefined ? undefined : formatUnits(ceiling, DEFAULT_DECIMALS)}
+      withdrawalLimit={withdrawalLimit}
       sponsorship={sponsorshipFacts(snapshot)}
       onRetrySponsorship={refresh}
     />

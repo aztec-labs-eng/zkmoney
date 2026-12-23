@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { parseUnits } from "viem"
 import {
   deriveAllowanceState,
   type AllowanceSnapshot,
@@ -132,7 +133,7 @@ describe("productLimitFacts", () => {
   it("raises only the operation a verified ceiling is for", () => {
     const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
     const verified = { maximumUsd: "20000" }
-    expect(productLimitFacts(undefined, "20000")).toEqual({
+    expect(productLimitFacts(undefined, parseUnits("20000", 18))).toEqual({
       send: maximum,
       deposit: maximum,
       withdrawal: verified,
@@ -142,5 +143,9 @@ describe("productLimitFacts", () => {
       deposit: verified,
       withdrawal: maximum,
     })
+  })
+
+  it.each(["1000", "5000"])("keeps the published withdrawal limit for a tier of %s", (tier) => {
+    expect(productLimitFacts(undefined, parseUnits(tier, 18))).toEqual(productLimitFacts())
   })
 })

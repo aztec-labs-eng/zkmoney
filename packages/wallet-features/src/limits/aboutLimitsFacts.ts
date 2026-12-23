@@ -3,21 +3,28 @@
  * Maps the product-limit policy and the sponsored-transaction allowance onto the About limits facts.
  * Nothing here reads the chain; the callers pass what their owners already read.
  */
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import type { AllowanceSnapshot, PortalCapacityState } from "@obsidion/front-core/headless"
+import { plainDecimal } from "../money"
 import { capacityStateLabel } from "./fundingCapacity"
+import { liftedCeiling } from "./withdrawalLimit"
 import type { CapacityFacts, ProductLimitFacts, SponsorshipFacts } from "./aboutLimitsView"
 
 /**
- * The published limit of each operation, and in its place a verified address's `deposit` ceiling
- * and a verified account's `withdrawal` one: decimal displays of a coin counted as $1.
+ * The published limit of each operation, and in its place a verified address's `deposit` ceiling, a
+ * decimal display of a coin counted as $1, and a verified account's `withdrawal` one, base units of
+ * Main's token, where it lifts the published limit.
  */
-export function productLimitFacts(deposit?: string, withdrawal?: string): ProductLimitFacts {
+export function productLimitFacts(deposit?: string, withdrawal?: bigint): ProductLimitFacts {
   const maximum = { maximumUsd: String(PUBLIC_TX_LIMIT_USD) }
+  const lifted = liftedCeiling(withdrawal)
   return {
     send: maximum,
     deposit: deposit ? { maximumUsd: deposit } : maximum,
-    withdrawal: withdrawal ? { maximumUsd: withdrawal } : maximum,
+    withdrawal:
+      lifted === undefined
+        ? maximum
+        : { maximumUsd: plainDecimal({ atomic: lifted, decimals: DEFAULT_DECIMALS }) },
   }
 }
 
