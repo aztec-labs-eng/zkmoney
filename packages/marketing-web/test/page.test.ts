@@ -112,14 +112,20 @@ describe("links", () => {
       start_past_tag: "https://wallet.zk.money/?welcome-back",
       nav_sign_in: "https://wallet.zk.money/enter",
       menu_sign_in: "https://wallet.zk.money/enter",
+      footer_wallet: "https://wallet.zk.money/enter",
     }
     for (const [cta, href] of Object.entries(flows)) {
       const a = document.querySelector<HTMLAnchorElement>(`[data-cta="${cta}"]`)
       expect(a?.getAttribute("href"), cta).toBe(href)
     }
-    expect(document.querySelector('[data-cta="footer_wallet"]')?.getAttribute("href")).toBe(
-      "https://wallet.zk.money",
-    )
+  })
+
+  it("never links to the bare wallet, which opens the invitation page", () => {
+    const bare = Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]")).filter((a) => {
+      const url = new URL(a.getAttribute("href")!, "https://zk.money")
+      return url.hostname === "wallet.zk.money" && url.pathname === "/" && !url.search
+    })
+    expect(bare.map((a) => a.dataset.cta)).toEqual([])
   })
 })
 
