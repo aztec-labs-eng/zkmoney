@@ -13,9 +13,9 @@ address that receives money for your private balance. Your wallet makes a new de
 time.
 
 <span id="passkey"></span> **_Passkey._** The key you sign in and approve payments with, stored on
-your device, in your password manager or on a security key. Only your passkey can open your wallet
-and approve payments. If you lose all your passkeys, you lose your wallet. See [Signing
-key](#signing-key) and [Secret key](#secret-key).
+your device, in your password manager or on a security key. zk.money holds no copy, so if you lose
+all your passkeys, you lose your wallet. See [Signing key](#signing-key) and [Secret
+key](#secret-key).
 
 <span id="payment-link"></span> <span id="paylink"></span> **_Paylink._** A link that holds money.
 You choose an amount and send the link to someone, and whoever has the link can claim the money
