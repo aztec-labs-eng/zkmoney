@@ -39,7 +39,7 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 
 ## oxide-periphery
 
-[`oxide-periphery`](oxide-periphery/README.md) is the resolver gateway, the relayers, the L1 observer and the OTel collector of one wallet target, set by [`iac/oxide-periphery/services.tf`](../oxide-periphery/services.tf). Its submodules came from oxide's Terraform; its README lists where each file came from.
+[`oxide-periphery`](oxide-periphery/README.md) is the resolver gateway, the relayers, the L1 observer and the OTel collector of one wallet target, set by [`iac/oxide-periphery/services.tf`](../oxide-periphery/services.tf). Its submodules came from oxide's Terraform, except `relayer`, which runs aztec-relay's relayer; its README lists where each file came from.
 
 ## lib
 

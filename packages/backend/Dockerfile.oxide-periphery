@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# The Oxide periphery services' images, one target each: oxide-relayer, resolver-service and l1-observer
+# The Oxide periphery services' images, one target each: resolver-service and l1-observer
 # (packages/backend/images.json). Build with the repository root as context:
 #   docker build -f packages/backend/Dockerfile.oxide-periphery --target <service> \
 #     --build-arg SERVICE_DIR=packages/backend/<service> --build-arg MAX_BYTES=<ceiling> -t <service> .
@@ -9,7 +9,6 @@
 # vendored Oxide workspace and its Foundry and yarn build (packages/oxide-build), which Dockerfile.service does not
 # carry, and the observer's also needs the vendored aztec-relay packages (packages/aztec-relay-build). And each
 # service runs as its oxide image did, so each target keeps that image's runtime:
-#   oxide-relayer     the relayer CLI as the entry point; state under the /data volume
 #   resolver-service  the CCIP gateway behind the Lambda Web Adapter, solving with noir-execute and proving with the
 #                     native bb over a baked CRS
 #   l1-observer       a Lambda handler under the Lambda runtime interface client
@@ -117,8 +116,8 @@ ARG MAX_BYTES
 RUN test -n "${MAX_BYTES}" || { echo "MAX_BYTES is required: the service's maxBytes in packages/backend/images.json" >&2; exit 1; }
 RUN pnpm deploy --prod --ignore-scripts --reporter=silent --filter "./${SERVICE_DIR}" /out
 
-# --ignore-scripts leaves sqlite3, the relayer's state store, without its native binding. Its own install fetches the
-# release's prebuilt binding and falls back to node-gyp.
+# --ignore-scripts leaves sqlite3, which @obsidion/watcher-lib depends on, without its native binding. Its own install
+# fetches the release's prebuilt binding and falls back to node-gyp.
 RUN for dir in /out/node_modules/.pnpm/sqlite3@*/node_modules/sqlite3; do \
       [ -d "${dir}" ] || continue; \
       (cd "${dir}" && npm run install); \
@@ -131,33 +130,6 @@ RUN size=$(du -sb /out | cut -f1) \
       du -sh /out/node_modules/* 2>/dev/null | sort -rh | head -20 >&2; \
       exit 1; \
     fi
-
-# ── oxide-relayer ────────────────────────────────────────────────────────────
-# Operators run `docker run <image> run --deployment-env-manifest … --read-l1-rpc …` (README). The state defaults to
-# /data/oxide-relayer-{portal}.sqlite3; mount /data to keep it.
-FROM ${NODE_IMAGE} AS oxide-relayer
-
-ENV LANG=C.UTF-8 \
-    LC_ALL=C.UTF-8 \
-    TZ=UTC \
-    NODE_ENV=production
-
-WORKDIR /app
-COPY --from=deploy /out /app
-
-RUN mkdir /data
-VOLUME /data
-
-# Formal release builds set these. Environment builds keep the defaults, so commit provenance does not change
-# otherwise identical runtime bytes; their tags record it.
-ARG OXIDE_RELAYER_VERSION=dev
-ARG GIT_SHA=unknown
-ENV OXIDE_RELAYER_VERSION=${OXIDE_RELAYER_VERSION}
-LABEL org.opencontainers.image.title="oxide-relayer" \
-      org.opencontainers.image.version="${OXIDE_RELAYER_VERSION}" \
-      org.opencontainers.image.revision="${GIT_SHA}"
-
-ENTRYPOINT ["node", "dist/bin/oxide-relayer.js"]
 
 # ── l1-observer ──────────────────────────────────────────────────────────────
 # A Lambda container image: the runtime interface client runs the handler. Its node-gyp imports distutils, which
