@@ -14,19 +14,21 @@ import { useWithdrawals } from "./withdraw/useWithdrawals"
 import { rateWallets, type WalletPrivacy, type WalletReads } from "../walletPrivacy"
 
 /**
- * Rates each saved wallet from its L1 activity and, but for an ether.fi address, its ENS name. Each
- * rating shows once both read and the deposits load; a new mount reads the activity again.
+ * Rates each saved wallet from its L1 activity, its activity on the bridge's chains and, but for an
+ * ether.fi address, its ENS name. Each rating shows once every read settles and the deposits load;
+ * a new mount reads the L1 activity again.
  */
 export function useWalletPrivacy(
   session: Pick<
     Session,
     "page" | "withdrawals" | "wake" | "tasks" | "sipaDeposits" | "bridgeIns"
   > & {
-    page: AddressReadsPage
+    page: AddressReadsPage & { config: { l1ChainId: number } }
   },
   wallets: SavedL1Wallet[],
 ): Map<string, WalletPrivacy> {
   const { page } = session
+  const { l1ChainId } = page.config
   const { records } = useWithdrawals(session)
   const funders = useDepositFunders(session)
   const [etherfiName] = useState(noEtherfiName)
@@ -40,9 +42,10 @@ export function useWalletPrivacy(
         return derived(
           [
             page.l1AddressActivity(address),
+            page.otherChainActivity(address),
             etherfi === "true" ? etherfiName : page.chain.ensName(address),
           ],
-          (activity, name) => ({ activity, name }),
+          (activity, others, name) => ({ activity, others, name }),
         )
       })
     return derived(entries, (...states: readonly WalletReads[]) => states)
@@ -59,8 +62,9 @@ export function useWalletPrivacy(
         states,
         records,
         funders,
+        l1ChainId,
       ),
-    [wallets, records, funders, states],
+    [wallets, records, funders, states, l1ChainId],
   )
 }
 

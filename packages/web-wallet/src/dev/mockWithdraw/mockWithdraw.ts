@@ -83,6 +83,8 @@ type Kind = "direct" | "swap" | "bridge"
 interface AddressReads {
   /** Unset, the read never answers. */
   activity?: L1AddressActivity
+  /** The bridge chains it has activity on; none when unset. */
+  elsewhere?: readonly number[]
   /** What this wallet did with it, seeded as its records. */
   local?: "withdrew-before" | "linked-deposit"
   etherfi: EtherfiAddressVerdict["kind"] | "checking"
@@ -102,6 +104,13 @@ const READS = {
   exposed: {
     activity: { code: false, nonce: 9, balance: parseUnits("0.3", 18) },
     local: "linked-deposit",
+    etherfi: "rejected",
+    screening: "compliant",
+  },
+  elsewhere: { activity: FRESH, elsewhere: [8453], etherfi: "rejected", screening: "compliant" },
+  elsewhereMany: {
+    activity: { code: false, nonce: 2, balance: 0n },
+    elsewhere: [8453, 42161],
     etherfi: "rejected",
     screening: "compliant",
   },
@@ -372,6 +381,14 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
   },
   "address-exposed": {
     reads: "exposed",
+    start: address(),
+  },
+  "address-elsewhere": {
+    reads: "elsewhere",
+    start: address(),
+  },
+  "address-elsewhere-many": {
+    reads: "elsewhereMany",
     start: address(),
   },
   "address-ens": {
@@ -667,6 +684,16 @@ export function withdrawMock(
     l1AddressActivity: (address) => {
       const { activity } = reads(address)
       return activity ? Promise.resolve(activity) : never()
+    },
+    otherChainActivity: (address) => {
+      const { activity, elsewhere = [] } = reads(address)
+      if (!activity) return never()
+      return Promise.resolve(
+        routes.map(({ chain }) => ({
+          chainId: chain.chainId,
+          active: elsewhere.includes(chain.chainId),
+        })),
+      )
     },
     etherfiVerdict: (address) => {
       const { etherfi } = reads(address)

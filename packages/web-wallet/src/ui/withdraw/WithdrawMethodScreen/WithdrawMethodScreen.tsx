@@ -20,6 +20,7 @@ import {
   PrivacyRatedModal,
 } from "../../parts/PrivacyBadge/PrivacyBadge"
 import { useWalletPrivacy } from "@obsidion/wallet-features/flows/useWalletPrivacy"
+import { networkNameOf } from "@obsidion/wallet-features/flows/walletChains"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
@@ -360,6 +361,7 @@ export function WithdrawMethodScreen({
                       {row}
                       <PrivacyPopover
                         privacy={privacy}
+                        networkName={networkNameOf(config)}
                         onRated={() => setRatedOpen(true)}
                         onFresh={available ? () => setFlow({}) : undefined}
                       />

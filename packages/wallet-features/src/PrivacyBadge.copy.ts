@@ -21,6 +21,8 @@ export default {
     withdrewUncounted: "Withdrew to it",
     notUsed: "No",
     transactions: { direct: "Yes", weak: "Yes", clear: "No", unknown: "Unknown" },
+    // Proposed copy, pending review.
+    transactionsOn: { one: "Yes, on {network}", many: "Yes, on {count} networks" },
     named: "Yes",
     notNamed: "No",
   },

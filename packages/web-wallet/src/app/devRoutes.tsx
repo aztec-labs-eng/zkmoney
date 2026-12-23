@@ -117,6 +117,8 @@ const WITHDRAW_MOCKS = {
   "address-fresh": { group: "Address", about: "Resolved, High privacy" },
   "address-used": { group: "Address", about: "Has transactions, Medium privacy" },
   "address-exposed": { group: "Address", about: "Linked deposit, Exposed" },
+  "address-elsewhere": { group: "Address", about: "Fresh on Ethereum, activity on Base" },
+  "address-elsewhere-many": { group: "Address", about: "Activity on Ethereum, Base and Arbitrum" },
   "address-ens": { group: "Address", about: "rainbow.eth resolved" },
   "address-screened": {
     group: "Address",
