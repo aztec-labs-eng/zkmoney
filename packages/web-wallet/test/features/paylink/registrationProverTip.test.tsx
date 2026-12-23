@@ -40,7 +40,7 @@ const loaded = (worstSpeedupSeconds: number, proverTip = TIP) => ({
     confidence: "measured",
     pastTipCutoff: false,
   } as unknown as WithdrawalSpeedupEstimate,
-  quote: { proverTip, gasPriceWei: 1n, usdPerEth: 1n, subsidy: 0n } as ProverTipQuote,
+  quote: { proverTip, gasPriceWei: 1n, usdPerEth: 1n } as ProverTipQuote,
 })
 
 describe("useRegistrationSpeed", () => {

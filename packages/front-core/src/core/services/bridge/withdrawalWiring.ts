@@ -16,24 +16,26 @@ export interface WithdrawalWiring {
   portal: Hex
   /** The L2 token whose burns the tracker reads. */
   l2Token: string
-  /** The executor the bridge lists: what a new burn pays. A record keeps its own burn's. */
-  plainWithdrawalExecutor: Hex
+  /**
+   * The executor a burn that names none of its own paid: the bridge's plain one. Absent where the
+   * bridge lists none.
+   */
+  executor?: Hex
 }
 
 /**
  * Resolve the reader inputs from a tuple, or `null` when the tuple lacks the oxide-rails deployment
- * coordinates (a not-yet-applied manifest, or one that predates the plain withdrawal executor) —
- * withdrawals are an oxide-rails feature, so wiring is skipped there rather than derived against
- * empty coords.
+ * coordinates (a not-yet-applied manifest) — withdrawals are an oxide-rails feature, so wiring is
+ * skipped there rather than derived against empty coords.
  */
 export function resolveWithdrawalWiring(tuple: OxideEnvTuple): WithdrawalWiring | null {
-  if (!tuple.portal || !tuple.plainWithdrawalExecutor || !tuple.l2Token) {
+  if (!tuple.portal || !tuple.l2Token) {
     return null
   }
   return {
     portal: tuple.portal as Hex,
     // Load-bearing: the L2 oxide-token address, NOT the L1 portal.
     l2Token: tuple.l2Token,
-    plainWithdrawalExecutor: tuple.plainWithdrawalExecutor as Hex,
+    executor: tuple.plainWithdrawalExecutor as Hex | undefined,
   }
 }

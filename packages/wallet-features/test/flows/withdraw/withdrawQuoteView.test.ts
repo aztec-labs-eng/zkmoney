@@ -94,6 +94,7 @@ const bridgeQuote = (landedUsdc: string, proverTip = 0n): BridgeOutPriced => ({
     priorityFee: 500_000_000n,
   },
   withdrawalFee: dai("0.05"),
+  withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
   proverTip,
 })
 
@@ -108,8 +109,23 @@ describe("selectWithdrawQuote", () => {
     expect(live.valid).toBe(true)
   })
 
+  it.each([
+    { offered: ["DAI", "USDC", "USDT", "ETH"] as const, coin: "USDC", kind: "swap" },
+    { offered: ["DAI", "ETH"] as const, coin: "DAI", kind: "direct" },
+  ])("opens on $coin where Ethereum offers $offered", ({ offered, coin, kind }) => {
+    const out = coin === "USDC" ? parseUnits("19.9", 6) : dai("20")
+    const v = selectWithdrawQuote(
+      typed("20"),
+      quotes({ ethCoins: offered, swap: quoted("0.1", out, coin === "USDC" ? 6 : 18) }),
+      { wallet: wallet() },
+    )
+    expect(v.swapAsk.receiveAsset).toBe(coin)
+    expect(v.plan()).toMatchObject({ coin, route: { kind } })
+  })
+
   it("takes the direct route's fee out of From, exactly", () => {
-    const v = selectWithdrawQuote(typed("20"), quotes({ swap: quoted("0.1", dai("20")) }), {
+    const s = typed("20", { route: { chainId: L1, coin: "DAI" } })
+    const v = selectWithdrawQuote(s, quotes({ swap: quoted("0.1", dai("20")) }), {
       wallet: wallet(),
     })
     expect(v.direct).toBe(true)
@@ -259,6 +275,29 @@ describe("selectWithdrawQuote", () => {
     expect(bridged.plan()?.etaMinutes).toBe(bridged.etaMinutes)
   })
 
+  it("lets Faster through a bridge-out on the executor, which pays no withdrawal relayer", () => {
+    // From covers the fee and the prover tip, but not the relayer tip an escrow pays too.
+    const amount = dai("0.55")
+    const quote = { ...bridgeQuote("0.3"), withdrawalFee: dai("0.1"), withdrawalRelayerTip: 0n }
+    const offer = {
+      proverTip: dai("0.4"),
+      standardEtaSeconds: 1800,
+      tippedEtaSeconds: 480,
+      worstSpeedupSeconds: 1320,
+      measured: true,
+    }
+    const s = typed("0.55", {
+      speed: "faster",
+      route: { chainId: BASE, coin: "USDC" },
+      bridge: { key: bridgeKey({ chainId: BASE, token: "USDC", amount }), answer: { quote } },
+    })
+    const v = selectWithdrawQuote(s, quotes({ offer, bridge: { status: "answered" } }), {
+      wallet: wallet(),
+    })
+    expect(v.blocked).toBe(false)
+    expect(v.proverTip).toBe(dai("0.4"))
+  })
+
   it("names no bridge choice until the answer is priced at the tip the burn carries", () => {
     const amount = dai("100")
     const quote = bridgeQuote("99.4")
@@ -346,7 +385,10 @@ describe("selectWithdrawQuote", () => {
   })
 
   it("guesses From for a typed To from its value and the fee", () => {
-    const s = state({ amount: { text: "10", side: "to", maxed: false } })
+    const s = state({
+      route: { chainId: L1, coin: "DAI" },
+      amount: { text: "10", side: "to", maxed: false },
+    })
     const v = selectWithdrawQuote(s, quotes(), { wallet: wallet() })
     expect(v.guessFrom(dai("10"))).toBe(dai("10.1"))
   })

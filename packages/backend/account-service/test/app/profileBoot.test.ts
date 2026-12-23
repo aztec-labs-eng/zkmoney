@@ -1,5 +1,6 @@
+import { WITHDRAWAL_FEES } from "@obsidion/core/constants"
 import { describe, expect, it, vi } from "vitest"
-import { resolveProfileConfig as resolveWith } from "../../src/profileBoot.js"
+import { resolveProfileConfig } from "../../src/profileBoot.js"
 import { configProfile, routedFetch } from "../fixtures/configProfile.js"
 import { MANIFEST_ENTRY, oxideManifest } from "../fixtures/oxideManifest.js"
 
@@ -20,10 +21,6 @@ const registryAnswers =
   (controller: `0x${string}` | undefined) => async (): Promise<`0x${string}` | undefined> =>
     controller
 const noController = registryAnswers(undefined)
-const WITHDRAWAL_FEE = 10n ** 17n
-// Nor does the executor fee read: each case boots on this answer unless it names its own.
-const resolveProfileConfig = (...[bootEnv, deps]: Parameters<typeof resolveWith>) =>
-  resolveWith(bootEnv, { readWithdrawalFee: async () => WITHDRAWAL_FEE, ...deps })
 const ONCHAIN_CONTROLLER = "0x5E10F73e7a4E7c319C5916249Fa0dD3152EE508B" as const
 const PINNED_DIRECT_CLASS_ID = `0x${"1".repeat(64)}`
 const PINNED_EMAIL_CLASS_ID = `0x${"2".repeat(64)}`
@@ -172,38 +169,15 @@ describe("resolveProfileConfig", () => {
 })
 
 describe("resolveProfileConfig — withdrawal fee", () => {
-  it("reads the pinned deployment's stablecoin executor fee on the version's L1", async () => {
-    const readWithdrawalFee = vi.fn(async () => WITHDRAWAL_FEE)
+  it.each([
+    ["the fee of the pinned bridge", "dai", WITHDRAWAL_FEES.dai],
+    ["no fee for a bridge that takes none", "eur", undefined],
+    ["no fee for a bridge without a key", undefined, undefined],
+  ])("prices a ticket's burn at %s", async (_label, key, fee) => {
     const config = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(),
-      readWithdrawalFee,
+      fetchImpl: bothDocuments(configProfile(), oxideManifest({ entry: { key } })),
     })
-
-    expect(config.withdrawalFee).toBe(WITHDRAWAL_FEE)
-    expect(readWithdrawalFee).toHaveBeenCalledWith(
-      MANIFEST_ENTRY.stablecoinWithdrawalExecutor,
-      "https://sepolia.staging.example/rpc",
-      11155111n,
-    )
-  })
-
-  it("boots without a fee when the read fails or the deployment names no executor", async () => {
-    const failed = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(),
-      readWithdrawalFee: async () => Promise.reject(new Error("rpc down")),
-    })
-    expect(failed.withdrawalFee).toBeUndefined()
-
-    const readWithdrawalFee = vi.fn(async () => WITHDRAWAL_FEE)
-    const none = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(
-        configProfile(),
-        oxideManifest({ entry: { stablecoinWithdrawalExecutor: undefined } }),
-      ),
-      readWithdrawalFee,
-    })
-    expect(none.withdrawalFee).toBeUndefined()
-    expect(readWithdrawalFee).not.toHaveBeenCalled()
+    expect(config.withdrawalFee).toBe(fee)
   })
 })
 

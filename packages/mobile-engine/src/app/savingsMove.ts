@@ -49,7 +49,7 @@ export type SavingsMoveSession = Pick<
   | "moveQuote"
   | "moveCommands"
   | "withdrawals"
-  | "savingsTerms"
+  | "termsAcceptances"
 > & {
   page: {
     config: Pick<MobilePage["config"], "holdingCopy">
@@ -138,7 +138,10 @@ export async function quoteSavingsMove(
   const words = row?.words
   const accepted =
     direction === "in" &&
-    termsAccepted((await bestEffort("unknown", loadRecords(session.savingsTerms.view))) ?? [], row)
+    termsAccepted(
+      (await bestEffort("unknown", loadRecords(session.termsAcceptances.view))) ?? [],
+      row,
+    )
   const { withdrawalFee, feeBeneficiary } = quoted?.quote ?? {}
   return {
     direction,
@@ -220,7 +223,8 @@ export async function moveSavings(session: SavingsMoveSession, move: SavingsMove
   if (move.direction === "in" && move.terms !== picked.line.id)
     throw new WalletError("invariant", "a move into Savings without its vault's terms accepted")
   // The person accepted these terms by confirming: later moves into this vault skip the box.
-  if (move.direction === "in" && row) await bestEffort("unknown", session.savingsTerms.accept(row))
+  if (move.direction === "in" && row)
+    await bestEffort("unknown", session.termsAcceptances.accept(row))
   const moves = await session.moveCommands?.ready()
   if (!moves) throw new WalletError("account.locked", "moves need a signed-in account")
   const quoted = price.value

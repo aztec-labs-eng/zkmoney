@@ -356,6 +356,7 @@ describe("ExternalWalletPayModal limits", () => {
         inputDecimals: 6,
         outputSymbol: "TEST",
         outputDecimals: 18,
+        outputToken: L1_TOKEN,
         quote: {
           txs: [{ to: SIPA as Address, data: "0x", value: 0n }],
           inputAmount: 1n,

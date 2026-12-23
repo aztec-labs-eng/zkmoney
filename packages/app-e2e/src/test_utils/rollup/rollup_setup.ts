@@ -31,9 +31,7 @@ export interface RollupSetupCreateOptions extends BridgeRollupSetupCreateOptions
 type NameRegistryStack = {
   /** The NameRegistry the suite's portals and record reads pin. */
   readonly nameRegistry: EthAddress;
-  /** The deposit SIPA factory that the suite's deposit subsidies list. */
   readonly depositSIPAFactory: EthAddress;
-  /** The registration SIPA factory that the suite's deposit subsidies list. */
   readonly registrationSIPAFactory: EthAddress;
   /** The account factory whose accounts the registration factory registers. */
   readonly accountFactory: EthAddress;
@@ -45,7 +43,7 @@ type NameRegistryStack = {
 
 /** The periphery that `deployRollupPeriphery` deploys: the name registry stack and the ETH/USD feed. */
 export type RollupPeriphery = NameRegistryStack & {
-  /** The deposit and the registration SIPA factories, as the deposit subsidies list them. */
+  /** The deposit and the registration SIPA factories, keyed as `defaultForwardingTableFees` takes them. */
   readonly sipaFactories: { depositSIPAFactory: Address; registrationSIPAFactory: Address };
   /** The chain's ETH/USD feed */
   readonly priceFeed: EthAddress;

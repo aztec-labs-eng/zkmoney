@@ -26,6 +26,7 @@ import {
   type OxideBridge,
   type OxideDeployment,
 } from "./deployment.js"
+import { deploymentMultiStepExecutor } from "./holdings.js"
 import { parsePriorSipaGenerations } from "./sipaGenerations.js"
 import {
   L1_ADDRESS,
@@ -138,15 +139,13 @@ export function assertProdOxideTuple(
       )
     }
     // a1 / tag resolution reads registry; SIPA wiring reads resolverGatewayUrl / l2Broadcaster;
-    // withdrawals settle into plainWithdrawalExecutor; token/portal/l2Token are the base tuple. All
-    // must be well-formed and non-zero on mainnet.
+    // token/portal/l2Token are the base tuple. All must be well-formed and non-zero on mainnet.
     //
     // The deposit fee is NOT gated here. It is an immutable on the intent implementation the
     // `sipaFactory` serves, and the live mainnet document publishes no `sipaFactory` — gating it
     // would reject prod.json rather than describe it. A mainnet manifest without one has no
     // priceable SIPA rail at all, which the deposit reads report where they run.
     requireNonZeroL1Address(tuple.registry, "registry")
-    requireNonZeroL1Address(tuple.plainWithdrawalExecutor, "plainWithdrawalExecutor")
     requireNonZeroL2Address(tuple.l2Broadcaster, "l2Broadcaster")
     requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
     // A deployment that serves a forwarding table names the operator whose record serves it.
@@ -156,6 +155,15 @@ export function assertProdOxideTuple(
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
     requireNonZeroL2Address(tuple.l2Token, "l2Token")
+    // Optional — a deployment whose burns all pay its `MultiStepExecutor` lists neither, and
+    // `assertProdOxideDeployment` holds it to that one. A zero one would take a burn that nothing
+    // can release.
+    if (tuple.plainWithdrawalExecutor !== undefined) {
+      requireNonZeroL1Address(tuple.plainWithdrawalExecutor, "plainWithdrawalExecutor")
+    }
+    if (tuple.stablecoinWithdrawalExecutor !== undefined) {
+      requireNonZeroL1Address(tuple.stablecoinWithdrawalExecutor, "stablecoinWithdrawalExecutor")
+    }
     // Optional — a manifest without the swap stack simply offers no swap routes. A PUBLISHED
     // placeholder is the dangerous case: the burn pays a CREATE2 escrow derived from this factory,
     // and nothing can ever deploy at an address derived from zero.
@@ -330,12 +338,9 @@ export function parseDeployment(entry: Record<string, unknown>): {
     addPasskeySIPAImplementation: optionalString(entry.addPasskeySIPAImplementation),
     forwardingTable: optionalString(entry.forwardingTable),
     feeToken: optionalString(entry.feeToken),
-    depositSubsidy: optionalString(entry.depositSubsidy),
     withdrawalSubsidy: optionalString(entry.withdrawalSubsidy),
-    proverSubsidy: optionalString(entry.proverSubsidy),
     plainWithdrawalExecutor: optionalString(entry.plainWithdrawalExecutor),
     stablecoinWithdrawalExecutor: optionalString(entry.stablecoinWithdrawalExecutor),
-    stablecoinWithdrawalSubsidy: optionalString(entry.stablecoinWithdrawalSubsidy),
     l2Broadcaster: optionalString(entry.l2Broadcaster),
     frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
     // Oxide manifests name it `frozenDeposits…` from the batched circuit on.
@@ -366,7 +371,20 @@ export function parseDeployment(entry: Record<string, unknown>): {
   }
   const prior = parsePriorSipaGenerations(entry, timestampMs)
   if (prior.length) tuple.priorSipaGenerations = prior
+  const executors = priorWithdrawalExecutors(entry)
+  if (executors.length) tuple.priorWithdrawalExecutors = executors
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+/** The plain and stablecoin executors `entry`'s `revisions` record for its bridge. A malformed one is left out. */
+function priorWithdrawalExecutors(entry: Record<string, unknown>): readonly string[] {
+  if (!Array.isArray(entry.revisions) || entry.bridgeId === undefined) return []
+  return entry.revisions
+    .flatMap((revision) => (isRecord(revision) ? revision.bridges : []))
+    .filter(isRecord)
+    .filter((bridge) => bridge.bridgeId === entry.bridgeId)
+    .flatMap((bridge) => [bridge.plainWithdrawalExecutor, bridge.stablecoinWithdrawalExecutor])
+    .filter(isWellFormedNonZeroL1Address)
 }
 
 function parseTokenImmutables(
@@ -501,11 +519,11 @@ function sipaRecoveryProtocol(value: unknown): "legacy-eoa" | "account" {
 }
 
 /**
- * Whether an entry speaks the withdraw-and-execute protocol this wallet builds against. Entries published before it
- * carry no `plainWithdrawalExecutor`; the wallet cannot burn on their tokens.
+ * Whether an entry speaks the withdraw-and-execute protocol this wallet builds against. The wallet cannot burn on the
+ * tokens of one that does not name it.
  */
 function isCurrentProtocol(entry: Record<string, unknown>): boolean {
-  return entry.plainWithdrawalExecutor !== undefined
+  return entry.withdrawalProtocol === "l1-operation"
 }
 
 /**
@@ -604,9 +622,9 @@ export function pinnedOxideDeployment(
 }
 
 /**
- * The table checks a deployment needs before its rows go live on mainnet: one bridge per token, a non-zero table and
- * fee token where published, and a bridge for the fee token. Each bridge's own fields are
- * {@link assertProdOxideTuple}'s.
+ * The checks a deployment needs before its rows go live on mainnet: one bridge per token, an executor that releases
+ * each bridge's withdrawals, a non-zero table and fee token where published, and a bridge for the fee token. Each
+ * bridge's own fields are {@link assertProdOxideTuple}'s.
  */
 export function assertProdOxideDeployment(
   deployment: OxideDeployment,
@@ -614,7 +632,13 @@ export function assertProdOxideDeployment(
 ): void {
   if (!opts.requireProdSchema) return
   const tokens = new Set<string>()
+  const executor = deploymentMultiStepExecutor(deployment.features ?? [])
   for (const bridge of deployment.bridges) {
+    if (!executor && bridge.tuple.plainWithdrawalExecutor === undefined) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: deployment ${deployment.label} has no withdrawal executor for token ${bridge.underlying}`,
+      )
+    }
     const underlying = requireNonZeroL1Address(bridge.underlying, "underlying").toLowerCase()
     if (tokens.has(underlying)) {
       throw new OxideManifestValidationError(

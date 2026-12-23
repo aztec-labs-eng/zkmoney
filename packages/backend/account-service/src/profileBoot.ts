@@ -17,9 +17,8 @@ import type {
   ConfigProfile,
   ConfigVersion,
 } from "@obsidion/config-client"
-import type { Network } from "@obsidion/core/constants"
+import { WITHDRAWAL_FEES, type Network } from "@obsidion/core/constants"
 import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
-import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { type Address, parseAbi } from "viem"
 
 import { createL1PublicClient } from "./clients.js"
@@ -48,19 +47,6 @@ export type RegistrationControllerReader = (
 const REGISTRY_CONTROLLER_ABI = parseAbi([
   "function registrationController() view returns (address)",
 ])
-
-export type WithdrawalFeeReader = (
-  executor: Address,
-  rpcUrl: string,
-  chainId: bigint,
-) => Promise<bigint>
-
-const readWithdrawalFeeFromExecutor: WithdrawalFeeReader = (executor, rpcUrl, chainId) =>
-  createL1PublicClient(rpcUrl, chainId).readContract({
-    address: executor,
-    abi: StablecoinWithdrawalExecutorAbi,
-    functionName: "FEE",
-  }) as Promise<bigint>
 
 const readRegistrationControllerFromRegistry: RegistrationControllerReader = async (
   registry,
@@ -98,8 +84,7 @@ export interface ResolvedProfileConfig {
   accountFactory?: Address
   /** The wire domain names register under (`namehash(<tag>.<ensDomain>)`); absent on a sandbox manifest. */
   ensDomain?: string
-  /** The pinned deployment's stablecoin withdrawal executor `FEE()`, which a golden ticket's burn pays; absent where
-   *  it could not be read. */
+  /** The protocol fee a golden ticket's burn on the pinned bridge pays; absent where the bridge has none. */
   withdrawalFee?: bigint
   /** The pinned deployment's L2 token, the token a golden-ticket paylink note must carry. */
   l2Token: string
@@ -147,7 +132,6 @@ export async function resolveProfileConfig(
   deps: {
     fetchImpl?: typeof fetch
     readRegistrationController?: RegistrationControllerReader
-    readWithdrawalFee?: WithdrawalFeeReader
   } = {},
 ): Promise<ResolvedProfileConfig> {
   const profileUrl = required(env, "CONFIG_PROFILE_URL")
@@ -219,23 +203,6 @@ export async function resolveProfileConfig(
     }
   }
 
-  // Only a golden ticket prices off it, and loadConfig refuses one without it; a failed read is logged
-  // rather than refused, as above.
-  let withdrawalFee: bigint | undefined
-  if (tuple.stablecoinWithdrawalExecutor && !isAllZeroHex(tuple.stablecoinWithdrawalExecutor)) {
-    try {
-      withdrawalFee = await (deps.readWithdrawalFee ?? readWithdrawalFeeFromExecutor)(
-        tuple.stablecoinWithdrawalExecutor as Address,
-        env.OXIDE_ACCOUNT_L1_RPC_URL?.trim() || version.l1RpcUrl,
-        profileChainId,
-      )
-    } catch (err) {
-      console.warn("account-service: withdrawal fee read failed", {
-        error: err instanceof Error ? err.name : typeof err,
-      })
-    }
-  }
-
   return Object.freeze({
     chainId: profileChainId,
     l1RpcUrl: version.l1RpcUrl,
@@ -243,7 +210,7 @@ export async function resolveProfileConfig(
     registrationController,
     accountFactory,
     ensDomain: tuple.ensDomain?.trim() || undefined,
-    withdrawalFee,
+    withdrawalFee: tuple.bridgeKey === undefined ? undefined : WITHDRAWAL_FEES[tuple.bridgeKey],
     l2Token: tuple.l2Token,
     nodeUrl: version.nodeUrl,
     paylinkDirectClassId: l2ClassId(version, "paylinkDirect"),

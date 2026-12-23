@@ -1,6 +1,6 @@
 # Exiting zk.money
 
-You can switch network providers or enclaves and finish a withdrawal yourself if a relayer stops. The [trust model](/docs/trust#parties) says what each of these services can and cannot do. To start a withdrawal, the wallet still needs a registered enclave, [address screening and network fee sponsorship](/docs/limits).
+You can switch network providers or enclaves and finish a withdrawal yourself if a relayer stops. [Services and risks](/docs/trust#parties) says what each of these services can and cannot do. To start a withdrawal, the wallet still needs a registered enclave, [address screening and network fee sponsorship](/docs/limits).
 
 Choose the steps below for the service that's unavailable.
 

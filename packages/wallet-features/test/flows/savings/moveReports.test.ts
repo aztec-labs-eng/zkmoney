@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
+import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import {
   createMoveStore,
   memoryBackend,
@@ -15,6 +16,15 @@ import { sessions } from "../../../../front-core/test/engine/taskTable"
 
 /** When the session under test began: a move that landed earlier is not its to report. */
 const SESSION_START = 10_000
+
+const SKY = "fea-sky-c43bd418"
+/** The deployment's holdings: Sky's, whose moves run on either rail, and a vault's. */
+const DEPLOYED = {
+  holdings: [
+    { id: SKY, rail: "skyEscrow" },
+    { id: "steakhouse-usdc", rail: "executor" },
+  ],
+} as unknown as DeploymentHoldings
 
 const facts = {
   holdingId: "steakhouse-usdc",
@@ -68,12 +78,17 @@ async function play(moves: MoveStore, id: string, events: readonly MoveEvent[]) 
 }
 
 /** A session's reports over `moves`, begun at `start`, and what they sent. */
-function session(moves: MoveStore, start: number) {
+function session(
+  moves: MoveStore,
+  start: number,
+  read: () => Promise<DeploymentHoldings> = async () => DEPLOYED,
+) {
   const sent: [string, unknown][] = []
   const runtime = sessions(startRuntime)
   runtime.tasks.push(
     moveReports({
       moves,
+      holdings: { read },
       telemetry: { event: (name, props) => void sent.push([name, props]) },
       now: () => start,
     }),
@@ -87,13 +102,14 @@ const intoVault = [SAVINGS_MOVE_COMPLETED, { direction: "in", vault: "steakhouse
 describe("moveReports", () => {
   it("reports each move this device made once, as it lands, with its direction and vault", async () => {
     const moves = createMoveStore(openDatabase(memoryBackend()))
-    const sky = {
-      holdingId: "fea-sky-c43bd418",
+    const skyEscrow = {
+      holdingId: SKY,
       rail: "skyEscrow",
       escrow: { factory: `0x${"0f".repeat(20)}`, address: `0x${"0a".repeat(20)}`, tip: 1n },
     } as Partial<BuiltMove>
     for (const [id, over] of [
-      ["into-sky", sky],
+      ["into-sky", { holdingId: SKY }],
+      ["into-sky-escrow", skyEscrow],
       ["out-of-vault", { direction: "out" }],
       ["into-vault", {}],
       ["reopened", {}],
@@ -104,12 +120,14 @@ describe("moveReports", () => {
     await moves.apply("reopened", { type: "replayed", record: replayed("reopened") })
     const first = session(moves, SESSION_START)
     await play(moves, "into-sky", landing(SESSION_START + 1))
+    await play(moves, "into-sky-escrow", landing(SESSION_START + 1))
     await play(moves, "out-of-vault", landing(SESSION_START + 2))
     await play(moves, "into-vault", landing(SESSION_START + 3))
     await play(moves, "reopened", landing(SESSION_START + 4).slice(1))
     await expect
       .poll(() => first.sent)
       .toEqual([
+        [SAVINGS_MOVE_COMPLETED, { direction: "in", vault: "sky" }],
         [SAVINGS_MOVE_COMPLETED, { direction: "in", vault: "sky" }],
         [SAVINGS_MOVE_COMPLETED, { direction: "out", vault: "steakhouse-usdc" }],
         intoVault,
@@ -140,7 +158,7 @@ describe("moveReports", () => {
     }
     await moves.apply("replayed", { type: "replayed", record: replayed("replayed") })
     for (const [id, over] of [
-      ["swap", { direction: "out", intoHoldingId: "fea-sky-c43bd418" }],
+      ["swap", { direction: "out", intoHoldingId: SKY }],
       ["control", {}],
     ] as const)
       await moves.apply(id, { type: "built", record: built(id, over) })
@@ -151,6 +169,28 @@ describe("moveReports", () => {
     await expect.poll(() => sent).toEqual([intoVault])
     expect((await moves.get("replayed"))?.phase).toBe("claimed")
     expect((await moves.get("swap"))?.phase).toBe("claimed")
+    end()
+  })
+
+  it("reports a move whose holdings read failed once the next move lands", async () => {
+    const moves = createMoveStore(openDatabase(memoryBackend()))
+    let reads = 0
+    const read = async () => {
+      if (reads++ === 0) throw new Error("deployment unread")
+      return DEPLOYED
+    }
+    for (const id of ["into-sky", "into-vault"])
+      await moves.apply(id, {
+        type: "built",
+        record: built(id, id === "into-sky" ? { holdingId: SKY } : {}),
+      })
+    const { sent, end } = session(moves, SESSION_START, read)
+    await play(moves, "into-sky", landing(SESSION_START + 1))
+    await expect.poll(() => reads).toBe(1)
+    await play(moves, "into-vault", landing(SESSION_START + 2))
+    await expect
+      .poll(() => sent)
+      .toEqual([[SAVINGS_MOVE_COMPLETED, { direction: "in", vault: "sky" }], intoVault])
     end()
   })
 })

@@ -1,6 +1,6 @@
 // In-memory fakes of the moves' ports over one fake L1. Addresses, commitments, hashes and ids are
 // stubs, never derived.
-import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -8,17 +8,11 @@ import { TxInFlightError } from "@obsidion/core/errors"
 import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
 import { SkyEscrowFactoryAbi, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import { priceFeedForChainId } from "@obsidion/app-client/eth_usd_price_feed.js"
-import {
-  EscrowBaseAbi,
-  MultiStepExecutorAbi,
-  PlainWithdrawalSubsidyAbi,
-} from "@obsidion/l1-contracts/artifacts.js"
+import { EscrowBaseAbi, MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
 import { multiStepRecoveryDigest } from "@obsidion/l1-contracts/multi_step/index.js"
-import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   decodeFunctionData,
-  encodeFunctionResult,
   isAddressEqual,
   multicall3Abi,
   parseGwei,
@@ -37,6 +31,7 @@ import type {
   BuiltBurn,
   FoundDeposit,
   L1Call,
+  MoveArgs,
   MoveBurn,
   MoveOutcome,
   MoveRoute,
@@ -45,7 +40,7 @@ import type {
   RecoveryKeys,
   RouteHolding,
 } from "../../../src/core/services/moves/types"
-import { sides, type L1Tx, type MoveL1 } from "./moveRoutesContract"
+import { sides, type EscrowRun, type L1Tx, type MoveL1 } from "./moveRoutesContract"
 import { WalletError } from "../../../src/engine/errors"
 import type { Withdrawals } from "../../../src/engine/withdrawals/withdrawals"
 
@@ -64,8 +59,6 @@ export const SKY_EXECUTOR = "0x00000000000000000000000000000000000000e2" as Addr
 export const RETIRED_SKY_EXECUTOR = "0x00000000000000000000000000000000000000e4" as Address
 /** A plain executor of the sUSDS portal, which no Sky route pays. */
 export const STRAY_EXECUTOR = "0x00000000000000000000000000000000000000e5" as Address
-export const MAIN_SUBSIDY = "0x00000000000000000000000000000000000005b1" as Address
-export const SKY_SUBSIDY = "0x00000000000000000000000000000000000005b2" as Address
 export const FEED = "0x000000000000000000000000000000000000feed" as Address
 const OPERATION_EXECUTOR = "0x00000000000000000000000000000000000000e3" as Address
 export const L2_BROADCASTER = `0x${"0b".repeat(32)}`
@@ -160,7 +153,7 @@ export const VAULT_HOLDING: ExecutorHolding = {
   },
 }
 
-/** `SKY_HOLDING` on `VAULT_HOLDING`'s executor: what a swap to or from a vault runs on. */
+/** `SKY_HOLDING` on `VAULT_HOLDING`'s executor. */
 export const SKY_VIEW: ExecutorHolding = {
   id: SKY_HOLDING.id,
   kind: "yield",
@@ -380,11 +373,6 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     withdrawalFee: 1n,
     /** Who Main's plain executor pays its fee to; zero names nobody. */
     beneficiary: zeroAddress as Address,
-    /** What each executor's withdrawal subsidy pays a release, by subsidy. */
-    subsidies: new Map<string, bigint>([
-      [MAIN_SUBSIDY.toLowerCase(), 0n],
-      [SKY_SUBSIDY.toLowerCase(), 0n],
-    ]),
     /** The portals `SKY_FACTORY`'s escrows deposit into. */
     factoryPortals: { dai: DAI_PORTAL, sUsds: SUSDS_PORTAL },
     /** Gas a simulated escrow run uses. */
@@ -431,12 +419,10 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
      * Anyone runs the burn's escrow, which deposits into the portal its route ends in, or `to`.
      * `assets` stands in for the vault's figure on the run's receipt.
      */
-    run: async (burn: BuiltBurn<"skyEscrow">, assets = 1n, to?: RunDeposit) => {
-      const memo = burn.withdrawal.escrow?.memo
-      const sky = memo && "sky" in memo ? memo.sky : undefined
-      const deposit = to ?? (sky && runDeposit(sky.route, sky.recipientCommitment as Hex))
-      if (!deposit) throw new Error("the burn names no Sky route to deposit through")
-      return escrowRun(burn.escrow.address, assets, deposit)
+    run: async (move: EscrowRun, assets = 1n, to?: RunDeposit) => {
+      const route = move.direction === "in" ? SkyRoute.Stake : SkyRoute.Unstake
+      const deposit = to ?? runDeposit(route, move.recipientCommitment)
+      return escrowRun(move.escrow.address, assets, deposit)
     },
     /**
      * The executor runs a vault move's route in one tx: the release of `release`'s withdrawal when
@@ -445,7 +431,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
      * `ahead`: another account submits the release in a tx of its own, which logs a vault event and
      * a deposit to the commitment, each of `ahead`, before the portal's call; `forged`: that tx
      * then calls the executor's `recover` with a portal of its own, which logs `Recovered` of the
-     * withdrawal to `forged`; `behind`: it then deposits `behind` to the commitment.
+     * withdrawal to `forged`; `behind`: it then deposits `behind` to the commitment. `held`: the
+     * vault and the portal a move in lands in, `VAULT`'s unless given.
      */
     executorRun: async (
       direction: MoveDirection,
@@ -458,6 +445,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         ahead,
         forged,
         behind,
+        held = { vault: VAULT, portal: VAULT_PORTAL },
       }: {
         assets: bigint[]
         deposited: bigint
@@ -466,6 +454,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         ahead?: bigint
         forged?: Address
         behind?: bigint
+        held?: { vault: Address; portal: Address }
       },
     ) => {
       const call = ahead === undefined ? 0 : 2
@@ -475,8 +464,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       if (release) paysExecutor(tx, release.portal, call)
       const eventName = direction === "in" ? "Deposit" : "Withdraw"
       const vaultEvent = (amount: bigint, logIndex: number) =>
-        vaultEvents.push({ ...tx, vault: VAULT, eventName, assets: amount, logIndex })
-      const portal = direction === "in" ? VAULT_PORTAL : DAI_PORTAL
+        vaultEvents.push({ ...tx, vault: held.vault, eventName, assets: amount, logIndex })
+      const portal = direction === "in" ? held.portal : DAI_PORTAL
       if (ahead !== undefined) {
         vaultEvent(ahead, 0)
         logDeposit(tx, portal, recipientCommitment, ahead, 1)
@@ -599,6 +588,8 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     pending: new Set<string>(),
     /** Tx hashes of burns whose epoch is not proven on L1, so they have no release arguments. */
     unproven: new Set<string>(),
+    /** The releases the account sent itself, as built. */
+    sentReleases: [] as L1Call[],
     /** Message keys of deposits whose L1→L2 message is not on L2 yet. */
     inTransit: new Set<string>(),
     /** The stub `commitment` gave for a secret and recipient, if it gave one. */
@@ -747,7 +738,6 @@ interface FakeContracts {
   price: { shares: bigint; assets: bigint }
   withdrawalFee: bigint
   beneficiary: Address
-  subsidies: Map<string, bigint>
   factoryPortals: { dai: Address; sUsds: Address }
   runGas: bigint
   routeGas: bigint
@@ -788,7 +778,6 @@ type FakeClientMethod =
   | "readContract"
   | "multicall"
   | "getContractEvents"
-  | "call"
   | "simulateBlocks"
 
 /**
@@ -808,13 +797,10 @@ type FakeClientMethod =
 function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, FakeClientMethod> {
   // A Sky executor charges nothing: it has neither `FEE` nor `BENEFICIARY`.
   const executors = new Map([
-    [MAIN_EXECUTOR.toLowerCase(), { portal: DAI_PORTAL, subsidy: MAIN_SUBSIDY, plain: true }],
-    [SKY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, subsidy: SKY_SUBSIDY, plain: false }],
-    [
-      RETIRED_SKY_EXECUTOR.toLowerCase(),
-      { portal: SUSDS_PORTAL, subsidy: SKY_SUBSIDY, plain: false },
-    ],
-    [STRAY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, subsidy: MAIN_SUBSIDY, plain: true }],
+    [MAIN_EXECUTOR.toLowerCase(), { portal: DAI_PORTAL, plain: true }],
+    [SKY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, plain: false }],
+    [RETIRED_SKY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, plain: false }],
+    [STRAY_EXECUTOR.toLowerCase(), { portal: SUSDS_PORTAL, plain: true }],
   ])
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const isFeed = (address: string) => same(address, FEED) || same(address, CHAIN_FEED)
@@ -840,17 +826,13 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       case "SUSDS_PORTAL":
         return l1.factoryPortals.sUsds
       case "PORTAL":
-      case "SUBSIDY":
         if (!executor) break
-        return functionName === "PORTAL" ? executor.portal : executor.subsidy
+        return executor.portal
       case "FEE":
         if (executor?.plain) return l1.withdrawalFee
         break
       case "BENEFICIARY":
         if (executor?.plain) return l1.beneficiary
-        break
-      case "PRICE_FEED":
-        if (l1.subsidies.has(address.toLowerCase())) return FEED
         break
       case "latestRoundData":
         if (isFeed(address)) return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
@@ -983,15 +965,6 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         : { status: "failure", error: new Error("no four-argument execute"), gasUsed: 0n }
     return [{ calls: [result] }]
   }
-  const subsidyQuote = (to: Address) => {
-    const subsidy = l1.subsidies.get(to.toLowerCase())
-    if (subsidy === undefined) throw new Error(`the fake L1 has no subsidy at ${to}`)
-    return encodeFunctionResult({
-      abi: PlainWithdrawalSubsidyAbi,
-      functionName: "quoteSubsidy",
-      result: subsidy,
-    })
-  }
   // viem types each method for every call shape; the fake answers only those the port makes.
   return {
     getChainId: async () => CHAIN_ID,
@@ -1011,7 +984,6 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       contracts.map(read)) as unknown as PublicClient["multicall"],
     getContractEvents: (async (query: EventQuery) =>
       events(query)) as unknown as PublicClient["getContractEvents"],
-    call: (async ({ to }: { to: Address }) => ({ data: subsidyQuote(to) })) as PublicClient["call"],
     simulateBlocks: (async (request: Simulated) =>
       simulate(request)) as unknown as PublicClient["simulateBlocks"],
   }
@@ -1025,14 +997,10 @@ export interface FakeEscrowRoute extends MoveRoute {
   factory: Address
 }
 
-export interface FakeEscrowQuote extends MoveQuote {
-  escrowTip: bigint
-}
-
 /** The Sky escrow rail's fake over `l1`. */
 export function fakeEscrowRoutes(
   l1: FakeL1,
-): MoveRoutes<FakeEscrowHolding, FakeEscrowRoute, FakeEscrowQuote> {
+): MoveRoutes<FakeEscrowHolding, FakeEscrowRoute, MoveQuote> {
   return {
     rail: "skyEscrow",
     read: async ({ base, held, escrow }) => ({
@@ -1040,54 +1008,6 @@ export function fakeEscrowRoutes(
       held: { portal: held.portal as Address, token: held.underlying as Address },
       factory: escrow.factory,
     }),
-    quote: async (_route, direction, amount) => {
-      const withdrawalFee = direction === "in" ? l1.withdrawalFee : 0n
-      const relayerTip = RELEASE_TIP + ESCROW_TIPS[direction]
-      const routed = amount - withdrawalFee - relayerTip
-      return {
-        routed,
-        relayerTip,
-        withdrawalFee,
-        conversionOut: routed,
-        conversionMinOut: routed,
-        expectedOut: routed,
-        minOut: routed - routed / 100n,
-        escrowTip: ESCROW_TIPS[direction],
-      }
-    },
-    build: (route, args, quote) => {
-      const address = l1.escrowFor(args.nonce)
-      return {
-        rail: "skyEscrow",
-        escrow: { factory: route.factory, address, tip: quote.escrowTip },
-        target: address,
-        releaseTip: RELEASE_TIP,
-        withdrawal: {
-          escrow: {
-            escrow: EthAddress.fromString(address),
-            userPayload: Buffer.alloc(0),
-            l1Operation: {
-              target: EthAddress.fromString(route.factory),
-              payoutToken: EthAddress.fromString(route.base.token),
-              calldata: Buffer.alloc(0),
-              condition: L1OperationCondition.immediate(),
-            },
-            memo: {
-              sky: {
-                route: args.direction === "in" ? SkyRoute.Stake : SkyRoute.Unstake,
-                recipientCommitment: args.recipientCommitment,
-                recoveryCommitment: COMMITMENT,
-                relayerTip: quote.escrowTip,
-                nonce: args.nonce,
-                factory: route.factory,
-              },
-            },
-            executor: args.direction === "in" ? MAIN_EXECUTOR : SKY_EXECUTOR,
-            withdrawalFee: 0n,
-          },
-        },
-      }
-    },
     commitment: async (secret, recipient) => l1.commitment(secret, recipient),
     withdrawalSpent: async (route, direction, withdrawalId) =>
       readSpent(l1, sides(route, direction).source.portal, withdrawalId),
@@ -1124,6 +1044,22 @@ export function fakeEscrowRoutes(
   }
 }
 
+/** The escrow burn an older build built over `l1`, as `fakeEscrowRoutes` reads it back. */
+export const olderEscrowBurn = (
+  l1: FakeL1,
+  route: FakeEscrowRoute,
+  args: MoveArgs,
+): BuiltBurn<"skyEscrow"> => {
+  const address = l1.escrowFor(args.nonce)
+  return {
+    rail: "skyEscrow",
+    escrow: { factory: route.factory, address, tip: ESCROW_TIPS[args.direction] },
+    target: address,
+    withdrawal: {},
+    releaseTip: RELEASE_TIP,
+  }
+}
+
 /** A burn's release arguments; the witness and the enclave's signature are stubs no fake checks. */
 export const releaseArgsOf = (burn: {
   executor: Address
@@ -1149,16 +1085,33 @@ export const releaseArgsOf = (burn: {
   teeSignature: "0x",
 })
 
+/** A Sky escrow move's burn, as an older build sent it. */
+export interface OlderSkyBurn {
+  source: OxideBridge
+  amount: bigint
+  escrow: { factory: Address; address: Address; tip: bigint }
+  nonce: Hex
+  recipientCommitment: Hex
+  /** The L1 executor the burn's withdrawal pays. */
+  executor: Address
+}
+
+/** The fake account, which also holds the Sky escrow burns older builds sent. */
+export type FakeAccount = MovesAccount & {
+  olderSkyBurn: (burn: OlderSkyBurn) => { txHash: Hex; blockNumber: number; withdrawalId: Hex }
+}
+
 /**
  * An account whose bridges hold `balances`, by portal, and whose claims of `l1`'s deposits credit
- * them once. A burn into an escrow, or to the multi-step executor, is read back as its move once its
- * hash leaves `l1.pending` and `l1.unread`, and has release arguments once it leaves `l1.unproven`.
+ * them once. A burn to the multi-step executor, or an older build's into an escrow, is read back as
+ * its move once its hash leaves `l1.pending` and `l1.unread`, and has release arguments once it
+ * leaves `l1.unproven`.
  */
 export function fakeAccount(
   l1: FakeL1,
   balances: Record<Address, bigint> = { [DAI_PORTAL]: 1_000n },
   now: () => number = () => 1_000,
-): MovesAccount {
+): FakeAccount {
   const held = new Map(Object.entries(balances).map(([portal, n]) => [portal.toLowerCase(), n]))
   const claimed = new Set<string>()
   /** `executor`: the L1 executor the burn's withdrawal pays. */
@@ -1177,6 +1130,10 @@ export function fakeAccount(
       send: async (call) => (await l1.send(call)).txHash,
     },
     runRoute: async (call, escrow) => (await l1.send(call, escrow)).txHash,
+    sendRelease: async (build) => {
+      l1.sentReleases.push(await build(RECOVERY_ACCOUNT))
+      return stub(0xe1, l1.sentReleases.length, 32)
+    },
     salts: (nonce, rail) => {
       const saltKey = `${nonce}:${rail}`
       const known = salts.get(saltKey)
@@ -1192,7 +1149,6 @@ export function fakeAccount(
       const n = ++sent
       const txHash = stub(0xbb, n, 32)
       credit(request.source, -request.amount)
-      const memo = request.withdrawal.escrow?.memo
       const multiStep = request.withdrawal.multiStep?.operation
       const vaultMove =
         multiStep &&
@@ -1217,27 +1173,28 @@ export function fakeAccount(
           },
         })
       }
-      if (memo && "sky" in memo) {
-        const { sky } = memo
-        const escrow = { factory: sky.factory, address: request.target, tip: sky.relayerTip }
-        const executor = request.withdrawal.escrow?.executor
-        if (!executor) throw new Error("the fake reads a Sky burn's executor from its options")
-        burns.push({
-          portal: key(request.source),
-          executor,
-          burn: {
-            rail: "skyEscrow",
-            escrow,
-            txHash,
-            timestampMs: now(),
-            withdrawalId: stub(0x1d, n, 32),
-            amount: request.amount,
-            nonce: sky.nonce,
-            recipientCommitment: sky.recipientCommitment,
-          },
-        })
-      }
       return { txHash, blockNumber: n }
+    },
+    olderSkyBurn: ({ source, amount, escrow, nonce, recipientCommitment, executor }) => {
+      const n = ++sent
+      const txHash = stub(0xbb, n, 32)
+      const withdrawalId = stub(0x1d, n, 32)
+      credit(source, -amount)
+      burns.push({
+        portal: key(source),
+        executor,
+        burn: {
+          rail: "skyEscrow",
+          escrow,
+          txHash,
+          timestampMs: now(),
+          withdrawalId,
+          amount,
+          nonce,
+          recipientCommitment,
+        },
+      })
+      return { txHash, blockNumber: n, withdrawalId }
     },
     messageReady: async (messageKey) => !l1.inTransit.has(messageKey),
     claim: async (b, deposit, signal) => {
@@ -1266,7 +1223,7 @@ export function fakeAccount(
       if (!made) throw new Error(`the fake L2 holds no burn ${txHash}`)
       if (!isAddressEqual(made.executor, executor))
         throw new Error(`${txHash} does not withdraw through executor ${executor}`)
-      if (l1.unproven.has(txHash)) throw new WalletError("move.noRecovery", `${txHash}: unproven`)
+      if (l1.unproven.has(txHash)) throw new WalletError("move.notProven", `${txHash}: unproven`)
       const { amount, withdrawalId } = made.burn
       return releaseArgsOf({ executor, amount, withdrawalId, tipRecipient })
     },
@@ -1297,8 +1254,7 @@ export function frontAccount(
       signal?.throwIfAborted()
       const { withdrawalLocalId: localId, source } = request
       // Marked as the move's burn, as the front seeds it.
-      const { escrow, multiStep } = request.withdrawal
-      const sky = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
+      const { multiStep } = request.withdrawal
       await withdrawals.create({
         localId,
         operationId: request.operationId,
@@ -1310,18 +1266,6 @@ export function frontAccount(
         tokenDecimals: 18,
         phase: "submitting",
         startTime: now(),
-        ...(sky
-          ? {
-              skyMove: {
-                direction: request.direction,
-                factory: sky.factory,
-                recipientCommitment: sky.recipientCommitment,
-                recoveryCommitment: sky.recoveryCommitment,
-                relayerTip: sky.relayerTip.toString(),
-                nonce: sky.nonce,
-              },
-            }
-          : {}),
         ...(multiStep ? { vaultMove: { holdingId: request.holdingId, nonce: request.nonce } } : {}),
       })
       if (burns === "failed") {
@@ -1341,8 +1285,7 @@ export function frontAccount(
       }
       const mined = { l2TxHash: result.txHash, blockNumber: result.blockNumber }
       await withdrawals.apply(localId, { type: "mined", ...mined })
-      const rail = request.withdrawal.multiStep ? "executor" : "skyEscrow"
-      const read = (await account.moveBurns(source, rail)).burns.find(
+      const read = (await account.moveBurns(source, "executor")).burns.find(
         (b) => b.txHash === result.txHash,
       )
       const fields = { phase: "finalizing_l1" as const, withdrawalId: read?.withdrawalId }

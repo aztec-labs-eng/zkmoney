@@ -2,31 +2,42 @@
 import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
 import { requireTupleField } from "../registration/registrationFacts"
 import type { QueryState } from "../runtime/query"
-import type { Service } from "../runtime/service"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   stablecoinPayoutDecimals,
-  SwapTipExceedsInputError,
+  executorPayoutAdapters,
+  quoteExecutorSwap,
+  quoteSwappedExecutorPayout,
   quoteStablecoinPayout,
   type RelayerTipEstimate,
   type SwapEscrowOutput,
-  type SwapOnWithdrawSimulator,
   type WithdrawalExecutor,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
+import {
+  executorRail,
+  requireEthPayoutRail,
+  type ExecutorRail,
+  type MultiStepExecutorReads,
+} from "./executorRail"
 import { withdrawalExecutor, type ExecutorReads } from "./withdrawalFee"
 
 /** The DAI a route takes off the burn, priced live. */
 export interface WithdrawalFee {
-  /** What the plain withdrawal executor keeps from the burn. */
+  /**
+   * What the burn's executor keeps from the burn: the plain executor's fee, or the protocol fee a
+   * route on the MultiStepExecutor pays the fee jar.
+   */
   withdrawalFee: bigint
-  /** Who the executor pays `withdrawalFee` to. Absent when it names nobody. */
+  /** Who receives `withdrawalFee`. Absent when it names nobody. */
   feeBeneficiary?: Address
-  /** What the plain withdrawal executor pays whoever finalizes the release on L1. */
+  /**
+   * The flat tip the burn offers whoever finalizes the release on L1. Zero where the release pays
+   * `swapRelayerTip` instead.
+   */
   withdrawalRelayerTip: bigint
-  /** DAI the escrow commits to paying whoever runs the swap: 1.1x the relayer's simulated floor.
-   *  Zero on the direct route, which runs no swap. */
+  /** DAI a swapping release on the MultiStepExecutor pays its relayer, priced from L1 gas. */
   swapRelayerTip: bigint
   /** What the portal pays the first prover of the burn's checkpoint. */
   proverTip: bigint
@@ -69,13 +80,13 @@ export type SwapArgs = {
   /** Absent prices against a placeholder recipient. */
   recipient?: Address
   proverTip?: bigint
-  /** DAI the stablecoin withdrawal executor swaps to ETH for the recipient before its route. */
+  /** DAI the executor swaps to ETH for the recipient. */
   daiForGas?: bigint
 }
-/** The page's reads a route's quote takes: its L1 client's config, and its executor and swap reads. */
+/** The page's reads a route's quote takes: its L1 client's config, and its executor reads. */
 export interface RouteQuoteReads {
-  config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">
-  chain: ExecutorReads & { swapSimulator(tuple: OxideEnvTuple): Service<SwapOnWithdrawSimulator> }
+  config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl" | "l1ChainId">
+  chain: ExecutorReads & MultiStepExecutorReads
 }
 
 /** Priced when there is no amount yet. Gas does not depend on the swap size, so any fillable amount serves. */
@@ -92,27 +103,27 @@ const echoEstimate = (amountAtomic?: bigint): SwapEstimate | undefined =>
 /** The executor terms a quote prices: its fee, and who receives it. */
 export type ExecutorTerms = Pick<WithdrawalExecutor, "fee" | "beneficiary">
 
-/** A route's whole fee at `proverTip`: the executor's fee, the tips, and a swap's relayer tip. */
+/** The whole fee at `proverTip` of a route that pays the flat relayer tip. */
 export function routeFee(
   proverTip: bigint,
   { fee: withdrawalFee, beneficiary }: ExecutorTerms,
-  tip?: RelayerTipEstimate,
 ): WithdrawalFee {
-  const swapRelayerTip = tip?.relayerTip ?? 0n
   return {
     withdrawalFee,
     ...(beneficiary ? { feeBeneficiary: beneficiary } : {}),
     withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    swapRelayerTip,
+    swapRelayerTip: 0n,
     proverTip,
-    floorAtomic: withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip + swapRelayerTip,
+    floorAtomic: withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip,
   }
 }
 
 /**
- * Simulate the swap oxide's relayer will run for this withdrawal on `tuple`'s deployment and price
- * its tip off that. The fee is always answered: an amount the fee leaves nothing of gets its floor
- * back without an estimate, and no amount at all prices the route on a reference amount.
+ * Price the route that pays this withdrawal on `tuple`'s deployment: a stablecoin payout's, on the
+ * `MultiStepExecutor` where it has the route's adapters and else on the stablecoin withdrawal
+ * executor, or ETH, which refuses a deployment whose executor lacks the swap's adapters. The fee is
+ * always answered: an amount the fee leaves nothing of gets its floor back without an estimate, and
+ * no amount at all prices the route on a reference amount.
  */
 export async function simulateSwapForTuple(
   args: SwapArgs,
@@ -120,35 +131,99 @@ export async function simulateSwapForTuple(
   page: RouteQuoteReads,
 ): Promise<SwapQuote> {
   const { output } = args
-  if (output !== "ETH") return quoteStablecoinRoute({ ...args, output }, tuple, page)
-  const simulator = await page.chain.swapSimulator(tuple).ready()
-  const proverTip = args.proverTip ?? 0n
-  const executor = await withdrawalExecutor(page.chain, tuple, "plain")
-  const withdrawalFee = executor.fee
-  const fee = (tip: RelayerTipEstimate): WithdrawalFee => routeFee(proverTip, executor, tip)
-  // An amount the withdrawal's fee and its tips consume cannot be simulated; price the route instead.
+  if (output !== "ETH") {
+    const adapters = executorPayoutAdapters(output, (args.daiForGas ?? 0n) > 0n)
+    const rail = await executorRail(page.chain, tuple, adapters)
+    return rail
+      ? quotePayoutOnExecutor({ ...args, output }, rail, page)
+      : quoteStablecoinRoute({ ...args, output }, tuple, page)
+  }
+  return quoteEthOnExecutor(args, await requireEthPayoutRail(page.chain, tuple), page)
+}
+
+/**
+ * A route's whole fee on the `MultiStepExecutor`: the protocol fee, the prover's tip and the
+ * release's tip, which the route's simulation prices. No plain relayer tip applies.
+ */
+function executorRouteFee(
+  { deployment, fee: withdrawalFee }: ExecutorRail,
+  proverTip: bigint,
+  { relayerTip }: RelayerTipEstimate,
+): WithdrawalFee {
+  return {
+    withdrawalFee,
+    feeBeneficiary: deployment.feeJar,
+    withdrawalRelayerTip: 0n,
+    swapRelayerTip: relayerTip,
+    proverTip,
+    floorAtomic: withdrawalFee + proverTip + relayerTip,
+  }
+}
+
+/** A USDC, USDT or gas-share payout on the deployment's `MultiStepExecutor`. */
+async function quotePayoutOnExecutor(
+  args: SwapArgs & { output: "DAI" | "USDC" | "USDT" },
+  rail: ExecutorRail,
+  page: RouteQuoteReads,
+): Promise<SwapQuote> {
+  const { output, amountAtomic, proverTip = 0n, daiForGas = 0n } = args
   const exact =
-    args.amountAtomic !== undefined &&
-    args.amountAtomic > withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
+    amountAtomic !== undefined && amountAtomic > rail.fee + proverTip + daiForGas + 1n
+      ? amountAtomic
+      : undefined
+  const { tip, amountOut, gasOut } = await quoteSwappedExecutorPayout(
+    l1PublicClient(page.config),
+    { chainId: BigInt(page.config.l1ChainId) },
+    rail,
+    {
+      amount: exact ?? REFERENCE_AMOUNT + daiForGas,
+      proverTip,
+      output,
+      daiForGas,
+      recipient: args.recipient ?? REFERENCE_RECIPIENT,
+    },
+  )
+  return {
+    fee: executorRouteFee(rail, proverTip, tip),
+    estimate:
+      exact === undefined || amountOut === undefined
+        ? undefined
+        : {
+            amountOut,
+            decimals: stablecoinPayoutDecimals(output),
+            ...(gasOut === undefined ? {} : { gasOut }),
+          },
+  }
+}
+
+async function quoteEthOnExecutor(
+  args: SwapArgs,
+  rail: ExecutorRail,
+  page: RouteQuoteReads,
+): Promise<SwapQuote> {
+  const { deployment, fee: withdrawalFee } = rail
+  const proverTip = args.proverTip ?? 0n
+  const exact =
+    args.amountAtomic !== undefined && args.amountAtomic > withdrawalFee + proverTip
       ? args.amountAtomic
       : undefined
-  try {
-    const simulation = await simulator.simulate({
-      output,
+  const { tip, amountOut } = await quoteExecutorSwap(
+    l1PublicClient(page.config),
+    { chainId: BigInt(page.config.l1ChainId) },
+    deployment,
+    {
       amount: exact ?? REFERENCE_AMOUNT,
-      deductions: { withdrawalFee, withdrawalRelayerTip: WITHDRAW_RELAYER_TIP, proverTip },
+      proverTip,
+      fee: withdrawalFee,
       recipient: args.recipient ?? REFERENCE_RECIPIENT,
-    })
-    return {
-      fee: fee(simulation),
-      estimate:
-        exact === undefined
-          ? undefined
-          : { amountOut: simulation.amountOut, decimals: simulation.decimals },
-    }
-  } catch (err) {
-    if (err instanceof SwapTipExceedsInputError) return { fee: fee(err.tip) }
-    throw err
+    },
+  )
+  return {
+    fee: executorRouteFee(rail, proverTip, tip),
+    estimate:
+      exact === undefined || amountOut === undefined
+        ? undefined
+        : { amountOut, decimals: DEFAULT_DECIMALS },
   }
 }
 
@@ -162,7 +237,7 @@ async function quoteStablecoinRoute(
   page: RouteQuoteReads,
 ): Promise<SwapQuote> {
   const proverTip = args.proverTip ?? 0n
-  const executor = await withdrawalExecutor(page.chain, tuple, "stablecoin")
+  const executor = await withdrawalExecutor(page.chain, tuple)
   const fee = routeFee(proverTip, executor)
   const exact =
     args.amountAtomic !== undefined && args.amountAtomic > fee.floorAtomic
