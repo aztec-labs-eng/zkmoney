@@ -3,10 +3,15 @@
  * signatures (a2). Hardened lifecycle (plan §4.6): RESERVE before the sign, ISSUE
  * after, so a crash between can't leak an unrecorded signature.
  *
- * The security-critical existing-row decision (conflict / replay / inflight /
+ * The security-critical existing-row decision (conflict / nonce_taken / replay / inflight /
  * re-drive / reissue / exhausted) lives in `decideRow`: an issued+in-window claim
- * replays; while it is live a same-(device,name) repeat for a different subject is
- * refused (conflict), never re-signed — only a post-expiry repeat reissues.
+ * replays under its own nonce; while it is live a same-(device,name) repeat for a different
+ * subject is refused (conflict), never re-signed — only a post-expiry repeat reissues to it.
+ *
+ * The caller picks each claim's nonce. No two rows hold one nonce (`domain_claims_nonce_idx`): a
+ * second signature over a pending nonce could be burned on L1 before its holder registers. A row
+ * that takes another nonce keeps the one it replaced in `past_nonces` and is refused it, so a
+ * replayed request cannot move the row back.
  *
  * Rows are transient: `cleanupExpired` drops them past deadline + grace (the chain
  * enforces expiry, nonce burn, and name uniqueness on its own), which also makes
@@ -27,6 +32,8 @@ import type { IdentityHasher } from "./identityHash.js"
 const CLEANUP_BATCH = 1_000
 /** How long past its deadline a claim row is kept. */
 const RETENTION_GRACE_SECONDS = 86_400
+/** Postgres unique_violation. */
+const PG_UNIQUE_VIOLATION = "23505"
 
 export type ReserveResult =
   | { kind: "issued"; nonce: bigint; deadline: bigint; signature: Hex }
@@ -34,6 +41,7 @@ export type ReserveResult =
   | { kind: "inflight" }
   | { kind: "exhausted" }
   | { kind: "conflict" }
+  | { kind: "nonce_taken" }
 
 export type FinalizeResult = { kind: "finalized" } | { kind: "superseded" }
 
@@ -41,18 +49,27 @@ export interface ReserveParams {
   keyId: string
   nameHash: Hex
   userAddress: Address
-  /** Freshly-generated 256-bit nonce; used only for a NEW or post-expiry reservation. */
-  freshNonce: bigint
+  /** The nonce the claim must carry. */
+  nonce: bigint
   nowSeconds: number
   validityWindowSeconds: number
   leaseSeconds: number
   maxAttempts: number
 }
 
-type RowDecisionKind = "conflict" | "replay" | "inflight" | "redrive" | "reissue" | "exhausted"
+type RowDecisionKind =
+  | "conflict"
+  | "nonce_taken"
+  | "replay"
+  | "inflight"
+  | "redrive"
+  | "reissue"
+  | "exhausted"
 
 interface ExistingRowState {
   subjectMatches: boolean
+  /** The requested nonce: the row's own, one it replaced, one another row holds, or a free one. */
+  nonce: "current" | "past" | "taken" | "fresh"
   status: "reserved" | "issued"
   inWindow: boolean
   leaseLive: boolean
@@ -66,20 +83,25 @@ interface ExistingRowState {
  * new address protects nothing: it only wedges a device that re-derived a different account
  * (wallet reset under a surviving keyId) until the retention sweep. An expired row therefore
  * reissues to whichever subject asks, adopting its address; the attempts cap still applies, so
- * a takeover spends from the same per-(device,name) budget. An issued+in-window grant replays.
- * A live lease means a first attempt is mid-sign (inflight). An abandoned lease with the window
- * still open re-drives the same reservation; anything expired reissues a fresh one; all cap on
- * attempts.
+ * a takeover spends from the same per-(device,name) budget. A nonce the row replaced or another
+ * row holds is refused (nonce_taken) before the lease and the cap are read, and spends nothing: a
+ * caller trying its nonces in turn must reach the one its row holds. A live lease means a first
+ * attempt is mid-sign (inflight). Under the row's own nonce an issued+in-window grant replays,
+ * and an abandoned lease with the window still open re-drives the same reservation. Anything else
+ * reissues a fresh window under the requested nonce: an expired row, or a live one asked for a
+ * nonce no row holds. Re-drive and reissue cap on attempts.
  */
 function decideRow(s: ExistingRowState, maxAttempts: number): { kind: RowDecisionKind } {
   if (!s.subjectMatches && s.inWindow) return { kind: "conflict" }
-  if (!s.subjectMatches) return { kind: s.attempts >= maxAttempts ? "exhausted" : "reissue" }
-  if (s.status === "issued" && s.inWindow) return { kind: "replay" }
+  if (s.nonce === "past" || s.nonce === "taken") return { kind: "nonce_taken" }
+  const capped = (kind: "redrive" | "reissue") =>
+    s.attempts >= maxAttempts ? ({ kind: "exhausted" } as const) : { kind }
+  if (!s.subjectMatches) return capped("reissue")
   if (s.status === "reserved" && s.leaseLive) return { kind: "inflight" }
-  if (s.status === "reserved" && s.inWindow) {
-    return { kind: s.attempts >= maxAttempts ? "exhausted" : "redrive" }
+  if (s.nonce === "current" && s.inWindow) {
+    return s.status === "issued" ? { kind: "replay" } : capped("redrive")
   }
-  return { kind: s.attempts >= maxAttempts ? "exhausted" : "reissue" }
+  return capped("reissue")
 }
 
 const hexToBuf = (h: Hex): Buffer => Buffer.from(h.slice(2), "hex")
@@ -87,6 +109,13 @@ const bufToHex = (b: Buffer): Hex => `0x${b.toString("hex")}`
 
 /** A conflicting row that vanished before the lock; the caller retries on a fresh connection. */
 const SWEPT = "swept" as const
+
+/** Another row holds the nonce an insert or a reissue asked for. */
+const isNonceCollision = (err: unknown): boolean =>
+  typeof err === "object" &&
+  err !== null &&
+  (err as { code?: string }).code === PG_UNIQUE_VIOLATION &&
+  (err as { constraint?: string }).constraint === "domain_claims_nonce_idx"
 
 export class PgClaimStore {
   constructor(private readonly pool: Pool, private readonly hasher: IdentityHasher) {}
@@ -139,22 +168,26 @@ export class PgClaimStore {
           p.keyId,
           hexToBuf(p.nameHash),
           this.addressDigest(p.userAddress),
-          p.freshNonce.toString(),
+          p.nonce.toString(),
           newDeadline.toString(),
           leaseExpiry,
         ],
       )
       if ((inserted.rowCount ?? 0) > 0) {
         await client.query("COMMIT")
-        return { kind: "reserved", nonce: p.freshNonce, deadline: newDeadline }
+        return { kind: "reserved", nonce: p.nonce, deadline: newDeadline }
       }
 
       // A row already exists — lock it and resolve. The lock serializes every
-      // existing-row transition (replay / inflight / re-drive / reissue).
+      // existing-row transition (replay / inflight / re-drive / reissue). nonce_held reads whether
+      // any row holds the requested nonce; one that commits later is caught by the index.
       const existing = await client.query(
-        `SELECT user_address, nonce, deadline, status, signature, attempts, lease_expires_at
+        `SELECT user_address, nonce, deadline, status, signature, attempts, lease_expires_at,
+                $3::numeric = ANY (past_nonces) AS nonce_replaced,
+                EXISTS (SELECT 1 FROM domain_claims held WHERE held.nonce = $3::numeric)
+                  AS nonce_held
          FROM domain_claims WHERE key_id = $1 AND name_hash = $2 FOR UPDATE`,
-        [p.keyId, hexToBuf(p.nameHash)],
+        [p.keyId, hexToBuf(p.nameHash), p.nonce.toString()],
       )
       if (existing.rows.length === 0) {
         // ON CONFLICT takes no lock on the conflicting row, so the retention sweep (or migration
@@ -174,6 +207,8 @@ export class PgClaimStore {
       return result
     } catch (err) {
       rollbackFailed = !(await rollbackQuietly(client))
+      // The database refused the nonce and the rollback left the ledger as it was.
+      if (isNonceCollision(err)) return { kind: "nonce_taken" }
       throw err
     } finally {
       client.removeListener("error", onConnError)
@@ -192,6 +227,8 @@ export class PgClaimStore {
       signature: Buffer | null
       attempts: number
       lease_expires_at: Date | string | null
+      nonce_replaced: boolean
+      nonce_held: boolean
     },
     p: ReserveParams,
     newDeadline: bigint,
@@ -200,9 +237,11 @@ export class PgClaimStore {
     const storedNonce = BigInt(row.nonce)
     const storedDeadline = BigInt(row.deadline)
     const nowMs = p.nowSeconds * 1000
+    const otherNonce = row.nonce_replaced ? "past" : row.nonce_held ? "taken" : "fresh"
     const decision = decideRow(
       {
         subjectMatches: Buffer.compare(row.user_address, this.addressDigest(p.userAddress)) === 0,
+        nonce: storedNonce === p.nonce ? "current" : otherNonce,
         status: row.status as "reserved" | "issued",
         inWindow: storedDeadline > BigInt(p.nowSeconds),
         leaseLive: row.lease_expires_at != null && new Date(row.lease_expires_at).getTime() > nowMs,
@@ -214,6 +253,8 @@ export class PgClaimStore {
     switch (decision.kind) {
       case "conflict":
         return { kind: "conflict" }
+      case "nonce_taken":
+        return { kind: "nonce_taken" }
       case "replay":
         return {
           kind: "issued",
@@ -234,25 +275,27 @@ export class PgClaimStore {
         )
         return { kind: "reserved", nonce: storedNonce, deadline: storedDeadline }
       case "reissue":
-        // Expired (issued-expired or reserved-expired) -> fresh nonce/window. The address is
-        // re-stamped: past the window a different subject may take the row over (decideRow), and
-        // the same-subject case writes back its own digest.
+        // A fresh window under the requested nonce; a nonce it replaces joins past_nonces. The
+        // address is re-stamped: past the window a different subject may take the row over
+        // (decideRow), and the same-subject case writes back its own digest.
         await client.query(
           `UPDATE domain_claims
-             SET nonce = $3, deadline = $4, status = 'reserved', signature = NULL,
+             SET past_nonces = CASE WHEN nonce = $3::numeric THEN past_nonces
+                                    ELSE array_append(past_nonces, nonce) END,
+                 nonce = $3::numeric, deadline = $4, status = 'reserved', signature = NULL,
                  attempts = attempts + 1, lease_expires_at = $5, created_at = now(),
                  user_address = $6
            WHERE key_id = $1 AND name_hash = $2`,
           [
             p.keyId,
             hexToBuf(p.nameHash),
-            p.freshNonce.toString(),
+            p.nonce.toString(),
             newDeadline.toString(),
             leaseExpiry,
             this.addressDigest(p.userAddress),
           ],
         )
-        return { kind: "reserved", nonce: p.freshNonce, deadline: newDeadline }
+        return { kind: "reserved", nonce: p.nonce, deadline: newDeadline }
     }
   }
 

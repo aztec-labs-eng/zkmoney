@@ -8,8 +8,9 @@
  *                             wallet entering with no passkey yet
  *   GET  /domain/account    - open; the OxideAccount predicted for a bootstrap EOA — the subject a
  *                             reservation must bind so the wallet's later sign replays it
- *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline}, quoted
- *                             against the subject's recorded entitlement
+ *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline} over the
+ *                             nonce the request names, quoted against the subject's recorded
+ *                             entitlement
  *   POST /domain/golden-ticket - gated; burns a paylink ticket for the subject's entitlement. On the
  *                             request ceiling only: it names no name, so it spends no name budget.
  *                             503 ticket_paused while ACCOUNT_GOLDEN_TICKET_PAUSED is set
@@ -20,12 +21,13 @@
  *
  * Middleware order matters: rate-limit (per viewer, charged per distinct name) -> validate ->
  * credential gate (bootstrap-key signature) -> handler (sign). The gate's clientDataHash binds the
- * signature to this exact (nameHash, userAddress).
+ * signature to this exact (nameHash, userAddress, nonce).
  */
 
 import { Router, type Request, type RequestHandler } from "express"
 import { z } from "zod"
 import type { Address, Hex } from "viem"
+import { BN254_FR_MODULUS } from "@obsidion/core/constants"
 
 import { validateRequest } from "../../middleware/validation.js"
 import { respondHttpError } from "../../httpError.js"
@@ -55,10 +57,20 @@ const KEY_ID = z
   .max(64)
   .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject")
 
+/** A NameClaim nonce: the BN254 field element ClaimFPC's gate recomputes, never zero. */
+const CLAIM_NONCE = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]{64}$/, { error: "nonce must be a 0x 32-byte hex string", abort: true })
+  .refine(
+    (v) => BigInt(v) !== 0n && BigInt(v) < BN254_FR_MODULUS,
+    "nonce must be a non-zero BN254 field element",
+  )
+
 const SignSchema = z.object({
   keyId: KEY_ID,
   nameHash: z.string().regex(NAME_HASH_HEX, "nameHash must be a 0x 32-byte hex string"),
   userAddress: z.string().regex(ADDRESS, "userAddress must be a 0x 20-byte address"),
+  nonce: CLAIM_NONCE,
   grantToken: z.string().min(1).max(128).optional(),
 })
 
@@ -86,8 +98,8 @@ const DrawSchema = z.object({
     .regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/, "ensDomain must be a lowercase dotted domain"),
 })
 
-export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
-  `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
+export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string, nonce: string) =>
+  `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${[nameHash, userAddress, nonce].join(":").toLowerCase()}`
 
 export const GOLDEN_TICKET_PREIMAGE = (nullifier: string, owner: string) =>
   `OBSIDION_ACCT_AUTH_V1:GOLDEN_TICKET:${nullifier.toLowerCase()}:${owner.toLowerCase()}`
@@ -280,7 +292,8 @@ export function createDomainRouter(
 
   const gate: RequestHandler = requireCredential({
     ...gateDeps,
-    preimage: (req) => DOMAIN_SIGN_PREIMAGE(req.body.nameHash, req.body.userAddress),
+    preimage: (req) =>
+      DOMAIN_SIGN_PREIMAGE(req.body.nameHash, req.body.userAddress, req.body.nonce),
   })
 
   const reservationGate: RequestHandler = requireCredential({
@@ -330,6 +343,7 @@ export function createDomainRouter(
           keyId: ledgerKey(req),
           nameHash: req.body.nameHash,
           userAddress: req.body.userAddress,
+          nonce: BigInt(req.body.nonce),
           // Test mode runs the gate as a pass-through and stamps no subject; the caller's keyId
           // stands in there, where nothing is a security property anyway.
           credentialSubject: (ctx.credentialSubject ?? req.body.keyId) as `0x${string}`,

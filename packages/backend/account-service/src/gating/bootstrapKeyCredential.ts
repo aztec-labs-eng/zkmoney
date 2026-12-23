@@ -7,7 +7,7 @@
  * SHA-256 digest every credential kind verifies against), so the subject is recovered directly —
  * no stored public key, no separate keyId assertion. A software key has no hardware signCount to
  * anchor a replay counter to, but the preimage already binds the signature to one exact
- * (nameHash, userAddress) pair (see DOMAIN_SIGN_PREIMAGE), so a captured signature cannot be
+ * (nameHash, userAddress, nonce) (see DOMAIN_SIGN_PREIMAGE), so a captured signature cannot be
  * repointed at a different request.
  *
  * This is a REQUEST-AUTH signature only, distinct from the on-chain `consentSig` the Registry's

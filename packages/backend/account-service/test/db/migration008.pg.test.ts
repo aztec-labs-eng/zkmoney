@@ -50,15 +50,16 @@ afterAll(async () => {
 describe("migration 008", () => {
   it("deletes 20-byte plaintext rows and never touches 32-byte digests, so re-runs are no-ops", async () => {
     const now = Math.floor(Date.now() / 1000)
-    const insert = (key: string, address: Buffer) =>
+    // Each row its own nonce: domain_claims_nonce_idx allows no two rows one.
+    const insert = (key: string, address: Buffer, nonce: string) =>
       pool.query(
         `INSERT INTO domain_claims
            (key_id, name_hash, user_address, nonce, deadline, status, attempts, lease_expires_at)
-         VALUES ($1, $2, $3, '1', $4, 'reserved', 1, $5)`,
-        [key, NAME, address, String(now + 3600), new Date(Date.now() + 120_000)],
+         VALUES ($1, $2, $3, $4, $5, 'reserved', 1, $6)`,
+        [key, NAME, address, nonce, String(now + 3600), new Date(Date.now() + 120_000)],
       )
-    await insert("plaintext", ADDR)
-    await insert("hashed", hasher.hash("domain-claims:user-address", ADDR))
+    await insert("plaintext", ADDR, "1")
+    await insert("hashed", hasher.hash("domain-claims:user-address", ADDR), "2")
 
     await runMigration008()
     const first = await pool.query("SELECT key_id FROM domain_claims")

@@ -1,13 +1,16 @@
 /**
  * /domain/sign as the wire sees it: a REAL bootstrap-key credential gate over the real claim
  * ledger and name-policy store, proving the stored key_id carries the gate-verified kind prefix —
- * the test-mode smoke only ever exercises the `test:` fallback.
+ * the test-mode smoke only ever exercises the `test:` fallback — and that the claim carries the
+ * nonce the request names, which no two claims in the ledger share.
  */
 import { createHash } from "node:crypto"
 import express, { type Express } from "express"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { privateKeyToAccount } from "viem/accounts"
-import type { Address, Hex } from "viem"
+import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
+import { verifyTypedData, type Address, type Hex } from "viem"
+import { BN254_FR_MODULUS } from "@obsidion/core/constants"
+import { buildNameClaimTypedData } from "@obsidion/l1-contracts/name_registry.js"
 
 import { createPool } from "../../src/db/pool.js"
 import { PgClaimStore } from "../../src/stores/PgClaimStore.js"
@@ -19,29 +22,43 @@ import {
   BOOTSTRAP_SIGNATURE_HEADER,
   BootstrapKeyCredential,
 } from "../../src/gating/bootstrapKeyCredential.js"
-import type { OperatorSigner } from "../../src/signers/OperatorSigner.js"
+import { OperatorSigner } from "../../src/signers/OperatorSigner.js"
 import { disabledLimiters } from "../harness/limiters.js"
 import { withServer } from "../harness/withServer.js"
 
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
+const OTHER_NAME = `0x${"ef".repeat(32)}` as Hex
 const USER = `0x${"22".repeat(20)}` as Address
 const SIG = `0x${"cc".repeat(65)}` as Hex
+const REGISTRY = `0x${"11".repeat(20)}` as Address
+const CHAIN_ID = 31337n
+const VALIDITY_SECONDS = 3600
 const bootstrapAccount = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
+const otherAccount = privateKeyToAccount(`0x${"43".repeat(32)}` as Hex)
 const SUBJECT = bootstrapAccount.address.toLowerCase()
+/** A claim nonce as the wire carries it. */
+const field = (n: bigint): Hex => `0x${n.toString(16).padStart(64, "0")}`
+const NONCE = field(7n)
 
 const pool = createPool()
 const hasher = new IdentityHasher("test-pepper")
 
-function buildApp(): Express {
-  const signer = {
-    signTypedData: vi.fn(async () => SIG),
-    address: USER,
-  } as unknown as OperatorSigner
+function buildApp(
+  opts: {
+    /** The domain owner's key; a stub that answers SIG by default. */
+    signer?: OperatorSigner
+    /** The chain clock claims are signed against; wall time by default. */
+    clock?: () => Promise<number>
+  } = {},
+): Express {
+  const signer =
+    opts.signer ??
+    ({ signTypedData: vi.fn(async () => SIG), address: USER } as unknown as OperatorSigner)
   const service = new DomainService(
     {
-      registry: `0x${"11".repeat(20)}` as Address,
-      chainId: 31337n,
-      validityWindowSeconds: 3600,
+      registry: REGISTRY,
+      chainId: CHAIN_ID,
+      validityWindowSeconds: VALIDITY_SECONDS,
       reservationLeaseSeconds: 120,
       reservationHoldSeconds: 604_800,
       maxClaimAttempts: 5,
@@ -55,7 +72,7 @@ function buildApp(): Express {
     signer,
     new PgClaimStore(pool, hasher),
     new PgNamePolicyStore(pool),
-    undefined,
+    opts.clock,
     undefined,
     undefined,
     async () => false,
@@ -73,25 +90,38 @@ function buildApp(): Express {
   return app
 }
 
-async function postSign(
-  base: string,
-  body: { keyId: string; nameHash: Hex; userAddress: Address; grantToken?: string },
-): Promise<Response> {
-  const clientDataHash = createHash("sha256")
-    .update(DOMAIN_SIGN_PREIMAGE(body.nameHash, body.userAddress))
-    .digest()
-  const signature = await bootstrapAccount.sign({
-    hash: `0x${clientDataHash.toString("hex")}` as Hex,
-  })
-  return fetch(`${base}/domain/sign`, {
+/** The bootstrap-key credential: `account`'s signature over a request's preimage. */
+const credentialOver = (preimage: string, account = bootstrapAccount): Promise<Hex> =>
+  account.sign({ hash: `0x${createHash("sha256").update(preimage).digest("hex")}` as Hex })
+
+const post = (base: string, body: unknown, credential?: Hex): Promise<Response> =>
+  fetch(`${base}/domain/sign`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      [BOOTSTRAP_SIGNATURE_HEADER]: signature,
+      ...(credential ? { [BOOTSTRAP_SIGNATURE_HEADER]: credential } : {}),
     },
     body: JSON.stringify(body),
   })
+
+/** A request as the wallet sends it, signed by `account` over NONCE unless the body names one. */
+async function postSign(
+  base: string,
+  body: { keyId: string; nameHash: Hex; userAddress: Address; nonce?: Hex; grantToken?: string },
+  account = bootstrapAccount,
+): Promise<Response> {
+  const request = { nonce: NONCE, ...body }
+  const preimage = DOMAIN_SIGN_PREIMAGE(request.nameHash, request.userAddress, request.nonce)
+  return post(base, request, await credentialOver(preimage, account))
 }
+
+/** `account` asking for `nameHash` under its own key and `nonce`. */
+const signAs = (base: string, account: PrivateKeyAccount, nameHash: Hex, nonce: Hex) =>
+  postSign(
+    base,
+    { keyId: account.address.toLowerCase(), nameHash, userAddress: USER, nonce },
+    account,
+  )
 
 beforeEach(async () => {
   await pool.query("TRUNCATE domain_claims")
@@ -167,13 +197,12 @@ describe("/domain/sign name policy", () => {
   })
 
   it("refuses a blocked name for a grant minted against a different one", async () => {
-    const other = `0x${"ef".repeat(32)}` as Hex
     await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
       Buffer.from(NAME_HASH.slice(2), "hex"),
     ])
     await pool.query("INSERT INTO name_grants (token_hash, name_hash) VALUES ($1, $2)", [
       createHash("sha256").update("tok", "utf8").digest(),
-      Buffer.from(other.slice(2), "hex"),
+      Buffer.from(OTHER_NAME.slice(2), "hex"),
     ])
     await withServer(buildApp(), async (base) => {
       const res = await postSign(base, {
@@ -189,7 +218,7 @@ describe("/domain/sign name policy", () => {
   })
 
   it("refuses a name already reserved by a different subject with 409", async () => {
-    const other = privateKeyToAccount(`0x${"43".repeat(32)}` as Hex).address.toLowerCase()
+    const other = otherAccount.address.toLowerCase()
     await pool.query(
       `INSERT INTO name_reservations (name_hash, key_id, deadline) VALUES ($1, $2, $3)`,
       [Buffer.from(NAME_HASH.slice(2), "hex"), `bootstrap-key:${other}`, String(2_000_000_000)],
@@ -198,6 +227,173 @@ describe("/domain/sign name policy", () => {
       const res = await postSign(base, { keyId: SUBJECT, nameHash: NAME_HASH, userAddress: USER })
       expect(res.status).toBe(409)
       expect((await res.json()).reason).toBe("name_reserved")
+    })
+  })
+})
+
+describe("/domain/sign claim nonce", () => {
+  const claimRows = () =>
+    pool.query<{ key_id: string; nonce: string; attempts: number }>(
+      "SELECT key_id, nonce::text AS nonce, attempts FROM domain_claims ORDER BY key_id",
+    )
+
+  it("signs a preimage pinned to the wallet client's", () => {
+    expect(DOMAIN_SIGN_PREIMAGE("0xAB", "0xCd", "0xEf")).toBe(
+      "OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:0xab:0xcd:0xef",
+    )
+  })
+
+  it("signs the NameClaim over the nonce the request names, up to the largest field element", async () => {
+    const owner = privateKeyToAccount(`0x${"44".repeat(32)}` as Hex)
+    const signer = await OperatorSigner.fromKeyMaterial({
+      label: "domain-owner",
+      privateKey: `0x${"44".repeat(32)}`,
+    })
+    const nonce = BN254_FR_MODULUS - 1n
+    await withServer(buildApp({ signer }), async (base) => {
+      const res = await signAs(base, bootstrapAccount, NAME_HASH, field(nonce))
+      expect(res.status).toBe(200)
+      const claim = await res.json()
+      expect(claim.nonce).toBe(nonce.toString())
+      const signedByOwner = await verifyTypedData({
+        address: owner.address,
+        ...buildNameClaimTypedData({
+          chainId: CHAIN_ID,
+          nameRegistry: REGISTRY,
+          nameHash: NAME_HASH,
+          userAddress: USER,
+          nonce,
+          deadline: BigInt(claim.deadline),
+        }),
+        signature: claim.signature,
+      })
+      expect(signedByOwner).toBe(true)
+    })
+  })
+
+  it.each([
+    ["none", undefined],
+    ["a number", 7],
+    ["a decimal string", "7"],
+    ["hex without its prefix", "11".repeat(32)],
+    ["31 bytes", `0x${"11".repeat(31)}`],
+    ["33 bytes", `0x${"11".repeat(33)}`],
+    ["non-hex digits", `0x${"zz".repeat(32)}`],
+    ["zero", field(0n)],
+    ["the field modulus", field(BN254_FR_MODULUS)],
+    ["a value past the field", `0x${"ff".repeat(32)}`],
+  ])("rejects a request whose nonce is %s with 400, before any write", async (_, nonce) => {
+    await withServer(buildApp(), async (base) => {
+      const res = await post(base, {
+        keyId: SUBJECT,
+        nameHash: NAME_HASH,
+        userAddress: USER,
+        nonce,
+      })
+      expect(res.status).toBe(400)
+      expect((await res.json()).details).toEqual([expect.objectContaining({ field: "nonce" })])
+      expect((await claimRows()).rows).toEqual([])
+    })
+  })
+
+  it.each([
+    ["another nonce", DOMAIN_SIGN_PREIMAGE(NAME_HASH, USER, NONCE)],
+    ["no nonce", `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${NAME_HASH}:${USER}`],
+  ])(
+    "refuses a credential signed over %s: 401, and the ledger keeps its claim",
+    async (_, signed) => {
+      await withServer(buildApp(), async (base) => {
+        const request = { keyId: SUBJECT, nameHash: NAME_HASH, userAddress: USER }
+        expect((await postSign(base, request)).status).toBe(200)
+
+        const replayed = await post(
+          base,
+          { ...request, nonce: field(8n) },
+          await credentialOver(signed),
+        )
+        expect(replayed.status).toBe(401)
+        expect((await claimRows()).rows).toEqual([
+          { key_id: `bootstrap-key:${SUBJECT}`, nonce: "7", attempts: 1 },
+        ])
+      })
+    },
+  )
+
+  it("replays the stored claim to a repeat under its nonce while the claim is in its window", async () => {
+    let now = 1_800_000_000
+    await withServer(buildApp({ clock: async () => now }), async (base) => {
+      const first = await (await signAs(base, bootstrapAccount, NAME_HASH, NONCE)).json()
+      expect(first).toMatchObject({ nonce: "7", deadline: String(now + VALIDITY_SECONDS) })
+
+      now += 60
+      const again = await signAs(base, bootstrapAccount, NAME_HASH, NONCE)
+      expect(again.status).toBe(200)
+      expect(await again.json()).toEqual(first)
+      expect((await claimRows()).rows).toMatchObject([{ nonce: "7", attempts: 1 }])
+    })
+  })
+
+  it("re-signs a lapsed claim under its stored nonce, inside the same hold", async () => {
+    let now = 1_800_000_000
+    await withServer(buildApp({ clock: async () => now }), async (base) => {
+      const first = await (await signAs(base, bootstrapAccount, NAME_HASH, NONCE)).json()
+
+      // Past the claim's window, far inside the seven-day hold.
+      now += 2 * VALIDITY_SECONDS
+      const again = await signAs(base, bootstrapAccount, NAME_HASH, NONCE)
+      expect(again.status).toBe(200)
+      expect(await again.json()).toMatchObject({
+        nonce: "7",
+        deadline: String(now + VALIDITY_SECONDS),
+        hold: first.hold,
+      })
+    })
+  })
+
+  it("re-reserves a held name under a fresh nonce, and never returns to the one it replaced", async () => {
+    await withServer(buildApp(), async (base) => {
+      const first = await (await signAs(base, bootstrapAccount, NAME_HASH, NONCE)).json()
+
+      const moved = await signAs(base, bootstrapAccount, NAME_HASH, field(8n))
+      expect(moved.status).toBe(200)
+      expect(await moved.json()).toMatchObject({ nonce: "8", hold: first.hold })
+
+      const back = await signAs(base, bootstrapAccount, NAME_HASH, NONCE)
+      expect(back.status).toBe(409)
+      expect((await back.json()).reason).toBe("claim_nonce_taken")
+      expect((await signAs(base, bootstrapAccount, NAME_HASH, field(8n))).status).toBe(200)
+      // One attempt for the first claim and one for the move; the refusal and the replay cost none.
+      expect((await claimRows()).rows).toMatchObject([{ nonce: "8", attempts: 2 }])
+    })
+  })
+
+  it("refuses another key a claim's nonce until the retention sweep deletes the claim", async () => {
+    // Signed two days ago: the claim is past its deadline and the sweep's grace on the chain clock.
+    const twoDaysAgo = Math.floor(Date.now() / 1000) - 2 * 86_400
+    await withServer(buildApp({ clock: async () => twoDaysAgo }), async (base) => {
+      expect((await signAs(base, bootstrapAccount, NAME_HASH, NONCE)).status).toBe(200)
+
+      const taken = await signAs(base, otherAccount, OTHER_NAME, NONCE)
+      expect(taken.status).toBe(409)
+      expect((await taken.json()).reason).toBe("claim_nonce_taken")
+      expect((await claimRows()).rows).toMatchObject([{ key_id: `bootstrap-key:${SUBJECT}` }])
+
+      await pool.query("UPDATE domain_claims SET created_at = now() - interval '2 days'")
+      expect(await new PgClaimStore(pool, hasher).cleanupExpired()).toBe(1)
+      expect((await signAs(base, otherAccount, OTHER_NAME, NONCE)).status).toBe(200)
+    })
+  })
+
+  it("gives one nonce to exactly one of two keys that ask for it at once", async () => {
+    await withServer(buildApp(), async (base) => {
+      const answers = await Promise.all([
+        signAs(base, bootstrapAccount, NAME_HASH, NONCE),
+        signAs(base, otherAccount, OTHER_NAME, NONCE),
+      ])
+      expect(answers.map((res) => res.status).sort()).toEqual([200, 409])
+      const refused = answers.find((res) => res.status === 409)!
+      expect((await refused.json()).reason).toBe("claim_nonce_taken")
+      expect((await claimRows()).rows).toMatchObject([{ nonce: "7" }])
     })
   })
 })
@@ -303,12 +499,10 @@ describe("POST /domain/available — read-only grant probe", () => {
         }).then((res) => res.json())
 
       expect(await probe()).toMatchObject({ grantValid: false, grantBound: true })
-      expect(await probe(privateKeyToAccount(`0x${"43".repeat(32)}` as Hex).address)).toMatchObject(
-        {
-          grantValid: false,
-          grantBound: true,
-        },
-      )
+      expect(await probe(otherAccount.address)).toMatchObject({
+        grantValid: false,
+        grantBound: true,
+      })
       expect(await probe(SUBJECT.toUpperCase().replace("0X", "0x"))).toMatchObject({
         grantValid: true,
         grantBound: true,
