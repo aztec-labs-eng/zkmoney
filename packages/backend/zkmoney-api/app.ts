@@ -12,7 +12,8 @@
  * Postgres stays authoritative for everything else. One read sits beside the ingest: GET
  * /v1/app/minimum-version tells the mobile app the oldest build each platform may still run, from
  * SSM (src/routes/minimumVersion.ts). POST /v1/waitlist stores an email for marketing-web's waitlist
- * pages (src/routes/waitlist.ts).
+ * pages (src/routes/waitlist.ts). POST /v1/docs/mcp is a read-only MCP server over the docs site
+ * (src/routes/docsMcp.ts).
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
  * listens only when run directly.
@@ -35,6 +36,7 @@ import {
   startPaylinkForwardJob,
 } from "./src/posthog/paylinkForward.js"
 import { resolveMailer } from "./src/mailgun.js"
+import { createDocsMcpRouter, createDocsSource, docsLlmsFullUrl } from "./src/routes/docsMcp.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
 import { createFeedbackRouter } from "./src/routes/feedback.js"
@@ -97,6 +99,9 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
 
   // marketing-web's waitlist pages post from the browser: public and ungated.
   app.use("/v1/waitlist", createWaitlistRouter(pool))
+
+  // A read-only MCP server over the docs site, for AI agents: public and ungated.
+  app.use("/v1/docs/mcp", createDocsMcpRouter(createDocsSource(docsLlmsFullUrl())))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {
