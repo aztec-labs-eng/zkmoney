@@ -13,7 +13,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import { SchnorrInitializerlessAccountContractArtifact } from "@aztec-labs/accounts/schnorr"
+import { SchnorrInitializerlessAccountContractArtifact } from "@aztec-labs/accounts-6.0.0/schnorr"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import type { ContractName } from "@obsidion/core/types"
@@ -33,7 +33,8 @@ const CATALOG_ENTRIES = [
 
 /**
  * The admin's class is an Aztec account contract, not a catalog entry. It lives here so the
- * deploy and the published provenance can only ever name the same artifact.
+ * deploy and the published provenance can only ever name the same artifact. It is the 6.0.0
+ * class, the one the admin accounts were created with.
  */
 export const ADMIN_ACCOUNT_ARTIFACT = SchnorrInitializerlessAccountContractArtifact
 

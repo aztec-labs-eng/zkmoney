@@ -8,10 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import {
-  SchnorrAccountContractArtifact,
-  SchnorrInitializerlessAccountContractArtifact,
-} from "@aztec-labs/accounts/schnorr"
+import { SchnorrInitializerlessAccountContractArtifact } from "@aztec-labs/accounts-6.0.0/schnorr"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractName } from "@obsidion/core/types"
 import {
@@ -87,13 +84,13 @@ const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSlic
 })
 
 describe("manifest artifact mapping", () => {
-  it("takes the admin's class id from the initializerless account artifact, not the ordinary one", async () => {
+  it("takes the admin's class id from the 6.0.0 initializerless account artifact", async () => {
     expect(ADMIN_ACCOUNT_ARTIFACT).toBe(SchnorrInitializerlessAccountContractArtifact)
 
-    const initializerless = await manifestClassIds({ adminAccount: ADMIN_ACCOUNT_ARTIFACT })
-    const ordinary = await manifestClassIds({ adminAccount: SchnorrAccountContractArtifact })
+    const { adminAccount } = await manifestClassIds({ adminAccount: ADMIN_ACCOUNT_ARTIFACT })
 
-    expect(initializerless.adminAccount).not.toEqual(ordinary.adminAccount)
+    // The class the admin accounts were created with. Another class moves every admin address.
+    expect(adminAccount).toBe("0x222287bfcd04411264393983dd8d01ca5ea9ae305d1a10a1e6d8deef7f17659b")
   })
 
   it("maps every manifest entry to its own contract's artifact", () => {

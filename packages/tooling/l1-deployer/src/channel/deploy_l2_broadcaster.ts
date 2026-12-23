@@ -6,13 +6,13 @@ import { TxStatus } from '@aztec-labs/aztec.js/tx';
 import { SPONSORED_FPC_SALT } from '@aztec-labs/constants';
 import { SponsoredFPCContract } from '@aztec-labs/noir-contracts.js/SponsoredFPC';
 import { deriveMasterMessageSigningSecretKey } from '@aztec-labs/stdlib/keys';
-import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { readFileSync } from 'node:fs';
 
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { broadcasterArtifact, bytes32, requireValue } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
+import { OperatorWallet } from '../lib/operator_wallet.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { broadcasterSalt } from './derive_broadcaster_salt.js';
 
@@ -53,7 +53,7 @@ export async function publishL2Broadcaster(channelId: string): Promise<Record<st
   const artifact = loadContractArtifact(compiled);
   requireValue(artifact.name === 'Broadcaster', `Expected Broadcaster artifact, found ${artifact.name}`);
 
-  const wallet = await EmbeddedWallet.create(deploymentAztecNode(nodeUrl), {
+  const wallet = await OperatorWallet.create(deploymentAztecNode(nodeUrl), {
     ephemeral: true,
     pxe: { proverEnabled: !local },
   });
