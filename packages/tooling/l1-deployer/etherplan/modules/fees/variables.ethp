@@ -19,7 +19,7 @@ variable "rollup" {
   type = address
 }
 
-# The FPC of the funded bridge, which the funder bridges to.
+# The FPC of the funded bridge: the FPC funder bridges to it, and the relay funder deposits its relay balance.
 variable "fundedFpcBeneficiary" {
   type = bytes32
 }
@@ -33,12 +33,12 @@ variable "feeAssetCodeHash" {
   type = bytes32
 }
 
-# The funder's minimum, in fee-asset wei.
+# The FPC funder's minimum, in fee-asset wei.
 variable "minFundableBalance" {
   type = string
 }
 
-# The funder's spender terms in the pool. `amountPerPeriod` must be at least `minFundableBalance`, and `idleTimeout`
+# The FPC funder's spender terms in the pool. `amountPerPeriod` must be at least `minFundableBalance`, and `idleTimeout`
 # longer than the time that the pool takes to collect the minimum.
 variable "amountPerPeriod" {
   type = string
@@ -58,6 +58,60 @@ variable "activeUntil" {
 
 # The part of the pool's balance that spenders appended after the funder must leave to it, in fee-asset wei.
 variable "reserve" {
+  type = string
+}
+
+# aztec-relay's RelayVault, RelayExecutor and OxideWithdrawer, and the L2 address of its RelayLedger.
+variable "relayVaultAddress" {
+  type = address
+}
+
+variable "relayVaultCodeHash" {
+  type = bytes32
+}
+
+variable "relayExecutorAddress" {
+  type = address
+}
+
+variable "relayExecutorCodeHash" {
+  type = bytes32
+}
+
+variable "oxideWithdrawerAddress" {
+  type = address
+}
+
+variable "oxideWithdrawerCodeHash" {
+  type = bytes32
+}
+
+variable "relayLedger" {
+  type = bytes32
+}
+
+# The relay funder's minimum and its spender terms in the pool, as the FPC funder's.
+variable "relayMinFundableBalance" {
+  type = string
+}
+
+variable "relayAmountPerPeriod" {
+  type = string
+}
+
+variable "relayPeriod" {
+  type = string
+}
+
+variable "relayIdleTimeout" {
+  type = string
+}
+
+variable "relayActiveUntil" {
+  type = string
+}
+
+variable "relayReserve" {
   type = string
 }
 

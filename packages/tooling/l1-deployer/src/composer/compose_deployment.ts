@@ -13,6 +13,7 @@ import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
 import { createdContractName, featureModuleDirectory } from '../feature/feature_seed.js';
 import { type FeesRecord, feesUnit } from '../fees/fees.js';
+import { pinnedRelayLedgerClassId, requireRelayLedger } from '../fees/relay_seed.js';
 import {
   type ForwardingTableReceipt,
   bridgeRole,
@@ -170,6 +171,12 @@ export type ChannelEntry = BridgeEntry & {
 };
 
 export type AppEntry = ChannelEntry & {
+  // aztec-relay's deployment, which runs the app's L1 calls, and the funder of the app's relay balance in its vault.
+  relayLedger: string;
+  relayVault: string;
+  relayExecutor: string;
+  oxideWithdrawer: string;
+  relayFunder: string;
   nameRegistry: string;
   accountMetadataRegistry: string;
   registrationController: string;
@@ -205,6 +212,26 @@ export function hasChannel(entry: Entry): entry is ChannelEntry {
 
 export function isApp(entry: Entry): entry is AppEntry {
   return entry.deploymentType === 'oxide-app';
+}
+
+const relayFields = {
+  relayLedger: bytes32,
+  relayVault: address,
+  relayExecutor: address,
+  oxideWithdrawer: address,
+  relayFunder: address,
+};
+
+// A stored entry can lack the relay fields, and the wallet refuses such an entry on mainnet.
+export function requireRelayDeployment(entry: AppEntry): void {
+  const fields: Record<string, unknown> = entry;
+  for (const [name, pattern] of Object.entries(relayFields)) {
+    const value = fields[name];
+    requireValue(
+      typeof value === 'string' && pattern.test(value) && BigInt(value) !== 0n,
+      `${entry.deploymentId} has no ${name}; compose it with its fees, which name its relay deployment`,
+    );
+  }
 }
 
 // The fields of a schema 4 entry that moved into its one bridge. A stored entry can name a withdrawal subsidy, a
@@ -313,8 +340,14 @@ export function parseRequest(deploymentId: string, type: string, refs: ComposeRe
   requireValue(type === 'oxide-app', `zk.money composes oxide-app deployments, not ${type}`);
   const deploymentType = type as DeploymentType;
   requireValue(
-    refs.bridges && refs.channel && refs.accounts && refs.nameCore && refs.forwardingTable && refs.operator,
-    'oxide-app takes the row bridges, a channel, accounts, a name-core, a forwarding table and an operator',
+    refs.bridges &&
+      refs.channel &&
+      refs.accounts &&
+      refs.nameCore &&
+      refs.forwardingTable &&
+      refs.operator &&
+      refs.fees,
+    'oxide-app takes the row bridges, a channel, accounts, a name-core, a forwarding table, an operator and fees',
   );
   const bridges: (RequestBridge & { id: string })[] = Object.entries(refs.bridges!)
     .sort(([a], [b]) => a.localeCompare(b))
@@ -618,11 +651,20 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     withdrawalProtocol: 'l1-operation',
   };
   if (!records.accounts || !records.nameCore || !records.forwardingTable || !records.operator) return channelEntry;
-  const { accounts, nameCore, forwardingTable, operator } = records;
+  const { accounts, nameCore, forwardingTable, operator, fees } = records;
+  // The wallet relays every L1 call of an app through the relay deployment of its fees.
+  requireValue(fees, 'an app deployment needs fees, which name its relay deployment');
+  const { relay } = fees;
+  requireValue(relay, `fees ${fees.id} have no relay funder, so they name no relay deployment for the app`);
   const sipaFactories = nameCoreSipaFactories(nameCore);
   const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'resolver public URL', /^https:\/\/[^@]+$/);
   return {
     ...channelEntry,
+    relayLedger: relay.ledger,
+    relayVault: relay.vault.address,
+    relayExecutor: relay.executor.address,
+    oxideWithdrawer: relay.oxideWithdrawer.address,
+    relayFunder: fees.contracts.relayFunderFeePool!.address,
     nameRegistry: accounts.contracts.nameRegistry,
     accountMetadataRegistry: accounts.contracts.accountMetadataRegistry,
     registrationController: nameCore.contracts.registrationController,
@@ -883,8 +925,10 @@ function liveFeatures(records: Records, rpc: string): void {
   }
 }
 
-// The fee contracts run the code their revision recorded, and the jar still pays the FeePool through the setter.
-function liveFees(records: Records, rpc: string): void {
+// The fee contracts run the code their revision recorded, and the jar still pays the FeePool through the setter. For
+// fees with a relay funder, the relay contracts run the code of the relay seed, the vault still names the executor and
+// the ledger, and the ledger is live on the L2 with the pinned class.
+async function liveFees(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>): Promise<void> {
   const { fees } = records;
   if (!fees) return;
   for (const [id, contract] of Object.entries(fees.contracts))
@@ -895,6 +939,21 @@ function liveFees(records: Records, rpc: string): void {
     fees.contracts.feeJarThresholdSetter!.address,
     `${fees.id} fee jar setter`,
   );
+  const { relay } = fees;
+  if (!relay) return;
+  const { vault, executor, oxideWithdrawer } = relay;
+  const relayContracts = { RelayVault: vault, RelayExecutor: executor, OxideWithdrawer: oxideWithdrawer };
+  for (const [name, contract] of Object.entries(relayContracts))
+    requireEqual(cast(rpc, ['codehash', contract.address]), contract.codeHash, `${fees.id} ${name} code hash`);
+  requireEqual(call(rpc, vault.address, 'EXECUTOR()(address)'), executor.address, `${fees.id} relay executor`);
+  requireEqual(call(rpc, vault.address, 'LEDGER()(bytes32)'), relay.ledger, `${fees.id} relay ledger`);
+  const { feePool, relayFunderFeePool } = fees.contracts;
+  requireEqual(
+    call(rpc, feePool!.address, 'isListed(address)(bool)', [relayFunderFeePool!.address]),
+    'true',
+    `${fees.id} FeePool listing of the relay funder`,
+  );
+  await requireRelayLedger(node, relay, pinnedRelayLedgerClassId());
 }
 
 // The TeeRegistry of the bridges accepts the PCR0 that the bridges file lists. Oxide checks its fleet.
@@ -1136,7 +1195,7 @@ export async function liveChecks(records: Records, store: Store, smoke?: Json, n
   const warnings: string[] = [];
   for (const item of records.bridges) await liveBridge(records, item, rpc, warnings);
   liveFeatures(records, rpc);
-  liveFees(records, rpc);
+  await liveFees(records, rpc, node);
   liveTeeRegistry(records, rpc);
   if (records.channel) await liveChannel(records, rpc, node);
   if (records.nameCore) {
@@ -1172,7 +1231,7 @@ const composeUsage =
   'usage: compose_deployment plan|publish DEPLOYMENT_ID oxide-app OUT_DIR BUCKET --bridges BRIDGE_REFS_JSON ' +
   '--channel CHANNEL_REF --accounts ACCOUNTS_REF --name-core NAME_CORE_REF ' +
   '--forwarding-table FORWARDING_TABLE_REF --operator OPERATOR_REF ' +
-  '[--fees FEES_REF] [--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]';
+  '--fees FEES_REF [--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]';
 
 const composeOperations = { s3Store, cleanCommit, liveChecks, run, verifySmokeEvidence, liveSmoke };
 

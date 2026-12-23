@@ -7,20 +7,20 @@
     "sweepFees": {
       "deposit": {
         "dai": {
-          "sweepTip": "250000000000000000",
-          "beneficiaryFee": "0"
+          "sweepTip": "0",
+          "beneficiaryFee": "250000000000000000"
         }
       },
       "registration": {
         "dai": {
-          "sweepTip": "500000000000000000",
+          "sweepTip": "0",
           "beneficiaryFee": "0"
         }
       },
       "add_passkey": {
         "dai": {
-          "sweepTip": "350000000000000000",
-          "beneficiaryFee": "0"
+          "sweepTip": "0",
+          "beneficiaryFee": "350000000000000000"
         }
       }
     }

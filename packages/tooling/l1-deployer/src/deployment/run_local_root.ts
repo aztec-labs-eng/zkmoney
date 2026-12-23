@@ -10,6 +10,7 @@ import { claimFpcPasswordHash } from '../bridge/derive_claim_fpc_address.js';
 import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { withPinFork } from '../feature/feature_pins.js';
 import { type ClaimFpcSeed, feesInputs, feesJar } from '../fees/fees.js';
+import { type RelaySeed, parseRelaySeed, relaySeedFile } from '../fees/relay_seed.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
@@ -56,15 +57,20 @@ type UnitIds = {
 export type LocalNameOverrides = { registrationFee?: string; registrationMin?: string; domainOwner?: string };
 
 const usage =
-  'usage: run_local_root OUTPUT_DIR LOCAL_BRIDGES_JSON [--registration-fee WEI] [--registration-min WEI] [--domain-owner ADDRESS]';
+  'usage: run_local_root OUTPUT_DIR LOCAL_BRIDGES_JSON LOCAL_RELAY_JSON ' +
+  '[--registration-fee WEI] [--registration-min WEI] [--domain-owner ADDRESS]';
 
 export function parseLocalRootArgs(args: string[]): {
   directory: string;
   bridgesFile: string;
+  relayFile: string;
   overrides: LocalNameOverrides;
 } {
-  const [directory, bridgesFile, ...options] = args;
-  requireValue(directory && bridgesFile && !directory.startsWith('--') && !bridgesFile.startsWith('--'), usage);
+  const [directory, bridgesFile, relayFile, ...options] = args;
+  requireValue(
+    directory && bridgesFile && relayFile && [directory, bridgesFile, relayFile].every(file => !file.startsWith('--')),
+    usage,
+  );
   const overrides: LocalNameOverrides = {};
   const names = {
     '--registration-fee': 'registrationFee',
@@ -85,12 +91,18 @@ export function parseLocalRootArgs(args: string[]): {
       overrides[name] = amount;
     }
   }
-  return { directory: directory!, bridgesFile: bridgesFile!, overrides };
+  return { directory: directory!, bridgesFile: bridgesFile!, relayFile: relayFile!, overrides };
 }
 
-// The tag of the local bridges on a chain. Overrides change it, so each set of terms gets its own units and workspace.
-export function localTag(bridgesBytes: Uint8Array, genesisHash: string, overrides: LocalNameOverrides): string {
-  const hash = createHash('sha256').update(bridgesBytes).update(genesisHash);
+// The tag of the local bridges and relay deployment on a chain. Overrides change it, so each set of terms gets its own
+// units and workspace.
+export function localTag(
+  bridgesBytes: Uint8Array,
+  genesisHash: string,
+  relay: RelaySeed,
+  overrides: LocalNameOverrides,
+): string {
+  const hash = createHash('sha256').update(bridgesBytes).update(genesisHash).update(JSON.stringify(relay));
   if (Object.keys(overrides).length > 0) {
     hash.update(JSON.stringify([overrides.registrationFee, overrides.registrationMin, overrides.domainOwner]));
   }
@@ -140,7 +152,8 @@ function writeLocalEnvironment(
 ): void {
   const profiles = path.join(directory, 'profiles');
   const seeds = path.join(directory, 'deployments/seeds', environment);
-  for (const dir of [profiles, ...['forwarding-tables', 'name-cores', 'fees'].map(kind => path.join(seeds, kind))]) {
+  const kinds = ['forwarding-tables', 'name-cores', 'fees', 'relays'];
+  for (const dir of [profiles, ...kinds.map(kind => path.join(seeds, kind))]) {
     mkdirSync(dir, { recursive: true });
   }
   writeJson(path.join(profiles, `${environment}.json`), {
@@ -153,7 +166,8 @@ function writeLocalEnvironment(
     oxide: { site: 'https://localhost/' },
   });
   writeJson(path.join(seeds, 'forwarding-tables', `${ids.forwardingTable}.json`), { beneficiaryRow: feeKey });
-  const fees = (sweepTip: string) => ({ sweepTip, beneficiaryFee: '0' });
+  // A row pays its whole fee to the beneficiary. A registration pays the fee of its terms and nothing on top.
+  const fees = (beneficiaryFee: string) => ({ sweepTip: '0', beneficiaryFee });
   const template = record(
     parseJson(readFileSync(path.join(root, 'environments/deployments/seeds/v6-dev/name-cores/nc.json')), 'seed'),
     'v6-dev name-core seed',
@@ -169,7 +183,7 @@ function writeLocalEnvironment(
             .sort()
             .map(key => [key, fees('250000000000000000')]),
         ),
-        registration: { [feeKey]: fees('500000000000000000') },
+        registration: { [feeKey]: fees('0') },
         add_passkey: { [feeKey]: fees('350000000000000000') },
       },
       ...(overrides.registrationMin && { registrationMin: overrides.registrationMin }),
@@ -178,8 +192,19 @@ function writeLocalEnvironment(
   });
 }
 
-// The local fees: they pool the rollup's fee asset and fund the local ClaimFPC. The stand-in jar factory creates their
-// jar, and the setter reads the local ETH/USD feed. The pool terms are v6-dev's, active until 2100.
+// The terms of each local funder: 100,000 AZTEC a day above a minimum of 1,000, a reserve of 100,000 and a year of
+// idle time, until 2100.
+const localPoolTerms = {
+  minFundableBalance: '1000000000000000000000',
+  amountPerPeriod: '100000000000000000000000',
+  period: '86400',
+  idleTimeout: '31536000',
+  activeUntil: '4102444800',
+  reserve: '100000000000000000000000',
+};
+
+// The local fees: they pool the rollup's fee asset and fund the local ClaimFPC and its relay balance. The stand-in jar
+// factory creates their jar, and the setter reads the local ETH/USD feed with the release value of v6-dev.
 function writeLocalFees(
   directory: string,
   id: string,
@@ -197,7 +222,8 @@ function writeLocalFees(
     rollupVersion,
     claimFpc,
     feeAsset,
-    pool: { ...record(template.pool, 'v6-dev fees pool'), activeUntil: '4102444800' },
+    pool: localPoolTerms,
+    relayPool: localPoolTerms,
     converter: {
       factoryAddress: factory.address,
       factoryCodeHash: factory.codeHash,
@@ -208,17 +234,19 @@ function writeLocalFees(
   });
 }
 
-// run_local_root OUTPUT_DIR LOCAL_BRIDGES_JSON: deploys zk.money's Etherplan root on the L1 of a local Aztec network,
-// for the bridges that Oxide's run_local_bridges deployed there (its local-bridges.json): the gadgets of each bridge,
-// the channel, the accounts, the fees, a forwarding table that lists every bridge, and a name core. The first Anvil account
-// deploys the contracts and owns them, as in Oxide's local run. ETH_RPC_URL and AZTEC_NODE_URL default to the ports of
-// `aztec start --local-network`. It uses no AWS account, no catalog and no Etherplan backend. A run again with the
-// same local-bridges.json on the same chain deploys nothing new. It writes the local environment it derived and
-// root.ethpvars to OUTPUT_DIR, and local-root.json with the address of each contract. --registration-fee and
-// --registration-min set the name core's terms in the fee token's base units, and --domain-owner the NameRegistry's
+// run_local_root OUTPUT_DIR LOCAL_BRIDGES_JSON LOCAL_RELAY_JSON: deploys zk.money's Etherplan root on the L1 of a local
+// Aztec network, for the bridges that Oxide's run_local_bridges deployed there (its local-bridges.json): the gadgets of
+// each bridge, the channel, the accounts, the fees, a forwarding table that lists every bridge, and a name core.
+// LOCAL_RELAY_JSON is a relay seed: it names aztec-relay's contracts on that L1 and its ledger on the L2. The root
+// verifies the L1 contracts, and the run does not read the ledger, so the L2 can deploy it later. The first Anvil
+// account deploys the contracts and owns them, as in Oxide's local run. ETH_RPC_URL and AZTEC_NODE_URL default to the
+// ports of `aztec start --local-network`. It uses no AWS account, no catalog and no Etherplan backend. A run again with
+// the same local-bridges.json and relay seed on the same chain deploys nothing new. It writes the local environment it
+// derived and root.ethpvars to OUTPUT_DIR, and local-root.json with the address of each contract. --registration-fee
+// and --registration-min set the name core's terms in the fee token's base units, and --domain-owner the NameRegistry's
 // domain owner, which signs registration terms.
 export async function runLocalRoot(args: string[]): Promise<void> {
-  const { directory, bridgesFile, overrides } = parseLocalRootArgs(args);
+  const { directory, bridgesFile, relayFile, overrides } = parseLocalRootArgs(args);
   const out = requireIgnoredOutput(directory, 'local root directory');
   mkdirSync(out, { recursive: true });
   const bridgesBytes = readFileSync(bridgesFile);
@@ -279,9 +307,10 @@ export async function runLocalRoot(args: string[]): Promise<void> {
       { ...localBridges[key]!, underlyingCodeHash: liveCodeHash(localBridges[key]!.underlying, rpc) },
     ]),
   );
-  // Each set of local bridges on each chain gets its own unit IDs and Etherplan workspace: a run again with the same
-  // bridges reuses what the last one deployed, and a run with new bridges deploys a new set.
-  const tag = localTag(bridgesBytes, chain.genesisHash, overrides);
+  // Each set of local bridges and each relay deployment on each chain gets its own unit IDs and Etherplan workspace: a
+  // run again with the same ones reuses what the last one deployed, and a run with new ones deploys a new set.
+  const relay = parseRelaySeed(parseJson(readFileSync(relayFile), 'local relay seed'));
+  const tag = localTag(bridgesBytes, chain.genesisHash, relay, overrides);
   const workspace = `local-${tag}`;
   const ids: UnitIds = {
     channel: `chn-${tag}`,
@@ -295,6 +324,8 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   writeLocalEnvironment(environments, ids, chain, bridgeFacts, feeKey, overrides);
   process.env.ZKMONEY_ENVIRONMENTS_DIR = environments;
   process.env.TARGET_ENVIRONMENT = environment;
+  // The local fees read the relay seed as an environment's fees read a checked-in one.
+  writeJson(relaySeedFile(environment, ids.fees), relay);
 
   const priceFeed = deployOnce(rpc, 'MockV3Aggregator', [8, priceFeedAnswer]);
   const pins = record(parseJson(readFileSync(contractPins), 'contract pins'), 'contract pins');

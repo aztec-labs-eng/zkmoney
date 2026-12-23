@@ -8,8 +8,10 @@ import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.j
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
 import { featureInputs } from '../feature/prepare_feature_inputs.js';
-import { feesInputs, feesJar } from '../fees/fees.js';
+import { feesInputs, feesJar, requireFunderTerms } from '../fees/fees.js';
+import { pinnedRelayLedgerClassId, requireRelayLedger } from '../fees/relay_seed.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
+import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
   address,
   cleanCommit,
@@ -247,6 +249,12 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       feePool: stringField(measuredFees.feePool, 'FeePool address', address),
     },
   );
+  // The root verifies the relay contracts on the L1 only, so the ledger is read on the L2 here.
+  await requireRelayLedger(
+    deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL')),
+    fees.relay,
+    pinnedRelayLedgerClassId(),
+  );
   const tables = Object.fromEntries(
     Object.entries(tableIds).map(([key, id]) => [
       key,
@@ -313,6 +321,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     variables,
     common,
     features,
+    fees,
     evidence: {
       environment,
       selection,
@@ -451,6 +460,16 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
         measured.thresholdSetter.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main &&
         measured.feePool.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feePool').main,
       "the fee jar's releaser was found for other addresses than the root deploys",
+    );
+    // The root leaves a funder that the FeePool lists as it is, so a seed with other terms for it stops here.
+    requireFunderTerms(
+      prepared.fees,
+      {
+        feePool: measured.feePool,
+        fpcFunderFeePool: moduleContractAddresses(spec, resources, 'fees', 'fpcFunderFeePool').main!,
+        relayFunderFeePool: moduleContractAddresses(spec, resources, 'fees', 'relayFunderFeePool').main!,
+      },
+      l1Rpc(),
     );
     if (prepared.evidence.nameCore)
       requireModulePins(

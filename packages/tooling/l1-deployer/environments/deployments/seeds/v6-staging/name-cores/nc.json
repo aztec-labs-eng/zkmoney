@@ -7,32 +7,32 @@
     "sweepFees": {
       "deposit": {
         "dai": {
-          "sweepTip": "250000000000000000",
-          "beneficiaryFee": "150000000000000000"
+          "sweepTip": "0",
+          "beneficiaryFee": "400000000000000000"
         },
         "susds": {
-          "sweepTip": "250000000000000000",
-          "beneficiaryFee": "134000000000000000"
+          "sweepTip": "0",
+          "beneficiaryFee": "384000000000000000"
         },
         "steakusdc": {
-          "sweepTip": "250000000000000000",
-          "beneficiaryFee": "144000000000000000"
+          "sweepTip": "0",
+          "beneficiaryFee": "394000000000000000"
         },
         "weth": {
-          "sweepTip": "170000000000000",
-          "beneficiaryFee": "100000000000000"
+          "sweepTip": "0",
+          "beneficiaryFee": "270000000000000"
         }
       },
       "registration": {
         "dai": {
-          "sweepTip": "500000000000000000",
+          "sweepTip": "0",
           "beneficiaryFee": "0"
         }
       },
       "add_passkey": {
         "dai": {
-          "sweepTip": "350000000000000000",
-          "beneficiaryFee": "0"
+          "sweepTip": "0",
+          "beneficiaryFee": "350000000000000000"
         }
       }
     }
