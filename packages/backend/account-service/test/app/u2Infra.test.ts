@@ -153,6 +153,7 @@ describe("freeze kill-switch", () => {
         keyId: "d",
         nameHash: `0x${"11".repeat(32)}`,
         userAddress: ADDR,
+        nonce: `0x${"00".repeat(31)}07`,
       })
       const signStatus = await requestStatus(`${base}/domain/sign`, {
         method: "POST",

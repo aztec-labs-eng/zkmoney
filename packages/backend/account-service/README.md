@@ -36,7 +36,7 @@ that authorizes an L1 account to claim an oxide `Registry` name, plus the operat
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key
   material, no replay counter (the preimage already binds the signature to one exact
-  `(nameHash, userAddress)` pair).
+  `(nameHash, userAddress, nonce)`).
 
 **Removed**: the a1 gasless-onboarding stack (Pimlico +
 self-mode paymaster/bundler, the op-shape allowlist, the per-subject sponsorship-quota ledger, the
@@ -109,10 +109,10 @@ sequenceDiagram
   participant DB as Postgres
 
   Note over App: Derive the bootstrap key from the wallet secret, predict the account, compose nameHash
-  App->>AS: POST domain sign with keyId, nameHash, userAddress (bootstrap-key signature over the preimage)
+  App->>AS: POST domain sign with keyId, nameHash, userAddress, nonce (bootstrap-key signature over the preimage)
   AS->>DB: checkAndReserve — blocklist, then the global name_reservations lock
   Note over AS,DB: blocked -> 403 reason name_blocked; held by another subject -> 409 reason name_reserved
-  AS->>DB: reserve domain_claims — one live claim per device and name
+  AS->>DB: reserve domain_claims — one live claim per device and name, under the request's nonce
   AS->>AS: sign the EIP-712 NameClaim with the domainOwner key
   AS->>DB: finalize — stored claim replays free while in window
   AS->>DB: getOrCreateTerms — the reduced schedule while the cap has room, the standard one after
@@ -128,6 +128,7 @@ Load-bearing details:
   claims. The exhausted refusal is a 429 carrying `reason: claim_attempts_exhausted` — distinct from
   the route limiter's 429, since only the exhausted class may terminal-fail a client-side
   registration.
+- **The wallet picks the claim's nonce.** The body carries it as a 0x 32-byte hex string: a non-zero BN254 field element, because ClaimFPC's NameClaim gate admits only a nonce that commits to the L2 address it subscribes. The service signs that nonce and no other. No two rows of `domain_claims` hold one nonce (`domain_claims_nonce_idx`), so nobody gets a second signature over a pending nonce to burn on L1 before its holder registers. The refusal is a 409 carrying `reason: claim_nonce_taken`, and it stands until the retention sweep deletes the holder's row, a day past the claim's deadline. It comes before `claim_inflight` and `claim_attempts_exhausted`, so a wallet that tries its nonces in turn reaches the one its own claim holds. A repeat under the stored nonce replays the claim, or signs it again with a fresh deadline once it lapsed. A repeat under another nonce re-reserves the name under it and spends an attempt: the row keeps the nonces it replaced and is refused them, so a replayed request cannot move it back.
 - **The global reservation is the scarce resource across devices.** `name_reservations` holds one
   row per name, refreshed atomically for the same holder or handed to a new one once its deadline
   lapses.
@@ -221,7 +222,7 @@ curl -s localhost:5060/health
 curl -s localhost:5060/domain/info
 curl -s -X POST localhost:5060/domain/sign \
   -H 'content-type: application/json' \
-  -d '{"keyId":"dev","nameHash":"0x...","userAddress":"0x..."}'
+  -d '{"keyId":"dev","nameHash":"0x...","userAddress":"0x...","nonce":"0x..."}'
 ```
 
 Under `IS_TEST_MODE=true` the credential gate is bypassed; outside test mode `/domain/sign` requires
