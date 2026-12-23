@@ -114,6 +114,8 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, errors, { pa
       WALLET_TOKEN_SYMBOL,
     )
   }
+  // No sync runs here, so the seeded balance is the first: the sponsored rail is read after it.
+  if (verified) session.milestones.mark("firstBalance")
   // `?requestsFixture=sent`: only the demo's own requests, so Requests' Received side is empty.
   if (query.get("requestsFixture") === "sent") {
     for (const request of demoRequests(Date.now(), config.network))
