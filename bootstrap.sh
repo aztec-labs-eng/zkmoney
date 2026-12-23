@@ -106,10 +106,10 @@ function oxide_build_patterns {
 function e2e_world_patterns {
   printf '%s\n' "${roots[@]}" '^packages/' '!^packages/web-wallet(-desktop)?/' "${not_inputs[@]}"
 }
-# What e2e-runtime builds from (scripts/e2e-world/prepare.sh): the vendored oxide tree and the contract artifacts. A
-# change elsewhere in packages/ reuses it.
+# What e2e-runtime builds from (scripts/e2e-world/prepare.sh and aztec-relay-build's build:relayer): the vendored
+# oxide and aztec-relay trees and the contract artifacts. A change elsewhere in packages/ reuses it.
 function e2e_runtime_patterns {
-  printf '%s\n' "${roots[@]}" '^packages/contracts/' '^packages/oxide-build/' \
+  printf '%s\n' "${roots[@]}" '^packages/contracts/' '^packages/oxide-build/' '^packages/aztec-relay-build/' \
     '^packages/tooling/sandbox-env/(package\.json|scripts/e2e-world/prepare\.sh)' \
     "${not_inputs[@]}" "${not_built[@]}"
 }
@@ -292,22 +292,33 @@ function web_deps {
 }
 
 # What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the oxide test contract it extracts
-# from Oxide's pins (scripts/e2e-world/prepare.sh).
+# from Oxide's pins (scripts/e2e-world/prepare.sh), and aztec-relay's relayer with the RelayLedger bindings it reads
+# (aztec-relay-build's build:relayer).
 function e2e_runtime_outputs {
-  local njs=vendor/oxide/yarn-project/noir-contracts.js
-  # Everything its codegen writes: the artifacts dest imports, the generated sources and the cache, not just dest.
-  echo $njs/dest $njs/artifacts $njs/src $njs/codegenCache.json
-  echo vendor/oxide/yarn-project/node_modules/@aztec-labs/builder
+  local yp njs
+  for yp in vendor/oxide/yarn-project vendor/aztec-relay/yarn-project; do
+    njs=$yp/noir-contracts.js
+    # Everything its codegen writes: the artifacts dest imports, the generated sources and the cache, not just dest.
+    echo $njs/dest $njs/artifacts $njs/src $njs/codegenCache.json
+    echo $yp/node_modules/@aztec-labs/builder
+  done
   local p
   for p in passkey_test_account_contract oxide_token_contract broadcaster_contract; do
     echo "vendor/oxide/noir-projects/$p/target"
   done
+  echo vendor/aztec-relay/noir-projects/relay_ledger_contract/target
+  echo vendor/aztec-relay/yarn-project/relayer/dest
 }
 function build_e2e_runtime {
   packages/tooling/sandbox-env/scripts/e2e-world/prepare.sh
+  pnpm --filter @obsidion/aztec-relay-build build:relayer
 }
 function e2e_runtime {
   cached e2e-runtime "${E2E_RUNTIME_HASH:-$(hash_of e2e_runtime_patterns)}" build_e2e_runtime e2e_runtime_outputs
+  # As in oxide_build: a restored dest is older than this checkout's sources, and build-aztec-relay.mjs would compile
+  # it again beside the tests.
+  find vendor/aztec-relay/yarn-project/noir-contracts.js/dest vendor/aztec-relay/yarn-project/relayer/dest \
+    -type f -exec touch {} +
 }
 
 # The packages of the E2E world's resolver that web-deps does not build. The world runs the resolver from its source,

@@ -6,6 +6,7 @@ packages:
   - packages/passkey-web
   - packages/contracts
   - packages/oxide-build
+  - packages/aztec-relay-build
   - packages/l1-contracts
   - packages/sdk
   - packages/front-core
@@ -93,7 +94,7 @@ packages:
   - vendor/aztec-relay/yarn-project/relay-lib
   - vendor/aztec-relay/yarn-project/l1-contracts
   - vendor/aztec-relay/yarn-project/oxide
-  # aztec-relay's relayer and the RelayLedger bindings it reads, for the local sandbox and @obsidion/app-e2e only.
-  # `@obsidion/aztec-relay-build`'s `build:relayer` builds them. aztec-relay's e2e suite stays out.
+  # aztec-relay's relayer and the RelayLedger bindings it reads, for the local sandbox and the sandbox suites that run a
+  # relayer. `@obsidion/aztec-relay-build`'s `build:relayer` builds them. aztec-relay's e2e suite stays out.
   - vendor/aztec-relay/yarn-project/noir-contracts.js
   - vendor/aztec-relay/yarn-project/relayer

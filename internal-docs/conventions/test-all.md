@@ -90,13 +90,13 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 
 | Target | Builds | Cached by |
 | --- | --- | --- |
-| `deps` | `vendor/oxide` (with `OXIDE_SUBMODULE_PAT`, through `CI3_PASS_ENV`), `node_modules`, Playwright's browser | the lockfile |
+| `deps` | `vendor/oxide` and `vendor/aztec-relay` (with `OXIDE_SUBMODULE_PAT`, through `CI3_PASS_ENV`), `node_modules`, Playwright's browser | the lockfile |
 | `desktop-deps` | the desktop app's own `npm ci` | its lockfile |
 | `contracts` | the compiled contracts | `.github/scripts/noir-cache.mjs`'s keys |
-| `oxide-build` | the vendored oxide packages the workspace imports: L1 contracts and ABIs, each package's `dest`, the refund circuits | the `vendor/oxide` pin and `packages/oxide-build` |
+| `oxide-build` | the vendored oxide and aztec-relay packages the workspace imports: L1 contracts and ABIs, each package's `dest`, the refund circuits | the `vendor/oxide` and `vendor/aztec-relay` pins, `packages/oxide-build` and `packages/aztec-relay-build` |
 | `web-deps` | `pnpm build:web-deps` but `oxide-build`: the workspace packages' dists | its closure's sources |
 | `app-builds` | the other web apps' production builds: auth-web, docs, and marketing-web; nothing reads them | their sources and `web-deps`' |
-| `e2e-runtime` | `@oxide/noir-contracts.js`, the resolver and relayer runtimes | `vendor/oxide`, `packages/contracts`, and sandbox-env's prepare script, resolver and relayer |
+| `e2e-runtime` | `@oxide/noir-contracts.js`, aztec-relay's relayer and its RelayLedger bindings, the resolver and relayer runtimes | `vendor/oxide`, `vendor/aztec-relay`, `packages/contracts`, `packages/aztec-relay-build`, and sandbox-env's prepare script, resolver and relayer |
 | `e2e-world` | the world snapshot each E2E test restores | every package but the wallet |
 | `wallet-dist` | the wallet built against the world | the world's inputs and the wallet |
 
