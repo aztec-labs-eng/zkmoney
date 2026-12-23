@@ -191,18 +191,9 @@
   display: inline-flex;
 }
 
+/* The phone bar keeps one button; Create account is in the open menu there. */
 .nav__create {
   display: none;
-  opacity: 0;
-  transform: translateY(4px);
-  pointer-events: none;
-  transition: opacity 0.25s ease, transform 0.25s ease;
-}
-
-.nav__create.is-visible {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
 }
 
 .nav__toggle {
@@ -362,13 +353,19 @@
     font-size: 15px;
   }
 
-  .nav__create:not(.is-visible) {
-    display: none;
-  }
-
   .nav__toggle,
   .nav__menu {
     display: none;
+  }
+}
+
+/* Two buttons at the full 146px would meet the section links on a narrow desktop. */
+@media (min-width: 900px) and (max-width: 1099px) {
+  .nav__sign-in,
+  .nav__create {
+    width: auto;
+    padding-inline: 16px;
+    font-size: 14px;
   }
 }
 

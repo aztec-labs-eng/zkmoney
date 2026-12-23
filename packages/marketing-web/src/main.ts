@@ -14,11 +14,10 @@ const toggle = document.querySelector<HTMLButtonElement>("[data-nav-toggle]")
 const menu = document.querySelector<HTMLElement>("[data-nav-menu]")
 const close = document.querySelector<HTMLButtonElement>("[data-nav-close]")
 const hero = document.querySelector<HTMLElement>(".hero")
-const navCreate = nav?.querySelector<HTMLElement>("[data-nav-create]")
-const menuCreate = menu?.querySelector<HTMLElement>("[data-menu-create]")
 
 // The hero carries its own nav. A compact copy slides in once the hero scrolls away, light over
-// light sections and dark over the night ones, like the prototype.
+// light sections and dark over the night ones, like the prototype. Both carry Sign in and Create
+// account from the first paint, so nothing in them changes when the compact bar arrives.
 const topbar = document.createElement("div")
 topbar.className = "topbar"
 topbar.inert = true
@@ -33,26 +32,6 @@ const topToggle = topbar.querySelector<HTMLButtonElement>("[data-nav-toggle]")
 const toggles = [toggle, topToggle].filter(Boolean) as HTMLButtonElement[]
 
 mountMetrics(document)
-
-// The hero has one CTA. Its nav equivalent appears only after the hero leaves the viewport; the
-// compact bar's clone carries the same state. `inert` keeps the hidden CTA out of focus order.
-const heroCreate = [navCreate, topbar.querySelector<HTMLElement>("[data-nav-create]")].filter(
-  Boolean,
-) as HTMLElement[]
-const createLinks = [...heroCreate, menuCreate].filter(Boolean) as HTMLElement[]
-function setNavCreate(show: boolean) {
-  for (const link of createLinks) {
-    link.classList.toggle("is-visible", show)
-    link.inert = !show
-    if (show) link.removeAttribute("aria-hidden")
-    else link.setAttribute("aria-hidden", "true")
-  }
-}
-if (hero) {
-  new IntersectionObserver(([entry]) => setNavCreate(!entry.isIntersecting), {
-    threshold: 0,
-  }).observe(hero)
-}
 
 // The phone menu covers the page, so the page behind it stops scrolling while it is open.
 let lastToggle = toggle
