@@ -49,9 +49,9 @@ export const RELAY_GAS_LIMITS = {
   RELAY_FUNDING: 170_000n,
   RELAY_FUNDING_CAP: 300_000n,
 
-  // `OxideWithdrawer.withdraw()`, by the payout the user's payload builds. No limit covers a move
-  // into or out of the steakUSDC vault: the pinned fork lacks the state that vault's deposits and
-  // redeems read.
+  // `OxideWithdrawer.withdraw()`, by the payout the user's payload builds. A move into or out of
+  // the steakUSDC vault walks the vault's market queues, so its gas moves when the vault's curator
+  // changes them.
   WITHDRAWAL_DAI: 255_000n,
   WITHDRAWAL_USDC: 385_000n,
   WITHDRAWAL_USDT: 510_000n,
@@ -60,10 +60,14 @@ export const RELAY_GAS_LIMITS = {
   WITHDRAWAL_USDT_WITH_GAS: 895_000n,
   WITHDRAWAL_ETH_FROM_DAI: 610_000n,
   WITHDRAWAL_ETH_FROM_WETH: 320_000n,
-  WITHDRAWAL_SAVINGS_ENTRY: 805_000n,
-  WITHDRAWAL_SAVINGS_EXIT: 800_000n,
+  WITHDRAWAL_SAVINGS_ENTRY: 840_000n,
+  WITHDRAWAL_SAVINGS_EXIT: 830_000n,
+  WITHDRAWAL_STEAKUSDC_ENTRY: 1_110_000n,
+  WITHDRAWAL_STEAKUSDC_EXIT: 1_115_000n,
+  WITHDRAWAL_SWAP_SUSDS_TO_STEAKUSDC: 1_495_000n,
+  WITHDRAWAL_SWAP_STEAKUSDC_TO_SUSDS: 1_510_000n,
   WITHDRAWAL_BRIDGE_OUT_USDT: 605_000n,
-  WITHDRAWAL_CAP: 1_350_000n,
+  WITHDRAWAL_CAP: 2_300_000n,
 
   // The frozen portal's refunds, with the proof verifier's gas.
   MIGRATION_FROZEN_NOTES_ONE_NOTE: 2_825_000n,

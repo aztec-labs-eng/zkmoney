@@ -120,6 +120,10 @@ export type MeasuredRelease =
   | "ETH_FROM_WETH"
   | "SAVINGS_ENTRY"
   | "SAVINGS_EXIT"
+  | "STEAKUSDC_ENTRY"
+  | "STEAKUSDC_EXIT"
+  | "SWAP_SUSDS_TO_STEAKUSDC"
+  | "SWAP_STEAKUSDC_TO_SUSDS"
   | "BRIDGE_OUT_USDT"
 
 /**
