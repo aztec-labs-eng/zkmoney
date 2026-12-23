@@ -32,6 +32,10 @@ export const copy = {
   checkEveryChoices: { 20: "Every 20 minutes", 60: "Every hour", 180: "Every 3 hours" },
   checkEveryNote:
     "How often to sync wallet in the background. Faster uses more battery.",
+  // Proposed copy, pending review: the daily digest's switch and its caption.
+  dailyDigest: "Daily summary",
+  dailyDigestNote:
+    "Each morning, a notification with your payments in and out and what your Savings earned the day before.",
   privacy: "Privacy",
   hideBalance: "Hide balance",
   usageData: "Share usage data",

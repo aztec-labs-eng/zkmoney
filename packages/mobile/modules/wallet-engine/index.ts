@@ -102,6 +102,13 @@ declare class WalletEngineModule extends NativeModule<Events> {
   checkEvery?(): number
   /** Keeps how often the background check runs, from the app's next leave. */
   setCheckEvery?(minutes: number): void
+  /**
+   * Whether the daily digest is on: each morning, a notification with the last day's payments in
+   * and out and what Savings earned. On until Settings turns it off. Absent on platforms without it.
+   */
+  dailyDigest?(): boolean
+  /** Turns the daily digest on or off. */
+  setDailyDigest?(on: boolean): void
   /** The app's version and build number: its bundle's on iOS, its package's on Android. */
   appVersion(): { version: string; build: string }
   /**
