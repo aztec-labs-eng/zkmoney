@@ -13,6 +13,7 @@ import {
   sendPlan,
   type WithdrawScreenSession,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
+import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
 import {
   selectKeepOpenNotice,
   userPartOver,
@@ -134,6 +135,7 @@ function wallet({
     return {}
   }
   const session = openTestSession({
+    accountRecord: {},
     credential: answered(credential),
     wallet: {
       networkId: "0xnet",
@@ -156,7 +158,11 @@ function wallet({
     session,
     asked,
     send: (plan: WithdrawPlan, onStage: (stage: WithdrawStage) => void = () => {}) =>
-      sendPlan(session as WithdrawScreenSession, async () => allowance)(plan, screener, onStage),
+      sendPlan(
+        session as WithdrawScreenSession,
+        withdrawVerifiedCeiling(session),
+        async () => allowance,
+      )(plan, screener, onStage),
     /** The stored withdrawals in the order they began, each with its Operation's state. */
     withdrawals: async () =>
       [...(await session.withdrawals.all())]

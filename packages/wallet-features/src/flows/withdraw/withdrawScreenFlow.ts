@@ -42,6 +42,7 @@ import {
   type WithdrawSession,
   type WithdrawStage,
 } from "./withdrawGateway"
+import type { ReadVerifiedCeiling } from "./withdrawalGate"
 import { submitWithdrawalInParts } from "./withdrawalRun"
 import {
   CENT,
@@ -160,9 +161,13 @@ export function withdrawInitial(
   }
 }
 
-/** The gateway a plan's route takes. `readAllowance` is the chain read, which tests replace. */
+/**
+ * The gateway a plan's route takes. Without `verifiedCeiling` the published limit applies.
+ * `readAllowance` is the chain read, which tests replace.
+ */
 export function sendPlan(
   session: WithdrawScreenSession,
+  verifiedCeiling?: ReadVerifiedCeiling,
   readAllowance?: typeof readClaimFpcAllowance,
 ) {
   return (
@@ -171,7 +176,7 @@ export function sendPlan(
     onStage: (stage: WithdrawStage) => void,
     onPart?: (record: WithdrawalRecord) => void,
   ): Promise<WithdrawalRecord> => {
-    const deps = { screener, session }
+    const deps = { screener, session, verifiedCeiling }
     const { route } = plan
     const recipient = {
       recipient: plan.recipient,
@@ -218,12 +223,13 @@ export function withdrawFlowDeps(
   session: WithdrawScreenSession,
   initial: WithdrawState,
   signing?: ReadonlyStore<boolean>,
+  verifiedCeiling?: ReadVerifiedCeiling,
 ): WithdrawFlowDeps {
   const { contacts, page } = session
   return {
     initial,
     signing,
-    send: sendPlan(session),
+    send: sendPlan(session, verifiedCeiling),
     auth: session.auth,
     passkey: page.platform.passkey,
     platform: page.platform,

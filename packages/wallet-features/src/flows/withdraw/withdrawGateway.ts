@@ -87,7 +87,7 @@ import { usdBalance } from "../../format"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
-import { assertWithdrawalAllowed, type WithdrawalGateSession } from "../withdrawalGate"
+import { assertWithdrawalAllowed, type ReadVerifiedCeiling } from "./withdrawalGate"
 
 const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
@@ -301,14 +301,10 @@ export interface WithdrawAuth {
   sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
 }
 
-/**
- * The session a withdrawal runs in: its credential, its sponsorship parts, its page's prover and
- * chain reads, and its passkey.
- */
+/** The session a withdrawal runs in: its sponsorship parts, its page's prover and chain reads, and its passkey. */
 export type WithdrawSession = Session &
   SponsorParts & {
-    page: Pick<Page, "platform" | "prover" | "config"> &
-      WithdrawalGateSession["page"] & { chain: WithdrawChain }
+    page: Pick<Page, "platform" | "prover" | "config"> & { chain: WithdrawChain }
     auth: WithdrawAuth
     oweFpcRefuel: (fpc: FpcRefuelTarget) => void
   }
@@ -316,6 +312,8 @@ export type WithdrawSession = Session &
 export interface WithdrawDeps {
   screener: AddressScreener
   session: WithdrawSession
+  /** The account's verified limit; without it the published one applies. */
+  verifiedCeiling?: ReadVerifiedCeiling
 }
 export type WithdrawKit = WithdrawDeps & AccountKit
 
@@ -729,7 +727,7 @@ async function submitSponsoredWithdrawalFlow(
 ): Promise<WithdrawalRecord> {
   onStage("building")
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
-  await assertWithdrawalAllowed(deps.session, amount, receiveAsset === "DAI")
+  await assertWithdrawalAllowed(deps, amount, receiveAsset === "DAI")
   const ctx = await burnContext(kit, recipient)
   const leg = await planPayoutLeg(
     deps.session.page.chain,

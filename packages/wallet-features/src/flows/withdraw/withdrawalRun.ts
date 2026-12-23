@@ -36,16 +36,16 @@ import {
   type WithdrawStage,
 } from "./withdrawGateway"
 import type { WithdrawPlan } from "./withdrawQuoteView"
-import { assertWithdrawalAllowed, type WithdrawalGateSession } from "../withdrawalGate"
+import { assertWithdrawalAllowed, type WithdrawalGateDeps } from "./withdrawalGate"
 
 /** Refuses a plan over the account's limit, or whose parts are not what the network takes now. */
 async function assertPartsAllowed(
-  session: WithdrawalGateSession,
+  deps: WithdrawalGateDeps,
   { burnAtomic, route }: WithdrawPlan,
   parts: WithdrawalParts,
 ): Promise<void> {
   const direct = route.kind === "direct"
-  const cap = await assertWithdrawalAllowed(session, burnAtomic, direct, parts.larger)
+  const cap = await assertWithdrawalAllowed(deps, burnAtomic, direct, parts.larger)
   const now = withdrawalParts(burnAtomic, cap)
   const sizes = ["count", "larger", "largerCount", "smaller"] as const
   if (sizes.some((size) => now?.[size] !== parts[size])) throw withdrawalLimitRefusal("protocol")
@@ -110,7 +110,7 @@ export function submitWithdrawalInParts(
     onStage("building")
     const kit = { ...deps, ...(await accountKitOf(deps.session)) }
     const amounts = partAmounts(parts)
-    await assertPartsAllowed(deps.session, plan, parts)
+    await assertPartsAllowed(deps, plan, parts)
     await assertAllowanceCovers(kit, amounts.length, readAllowance)
     const ctx = await burnContext(kit, plan.recipient)
     const l1 = deps.session.page.chain.l1Client()
