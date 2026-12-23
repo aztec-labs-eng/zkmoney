@@ -3,6 +3,7 @@
  */
 import { defineChain, http, type Chain } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
+import chainsCopy from "../chains.copy"
 
 /** A chain the profile's Across bridge names: its id, its name and its RPC. */
 export interface AcrossChainProfile {
@@ -61,6 +62,17 @@ export function bridgeChainFor(chain: AcrossChainProfile): Chain {
 export function acrossBridge<B>(config: { features: { across?: B } }): B | undefined {
   return config.features.across
 }
+
+/** A chain's name: Ethereum for the L1, else the name the profile's bridge gives it. */
+export const networkNameOf =
+  (config: {
+    l1ChainId: number
+    features: { across?: { chains: readonly AcrossChainProfile[] } }
+  }) =>
+  (chainId: number): string =>
+    chainId === config.l1ChainId
+      ? chainsCopy.ethereum
+      : acrossBridge(config)?.chains.find((c) => c.chainId === chainId)?.name ?? `${chainId}`
 
 /** Every chain a connected wallet may be asked to sign on: the L1, then the bridge's. */
 export function walletChains(config: {

@@ -233,11 +233,64 @@ function bridgeChainClients(
     if (!client) {
       const chain = acrossBridge(config)?.chains.find((c) => c.chainId === chainId)
       if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
-      client = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
+      client = createPublicClient({
+        chain: bridgeChainFor(chain),
+        transport: http(undefined, { batch: true }),
+      })
       clients.set(chainId, client)
     }
     return client
   }
+}
+
+/** An address's activity on one of the bridge's chains; `active` is undefined when no read told. */
+export interface ChainActivity {
+  chainId: number
+  active?: boolean
+}
+
+/** Tempo has no native coin: every address reads the same placeholder balance there. */
+const NO_NATIVE_BALANCE: readonly number[] = [4217]
+
+/** How long an address's activity on the bridge's chains is kept before it is read again. */
+const CHAIN_ACTIVITY_STALE_MS = 5 * 60_000
+
+type ActivityChain = {
+  chainId: number
+  in: readonly { address?: string }[]
+  out?: readonly { address?: string }[] | undefined
+}
+
+/**
+ * Whether `address` sent from, or holds the gas coin or a listed token on, `chain`: true once any
+ * read finds one, false once every read finds none, else undefined.
+ */
+export async function chainActivity(
+  client: Pick<PublicClient, "getTransactionCount" | "getBalance" | "readContract">,
+  chain: ActivityChain,
+  address: Address,
+): Promise<boolean | undefined> {
+  const tokens = new Set(
+    [...chain.in, ...(chain.out ?? [])].flatMap((t) => (t.address ? [lower(t.address)] : [])),
+  )
+  const reads = await Promise.allSettled([
+    client.getTransactionCount({ address }).then((nonce) => nonce > 0),
+    ...(NO_NATIVE_BALANCE.includes(chain.chainId)
+      ? []
+      : [client.getBalance({ address }).then((balance) => balance > 0n)]),
+    ...[...tokens].map((token) =>
+      client
+        .readContract({
+          address: token as Address,
+          abi: erc20Abi,
+          functionName: "balanceOf",
+          args: [address],
+        })
+        .then((balance) => balance > 0n),
+    ),
+  ])
+  if (reads.some((r) => r.status === "fulfilled" && r.value)) return true
+  return reads.every((r) => r.status === "fulfilled") ? false : undefined
 }
 
 /**
@@ -362,6 +415,7 @@ export interface PageLoaders {
   originBalance: (chainId: number, token: Address, account: Address) => Promise<bigint>
   originToken: (chainId: number, token: Address) => Promise<OriginTokenFacts>
   l1AddressActivity: (address: Address) => Promise<L1AddressActivity>
+  otherChainActivity: (address: Address) => Promise<readonly ChainActivity[]>
   etherfiVerdict: (address: Address) => Promise<EtherfiAddressVerdict>
   screening: (address: string, chainId?: number) => Promise<ScreeningVerdict>
   ensAddress: (name: string) => Promise<Address | null>
@@ -472,6 +526,19 @@ export function createPageReads(
           stale: 0,
         })
       : chain.l1AddressActivity,
+    /** An address's activity on each of the bridge's chains, read on each at once. */
+    otherChainActivity: query<[Address], readonly ChainActivity[]>("otherChainActivity", {
+      load:
+        loaders.otherChainActivity ??
+        ((address) =>
+          Promise.all(
+            (acrossBridge(config)?.chains ?? []).map(async (c) => ({
+              chainId: c.chainId,
+              active: await chainActivity(chain.bridgeChainClient(c.chainId), c, address),
+            })),
+          )),
+      stale: CHAIN_ACTIVITY_STALE_MS,
+    }),
     etherfiVerdict: loaders.etherfiVerdict
       ? query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
           load: loaders.etherfiVerdict,

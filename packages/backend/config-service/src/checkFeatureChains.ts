@@ -10,6 +10,7 @@ import type { ProfileTarget } from "./features.ts"
 /** The reads the checks make on one chain. */
 export interface ChainReader {
   getChainId(): Promise<number>
+  getBlockNumber(): Promise<bigint>
   getCode(args: { address: Address }): Promise<string | undefined>
   readContract(args: {
     address: Address
@@ -20,8 +21,9 @@ export interface ChainReader {
 
 export type ChainReaderFor = (rpcUrl: string) => ChainReader
 
+/** Batches as the wallet's bridge chain clients do, so an RPC that refuses a batch fails the check. */
 const viemReader: ChainReaderFor = (rpcUrl) =>
-  createPublicClient({ transport: http(rpcUrl) }) as unknown as ChainReader
+  createPublicClient({ transport: http(rpcUrl, { batch: true }) }) as unknown as ChainReader
 
 export interface ChainCheckResult {
   errors: string[]
@@ -31,7 +33,7 @@ export interface ChainCheckResult {
 
 /**
  * Live reads before a publish, over what each feature says it names on chains: every RPC reports
- * its chain, and every contract and token has code there. Too slow and too networked for `validate`.
+ * its chain and answers a batch of reads, and every contract and token has code there. Too slow and too networked for `validate`.
  */
 export async function checkFeatureChains<R extends FeatureRegistry = typeof FEATURES>(
   document: FeaturesDocument<R>,
@@ -55,10 +57,13 @@ export async function checkFeatureChains<R extends FeatureRegistry = typeof FEAT
     for (const contract of refs.l1Contracts) await hasCode(l1, contract.address, at(contract.path))
     for (const chain of refs.chains) {
       const reader = readerFor(chain.rpcUrl)
-      const chainId = await reader.getChainId().catch((e: unknown) => e as Error)
+      // Two reads at once go out as one batch.
+      const chainId = await Promise.all([reader.getChainId(), reader.getBlockNumber()])
+        .then(([id]) => id)
+        .catch((e: unknown) => e as Error)
       if (chainId instanceof Error) {
         errors.push(
-          `${at(chain.path)}.rpcUrl: ${chain.rpcUrl} does not answer (${
+          `${at(chain.path)}.rpcUrl: ${chain.rpcUrl} does not answer a batch of reads (${
             chainId.message.split("\n")[0]
           })`,
         )

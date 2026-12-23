@@ -14,7 +14,7 @@ import {
   type PrivacyRing as PrivacyRingAnswers,
   type RingTone,
 } from "@obsidion/wallet-features/privacyRing"
-import type { WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
+import { activityPlace, type WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
 import copy from "@obsidion/wallet-features/PrivacyBadge.copy"
 import styles from "./PrivacyBadge.module.css"
 
@@ -58,15 +58,19 @@ export function PrivacyBadge({ privacy }: { privacy: WalletPrivacy }) {
  */
 export function PrivacyPopover({
   privacy,
+  networkName,
   onRated,
   onFresh,
 }: {
   privacy: WalletPrivacy
+  /** A chain's name, for the networks it has activity on. */
+  networkName: (chainId: number) => string
   onRated: () => void
   onFresh?: () => void
 }) {
   const { ring, withdrawals } = privacy
   const headline = privacyHeadline(ring)
+  const place = activityPlace(privacy.activeOn)
   // A saved recipient withdrawn to elsewhere has no count here.
   const counted = withdrawals > 0
   const title =
@@ -83,7 +87,11 @@ export function PrivacyPopover({
         ? fmt(copy.answers.withdrew, { n: withdrawals })
         : copy.answers.withdrewUncounted
       : copy.answers.notUsed,
-    copy.answers.transactions[ring.activity],
+    place?.kind === "one"
+      ? fmt(copy.answers.transactionsOn.one, { network: networkName(place.chainId) })
+      : place?.kind === "many"
+      ? fmt(copy.answers.transactionsOn.many, { count: place.count })
+      : copy.answers.transactions[ring.activity],
     ring.identity === "clear"
       ? copy.answers.notNamed
       : privacy.etherfi

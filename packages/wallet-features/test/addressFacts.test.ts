@@ -25,6 +25,7 @@ import {
   type AddressFacts,
   type FreshAddressVerdict,
 } from "../src/addressFacts"
+import type { ChainActivity } from "../src/flows/pageChain"
 
 const testQuery = () =>
   queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
@@ -85,13 +86,14 @@ const readFacts = async (address: Address, { client, w, c, s, b }: ReturnType<ty
       : { records: s, loaded: true, failed: false },
     { records: b, hydrated: true },
   )
-  return addressFacts(address, activity, undefined, rows(w), rows(c), funders)
+  return addressFacts(address, activity, [], undefined, rows(w), rows(c), funders)
 }
 
 const FRESH: AddressFacts = {
   code: false,
   nonce: 0,
   balance: 0n,
+  elsewhere: [],
   local: null,
   withdrawals: 0,
   localRead: true,
@@ -127,6 +129,12 @@ describe("verdictFromFacts", () => {
     ["nonce", "history", { nonce: 1 }],
     ["balance", "history", { balance: 1n }],
     ["history with the code read down", "history", { code: undefined, nonce: 2 }],
+    ["activity on another chain", "history", { elsewhere: [8453] }],
+    [
+      "activity on another chain with an L1 read down",
+      "history",
+      { balance: undefined, elsewhere: [8453] },
+    ],
     [
       "a local record with every chain read down",
       "linked-deposit",
@@ -218,14 +226,21 @@ describe("selectAddressFactsRead", () => {
     error: LOCKED,
     refreshing: false,
   }
+  const OTHERS: Lookup<readonly ChainActivity[]> = {
+    status: "answered",
+    value: [{ chainId: 8453, active: true }, { chainId: 10, active: false }, { chainId: 56 }],
+  }
+  const NO_OTHERS: Lookup<readonly ChainActivity[]> = { status: "answered", value: [] }
   const read = (
     lookup: Lookup<L1AddressActivity>,
     name: QueryState<string | null> = NAMED,
     address: Address | null = TARGET,
+    others: Lookup<readonly ChainActivity[]> = NO_OTHERS,
   ) =>
     selectAddressFactsRead(
       address,
       lookup,
+      others,
       name,
       { records: [rec()], hydrated: true },
       { records: [], loaded: true, failed: false },
@@ -244,6 +259,22 @@ describe("selectAddressFactsRead", () => {
     expect(read(lookup, name).kind).toBe(kind)
   })
 
+  it.each<[string, string, Lookup<readonly ChainActivity[]>]>([
+    ["other chains still reading", "checking", { status: "waiting", late: false }],
+    ["other chains past the wait", "read", { status: "waiting", late: true }],
+    ["other chains failed", "read", { status: "failed", error: LOCKED }],
+  ])("an L1 answer with %s -> %s", (_, kind, others) => {
+    expect(read(ANSWERED, NAMED, TARGET, others).kind).toBe(kind)
+  })
+
+  it.each<[string, Lookup<readonly ChainActivity[]>, number[]]>([
+    ["the chains that found activity", OTHERS, [8453]],
+    ["none once other chains run late", { status: "waiting", late: true }, []],
+  ])("lists %s", (_, others, elsewhere) => {
+    const result = read(ANSWERED, NAMED, TARGET, others)
+    expect(result.kind === "read" && result.facts.elsewhere).toEqual(elsewhere)
+  })
+
   it("is idle without an address, whatever the lookup holds", () => {
     expect(read(ANSWERED, NAMED, null)).toEqual({ kind: "idle" })
   })
@@ -253,6 +284,7 @@ describe("selectAddressFactsRead", () => {
       kind: "read",
       facts: {
         ...ACTIVITY,
+        elsewhere: [],
         ensName: "dd.eth",
         local: { kind: "withdrew-before" },
         withdrawals: 1,

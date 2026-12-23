@@ -21,6 +21,7 @@ import {
   type QueryEntry,
 } from "@obsidion/front-core/headless"
 import {
+  chainActivity,
   createPageChain,
   depositTokenReads,
   slotGrids,
@@ -312,5 +313,54 @@ describe("createPageChain", () => {
     await vi.advanceTimersByTimeAsync(10 * ASSET_TUPLE_TIMEOUT_MS)
     await settled
     expect(walletWanted.get()).toBe(false)
+  })
+})
+
+describe("chainActivity", () => {
+  const USDC = address("c1")
+  const USDT = address("c2")
+  const BASE = {
+    chainId: 8453,
+    in: [{ address: USDC }, {}],
+    out: [{ address: USDC }, { address: USDT }],
+  }
+  const TEMPO = { chainId: 4217, in: [{ address: USDC }] }
+  const holder = address("dd")
+  const answer =
+    <T>(value: T) =>
+    () =>
+      Promise.resolve(value)
+  const refuse = () => Promise.reject(new Error("rpc down"))
+  const client = ({
+    nonce = answer(0),
+    balance = answer(0n),
+    tokens = {} as Record<string, () => Promise<bigint>>,
+  }: {
+    nonce?: () => Promise<number>
+    balance?: () => Promise<bigint>
+    tokens?: Record<string, () => Promise<bigint>>
+  } = {}) =>
+    ({
+      getTransactionCount: nonce,
+      getBalance: balance,
+      readContract: ({ address: token }: { address: string }) =>
+        (tokens[token.toLowerCase()] ?? answer(0n))(),
+    } as unknown as Parameters<typeof chainActivity>[0])
+
+  it.each<[string, Parameters<typeof client>[0], boolean | undefined]>([
+    ["no nonce, gas coin or listed token", {}, false],
+    ["a sent transaction", { nonce: answer(1) }, true],
+    ["a gas coin balance", { balance: answer(1n) }, true],
+    ["only a listed token received", { tokens: { [USDT]: answer(5n) } }, true],
+    ["a found balance with the nonce read down", { nonce: refuse, balance: answer(1n) }, true],
+    ["nothing found with a token read down", { tokens: { [USDC]: refuse } }, undefined],
+    ["nothing found with the nonce read down", { nonce: refuse }, undefined],
+  ])("%s -> %s", async (_, reads, active) => {
+    expect(await chainActivity(client(reads), BASE, holder)).toBe(active)
+  })
+
+  it("ignores the gas coin balance on a chain without one", async () => {
+    const placeholder = client({ balance: answer(2n ** 255n) })
+    expect(await chainActivity(placeholder, TEMPO, holder)).toBe(false)
   })
 })

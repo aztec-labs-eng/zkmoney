@@ -46,6 +46,7 @@ describe("checkFeatureChains", () => {
     l1Code: string
     symbol: string
     down: boolean
+    noBatch: boolean
   }>
   const readerFor =
     (chain: Chain) =>
@@ -55,6 +56,10 @@ describe("checkFeatureChains", () => {
         getChainId: async () => {
           if (chain.down) throw new Error("fetch failed")
           return chain.chainId ?? MOCK_CHAIN_ID
+        },
+        getBlockNumber: async () => {
+          if (chain.noBatch) throw new Error("batch requests are not supported")
+          return 1n
         },
         getCode: async () => (l1 ? chain.l1Code : chain.code) ?? "0x60",
         readContract: async () => chain.symbol ?? "MOCK",
@@ -68,6 +73,12 @@ describe("checkFeatureChains", () => {
       "an RPC that does not answer",
       { down: true },
       ["mockChain.rpcUrl: https://rpc.mock.example does not answer"],
+      [],
+    ],
+    [
+      "an RPC that refuses a batch",
+      { noBatch: true },
+      ["mockChain.rpcUrl: https://rpc.mock.example does not answer a batch of reads"],
       [],
     ],
     ["no code on the L1", { l1Code: "0x" }, ["features.mockFeature.mockL1: no contract"], []],

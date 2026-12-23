@@ -48,6 +48,7 @@ describe("contactRating", () => {
     level: "Low",
     etherfi: false,
     withdrawals: 1,
+    activeOn: [1],
   }
   const wallets = new Map([["0xbb", rated]])
 

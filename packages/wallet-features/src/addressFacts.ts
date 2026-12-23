@@ -14,12 +14,15 @@ import type {
   SipaDeposit,
   WithdrawalRecord,
 } from "@obsidion/front-core/headless"
+import type { ChainActivity } from "./flows/pageChain"
 
 /** Each chain fact is undefined when its read did not answer. */
 export interface AddressFacts {
   code?: boolean
   nonce?: number
   balance?: bigint
+  /** The bridge's chains where the address has activity; a chain that did not answer is left out. */
+  elsewhere: readonly number[]
   /** Undefined when not read or the read did not answer; null when there is no name. */
   ensName?: string | null
   /** What this wallet already did with the address. */
@@ -99,10 +102,15 @@ export function localVerdict(
   return withdrawalsTo(target, withdrawals) > 0 ? { kind: "withdrew-before" } : null
 }
 
-/** The facts from the L1 activity, the ENS name and the wallet's own records. */
+/** The chains among `activity` where the address has activity. */
+export const activeChains = (activity: readonly ChainActivity[]): number[] =>
+  activity.flatMap((chain) => (chain.active ? [chain.chainId] : []))
+
+/** The facts from the L1 and other chains' activity, the ENS name and the wallet's own records. */
 export function addressFacts(
   address: Address,
   activity: L1AddressActivity,
+  elsewhere: readonly number[],
   ensName: string | null | undefined,
   withdrawals: { records: readonly WithdrawalRecord[]; read: boolean },
   contacts: { records: readonly Contact[]; read: boolean },
@@ -111,6 +119,7 @@ export function addressFacts(
   const target = address.toLowerCase()
   return {
     ...activity,
+    elsewhere,
     ensName,
     local: localVerdict(target, withdrawals.records, contacts.records, funders.addresses),
     withdrawals: withdrawalsTo(target, withdrawals.records),
@@ -126,12 +135,14 @@ export type AddressFactsRead =
   | { kind: "read"; facts: AddressFacts }
 
 /**
- * `idle` while there is no address, `read` once the L1 lookup answers and the name read settles,
- * `timeout` once the lookup fails or runs late, and `checking` until then.
+ * `idle` while there is no address, `read` once the L1 lookup answers, the name read settles and
+ * the other chains' lookup answers, fails or runs late, `timeout` once the L1 lookup fails or runs
+ * late, and `checking` until then. Other chains that did not answer count as no activity.
  */
 export function selectAddressFactsRead(
   address: Address | null,
   lookup: Lookup<L1AddressActivity>,
+  others: Lookup<readonly ChainActivity[]>,
   name: QueryState<string | null>,
   withdrawals: Loaded<WithdrawalRecord>,
   contacts: RecordSet<Contact>,
@@ -139,10 +150,12 @@ export function selectAddressFactsRead(
 ): AddressFactsRead {
   if (lookup.status === "idle" || !address) return { kind: "idle" }
   const named = name.status !== "pending"
-  if (lookup.status === "answered" && named) {
+  const othersSettled = others.status !== "waiting" || others.late
+  if (lookup.status === "answered" && named && othersSettled) {
     const facts = addressFacts(
       address,
       lookup.value,
+      others.status === "answered" ? activeChains(others.value) : [],
       name.status === "ready" ? name.value : undefined,
       { records: withdrawals.records, read: withdrawals.hydrated },
       { records: contacts.records, read: contacts.loaded && !contacts.failed },
@@ -159,7 +172,7 @@ export function selectAddressFactsRead(
 /** Whether the address reads as fresh, or what speaks against it. */
 export type FreshAddressVerdict =
   | "fresh" // zero nonce, zero balance, no code, no local history
-  | "history" // nonce or balance on L1
+  | "history" // nonce or balance on L1, or activity on another listed chain
   | "contract" // the escrow pays ETH with a plain call, so a contract that rejects ETH strands it
   | "withdrew-before" // a withdrawal record or a saved-recipient L1 contact names it
   | "linked-deposit" // a deposit record or deposit-attested L1 contact: it funded the account
@@ -167,13 +180,15 @@ export type FreshAddressVerdict =
 
 /**
  * Precedence: contract, linked-deposit, withdrew-before, history, fresh. A read that failed cannot
- * rule anything out, so `fresh` needs every read, the wallet's own included, and `unknown`
- * covers a failed read with nothing else to say. What the other reads found still counts.
+ * rule anything out, so `fresh` needs every L1 and local read, and `unknown` covers a failed read
+ * with nothing else to say. What the other reads found still counts. Another chain that did not
+ * answer never holds back `fresh`: only the L1 reads are required.
  */
 export function verdictFromFacts(facts: AddressFacts): FreshAddressVerdict {
   if (facts.code) return "contract"
   if (facts.local) return facts.local.kind
-  if ((facts.nonce ?? 0) > 0 || (facts.balance ?? 0n) > 0n) return "history"
+  if ((facts.nonce ?? 0) > 0 || (facts.balance ?? 0n) > 0n || facts.elsewhere.length > 0)
+    return "history"
   const answered =
     facts.code !== undefined &&
     facts.nonce !== undefined &&

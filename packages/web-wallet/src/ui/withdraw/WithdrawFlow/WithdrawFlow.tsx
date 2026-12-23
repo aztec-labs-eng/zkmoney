@@ -29,8 +29,10 @@ import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { l1Links } from "../../parts/detailRows"
+import { l1AddressUrl as l1AddressUrlOn } from "../../../lib/explorer"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
+import { networkNameOf } from "@obsidion/wallet-features/flows/walletChains"
 import { Blockie, L1AddressText } from "../../parts/L1AddressText"
 import { FlowCard, FlowHead } from "../../parts/flow/FlowCard/FlowCard"
 import flowStyles from "../../parts/flow/flow.module.css"
@@ -119,7 +121,11 @@ import type {
 } from "@obsidion/wallet-features/flows/withdraw/useSpeedChoice"
 import { useFasterWithdrawal } from "@obsidion/wallet-features/flows/withdraw/useFasterWithdrawal"
 import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWithdrawals"
-import { ratePrivacy } from "@obsidion/wallet-features/walletPrivacy"
+import {
+  activityPlace,
+  ratePrivacy,
+  type ActivityPlace,
+} from "@obsidion/wallet-features/walletPrivacy"
 import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "@obsidion/wallet-features/withdrawEntry"
@@ -189,10 +195,19 @@ const dollars = (atomic?: bigint) =>
 
 const SEGMENTS = ["activity", "linked", "identity"] as const
 
-/** One phrase per segment that answered, as a sentence. */
-function privacySummary(ring: PrivacyRing): string | undefined {
+/** One phrase per segment that answered, as a sentence; activity names the networks it is on. */
+function privacySummary(
+  ring: PrivacyRing,
+  place: ActivityPlace,
+  networkName: (chainId: number) => string,
+): string | undefined {
   const [first, second, third] = SEGMENTS.filter((s) => ring[s] !== "unknown").map((s, i) => {
-    const pair = i === 0 ? copy.privacy.lead[s] : copy.privacy[s]
+    const words = i === 0 ? copy.privacy.lead : copy.privacy
+    if (s === "activity" && place)
+      return place.kind === "one"
+        ? fmt(words.activityOn.one, { network: networkName(place.chainId) })
+        : fmt(words.activityOn.many, { count: place.count })
+    const pair = words[s]
     return ring[s] === "clear" ? pair.clear : pair.weak
   })
   const { summary } = copy.privacy
@@ -266,6 +281,7 @@ export function WithdrawFlow({
   const acrossTerms = useAcrossTerms(session)
   const { config, demo } = page
   const { l1AddressUrl } = l1Links({ config, demo })
+  const networkName = networkNameOf(config)
   const statuses = [
     useStore(session.wallet, serviceStatus),
     useStore(session.account ?? NO_SERVICE, serviceStatus),
@@ -377,7 +393,7 @@ export function WithdrawFlow({
     READ_WAIT_MS,
   )
   const etherfiRead = etherfiCheck.kind
-  const privacy = facts && ratePrivacy(facts, etherfiContact)
+  const privacy = facts && ratePrivacy(facts, etherfiContact, l1ChainId)
   const etherfiCash = !s.donation && (etherfiContact || isEtherfiCash(etherfiRead))
   const investLines = useInvestLines(session)
   const payee = { donation: !!s.donation, etherfiCash }
@@ -690,8 +706,24 @@ export function WithdrawFlow({
   )
 
   const addressStep = () => {
-    const explorer = target ? l1AddressUrl(target) : undefined
-    const summary = privacy && privacySummary(privacy.ring)
+    const place = privacy ? activityPlace(privacy.activeOn) : null
+    const summary = privacy && privacySummary(privacy.ring, place, networkName)
+    // The explorer of each network it has activity on, else Etherscan.
+    const explorers = !target
+      ? []
+      : privacy?.activeOn.length
+      ? privacy.activeOn.flatMap((chainId) => {
+          const url = chainId === l1ChainId ? l1AddressUrl(target) : l1AddressUrlOn(chainId, target)
+          if (!url) return []
+          const label =
+            chainId === l1ChainId
+              ? copy.address.openEtherscan
+              : fmt(copy.address.openExplorer, { network: networkName(chainId) })
+          return [{ chainId, url, label }]
+        })
+      : [l1AddressUrl(target)].flatMap((url) =>
+          url ? [{ chainId: l1ChainId, url, label: copy.address.openEtherscan }] : [],
+        )
     const blocked = screenStatus === "blocked"
     const failed = screenFailed || readFailed
     const answered = !!target && !reading && !blocked && !failed
@@ -808,12 +840,17 @@ export function WithdrawFlow({
               )}
               {knownCopy && <p>{knownCopy.body}</p>}
               {result && summary && <p>{summary}</p>}
-              {result && explorer && (
+              {result && explorers.length > 0 && (
                 <p>
                   {copy.address.etherscan}{" "}
-                  <a href={explorer} target="_blank" rel="noreferrer">
-                    {copy.address.openEtherscan} <Icon name="arrow-square-out" size={12} />
-                  </a>
+                  {explorers.map(({ chainId, url, label }, i) => (
+                    <Fragment key={chainId}>
+                      {i > 0 && " · "}
+                      <a href={url} target="_blank" rel="noreferrer">
+                        {label} <Icon name="arrow-square-out" size={12} />
+                      </a>
+                    </Fragment>
+                  ))}
                 </p>
               )}
             </div>

@@ -34,6 +34,8 @@ export default {
     },
     etherscan: "Want to check this address's onchain activity?",
     openEtherscan: "Open Etherscan",
+    // Proposed copy, pending review.
+    openExplorer: "Open {network} explorer",
     or: "or",
     connect: "Connect your wallet",
     connectDetail: "Use MetaMask, Rainbow and more",
@@ -83,11 +85,14 @@ export default {
   /** One phrase per ring segment, joined into the privacy card's summary. */
   privacy: {
     activity: { clear: "no activity", weak: "has activity" },
+    // Proposed copy, pending review.
+    activityOn: { one: "has activity on {network}", many: "has activity on {count} networks" },
     linked: { clear: "never used with zk.money", weak: "used with zk.money before" },
     identity: { clear: "no public name", weak: "has a public name" },
     /** The same phrases opening a sentence. */
     lead: {
       activity: { clear: "No activity", weak: "Has activity" },
+      activityOn: { one: "Has activity on {network}", many: "Has activity on {count} networks" },
       linked: { clear: "Never used with zk.money", weak: "Used with zk.money before" },
       identity: { clear: "No public name", weak: "Has a public name" },
     },
