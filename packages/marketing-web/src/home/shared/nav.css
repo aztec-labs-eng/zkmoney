@@ -87,6 +87,16 @@
   color: var(--ink);
 }
 
+.topbar .nav__sign-in.btn--dark {
+  border-color: transparent;
+  background: #e8e8eb;
+  color: var(--ink);
+}
+
+.topbar .nav__sign-in.btn--dark:hover {
+  background: #e8e8eb;
+}
+
 .topbar .nav__sign-in {
   background: #e8e8eb;
   color: var(--ink);
@@ -106,10 +116,14 @@
   color: var(--night-ink);
 }
 
-/* Sign in keeps the light pill over dark sections, so it never changes color while scrolling. */
-.topbar.is-dark .nav__sign-in {
-  background: #e8e8eb;
-  color: var(--ink);
+.topbar.is-dark .nav__sign-in.btn--dark {
+  border-color: var(--border-card);
+  background: var(--surface-raised);
+  color: #ffffff;
+}
+
+.topbar.is-dark .nav__sign-in.btn--dark:hover {
+  background: rgb(255 255 255 / 0.16);
 }
 
 @media (min-width: 900px) {
@@ -188,10 +202,18 @@
   font-size: 14px;
 }
 
+/* Sign in is the secondary button on dark: the raised surface and card border of the Invest panel's
+   Buy button. The border is part of the 40px height, and the light pill in the compact bar keeps a transparent
+   one, so the box never changes size. */
 .nav__sign-in.btn--dark {
   display: inline-flex;
-  background: #e8e8eb;
-  color: var(--ink);
+  border: 1px solid var(--border-card);
+  background: var(--surface-raised);
+  color: #ffffff;
+}
+
+.nav__sign-in.btn--dark:hover {
+  background: rgb(255 255 255 / 0.16);
 }
 
 /* The phone bar keeps one button; Create account is in the open menu there. */
