@@ -122,7 +122,7 @@ export async function quoteExecutorUnwrap(
     { executor: getAddress(deployment.executor.address) },
     deployment,
     withFeeTransfer(deployment, args.fee, compileExecutorUnwrap(deployment, args.recipient)),
-    { executed, relayerTip: 0n },
+    executed,
   )
   return { amountOut: executed - args.fee }
 }

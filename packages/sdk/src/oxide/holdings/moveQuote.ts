@@ -127,10 +127,7 @@ export async function quoteMove(
       deployment,
       source,
       withMoveFee(source, fee, compiled.route),
-      {
-        executed: amount - proverTip,
-        relayerTip: 0n,
-      },
+      amount - proverTip,
     )
     return {
       direction,
@@ -221,18 +218,17 @@ async function readMoveTerms(
 
 /**
  * Runs `route` on the executor, called by `source.portal` with `executed` of its token, which a
- * state override gives the executor; the route gets what `relayerTip` leaves. Throws
- * `move.routeUnread` when the route reverts.
+ * state override gives the executor. Throws `move.routeUnread` when the route reverts.
  */
 export async function simulateExecutorRoute(
   client: Pick<PublicClient, "simulateBlocks" | "readContract">,
   deployment: Pick<HoldingDeployment, "executor">,
   source: { portal: Address; token: Address },
   route: CompiledRoute,
-  { executed, relayerTip }: { executed: bigint; relayerTip: bigint },
+  executed: bigint,
 ): Promise<void> {
   const payload: MultiStepPayload = {
-    relayerTip,
+    relayerTip: 0n,
     recoveryCommitment: SIMULATION_COMMITMENT,
     ...route,
     remainderRecipient: route.remainderRecipient ?? zeroAddress,
