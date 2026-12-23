@@ -490,9 +490,6 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_450_000
-/** The fee-per-gas a ClaimFPC sponsors at, in both dimensions, when its deploy target sets no
- * `claimFpcMaxFeePerGas`. Above an FPC's fee-per-gas every sponsored tx fails its fee cap. */
-export const CLAIM_FPC_MAX_FEE_PER_GAS = 10n ** 13n
 
 // Every network runs an 18-dec stablecoin (a mintable mock on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -530,16 +527,6 @@ export function displayTokenSymbol(symbol: string): string {
  * apart from each portal's `TX_AMOUNT_CAP()`, which caps settlement-token units and sits above it.
  */
 export const PUBLIC_TX_LIMIT_USD = 5_000
-
-/**
- * What every withdrawal offers the relayer that settles it on L1, in the 18-dec token above.
- *
- * It rides the withdrawal's user payload. The portal takes the prover tip, then the plain
- * withdrawal executor pays this tip out of the rest, so the recipient lands `amount - tips`. A tip
- * above what reaches the executor makes the L1 release revert, so the wallet checks it before the
- * burn. Flat rather than proportional at oxide's request.
- */
-export const WITHDRAW_RELAYER_TIP = 100_000_000_000_000_000n
 
 /**
  * The gas price a withdrawal's prover tip is quoted at, as a share of the price read now, in basis
@@ -703,13 +690,16 @@ export const MAINNET_ENS_DOMAIN = "zk.money"
 
 /**
  * The protocol fee a withdrawal on the multi-step executor pays the deployment's fee jar, by the
- * bridge key of the token it burns, in that token's base units. DAI's is 0.1 DAI, and wrapped
- * ether's is 0.00007 ETH.
+ * bridge key of the token it burns, in that token's base units. DAI's is 0.2 DAI, and wrapped
+ * ether's is 0.00014 ETH.
  */
 export const WITHDRAWAL_FEES: Readonly<Record<string, bigint>> = {
-  dai: 10n ** 17n,
-  weth: 7n * 10n ** 13n,
+  dai: 2n * 10n ** 17n,
+  weth: 14n * 10n ** 13n,
 }
+
+/** What a Savings move pays the fee jar, in the token it burns: 0.13 of a dollar, 18 decimals. */
+export const MOVE_FEE_USD = 13n * 10n ** 16n
 
 // ── Service ports ────────────────────────────────────────────────────
 // Default ports for backend services. Each service composes
