@@ -856,7 +856,7 @@ export function WithdrawFlow({
             </div>
             <button
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-deposit__connect"
+              className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-connect-wallet"
               onClick={() => {
                 if (!connected) return connectWallet()
                 type(connected)
@@ -864,7 +864,7 @@ export function WithdrawFlow({
               }}
             >
               <span className="ww-deposit__connect-icon">
-                <Icon name="wallet" size={20} color="#fff" />
+                <Icon name="plugs-connected" size={20} color="var(--ink)" />
               </span>
               <span className="ww-deposit__connect-text">
                 <b>{connected ? copy.address.connected : copy.address.connect}</b>
