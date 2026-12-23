@@ -98,6 +98,21 @@ function desktopPage(id: string, label: string): DocPage {
 /** Where a page's markdown is served: its route plus `.md`. */
 export const markdownPath = (page: DocPage): string => `${page.path}.md`
 
+/**
+ * A section heading opens the section's first page, so Docusaurus lists that page twice in the page
+ * order and its Next link points to itself. Maps each such page to the page that follows it.
+ */
+export function sectionNext(pages: DocPage[]): Map<string, string> {
+  return new Map(
+    pages.flatMap((page, i) => {
+      const { section } = page.nav
+      const next = pages[i + 1]
+      const opensSection = section && pages[i - 1]?.nav.section !== section
+      return opensSection && next?.nav.section === section ? [[page.id, next.id] as const] : []
+    }),
+  )
+}
+
 /** A sidebar entry: a page by its doc id. */
 export type NavItem = { type: "doc"; id: string; label: string }
 /** A sidebar section. Its heading opens its first page. */

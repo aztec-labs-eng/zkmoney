@@ -4,7 +4,7 @@ import type * as Preset from "@docusaurus/preset-classic"
 import type { Config } from "@docusaurus/types"
 import { buildTarget } from "./src/buildTarget"
 import { assertNoReviewComments, writeFaqDoc, writeMarkdownCopies } from "./src/content"
-import { docPages } from "./src/docs"
+import { docPages, sectionNext } from "./src/docs"
 import { showDrafts } from "./src/env"
 import { describe } from "./src/llms"
 import sitePlugin from "./src/sitePlugin"
@@ -20,6 +20,7 @@ if (target === "production") assertNoReviewComments(CONTENT_DIR)
 const faqOptions = { showDrafts: showDrafts(process.env) }
 const pages = docPages({ faq: writeFaqDoc(CONTENT_DIR, faqOptions) })
 writeMarkdownCopies(CONTENT_DIR, MARKDOWN_DIR, pages)
+const nextAfterSectionStart = sectionNext(pages)
 const pageByFile = new Map(pages.map((page) => [`${page.id}.md`, page]))
 
 const config: Config = {
@@ -56,6 +57,9 @@ const config: Config = {
           sidebar_label: page.nav.label,
           tab_title: page.title,
           description: describe(params.fileContent),
+          ...(nextAfterSectionStart.has(page.id)
+            ? { pagination_next: nextAfterSectionStart.get(page.id) }
+            : {}),
         },
       }
     },
