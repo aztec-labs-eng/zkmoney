@@ -17,6 +17,7 @@ import type {
 
 /** Each chain fact is undefined when its read did not answer. */
 export interface AddressFacts {
+  /** Whether its code makes it a contract: a delegated EOA's does not. */
   code?: boolean
   nonce?: number
   balance?: bigint
@@ -158,7 +159,7 @@ export function selectAddressFactsRead(
 
 /** Whether the address reads as fresh, or what speaks against it. */
 export type FreshAddressVerdict =
-  | "fresh" // zero nonce, zero balance, no code, no local history
+  | "fresh" // zero nonce, zero balance, not a contract, no local history
   | "history" // nonce or balance on L1
   | "contract" // the escrow pays ETH with a plain call, so a contract that rejects ETH strands it
   | "withdrew-before" // a withdrawal record or a saved-recipient L1 contact names it

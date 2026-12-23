@@ -50,7 +50,7 @@ export type SavingsPriceRead = SavingsPrice | { holding: Holding; failed: true }
 
 /** An address's activity on the L1; each fact is undefined when its read did not answer. */
 export interface L1AddressActivity {
-  /** Whether its code makes it a contract: false for an EOA, delegated or not. */
+  /** Whether its code makes it a contract, as {@link isContractCode} reads it. */
   code?: boolean
   nonce?: number
   balance?: bigint
