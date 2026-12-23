@@ -49,7 +49,7 @@ import {
   processIssuer,
   claimFpcPasswordHash,
   getClaimFpcInstance,
-  getBroadcasterArtifact,
+  getRelayLedgerArtifact,
 } from "@obsidion/sdk"
 import {
   AZTEC_NODE_URL,
@@ -68,12 +68,13 @@ import type { Hex } from "viem"
 import {
   buildClaimFpcConfig,
   assertClaimFpcConfigMatches,
-  claimFpcMaxFeePerGas,
+  claimFpcMigrationClaimDeadline,
+  claimFpcNamePortalRecipient,
   hashClaimFpcConfig,
   loadOxideTupleForDeploy,
-  resolveClaimFpcPerCallPins,
   resolveDomainOwnerPubKey,
 } from "./claimFpcConfig.js"
+import { resolveClaimFpcPolicySurface } from "./claimFpcPolicy.js"
 import type { DeployOptions } from "./deploy.types.js"
 import {
   buildManifestSlice,
@@ -289,9 +290,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
   const passwordFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.passwordFPC]
   const claimFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.claimFpc]
   const oidcKeyRegistryArtifact = artifactByContract[DEFAULT_CONTRACTS.oidcKeyRegistry]
-  const paylinkDirectArtifact = artifactByContract[DEFAULT_CONTRACTS.paylinkDirect]
-  const paylinkEmailArtifact = artifactByContract[DEFAULT_CONTRACTS.paylinkEmail]
-  const alphaAccountArtifact = artifactByContract[DEFAULT_CONTRACTS.obsidionAccountAlpha]
 
   // ─── Pre-spec computation: everything the steps need that is not chain state ───
 
@@ -301,9 +299,14 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
       : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
-  const { tuple: oxideTuple, manifestUrl: oxideManifestUrl } = await loadOxideTupleForDeploy(
-    network,
-  )
+  // Required on every network, with no default: both are immutable once configured.
+  const claimFpcRecipient = await claimFpcNamePortalRecipient()
+  const claimFpcDeadline = claimFpcMigrationClaimDeadline()
+  const {
+    tuple: oxideTuple,
+    fpcFunderFeePool,
+    manifestUrl: oxideManifestUrl,
+  } = await loadOxideTupleForDeploy(network)
   if (process.env.TARGET_DEPLOYMENT) {
     const info = await createNode(env.nodeUrl, AZTEC_NODE_API_KEY).getNodeInfo()
     if (
@@ -322,25 +325,20 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       "oxide manifest lacks registry — ClaimFPC cannot bind its eligibility constants without it",
     )
   }
-  // Without the portal the registration rail has no sender to accept, so it would sponsor nobody.
+  // Without the portal the registration gate has no sender to accept, so it would admit no one.
   if (!oxideNamePortal) {
     throw new Error(
-      "oxide manifest lacks namePortal — ClaimFPC's registration rail would admit no one",
+      "oxide manifest lacks namePortal — ClaimFPC's registration gate would admit no one",
     )
   }
   const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
-  // What a per-call rail's policy names on this network — the product surface it commits entries
-  // for (claimFpcConfig.ts). Every deployment resolves it, since the shape is a deploy-time choice.
-  const claimFpcSurface = {
-    ...resolveClaimFpcPerCallPins(oxideTuple),
-    artifacts: {
-      token: await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken),
-      paylinkDirect: paylinkDirectArtifact,
-      paylinkEmail: paylinkEmailArtifact,
-      account: alphaAccountArtifact,
-      broadcaster: await getBroadcasterArtifact(),
-    },
-  }
+  // What the rails' leaves name on this deployment. The relay ledger is the manifest's: aztec-relay
+  // deploys it, and a manifest without one, or without a contract a rail relays to, fails here.
+  const claimFpcSurface = resolveClaimFpcPolicySurface(
+    { ...oxideTuple, fpcFunderFeePool },
+    network,
+    { claimFpc: claimFpcArtifact, relayLedger: await getRelayLedgerArtifact() },
+  )
   // ClaimFPC bakes the factory in immutably at configure; a bad manifest value cannot be fixed in
   // place, so it is validated on-chain before it can reach the config.
   const l1Client = createPublicClient({ transport: http(env.l1RpcUrl) })
@@ -356,7 +354,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
   }
   const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
     await buildClaimFpcConfig({
-      claimFpcArtifact,
       surface: claimFpcSurface,
       l1: l1Client,
       registry: oxideRegistry as Hex,
@@ -364,7 +361,8 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       factory: accountFactory as Hex,
       chainId: env.l1ChainId,
       domainOwnerPubKey,
-      maxFeePerGas: claimFpcMaxFeePerGas(),
+      namePortalRecipient: claimFpcRecipient,
+      migrationClaimDeadline: claimFpcDeadline,
     })
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)
@@ -581,6 +579,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
               claimFpcMeta: {
                 configHash: claimFpcConfigHash,
                 policyManifest: claimFpcPolicyManifest,
+                namePortalRecipient: claimFpcRecipient.toString(),
                 retired: retiredClaimFpc,
               },
             }),

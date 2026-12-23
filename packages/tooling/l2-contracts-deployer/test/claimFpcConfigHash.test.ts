@@ -1,179 +1,164 @@
 /**
- * `hashClaimFpcConfig` is what decides whether an already-deployed ClaimFPC gets left alone, so it
- * has two failure modes and both are expensive:
+ * `hashClaimFpcConfig` is the fingerprint a deploy publishes beside its ClaimFPC's address. It has
+ * two failure modes:
  *
- *   - too sensitive (the hash moves for an unchanged config) redeploys the FPC on every run. That
- *     is not merely wasteful: a user's `SubscriptionNote` is held against one FPC address, so a
- *     gratuitous redeploy strands every existing subscription.
- *   - not sensitive enough leaves a live FPC bound to a retired oxide deployment, which is the
- *     silent failure the fingerprint exists to end.
+ *   - too sensitive: the hash moves for an unchanged config, so two runs of one deploy publish
+ *     different fingerprints of the same instance;
+ *   - not sensitive enough: an instance with another offer, or one bound to a retired oxide
+ *     deployment, passes for the intended one.
  *
- * These cover both directions: stability across calls and key order, and one case per
- * deployment-coupled input proving the hash actually moves when that input does.
+ * These cover both: stability across builds and key order, and a case per member of the config and
+ * per kind of change to a rail's leaves proving the hash moves with it.
  */
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
-  KIND_BY_SELF,
-  buildClaimFpcPolicy,
   padClaimFpcRails,
+  relayEntry,
+  type ClaimFpcConfig,
   type ClaimFpcWhitelistEntry,
 } from "@obsidion/sdk"
 
-import { hashClaimFpcConfig } from "../src/claimFpcConfig.js"
+import { hashClaimFpcConfig, type ClaimFpcConfigInputs } from "../src/claimFpcConfig.js"
+import {
+  TUPLE,
+  buildConfig,
+  migrationFeature,
+  shippedRailsWith,
+  surface,
+  withLeaves,
+} from "./claimFpcHarness.js"
 
-const MAX_FEE = 10n ** 21n
-const TOKEN = new Fr(0x7012n)
-const PAYLINK_CLASS = new Fr(0x9001n)
+const OTHER_L1_ADDRESS = "0x00000000000000000000000000000000000d0001"
+const OTHER_L2_ADDRESS = "0x00000000000000000000000000000000000000000000000000000000007012ab"
 
-function entries(tokenTarget: Fr = TOKEN) {
-  return [
-    { kind: KIND_BY_ADDRESS, target: tokenTarget, selector: new Fr(0xaan), max_fee: MAX_FEE },
-    { kind: KIND_BY_CLASS, target: PAYLINK_CLASS, selector: new Fr(0xbbn), max_fee: MAX_FEE },
-    { kind: KIND_BY_SELF, target: Fr.ZERO, selector: new Fr(0xccn), max_fee: MAX_FEE },
-  ]
+let config: ClaimFpcConfig
+let base: string
+
+beforeAll(async () => {
+  ;({ config } = await buildConfig())
+  base = hashClaimFpcConfig(config)
+}, 120_000)
+
+/** The hash of the config a deploy builds from `overrides`. */
+async function hashOf(overrides: Partial<ClaimFpcConfigInputs>): Promise<string> {
+  return hashClaimFpcConfig((await buildConfig(overrides)).config)
 }
 
-/** Two synthetic rails, differing in policy and allowance — enough for the hash to tell them apart. */
-const STRICT_GATE = new Fr(0xa1n)
-const OPEN_GATE = new Fr(0xa2n)
-
-async function rails(policyEntries: ClaimFpcWhitelistEntry[] = entries()) {
-  const strict = await buildClaimFpcPolicy([policyEntries[0]!])
-  const open = await buildClaimFpcPolicy(policyEntries)
-  return padClaimFpcRails([
-    { gate_selector: STRICT_GATE, policy_root: strict.root, max_tx: 1, refill_period: 0n },
-    { gate_selector: OPEN_GATE, policy_root: open.root, max_tx: 20, refill_period: 86_400n },
-  ])
+/** A different value of the same type. */
+function moved(value: unknown): unknown {
+  if (typeof value === "bigint") return value + 1n
+  if (value instanceof Fr) return value.add(Fr.ONE)
+  if (value instanceof AztecAddress)
+    return AztecAddress.fromFieldUnsafe(value.toField().add(Fr.ONE))
+  throw new Error(`the config holds a value this test cannot move: ${String(value)}`)
 }
 
-async function baseConfig(
-  overrides: Record<string, unknown> = {},
-  policyEntries: ClaimFpcWhitelistEntry[] = entries(),
-) {
-  return {
-    domain_owner_pub_key_x_hi: new Fr(1n),
-    domain_owner_pub_key_x_lo: new Fr(2n),
-    domain_owner_pub_key_y_hi: new Fr(3n),
-    domain_owner_pub_key_y_lo: new Fr(4n),
-    registry_domain_separator_hi: new Fr(5n),
-    registry_domain_separator_lo: new Fr(6n),
-    factory_address: new Fr(0xfac0n),
-    implementation_address: new Fr(0x11e0n),
-    name_portal_address: new Fr(0x9e61n),
-    max_fee_per_da_gas: 10n ** 13n,
-    max_fee_per_l2_gas: 10n ** 13n,
-    rails: await rails(policyEntries),
-    claim_secret: new Fr(0x5ecn),
-    ...overrides,
-  } as never
-}
+/** `leaves` with the last one, a relay leaf, changed by `change`. */
+const withLastLeaf =
+  (change: (leaf: ClaimFpcWhitelistEntry) => ClaimFpcWhitelistEntry) =>
+  (leaves: ClaimFpcWhitelistEntry[]) =>
+    [...leaves.slice(0, -1), change(leaves.at(-1)!)]
 
-/** The same config with one field of one rail moved. */
-async function withRailChange(railId: number, change: Record<string, unknown>) {
-  const configured = await rails()
-  configured[railId] = { ...configured[railId]!, ...change } as never
-  return baseConfig({ rails: configured })
-}
-
-describe("hashClaimFpcConfig", () => {
-  it("is stable across calls on an unchanged config", async () => {
-    expect(hashClaimFpcConfig(await baseConfig())).toBe(hashClaimFpcConfig(await baseConfig()))
+describe("hashClaimFpcConfig", { timeout: 60_000 }, () => {
+  it("is stable across builds of one deployment", async () => {
+    expect(await hashOf({})).toBe(base)
   })
 
-  it("ignores key insertion order (a fingerprint, not a serialization)", async () => {
-    const forward = (await baseConfig()) as unknown as Record<string, unknown>
+  it("ignores key insertion order (a fingerprint, not a serialization)", () => {
+    const forward = config as unknown as Record<string, unknown>
     const shuffled = Object.fromEntries(
       Object.keys(forward)
         .reverse()
         .map((key) => [key, forward[key]]),
     )
-    expect(hashClaimFpcConfig(shuffled as never)).toBe(hashClaimFpcConfig(forward as never))
+    expect(hashClaimFpcConfig(shuffled as never)).toBe(base)
   })
 
-  it("moves when the sponsored token address moves (oxide token redeploy)", async () => {
-    const rolled = await baseConfig({}, entries(new Fr(0x7013n)))
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
+  it("distinguishes a bigint from its decimal string (no lossy coercion)", () => {
+    const coerced = { ...config, migration_claim_deadline: `${config.migration_claim_deadline}` }
+    expect(hashClaimFpcConfig(coerced as never)).not.toBe(base)
   })
 
-  it("moves when the registry EIP-712 domain separator moves (registry redeploy)", async () => {
-    const rolled = await baseConfig({ registry_domain_separator_lo: new Fr(0x60n) })
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
-  })
-
-  it("moves when the name portal moves (the registration gate's accepted sender)", async () => {
-    // A stale sender makes the registration rail unreachable: no message from the live portal can
-    // ever be consumed, and the FPC still looks correct by address.
-    expect(hashClaimFpcConfig(await baseConfig({ name_portal_address: new Fr(0x9e62n) }))).not.toBe(
-      hashClaimFpcConfig(await baseConfig()),
+  it("moves when any member of the config beside its rails moves", () => {
+    // The relay ledger, the recipient, the deadline, the registry's separator, the name portal, the
+    // factory and its implementation, the domain owner's key and the claim secret.
+    const members = Object.keys(config).filter((key) => key !== "rails") as Array<
+      Exclude<keyof ClaimFpcConfig, "rails">
+    >
+    expect(members).toEqual(
+      expect.arrayContaining(["relay_ledger", "name_portal_recipient", "migration_claim_deadline"]),
     )
-  })
-
-  it("moves when the account factory or its clone implementation moves", async () => {
-    expect(hashClaimFpcConfig(await baseConfig({ factory_address: new Fr(0xfac1n) }))).not.toBe(
-      hashClaimFpcConfig(await baseConfig()),
-    )
-    expect(
-      hashClaimFpcConfig(await baseConfig({ implementation_address: new Fr(0x11e1n) })),
-    ).not.toBe(hashClaimFpcConfig(await baseConfig()))
-  })
-
-  it("moves when a policy selector changes (renamed contract entrypoint)", async () => {
-    const rolled = await baseConfig(
-      {},
-      entries().map((e, i) => (i === 0 ? { ...e, selector: new Fr(0xacn) } : e)),
-    )
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
-  })
-
-  it("moves when a policy entry is dropped (a capability unpinned)", async () => {
-    const rolled = await baseConfig(
-      {},
-      entries().filter((e) => e.kind !== KIND_BY_SELF),
-    )
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
-  })
-
-  it("moves when any field of any rail moves", async () => {
-    // A rail IS the sponsorship offer: its gate, its policy, its allowance and its refill window.
-    // A live FPC bound to a stale one is the silent failure this fingerprint exists to end.
-    const base = hashClaimFpcConfig(await baseConfig())
-    for (const [railId, change] of [
-      [0, { gate_selector: new Fr(0xa9n) }],
-      [0, { policy_root: new Fr(0xb9n) }],
-      [0, { max_tx: 2 }],
-      [0, { refill_period: 86_400n }],
-      [1, { gate_selector: new Fr(0xa9n) }],
-      [1, { policy_root: new Fr(0xb9n) }],
-      [1, { max_tx: 21 }],
-      [1, { refill_period: 3_600n }],
-    ] as const) {
-      expect(
-        hashClaimFpcConfig(await withRailChange(railId, change)),
-        `rail ${railId} ${Object.keys(change)[0]}`,
-      ).not.toBe(base)
+    for (const member of members) {
+      const changed = { ...config, [member]: moved(config[member]) }
+      expect(hashClaimFpcConfig(changed), member).not.toBe(base)
     }
   })
 
-  it("moves when a rail is added, dropped, or reordered", async () => {
-    const base = hashClaimFpcConfig(await baseConfig())
-    const configured = await rails()
-    const [strict, open] = [configured[0]!, configured[1]!]
-
-    // Rail order is the rail_id, so swapping two rails re-points every client declaration.
-    expect(
-      hashClaimFpcConfig(await baseConfig({ rails: padClaimFpcRails([open, strict]) })),
-    ).not.toBe(base)
-    expect(hashClaimFpcConfig(await baseConfig({ rails: padClaimFpcRails([strict]) }))).not.toBe(
-      base,
-    )
+  it("moves when any term, cap, gate or policy root of any rail moves", () => {
+    // A rail is the sponsorship offer: who it admits, what they may call and relay, and what they
+    // spend. An instance bound to a stale one still answers every entrypoint.
+    for (const [railId, rail] of config.rails.entries()) {
+      for (const field of Object.keys(rail) as Array<keyof typeof rail>) {
+        const rails = config.rails.map((slot, id) =>
+          id === railId ? { ...slot, [field]: moved(slot[field]) } : slot,
+        )
+        expect(hashClaimFpcConfig({ ...config, rails }), `rail ${railId} ${field}`).not.toBe(base)
+      }
+    }
   })
 
-  it("distinguishes a bigint from its decimal string (no lossy coercion)", async () => {
-    expect(hashClaimFpcConfig(await withRailChange(1, { refill_period: 86_400n }))).not.toBe(
-      hashClaimFpcConfig(await withRailChange(1, { refill_period: "86400" as never })),
-    )
+  it("moves when a rail is dropped or two rails swap", () => {
+    const [registration, registered, voucher, migration] = config.rails
+    // Rail order is the `rail_id`, so a swap re-points every client's declaration.
+    const swapped = [registered!, registration!, voucher!, migration!]
+    expect(hashClaimFpcConfig({ ...config, rails: swapped })).not.toBe(base)
+    const dropped = padClaimFpcRails([registration!, registered!, voucher!])
+    expect(hashClaimFpcConfig({ ...config, rails: dropped })).not.toBe(base)
+  })
+
+  it.each([
+    [
+      "its gas cap moves",
+      withLastLeaf((leaf) => ({ ...leaf, max_gas_limit: leaf.max_gas_limit + 1n })),
+    ],
+    [
+      "its selector moves",
+      withLastLeaf((leaf) => ({ ...leaf, selector: leaf.selector.add(Fr.ONE) })),
+    ],
+    ["its target moves", withLastLeaf((leaf) => ({ ...leaf, target: leaf.target.add(Fr.ONE) }))],
+    ["it is dropped", (leaves: ClaimFpcWhitelistEntry[]) => leaves.slice(0, -1)],
+    [
+      "one is added",
+      (leaves: ClaimFpcWhitelistEntry[]) => [...leaves, relayEntry(OTHER_L1_ADDRESS, 1, 100_000n)],
+    ],
+  ])("moves when a rail's leaf changes: %s", async (_change, change) => {
+    const rails = shippedRailsWith("registered", (spec) => withLeaves(spec, change))
+    expect(await hashOf({ rails })).not.toBe(base)
+  })
+
+  it("moves when the manifest moves a contract that a rail relays to", async () => {
+    const fields = [
+      "registrationSIPAFactory",
+      "oxideWithdrawer",
+      "entryPoint",
+      "fpcFunderFeePool",
+    ] as const
+    for (const field of fields) {
+      const rolled = await surface({ ...TUPLE, [field]: OTHER_L1_ADDRESS })
+      expect(await hashOf({ surface: rolled }), field).not.toBe(base)
+    }
+  })
+
+  it("moves when the manifest moves the relay ledger", async () => {
+    const rolled = await surface({ ...TUPLE, relayLedger: OTHER_L2_ADDRESS })
+    expect(await hashOf({ surface: rolled })).not.toBe(base)
+  })
+
+  it("moves when the manifest migrates another frozen portal", async () => {
+    // A migration added after `configure` gets no refund leaf on the live instance.
+    const features = [...TUPLE.features, migrationFeature("fea-migusdc", OTHER_L1_ADDRESS)]
+    expect(await hashOf({ surface: await surface({ ...TUPLE, features }) })).not.toBe(base)
   })
 })
