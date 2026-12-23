@@ -10,8 +10,9 @@ import { copy } from "./receive.copy.ts"
 /** A deposit the activity lists from when it reaches Ethereum, before the balance holds it. */
 const onTheWay = (item: ActivityItem) => item.kind === "deposit" && item.pending
 
-/** A request link no one has paid, which brings no money. */
-const unpaid = (item: ActivityItem) => item.kind === "request" && !item.paid
+/** A request no one has paid, or a split whose shares no one has, which brings no funds. */
+const unpaid = (item: ActivityItem) =>
+  (item.kind === "request" && !item.paid) || item.kind === "split"
 
 /**
  * The account has had no money yet: a $0 balance, and an activity read in full that lists nothing
