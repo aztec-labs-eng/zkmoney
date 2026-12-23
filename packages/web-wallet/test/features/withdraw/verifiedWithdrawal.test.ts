@@ -37,6 +37,7 @@ import { answered } from "../../support/query"
 import { openTestSession } from "../../support/session"
 import { sendLikeTheWallet, type WalletSendOptions } from "../../support/submitBoundary"
 import {
+  tierAt,
   VERIFIED_DEPLOYMENT,
   VERIFIED_PROFILE,
   VERIFIED_ROUTES,
@@ -61,16 +62,6 @@ const TUPLE = {
 const SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const OXIDE_ACCOUNT = `0x${"ac".repeat(20)}`
 const HELD: HeldCredential = { validUntil: Math.floor(Date.now() / 1000) + 365 * 86_400 }
-/** The verified deployment with its tier's limit at `limit`. */
-const tierAt = (limit: bigint) => {
-  const { deployment } = VERIFIED_DEPLOYMENT
-  const bridges = deployment.bridges.map((bridge) => {
-    const { verification } = bridge.tuple
-    const tiers = verification?.tiers.map((tier) => ({ ...tier, depositLimit: `${limit}` }))
-    return { ...bridge, tuple: { ...bridge.tuple, verification: { ...verification, tiers } } }
-  })
-  return { ...VERIFIED_DEPLOYMENT, deployment: { ...deployment, bridges } }
-}
 const txHash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
 
 beforeEach(() => {

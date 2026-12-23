@@ -1,3 +1,4 @@
+import { formatUnits } from "viem"
 import {
   selectVerifiedRoutes,
   settlementDecimals,
@@ -8,8 +9,11 @@ import {
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import type { CredentialProof } from "@obsidion/sdk"
-import { selectDoneNote, type RaisedLimit } from "../limits/verifiedNote"
+import { fmt } from "../fmt"
+import { formatPublicLimit } from "../limits/publicLimitWords"
+import { liftedCeiling } from "../limits/withdrawalLimit"
 import type { CredentialStanding } from "../verified/credential"
+import copy from "../verified/verified.copy"
 import { useSponsoredRailPending } from "./registration/useSponsoredRailPending"
 import { useDepositTokens } from "./sipa/useDepositTokens"
 import { useCredential } from "./verified/useCredential"
@@ -24,6 +28,26 @@ export interface VerifyEntry {
   /** What the sheet says of the raised limit once the ID is verified. */
   doneNote: string
 }
+
+/** The limit the user opens the sheet to raise: the tier's one limit bounds both. */
+type RaisedLimit = "deposit" | "withdrawal"
+
+const NOTES = {
+  deposit: { plain: copy.verify.doneNote, figures: copy.verify.doneNoteLimit },
+  withdrawal: {
+    plain: copy.verify.withdrawalDoneNote,
+    figures: copy.verify.withdrawalDoneNoteLimit,
+  },
+} as const
+
+/**
+ * The note for a tier's `limit`, a decimal display of a coin counted as $1. It has no figures while
+ * `limit` is unread.
+ */
+const verifiedNote = (raises: RaisedLimit, limit: string | undefined): string =>
+  limit === undefined
+    ? NOTES[raises].plain
+    : fmt(NOTES[raises].figures, { from: formatPublicLimit(), to: formatPublicLimit(limit) })
 
 /**
  * The one gate for every way into the verify sheet: Settings' row and each "Increase limit" tag.
@@ -58,6 +82,8 @@ export function useVerifyEntry(
   const { underlying, verification } = route.bridge
   if (token !== undefined && token.toLowerCase() !== underlying.toLowerCase()) return null
   const decimals = settlementDecimals(tokens, underlying)
-  const doneNote = selectDoneNote(raises, BigInt(verification.depositLimit), decimals)
-  return doneNote === undefined ? null : { ports, standing, doneNote }
+  const tierLimit = BigInt(verification.depositLimit)
+  if (raises === "withdrawal" && liftedCeiling(tierLimit, decimals) === undefined) return null
+  const limit = decimals === undefined ? undefined : formatUnits(tierLimit, decimals)
+  return { ports, standing, doneNote: verifiedNote(raises, limit) }
 }
