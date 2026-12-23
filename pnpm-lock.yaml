@@ -1141,6 +1141,12 @@ importers:
       '@oxide/oxide-lib':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-lib
+      '@panva/hpke-noble':
+        specifier: 1.1.9
+        version: 1.1.9(hpke@1.1.10)
+      hpke:
+        specifier: 1.1.10
+        version: 1.1.10
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)

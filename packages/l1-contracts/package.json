@@ -31,6 +31,8 @@
     "@obsidion/core": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
+    "@panva/hpke-noble": "1.1.9",
+    "hpke": "1.1.10",
     "viem": "2.57.1",
     "zod": "^4.4.3"
   },

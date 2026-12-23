@@ -272,6 +272,18 @@ export const OXIDE_L1_BOOTSTRAP_KEY_LABEL = "oxide:l1-bootstrap"
 export const OXIDE_SELF_SIPA_KEY_LABEL = "oxide:self-sipa"
 
 /**
+ * Poseidon2 separator of a resolver shared secret's commitment, which an account's record holds: the first
+ * four bytes of `sha256("ZKMONEY_RESOLVER_SHARED_SECRET_COMMITMENT")`. The resolver circuit holds a copy.
+ */
+export const DOM_SEP__RESOLVER_SHARED_SECRET_COMMITMENT = 3774772144
+
+/**
+ * Poseidon2 separator of a shared secret salt: the first four bytes of `sha256("ZKMONEY_RESOLVER_SHARED_SECRET_SALT")`.
+ * The resolver circuit holds a copy.
+ */
+export const DOM_SEP__RESOLVER_SHARED_SECRET_SALT = 3857453136
+
+/**
  * Label the account's Aztec secret key is derived from the master secret under. The suffix counts
  * rotations of this derivation, not releases (see internal-docs/account/README.md, "Key and address
  * derivation"); a different label silently derives a different account for the same passkey.
