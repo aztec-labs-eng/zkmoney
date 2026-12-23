@@ -152,6 +152,7 @@ import {
   withdrawInitial,
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import type { WithdrawInputs } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
+import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
@@ -278,7 +279,8 @@ export function WithdrawFlow({
     () => inputs!,
     (latest) => {
       const initial = withdrawInitial(entry, l1ChainId, start)
-      const deps = withdrawFlowDeps(session, initial, start?.signing)
+      const verified = withdrawVerifiedCeiling(session)
+      const deps = withdrawFlowDeps(session, initial, start?.signing, verified)
       return openWithdrawFlow(deps, () => latest()())
     },
   )

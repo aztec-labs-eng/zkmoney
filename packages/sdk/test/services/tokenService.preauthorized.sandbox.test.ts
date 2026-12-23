@@ -1,12 +1,13 @@
 /**
  * Sends an earlier signature covers: one signature authorizes a batch of intents, and a later
- * sponsored transfer whose intent is in that batch goes out with no signature at all, by the
- * intents note the first batch wrote. A batch signed ahead but written by no transaction yet rides
- * its first send with the stored signature.
+ * sponsored transfer or withdrawal whose intent is in that batch goes out with no signature at all,
+ * by the intents note the first batch wrote. A batch signed ahead but written by no transaction yet
+ * rides its first send with the stored signature.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { AuthWitness } from "@aztec-labs/aztec.js/authorization"
+import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { keccak256, toBytes, type Hex } from "viem"
@@ -17,9 +18,11 @@ import type { AlphaAuthProvider } from "../../src/obsidion/alpha/auth/AlphaAuthP
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeOperation.js"
 import { buildTokenOperationCall } from "../../src/services/tee/tokenOperationCall.js"
+import type { PreparedSponsoredExit } from "../../src/services/token/TokenService.js"
 import { buildTransferMetaForSend } from "../../src/services/token/transferMeta.js"
 import {
   type ClaimSponsorContext,
+  PreparedExitSponsorError,
   chainInfoFields,
   signIntents,
 } from "../../src/services/claimFpc/claimSponsor.js"
@@ -39,6 +42,7 @@ import {
 const BOOTSTRAP_PK = "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-preauthorized")))
 const AMOUNT = 10n ** 18n
+const L1_RECIPIENT = EthAddress.fromString(`0x${"11".repeat(20)}`)
 
 describe("sponsored sends an earlier signature covers", () => {
   let sandbox: Awaited<ReturnType<typeof setupOxideTokenSandbox>>
@@ -77,6 +81,35 @@ describe("sponsored sends an earlier signature covers", () => {
       authwitNonce: nonce,
       preauthorized,
     })
+
+  const prepareExits = (amounts: bigint[]) =>
+    sandbox.tokenService.prepareSponsoredExits(L1_RECIPIENT, amounts, sponsor, {
+      userAccount: acting,
+      withdrawal: { ...sandbox.withdrawal, stablecoin: { route: "DAI" } },
+    })
+
+  const sendPrepared = (
+    prepared: PreparedSponsoredExit,
+    options: {
+      amount?: bigint
+      sponsor?: ClaimSponsorContext
+      preauthorized?: { intents: Fr[] }
+      alsoAuthorize?: Fr[]
+      onAuthorized?: () => Promise<void>
+    } = {},
+  ) => {
+    const {
+      amount = prepared.planned.operation.amount,
+      sponsor: under = sponsor,
+      ...rest
+    } = options
+    return sandbox.tokenService.exitToL1PrivateSponsored(L1_RECIPIENT, amount.toString(), under, {
+      userAccount: acting,
+      useRawAmount: true,
+      prepared,
+      ...rest,
+    })
+  }
 
   beforeAll(async () => {
     sandbox = await setupOxideTokenSandbox({ initialFundHuman: "1000" })
@@ -206,6 +239,50 @@ describe("sponsored sends an earlier signature covers", () => {
       expect(await balanceOf(acting)).toBe(before - 2n * AMOUNT)
     },
     TIMEOUT * 2,
+  )
+
+  it(
+    "sends four prepared withdrawals under the first one's signature",
+    async () => {
+      const amounts = [AMOUNT + 1n, AMOUNT, AMOUNT, AMOUNT]
+      const before = await balanceOf(acting)
+      const [first, ...later] = await prepareExits(amounts)
+      const intents = [first!, ...later].map(({ intent }) => intent)
+      signing = true
+      const mined = [
+        await sendPrepared(first!, {
+          alsoAuthorize: intents.slice(1),
+          onAuthorized: async () => {
+            signing = false
+          },
+        }),
+      ]
+      for (const part of later) {
+        mined.push(await sendPrepared(part, { preauthorized: { intents } }))
+      }
+      expect(new Set(mined.map(({ txHash }) => txHash)).size).toBe(4)
+      const blocks = mined.map(({ blockNumber }) => blockNumber)
+      expect(blocks).toEqual([...new Set(blocks)].sort((a, b) => a - b))
+      expect(await balanceOf(acting)).toBe(before - amounts.reduce((sum, amount) => sum + amount))
+    },
+    TIMEOUT * 4,
+  )
+
+  it(
+    "refuses a prepared withdrawal under another ClaimFPC or for another amount, with nothing sent",
+    async () => {
+      const before = await balanceOf(acting)
+      const [part] = await prepareExits([AMOUNT])
+      const other = { ...sponsor, fpcAddress: recipient() }
+      await expect(sendPrepared(part!, { sponsor: other })).rejects.toThrow(
+        PreparedExitSponsorError,
+      )
+      await expect(sendPrepared(part!, { amount: AMOUNT - 1n })).rejects.toThrow(
+        "prepared for another burn",
+      )
+      expect(await balanceOf(acting)).toBe(before)
+    },
+    TIMEOUT,
   )
 
   it(

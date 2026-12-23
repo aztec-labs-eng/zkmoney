@@ -47,6 +47,28 @@ describe("assertWithinWithdrawalLimit", () => {
   })
 })
 
+describe("a ceiling that does not lift the published limit", () => {
+  it.each([
+    ["under it", dai("1000")],
+    ["equal to it", dai("5000")],
+  ])("changes nothing when %s", (_, ceiling) => {
+    const assert = (debit: bigint, cap = CAP) =>
+      assertWithinWithdrawalLimit(debit, cap, "withdrawal", 18, ceiling)
+    expect(() => assert(dai("2000"))).not.toThrow()
+    expect(() => assert(dai("5000.01"))).toThrow(
+      expect.objectContaining({
+        code: "withdraw.overPublicLimit",
+        data: { limit: formatPublicLimit() },
+      }),
+    )
+    expect(() => assert(dai("4500"), dai("4000"))).toThrow(
+      expect.objectContaining({ code: "withdraw.overNetworkMax" }),
+    )
+    expect(withdrawalMaxAtomic(dai("60000"), CAP, 18, ceiling)).toBe(dai("5000"))
+    expect(withdrawalMaxAtomic(dai("60000"), dai("4000"), 18, ceiling)).toBe(dai("4000"))
+  })
+})
+
 describe("assertWithinNetworkMax", () => {
   it("admits one burn of exactly the network's maximum and refuses one unit more", () => {
     expect(() => assertWithinNetworkMax(CAP, CAP)).not.toThrow()

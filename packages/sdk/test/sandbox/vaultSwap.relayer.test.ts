@@ -50,7 +50,7 @@ import {
   readHoldingRoute,
   readMultiStepRecoveries,
 } from "../../src/index.js"
-import type { HoldingRoute } from "../../src/index.js"
+import type { HoldingRoute, WithdrawalOptions } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 import { advanceChain, setupTest, waitForBridgeMessage } from "../utils/index.js"
 import { fundOxideDeposit } from "../utils/relayer/oxideDeposit.js"
@@ -216,7 +216,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       service: TokenService,
       sourceTuple: Tuple,
       amount: bigint,
-      operation: Parameters<TokenService["exitToL1PrivateSponsored"]>[3]["withdrawal"]["multiStep"],
+      operation: WithdrawalOptions["multiStep"],
     ) =>
       service.exitToL1PrivateSponsored(
         EthAddress.fromString(executor),

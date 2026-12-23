@@ -11,7 +11,6 @@ import type { WithdrawalProvenance, WithdrawalRecord } from "@obsidion/front-cor
 import type { Address } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
 import { runOperation } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { usdBalance } from "../../format"
@@ -26,6 +25,7 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
+import { assertWithdrawalAllowed } from "./withdrawalGate"
 import { accountKitOf } from "@obsidion/front-core/headless"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
@@ -75,7 +75,7 @@ export async function submitFreshAddressWithdrawal(
     operation,
     async (op) => {
       onStage("building")
-      assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
+      await assertWithdrawalAllowed(deps, amount, fundsAsset === "DAI" && daiForGas === 0n)
       // The subsidy pays no release whose gas share goes to an address with code.
       if (daiForGas > 0n) {
         const code = await deps.session.page.chain.l1Client().getCode({ address: recipient })

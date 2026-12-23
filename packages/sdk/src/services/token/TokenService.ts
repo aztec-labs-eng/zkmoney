@@ -1,4 +1,10 @@
-import { planWithdrawal, type WithdrawalOptions } from "../withdrawal/plainWithdrawal.js"
+import {
+  type PlannedWithdrawal,
+  type RunWithdrawalOptions,
+  type WithdrawalOptions,
+  planWithdrawal,
+  planWithdrawalRun,
+} from "../withdrawal/plainWithdrawal.js"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec-labs/aztec.js/fields"
@@ -16,6 +22,7 @@ import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
 import {
   type ClaimSponsorContext,
   type PreauthorizedIntents,
+  PreparedExitSponsorError,
   authorizeSponsoredBatch,
   chainInfoFields,
   preauthorizedBatch,
@@ -61,13 +68,64 @@ function sponsoredTransferOp(
   }
 }
 
-/** What fixes a sponsored exit's intent: who burns, how much, and where the withdrawal goes. */
-export interface SponsoredExitPlanOptions {
+/**
+ * One burn of a run, planned before the signature that covers it. The send takes the burn as it is
+ * planned here, so its intent never moves.
+ */
+export interface PreparedSponsoredExit {
+  /** What the signature has to cover. */
+  intent: Fr
+  /** The ClaimFPC the intent names as the caller; the burn is sent under no other. */
+  fpcAddress: AztecAddress
+  l1Recipient: EthAddress
+  planned: PlannedWithdrawal
+}
+
+/** What fixes a sponsored exit's intent: a withdrawal planned at the send, or one planned ahead. */
+export type SponsoredExitPlanOptions = {
   userAccount?: ObsidionAccount
   useRawAmount?: boolean
-  withdrawal: WithdrawalOptions
-  /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
-  proverTip?: bigint
+} & (
+  | {
+      withdrawal: WithdrawalOptions
+      /** Paid to the first prover of the burn's checkpoint, out of `amount`. */
+      proverTip?: bigint
+      prepared?: undefined
+      preauthorized?: undefined
+    }
+  | {
+      /** From `prepareSponsoredExits`, for this send's account, recipient and amount. */
+      prepared: PreparedSponsoredExit
+      /** An earlier signature covers the burn: the send asks for none, and authorizes no other. */
+      preauthorized?: PreauthorizedIntents
+      withdrawal?: undefined
+      proverTip?: undefined
+    }
+)
+
+/** The intent the user authorizes for a sponsored exit: the FPC calling its `withdraw`. */
+function sponsoredExitIntent(
+  fpcAddress: AztecAddress,
+  tokenContract: Contract,
+  { operation }: PlannedWithdrawal,
+  chainInfo: Awaited<ReturnType<typeof chainInfoFields>>,
+): Promise<Fr> {
+  return computeAuthWitMessageHash(
+    { caller: fpcAddress, action: buildTokenOperationCall(tokenContract, operation, []) },
+    chainInfo,
+  )
+}
+
+/** The plan of a prepared exit; throws unless it is `burn`'s. */
+function plannedFor(
+  { planned, l1Recipient }: PreparedSponsoredExit,
+  burn: { from: AztecAddress; recipient: EthAddress; amount: bigint },
+): PlannedWithdrawal {
+  const { from, amount } = planned.operation
+  if (!from.equals(burn.from) || !l1Recipient.equals(burn.recipient) || amount !== burn.amount) {
+    throw new WalletError("invariant", "the exit was prepared for another burn")
+  }
+  return planned
 }
 
 export type Token = {
@@ -951,20 +1009,17 @@ export class TokenService extends ServiceContractBase {
     l1Recipient: EthAddress,
     amount: string,
     sponsor: ClaimSponsorContext,
-    options: MethodOptions<{
-      userAccount?: ObsidionAccount
-      useRawAmount?: boolean
-      resolveSpendMetadata?: SpendMetadataResolver
-      resolveDepositSpendMetadata?: DepositSpendMetadataResolver
-      withdrawal: WithdrawalOptions
-      /** See {@link exitToL1Private}. */
-      proverTip?: bigint
-      onTxHash?: TxHashCallback
-      /** Intents of later sends the burn's one signature also covers, at most three. */
-      alsoAuthorize?: Fr[]
-      /** Hears the list the signature covers, the burn's own intent first, before the burn is sent. */
-      onAuthorized?: (batch: { intents: Fr[]; witness: AuthWitness }) => Promise<void>
-    }>,
+    options: MethodOptions<
+      SponsoredExitPlanOptions & {
+        resolveSpendMetadata?: SpendMetadataResolver
+        resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+        onTxHash?: TxHashCallback
+        /** Intents of later sends the burn's one signature also covers, at most three. */
+        alsoAuthorize?: Fr[]
+        /** Hears the list the signature covers, the burn's own intent first, before the burn is sent. */
+        onAuthorized?: (batch: { intents: Fr[]; witness: AuthWitness }) => Promise<void>
+      }
+    >,
   ): Promise<{
     txHash: string
     blockNumber: number
@@ -981,7 +1036,7 @@ export class TokenService extends ServiceContractBase {
       chainInfo,
       planned,
       intentHash,
-    } = await this.planSponsoredExit(l1Recipient, amount, sponsor, options, Fr.random())
+    } = await this.planSponsoredExit(l1Recipient, amount, sponsor, options)
     const paying = sponsoredAccounts(sponsor, user)
 
     this.emitInit()
@@ -995,19 +1050,31 @@ export class TokenService extends ServiceContractBase {
     )
 
     const withdrawOp: Operation = planned.operation
-    const authorized = await authorizeSponsoredBatch(
-      this.wallet,
-      this.contractService,
-      sponsor,
-      user,
-      userAccount.getAuthProvider(),
-      [intentHash, ...(options.alsoAuthorize ?? [])],
-      chainInfo,
-    )
-    await options.onAuthorized?.({
-      intents: authorized.intentHashes,
-      witness: authorized.combinedAuthWitness,
-    })
+    let authorized: Awaited<ReturnType<typeof preauthorizedBatch>>
+    if (options.preauthorized) {
+      authorized = await preauthorizedBatch(
+        this.wallet,
+        this.contractService,
+        user,
+        intentHash,
+        options.preauthorized,
+      )
+    } else {
+      const signed = await authorizeSponsoredBatch(
+        this.wallet,
+        this.contractService,
+        sponsor,
+        user,
+        userAccount.getAuthProvider(),
+        [intentHash, ...(options.alsoAuthorize ?? [])],
+        chainInfo,
+      )
+      await options.onAuthorized?.({
+        intents: signed.intentHashes,
+        witness: signed.combinedAuthWitness,
+      })
+      authorized = signed
+    }
 
     const op = await buildSponsoredTeeOperation(
       {
@@ -1063,6 +1130,58 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
+   * Plan the burns of one run, each of its `amounts` to `l1Recipient`, before anything is signed.
+   * Each is an ordinary {@link exitToL1PrivateSponsored} with an authwit nonce of its own, and they
+   * share one read of the executor's terms.
+   */
+  public async prepareSponsoredExits(
+    l1Recipient: EthAddress,
+    /** Base units. */
+    amounts: readonly bigint[],
+    sponsor: Pick<ClaimSponsorContext, "fpcAddress">,
+    options: {
+      userAccount?: ObsidionAccount
+      withdrawal: RunWithdrawalOptions
+      /** Paid by each burn, out of its amount. */
+      proverTip?: bigint
+    },
+  ): Promise<PreparedSponsoredExit[]> {
+    await this.ensureContractsRegistered()
+    const from = this.sponsoredExitAccount(options.userAccount).getAddress()
+    const tokenContract = await this.getTokenContract()
+    const chainInfo = await chainInfoFields(this.wallet)
+    const run = await planWithdrawalRun(
+      this.wallet,
+      this.contractService,
+      tokenContract.address,
+      amounts.map((amount) => ({
+        from,
+        recipient: l1Recipient,
+        amount,
+        proverTip: options.proverTip,
+        authwitNonce: Fr.random(),
+      })),
+      options.withdrawal,
+    )
+    const { fpcAddress } = sponsor
+    return Promise.all(
+      run.map(async (planned) => ({
+        intent: await sponsoredExitIntent(fpcAddress, tokenContract, planned, chainInfo),
+        fpcAddress,
+        l1Recipient,
+        planned,
+      })),
+    )
+  }
+
+  private sponsoredExitAccount(account: Account = this.account): ObsidionAccount {
+    if (!(account instanceof ObsidionAccount)) {
+      throw new Error("exitToL1PrivateSponsored requires an ObsidionAccount user")
+    }
+    return account
+  }
+
+  /**
    * A sponsored exit as its batch carries it. The FPC dispatches `withdraw(from=user, ...)`, so the
    * user authorizes {caller: FPC, action: withdraw} as an intent; the nonce salts the authwit hash
    * so exits with identical parameters never collide on the authwit nullifier.
@@ -1072,37 +1191,32 @@ export class TokenService extends ServiceContractBase {
     amount: string,
     sponsor: ClaimSponsorContext,
     options: SponsoredExitPlanOptions,
-    authwitNonce: Fr,
   ) {
+    if (options.prepared && !options.prepared.fpcAddress.equals(sponsor.fpcAddress)) {
+      throw new PreparedExitSponsorError()
+    }
     await this.ensureContractsRegistered()
 
-    const userAccount = options.userAccount ?? this.account
-    if (!(userAccount instanceof ObsidionAccount)) {
-      throw new Error("exitToL1PrivateSponsored requires an ObsidionAccount user")
-    }
+    const userAccount = this.sponsoredExitAccount(options.userAccount)
     const user = userAccount.getAddress()
     const rawAmount = options.useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
     const tokenContract = await this.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
     const chainInfo = await chainInfoFields(this.wallet)
-    const planned = await planWithdrawal(
-      this.wallet,
-      this.contractService,
-      tokenContract.address,
-      {
-        from: user,
-        recipient: l1Recipient,
-        amount: rawAmount,
-        proverTip: options.proverTip,
-        authwitNonce,
-      },
-      options.withdrawal,
-    )
-    const intentHash = await computeAuthWitMessageHash(
-      {
-        caller: sponsor.fpcAddress,
-        action: buildTokenOperationCall(tokenContract, planned.operation, []),
-      },
+    const burn = { from: user, recipient: l1Recipient, amount: rawAmount }
+    const planned = options.prepared
+      ? plannedFor(options.prepared, burn)
+      : await planWithdrawal(
+          this.wallet,
+          this.contractService,
+          tokenContract.address,
+          { ...burn, proverTip: options.proverTip, authwitNonce: Fr.random() },
+          options.withdrawal,
+        )
+    const intentHash = await sponsoredExitIntent(
+      sponsor.fpcAddress,
+      tokenContract,
+      planned,
       chainInfo,
     )
     return {

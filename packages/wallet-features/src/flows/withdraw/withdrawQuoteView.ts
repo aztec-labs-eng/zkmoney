@@ -19,7 +19,11 @@ import {
 } from "@obsidion/front-core/headless"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { parseUnits } from "viem"
-import { withdrawalLimitProblem, withdrawalMaxAtomic } from "../../limits/withdrawalLimit"
+import {
+  liftedCeiling,
+  withdrawalLimitProblem,
+  withdrawalMaxAtomic,
+} from "../../limits/withdrawalLimit"
 import {
   debitForReceived,
   withdrawalParts,
@@ -154,7 +158,7 @@ export interface WithdrawQuotes extends WithdrawContext {
 export interface WithdrawBalance {
   wallet: BalanceView
   txAmountCap?: bigint
-  /** What a verified account's direct withdrawal may debit, in place of the published limit. */
+  /** What a verified account's direct withdrawal may debit, where it lifts the published limit. */
   verifiedCeiling?: bigint
 }
 
@@ -247,8 +251,9 @@ export function withdrawAsks(
     return { maxAtomic, canMax, fundsAtomic }
   }
   const directCoin = onL1 && asset.direct
+  const ceiling = liftedCeiling(balance.verifiedCeiling)
   // The gas share that fits depends on From, so From is read as the direct route's first.
-  const beforeGas = amountsWithin(directCoin ? balance.verifiedCeiling : undefined)
+  const beforeGas = amountsWithin(directCoin ? ceiling : undefined)
   const fits = (gas: bigint) => (beforeGas.fundsAtomic ?? 0n) + gas <= balanceAtomic
   const defaultGasAtomic = ctx.hasEth ? 0n : DEFAULT_GAS.find(fits) ?? 0n
   // A chip that no longer fits falls back to the default.
@@ -260,7 +265,7 @@ export function withdrawAsks(
   const daiForGas = onL1 ? freshDaiForGas(coin, gasAtomic) : 0n
   const direct = directCoin && daiForGas === 0n
   // Only the direct route takes a ceiling, so a gas share brings the published limit back.
-  const verifiedCeiling = direct ? balance.verifiedCeiling : undefined
+  const verifiedCeiling = direct ? ceiling : undefined
   const { maxAtomic, canMax, fundsAtomic } = direct ? beforeGas : amountsWithin()
   const max = wallet.main
     ? withdrawalMaxNet({

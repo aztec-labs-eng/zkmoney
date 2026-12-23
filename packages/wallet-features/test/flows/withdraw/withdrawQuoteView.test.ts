@@ -505,6 +505,18 @@ describe("selectWithdrawQuote: a verified ceiling", () => {
     expect(selectWithdrawQuote(maxed(over), standard, verified).maxAtomic).toBe(dai("5000"))
   })
 
+  it("changes nothing when it does not lift the published limit", () => {
+    const shown = (s: WithdrawState, balance: WithdrawBalance) => {
+      const v = selectWithdrawQuote(s, standard, balance)
+      const { max, maxAtomic, fundsAtomic, problem, verifiedCeiling, parts, valid } = v
+      return { max, maxAtomic, fundsAtomic, problem, verifiedCeiling, parts, valid }
+    }
+    const capped = { ...plain, txAmountCap: dai("4000") }
+    for (const balance of [plain, capped])
+      for (const s of [maxed(), typed("2000"), typed("4500"), typed("5000.01")])
+        expect(shown(s, { ...balance, verifiedCeiling: dai("1000") })).toEqual(shown(s, balance))
+  })
+
   it("keeps the ceiling through the gas step while no gas share is taken", () => {
     const none = selectWithdrawQuote(typed("20000", atGas("0")), standard, verified)
     expect(none.valid).toBe(true)
