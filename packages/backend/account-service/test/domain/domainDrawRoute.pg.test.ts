@@ -29,6 +29,8 @@ import { withServer } from "../harness/withServer.js"
 
 const USER = `0x${"22".repeat(20)}` as Address
 const SIG = `0x${"cc".repeat(65)}` as Hex
+/** The claim nonce every sign here names: each test claims one name. */
+const NONCE = `0x${"00".repeat(31)}07` as Hex
 const bootstrapAccount = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
 const SUBJECT = bootstrapAccount.address.toLowerCase()
 
@@ -92,7 +94,7 @@ async function postSign(
   body: { nameHash: Hex; grantToken?: string },
 ): Promise<Response> {
   const clientDataHash = createHash("sha256")
-    .update(DOMAIN_SIGN_PREIMAGE(body.nameHash, USER))
+    .update(DOMAIN_SIGN_PREIMAGE(body.nameHash, USER, NONCE))
     .digest()
   const signature = await bootstrapAccount.sign({
     hash: `0x${clientDataHash.toString("hex")}` as Hex,
@@ -100,7 +102,7 @@ async function postSign(
   return fetch(`${base}/domain/sign`, {
     method: "POST",
     headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
-    body: JSON.stringify({ keyId: SUBJECT, userAddress: USER, ...body }),
+    body: JSON.stringify({ keyId: SUBJECT, userAddress: USER, nonce: NONCE, ...body }),
   })
 }
 

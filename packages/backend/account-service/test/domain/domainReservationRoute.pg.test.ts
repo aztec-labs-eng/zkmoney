@@ -39,6 +39,8 @@ const HOLD = { deadline: expect.stringMatching(/^\d+$/) }
 const alice = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
 const bob = privateKeyToAccount(`0x${"43".repeat(32)}` as Hex)
 const subjectOf = (a: PrivateKeyAccount) => a.address.toLowerCase()
+/** A claim nonce of its own for each name: no two claims in the ledger share one. */
+const nonceFor = (nameHash: Hex): Hex => `0x00${nameHash.slice(4)}`
 
 const pool = createPool()
 const hasher = new IdentityHasher("test-pepper")
@@ -127,11 +129,12 @@ async function claim(
   nameHash: Hex,
   expectedStatus = 200,
 ): Promise<void> {
-  const signature = await signatureOver(account, DOMAIN_SIGN_PREIMAGE(nameHash, USER))
+  const nonce = nonceFor(nameHash)
+  const signature = await signatureOver(account, DOMAIN_SIGN_PREIMAGE(nameHash, USER, nonce))
   const res = await fetch(`${base}/domain/sign`, {
     method: "POST",
     headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
-    body: JSON.stringify({ keyId: subjectOf(account), nameHash, userAddress: USER }),
+    body: JSON.stringify({ keyId: subjectOf(account), nameHash, userAddress: USER, nonce }),
   })
   expect(res.status).toBe(expectedStatus)
 }
@@ -262,7 +265,10 @@ describe("POST /domain/reservation", () => {
 
   it("refuses a signature minted for /domain/sign", async () => {
     await withServer(buildApp(), async (base) => {
-      const signature = await signatureOver(alice, DOMAIN_SIGN_PREIMAGE(NAME_A, USER))
+      const signature = await signatureOver(
+        alice,
+        DOMAIN_SIGN_PREIMAGE(NAME_A, USER, nonceFor(NAME_A)),
+      )
       const res = await lookup(base, { keyId: subjectOf(alice), timestamp: now() }, signature)
       expect(res.status).toBe(401)
     })
@@ -324,13 +330,7 @@ describe("POST /domain/reservation behind the live limiters", () => {
           expect((await signedLookup(base, alice)).status).toBe(200)
         }
         expect((await signedLookup(base, alice)).status).toBe(429)
-        const signature = await signatureOver(alice, DOMAIN_SIGN_PREIMAGE(nameAt(0), USER))
-        const sign = await fetch(`${base}/domain/sign`, {
-          method: "POST",
-          headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
-          body: JSON.stringify({ keyId: subjectOf(alice), nameHash: nameAt(0), userAddress: USER }),
-        })
-        expect(sign.status).toBe(429)
+        await claim(base, alice, nameAt(0), 429)
       })
       // express-rate-limit only logs its validation failures (store reuse, double counting).
       const validation = limiterErrors.mock.calls.filter((call) =>
@@ -349,7 +349,12 @@ describe("POST /domain/reservation under test mode", () => {
       const signed = await fetch(`${base}/domain/sign`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ keyId: "k", nameHash: NAME_A, userAddress: USER }),
+        body: JSON.stringify({
+          keyId: "k",
+          nameHash: NAME_A,
+          userAddress: USER,
+          nonce: nonceFor(NAME_A),
+        }),
       })
       expect(signed.status).toBe(200)
 
