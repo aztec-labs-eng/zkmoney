@@ -43,7 +43,7 @@ describe("loadOxideTupleForDeploy", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(v4), { status: 200 })),
     )
-    const read = await loadOxideTupleForDeploy(Network.TESTNET, "/unused")
+    const read = await loadOxideTupleForDeploy(Network.TESTNET)
     expect(read.tuple.portal).toBe(PORTAL)
     expect(read.tuple.version).toBe("v1")
     expect(read.tuple.timestamp).toBe("2026-09-03T20:32:18.761Z")
@@ -52,9 +52,7 @@ describe("loadOxideTupleForDeploy", () => {
   it("refuses a pointer without OXIDE_PORTAL", async () => {
     process.env.OXIDE_MANIFEST_URL = "https://manifest.example/staging.v4.json"
     delete process.env.OXIDE_PORTAL
-    await expect(loadOxideTupleForDeploy(Network.TESTNET, "/unused")).rejects.toThrow(
-      /OXIDE_PORTAL/,
-    )
+    await expect(loadOxideTupleForDeploy(Network.TESTNET)).rejects.toThrow(/OXIDE_PORTAL/)
   })
 })
 
@@ -104,6 +102,34 @@ describe("loadOxideTupleForDeploy on a multi-bridge deployment", () => {
     await expect(load(SKY_PORTAL, legacy)).rejects.toThrow(
       new RegExp(`not the fee-token bridge.*${PORTAL}`),
     )
+  })
+
+  it("returns the FeePool's FPC funder of the pinned deployment, not a bridge's own", async () => {
+    const [deployment] = v5.deployments
+    const [sky, dai] = deployment!.bridges
+    const feePoolFunder = "0x" + "a".repeat(40)
+    const bridgeFunder = "0x" + "c".repeat(40)
+    const earlier = {
+      ...deployment,
+      label: "v0",
+      fees: { fpcFunderFeePool: "0x" + "d".repeat(40) },
+      bridges: [{ ...dai, portal: "0x" + "e".repeat(40) }],
+    }
+    const funded = {
+      ...deployment,
+      fees: { jar: "0x" + "b".repeat(40), fpcFunderFeePool: feePoolFunder },
+      bridges: [sky, { ...dai, fpcFunder: bridgeFunder }],
+    }
+    const read = await load(PORTAL, { ...v5, deployments: [earlier, funded] })
+    expect(read.fpcFunderFeePool).toBe(feePoolFunder)
+    expect(read.tuple.fpcFunder).toBe(bridgeFunder)
+  })
+
+  it("returns no FeePool funder for a deployment whose fees name none", async () => {
+    const [deployment] = v5.deployments
+    const jarOnly = { ...deployment, fees: { jar: "0x" + "b".repeat(40) } }
+    expect((await load(PORTAL)).fpcFunderFeePool).toBeUndefined()
+    expect((await load(PORTAL, { ...v5, deployments: [jarOnly] })).fpcFunderFeePool).toBeUndefined()
   })
 })
 
