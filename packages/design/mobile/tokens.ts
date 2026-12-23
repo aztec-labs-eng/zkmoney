@@ -55,6 +55,8 @@ function palette(theme: Theme) {
       fieldFocus: design["border-active"],
       /** The flat color under the action gradient, for what cannot draw a gradient, such as the tab bar. */
       action: design["border-active"],
+      /** A link's words, lighter in dark so they read on the dark tiles. */
+      link: design["text-link"],
       /** A small label capsule's fill, such as the currency beside an amount. */
       chip: control,
       /** The dashed rim of a hint row. */

@@ -17,4 +17,6 @@ export const WithIcon: Story = { args: { label: "Change", icon: "chevron-down" }
 
 export const Brand: Story = { args: { label: "Pay", tone: "brand" } }
 
+export const Link: Story = { args: { label: "Set custom amounts", tone: "link" } }
+
 export const Disabled: Story = { args: { label: "Pay", tone: "brand", disabled: true } }

@@ -7,7 +7,7 @@ import { themedStyles, usePalette } from "./theme"
 
 /**
  * A small capsule that acts, such as Max beside an amount. `icon` follows the label. `brand` sits on
- * the action gradient, such as a row's own Pay.
+ * the action gradient, such as a row's own Pay. `link` is its words alone, in the link color.
  */
 export function TextButton({
   label,
@@ -15,37 +15,44 @@ export function TextButton({
   expanded,
   tone = "control",
   disabled,
+  accessibilityLabel,
   onPress,
 }: {
   label: string
   icon?: IconName
   /** Whether the list or menu this button toggles is open, for VoiceOver. */
   expanded?: boolean
-  tone?: "control" | "brand"
+  tone?: "control" | "brand" | "link"
   disabled?: boolean
+  /** What VoiceOver reads in place of `label`, such as the name of what an Edit changes. */
+  accessibilityLabel?: string
   onPress(): void
 }) {
   const styles = useStyles()
   const { color } = usePalette()
   const brand = tone === "brand"
+  const link = tone === "link"
+  const ink = brand ? color.white : link ? color.link : color.textPrimary
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ ...(expanded !== undefined && { expanded }), disabled: !!disabled }}
-      hitSlop={space[8]}
+      hitSlop={{ top: space[10], bottom: space[10], left: space[8], right: space[8] }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.chip,
         brand && styles.brand,
+        link && styles.link,
         disabled && styles.off,
         pressed && !disabled && pressable.pressed,
       ]}
     >
-      <Text variant="captionBold" tone={brand ? "white" : "primary"}>
+      <Text variant="captionBold" style={{ color: ink }}>
         {label}
       </Text>
-      {icon && <Icon name={icon} size={14} color={brand ? color.white : color.textPrimary} />}
+      {icon && <Icon name={icon} size={14} color={ink} />}
     </Pressable>
   )
 }
@@ -61,5 +68,6 @@ const useStyles = themedStyles(({ color, gradient }) => ({
     backgroundColor: color.control,
   },
   brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
+  link: { paddingHorizontal: 0, backgroundColor: "transparent" },
   off: { opacity: opacity.off },
 }))
