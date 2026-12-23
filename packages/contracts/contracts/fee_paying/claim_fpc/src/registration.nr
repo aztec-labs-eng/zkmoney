@@ -7,23 +7,27 @@ use aztec::{
     hash::{compute_l1_to_l2_message_hash, compute_secret_hash},
     oracle::get_l1_to_l2_membership_witness::get_l1_to_l2_membership_witness,
     protocol::{
-        address::EthAddress, hash::sha256_to_field, merkle_tree::root::root_from_sibling_path,
+        address::{AztecAddress, EthAddress},
+        hash::sha256_to_field,
+        merkle_tree::root::root_from_sibling_path,
     },
 };
 
-/// Asserts the portal's message with `content` is in the L1->L2 tree at the anchor block, without consuming it. The
-/// message states an L1 fact and moves no value, so a second use is harmless, and its nullifier would let anyone
-/// match the tx to the account, since the message secret is a public constant.
+/// Asserts the portal's message to `recipient` with `content` is in the L1->L2 tree at the anchor block, without
+/// consuming it. The message states an L1 fact and moves no value, so a second use is harmless, and its nullifier
+/// would let anyone match the tx to the account, since the message secret is a public constant. Only the recipient
+/// could consume it, and the recipient need not be this contract.
 pub fn assert_name_portal_message(
     context: &mut PrivateContext,
     portal: EthAddress,
+    recipient: AztecAddress,
     content: Field,
     leaf_index: Field,
 ) {
     let message_hash = compute_l1_to_l2_message_hash(
         portal,
         context.chain_id(),
-        context.this_address(),
+        recipient,
         context.version(),
         content,
         compute_secret_hash([0]),
