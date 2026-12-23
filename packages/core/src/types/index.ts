@@ -662,6 +662,8 @@ export type {
   FrozenRefundKind,
   MigrationDirectDeposit,
   MigrationFundingBatch,
+  MigrationRelay,
+  MigrationSavedCall,
   MigrationSavedOperation,
 } from "./metadataMigration.js"
 export type {

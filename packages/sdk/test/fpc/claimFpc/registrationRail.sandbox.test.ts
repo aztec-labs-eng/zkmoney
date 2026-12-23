@@ -11,7 +11,6 @@ import { Contract } from "@aztec-labs/aztec.js/contracts"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec-labs/constants"
 import type { ArrayType, ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { getContractInstanceFromInstantiationParams } from "@aztec-labs/stdlib/contract"
-import type { TxHash } from "@aztec-labs/stdlib/tx"
 import {
   type TestTokenContract,
   ClaimFPCContract,
@@ -26,7 +25,6 @@ import {
   type ClaimFpcRailPolicy,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  claimFpcSponsoredFee,
   padIntentHashes,
 } from "../../../src/feePaymentMethod/index.js"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
@@ -47,22 +45,27 @@ import {
 import {
   type ClaimFPCFixture,
   classWitnessFor,
+  fixtureRail,
+  makeTestClaimFpcConfig,
   makeTestRegistrant,
+  openRailSpec,
   registrationGate,
+  setupClaimFPC,
   type TestRegistrant,
 } from "../../utils/claimFpc/claimFpcFixture.js"
-import { withClaimFpcGasRecord } from "../../utils/claimFpc/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../../utils/claimFpc/claimFpcShapes.js"
 import {
+  MESSAGE_RAIL,
+  SUITE_ALLOWANCE,
   TRANSFER_AMOUNT,
   buildSponsoredTransfer,
   deliverRegistrationMessage,
+  feeLimitOf,
   freshFundedUser,
-  intentsAuthWitHash,
-  railMaxTx,
   ownContractService,
   s,
   setupClaimFpcSuite,
+  spendable,
+  txHashOf,
 } from "./suite.js"
 
 describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
@@ -98,19 +101,28 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     let msgRegistrant: TestRegistrant
     let msgLeafIndex: bigint
 
-    const sendOptsFor = (account: ObsidionAccount, rail: ClaimFpcRailPolicy, flavor?: string) => ({
+    const sendOptsFor = (account: ObsidionAccount) => ({
       from: NO_FROM,
       sendMessagesAs: account.getAddress(),
       additionalScopes: [account.getAddress()],
-      fee: flavor ? sponsoredFeeFor(rail.policy, flavor) : claimFpcSponsoredFee(rail.policy, []),
     })
+
+    const noopCall = async () => (await token.methods.noop().request()).calls[0]!
+
+    const hasAllowance = async (who: ObsidionAccount, rail: ClaimFpcRailPolicy) =>
+      Boolean(
+        (
+          await fpcContract.methods
+            .has_allowance(who.getAddress(), rail.railId)
+            .simulate({ from: who.getAddress() })
+        ).result,
+      )
 
     it(
       "onboards a user on the portal's message plus their key proof, with a transfer",
       async () => {
         // No NameClaim anywhere: what admits this user is one L1->L2 message the pinned portal
-        // sent about their bootstrap key, plus a proof that they hold that key. Same batch as the
-        // NameClaim subscribe above, so the two measurements differ by the gate alone.
+        // sent about their bootstrap key, plus a proof that they hold that key.
         const fresh = await freshFundedUser()
         msgUser = fresh.account
         msgProvider = fresh.provider
@@ -144,59 +156,10 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           gate: registrationGate(msgRegistrant, { leafIndex }),
         })
 
-        const flavor = "subscribe[registration,authorize_intents,test_token.transfer]"
-        await wallet.sendTx(
-          payload,
-          withClaimFpcGasRecord(flavor, payload, sendOptsFor(msgUser, messageRail, flavor)),
-        )
+        const sent = await wallet.sendTx(payload, sendOptsFor(msgUser))
 
-        const uses = await fpcContract.methods
-          .get_subscription_uses(msgUser.getAddress(), messageRail.railId)
-          .simulate({ from: msgUser.getAddress() })
-        expect(Number(uses.result)).toBe(railMaxTx(fpc, messageRail) - 1)
-      },
-      TIMEOUT * 2,
-    )
-
-    it(
-      "onboards a user whose first batch is the account authorizing an empty intent batch alone",
-      async () => {
-        // The bare shape: nothing rides the batch but the account's own call, so the whole tx is
-        // the entrypoint overhead plus the gate plus that one call — what the gas inventory
-        // differences the gate's cost out of.
-        const fresh = await freshFundedUser()
-        const registrant = makeTestRegistrant()
-        const { leafIndex } = await deliverRegistrationMessage(registrant)
-        // Nothing else rides the batch, so the account authorizes no intents at all.
-        const intents: Fr[] = []
-        const authorizeCall = (
-          await Contract.at(fresh.account.getAddress(), accountArtifact, wallet).methods
-            .authorize_intents!(padIntentHashes(intents)).request()
-        ).calls[0]!
-
-        const payload = await buildClaimSubscribePayload({
-          fpcAddress: fpc.fpcAddress,
-          fpcArtifact: fpc.fpcArtifact,
-          railId: messageRailAlt.railId,
-          policy: messageRailAlt.policy,
-          user: fresh.account.getAddress(),
-          innerCalls: [authorizeCall],
-          classWitnesses: [await classWitnessFor(await fresh.account.getContractInstance())],
-          intentHashes: intents,
-          combinedAuthWitness: await fresh.provider.createAuthWit(
-            await intentsAuthWitHash(fresh.account, intents),
-          ),
-          gate: registrationGate(registrant, { leafIndex }),
-        })
-
-        const flavor = "subscribe[registration,authorize_intents]"
-        await wallet.sendTx(
-          payload,
-          withClaimFpcGasRecord(
-            flavor,
-            payload,
-            sendOptsFor(fresh.account, messageRailAlt, flavor),
-          ),
+        expect(await spendable(msgUser.getAddress(), messageRail)).toBe(
+          SUITE_ALLOWANCE - (await feeLimitOf(txHashOf(sent))),
         )
       },
       TIMEOUT * 2,
@@ -232,14 +195,10 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           gate: registrationGate(registrant, { leafIndex }),
         })
 
-        const flavor = "subscribe[registration,link_locator.announce]"
-        await wallet.sendTx(
-          payload,
-          withClaimFpcGasRecord(
-            flavor,
-            payload,
-            sendOptsFor(fresh.account, messageRailAlt, flavor),
-          ),
+        const sent = await wallet.sendTx(payload, sendOptsFor(fresh.account))
+
+        expect(await spendable(fresh.account.getAddress(), messageRailAlt)).toBe(
+          SUITE_ALLOWANCE - (await feeLimitOf(txHashOf(sent))),
         )
       },
       TIMEOUT * 2,
@@ -281,17 +240,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           gate: registrationGate(registrant, { leafIndex }),
         })
 
-        const flavor = `subscribe[registration,${parts
-          .map(() => "link_locator.announce")
-          .join(",")}]`
-        await wallet.sendTx(
-          payload,
-          withClaimFpcGasRecord(
-            flavor,
-            payload,
-            sendOptsFor(fresh.account, messageRailAlt, flavor),
-          ),
-        )
+        await wallet.sendTx(payload, sendOptsFor(fresh.account))
 
         expect(
           await findLinkRecord(wallet.node, contractService, LinkKind.Split, key.seed),
@@ -303,8 +252,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
     it(
       "onboards a user whose first batch is a full noticeboard post",
       async () => {
-        // A registration's recovery entries: one `post` at the most posts a call takes, which is
-        // what the call's budget is read off.
+        // A registration's recovery entries: one `post` at the most posts a call takes.
         const fresh = await freshFundedUser()
         const registrant = makeTestRegistrant()
         const { leafIndex } = await deliverRegistrationMessage(registrant)
@@ -336,18 +284,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           gate: registrationGate(registrant, { leafIndex }),
         })
 
-        const flavor = "subscribe[registration,noticeboard.post]"
-        const sent = await wallet.sendTx(
-          payload,
-          withClaimFpcGasRecord(
-            flavor,
-            payload,
-            sendOptsFor(fresh.account, messageRailAlt, flavor),
-          ),
-        )
-        const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
-        const effect = await wallet.node.getTxEffect(txHash)
-        // One log per post, plus the subscription note's delivery log.
+        const sent = await wallet.sendTx(payload, sendOptsFor(fresh.account))
+        const effect = await wallet.node.getTxEffect(txHashOf(sent))
+        // One log per post, plus the allowance note's delivery log.
         expect(effect!.data.privateLogs).toHaveLength(posts + 1)
       },
       TIMEOUT * 2,
@@ -369,10 +308,10 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               railId: rail.railId,
               policy: rail.policy,
               user: account.getAddress(),
-              innerCalls: [(await token.methods.noop().request()).calls[0]!],
+              innerCalls: [await noopCall()],
               gate: registrationGate(registrant, { leafIndex }),
             }),
-            sendOptsFor(account, rail),
+            sendOptsFor(account),
           )
         // The wallet reads each rail's subscription from chain by the key alone.
         const subscribed = (rail: ClaimFpcRailPolicy) =>
@@ -388,8 +327,60 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         expect(await subscribed(messageRailAlt)).toBe(false)
         await subscribe(messageRailAlt, (await freshFundedUser()).account)
         expect(await subscribed(messageRailAlt)).toBe(true)
-        await expect(subscribe(messageRail, (await freshFundedUser()).account)).rejects.toThrow()
-        await expect(subscribe(messageRailAlt, (await freshFundedUser()).account)).rejects.toThrow()
+        await expect(subscribe(messageRail, (await freshFundedUser()).account)).rejects.toThrow(
+          /Existing nullifier/,
+        )
+        await expect(subscribe(messageRailAlt, (await freshFundedUser()).account)).rejects.toThrow(
+          /Existing nullifier/,
+        )
+      },
+      TIMEOUT * 4,
+    )
+
+    it(
+      "admits a key on another ClaimFPC from the same message, and on none from a message to an FPC",
+      async () => {
+        // Every ClaimFPC of a rollup names one recipient, so a registered user needs no new
+        // attestation when the FPC is replaced. A message to an FPC's own address opens no rail.
+        const other = await setupClaimFPC(
+          wallet,
+          s.admin,
+          s.sponsoredFeePaymentMethod,
+          await makeTestClaimFpcConfig([
+            openRailSpec({ name: MESSAGE_RAIL, gate: "registration" }),
+          ]),
+        )
+        const otherRail = fixtureRail(other, MESSAGE_RAIL)
+        const registrant = makeTestRegistrant()
+        const { leafIndex } = await deliverRegistrationMessage(registrant)
+        const subscribe = async (
+          on: ClaimFPCFixture,
+          rail: ClaimFpcRailPolicy,
+          gate: ReturnType<typeof registrationGate>,
+        ) => {
+          const { account } = await freshFundedUser()
+          return wallet.sendTx(
+            await buildClaimSubscribePayload({
+              fpcAddress: on.fpcAddress,
+              fpcArtifact: on.fpcArtifact,
+              railId: rail.railId,
+              policy: rail.policy,
+              user: account.getAddress(),
+              innerCalls: [await noopCall()],
+              gate,
+            }),
+            sendOptsFor(account),
+          )
+        }
+
+        await subscribe(fpc, messageRail, registrationGate(registrant, { leafIndex }))
+        await subscribe(other, otherRail, registrationGate(registrant, { leafIndex }))
+
+        const direct = makeTestRegistrant()
+        const toFpc = await deliverRegistrationMessage(direct, { recipient: other.fpcAddress })
+        await expect(
+          subscribe(other, otherRail, registrationGate(direct, { leafIndex: toFpc.leafIndex })),
+        ).rejects.toThrow(/No L1 to L2 message found/)
       },
       TIMEOUT * 4,
     )
@@ -401,7 +392,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
         // pinned sender is the whole difference between that and a real attestation.
         const stranger = await freshFundedUser()
         const registrant = makeTestRegistrant()
-        const { leafIndex } = await deliverRegistrationMessage(registrant, 4)
+        const { leafIndex } = await deliverRegistrationMessage(registrant, { senderIndex: 4 })
         await expect(
           wallet.sendTx(
             await buildClaimSubscribePayload({
@@ -410,14 +401,12 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               railId: messageRailAlt.railId,
               policy: messageRailAlt.policy,
               user: stranger.account.getAddress(),
-              innerCalls: [(await token.methods.noop().request()).calls[0]!],
-              gate: registrationGate(registrant, {
-                leafIndex,
-              }),
+              innerCalls: [await noopCall()],
+              gate: registrationGate(registrant, { leafIndex }),
             }),
-            sendOptsFor(stranger.account, messageRailAlt),
+            sendOptsFor(stranger.account),
           ),
-        ).rejects.toThrow()
+        ).rejects.toThrow(/No L1 to L2 message found/)
       },
       TIMEOUT * 2,
     )
@@ -439,12 +428,12 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               railId: messageRailAlt.railId,
               policy: messageRailAlt.policy,
               user: claimant.account.getAddress(),
-              innerCalls: [(await token.methods.noop().request()).calls[0]!],
+              innerCalls: [await noopCall()],
               gate: registrationGate(mine, { leafIndex }),
             }),
-            sendOptsFor(claimant.account, messageRailAlt),
+            sendOptsFor(claimant.account),
           ),
-        ).rejects.toThrow()
+        ).rejects.toThrow(/No L1 to L2 message found/)
       },
       TIMEOUT * 2,
     )
@@ -463,14 +452,12 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
               railId: sponsoredRail.railId,
               policy: sponsoredRail.policy,
               user: stranger.account.getAddress(),
-              innerCalls: [(await token.methods.noop().request()).calls[0]!],
-              gate: registrationGate(msgRegistrant, {
-                leafIndex: msgLeafIndex,
-              }),
+              innerCalls: [await noopCall()],
+              gate: registrationGate(msgRegistrant, { leafIndex: msgLeafIndex }),
             }),
-            sendOptsFor(stranger.account, sponsoredRail),
+            sendOptsFor(stranger.account),
           ),
-        ).rejects.toThrow()
+        ).rejects.toThrow(/Invalid arguments size/)
       },
       TIMEOUT,
     )
@@ -491,7 +478,7 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           railId: messageRailAlt.railId,
           policy: messageRailAlt.policy,
           user: user.getAddress(),
-          innerCalls: [(await token.methods.noop().request()).calls[0]!],
+          innerCalls: [await noopCall()],
         }
         await expect(
           wallet.sendTx(
@@ -503,9 +490,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
                 { proveWith: makeTestRegistrant().bootstrapPk },
               ),
             }),
-            sendOptsFor(user, messageRailAlt),
+            sendOptsFor(user),
           ),
-        ).rejects.toThrow()
+        ).rejects.toThrow(/not the bootstrap key/)
 
         // The same batch with the owner's own key: no account call, no authwit, nothing but the
         // witnesses — the shape an account subscribes with after an FPC redeploy.
@@ -514,17 +501,9 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
             ...common,
             gate: registrationGate(owner, { leafIndex }),
           }),
-          sendOptsFor(user, messageRailAlt),
+          sendOptsFor(user),
         )
-        expect(
-          Boolean(
-            (
-              await fpcContract.methods
-                .has_subscription(user.getAddress(), messageRailAlt.railId)
-                .simulate({ from: user.getAddress() })
-            ).result,
-          ),
-        ).toBe(true)
+        expect(await hasAllowance(user, messageRailAlt)).toBe(true)
       },
       TIMEOUT * 2,
     )
@@ -558,41 +537,30 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
           Boolean(
             (
               await ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, freshWallet)
-                .methods.has_subscription(restored.getAddress(), messageRail.railId)
+                .methods.has_allowance(restored.getAddress(), messageRail.railId)
                 .simulate({ from: restored.getAddress() })
             ).result,
           ),
         ).toBe(true)
 
-        const usesBefore = Number(
-          (
-            await fpcContract.methods
-              .get_subscription_uses(msgUser.getAddress(), messageRail.railId)
-              .simulate({ from: msgUser.getAddress() })
-          ).result,
-        )
-        await freshWallet.sendTx(
+        const before = await spendable(msgUser.getAddress(), messageRail)
+        const sent = await freshWallet.sendTx(
           await buildClaimSponsorPayload({
             fpcAddress: fpc.fpcAddress,
             fpcArtifact: fpc.fpcArtifact,
             railId: messageRail.railId,
             policy: messageRail.policy,
             user: restored.getAddress(),
-            innerCalls: [(await token.methods.noop().request()).calls[0]!],
+            innerCalls: [await noopCall()],
           }),
-          sendOptsFor(restored, messageRail),
+          sendOptsFor(restored),
         )
 
-        // The use landed through the fresh wallet, so the reading wallet moves to its block.
+        // The batch landed through the fresh wallet, so the reading wallet moves to its block.
         await wallet.advance()
-        const usesAfter = Number(
-          (
-            await fpcContract.methods
-              .get_subscription_uses(msgUser.getAddress(), messageRail.railId)
-              .simulate({ from: msgUser.getAddress() })
-          ).result,
+        expect(before - (await spendable(msgUser.getAddress(), messageRail))).toBe(
+          await feeLimitOf(txHashOf(sent)),
         )
-        expect(usesBefore - usesAfter).toBe(1)
       },
       TIMEOUT * 3,
     )

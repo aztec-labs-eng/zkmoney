@@ -46,6 +46,13 @@ import {
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { alphaPasskeySet } from "./alpha/account/alphaPasskeySet.js"
 import { nodeRefusal } from "./TxRejectedError.js"
+import {
+  affordableGas,
+  allowanceShortfall,
+  isOutOfGas,
+  sponsorEntrypoint,
+  sponsoredFeeBudget,
+} from "./sponsoredBatch.js"
 import { sponsorshipRefusal } from "./sponsorshipRefusal.js"
 import { AnchorGate } from "./anchorGate.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
@@ -88,8 +95,9 @@ import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,
 } from "@aztec-labs/entrypoints/account"
-import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
+import { Gas, GasFees, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { Hex } from "viem"
+import type { RequestedRelay } from "../relay/sponsoredRelays.js"
 import {
   assertProvenGasWithinLimits,
   type FinalizedPayload,
@@ -231,11 +239,11 @@ export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsase
 /**
  * Awaited with the proven tx's hash and its expiry before the node takes it; a rejection sends
  * nothing. `expiresAtMs` is the kernel expiry as {@link txExpiresAtMs} caps it.
- * `finalizationRequests` are the staged finalizer's, one per withdrawal the tx makes.
+ * `finalizationRequests` and `relays` are the staged finalizer's, one per withdrawal the tx makes.
  */
 export type TxHashCallback = (
   txHash: string,
-  tx: { expiresAtMs: number; finalizationRequests?: Hex[] },
+  tx: { expiresAtMs: number; finalizationRequests?: Hex[]; relays?: RequestedRelay[] },
 ) => Promise<void>
 
 /**
@@ -353,16 +361,6 @@ export class ObsidionWallet extends BaseWallet {
       chainId: new Fr(this.pinnedChainInfo.l1ChainId),
       version: new Fr(this.pinnedChainInfo.rollupVersion),
     }
-  }
-
-  /**
-   * Whether the node would refuse a batch that declares `maxFeePerGas`, the fee-per-gas the current
-   * ClaimFPC sponsors at. The node admits a tx only when its max fees cover the block's, so this
-   * reads the fee a tx must cover now and not a prediction of later slots.
-   */
-  async sponsoredFeesAboveCap(maxFeePerGas: bigint): Promise<boolean> {
-    const fees = await getBlockBaseMaxFees(this.node)
-    return fees.feePerDaGas > maxFeePerGas || fees.feePerL2Gas > maxFeePerGas
   }
 
   /** The pinned identity as numbers, else the node's; for account builds and link stamps. */
@@ -602,9 +600,68 @@ export class ObsidionWallet extends BaseWallet {
   ): Promise<TxSimulationResultWithAppOffset> {
     // `sendTx` calls `simulateTxAtAnchor` directly inside its own lease.
     await this.anchored()
-    return this.simulateTxAtAnchor(executionPayload, opts).catch((err: unknown) =>
-      this.refusalOr(executionPayload, err),
-    )
+    return (async () => {
+      const { fee, shortOf } = await this.simulationFee(executionPayload, opts.fee)
+      return this.simulateTxAtAnchor(executionPayload, { ...opts, fee }).catch(shortOf)
+    })().catch((err: unknown) => this.refusalOr(executionPayload, err))
+  }
+
+  /**
+   * The `fee` a simulation of `payload` declares, and what a failure of that simulation is.
+   *
+   * A batch the ClaimFPC sponsors declares the gas its allowance can pay for at `maxFeesPerGas`, by
+   * default the fees a send declares. When that is less than the node lets a tx use, a simulation
+   * that runs out of gas is the allowance's refusal, and `shortOf` rejects with it. Any other
+   * payload, and a caller that declares gas limits, keeps `fee` and its failures.
+   */
+  private async simulationFee(
+    payload: ExecutionPayload,
+    fee: SimulateInteractionOptions["fee"],
+    maxFeesPerGas?: GasFees,
+  ): Promise<{
+    fee: SimulateInteractionOptions["fee"]
+    shortOf: (err: unknown) => Promise<never>
+  }> {
+    const asItIs = (err: unknown): Promise<never> => Promise.reject(err)
+    const entrypoint = sponsorEntrypoint(payload)
+    if (!entrypoint || fee?.gasSettings?.gasLimits) return { fee, shortOf: asItIs }
+    const declared = fee?.gasSettings?.maxFeesPerGas
+    const fees = declared
+      ? GasFees.from(declared)
+      : maxFeesPerGas ?? (await this.getMinFees()).mul(1 + this.minFeePadding)
+    const [budget, { txsLimits }] = await Promise.all([
+      this.sponsoredFeeBudget(entrypoint),
+      this.node.getNodeInfo(),
+    ])
+    const txLimits = Gas.from(txsLimits.gas)
+    const gasLimits = affordableGas(budget, fees, txLimits)
+    return {
+      fee: {
+        ...fee,
+        gasSettings: {
+          ...fee?.gasSettings,
+          maxFeesPerGas: fees,
+          gasLimits,
+          // The ClaimFPC has no teardown.
+          teardownGasLimits: Gas.empty(),
+        },
+      },
+      shortOf: gasLimits.equals(txLimits)
+        ? asItIs
+        : async (err) => {
+            throw isOutOfGas(err) ? await this.allowanceShortfall(entrypoint, err) : err
+          },
+    }
+  }
+
+  /** The most the fee limit of the sponsored batch entered through `entrypoint` can be. */
+  protected sponsoredFeeBudget(entrypoint: FunctionCall): Promise<bigint> {
+    return sponsoredFeeBudget(this, entrypoint)
+  }
+
+  /** The ClaimFPC's refusal of a batch that ran out of the gas its allowance pays for. */
+  protected allowanceShortfall(entrypoint: FunctionCall, cause: unknown): Promise<Error> {
+    return allowanceShortfall(this, entrypoint, cause)
   }
 
   /** `simulateTx` at the current anchor, with no wait for the first one. */
@@ -949,6 +1006,12 @@ export class ObsidionWallet extends BaseWallet {
       // the prove will use (padding 0: gas is deterministic per call). Caller-supplied limits still
       // win.
       const t_simulation = timingBench || proveTxPerfLogs ? benchNow() : 0
+      // Caller-declared limits bind estimation too.
+      const estimation = await this.simulationFee(
+        executionPayload,
+        opts.fee,
+        feeOptions.gasSettings.maxFeesPerGas,
+      )
       const simResult = await this.simulateTxAtAnchor(
         executionPayload,
         {
@@ -957,13 +1020,11 @@ export class ObsidionWallet extends BaseWallet {
           sendMessagesAs: opts.sendMessagesAs,
           skipTxValidation: true,
           skipFeeEnforcement: true,
-          // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
-          // defaults, which sit an order of magnitude above any real tx.
-          fee: opts.fee,
+          fee: estimation.fee,
         },
         // Estimation pass: completeFeeOptions loosens gas for the sim.
         true,
-      )
+      ).catch(estimation.shortOf)
       if (timingBench || proveTxPerfLogs) simulationMs = benchNow() - t_simulation
       if (timingBench) {
         try {
@@ -993,6 +1054,7 @@ export class ObsidionWallet extends BaseWallet {
       let effectivePayload = executionPayload
       let declaredDeltaGas = Gas.empty()
       let finalizationRequests: Hex[] | undefined
+      let relays: RequestedRelay[] | undefined
       let verifyProven: FinalizedPayload["verifyProven"]
       if (opts.finalize) {
         const finalized = await opts.finalize(simResult)
@@ -1012,6 +1074,7 @@ export class ObsidionWallet extends BaseWallet {
         }
         effectivePayload = finalized.payload
         finalizationRequests = finalized.finalizationRequests
+        relays = finalized.relays
         verifyProven = finalized.verifyProven
         if (finalized.gasDelta) {
           const { daGas, l2Gas } = finalized.gasDelta
@@ -1174,7 +1237,7 @@ export class ObsidionWallet extends BaseWallet {
           throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
         }
         const expiresAtMs = txExpiresAtMs(provenTx.publicInputs.expirationTimestamp)
-        await opts.onTxHash?.(txHash.toString(), { expiresAtMs, finalizationRequests })
+        await opts.onTxHash?.(txHash.toString(), { expiresAtMs, finalizationRequests, relays })
 
         // The op id and the client-side txHash let the caller stamp the real hash on its row
         // before submit (`trackSubmission`), without waiting for the post-mining patch.

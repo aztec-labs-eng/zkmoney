@@ -1,5 +1,5 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { PublicKeys } from "@aztec-labs/stdlib/keys"
 import {
   type ContractArtifact,
@@ -12,7 +12,6 @@ import {
 import type { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
 import { ExecutionPayload, HashedValues, type Capsule } from "@aztec-labs/stdlib/tx"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@obsidion/core/constants"
 import {
   MAX_SPONSORED_CALLS,
   buildIntentCapsule,
@@ -23,7 +22,7 @@ import type { BootstrapKeyProof } from "./bootstrapKeyWitness.js"
 /** Mirrors claim_fpc's fixed binary policy tree. */
 export const CLAIM_FPC_POLICY_DEPTH = 6
 export const CLAIM_FPC_POLICY_LEAVES = 1 << CLAIM_FPC_POLICY_DEPTH
-export const CLAIM_FPC_POLICY_VERSION = 2 as const
+export const CLAIM_FPC_POLICY_VERSION = 3 as const
 /** Mirrors claim_fpc's `MAX_RAILS`: rail slots one deployment can carry. */
 export const CLAIM_FPC_MAX_RAILS = 4
 export const DOM_SEP_CLAIM_FPC_POLICY_LEAF = 1239
@@ -31,21 +30,24 @@ export const DOM_SEP_CLAIM_FPC_POLICY_NODE = 1240
 export const KIND_EMPTY = 0
 export const KIND_BY_ADDRESS = 1
 export const KIND_BY_CLASS = 2
-/** A call back into the FPC itself (an `#[only_self]` function); `target` is unused and must be
- * zero. Only a per-call policy needs one — a BY_ANY leaf already matches those calls. */
+/** A private function of the FPC itself that returns a `Charge`: a relay request or a gift.
+ * `target` must be zero. It is the only kind that matches a call into the FPC. */
 export const KIND_BY_SELF = 3
-/** Matches ANY dispatched call, the FPC's own `#[only_self]` functions included; `target` and
- * `selector` must be zero, and `max_fee` is a PER-BATCH budget the circuit counts at most once. A
- * policy carrying one sponsors openly — see `claimFpcPolicySponsorsAnyCall`. */
+/** Any call to a contract other than the FPC and the relay ledger. `target` and `selector` must be
+ * zero. A policy with one sponsors openly, see `claimFpcPolicySponsorsAnyCall`. */
 export const KIND_BY_ANY = 4
+/** An L1 call a batch may ask the ledger to relay: the function `selector` of the L1 contract
+ * `target`, with a gas limit of at most `max_gas_limit`. It matches no L2 call. */
+export const KIND_RELAY = 5
 
 export interface ClaimFpcWhitelistEntry {
   kind: number
-  /** Address (BY_ADDRESS), contract class id (BY_CLASS), or zero (BY_SELF, BY_ANY). */
+  /** Address (BY_ADDRESS), contract class id (BY_CLASS), L1 address (RELAY), or zero. */
   target: Fr
-  /** Function selector as a field. */
+  /** Function selector as a field: of an L2 function, or of an L1 function for RELAY. */
   selector: Fr
-  max_fee: bigint
+  /** The most gas a RELAY entry's request may ask for. Zero for the other kinds. */
+  max_gas_limit: bigint
 }
 
 /** Merkle inclusion proof for one call against the immutable policy root. */
@@ -60,9 +62,8 @@ export interface ClaimFpcPolicy {
   root: Fr
   witnesses: ClaimFpcPolicyMerkleProof[]
   emptyWitness: ClaimFpcPolicyMerkleProof
-  /** The fee-per-gas the FPC sponsors at, in both dimensions: the price its entries' budgets were
-   * set at, and the price a sponsored batch declares (`claimFpcSponsoredFee`). */
-  maxFeePerGas: bigint
+  /** The FPC's RelayLedger. A call to it matches only a BY_ADDRESS entry. */
+  relayLedger: AztecAddress
 }
 
 /**
@@ -74,6 +75,7 @@ export interface ClaimFpcPolicy {
 export const CLAIM_FPC_GATE_FUNCTIONS = {
   nameClaim: "_gate_name_claim",
   registration: "_gate_registration",
+  migration: "_gate_migration",
   none: null,
 } as const satisfies Record<string, string | null>
 
@@ -84,42 +86,61 @@ export type ClaimFpcGateKind = keyof typeof CLAIM_FPC_GATE_FUNCTIONS
 
 export const CLAIM_FPC_GATE_KINDS = Object.keys(CLAIM_FPC_GATE_FUNCTIONS) as ClaimFpcGateKind[]
 
+/** What a rail grants and the most its relay requests may offer, in AZTEC base units. */
+export interface ClaimFpcRailTerms {
+  /** The AZTEC a user spends per refill period. */
+  allowance: bigint
+  /** Refill period in seconds (86400 for a daily rail). 0 never refills: a note pays for one batch. */
+  refillPeriod: bigint
+  maxAztecPerGas: bigint
+  maxPriorityAztecPerGas: bigint
+  maxRelayTip: bigint
+  maxLatencyTip: bigint
+}
+
 /** Mirror of the Noir `Rail`: one sponsorship offer of a deployment. */
 export interface ClaimFpcRail {
   /** Selector of the `#[only_self]` gate `subscribe` runs; zero marks an empty slot. */
   gate_selector: Fr
   policy_root: Fr
-  /** Sponsored-tx allowance per refill window; the rail's SubscriptionNote refills to this cap. */
-  max_tx: number
-  /** Refill window in seconds (86400 for a daily rail); 0 never refills. */
+  allowance: bigint
   refill_period: bigint
+  max_aztec_per_gas: bigint
+  max_priority_aztec_per_gas: bigint
+  max_relay_tip: bigint
+  max_latency_tip: bigint
 }
 
 /** JSON-safe public representation stored beside the ClaimFPC registry record. Rail order IS the
- * `rail_id` the entrypoints take, so it is part of the deployment's identity, not a display order. */
+ * `rail_id` the entrypoints take, so it is part of the deployment's identity, not a display order.
+ * Amounts are decimal strings. */
 export interface ClaimFpcPolicyManifest {
   version: typeof CLAIM_FPC_POLICY_VERSION
   depth: typeof CLAIM_FPC_POLICY_DEPTH
-  /** The fee-per-gas the FPC sponsors at, as a decimal string. A manifest published before the deploy
-   * target set it has none, and its FPC sponsors at 1e13. */
-  maxFeePerGas?: string
+  relayLedger: string
   rails: Array<{
     name: string
     gate: ClaimFpcGateKind
+    allowance: string
+    refillPeriod: string
+    maxAztecPerGas: string
+    maxPriorityAztecPerGas: string
+    maxRelayTip: string
+    maxLatencyTip: string
     policy: {
       root: string
       entries: Array<{
         kind: number
         target: string
         selector: string
-        maxFee: string
+        maxGasLimit: string
       }>
     }
   }>
 }
 
-/** One published rail, resolved for use: its id, its gate, and its checked policy. */
-export interface ClaimFpcRailPolicy {
+/** One published rail, resolved for use: its id, its gate, its terms and its checked policy. */
+export interface ClaimFpcRailPolicy extends ClaimFpcRailTerms {
   railId: number
   name: string
   gate: ClaimFpcGateKind
@@ -136,14 +157,15 @@ export interface ClaimFpcConfig {
   registry_domain_separator_lo: Fr
   factory_address: Fr
   implementation_address: Fr
-  /** L1 `NamePortal` — the only sender whose name-ownership message the registration gate
-   * consumes. */
+  /** L1 `NamePortal`: the only sender whose name-ownership message the registration gate accepts. */
   name_portal_address: Fr
-  /** The price the FPC sponsors at, per gas dimension. The circuit prices the contract's own
-   * `CLAIM_FPC_OVERHEAD_GAS` at these once per batch; entry `max_fee`s are gas priced the same way
-   * — a call's marginal gas, or the whole-batch caps for a BY_ANY entry. */
-  max_fee_per_da_gas: bigint
-  max_fee_per_l2_gas: bigint
+  /** The L2 recipient of the NamePortal messages the registration gate accepts. Every ClaimFPC of
+   * one rollup names the same one. */
+  name_portal_recipient: AztecAddress
+  /** The latest NameClaim deadline the migration gate accepts, as an L1 timestamp. */
+  migration_claim_deadline: bigint
+  /** The RelayLedger that holds the FPC's relay balance. */
+  relay_ledger: AztecAddress
   /** Fixed-width rail slots; index is the `rail_id`. Empty slots carry a zero `gate_selector`. */
   rails: ClaimFpcRail[]
   /** Preimage of the secret hash oxide's skim pool attaches to its FeeJuicePortal deposits for
@@ -152,7 +174,16 @@ export interface ClaimFpcConfig {
 }
 
 export function emptyClaimFpcRail(): ClaimFpcRail {
-  return { gate_selector: Fr.ZERO, policy_root: Fr.ZERO, max_tx: 0, refill_period: 0n }
+  return {
+    gate_selector: Fr.ZERO,
+    policy_root: Fr.ZERO,
+    allowance: 0n,
+    refill_period: 0n,
+    max_aztec_per_gas: 0n,
+    max_priority_aztec_per_gas: 0n,
+    max_relay_tip: 0n,
+    max_latency_tip: 0n,
+  }
 }
 
 /** Pad rail slots to the config's fixed width. */
@@ -201,6 +232,7 @@ export async function gateSelector(
 export type ClaimFpcGateWitness =
   | ({ kind: "nameClaim" } & NameClaimWitness)
   | ({ kind: "registration" } & RegistrationWitness)
+  | ({ kind: "migration" } & MigrationWitness)
   | { kind: "none" }
 
 /** A gate's arguments, in its ABI's order. */
@@ -216,21 +248,46 @@ export function gateArgs(user: AztecAddress, gate: ClaimFpcGateWitness): unknown
       gate.leafIndex,
     ]
   }
+  if (gate.kind === "migration") {
+    return [
+      user,
+      Array.from(gate.nameHash),
+      Array.from(gate.nonce),
+      Array.from(gate.deadline),
+      Array.from(gate.claimSig),
+      Array.from(gate.bootstrapPubKeyX),
+      Array.from(gate.bootstrapPubKeyY),
+      Array.from(gate.keyWitness),
+    ]
+  }
   return [
     user,
     Array.from(gate.nameHash),
-    Array.from(gate.nonce),
+    Array.from(gate.account),
+    gate.r,
     Array.from(gate.deadline),
     Array.from(gate.claimSig),
-    Array.from(gate.bootstrapPubKeyX),
-    Array.from(gate.bootstrapPubKeyY),
-    Array.from(gate.bindingSig),
   ]
 }
 
-export function emptyWhitelistEntry(): ClaimFpcWhitelistEntry {
-  return { kind: KIND_EMPTY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 0n }
+/** Mirrors claim_fpc's `DOM_SEP__NAME_CLAIM_NONCE`. */
+export const DOM_SEP_NAME_CLAIM_NONCE = 1242
+
+/**
+ * The nonce of a NameClaim that admits `user` through the NameClaim gate. L1 only checks that a
+ * claim's nonce is unused, so the wallet picks it. `r` keeps the nonce from naming the user in
+ * public: derive it from the master secret, so a restored wallet finds it again.
+ */
+export async function nameClaimNonce(user: AztecAddress, r: Fr): Promise<Uint8Array> {
+  const nonce = await poseidon2HashWithSeparator([user.toField(), r], DOM_SEP_NAME_CLAIM_NONCE)
+  return new Uint8Array(nonce.toBuffer())
 }
+
+export function emptyWhitelistEntry(): ClaimFpcWhitelistEntry {
+  return { kind: KIND_EMPTY, target: Fr.ZERO, selector: Fr.ZERO, max_gas_limit: 0n }
+}
+
+const POLICY_KINDS = [KIND_BY_ADDRESS, KIND_BY_CLASS, KIND_BY_SELF, KIND_BY_ANY, KIND_RELAY]
 
 function validatePolicyEntries(entries: ClaimFpcWhitelistEntry[]): void {
   if (entries.length === 0 || entries.length > CLAIM_FPC_POLICY_LEAVES) {
@@ -241,7 +298,7 @@ function validatePolicyEntries(entries: ClaimFpcWhitelistEntry[]): void {
   }
   const entryKeys = new Set<string>()
   for (const entry of entries) {
-    if (![KIND_BY_ADDRESS, KIND_BY_CLASS, KIND_BY_SELF, KIND_BY_ANY].includes(entry.kind)) {
+    if (!POLICY_KINDS.includes(entry.kind)) {
       throw new Error(`invalid ClaimFPC policy kind ${entry.kind}`)
     }
     if (entry.kind === KIND_BY_SELF && !entry.target.isZero()) {
@@ -253,8 +310,20 @@ function validatePolicyEntries(entries: ClaimFpcWhitelistEntry[]): void {
     if (entry.kind === KIND_BY_ANY && (!entry.target.isZero() || !entry.selector.isZero())) {
       throw new Error("BY_ANY policy entry must carry a zero target and selector")
     }
-    if (entry.max_fee < 0n || entry.max_fee >= 1n << 128n) {
-      throw new Error(`ClaimFPC policy max_fee must fit u128, got ${entry.max_fee}`)
+    if (entry.kind === KIND_RELAY) {
+      if (entry.target.toBigInt() >= 1n << 160n) {
+        throw new Error(`RELAY policy entry target ${entry.target} is not an L1 address`)
+      }
+      if (entry.selector.toBigInt() >= 1n << 32n) {
+        throw new Error(`RELAY policy entry selector ${entry.selector} is not an L1 selector`)
+      }
+      if (entry.max_gas_limit <= 0n || entry.max_gas_limit >= 1n << 64n) {
+        throw new Error(
+          `RELAY policy entry needs a gas limit cap that fits u64, got ${entry.max_gas_limit}`,
+        )
+      }
+    } else if (entry.max_gas_limit !== 0n) {
+      throw new Error(`only a RELAY policy entry carries a gas limit cap (kind ${entry.kind})`)
     }
     const entryKey = `${entry.kind}:${entry.target}:${entry.selector}`
     if (entryKeys.has(entryKey)) {
@@ -269,7 +338,7 @@ function validatePolicyEntries(entries: ClaimFpcWhitelistEntry[]): void {
 
 async function hashPolicyEntry(entry: ClaimFpcWhitelistEntry): Promise<Fr> {
   return poseidon2HashWithSeparator(
-    [new Fr(BigInt(entry.kind)), entry.target, entry.selector, new Fr(entry.max_fee)],
+    [new Fr(BigInt(entry.kind)), entry.target, entry.selector, new Fr(entry.max_gas_limit)],
     DOM_SEP_CLAIM_FPC_POLICY_LEAF,
   )
 }
@@ -305,14 +374,10 @@ export async function claimFpcPolicyMerkleRoot(witness: ClaimFpcPolicyMerkleProo
   return current
 }
 
-/**
- * Build the fixed 64-leaf policy and every proof once; payloads only select and encode them.
- * `maxFeePerGas` is the price the entries were set at, the core default unless the deploy target set
- * another.
- */
+/** Build the fixed 64-leaf policy and every proof once; payloads only select and encode them. */
 export async function buildClaimFpcPolicy(
   entries: ClaimFpcWhitelistEntry[],
-  maxFeePerGas: bigint = CLAIM_FPC_MAX_FEE_PER_GAS,
+  relayLedger: AztecAddress,
 ): Promise<ClaimFpcPolicy> {
   validatePolicyEntries(entries)
   const paddedEntries = [
@@ -343,55 +408,59 @@ export async function buildClaimFpcPolicy(
     root: levels[CLAIM_FPC_POLICY_DEPTH]![0]!,
     witnesses: entries.map((_, index) => witnessAt(index)),
     emptyWitness: witnessAt(entries.length < CLAIM_FPC_POLICY_LEAVES ? entries.length : 0),
-    maxFeePerGas,
+    relayLedger,
   }
 }
 
-/** One rail as its deployer names it: a name clients declare, a gate kind, and a built policy. */
-export interface ClaimFpcRailPolicySpec {
+/** One rail as its deployer names it: a name clients declare, a gate kind, its terms and a built
+ * policy. */
+export interface ClaimFpcRailPolicySpec extends ClaimFpcRailTerms {
   name: string
   gate: ClaimFpcGateKind
   policy: ClaimFpcPolicy
 }
 
+/** The rails of one FPC share its ledger, so the manifest names it once. */
 export function serializeClaimFpcPolicyManifest(
   rails: ClaimFpcRailPolicySpec[],
-  maxFeePerGas: bigint,
 ): ClaimFpcPolicyManifest {
+  const relayLedger = rails[0]?.policy.relayLedger
+  if (!relayLedger) throw new Error("a ClaimFPC policy manifest needs a rail")
+  if (rails.some(({ policy }) => !policy.relayLedger.equals(relayLedger))) {
+    throw new Error("the rails of one ClaimFPC name one relay ledger")
+  }
   return {
     version: CLAIM_FPC_POLICY_VERSION,
     depth: CLAIM_FPC_POLICY_DEPTH,
-    maxFeePerGas: maxFeePerGas.toString(),
-    rails: rails.map(({ name, gate, policy }) => ({
+    relayLedger: relayLedger.toString(),
+    rails: rails.map(({ name, gate, policy, ...terms }) => ({
       name,
       gate,
+      allowance: terms.allowance.toString(),
+      refillPeriod: terms.refillPeriod.toString(),
+      maxAztecPerGas: terms.maxAztecPerGas.toString(),
+      maxPriorityAztecPerGas: terms.maxPriorityAztecPerGas.toString(),
+      maxRelayTip: terms.maxRelayTip.toString(),
+      maxLatencyTip: terms.maxLatencyTip.toString(),
       policy: {
         root: policy.root.toString(),
         entries: policy.witnesses.map(({ entry }) => ({
           kind: entry.kind,
           target: entry.target.toString(),
           selector: entry.selector.toString(),
-          maxFee: entry.max_fee.toString(),
+          maxGasLimit: entry.max_gas_limit.toString(),
         })),
       },
     })),
   }
 }
 
-/**
- * The fee-per-gas of every ClaimFPC whose policy manifest predates `maxFeePerGas`. It describes
- * manifests already published, so it stays fixed whatever the deploy default becomes.
- */
-const CLAIM_FPC_LEGACY_MAX_FEE_PER_GAS = 10n ** 13n
-
-/** The fee-per-gas a published policy manifest's FPC sponsors at. */
-function manifestMaxFeePerGas(manifest: Partial<ClaimFpcPolicyManifest>): bigint {
-  const fee = manifest.maxFeePerGas
-  if (fee === undefined) return CLAIM_FPC_LEGACY_MAX_FEE_PER_GAS
-  if (typeof fee !== "string" || !/^[1-9][0-9]*$/.test(fee)) {
-    throw new Error(`invalid ClaimFPC policy maxFeePerGas ${String(fee)}`)
+/** A manifest amount: a decimal string of a non-negative integer. */
+function manifestAmount(rail: string, field: string, raw: unknown): bigint {
+  if (typeof raw !== "string" || !/^(0|[1-9][0-9]*)$/.test(raw)) {
+    throw new Error(`ClaimFPC rail "${rail}" has an invalid ${field}: ${String(raw)}`)
   }
-  return BigInt(fee)
+  return BigInt(raw)
 }
 
 /**
@@ -423,7 +492,13 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
     )
   }
 
-  const maxFeePerGas = manifestMaxFeePerGas(manifest)
+  let relayLedger: AztecAddress
+  try {
+    if (!AztecAddress.isAddress(String(manifest.relayLedger))) throw new Error("not an address")
+    relayLedger = AztecAddress.fromStringUnsafe(String(manifest.relayLedger))
+  } catch (error) {
+    throw new Error(`invalid ClaimFPC relay ledger ${String(manifest.relayLedger)}: ${String(error)}`)
+  }
 
   const names = new Set<string>()
   const rails: ClaimFpcRailPolicy[] = []
@@ -453,20 +528,35 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
         kind: entry.kind,
         target: Fr.fromString(entry.target),
         selector: Fr.fromString(entry.selector),
-        max_fee: BigInt(entry.maxFee),
+        max_gas_limit: BigInt(entry.maxGasLimit),
       }))
     } catch (error) {
       throw new Error(`invalid ClaimFPC rail "${rail.name}": ${String(error)}`)
     }
 
-    const policy = await buildClaimFpcPolicy(entries, maxFeePerGas)
+    const policy = await buildClaimFpcPolicy(entries, relayLedger)
     if (!policy.root.equals(declaredRoot)) {
       throw new Error(
         `ClaimFPC rail "${rail.name}" policy root mismatch: declared ${declaredRoot}, ` +
           `computed ${policy.root}`,
       )
     }
-    rails.push({ railId, name: rail.name, gate: rail.gate, policy })
+    rails.push({
+      railId,
+      name: rail.name,
+      gate: rail.gate,
+      policy,
+      allowance: manifestAmount(rail.name, "allowance", rail.allowance),
+      refillPeriod: manifestAmount(rail.name, "refillPeriod", rail.refillPeriod),
+      maxAztecPerGas: manifestAmount(rail.name, "maxAztecPerGas", rail.maxAztecPerGas),
+      maxPriorityAztecPerGas: manifestAmount(
+        rail.name,
+        "maxPriorityAztecPerGas",
+        rail.maxPriorityAztecPerGas,
+      ),
+      maxRelayTip: manifestAmount(rail.name, "maxRelayTip", rail.maxRelayTip),
+      maxLatencyTip: manifestAmount(rail.name, "maxLatencyTip", rail.maxLatencyTip),
+    })
   }
   return rails
 }
@@ -522,25 +612,29 @@ export interface ClassWitnessInput {
 }
 
 /**
- * What both gates rest on: the bootstrap key CREATE2-derives the OxideAccount the L1 side names,
- * and signs the L2 address being subscribed. Deriving the account rather than taking it is what
- * stops a caller pointing a gate at somebody else's L1 identity; the signature is what stops an
- * observer of that (public) L1 data subscribing an address of their own. All byte arrays
- * big-endian, and every one of them re-derives from the master secret plus public L1 data.
+ * The NameClaim gate's witnesses: the domain owner's claim over an OxideAccount, whose nonce is
+ * `nameClaimNonce(user, r)`. All byte arrays big-endian. `r` derives from the master secret and the
+ * rest is in the claim's L1 log, so a restored wallet rebuilds them.
  */
-export interface OxideAccountBinding {
+export interface NameClaimWitness {
   /** The name the L1 side commits to: the claimed node, and the one the registry stores. */
   nameHash: Uint8Array // 32
-  bootstrapPubKeyX: Uint8Array // 32
-  bootstrapPubKeyY: Uint8Array // 32
-  bindingSig: Uint8Array // 64 (r||s over keccak("OBSIDION_L2_BINDING_V1" || l2_address))
-}
-
-/** The NameClaim gate's witnesses: the binding, plus the domain owner's L1 authorization of it. */
-export interface NameClaimWitness extends OxideAccountBinding {
-  nonce: Uint8Array // 32 (uint256)
+  /** The OxideAccount the claim names. It is the gate's identity. */
+  account: Uint8Array // 20
+  r: Fr
   deadline: Uint8Array // 32 (uint256; signed data only, never enforced)
   claimSig: Uint8Array // 64 (r||s of the domain owner's EIP-712 signature; pubkey pinned in config)
+}
+
+/**
+ * The migration gate's witnesses: the bootstrap key proof, and the domain owner's claim over the
+ * account that key derives. The gate admits a claim whose deadline is at most the config's cutoff.
+ */
+export interface MigrationWitness extends BootstrapKeyProof {
+  nameHash: Uint8Array // 32
+  nonce: Uint8Array // 32 (uint256)
+  deadline: Uint8Array // 32 (uint256)
+  claimSig: Uint8Array // 64
 }
 
 /**
@@ -566,6 +660,9 @@ interface CommonOpts {
    *  paying for a claim into the recipient's account). Owns the intent capsule. */
   intentsAccount?: AztecAddress
   innerCalls: FunctionCall[]
+  /** The sum of the `Charge`s of the batch's calls into the FPC: the max cost of each relay it
+   *  requests and the worth of each voucher it gifts. Absent means the batch carries neither. */
+  charge?: bigint
   classWitnesses?: (ClassWitnessInput | undefined)[]
   /**
    * The intent list the account's intents note commits to. The FPC never sees these — they feed
@@ -584,11 +681,8 @@ interface CommonOpts {
   extraCapsules?: Capsule[]
 }
 
-/**
- * Does this policy sponsor any private non-FPC call? True when it commits a `BY_ANY` entry, which
- * is what makes the batch's budget flat (that entry's per-batch `max_fee`) instead of a sum of
- * per-call ceilings — so it also decides which gas a client declares (`claimFpcDeclaredGas`).
- */
+/** Does this policy sponsor any call to a contract other than the FPC and its ledger? True when it
+ * commits a `BY_ANY` entry. */
 export function claimFpcPolicySponsorsAnyCall(policy: ClaimFpcPolicy): boolean {
   return policy.witnesses.some(({ entry }) => entry.kind === KIND_BY_ANY)
 }
@@ -603,24 +697,31 @@ export function claimFpcPolicyMerkleProofsForCalls(
   if (calls.length > MAX_SPONSORED_CALLS) {
     throw new Error(`ClaimFPC supports at most ${MAX_SPONSORED_CALLS} calls, got ${calls.length}`)
   }
-  // A BY_ANY leaf DISABLES per-call matching: the batch rides that one leaf and its per-batch
-  // budget. Assembly is otherwise identical either way — callers pass the class witnesses a
-  // per-call policy would need, and an open policy ignores them.
+  // Mirrors `assert_call_whitelisted`: a call into the FPC matches only its BY_SELF leaf, and a
+  // call to the ledger only a BY_ADDRESS leaf. Any other call rides the BY_ANY leaf when the policy
+  // has one, so callers pass the class witnesses a per-call policy needs and an open one ignores.
   const byAny = policy.witnesses.find(({ entry }) => entry.kind === KIND_BY_ANY)
   const selected = calls.map((call, callIndex) => {
     const selector = call.selector.toField()
     const classWitness = classWitnesses[callIndex]
+    const toSelf = call.to.equals(fpcAddress)
+    const toLedger = call.to.equals(policy.relayLedger)
     // Public and private calls match the same way: `selector` is the function either one runs, and
     // for a public call the FPC re-derives it from the calldata rather than trusting this field.
     const specific = policy.witnesses.find(({ entry }) => {
       if (!entry.selector.equals(selector)) return false
+      if (toSelf) {
+        return (
+          entry.kind === KIND_BY_SELF && entry.target.isZero() && call.type === FunctionType.PRIVATE
+        )
+      }
       if (entry.kind === KIND_BY_ADDRESS) return entry.target.equals(call.to.toField())
       if (entry.kind === KIND_BY_CLASS) {
-        return classWitness !== undefined && entry.target.equals(classWitness.classId)
+        return !toLedger && classWitness !== undefined && entry.target.equals(classWitness.classId)
       }
-      return entry.kind === KIND_BY_SELF && entry.target.isZero() && call.to.equals(fpcAddress)
+      return false
     })
-    const witness = byAny ?? specific
+    const witness = toSelf || toLedger ? specific : byAny ?? specific
     if (!witness) {
       throw new Error(
         `ClaimFPC policy has no entry for call ${callIndex} ` +
@@ -681,6 +782,7 @@ async function buildPayload(
     publicCalldata,
     publicCalldataLens,
     opts.user,
+    opts.charge ?? 0n,
     ...extraArgs,
   ])
 
@@ -709,6 +811,22 @@ async function buildPayload(
   )
 }
 
+/** What a batch asks of the FPC, read back from the `sponsor` or `subscribe` call it enters through. */
+export function claimFpcBatchTerms(entrypoint: FunctionCall): {
+  railId: number
+  user: AztecAddress
+  charge: bigint
+} {
+  // `buildPayload` ends both calls with (user, charge), and `subscribe` adds its gate's hash.
+  const { args } = entrypoint
+  const user = args.length - (entrypoint.name === "subscribe" ? 3 : 2)
+  return {
+    railId: Number(args[0]!.toBigInt()),
+    user: AztecAddress.fromFieldUnsafe(args[user]!),
+    charge: args[user + 1]!.toBigInt(),
+  }
+}
+
 /**
  * Build the `subscribe` ExecutionPayload: onboarding onto one rail. The gate's witnesses ride the
  * tx's hashed args and `subscribe` carries only their hash, so the entrypoint's ABI is the same
@@ -732,8 +850,8 @@ export async function buildClaimSubscribePayload(
 
 /**
  * Build the `sponsor` ExecutionPayload: a follow-up sponsored batch on a rail the user already
- * holds. Rate limiting lives entirely in that rail's SubscriptionNote — the client supplies no date
- * or index.
+ * holds. The batch's cost comes out of that rail's AllowanceNote, so the client supplies no date or
+ * index.
  */
 export async function buildClaimSponsorPayload(opts: CommonOpts): Promise<ExecutionPayload> {
   return buildPayload(opts, "sponsor", [])

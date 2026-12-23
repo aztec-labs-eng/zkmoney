@@ -1,284 +1,195 @@
 /**
- * The sponsored TEE batch's call layout and its MAX_SPONSORED_CALLS accounting, pinned at the
- * seam where the FPC payload is assembled: [account auth?, ...ops, ...teeUnsignedInteractions,
- * ...finalization requests, publish_da] — the TEE-unsigned riders (oxide `submit`'s seam of the
- * same name, carrying an L1-operation broadcast) and each withdrawal's finalization
- * request sit between the ops and `publish_da` and count against the 5-call budget. Only the sim shape is exercised; the finalized shape reuses the same assembler.
+ * The sponsored TEE batch as the FPC payload builder receives it: its call layout, [account auth?, ...ops,
+ * ...teeUnsignedInteractions, ...release requests, publish_da], its five-call budget, and the charge it declares for
+ * the calls into the FPC. Only the simulation shape is built here; the finalized shape goes through the same assembler.
  * The last suite builds the real payload: which batches may carry intents without a signature.
  */
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
-import { finalizationRequestCallFor } from "@obsidion/app-client/withdrawal_finalization_request.js"
-import { encodePlainWithdrawalPayload } from "@obsidion/l1-contracts/plain_withdrawal_executor.js"
+import type { WithdrawOperation } from "@oxide/oxide-client/l2_operations.js"
 
-import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
-import { withdrawalRecoveryChunks } from "../../../src/oxide/withdrawal/walletWithdrawals.js"
 import {
-  KIND_BY_ADDRESS,
-  KIND_BY_ANY,
   buildClaimFpcPolicy,
   buildClaimSponsorPayload,
 } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import {
-  CLAIM_FPC_BATCH_CAPS,
-  claimFpcBatchGas,
-  claimFpcSponsoredFee,
-} from "../../../src/feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
-import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
-import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.js"
-import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
-import { fakeChain, vaultHolding } from "../../oxide/holdings/holdingFixtures.js"
+import { byAnyEntry } from "../../../src/feePaymentMethod/claimFpc/policyEntries.js"
 import { buildIntentCapsule } from "../../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
+import { buildSponsoredTeeOperation } from "../../../src/services/tee/sponsoredTeeOperation.js"
+import {
+  buildWithdrawalRelease,
+  type ReleasedWithdrawal,
+} from "../../../src/services/withdrawal/withdrawalRelease.js"
+import {
+  FPC,
+  LEDGER,
+  deployment,
+  quote,
+  sponsor,
+  wallet,
+} from "../../services/withdrawal/releaseFixtures.js"
 
 const interaction = (name: string) => ({ request: async () => ({ calls: [{ name }] }) } as never)
 
-const sponsorSpy = vi.fn<(opts: unknown) => Promise<{ shape: string }>>(async () => ({
-  shape: "payload",
-}))
-const feeSpy = vi.fn<(policy: unknown, calls: unknown) => { shape: string }>(() => ({
-  shape: "fee",
-}))
-const deps = {
-  buildClaimSponsorPayload: sponsorSpy,
-  buildClaimSubscribePayload: sponsorSpy,
-  claimFpcSponsoredFee: feeSpy,
-} as never
-
 const addr = (n: number) => AztecAddress.fromNumberUnsafe(n)
 const EXECUTOR = EthAddress.fromNumber(0xe0)
-// Every size tier answers with one call; oxide's encoder picks the tier.
-const broadcaster = {
-  methods: new Proxy({}, { get: () => () => interaction("broadcast_finalization_request") }),
-}
-const finalizationRequest = {
-  broadcaster: broadcaster as never,
-  portal: EthAddress.fromNumber(0xb0),
-  payoutToken: EthAddress.fromNumber(0xb1),
-}
+const ACCOUNT_CALL = { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } }
 
-const withdrawOp = (relayerTip = 10n, proverTip = 0n) => ({
+const burn: WithdrawOperation = {
   kind: "withdraw",
   from: addr(2),
   executor: EXECUTOR,
-  userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(0xa1), relayerTip }),
+  userPayload: Buffer.from("ab".repeat(180), "hex"),
   amount: 1_000n,
-  proverTip,
-  buildFinalizationRequestCall: finalizationRequestCallFor(finalizationRequest),
-})
+  proverTip: 0n,
+}
 
-const args = (over: Record<string, unknown> = {}) =>
-  ({
-    fpcAddress: addr(1),
-    fpcArtifact: {},
-    railId: 0,
-    policy: {},
-    user: addr(2),
-    tokenContract: { address: addr(3) },
-    signer: {},
-    operations: [withdrawOp()],
-    buildOperationCall: () => interaction("withdraw"),
-    operationClassWitnesses: [undefined],
-    accountCall: { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } },
-    withdrawalExecutor: EXECUTOR,
-    ...over,
-  } as never)
+/** `burn` as the planner hands it to a batch: with the request of its release. */
+function released(gasLimit = 300_000n): ReleasedWithdrawal {
+  const release = buildWithdrawalRelease(wallet, sponsor, deployment, burn, quote, { gasLimit })
+  return { ...burn, buildFinalizationRequestCall: release.call, release }
+}
 
-const ctx = { wallet: {}, node: {} } as never
-const build = (over: Record<string, unknown> = {}) =>
-  buildSponsoredTeeOperation(ctx, args(over), deps)
+interface Assembled {
+  innerCalls: { name: string; to?: AztecAddress }[]
+  classWitnesses: unknown[]
+  charge: bigint
+}
+
+/** Builds the batch of `over` and returns what it hands the FPC payload builder. */
+async function assemble(over: Record<string, unknown> = {}): Promise<Assembled> {
+  const seen: Assembled[] = []
+  const payload = { calls: [] } as unknown as ExecutionPayload
+  const record = async (opts: Assembled) => {
+    seen.push(opts)
+    return payload
+  }
+  await buildSponsoredTeeOperation(
+    { wallet, node: {} } as never,
+    {
+      fpcAddress: FPC,
+      fpcArtifact: sponsor.fpcArtifact,
+      railId: sponsor.railId,
+      policy: sponsor.policy,
+      user: addr(2),
+      tokenContract: { address: addr(3) },
+      signer: {},
+      operations: [released()],
+      buildOperationCall: () => interaction("withdraw"),
+      operationClassWitnesses: [undefined],
+      accountCall: ACCOUNT_CALL,
+      withdrawalExecutor: EXECUTOR,
+      ...over,
+    } as never,
+    { buildClaimSponsorPayload: record, buildClaimSubscribePayload: record } as never,
+  )
+  return seen[0]!
+}
 
 describe("buildSponsoredTeeOperation batch layout", () => {
-  it("slots TEE-unsigned riders between the ops and publish_da", async () => {
-    sponsorSpy.mockClear()
-    feeSpy.mockClear()
-    const result = await build({
-      teeUnsignedInteractions: [interaction("broadcast_l1_operation_2k")],
+  it("puts the riders and then the release request after the ops", async () => {
+    const { innerCalls, classWitnesses } = await assemble({
+      teeUnsignedInteractions: [interaction("relay_64_fields")],
     })
 
-    expect(result.payload).toEqual({ shape: "payload" })
-    const assembled = sponsorSpy.mock.calls[0]![0] as unknown as {
-      innerCalls: { name: string }[]
-      classWitnesses: unknown[]
-    }
-    // Sim shape (publish_da joins at finalize): auth, op, unsigned, finalization request — in
-    // oxide submit's order.
-    expect(assembled.innerCalls.map((c) => c.name)).toEqual([
+    // The simulation shape: `publish_da` joins when the batch is finalized.
+    expect(innerCalls.map((call) => call.name)).toEqual([
       "authorize_intents",
       "withdraw",
-      "broadcast_l1_operation_2k",
-      "broadcast_finalization_request",
+      "relay_64_fields",
+      expect.stringMatching(/^relay_\d+_fields$/),
     ])
-    // Riders match by address or ByAny — no class witness.
-    expect(assembled.classWitnesses).toEqual([{ leaf: 0 }, undefined, undefined, undefined])
-    // The declared fee prices the burn at the recovery chunks it emits, the rider, and the
-    // publish_da the finalized batch appends.
-    const [auth, burn, ...rest] = assembled.innerCalls
-    expect(feeSpy.mock.calls[0]![1]).toEqual([
-      auth,
-      { ...burn, recoveryChunks: 1 },
-      ...rest,
-      { name: "publish_da" },
-    ])
+    // The release request is the FPC's own call, which the policy matches without a class witness.
+    expect(innerCalls[3]!.to).toEqual(FPC)
+    expect(classWitnesses).toEqual([{ leaf: 0 }, undefined, undefined, undefined])
   })
 
-  it("counts riders against MAX_SPONSORED_CALLS", async () => {
-    // auth + op + rider + finalization request + publish_da fills the budget exactly.
-    await expect(build({ teeUnsignedInteractions: [interaction("a")] })).resolves.toBeDefined()
+  it("counts the riders and the release request against the five calls the FPC dispatches", async () => {
+    // The account call, the burn, a rider, the release request and `publish_da` fill the batch.
+    await expect(assemble({ teeUnsignedInteractions: [interaction("a")] })).resolves.toBeDefined()
     await expect(
-      build({ teeUnsignedInteractions: [interaction("a"), interaction("b")] }),
+      assemble({ teeUnsignedInteractions: [interaction("a"), interaction("b")] }),
     ).rejects.toThrow(/6 calls.*at most 5/)
   })
 })
 
-describe("buildSponsoredTeeOperation per-call pricing", () => {
-  // Names each broadcast by its size tier, as the real Broadcaster does.
-  const tiered = {
-    methods: new Proxy({}, { get: (_, method) => () => interaction(String(method)) }),
-  }
-  const fourChunkBurn = {
-    ...withdrawOp(),
-    recoveryMemo: Buffer.alloc(800, 7),
-    buildFinalizationRequestCall: finalizationRequestCallFor({
-      ...finalizationRequest,
-      broadcaster: tiered as never,
-    }),
-  }
-  const accountCall = { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } }
-
-  it.each([
-    ["with", accountCall],
-    ["without", undefined],
-  ])("prices a four-chunk burn at its four chunks %s the account call", async (_, account) => {
-    expect(withdrawalRecoveryChunks(fourChunkBurn as never)).toBe(4)
-    const policy = await buildClaimFpcPolicy([
-      { kind: KIND_BY_ADDRESS, target: new Fr(0x101n), selector: new Fr(0x202n), max_fee: 1n },
-    ])
-    sponsorSpy.mockClear()
-    const result = await buildSponsoredTeeOperation(
-      ctx,
-      args({ operations: [fourChunkBurn], accountCall: account, policy }),
-      { ...(deps as object), claimFpcSponsoredFee } as never,
-    )
-    const { innerCalls } = sponsorSpy.mock.calls[0]![0] as unknown as {
-      innerCalls: { name: string }[]
-    }
-    const sent = [...innerCalls, { name: "publish_da" }]
-    const at = (recoveryChunks: number) =>
-      claimFpcBatchGas(sent.map((c) => (c.name === "withdraw" ? { ...c, recoveryChunks } : c)))
-    const { gasLimits } = (result as { sendOpts: { fee: ReturnType<typeof claimFpcSponsoredFee> } })
-      .sendOpts.fee.gasSettings
-    expect({ daGas: gasLimits.daGas, l2Gas: gasLimits.l2Gas }).toEqual(at(4))
-    expect(at(4).l2Gas).toBeGreaterThan(at(2).l2Gas)
+describe("buildSponsoredTeeOperation charge", () => {
+  it("declares the release's max cost", async () => {
+    const withdrawal = released()
+    const { charge } = await assemble({ operations: [withdrawal] })
+    expect(charge).toBe(withdrawal.release.charge)
+    expect(charge).toBeGreaterThan(0n)
   })
-})
 
-describe("a vault move's burn under the open policy every network commits", () => {
-  const tiered = {
-    methods: new Proxy({}, { get: (_, method) => () => interaction(String(method)) }),
-  }
-  const accountCall = { call: { name: "authorize_intents" }, classWitness: { leaf: 0 } }
-  /** The largest vault burn measured on a mainnet fork: a `Psm` move sponsored by the ClaimFPC. */
-  const MEASURED = { l2Gas: 962_501, daGas: 5_600 }
+  it("adds the release's max cost to what the riders cost", async () => {
+    const withdrawal = released()
+    const { charge } = await assemble({
+      operations: [withdrawal],
+      teeUnsignedInteractions: [interaction("gift_voucher")],
+      charge: 7n,
+    })
+    expect(charge).toBe(withdrawal.release.charge + 7n)
+  })
 
-  /** A move into a USDS vault whose memo is the shortest that makes its burn emit `chunks`. */
-  const burnOf = async (chunks: number) => {
-    const route = await readHoldingRoute(
-      fakeChain() as never,
-      HOLDING_ADAPTERS,
-      vaultHolding("DaiUsds"),
-    )
-    for (let length = 0; ; length += 8) {
-      const { operation, recoveryChunks } = buildMove(route, {
-        direction: "in",
-        minOut: 1n,
-        conversionMinOut: 1n,
-        recipientCommitment: `0x${"01".repeat(32)}`,
-        from: addr(2),
-        amount: 10n ** 21n,
-        proverTip: 0n,
-        relayerTip: 10n ** 18n,
-        recovery: { salt: new Fr(3n), account: `0x${"0a".repeat(20)}` },
-        recoveryMemo: Buffer.alloc(length, 7),
-      })
-      if (recoveryChunks === chunks) {
-        const broadcast = finalizationRequestCallFor({
-          ...finalizationRequest,
-          broadcaster: tiered as never,
-        })
-        return { ...operation, buildFinalizationRequestCall: broadcast }
-      }
+  it("declares the releases of the withdrawals an outer call nests", async () => {
+    const withdrawal = released()
+    const outerCall = {
+      kind: "outerCall",
+      interaction: interaction("claim_to_l1"),
+      withdrawals: [withdrawal],
     }
-  }
-
-  it.each(
-    [4, 5, 6].flatMap((chunks) => [
-      [chunks, "with", accountCall],
-      [chunks, "without", undefined],
-    ]),
-  )("fits the batch caps at %i chunks, %s the account call", async (chunks, _, account) => {
-    const policy = await buildClaimFpcPolicy([
-      { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n },
+    const { innerCalls, charge } = await assemble({ operations: [outerCall] })
+    expect(charge).toBe(withdrawal.release.charge)
+    expect(innerCalls.map((call) => call.name)).toEqual([
+      "authorize_intents",
+      "withdraw",
+      expect.stringMatching(/^relay_\d+_fields$/),
     ])
-    const burn = await burnOf(chunks as number)
-    sponsorSpy.mockClear()
-    const result = await buildSponsoredTeeOperation(
-      ctx,
-      args({
-        operations: [burn],
-        withdrawalExecutor: burn.executor,
-        accountCall: account,
-        policy,
-      }),
-      { ...(deps as object), claimFpcSponsoredFee } as never,
-    )
-    const { innerCalls } = sponsorSpy.mock.calls[0]![0] as unknown as {
-      innerCalls: { name: string }[]
-    }
-    const metered = claimFpcBatchGas(
-      [...innerCalls, { name: "publish_da" }].map((call) =>
-        call.name === "withdraw" ? { ...call, recoveryChunks: chunks as number } : call,
-      ),
-    )
-    // The model bounds a real burn, and the caps bound the model.
-    expect(metered.daGas).toBeGreaterThanOrEqual(MEASURED.daGas)
-    expect(metered.l2Gas).toBeGreaterThanOrEqual(MEASURED.l2Gas)
-    expect(metered.daGas).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.daGas)
-    expect(metered.l2Gas).toBeLessThanOrEqual(CLAIM_FPC_BATCH_CAPS.l2Gas)
-    const { gasLimits } = (result as { sendOpts: { fee: ReturnType<typeof claimFpcSponsoredFee> } })
-      .sendOpts.fee.gasSettings
-    expect({ daGas: gasLimits.daGas, l2Gas: gasLimits.l2Gas }).toEqual(CLAIM_FPC_BATCH_CAPS)
+  })
+
+  it("declares what its riders cost when it burns nothing", async () => {
+    const transfer = { kind: "transfer", from: addr(2), to: addr(4), amount: 1n }
+    const { charge } = await assemble({
+      operations: [transfer],
+      withdrawalExecutor: undefined,
+      charge: 7n,
+    })
+    expect(charge).toBe(7n)
   })
 })
 
 describe("buildSponsoredTeeOperation withdrawals", () => {
-  it("refuses a withdrawal through an executor the batch does not name", async () => {
-    sponsorSpy.mockClear()
-    for (const withdrawalExecutor of [undefined, EthAddress.fromNumber(0xe1)]) {
-      await expect(build({ withdrawalExecutor })).rejects.toThrow(/its batch does not name/)
-    }
-    expect(sponsorSpy).not.toHaveBeenCalled()
+  it.each([
+    ["no executor", undefined],
+    ["another executor", EthAddress.fromNumber(0xe1)],
+  ])("refuses a withdrawal when the batch names %s", async (_, withdrawalExecutor) => {
+    await expect(assemble({ withdrawalExecutor })).rejects.toThrow(/its batch does not name/)
   })
 
-  it("refuses a withdrawal that does not broadcast its finalization request", async () => {
-    const silent = { ...withdrawOp(), buildFinalizationRequestCall: undefined }
-    await expect(build({ operations: [silent] })).rejects.toThrow(
-      /must broadcast its finalization request/,
-    )
+  it("refuses a withdrawal that requests no release", async () => {
+    await expect(assemble({ operations: [burn] })).rejects.toThrow(/must request its release/)
   })
 
-  it("checks the withdrawals an outer call declares", async () => {
+  it("refuses a withdrawal whose request has no charge to declare", async () => {
+    const unpriced = { ...burn, buildFinalizationRequestCall: released().release.call }
+    await expect(assemble({ operations: [unpriced] })).rejects.toMatchObject({
+      code: "invariant",
+    })
+  })
+
+  it("checks the withdrawals an outer call nests", async () => {
     const outerCall = {
       kind: "outerCall",
       interaction: interaction("claim_to_l1"),
-      withdrawals: [withdrawOp()],
+      withdrawals: [released()],
     }
-    await expect(build({ operations: [outerCall], withdrawalExecutor: undefined })).rejects.toThrow(
-      /its batch does not name/,
-    )
+    await expect(
+      assemble({ operations: [outerCall], withdrawalExecutor: undefined }),
+    ).rejects.toThrow(/its batch does not name/)
   })
 })
 
@@ -301,9 +212,7 @@ describe("sponsored payload intents", () => {
     fpcAddress: addr(1),
     fpcArtifact: await getHardcodedArtifact(DEFAULT_CONTRACTS.claimFpc),
     railId: 0,
-    policy: await buildClaimFpcPolicy([
-      { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 1n },
-    ]),
+    policy: await buildClaimFpcPolicy([byAnyEntry()], LEDGER),
     user: addr(2),
     innerCalls,
     intentHashes,

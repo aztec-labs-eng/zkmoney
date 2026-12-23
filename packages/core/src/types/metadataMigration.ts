@@ -28,8 +28,8 @@ export interface MigrationDirectDeposit {
    * on a record rebuilt from the deposit's L2 announcement on another device.
    */
   executor?: `0x${string}`
-  /** The `MigrationSubsidy` the L1 operation targets. */
-  subsidy: `0x${string}`
+  /** The `MigrationSubsidy` an older build broadcast the refund to. Absent on a relayed refund. */
+  subsidy?: `0x${string}`
   /** The coordinates the commitment derives from, as a DepositSIPA's do. */
   day: number
   nonce: number
@@ -37,14 +37,31 @@ export interface MigrationDirectDeposit {
   recipientCommitment: `0x${string}`
 }
 
-/** A broadcast L1 operation as saved, so a re-send gives the relayer the identical operation. */
+/** The L2 Broadcaster operation an older build saved with a batch it sent. */
 export interface MigrationSavedOperation {
+  /** The `MigrationSubsidy`, which forwards `calldata` to the old portal unchanged. */
   target: `0x${string}`
   payoutToken: `0x${string}`
   /** The refund calldata, proof included. */
   calldata: `0x${string}`
   /** `L1OperationCondition`: its kind and, for a balance condition, its token and recipient. */
   condition: { kind: number; token: `0x${string}`; recipient: `0x${string}` }
+}
+
+/** An L1 call as a record saves it, so asking again relays the same bytes. */
+export interface MigrationSavedCall {
+  to: `0x${string}`
+  data: `0x${string}`
+}
+
+/** A relay request as a migration record tracks it. */
+export interface MigrationRelay {
+  /** Its key on the `RelayExecutor`. */
+  requestId: `0x${string}`
+  /** The L1 time after which no relayer can run it, in seconds. */
+  deadline: number
+  /** The requests of the same call that expired unrun before it. */
+  attempt: number
 }
 
 /** Public recovery coordinates. Never contains source keys or a destination message secret. */
@@ -81,13 +98,17 @@ export interface MigrationFundingBatch {
   sourceSelection?: string[]
   /** Absent on records written before deposit refunds: notes. */
   sourceKind?: FrozenRefundKind
-  /** How many times a direct batch's broadcast was sent again, and when last; see `MIGRATION_RESEND_AFTER_MS`. */
+  /**
+   * How often a relayer was asked again for the batch's refund, and when last; see
+   * `MAX_MIGRATION_RESENDS`. On a batch with no `relay`, an older build's count of its own sends.
+   */
   resends?: number
   resentAt?: number
-  /**
-   * A direct batch's operation as first sent. A re-send broadcasts these bytes, so the relayer
-   * sees the same operation id, never a second operation for the same refund.
-   */
+  /** The old portal's refund call, proof included, as first asked. */
+  call?: MigrationSavedCall
+  /** The latest relay request for `call`. */
+  relay?: MigrationRelay
+  /** What an older build broadcast for the batch: its `calldata` is the old portal's refund. */
   operation?: MigrationSavedOperation
   /** The migration executor deposit that carries the batch, with no SIPA. Absent on records saved by older builds. */
   direct?: MigrationDirectDeposit
