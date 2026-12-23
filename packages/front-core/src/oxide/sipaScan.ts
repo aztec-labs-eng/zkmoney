@@ -539,10 +539,10 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       }
       const isVerified = (pin: Address) => !!deps.store.get(pin)?.verified
       const plainPins = pins.filter((pin) => !isVerified(pin))
+      const [plainPlan] = await planPins(event, plainPins, () => plain)
       await planPins(event, pins.filter(isVerified), () => verified, {
-        ...(plainPins[0] ? { counterpart: plainPins[0] } : {}),
+        counterpart: plainPlan?.addresses[0] ?? plainPins[0],
       })
-      await planPins(event, plainPins, () => plain)
     }
     for (const r of eventless) {
       const plan = await attempt("record", () => {
@@ -676,12 +676,12 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
       if (!plan.addresses.every((address) => observed.has(address.toLowerCase()))) {
         // Its window failed: it keeps its place and re-reads that window next pass.
         result.failed += 1
-        run.record(markForRescan(deps, plan.addresses[0]!, window.fromBlock))
+        keepWindow(run, plan, window.fromBlock)
         continue
       }
       const scans = await attempt("event", () => finishEvent(plan, observed, window, result, run))
       if (scans) due.push(...scans)
-      else run.record(markForRescan(deps, plan.addresses[0]!, window.fromBlock))
+      else keepWindow(run, plan, window.fromBlock)
     }
     await prefetchSweepReads(deps, due)
     for (const scan of due) {
@@ -789,12 +789,16 @@ async function directAnnouncementOf(
     : undefined
 }
 
-/** The SIPA sets read beside `tuple`'s own, its earlier ones and the verified one, as one value. */
+/** The SIPA sets read beside `tuple`'s own, its earlier ones and the verified ones, as one value. */
 function setsKey(tuple: OxideEnvTuple, verified: SipaSet | undefined): string {
   const v = verified?.deps.tuple
   const verifiedSet = v
     ? ";verified:" +
-      [v.depositSIPAFactory, v.forwardingTable, v.depositSIPAImplementation].join(":")
+      sipaGenerations(v)
+        .map((g) =>
+          [g.depositSIPAFactory, g.forwardingTable, g.depositSIPAImplementation].join(":"),
+        )
+        .join(",")
     : ""
   return (
     (tuple.priorSipaGenerations ?? [])
@@ -1009,6 +1013,17 @@ function markForRescan(deps: PassDeps, sipaAddress: Address, fromBlock: bigint) 
     if (stored.rescanFrom && BigInt(stored.rescanFrom) <= fromBlock) return
     observe(deps, sipaAddress, { rescanFrom: fromBlock.toString() })
   }
+}
+
+/**
+ * Leaves the window a failed plan missed for the next pass: on its own record, or, for a probe with
+ * none, on its counterpart's, whose own scan this pass may still be covered.
+ */
+function keepWindow(run: SyncRunContext, plan: PlannedEvent, fromBlock: bigint) {
+  const { deps, probe } = plan
+  const address = plan.addresses[0]!
+  if (probe?.counterpart && !deps.store.get(address)) rereadFrom(run, probe.counterpart, fromBlock)
+  else run.record(markForRescan(deps, address, fromBlock))
 }
 
 /** Stamps the funder and funding tx off the first observed `Transfer(to = sipa)`. */
@@ -1278,7 +1293,7 @@ interface SipaSet {
  * once the chain shows it used.
  */
 interface VerifiedProbe {
-  /** The event's recorded plain address, whose window the probe reads until it has a record. */
+  /** The event's plain address: its record holds the probe's window until the probe has its own. */
   counterpart?: Address
 }
 
@@ -1307,7 +1322,8 @@ async function planEvent(
   const recoveryCommitment = accountProtocol
     ? deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(deps.recoveryAccount))
     : undefined
-  const [current, ...prior] = sipaGenerations(tuple)
+  const generations = sipaGenerations(tuple)
+  const [current] = generations
   const predict = (
     implementation: EthAddress,
     type: SipaIntentName,
@@ -1443,29 +1459,22 @@ async function planEvent(
       addPasskeyCandidates.push(found)
     }
   }
-  // An event's address under each earlier SIPA set is read too, whatever the event's own address
-  // holds: a device may have handed the earlier one out before the set was replaced, and another
-  // device reused its slot under the current set. Once it has a record, that record's plan reads it.
+  // An event's address under every other SIPA set is read too, whatever this one holds: a device may
+  // have handed one out before the set was replaced, and another device reused its slot under the
+  // current set. Once it has a record, that record's plan reads it.
   const generationCandidates: GenerationCandidate[] = []
   if (fromEvent && guess !== "add-passkey") {
-    for (const generation of prior) {
-      const implementation =
+    for (const generation of generations) {
+      const listed =
         guess === "registration"
           ? generation.registrationSIPAImplementation
           : generation.depositSIPAImplementation
-      if (!implementation) continue
-      const address = predict(
-        EthAddress.fromString(implementation),
-        typeOf(guess),
-        generation,
-      )?.toString() as Address | undefined
+      const on = generation === current ? implementation : listed && EthAddress.fromString(listed)
+      if (!on) continue
+      const address = predict(on, typeOf(guess), generation)?.toString() as Address | undefined
       if (!address || taken.has(address.toLowerCase()) || deps.store.get(address)) continue
       taken.add(address.toLowerCase())
-      generationCandidates.push({
-        generation,
-        implementation: EthAddress.fromString(implementation),
-        address,
-      })
+      generationCandidates.push({ generation, implementation: on, address })
     }
   }
   return {
@@ -1518,12 +1527,12 @@ interface AddPasskeyCandidate {
   address: Address
 }
 
-/** The event's address under an earlier SIPA set. */
+/** The event's address under another SIPA set. */
 interface GenerationCandidate extends AddPasskeyCandidate {
   generation: SipaGeneration
 }
 
-/** A clone the chain showed in use beside the event's address: a swept add-passkey, or an earlier set's. */
+/** A clone the chain showed in use beside the event's address: a swept add-passkey, or another set's. */
 type SweptClone = AddPasskeyCandidate & {
   intent: SipaDeposit["intent"]
   generation?: SipaGeneration
@@ -1569,7 +1578,7 @@ async function finishEvent(
       intent = resolved
     }
   }
-  // Each earlier set's address the chain shows in use holds funds of its own, so it gets a record
+  // Each other set's address the chain shows in use holds funds of its own, so it gets a record
   // beside the event's.
   const movedClones: SweptClone[] =
     intent === guess
@@ -1590,7 +1599,8 @@ async function finishEvent(
   const existing = deps.store.get(sipaAddress)
   // A verified address gets a record once the chain shows it used. The plain one beside it always
   // gets one, used or not: the record holds the window and the retries of the address's reads.
-  if (plan.probe && !existing && !inUse(observed.get(sipaAddress.toLowerCase()))) return []
+  const unused = !!plan.probe && !existing && !inUse(observed.get(sipaAddress.toLowerCase()))
+  if (unused && !movedClones.length) return []
   const derived = predicted?.toString().toLowerCase() === sipaAddress.toLowerCase()
   // A record adopted as a stray holds an address the event derives under some other set.
   const origin = derived
@@ -1626,7 +1636,7 @@ async function finishEvent(
       fields: { ...fields, sipaAddress: address, phase: "broadcast", replayed: true },
     })
   const discovered = !existing
-  file(sipaAddress, fallback)
+  if (!unused) file(sipaAddress, fallback)
 
   if (misfiled) deps.store.apply(misfiled, { type: "misfiled" })
   // A record with the salt and this recipient is planned on its own, as this event's pin or without
@@ -1657,7 +1667,7 @@ async function finishEvent(
 
   // Judged on the records as they stood before this pass wrote them: a clone discovered now is in
   // flight.
-  if (isInFlight(existing, run.now)) result.active += 1
+  if (!unused && isInFlight(existing, run.now)) result.active += 1
   for (const { before } of extras) if (isInFlight(before, run.now)) result.active += 1
   const scanOf = (
     address: Address,
@@ -1695,7 +1705,7 @@ async function finishEvent(
   }
   // A misfiled pin whose event moved to a clone planned on its own leaves the clone's scan to that plan.
   return [
-    ...(misfiled && plannedOnItsOwn(existing)
+    ...(unused || (misfiled && plannedOnItsOwn(existing))
       ? []
       : [scanOf(sipaAddress, { fallback, intent, implementation, discovered })]),
     ...extras.map(({ clone, before }) =>

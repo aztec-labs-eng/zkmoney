@@ -80,7 +80,7 @@ describe("inSipaPool", () => {
       ...over,
     })
 
-  it("holds an unshown pool broadcast of this account and deployment, newer than the oldest day", () => {
+  it("holds an unshown pool broadcast of this account, deployment and factory, newer than the oldest day", () => {
     expect(inSipaPool(pooled(), USER, TUPLE, 9)).toBe(true)
     expect(inSipaPool(pooled(), USER, TUPLE, 10)).toBe(false)
     expect(inSipaPool(pooled(), "0x0b", TUPLE, 9)).toBe(false)
@@ -91,6 +91,13 @@ describe("inSipaPool", () => {
     expect(
       inSipaPool(pooled({ broadcast: { ...shown, kind: "deposit", shownAt: 2 } }), USER, TUPLE, 9),
     ).toBe(false)
+    // A replaced factory can share the current one's portal and table.
+    const sipaFactory = "0x00000000000000000000000000000000000000f1"
+    const origin = { sipaFactory, forwardingTable: TUPLE.forwardingTable } as never
+    const on = (factory: string) =>
+      inSipaPool(pooled({ origin }), USER, { ...TUPLE, sipaFactory: factory }, 9)
+    expect(on(sipaFactory)).toBe(true)
+    expect(on("0x00000000000000000000000000000000000000f2")).toBe(false)
   })
 })
 

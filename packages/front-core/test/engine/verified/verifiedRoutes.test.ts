@@ -1,6 +1,7 @@
 /** The verified route a features document binds in the pinned deployment, from its manifest. */
 import { describe, expect, it } from "vitest"
-import { pinnedOxideDeployment } from "@obsidion/core/oxide"
+import { pinnedOxideDeployment, sipaGenerations } from "@obsidion/core/oxide"
+import { verifiedSipaSet } from "../../../src/oxide/sipaRows"
 import {
   selectVerifiedRoutes,
   type VerifiedDepositsProfile,
@@ -40,7 +41,14 @@ function deployment({
   tiers = VERIFICATION.tiers,
   feature = {},
   table = TABLE,
-}: { verified?: boolean; tiers?: readonly object[]; feature?: object; table?: string } = {}) {
+  revisions = [],
+}: {
+  verified?: boolean
+  tiers?: readonly object[]
+  feature?: object
+  table?: string
+  revisions?: readonly object[]
+} = {}) {
   const verification = { ...VERIFICATION, tiers }
   const manifest = {
     schemaVersion: "5",
@@ -53,6 +61,7 @@ function deployment({
         rollupVersion: "1",
         enclaveUrl: "http://localhost:5071/rpc",
         forwardingTable: table,
+        revisions,
         bridges: [
           { ...bridge("dai", DAI_PORTAL, "d0"), ...(verified && { verification }) },
           bridge("usdc", l1("b1"), "e0"),
@@ -86,6 +95,27 @@ describe("selectVerifiedRoutes", () => {
       depositImplementation: IMPLEMENTATION,
       forwardingTable: TABLE,
     })
+  })
+
+  it("keeps the factory a redeploy replaced as an earlier set of the verified one", () => {
+    const [factory, implementation] = [l1("4f"), l1("4e")]
+    const contracts = {
+      depositSIPAFactory: factory,
+      depositSIPAFactoryImplementation: implementation,
+    }
+    const revisions = [
+      { updatedAt: "2026-11-01T00:00:00.000Z", features: { [FEATURE]: { contracts } } },
+    ]
+    const route = selectVerifiedRoutes(deployment({ revisions }), PROFILE)!
+
+    expect(sipaGenerations(verifiedSipaSet(route.bridge.tuple, route))).toEqual([
+      expect.objectContaining({ depositSIPAFactory: FACTORY }),
+      {
+        depositSIPAFactory: factory,
+        depositSIPAImplementation: implementation,
+        forwardingTable: TABLE,
+      },
+    ])
   })
 
   it.each<[string, ReturnType<typeof deployment>, VerifiedDepositsProfile | undefined]>([

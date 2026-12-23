@@ -14,9 +14,11 @@ import {
   issue,
   LOG,
   newest,
+  NEXT,
   NOW,
   openPage,
   pooled,
+  pooledOnReplaced,
   SIPA,
   stopPages,
 } from "./verifiedHarness"
@@ -125,6 +127,20 @@ describe("selectVerifiedReady", () => {
       await page.run()
       expect(await page.ready()).toMatchObject({ kind: "ready", address: SIPA })
     })
+  })
+
+  it("shows an address of the current factory, not one the replaced factory left in the pool", async () => {
+    const world = chain()
+    world.state.fills = [NEXT]
+    world.state.held = LOG
+    const page = openPage(await pooledOnReplaced(), world)
+    await page.opened()
+
+    await vi.waitFor(async () => {
+      await page.run()
+      expect(await page.ready()).toMatchObject({ kind: "ready", address: NEXT })
+    })
+    expect(world.to).not.toContain(SIPA)
   })
 
   it("stays authorizing once the fill throws, until its retry prepares the address", async () => {

@@ -11,6 +11,7 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { bestEffort } from "@obsidion/core/errors"
+import { sipaGenerations } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   derived,
@@ -374,6 +375,8 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
       const routes = await deps.routes(signal)
       if (!routes) return
       const set = verifiedSipaSet(routes.bridge.tuple, routes)
+      // An address a replaced factory derived still takes its steps.
+      const sets = sipaGenerations(set)
       const limit = BigInt(routes.bridge.verification.depositLimit)
       const account = keys.recipient.toString()
       const sends = deps.sends(wallet, keys)
@@ -394,7 +397,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         const records = await loadRecords(store.view)
         const kept = new Set(selectVerifiedKept(records, account, set, now))
         const steps = records
-          .filter((r) => onVerifiedSet(r, account, set))
+          .filter((record) => sets.some((each) => onVerifiedSet(record, account, each)))
           .map((record) => {
             const rule = { kept: kept.has(record), limit, renewWithin: deps.renewWithin }
             return { record, next: nextStep(record, state, now, rule) }
