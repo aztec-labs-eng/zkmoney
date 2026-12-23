@@ -5,6 +5,7 @@
  */
 import * as actual from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import {
+  WalletError,
   derived,
   memoryStore,
   requestLinkOperationId,
@@ -45,7 +46,7 @@ export const shortRequestLink: typeof actual.shortRequestLink = (session, reques
           if (state === "pending") await new Promise<void>(() => {})
           await pause(2400)
           if (state === "post-signing-failure")
-            throw new Error("The transaction could not be submitted. Try again.")
+            throw new WalletError("tx.failed", "the capture fails this publish")
           await op.sent(TX_HASH)
         },
       )
