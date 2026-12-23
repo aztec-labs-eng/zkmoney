@@ -1,7 +1,6 @@
 import type { ChatLine, ChatRequest, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import detailCopy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
 import requestCopy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
-import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
 import {
@@ -20,7 +19,6 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { splitWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
-import { tryAgain } from "../FailureMessage/FailureMessage.copy"
 import type { PaidRequest } from "../PaySheet/PaySheet"
 import { copy as txCopy } from "../TxDetailSheet/TxDetailSheet.copy"
 import { copy } from "./RequestSheet.copy"
@@ -37,7 +35,8 @@ export interface OpenedRequest {
 
 /**
  * An open request's detail, which its bubble opens: what it asks for and when, then the web's
- * answers to it. Decline or Send one the contact sent; Cancel or Remind one the user sent.
+ * answers to it. Decline or Send one the contact sent; Cancel one the user sent, with Retry when it
+ * failed to go out.
  */
 export function RequestSheet({
   engine,
@@ -61,9 +60,7 @@ export function RequestSheet({
   onPay(request: PaidRequest): void
   onClose(): void
 }) {
-  const [busy, setBusy] = useState<"answer" | "remind">()
-  /** The reminder went, or it didn't, with the page's failure when it gave one. */
-  const [reminded, setReminded] = useState<"sent" | { failure?: EngineFailure }>()
+  const [busy, setBusy] = useState<"answer" | "retry">()
   const [problem, setProblem] = useState<string | EngineFailure>()
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
@@ -82,13 +79,14 @@ export function RequestSheet({
     onClose()
   }
 
-  const remind = async () => {
+  // The page finds the contact again before it says the request is on its way.
+  const retry = async () => {
     if (busy) return
-    setBusy("remind")
-    setReminded(undefined)
-    const reply = await engine.request("remindRequest", { id: request.id })
+    setBusy("retry")
+    setProblem(undefined)
+    const reply = await engine.request("retryRequest", { id: request.id })
     setBusy(undefined)
-    setReminded(reply.ok ? (reply.value ? "sent" : {}) : { failure: reply.failure })
+    if (!reply.ok) setProblem(reply.failure)
   }
 
   const confirmCancel = () => {
@@ -110,26 +108,27 @@ export function RequestSheet({
     ])
   }
 
-  const remindState =
-    busy === "remind" ? "sending" : request.reminded || reminded === "sent" ? "sent" : "idle"
-  const unreminded = typeof reminded === "object" ? reminded : undefined
+  const { post } = request
+  const status =
+    busy === "retry" || post === "sending" ? "sending" : post === "failed" ? post : "pending"
+  const declining = busy === "answer" || post === "declining"
   const rows: DetailItem[] = [
     [requestCopy.rows.amount, bubbleFigure(line)],
     ...(request.note ? [[requestCopy.rows.note, request.note] as const] : []),
     [requestCopy.rows.date, `${line.day}, ${line.time}`],
-    [requestCopy.rows.status, requestCopy.status.pending],
+    [requestCopy.rows.status, requestCopy.status[status]],
   ]
   const [quiet, main] = request.incoming
     ? [
         {
           title: detailCopy.actions.decline,
-          busy: busy === "answer",
-          isDisabled: !!busy,
+          busy: declining,
+          isDisabled: declining,
           onPress: () => void answer("declineRequest"),
         },
         {
           title: detailCopy.actions.send,
-          isDisabled: !!busy || !canPay,
+          isDisabled: declining || !canPay,
           onPress: () =>
             onPay({
               id: request.id,
@@ -145,12 +144,16 @@ export function RequestSheet({
           isDisabled: !!busy,
           onPress: confirmCancel,
         },
-        {
-          title: remindCopy[remindState],
-          busy: remindState === "sending",
-          isDisabled: !!busy || remindState === "sent",
-          onPress: () => void remind(),
-        },
+        ...(post === "failed"
+          ? [
+              {
+                title: requestCopy.retry,
+                busy: busy === "retry",
+                isDisabled: !!busy,
+                onPress: () => void retry(),
+              },
+            ]
+          : []),
       ]
   return (
     <Sheet onClose={onClose}>
@@ -172,29 +175,15 @@ export function RequestSheet({
         ) : (
           <FailureMessage failure={problem} reports={engine.reports} />
         ))}
-      {unreminded &&
-        (unreminded.failure ? (
-          <FailureMessage
-            failure={unreminded.failure}
-            reports={engine.reports}
-            words={copy.errors.remindFailed}
-            onRetry={() => void remind()}
-          />
-        ) : (
-          <Callout
-            tone="bad"
-            {...splitWords(copy.errors.remindFailed)}
-            announce
-            actions={[{ title: tryAgain, onPress: () => void remind() }]}
-          />
-        ))}
       <View style={styles.buttons}>
         <View style={styles.half}>
           <Button buttonStyle="secondary" {...quiet} />
         </View>
-        <View style={styles.half}>
-          <Button {...main} />
-        </View>
+        {main && (
+          <View style={styles.half}>
+            <Button {...main} />
+          </View>
+        )}
       </View>
     </Sheet>
   )

@@ -159,8 +159,12 @@ export type * from "./protocol/withdraw"
  * and the `linkSplit` Store holds the split. Version 55 was held by an open PR when it landed.
  * Version 57 splits a bill as its requester: the `splitForm`, `splitPage` and `payWays` Stores,
  * which the app waits on, their requests in `protocol/splits.ts`, and the activity's `split` rows.
+ * Version 58 sends requests and declines on chain: `retryRequest` replaces `remindRequest`, a chat's
+ * request and an outgoing request's row carry its `post`, and a request notice is named by the
+ * request's own id. A split page's `open` rows replace `openAmounts`, a share can be `declined` and
+ * `markable`, and the page has no `resend`.
  */
-export type ProtocolVersion = 57
+export type ProtocolVersion = 58
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

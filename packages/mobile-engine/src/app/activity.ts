@@ -38,6 +38,8 @@ import {
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import requestCopy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
+import { requestPostState } from "@obsidion/wallet-features/flows/contacts/requestPosts"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import { usdFigure } from "@obsidion/wallet-features/format"
 import { usdCents } from "@obsidion/wallet-features/money"
@@ -59,7 +61,7 @@ import {
 } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
-import { chatLines, chatPeople } from "./chats"
+import { chatLines, chatPeople, type PostOf } from "./chats"
 import { recordDecimals } from "./deposits"
 import { walletNames, type WalletNames } from "./ensNames"
 import type { ContactAsk } from "./requestNotices"
@@ -110,11 +112,11 @@ export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
   /** Each person's chat, which the web's contact page builds from the same feed. */
   chats: ReadonlyStore<EngineChats>
-  /** The open requests the account's contacts sent it and their reminders, newest first. */
+  /** The open requests the account's contacts sent it, newest first. */
   asks: ReadonlyStore<ContactAsk[]>
   /**
-   * The notice ids of every open request someone sent the account, from a contact or not, and of its
-   * latest reminder, once the requests are read. The bell keeps its marks for these.
+   * The ids of every open request someone sent the account, from a contact or not, once the requests
+   * are read. The bell keeps its marks for these.
    */
   asked: ReadonlyStore<string[] | undefined>
   /** The paylink this account made that `list` names `id`. */
@@ -154,8 +156,11 @@ const ticksWhile = (on: ReadonlyStore<boolean>, seconds: ReadonlyStore<number>) 
     },
   })
 
-/** A reminder's notice id, which carries its time, so a newer reminder is a new notice. */
-const reminderId = (requestId: string, remindedAt: number) => `${requestId}:reminder:${remindedAt}`
+/** Where each request's message stands. Nothing is known until the Operations are read. */
+const postsOf =
+  ({ loaded, records }: FeedSources["operations"]): PostOf =>
+  (request) =>
+    loaded ? requestPostState(request, records) : undefined
 
 /** The account's feed, in the words the app lists. */
 export function openActivity(deps: ActivityDeps): AccountActivity {
@@ -205,6 +210,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         savings.holdingPrices,
         { readsFills: deps.readsFills, names: ensNames },
         { ...(timing.status === "ready" && { timing: timing.value }), now },
+        postsOf(sources.operations),
       )
       return { ...selection, items, ensNames }
     },
@@ -251,9 +257,13 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     ({ sources, book, contacts, feed, items }, now): EngineChats => {
       const people = chatPeople(book, items, sources.requests)
       const loaded = sources.requestsLoaded !== false
+      const postOf = postsOf(sources.operations)
       return {
         byTag: Object.fromEntries(
-          [...people].map(([tag, person]) => [tag, chatLines(feed, sources.requests, person, now)]),
+          [...people].map(([tag, person]) => [
+            tag,
+            chatLines(feed, sources.requests, person, now, postOf),
+          ]),
         ),
         // As the web's inbox: without the contacts a contact's request would list, and without the
         // requests' payments a paid one would.
@@ -281,25 +291,15 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         : feed.items
             .flatMap((item): ContactAsk[] => {
               if (item.kind !== "request" || item.role !== "incoming") return []
-              const { contactTag: tag, note, remindedAt } = item.request
-              const ask = {
-                requestId: item.id,
-                tag,
-                amount: usdCents(item.amount),
-                ...(note && { note }),
-              }
+              const { contactTag: tag, note } = item.request
               return [
-                { ...ask, id: item.id, ts: item.ts },
-                ...(remindedAt
-                  ? [
-                      {
-                        ...ask,
-                        id: reminderId(item.id, remindedAt),
-                        reminder: true as const,
-                        ts: remindedAt,
-                      },
-                    ]
-                  : []),
+                {
+                  id: item.id,
+                  tag,
+                  amount: usdCents(item.amount),
+                  ...(note && { note }),
+                  ts: item.ts,
+                },
               ]
             })
             .sort((a, b) => b.ts - a.ts),
@@ -313,9 +313,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         ? undefined
         : sources.requests
             .filter((r) => r.direction === "incoming" && r.status === "pending")
-            .flatMap(({ id, remindedAt }) =>
-              remindedAt ? [id, reminderId(id, remindedAt)] : [id],
-            ),
+            .map(({ id }) => id),
     sameJson,
   )
 
@@ -426,6 +424,7 @@ export function activityItems(
   wallets: { readsFills: boolean; names: WalletNames } = { readsFills: false, names: {} },
   /** What a Savings move's time left is counted from. */
   moves: Omit<MoveRowContext, "webWallet"> = {},
+  postOf: PostOf = () => undefined,
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -562,12 +561,15 @@ export function activityItems(
           )
         }
         const row = requestRow(item)
+        const post = item.kind === "request" ? postOf(item.request) : undefined
+        const sending = post === "sending" || post === "failed" ? post : undefined
         return [
           {
             ...base,
             title: row.counterparty,
             amount: row.amount,
-            label: row.statusLabel,
+            label: sending ? requestCopy.status[sending] : row.statusLabel,
+            ...(sending && { post: sending }),
             ...noted(item.request.note),
             kind: "request",
             paid: item.kind === "paidLink",

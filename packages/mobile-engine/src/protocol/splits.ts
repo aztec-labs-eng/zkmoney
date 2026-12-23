@@ -129,14 +129,14 @@ export interface EngineSplitShareRow {
   /** The row's title: a contact's name, the @tag, the name, the short address, or the open place. */
   title: string
   amount: string
-  status: "paid" | "paidOutside" | "claimed" | "owed"
+  status: "paid" | "paidOutside" | "claimed" | "declined" | "owed"
   via?: "zkMoney" | "wallet"
   /** When it was paid, in ms. */
   at?: number
   /** The way a payer said they paid with. */
   method?: EnginePayWayWords
-  /** The share's request didn't reach its payer's wallet: Send again. */
-  unsent?: true
+  /** The requester can settle the share: Confirm a claim, or Mark as paid. */
+  markable?: true
 }
 
 /**
@@ -162,8 +162,8 @@ export interface EngineSplitPage {
   each?: string
   paidRows: readonly EngineSplitShareRow[]
   owing: readonly EngineSplitShareRow[]
-  /** What each open place nobody has paid yet asks, in the split's order. */
-  openAmounts: readonly string[]
+  /** Each open place nobody has paid yet, in the split's order. */
+  open: readonly EngineSplitShareRow[]
   everyonePaid: boolean
   cancelled: boolean
   /** The split shows its payers other ways to pay. */
@@ -171,21 +171,20 @@ export interface EngineSplitPage {
   /** The sheet over the page: a share's payment to confirm, or the split to cancel. */
   sheet?: { kind: "confirm"; share: number } | { kind: "cancel" }
   busy: boolean
-  failed?: SplitFailure & { kind: "confirm" | "cancel" | "resend" }
+  failed?: SplitFailure & { kind: "confirm" | "cancel" }
 }
 
-/** A tap on a split's page. `open` shows split `index`; `created` carries the form's unsent shares. */
+/** A tap on a split's page. `open` shows split `index`. */
 export type SplitPageAction =
-  | { action: "open"; index: number; created?: true }
+  | { action: "open"; index: number }
   | { action: "close" }
   | { action: "openConfirm"; share: number }
   | { action: "openCancel" }
   | { action: "closeSheet" }
-  /** The open sheet's share was paid another way. A sponsored publish, with no passkey. */
+  /** The open sheet's share is paid, claimed or not. A sponsored publish, with no passkey. */
   | { action: "confirm" }
   /** Cancels the split. A sponsored publish, with no passkey. */
   | { action: "cancel" }
-  | { action: "resend"; share: number }
 
 /** A field of a bank account's form, in the order the form shows them. */
 export interface EngineBankField {

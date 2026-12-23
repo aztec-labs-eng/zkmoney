@@ -610,9 +610,15 @@ test("a payment follows the page's run until its Operation holds the transaction
   assert.equal(paymentOf(move, undefined, sentAt, NOW)?.vault, "steak")
   // While the phone key asks, the payment names how the phone checks its owner, or fingerprint or
   // face when the phone can't say.
-  const touchID = () => ({ kind: "touchID", ready: true }) as const
-  assert.equal(paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW, touchID)?.phoneKey, "touchID")
-  assert.equal(paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW)?.phoneKey, "biometrics")
+  const touchID = () => ({ kind: "touchID", ready: true } as const)
+  assert.equal(
+    paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW, touchID)?.phoneKey,
+    "touchID",
+  )
+  assert.equal(
+    paymentOf({ ...RUN, phoneKey: true }, undefined, sentAt, NOW)?.phoneKey,
+    "biometrics",
+  )
   assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
     ...SEND,
     operationId: "send-1",

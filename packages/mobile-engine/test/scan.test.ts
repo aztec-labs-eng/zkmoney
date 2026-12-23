@@ -25,8 +25,8 @@ const CONNECT = encodeInline({
   version: "1.0:testnet",
   kind: "handshake",
   tag: "alice",
+  bootstrapOwner: `0x${"23".repeat(20)}`,
   l2Address: `0x${"12".repeat(32)}`,
-  xmtpHandle: `0x${"23".repeat(20)}`,
   uuid: "a1b2c3d4-e5f6-4a7b-89ab-cdef01234567",
 })
 

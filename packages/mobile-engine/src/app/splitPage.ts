@@ -44,12 +44,10 @@ export interface SplitPageDeps {
   methods: ReadonlyStore<readonly PayMethod[]>
   contacts: ReadonlyStore<readonly ContactRow[]>
   /**
-   * The web's page flow on split `index`, with the shares whose request didn't reach their payer.
-   * It calls `cancelled` once its cancel is saved, while the cancel's publish goes on.
+   * The web's page flow on split `index`. It calls `cancelled` once its cancel is saved, while the
+   * cancel's publish goes on.
    */
-  flow(index: number, unsent: readonly number[], cancelled: () => void): SplitPageFlow
-  /** The unsent shares of split `index`, when the form made it on this page. */
-  unsent(index: number): readonly number[]
+  flow(index: number, cancelled: () => void): SplitPageFlow
 }
 
 export interface SplitPages {
@@ -116,7 +114,7 @@ export function splitPageOf(
       paidPercent: 0,
       paidRows: [],
       owing: [],
-      openAmounts: [],
+      open: [],
       everyonePaid: false,
       cancelled,
       hasWays: false,
@@ -133,7 +131,7 @@ export function splitPageOf(
     ...(r.via && { via: r.via }),
     ...(r.at !== undefined && { at: r.at }),
     ...(r.method && { method: words(r.method) }),
-    ...(state.unsent.includes(r.share) && { unsent: true as const }),
+    ...(r.markable && { markable: true as const }),
   })
   return {
     index,
@@ -147,7 +145,7 @@ export function splitPageOf(
     ...(view.even && record.shares[0] && { each: usd(record.shares[0].amountAtomic) }),
     paidRows: view.paidRows.map(row),
     owing: view.owing.map(row),
-    openAmounts: view.openAmounts.map(usd),
+    open: view.open.map(row),
     everyonePaid: view.everyonePaid,
     cancelled: cancelled || view.cancelled,
     hasWays: !!record.payDetails?.methods.length,
@@ -174,13 +172,9 @@ export function openSplitPages(deps: SplitPageDeps): SplitPages {
       switch (params.action) {
         case "open": {
           const { index } = params
-          const flow: SplitPageFlow = deps.flow(
-            index,
-            params.created ? deps.unsent(index) : [],
-            () => {
-              if (host.holds(flow)) shown.update((page) => page && { ...page, cancelled: true })
-            },
-          )
+          const flow: SplitPageFlow = deps.flow(index, () => {
+            if (host.holds(flow)) shown.update((page) => page && { ...page, cancelled: true })
+          })
           host.open(flow, (state) => shown.update((page) => ({ ...page, index, state })))
           break
         }
@@ -201,9 +195,6 @@ export function openSplitPages(deps: SplitPageDeps): SplitPages {
           break
         case "cancel":
           await flowOf().cancel()
-          break
-        case "resend":
-          await flowOf().resend(params.share)
           break
         default:
           throw new WalletError("invariant", "no such action on a split page")

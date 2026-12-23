@@ -124,11 +124,20 @@ const badge = (label: string | undefined): Badge | undefined => {
   return tone && label ? { label, tone } : undefined
 }
 
-/** A request's badge, colored by its fields: paid, its payment seen, or still owed. */
-const requestStatus = ({ label, paid, detected }: Of<"request">): Badge | undefined =>
+/** A request's badge, colored by its fields: paid, its payment seen, on its way, or still owed. */
+const requestStatus = ({ label, paid, detected, post }: Of<"request">): Badge | undefined =>
   label === undefined
     ? undefined
-    : { label, tone: paid ? "paid" : detected ? "pending" : "request" }
+    : {
+        label,
+        tone: paid
+          ? "paid"
+          : post === "failed"
+          ? "failed"
+          : detected || post === "sending"
+          ? "pending"
+          : "request",
+      }
 
 /** A transfer's word on its row: where its funds stand, from the account's side. */
 function transferStatus({ state, direction }: Of<"transfer">): Badge {

@@ -163,13 +163,13 @@ export interface PaymentRequests {
    */
   shareRequestLink: { params: { id: string }; result: { url: string } }
   /**
-   * Sends the contact a request over XMTP, as the web wallet's, and lists it as an outgoing
-   * request once it reached them. It fails while the account's XMTP client is not running.
+   * Saves a request to the contact, as the web wallet's, and lists it as an outgoing request. It
+   * then goes to them in the background, in one sponsored transaction with no passkey.
    */
   requestFromContact: { params: ContactRequest; result: null }
   /**
-   * Stops the request `requestFromContact` is sending, for a request sheet that closed under it: the
-   * request fails `aborted` unless it already went.
+   * Stops the request `requestFromContact` is saving, for a request sheet that closed under it: the
+   * request fails `aborted` unless it is already saved.
    */
   abandonContactRequest: { params: null; result: null }
   /**

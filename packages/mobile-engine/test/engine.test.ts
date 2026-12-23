@@ -182,7 +182,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   requests: {
     declineRequest: () => Promise.resolve(true),
     cancelRequest: () => Promise.resolve(true),
-    remindRequest: () => Promise.resolve(true),
+    retryRequest: () => Promise.resolve(null),
   },
   deposits: {
     tokens: () => Promise.resolve([]),
@@ -3062,6 +3062,39 @@ describe("engine lifecycle", () => {
     expect(page.states.at(-1)?.busy).toEqual({ work: ["createSplit"] })
     expect(page.holds).toEqual([true])
     await operations.apply(made!.operationId, { type: "sent", txHash: "0x01" })
+    await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+  })
+
+  it("has the app hold background time while a decline is posted, until its transaction is sent", async () => {
+    const operations = memoryStore<RecordsView<OperationView>>({
+      records: [],
+      loaded: true,
+      failed: false,
+    })
+    const base = account({ bridged: bridged({}, operations) })
+    const op = (state: OperationView["state"], startedAt: number): OperationView => ({
+      operationId: `request-decline-${startedAt}`,
+      flow: "request-decline",
+      state,
+      startedAt,
+    })
+    const save = (record: OperationView) =>
+      operations.set({ records: [record], loaded: true, failed: false })
+    let begun = 0
+    const declineRequest = async () => {
+      begun = Date.now()
+      save(op("local", begun))
+      return true
+    }
+    const page = (open = running(
+      holding({ ...base, requests: { ...base.requests, declineRequest } }),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("declineRequest", '{"id":"request-1"}')
+    expect(page.states.at(-1)?.busy).toEqual({ work: ["postRequest"] })
+    expect(page.holds).toEqual([true])
+    save(op("sent", begun))
     await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
   })
 

@@ -42,8 +42,6 @@ import { copy as txCopy } from "../TxDetailSheet/TxDetailSheet.copy"
 interface Props {
   engine: EngineClient
   index: number
-  /** The form just created it: Send again shows for each request that didn't reach its payer. */
-  created?: boolean
   onBack(): void
 }
 
@@ -57,14 +55,13 @@ function usePage(engine: EngineClient, index: number): EngineSplitPage | undefin
 /** What ends a share's row on a split's page. */
 type ShareEnd =
   | { kind: "paid"; amount: string }
-  | { kind: "owed"; amount: string }
-  | { kind: "confirm" }
-  | { kind: "sendAgain" }
+  /** What the share asks, where shares differ, and the button that settles it. */
+  | { kind: "owed"; amount?: string; settle?: string }
 
 /** A share's row on a split's page, as the web's: the line under its title, and what ends it. */
 interface ShareRowView {
   line?: string
-  end?: ShareEnd
+  end: ShareEnd
 }
 
 /**
@@ -79,19 +76,25 @@ function shareRow(row: EngineSplitShareRow, even: boolean, now: number): ShareRo
     ...(row.at !== undefined && { at: rowTime(row.at, now) }),
     amount: row.amount,
     ...(row.method && { method: row.method }),
-    ...(row.unsent && { unsent: true }),
     even,
   })
   if (row.status === "paid" || row.status === "paidOutside")
     return { line, end: { kind: "paid", amount: fill(copy.plus, { amount: row.amount }) } }
-  if (row.status === "claimed") return { line, end: { kind: "confirm" } }
-  if (row.unsent) return { line, end: { kind: "sendAgain" } }
-  return { line, ...(!even && { end: { kind: "owed", amount: row.amount } }) }
+  const claimed = row.status === "claimed"
+  return {
+    line,
+    end: {
+      kind: "owed",
+      ...(!even && !claimed && { amount: row.amount }),
+      ...(row.markable && { settle: claimed ? copy.confirm : copy.markPaid }),
+    },
+  }
 }
 
-/** The confirm sheet's words for a share a payer says they paid another way. */
+/** The confirm sheet's words: a payer says they paid another way, or nobody said anything. */
 function confirmBody(row: EngineSplitShareRow): string {
   const values = { name: row.title, amount: row.amount }
+  if (row.status !== "claimed") return fill(copy.markBody, { amount: row.amount })
   const { method } = row
   if (!method) return fill(copy.confirmBodyAnotherWay, values)
   return fill(method.kind === "bank" ? copy.confirmBody : copy.confirmBodyApp, {
@@ -100,27 +103,23 @@ function confirmBody(row: EngineSplitShareRow): string {
   })
 }
 
-const failedWords = (page: EngineSplitPage, kind: "confirm" | "cancel" | "resend", line: string) =>
+const failedWords = (page: EngineSplitPage, kind: "confirm" | "cancel", line: string) =>
   page.failed?.kind === kind
     ? splitFailureWords(page.failed, line, failureCopy, errors["contact.unregistered"])
     : undefined
 
 /**
  * A split's page, as the web's: who has paid and who still owes, the one link every payer opens,
- * Send again for a request that didn't reach its payer, and Confirm for a payment made another way.
+ * Confirm for a payment made another way, and Mark as paid for one nobody reported.
  */
-export function SplitScreen({ engine, index, created, onBack }: Props) {
+export function SplitScreen({ engine, index, onBack }: Props) {
   const view = usePage(engine, index)
   const page = view?.loaded ? view : undefined
   const { copied, copyText } = useCopy()
   useEffect(() => {
-    void engine.request("splitPageAction", {
-      action: "open",
-      index,
-      ...(created && { created: true as const }),
-    })
+    void engine.request("splitPageAction", { action: "open", index })
     return () => void engine.request("splitPageAction", { action: "close" })
-  }, [engine, index, created])
+  }, [engine, index])
   // The device holds no such split: back to the list, as the web's page goes.
   const missing = !!view?.missing
   const leave = useRef(onBack)
@@ -142,7 +141,6 @@ export function SplitScreen({ engine, index, created, onBack }: Props) {
   const even = page.each !== undefined
   const now = Date.now()
   const code = codeWords(page.each, page.hasWays)
-  const resendFailed = failedWords(page, "resend", copy.notSent)
   const url = page.url
   const onShare = async () => {
     if (!url) return
@@ -163,11 +161,25 @@ export function SplitScreen({ engine, index, created, onBack }: Props) {
       even={even}
       now={now}
       busy={page.busy}
-      onConfirm={() => act({ action: "openConfirm", share: share.share })}
-      onResend={() => act({ action: "resend", share: share.share })}
+      onSettle={() => act({ action: "openConfirm", share: share.share })}
     />
   )
-  const open = page.openAmounts
+  const { open } = page
+  /** An open place, or an even split's open places in one row, whose button settles the next one. */
+  const openRow = (share: EngineSplitShareRow, title: string) => (
+    <Line
+      key={share.share}
+      lead={<Disc icon="link" tone="control" size={size.pickMark} />}
+      title={title}
+      end={
+        <Settle
+          end={shareRow(share, even, now).end}
+          busy={page.busy}
+          onSettle={() => act({ action: "openConfirm", share: share.share })}
+        />
+      }
+    />
+  )
   return (
     <>
       <ScreenHeader title={page.note || copy.untitled} backLabel={copy.back} onBack={onBack} />
@@ -177,26 +189,15 @@ export function SplitScreen({ engine, index, created, onBack }: Props) {
         {page.paidRows.length > 0 && (page.owing.length > 0 || open.length > 0) && <Divider />}
         {page.owing.map(row)}
         {even
-          ? open.length > 0 && (
-              <Line
-                lead={<Disc icon="link" tone="control" size={size.pickMark} />}
-                title={
-                  open.length === 1
-                    ? copy.openPlace
-                    : fill(copy.openPlaces, { count: String(open.length) })
-                }
-              />
+          ? open[0] &&
+            openRow(
+              open[0],
+              open.length === 1
+                ? copy.openPlace
+                : fill(copy.openPlaces, { count: String(open.length) }),
             )
-          : open.map((amount, i) => (
-              <Line
-                key={i}
-                lead={<Disc icon="link" tone="control" size={size.pickMark} />}
-                title={copy.anyoneCanPay}
-                end={<Text variant="label">{amount}</Text>}
-              />
-            ))}
+          : open.map((share) => openRow(share, copy.anyoneCanPay))}
       </Card>
-      {resendFailed && <Announced tone="bad">{resendFailed}</Announced>}
       {page.cancelled ? (
         <Notice icon="info" title={copy.cancelled} />
       ) : page.everyonePaid ? (
@@ -284,15 +285,13 @@ function ShareRow({
   even,
   now,
   busy,
-  onConfirm,
-  onResend,
+  onSettle,
 }: {
   row: EngineSplitShareRow
   even: boolean
   now: number
   busy: boolean
-  onConfirm(): void
-  onResend(): void
+  onSettle(): void
 }) {
   const { line, end } = shareRow(row, even, now)
   const face =
@@ -306,22 +305,24 @@ function ShareRow({
       lead={face}
       title={row.title}
       line={line}
-      end={
-        end?.kind === "paid" ? (
-          <Text variant="label" tone="good">
-            {end.amount}
-          </Text>
-        ) : end?.kind === "owed" ? (
-          <Text variant="label">{end.amount}</Text>
-        ) : end ? (
-          <TextButton
-            label={end.kind === "confirm" ? copy.confirm : copy.sendAgain}
-            disabled={busy}
-            onPress={end.kind === "confirm" ? onConfirm : onResend}
-          />
-        ) : undefined
-      }
+      end={<Settle end={end} busy={busy} onSettle={onSettle} />}
     />
+  )
+}
+
+/** What ends a share's row: its amount, and the button that settles it. */
+function Settle({ end, busy, onSettle }: { end: ShareEnd; busy: boolean; onSettle(): void }) {
+  if (end.kind === "paid")
+    return (
+      <Text variant="label" tone="good">
+        {end.amount}
+      </Text>
+    )
+  return (
+    <View style={styles.settle}>
+      {end.amount && <Text variant="label">{end.amount}</Text>}
+      {end.settle && <TextButton label={end.settle} disabled={busy} onPress={onSettle} />}
+    </View>
   )
 }
 
@@ -341,7 +342,7 @@ function Line({
     <View style={styles.row}>
       {lead}
       <View style={styles.grow}>
-        <Text variant="label" numberOfLines={1}>
+        <Text variant="label" numberOfLines={line ? 1 : 2}>
           {title}
         </Text>
         {line && (
@@ -356,8 +357,8 @@ function Line({
 }
 
 /**
- * The sheet over a split's page, which the page holds: a payment made another way to confirm, or
- * the split to cancel. A saved cancel leaves the page while its publish goes on, as the web's.
+ * The sheet over a split's page, which the page holds: a share to mark paid, claimed or not, or the
+ * split to cancel. A saved cancel leaves the page while its publish goes on, as the web's.
  */
 export function SplitPageSheet({
   engine,
@@ -373,7 +374,9 @@ export function SplitPageSheet({
   // Kept while the sheet shows: a confirmed or paid share leaves `owing` before the sheet closes,
   // and iOS can't present another sheet after one that unmounts while it shows.
   const [row] = useState(() =>
-    sheet.kind === "confirm" ? page.owing.find((r) => r.share === sheet.share) : undefined,
+    sheet.kind === "confirm"
+      ? [...page.owing, ...page.open].find((r) => r.share === sheet.share)
+      : undefined,
   )
   const busy = page.busy
   // A share paid before the sheet could show has nothing to confirm, and an open sheet holds back.
@@ -423,10 +426,11 @@ export function SplitPageSheet({
     )
   }
   if (!row) return null
+  const claimed = row.status === "claimed"
   const failed = failedWords(page, "confirm", copy.confirmFailed)
   return (
     <Sheet onClose={close}>
-      <SheetHead title={copy.confirmTitle} />
+      <SheetHead title={claimed ? copy.confirmTitle : copy.markTitle} />
       <Text tone="secondary">{confirmBody(row)}</Text>
       <DetailRows
         rows={[
@@ -438,7 +442,7 @@ export function SplitPageSheet({
       {failed && <Announced tone="bad">{failed}</Announced>}
       {pair(
         copy.notYet,
-        copy.yesArrived,
+        claimed ? copy.yesArrived : copy.markPaid,
         false,
         () => void engine.request("splitPageAction", { action: "confirm" }),
       )}
@@ -455,6 +459,7 @@ const styles = StyleSheet.create({
   filled: { height: "100%", borderRadius: radius.full },
   row: { flexDirection: "row", alignItems: "center", gap: space[12] },
   grow: { flex: 1 },
+  settle: { flexDirection: "row", alignItems: "center", gap: space[12] },
   actions: { flexDirection: "row", gap: space[16] },
   // The buttons sit at the foot of the page, as Request link's do.
   foot: { flexGrow: 1, justifyContent: "flex-end", gap: space[12] },

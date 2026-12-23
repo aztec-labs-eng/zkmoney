@@ -88,6 +88,7 @@ export function NonContactRequestsScreen({
     setFailed(false)
     let open = false
     for (const { request } of asks) {
+      if (request.post === "declining") continue
       const reply = await engine.request("declineRequest", { id: request.id })
       if (!reply.ok || !reply.value) open = true
     }
@@ -98,7 +99,7 @@ export function NonContactRequestsScreen({
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack}>
-        {asks.length > 0 && !declining && (
+        {asks.some(({ request }) => request.post !== "declining") && !declining && (
           <TextButton label={copy.declineAll} onPress={() => void declineAll()} />
         )}
       </ScreenHeader>

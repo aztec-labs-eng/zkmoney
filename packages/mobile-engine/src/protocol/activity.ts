@@ -97,6 +97,8 @@ export type ActivityItem = {
       counterparty?: Counterparty
       /** A request link whose payment the page has seen, before it lists as paid. */
       detected?: true
+      /** A request to a contact that is on its way to them, or failed and can be sent again. */
+      post?: "sending" | "failed"
     }
   | {
       /**

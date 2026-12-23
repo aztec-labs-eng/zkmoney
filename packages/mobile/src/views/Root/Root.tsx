@@ -324,8 +324,8 @@ export function Root({
   const [requestAmount, setRequestAmount] = useState("")
   /** The bill the split form opens on: Request link's amount and note, or none. */
   const [bill, setBill] = useState<{ total: string; note: string }>()
-  /** The split whose page shows, and whether the form just created it. */
-  const [split, setSplit] = useState<{ index: number; created?: true }>({ index: 0 })
+  /** The split whose page shows. */
+  const [split, setSplit] = useState({ index: 0 })
   /** The request that just reached someone, which their chat confirms for a few seconds. */
   const [lastAsk, setLastAsk] = useState<{ tag: string; amount: string }>()
   useEffect(() => {
@@ -773,8 +773,8 @@ export function Root({
     setRequestAmount(amount)
     open("request")
   }
-  const openSplit = (index: number, created?: true) => {
-    setSplit({ index, ...(created && { created }) })
+  const openSplit = (index: number) => {
+    setSplit({ index })
     open("splitPage")
   }
   // The split page's sheet, which the page holds: rendered only while it is open, so
@@ -1539,7 +1539,7 @@ export function Root({
                   account={account}
                   {...bill}
                   onBack={() => open(bar)}
-                  onCreated={(index) => openSplit(index, true)}
+                  onCreated={openSplit}
                   onWay={(id) => openSheet({ kind: "payWay", id })}
                 />
               )}
@@ -1548,7 +1548,6 @@ export function Root({
                   key={split.index}
                   engine={engine}
                   index={split.index}
-                  created={split.created}
                   onBack={goActivity}
                 />
               )}
@@ -1595,8 +1594,8 @@ export function Root({
                       else openDetail(tap.open)
                     }
                   }}
-                  onRequest={({ requestId, tag }) =>
-                    openAsked({ id: requestId, ...requestParty(account.contacts, { tag }) })
+                  onRequest={({ id, tag }) =>
+                    openAsked({ id, ...requestParty(account.contacts, { tag }) })
                   }
                   onDismiss={(item) =>
                     void engine.request("notificationsAction", { action: "dismiss", id: item.id })

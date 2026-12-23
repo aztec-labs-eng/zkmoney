@@ -29,7 +29,6 @@ import {
   type ReadonlyStore,
   type Usage,
 } from "@obsidion/front-core/headless"
-import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { PasskeyCreation } from "@obsidion/passkey-web"
 import {
   TokenService,
@@ -49,7 +48,7 @@ import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/con
 import {
   cancelRequestById,
   declineRequestById,
-  remindRequestById,
+  retryRequestById,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
@@ -117,8 +116,6 @@ export interface WalletContext {
   linkOrigin: string
   /** The config profile's earlier generations, whose rollups an account may not have left. */
   sourceRollups: readonly SourceRollup[]
-  /** The XMTP network the config profile names, which each account's client joins. */
-  xmtpEnv: WebXmtpEnv
   /** What each account's Session reads of the page. */
   page: MobilePage
   /** Keeps what a sign-up's creation reported of its passkey, which the account's registration records. */
@@ -372,7 +369,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         ...(backup && { backup }),
       },
       signerOver,
-      xmtpEnv: ctx.xmtpEnv,
       held: page.payment.holdsTasks,
       ...(second && { second }),
     })
@@ -541,7 +537,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       requests: {
         declineRequest: ({ id }) => declineRequestById(session, id),
         cancelRequest: ({ id }) => cancelRequestById(session, id),
-        remindRequest: ({ id }) => remindRequestById(session, id, tag, mainToken),
+        retryRequest: async ({ id }) => {
+          await retryRequestById(session, id)
+          return null
+        },
       },
       feesTooHigh: ctx.page.highFees.aboveCap,
       quoteWithdrawal: (to) =>

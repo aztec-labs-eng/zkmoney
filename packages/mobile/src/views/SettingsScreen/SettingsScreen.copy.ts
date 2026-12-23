@@ -30,8 +30,7 @@ export const copy = {
   /** How often the phone checks for payments while the app is away. */
   checkEvery: "Check for payments",
   checkEveryChoices: { 20: "Every 20 minutes", 60: "Every hour", 180: "Every 3 hours" },
-  checkEveryNote:
-    "How often to sync wallet in the background. Faster uses more battery.",
+  checkEveryNote: "How often to sync wallet in the background. Faster uses more battery.",
   privacy: "Privacy",
   hideBalance: "Hide balance",
   usageData: "Share usage data",

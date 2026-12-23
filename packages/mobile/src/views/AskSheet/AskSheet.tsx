@@ -23,9 +23,9 @@ interface Props {
 
 /**
  * Request money from someone, from their chat, Receive's Request money or the search: Send's amount
- * step, with the message the request carries, then Send's wait while the request goes to them over
- * XMTP. The sheet closes once they have it. A request still on its way when the sheet closes, or
- * another takes its place, stops.
+ * step, with the message the request carries, then Send's wait while the page saves the request. The
+ * sheet closes once it is saved, and the request goes to them in the background. One not yet saved
+ * when the sheet closes, or another takes its place, stops.
  */
 export function AskSheet({ engine, tag, initialAmount = "", onAsked, onClose }: Props) {
   const demo = !!engine.demo

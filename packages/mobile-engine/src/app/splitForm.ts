@@ -2,7 +2,7 @@
 // `openSplitFlow`, whose state the `splitForm` Store projects with the figures as the web's form
 // shows them.
 import { WalletError } from "@obsidion/core/errors"
-import { PAYMENT_REQUEST_NOTE_MAX_LEN, truncateUtf8 } from "@obsidion/sdk"
+import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   MAX_SPLIT_NAME_BYTES,
   derived,
@@ -41,8 +41,6 @@ export interface SplitForms {
   view: ReadonlyStore<EngineSplitForm | undefined>
   /** Runs one of the form's commands: `add` resolves with whether it added, every other null. */
   action(params: SplitFormAction): Promise<boolean | null>
-  /** The shares of split `index` whose request didn't reach their payer, when this form made it. */
-  unsent(index: number): readonly number[]
   close(): void
 }
 
@@ -72,7 +70,7 @@ function splitFormOf(
     step: s.step,
     total: s.total,
     note: s.note,
-    noteMax: PAYMENT_REQUEST_NOTE_MAX_LEN,
+    noteMax: TRANSFER_MEMO_MAX_BYTES,
     nameMax: MAX_SPLIT_NAME_BYTES,
     places,
     custom: s.custom,
@@ -100,7 +98,7 @@ function splitFormOf(
 }
 
 /** `value` cut to the bytes a split's note holds, which a non-Latin script fills in fewer characters. */
-const noteOf = (value: string) => truncateUtf8(value, PAYMENT_REQUEST_NOTE_MAX_LEN)
+const noteOf = (value: string) => truncateUtf8(value, TRANSFER_MEMO_MAX_BYTES)
 
 type Command = Exclude<SplitFormAction["action"], "open" | "close">
 
@@ -135,8 +133,6 @@ const COMMANDS: {
 export function openSplitForms(deps: SplitFormDeps): SplitForms {
   const state = memoryStore<SplitScreenState | undefined>(undefined)
   const created = memoryStore<CreatedSplit | undefined>(undefined)
-  /** The split a form made last, whose unsent shares its page opens with, closed or not. */
-  let made: CreatedSplit | undefined
   const host = flowHost<SplitScreenState, SplitFlow>("split form", () => {
     state.set(undefined)
     created.set(undefined)
@@ -165,7 +161,6 @@ export function openSplitForms(deps: SplitFormDeps): SplitForms {
               ...(ownTag && { ownTag }),
               saved: deps.saved.get(),
               opened: (split) => {
-                made = split
                 if (host.holds(flow)) created.set(split)
               },
             }
@@ -186,9 +181,6 @@ export function openSplitForms(deps: SplitFormDeps): SplitForms {
       ) => void | Promise<void | boolean>
       const result = await run(host.current(), params)
       return typeof result === "boolean" ? result : null
-    },
-    unsent(index) {
-      return made?.index === index ? made.unsent : []
     },
     close: () => host.end(),
   }

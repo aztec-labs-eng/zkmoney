@@ -73,8 +73,11 @@ export interface ChatRequest {
   /** What it asks for, as an amount field reads it: "10.5". */
   amount: string
   note?: string
-  /** The user reminded them in the last 12 hours. */
-  reminded: boolean
+  /**
+   * Where the message about it stands, as wallet-features' `requestPostState`: a request the user
+   * sent is on its way or can be sent again, or the user's decline is on its way.
+   */
+  post?: "sending" | "failed" | "declining"
 }
 
 /** A request from someone outside the contact book. */
@@ -124,14 +127,17 @@ export interface ContactRequests {
   renameContact: { params: ContactName; result: null }
   /** Takes a contact out of the book. Their transfers stay in the activity. */
   removeContact: { params: TagQuery; result: null }
-  /** wallet-features' `declineRequestById`: tells the contact over XMTP. False when it did not. */
+  /**
+   * wallet-features' `declineRequestById`: tells the contact in the background, and the request
+   * closes once that lands. False when it is no longer open.
+   */
   declineRequest: { params: { id: string }; result: boolean }
   /**
-   * wallet-features' `cancelRequestById`: the page stops showing it, and tells the payer of one sent
-   * to a contact over XMTP, so their copy closes too.
+   * wallet-features' `cancelRequestById`: the page stops showing it. The payer of one sent to a
+   * contact isn't told, so their copy stays open.
    */
   cancelRequest: { params: { id: string }; result: boolean }
-  /** wallet-features' `remindRequestById`: sends the request again over XMTP. */
-  remindRequest: { params: { id: string }; result: boolean }
+  /** wallet-features' `retryRequestById`: sends a request that failed to go out again. */
+  retryRequest: { params: { id: string }; result: null }
   renameL1Wallet: { params: L1WalletName; result: null }
 }

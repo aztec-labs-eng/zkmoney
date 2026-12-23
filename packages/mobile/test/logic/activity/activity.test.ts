@@ -499,8 +499,12 @@ test("the Activity page groups items under their day, in the order it was given 
   )
 })
 
-test("a request link's badge reads as waiting until paid, and only a paid one counts as received", () => {
-  const request = (paid: boolean, label: string, detected?: true): ActivityItem => ({
+test("a request's badge reads as waiting until paid or failed, and only a paid one counts as received", () => {
+  const request = (
+    paid: boolean,
+    label: string,
+    fields: Pick<Extract<ActivityItem, { kind: "request" }>, "detected" | "post"> = {},
+  ): ActivityItem => ({
     ...at,
     direction: "in",
     pending: !paid,
@@ -509,11 +513,13 @@ test("a request link's badge reads as waiting until paid, and only a paid one co
     kind: "request",
     paid,
     link: true,
-    ...(detected && { detected }),
+    ...fields,
   })
   const cases: [ActivityItem, string, boolean][] = [
     [request(false, "Unpaid"), "request", false],
-    [request(false, "Payment detected", true), "pending", false],
+    [request(false, "Payment detected", { detected: true }), "pending", false],
+    [request(false, "Sending…", { post: "sending" }), "pending", false],
+    [request(false, "Failed", { post: "failed" }), "failed", false],
     [request(true, "Paid"), "paid", true],
   ]
   for (const [item, tone, received] of cases) {

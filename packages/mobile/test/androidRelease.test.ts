@@ -53,7 +53,9 @@ test("the versionCode is the minutes since 1970 in UTC, so a build a minute late
   assert.equal(versionCode(new Date("2026-11-25T10:30:00Z")), 29_926_710)
   assert.equal(versionCode(new Date("2026-11-25T11:30:59.999+01:00")), 29_926_710)
   assert.equal(versionCode(new Date("2026-11-25T10:31:00Z")), 29_926_711)
-  assert.ok(versionCode(new Date("2027-01-01T00:00:00Z")) > versionCode(new Date("2026-12-31T23:59:00Z")))
+  assert.ok(
+    versionCode(new Date("2027-01-01T00:00:00Z")) > versionCode(new Date("2026-12-31T23:59:00Z")),
+  )
 })
 
 test("the versionCode stays under Google Play's cap until the year 5962", () => {
@@ -61,7 +63,10 @@ test("the versionCode stays under Google Play's cap until the year 5962", () => 
 })
 
 test("the app's versionCode comes from the same minute as its iOS build number", () => {
-  const minute = config.ios!.buildNumber!.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/, "$1-$2-$3T$4:$5:00Z")
+  const minute = config.ios!.buildNumber!.replace(
+    /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/,
+    "$1-$2-$3T$4:$5:00Z",
+  )
   assert.equal(config.android!.versionCode, versionCode(new Date(minute)))
 })
 
@@ -69,10 +74,19 @@ test("a release build signs with the release key only once all four of its setti
   const signed = releaseSigning(template, CERTIFICATE)
   for (const name of RELEASE_SIGNING) assert.ok(signed.includes(`"${name}"`))
   assert.match(signed, /findProperty\(it\) \?: System\.getenv\(it\)/)
-  assert.match(signed, /if \(zkmReleaseMissing && zkmReleaseMissing\.size\(\) < zkmRelease\.size\(\)\) \{\n\s*throw new GradleException/)
+  assert.match(
+    signed,
+    /if \(zkmReleaseMissing && zkmReleaseMissing\.size\(\) < zkmRelease\.size\(\)\) \{\n\s*throw new GradleException/,
+  )
   assert.ok(signed.indexOf("def zkmRelease") < signed.indexOf("android {"))
-  assert.match(signed, /signingConfigs \{\n {8}if \(!zkmReleaseMissing\) \{\n {12}release \{\n {16}storeFile file\(zkmRelease\.ZKM_RELEASE_STORE_FILE\)/)
-  assert.match(signed, /release \{\n(?:\s*\/\/.*\n)* {12}signingConfig zkmReleaseMissing \? signingConfigs\.debug : signingConfigs\.release\n/)
+  assert.match(
+    signed,
+    /signingConfigs \{\n {8}if \(!zkmReleaseMissing\) \{\n {12}release \{\n {16}storeFile file\(zkmRelease\.ZKM_RELEASE_STORE_FILE\)/,
+  )
+  assert.match(
+    signed,
+    /release \{\n(?:\s*\/\/.*\n)* {12}signingConfig zkmReleaseMissing \? signingConfigs\.debug : signingConfigs\.release\n/,
+  )
   assert.match(signed, /debug \{\n {12}signingConfig signingConfigs\.debug\n/)
   assert.equal(releaseSigning(signed, CERTIFICATE), signed)
 })
@@ -144,8 +158,14 @@ test("the app asks for neither drawing over other apps nor shared storage, which
 })
 
 test("the prebuild stops when the template no longer signs its release build with the debug key", () => {
-  const changed = template.replace(/(release \{\n(?:\s*\/\/.*\n)*\s*)signingConfig signingConfigs\.debug\n/, "$1")
-  assert.throws(() => releaseSigning(changed, CERTIFICATE), /no longer signs its release build with the debug key/)
+  const changed = template.replace(
+    /(release \{\n(?:\s*\/\/.*\n)*\s*)signingConfig signingConfigs\.debug\n/,
+    "$1",
+  )
+  assert.throws(
+    () => releaseSigning(changed, CERTIFICATE),
+    /no longer signs its release build with the debug key/,
+  )
 })
 
 test("each link host has its own verified filter, for the pages its Digital Asset Links name", () => {

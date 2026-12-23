@@ -28,7 +28,7 @@ const resolved = (l2Address: string): RegistryTagResolution => ({
   l2Address,
   rollupId: "7",
   sipaStealthPublicKey: { x: 1n, y: 2n },
-  xmtpAddress: `0x${"6f".repeat(20)}`,
+  bootstrapOwner: `0x${"6f".repeat(20)}`,
 })
 
 const sent = (to: string, timestamp: number) =>

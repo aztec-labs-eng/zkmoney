@@ -221,7 +221,6 @@ export async function bootWallet(
         rollupVersion: String(identity.rollupVersion),
         linkOrigin,
         sourceRollups: profile.sourceRollups,
-        xmtpEnv: profile.profile.shared.xmtpEnv,
         page: shared,
         signUps,
       },
