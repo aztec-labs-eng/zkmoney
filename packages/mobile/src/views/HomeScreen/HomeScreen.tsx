@@ -27,6 +27,7 @@ interface Props {
   onReceive(): void
   onSend(): void
   onOpen(item: ActivityItem): void
+  onOpenPayment?(): void
   onViewAll(): void
   /** The tab bar's tabs, as dots under the balance. */
   pager: BalancePager
@@ -56,6 +57,7 @@ export function HomeScreen({
   onReceive,
   onSend,
   onOpen,
+  onOpenPayment,
   onViewAll,
   pager,
 }: Props) {
@@ -70,6 +72,7 @@ export function HomeScreen({
         activity={account?.activity}
         payment={payment}
         onOpen={onOpen}
+        onOpenPayment={onOpenPayment}
         onViewAll={onViewAll}
       />
     </>

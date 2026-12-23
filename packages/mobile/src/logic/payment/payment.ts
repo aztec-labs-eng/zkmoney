@@ -387,11 +387,15 @@ export function linkStanding({
   return link.step === "settled" && link.inBlock ? { kind: "confirmed" } : { kind: "pending" }
 }
 
-/** The payment's row in the page's activity, once listed: its Operation's row, or its transaction's. */
+/**
+ * The payment's row in the page's activity, once listed: its Operation's row, the row its Operation
+ * made, or its transaction's.
+ */
 export const listedItem = (payment: EnginePayment, activity: EngineActivity | undefined) =>
   activity?.items.find(
     (item) =>
-      (payment.operationId !== undefined && item.id === payment.operationId) ||
+      (payment.operationId !== undefined &&
+        (item.id === payment.operationId || item.operationId === payment.operationId)) ||
       ("txHash" in payment && !!payment.txHash && item.tx?.hash === payment.txHash),
   )
 
