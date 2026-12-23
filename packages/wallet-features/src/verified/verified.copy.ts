@@ -26,7 +26,7 @@ export default {
     done: "Your ID is verified",
     doneNote: "Your deposit limit is now higher.",
     /** With the figures, once read. `from` is the limit without a verified ID. */
-    doneNoteLimit: "Your deposit limit is now {to}, up from the standard {from}.",
+    doneNoteLimit: "Your deposit limit is now {to}, up from {from}.",
     finish: "Done",
     retry: "Try again",
   },
