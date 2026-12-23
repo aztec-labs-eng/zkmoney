@@ -5,10 +5,12 @@ Ethereum gas.
 
 ## Tag
 
-Claiming a tag you choose costs $3.75, plus $0.50 in fees to cover registration. The total of $4.25
-comes out of your first deposit. If you are eligible, you can waive the $3.75 tag fee in the sign-up
-flow. See [Get started](/docs/get-started). With the tag fee waived, your first deposit pays only
-the $0.50 in fees.
+A random tag is free. Your first deposit pays only $0.50 in fees to cover registration.
+
+Claiming a tag you choose costs $3.75, plus the same $0.50 in fees. The total of $4.25 comes out of
+your first deposit. You can waive the $3.75 in the sign-up flow if you prove you own a wallet from
+the zk.money that closed in 2024, or if one person claims a tag through your invite link. See
+[Get started](/docs/get-started).
 
 ## Deposits
 
