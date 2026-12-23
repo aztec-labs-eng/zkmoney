@@ -391,6 +391,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deposits: () => session.sipaDeposits.byRecipient(account.getAddress().toString()),
       withdrawals: () => session.withdrawals.all(),
       moves: () => session.moves.open(),
+      // The activity opens below, before the first export's quiet wait ends.
+      activity: () => activity.list.get().items,
+      savings: () => session.savingsLine.get(),
+      now: ctx.page.now,
       lastL1Store: {
         get: () => ctx.page.database.get(l1CacheKey),
         set: (value) => ctx.page.database.write(async (w) => w.put(l1CacheKey, value)),
