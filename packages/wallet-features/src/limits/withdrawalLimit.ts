@@ -5,9 +5,9 @@
  * portal's `TX_AMOUNT_CAP()`; a sheet passes undefined until it is read, and the gateway checks the
  * read cap before anything is signed.
  *
- * `verifiedCeiling`, in base units, takes the published limit's place for a verified account. The
- * debit is then a total that may go out as several burns, so the cap does not bound it: each burn
- * takes `assertWithinNetworkMax`.
+ * `verifiedCeiling`, in base units, takes the published limit's place for a verified account when it
+ * is above it (`liftedCeiling`). The debit is then a total that may go out as several burns, so the
+ * cap does not bound it: each burn takes `assertWithinNetworkMax`.
  */
 import type { ErrorCode } from "@obsidion/core/errors"
 import { WalletError } from "@obsidion/core/errors"
@@ -23,6 +23,16 @@ import {
 import { plainDecimal } from "../money"
 import { formatPublicLimit, type LimitProblem } from "./publicLimitWords"
 
+/** The published limit in base units of a token counted as $1. */
+const publishedAtomic = (decimals: number): bigint =>
+  BigInt(PUBLIC_TX_LIMIT_USD) * 10n ** BigInt(decimals)
+
+/** `verifiedCeiling` when it lifts the published limit; undefined where the published one applies. */
+const liftedCeiling = (verifiedCeiling: bigint | undefined, decimals: number): bigint | undefined =>
+  verifiedCeiling !== undefined && verifiedCeiling > publishedAtomic(decimals)
+    ? verifiedCeiling
+    : undefined
+
 /** The first limit a withdrawal of `debitAtomic` breaks; undefined when it fits. */
 export function withdrawalLimitProblem(
   debitAtomic: bigint,
@@ -30,7 +40,8 @@ export function withdrawalLimitProblem(
   decimals = DEFAULT_DECIMALS,
   verifiedCeiling?: bigint,
 ): LimitProblem | undefined {
-  if (verifiedCeiling !== undefined) return debitAtomic > verifiedCeiling ? "public" : undefined
+  const lifted = liftedCeiling(verifiedCeiling, decimals)
+  if (lifted !== undefined) return debitAtomic > lifted ? "public" : undefined
   const limits = withdrawalLimits({
     debitAtomic,
     decimals,
@@ -57,15 +68,15 @@ const LIMIT_REFUSALS = {
   },
 } as const satisfies Record<"withdrawal" | "link", Record<LimitProblem, ErrorCode>>
 
-/** Why a withdrawal is refused, with the limit its words name: the ceiling, else the public one. */
+/** Why a withdrawal is refused, with the limit its words name: the one that applies. */
 export function withdrawalLimitRefusal(
   problem: LimitProblem,
   subject: "withdrawal" | "link" = "withdrawal",
   decimals = DEFAULT_DECIMALS,
   verifiedCeiling?: bigint,
 ): WalletError {
-  const ceiling =
-    verifiedCeiling === undefined ? undefined : plainDecimal({ atomic: verifiedCeiling, decimals })
+  const lifted = liftedCeiling(verifiedCeiling, decimals)
+  const ceiling = lifted === undefined ? undefined : plainDecimal({ atomic: lifted, decimals })
   return new WalletError(LIMIT_REFUSALS[subject][problem], undefined, {
     data: { limit: formatPublicLimit(ceiling) },
   })
@@ -94,7 +105,7 @@ export function sendLimitError(
   amountAtomic: bigint,
   decimals = DEFAULT_DECIMALS,
 ): string | undefined {
-  if (amountAtomic <= BigInt(PUBLIC_TX_LIMIT_USD) * 10n ** BigInt(decimals)) return undefined
+  if (amountAtomic <= publishedAtomic(decimals)) return undefined
   return `Over the ${formatPublicLimit()} limit per send`
 }
 
@@ -115,8 +126,8 @@ export const sharesBurnMax = (shares: bigint, txAmountCap: bigint | undefined): 
 
 /**
  * The most a withdrawal of `spendableAtomic` takes within Main's limits, or within a verified
- * ceiling: the whole balance when it fits, else the limit, to the cent. Undefined when the token
- * cannot be valued.
+ * ceiling above the published one: the whole balance when it fits, else the limit, to the cent.
+ * Undefined when the token cannot be valued.
  */
 export function withdrawalMaxAtomic(
   spendableAtomic: bigint,
@@ -124,8 +135,9 @@ export function withdrawalMaxAtomic(
   decimals = DEFAULT_DECIMALS,
   verifiedCeiling?: bigint,
 ): bigint | undefined {
-  if (verifiedCeiling !== undefined) {
-    const limit = floorToTypeable(verifiedCeiling, decimals)
+  const lifted = liftedCeiling(verifiedCeiling, decimals)
+  if (lifted !== undefined) {
+    const limit = floorToTypeable(lifted, decimals)
     return spendableAtomic < limit ? spendableAtomic : limit
   }
   const max = withdrawalMax({

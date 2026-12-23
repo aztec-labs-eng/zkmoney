@@ -19,6 +19,7 @@ import {
 } from "@obsidion/wallet-features/flows/withdraw/withdrawScreenFlow"
 import { openHandOffFlow } from "@obsidion/wallet-features/flows/operations/handOffFlow"
 import { withdrawVerifiedCeiling } from "@obsidion/wallet-features/flows/withdrawVerified"
+import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 import {
   selectKeepOpenNotice,
   userPartOver,
@@ -26,7 +27,7 @@ import {
 } from "@obsidion/wallet-features/operations/operations"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { activeNamespace, switchSession } from "../../../src/session/session"
-import { fakeExecutors, fakeReads } from "../../support/fakeReads"
+import { assignReads, fakeExecutors, fakeReads } from "../../support/fakeReads"
 import { closeTestSession, defaultConfig, testCore, testPage } from "../../support/page"
 import { answered } from "../../support/query"
 import { openTestSession } from "../../support/session"
@@ -54,6 +55,16 @@ const TUPLE = {
 const SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const OXIDE_ACCOUNT = `0x${"ac".repeat(20)}`
 const HELD: HeldCredential = { validUntil: Math.floor(Date.now() / 1000) + 365 * 86_400 }
+/** The verified deployment with its tier's limit at `limit`. */
+const tierAt = (limit: bigint) => {
+  const { deployment } = VERIFIED_DEPLOYMENT
+  const bridges = deployment.bridges.map((bridge) => {
+    const { verification } = bridge.tuple
+    const tiers = verification?.tiers.map((tier) => ({ ...tier, depositLimit: `${limit}` }))
+    return { ...bridge, tuple: { ...bridge.tuple, verification: { ...verification, tiers } } }
+  })
+  return { ...VERIFIED_DEPLOYMENT, deployment: { ...deployment, bridges } }
+}
 /** What one burn may be now. */
 let networkMax = NETWORK_MAX
 const txHash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as Hex
@@ -257,6 +268,17 @@ describe("one withdrawal over the published limit", () => {
       expect(asked).toEqual([])
     },
   )
+
+  it("keeps the published limit for an account whose tier is under it", async () => {
+    const { session, send, withdrawals } = wallet()
+    assignReads(session.page.chain, { oxideDeployment: () => tierAt(dai("1000")) })
+    await send(planOf("2000"))
+    await expect(send(planOf("5000.01"))).rejects.toMatchObject({
+      code: "withdraw.overPublicLimit",
+      data: { limit: formatPublicLimit() },
+    })
+    expect(await withdrawals()).toMatchObject([{ rawAmount: dai("2000").toString() }])
+  })
 })
 
 describe("a withdrawal in parts", () => {
