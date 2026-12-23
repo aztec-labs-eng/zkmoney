@@ -149,6 +149,7 @@ import { createSipaAddresses } from "./deposit/sipaAddresses"
 import { payDetailsPublish, payDetailsRebuild } from "./payDetails/payDetails"
 import { splitTasks } from "./splits/splits"
 import { sipaPipeline } from "./deposit/sipaTasks"
+import { requestLinksRebuild } from "./requests/requestLinkRecovery"
 import { sessionShortLinks, type ShortLinkSession } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
 import { backupRotationWork } from "./backupPasskey/backupRotationTask"
@@ -1155,7 +1156,13 @@ export function sessionFront(
             }),
           ]
         : []),
-      ...(requesting ? [...payDetailsPublish(requesting), ...splitTasks(requesting)] : []),
+      ...(requesting
+        ? [
+            ...payDetailsPublish(requesting),
+            ...splitTasks(requesting),
+            ...requestLinksRebuild(requesting),
+          ]
+        : []),
     ]),
     ...tagged("backupRotation", rotation ? [rotation.work.task] : []),
     ...tagged("reorg", [
